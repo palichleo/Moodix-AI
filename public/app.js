@@ -43,8 +43,10 @@ import { dataBlob, prepareImages } from './images.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
-import { DONE_MS, lookedWords, markTakes, pillView, setupPill, takeMark } from './conversation-corner.mjs';
-import { CLE_BOULE, auClavier, contenir, gardeDe, glisser, placeDeLaBoule, placeDeLaFenetre } from './boule.mjs';
+import { DONE_MS, lookedWords, markTakes, pillView, takeMark } from './conversation-corner.mjs';
+import { petitChat } from './chat/petit.mjs';
+import { icone } from './composants/noeud.mjs';
+import { avancer, vif } from './vivant/vif.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
@@ -66,6 +68,7 @@ import { setupTabs } from './fenetre/barre.mjs';
 import { setupWorkspace } from './workspace.mjs';
 import { setupAutorisations } from './autorisations.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
+import { partir } from './chat/passage.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { reflection } from './reflection.mjs';
@@ -714,7 +717,7 @@ async function readAgain(id) {
         state.images = [...asked.images];
         state.videos = [...asked.videos];
         renderAttachments();
-        resizePrompt();
+        updateControls();
       } else if ($('prompt').value.trim() === asked.text.trim()) messages.pop();
     }
     state.messages = messages;
@@ -942,7 +945,7 @@ async function loadConversation(id, { behind = false } = {}) {
       turnActions();
       $('settings').close();
       renderAttachments();
-      resizePrompt();
+      updateControls();
       state.stickToBottom = true;
       scrollToBottom();
       state.studio?.conversationChanged?.();
@@ -995,7 +998,7 @@ async function loadConversation(id, { behind = false } = {}) {
     setConversationTitle(record.title);
     $('settings').close();
     renderAttachments();
-    resizePrompt();
+    updateControls();
     state.stickToBottom = true;
     scrollToBottom();
     state.studio?.conversationChanged?.();
@@ -1336,7 +1339,7 @@ function restoreSession(saved) {
   state.view = 'chat';
   tabLine();
   renderAttachments();
-  resizePrompt();
+  updateControls();
   renderHistory();
   scrollToBottom();
   contextMeter.schedule();
@@ -1369,7 +1372,7 @@ async function resumeAfterRestart() {
   state.videos = kept.videos || [];
   state.thinking = thinkingLevel(kept.thinking);
   renderAttachments();
-  resizePrompt();
+  updateControls();
   returnBand();
   // (0.6.600) A view « bobine » kept before 0.6.600: the Studio, where the bobine is now.
   if (kept.view === 'studio' || kept.view === 'bobine') showStudio();
@@ -1598,8 +1601,6 @@ function updateControls() {
         ? 'Arrêter la génération : la file du Studio se met en pause'
         : 'Arrêter la génération'
       : 'Interrompre la réponse';
-  // The model loading under a message sent: « EN ATTENTE » and « Annuler », in words (51).
-  $('cancel').classList.toggle('is-word', waiting);
   $('cancel').setAttribute('aria-label', cancelLabel);
   $('cancel').title = cancelLabel;
   // The model and its reflection, chosen in the bar of the chat (model-choice.mjs): never while it answers.
@@ -3342,12 +3343,6 @@ async function toggleEngine(stopOnly = false) {
   }
 }
 
-function resizePrompt() {
-  $('prompt').style.height = 'auto';
-  $('prompt').style.height = `${Math.min($('prompt').scrollHeight, 180)}px`;
-  updateControls();
-}
-
 function renderAttachments() {
   $('attachments').replaceChildren();
   state.images.forEach((image, index) => {
@@ -3404,12 +3399,12 @@ function writeReference(label) {
     written = withReference(box.value, label, box.selectionStart ?? box.value.length, box.selectionEnd ?? undefined);
   box.value = written.text;
   box.setSelectionRange?.(written.caret, written.caret);
-  resizePrompt();
+  updateControls();
 }
 /** « #ref3 » taken out of the message with its attachment. */
 function unwriteReference(label) {
   $('prompt').value = withoutReference($('prompt').value, label);
-  resizePrompt();
+  updateControls();
 }
 
 /**
@@ -3683,7 +3678,6 @@ async function takeBack(resend) {
   // left the welcome of a new conversation.
   unsentNote();
   renderAttachments();
-  resizePrompt();
   updateControls();
   contextMeter.schedule();
   await persistConversation();
@@ -4003,7 +3997,7 @@ function missingFile(view, request, history, conversationId = state.conversation
       state.images = [...draft.images];
       state.videos = [...draft.videos];
       renderAttachments();
-      resizePrompt();
+      updateControls();
       state.resent = true;
       $('chat-form').requestSubmit();
       state.resent = false;
@@ -4136,7 +4130,7 @@ async function runOutputAction(record, index, action) {
       action === 'extend' ? `Prolonge ${reference} : ` : `Anime ${reference} : `,
       prompt = $('prompt');
     prompt.value = line + (prompt.value.trim() ? '\n\n' + prompt.value : '');
-    resizePrompt();
+    updateControls();
     prompt.focus();
     prompt.setSelectionRange(line.length, line.length);
     return;
@@ -4708,7 +4702,7 @@ function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [] }, i
     state.images = [...images, ...state.images];
     state.videos = [...videos, ...state.videos];
     renderAttachments();
-    resizePrompt();
+    updateControls();
     return;
   }
   const aside = asideOf(talkId),
@@ -5001,6 +4995,8 @@ async function sendMessage(event) {
   const content = userContent(withVideos(text, videos), images);
   // (The line of a message that waited in the box goes: this one leaves, 0.6.103. Not for an answer: it stays.)
   if (answer === null) dropUnsentNote();
+  // Le premier message : la saisie de l'accueil descend, ses mots s'envolent dans leur bulle (chat/passage.mjs).
+  const passer = partir({ saisie: $('chat-form'), texte: $('prompt'), fil: $('messages'), recentes: $('resume') });
   const history = [...state.messages, { role: 'user', content }],
     userView = userMessage(text, images, videos);
   state.conversationInstructions ??= state.messages.length ? '' : state.globalInstructions || '';
@@ -5044,10 +5040,10 @@ async function sendMessage(event) {
   state.stickToBottom = true;
   const signal = controller.signal;
   contextMeter.pause();
-  resizePrompt();
+  updateControls();
   notice('');
   scrollToBottom();
-  state.onChatSent?.();
+  passer();
   const started = performance.now(),
     loading = modelLoading(view);
   try {
@@ -5139,7 +5135,7 @@ async function sendMessage(event) {
     syncGenerating();
     worksOver();
     turnActions();
-    resizePrompt();
+    updateControls();
     // (0.6.842) A remote model refused for its account during this turn (its plan ended, its session expired): its
     // models are read again (the server keeps them ten minutes when all is well), and the pill greys with the reason.
     if (state.status?.remote) void state.modelChoice?.refresh();
@@ -5189,7 +5185,7 @@ async function mettreEnAttente() {
     return notice(error.message);
   }
   if ($('prompt').value.trim() === text) $('prompt').value = '';
-  resizePrompt();
+  updateControls();
   if (lu?.enAttente) state.arrivees.ajouter(lu.enAttente);
   // La réponse a fini entre-temps : ce message en commence une, suivie comme celles que des messages en attente
   // relancent.
@@ -5329,8 +5325,11 @@ const toursUI = {
   creation: args => creationOfTurn(args),
   // (20/12) La zone de demande d'accord de l'agent, au-dessus de la saisie (accords.mjs) : montrée pour la demande du
   // tour `tourId`, retirée quand il n'en a plus (`demande` vide).
-  accord: ({ tourId, talkId, demande }) =>
-    demande ? state.agentAsk?.montrer({ tourId, talkId, demande }) : state.agentAsk?.retirer(tourId),
+  accord({ tourId, talkId, demande }) {
+    if (demande) state.agentAsk?.montrer({ tourId, talkId, demande });
+    else state.agentAsk?.retirer(tourId);
+    state.corner?.say();
+  },
   // (20/12) Le plan de travail du modèle, en haut à droite de la zone de lecture (plan.mjs) : celui de la réponse
   // `tourId` pendant qu'elle se fait, retiré à sa fin (`taches` vide).
   plan: ({ tourId, talkId, taches }) =>
@@ -6408,7 +6407,7 @@ function showInStudio(record) {
 }
 // (0.6.452) The dictation (public/dictation.mjs): its microphone at the left of « Envoyer », and in the Studio and
 // the Bobine, which it is handed to. While it listens or writes, nothing is sent (updateControls).
-state.dictation = setupDictation({ api, icon, notice });
+state.dictation = setupDictation({ api, icon, icone, vif, avancer, notice });
 // (0.6.455) Its box holds the draft of the conversation shown: another one opened during « Transcription… », the words
 // are said rather than written in its draft.
 state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '', away: dictatedAway });
@@ -7228,7 +7227,7 @@ $('notice-close').onclick = () => notice('');
 // Chat: a click on Chat, Studio or Archives takes it away. Before the place's own handler, whose refusal stays said.
 for (const place of ['chat-open', 'studio-open', 'library-open'])
   $(place).addEventListener('click', () => notice(''), { capture: true });
-$('prompt').oninput = resizePrompt;
+$('prompt').oninput = () => updateControls();
 $('prompt').onkeydown = event => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
@@ -7286,7 +7285,7 @@ state.modelChoice = setupModelChoice({
   $,
   api,
   node,
-  icon,
+  icon: icone,
   getStatus: () => state.status,
   getThinking: () => state.thinking,
   getLocalName: () => localModelName(),
@@ -7367,7 +7366,6 @@ state.vueSousAgent = vueSousAgent({
     envoi: $('send'),
     vider: text => {
       if ($('prompt').value.trim() === text) $('prompt').value = '';
-      resizePrompt();
       updateControls();
     },
   },
@@ -7439,8 +7437,6 @@ function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire, v
 state.workspace = setupWorkspace({
   $,
   api,
-  node,
-  icon,
   getProject: () => state.projectId || 'inbox',
   getStatus: () => state.status,
   notice,
@@ -7638,89 +7634,60 @@ const VIEW_OUT = 120,
  * (16/11): the view that leaves fades (opacity 1 → 0, 120 ms), then the one that comes appears
  * (opacity 0 → 1 and 6 px upwards, 200 ms): never two views together, no zoom, nothing opaque on
  * them; the light, the grain and the top bar do not move, the line under the tab glides to the new
- * one. With reduced motion, or a page out of sight, the view changes at once. In the Studio, the bar
- * still opens into the chat (`open`) and the chat folds back into it (`close`), by the browser's
- * view transitions (`data-switch`). Resolves once the page shows the change.
+ * one. With reduced motion, or a page out of sight, the view changes at once. Resolves once the page shows
+ * the change.
  */
 function switchView(kind, apply) {
   // (0.6.148) Leaving the Bobine (the Studio since 0.6.600): nothing goes on playing there, what is not kept yet is.
-  if (!['studio', 'open', 'close'].includes(kind) && state.view === 'studio') void state.studio?.bobine?.().leave();
-  const folding = kind === 'open' || kind === 'close';
-  if (!folding) {
-    // Asked while another moves: that one is shown at once.
-    state.viewSwitch?.();
-    const root = document.documentElement,
-      moves =
-        state.view !== kind &&
-        document.visibilityState === 'visible' &&
-        !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    tabLine(kind);
-    if (!moves) {
-      apply();
-      tabLine();
-      return Promise.resolve();
-    }
-    let stage = 'out',
-      timer = 0,
-      shown,
-      ended;
-    const visible = new Promise(resolve => (shown = resolve)),
-      moving = new Promise(resolve => (ended = resolve));
-    const finish = () => {
-      if (stage === 'done') return;
-      clearTimeout(timer);
-      if (stage === 'out') {
-        apply();
-        tabLine();
-        shown();
-      }
-      stage = 'done';
-      delete root.dataset.viewMove;
-      if (state.viewSwitch === finish) state.viewSwitch = null;
-      ended();
-    };
-    root.dataset.viewMove = 'out';
-    timer = setTimeout(() => {
-      stage = 'in';
-      apply();
-      tabLine();
-      root.dataset.viewMove = 'in';
-      shown();
-      timer = setTimeout(finish, VIEW_IN);
-    }, VIEW_OUT);
-    state.viewSwitch = finish;
-    // What can wait (the gallery, the Studio drawn again) waits for the end of the move.
-    state.moving = moving;
-    void moving.then(() => {
-      if (state.moving === moving) state.moving = null;
-    });
-    return visible;
-  }
-  const animate =
-      typeof document.startViewTransition === 'function' &&
-      // (0.6.906) Over the Archives as over the Studio: the small window opens over both, and only the Studio moved.
-      ['studio', 'library'].includes(state.view) &&
+  if (kind !== 'studio' && state.view === 'studio') void state.studio?.bobine?.().leave();
+  // Asked while another moves: that one is shown at once.
+  state.viewSwitch?.();
+  const root = document.documentElement,
+    moves =
+      state.view !== kind &&
       document.visibilityState === 'visible' &&
       !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (!animate) {
+  tabLine(kind);
+  if (!moves) {
     apply();
+    tabLine();
     return Promise.resolve();
   }
-  const root = document.documentElement;
-  root.dataset.switch = kind;
-  const transition = document.startViewTransition(apply),
-    end = () => {
-      if (root.dataset.switch === kind) delete root.dataset.switch;
-    };
-  // What can wait (the gallery, the Studio drawn again) waits for the end of the move: drawn while
-  // the page moves, it made the movement stutter.
-  const moving = transition.finished.then(end, end);
+  let stage = 'out',
+    timer = 0,
+    shown,
+    ended;
+  const visible = new Promise(resolve => (shown = resolve)),
+    moving = new Promise(resolve => (ended = resolve));
+  const finish = () => {
+    if (stage === 'done') return;
+    clearTimeout(timer);
+    if (stage === 'out') {
+      apply();
+      tabLine();
+      shown();
+    }
+    stage = 'done';
+    delete root.dataset.viewMove;
+    if (state.viewSwitch === finish) state.viewSwitch = null;
+    ended();
+  };
+  root.dataset.viewMove = 'out';
+  timer = setTimeout(() => {
+    stage = 'in';
+    apply();
+    tabLine();
+    root.dataset.viewMove = 'in';
+    shown();
+    timer = setTimeout(finish, VIEW_IN);
+  }, VIEW_OUT);
+  state.viewSwitch = finish;
+  // What can wait (the gallery, the Studio drawn again) waits for the end of the move.
   state.moving = moving;
   void moving.then(() => {
     if (state.moving === moving) state.moving = null;
   });
-  transition.ready.catch(() => {});
-  return transition.updateCallbackDone;
+  return visible;
 }
 /** Once the page has stopped moving (see switchView), at once when it does not move. */
 function afterMove() {
@@ -7780,78 +7747,24 @@ function showChat() {
     });
   });
 }
-/**
- * In the Studio the chat is folded into the bar at the bottom. Opened, it comes over everything,
- * in the middle of the window, on its last lines. Resolves once the page shows it.
- */
+/** Le petit chat s'ouvre sur le Studio, les Archives ou une prise, sur ses dernières lignes. */
 function openChat() {
   // (0.6.911) In the Chat too, over a take open there (takeOpened).
-  const over = ['studio', 'library'].includes(state.view) || mediaDialog.open;
-  if (!over || document.body.dataset.chat === 'open') return Promise.resolve();
-  return switchView('open', () => {
-    unsendChat();
-    document.body.dataset.chat = 'open';
-    // (0.6.602) The small window: where it was, or under the pill the first time; its failure seen now.
-    state.corner?.opened(true);
-    const area = $('chat-area');
-    if (area.scrollTo) area.scrollTo({ top: area.scrollHeight, behavior: 'instant' });
-    $('prompt').focus({ preventScroll: true });
-  });
+  if (document.body.dataset.chat === 'open' || !(['studio', 'library'].includes(state.view) || mediaDialog.open)) return;
+  document.body.dataset.chat = 'open';
+  state.corner?.opened(true);
+  const area = $('chat-area');
+  if (area.scrollTo) area.scrollTo({ top: area.scrollHeight, behavior: 'instant' });
+  $('prompt').focus({ preventScroll: true });
 }
-/**
- * The chat folds back into « Agent »: Moodix AI sets the Studio, or Échap, or a click beside it
- * (`refocus`: the keyboard goes back to the button).
- */
+/** Il se referme (`refocus` : le clavier revient à la boule). */
 function closeChat({ refocus = false } = {}) {
   if (document.body.dataset.chat !== 'open') return Promise.resolve();
-  return switchView('close', () => {
-    delete document.body.dataset.chat;
-    unsendChat();
-    state.corner?.opened(false);
-    if (refocus) $('agent-open')?.focus({ preventScroll: true });
-  });
+  delete document.body.dataset.chat;
+  state.corner?.opened(false);
+  if (refocus) petit.boule.focus({ preventScroll: true });
+  return Promise.resolve();
 }
-/**
- * A message sent from the chat opened over the Studio: the conversation comes to the middle of the
- * window, and stays there as the answer grows, its message box going down (moodix.css,
- * data-chat-sent). It moves by `translate` only, which the graphics card draws by itself.
- */
-let chatCentring = null;
-function centreChat() {
-  const panel = $('chat-panel'),
-    room = panel.offsetParent?.clientHeight || window.innerHeight;
-  panel.style.setProperty('--chat-lift', Math.max(0, (room - 64 - panel.offsetHeight) / 2) + 'px');
-}
-function chatSent() {
-  if (state.view !== 'studio' || document.body.dataset.chat !== 'open' || document.body.dataset.chatSent) return;
-  const panel = $('chat-panel'),
-    room = panel.offsetParent?.clientHeight || window.innerHeight;
-  // From where it stands (the middle of its message box on the middle of the window, 32 px from
-  // the foot of the room once sent), without a jump; then down to the middle as a whole.
-  panel.style.transition = 'none';
-  panel.style.setProperty('--chat-lift', Math.max(0, room / 2 - 95 - 32) + 'px');
-  document.body.dataset.chatSent = 'true';
-  void panel.offsetHeight;
-  panel.style.removeProperty('transition');
-  centreChat();
-  watchChatCentring();
-}
-/** Centred again as the answer grows or the window changes size. */
-function watchChatCentring() {
-  if (chatCentring || typeof ResizeObserver !== 'function') return;
-  chatCentring = new ResizeObserver(() => {
-    if (document.body.dataset.chatSent) centreChat();
-  });
-  chatCentring.observe($('chat-panel'));
-  window.addEventListener('resize', () => {
-    if (document.body.dataset.chatSent) centreChat();
-  });
-}
-function unsendChat() {
-  delete document.body.dataset.chatSent;
-  $('chat-panel').style.removeProperty('--chat-lift');
-}
-state.onChatSent = chatSent;
 // (0.6.900) A window open over the page (the Paramètres, a question; not the window of a take), said on the body: the
 // small window of the chat dims behind it (moodix.css). The sheets read it by `body:has(dialog:modal…)`, and whatever
 // changed in the page then had the style of all of it computed again (16 000 elements, 95 ms, with 400 takes).
@@ -7863,8 +7776,6 @@ if (typeof MutationObserver === 'function') {
     });
   for (const dialog of dialogs) watcher.observe(dialog, { attributes: true, attributeFilter: ['open'] });
 }
-
-$('chat-scrim').onclick = () => void closeChat({ refocus: true });
 /**
  * (0.6.942) A place of the bar pressed: opened at once, or at the end of what holds the page for an instant (the
  * conversation kept as the Archives open, a message leaving, a project being saved), the last one pressed. The light
@@ -7979,7 +7890,7 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
     }
     renderAttachments();
     notice('');
-    resizePrompt();
+    updateControls();
     // (0.6.595) The examples of the welcome again, from the first (unless a draft given back stops them at once).
     state.promptExamples?.reset();
     state.studio?.conversationChanged?.();
@@ -8078,130 +7989,28 @@ window.addEventListener('beforeunload', event => {
   }
 });
 
-// ------------------------------------------------------------------ (0.6.602) l'atelier, étape 2: the conversation
-// Its pill at the top right of the Studio and of the Archives (its place kept, unseen, in the Chat), the dictation
-// beside it; the small window it opens is the chat of the conversation over the page (#chat-panel), moved by its head,
-// sized by its edges.
-const pill = setupPill({
-  node,
-  icon,
-  onOpen: () => void (document.body.dataset.chat === 'open' ? closeChat() : openChat()),
+// ------------------------------------------------------------------ Moodix AI ailleurs que dans le Chat
+// La boule, et le petit chat qu'elle ouvre : la conversation de la page, posée sur le Studio, les Archives ou une prise.
+const petit = petitChat({
+  hote: $('top'),
+  panneau: $('chat-panel'),
+  barre: $('window-bar'),
+  ouvert: () => document.body.dataset.chat === 'open',
+  basculer: () => (document.body.dataset.chat === 'open' ? void closeChat() : openChat()),
+  // Vers le Chat ; une prise ouverte se ferme.
+  agrandir() {
+    if (mediaDialog.open) mediaDialog.close();
+    if (state.view !== 'chat') goTo('chat', showChat);
+  },
+  fermer: () => void closeChat({ refocus: true }),
 });
-/**
- * (21/12, les onglets en haut, étape 4) Moodix AI, la boule (boule.mjs) : la pastille seule, ronde, l'Éclipse au milieu.
- * Rien ne tourne quand il réfléchit ; un petit carré sur son bord quand il attend votre réponse (ambre : une prise
- * ratée, moodix.css). La dictée de la capsule est dans sa fenêtre : le micro de la saisie (décision 4).
- */
-const corner = node('div', 'conv-corner');
-corner.append(pill.element);
 let done = null,
   seenFailure = '';
-/**
- * (0.6.602) The pill and the dictation in the bar (#top-agent): the Studio, the Archives. (0.6.937) Always there, at one
- * place: in the Chat unseen (moodix.css), its place kept, so that the wheel of the Paramètres never moves.
- */
-$('top-agent').replaceChildren(corner);
-// La boule se prend et se pose où l'on veut (un glisser au-delà de 4 px ; en deçà, un clic), au clavier aussi (les
-// flèches, 10 px) ; elle reste là où on l'a laissée, au redémarrage aussi, et toujours dans la page.
-const ball = $('top'),
-  ballPage = () => ({
-    largeur: globalThis.innerWidth ?? 1280,
-    hauteur: globalThis.innerHeight ?? 720,
-    haut: $('window-bar').getBoundingClientRect?.().bottom ?? 40,
-  }),
-  ballKept = () => {
-    try {
-      return JSON.parse(localStorage.getItem(CLE_BOULE) ?? 'null');
-    } catch {
-      return null;
-    }
-  };
-let ballAt = null,
-  ballDragged = false;
-// (Posée par ses distances aux bords droit et bas, bornées par la feuille : elle reste dans la page quand la fenêtre
-// change de taille, avant même que la page le sache.)
-function putBall(place, keep = false) {
-  ballAt = contenir(place, ballPage());
-  const garde = gardeDe(ballAt, ballPage());
-  // (On the root: the miniature of the queue of the Studio sits at its left, moodix.css.)
-  document.documentElement?.style?.setProperty?.('--ball-right', garde.droite + 'px');
-  document.documentElement?.style?.setProperty?.('--ball-bottom', garde.bas + 'px');
-  // Sa fenêtre ouverte la suit.
-  if (document.body?.dataset?.chat === 'open') placeWindow();
-  if (!keep) return;
-  try {
-    localStorage.setItem(CLE_BOULE, JSON.stringify(garde));
-  } catch {
-    // (Gardée pour cette page seulement.)
-  }
-}
-/** Où elle est maintenant, lu de la page. */
-const ballHere = () => {
-  const at = ball.getBoundingClientRect?.();
-  return at ? { x: at.left, y: at.top } : ballAt;
-};
-/**
- * (21/12, étape 4) Sa fenêtre : 384 × 470, au-dessus d'elle, alignée sur son bord droit, à 10 px ; sinon dessous ; sinon
- * sur son bord gauche ; dans la page (boule.mjs). Elle ne se déplace ni ne se retaille : elle suit la boule.
- */
-function placeWindow() {
-  const panel = $('chat-panel'),
-    at = placeDeLaFenetre(ballHere(), ballPage());
-  panel.style.setProperty('--conv-x', at.x + 'px');
-  panel.style.setProperty('--conv-y', at.y + 'px');
-  panel.style.setProperty('--conv-w', at.largeur + 'px');
-  panel.style.setProperty('--conv-h', at.hauteur + 'px');
-}
-/** En haut de la fenêtre : « Projet / Conversation » de l'onglet ouvert, comme dans le panneau des projets. */
-function sayHead() {
-  // (Coupé, son nom entier dans sa bulle : help-tips.mjs prend le titre.)
-  $('conv-head-title').title = `${$('thread-project-name').textContent} / ${$('conversation-title').textContent}`;
-  $('conv-head-title').replaceChildren(
-    node('span', 'conv-head-project', $('thread-project-name').textContent),
-    node('span', 'conv-head-slash', '/'),
-    node('span', 'conv-head-talk', $('conversation-title').textContent),
-  );
-}
+/** Sa tête : « Projet / Conversation » de l'onglet ouvert. */
+const sayHead = () => petit.titre($('thread-project-name').textContent, $('conversation-title').textContent);
 if (typeof MutationObserver === 'function')
   for (const id of ['conversation-title', 'thread-project-name'])
     new MutationObserver(sayHead).observe($(id), { childList: true, characterData: true, subtree: true });
-globalThis.addEventListener?.('resize', () => document.body.dataset.chat === 'open' && placeWindow());
-putBall(placeDeLaBoule(ballPage(), ballKept()));
-pill.element.addEventListener('pointerdown', event => {
-  if (event.button !== 0) return;
-  const from = { x: event.clientX, y: event.clientY, at: ballHere() };
-  let moving = false;
-  ballDragged = false;
-  const move = next => {
-    const place = glisser(from.at, next.clientX - from.x, next.clientY - from.y, ballPage(), moving);
-    if (!place) return;
-    moving = ballDragged = true;
-    putBall(place);
-  };
-  const up = () => {
-    removeEventListener('pointermove', move);
-    removeEventListener('pointerup', up);
-    if (moving) putBall(ballAt, true);
-  };
-  addEventListener('pointermove', move);
-  addEventListener('pointerup', up);
-});
-// (Un glisser n'ouvre pas la fenêtre.)
-pill.element.addEventListener(
-  'click',
-  event => {
-    if (!ballDragged) return;
-    ballDragged = false;
-    event.stopImmediatePropagation();
-  },
-  true,
-);
-pill.element.addEventListener('keydown', event => {
-  const place = auClavier(ballHere(), event.key, ballPage());
-  if (!place) return;
-  event.preventDefault();
-  putBall(place, true);
-});
 /** (0.6.602) What the pill says now (conversation-corner.mjs, pillView): composed here, no model asked. */
 function sayPill() {
   sayCompris();
@@ -8210,9 +8019,10 @@ function sayPill() {
   // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
   // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
+  if (asksYou() !== invited) sayInput();
   // (0.6.911) In the Chat, only over a take open there (takeOpened).
   if (state.view === 'chat' && !$('original-dialog').open) return;
-  pill.show(
+  petit.dire(
     pillView({
       title: $('conversation-title')?.textContent || '',
       // (21/12) Celle de cette conversation (busyHere), pas la réponse d'une autre.
@@ -8224,7 +8034,7 @@ function sayPill() {
     }),
   );
   // While it works, or for its second of colours: said again a few times a second, until it rests.
-  if (['working', 'done'].includes(pill.element.dataset.state) && !pillTimer)
+  if (['working', 'done'].includes(petit.boule.dataset.state) && !pillTimer)
     pillTimer = setTimeout(() => {
       pillTimer = null;
       sayPill();
@@ -8309,9 +8119,9 @@ function lookPicture(frame) {
   const key =[looked.thumb, looked.media, looked.take, lookedShown].join('|');
   if (frame.dataset.look === key) return frame;
   frame.dataset.look = key;
-  frame.className = 'conv-look' + (looked.thumb ? '' : ' conv-dictate-sound') + (lookedShown ? '' : ' is-before');
+  frame.className = 'conv-look' + (lookedShown ? '' : ' is-before');
   if (looked.thumb) {
-    const picture = node('img', 'conv-dictate-picture');
+    const picture = node('img');
     // (0.6.841) A picture that cannot be read (its take deleted elsewhere, its file gone): none, never a broken one.
     const of = looked;
     picture.onerror = () => {
@@ -8322,17 +8132,14 @@ function lookPicture(frame) {
     picture.src = looked.thumb;
     picture.alt = '';
     frame.replaceChildren(picture);
-  } else frame.replaceChildren(icon('wave'));
+  } else frame.replaceChildren(icone('son', 'petite'));
   frame.title = lookedBubble(looked, lookedShown);
   return frame;
 }
 const inputLook = node('span', 'conv-look');
-/** (0.6.602) In the small window, « Joindre » is its « + » (the Chat keeps its picture). */
-function sayAttach(windowed) {
-  $('attach').querySelector('use')?.setAttribute('href', windowed ? '#i-plus' : '#i-image');
-  // (0.6.712, planche ConvEtapes) Its name there: « Joindre un média ».
-  $('attach').setAttribute('aria-label', windowed ? 'Joindre un média' : 'Joindre une image ou une vidéo');
-}
+/** (22/12, maquette) Moodix attend une réponse de l'utilisateur : la saisie dit qu'elle en est une autre. */
+const asksYou = () => Boolean(state.agentAsk?.enCours() || askingTakes || state.studio?.proposing?.());
+let invited = false;
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
 let chatPlaceholder = null,
   // (0.6.711) The words the small window put there last.
@@ -8344,7 +8151,9 @@ function sayInput() {
   if (state.dictation?.busy?.('chat')) return;
   // (0.6.811) The words of what is on the screen now; under its veil, the words of the page.
   windowWords = windowed ? lookedWords(lookedShown ? looked : null, state.view) : null;
-  prompt.placeholder = windowWords ?? chatPlaceholder;
+  invited = asksYou();
+  // (La conversation d'un sous-agent à l'écran : la saisie dit que c'est à lui qu'on écrit.)
+  if (!state.vueSousAgent?.ouverte()) prompt.placeholder = invited ? 'Ou dites-lui autre chose…' : (windowWords ?? chatPlaceholder);
   // The picture of what is looked at, stuck to the microphone of the input (moodix.css). (0.6.811) In the page Chat
   // too (it had none there), under its veil; a node of its own, for its bubble.
   const mic = $('dictate'),
@@ -8353,9 +8162,6 @@ function sayInput() {
   if (!picture) inputLook.remove();
   else if (picture.parentNode !== mic) mic.append(picture);
 }
-// (21/12, étape 4) The head of the window of the ball: « Projet / Conversation », « Réduire » (the Chat is the button
-// Chat · Studio of the bar).
-$('conv-fold').onclick = () => void closeChat({ refocus: true });
 /**
  * (0.6.841, Léo le 05/12) The small window follows everywhere: from the Studio to the Archives, and over the window
  * of a take. Open, it is held by the body, beside the page (the same node, moved: its place, its size, its lines and
@@ -8369,20 +8175,19 @@ function hostChat() {
   const panel = $('chat-panel'),
     host = document.body.dataset.chat === 'open' ? document.body : chatHome;
   if (panel.parentNode === host) return;
-  const before = host === chatHome ? $('chat-scrim') : null,
-    area = $('chat-area'),
+  const area = $('chat-area'),
     top = area.scrollTop,
     held = panel.contains(document.activeElement) ? document.activeElement : null;
   let moved = false;
   if (typeof host.moveBefore === 'function') {
     try {
-      host.moveBefore(panel, before);
+      host.moveBefore(panel, null);
       moved = true;
     } catch {
       // (Refused: moved as below.)
     }
   }
-  if (!moved) host.insertBefore(panel, before);
+  if (!moved) host.append(panel);
   if (area.scrollTop !== top) area.scrollTop = top;
   if (held && document.activeElement !== held) held.focus?.({ preventScroll: true });
 }
@@ -8411,29 +8216,13 @@ if (typeof MutationObserver === 'function') {
   // (The Chat made the page, the small window folded by any way: back in the page.)
   new MutationObserver(hostChat).observe(document.body, { attributes: true, attributeFilter: ['data-chat'] });
 }
-// (0.6.920, son retour du 14/12) A take open: a press on the bar of Moodix closes it, as a press beside its window does
-// (settings-controls.mjs, dismissSettingsOnOutsideClick: pressed and released there, never the second click of a double
-// one), but on Moodix AI, which stays in reach over it, and on a notice.
-{
-  const kept = target => target?.closest?.('#top-agent, #notice');
-  let pressed = false;
-  $('top').addEventListener('pointerdown', event => {
-    pressed = mediaDialog.open && !kept(event.target);
-  });
-  $('top').addEventListener('click', event => {
-    if (pressed && mediaDialog.open && event.detail < 2 && !kept(event.target)) mediaDialog.close();
-    pressed = false;
-  });
-}
 /** (0.6.602) The small window opened (or folded): its head, its « + », its words, its failure seen. */
 function windowOpened(open) {
-  $('conv-head').hidden = !open;
-  sayAttach(open);
   hostChat();
+  petit.ouvrir(open);
   // (Its box changes of place and of padding: its height measured again, not the one it had in the page.)
-  resizePrompt();
+  updateControls();
   if (open) {
-    placeWindow();
     sayHead();
     seenFailure = state.studio?.activity?.()?.failure?.text ?? seenFailure;
   }
@@ -8898,7 +8687,7 @@ setupReferencePicker({
       written = withReference(box.value, item.label, typed.start, box.selectionStart ?? box.value.length);
     box.value = written.text;
     box.setSelectionRange?.(written.caret, written.caret);
-    resizePrompt();
+    updateControls();
   },
 });
 setupReferencePeek({

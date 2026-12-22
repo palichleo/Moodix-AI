@@ -19,6 +19,10 @@
   width: 100%;
   height: 3px;
 }
+.vif.voix {
+  width: 100%;
+  height: 30px;
+}
 .vif.boule {
   position: absolute;
   inset: 0;

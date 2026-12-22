@@ -103,7 +103,7 @@ try {
       [
         '--headless=new', ...(sansWebgl ? ['--disable-gpu', '--disable-3d-apis'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--mute-audio', '--hide-scrollbars',
         '--remote-debugging-port=0', `--user-data-dir=${profil}`, '--no-first-run', '--no-default-browser-check',
-        '--allow-file-access-from-files', 'about:blank',
+        '--allow-file-access-from-files', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', 'about:blank',
       ],
       { stdio: 'ignore', windowsHide: true },
     ),

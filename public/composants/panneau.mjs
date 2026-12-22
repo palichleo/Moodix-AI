@@ -53,8 +53,11 @@ export function ouvrir(element, ancre, { aligne = 'start', ecart = 6, prefere = 
   ancre.setAttribute('aria-expanded', 'true');
   // Le navigateur rend le clavier à qui l'avait : au bouton, même ouvert sans la souris.
   ancre.focus?.({ preventScroll: true });
-  openPopup(element, ancre, { align: aligne, gap: ecart, prefer: prefere });
+  element.pose = { align: aligne, gap: ecart, prefer: prefere };
+  openPopup(element, ancre, element.pose);
 }
+/** Ce qu'il contient a changé de taille : de nouveau contre son bouton. */
+export const replacer = (element, ancre) => ouvertIci(element) && openPopup(element, ancre, element.pose);
 export function fermer(element) {
   if (!ouvertIci(element)) return;
   parLaPage.add(element);

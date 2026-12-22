@@ -25,6 +25,7 @@
 @import url('../composants/menu.css') layer(composants);
 @import url('../composants/bulle.css') layer(composants);
 @import url('../composants/signe.css') layer(composants);
+@import url('../composants/dictee.css') layer(composants);
 
 @import url('../vivant/vif.css') layer(composants);
 @import url('../vivant/fond.css') layer(lieux);
@@ -33,3 +34,8 @@
 @import url('../prises/infos.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
+@import url('../chat/chat.css') layer(lieux);
+@import url('../chat/petit.css') layer(lieux);
+@import url('../chat/saisie.css') layer(lieux);
+@import url('../chat/accueil.css') layer(lieux);
+@import url('../chat/menus.css') layer(lieux);

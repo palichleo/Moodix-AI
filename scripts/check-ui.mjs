@@ -745,6 +745,8 @@ const ALIGNED = `(() => {
     if (element.children.length || !element.textContent.trim() || !seen(element)) continue;
     if (element.matches('textarea, input, select, option, .sr-only') || element.closest('svg, .sr-only')) continue;
     if (getComputedStyle(element).overflowX === 'visible' || element.scrollWidth <= element.clientWidth + 1) continue;
+    // (Its bubble comes under the pointer: public/help-tips.mjs, wholeWhenCut.)
+    if (!element.closest('[data-tip], [data-help], [title]')) element.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
     if (!element.closest('[data-tip], [data-help], [title]'))
       found.push('texte coupé sans bulle : « ' + element.textContent.trim().slice(0, 40) + ' » (' +
         String(element.className || element.localName).slice(0, 40) + ')');
@@ -1791,7 +1793,7 @@ try {
         under: document.querySelector('#studio-view .studio-under')?.textContent.slice(0, 160) ?? '',
         progress: document.getElementById('studio-progress')?.textContent ?? '',
         goLabel: [...document.querySelectorAll('#studio-view .studio-go-glass button')].map(item => item.className + '=' + item.textContent.trim()).join(' / '),
-        strips: [...document.querySelectorAll('.dictation-strip')].map(strip => strip.className + ':' + strip.querySelectorAll('.dictation-bars > i').length + ':' + (strip.nextElementSibling?.className ?? '') + ':' + strip.getClientRects().length).join(' / '),
+        strips: [...document.querySelectorAll('.dictee')].map(strip => strip.className + ':' + (strip.nextElementSibling?.className ?? '') + ':' + strip.getClientRects().length).join(' / '),
       })`)));
   }
   // (0.6.923, maquette « les boutons d'une prise ») The kind of a tile (a clip, an object in 3D, a character, a place):
@@ -5827,7 +5829,7 @@ try {
         const where = JSON.parse(await js(`JSON.stringify((() => {
           const element = document.activeElement;
           // (The browser itself, past the last control, is not out of the window: the page has no focus then.)
-          return { inside: !element || element === document.body || Boolean(element.closest('#original-dialog, #top-agent')),
+          return { inside: !element || element === document.body || Boolean(element.closest('#original-dialog, #top')),
             name: element?.id || (element?.className?.baseVal ?? element?.className ?? '').split(' ')[0] };
         })())`));
         if (!where.inside) outside = true;
@@ -7214,6 +7216,8 @@ try {
       write: [[255, 255, 255], 0.04],
       key: [[255, 255, 255], 0.07],
       bare: [[0, 0, 0], 0],
+      // (22/12, maquette) LE noir : la barre du haut, la saisie, les récentes ; un filet autour, sans flou.
+      noir: [[9, 9, 8], 0.76],
     };
     for (const [label, selector, kinds] of ${JSON.stringify(surfaces)}) {
       const element = document.querySelector(selector);
@@ -7235,6 +7239,8 @@ try {
         if (kind === 'edgeless' && style.borderTopWidth !== '0px' && !near(style.borderTopColor, [0, 0, 0], 0))
           said('trait ' + style.borderTopWidth + ' ' + style.borderTopColor);
         if (kind === 'grey' && !near(style.color, grey, 1)) said('gris ' + style.color);
+        if (kind === 'second' && !near(style.color, [194, 190, 182], 1)) said('second gris ' + style.color);
+        if (kind === 'fil' && !/^rgba\\(238, 232, 222, 0\\.(08[56]|24)\\) 0px 0px 0px 1px inset$/.test(style.boxShadow)) said('filet autour ' + style.boxShadow);
       }
     }
     return found;
@@ -7255,7 +7261,7 @@ try {
     return wrong.length === 0;
   };
   async function chatGlass() {
-    const box = ['La saisie', '#chat-form.composer', ['write', 'flat', 'edgeless']];
+    const box = ['La saisie', '#chat-form.composer', ['noir', 'flat', 'edgeless', 'fil']];
     await run(
       'Chat : la conversation en Salle, Lavande et Velours, posée sur la salle (0.6.875)',
       () => js(`document.body.dataset.view === 'chat' && document.querySelector('#messages .message.user') !== null`),
@@ -7264,7 +7270,7 @@ try {
           box,
           ['La bulle', '#messages .message.user .message-body', ['key', 'flat', 'edgeless']],
           ['Une carte de prise', '#messages .generation-card.is-receipt', ['bare', 'flat', 'line']],
-          ['Le chevron du modèle', '#chat-form #model-choice .model-choice-chevron', ['grey']],
+          ['Le niveau de réflexion', '#chat-form #effort-choice-text', ['second']],
         ]),
     );
     // (0.6.875) Envoyer: lit, the full ivory of « Créer » and a dark arrow; dimmed, as before. (Whether this copy lets a
@@ -7285,7 +7291,7 @@ try {
           const dimmed = look().backgroundColor;
           send.disabled = was;
           send.style.transition = eased;
-          return lit === 'rgb(238, 232, 222) rgb(17, 17, 15)' && dimmed === 'rgba(238, 232, 222, 0.05)';
+          return lit === 'rgb(238, 232, 222) rgb(11, 11, 10)' && dimmed === 'rgba(238, 232, 222, 0.075)';
         })()`),
     );
     // (21/12) What Moodix is doing takes what the folder and the model leave it: they keep their width, the sentence is
@@ -7335,8 +7341,8 @@ try {
           : [];
         return inRooms([
           box,
-          ['Une conversation récente', '#resume-list .resume-item', ['field', 'flat', 'edgeless']],
-          ['L’heure d’une récente', '#resume-list .resume-date', ['grey']],
+          ['Une conversation récente', '#resume-list .resume-item', ['noir', 'flat', 'edgeless', 'fil']],
+          ['L’heure d’une récente', '#resume-list .resume-date', ['second']],
           ...icon,
         ]);
       }, { soon: true },
@@ -7364,8 +7370,8 @@ try {
         tabs = box(document.getElementById('bar-tabs')),
         faces = [...document.querySelectorAll('.barre-ou')].filter(face => face.getClientRects().length),
         controls = document.querySelector('.barre-fenetre'),
-        corner = document.querySelector('#top-agent .conv-corner'), k = corner && box(corner),
-        pill = document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open');
+        corner = document.getElementById('top'), k = corner && box(corner),
+        pill = document.querySelector('#top > .boule#agent-open');
       let wrong = '';
       if (bar.top !== 0 || bar.height !== 40 || Math.abs(bar.width - innerWidth) > 0.5) wrong = 'la barre n’est pas en haut, sur 40 px';
       else if (icons.map(icon => icon.id).join() !== 'settings-open,thread-pill,library-open')
@@ -7382,8 +7388,8 @@ try {
         wrong = 'Chat · Studio n’est pas à 12 px des onglets';
       else if (controls?.getClientRects().length ? box(controls).left - box(faces[0]).right !== 10 : innerWidth - box(faces[0]).right !== 10)
         wrong = 'Chat · Studio n’est pas à sa place à droite';
-      else if (!pill || !k || Math.round(k.width) !== 54 || Math.round(k.height) !== 54 || getComputedStyle(pill).borderTopLeftRadius !== '50%')
-        wrong = 'Moodix AI n’est pas la boule de 54 px';
+      else if (!pill || !k || Math.round(k.width) !== 58 || Math.round(k.height) !== 58 || getComputedStyle(pill).borderTopLeftRadius !== '50%')
+        wrong = 'Moodix AI n’est pas la boule de 58 px';
       else if (Math.abs(innerWidth - k.right - 20) > 0.5 || Math.abs(innerHeight - k.bottom - 20) > 0.5)
         wrong = 'Moodix AI n’est pas en bas à droite, à 20 px des bords';
       // (Their bubble takes their title: help-tips.mjs.)
@@ -7459,7 +7465,7 @@ try {
         await viewport(1280, 720);
         await tap('#chat-open');
         await arrived('chat');
-        if (await js(`getComputedStyle(document.getElementById('top-agent')).visibility !== 'hidden'`)) wrong.push('la capsule se voit dans le Chat');
+        if (await js(`getComputedStyle(document.getElementById('top')).visibility !== 'hidden'`)) wrong.push('la capsule se voit dans le Chat');
         if (await js(`document.getElementById('studio-open').textContent.trim() !== 'Studio' || !document.getElementById('studio-open').getClientRects().length || document.getElementById('chat-open').getClientRects().length > 0`))
           wrong.push('dans le Chat, le bouton ne dit pas « Studio »');
         const low = await js(`(() => { window.__barre.on = false; return window.__barre.low; })()`);
@@ -7996,75 +8002,72 @@ try {
       const box = panel.getBoundingClientRect();
       if (box.left < 0 || box.top < 0 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5) return 'hors de la fenêtre';
       if (box.width < 319 || box.height < 299) return 'trop petite';
-      // (21/12, étape 4) Its head: the Éclipse, « Projet / Conversation », « Réduire » alone; nothing to move it by.
-      const title = document.getElementById('conv-head-title'), fold = document.getElementById('conv-fold');
-      if (!head.querySelector('.conv-head-mark use[href="#i-eclipse"]') || !title?.querySelector('.conv-head-slash') ||
+      // (22/12, maquette) Sa tête, qui le tire : « Projet / Conversation », « Ouvrir en grand », « Refermer ».
+      const title = document.getElementById('conv-head-title'), named = id => document.getElementById(id)?.getAttribute('aria-label');
+      if (!title?.querySelector('.petit-projet + .petit-trait') ||
         title.textContent !== document.getElementById('thread-project-name').textContent + '/' + document.getElementById('conversation-title').textContent)
         return 'en-tête : ' + (title?.textContent ?? '');
-      if (fold?.getAttribute('aria-label') !== 'Réduire' || document.getElementById('conv-to-chat') || document.querySelector('#chat-panel .conv-edge'))
-        return 'en-tête : ses touches';
-      if (Math.round(head.getBoundingClientRect().height) !== 40) return 'en-tête de ' + head.getBoundingClientRect().height + ' px';
-      // (Décision 17) No choice of the model in its input.
-      if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') return 'un choix du modèle dans la fenêtre';
-      if (document.querySelector('#attach use')?.getAttribute('href') !== '#i-plus') return 'pas de « + »';
-      if (document.getElementById('attach').getAttribute('aria-label') !== 'Joindre un média') return 'le nom du « + »';
+      if (named('conv-large') !== 'Ouvrir en grand' || named('conv-fold') !== 'Refermer' || getComputedStyle(head).cursor !== 'grab') return 'en-tête : ses touches';
+      if (Math.round(head.getBoundingClientRect().height) !== 50) return 'en-tête de ' + head.getBoundingClientRect().height + ' px';
+      // La même saisie que le Chat, en plus petit : joindre, le modèle, la dictée, envoyer.
+      const hidden = ['attach', 'model-choice', 'dictate', 'send'].filter(id => !document.getElementById(id).getClientRects().length);
+      if (hidden.length) return 'pas dans sa saisie : ' + hidden.join(', ');
+      if (document.querySelector('#attach use')?.getAttribute('href') !== '#k-plus') return 'pas de « + »';
+      if (named('attach') !== 'Joindre une image ou une vidéo') return 'le nom du « + »';
       if (document.getElementById('chat-form').getBoundingClientRect().height > 110) return 'la saisie trop haute';
       if (document.documentElement.scrollHeight > innerHeight + 1) return 'la page défile';
       return '';
     })()`;
-    // (21/12, étape 4) A click on the ball opens its window: 384 × 470, over it, on its right edge, 10 px above; whole
-    // at the four sizes; « Écrivez à Moodix AI… » while nothing looked at is on the screen.
+    // (22/12, maquette) Un clic sur la boule ouvre le petit chat : 404 × 560, au-dessus d'elle, sur son bord droit, à
+    // 16 px ; entier aux quatre tailles ; « Écrivez à Moodix… » tant que rien de regardé n'est à l'écran.
     await run(
-      'Conversation : la boule ouvre sa fenêtre, 384 × 470 au-dessus d’elle, entière aux quatre tailles, « Écrivez à Moodix AI… »',
+      'Conversation : la boule ouvre le petit chat, 404 × 560 au-dessus d’elle, entier aux quatre tailles, « Écrivez à Moodix… »',
       async () => {
         await click('#studio-open');
         await wait(600);
         return click('#agent-open');
       },
       async () => {
-        const wrong = [];
+        const wrong = [],
+          standing = () => js(`(() => { const box = document.getElementById('chat-panel').getBoundingClientRect(),
+            ball = document.getElementById('agent-open').getBoundingClientRect();
+            return [box.width, box.height, ball.right - box.right, ball.top - box.bottom].map(Math.round).join(); })()`);
         await until(() => js(`document.body.dataset.chat === 'open'`), 2000);
-        const first = await js(`(() => { const box = document.getElementById('chat-panel').getBoundingClientRect(),
-          ball = document.getElementById('agent-open').getBoundingClientRect();
-          return [box.width, box.height, ball.right - box.right, ball.top - box.bottom].map(Math.round); })()`);
-        if (first.join() !== '384,470,0,10') wrong.push(`ouverte à ${first[0]} × ${first[1]}, à ${first[2]} px de son bord droit, ${first[3]} px au-dessus d’elle`);
+        // (Il s'ouvre depuis la boule, en 0,38 s.)
+        const first = await until(async () => ((await standing()) === '404,560,0,16' ? true : ''), 1500);
+        if (first !== true) wrong.push(`ouvert à (largeur, hauteur, bord droit, au-dessus) ${await standing()}`);
         for (const [width, height] of sizes) {
           await viewport(width, height);
-          await wait(250);
+          await wait(550);
           const said = await js(opened);
           if (said) wrong.push(`${width} × ${height} : ${said}`);
         }
         await viewport(1280, 720);
-        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Écrivez à Moodix AI…') wrong.push('le texte de la saisie');
+        if ((await js(`document.getElementById('prompt').placeholder`)) !== 'Écrivez à Moodix…') wrong.push('le texte de la saisie');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
       { within: 0 },
     );
-    // (21/12, étape 4, maquette .mxp) The window of the ball is of glass with its grain: rgba(22, 22, 20, .88) (without
-    // the blur of the maquette: « Aucun flou » in the sheet); its input rgba(8, 8, 7, .55) at 10 px of its edges; Envoyer ivory, 32 × 32. (Décision 17: no choice of the
-    // model in it: the Chat has it.)
+    // (22/12, maquette) Le petit chat est opaque ; sa saisie, plus sombre, à 10 px de ses bords ; Envoyer ivoire, 32 × 32.
     await run(
-      'Conversation : la fenêtre de la boule en verre, sa saisie, Envoyer ivoire',
+      'Conversation : le petit chat opaque, sa saisie, Envoyer ivoire',
       () => js(`document.body.dataset.chat === 'open'`),
       async () => {
         const said = await js(`(async () => {
           const look = selector => getComputedStyle(document.querySelector(selector)), wrong = [],
             panel = look('#chat-panel'), send = document.getElementById('send'), was = send.disabled;
-          // (No blur: the sheet puts none anywhere, « Aucun flou ».)
-          if (panel.backgroundColor !== 'rgba(22, 22, 20, 0.88)')
-            wrong.push('fond de la fenêtre : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
-          if (look('#chat-panel #chat-form').backgroundColor !== 'rgba(8, 8, 7, 0.55)') wrong.push('saisie : ' + look('#chat-panel #chat-form').backgroundColor);
-          // (The maquette: 48 px high, 10 px from the edges and the foot of the window.)
+          if (panel.backgroundColor !== 'rgb(15, 15, 14)' || panel.backdropFilter !== 'none') wrong.push('fond du petit chat : ' + panel.backgroundColor + ' ' + panel.backdropFilter);
+          if (panel.borderTopLeftRadius !== '20px') wrong.push('son arrondi : ' + panel.borderTopLeftRadius);
+          if (look('#chat-panel #chat-form').backgroundColor !== 'rgb(8, 8, 7)') wrong.push('saisie : ' + look('#chat-panel #chat-form').backgroundColor);
           const form = document.getElementById('chat-form').getBoundingClientRect(), win = document.getElementById('chat-panel').getBoundingClientRect();
-          if ([form.height, form.left - win.left, win.right - form.right, win.bottom - form.bottom].map(Math.round).join() !== '48,10,10,10')
-            wrong.push('saisie à ' + [form.height, form.left - win.left, win.right - form.right, win.bottom - form.bottom].map(Math.round).join(', '));
+          if ([form.left - win.left, win.right - form.right, win.bottom - form.bottom].map(Math.round).join() !== '10,10,10')
+            wrong.push('saisie à ' + [form.left - win.left, win.right - form.right, win.bottom - form.bottom].map(Math.round).join(', '));
           send.disabled = false;
           await new Promise(done => setTimeout(done, 300));
           const box = send.getBoundingClientRect(), lit = getComputedStyle(send).backgroundColor;
           send.disabled = was;
-          if (lit !== 'rgb(236, 230, 221)' || Math.round(box.width) !== 32 || Math.round(box.height) !== 32) wrong.push('Envoyer : ' + lit + ' ' + box.width + ' × ' + box.height);
-          if (getComputedStyle(document.getElementById('model-choice')).display !== 'none') wrong.push('un choix du modèle dans la fenêtre');
+          if (lit !== 'rgb(238, 232, 222)' || Math.round(box.width) !== 32 || Math.round(box.height) !== 32) wrong.push('Envoyer : ' + lit + ' ' + box.width + ' × ' + box.height);
           return wrong;
         })()`);
         for (const what of said) problems.push([step, 'état', what]);
@@ -8085,7 +8088,7 @@ try {
     let convBox = '',
       pillBox = '';
     await run(
-      'Conversation : une prise cliquée s’ouvre en grand, la petite fenêtre reste par-dessus, à sa place (0.6.841)',
+      'Conversation : une prise cliquée s’ouvre en grand, le petit chat reste par-dessus, au-dessus de sa bande (0.6.841)',
       async () => {
         // (The bobine on the screen first: the take opened in the window must not come there.)
         await js(`document.querySelector('#bobine-view .bobine-desk')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))`);
@@ -8103,14 +8106,19 @@ try {
         if (!(await until(() => js(`document.getElementById('original-dialog').open &&
           /^Et l’image( \\d+)? \\?$/.test(document.getElementById('prompt').placeholder)`), 3000)))
           return false;
+        // (La boule et le petit chat montent en 0,42 s.)
+        await wait(600);
         wrong.push(...(await js(`(() => {
           const wrong = [], panel = document.getElementById('chat-panel'), prompt = document.getElementById('prompt'),
             box = prompt.getBoundingClientRect(), frame = document.querySelector('#chat-form #dictate > .conv-look');
           if (panel.parentNode !== document.body) wrong.push('la petite fenêtre n’est plus tenue par la page');
-          if (${CONV_BOX} !== ${JSON.stringify(convBox)}) wrong.push('la petite fenêtre a bougé : ' + ${CONV_BOX});
+          // (22/12, maquette) La bande de la prise tient le pied : la boule monte de 56 px, le petit chat avec elle, sur le même bord.
+          const was = ${convBox}, now = JSON.parse(${CONV_BOX}), ballWas = ${pillBox}, ball = JSON.parse(${PILL_BOX});
+          if (now[0] !== was[0] || now[2] !== was[2] || now[1] + now[3] !== ball[1] - 16) wrong.push('le petit chat n’est pas au-dessus de la boule : ' + now + ', elle à ' + ball);
+          if (now[1] < 48) wrong.push('le petit chat sort sous la barre : ' + now);
           const pill = document.getElementById('agent-open'), at = pill.getBoundingClientRect(),
             take = document.getElementById('original-dialog').getBoundingClientRect();
-          if (${PILL_BOX} !== ${JSON.stringify(pillBox)}) wrong.push('Moodix AI a bougé : ' + ${PILL_BOX});
+          if (ball[0] !== ballWas[0] || ball[1] !== ballWas[1] - 56) wrong.push('Moodix AI n’est pas 56 px plus haut : ' + ball + ', avant ' + ballWas);
           if (pill.closest('[inert]') || document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest('#agent-open') !== pill)
             wrong.push('Moodix AI n’est pas dans la main');
           if (${BAR}.some(part => !part.inert)) wrong.push('la barre reste active');
@@ -8130,14 +8138,14 @@ try {
         })()`)));
         // (Dimmed once the 0.24 s of its fading are over.)
         if (!(await until(() => js(`[...document.querySelectorAll('#window-bar > :is(.barre-lieux, .onglets, .barre-vers)')].every(part =>
-          getComputedStyle(part).opacity === '0.62') && getComputedStyle(document.getElementById('top-agent')).opacity === '1'`), 1500)))
+          getComputedStyle(part).opacity === '0.62') && getComputedStyle(document.getElementById('top')).opacity === '1'`), 1500)))
           wrong.push('la barre n’est pas éteinte à 62 %, ou Moodix AI l’est');
         await js(`document.getElementById('original-dialog').close()`);
         const back = await until(() => js(`document.getElementById('chat-panel').parentNode === document.body &&
           document.querySelector('#chat-form #dictate > .conv-look')?.classList.contains('is-before') &&
           !${BAR}.some(part => part.inert)`), 2000);
         if (!back) wrong.push('le média fermé : la fenêtre n’est pas revenue, la barre n’est pas rendue, ou la prise n’est pas sous son voile');
-        if ((await js(CONV_BOX)) !== convBox) wrong.push('le média fermé : la petite fenêtre a bougé');
+        if (!(await until(async () => (await js(CONV_BOX)) === convBox && (await js(PILL_BOX)) === pillBox, 1500))) wrong.push('le média fermé : le petit chat ou la boule n’est pas revenu à sa place');
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },
@@ -8164,13 +8172,13 @@ try {
         const said = await js(`(() => {
           const wrong = [];
           for (const [name, host] of [['saisie', '#chat-form #dictate']]) {
-            const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
+            const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img');
             if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : pas d’image à côté du micro'); continue; }
-            const box = frame.getBoundingClientRect(), style = getComputedStyle(picture);
+            // (Le voile s'en va en 0,3 s : lu une fois parti.)
+            for (const move of frame.getAnimations()) move.finish();
+            const box = frame.getBoundingClientRect(), style = getComputedStyle(frame);
             if (frame.classList.contains('is-before') || style.filter !== 'none' || style.opacity !== '1') wrong.push(name + ' : l’image n’est pas en couleurs');
-            // (0.6.937) 24 px in the case of the bar, 22 beside the microphone of the input.
-            const side = name === 'pastille' ? 24 : 22;
-            if (Math.round(box.width) !== side || Math.round(box.height) !== side) wrong.push(name + ' : l’image ne fait pas ' + side + ' px');
+            if (Math.round(box.width) !== 28 || Math.round(box.height) !== 20) wrong.push(name + ' : l’image ne fait pas 28 × 20 px');
             if (!/^Vous regardez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
             const mic = document.querySelector(host).getBoundingClientRect();
             if (box.left < mic.left || box.right > mic.right + 0.5 || box.top < mic.top || box.bottom > mic.bottom) wrong.push(name + ' : l’image sort de son bouton');
@@ -8227,9 +8235,8 @@ try {
           found.push(named(element) + ' dépasse de la fenêtre');
         // 2. Un bloc qui coupe ce qu'il tient : par « … » avec sa bulle, ou en défilant dans son bloc.
         const wide = element.scrollWidth - element.clientWidth, high = element.scrollHeight - element.clientHeight,
-          // (Une image rognée par son cadre, les niveaux d'une dictée qui cèdent la place : rien n'y est à lire.)
-          picture = element.matches('.dictation-bars') ||
-            (element.children.length > 0 && [...element.children].every(child => child.matches('img, video, canvas, svg')));
+          // (Une image rognée par son cadre : rien n'y est à lire.)
+          picture = (element.children.length > 0 && [...element.children].every(child => child.matches('img, video, canvas, svg')));
         if (wide > 1 && element.clientWidth > 0 && !picture) {
           if (['auto', 'scroll'].includes(s.overflowX)) {
             if (element.matches('.chat-area, #messages, .composer-region, #chat-form, #chat-panel')) found.push(named(element) + ' défile de côté (' + wide + ' px)');
@@ -8268,7 +8275,7 @@ try {
         const r = element.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return Boolean(hit && (element === hit || element.contains(hit) || hit.contains(element)));
       };
-      const strip = Boolean(document.querySelector('#chat-form .dictation-strip'));
+      const strip = Boolean(document.querySelector('#chat-form .dictee'));
       for (const id of ['conv-fold', 'attach', 'dictate', 'prompt'])
         if (reach(id) === false) found.push('#' + id + ' hors de portée');
         else if (reach(id) === null && !(strip && ['attach', 'dictate'].includes(id))) found.push('#' + id + ' absent');
@@ -8289,15 +8296,15 @@ try {
     })()`;
     const windowTo = (width, height) =>
       js(`(() => { const panel = document.getElementById('chat-panel'),
-        x = Math.max(8, Math.min(24, innerWidth - ${width} - 8)), y = Math.max(8, Math.min(62, innerHeight - ${height} - 8));
-        for (const [name, value] of [['x', x], ['y', y], ['w', ${width}], ['h', ${height}]]) panel.style.setProperty('--conv-' + name, value + 'px'); })()`);
+        right = Math.max(8, Math.min(24, innerWidth - ${width} - 8)), bottom = Math.max(8, Math.min(24, innerHeight - ${height} - 48));
+        for (const [name, value] of [['droite', right], ['bas', bottom], ['l', ${width}], ['h', ${height}]]) panel.style.setProperty('--petit-' + name, value + 'px'); })()`);
     await run(
       'Fenêtre de Moodix AI : à sa taille et plus petite, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
       // Its states, written in the page as app.js writes them: the blocks « Compris » are those of compris.mjs, the
       // long answer is drawn by markdown.mjs.
       () =>
         js(`(async () => {
-          const compris = await import('/compris.mjs'), { markdownToHtml } = await import('/markdown.mjs');
+          const compris = await import('/compris.mjs'), { markdownToHtml } = await import('/markdown.mjs'), { vif } = await import('/vivant/vif.mjs');
           const node = (tag, name, text) => { const made = document.createElement(tag); if (name) made.className = name; if (text !== undefined) made.textContent = text; return made; };
           const icon = name => { const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
             svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
@@ -8312,22 +8319,14 @@ try {
           };
           const strip = writing => {
             const options = document.querySelector('#chat-form .composer-options');
-            options.querySelector('.dictation-strip')?.remove();
+            options.querySelector('.dictee')?.remove();
             options.classList.toggle('is-dictating', writing !== null);
             by('dictate').classList.toggle('is-listening', writing === false);
             if (writing === null) return;
-            const made = node('span', 'dictation-strip in-chat' + (writing ? ' is-writing' : ''));
-            if (writing) made.append(node('span', 'dictation-ring'), node('span', '', 'Transcription…'));
-            else {
-              const levels = node('span', 'dictation-bars'), help = node('span', 'dictation-hint');
-              for (let index = 0; index < 34; index++) {
-                const bar = node('i', index >= 30 ? 'is-now' : '');
-                bar.style.height = 4 + ((index * 7) % 16) + 'px';
-                levels.append(bar);
-              }
-              help.append(node('kbd', '', 'Échap'), ' annule');
-              made.append(node('span', 'sr-only', 'Dictée : écoute en cours'), node('span', 'dictation-dot'), node('span', 'dictation-time', '12:34'), levels, help);
-            }
+            const made = node('span', 'neuf dictee dans-chat'), leave = node('button', 'bouton-icone');
+            leave.type = 'button';
+            leave.setAttribute('aria-label', 'Ne pas garder la dictée');
+            made.append(leave, vif(writing ? 'filet' : 'voix', { p: 0.6 }), node('span', 'dictee-temps', '12:34'), node('span', 'dictee-dit', 'Dictée : écoute en cours'));
             options.append(made);
           };
           const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); };
@@ -8428,9 +8427,8 @@ try {
           opening = await box(),
           page = await js(`[innerWidth, innerHeight]`);
         if (names.length < 19) wrong.push('les états de la fenêtre n’ont pas été écrits');
-        // (21/12, décision 16) Its own size, 384 × 470, and smaller, as a small page leaves it (boule.mjs); never moved nor
-        // resized by hand any more.
-        if (opening[2] !== 384 || opening[3] !== 470) wrong.push('ouverte à ' + opening.join(', '));
+        // (22/12) Sa taille, 404 × 560, et plus petite, comme une petite page la laisse (chat/boule.mjs).
+        if (opening[2] !== 404 || opening[3] !== 560) wrong.push('ouverte à ' + opening.join(', '));
         const sizes = [['à l’ouverture', opening[2], opening[3]], ['dans une petite page', 320, 300]];
         for (const name of names) {
           const stands = await js(`window.__held.states[${JSON.stringify(name)}]()`);
@@ -8452,7 +8450,7 @@ try {
       { within: 0 },
     );
     await run(
-      'Conversation : Échap replie la petite fenêtre, le focus sur la pastille',
+      'Conversation : Échap referme le petit chat, le focus sur la boule',
       async () => {
         // (The input emptied first: a « # » typed there before opens the list of the references, which Échap closes
         // first.)
@@ -8467,11 +8465,11 @@ try {
       },
       () =>
         js(`document.body.dataset.chat !== 'open' && document.getElementById('conv-head').hidden &&
-          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder !== 'Écrivez à Moodix AI…'`),
+          document.activeElement?.id === 'agent-open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix…'`),
       { within: 1500 },
     );
     // (0.6.620) A take was clicked in the Studio: in the Archives, nothing is clicked as one arrives. The small window
-    // says so (21/12, décision 17: « Écrivez à Moodix AI… »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
+    // says so (21/12, décision 17: « Écrivez à Moodix… »). (0.6.811, Léo le 05/12) Its picture follows all the same beside both
     // microphones, under its grey veil, its bubble « Vous regardiez l’image n » (the dictation was the microphone
     // alone, the take forgotten); the pill and the dictation at the same place as in the Studio with it. The room has
     // neither the light of the last take, nor the iridescent one (even chosen), nor its halos and its vignette: its
@@ -8480,11 +8478,12 @@ try {
       const wrong = [];
       for (const [name, host] of [['saisie', '#chat-form #dictate']]) {
         if (!document.querySelector(host)?.getClientRects().length) continue;
-        const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img.conv-dictate-picture');
+        const frame = document.querySelector(host + ' > .conv-look'), picture = frame?.querySelector('img');
         if (!frame?.getClientRects().length || !picture) { wrong.push(name + ' : l’image de la prise regardée n’a pas suivi'); continue; }
-        const style = getComputedStyle(picture);
+        for (const move of frame.getAnimations()) move.finish();
+        const style = getComputedStyle(frame);
         if (!frame.classList.contains('is-before') || !/grayscale\\(1\\)/.test(style.filter) || !(Number(style.opacity) < 0.6) ||
-          getComputedStyle(frame).backgroundColor === 'rgba(0, 0, 0, 0)')
+          style.backgroundColor === 'rgba(0, 0, 0, 0)')
           wrong.push(name + ' : l’image n’est pas sous son voile gris');
         if (!/^Vous regardiez l’image( \\d+)?$/.test(frame.dataset.tip || frame.title)) wrong.push(name + ' : sa bulle dit « ' + (frame.dataset.tip || frame.title) + ' »');
       }
@@ -8494,7 +8493,7 @@ try {
     await run(
       // (0.6.875, his word of 12/12: « le fond disparaît quand on va dans Archives, c'est un bug ») The light of the room
       // stays in the Archives: the one of the last take, or the irisée when it is chosen; no neutral halo of their own.
-      'Archives : la prise regardée dans le Studio suit sous son voile, « Écrivez à Moodix AI… », la lumière de la salle',
+      'Archives : la prise regardée dans le Studio suit sous son voile, « Écrivez à Moodix… », la lumière de la salle',
       async () => {
         studioCorner = await js(CORNER);
         if (!(await openArchives())) return false;
@@ -8515,7 +8514,7 @@ try {
               root.dataset.lighting = 'prise';
               const take = shown('.room-veil') && shown('.room-glow') && !shown('.room-iris');
               if (before === undefined) delete root.dataset.lighting; else root.dataset.lighting = before;
-              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix AI…'
+              return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix…'
                 && iris && take && shown('.room-vignette') && !shown('.room-reel') && shown('.room-grain');
             })()`),
           1500,
@@ -9785,6 +9784,15 @@ try {
   // (0.6.452) For the steps of the dictation: a text in a page, a box emptied as a person would, two boxes side by side
   // on one row (the first at the left of the second, their middles at the same height).
   const said = JSON.stringify,
+    // (22/12) La voix de la dictée est dessinée : la hauteur de ce qui s'y voit, en px. Le silence : une ligne basse.
+    voiceHigh = `((toile) => {
+      const { width, height } = toile ?? {};
+      if (!width || !height) return 0;
+      const pixels = toile.getContext('2d').getImageData(0, 0, width, height).data;
+      let haut = height, bas = 0;
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x += 2) if (pixels[(y * width + x) * 4 + 3] > 40) { haut = Math.min(haut, y); bas = y + 1; }
+      return Math.max(0, bas - haut);
+    })`,
     emptied = field =>
       js(`(() => { const box = document.querySelector(${said(field)}); if (!box) return false; box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`),
     beside = (a, b) => `(${a}.right <= ${b}.left && Math.abs(${a}.top + ${a}.height / 2 - ${b}.top - ${b}.height / 2) <= 1)`;
@@ -9800,13 +9808,13 @@ try {
     // (21/12, décision 4) The dictation of the conversation in the Studio: the microphone of the input of the window of
     // Moodix AI, the ball opened (the capsule and its microphone are gone).
     const bobineMic = '#chat-panel #chat-form #dictate',
-      chatStrip = '#chat-form .composer-options.is-dictating > .dictation-strip.in-chat';
+      chatStrip = '#chat-form .composer-options.is-dictating > .dictee.dans-chat';
     await run('Dictée : le micro du chat, à gauche de la flèche', () => click('#chat-open'), () =>
       js(`(() => {
         const mic = document.getElementById('dictate'), send = document.getElementById('send');
         if (document.body.dataset.view !== 'chat' || mic?.nextElementSibling !== send) return false;
         const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
-        return Math.round(a.width) === 34 && Math.round(a.height) === 34 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
+        return Math.round(a.width) === 36 && Math.round(a.height) === 36 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
     await run('Dictée : le micro de la fenêtre de Moodix AI, dans sa saisie, grisé', async () => {
       await click('#studio-open');
@@ -9870,8 +9878,9 @@ try {
         js(`(() => {
           const strip = document.querySelector(${said(chatStrip)}), mic = document.getElementById('dictate'), send = document.getElementById('send');
           if (!strip?.getClientRects().length || ['attach', 'model-choice'].some(id => document.getElementById(id).getClientRects().length)) return false;
-          const bars = [...strip.querySelectorAll('.dictation-bars > i')];
-          return bars.length === 34 && bars.some(bar => parseFloat(bar.style.height) > 4) && Boolean(strip.querySelector('.dictation-hint kbd')) && mic.classList.contains('is-listening') &&
+          // (22/12) Ne pas garder, la voix, le temps ; le micro devenu « Garder ce texte ».
+          return ${voiceHigh}(strip.querySelector('.vif.voix')) > 6 && strip.firstElementChild.getAttribute('aria-label') === 'Ne pas garder la dictée' &&
+            /^\\d:\\d\\d$/.test(strip.querySelector('.dictee-temps').textContent) && mic.getAttribute('aria-label') === 'Garder ce texte' && mic.classList.contains('is-listening') &&
             mic.getAttribute('aria-pressed') === 'true' &&
             document.getElementById('prompt').placeholder === ${said(LISTEN_PLACEHOLDER)} &&
             // (0.6.514) The arrow lit while it listens, the box empty: a press would end it, then send.
@@ -9887,7 +9896,7 @@ try {
         await pause(500);
         if (!(await tap('#dictate'))) return false;
         writing =
-          (await until(() => js(`Boolean(document.querySelector('#chat-form .composer-options.is-dictating > .dictation-strip.is-writing')) && document.getElementById('dictate').classList.contains('is-busy')`), 1500)) === true;
+          (await until(() => js(`Boolean(document.querySelector('#chat-form .composer-options.is-dictating > .dictee > .vif.filet')) && document.getElementById('dictate').classList.contains('is-busy')`), 1500)) === true;
         return true;
       },
       async () => {
@@ -9901,7 +9910,7 @@ try {
           heard[0].seconds > 0.5 &&
           (await js(`(() => {
             const prompt = document.getElementById('prompt'), send = document.getElementById('send'), mic = document.getElementById('dictate');
-            return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictation-strip, #chat-form .is-dictating') &&
+            return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictee, #chat-form .is-dictating') &&
               !send.disabled && send.dataset.tip === undefined && document.getElementById('attach').getClientRects().length > 0 && !mic.classList.contains('is-busy') && mic.getAttribute('aria-pressed') === 'false';
           })()`))
         );
@@ -9921,7 +9930,7 @@ try {
         dictationPosted.length === 1 &&
         (await js(`(() => {
           const prompt = document.getElementById('prompt'), mic = document.getElementById('dictate');
-          return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictation-strip, #chat-form .is-dictating') &&
+          return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictee, #chat-form .is-dictating') &&
             !mic.classList.contains('is-listening') && mic.getAttribute('aria-pressed') === 'false' && !document.getElementById('send').disabled;
         })()`)),
       { within: 2000 },
@@ -9979,7 +9988,7 @@ try {
         await pause(1000);
         if (!(await tap('#send'))) return false;
         // « Transcription… » (the engine takes 700 ms here): a new conversation opened meanwhile.
-        if (!(await until(() => js(`Boolean(document.querySelector('#chat-form .dictation-strip.is-writing'))`), 1500))) return false;
+        if (!(await until(() => js(`Boolean(document.querySelector('#chat-form .dictee > .vif.filet'))`), 1500))) return false;
         sentAway.arrow = await js(`document.getElementById('send').dataset.tip ?? ''`);
         return tap('#tab-new');
       },
@@ -11144,12 +11153,12 @@ try {
       },
       () =>
         js(`(() => {
-          const field = document.querySelector('#studio-view .studio-prompt-field.is-dictating'), strip = field?.querySelector(':scope > .dictation-strip.in-studio'), corner = field?.querySelector('.studio-prompt-foot > .studio-enrich'),
+          const field = document.querySelector('#studio-view .studio-prompt-field.is-dictating'), strip = field?.querySelector(':scope > .dictee.dans-studio'), corner = field?.querySelector('.studio-prompt-foot > .studio-enrich'),
             wand = corner?.querySelector('.studio-enrich-go'), mic = corner?.querySelector('.dictation-mic'), go = document.querySelector('#studio-view .studio-go');
           if (!strip?.getClientRects().length || !wand || !mic || !go) return false;
-          const a = strip.getBoundingClientRect(), b = corner.getBoundingClientRect(), box = field.getBoundingClientRect(), bars = [...strip.querySelectorAll('.dictation-bars > i')];
+          const a = strip.getBoundingClientRect(), b = corner.getBoundingClientRect(), box = field.getBoundingClientRect();
           // (0.6.600) Over the foot of the prompt, at its left: the micro and the wand under it, « Créer » at the right.
-          return bars.length === 16 && bars.some(bar => parseFloat(bar.style.height) > 4) && a.bottom <= b.top && a.left > box.left && a.right <= box.right && wand.disabled && (wand.dataset.tip || wand.title) === ${said(DICTATING)} &&
+          return ${voiceHigh}(strip.querySelector('.vif.voix')) > 6 && a.bottom <= b.top && a.left > box.left && a.right <= box.right && wand.disabled && (wand.dataset.tip || wand.title) === ${said(DICTATING)} &&
             go.disabled && (go.dataset.tip || go.title) === ${said(DICTATING)} && mic.classList.contains('is-listening') && document.getElementById('studio-prompt').placeholder === ${said(LISTEN_PLACEHOLDER)};
         })()`),
       { within: 4000 },
@@ -11166,7 +11175,7 @@ try {
         (await js(`(() => {
           const prompt = document.getElementById('studio-prompt'), wand = document.querySelector('#studio-view .studio-enrich-go'), go = document.querySelector('#studio-view .studio-go');
           return prompt.value === ${said('Un vieux pêcheur, il répare son filet sur le port.')} && prompt.placeholder !== ${said(LISTEN_PLACEHOLDER)} &&
-            !document.querySelector('#studio-view .dictation-strip, #studio-view .is-dictating') && (wand.dataset.tip || wand.title) !== ${said(DICTATING)} && (go.dataset.tip || go.title) !== ${said(DICTATING)};
+            !document.querySelector('#studio-view .dictee, #studio-view .is-dictating') && (wand.dataset.tip || wand.title) !== ${said(DICTATING)} && (go.dataset.tip || go.title) !== ${said(DICTATING)};
         })()`)),
       { within: 4000 },
     );
@@ -11253,15 +11262,20 @@ try {
     js(`(() => {
       const layer = document.getElementById('prompt-example'), prompt = document.getElementById('prompt');
       return !layer.hidden && document.getElementById('prompt-example-text').textContent.length > 0 && prompt.value === '' &&
-        prompt.placeholder === '' && !document.getElementById('prompt-icon').hidden && document.querySelector('#prompt-icon > *') !== null;
+        prompt.placeholder === '' && !document.getElementById('prompt-icon').hidden && document.querySelector('#prompt-icon > *') !== null &&
+        // Écrit exactement à la place de vos mots : le même coin, la même lettre, les mêmes lignes.
+        ['left', 'top', 'right'].every(side => Math.abs(layer.getBoundingClientRect()[side] - prompt.getBoundingClientRect()[side]) <= 1) &&
+        ['fontSize', 'lineHeight', 'fontFamily', 'fontWeight'].every(name => getComputedStyle(layer)[name] === getComputedStyle(prompt)[name]);
     })()`), { within: 3000 });
   // One pill for the model and its reflection (20/12, maquette « Moodix 2 », MdModelMenu): its window over it, a list
-  // that scrolls in its block (LOCAL among its sections), the four levels of the local model at its foot.
+  // that scrolls in its block (« Sur cet ordinateur » among its sections), the search at its top, the four levels of the
+  // local model at its foot.
   await run('menu du modèle', () => click('#model-choice'), () =>
     js(`(() => {
       const menu = document.getElementById('model-choice-menu'), pill = document.getElementById('model-choice'),
         list = menu.querySelector('.model-menu-list'), box = menu.getBoundingClientRect();
-      return !menu.hidden && Boolean(list) && [...menu.querySelectorAll('.model-menu-heading')].some(item => item.textContent === 'Local') &&
+      return !menu.hidden && Boolean(list) && [...menu.querySelectorAll('.model-menu-heading')].some(item => item.textContent === 'Sur cet ordinateur') &&
+        menu.querySelector('.model-menu-filter')?.getBoundingClientRect().bottom <= list.getBoundingClientRect().top &&
         menu.querySelectorAll('.model-menu-foot .model-menu-level').length === 4 &&
         box.bottom <= pill.getBoundingClientRect().top && box.top >= 0 && box.right <= innerWidth &&
         getComputedStyle(list).overflowY === 'auto' && document.getElementById('model-choice-text').textContent.length > 0;
@@ -11778,7 +11792,7 @@ try {
           go.querySelector('.studio-go-label')?.textContent === 'Créer' &&
           // (0.6.602) The pill of the conversation at the top left of the page, in the place of « Moodix AI ». (0.6.710) In
           // the row of Chat · Studio · Archives.
-          Boolean(document.querySelector('#top-agent .conv-corner > .conv-pill#agent-open')) &&
+          Boolean(document.querySelector('#top > .boule#agent-open')) &&
           !!glass && !!field && Math.round(glass.height) === 32 && glass.bottom <= field.bottom && glass.right <= field.right;
       })()`),
     { within: 1500 },

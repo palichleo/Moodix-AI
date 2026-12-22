@@ -193,7 +193,6 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
     unsentNote() {},
     turnActions() {},
     renderAttachments() {},
-    resizePrompt() {},
     updateControls() {},
     contextMeter: { schedule() {} },
     persistConversation: async () => done.push('enregistre'),

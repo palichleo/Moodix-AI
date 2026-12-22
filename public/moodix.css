@@ -137,23 +137,6 @@ button svg {
   scroll-behavior: smooth;
   scrollbar-width: thin;
 }
-.welcome {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: 40px 25px 24px;
-  text-align: center;
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-}
-
-.welcome h1 {
-  font-size: clamp(34px, 3.7vw, 51px);
-  line-height: 1.14;
-  margin: 0;
-}
 .messages {
   width: 100%;
   margin: 0 auto;
@@ -292,125 +275,7 @@ button svg {
 .pending-message {
   color: var(--muted);
 }
-
-.composer-region {
-  margin: 0 auto;
-}
-.composer.dragging {
-  border: 2px dashed var(--accent);
-  background: var(--tint);
-}
-.composer textarea {
-  background: none;
-  border: 0;
-  outline: none !important;
-  resize: none;
-  width: 100%;
-  max-height: 180px;
-  color: var(--ink);
-}
-.composer textarea::placeholder {
-  color: var(--muted);
-}
-.composer-tools,
-.composer-options,
-.send-tools {
-  display: flex;
-  align-items: center;
-}
-.attach-button {
-  background: none;
-  border: 0;
-  display: grid;
-  place-items: center;
-  padding: 4px;
-  color: var(--muted);
-}
-.attach-button:hover {
-  color: var(--accent);
-}
-.attach-button svg {
-  width: 18px;
-  height: 18px;
-}
-.tool-separator {
-  height: 15px;
-  width: 1px;
-  background: var(--line);
-}
-.send-tools {
-  gap: 13px;
-}
-.send-button {
-  display: grid;
-  place-items: center;
-  border: 0;
-}
-.send-button:disabled {
-  opacity: 1;
-}
-.send-button:hover:enabled {
-  background: var(--button-hover);
-}
-
-.attachments {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.attachments:not(:empty) {
-  margin-bottom: 14px;
-}
-.attachment {
-  position: relative;
-  width: 66px;
-  height: 66px;
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
-}
-.attachment img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.attachment button {
-  position: absolute;
-  right: -5px;
-  top: -5px;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  color: var(--muted);
-}
-.attachment button svg {
-  width: 11px;
-  height: 11px;
-}
 /* A video joined to the message: its first frame, and its library label over it. */
-.attachment.is-video {
-  width: 96px;
-}
-.attachment-badge {
-  position: absolute;
-  left: 4px;
-  bottom: 4px;
-  padding: 1px 5px;
-  background: rgb(0 0 0 / 0.62);
-  color: #fff;
-  font-size: var(--size-1);
-  line-height: 1.5;
-  white-space: nowrap;
-}
-.attachment.is-video:not(:has(img)) .attachment-badge {
-  inset: 0;
-  display: grid;
-  place-items: center;
-  background: none;
-  color: var(--muted);
-}
 .message-videos {
   display: flex;
   flex-wrap: wrap;
@@ -580,43 +445,12 @@ fieldset {
     opacity: 0.35;
   }
 }
-@media (min-height: 900px) {
-  .welcome {
-    padding-top: 75px;
-    padding-bottom: 55px;
-  }
-}
-@media (max-width: 1150px) {
-  .compose-state {
-    max-width: 190px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
 @media (max-width: 850px) {
-  .welcome {
-    padding: 85px 20px 24px;
-  }
-
-  .welcome h1 {
-    font-size: 36px;
-  }
-  .compose-state {
-    display: none;
-  }
   .messages {
     padding: 92px 20px 24px;
   }
 }
 @media (max-width: 640px) {
-  .welcome {
-    padding: 80px 21px 24px;
-  }
-
-  .welcome h1 {
-    font-size: 38px;
-  }
 
   .message-body {
     font-size: var(--size-2);
@@ -923,11 +757,6 @@ fieldset {
 .dialog-actions button {
   font-size: var(--size-1);
 }
-.attachments {
-  max-height: 180px;
-  overflow: auto;
-  padding: 5px;
-}
 .message-images {
   max-height: 400px;
   overflow: auto;
@@ -973,41 +802,6 @@ fieldset {
     padding: 8px;
     font-size: var(--size-1);
   }
-}
-
-/* Conversation entry. */
-
-.composer-region {
-  padding: 0 28px 22px;
-  flex-shrink: 0;
-}
-.composer-region .welcome {
-  min-height: 0;
-  padding: 0 0 22px;
-  margin: 0;
-  max-width: none;
-}
-.composer-region .welcome h1 {
-  font-size: 34px;
-  letter-spacing: -1.1px;
-}
-/* (0.6.900) The empty conversation is read by its panel (`#chat-panel`, looking two levels down), no longer by the
-   page (`.workspace:has(#messages:empty) …`): a `:has()` on the page or on the body, followed by something they
-   hold, had the style of every element of the page computed again each time one of them was shown, hidden, written
-   or put in (16 000 elements and 95 ms with 400 takes in the Studio; scripts/check-ui.mjs, styleReach, holds it).
-   `:where()` weighs nothing: each rule keeps the weight it had. */
-.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .chat-area {
-  display: none;
-}
-.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .composer-region {
-  flex-shrink: 1;
-  max-height: 100%;
-  overflow: auto;
-  scrollbar-width: thin;
-}
-.composer {
-  position: relative;
-  isolation: isolate;
 }
 /* A centered settings dialog; only this dialog dismisses on backdrop clicks. */
 #settings {
@@ -1084,28 +878,6 @@ fieldset {
 .compute-field {
   margin-top: 0;
 }
-@media (max-width: 850px) {
-  .composer-region {
-    padding-left: 20px;
-    padding-right: 20px;
-  }
-}
-@media (max-width: 640px) {
-  .composer-region {
-    padding: 0 14px 14px;
-  }
-  .composer-region .welcome h1 {
-    font-size: 29px;
-  }
-}
-@media (max-height: 650px) {
-  .composer-region .welcome h1 {
-    font-size: 27px;
-  }
-  .composer-region .welcome {
-    padding-bottom: 16px;
-  }
-}
 
 .token-range::-webkit-slider-runnable-track {
   height: 5px;
@@ -1124,9 +896,6 @@ fieldset {
 }
 
 /* One original raster tile, shared by every material. Veils keep grain behind the text. */
-.welcome h1 {
-  color: var(--ink);
-}
 .secondary {
   background-color: var(--surface);
 }
@@ -1139,30 +908,10 @@ fieldset {
 .primary:hover {
   border-color: var(--button-hover);
 }
-.send-button:disabled {
-  box-shadow: inset 0 1px 0 var(--edge);
-}
 
 .dot.ready {
   background: var(--success);
   box-shadow: 0 0 0 3px var(--success-tint);
-}
-
-.composer.dragging {
-  border-color: var(--accent);
-  background-color: var(--tint);
-}
-.composer textarea {
-  position: relative;
-  z-index: 1;
-}
-.composer textarea:focus-visible {
-  outline: 0;
-}
-.composer-tools,
-.attachments {
-  position: relative;
-  z-index: 1;
 }
 dialog::backdrop {
   background: var(--overlay);
@@ -1203,13 +952,8 @@ dialog::backdrop {
 .markdown a:hover {
   color: var(--ink);
 }
-.message-images img,
-.attachment {
+.message-images img {
   border-color: var(--line-strong);
-}
-
-.composer:has(textarea:focus-visible) {
-  outline-offset: 3px;
 }
 
 /* A quiet blue accent on the same metal surface as Configuration. */
@@ -1222,14 +966,9 @@ dialog::backdrop {
 :root {
   --chat-fade: 18px;
 }
-.messages,
-.composer-region {
+.messages {
   max-width: var(--chat-column);
   padding-inline: var(--chat-side);
-}
-.composer-region {
-  width: calc(100% - var(--chat-scrollbar, 0px));
-  transform: translateX(calc(var(--chat-scrollbar, 0px) / -2));
 }
 .chat-area::before,
 .chat-area::after {
@@ -2674,7 +2413,6 @@ body {
   flex-wrap: nowrap;
 }
 dialog,
-.composer,
 .secondary {
   background-size: auto;
 }
@@ -2701,10 +2439,6 @@ dialog,
     display: flex;
     min-height: 0;
     height: 100dvh;
-  }
-
-  .composer-region {
-    padding-bottom: 12px;
   }
   .workspace > .notice {
     right: 14px;
@@ -2805,7 +2539,6 @@ select {
 output {
   font-family: var(--font-mono);
 }
-.composer,
 .secondary,
 dialog {
   background-image: none;
@@ -2880,12 +2613,6 @@ select:focus-visible {
 
 /* ------------------------------------------------------------------ views */
 body[data-view='studio'] .chat-area {
-  display: none;
-}
-body[data-view='studio'] .composer-region {
-  display: flex;
-}
-body[data-view='studio'] #welcome {
   display: none;
 }
 .workspace > .notice {
@@ -2967,62 +2694,11 @@ body[data-view='studio'] #welcome {
     animation: none;
   }
 }
-
-/* ------------------------------------------------------------------ composer */
-#chat-form.composer,
-.composer {
-  border: 1px solid #282827;
-  background: #161615;
-  padding: 10px 10px 8px 14px;
-  box-shadow: none;
-}
-.composer:focus-within {
-  border-color: #3d3d3c;
-  box-shadow: none;
-}
-.composer textarea {
-  font-size: var(--size-4);
-  line-height: 1.45;
-  padding: 6px 2px 6px;
-  min-height: 34px;
-}
-.send-button {
-  width: 44px;
-  height: 44px;
-  background: var(--button);
-  color: var(--on-accent);
-  background-image: none;
-  box-shadow: none;
-}
-.send-button svg {
-  stroke-width: 2.4;
-}
-.attach-button {
-  width: 44px;
-  height: 44px;
-}
-.composer-region {
-  flex-direction: column;
-  gap: 8px;
-}
 /* ------------------------------------------------------------------ the chat in the Studio */
 /* The chat is one panel: its messages and its message box. In the Studio it is folded into a band
    along the foot of the page (the message box seen from afar); a click opens it over everything,
    in the middle of the window, on its last lines. It folds back into the band when Moodix AI sets
    the Studio, on Échap, or on a click beside it. */
-.chat-panel {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-width: 0;
-  min-height: 0;
-}
-body[data-view='studio']:not([data-chat='open']) .chat-panel {
-  display: none;
-}
-.chat-scrim {
-  display: none;
-}
 #studio-view .studio-go-group .studio-go {
   margin-left: 0;
 }
@@ -3031,53 +2707,6 @@ body[data-view='studio']:not([data-chat='open']) .chat-panel {
    Générer and the logo). */
 .studio-block.is-output {
   position: relative;
-}
-/* Opened: over a dimmed Studio, the message box in the middle, the messages above it up to near
-   the top, where they scroll. */
-body[data-view='studio'][data-chat='open'] .chat-scrim {
-  display: block;
-  position: fixed;
-  inset: 0;
-  z-index: 64;
-  border: 0;
-  cursor: pointer;
-}
-body[data-view='studio'][data-chat='open'] .chat-panel {
-  /* The middle of the message box (about 95 px above the foot of the panel) on the middle. */
-  --chat-foot: calc(50% - 95px);
-  position: absolute;
-  z-index: 65;
-  inset: auto 0 var(--chat-foot) 0;
-  margin: 0 auto;
-  max-height: calc(100% - var(--chat-foot) - 32px);
-  padding-top: 6px;
-  translate: 0 calc(-1 * var(--chat-lift, 0px));
-  transition: translate 0.35s ease;
-}
-/* A message sent: the conversation in the middle of the window, as a whole, and its message box
-   going down as the answer grows; app.js lifts it by half the room left (--chat-lift). */
-body[data-view='studio'][data-chat='open'][data-chat-sent] .chat-panel {
-  bottom: 32px;
-  max-height: calc(100% - 64px);
-}
-@media (prefers-reduced-motion: reduce) {
-  body[data-view='studio'][data-chat='open'] .chat-panel {
-    transition: none;
-  }
-}
-body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) .chat-area {
-  display: block;
-  flex: 0 1 auto;
-  min-height: 0;
-}
-
-.welcome h1 {
-  font-weight: 700;
-  letter-spacing: -1px;
-}
-.welcome h1 span {
-  color: var(--muted);
-  font-weight: 500;
 }
 
 /* ------------------------------------------------------------------ Studio: four blocks */
@@ -4434,7 +4063,6 @@ body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):not(:h
 /* The screen, the message box and the cards keep the layer of their own the former grain gave
    them: what they hold stays placed as it was. */
 .studio-screen,
-#chat-form.composer,
 .generation-card.is-compact {
   position: relative;
   isolation: isolate;
@@ -4728,18 +4356,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
 /* The ring of the focused message box: visible (3:1 and more), without the glare of white. */
 :root {
   --focus: #716f69;
-}
-/* A very narrow window: the chips of the message box go to a second line, the send button stays whole. */
-.composer-tools {
-  min-width: 0;
-}
-.composer-options {
-  min-width: 0;
-  flex-wrap: wrap;
-  row-gap: 6px;
-}
-.send-tools {
-  flex: none;
 }
 
 /* ------------------------------------------------------------------ the Studio fits the window */
@@ -5049,48 +4665,6 @@ body[data-view='chat'] #messages .generation-grid > .generation-card.is-compact.
   --move-time: 0.55s;
   --move-ease: ease;
 }
-html[data-switch] body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel,
-html[data-switch] body:is([data-view='studio'], [data-view='library']):not([data-chat='open']) #agent-open {
-  view-transition-name: chat;
-}
-/* (0.6.907, Léo le 13/12 : « c'est surtout une question d'animation… pas assez rapide ») Trois dixièmes de seconde, et
-   vite au départ : en 0,55 s sur une courbe douce, la petite fenêtre semblait hésiter avant de s'ouvrir. (Le cadre du
-   Studio garde `--move-time` pour changer de format.) */
-html[data-switch]::view-transition-group(*) {
-  animation-duration: 0.3s;
-  animation-timing-function: cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-/* The chat is solid while it moves (the colour of the page): the Studio does not show through
-   its lines. */
-html[data-switch]::view-transition-group(chat) {
-  z-index: 2;
-  overflow: clip;
-  border-radius: 24px;
-  background: var(--bg);
-}
-/* Folding, the chat keeps its message box (its foot) in view down to the bar; unfolding, the
-   message box comes first out of the bar. */
-html[data-switch='close']::view-transition-old(chat),
-html[data-switch='open']::view-transition-new(chat) {
-  height: 100%;
-  object-fit: cover;
-  object-position: center bottom;
-}
-/* The band keeps its own size, at the foot of the moving box, from its left: its icon and the
-   name of Moodix AI stay whole while the box widens to it or narrows from it. */
-html[data-switch='close']::view-transition-new(chat),
-html[data-switch='open']::view-transition-old(chat) {
-  height: 100%;
-  object-fit: none;
-  object-position: left bottom;
-}
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
 
 /* Scroll bars: thin and quiet, a thumb without track nor arrows. */
 :root {
@@ -5109,7 +4683,6 @@ html[data-switch='open']::view-transition-old(chat) {
    would make the page recompute its styles at each move of the pointer. */
 .chat-area:hover,
 #studio-view:hover,
-#prompt:hover,
 .studio-block.is-settings > .studio-block-body:hover,
 .studio-desk textarea:hover,
 .settings-body:hover {
@@ -5142,7 +4715,6 @@ html[data-switch='open']::view-transition-old(chat) {
   }
   .chat-area:hover::-webkit-scrollbar-thumb,
   #studio-view:hover::-webkit-scrollbar-thumb,
-  #prompt:hover::-webkit-scrollbar-thumb,
   .studio-block.is-settings > .studio-block-body:hover::-webkit-scrollbar-thumb,
   .studio-desk textarea:hover::-webkit-scrollbar-thumb,
   .settings-body:hover::-webkit-scrollbar-thumb,
@@ -5676,25 +5248,6 @@ body {
     transition: none;
   }
 }
-body[data-view='library'] .chat-area,
-body[data-view='library'] .composer-region {
-  display: none;
-}
-body[data-view='library'] .chat-panel {
-  display: none;
-}
-
-/* ------------------------------------------------------------------ the message box (0.5.112)
-   Being written in, its border of 1 px a little lighter, and nothing else: the ring of 2 px laid
-   3 px around it (styles.css) made a second, white frame. */
-.composer:has(textarea:focus-visible),
-.composer:focus-within {
-  outline: none;
-}
-#chat-form.composer:focus-within {
-  border-color: #3d3d3c;
-  box-shadow: none;
-}
 
 /* ------------------------------------------------------------------ references at hand (0.5.114)
    « # » in the message box: the project's references in a list above it, their picture, their
@@ -6073,49 +5626,14 @@ html[data-fenetre='cadre']::after {
   clip-path: inset(0);
   pointer-events: none;
 }
-/* (0.6.601) Le démarrage dans la fenêtre de Moodix : la scène de son écran de démarrage est posée dans la page
-   (desktop/dist/scene.js, `data-scene` sur <html>), et chaque morceau de l'accueil y entre quand il est prêt
-   (`data-pret`, app.js) et que la scène le montre (`data-montre`) : la barre, la capsule (0.6.911 : la part droite de
-   la barre, Moodix AI et les Paramètres) et le fil quand il reste
-   environ 1,3 s prévues ; la saisie 0,22 s après le départ de l'Éclipse (elle est dessous), puis les récentes. En
-   0,5 s, de 8 px plus bas. Dans un navigateur, sans scène, rien n'attend. */
-html[data-scene] :is(#top, .composer-region, #resume) {
-  transition:
-    opacity 0.5s cubic-bezier(0.2, 0.8, 0.2, 1),
-    translate 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-html[data-scene]:not([data-pret~='capsule']) #top,
-html[data-scene]:not([data-montre~='capsule']) #top,
-html[data-scene]:not([data-pret~='saisie']) .composer-region,
-html[data-scene]:not([data-montre~='saisie']) .composer-region,
-html[data-scene]:not([data-pret~='recentes']) #resume,
-html[data-scene]:not([data-montre~='recentes']) #resume {
-  opacity: 0;
-  translate: 0 8px;
-  pointer-events: none;
-}
-html[data-scene]:not([data-pret~='recentes']) .resume-item,
-html[data-scene]:not([data-montre~='recentes']) .resume-item {
-  pointer-events: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  html[data-scene] :is(#top, .composer-region, #resume) {
-    translate: none;
-  }
-}
 
 /* ------------------------------------------------------------------ derrière une fenêtre (1b, 0.6.911) */
 /* Derrière une fenêtre (les Paramètres, une question), la page et la barre s'éteignent : 28 %, sans flou ni recul (un
    flou ou une échelle déplaceraient aussi ce que la barre lui emprunte : projet / conversation) ; le grain s'arrête
    (.room-grain). La petite fenêtre du chat aussi, ouverte sur la page. Derrière une prise ouverte (0.6.911, app.js,
    takeOpened), la barre reste, éteinte à 30 % sauf Moodix AI (plus bas, « une prise ouverte »). */
-:root:not([data-theme='light']) #top,
 :root:not([data-theme='light']) .workspace {
   transition: opacity 0.24s ease;
-}
-body :is(#top, .workspace):has(~ dialog:modal),
-body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
-  opacity: 0.28;
 }
 /* (0.6.919, son retour du 14/12) Derrière une prise ouverte, la page s'en va tout à fait : à 28 %, ses mots passaient
    sous les boutons de la fenêtre et on les distinguait mal ; il reste la pièce (son fond, sa lumière, son grain), comme
@@ -6133,11 +5651,6 @@ body[data-chat='open'][data-behind='window'] #chat-panel#chat-panel {
 :root:not([data-theme='light']) dialog::backdrop {
   background: transparent;
 }
-@media (prefers-reduced-motion: reduce) {
-  :root:not([data-theme='light']) :is(#top, .workspace) {
-    transition: none;
-  }
-}
 
 /* ------------------------------------------------------------------ the welcome (phase 2) */
 /* L'accueil (capture 01) : au milieu de la page, le fil centré au-dessus du titre « Racontez-moi
@@ -6150,474 +5663,8 @@ body[data-view='chat'] .workspace:has(> :where(#chat-panel) > :where(#chat-area)
 body[data-view='chat'] .workspace > .chat-panel:has(> :where(#chat-area) > #messages:empty) {
   flex: 0 1 auto;
 }
-.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .composer-region {
-  position: relative;
-  box-sizing: border-box;
-  width: min(760px, calc(100% - 40px));
-  margin: 0 auto;
-  /* (0.6.595) The room of the icon under the box, kept when it folds: the box never moves. With it, the box sits
-     where the maquette puts it, about the middle of the window. */
-  padding: 0 0 96px;
-  overflow: visible;
-}
-/* The share of the context is the conversation's: none on the welcome. */
-.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .context-meter {
-  display: none;
-}
-#welcome.welcome {
-  padding: 0;
-  text-align: center;
-}
-#welcome h1 {
-  margin: 0;
-  color: var(--text-1);
-  font-family: var(--font-display);
-  font-size: 66px;
-  font-weight: 400;
-  letter-spacing: -0.4px;
-  line-height: 1.05;
-}
-/* La zone de saisie, en verre : le texte en haut, les outils en icônes au pied ; Joindre et Réflexion
-   de 34 px (coins de 8), Envoyer et Interrompre de 38 px (coins de 10). */
-#chat-form.composer {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  box-sizing: border-box;
-  min-height: 124px;
-  padding: 18px 15px 14px;
-}
-:root:not([data-theme='light']) #chat-form.composer {
-  border: 1px solid rgba(238, 232, 222, 0.09);
-  background: var(--glass);
-}
-:root:not([data-theme='light']) #chat-form.composer:focus-within {
-  border-color: rgba(238, 232, 222, 0.17);
-}
-#chat-form #prompt {
-  flex: 1 1 auto;
-  min-height: 30px;
-  padding: 2px 9px;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
-  font: 400 16px/1.5 var(--font-ui);
-}
-#chat-form #prompt::placeholder {
-  color: var(--text-3);
-}
-/* (0.6.595) Two lines on the welcome: the examples written over it take two, and the box keeps its size when they
-   stop. */
-.workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) #chat-form #prompt {
-  min-height: 52px;
-}
-/* The examples of the welcome (prompt-examples.mjs): a layer over the box, never words in it; the pointer goes
-   through it. Its caret does not blink. */
-.prompt-example {
-  position: absolute;
-  z-index: 1;
-  box-sizing: border-box;
-  max-height: 52px;
-  overflow: hidden;
-  color: var(--grey-2, #8b8891);
-  font-family: var(--font-ui);
-  pointer-events: none;
-  user-select: none;
-}
-.prompt-example[hidden] {
-  display: none;
-}
-.prompt-example-caret {
-  display: inline-block;
-  width: 1.5px;
-  height: 18px;
-  margin-left: 1px;
-  vertical-align: -3px;
-  background: rgba(238, 232, 222, 0.55);
-}
 /* The icon of the example, centred under the box, with no box around it: 96 px high; folded up (0.45 s) when the
    person writes, back with a new conversation only. */
-.prompt-icon {
-  position: absolute;
-  top: calc(100% - 96px);
-  right: 0;
-  left: 0;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 96px;
-  overflow: hidden;
-  color: var(--grey-1, #aaa7af);
-  opacity: 0.75;
-  pointer-events: none;
-  transition: height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.prompt-icon[hidden],
-.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) .prompt-icon,
-body:not([data-view='chat']) .prompt-icon {
-  display: none;
-}
-.prompt-icon.is-folded {
-  height: 0;
-}
-.prompt-icon > * {
-  flex: none;
-  margin-bottom: 13px;
-}
-.pi-film,
-.pi-picture {
-  position: relative;
-  box-sizing: border-box;
-  height: 46px;
-  overflow: hidden;
-  border: 1.5px solid currentColor;
-}
-.pi-film {
-  width: 62px;
-}
-.pi-perfo {
-  position: absolute;
-  right: 0;
-  left: 0;
-  height: 4px;
-  background-image: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 9px);
-  opacity: 0.7;
-  animation: pi-perfo 0.32s linear infinite;
-}
-.pi-perfo.is-top {
-  top: 4px;
-}
-.pi-perfo.is-bottom {
-  bottom: 4px;
-}
-.pi-frames {
-  position: absolute;
-  top: 12px;
-  bottom: 12px;
-  left: 0;
-  display: flex;
-  gap: 4px;
-  width: 124px;
-  animation: pi-roll 1.1s linear infinite;
-}
-.pi-frames span {
-  flex: none;
-  width: 27px;
-  background: rgba(238, 232, 222, 0.16);
-}
-.pi-picture {
-  width: 60px;
-}
-.pi-sun {
-  position: absolute;
-  top: 10px;
-  left: 34px;
-  box-sizing: border-box;
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid currentColor;
-  border-radius: 50%;
-  animation: pi-rise 5s ease-in-out infinite;
-}
-.pi-hill {
-  position: absolute;
-  top: -1.5px;
-  left: -1.5px;
-  width: 60px;
-  height: 46px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-.pi-bars {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 46px;
-}
-.pi-bars span {
-  width: 4px;
-  height: 40px;
-  background: currentColor;
-  animation: pi-bar 0.9s ease-in-out -0.2s infinite alternate;
-}
-.pi-bars span:nth-child(2) {
-  animation-duration: 1.1s;
-  animation-delay: -0.6s;
-}
-.pi-bars span:nth-child(3) {
-  animation-duration: 0.8s;
-  animation-delay: -0.1s;
-}
-.pi-bars span:nth-child(4) {
-  animation-duration: 1.2s;
-  animation-delay: -0.4s;
-}
-.pi-bars span:nth-child(5) {
-  animation-duration: 1s;
-  animation-delay: -0.8s;
-}
-.pi-bars span:nth-child(6) {
-  animation-duration: 0.95s;
-  animation-delay: -0.3s;
-}
-.pi-cube-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 64px;
-  height: 64px;
-  margin-bottom: 4px;
-  perspective: 260px;
-}
-.pi-cube {
-  position: relative;
-  width: 38px;
-  height: 38px;
-  transform: rotateX(-22deg);
-  transform-style: preserve-3d;
-  animation: pi-turn 7s linear infinite;
-}
-.pi-cube span {
-  position: absolute;
-  inset: 0;
-  box-sizing: border-box;
-  border: 1.5px solid currentColor;
-  background: rgba(238, 232, 222, 0.03);
-  transform: rotateY(0deg) translateZ(19px);
-}
-.pi-cube span:nth-child(2) {
-  transform: rotateY(90deg) translateZ(19px);
-}
-.pi-cube span:nth-child(3) {
-  transform: rotateY(180deg) translateZ(19px);
-}
-.pi-cube span:nth-child(4) {
-  transform: rotateY(270deg) translateZ(19px);
-}
-.pi-cube span:nth-child(5) {
-  transform: rotateX(90deg) translateZ(19px);
-}
-.pi-cube span:nth-child(6) {
-  transform: rotateX(-90deg) translateZ(19px);
-}
-.pi-reel {
-  width: 54px;
-  height: 54px;
-  margin-bottom: 9px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  animation: pi-spin 9s linear infinite;
-}
-@keyframes pi-turn {
-  from {
-    transform: rotateX(-22deg) rotateY(0deg);
-  }
-  to {
-    transform: rotateX(-22deg) rotateY(360deg);
-  }
-}
-@keyframes pi-roll {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-31px);
-  }
-}
-@keyframes pi-perfo {
-  from {
-    background-position: 0 0;
-  }
-  to {
-    background-position: -9px 0;
-  }
-}
-@keyframes pi-rise {
-  0%,
-  100% {
-    transform: translateY(14px);
-  }
-  50% {
-    transform: translateY(0);
-  }
-}
-@keyframes pi-bar {
-  from {
-    transform: scaleY(0.25);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-@keyframes pi-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-/* The system asks for less motion: all of it still. */
-@media (prefers-reduced-motion: reduce) {
-  .prompt-icon {
-    transition: none;
-  }
-  .prompt-icon :is(.pi-perfo, .pi-frames, .pi-sun, .pi-bars span, .pi-cube, .pi-reel) {
-    animation: none;
-  }
-}
-#chat-form .composer-tools {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 18px;
-}
-#chat-form #attachments:empty {
-  display: none;
-}
-#chat-form .composer-options {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-#chat-form .tool-separator {
-  display: none;
-}
-#chat-form #attach {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-}
-#chat-form #attach svg {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-#chat-form #attach:hover:enabled {
-  background: rgba(238, 232, 222, 0.06);
-  color: var(--text-1);
-}
-#chat-form .send-button {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
-  padding: 0;
-  background: var(--accent);
-  color: var(--on-accent);
-}
-/* Grisé tant qu'il n'y a rien à envoyer. */
-#chat-form .send-button:disabled {
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-4);
-}
-#chat-form .send-button svg {
-  width: 16px;
-  height: 16px;
-}
-/* Les conversations récentes, au pied de l'accueil (0.6.595, maquette « Accueil · grande icône ») : trois cartes
-   égales, aussi larges ensemble que la zone de saisie ; la vignette de la dernière prise (une bulle pour une
-   conversation de mots), le titre sur une ligne coupé par « … » (entier en bulle), le moment dessous. */
-.resume {
-  position: absolute;
-  right: 0;
-  bottom: 24px;
-  left: 0;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.workspace > .resume:not(:has(~ :where(#chat-panel) > :where(#chat-area) > #messages:empty)),
-body:not([data-view='chat']) .resume {
-  display: none;
-}
-.resume-list {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
-  box-sizing: border-box;
-  width: min(760px, calc(100% - 40px));
-  min-width: 0;
-}
-.resume-item {
-  display: flex;
-  flex: 0 1 calc((100% - 20px) / 3);
-  align-items: center;
-  gap: 12px;
-  box-sizing: border-box;
-  min-width: 0;
-  height: 60px;
-  min-height: 0;
-  padding: 0 12px 0 8px;
-  border: 1px solid rgba(238, 232, 222, 0.09);
-  background: rgba(12, 11, 14, 0.5);
-  color: var(--text-1);
-  font: 400 14px/1.3 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-  pointer-events: auto;
-}
-.resume-item:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.18);
-  background: rgba(22, 22, 21, 0.7);
-}
-.resume-thumb {
-  flex: none;
-  box-sizing: border-box;
-  width: 44px;
-  height: 44px;
-  object-fit: cover;
-}
-.resume-thumb.is-words {
-  display: grid;
-  place-items: center;
-  border: 1px solid rgba(238, 232, 222, 0.08);
-  background: rgba(238, 232, 222, 0.06);
-  color: var(--grey-1, #aaa7af);
-}
-.resume-thumb.is-words svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.resume-words {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.resume-title {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-1);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.resume-date {
-  color: var(--grey-2, #8b8891);
-  font-size: 12px;
-}
-@media (max-width: 760px) {
-  #welcome h1 {
-    font-size: 42px;
-  }
-  .resume-list .resume-item:nth-child(n + 2) {
-    display: none;
-  }
-}
-
 /* ------------------------------------------------------------------ the conversation (phase 2) */
 /* La conversation (captures 10 à 14) : une colonne de 760 px ; vos messages en bulle à droite ;
    Moodix signe de l'Éclipse et de « MOODIX » en capitales espacées, sa réflexion repliée sur la
@@ -6713,73 +5760,6 @@ body:not([data-view='chat']) .resume {
     opacity: 1;
   }
 }
-/* The box of the conversation: the share of the context is its bottom edge, its figure under the
-   pointer at its right. */
-.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) .composer-region {
-  box-sizing: border-box;
-  width: min(760px, calc(100% - 40px));
-  margin: 0 auto;
-  padding: 0 0 22px;
-}
-.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) #chat-form.composer {
-  min-height: 100px;
-  padding-top: 16px;
-}
-.workspace :where(#chat-panel):not(:has(> :where(#chat-area) > #messages:empty)) #chat-form .composer-tools {
-  margin-top: 10px;
-}
-/* (0.6.454) The share of the context: a ring in the bar of the box, at the left of the dictation, the same in the Chat
-   and in the Studio (agent-studio-maquette.md, 25/11: at the left of Envoyer; 27/11: « donc le contexte à gauche de
-   dictée »). It took the place of a line of 2 px at the foot of the box. 20 px, a stroke of 2, in a room of 34 × 34 for
-   the pointer and the keyboard, 4 px from the micro. It fills from its foot, up both sides at once (two arcs, each of
-   a length of 100), and closes at its top when the context is full; amber from 90 %, the one colour of alert. None
-   before the first message (further up); none while something runs: « 42 % » is in its place, at the left of
-   Interrompre, one figure at a time. */
-#chat-form .context-meter {
-  flex: none;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: 34px;
-  height: 34px;
-  /* 4 px from the micro: the bar puts 13 between its tools. */
-  margin-right: -9px;
-  cursor: help;
-}
-#chat-form .send-tools:has(> #cancel:not([hidden])) > .context-meter {
-  display: none;
-}
-.context-ring {
-  display: block;
-  width: 20px;
-  height: 20px;
-}
-.context-ring circle,
-.context-ring path {
-  fill: none;
-  stroke-width: 2;
-}
-.context-ring-ground {
-  stroke: rgba(238, 232, 222, 0.13);
-}
-.context-ring-fill {
-  stroke: rgba(238, 232, 222, 0.6);
-  stroke-linecap: butt;
-  stroke-dasharray: 100 100;
-  stroke-dashoffset: calc(100 - var(--context-used, 0));
-  transition:
-    stroke-dashoffset 0.6s ease,
-    stroke 0.2s ease;
-}
-.context-meter[data-warning='near'] .context-ring-fill,
-.context-meter[data-warning='full'] .context-ring-fill {
-  stroke: var(--alert);
-}
-@media (prefers-reduced-motion: reduce) {
-  .context-ring-fill {
-    transition: none;
-  }
-}
 /* Its bubble: the share, the tokens in mono under it, the warning in amber (help-tips.mjs, data-tip-lines). */
 .help-line {
   display: block;
@@ -6791,28 +5771,11 @@ body:not([data-view='chat']) .resume {
 .help-line.is-warn {
   color: var(--alert);
 }
-/* While a generation runs: « 42 % » alone and Interrompre, in the box of the conversation. */
-#chat-form .compose-state {
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
-}
-#chat-form .cancel-button {
-  background: rgba(238, 232, 222, 0.08);
-  color: var(--text-1);
-}
 
 /* ------------------------------------------------------------------ the dark glass of the Chat (0.6.640) */
 /* (0.6.640) Les surfaces du Chat en verre sombre (claude_design/chat-contraste-plan.md) : la lumière passe encore à
    travers, assombrie, et chaque surface se détache comme une vitre teintée posée dessus. La lumière ne change pas.
    Seulement dans la page Chat (la petite fenêtre du Studio et des Archives garde son fond) et hors du mode Jour. */
-/* La saisie : son filet de 1 px est le liseré (à 17 % quand on écrit, comme avant). */
-:root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer {
-  border-color: rgba(238, 232, 222, 0.1);
-  background: var(--chat-glass);
-}
-:root:not([data-theme='light']) body[data-view='chat'] #chat-form.composer:focus-within {
-  border-color: rgba(238, 232, 222, 0.17);
-}
 /* Les cartes des prises, la carte d'une proposition (et le reçu d'un film), celle d'un modèle à télécharger (pas
    celle qui est dans une proposition : pas de verre dans le verre). */
 :root:not([data-theme='light']) body[data-view='chat'] :is(
@@ -6831,39 +5794,6 @@ body:not([data-view='chat']) .resume {
   background: var(--chat-bubble);
   box-shadow: var(--chat-glass-line);
 }
-/* Les conversations récentes ; au survol, le ton de la bulle. */
-:root:not([data-theme='light']) body[data-view='chat'] .resume-item {
-  border-color: rgba(238, 232, 222, 0.1);
-  background: var(--chat-glass);
-}
-:root:not([data-theme='light']) body[data-view='chat'] .resume-item:hover:enabled {
-  border-color: rgba(238, 232, 222, 0.18);
-  background: var(--chat-bubble);
-}
-/* L'icône de l'exemple sous la saisie : le film et l'image ont une boîte, qui prend le verre. Ses 75 % passent du
-   bloc à ses dessins : une opacité sur le bloc cacherait la lumière au flou de la boîte. Son tour de 1,5 px reste
-   le seul filet. */
-:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon {
-  opacity: 1;
-}
-:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon > :not(.pi-film, .pi-picture) {
-  opacity: 0.75;
-}
-:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon > :is(.pi-film, .pi-picture) {
-  color: color-mix(in srgb, var(--grey-1) 75%, transparent);
-  background: var(--chat-glass);
-}
-:root:not([data-theme='light']) body[data-view='chat'] .prompt-icon .pi-frames span {
-  background: rgba(238, 232, 222, 0.12);
-}
-/* Envoyer, quand il y a quelque chose à envoyer : ivoire à 14 %, flèche ivoire. Vide, comme avant. */
-:root:not([data-theme='light']) body[data-view='chat'] #chat-form #send:enabled {
-  background: rgba(238, 232, 222, 0.14);
-  color: var(--ivory);
-}
-:root:not([data-theme='light']) body[data-view='chat'] #chat-form #send:hover:enabled {
-  background: rgba(238, 232, 222, 0.2);
-}
 /* Les petites lignes et les étiquettes, au gris secondaire de la salle (l'invite de la saisie est déjà au gris
    tertiaire). L'état d'une carte échouée reste ambre, celui d'une proposition qui attend reste à l'accent. */
 :root:not([data-theme='light']) body[data-view='chat'] :is(
@@ -6873,9 +5803,7 @@ body:not([data-view='chat']) .resume {
     #messages .missing-head,
     :is(#messages, #fil-sous-agent) .message-ref figcaption,
     :is(#messages, #fil-sous-agent) .message-cited-item:not(button:is(:hover, :focus-visible)) > .message-cited-label,
-    :is(#messages, #fil-sous-agent) .turn-side,
-    .resume-date,
-    #chat-form #model-choice :is(.model-choice-effort, .model-choice-chevron)) {
+    :is(#messages, #fil-sous-agent) .turn-side) {
   color: var(--grey-1);
 }
 
@@ -7770,11 +6698,6 @@ body:not([data-view='chat']) .resume {
 #studio-view .studio-ask-field.is-dictating > .studio-ask-words {
   display: none;
 }
-#studio-view .studio-ask-field > .dictation-strip.in-ask {
-  flex: 1 1 auto;
-  height: 30px;
-  gap: 8px;
-}
 #studio-view .studio-ask-field .dictation-mic.in-ask,
 #studio-view .studio-ask-send {
   display: grid;
@@ -7793,8 +6716,7 @@ body:not([data-view='chat']) .resume {
   color: var(--text-1);
 }
 #studio-view .studio-ask-field .dictation-mic.in-ask.is-listening {
-  background: var(--danger-bg);
-  color: var(--danger);
+  color: var(--text-1);
 }
 #studio-view .studio-ask-field .dictation-mic.in-ask[aria-disabled='true'] {
   color: var(--text-4);
@@ -8197,45 +7119,10 @@ body:not([data-view='chat']) .resume {
     opacity 0.6s ease,
     transform 0.6s ease;
 }
-body[data-view='studio'][data-chat='open'] #studio-view {
-  filter: blur(8px);
-  opacity: 0.55;
-  transform: scale(0.985);
-}
-body[data-view='studio'][data-chat='open'] .chat-scrim {
-  background: transparent;
-}
-body[data-view='studio'][data-chat='open'] .chat-panel {
-  width: min(700px, calc(100% - 2 * var(--pad)));
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  background: rgba(16, 16, 15, 0.84);
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
-}
 /* (0.6.454) Before the first message (agent-studio-maquette.md, A, chosen on 25/11): no panel. It held the box alone,
    whose glass was seen in its own, over an empty band (the room of the context, the margin of the welcome). The box is
    the window, in the middle, as large as in a conversation, so that the panel is born around it without it changing;
    the glass and the shadow of the panel are its own. */
-body[data-view='studio'][data-chat='open'] .workspace > .chat-panel:has(> :where(#chat-area) > #messages:empty) {
-  /* The middle of the box (122 px high) on the middle. */
-  --chat-foot: calc(50% - 61px);
-  padding-top: 0;
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
-body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) .composer-region {
-  padding-bottom: 0;
-}
-:root:not([data-theme='light']) body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) #chat-form.composer {
-  min-height: 100px;
-  padding-top: 16px;
-  border-color: rgba(238, 232, 222, 0.17);
-  background: rgba(16, 16, 15, 0.86);
-  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
-}
-body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> :where(#chat-area) > #messages:empty) #chat-form .composer-tools {
-  margin-top: 10px;
-}
 @media (prefers-reduced-motion: reduce) {
   #studio-view {
     transition: none;
@@ -12184,42 +11071,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
     color: var(--text-2);
   }
 }
-#chat-form .compose-state.is-waiting {
-  color: var(--text-3);
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-/* (0.6.474) « Génération en cours dans « … » », a work of another conversation: the line leads there (app.js,
-   awayWork), as the miniature of the Studio does. */
-#chat-form .compose-state.is-link {
-  cursor: pointer;
-}
-#chat-form .compose-state.is-link:hover,
-#chat-form .compose-state.is-link:focus-visible {
-  color: var(--text-1);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-#chat-form .cancel-button .cancel-word {
-  display: none;
-}
-#chat-form .cancel-button.is-word {
-  width: auto;
-  padding: 0 10px;
-  background: transparent;
-}
-#chat-form .cancel-button.is-word svg {
-  display: none;
-}
-#chat-form .cancel-button.is-word .cancel-word {
-  display: inline;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-}
-#chat-form .cancel-button.is-word:hover .cancel-word {
-  color: var(--text-1);
-}
 
 /* 55 · The Studio empty: the frame at the format chosen (a rule at 10 %), the Éclipse small at 45 %,
    « Votre première prise apparaîtra ici. » in Gloock and how to begin, while nothing is begun (0.6.200: no
@@ -12575,30 +11426,13 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   min-height: 46px;
   padding: 0 22px;
 }
-#studio-view .studio-go-group.is-held .studio-go.studio-recover svg,
-.composer-recover svg {
+#studio-view .studio-go-group.is-held .studio-go.studio-recover svg {
   width: 17px;
   height: 17px;
   color: var(--alert);
   fill: none;
   stroke: currentColor;
   stroke-width: 1.7;
-}
-.composer-recover {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 38px;
-  padding: 0 14px;
-  border: 1px solid rgba(238, 232, 222, 0.16);
-  background: rgba(238, 232, 222, 0.08);
-  color: var(--text-1);
-  font: 500 13.5px/1 var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.composer-recover:hover {
-  background: rgba(238, 232, 222, 0.14);
 }
 
 /* 53 · A file is missing: the sentence of Moodix, then a card on the model of the proposal card;
@@ -13062,17 +11896,6 @@ button.glass-select::after {
   #studio-view .studio-block.is-settings > .studio-block-body {
     overflow: hidden auto;
   }
-}
-
-/* The whole box of the chat is where one writes: the pointer says so outside its buttons. */
-#chat-form {
-  cursor: text;
-}
-#chat-form :is(button, a, label, .attachments > *) {
-  cursor: pointer;
-}
-#chat-form button:disabled {
-  cursor: default;
 }
 /* How long a turn took, at the top right of its message: on the line of its takes, at their right
    edge, when it has some; else on the line of « MOODIX ». */
@@ -14359,341 +13182,6 @@ body:not([data-view='chat']) .chat-plan {
 /* The fields of an API waiting for words are not something missing: their hint in grey. */
 #settings .api-editor .path-input input::placeholder {
   color: var(--text-3);
-}
-/* The model and its reflection in the bar of the chat (model-choice.mjs). (0.6.595, maquette « Accueil · menu du
-   modèle ») One pill beside « Joindre »: « GPT-6.1 Terra Medium ⌄ », the name in light grey, the level in grey, no
-   icon, no accent. A name too long is cut short (whole in its tip), never the level, never the box taller. */
-#chat-form #model-choice {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 320px;
-  height: 30px;
-  min-height: 0;
-  margin-left: 4px;
-  padding: 0 10px;
-  border: 0;
-  background: rgba(238, 232, 222, 0.06);
-  color: #d6d2cc;
-  font: 400 13px/1 var(--font-ui);
-}
-#chat-form #model-choice .model-choice-effort {
-  flex: none;
-  margin-left: 3px;
-  color: var(--grey-2, #8b8891);
-}
-#chat-form #model-choice .model-choice-effort[hidden] {
-  display: none;
-}
-#chat-form #model-choice .model-choice-chevron {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  margin: 0;
-  color: var(--grey-2, #8b8891);
-  stroke-width: 2;
-  transform: rotate(90deg);
-}
-#chat-form #model-choice:hover:enabled {
-  background: rgba(238, 232, 222, 0.09);
-}
-#chat-form #model-choice[aria-expanded='true'] {
-  background: rgba(238, 232, 222, 0.12);
-}
-/* (0.6.842, Léo le 05/12) A model that can no longer serve (its account ended, its session expired): the pill greyed,
-   the reason in its bubble. It still opens its menu, where « Changer de service… » is. */
-#chat-form #model-choice.is-off,
-#chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron),
-:root:not([data-theme='light']) body
-  #chat-form #model-choice.is-off :is(.model-choice-effort, .model-choice-chevron) {
-  color: var(--grey-3, #615e67);
-}
-.model-choice-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* (20/12, Léo) The name cut early (« DeepSeek-V4-Pr… Medium »), the level always whole after it; the whole name is in
-   the bubble of the pill. */
-#chat-form #model-choice .model-choice-text {
-  max-width: 150px;
-}
-/* The bar of the chat stays on one line, whatever it says (17/11): « Joindre », the pill, then what Moodix is
-   doing and « Envoyer », in the Studio too. (21/12) The left side keeps its width, the sentence takes what remains and
-   gives way first, whole in its bubble; then the names of the folder and of the model, whole in theirs; « Joindre »,
-   « Envoyer », « Interrompre » and « Libérer le GPU » never.
-   A window of 520 px or less: the buttons go to a second line, as before. */
-@media (min-width: 521px) {
-  #chat-form .composer-options {
-    flex: 0 1 auto;
-    flex-wrap: nowrap;
-  }
-  #chat-form #attach,
-  #chat-form .send-tools > button {
-    flex: none;
-  }
-  #chat-form .send-tools {
-    flex: 1 1 0;
-    justify-content: flex-end;
-    min-width: min-content;
-    margin-left: 10px;
-  }
-  /* (3 px above and under: the line is as tall as its letters, their accents and tails are not cut.) */
-  #chat-form .compose-state {
-    flex: 1 1 0;
-    width: 0;
-    min-width: 0;
-    max-width: max-content;
-    padding: 3px 0;
-    overflow: hidden;
-    text-align: right;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-}
-@media (min-width: 521px) {
-  /* Its first words at the least, to read the rest in its bubble. */
-  #chat-form .compose-state:not(:empty) {
-    min-width: 72px;
-  }
-}
-@media (max-width: 520px) {
-  #chat-form #model-choice {
-    max-width: 200px;
-  }
-}
-/* Its window (20/12, maquette « Moodix 2 », MdMenus et MdModelMenu, corrigée par Léo ; model-choice.mjs), over the
-   pill and over everything (the top layer): 340 px wide, of the glass of the menus. A list that scrolls in its block,
-   as tall as the window lets it (330 px at the most), then a fixed foot with the levels. */
-#model-choice-menu.model-menu {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  width: min(340px, calc(100vw - 16px));
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 3px;
-}
-#model-choice-menu.model-menu[hidden] {
-  display: none;
-}
-.model-menu-list {
-  max-height: min(330px, calc(100vh - 160px));
-  padding: 0 6px 6px;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-/* It fades into the foot only while models remain below (`data-more`, model-choice.mjs). */
-.model-menu-list[data-more] {
-  -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 46px), transparent);
-  mask-image: linear-gradient(180deg, #000 calc(100% - 46px), transparent);
-}
-/* RÉCENTS, LOCAL, GRATUIT, CLOUD: small capitals, spaced, in the third grey. */
-.model-menu-heading {
-  padding: 12px 10px 6px;
-  color: var(--text-3);
-  font: 500 12px/1 var(--font-ui);
-  letter-spacing: 2px;
-  text-transform: uppercase;
-}
-/* A model: its name cut at its width (whole in its bubble), its quantization or its service in grey at its right;
-   the one in use on a lighter ground. A service: its name and a chevron. */
-.model-menu-item,
-.model-menu-back {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 36px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 2px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-1);
-  font: 400 14px/1 var(--font-ui);
-  text-align: left;
-  cursor: pointer;
-}
-.model-menu-item:is(:hover, :focus-visible),
-.model-menu-back:is(:hover, :focus-visible) {
-  outline: none;
-  background: rgba(238, 232, 222, 0.07);
-}
-.model-menu-item.is-chosen {
-  background: rgba(238, 232, 222, 0.05);
-  font-weight: 500;
-}
-.model-menu-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.model-menu-note {
-  flex: none;
-  margin-left: auto;
-  color: var(--text-3);
-  font-size: 12px;
-}
-.model-menu-chevron {
-  flex: none;
-  display: grid;
-  place-items: center;
-  margin-left: auto;
-  color: var(--text-3);
-}
-.model-menu-chevron svg,
-.model-menu-back-arrow svg {
-  width: 12px;
-  height: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* Greyed with its reason (in its bubble): a reply being written, a service that can no longer serve. */
-.model-menu-item[aria-disabled='true'],
-.model-menu-item[aria-disabled='true']:is(:hover, :focus-visible) {
-  background: none;
-  color: var(--grey-3, #615e67);
-  cursor: default;
-}
-.model-menu-item[aria-disabled='true'] .model-menu-note {
-  color: inherit;
-}
-/* A service opened: its name, bold, after an arrow back; then its models in the same window. */
-.model-menu-back {
-  height: 40px;
-  margin-top: 4px;
-  font-weight: 600;
-}
-.model-menu-back-arrow {
-  display: grid;
-  place-items: center;
-  color: var(--text-2);
-  transform: rotate(180deg);
-}
-.model-menu-rule {
-  height: 1px;
-  margin: 6px 10px;
-  border: 0;
-  background: rgba(238, 232, 222, 0.06);
-}
-.model-menu-filter {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 32px;
-  margin: 2px 0 4px;
-  padding: 0 10px;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  background: rgba(238, 232, 222, 0.04);
-  color: var(--text-1);
-  font: 400 13px/1 var(--font-ui);
-}
-.model-menu-empty,
-.model-menu-error {
-  margin: 4px 10px 8px;
-  color: var(--text-3);
-  font: 400 13px/1.4 var(--font-ui);
-  white-space: normal;
-}
-.model-menu-error {
-  color: var(--danger);
-}
-/* (Léo le 20/12 : « une barre de chargement […] là c'est moche ») What is still read (model-choice.mjs, waiting): its
-   words, small, in the third grey, over a fine line where a light slides, as on the line of a take being made. */
-.model-menu-loading {
-  display: grid;
-  gap: 8px;
-  margin: 6px 10px 10px;
-}
-.model-menu-loading-words {
-  color: var(--text-3);
-  font: 400 12px/1 var(--font-ui);
-}
-.model-menu-loading-track {
-  position: relative;
-  height: 2px;
-  overflow: hidden;
-  background: rgba(238, 232, 222, 0.08);
-}
-.model-menu-loading-track::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 32%;
-  background: linear-gradient(90deg, transparent, rgba(238, 232, 222, 0.7), transparent);
-  animation: generation-progress-slide 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .model-menu-loading-track::after {
-    width: 100%;
-    opacity: 0.3;
-    animation: none;
-  }
-}
-/* The foot, fixed: the levels the model in use takes, centred, without a word before them; on two lines and more
-   rather than cut when they are many (each segment as wide as its word). */
-.model-menu-foot {
-  display: flex;
-  justify-content: center;
-  padding: 10px 12px 12px;
-  border-top: 1px solid rgba(238, 232, 222, 0.05);
-}
-.model-menu-levels {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 2px;
-  max-width: 100%;
-  padding: 2px;
-  border: 1px solid rgba(238, 232, 222, 0.08);
-  border-radius: 2px;
-}
-.model-menu-level {
-  min-height: 0;
-  height: 26px;
-  margin: 0;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 1px;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-2);
-  font: 400 12.5px/26px var(--font-ui);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.model-menu-level:is(:hover, :focus-visible) {
-  outline: none;
-  color: var(--text-1);
-}
-.model-menu-level.is-chosen {
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-}
-.model-menu-level[aria-disabled='true'] {
-  color: var(--grey-3, #615e67);
-  cursor: default;
-}
-.model-menu-levels-none {
-  margin: 2px 0;
-  color: var(--text-3);
-  font: 400 12.5px/1.4 var(--font-ui);
-  text-align: center;
 }
 /* (Under a filet, a choice of a list of the Studio: studio.mjs.) */
 .glass-menu-rule {
@@ -19457,33 +17945,11 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   background: #1e1e1d;
 }
 /* (0.6.460, Bobine Pro, B06) De la taille de la flèche, 30 px. */
-.dictation-mic.in-bobine {
-  width: 30px;
-  height: 30px;
-}
-.dictation-mic.in-bobine svg {
-  width: 15px;
-  height: 15px;
-}
-#chat-form .dictation-mic.is-listening,
 #studio-view .dictation-mic.is-listening,
 .dictation-mic.is-listening {
-  color: var(--danger);
-  background: var(--danger-bg);
-  box-shadow: inset 0 0 0 1px var(--danger-line);
-}
-#studio-view .dictation-mic.in-studio.is-listening {
-  border-color: var(--danger-line);
-  box-shadow: none;
+  color: var(--text-1);
 }
 /* In the chat, a ring around it too; in the Studio and the Bobine the room lacks: the tile alone. */
-.dictation-mic.in-chat.is-listening::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-  box-shadow: 0 0 0 1px rgba(240, 147, 141, 0.28);
-  pointer-events: none;
-}
 .dictation-mic.is-busy,
 #studio-view .dictation-mic.in-studio.is-busy {
   color: var(--text-4);
@@ -19504,100 +17970,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
 /* The strip of the listening: in the place of the choices of the bar of the chat (joindre, modèle, réflexion) while
    it listens; in the corner of the prompt of the Studio, at the left of its buttons, over the fade of the last lines
    (at level 1); in the field of the Bobine, in the place of its words. */
-.composer-options.is-dictating > :not(.dictation-strip) {
-  display: none !important;
-}
-.dictation-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  height: 34px;
-  padding: 0 2px;
-  color: var(--text-2);
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.dictation-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--danger);
-  box-shadow: 0 0 0 4px rgba(240, 147, 141, 0.14);
-  animation: dictation-dot 1.6s ease-in-out infinite;
-}
-@keyframes dictation-dot {
-  50% {
-    box-shadow: 0 0 0 6px rgba(240, 147, 141, 0.06);
-  }
-}
-.dictation-time {
-  flex: none;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--text-1);
-  letter-spacing: 0.02em;
-}
-.dictation-bars {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  height: 22px;
-  min-width: 0;
-  overflow: hidden;
-}
-.dictation-bars i {
-  flex: none;
-  display: block;
-  width: 2px;
-  height: 3px;
-  background: rgba(238, 232, 222, 0.5);
-}
-.dictation-bars i.is-now {
-  background: rgba(240, 147, 141, 0.85);
-}
-.dictation-hint {
-  flex: none;
-  color: var(--text-3);
-  font-size: 12px;
-}
-.dictation-hint kbd {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-2);
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  padding: 0 5px;
-}
-.dictation-ring {
-  flex: none;
-  box-sizing: border-box;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1.5px solid rgba(238, 232, 222, 0.16);
-  border-top-color: var(--text-1);
-  animation: enrich-turn 1.2s linear infinite;
-}
-.studio-prompt-field > .dictation-strip.in-studio {
-  position: absolute;
-  left: 14px;
-  bottom: 19px;
-  z-index: 2;
-  height: 22px;
-  gap: 8px;
-  pointer-events: none;
-}
-.dictation-strip.in-studio .dictation-bars {
-  height: 18px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dictation-dot,
-  .dictation-ring {
-    animation: none;
-  }
-}
 /* Paramètres › Moodix AI › Dictée (D12, D13): the rows, segments and list are those of the settings; the trial of the
    microphone (its level in ten segments) and the width of its list are its own. The words to write well, as the box of
    the Consignes globales, on two lines. */
@@ -20359,11 +18731,6 @@ body[data-work-mini~='raised'] .messages {
   background: rgba(18, 18, 17, 0.66);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.28);
 }
-body[data-view='studio'][data-chat='open'] #atelier {
-  filter: blur(8px);
-  opacity: 0.55;
-  transform: scale(0.985);
-}
 /* --- Le panneau de création, sans onglet ni titre, sur toute la hauteur */
 #atelier #studio-view .studio-block.is-input > .studio-block-body {
   height: 100%;
@@ -20550,12 +18917,8 @@ body[data-view='studio'][data-chat='open'] #atelier {
   background: transparent;
 }
 /* La bande de la dictée au-dessus du pied, à gauche ; le texte remonte pour ne pas passer dessous. */
-#atelier #studio-view .studio-prompt-field > .dictation-strip.in-studio {
-  left: 12px;
-  bottom: 50px;
-}
 #atelier #studio-view .studio-block.is-input .studio-prompt-field.is-dictating > textarea {
-  padding-bottom: 32px;
+  padding-bottom: 40px;
 }
 #atelier #studio-view .studio-prompt-foot .studio-go-group,
 #atelier #studio-view .studio-prompt-foot .studio-go-group:not(.is-checking) {
@@ -21291,65 +19654,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
 /* La pastille de la conversation et la dictée, en haut à gauche du Studio et des Archives (jamais dans le Chat) ; la
    petite fenêtre qu'elle ouvre est le chat de la conversation posé sur la page (planches ConvPastille, PastilleEtats,
    DicteeSimple, Invites). */
-/* (0.6.937) Le dessin de la capsule est dans « la barre du haut », à la fin de la feuille. */
-:is(.conv-tip-ok, .conv-tool):focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-.conv-dictate-picture {
-  width: 22px;
-  height: 22px;
-  object-fit: cover;
-}
-.conv-dictate-sound {
-  display: inline-flex;
-}
-/* (0.6.811, Léo le 05/12) L'image de ce qu'on a regardé en dernier, à côté du micro (la pastille, la saisie de la
-   petite fenêtre et du Chat) : en couleurs tant qu'elle est à l'écran, sous un voile gris dès qu'elle n'y est
-   plus. */
-.conv-look {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  overflow: hidden;
-}
-.conv-look.is-before:not(.conv-dictate-sound) {
-  background: #6f6d75;
-}
-.conv-look.is-before > .conv-dictate-picture {
-  filter: grayscale(1);
-  opacity: 0.42;
-}
-.conv-look.is-before > svg {
-  opacity: 0.45;
-}
-.conv-tip {
-  position: absolute;
-  z-index: 70;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 300px;
-  padding: 12px 14px;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  background: #121211;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
-}
-.conv-tip-text {
-  margin: 0 0 10px;
-  font: 400 13px/1.45 var(--font-ui);
-  color: var(--text-1);
-}
-.conv-tip-ok {
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  background: #eee8de;
-  color: #121211;
-  font: 500 13px/1 var(--font-ui);
-}
 /* Une prise nommée dans un message (« Prise 183 »), et une dictée dite par sa tête (« DICTÉE · 0:42 »). */
 .take-chip {
   display: inline-block;
@@ -21375,54 +19679,9 @@ body[data-view='studio'][data-chat='open'] #atelier {
   width: 12px;
   height: 12px;
 }
-/* La petite fenêtre : le chat de la conversation, posé sur la page, sans voile ; on la déplace par son en-tête, on la
-   redimensionne par ses bords et son coin (app.js, conversation-corner.mjs : --conv-x, --conv-y, --conv-w, --conv-h). */
-.conv-head,
-.conv-edge {
-  display: none;
-}
 /* (0.6.841) Ouverte, elle est tenue à côté de la page, par le body (app.js, hostChat) : la page s'efface et revient
    du Studio aux Archives, elle ne bouge pas ; (0.6.911) au-dessus de la fenêtre d'une prise, nette et utilisable, de
    même. Dans le Chat, seulement au-dessus d'une prise ouverte (`data-take`). */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] > #chat-panel#chat-panel {
-  position: fixed;
-  z-index: 66;
-  inset: auto;
-  top: var(--conv-y, 108px);
-  left: var(--conv-x, 24px);
-  width: var(--conv-w, 420px);
-  height: var(--conv-h, 560px);
-  max-height: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  border: 1px solid rgba(238, 232, 222, 0.12);
-  background: rgba(16, 16, 15, 0.84);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
-  translate: none;
-  transition: none;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] .chat-scrim {
-  display: none;
-}
-html body[data-view='studio'][data-chat='open'] #atelier,
-html body[data-view='studio'][data-chat='open'] #studio-view {
-  filter: none;
-  opacity: 1;
-  transform: none;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel > .conv-head:not([hidden]) {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 44px;
-  padding: 0 8px 0 6px;
-  border-bottom: 1px solid rgba(238, 232, 222, 0.08);
-  cursor: move;
-  user-select: none;
-}
 .conv-grip {
   display: inline-flex;
   color: var(--text-3);
@@ -21436,141 +19695,12 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 .conv-grip {
   margin-right: auto;
 }
-.conv-tool {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  cursor: pointer;
-}
-.conv-tool svg {
-  width: 14px;
-  height: 14px;
-}
-.conv-tool:hover {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--ink);
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel > .conv-edge {
-  position: absolute;
-  z-index: 2;
-  display: block;
-}
-#chat-panel > .conv-edge[data-edge='n'] {
-  top: -3px;
-  left: 10px;
-  right: 10px;
-  height: 7px;
-  cursor: ns-resize;
-}
-#chat-panel > .conv-edge[data-edge='s'] {
-  bottom: -3px;
-  left: 10px;
-  right: 10px;
-  height: 7px;
-  cursor: ns-resize;
-}
-#chat-panel > .conv-edge[data-edge='e'] {
-  top: 10px;
-  bottom: 10px;
-  right: -3px;
-  width: 7px;
-  cursor: ew-resize;
-}
-#chat-panel > .conv-edge[data-edge='w'] {
-  top: 10px;
-  bottom: 10px;
-  left: -3px;
-  width: 7px;
-  cursor: ew-resize;
-}
-#chat-panel > .conv-edge:is([data-edge='ne'], [data-edge='nw'], [data-edge='se'], [data-edge='sw']) {
-  width: 14px;
-  height: 14px;
-}
-#chat-panel > .conv-edge[data-edge='ne'] {
-  top: -3px;
-  right: -3px;
-  cursor: nesw-resize;
-}
-#chat-panel > .conv-edge[data-edge='nw'] {
-  top: -3px;
-  left: -3px;
-  cursor: nwse-resize;
-}
-#chat-panel > .conv-edge[data-edge='se'] {
-  right: -3px;
-  bottom: -3px;
-  cursor: nwse-resize;
-}
-#chat-panel > .conv-edge[data-edge='sw'] {
-  left: -3px;
-  bottom: -3px;
-  cursor: nesw-resize;
-}
-#chat-panel.is-moving {
-  user-select: none;
-}
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .chat-area {
   display: block;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 10px 14px 6px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
-  display: block;
-  flex: none;
-  padding: 6px 10px 10px;
-}
-/* Dans la saisie de la fenêtre : « + » à gauche, la dictée puis l'envoi à droite ; ni jauge, ni accueil. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel :is(#welcome,
-  .tool-separator, #context-meter, #compose-state, #prompt-example) {
-  display: none;
-}
-/* (0.6.842, Léo le 05/12 : « très minimaliste ») The model in the small window: the pill of the bar of the Chat (the
-   same one: its menu, its choice kept the same way), reduced to the name of the model, cut by « … » (whole in its
-   bubble, with its reflection). No level, no ground until the pointer comes. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #model-choice {
-  max-width: 132px;
-  height: 26px;
-  margin-left: 2px;
-  padding: 0 6px;
-  gap: 4px;
-  background: none;
-  color: var(--grey-2, #8b8891);
-  font-size: 12px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  #model-choice:is(:hover:enabled, [aria-expanded='true']) {
-  background: rgba(238, 232, 222, 0.07);
-  color: #d6d2cc;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  #model-choice .model-choice-effort {
-  display: none;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  #model-choice .model-choice-chevron {
-  width: 9px;
-  height: 9px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  #model-choice.is-off {
-  color: var(--grey-3, #615e67);
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
-  min-height: 0;
-  margin: 0;
-  padding: 10px 10px 8px 14px;
-  border: 0;
-  background: var(--scope-field);
-  box-shadow: none;
 }
 /* ---------------------------------------------------------------- (0.6.603) l'atelier, étape 3 : les blocs « Compris » */
 /* Ce que Moodix AI a compris avant une création, dans la petite fenêtre, à la place du reçu de sa proposition (planches
@@ -21875,16 +20005,6 @@ button.compris-take.is-choice:focus-visible {
 .compris.is-asking[data-state='declined'] {
   opacity: 0.6;
 }
-/* (0.6.602) Le micro de la saisie de la fenêtre, avec l'image de ce qu'on regarde collée à lui (un seul bouton).
-   (0.6.811) Dans le Chat aussi ; l'image est un élément (.conv-look), avec sa bulle. */
-#chat-form #dictate.has-look,
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #dictate.has-look {
-  display: inline-flex;
-  align-items: center;
-  width: auto;
-  padding: 0 4px 0 8px;
-  gap: 6px;
-}
 /* ------------------------------------------------- (0.6.710) la conversation dans le Studio, fidèle à la maquette */
 /* (0.6.711) La pastille de la conversation et la dictée en haut à gauche du Studio, dans la rangée de Chat · Studio
    · Archives ; le fil « projet / bobine » dessous, sans le champ de l'arrangeur (Léo 05/12, planche ConvPastille). */
@@ -21919,36 +20039,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 /* (0.6.712, planches ConvPastille, ConvEtapes, Invites) La saisie de la petite fenêtre : 14 px, une ligne de 22 px
    au repos, « + », la dictée et l'envoi de 30 à 32 px, posée sous un filet ; vos messages en bulle de 14 px, le coin
    en bas à droite plus serré. La page Chat ne change pas. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
-  padding: 10px 12px 12px;
-  border-top: 1px solid rgba(238, 232, 222, 0.07);
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #chat-form.composer {
-  padding: 10px 8px 8px 12px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #prompt {
-  min-height: 22px;
-  padding: 0;
-  font-size: 14px;
-  line-height: 22px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-tools {
-  margin-top: 6px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  :is(#attach, #send) {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  min-height: 0;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #dictate {
-  box-sizing: border-box;
-  min-width: 32px;
-  height: 32px;
-  min-height: 0;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-}
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages
   .message.user .message-body {
   max-width: 86%;
@@ -21965,21 +20055,8 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
    chevauche, rien n'est coupé sans bulle ni défilement dans son bloc. Elle est son propre repère (cqw, cqh) : sous
    420 px de large, les marges du fil et de la saisie se resserrent peu à peu, sans saut (24 et 20 px à 420, 4 et 0 à
    320) ; ce qui ne tient plus sur sa ligne passe à la suivante. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel {
-  container: conv / size;
-}
 html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #messages {
   padding-inline: round(down, clamp(4px, (100cqw - 318px) * 0.2 + 4px, 24px), 1px);
-}
-/* (La saisie au milieu de la fenêtre : la page Chat la décale de la moitié de sa barre de défilement, 4 px ici.) */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel .composer-region {
-  width: min(760px, calc(100% - 2 * round(down, clamp(0px, (100cqw - 318px) * 0.2, 20px), 1px)));
-  transform: none;
-}
-/* Une longue saisie laisse la conversation visible : au plus un quart de la hauteur de la fenêtre, en lignes
-   entières (trois à 300 px, six à l'ouverture, huit au plus). */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel #prompt {
-  max-height: round(down, min(180px, 25cqh), 22px);
 }
 /* « MOODIX · RÉFLEXION · 0:12 » : la réflexion passe à la ligne plutôt que sous les vitesses du modèle ou le temps du
    tour, gardés à droite. */
@@ -22038,32 +20115,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 @container conv (width < 418px) {
   #messages#messages .message.assistant > .generation-grid {
     margin-left: 0;
-  }
-}
-/* (0.6.842) Sous 500 px, « Libérer le GPU » n'est plus que sa puce, son nom dans sa bulle (sous 372 px avant) : le
-   choix du modèle, à sa gauche, garde son nom (« + » et lui : 166 px ; « Libérer le GPU », la dictée et l'envoi :
-   233 px ; à l'ouverture de la fenêtre, 378 px, le nom du modèle n'avait plus que 6 px). */
-@container conv (width < 500px) {
-  #chat-form .composer-recover {
-    justify-content: center;
-    width: 32px;
-    min-height: 32px;
-    padding: 0;
-  }
-  #chat-form .composer-recover > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-/* Sous 372 px, la bande d'une dictée
-   garde son temps et ses niveaux, sans « Échap annule » (il était coupé). */
-@container conv (width < 372px) {
-  #chat-form .dictation-strip > .dictation-hint {
-    display: none;
   }
 }
 /* (0.6.685) Paramètres › Cloud : les comptes, la page d'un compte, l'accord (public/cloud-settings.mjs). Le dessin
@@ -24983,16 +23034,14 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
 @scope (body, .ancien) to (.neuf) {
   :where(:scope)
     *:not(x-rien):not(
-      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe, #agent-open),
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
       :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
       #autorisations,
       #autorisations *,
       .autorisations-menu,
       .autorisations-menu *,
-      .pi-sun,
       .camera-block-ball,
-      .camera-scene-sun,
-      .dictation-dot
+      .camera-scene-sun
     ) {
     border-radius: var(--scope-r) !important;
   }
@@ -25030,11 +23079,6 @@ body input[type='range']::-webkit-slider-thumb {
 
 /* Moodix AI ouvert sur le Studio : sa fenêtre est opaque, le Studio reste tel quel derrière elle. (Éteint, l'écran
    noir laissait passer la lumière de la salle.) */
-:root body[data-view='studio'][data-chat='open'] :is(#studio-view, #atelier) {
-  filter: none !important;
-  transform: none !important;
-  opacity: 1 !important;
-}
 
 #atelier .studio-block,
 #atelier .studio-block > .studio-block-body,
@@ -25110,7 +23154,6 @@ body input[type='range']::-webkit-slider-thumb {
 }
 /* (0.6.893) La petite fenêtre de la conversation laisse deviner ce qui est derrière elle, à peine. (0.6.935, Léo le
    15/12 : « exactement la même règle ») Le panneau du format et de la résolution aussi. */
-body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel,
 .polar-panel {
   background: color-mix(in srgb, var(--room-menu) 94%, transparent);
 }
@@ -25118,24 +23161,13 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 /* ───────── Ce dans quoi l'on écrit a partout le même fond. ───────── */
 /* (0.6.885) Sans trait au repos ; le champ du prompt s'allume quand « Créer », grisé, est cliqué (studio-called) :
    un `!important` éteignait ce signal. */
-#atelier .studio-prompt-field,
-#chat-form.composer {
+#atelier .studio-prompt-field {
   border-color: transparent;
   background: var(--scope-field);
   box-shadow: none;
   transition:
     background-color 0.16s ease,
     box-shadow 0.16s ease;
-}
-/* (0.6.896, Léo le 13/12) Elle répond : un rien plus claire sous la souris ; quand on y écrit, son fond s'éclaire de
-   même et un filet fin l'entoure. Ni halo ni couleur ; dans le Chat, dans la petite fenêtre, dans le Studio et dans les
-   recherches. */
-:is(#atelier .studio-prompt-field, #chat-form.composer):hover {
-  background: var(--scope-field-lit);
-}
-:is(#atelier .studio-prompt-field, #chat-form.composer):focus-within {
-  background: var(--scope-field-lit);
-  box-shadow: inset 0 0 0 1px var(--scope-field-edge);
 }
 
 /* ═════════ Le Studio : réglages, écran, prises et piste posés sur la salle, des filets entre eux ; seul le cadre de
@@ -25332,15 +23364,6 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 
 /* ═════════ Le Chat : la conversation posée sur la salle, sans colonne ni cadre. ═════════ */
 
-/* Les conversations à reprendre, sous la saisie de l'accueil : des touches, sans trait. */
-.workspace .resume-item {
-  border-color: transparent;
-  background: var(--scope-field);
-}
-.workspace :is(.pi-film, .pi-picture) {
-  background: transparent;
-}
-
 /* La bulle de la demande : un ton, pas un verre. */
 .workspace .message.user .message-body {
   border-color: transparent;
@@ -25356,21 +23379,6 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 .workspace .generation-card .card-open {
   border-color: transparent;
   background: var(--scope-key);
-}
-
-/* La saisie : le fond du prompt du Studio ; Envoyer, l'ivoire plein de Créer. */
-.workspace #chat-form.composer {
-  border: 0;
-}
-.workspace #model-choice {
-  background: transparent;
-}
-.workspace #send {
-  box-shadow: none;
-}
-.workspace #send:not(:disabled):not([aria-disabled='true']) {
-  background: var(--ivory);
-  color: #11110f;
 }
 
 /* Repliés, plus de colonne : le bouton seul, son entonnoir à l'aplomb de la première prise, sur la ligne de la planche ;
@@ -25490,213 +23498,10 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 
 /* ═════════ (0.6.937) La barre du haut (maquette du 14/12), remplacée le 21/12 par la barre de la fenêtre (plus bas,
    « les onglets en haut ») : il en reste Moodix AI et le panneau des projets. ═════════ */
-/* (21/12, les onglets en haut, étape 4) Plus de barre de l'appli : Moodix AI est une boule posée sur la page, à la place
-   que lui donne app.js (boule.mjs : en bas à droite au départ, où on la pose ensuite). Au-dessus de la fenêtre d'une
-   prise ouverte, comme avant. */
-#top.top-corner {
-  position: fixed;
-  right: clamp(8px, var(--ball-right, 20px), calc(100vw - 62px));
-  bottom: clamp(8px, var(--ball-bottom, 20px), calc(100vh - 102px));
-  z-index: 8;
-  display: flex;
-  width: 54px;
-  height: 54px;
-  color: var(--text-1);
-}
-:is(#top, .bobine-menu) svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-/* (0.6.939) Le contour du focus, 2 px ivoire (#eee8de) : la règle unique du focus (:focus-visible, plus haut) prend --focus,
-   que la barre, son panneau et sa petite fenêtre, le rail des médias, la bande de la bobine et son menu donnent en
-   ivoire ; ailleurs, l'accent de la salle. */
-:is(#top, .bobine-menu, #studio-kinds, #bobine-view .bobine-side, #bobine-view .bobine-zoom) {
-  --focus: #eee8de;
-}
-#top :focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-
-#top #top-agent {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  transition: opacity 0.2s ease;
-}
-/* (0.6.942) Elle vient et s'en va en fondu, avec la page. */
-body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-agent {
-  visibility: hidden;
-  opacity: 0;
-  transition:
-    opacity 0.12s linear,
-    visibility 0s linear 0.12s;
-}
-/* Le chat Moodix AI : une capsule d'une seule largeur. À gauche « Moodix AI » (ou ce qu'il a à dire : son bord gauche
-   s'allonge, puis revient), un trait, puis le micro et la case de ce qu'on regarde, vide quand rien ne l'est. Pendant
-   la dictée : la corbeille et le temps à gauche, l'onde à la place du micro, le liseré plus clair. */
-#top .conv-corner {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  max-width: 100%;
-  height: 36px;
-  background: rgba(20, 20, 19, 0.75);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-  transition: box-shadow 0.2s ease;
-}
-#top .conv-corner.is-dictating {
-  box-shadow: inset 0 0 0 1px rgba(236, 230, 221, 0.45);
-}
-#top :is(.conv-pill, .conv-dictate, .conv-dictate-cancel) {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  height: 36px;
-  min-height: 0;
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-}
-#top :is(.conv-pill, .conv-dictate, .conv-dictate-cancel):hover {
-  background: rgba(238, 232, 222, 0.05);
-}
-#top :is(.conv-pill, .conv-dictate-cancel) {
-  flex: 0 1 auto;
-  gap: 9px;
-  min-width: 124px;
-  max-width: 360px;
-  padding: 0 14px 0 11px;
-  overflow: hidden;
-  color: #eee8de;
-  font: 500 14px/1 var(--font-ui);
-  white-space: nowrap;
-}
-#top .conv-pill-icon {
-  display: inline-flex;
-  flex: none;
-  color: #cfcac2;
-}
-#top .conv-pill-icon svg {
-  width: 18px;
-  height: 18px;
-}
-#top .conv-pill-name {
-  flex: none;
-}
-#top .conv-pill-text {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 400;
-}
-#top .conv-pill-text:empty {
-  display: none;
-}
-/* Elle travaille : un petit rond qui se remplit (rien ne tourne). */
-#top .conv-pill-ring {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: conic-gradient(#eee8de calc(var(--fill, 0.25) * 360deg), rgba(238, 232, 222, 0.18) 0);
-  -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px);
-  mask: radial-gradient(circle, transparent 4px, #000 4.5px);
-}
-#top .conv-pill-ask {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  background: #121211;
-  color: #eee8de;
-  font: 700 12px/1 var(--font-ui);
-}
-#top .conv-pill-tick {
-  display: inline-flex;
-  flex: none;
-  color: #a9a6a0;
-}
-#top .conv-pill-tick svg {
-  width: 14px;
-  height: 14px;
-}
 /* L'accord et la question s'allument en clair ; un échec en ambre, la seule couleur d'alerte. */
-#top .conv-pill:is([data-state='waiting'], [data-state='question']) {
-  background: #eee8de;
-  color: #121211;
-}
-#top .conv-pill:is([data-state='waiting'], [data-state='question']):hover {
-  background: #fff;
-}
-#top .conv-pill[data-state='failed'] {
-  box-shadow: inset 0 0 0 1px rgba(231, 183, 106, 0.75);
-  color: #e7b76a;
-}
-#top .conv-dictate-cancel > svg {
-  flex: none;
-  width: 17px;
-  height: 17px;
-  color: #a9a6a0;
-}
 .conv-clock {
   font: 400 13px/1 var(--font-mono);
   color: #eee8de;
-}
-#top .conv-rule {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  background: rgba(238, 232, 222, 0.13);
-}
-#top .conv-dictate {
-  flex: none;
-  gap: 10px;
-  width: 78px;
-  padding: 0 8px 0 12px;
-  color: #a9a6a0;
-}
-#top .conv-dictate > svg {
-  flex: none;
-  width: 17px;
-  height: 17px;
-}
-#top .conv-dictate[aria-disabled='true'] {
-  cursor: default;
-}
-#top .conv-dictate[aria-disabled='true'] > svg {
-  opacity: 0.6;
-}
-#top .conv-dictate > .conv-look {
-  width: 24px;
-  height: 24px;
-  margin-left: auto;
-}
-#top .conv-dictate .conv-dictate-picture {
-  width: 24px;
-  height: 24px;
-}
-#top .conv-look.is-empty {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-}
-#top .conv-wave {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 18px;
-}
-#top .conv-wave i {
-  width: 2px;
-  min-height: 4px;
-  max-height: 18px;
-  background: #eee8de;
 }
 .bobine-menu {
   position: fixed;
@@ -26393,420 +24198,13 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
   color: #cfccc6;
   font: 400 12px/20px var(--font-ui);
 }
-
-/* La puce Workspace dans la saisie (workspace.mjs, MdComposer) : le dossier, son signe, un chevron ; jamais grisée.
-   Sans Workspace, « Workspace » en gris. */
-#chat-form #workspace-choice {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 180px;
-  height: 30px;
-  min-height: 0;
-  margin-left: 4px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  color: #d6d2cc;
-  font: 400 13px/1 var(--font-ui);
-}
-#chat-form #workspace-choice[hidden] {
-  display: none;
-}
-#chat-form #workspace-choice > svg:first-child {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--grey-2, #8b8891);
-}
-#chat-form #workspace-choice .workspace-choice-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#chat-form #workspace-choice.is-none .workspace-choice-text {
-  color: var(--grey-2, #8b8891);
-}
-#chat-form #workspace-choice.is-missing > svg:first-child {
-  color: #e2a446;
-}
-#chat-form #workspace-choice .model-choice-chevron {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  color: var(--grey-2, #8b8891);
-  stroke-width: 2;
-  transform: rotate(90deg);
-}
-#chat-form #workspace-choice:hover {
-  background: rgba(238, 232, 222, 0.06);
-}
-#chat-form #workspace-choice[aria-expanded='true'] {
-  background: rgba(238, 232, 222, 0.12);
-}
-/* Le petit chat du Studio reste minimal : pas de puce. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel
-  #workspace-choice {
-  display: none;
-}
-/* Son menu : le verre des menus, 300 px. */
-#workspace-menu.workspace-menu {
-  display: flex;
-  flex-direction: column;
-  width: min(300px, calc(100vw - 16px));
-  max-height: min(420px, calc(100vh - 16px));
-  padding: 6px;
-  overflow-y: auto;
-  border-radius: 3px;
-}
-#workspace-menu.workspace-menu[hidden] {
-  display: none;
-}
-.workspace-menu-head {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 8px 10px 10px;
-}
-.workspace-menu-name {
-  color: #ecebe8;
-  font: 500 13.5px/1.3 var(--font-ui);
-}
-.workspace-menu-path {
-  overflow: hidden;
-  color: var(--grey-2, #8b8891);
-  font: 400 12px/1.3 var(--font-ui);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.workspace-menu-missing {
-  color: #e2a446;
-  font: 400 12px/1.3 var(--font-ui);
-}
-.workspace-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 32px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: #d6d2cc;
-  font: 400 13px/1 var(--font-ui);
-  text-align: left;
-}
-.workspace-menu-item > svg {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--grey-2, #8b8891);
-}
-.workspace-menu-item:is(:hover, :focus-visible):enabled {
-  background: rgba(238, 232, 222, 0.08);
-}
-.workspace-menu-note {
-  margin: 6px 10px 4px;
-  color: var(--grey-2, #8b8891);
-  font: 400 12px/1.4 var(--font-ui);
-}
-.workspace-menu-section {
-  margin: 10px 10px 4px;
-  color: var(--text-3);
-  font: 500 12px/1 var(--font-ui);
-  letter-spacing: 2px;
-  text-transform: uppercase;
-}
-.workspace-menu-accords {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.workspace-menu-accord {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 28px;
-  padding: 0 4px 0 10px;
-  color: #d6d2cc;
-  font: 400 12.5px/1.3 var(--font-ui);
-}
-.workspace-menu-accord > span {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.workspace-menu-command {
-  font-family: 'JetBrains Mono', Consolas, monospace;
-}
-.workspace-menu-forget {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--grey-2, #8b8891);
-}
-.workspace-menu-forget > svg {
-  width: 12px;
-  height: 12px;
-}
-.workspace-menu-forget:is(:hover, :focus-visible):enabled {
-  color: #ecebe8;
-}
-
-/* Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (jamais dans le Chat). */
-.agent-only-note {
-  display: none;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'][data-agent-only] #chat-panel#chat-panel
-  .agent-only-note {
-  display: block;
-  margin: 0 0 8px;
-  padding: 8px 12px;
-  border-left: 2px solid #e2a446;
-  background: rgba(226, 164, 70, 0.08);
-  color: #cfccc6;
-  font: 400 12.5px/1.4 var(--font-ui);
-}
-/* Un modèle distant annoncé pour ce dossier : une petite marque reste sur la puce, l'annonce dans sa bulle. */
-#chat-form #workspace-choice .workspace-choice-remote {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  color: var(--grey-2, #8b8891);
-}
-#chat-form #workspace-choice .workspace-choice-remote[hidden] {
-  display: none;
-}
 /* Un point de 7 px sur la roue quand une mise à jour est disponible. */
 @keyframes un-tour {
   to {
     transform: rotate(360deg);
   }
 }
-/* ═════════ (21/12, les onglets en haut, étape 4) Moodix AI, la boule (maquette, .mxb) ═════════
-   54 px, ronde (la seule forme ronde, choisie par Léo), en verre avec le grain : fond rgba(24, 24, 22, .82) (sans le
-   flou de 14 px de la maquette : la feuille n'en met nulle part, « Aucun flou »), liseré ivoire à 16 %, ombre douce ; l'Éclipse de 24 px au milieu ; au survol, un voile ivoire à 6 % ; sa
-   fenêtre ouverte, le liseré à 34 %. Rien ne tourne quand Moodix AI réfléchit ; quand il attend votre réponse, un petit
-   carré ivoire de 5 px sur son bord (ambre : une prise ratée). */
-#top .conv-corner {
-  width: 54px;
-  height: 54px;
-  padding: 0;
-  border-radius: 50%;
-  background: none;
-  box-shadow: none;
-}
-#top .conv-corner > #agent-open.conv-pill {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 54px;
-  min-width: 0;
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background-color: rgba(24, 24, 22, 0.82);
-  background-image: var(--grain);
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.16),
-    0 10px 28px rgba(0, 0, 0, 0.5);
-  color: #ece6dd;
-  cursor: pointer;
-  touch-action: none;
-}
-#top .conv-corner > #agent-open.conv-pill:hover {
-  background-color: rgba(24, 24, 22, 0.82);
-  background-image: linear-gradient(rgba(238, 232, 222, 0.06), rgba(238, 232, 222, 0.06)), var(--grain);
-}
-body[data-chat='open'] #top .conv-corner > #agent-open.conv-pill {
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.34),
-    0 10px 28px rgba(0, 0, 0, 0.5);
-}
-#top .conv-corner > #agent-open.conv-pill:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-#top #agent-open > :is(.conv-pill-name, .conv-pill-text, .conv-pill-ring, .conv-pill-ask, .conv-pill-tick) {
-  display: none;
-}
-#top #agent-open > .conv-pill-icon,
-#top #agent-open > .conv-pill-icon[hidden] {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-}
-#top #agent-open > .conv-pill-icon svg {
-  width: 24px;
-  height: 24px;
-  fill: none;
-  stroke: none;
-}
-#top #agent-open:is([data-state='question'], [data-state='waiting'], [data-state='failed'])::after {
-  content: '';
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 5px;
-  height: 5px;
-  background: #ece6dd;
-}
-#top #agent-open[data-state='failed']::after {
-  background: var(--warning);
-}
-
-/* ═════════ (21/12, les onglets en haut, étape 4) La fenêtre de Moodix AI (maquette, .mxp) ═════════
-   384 × 470, posée par la boule (app.js, boule.mjs : --conv-x, --conv-y, --conv-w, --conv-h) ; en verre avec le grain :
-   fond rgba(22, 22, 20, .88) (sans flou : « Aucun flou », plus haut), liseré ivoire à 13 %, ombre, coins de 3. En haut, 40 px sur un fond ivoire
-   à 3 % : l'Éclipse de 16 px, « Projet / Conversation », Réduire (un trait de 15 px, 28 × 28). En bas, la saisie : 48 px
-   à 10 px des bords, « Écrivez à Moodix AI… », le micro, Envoyer (32 × 32, fond ivoire). Ni déplacée ni retaillée ; pas
-   de choix du modèle dans sa saisie (décision 17). */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] > #chat-panel#chat-panel {
-  overflow: hidden;
-  border: 0;
-  border-radius: 3px;
-  background-color: rgba(22, 22, 20, 0.88);
-  background-image: var(--grain);
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.13),
-    0 22px 48px rgba(0, 0, 0, 0.55);
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel#chat-panel > .conv-head:not([hidden]) {
-  gap: 8px;
-  height: 40px;
-  padding: 0 6px 0 12px;
-  border-bottom: 0;
-  background: rgba(238, 232, 222, 0.03);
-  cursor: default;
-}
-.conv-head-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: #ece6dd;
-}
-.conv-head-mark svg {
-  width: 16px;
-  height: 16px;
-}
-.conv-head-title {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  font: 400 13px/1 var(--font-ui);
-}
-.conv-head-project {
-  flex: none;
-  color: #86837e;
-}
-.conv-head-slash {
-  flex: none;
-  margin: 0 7px;
-  color: #5f5d58;
-}
-.conv-head-talk {
-  min-width: 0;
-  overflow: hidden;
-  color: #d9d4cc;
-  text-overflow: ellipsis;
-}
-html body[data-chat='open'] #chat-panel #conv-fold {
-  flex: none;
-  width: 28px;
-  height: 28px;
-}
-html body[data-chat='open'] #chat-panel #conv-fold svg {
-  width: 15px;
-  height: 15px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form {
-  margin: 0 10px 10px;
-  min-height: 48px;
-  border-radius: 2px;
-  background: rgba(8, 8, 7, 0.55);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
-}
-/* Une seule rangée : « + » (joindre un média, gardé), le texte, le micro et Envoyer ; la rangée grandit avec le texte. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form.composer {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 4px;
-  padding: 8px 8px 8px 6px;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form > .composer-tools {
-  display: contents;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form .composer-options {
-  grid-row: 1;
-  grid-column: 1;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form > #prompt {
-  grid-row: 1;
-  grid-column: 2;
-  min-height: 32px;
-  margin: 0;
-  /* (5 + 22 + 5 : la rangée de 32 px, la saisie de 48 avec ses 8 px dessus et dessous.) */
-  padding: 5px 4px;
-}
-/* La saisie à 10 px des bords de la fenêtre, comme sur la maquette : la zone qui la porte n'ajoute rien autour. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel .composer-region {
-  width: auto;
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  align-self: stretch;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form .send-tools {
-  grid-row: 1;
-  grid-column: 3;
-}
-/* Pendant une dictée, sa bande prend la place des boutons, sous le texte, comme dans le Chat. */
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form.composer:has(.composer-options.is-dictating) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form:has(.composer-options.is-dictating) > #prompt {
-  grid-row: 1;
-  grid-column: 1 / -1;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form:has(.composer-options.is-dictating) .composer-options {
-  grid-row: 2;
-  grid-column: 1;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #chat-form:has(.composer-options.is-dictating) .send-tools {
-  grid-row: 2;
-  grid-column: 2;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #prompt::placeholder {
-  color: #86837e;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #send {
-  width: 32px;
-  height: 32px;
-  border-radius: 2px;
-  background: #ece6dd;
-  color: #141413;
-}
-html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='open'] #chat-panel #model-choice {
-  display: none;
+@media (prefers-reduced-motion: reduce) {
 }
 
 /* The takes without a project: a hatched square for a picture. */

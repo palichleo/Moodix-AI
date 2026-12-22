@@ -66,6 +66,8 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
 
   /** What the bubble says for `target`: its help, or its name where it does not show it itself. */
   function textOf(target) {
+    // Son panneau est ouvert : il dit tout.
+    if (target.getAttribute?.('aria-haspopup') && target.getAttribute('aria-expanded') === 'true') return '';
     if (target.dataset.help) return target.dataset.help;
     return target.dataset.tip || '';
   }

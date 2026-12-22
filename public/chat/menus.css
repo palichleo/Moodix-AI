@@ -1,0 +1,209 @@
+/* Les deux panneaux de la saisie : le dossier (workspace.mjs) et le modèle (model-choice.mjs). */
+
+/* Le dossier : son nom, son chemin, ce qui est toujours autorisé. */
+.menu-dossier-nom {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.menu-dossier-nom > span {
+  max-width: 100%;
+}
+.menu-dossier-nom > :not(:first-child) {
+  color: var(--gris-1);
+  font-weight: 400;
+}
+.menu-dossier-choisir {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 52px;
+  padding: 0 16px;
+  border-radius: inherit;
+  color: #ddd8cf;
+}
+.menu-dossier-choisir:hover:enabled {
+  background: var(--survol);
+  color: var(--ivoire);
+}
+.menu-dossier-choisir:focus-visible {
+  outline-offset: -2px;
+}
+.menu-dossier-accord {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  padding: 0 2px 0 10px;
+  color: #ddd8cf;
+  font-size: var(--t-bouton);
+}
+
+/* Le modèle : la recherche, les modèles par groupe, les niveaux de réflexion en pied. */
+.model-menu > .model-menu-search {
+  gap: 10px;
+  color: var(--gris-1);
+  font-weight: 400;
+  cursor: text;
+}
+.model-menu > .model-menu-search > .icone {
+  flex: none;
+}
+.model-menu-filter {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  color: var(--ivoire);
+  font-size: var(--t-base);
+}
+.model-menu-list {
+  max-height: 234px;
+  overflow: auto;
+  padding: 6px;
+  border-top: 1px solid var(--fil);
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(238, 232, 222, 0.28) transparent;
+  scrollbar-width: thin;
+}
+/* Il reste des modèles plus bas : la liste se fond dans le pied. */
+.model-menu-list[data-more] {
+  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+}
+.model-menu-heading {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  background: var(--panneau);
+}
+.model-menu-item,
+.model-menu-back {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  color: #ddd8cf;
+}
+.model-menu-back {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  height: 40px;
+  margin-bottom: 2px;
+  border-radius: 0;
+  background: var(--panneau);
+  font-weight: 500;
+}
+.model-menu-back > .icone {
+  transform: rotate(180deg);
+}
+.model-menu-item:is(:hover, :focus-visible) {
+  background: var(--survol);
+  color: var(--ivoire);
+}
+.model-menu-back:is(:hover, :focus-visible) {
+  color: #fff;
+}
+:is(.model-menu-item, .model-menu-back):focus-visible {
+  outline-offset: -2px;
+}
+.model-menu-item.is-chosen {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.model-menu-item[aria-disabled='true'] {
+  background: none;
+  color: var(--gris-2);
+}
+.model-menu-name {
+  flex: 1;
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-menu-note {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1.5 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model-menu-rule {
+  height: 1px;
+  margin: 5px 10px;
+  border: 0;
+  background: var(--fil);
+}
+:is(.model-menu-empty, .model-menu-error, .model-menu-levels-none) {
+  padding: 6px 10px 10px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.model-menu-heading + .model-menu-empty {
+  padding-top: 2px;
+}
+.model-menu-loading {
+  display: grid;
+  gap: 8px;
+  padding: 2px 10px 12px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.model-menu-loading-track {
+  position: relative;
+  overflow: hidden;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--fil);
+}
+.model-menu-loading-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 32%;
+  background: linear-gradient(90deg, transparent, rgba(238, 232, 222, 0.7), transparent);
+  animation: menu-attente 1.3s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes menu-attente {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(312%);
+  }
+}
+.model-menu-foot {
+  border-top: 1px solid var(--fil);
+}
+.model-menu-levels {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  padding: 6px;
+}
+.model-menu-level {
+  height: 36px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  text-align: center;
+}
+.model-menu-level:hover:not([aria-disabled='true']) {
+  color: var(--ivoire);
+}
+.model-menu-level.is-chosen {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.model-menu-level[aria-disabled='true'] {
+  opacity: 0.45;
+}
+.model-menu-levels-none {
+  padding: 12px 16px;
+}

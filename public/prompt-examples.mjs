@@ -116,16 +116,6 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
     holding = false,
     drawnKind = '';
 
-  /** The layer exactly over the text of the box: its place, its width and its margins. */
-  function place() {
-    const style = view.getComputedStyle?.(prompt);
-    Object.assign(layer.style, {
-      top: prompt.offsetTop + 'px',
-      left: prompt.offsetLeft + 'px',
-      width: prompt.offsetWidth + 'px',
-      ...(style ? { padding: style.padding, fontSize: style.fontSize, lineHeight: style.lineHeight } : {}),
-    });
-  }
   function draw() {
     const example = EXAMPLES[at.index];
     words.textContent = still() ? example.text : example.text.slice(0, at.shown);
@@ -183,7 +173,6 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
       stop();
       return false;
     }
-    place();
     draw();
     if (still()) {
       stop();
@@ -216,7 +205,6 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
   if (view.MutationObserver)
     new view.MutationObserver(refresh).observe(prompt, { attributes: true, attributeFilter: ['placeholder'] });
   page.addEventListener('visibilitychange', refresh);
-  view.addEventListener?.('resize', () => !layer.hidden && place());
   refresh();
   return { refresh, reset, state: () => ({ ...at, stopped }) };
 }

@@ -75,6 +75,8 @@ export function setupContextMeter({
     // The share, from 0 to 100, without a unit: each arc of the ring is drawn on a length of 100 (moodix.css).
     box.style.setProperty('--context-used', String(budget.occupied));
     box.dataset.warning = budget.warning;
+    // À partir de 90 %, il dit sa part (chat/saisie.css).
+    box.dataset.part = Math.floor(budget.occupied) + ' %';
     box.setAttribute('aria-valuemax', String(capacity));
     box.setAttribute('aria-valuetext', [usage, detail, warning].filter(Boolean).join(' '));
     if (budget.used === null) box.removeAttribute('aria-valuenow');

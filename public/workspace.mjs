@@ -1,13 +1,17 @@
 /**
- * La puce Workspace dans la saisie (20/12) : le dossier que Moodix AI lit et modifie pour toutes les conversations du
- * projet. Jamais grisée ; montrée seulement quand la capacité Agent est allumée (éteinte, elle ne sert à rien).
- * Son menu dit le dossier et son chemin, « Choisir un autre dossier… », « Retirer le Workspace » (l'agent travaille
- * alors sur tout l'ordinateur), en une phrase que ce n'est pas le dossier des créations, et les accords retenus
+ * Le dossier dans la saisie (20/12) : celui que Moodix AI lit et modifie pour toutes les conversations du projet. Jamais
+ * grisé ; montré seulement quand la capacité Agent est allumée (éteinte, il ne sert à rien). Son panneau dit le dossier
+ * et son chemin, en change ou le retire (l'agent travaille alors sur tout l'ordinateur), et montre les accords retenus
  * pour le projet, chacun retirable.
  *
  * Le serveur garde tout : `GET /api/agent?project=…`, `POST /api/agent/workspace`, `POST /api/agent/accords/forget`.
  */
-import { closePopup, openPopup } from './glass-menu.mjs';
+import { boutonIcone } from './composants/bouton.mjs';
+import { icone, noeud } from './composants/noeud.mjs';
+import { basculer, fermer as fermerLePanneau, ouvertIci, panneau, replacer } from './composants/panneau.mjs';
+
+const SANS = 'Moodix travaille sur tout l’ordinateur.',
+  CREATIONS = 'Vos créations restent dans le projet, jamais dans ce dossier.';
 
 /** Un accord retenu, comme le menu le dit. */
 export function accordDit(retenu) {
@@ -16,17 +20,17 @@ export function accordDit(retenu) {
   if (retenu?.genre === 'recherche') return 'Chercher sur le web';
   return (
     {
-      'lecture-dehors': 'Lire hors du Workspace',
+      'lecture-dehors': 'Lire hors du dossier',
       'lecture-partout': 'Lire sur tout l’ordinateur',
-      'ecriture-dedans': 'Écrire dans le Workspace',
-      'ecriture-dehors': 'Écrire hors du Workspace',
+      'ecriture-dedans': 'Écrire dans le dossier',
+      'ecriture-dehors': 'Écrire hors du dossier',
       'ecriture-partout': 'Écrire sur tout l’ordinateur',
     }[retenu?.genre] ?? ''
   );
 }
 
-/** Ce que la puce dit : le nom du dossier, ou « Workspace » quand il n'y en a pas. */
-export const puceDite = vue => vue?.workspace?.name || 'Workspace';
+/** Ce que la puce dit : le nom du dossier, ou « Dossier » quand il n'y en a pas. */
+export const puceDite = vue => vue?.workspace?.name || 'Dossier';
 
 /**
  * Un modèle distant travaille avec l'agent : ce qu'il lit part chez son service. L'annonce pour ce dossier et ce
@@ -47,8 +51,6 @@ export function annonceDistante(vue, remote) {
 export function setupWorkspace({
   $,
   api,
-  node,
-  icon = () => node('span'),
   getProject,
   getStatus = () => null,
   notice = () => {},
@@ -56,9 +58,7 @@ export function setupWorkspace({
 }) {
   const bouton = $('workspace-choice'),
     texte = $('workspace-choice-text'),
-    marque = $('workspace-choice-remote'),
-    menu = $('workspace-menu'),
-    page = bouton.ownerDocument;
+    marque = $('workspace-choice-remote');
   /** Ce que le serveur dit de l'agent pour le projet montré. */
   let vue = null,
     lu = null,
@@ -75,8 +75,8 @@ export function setupWorkspace({
     if (marque) marque.hidden = !annonce?.faite;
     bouton.title =
       (vue.workspace
-        ? `Workspace · ${vue.workspace.path}${vue.workspace.exists === false ? ' (ce dossier n’existe plus)' : ''}`
-        : 'Aucun Workspace : Moodix AI travaille sur tout l’ordinateur') + (annonce?.faite ? `\n${annonce.phrase}` : '');
+        ? `Le dossier du projet : ${vue.workspace.path}${vue.workspace.exists === false ? ' (ce dossier n’existe plus)' : ''}`
+        : `Aucun dossier : ${SANS}`) + (annonce?.faite ? `\n${annonce.phrase}` : '');
   }
 
   /** Avant un message : un modèle distant pas encore annoncé pour ce dossier et ce service l'est, une fois. */
@@ -104,7 +104,7 @@ export function setupWorkspace({
       vue = null;
     }
     dessinerLaPuce();
-    if (!menu.hidden) dessinerLeMenu();
+    if (ouvertIci(menu)) dessinerLeMenu();
     onChange(vue);
   }
 
@@ -120,7 +120,7 @@ export function setupWorkspace({
       notice(error?.message ?? String(error));
     } finally {
       travail = false;
-      if (!menu.hidden) dessinerLeMenu();
+      if (ouvertIci(menu)) dessinerLeMenu();
     }
   }
 
@@ -135,97 +135,74 @@ export function setupWorkspace({
     if (chemin) await faire('agent/workspace', { project: getProject(), path: chemin });
   }
 
-  function ligne(classe, contenu, action, aide = '') {
-    const element = node('button', `workspace-menu-item ${classe}`);
-    element.type = 'button';
-    element.append(...contenu);
-    if (aide) element.title = aide;
+  // ---------- son panneau, contre la puce
+  const menu = panneau({ nom: 'Dossier', classe: 'menu-dossier' });
+  /** Une icône du panneau : éteinte pendant qu'un choix se garde. */
+  const geste = (dessin, nom, action, bulle = nom, taille = '') => {
+    const element = boutonIcone({ icone: dessin, nom, action, taille });
+    element.dataset.tip = bulle;
     element.disabled = travail;
-    element.onclick = action;
     return element;
-  }
-
+  };
+  const partie = (...enfants) => noeud('div', { classe: 'panneau-partie' }, ...enfants);
   function dessinerLeMenu() {
-    const parties = [];
-    const tete = node('div', 'workspace-menu-head');
-    if (vue?.workspace) {
-      const nom = node('span', 'workspace-menu-name', vue.workspace.name);
-      const chemin = node('span', 'workspace-menu-path', vue.workspace.path);
-      chemin.title = vue.workspace.path;
-      tete.append(nom, chemin);
-      if (vue.workspace.exists === false) tete.append(node('span', 'workspace-menu-missing', 'Ce dossier n’existe plus.'));
-    } else {
-      tete.append(
-        node('span', 'workspace-menu-name', 'Aucun Workspace'),
-        node('span', 'workspace-menu-path', 'Moodix AI travaille sur tout l’ordinateur.'),
-      );
-    }
-    parties.push(tete);
-    parties.push(
-      ligne('', [icon('folder'), node('span', '', vue?.workspace ? 'Choisir un autre dossier…' : 'Choisir un dossier…')], () =>
-        void choisirUnDossier(),
-      ),
-    );
-    if (vue?.workspace)
+    const tenu = menu.contains(document.activeElement),
+      dossier = vue?.workspace,
+      retenus = (Array.isArray(vue?.retenus) ? vue.retenus : []).filter(accordDit),
+      parties = [];
+    if (dossier)
       parties.push(
-        ligne('', [icon('close'), node('span', '', 'Retirer le Workspace')], () =>
-          void faire('agent/workspace', { project: getProject(), path: null }),
+        noeud(
+          'div',
+          { classe: 'panneau-tete' },
+          noeud(
+            'span',
+            { classe: 'menu-dossier-nom' },
+            noeud('span', { classe: 'coupe', texte: dossier.name }),
+            noeud('span', { classe: 'coupe mono', texte: dossier.path, title: dossier.path }),
+            dossier.exists === false && noeud('span', { texte: 'Ce dossier n’existe plus.' }),
+          ),
+          geste('dossierp', 'Changer de dossier', () => void choisirUnDossier(), `Changer de dossier. ${CREATIONS}`),
+          geste('x', 'Retirer ce dossier', () => void faire('agent/workspace', { project: getProject(), path: null }), `Retirer ce dossier : ${SANS}`),
         ),
       );
-    parties.push(node('p', 'workspace-menu-note', 'Vos créations restent dans le projet : ce dossier ne reçoit pas les médias.'));
-    const retenus = Array.isArray(vue?.retenus) ? vue.retenus.filter(accordDit) : [];
-    if (retenus.length) {
-      const titre = node('p', 'workspace-menu-section', 'Toujours autorisé');
-      const liste = node('ul', 'workspace-menu-accords');
-      for (const retenu of retenus) {
-        const item = node('li', 'workspace-menu-accord');
-        const nom = node('span', retenu.genre === 'commande' ? 'workspace-menu-command' : '', accordDit(retenu));
-        nom.title = accordDit(retenu);
-        const retirer = node('button', 'workspace-menu-forget');
-        retirer.type = 'button';
-        retirer.append(icon('close'));
-        retirer.setAttribute('aria-label', `Ne plus autoriser : ${accordDit(retenu)}`);
-        retirer.title = 'Ne plus autoriser';
-        retirer.disabled = travail;
-        retirer.onclick = () => void faire('agent/accords/forget', { project: getProject(), ...retenu });
-        item.append(nom, retirer);
-        liste.append(item);
-      }
-      parties.push(titre, liste);
+    else {
+      const choisir = noeud(
+        'button',
+        { classe: 'menu-dossier-choisir', type: 'button', onclick: () => void choisirUnDossier(), data: { tip: `Aujourd’hui, ${SANS} ${CREATIONS}` } },
+        icone('dossierp'),
+        'Choisir un dossier',
+      );
+      choisir.disabled = travail;
+      parties.push(choisir);
     }
+    if (retenus.length)
+      parties.push(
+        partie(
+          noeud('p', { classe: 'intitule', texte: 'Toujours autorisé' }),
+          ...retenus.map(retenu =>
+            noeud(
+              'div',
+              { classe: 'menu-dossier-accord' },
+              noeud('span', { classe: retenu.genre === 'commande' ? 'coupe mono' : 'coupe', texte: accordDit(retenu), title: accordDit(retenu) }),
+              geste('x', `Ne plus autoriser : ${accordDit(retenu)}`, () => void faire('agent/accords/forget', { project: getProject(), ...retenu }), 'Ne plus autoriser', 'petite'),
+            ),
+          ),
+        ),
+      );
     menu.replaceChildren(...parties);
+    // (Redessiné : le clavier reste dedans, et le panneau contre la puce.)
+    if (tenu) menu.querySelector('button')?.focus();
+    replacer(menu, bouton);
   }
-
-  const dehors = event => {
-    if (![menu, bouton].some(partie => partie.contains(event.target))) fermer();
-  };
-  const touches = event => {
-    if (event.key !== 'Escape' || menu.hidden) return;
-    event.preventDefault();
-    event.stopPropagation();
-    fermer({ revenir: true });
-  };
-  function fermer({ revenir = false } = {}) {
-    if (menu.hidden) return;
-    closePopup(menu);
-    menu.replaceChildren();
-    bouton.setAttribute('aria-expanded', 'false');
-    page.removeEventListener('pointerdown', dehors, true);
-    page.removeEventListener('keydown', touches, true);
-    if (revenir) bouton.focus();
-  }
-  function ouvrir() {
-    if (!menu.hidden) return;
-    menu.hidden = false;
-    bouton.setAttribute('aria-expanded', 'true');
-    dessinerLeMenu();
-    openPopup(menu, bouton, { align: 'start', prefer: 'above' });
-    page.addEventListener('pointerdown', dehors, true);
-    page.addEventListener('keydown', touches, true);
-    menu.querySelector('button')?.focus?.();
+  const fermer = () => fermerLePanneau(menu);
+  bouton.onclick = () => {
+    if (!ouvertIci(menu)) dessinerLeMenu();
+    basculer(menu, bouton, { ecart: 12, prefere: 'above' });
+    if (!ouvertIci(menu)) return;
+    menu.querySelector('button')?.focus({ preventScroll: true });
     void lire();
-  }
-  bouton.onclick = () => (menu.hidden ? ouvrir() : fermer());
+  };
   bouton.hidden = true;
 
   return {

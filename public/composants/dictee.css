@@ -1,0 +1,39 @@
+/* La bande de la dictée, à la place des outils : ne pas garder, la voix, le temps (dictation.mjs). Le bouton du micro, à
+   côté, devient « Garder ce texte ». */
+.dictee {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  height: 36px;
+}
+.dictee > .vif:is(.voix, .filet) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  margin: 0 14px;
+}
+.dictee-temps {
+  flex: none;
+  min-width: 40px;
+  color: var(--gris-1);
+  font: 400 var(--t-mono) / 1 var(--mono);
+  text-align: right;
+}
+/* Dans le prompt du Studio : au-dessus de son pied. */
+.dictee.dans-studio {
+  position: absolute;
+  z-index: 2;
+  right: 12px;
+  bottom: 46px;
+  left: 4px;
+}
+/* Lu à voix haute, pas montré : la voix le dit. */
+.dictee-dit {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

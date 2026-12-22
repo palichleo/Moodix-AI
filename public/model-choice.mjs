@@ -153,6 +153,24 @@ export function setupModelChoice({
     list = null,
     foot = null;
   root.tabIndex = -1;
+  // Ce qui se redessine, sous la recherche : elle garde son texte et son curseur.
+  const body = node('div', 'model-menu-body'),
+    search = node('label', 'panneau-tete model-menu-search'),
+    field = node('input', 'model-menu-filter');
+  field.type = 'text';
+  field.placeholder = 'Chercher un modèle';
+  field.setAttribute('aria-label', 'Chercher un modèle');
+  field.setAttribute('autocomplete', 'off');
+  field.setAttribute('spellcheck', 'false');
+  field.addEventListener('input', () => search_(field.value));
+  search.append(icon('cherche'), field);
+  /** Les mots cherchés ; `null` : le champ se vide (une autre page). */
+  function search_(words) {
+    filter = words ?? '';
+    if (words === null) field.value = '';
+    if (list) list.scrollTop = 0;
+    draw();
+  }
 
   const localList = () => locals ?? getLocals();
   /**
@@ -223,9 +241,7 @@ export function setupModelChoice({
     element.append(name);
     if (note) element.append(node('span', 'model-menu-note', note));
     if (opens) {
-      const chevron = node('span', 'model-menu-chevron');
-      chevron.append(icon('chevron'));
-      element.append(chevron);
+      element.append(icon('droite', 'petite'));
     }
     // Its whole name in its bubble (a local one with its quantization).
     element.dataset.tip = off || (note && !opens ? `${whole} · ${note}` : whole);
@@ -237,7 +253,7 @@ export function setupModelChoice({
     };
     return element;
   }
-  const heading = text => node('div', 'model-menu-heading', text);
+  const heading = text => node('div', 'model-menu-heading intitule', text);
   const said = (text, className = 'model-menu-empty') => node('p', className, text);
   /** (20/12) What is being read: its words, small, over a fine line where a light slides (moodix.css). */
   function waiting(text) {
@@ -270,31 +286,62 @@ export function setupModelChoice({
       },
     });
   }
+  /** Un LLM de cet ordinateur. */
+  function localLine(local) {
+    const entry = { kind: 'local', id: local.id },
+      quant = quantOf(local.modelPath);
+    return line(shortName(local.name, quant), {
+      whole: local.name,
+      note: quant,
+      chosen: same(entry, current()),
+      off: busy(),
+      key: `local:${local.id}`,
+      onclick: () => !same(entry, current()) && void chooseLocal(local),
+    });
+  }
+  /** Un modèle d'un service. */
+  function remoteLine(connection, model, note = '') {
+    const entry = { kind: 'remote', id: connection.id, model: model.id },
+      gone = getStatus()?.remote?.id === connection.id ? unusableOf(getStatus(), options) : '';
+    return line(model.name || model.id, {
+      note,
+      chosen: same(entry, current()),
+      off: gone || busy(),
+      key: `remote:${connection.id}:${model.id}`,
+      onclick: () => !same(entry, current()) && void chooseRemote(connection, model.id, model.name || model.id),
+    });
+  }
+  const cherche = () => {
+    const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return words.length ? text => words.every(word => text.toLowerCase().includes(word)) : null;
+  };
+  /** Ce qui est cherché, où que ce soit : cet ordinateur, puis chaque service. */
+  function foundItems(matches) {
+    const parts = [],
+      locals = localList().filter(local => matches(local.name));
+    if (locals.length) parts.push(heading('Sur cet ordinateur'), ...locals.map(localLine));
+    for (const connection of services?.connections ?? []) {
+      const read = listed.get(connection.id),
+        name = connection.name || connection.preset,
+        found = (read?.models ?? []).filter(model => matches(`${model.name ?? ''} ${model.id}`));
+      if (read?.loading) parts.push(heading(name), waiting('Lecture des modèles'));
+      else if (found.length) parts.push(heading(name), ...found.slice(0, SHOWN).map(model => remoteLine(connection, model)));
+    }
+    return parts.length ? parts : [said('Aucun modèle à ce nom.')];
+  }
   /** The main page: RÉCENTS, LOCAL, GRATUIT, CLOUD. */
   function mainItems() {
+    const matches = cherche();
+    if (matches) return foundItems(matches);
     const parts = [],
-      now = current(),
       connections = services?.connections ?? [],
       router = connections.find(item => item.preset === 'openrouter');
     const recent = recents();
     if (recent.length) parts.push(heading('Récents'), ...recent.map(recentLine));
     const locals = localList();
-    parts.push(heading('Local'));
+    parts.push(heading('Sur cet ordinateur'));
     if (!locals.length) parts.push(said('Aucun LLM sur cet ordinateur : ajoutez-en un dans Paramètres › Moodix AI.'));
-    for (const local of locals) {
-      const entry = { kind: 'local', id: local.id },
-        quant = quantOf(local.modelPath);
-      parts.push(
-        line(shortName(local.name, quant), {
-          whole: local.name,
-          note: quant,
-          chosen: same(entry, now),
-          off: busy(),
-          key: `local:${local.id}`,
-          onclick: () => !same(entry, current()) && void chooseLocal(local),
-        }),
-      );
-    }
+    parts.push(...locals.map(localLine));
     if (router) {
       const read = listed.get(router.id),
         free = (read?.models ?? []).filter(model => String(model.id).endsWith(':free'));
@@ -302,18 +349,7 @@ export function setupModelChoice({
       if (!read || read.loading) parts.push(waiting('Lecture des modèles'));
       else if (read.error) parts.push(said(read.error, 'model-menu-error'));
       else if (!free.length) parts.push(said('OpenRouter ne propose aucun modèle gratuit en ce moment.'));
-      for (const model of free) {
-        const entry = { kind: 'remote', id: router.id, model: model.id };
-        parts.push(
-          line(model.name || model.id, {
-            note: router.name || 'OpenRouter',
-            chosen: same(entry, now),
-            off: busy(),
-            key: `remote:${router.id}:${model.id}`,
-            onclick: () => !same(entry, current()) && void chooseRemote(router, model.id, model.name || model.id),
-          }),
-        );
-      }
+      parts.push(...free.map(model => remoteLine(router, model, router.name || 'OpenRouter')));
     }
     if (connections.length) {
       parts.push(heading('Cloud'));
@@ -329,63 +365,35 @@ export function setupModelChoice({
     else parts.push(heading('Cloud'), waiting('Lecture des services'));
     return parts;
   }
-  /** A service: its recent models first, then the others, a filter when they are many. */
+  /** A service: its recent models first, then the others. */
   function serviceItems(connection) {
     const parts = [],
-      now = current(),
       read = listed.get(connection.id),
+      matches = cherche(),
       back = node('button', 'model-menu-back');
     back.type = 'button';
     back.dataset.key = 'back';
     back.setAttribute('aria-label', 'Revenir à la liste des modèles');
     back.dataset.tip = 'Revenir à la liste des modèles';
-    const arrow = node('span', 'model-menu-back-arrow');
-    arrow.append(icon('chevron'));
-    back.append(arrow, node('span', 'model-menu-name', connection.name || connection.preset));
+    back.append(icon('droite', 'petite'), node('span', 'model-menu-name', connection.name || connection.preset));
     back.onclick = () => showMain();
-    parts.push(back, node('hr', 'model-menu-rule'));
+    parts.push(back);
     const all = read?.models ?? [],
       gone = getStatus()?.remote?.id === connection.id ? unusableOf(getStatus(), options) : '',
-      off = gone || busy(),
       mine = (held?.stored ?? getRecents() ?? []).filter(entry => entry.kind === 'remote' && entry.id === connection.id),
-      lineOf = (id, label) => {
-        const entry = { kind: 'remote', id: connection.id, model: id };
-        return line(label, {
-          chosen: same(entry, now),
-          off,
-          key: `remote:${connection.id}:${id}`,
-          onclick: () => !same(entry, current()) && void chooseRemote(connection, id, label),
-        });
-      };
-    if (all.length > 12) {
-      const field = node('input', 'model-menu-filter');
-      field.type = 'search';
-      field.placeholder = 'Chercher un modèle…';
-      field.value = filter;
-      field.setAttribute('aria-label', 'Chercher un modèle');
-      field.addEventListener('input', () => {
-        filter = field.value;
-        draw();
-        const again = root.querySelector('.model-menu-filter');
-        again?.focus();
-        again?.setSelectionRange?.(filter.length, filter.length);
-      });
-      parts.push(field);
-    }
-    const words = filter.trim().toLowerCase(),
-      matches = model => !words || `${model.name} ${model.id}`.toLowerCase().includes(words),
-      first = words ? [] : mine.filter(entry => all.some(model => model.id === entry.model) || !read),
-      rest = all.filter(model => matches(model) && !first.some(entry => entry.model === model.id));
+      first = matches ? [] : mine.filter(entry => all.some(model => model.id === entry.model) || !read),
+      rest = all.filter(
+        model => (!matches || matches(`${model.name ?? ''} ${model.id}`)) && !first.some(entry => entry.model === model.id),
+      );
     if (first.length) {
-      parts.push(...first.map(entry => lineOf(entry.model, remoteName(connection.id, entry.model, entry.name))));
+      parts.push(...first.map(entry => remoteLine(connection, { id: entry.model, name: remoteName(connection.id, entry.model, entry.name) })));
       if (rest.length) parts.push(node('hr', 'model-menu-rule'));
     }
-    parts.push(...rest.slice(0, SHOWN).map(model => lineOf(model.id, model.name || model.id)));
+    parts.push(...rest.slice(0, SHOWN).map(model => remoteLine(connection, model)));
     if (rest.length > SHOWN) parts.push(said(`${SHOWN} modèles montrés sur ${rest.length} : cherchez-en un par son nom.`));
     if (!read || read.loading) parts.push(waiting('Lecture des modèles'));
     else if (read.error) parts.push(said(read.error, 'model-menu-error'));
-    else if (!all.length) parts.push(said('Aucun modèle trouvé.'));
-    else if (!rest.length && !first.length) parts.push(said('Aucun modèle trouvé.'));
+    else if (!rest.length && !first.length) parts.push(said(matches ? 'Aucun modèle à ce nom.' : 'Aucun modèle trouvé.'));
     if (gone) parts.push(said(gone, 'model-menu-error'));
     return parts;
   }
@@ -453,10 +461,11 @@ export function setupModelChoice({
     list.addEventListener('scroll', fade);
     foot = node('div', 'model-menu-foot');
     foot.append(...footItems());
-    root.replaceChildren(list, foot);
+    body.replaceChildren(list, foot);
+    if (body.parentNode !== root) root.replaceChildren(search, body);
     list.scrollTop = top;
     // Placed again over the pill: what is read meanwhile changes its height, and it must never cover the pill.
-    openPopup(root, button, { view, align: 'start', prefer: 'above' });
+    openPopup(root, button, { view, align: 'start', prefer: 'above', gap: 12 });
     if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus?.();
     fade();
   }
@@ -486,17 +495,14 @@ export function setupModelChoice({
   }
   function openService(connection) {
     shown = connection.id;
-    filter = '';
-    if (list) list.scrollTop = 0;
-    draw();
+    search_(null);
     void readService(connection);
     root.querySelector('.model-menu-item:not([aria-disabled])')?.focus?.() ?? root.querySelector('.model-menu-back')?.focus?.();
   }
   function showMain() {
     const from = shown;
     shown = 'main';
-    filter = '';
-    draw();
+    search_(null);
     root.querySelector(`[data-key="service:${from}"]`)?.focus?.();
   }
 
@@ -555,12 +561,21 @@ export function setupModelChoice({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      if (shown !== 'main') showMain();
+      if (filter) search_(null);
+      else if (shown !== 'main') showMain();
       else close({ refocus: true });
       return;
     }
     if (!root.contains(page.activeElement) && page.activeElement !== root) return;
     moved = true;
+    const inField = page.activeElement === field;
+    // Une lettre tapée n'importe où cherche ; Entrée prend le premier trouvé.
+    if (!inField && event.key?.length === 1 && event.key !== ' ' && !(event.ctrlKey || event.altKey || event.metaKey)) return void field.focus();
+    if (inField && event.key === 'Enter') {
+      event.preventDefault();
+      if (filter.trim()) list?.querySelector('.model-menu-item:not([aria-disabled])')?.click();
+      return;
+    }
     const lines = [...root.querySelectorAll('button:not([aria-disabled])')],
       at = lines.indexOf(page.activeElement);
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -571,7 +586,7 @@ export function setupModelChoice({
     } else if (event.key === 'ArrowRight' && page.activeElement?.getAttribute?.('aria-haspopup') === 'menu') {
       event.preventDefault();
       page.activeElement.click();
-    } else if (event.key === 'ArrowLeft' && shown !== 'main' && !page.activeElement?.classList?.contains('model-menu-filter')) {
+    } else if (event.key === 'ArrowLeft' && shown !== 'main' && !inField) {
       event.preventDefault();
       showMain();
     } else if (event.key === 'Tab') close();
@@ -582,7 +597,7 @@ export function setupModelChoice({
     root.replaceChildren();
     list = foot = null;
     shown = 'main';
-    filter = '';
+    filter = field.value = '';
     held = null;
     button.setAttribute('aria-expanded', 'false');
     page.removeEventListener('pointerdown', beside, true);
@@ -593,7 +608,7 @@ export function setupModelChoice({
   async function open() {
     if (!root.hidden || button.disabled) return;
     shown = 'main';
-    filter = '';
+    filter = field.value = '';
     moved = false;
     held = null;
     root.hidden = false;

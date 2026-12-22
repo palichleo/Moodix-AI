@@ -105,7 +105,6 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     projectUI: { render() {} },
     turnActions() {},
     renderAttachments() {},
-    resizePrompt() {},
     scrollToBottom() {},
     updateControls() {},
     unsentNote() {},

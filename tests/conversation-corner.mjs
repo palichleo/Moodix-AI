@@ -1,5 +1,5 @@
-// (0.6.602, l'atelier, étape 2) The pill of the conversation, the words of its input, the dictation sent, the chips
-// of a message and the small window (public/conversation-corner.mjs).
+// (0.6.602, l'atelier, étape 2) What the ball of Moodix AI says, the words of its input, the dictation sent and the
+// chips of a message (public/conversation-corner.mjs). The ball and the small chat: tests/boule.mjs.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -11,7 +11,6 @@ import {
   markTakes,
   pillView,
   sameLook,
-  setupPill,
   takeMark,
 } from '../public/conversation-corner.mjs';
 
@@ -55,8 +54,8 @@ test('the pill says what Moodix AI does, composed from the page: rest, working, 
 
 test('the words of the input follow what is looked at (planche Invites)', () => {
   // (21/12, décision 17) Nothing looked at on the screen: the words of the maquette of the ball, in every page.
-  assert.equal(lookedWords(null, 'library'), 'Écrivez à Moodix AI…');
-  assert.equal(lookedWords(null, 'studio'), 'Écrivez à Moodix AI…');
+  assert.equal(lookedWords(null, 'library'), 'Écrivez à Moodix…');
+  assert.equal(lookedWords(null, 'studio'), 'Écrivez à Moodix…');
   assert.equal(lookedWords({ media: 'image', take: 183 }), 'Et l’image 183 ?');
   assert.equal(lookedWords({ media: 'video', take: 65 }), 'Et la vidéo 65 ?');
   assert.equal(lookedWords({ media: 'audio', take: 97 }), 'Et le son 97 ?');
@@ -203,34 +202,7 @@ test('in a message, « [Prise 183] » is its chip, and a dictation is said by it
   assert.deepEqual(plain.childNodes.map(child => child.data), ['Bonjour, la prise 12.']);
 });
 
-test('the pill: « Moodix AI » at rest, what it has to say otherwise (its ring, its « ? », its tick), its name for screen readers', () => {
-  let opened = 0;
-  const pill = setupPill({ node: fakeNode, icon: name => fakeNode('svg', 'icon-' + name), onOpen: () => opened++ });
-  const [mark, name, ring, words, ask, tick] = pill.element.childNodes;
-  // (0.6.892) Its name, written: « Moodix AI »; (0.6.937) the bubble of the chat before it.
-  assert.deepEqual([mark.childNodes[0].className, name.textContent], ['icon-eclipse', 'Moodix AI']);
-  pill.show({ state: 'rest', text: 'space tiktok1', fraction: null });
-  assert.equal(pill.element.id, 'agent-open');
-  assert.equal(pill.element.dataset.state, 'rest');
-  // (0.6.894) At rest the pill says its name alone: the name of the conversation is in the bar, and in its bubble.
-  assert.deepEqual([words.textContent, pill.element.title], ['', 'Conversation : space tiktok1']);
-  const seen = () => [mark, name, ring, ask, tick].map(part => !part.hidden);
-  assert.deepEqual(seen(), [true, true, false, false, false]);
-  assert.equal(pill.element.attributes['aria-label'], 'Conversation : space tiktok1 · ouvrir la conversation');
-  // (0.6.937, maquette « la barre du haut ») What it has to say in the place of its name: the ring first while it works.
-  pill.show({ state: 'working', text: 'Écrit les prises', fraction: 0.5 });
-  assert.deepEqual([seen(), words.textContent], [[false, false, true, false, false], 'Écrit les prises']);
-  pill.show({ state: 'question', text: 'Une question sur la 184', fraction: null });
-  assert.deepEqual(seen(), [false, false, false, true, false]);
-  pill.show({ state: 'done', text: '9 prises créées', fraction: 1 });
-  assert.deepEqual([seen(), words.textContent], [[false, false, false, false, true], '9 prises créées']);
-  assert.equal(tick.childNodes[0].className, 'icon-check');
-  pill.element.onclick();
-  assert.equal(opened, 1);
-});
-
-// (21/12, décision 16) The window of the ball is no longer moved nor resized: its place follows the ball (tests/boule.mjs).
-test('(0.6.712, planches ConvPastille, ConvEtapes) the small window: its head, its input, a dictation said above its bubble', async () => {
+test('(0.6.712) the name of a conversation begun with a dictation or a take', async () => {
   // The name of a conversation begun in it: its words, not the marks of the page.
   const { conversationTitle } = await import('../public/transcript.mjs');
   assert.equal(conversationTitle('[Dictée 0:42] [Prise 183] Celle-là, j’aime bien.'), 'Prise 183 Celle-là, j’aime bien.');

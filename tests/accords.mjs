@@ -321,12 +321,12 @@ test('(21/12) la demande d’un sous-agent dit son nom avant le titre, entier da
 
 test('la puce dit le dossier, et le menu chaque accord retenu', () => {
   assert.equal(puceDite({ workspace: { name: 'phare', path: 'F:\\phare' } }), 'phare');
-  assert.equal(puceDite({ workspace: null }), 'Workspace');
+  assert.equal(puceDite({ workspace: null }), 'Dossier');
   assert.equal(accordDit({ genre: 'commande', commande: 'npm test' }), 'npm test');
-  assert.equal(accordDit({ genre: 'ecriture-dehors', commande: '' }), 'Écrire hors du Workspace');
+  assert.equal(accordDit({ genre: 'ecriture-dehors', commande: '' }), 'Écrire hors du dossier');
   assert.equal(accordDit({ genre: 'ecriture-partout', commande: '' }), 'Écrire sur tout l’ordinateur');
-  assert.equal(accordDit({ genre: 'ecriture-dedans', commande: '' }), 'Écrire dans le Workspace');
-  assert.equal(accordDit({ genre: 'lecture-dehors', commande: '' }), 'Lire hors du Workspace');
+  assert.equal(accordDit({ genre: 'ecriture-dedans', commande: '' }), 'Écrire dans le dossier');
+  assert.equal(accordDit({ genre: 'lecture-dehors', commande: '' }), 'Lire hors du dossier');
   assert.equal(accordDit({ genre: 'lecture-partout', commande: '' }), 'Lire sur tout l’ordinateur');
   assert.equal(accordDit({ genre: 'inconnu' }), '');
 });

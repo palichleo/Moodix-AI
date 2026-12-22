@@ -66,6 +66,27 @@ export function filet({ c, l, h, graine, px, peint }) {
   c.globalCompositeOperation = 'source-over';
 }
 
+/** La voix : des traits qui répondent sur place à ce qu'on dit (`p`), plus hauts au centre. Rien ne défile. */
+export function voix({ c, l, h, t, p, px }) {
+  const pas = 5 * px,
+    n = Math.max(2, Math.floor(l / pas)),
+    debut = (l - n * pas) / 2 + pas / 2;
+  c.lineCap = 'round';
+  c.lineWidth = 1.8 * px;
+  for (let i = 0; i < n; i++) {
+    const u = (i / (n - 1) - 0.5) * 2,
+      centre = Math.exp(-u * u * 2.6),
+      battement = 0.5 + 0.5 * Math.sin(i * 1.9 + t * 9.3 + 2 * Math.sin(i * 0.37 + t * 2.1)) * Math.cos(i * 0.61 - t * 5.7),
+      force = Math.min(1, p * centre * (0.3 + 1.1 * battement)),
+      demi = Math.max(0.6 * px, force * (h / 2 - 2 * px));
+    c.strokeStyle = `rgba(238,232,222,${(0.24 + 0.7 * force + 0.12 * centre).toFixed(3)})`;
+    c.beginPath();
+    c.moveTo(debut + i * pas, h / 2 - demi);
+    c.lineTo(debut + i * pas, h / 2 + demi);
+    c.stroke();
+  }
+}
+
 /** La boule de Moodix AI pendant un travail. */
 export function boule({ c, l, h, peint }) {
   const r = l / 2;

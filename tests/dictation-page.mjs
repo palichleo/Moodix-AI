@@ -14,9 +14,10 @@ import {
   SEND_NOW,
   UNAVAILABLE,
   WORKLET,
-  barHeight,
+  WRITE_PLACEHOLDER,
   clock,
   insertion,
+  loudness,
   setupDictation,
   wavOf,
 } from '../public/dictation.mjs';
@@ -294,15 +295,20 @@ function dictationOn({ status = { installed: true, maxSeconds: 120 }, text = 'un
     }
     return { json: async () => ({}) };
   };
+  // Ce qui vit dans la bande : son nom en classe, et chaque niveau qu'elle montre.
+  const niveaux = [];
   const dictation = setupDictation({
     api,
     icon: () => fake.document.createElement('svg'),
+    icone: () => fake.document.createElement('svg'),
+    vif: nom => new Element(fake.document, 'canvas', { className: 'vif ' + nom }),
+    avancer: (toile, niveau) => niveaux.push(niveau),
     notice: message => notices.push(message),
     page: fake.page,
   });
   dictation.adopt(shown.chatMic, 'chat');
   const asked = route => calls.filter(call => call.route === route);
-  return { ...fake, ...shown, dictation, notices, calls, said, asked };
+  return { ...fake, ...shown, dictation, notices, calls, said, asked, niveaux };
 }
 /** What the microphone hears for `seconds`, in pieces of 40 ms, as the worklet hands it. */
 function hear(fake, seconds, level = 0.05) {
@@ -337,17 +343,15 @@ test('the words go at the cursor, a space between them and the text, none before
   assert.deepEqual(insertion('Un phare', 99, 120, 'la nuit'), { piece: ' la nuit', from: 8, to: 8 });
 });
 
-test('the strip: its bars from the level heard, its time; the segments of « Essayer » alike', () => {
-  for (const silent of [0, -1, Number.NaN, 0.000001]) assert.equal(barHeight(silent, 20), 3);
-  assert.equal(barHeight(0.001, 20), 3);
-  assert.equal(barHeight(10 ** (-30 / 20), 20), 8);
-  assert.equal(barHeight(10 ** (-15 / 20), 16), 11);
-  assert.equal(barHeight(1, 16), 16);
+test('la bande : sa voix d’après le niveau entendu, son temps ; les segments de « Essayer » pareil', () => {
+  const vue = db => Math.round(loudness(10 ** (db / 20)) * 100);
+  for (const silent of [0, -1, Number.NaN, 0.000001]) assert.equal(loudness(silent), 0);
+  assert.equal(loudness(0.001), 0);
+  assert.deepEqual([vue(-30), vue(-15), vue(0)], [31, 62, 100]);
   // A voice heard in Chromium, its gain control on (measured on 26/11): −17 dB in the median, −8 dB in its loudest
-  // tenth, its peaks near −4 dB. Its bars move under their top: the scale that stopped at −15 dB stood them all there.
-  assert.equal(barHeight(10 ** (-17 / 20), 20), 13);
-  assert.equal(barHeight(10 ** (-8 / 20), 20), 16);
-  assert.ok(barHeight(10 ** (-4 / 20), 20) < 20);
+  // tenth, its peaks near −4 dB. Elle bouge sous son plein : une échelle qui s'arrêtait à −15 dB l'y laissait.
+  assert.deepEqual([vue(-17), vue(-8)], [57, 79]);
+  assert.ok(vue(-4) < 100);
   assert.deepEqual([0, 6.9, 59.99, 61, 119.5, 120, -3].map(clock), ['0:00', '0:06', '0:59', '1:01', '1:59', '2:00', '0:00']);
   assert.deepEqual([0, 0.001, 10 ** (-30 / 20), 10 ** (-15 / 20), 10 ** (-17 / 20), 1].map(meterSegments), [0, 0, 3, 6, 6, 10]);
 });
@@ -398,6 +402,38 @@ test('greyed, never hidden, and a click says why: no model, no microphone, one b
   assert.equal(fake.chatMic.title, 'Ce navigateur ne donne pas le micro à cette page.');
   await fake.dictation.toggle('chat');
   assert.deepEqual(fake.notices, ['Ce navigateur ne donne pas le micro à cette page.']);
+});
+
+test('la bande : ne pas garder, la voix, le temps dans le Chat seulement ; le micro garde le texte', async () => {
+  const fake = dictationOn(),
+    dessin = fake.document.createElement('use');
+  dessin.setAttribute('href', '#i-mic');
+  fake.chatMic.append(dessin);
+  fake.studioField.append(fake.dictation.mic('studio'));
+  await fake.dictation.refresh();
+  await fake.dictation.toggle('chat');
+  const bande = () => fake.options.querySelector('.dictee');
+  assert.deepEqual(bande().children.map(un => un.className), ['bouton-icone', 'vif voix', 'dictee-temps', 'dictee-dit']);
+  assert.equal(fake.prompt.placeholder, LISTEN_PLACEHOLDER);
+  // Le même bouton que le micro, à sa place : il garde le texte.
+  assert.deepEqual([dessin.getAttribute('href'), fake.chatMic.getAttribute('aria-label')], ['#k-coche', 'Garder ce texte']);
+  // La voix suit le niveau entendu, jamais tout à fait plate ; le temps, ce qui a été entendu.
+  hear(fake, 2, 0.0001);
+  const calme = fake.niveaux.at(-1);
+  hear(fake, 1, 0.2);
+  assert.ok(calme > 0 && calme < 0.1 && fake.niveaux.at(-1) > 0.6, String([calme, fake.niveaux.at(-1)]));
+  assert.equal(bande().querySelector('.dictee-temps').textContent, '0:03');
+  assert.equal(bande().querySelector('.dictee-dit').getAttribute('role'), 'status');
+  // ×, comme Échap : rien n'est écrit, rien n'est demandé, tout revient.
+  assert.equal(bande().children[0].getAttribute('aria-label'), 'Ne pas garder la dictée');
+  bande().children[0].onclick();
+  assert.deepEqual([fake.dictation.busy(), bande(), fake.asked('dictation/transcribe').length], [false, null, 0]);
+  assert.deepEqual([dessin.getAttribute('href'), fake.chatMic.getAttribute('aria-label')], ['#i-mic', 'Dicter']);
+  // Dans le Studio, sans le temps.
+  await fake.dictation.toggle('studio');
+  assert.equal(fake.studioField.querySelector('.dictee-temps'), null);
+  assert.ok(fake.studioField.querySelector('.dictee .voix'));
+  fake.dictation.cancel();
 });
 
 test('a microphone cut, a click and its second click, a box closed or full meanwhile', async () => {
@@ -460,7 +496,7 @@ test('Ctrl+M dictates where one writes, or in the place on screen; Échap lets i
   assert.equal(press(fake, 'm', fake.studioPrompt, { ctrlKey: true }), true);
   await settled(() => fake.studioField.classList.contains('is-dictating'));
   assert.equal(fake.dictation.busy('studio'), true);
-  assert.ok(fake.studioField.querySelector('.dictation-strip'));
+  assert.ok(fake.studioField.querySelector('.dictee'));
   // The answer meanwhile: one dictation at a time.
   assert.equal(askMic.getAttribute('aria-disabled'), 'true');
   assert.equal(askMic.title, 'Une dictée est déjà en cours.');
@@ -470,16 +506,16 @@ test('Ctrl+M dictates where one writes, or in the place on screen; Échap lets i
   assert.equal(press(fake, 'Escape', fake.studioPrompt), true);
   assert.equal(fake.dictation.busy(), false);
   assert.equal(fake.asked('dictation/transcribe').length, 0);
-  assert.ok(!fake.studioField.classList.contains('is-dictating') && !fake.studioField.querySelector('.dictation-strip'));
+  assert.ok(!fake.studioField.classList.contains('is-dictating') && !fake.studioField.querySelector('.dictee'));
   assert.equal(fake.studioPrompt.placeholder, '');
   assert.equal(askMic.getAttribute('aria-disabled'), null);
   // Out of any box: the place on screen, the answer to a question first. Its strip at the left of its microphone.
   fake.studioField.hidden = true;
   press(fake, 'm', fake.document.body, { ctrlKey: true });
   // (Its strip once the microphone is open.)
-  await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
+  await settled(() => Boolean(fake.ask.querySelector('.dictee')));
   assert.equal(fake.dictation.busy('ask'), true);
-  assert.equal(fake.ask.querySelector('.dictation-strip').nextSibling, askMic);
+  assert.equal(fake.ask.querySelector('.dictee').nextSibling, askMic);
   press(fake, 'Escape', fake.document.body);
   // Held by its place (the Studio at work): greyed with its reason.
   fake.ask.dataset.working = 'true';
@@ -505,7 +541,7 @@ test('a place drawn again while it listens gets its strip back; gone from the sc
   mic = fake.dictation.mic('studio');
   field.append(prompt, mic);
   fake.document.body.append(field);
-  await settled(() => Boolean(field.querySelector('.dictation-strip')));
+  await settled(() => Boolean(field.querySelector('.dictee')));
   assert.ok(field.classList.contains('is-dictating') && mic.classList.contains('is-listening'));
   assert.equal(prompt.placeholder, LISTEN_PLACEHOLDER);
   // Another page opened (the Studio hidden): the listening ends there, its words in that box.
@@ -523,7 +559,7 @@ test('(0.6.455) Ctrl+M with the chat open over the Studio dictates in the chat; 
   // The chat open over the Studio, which is only blurred behind it: the box of the chat, not the prompt of the Studio.
   fake.document.body.dataset.chat = 'open';
   press(fake, 'm', fake.document.body, { ctrlKey: true });
-  await settled(() => Boolean(fake.options.querySelector('.dictation-strip')));
+  await settled(() => Boolean(fake.options.querySelector('.dictee')));
   assert.equal(fake.dictation.busy('chat'), true);
   press(fake, 'Escape', fake.document.body);
   assert.equal(fake.dictation.busy(), false);
@@ -531,7 +567,7 @@ test('(0.6.455) Ctrl+M with the chat open over the Studio dictates in the chat; 
   delete fake.document.body.dataset.chat;
   fake.studioField.setAttribute('inert', '');
   press(fake, 'm', fake.document.body, { ctrlKey: true });
-  await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
+  await settled(() => Boolean(fake.ask.querySelector('.dictee')));
   assert.equal(fake.dictation.busy('ask'), true);
   press(fake, 'Escape', fake.document.body);
   await fake.dictation.toggle('studio');
@@ -627,9 +663,9 @@ test('(0.6.514) « Envoyer » while it listens ends it as a second click, then t
   assert.equal(fake.dictation.sendAfter('chat', then), true);
   // « Transcription… », as after a second click on the microphone; the arrow says that the message will leave.
   await settled(() => fake.asked('dictation/transcribe').length === 1);
-  assert.ok(fake.options.querySelector('.dictation-strip.is-writing') && fake.chatMic.classList.contains('is-busy'));
+  assert.ok(fake.options.querySelector('.dictee .filet') && fake.chatMic.classList.contains('is-busy'));
   assert.equal(fake.dictation.sendTip('chat'), SEND_ARMED);
-  assert.equal(fake.chatMic.title, 'Transcription… Un clic ici annule l’envoi.');
+  assert.equal(fake.chatMic.title, 'La dictée écrit ce que vous avez dit. Un clic ici annule l’envoi.');
   assert.equal(fake.prompt.value, 'Un vieux pêcheur,');
   // Pressed again meanwhile (Entrée held down): still one message.
   fake.dictation.sendAfter('chat', then);
@@ -650,7 +686,8 @@ test('(0.6.514) « Envoyer » while it listens ends it as a second click, then t
   const finishing = fake.dictation.finish();
   await settled(() => fake.asked('dictation/transcribe').length === 2);
   assert.equal(fake.dictation.sendTip('chat'), SEND_LATER);
-  assert.equal(fake.chatMic.title, 'Transcription…');
+  assert.equal(fake.chatMic.title, 'La dictée écrit ce que vous avez dit.');
+  assert.equal(fake.prompt.placeholder, WRITE_PLACEHOLDER);
   fake.dictation.sendAfter('chat', then);
   assert.equal(fake.dictation.sendTip('chat'), SEND_ARMED);
   answer();
@@ -764,7 +801,7 @@ test('(0.6.514) a click of the mouse gives the focus back to the box; the keys a
     fake.chatMic.focus();
     fake.chatMic.onclick({ preventDefault() {}, ...more });
   };
-  const listening = () => settled(() => Boolean(fake.options.querySelector('.dictation-strip')));
+  const listening = () => settled(() => Boolean(fake.options.querySelector('.dictee')));
   fake.prompt.value = 'Un vieux pêcheur, au port.';
   fake.prompt.setSelectionRange(18, 18);
   // The mouse: listening, the focus in the box, its cursor where it was, the page not scrolled.
@@ -782,7 +819,7 @@ test('(0.6.514) a click of the mouse gives the focus back to the box; the keys a
   // Nothing of it ends the dictation; the bubbles say what they did.
   await new Promise(resolve => setTimeout(resolve, 350));
   assert.equal(fake.dictation.busy('chat'), true);
-  assert.equal(fake.chatMic.title, 'Terminer la dictée (Ctrl+M)');
+  assert.equal(fake.chatMic.title, 'Garder ce texte (Ctrl+M)');
   assert.equal(fake.dictation.sendTip('chat'), SEND_NOW);
   // Entrée in the box then (app.js: sendAfterDictation): ended, written at the cursor, sent once.
   const { sent, then } = sender(fake);
@@ -825,7 +862,7 @@ test('(0.6.514) a click of the mouse gives the focus back to the box; the keys a
   fake.ask.append(askMic);
   askMic.focus();
   askMic.onclick({ preventDefault() {}, pointerType: 'mouse', detail: 1 });
-  await settled(() => Boolean(fake.ask.querySelector('.dictation-strip')));
+  await settled(() => Boolean(fake.ask.querySelector('.dictee')));
   assert.equal(fake.document.activeElement, askMic);
   press(fake, 'Escape', fake.document.body);
   assert.equal(fake.dictation.busy(), false);

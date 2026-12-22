@@ -39,9 +39,6 @@ function page({ still = false, value = '', held } = {}) {
   const prompt = element({
     value,
     placeholder: HINT,
-    offsetTop: 18,
-    offsetLeft: 15,
-    offsetWidth: 728,
     ownerDocument: document,
     addEventListener: (type, listener) => ((listeners['prompt:' + type] ??= []).push(listener)),
   });
@@ -53,7 +50,6 @@ function page({ still = false, value = '', held } = {}) {
     },
     clearTimeout: id => (timers = timers.filter(timer => timer.id !== id)),
     matchMedia: () => ({ matches: still }),
-    getComputedStyle: () => ({ padding: '2px 9px', fontSize: '16px', lineHeight: '24px' }),
     addEventListener() {},
   };
   const nodes = { prompt, layer: element(), words: element(), icon: element() };
@@ -114,7 +110,6 @@ test('(0.6.595) the examples in their order, each written letter by letter, held
   const ui = page();
   // Over the box, never in it: its words are empty, its hint gone while they are written.
   assert.deepEqual([ui.layer.hidden, ui.prompt.placeholder, ui.icon.dataset.kind], [false, '', 'video']);
-  assert.equal(ui.layer.style.top, '18px');
   // The first letter after 400 ms, then one every 42 ms.
   ui.advance(PACE.first + 8 * PACE.letter);
   assert.equal(ui.words.textContent, 'Un chat q');

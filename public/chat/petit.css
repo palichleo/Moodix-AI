@@ -1,0 +1,192 @@
+/* Le petit chat : la même conversation, posée sur le Studio, les Archives ou une prise. On le tire par sa barre. */
+body > #chat-panel {
+  position: fixed;
+  z-index: 66;
+  right: var(--petit-droite);
+  bottom: var(--petit-bas);
+  width: var(--petit-l);
+  height: var(--petit-h);
+  container: conv / inline-size;
+  overflow: hidden;
+  border-radius: var(--r-fenetre);
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    0 30px 80px rgba(0, 0, 0, 0.7);
+  transform-origin: var(--petit-ox) var(--petit-oy);
+  transition:
+    right var(--d-moyen) var(--rebond),
+    bottom var(--d-moyen) var(--rebond),
+    opacity var(--d-couleur);
+  animation: petit-chat-s-ouvre 0.38s var(--arrive);
+}
+/* Une fenêtre par-dessus (les Paramètres, une question) : ils s'effacent. */
+body[data-behind='window'] > :is(#chat-panel, #top) {
+  opacity: 0.28;
+}
+body > #chat-panel.tenu {
+  transition: none;
+}
+@keyframes petit-chat-s-ouvre {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+.petit-tete {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 50px;
+  padding: 0 10px 0 20px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.petit-tete[hidden] {
+  display: none;
+}
+#chat-panel.tenu .petit-tete {
+  cursor: grabbing;
+}
+.petit-tete > .coupe {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+.petit-projet {
+  color: var(--gris-2);
+}
+.petit-trait {
+  margin: 0 8px;
+  color: var(--gris-2);
+}
+
+/* La boule : dans le Studio, les Archives, une prise ouverte. Dans le Chat, elle n'est pas là. */
+#top {
+  position: fixed;
+  z-index: 8;
+  right: clamp(8px, var(--droite, 20px), calc(100vw - 66px));
+  bottom: clamp(8px, var(--bas, 20px), calc(100vh - 106px));
+  width: var(--boule);
+  height: var(--boule);
+  transition:
+    right var(--d-moyen) var(--rebond),
+    bottom var(--d-moyen) var(--rebond),
+    opacity var(--d-couleur);
+}
+#top.tenu {
+  transition: none;
+}
+body[data-take] #top {
+  z-index: 67;
+}
+body:not([data-view='studio'], [data-view='library'], [data-take]) #top {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.12s linear,
+    visibility 0s linear 0.12s;
+}
+button.boule {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: rgba(9, 9, 8, 0.9);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.18),
+    0 10px 30px rgba(0, 0, 0, 0.6);
+  touch-action: none;
+  transition:
+    box-shadow var(--d-petit),
+    transform var(--d-petit) var(--arrive);
+}
+button.boule:is(:hover, :focus-visible) {
+  box-shadow:
+    0 0 34px rgba(90, 60, 220, 0.45),
+    0 10px 30px rgba(0, 0, 0, 0.6);
+  transform: scale(1.05);
+}
+#top.tenu .boule {
+  cursor: grabbing;
+}
+/* Au survol, elle s'anodise. */
+.boule > .boule-metal {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: url('../assets/matiere/metal.webp') 20% 0 / 190px 100%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+  opacity: 0;
+  transition:
+    opacity var(--d-petit),
+    background-position 0.8s var(--arrive);
+}
+.boule:is(:hover, :focus-visible) > .boule-metal {
+  background-position: 80% 0;
+  opacity: 1;
+}
+.boule > .icone {
+  position: relative;
+  z-index: 1;
+  width: 26px;
+  height: 26px;
+  stroke: none;
+}
+/* Il vous attend : un anneau de métal. */
+.boule:is([data-state='question'], [data-state='waiting'])::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: url('../assets/matiere/metal.webp') 45% 0 / 160px 100%;
+  box-shadow: 0 0 26px rgba(90, 60, 220, 0.4);
+}
+.boule:is([data-state='question'], [data-state='waiting'])::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: #0a0a09;
+}
+/* Une création finie : deux ondes. Une ratée, pas encore vue : un point. */
+.boule[data-state='done']::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ivoire);
+  animation: boule-onde 1.2s var(--arrive) 2 both;
+}
+@keyframes boule-onde {
+  from {
+    opacity: 0.9;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+.boule > .boule-point {
+  position: absolute;
+  z-index: 3;
+  top: 3px;
+  right: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ivoire);
+  box-shadow: 0 0 0 3px var(--encre);
+  transform: scale(0);
+  transition: transform var(--d-petit) cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.boule[data-state='failed'] > .boule-point {
+  transform: none;
+}

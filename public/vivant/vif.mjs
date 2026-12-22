@@ -34,8 +34,10 @@ vec3 c=texture2D(C,vec2(fract(k),.5)).rgb;c*=c;float o=clamp(.70+1.2*b(vec3(v*1.
 c*=.38+.92*o*o;c=mix(c*(P<-.5?1.35:1.05),vec3(.78,.88,1.),rim*.45);
 gl_FragColor=vec4(en(c)*a,a);}`;
 
-const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, eclipse: dessins.eclipse, metal: null }));
-/** Une forme de plus (la voix, une courbe) : `dessiner` reçoit ce que dit formes.mjs. */
+const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, eclipse: dessins.eclipse, voix: dessins.voix, metal: null })),
+  // Combien de fois par seconde une forme rattrape son avancée : la voix répond tout de suite.
+  VITESSE = { eclipse: 3.6, voix: 16 };
+/** Une forme de plus (une courbe) : `dessiner` reçoit ce que dit formes.mjs. */
 export function nouvelleForme(nom, dessiner) {
   formes.set(nom, dessiner);
 }
@@ -105,8 +107,7 @@ export function creerMoteur(vue = globalThis) {
       toile.width = l;
       toile.height = h;
     }
-    const vitesse = etat.forme === 'eclipse' ? 3.6 : 4;
-    etat.p = bouge() ? etat.p + (etat.but - etat.p) * Math.min(1, dt * vitesse) : etat.but;
+    etat.p = bouge() ? etat.p + (etat.but - etat.p) * Math.min(1, dt * (VITESSE[etat.forme] ?? 4)) : etat.but;
     const c = etat.c ?? (etat.c = toile.getContext('2d'));
     c.clearRect(0, 0, l, h);
     const matiere = nappe?.toile ?? image,

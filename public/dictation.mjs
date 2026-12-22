@@ -15,7 +15,8 @@
  * (21/12, les onglets en haut, décision 4) The dictation of the atelier (the microphone of the capsule of Moodix AI,
  * 0.6.602) is gone with the capsule: one dictates to Moodix AI by the microphone of the input of its window.
  */
-export const LISTEN_PLACEHOLDER = 'Parlez : le texte arrivera ici.';
+export const LISTEN_PLACEHOLDER = 'Je vous écoute…';
+export const WRITE_PLACEHOLDER = 'J’écris ce que vous avez dit…';
 export const SHORTCUT = 'Ctrl+M';
 /** The microphone chosen in Paramètres › Moodix AI › Dictée (its deviceId), kept by this browser. */
 export const MIC_KEY = 'moodix.dictation.mic';
@@ -31,8 +32,9 @@ export const DICTATING = 'La dictée n’a pas encore écrit son texte.';
 export const SEND_NOW = 'Transcrire et envoyer';
 export const SEND_LATER = 'Envoyer à la fin de la transcription';
 export const SEND_ARMED = 'Envoi prévu à la fin de la transcription';
-// (0.6.514) The microphone during « Transcription… » once the arrow was pressed: a click there lets that send go.
-const UNARM = 'Transcription… Un clic ici annule l’envoi.';
+// Son micro pendant qu'elle écrit ; la flèche déjà pressée, un clic ici retient l'envoi.
+const WRITING = 'La dictée écrit ce que vous avez dit.',
+  UNARM = WRITING + ' Un clic ici annule l’envoi.';
 const UNSUPPORTED = 'Ce navigateur ne donne pas le micro à cette page.';
 const TAKEN = 'Le micro est pris par un autre programme. Fermez-le, puis réessayez.';
 const ELSEWHERE = 'Une dictée est déjà en cours.';
@@ -52,18 +54,15 @@ const QUIET = 0.002;
 export const WORKLET = '/dictation-worklet.mjs';
 
 /**
- * Its three places: the box it writes in, the element its strip goes in (the strip shows the time and the level
- * while it listens, then « Transcription… »), the words of its button, and the strip of the maquette there (D2, D9,
- * D11): its bars, the highest of them, and « Échap annule » in the chat only (the room lacks elsewhere).
+ * Ses trois endroits : la case où elle écrit, l'élément où va sa bande (composants/dictee.css : ne pas garder, la voix,
+ * le temps dans le Chat seulement), les mots de son bouton.
  */
 const PLACES = {
   chat: {
     field: '#prompt',
     host: field => field.closest?.('#chat-form')?.querySelector?.('.composer-options') ?? null,
     tip: 'Dicter',
-    bars: 34,
-    high: 20,
-    hint: true,
+    clock: true,
     // (0.6.514) Its box stays shown while it listens: a click of the mouse gives it the focus back (focusBack).
     refocus: true,
   },
@@ -71,16 +70,12 @@ const PLACES = {
     field: '#studio-prompt',
     host: field => field.closest?.('.studio-prompt-field') ?? null,
     tip: 'Dicter le prompt',
-    bars: 16,
-    high: 16,
   },
   // (0.6.552) The answer to the question of Moodix AI, over « Générer » in the Studio (studio.mjs, askBox).
   ask: {
     field: '#studio-ask-words',
     host: field => field.closest?.('.studio-ask-field') ?? null,
     tip: 'Répondre à voix haute',
-    bars: 16,
-    high: 16,
   },
 };
 // Ctrl+M out of a box: the place on screen, the Studio before the chat it opens over. (0.6.552) The
@@ -105,7 +100,7 @@ export function insertion(value, start, end, words) {
 }
 
 /**
- * How loud a level heard is (RMS of 40 ms), for the bars of the strip and the segments of « Essayer »: 0 at −55 dB
+ * How loud a level heard is (RMS of 40 ms), for the wave of the strip and the segments of « Essayer »: 0 at −55 dB
  * (silence) to 1 at 0 dB, the loud levels drawn apart (power 1.5). Measured on 26/11 in Chromium, its gain control
  * on: a voice speaks at −17 dB in the median, at −8 dB in its loudest tenth, its peaks near −4 dB. The scale stopped
  * at −15 dB first: the bars stood all at their top while one spoke, a block where the voice should be seen.
@@ -113,11 +108,6 @@ export function insertion(value, start, end, words) {
 export function loudness(level) {
   const loud = 20 * Math.log10(Math.max(Number(level) || 0, 1e-6));
   return Math.min(1, Math.max(0, (loud + 55) / 55)) ** 1.5;
-}
-
-/** The height of a bar, from the level heard: silence at 3 px, a voice that shouts at `high`. */
-export function barHeight(level, high) {
-  return Math.round(3 + loudness(level) * (high - 3));
 }
 
 /** The time of the strip: 0:06, 1:59. */
@@ -192,7 +182,8 @@ function refusal(error) {
   return `Le micro n’a pas pu s’ouvrir (${error?.message || error}).`;
 }
 
-export function setupDictation({ api, icon, notice = () => {}, page = globalThis.window }) {
+/** `icon` : les icônes de la page ; `icone`, `vif` et `avancer` : celles de sa bande, et ce qui vit (vivant/vif.mjs). */
+export function setupDictation({ api, icon, icone, vif, avancer, notice = () => {}, page = globalThis.window }) {
   const document = page?.document;
   let status = null,
     loading = null,
@@ -275,9 +266,15 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       mine = session?.where === where ? session : null,
       reason = mine ? '' : why(record),
       writing = mine?.phase === 'writing',
-      words = writing ? 'Transcription…' : mine ? 'Terminer la dictée' : place.tip;
+      words = writing ? WRITING : mine ? 'Garder ce texte' : place.tip;
     button.classList.toggle('is-listening', Boolean(mine) && !writing);
     button.classList.toggle('is-busy', writing);
+    // Pendant qu'elle écoute, le même bouton garde le texte.
+    const drawn = button.querySelector?.('use');
+    if (drawn) {
+      record.drawn ??= drawn.getAttribute('href');
+      drawn.setAttribute('href', mine ? '#k-coche' : record.drawn);
+    }
     if (reason) button.setAttribute('aria-disabled', 'true');
     else button.removeAttribute('aria-disabled');
     button.setAttribute('aria-label', words);
@@ -392,10 +389,9 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
       chunks: [],
       samples: 0,
       rate: context.sampleRate,
-      levels: [],
       loudest: 0,
       strip: null,
-      bars: null,
+      wave: null,
       time: null,
       controller: null,
       timer: null,
@@ -511,10 +507,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     mine.chunks.push(data.samples);
     mine.samples += data.samples.length;
     mine.loudest = Math.max(mine.loudest, Number(data.level) || 0);
-    mine.levels.push(Number(data.level) || 0);
-    if (mine.levels.length > 64) mine.levels.splice(0, mine.levels.length - 64);
     if (mine.phase !== 'listening') return;
-    drawLevels(mine);
+    drawLevel(mine, data.level);
     // Two minutes at most (choice 12): it ends by itself there, and writes what was said.
     if (mine.samples / mine.rate >= longest()) void finish();
   }
@@ -525,7 +519,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     if (!mine || mine.phase !== 'listening') return;
     mine.phase = 'writing';
     mine.strip?.remove();
-    mine.strip = writing(mine.where);
+    mine.strip = writing(mine);
     place();
     changed();
     // What the worklet still holds, then the microphone is let go.
@@ -722,40 +716,32 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
   }
 
   // ------------------------------------------------------------------ the strip
+  /** Ne pas la garder, puis `parts` ; `said` est lu à voix haute. */
+  function strip(where, said, ...parts) {
+    const made = element('span', `neuf dictee dans-${where}`),
+      leave = element('button', 'bouton-icone');
+    leave.type = 'button';
+    leave.setAttribute('aria-label', 'Ne pas garder la dictée');
+    leave.title = 'Ne pas garder (Échap)';
+    leave.append(icone('x'));
+    leave.onclick = () => cancel();
+    const words = element('span', 'dictee-dit', said);
+    words.setAttribute('role', 'status');
+    made.append(leave, ...parts, words);
+    return made;
+  }
   function listening(where, mine) {
-    const { bars, hint } = PLACES[where],
-      strip = element('span', `dictation-strip in-${where}`),
-      dot = element('span', 'dictation-dot'),
-      time = element('span', 'dictation-time', '0:00'),
-      levels = element('span', 'dictation-bars');
-    strip.setAttribute('role', 'status');
-    for (const part of [dot, time, levels]) part.setAttribute('aria-hidden', 'true');
-    for (let index = 0; index < bars; index++) levels.append(element('i', index >= bars - 4 ? 'is-now' : ''));
-    strip.append(element('span', 'sr-only', 'Dictée : écoute en cours'), dot, time, levels);
-    if (hint) {
-      const help = element('span', 'dictation-hint');
-      help.append(element('kbd', '', 'Échap'), ' annule');
-      strip.append(help);
-    }
-    mine.bars = [...levels.children];
-    mine.time = time;
-    drawLevels(mine);
-    return strip;
+    mine.wave = vif('voix');
+    mine.time = PLACES[where].clock ? element('span', 'dictee-temps', '0:00') : null;
+    mine.time?.setAttribute('aria-hidden', 'true');
+    drawLevel(mine, 0);
+    return strip(where, 'Dictée : écoute en cours', mine.wave, ...(mine.time ? [mine.time] : []));
   }
-  function writing(where) {
-    const strip = element('span', `dictation-strip is-writing in-${where}`),
-      ring = element('span', 'dictation-ring');
-    strip.setAttribute('role', 'status');
-    ring.setAttribute('aria-hidden', 'true');
-    strip.append(ring, element('span', '', 'Transcription…'));
-    return strip;
-  }
-  function drawLevels(mine) {
-    const { high } = PLACES[mine.where],
-      bars = mine.bars ?? [],
-      levels = mine.levels;
-    for (let index = 0; index < bars.length; index++)
-      bars[index].style.height = `${barHeight(levels[levels.length - bars.length + index] ?? 0, high)}px`;
+  /** Le temps dit reste à côté du filet : la bande ne change pas de forme. */
+  const writing = mine => strip(mine.where, 'La dictée écrit ce que vous avez dit', vif('filet'), ...(mine.time ? [mine.time] : []));
+  function drawLevel(mine, level) {
+    // Le silence reste une ligne qui frémit ; une voix ordinaire remplit la bande.
+    avancer(mine.wave, 0.08 + 1.1 * loudness(level));
     if (mine.time) mine.time.textContent = clock(mine.samples / mine.rate);
   }
   /** The strip where the dictation is: the bar of the chat (in the place of its choices), the corner of the
@@ -766,10 +752,8 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     const field = fieldOf(mine.where),
       host = field ? PLACES[mine.where].host(field) : null;
     if (!host) return;
-    if (field.placeholder !== LISTEN_PLACEHOLDER) {
-      field.dataset.dictationPlaceholder = field.placeholder;
-      field.placeholder = LISTEN_PLACEHOLDER;
-    }
+    field.dataset.dictationPlaceholder ??= field.placeholder;
+    field.placeholder = mine.phase === 'writing' ? WRITE_PLACEHOLDER : LISTEN_PLACEHOLDER;
     host.classList.add('is-dictating');
     // (0.6.552) The answer to a question: in the place of its words, at the left of its microphone.
     if (mine.where === 'ask') {
@@ -783,7 +767,7 @@ export function setupDictation({ api, icon, notice = () => {}, page = globalThis
     mine.strip?.remove();
     mine.host?.classList.remove('is-dictating');
     for (const box of new Set([fieldOf(mine.where), mine.field].filter(Boolean))) {
-      if (box.placeholder === LISTEN_PLACEHOLDER && box.dataset.dictationPlaceholder !== undefined)
+      if ([LISTEN_PLACEHOLDER, WRITE_PLACEHOLDER].includes(box.placeholder) && box.dataset.dictationPlaceholder !== undefined)
         box.placeholder = box.dataset.dictationPlaceholder;
       delete box.dataset.dictationPlaceholder;
     }

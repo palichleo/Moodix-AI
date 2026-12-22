@@ -135,9 +135,11 @@ async function settingsUI({
     HELD_WORDS,
     // The window of the queue of the Studio (work-miniature.mjs): nothing waits here, it shows nothing.
     setupMiniature: () => ({ element: null, queue() {}, place() {} }),
-    // (0.6.602) The pill of the conversation and its small window (conversation-corner.mjs).
-    setupPill: () => ({ element: $('agent-open'), show() {} }),
-    setupConvWindow: () => ({ place() {}, box: () => null }),
+    // (22/12) La boule et le petit chat (chat/petit.mjs), ce qui vit et les icônes : rien de ces essais.
+    petitChat: () => ({ boule: $('agent-open'), dire() {}, titre() {}, poser() {}, ouvrir() {} }),
+    icone: nom => ({ nom }),
+    vif: nom => ({ nom }),
+    avancer() {},
     pillView: () => ({ state: 'rest', text: '', fraction: null }),
     lookedWords: () => '',
     // (0.6.811) What was looked at, on the screen now or no longer: nothing is looked at here.
@@ -176,7 +178,7 @@ async function settingsUI({
     // (20/12) The work plan of the model (plan.mjs): nothing of these tests.
     panneauDuPlan: ({ node }) => ({ element: node('ol', 'chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // (20/12) The agent: its zone of approval and its Workspace chip (accords.mjs, workspace.mjs): nothing of these tests.
-    zoneDAccord: () => ({ montrer() {}, retirer() {}, suivre() {} }),
+    zoneDAccord: () => ({ enCours: () => false, montrer() {}, retirer() {}, suivre() {} }),
     // (21/12) The messages written during an answer, waiting (arrivees.mjs): nothing of these tests.
     pastillesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',
@@ -189,13 +191,6 @@ async function settingsUI({
     // (21/12) Les Autorisations de Moodix AI (autorisations.mjs) : rien de ces essais.
     setupAutorisations: () => ({ peindre() {}, mode: () => 'agent', menu: () => null, fermer() {} }),
     // (21/12) The tabs of the bar of the window (fenetre/barre.mjs): nothing of these tests.
-    // (21/12) Moodix AI, the ball (boule.mjs): nothing of these tests.
-    CLE_BOULE: 'moodix.boule',
-    placeDeLaBoule: () => ({ x: 0, y: 0 }),
-    contenir: place => place,
-    gardeDe: () => ({}),
-    glisser: () => null,
-    auClavier: () => null,
     setupTabs: () => ({ sync() {}, ecrit() {}, relire() {}, reprendre: () => false, retiree() {}, suivre() {}, statut() {} }),
     setupRemoteModels: () => ({
       load: async () => ({}),

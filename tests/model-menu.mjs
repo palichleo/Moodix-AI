@@ -21,6 +21,9 @@ class FakeNode {
   get ownerDocument() {
     return this.page;
   }
+  get parentNode() {
+    return this.parent;
+  }
   get classList() {
     const self = this;
     return {
@@ -250,14 +253,14 @@ test('(Léo le 20/12) des noms lisibles : le LLM sans sa quantification répét�
   assert.match(ui.ids['model-choice'].getAttribute('aria-label'), /^Modèle local : Qwen4-35B-A3B-Abliterated-Q4_K_M\./);
   ui.ids['model-choice'].onclick();
   await settled();
-  assert.deepEqual(ui.texts().slice(0, 5), ['Récents', 'Qwen4-35B-A3B-Abliterated · Q4_K_M', 'Qwen3 Coder · OpenRouter', 'Local', 'Qwen4-35B-A3B-Abliterated · Q4_K_M']);
+  assert.deepEqual(ui.texts().slice(0, 5), ['Récents', 'Qwen4-35B-A3B-Abliterated · Q4_K_M', 'Qwen3 Coder · OpenRouter', 'Sur cet ordinateur', 'Qwen4-35B-A3B-Abliterated · Q4_K_M']);
   // Le nom entier au survol.
   assert.equal(ui.key('local:q').dataset.tip, 'Qwen4-35B-A3B-Abliterated-Q4_K_M · Q4_K_M');
   assert.equal(ui.key('recent:local:q').dataset.tip, 'Qwen4-35B-A3B-Abliterated-Q4_K_M · Q4_K_M');
   // Son service ouvert : le récent par son nom, en tête.
   ui.key('service:c-router').onclick();
   await settled();
-  assert.deepEqual(ui.texts().slice(0, 3), ['OpenRouter', '', 'Qwen3 Coder']);
+  assert.deepEqual(ui.texts().slice(0, 2), ['OpenRouter', 'Qwen3 Coder']);
   // Un modèle distant en usage, la page à peine ouverte (sa liste pas encore lue) : la pastille dit son nom gardé.
   const distant = monter({
     status: { state: 'ready', busy: false, remote: { id: 'c-router', name: 'OpenRouter', model: 'qwen/qwen3-coder:free', effort: '' } },
@@ -266,7 +269,7 @@ test('(Léo le 20/12) des noms lisibles : le LLM sans sa quantification répét�
   assert.equal(distant.ids['model-choice-text'].textContent, 'Qwen3 Coder');
 });
 
-test('une seule fenêtre : RÉCENTS (celui en usage d’abord), LOCAL avec la quantification, GRATUIT d’OpenRouter, CLOUD par service', async () => {
+test('une seule fenêtre : RÉCENTS (celui en usage d’abord), SUR CET ORDINATEUR avec la quantification, GRATUIT d’OpenRouter, CLOUD par service', async () => {
   const ui = monter({ recents: [{ kind: 'remote', id: 'c-claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Claude' }, { kind: 'local', id: 'gone', name: 'Effacé', note: '' }] });
   ui.ids['model-choice'].onclick();
   await settled();
@@ -275,7 +278,7 @@ test('une seule fenêtre : RÉCENTS (celui en usage d’abord), LOCAL avec la qu
     'Récents',
     'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K',
     'Claude Opus 5.5 · Claude',
-    'Local',
+    'Sur cet ordinateur',
     'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K',
     'MiMo 9B · Q8_0',
     'NemoChonk Nano 95B · IQ3_XXS',
@@ -289,7 +292,7 @@ test('une seule fenêtre : RÉCENTS (celui en usage d’abord), LOCAL avec la qu
   // Le modèle en usage est coché ; un service ouvre sa liste (chevron) ; le nom entier en bulle.
   assert.equal(ui.key('local:p1').getAttribute('aria-checked'), 'true');
   assert.equal(ui.key('service:c-claude').getAttribute('aria-haspopup'), 'menu');
-  assert.equal(ui.key('service:c-claude').querySelector('.i-chevron')?.tag, 'svg');
+  assert.equal(ui.key('service:c-claude').querySelector('.i-droite')?.tag, 'svg');
   assert.equal(ui.key('local:p3').dataset.tip, 'NemoChonk Nano 95B · IQ3_XXS');
   // En pied, sans mot devant : les quatre niveaux du modèle local, le choisi marqué.
   assert.deepEqual(ui.levels(), ['Instant', 'Low', 'Medium*', 'High']);
@@ -322,7 +325,7 @@ test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la car
   assert.equal(ui.key('local:p2').getAttribute('aria-checked'), 'true');
   assert.equal(ui.key('local:p1').getAttribute('aria-checked'), 'false');
   assert.equal(ui.page.activeElement, ui.key('local:p2'));
-  assert.deepEqual(ui.texts().slice(0, 3), ['Récents', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'Local']);
+  assert.deepEqual(ui.texts().slice(0, 3), ['Récents', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'Sur cet ordinateur']);
   assert.equal(ui.ids['model-choice-text'].textContent, 'MiMo 9B');
   // Il devient récent, et celui qu'il remplace aussi (il était utilisé).
   assert.deepEqual(ui.recents(), [
@@ -334,7 +337,7 @@ test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la car
   assert.equal(ui.root.hidden, true);
   ui.ids['model-choice'].onclick();
   await settled();
-  assert.deepEqual(ui.texts().slice(0, 4), ['Récents', 'MiMo 9B · Q8_0', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'Local']);
+  assert.deepEqual(ui.texts().slice(0, 4), ['Récents', 'MiMo 9B · Q8_0', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'Sur cet ordinateur']);
   // Le même, choisi de nouveau : rien n'est demandé, la fenêtre reste ouverte.
   const avant = ui.asked.length;
   ui.key('local:p2').onclick();
@@ -359,9 +362,9 @@ test('un service s’ouvre dans la même fenêtre, ses récents d’abord, une f
   await settled();
   ui.key('service:c-claude').onclick();
   await settled();
-  assert.deepEqual(ui.texts(), ['Claude', '', 'Claude Haiku 5.5', '', 'Claude Sonnet 5.5', 'Claude Opus 5.5']);
+  assert.deepEqual(ui.texts(), ['Claude', 'Claude Haiku 5.5', '', 'Claude Sonnet 5.5', 'Claude Opus 5.5']);
   assert.equal(ui.key('back').getAttribute('aria-label'), 'Revenir à la liste des modèles');
-  assert.equal(ui.key('back').querySelector('.i-chevron')?.tag, 'svg');
+  assert.equal(ui.key('back').querySelector('.i-droite')?.tag, 'svg');
   // ← (ou la flèche) revient ; Échap aussi, avant de fermer.
   ui.key('remote:c-claude:claude-opus-5-5').focus();
   press(ui.page, 'ArrowLeft');
@@ -383,7 +386,7 @@ test('un service s’ouvre dans la même fenêtre, ses récents d’abord, une f
   );
   // La fenêtre reste sur ce service, le modèle choisi coché, les lignes à leur place.
   assert.equal(ui.root.hidden, false);
-  assert.deepEqual(ui.texts(), ['Claude', '', 'Claude Haiku 5.5', '', 'Claude Sonnet 5.5', 'Claude Opus 5.5']);
+  assert.deepEqual(ui.texts(), ['Claude', 'Claude Haiku 5.5', '', 'Claude Sonnet 5.5', 'Claude Opus 5.5']);
   assert.equal(ui.key('remote:c-claude:claude-opus-5-5').getAttribute('aria-checked'), 'true');
   assert.equal(ui.ids['model-choice-text'].textContent, 'Claude Opus 5.5');
   assert.deepEqual(ui.recents()[0], { kind: 'remote', id: 'c-claude', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', note: 'Claude' });
@@ -502,7 +505,7 @@ test('(Léo le 20/12) la liste de chaque service lue une fois, dès l’ouvertur
   assert.deepEqual(lues().sort(), ['c-claude', 'c-router'], 'chaque service lu à l’ouverture');
   ui.key('service:c-claude').onclick();
   assert.equal(ui.root.querySelector('.model-menu-loading'), null, 'aucune attente : sa liste est déjà là');
-  assert.deepEqual(ui.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+  assert.deepEqual(ui.texts().slice(1), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
   press(ui.page, 'Escape');
   press(ui.page, 'Escape');
   assert.equal(ui.root.hidden, true);
@@ -519,7 +522,7 @@ test('(Léo le 20/12) la liste de chaque service lue une fois, dès l’ouvertur
   await settled();
   assert.deepEqual(distant.asked.filter(([route]) => route === 'remote/models').map(([, body]) => body.id), ['c-router']);
   distant.key('service:c-claude').onclick();
-  assert.deepEqual(distant.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+  assert.deepEqual(distant.texts().slice(1), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
 });
 
 test('(Léo le 20/12) ce qui se lit encore attend derrière une fine barre ; un refus du service est dit, et relu à l’ouverture suivante', async () => {
@@ -539,7 +542,7 @@ test('(Léo le 20/12) ce qui se lit encore attend derrière une fine barre ; un 
   release();
   await settled();
   assert.equal(attente(), null);
-  assert.deepEqual(ui.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+  assert.deepEqual(ui.texts().slice(1), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
   // Un service qui refuse (à l'ouverture, puis ouvert : il est relu aussitôt) : sa raison, en clair ; relu à
   // l'ouverture suivante, sa liste vient.
   const refus = monter({ connections: [CONNECTIONS[0]], refuse: 2 });
@@ -555,5 +558,42 @@ test('(Léo le 20/12) ce qui se lit encore attend derrière une fine barre ; un 
   refus.key('service:c-claude').onclick();
   await settled();
   assert.equal(refus.root.querySelector('.model-menu-error'), null);
-  assert.deepEqual(refus.texts().slice(2), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+  assert.deepEqual(refus.texts().slice(1), ['Claude Sonnet 5.5', 'Claude Opus 5.5', 'Claude Haiku 5.5']);
+});
+
+test('(22/12, la maquette) la recherche, toujours en tête : cet ordinateur, puis chaque service ; Entrée prend le premier', async () => {
+  const ui = monter();
+  ui.ids['model-choice'].onclick();
+  await settled();
+  const champ = ui.root.querySelector('.model-menu-filter'),
+    cherche = mots => {
+      champ.value = mots;
+      for (const { listener } of champ.listeners.input) listener();
+    };
+  assert.equal(champ.placeholder, 'Chercher un modèle');
+  // Une lettre tapée depuis une ligne va dans la recherche.
+  press(ui.page, 'c');
+  assert.equal(ui.page.activeElement, champ);
+  cherche('claude OPUS');
+  assert.deepEqual(ui.texts(), ['Claude', 'Claude Opus 5.5']);
+  cherche('o');
+  assert.deepEqual(ui.texts(), ['Sur cet ordinateur', 'DeepSeek-V4-Pro-Qwen3.5-9B · Q6_K', 'MiMo 9B · Q8_0', 'NemoChonk Nano 95B · IQ3_XXS', 'Claude', 'Claude Sonnet 5.5', 'Claude Opus 5.5', 'OpenRouter', 'Qwen3 Coder', 'GPT-6']);
+  // La liste redessinée, le champ garde le focus et son texte.
+  assert.deepEqual([ui.page.activeElement, champ.value], [champ, 'o']);
+  cherche('aucun nom pareil');
+  assert.deepEqual(ui.texts(), ['Aucun modèle à ce nom.']);
+  // Échap vide la recherche ; de nouveau, il ferme.
+  press(ui.page, 'Escape');
+  assert.deepEqual([ui.root.hidden, champ.value, ui.texts()[0]], [false, '', 'Récents']);
+  cherche('mimo');
+  press(ui.page, 'Enter');
+  await settled();
+  assert.deepEqual(ui.asked.filter(([route]) => route === 'models/select'), [['models/select', { id: 'p2' }]]);
+  press(ui.page, 'Escape');
+  press(ui.page, 'Escape');
+  assert.equal(ui.root.hidden, true);
+  // Rouvert : rien n'est resté dans la recherche.
+  ui.ids['model-choice'].onclick();
+  await settled();
+  assert.deepEqual([champ.value, ui.texts()[0]], ['', 'Récents']);
 });

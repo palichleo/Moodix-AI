@@ -42,6 +42,11 @@ class Element {
       this.children.push(enfant instanceof Element ? enfant : chaine(enfant));
     }
   }
+  prepend(...enfants) {
+    const suite = this.children.splice(0);
+    this.append(...enfants);
+    this.children.push(...suite);
+  }
   replaceChildren(...enfants) {
     for (const enfant of this.children) if (enfant instanceof Element) enfant.parentElement = null;
     this.children = [];

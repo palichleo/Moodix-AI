@@ -1,0 +1,394 @@
+/* La saisie : un objet posé sur la conversation, détaché du bord. Sous l'accueil, plus grande. Dans le petit chat, plus petite. */
+.composer-region {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px 22px;
+}
+#welcome {
+  display: none;
+}
+.composer {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: min(var(--saisie), 100%);
+  padding: 15px 18px 11px 28px;
+  border-radius: var(--r-fenetre);
+  background: var(--noir);
+  box-shadow: inset 0 0 0 1px var(--fil);
+  cursor: text;
+  transition: box-shadow 0.25s;
+}
+.composer:focus-within {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-survol);
+}
+.composer.dragging {
+  box-shadow: inset 0 0 0 1px var(--ivoire);
+}
+
+/* Ce que vous écrivez : de une à sept lignes, vers le haut. */
+.composer-words {
+  position: relative;
+  padding-right: 10px;
+}
+#prompt {
+  display: block;
+  width: 100%;
+  min-height: 26px;
+  max-height: 182px;
+  overflow: auto;
+  field-sizing: content;
+  font-size: var(--t-lu);
+  line-height: 26px;
+  scrollbar-width: none;
+}
+
+/* Ce qui est joint. */
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+.attachments:empty {
+  display: none;
+}
+.attachment {
+  position: relative;
+  overflow: hidden;
+  width: 96px;
+  height: 62px;
+  border-radius: var(--r-bouton);
+  background: #060606;
+}
+.attachment img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attachment::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  pointer-events: none;
+}
+.attachment-badge {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: 2px 6px;
+  border-radius: 0 var(--r-petit) 0 0;
+  background: var(--etiquette);
+  font: 400 11px/1.5 var(--mono);
+}
+.attachment > button {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.attachment:hover > button,
+.attachment > button:focus-visible {
+  opacity: 1;
+}
+
+/* Les outils : joindre, le dossier, le modèle ; à droite le contexte, la dictée, envoyer. */
+.composer-tools,
+.composer-options,
+.send-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.composer-tools {
+  height: 36px;
+  margin: 9px 0 0 -8px;
+}
+.composer-options {
+  flex: 1 1 auto;
+}
+.send-tools {
+  flex: none;
+}
+.composer-tools :is(button, .context-meter) {
+  flex: none;
+}
+.composer-tools :is(.attach-button, .dictation-mic) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  color: var(--gris-1);
+  transition: color var(--d-couleur);
+}
+.composer-tools .dictation-mic {
+  position: relative;
+  width: 36px;
+  height: 36px;
+}
+.composer-tools :is(.attach-button, .dictation-mic):hover:not(:disabled, [aria-disabled='true']) {
+  color: var(--ivoire);
+}
+.composer-tools :is(:disabled, [aria-disabled='true']) {
+  opacity: 0.45;
+}
+.composer-tools :is(.workspace-choice, .model-choice) {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+  transition:
+    background var(--d-couleur),
+    color var(--d-couleur);
+}
+.composer-tools :is(.workspace-choice, .model-choice):hover:not(:disabled) {
+  color: #fff;
+}
+.composer-tools :is(.workspace-choice, .model-choice)[aria-expanded='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.composer-tools [hidden] {
+  display: none;
+}
+.composer-tools :is(.workspace-choice-text, .model-choice-text) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.model-choice-text {
+  color: var(--ivoire);
+  font-weight: 500;
+}
+/* Un dossier disparu, un modèle parti : barrés, leur bulle dit pourquoi. */
+.workspace-choice.is-missing .workspace-choice-text,
+.model-choice.is-off .model-choice-text {
+  color: var(--gris-2);
+  text-decoration: line-through;
+}
+
+/* Ce que fait Moodix, quand rien d'autre ne le dit. Quand la place manque, elle cède toute la sienne avant le dossier et
+   le modèle. */
+.compose-state {
+  flex: 0 1000000 auto;
+  overflow: hidden;
+  min-width: 0;
+  padding: 0 8px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.compose-state:empty {
+  display: none;
+}
+.compose-state.is-link {
+  cursor: pointer;
+}
+.compose-state.is-link:is(:hover, :focus-visible) {
+  color: var(--ivoire);
+}
+.composer-recover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 9px;
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.composer-recover:hover {
+  background: var(--choisi);
+}
+.composer-recover > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Le contexte : un rond ; son nombre à partir de 90 %. */
+.context-meter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 7px;
+  border-radius: var(--r-petit);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.context-meter:is([data-warning='near'], [data-warning='full'])::before {
+  content: attr(data-part);
+}
+.context-ring {
+  display: block;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--ivoire);
+  stroke-width: 2;
+}
+.context-ring-ground {
+  stroke-opacity: 0.2;
+}
+.context-ring-fill {
+  stroke-dasharray: 100;
+  stroke-dashoffset: calc(100 - var(--context-used, 0));
+  transition: stroke-dashoffset 0.5s;
+}
+
+/* La dictée prend la place des outils (composants/dictee.css) ; le micro devient « Garder ce texte ». */
+.composer-options.is-dictating > :not(.dictee),
+.composer-options.is-dictating ~ .compose-state,
+.composer-options.is-dictating ~ .send-tools > :not(.dictation-mic, .send-button) {
+  display: none;
+}
+.composer-tools .dictation-mic:is(.is-listening, .is-busy) {
+  margin-left: 4px;
+  color: var(--ivoire);
+}
+.composer-tools .dictation-mic.is-busy {
+  opacity: 0.45;
+}
+/* Ce que vous regardez, contre le micro : c'est de cela qu'on parle. Voilé quand ce n'est plus à l'écran. */
+.composer-tools .dictation-mic.has-look {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  padding: 0 9px;
+}
+.conv-look {
+  order: -1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  width: 28px;
+  height: 20px;
+  border-radius: var(--r-code);
+  background: var(--etiquette);
+  transition: opacity var(--d-petit);
+}
+.conv-look > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.conv-look.is-before {
+  opacity: 0.4;
+  filter: grayscale(1);
+}
+.composer-options.is-dictating ~ .send-tools .conv-look {
+  display: none;
+}
+
+/* Envoyer : gris tant qu'il n'y a rien à envoyer, ivoire ensuite. Le même endroit pour arrêter. */
+.send-button {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: 6px;
+  background: rgba(238, 232, 222, 0.075);
+  color: var(--gris-2);
+  transition:
+    background var(--d-couleur),
+    color var(--d-couleur);
+}
+.composer-tools .send-button:disabled {
+  opacity: 1;
+}
+#send:enabled {
+  background: var(--ivoire);
+  color: var(--encre);
+}
+#send:enabled:hover {
+  background: #fff;
+}
+#cancel {
+  color: var(--ivoire);
+}
+#cancel:hover {
+  background: rgba(238, 232, 222, 0.14);
+}
+
+/* Création éteinte : le dit, au-dessus. */
+.agent-only-note {
+  display: none;
+}
+body[data-agent-only] .agent-only-note {
+  display: block;
+  width: min(var(--saisie), 100%);
+  padding: 0 28px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+
+/* Le petit chat. */
+body[data-chat='open'] .composer-region {
+  padding: 0 10px 10px;
+}
+body[data-chat='open'] .composer {
+  width: 100%;
+  padding: 11px 8px 7px 14px;
+  border-radius: var(--r-bloc);
+  background: #080807;
+}
+body[data-chat='open'] #prompt {
+  min-height: 24px;
+  /* Sept lignes ; moins dans une petite page, la conversation garde sa place. */
+  max-height: clamp(48px, calc(var(--petit-h) - 252px), 168px);
+  font-size: var(--t-base);
+  line-height: 24px;
+}
+body[data-chat='open'] .composer-tools {
+  height: 34px;
+  margin-top: 5px;
+}
+body[data-chat='open'] .composer-tools :is(.attach-button, .dictation-mic) {
+  width: 30px;
+  height: 30px;
+}
+body[data-chat='open'] .send-button {
+  width: 32px;
+  height: 32px;
+  margin-left: 3px;
+}
+body[data-chat='open'] .composer-tools .dictation-mic.has-look {
+  width: auto;
+}
+body[data-chat='open'] .composer-tools :is(.workspace-choice, .model-choice) {
+  padding: 0 7px;
+}
+/* Plus étroit que lui-même : le niveau de réflexion et ce que vous regardez laissent leur place au modèle. */
+@container conv (width < 376px) {
+  .composer-recover {
+    max-width: 72px;
+  }
+  .composer-tools :is(.model-choice-effort, .conv-look) {
+    display: none;
+  }
+}

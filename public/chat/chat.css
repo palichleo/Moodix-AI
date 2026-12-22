@@ -1,0 +1,11 @@
+/* Le Chat : la conversation, puis la saisie. Ailleurs, le même bloc est le petit chat (petit.css). */
+#chat-panel {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+body:not([data-view='chat']) .workspace > #chat-panel {
+  display: none;
+}

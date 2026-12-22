@@ -170,6 +170,19 @@ test('(0.6.200) the bubble shown says the new title of its control at once; with
   assert.equal(bubble.hidden, true);
 });
 
+test('(22/12) son panneau ouvert dit tout : pas de bulle dessous ; refermé, elle revient', () => {
+  const { body } = page(),
+    puce = new Element('button', { attributes: { title: 'Le dossier du projet', 'aria-haspopup': 'dialog', 'aria-expanded': 'true' }, text: 'phare' });
+  body.append(puce);
+  setupHelpTips(body);
+  const bulle = body.children.find(child => child.className === 'help-bubble');
+  body.fire('focusin', { target: puce });
+  assert.equal(bulle?.hidden ?? true, true);
+  puce.setAttribute('aria-expanded', 'false');
+  body.fire('focusin', { target: puce });
+  assert.deepEqual([bulle.hidden, bulle.textContent], [false, 'Le dossier du projet']);
+});
+
 test('(0.6.454) data-tip-lines: a bubble of several lines, each with its look; its new words at once; without it, one text', () => {
   // The ring of the context (agent-studio-maquette.md): its share, its tokens in mono, its warning in amber.
   const { document, body } = page();
