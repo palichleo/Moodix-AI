@@ -1,0 +1,124 @@
+/*
+ * Le lecteur d'une prise ouverte, son ou vidéo (maquette « toute l'interface » du 22/12, « .lc ») : ses commandes en
+ * dégradé au pied de la carte, au survol et au clavier. Ce qu'il fait : take-player.mjs.
+ */
+#original-dialog.media-window .media-zone > .take-player {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 7;
+  display: flex;
+  align-items: flex-end;
+  box-sizing: border-box;
+  /* La carte est à l'échelle de la fenêtre (--scene-scale) ; les commandes gardent leur taille. */
+  width: calc(1180px * var(--scene-scale, 1));
+  height: 92px;
+  padding: 0 18px 12px;
+  border-radius: 0 0 var(--r-bloc) var(--r-bloc);
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.72));
+  font-size: var(--t-petit);
+  zoom: calc(1 / var(--scene-scale, 1));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--d-couleur);
+}
+#original-dialog.media-window .media-zone > .take-player[hidden] {
+  display: none;
+}
+#original-dialog.media-window .media-zone > .take-player.is-playing,
+#original-dialog.media-window .take-card.is-here:hover .media-zone > .take-player,
+#original-dialog.media-window .media-zone > .take-player:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+#original-dialog.media-window .take-player-play {
+  display: none;
+}
+#original-dialog.media-window .take-player-bar {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+#original-dialog.media-window :is(.take-player-small, .take-player-sound, .take-player-whole) {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--ivoire);
+}
+#original-dialog.media-window .take-player :is(svg, svg *) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#original-dialog.media-window .take-player svg {
+  width: 18px;
+  height: 18px;
+}
+/* Son coupé : le haut-parleur barré. */
+#original-dialog.media-window .take-player-sound.is-muted::after {
+  position: absolute;
+  width: 22px;
+  height: 1.5px;
+  background: var(--ivoire);
+  content: '';
+  rotate: -45deg;
+}
+#original-dialog.media-window .take-player-time {
+  flex: none;
+  color: var(--ivoire);
+  font: 400 var(--t-mono) / 30px var(--mono);
+  white-space: pre;
+}
+#original-dialog.media-window .take-player-length {
+  opacity: 0.6;
+}
+#original-dialog.media-window .take-player-seek {
+  --progress: 0%;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  appearance: none;
+  cursor: pointer;
+}
+#original-dialog.media-window .take-player-seek::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(to right, var(--ivoire) var(--progress), rgba(238, 232, 222, 0.26) var(--progress));
+}
+#original-dialog.media-window .take-player-seek::-webkit-slider-thumb {
+  width: 8px;
+  height: 8px;
+  margin-top: -3px;
+  appearance: none;
+  background: var(--ivoire);
+  /* (L'ancien style la cache au repos : ses règles d'une poignée ne sont pas oubliées par « .neuf ».) */
+  opacity: 1;
+}
+/* Un son n'a pas de plein écran. */
+#original-dialog.media-window .take-player.is-audio .take-player-whole {
+  display: none;
+}
+#original-dialog.media-window .media-zone:fullscreen > .take-player {
+  right: 0;
+  width: auto;
+  zoom: 1;
+}
+/* En plein écran : là tant qu'on bouge, parties avec la souris au repos (take-player.mjs, watchIdle). */
+#original-dialog.media-window .media-zone:fullscreen > .take-player {
+  opacity: 1;
+  pointer-events: auto;
+}
+#original-dialog.media-window .media-zone:fullscreen[data-idle='true'] > .take-player:not(:focus-within) {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  #original-dialog.media-window .take-player {
+    transition: none;
+  }
+}

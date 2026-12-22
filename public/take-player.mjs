@@ -22,6 +22,7 @@ const figures = value => {
 export const playerTime = (current, total) => figures(current) + ' / ' + figures(total);
 /** How far ← and → go in a clip, in seconds. */
 export const STEP = 1;
+const WINDOW_ICONS = { play: '#k-play', pause: '#k-pause', sound: '#k-vol', fullscreen: '#k-plein' };
 
 /**
  * What would bring the browser's player back to a video, taken away (0.6.97): its controls, the
@@ -65,7 +66,8 @@ export function setupTakePlayer({
     const svg = page.createElementNS('http://www.w3.org/2000/svg', 'svg'),
       use = page.createElementNS('http://www.w3.org/2000/svg', 'use');
     svg.setAttribute('aria-hidden', 'true');
-    use.setAttribute('href', '#i-' + name);
+    // Dans la fenêtre d'une prise, les icônes de la maquette (« k- »).
+    use.setAttribute('href', (inline && WINDOW_ICONS[name]) || '#i-' + name);
     svg.append(use);
     return svg;
   };

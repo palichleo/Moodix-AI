@@ -1810,57 +1810,32 @@ export function setupMediaWindow({
     spin = null;
   }
   // ------------------------------------------------------------------ small drawings
+  // Les icônes de la maquette (index.html, « k- »), par leur dessin.
   const DRAWINGS = {
-    // (0.6.914) The drawings of the maquette of 14/12, the bar under the box: Recentrer, a point in a sight; Tourner
-    // tout seul, two arrows around; Changer d’angle, a lens; Prolonger, a clip that goes on; Interpoler, two pictures;
-    // Upscale, corners that open; Animer, a camera; a person, a place; Refaire, a round that comes back.
-    recentre: [
-      ['circle', { cx: 12, cy: 12, r: 3 }],
-      ['path', { d: 'M12 3v4M12 17v4M3 12h4M17 12h4' }],
-    ],
-    orbit: [['path', { d: 'M20 12a8 8 0 0 1-14.3 4.9M4 12a8 8 0 0 1 14.3-4.9M18.5 3.5v3.7h-3.7M5.5 20.5v-3.7h3.7' }]],
-    lens: [
-      ['circle', { cx: 12, cy: 12, r: 7.5 }],
-      ['circle', { cx: 12, cy: 12, r: 2.6 }],
-    ],
-    extend: [
-      ['rect', { x: 3.5, y: 6, width: 11, height: 12, rx: 2 }],
-      ['path', { d: 'M17.5 12h4M19.5 10l2 2-2 2' }],
-    ],
-    interpolate: [
-      ['rect', { x: 3.5, y: 6.5, width: 7, height: 11, rx: 1.6 }],
-      ['rect', { x: 13.5, y: 6.5, width: 7, height: 11, rx: 1.6 }],
-    ],
-    upscale: [['path', { d: 'M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7' }]],
-    animate: [
-      ['rect', { x: 3.5, y: 5.5, width: 13, height: 13, rx: 2.5 }],
-      ['path', { d: 'M16.5 10l4-2.5v9l-4-2.5' }],
-    ],
-    person: [
-      ['circle', { cx: 12, cy: 8, r: 3.6 }],
-      ['path', { d: 'M5 20c.8-3.9 3.6-6 7-6s6.2 2.1 7 6' }],
-    ],
-    place: [
-      ['path', { d: 'M3.5 19.5l5.5-8 4 5.5 2.5-3 5 5.5z' }],
-      ['circle', { cx: 16.5, cy: 7, r: 1.8 }],
-    ],
-    remake: [['path', { d: 'M4.5 12a7.5 7.5 0 1 0 2.2-5.3M4.5 4.5v4h4' }]],
+    recentre: 'recentre',
+    orbit: 'tourne',
+    lens: 'angle',
+    extend: 'prol',
+    interpolate: 'fluid',
+    upscale: 'upsc',
+    animate: 'animer',
+    person: 'perso',
+    place: 'lieu',
+    remake: 'refaire',
   };
-  /** A small drawing of the maquette (stroke 1.5, 24 × 24); an empty mark in a page that draws none. */
+  /** The drawing of a button; an empty mark in a page that draws none. */
   function glyph(name) {
     const svgNS = 'http://www.w3.org/2000/svg';
     if (!document.createElementNS) return node('span', 'media-glyph');
-    const svg = document.createElementNS(svgNS, 'svg');
-    svg.setAttribute('viewBox', '0 0 24 24');
+    const svg = document.createElementNS(svgNS, 'svg'),
+      use = document.createElementNS(svgNS, 'use');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('class', 'media-glyph');
-    for (const [tag, values] of DRAWINGS[name] ?? []) {
-      const shape = document.createElementNS(svgNS, tag);
-      for (const [key, value] of Object.entries(values)) shape.setAttribute(key, String(value));
-      svg.append(shape);
-    }
+    use.setAttribute('href', '#k-' + DRAWINGS[name]);
+    svg.append(use);
     return svg;
   }
+
   /** The small round that fills (12 px): what has come of a file, of a creation. */
   function progressRing() {
     const svgNS = 'http://www.w3.org/2000/svg';
