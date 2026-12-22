@@ -1,0 +1,96 @@
+/* Voir une prise en grand (maquette « l-prise », « l-pson ») : la carte à plat, et la bande du bas qui porte les avis,
+   les actions, Refaire et Télécharger. Le reste de la fenêtre garde son habit (moodix.css). */
+
+/* La carte : à plat, un filet ; sa lumière reste celle de la fenêtre. */
+#original-dialog.media-window .take-card {
+  border-radius: var(--r-bloc);
+  background: #10100f;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+#original-dialog.media-window .take-card::after {
+  box-shadow: inset 0 0 0 1px var(--bord);
+}
+#original-dialog.media-window .take-card.is-leaving {
+  box-shadow: 0 0 0 5px rgba(236, 230, 221, 0.55), 0 40px 120px rgba(0, 0, 0, 0.6);
+}
+/* « Prise 6 », comme la nomment les tuiles. */
+#original-dialog.media-window .take-card-number > span::before {
+  content: 'Prise ';
+}
+
+/* La bande du bas, à toute la largeur. */
+#original-dialog.media-window .media-bar {
+  top: auto;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  grid-template-columns: 1fr auto 1fr;
+  width: auto;
+  height: 64px;
+  /* La boule de Moodix AI reste à sa place, en bas à droite : la bande lui laisse la sienne (autant à gauche, pour que les
+     actions restent au milieu). */
+  padding: 0 90px;
+  border-top: 1px solid var(--fil);
+  background: var(--noir);
+  translate: none;
+}
+#original-dialog.media-window .media-bar-start {
+  grid-row: 1;
+  grid-column: 3;
+  justify-self: end;
+  margin-right: 44px;
+}
+#original-dialog.media-window .media-bar-middle {
+  grid-row: 1;
+  gap: 24px;
+}
+#original-dialog.media-window .media-bar-group {
+  gap: 24px;
+}
+#original-dialog.media-window .media-edge.is-end {
+  grid-row: 1;
+  grid-column: 3;
+}
+#original-dialog.media-window .media-action {
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+}
+#original-dialog.media-window :is(.media-action-mark, .media-edge, .media-edge .media-action-mark) {
+  color: var(--gris-2);
+}
+/* Le mot d'un bouton de bout sort vers l'intérieur de la bande. */
+#original-dialog.media-window .media-bar-start .media-edge-word {
+  right: calc(100% - 4px);
+  left: auto;
+  padding-right: 9px;
+  padding-left: 0;
+  clip-path: inset(0 0 0 100%);
+}
+#original-dialog.media-window .media-bar-start .media-edge:is(:hover, :focus-visible):not(.is-off, :disabled) .media-edge-word {
+  clip-path: inset(0);
+}
+/* Les avis, à gauche de la bande. */
+#original-dialog.media-window .media-avis {
+  top: auto;
+  right: auto;
+  bottom: 15px;
+  left: 24px;
+  z-index: 2;
+  justify-content: flex-start;
+  width: auto;
+  translate: none;
+}
+/* Une fenêtre étroite : les noms des actions se serrent. */
+@media (max-width: 1100px) {
+  #original-dialog.media-window :is(.media-bar-middle, .media-bar-group) {
+    gap: 14px;
+  }
+  #original-dialog.media-window .media-bar {
+    padding: 0 84px;
+  }
+  #original-dialog.media-window .media-avis {
+    gap: 2px;
+    left: 10px;
+  }
+}

@@ -1807,11 +1807,11 @@ try {
     };
   }))`;
   /** What is wrong with the pictogram of a tile (kindsSeen), in words; `icon`: the drawing it must be. */
-  const kindWrong = (tile, icon) => {
+  const kindWrong = (tile, icon, left = 8) => {
     if (tile.kind !== icon || tile.type || tile.words) return ['ce que dit la tuile : ' + JSON.stringify(tile)];
     const wrong = [];
     if (tile.size.join() !== '13,13') wrong.push('sa taille : ' + tile.size.join(' × '));
-    if (Math.abs(tile.left - 8) > 0.5) wrong.push('à ' + tile.left + ' px du bord gauche de la tuile (8)');
+    if (Math.abs(tile.left - left) > 0.5) wrong.push('à ' + tile.left + ' px du bord gauche de la tuile (' + left + ')');
     if (Math.abs(tile.off) > 1) wrong.push('décalé du numéro de ' + tile.off + ' px');
     if (Math.abs(tile.gap - 6) > 0.5) wrong.push('à ' + tile.gap + ' px du numéro (6)');
     if (!tile.hidden) wrong.push('lu par un lecteur d’écran');
@@ -2963,7 +2963,7 @@ try {
     // is in its fiche. (0.6.923, maquette « les boutons d'une prise ») The full pictogram of a clip before its number.
     await run('Archives : un clip, son pictogramme devant son numéro, plus de durée écrite dessus', () => true, async () => {
       const seen = JSON.parse(await js(kindsSeen('#library-view .library-tile[data-media="video"]'))),
-        wanted = seen.flatMap(tile => kindWrong(tile, '#i-pl-video'));
+        wanted = seen.flatMap(tile => kindWrong(tile, '#k-play', 12));
       for (const what of wanted) problems.push([step, 'état', what]);
       return seen.length === 2 && wanted.length === 0;
     });
@@ -3172,7 +3172,7 @@ try {
           if (!document.getElementById('media-panel-body').hidden) wrong.push('les détails de la prise sont encore là');
           // (0.6.914) Pressed as the maquette has it: ivory, the line under its word stays drawn.
           const line = person && getComputedStyle(person.querySelector('.media-word'), '::after').transform.split('(')[1]?.split(',')[0];
-          if (person?.getAttribute('aria-pressed') !== 'true' || getComputedStyle(person).color !== 'rgb(236, 230, 221)' || !(Number(line) > 0.9)) wrong.push('« Personnage » n’est pas pressé');
+          if (person?.getAttribute('aria-pressed') !== 'true' || getComputedStyle(person).color !== 'rgb(238, 232, 222)' || !(Number(line) > 0.9)) wrong.push('« Personnage » n’est pas pressé');
           if (!document.activeElement?.classList.contains('cast-field-input')) wrong.push('le nom du personnage n’est pas en main');
           // (0.6.916) Its planche a card beside its images; its name on its button; « Lieu » greyed; undone at its foot.
           if (main?.querySelector('.cast-sheet-plate-title')?.textContent.trim() !== 'Faire sa planche')
@@ -3232,9 +3232,10 @@ try {
           if (names !== 'remake:Refaire turn:Changer d’angle upscale:Upscale animate:Animer person:Personnage place:Lieu')
             wrong.push('la barre : ' + names);
           buttons.forEach((button, index) => {
-            const box = button.getBoundingClientRect(), next = buttons[index + 1]?.getBoundingClientRect();
+            const box = button.getBoundingClientRect();
             if (box.left < at.left || box.right > at.right + 0.5) wrong.push(button.dataset.action + ' sort de la barre');
-            if (next && box.right > next.left + 0.5) wrong.push(button.dataset.action + ' touche son voisin');
+            if (buttons.slice(index + 1).map(other => other.getBoundingClientRect())
+              .some(other => box.right > other.left + 0.5 && other.right > box.left + 0.5)) wrong.push(button.dataset.action + ' touche son voisin');
             const word = button.querySelector('.media-action-name');
             if (word && word.scrollWidth > word.clientWidth + 1) wrong.push(button.dataset.action + ' est coupé');
           });
@@ -3282,7 +3283,7 @@ try {
       async () => {
         const seen = JSON.parse(await js(kindsSeen('#library-grid .library-tile[data-cast="character"]'))),
           veiled = await js(`[...document.querySelectorAll('#library-grid .library-tile[data-cast] .library-pick img')].some(picture => Number(getComputedStyle(picture).opacity) !== 1)`);
-        characterWrong = [...seen.flatMap(tile => kindWrong(tile, '#i-pl-perso')), ...(veiled ? ['son image est voilée'] : [])];
+        characterWrong = [...seen.flatMap(tile => kindWrong(tile, '#k-perso', 12)), ...(veiled ? ['son image est voilée'] : [])];
         return seen.length === 1 && characterWrong.length === 0;
       },
       { within: 5000 },
@@ -3451,7 +3452,7 @@ try {
         })()`);
         if (!shown) return false;
         const seen = JSON.parse(await js(kindsSeen('#library-view .library-tile[data-media="object"]')));
-        objectWrong = seen.flatMap(tile => kindWrong(tile, '#i-pl-3d'));
+        objectWrong = seen.flatMap(tile => kindWrong(tile, '#k-objet', 12));
         return seen.length > 0 && objectWrong.length === 0;
       },
       { within: 6000 },
@@ -3643,7 +3644,7 @@ try {
           if (high < 128 || high > 192) wrong.push('rangée de ' + high.toFixed(1) + ' px à ' + top);
         }
         const next = lines[at + 1];
-        if (next && Math.abs(next[0].top - Math.max(...row.map(tile => tile.bottom)) - 12) > 0.5)
+        if (next && Math.abs(next[0].top - Math.max(...row.map(tile => tile.bottom)) - 6) > 0.5)
           wrong.push('entre les rangées à ' + top + ' : ' + (next[0].top - row[0].bottom).toFixed(1) + ' px');
       });
       return wrong.slice(0, 6);
@@ -3826,7 +3827,7 @@ try {
     // again, it goes. (0.6.924) Folded at rest when not given; (0.6.936) not seen (its opacity), its size kept.
     await run('Archives, le dessin Image précède le numéro de chaque image', () => true, async () => {
       const tiles = JSON.parse(await js(kindsSeen('#library-grid .library-tile[data-media="image"]:not([data-cast], .is-pile)')));
-      return tiles.length > 0 && tiles.every(tile => tile.kind === '#i-pl-image' && Math.abs(tile.gap - 6) <= 0.5);
+      return tiles.length > 0 && tiles.every(tile => tile.kind === '#k-cree' && Math.abs(tile.gap - 6) <= 0.5);
     });
     const starOf = `document.querySelector('#library-grid .library-tile[data-media="image"]')`;
     const starred = `(() => {
@@ -3863,7 +3864,7 @@ try {
       async () => {
         const seen = await js(`(() => {
           const menu = [...document.querySelectorAll('.studio-take-menu')].find(item => item.getClientRects().length && !item.hidden);
-          return menu ? [...menu.querySelectorAll('.glass-menu-item')].map(item => item.children[0]?.textContent ?? item.textContent).join(' · ') : '';
+          return menu ? [...menu.querySelectorAll('.menu-mot')].map(item => item.textContent).join(' · ') : '';
         })()`);
         if (!seen) return false;
         if (!/Ouvrir · Supprimer$/.test(seen)) problems.push([step, 'état', 'le menu : ' + seen]);
@@ -4053,21 +4054,21 @@ try {
         const seen = JSON.parse(await js(cornersSeen)),
           marks = [seen.like, seen.dislike, seen.star],
           wanted = [];
-        // (0.6.924, maquette « les boutons d'une prise ») Unfolded (0.24 s): each 26 × 26, the star in the corner, 3 px
+        // (0.6.924, maquette « les boutons d'une prise ») Unfolded (0.24 s): each 24 × 24, the star in the corner, 6 px
         // from its edges, « Je n'aime pas » above it, « J'aime » above that, on a tile under 200 px wide; the number
         // never under them.
-        // (0.6.936) Each 26 × 26 from the first: unfolded once each is seen whole, its slide over.
-        if (marks.some(part => part.size !== 26 || part.height !== 26 || !part.shown)) return false;
+        // (0.6.936) Each 24 × 24 from the first: unfolded once each is seen whole, its slide over.
+        if (marks.some(part => part.size !== 24 || part.height !== 24 || !part.shown)) return false;
         if (!seen.column || seen.wide >= 200) wanted.push('pas en colonne : ' + seen.wide + ' px');
-        if (seen.star.right !== 3 || seen.star.bottom !== 3) wanted.push('l’étoile : ' + JSON.stringify(seen.star));
-        if (seen.dislike.right !== 3 || Math.abs(seen.dislike.bottom - 29) > 1 || seen.like.right !== 3 || Math.abs(seen.like.bottom - 55) > 1)
+        if (seen.star.right !== 6 || seen.star.bottom !== 6) wanted.push('l’étoile : ' + JSON.stringify(seen.star));
+        if (seen.dislike.right !== 6 || Math.abs(seen.dislike.bottom - 32) > 1 || seen.like.right !== 6 || Math.abs(seen.like.bottom - 58) > 1)
           wanted.push('« J’aime » et « Je n’aime pas » au-dessus d’elle : ' + JSON.stringify([seen.like, seen.dislike]));
         if (seen.number.top + seen.number.height > seen.like.top) wanted.push('le numéro sous « J’aime »');
         const names = marks.map(part => [part.icon, part.label, part.tip].join(' ')).join(' | ');
         if (
           names !==
-          '#i-like J’aime J’aime | #i-dislike Je n’aime pas Je n’aime pas | ' +
-            '#i-star Mettre en favori Mettre en favori'
+          '#k-pouce J’aime J’aime | #k-pouceb Je n’aime pas Je n’aime pas | ' +
+            '#k-etoile Mettre en favori Mettre en favori'
         )
           wanted.push('leurs noms : ' + names);
         for (const what of wanted) problems.push([step, 'état', what]);
@@ -4151,7 +4152,7 @@ try {
           if (tile.ellipsis !== 'ellipsis') wanted.push('coupé sans « … » : ' + said);
           if (!tile.inside || !tile.clear) wanted.push('le numéro sort de la tuile ou passe sous ses avis : ' + said);
         }
-        if (!seen.some(tile => tile.pressed === 'true' && tile.width === 26))
+        if (!seen.some(tile => tile.pressed === 'true' && tile.width === 24))
           wanted.push('l’étoile du favori ne se voit pas au repos');
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -4171,7 +4172,7 @@ try {
       return JSON.stringify({ value: zoom.value, said: zoom.getAttribute('aria-valuetext'), tip: zoom.dataset.tip,
         label: zoom.getAttribute('aria-label'),
         words: zoom.parentElement.textContent.replace(/\\d+ prises?/, '').trim(),
-        right: Math.round(Math.max(...tiles.map(tile => tile.right)) - box.right),
+        right: Math.round(Math.max(...tiles.map(tile => tile.right)) - zoom.parentElement.getBoundingClientRect().right),
         inLine: box.top >= line.top && box.bottom <= line.bottom,
         wide: Math.round(box.width), kept: localStorage.getItem('moodix.archives.zoom'), tiles: tiles.length,
         low: Math.min(...rows), high: Math.max(...rows),
@@ -4187,7 +4188,7 @@ try {
           wanted = [];
         if (seen.value !== '160' || seen.said !== '100 %' || seen.kept !== null)
           wanted.push('son réglage : ' + JSON.stringify(seen));
-        if (seen.right !== 0 || !seen.inLine || seen.wide > 120) wanted.push('sa place : ' + JSON.stringify(seen));
+        if (seen.right !== 0 || !seen.inLine || seen.wide > 130) wanted.push('sa place : ' + JSON.stringify(seen));
         if (seen.words || !/Ctrl \+ molette/.test(seen.tip ?? '') || seen.label !== 'Taille des vignettes')
           wanted.push('un mot à côté, ou pas de bulle : ' + JSON.stringify([seen.words, seen.tip, seen.label]));
         for (const what of wanted) problems.push([step, 'état', what]);
@@ -4366,11 +4367,11 @@ try {
           wanted = [];
         if (!seen) return false;
         pileOf = seen.id;
-        if (seen.near?.join() !== '-4,5,5' || seen.far?.join() !== '-8,10,10')
+        if (seen.near?.join() !== '0,8,8' || seen.far?.join() !== '4,20,20')
           wanted.push('les bords : ' + JSON.stringify([seen.near, seen.far]));
         // (0.6.923) Drawn as the label of a sound: its words at 8 px from the left and the bottom of the tile (the button,
         // 22 px high, 6 px from its left and 3 px from its bottom).
-        if (seen.button.join() !== '6,3' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
+        if (seen.button.join() !== '6,6' || seen.words !== '3' || seen.label !== 'Voir les 3 essais' || !seen.reached)
           wanted.push('« ▣ 3 » : ' + JSON.stringify(seen));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -4382,10 +4383,10 @@ try {
       if (!seen) return false;
       if (seen.names.join() !== 'Essai 0,Essai 1,Essai 2' || seen.folded)
         wanted.push('les essais à la suite : ' + JSON.stringify(seen));
-      if (seen.line.join() !== '11,2,0') wanted.push('le trait sous les essais : ' + seen.line.join());
-      if (seen.words !== 'Replier les 3 essais' || seen.button[0] !== 2 || (!seen.start && seen.button[1] !== 0))
+      if (seen.line.join() !== '2,1,0') wanted.push('le trait sous les essais : ' + seen.line.join());
+      if (seen.words !== 'Replier les 3 essais' || seen.button[0] !== 5 || (!seen.start && seen.button[1] !== 0))
         wanted.push('« Replier » : ' + JSON.stringify(seen));
-      if (seen.next !== null && seen.next !== 34) wanted.push('la rangée suivante à ' + seen.next + ' px');
+      if (seen.next !== null && seen.next !== 28) wanted.push('la rangée suivante à ' + seen.next + ' px');
       if (seen.focus !== pileOf) wanted.push('le focus : « ' + seen.focus + ' »');
       for (const what of wanted) problems.push([step, 'état', what]);
       return wanted.length === 0;
@@ -4449,9 +4450,9 @@ try {
           shown: !bar.hidden && box.width > 0,
           names: [...bar.querySelectorAll('.library-act')]
             .map(button => button.textContent || button.getAttribute('aria-label')),
-          // (0.6.830) In the middle of the takes, never on the panel of filters.
-          centred: Math.abs(box.left + box.width / 2 - (takes.left + takes.width / 2)) < 2,
-          inside: box.top >= 0 && box.bottom <= innerHeight && box.left >= panel.right && box.right <= innerWidth,
+          // (Maquette « l-choix ») A band across the whole foot of the page.
+          centred: Math.abs(box.left) < 1 && Math.abs(box.right - innerWidth) < 1,
+          inside: box.top >= 0 && box.bottom <= innerHeight + 0.5,
           fiche: Boolean(document.querySelector('#library-grid .library-fiche')),
         });
       })()`;
@@ -4482,9 +4483,9 @@ try {
               getComputedStyle(tile, '::after').boxShadow];
           }))`),
         );
-        if (cases[0].slice(0, 4).join() !== '11,false,true,matrix(1, 0, 0, 1, 0, 0)' || !/236, 230, 221\) 0px 0px 0px 2px inset/.test(cases[0][4]))
+        if (cases[0].slice(0, 4).join() !== '14,false,true,none' || !/238, 232, 222\) 0px 0px 0px 2px inset/.test(cases[0][4]))
           wanted.push('la prise choisie : ' + JSON.stringify(cases[0]));
-        if (cases[1].slice(0, 3).join() !== '11,true,false' || cases[1][3] === 'matrix(1, 0, 0, 1, 0, 0)')
+        if (cases[1].slice(0, 3).join() !== '14,false,false' || /2px inset/.test(cases[1][4]))
           wanted.push('une autre prise : ' + JSON.stringify(cases[1]));
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -4624,14 +4625,14 @@ try {
         const seen = await seePanel(),
           wanted = [];
         panelTotal = seen.total;
-        if (seen.place.join() !== `0,${seen.width},0,32`) wanted.push('sa place : ' + seen.place.join(', '));
-        if (seen.radius !== '2px') wanted.push('ses coins : ' + seen.radius);
+        if (seen.place.join() !== `0,${seen.width},0,28`) wanted.push('sa place : ' + seen.place.join(', '));
+        if (seen.radius !== '0px') wanted.push('ses coins : ' + seen.radius);
         if (seen.ticked.join('|') !== everything || !seen.reset)
           wanted.push('« Tout » partout : ' + JSON.stringify(seen));
         if (!/^\d+$/.test(seen.dislikes ?? '')) wanted.push('le nombre de « Je n’aime pas » : ' + seen.dislikes);
         if (seen.chips !== 'Tout 16:9 9:16 1:1 4:3 3:4 3:2 2:3 21:9' || seen.rows > 3)
           wanted.push('FORMAT : ' + seen.chips + ' sur ' + seen.rows + ' rangées');
-        if (!(Math.abs(seen.pale - 0.45) < 0.01)) wanted.push('un format sans prise : opacité ' + seen.pale);
+        if (!(Math.abs(seen.pale - 0.4) < 0.01)) wanted.push('un format sans prise : opacité ' + seen.pale);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
       },
@@ -5346,12 +5347,13 @@ try {
       if (!near(read.panel.width, 440) || !near(read.panel.height, read.scene.height) || !near(read.panel.top, read.scene.top))
         wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}, pas la hauteur de la boîte`);
       if (!near(read.panel.left - read.scene.right, 20)) wanted.push('pas 20 px entre la boîte et le panneau');
-      if (!near(read.bar.top, read.scene.bottom + 16) || !near(read.bar.left, read.scene.left) || !near(read.bar.width, read.scene.width))
-        wanted.push(`la barre des actions n’est pas sous la boîte : ${JSON.stringify(read.bar)}`);
+      // (Maquette « l-prise ») A band across the whole foot of the page, under the box and the panel.
+      if (!near(read.bar.left, 0) || !near(read.bar.width, width) || !near(read.bar.bottom, height) || read.bar.top < read.scene.bottom - 1)
+        wanted.push(`la bande des actions n’est pas au pied de la page : ${JSON.stringify(read.bar)}`);
       if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
       if (read.scrolled !== 0) wanted.push('la fenêtre a défilé de ' + -read.scrolled + ' px');
-      // (0.6.914) Each action in the bar, 40 px high; Refaire at its left edge, Télécharger at its right, the middle in
-      // the middle; the star and the opinions 12 px under it, of its width.
+      // (0.6.914) Each action in the bar, 40 px high; (maquette « l-prise ») Refaire and Télécharger at its right, the
+      // room of Moodix AI left after them, the middle in the middle; the star and the opinions at its left.
       for (const action of read.actions ?? []) {
         if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
           wanted.push(`« ${action.name} » sort de la barre des actions`);
@@ -5359,12 +5361,12 @@ try {
       }
       const again = read.actions?.[0];
       if (!again?.edge || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas au bord gauche');
-      else if (!near(read.bar.left, again.left)) wanted.push('« Refaire » n’est pas contre le bord gauche');
-      if (!read.download || !near(read.bar.right, read.download.right)) wanted.push('« Télécharger » n’est pas contre le bord droit');
+      else if (!read.download || again.right > read.download.left + 0.5) wanted.push('« Refaire » n’est pas avant « Télécharger »');
+      if (!read.download || !near(read.bar.right - 90, read.download.right)) wanted.push('« Télécharger » n’est pas au bout de la bande');
       if (!read.middle || !near(read.middle.left + read.middle.width / 2, read.bar.left + read.bar.width / 2))
         wanted.push('le milieu de la barre n’est pas au milieu');
-      if (!read.foot || !near(read.foot.top, read.bar.bottom + 12) || !near(read.foot.left, read.bar.left) || !near(read.foot.width, read.bar.width))
-        wanted.push(`l’avis n’est pas sous la barre : ${JSON.stringify(read.foot)}`);
+      if (!read.foot || !near(read.foot.left, 24) || read.foot.top < read.bar.top - 0.5 || read.foot.top + read.foot.height > read.bar.bottom + 0.5)
+        wanted.push(`l’avis n’est pas à gauche de la bande : ${JSON.stringify(read.foot)}`);
       const boxes = { boîte: read.scene, panneau: read.panel, barre: read.bar, avis: read.foot };
       for (const [name, box] of Object.entries(boxes))
         if (box.left < -0.5 || box.top < 52 - 0.5 || box.right > width + 0.5 || box.bottom > height + 0.5)
@@ -12049,12 +12051,9 @@ try {
       return panel.hasAttribute('data-folded') && button.getAttribute('aria-expanded') === 'false' &&
         button.getAttribute('aria-label') === 'Déplier les filtres : un filtre est actif' &&
         getComputedStyle(button, '::after').content !== 'none' &&
-        getComputedStyle(document.getElementById('library-sections')).display === 'none' &&
-        getComputedStyle(panel.querySelector('.library-find')).display === 'none' &&
-        !document.getElementById('library-filters-title').getClientRects().length && getComputedStyle(panel).boxShadow === 'none' &&
-        getComputedStyle(panel).borderRightWidth === '0px' && box.width < 48 && box.bottom <= line.bottom + 1 &&
-        !!button.querySelector('use[href="#i-bar-filtre"]') && mark.width === 24 &&
-        Math.abs(mark.top + mark.height / 2 - line.top - line.height / 2) <= 0.5 && mark.right <= line.left && sheet.left <= 1 &&
+        getComputedStyle(panel).display === 'none' && box.width === 0 &&
+        !!button.querySelector('use[href="#k-regl"]') && mark.width === 32 &&
+        Math.abs(mark.top + mark.height / 2 - line.top - line.height / 2) <= 0.5 && mark.left >= line.left && mark.right <= line.right && sheet.left <= 1 &&
         localStorage.getItem('moodix.archives.filtres') === null && document.documentElement.scrollWidth <= innerWidth + 1;
     })()`), { soon: true });
   await run('Archives : les filtres se déplient', async () => {
@@ -12065,7 +12064,8 @@ try {
       document.getElementById('library-filters-fold').getAttribute('aria-expanded') === 'true' &&
       document.getElementById('library-filters-fold').getAttribute('aria-label') === 'Replier les filtres' &&
       (() => { const title = document.getElementById('library-filters-title').getBoundingClientRect(), mark = document.getElementById('library-filters-fold').getBoundingClientRect();
-        return title.width > 0 && mark.left >= title.right && document.getElementById('library-filters').getBoundingClientRect().width === 216; })() &&
+        const panel = document.getElementById('library-filters').getBoundingClientRect();
+        return Boolean(title) && mark.left >= panel.right && panel.width === 216; })() &&
       getComputedStyle(document.getElementById('library-sections')).display !== 'none' &&
       localStorage.getItem('moodix.archives.filtres') === 'ouverts'`), { soon: true });
   const line = (section, value) => `#library-sections [data-section="${section}"] [data-value="${value}"]`;

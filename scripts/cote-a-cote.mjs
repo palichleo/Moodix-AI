@@ -120,7 +120,7 @@ try {
       await application.aller(adresse);
       await application.attendre(`document.body.dataset.view && document.documentElement.dataset.fond`, 15_000);
       await pause(800);
-      await scenes[nom](application.outils(adresse));
+      await scenes[nom]({ ...application.outils(adresse), donnees });
       await pause(900);
       const droite = await application.image();
       let image = droite;

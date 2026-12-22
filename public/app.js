@@ -3,7 +3,7 @@ import { setupFond } from './vivant/fond.mjs';
 import { imageReference, withReference, withoutReference } from './reference-tokens.mjs';
 import { markReferences, removedNotice, setupReferencePeek, setupReferencePicker } from './reference-picker.mjs';
 import { setupUnexpectedErrors } from './unexpected-errors.mjs';
-import { setupLibrary } from './library.mjs';
+import { setupLibrary } from './prises/archives.mjs';
 import { setupCitedTakes } from './cited-takes.mjs';
 
 /** The title of a conversation before its first message gives it one (« Nouveau chat » from 0.5.109 to

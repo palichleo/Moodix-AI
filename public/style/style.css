@@ -28,5 +28,7 @@
 
 @import url('../vivant/vif.css') layer(composants);
 @import url('../vivant/fond.css') layer(lieux);
+@import url('../prises/archives.css') layer(lieux);
+@import url('../prises/vue.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);

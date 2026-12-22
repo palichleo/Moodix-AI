@@ -1,3 +1,4 @@
+import { menuDUnePrise } from './prises/menu.mjs';
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
 import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
@@ -8410,6 +8411,8 @@ export function setupStudio({
    */
   function glassMenu(anchor, focus, label, entries) {
     closeTakeMenu();
+    // Les Archives sont refaites : leur menu est celui de l’interface neuve.
+    if (anchor?.closest?.('.neuf')) return void menuDUnePrise(anchor, entries, { nom: label, retour: focus, classe: 'studio-take-menu' });
     const menu = node('div', 'glass-menu studio-take-menu');
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', label);

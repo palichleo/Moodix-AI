@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mono, setupMontage } from '../public/montage.mjs';
-import { KINDS } from '../public/library.mjs';
+import { KINDS } from '../public/prises/rangees.mjs';
 import { FORMATS } from '../public/formats.mjs';
 import { fanLayout, radiusOf } from '../public/polar-shape.mjs';
 

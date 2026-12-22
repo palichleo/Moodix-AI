@@ -11,16 +11,15 @@ import {
   facetsOf,
   justify,
   layoutSheet,
-  lengthText,
   mediaOf,
   monthOf,
   opinionShown,
   pilesOf,
   rowOf,
-  setupLibrary,
-  setupFiltersFold,
-  FOLD_KEY,
-} from '../public/library.mjs';
+} from '../public/prises/rangees.mjs';
+import { setupLibrary } from '../public/prises/archives.mjs';
+import { setupFiltersFold, FOLD_KEY } from '../public/prises/filtres.mjs';
+import { lengthText } from '../public/take-tile.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
 import { filmStrip, completeStrip, stripRatio } from '../public/reel-pictures.mjs';
 
@@ -141,23 +140,23 @@ test('(0.6.147) the question of a take: its number, else what it is; the montage
 });
 
 // (0.6.598) The sheet laid out by the page, as the rows of moodix.css placed the takes.
-test('(0.6.621) the sheet: rows from one edge to the other at 160 px give or take 15 %, 6 px apart, the last in the middle', () => {
+test('(0.6.621, maquette « l-archives ») the sheet: rows from one edge to the other at 160 px give or take 15 %, 6 px apart, the last from the left', () => {
   const items = (...ratios) => ratios.map((ratio, at) => ({ key: 'k' + at, ratio }));
   // Seven squares in 1 000 px: six in a row from one edge to the other (162 px), the seventh alone at 160 px, in the
-  // middle; 12 px between the rows. Each edge rounded on its own: 6 px exactly between two takes.
+  // left; 6 px between the rows. Each edge rounded on its own: 6 px exactly between two takes.
   const seven = justify(items(1, 1, 1, 1, 1, 1, 1), 1000);
-  assert.deepEqual(seven.lines.map(line => [line.top, line.height, line.cells.length]), [[0, 162, 6], [174, 160, 1]]);
+  assert.deepEqual(seven.lines.map(line => [line.top, line.height, line.cells.length]), [[0, 162, 6], [168, 160, 1]]);
   assert.deepEqual(
     seven.lines[0].cells.map(cell => [cell.x, cell.w]),
     [[0, 162], [168, 161], [335, 162], [503, 162], [671, 161], [838, 162]],
   );
-  assert.deepEqual(seven.lines[1].cells.map(cell => [cell.x, cell.w]), [[420, 160]]);
-  assert.equal(seven.height, 334);
+  assert.deepEqual(seven.lines[1].cells.map(cell => [cell.x, cell.w]), [[0, 160]]);
+  assert.equal(seven.height, 328);
   // A take wider than the sheet: alone, as wide as it, lower. Nothing: no row.
   assert.deepEqual(justify(items(7), 500).lines.map(line => [line.height, line.cells[0].x, line.cells[0].w]), [[71, 0, 500]]);
   assert.deepEqual(justify([], 1000), { lines: [], height: 0 });
   // 2 000 takes of every format at three widths: each full row from one edge to the other, 6 px exactly between two
-  // takes, about 160 px high; 12 px between two rows; the last at 160 px, in the middle; the order kept.
+  // takes, about 160 px high; 6 px between two rows; the last at 160 px, from the left; the order kept.
   const ratios = [16 / 9, 9 / 16, 1, 4 / 3, 3 / 4, 3 / 2, 2 / 3, 21 / 9];
   let seed = 7;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -174,8 +173,8 @@ test('(0.6.621) the sheet: rows from one edge to the other at 160 px give or tak
       });
       if (!last && (line.cells[0].x !== 0 || end.x + end.w !== width)) wrong.push('bords de la rangée ' + at);
       if (!last && (line.height < 128 || line.height > 192)) wrong.push('rangée de ' + line.height + ' px');
-      if (last && (line.height !== 160 || Math.abs(line.cells[0].x - (width - end.x - end.w)) > 1)) wrong.push('dernière');
-      if (at && line.top !== lines[at - 1].top + lines[at - 1].height + 12) wrong.push('entre les rangées ' + at);
+      if (last && (line.height !== 160 || line.cells[0].x !== 0)) wrong.push('dernière');
+      if (at && line.top !== lines[at - 1].top + lines[at - 1].height + 6) wrong.push('entre les rangées ' + at);
     });
     assert.deepEqual(wrong, [], String(width));
     const near = lines.slice(0, -1).filter(line => Math.abs(line.height - 160) <= 24).length;
@@ -190,7 +189,7 @@ test('(0.6.621) the sheet: rows from one edge to the other at 160 px give or tak
   // Each take its place among them all (for a screen reader), and where it is.
   const sheet = layoutSheet(items(1, 1, 1, 1, 1, 1, 1), 1000),
     found = sheet.byKey.get('k6');
-  assert.deepEqual([sheet.size, found.cell.x, found.line.index, found.cell.item.position], [7, 420, 1, 7]);
+  assert.deepEqual([sheet.size, found.cell.x, found.line.index, found.cell.item.position], [7, 0, 1, 7]);
 });
 
 test('(0.6.830) no take narrower than 64 px at the height of its row, none lower than 96 px alone in its row', () => {
@@ -271,8 +270,8 @@ test('(0.6.624) a row with the tries of a pile unfolded has room under it for th
   const items = [{ ratio: 1 }, { ratio: 1, foot: 22 }, { ratio: 1 }, { ratio: 1 }];
   // Three squares a row in 500 px: the first row holds a try, 22 px more under it; the last one none.
   const { lines, height } = justify(items, 500);
-  assert.deepEqual(lines.map(line => [line.top, line.height, line.foot]), [[0, 163, 22], [197, 160, 0]]);
-  assert.equal(height, 197 + 160);
+  assert.deepEqual(lines.map(line => [line.top, line.height, line.foot]), [[0, 163, 22], [191, 160, 0]]);
+  assert.equal(height, 191 + 160);
   // At the end of the sheet too.
   assert.equal(justify([{ ratio: 1, foot: 22 }], 400).height, 182);
 });

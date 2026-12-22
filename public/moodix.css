@@ -5549,33 +5549,6 @@ html[data-switch='open']::view-transition-old(chat) {
   display: flex;
   gap: 8px;
 }
-/* (0.6.928) In the question of the bar of the choice too, in the Studio as in the Archives. */
-:is(#library-view, .library-bar) .studio-confirm-no,
-:is(#library-view, .library-bar) .studio-confirm-yes {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-}
-:is(#library-view, .library-bar) .studio-confirm-no {
-  background: #1e1e1d;
-  color: var(--text-1);
-}
-:is(#library-view, .library-bar) .studio-confirm-no svg {
-  width: 12px;
-  height: 12px;
-}
-:is(#library-view, .library-bar) .studio-confirm-yes {
-  background: #ece6dd;
-  color: #0c0c0b;
-}
-:is(#library-view, .library-bar) .studio-confirm-yes svg {
-  width: 13px;
-  height: 13px;
-}
 /* (0.6.147) The question in the middle of the take, its words centred when they wrap (« Supprimer #5 »
    then « ? » at the left on a small one); under them, the montages that use it, two lines at most. */
 .studio-item-confirm {
@@ -5674,34 +5647,7 @@ body {
   overflow: hidden;
 }
 
-/* The library (Bibliothèque, 0.5.123): a page of its own in the window, its title in the title
-   bar. On a project, its conversations at the top; then, on one line, the project, the conversation
-   and the kind (at the right); then « Créations » and the tiles. A tile is the picture alone, as in
-   the timeline (0.5.126): 16:9, 6 px corners, the badge of a clip or a sound at its top right; its
-   prompt, where it was made and when come over its foot under the pointer or the keyboard's focus.
-   The newest first. */
-.library-view {
-  display: none;
-}
-body[data-view='library'] .library-view {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
-.library-note {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--size-3);
-}
 
-.library-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
-}
 .library-tile {
   position: relative;
   min-width: 0;
@@ -5732,12 +5678,6 @@ body[data-view='library'] .library-view {
   .library-pick > img,
   .library-pick > video {
     transition: none;
-  }
-}
-@media (max-width: 720px) {
-  .library-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 12px;
   }
 }
 body[data-view='library'] .chat-area,
@@ -8327,436 +8267,29 @@ body[data-view='studio'][data-chat='open'] .workspace :where(#chat-panel):has(> 
   z-index: 1;
 }
 
-/* ------------------------------------------------------------------ the Pellicule (phase 4) */
-/* La Pellicule (pellicule-maquette.md ; captures 30 à 34) : « Pellicule » en Gloock et le nombre de
-   prises, Tout · Images · Vidéos · Sons à droite ; les projets en pastilles, puis les conversations
-   du projet choisi ; la planche par jour, chaque prise à son format sur des rangées de 196 px, la
-   dernière en haut à gauche ; un son en carte qui joue ; au survol le voile et les actions. */
-body[data-view='library'] .library-view {
-  gap: 0;
-  padding: 18px 36px 48px;
-}
 /* (0.6.621) The line above the sheet (maquette D1): the projects shown, as they were typed, cut by « … » past 460 px
    (whole under the pointer); the number of takes in mono capitals. Nothing else on it. */
-.library-line {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  height: 36px;
-  /* (0.6.624) 8 px, and 8 more at the top of the sheet: room for the edges of a pile in its first row. */
-  margin: 0 36px 8px 0;
-}
-.library-total {
-  flex: none;
-  color: #aaa7af;
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
 /* (0.6.830, « tu me le mets en haut à droite, un petit slider ») The height of the rows of the sheet: a small cursor
    at the right end of the line, without a word (its name in its bubble): a fine ivory line, a round ivory handle.
    Its right end over that of the takes (the sheet keeps 8 px for its bar, the line does not). */
-.library-zoom {
-  flex: none;
-  box-sizing: border-box;
-  width: 104px;
-  height: 24px;
-  min-height: 0;
-  margin: 0 8px 0 auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  -webkit-appearance: none;
-  appearance: none;
-  cursor: pointer;
-}
-.library-zoom::-webkit-slider-runnable-track {
-  height: 2px;
-  border-radius: 1px;
-  background: rgba(238, 232, 222, 0.22);
-}
-.library-zoom::-webkit-slider-thumb {
-  width: 12px;
-  height: 12px;
-  margin-top: -5px;
-  border: 0;
-  background: #aaa7af;
-  -webkit-appearance: none;
-  appearance: none;
-}
-.library-zoom::-moz-range-track {
-  height: 2px;
-  border-radius: 1px;
-  background: rgba(238, 232, 222, 0.22);
-}
-.library-zoom::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  border: 0;
-  border-radius: 50%;
-  background: #aaa7af;
-}
-.library-zoom:hover::-webkit-slider-thumb,
-.library-zoom:focus-visible::-webkit-slider-thumb {
-  background: #eee8de;
-}
-.library-zoom:hover::-moz-range-thumb,
-.library-zoom:focus-visible::-moz-range-thumb {
-  background: #eee8de;
-}
-.library-zoom:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
 /* (0.6.621) The month of the first row in sight, beside the handle of the bar while the sheet scrolls: mono 11 px on a
    little glass, at the height library.mjs gives it; it comes at once and fades 0.8 s after the sheet stops. Over the
    page, it never takes room in it nor the pointer. */
-#library-view {
-  position: relative;
-}
-.library-when {
-  position: absolute;
-  top: var(--when-y, 0px);
-  right: calc(var(--when-bar, 0px) + 6px);
-  z-index: 4;
-  box-sizing: border-box;
-  height: 22px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  background: rgba(21, 21, 20, 0.72);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  opacity: 0;
-  translate: 0 -50%;
-  pointer-events: none;
-  transition: opacity 0.3s ease;
-}
-.library-when.is-shown {
-  opacity: 1;
-  transition: none;
-}
-.library-when:empty {
-  display: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  .library-when {
-    transition: none;
-  }
-}
-/* (0.6.625, maquette « Deux projets choisis ») The panel of filters, at the left of the Archives, always there.
-   (0.6.870, « on a l'impression que c'est tout collé, peut-être trop arrondi aussi ») No card any more: it stands on the
-   page, a hairline between it and the sheet, its words under the logo. Its air follows the height of the page; (21/12)
-   its width is 216 px in every window, the one it had in a small one. « FILTRES », « Tout remettre » and the search stay at its top; TYPE, AVIS, FORMAT
-   and PROJETS scroll under them. AVIS: three drawings side by side with their numbers; FORMAT: three columns, each
-   format with its shape; PROJETS: the newest take of each, its conversations under the one chosen. (0.6.936, Léo le
-   15/12 : « tout est sélectionné par défaut […] ça doit se voir ») A line chosen is ivory on a ground, « Tout »
-   included; one that is not is grey, without any. */
-.library-filters {
-  --row: 32px;
-  --air: 28px;
-  box-sizing: border-box;
-  min-height: 0;
-  padding: 0 16px 0 8px;
-  display: flex;
-  flex-direction: column;
-  border-right: 1px solid rgba(238, 232, 222, 0.08);
-}
-.library-filters-head {
-  flex: none;
-  height: 36px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.library-filters-title {
-  flex: 1;
-  margin: 0;
-  color: #aaa7af;
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-.library-reset {
-  height: 28px;
-  min-height: 0;
-  padding: 0 4px;
-  border: 0;
-  background: none;
-  color: #eee8de;
-  font: 400 12.5px/1 var(--font-ui);
-}
-.library-reset:hover {
-  color: #eee8de;
-}
-.library-reset[hidden] {
-  display: none;
-}
 /* (Léo le 20/12 : « qu'on puisse replier la petite barre des filtres […] par défaut, elle soit repliée ») Its small
    button at the right of « FILTRES » (library.mjs, setupFiltersFold), a funnel, lit when the column is unfolded.
    (21/12 : « on a encore une bande noire à gauche, alors que […] elle devrait pas du tout être là ») Folded, no column:
    the button alone, on the page, before the line of the sheet, which takes the whole width; a dot on it says that a
    filter is on. */
-.library-filters-fold {
-  position: relative;
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  box-shadow: none;
-  color: var(--text-3);
-}
-.library-filters-fold:hover {
-  background: rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-}
-.library-filters-fold[aria-expanded='true'] {
-  background: rgba(238, 232, 222, 0.09);
-  color: #ece6dd;
-}
-.library-filters-fold svg {
-  width: 16px;
-  height: 16px;
-  stroke-width: 1;
-}
-.library-filters[data-folded] .library-filters-fold[data-active]::after {
-  content: '';
-  position: absolute;
-  top: 1px;
-  right: 1px;
-  width: 5px;
-  height: 5px;
-  background: #eee8de;
-}
-.library-filters[data-folded] :is(.library-find, .library-sections, .library-reset, .library-filters-title) {
-  display: none;
-}
-.library-find {
-  flex: none;
-  box-sizing: border-box;
-  height: 36px;
-  margin: 8px 0 0;
-  padding: 0 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(238, 232, 222, 0.04);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
-  color: #8b8891;
-  transition: background 0.15s ease;
-}
-.library-find:hover {
-  background: rgba(238, 232, 222, 0.06);
-}
-.library-find svg {
-  flex: none;
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-.library-find-words {
-  flex: 1;
-  min-width: 0;
-  height: 34px;
-  padding: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: #eee8de;
-  font: 400 13.5px/1 var(--font-ui);
-}
-.library-find-words::placeholder {
-  color: #8b8891;
-}
 /* (0.6.830, capture 30) One outline when it is typed in: that of the whole rounded field. The ring every field of
    the page draws for itself (`input:focus-visible`, 3 px out) made a rectangle inside it. */
-.library-find .library-find-words:is(:focus, :focus-visible) {
-  outline: none;
-  box-shadow: none;
-}
 /* (Its bar stands between the numbers and the hairline, its room always kept: nothing moves when it comes.) */
-.library-sections {
-  flex: 1;
-  min-height: 0;
-  margin: 4px -13px 0 0;
-  padding: 0 5px 16px 0;
-  -webkit-mask: linear-gradient(transparent, #000 12px, #000 calc(100% - 16px), transparent);
-  mask: linear-gradient(transparent, #000 12px, #000 calc(100% - 16px), transparent);
-  overflow: hidden auto;
-  scrollbar-gutter: stable;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
-}
-.library-section:first-child > .library-section-title {
-  margin-top: calc(var(--air) - 4px);
-}
-.library-section-title {
-  margin: var(--air) 0 10px 8px;
-  color: #8b8891;
-  font: 400 10.5px/1 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.library-choice {
-  box-sizing: border-box;
-  width: 100%;
-  height: var(--row);
-  min-height: 0;
-  margin: 0 0 2px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 0;
-  background: none;
-  color: #9b98a1;
-  font: 400 13.5px/1 var(--font-ui);
-  text-align: left;
-}
-.library-choice:hover {
-  background: rgba(238, 232, 222, 0.04);
-  color: #d6d1ca;
-}
-.library-choice:is([aria-checked='true'], [aria-checked='mixed']) {
-  color: #eee8de;
-}
-.library-choice[aria-checked='true'] {
-  background: rgba(238, 232, 222, 0.08);
-}
-.library-choice[aria-checked='true']:hover {
-  background: rgba(238, 232, 222, 0.11);
-}
-:is(.library-choice, .library-chip, .library-reset):focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: -2px;
-}
-.library-choice-icon {
-  flex: none;
-  width: 18px;
-  display: flex;
-  justify-content: center;
-}
-.library-choice-icon svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.library-choice-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  /* (Cut as a box: its tails of « g » and « p » whole.) */
-  line-height: 1.4;
-}
-.library-choice-count {
-  flex: none;
-  color: #85818b;
-  font: 400 11px/1 var(--font-mono);
-}
-.library-choice[aria-checked='true'] .library-choice-count {
-  color: #aaa7af;
-}
 /* AVIS: three drawings side by side, lit or put out; their names under the pointer and for a screen reader. (0.6.936,
    Léo le 15/12 : « on a l'impression que favoris, like et dislike sont tout le temps sélectionnés ») No ground of their
    own any more: as the other lines, grey without any, ivory on the ground of a line chosen, the drawing full. */
-.library-section[data-section='opinions'] .library-choices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
-}
-.library-section[data-section='opinions'] .library-choice {
-  height: calc(var(--row) + 4px);
-  margin: 0;
-  padding: 0 4px;
-  justify-content: center;
-  gap: 7px;
-}
-.library-section[data-section='opinions'] .library-choice[aria-checked='true'] svg {
-  fill: currentColor;
-}
-.library-section[data-section='opinions'] .library-choice-name {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  clip-path: inset(50%);
-}
 /* FORMAT: three columns, the shape of each format before its name. */
-.library-chips {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px 6px;
-}
-.library-chip {
-  height: calc(var(--row) - 2px);
-  min-height: 0;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  border: 0;
-  background: none;
-  color: #9b98a1;
-  font: 400 11px/1 var(--font-mono);
-}
-.library-chip::before {
-  content: '';
-  flex: none;
-  box-sizing: border-box;
-  width: var(--chip-w, 12px);
-  height: var(--chip-h, 12px);
-  margin: 0 calc((12px - var(--chip-w, 12px)) / 2);
-  border: 1px solid currentColor;
-  opacity: 0.75;
-}
-.library-chip[data-value='all']::before {
-  border-style: dashed;
-}
-.library-chip:hover {
-  background: rgba(238, 232, 222, 0.04);
-  color: #d6d1ca;
-}
-.library-chip[aria-checked='true'] {
-  background: rgba(238, 232, 222, 0.08);
-  color: #eee8de;
-}
-.library-chip.is-empty {
-  opacity: 0.45;
-}
 /* A low window: the same panel, closer. */
-@media (max-height: 820px) {
-  .library-filters {
-    --row: 28px;
-    --air: 18px;
-  }
-  .library-section-title {
-    margin-bottom: 7px;
-  }
-}
 /* A take « Je n'aime pas » shown with others (AVIS: Favoris and Je n'aime pas): paler. */
-:is(#library-view, #bobine-view) .library-tile.is-disliked {
+#bobine-view .library-tile.is-disliked {
   opacity: 0.4;
 }
 /* (0.6.622, maquette D1) The tile of a take, the same for every kind: its filet ivory at 16 %, at 42 % under the pointer,
@@ -8766,11 +8299,11 @@ body[data-view='library'] .library-view {
 /* (0.6.936) Each tile a stacking context of its own (z-index: 0): its number, its shadows, its foot and its marks are
    laid over its picture inside it, and not among those of the hundreds of tiles of the sheet: drawn twice faster (200 →
    110 ms for 3 s of the pointer over the sheet), its layers put together faster too. */
-:is(#library-view, #bobine-view) .library-tile {
+#bobine-view .library-tile {
   position: relative;
   z-index: 0;
 }
-:is(#library-view, #bobine-view) .library-tile::after {
+#bobine-view .library-tile::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -8779,10 +8312,10 @@ body[data-view='library'] .library-view {
   pointer-events: none;
   transition: box-shadow 0.15s ease;
 }
-:is(#library-view, #bobine-view) .library-tile:hover::after {
+#bobine-view .library-tile:hover::after {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.42);
 }
-:is(#library-view, #bobine-view) .library-pick {
+#bobine-view .library-pick {
   width: 100%;
   height: 100%;
   aspect-ratio: auto;
@@ -8791,14 +8324,14 @@ body[data-view='library'] .library-view {
   background: #141413;
   outline: none;
 }
-:is(#library-view, #bobine-view) .library-pick:focus-visible {
+#bobine-view .library-pick:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
-:is(#library-view, #bobine-view) .library-tile:hover .library-pick > :is(img, video) {
+#bobine-view .library-tile:hover .library-pick > :is(img, video) {
   transform: none;
 }
-:is(#library-view, #bobine-view) .library-tile svg {
+#bobine-view .library-tile svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -8808,7 +8341,7 @@ body[data-view='library'] .library-view {
 /* Its number at its top left, always. (0.6.923, maquette « les boutons d'une prise », style « Trait ») No label under
    it: the number alone in mono ivory, read on a white picture as on a black one by its shadow and by the shadow of the
    corner (`.library-shade`); before it, the full pictogram of its kind (a clip, an object, a character, a place). */
-:is(#library-view, #bobine-view) .library-number {
+#bobine-view .library-number {
   position: absolute;
   top: 6px;
   left: 6px;
@@ -8824,16 +8357,16 @@ body[data-view='library'] .library-view {
   letter-spacing: 0.05em;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
 }
-:is(#library-view, #bobine-view) .library-kind {
+#bobine-view .library-kind {
   flex: none;
   margin-right: 6px;
   display: grid;
   grid-template: 13px / 13px;
 }
-:is(#library-view, #bobine-view) .library-kind[hidden] {
+#bobine-view .library-kind[hidden] {
   display: none;
 }
-:is(#library-view, #bobine-view) .library-kind svg {
+#bobine-view .library-kind svg {
   grid-area: 1 / 1;
   width: 13px;
   height: 13px;
@@ -8841,7 +8374,7 @@ body[data-view='library'] .library-view {
 /* (0.6.929) Its shadow: the same pictogram under it, dark, 1 px lower. A drop-shadow (a filter on each of the hundreds of
    tiles of the sheet) made it scroll less smoothly: 585 pictures in 4 s instead of 690, rows of 120 px. (0.6.936) Both
    in the same cell of a grid, the second over the first: nothing positioned, no layer of their own. */
-:is(#library-view, #bobine-view) .library-kind svg:first-child {
+#bobine-view .library-kind svg:first-child {
   margin-top: 1px;
   color: rgba(0, 0, 0, 0.55);
 }
@@ -8857,14 +8390,14 @@ body[data-view='library'] .library-view {
     rgba(6, 6, 5, 0.03) 82%,
     transparent;
 }
-:is(#library-view, #bobine-view) .library-shade {
+#bobine-view .library-shade {
   position: absolute;
   inset: 0;
   z-index: 1;
   background: radial-gradient(ellipse 100% 100% at 0 0, var(--corner-shade)) 0 0 / 130px 78px no-repeat;
   pointer-events: none;
 }
-:is(#library-view, #bobine-view) .library-shade::after {
+#bobine-view .library-shade::after {
   content: '';
   position: absolute;
   right: 0;
@@ -8884,29 +8417,29 @@ body[data-view='library'] .library-view {
 }
 /* At rest under a label (a sound, a bobine, a pile) or (0.6.924) a mark given; whole under the pointer or the
    keyboard (below, with the marks). */
-:is(#library-view, #bobine-view) .library-tile:is(.is-sound, .is-bobine, .is-pile, .is-marked) .library-shade::after {
+#bobine-view .library-tile:is(.is-sound, .is-bobine, .is-pile, .is-marked) .library-shade::after {
   opacity: 0.72;
 }
-:is(#library-view, #bobine-view) .library-number[hidden] {
+#bobine-view .library-number[hidden] {
   display: none;
 }
 /* (0.6.830, his remarks on 0.6.780) What is written over a take is laid out by its tile, three rows of a grid over its
    picture: the room of its number (32 px), a middle, its foot. Nothing of one row can stand on another; its number is
    cut by « … », whole in its bubble. */
-:is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile {
+#bobine-view .montage-grid .library-tile {
   display: grid;
   grid-template: 32px minmax(0, 1fr) auto / minmax(0, 1fr);
 }
-:is(#library-view #library-grid, #bobine-view .montage-grid) .library-tile > .library-pick {
+#bobine-view .montage-grid .library-tile > .library-pick {
   position: absolute;
   inset: 0;
   width: auto;
   height: auto;
 }
-:is(#library-view #library-grid, #bobine-view .montage-grid) .library-number {
+#bobine-view .montage-grid .library-number {
   max-width: calc(100% - 12px);
 }
-:is(#library-view, #bobine-view) .library-number-text {
+#bobine-view .library-number-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8915,7 +8448,7 @@ body[data-view='library'] .library-view {
 /* Its foot: « ▣ 3 » of a pile and the label of a sound at its left; what does not fit beside them takes a line above
    them. As high as the room of its number: its middle is its middle. (0.6.923) What is at its left stands at 8 px from
    the edges of the tile, on whatever tile. */
-:is(#library-view, #bobine-view) .library-foot {
+#bobine-view .library-foot {
   grid-row: 3;
   z-index: 2;
   box-sizing: border-box;
@@ -8935,7 +8468,7 @@ body[data-view='library'] .library-view {
    (below): `--fold`, how many of the marks after it are folded at rest. */
 /* (0.6.936) Nothing of them out of their corner: a mark slid away at rest stays inside it, even while a tile goes from a
    row to a column (it slid out of the tile, the grid of the Studio measured itself again and again). */
-:is(#library-view, #bobine-view) .library-marks {
+#bobine-view .library-marks {
   position: absolute;
   right: 3px;
   bottom: 3px;
@@ -8943,10 +8476,10 @@ body[data-view='library'] .library-view {
   overflow: hidden;
   pointer-events: auto;
 }
-:is(#library-view, #bobine-view) .library-tile.is-column .library-marks {
+#bobine-view .library-tile.is-column .library-marks {
   flex-direction: column;
 }
-:is(#library-view, #bobine-view) .library-marks > button {
+#bobine-view .library-marks > button {
   --trait-x: 8px;
   --trait-y: 3px;
   --fold: 0;
@@ -8966,25 +8499,25 @@ body[data-view='library'] .library-view {
     transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
     opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
-:is(#library-view, #bobine-view) .library-marks > button:has(~ button:not([aria-pressed='true'])) {
+#bobine-view .library-marks > button:has(~ button:not([aria-pressed='true'])) {
   --fold: 1;
 }
-:is(#library-view, #bobine-view)
+#bobine-view
   .library-marks
   > button:has(+ button:not([aria-pressed='true']) + button:not([aria-pressed='true'])) {
   --fold: 2;
 }
-:is(#library-view, #bobine-view) .library-marks svg {
+#bobine-view .library-marks svg {
   flex: none;
   width: 14px;
   height: 14px;
   stroke-width: 2;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
 }
-:is(#library-view, #bobine-view) .library-marks [aria-pressed='true'] svg {
+#bobine-view .library-marks [aria-pressed='true'] svg {
   fill: currentColor;
 }
-:is(#library-view, #bobine-view) .library-marks > button:focus-visible {
+#bobine-view .library-marks > button:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: -2px;
 }
@@ -8997,19 +8530,19 @@ body[data-view='library'] .library-view {
    (@starting-style). */
 @media (hover: hover) {
   /* (The star, in the corner, is never moved: no transform, no layer of its own on each tile.) */
-  :is(#library-view, #bobine-view)
+  #bobine-view
     .library-tile:not(:hover, :has(:focus-visible))
     .library-marks
     > button:not(:last-child) {
     transform: translateX(calc(var(--fold) * 26px));
   }
-  :is(#library-view, #bobine-view)
+  #bobine-view
     .library-tile.is-column:not(:hover, :has(:focus-visible))
     .library-marks
     > button:not(:last-child) {
     transform: translateY(calc(var(--fold) * 26px));
   }
-  :is(#library-view, #bobine-view)
+  #bobine-view
     .library-tile:not(:hover, :has(:focus-visible))
     .library-marks
     > button:not([aria-pressed='true']) {
@@ -9026,13 +8559,13 @@ body[data-view='library'] .library-view {
   }
 }
 /* The shadow of its foot, whole under the pointer or the keyboard. */
-:is(#library-view, #bobine-view) .library-tile:is(:hover, :has(:focus-visible)) .library-shade::after {
+#bobine-view .library-tile:is(:hover, :has(:focus-visible)) .library-shade::after {
   opacity: 1;
 }
 /* A sound: a square dark tile, its wave in ivory between its name and its foot (its levels read by the server, flat
    until then), its name small and grey under its number; (0.6.830) the wave and its length at the left of its foot;
    a small one of the Studio (`is-small`, montage.mjs) leaves its name and its length to its fiche. */
-:is(#library-view, #bobine-view) .library-sound {
+#bobine-view .library-sound {
   grid-row: 2;
   z-index: 1;
   min-height: 0;
@@ -9042,7 +8575,7 @@ body[data-view='library'] .library-view {
   gap: 4px;
   pointer-events: none;
 }
-:is(#library-view, #bobine-view) .library-sound-name {
+#bobine-view .library-sound-name {
   flex: none;
   margin: 0 -4px;
   overflow: hidden;
@@ -9052,49 +8585,23 @@ body[data-view='library'] .library-view {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-:is(#library-view, #bobine-view) .library-wave {
+#bobine-view .library-wave {
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
-:is(#library-view, #bobine-view) .library-wave > i {
+#bobine-view .library-wave > i {
   flex: none;
   width: 2px;
   height: max(2px, calc(var(--level, 0) * 100%));
   background: rgba(238, 232, 222, 0.7);
 }
-/* (0.6.923, maquette « les boutons d'une prise ») The label of a sound at the left of its foot, and so are drawn the
-   label of a bobine and « ▣ 3 » of a pile: no box, its full pictogram of 11 px and its words in mono 10 px, ivory at
-   86 %, each with a shadow, over the shadow of the foot (`.library-shade`). */
-:is(#library-view, #bobine-view) :is(.library-type, .library-pile) {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  color: rgba(238, 232, 222, 0.92);
-  font: 500 10px/1 var(--font-mono);
-  letter-spacing: 0.05em;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
-  white-space: nowrap;
-}
-:is(#library-view, #bobine-view) :is(.library-type, .library-pile) svg {
-  flex: none;
-  width: 11px;
-  height: 11px;
-  stroke-width: 2.2;
-  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.65));
-}
-:is(#library-view, #bobine-view) :is(.library-type, .library-pile) > span {
-  min-width: 0;
-  overflow: hidden;
-  color: rgba(238, 232, 222, 0.86);
-  text-overflow: ellipsis;
-}
 /* At 8 px from the left and the bottom of the tile (its foot holds it 6 px from its left, 2 px from its bottom); cut by
    « … » before the buttons of the tile: 96 px kept for them in a row, 46 in a column (`is-column`, take-tile.mjs),
    counted here in the foot, 8 px narrower than the tile. */
-:is(#library-view, #bobine-view) .library-type {
+#bobine-view .library-type {
   flex: 0 1 auto;
   align-self: flex-end;
   min-width: 0;
@@ -9102,181 +8609,37 @@ body[data-view='library'] .library-view {
   margin: 0 0 6px 2px;
   pointer-events: none;
 }
-:is(#library-view, #bobine-view) .library-tile.is-column .library-type {
+#bobine-view .library-tile.is-column .library-type {
   max-width: calc(100% - 38px);
 }
-:is(#library-view, #bobine-view) .library-tile.is-small .library-sound-name,
-:is(#library-view, #bobine-view) .library-tile.is-small .library-type-words,
-:is(#library-view, #bobine-view) .library-tile.is-small .library-wave > i:nth-child(even) {
+#bobine-view .library-tile.is-small .library-sound-name,
+#bobine-view .library-tile.is-small .library-type-words,
+#bobine-view .library-tile.is-small .library-wave > i:nth-child(even) {
   display: none;
 }
 /* What is left of a row the sheet nearly never makes (`is-slim`, under 50 px wide or 60 px high): its number alone. */
-:is(#library-view, #bobine-view) .library-tile.is-slim :is(.library-foot, .library-sound) {
+#bobine-view .library-tile.is-slim :is(.library-foot, .library-sound) {
   display: none;
 }
-:is(#library-view, #bobine-view) .library-tile.is-slim .library-number {
+#bobine-view .library-tile.is-slim .library-number {
   max-width: calc(100% - 12px);
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(#library-view, #bobine-view) .library-tile::after,
-  :is(#library-view, #bobine-view) .library-shade::after,
-  :is(#library-view, #bobine-view) .library-marks > button {
+  #bobine-view .library-tile::after,
+#bobine-view .library-shade::after,
+#bobine-view .library-marks > button {
     transition: none;
   }
 }
-/* (0.6.624, maquette « Une pile ouverte ») The tries of one request in one tile: two edges of cards above it, 4 and
-   8 px (the tile covers the rest of them), and (0.6.830) at the left of its foot « ▣ 3 », a small dark button in
-   mono. */
-#library-view .library-edge {
-  position: absolute;
-  height: 8px;
-  pointer-events: none;
-}
-#library-view .library-edge.is-near {
-  top: -4px;
-  right: 5px;
-  left: 5px;
-  background: #373736;
-}
-#library-view .library-edge.is-far {
-  top: -8px;
-  right: 10px;
-  left: 10px;
-  background: #222221;
-}
 /* (0.6.923) Drawn as the label of a sound (no box: its words at 8 px from the left and the bottom of the tile, as
    it), a button all the same: under the pointer or the keyboard, the short ivory line under it. */
-#library-view .library-pile {
-  --trait-x: 2px;
-  --trait-y: 3px;
-  position: relative;
-  flex: none;
-  align-self: flex-end;
-  box-sizing: border-box;
-  height: 22px;
-  min-height: 0;
-  margin: 0 0 1px;
-  padding: 0 2px;
-  pointer-events: auto;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-#library-view .library-pile[hidden] {
-  display: none;
-}
-#library-view .library-pile:is(:hover, :focus-visible),
-#library-view .library-pile:is(:hover, :focus-visible) > span {
-  color: #eee8de;
-}
-#library-view .library-pile:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
 /* Its tries unfolded: under them, row by row, a fine ivory line 11 px under the row; under the last one « Replier les
    3 essais » at the right end of the line (at its left on a short one), over it. */
-#library-view #library-grid .library-fold {
-  position: absolute;
-  top: var(--fold-y, 0px);
-  left: var(--fold-x, 0px);
-  width: var(--fold-w, 0px);
-  height: 20px;
-  pointer-events: none;
-}
-#library-view .library-fold-line {
-  position: absolute;
-  top: 9px;
-  right: 0;
-  left: 0;
-  height: 2px;
-  background: rgba(238, 232, 222, 0.32);
-}
-#library-view .library-fold-button {
-  position: absolute;
-  top: 0;
-  right: 0;
-  box-sizing: border-box;
-  height: 20px;
-  min-height: 0;
-  padding: 0 8px;
-  border: 0;
-  background: #0c0b0e;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
-  color: #d6d2cc;
-  font: 400 12px/1 var(--font-ui);
-  white-space: nowrap;
-  pointer-events: auto;
-}
-#library-view .library-fold.is-start .library-fold-button {
-  right: auto;
-  left: 0;
-}
-#library-view .library-fold-button[hidden] {
-  display: none;
-}
-#library-view .library-fold-button:hover {
-  color: #eee8de;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.32);
-}
-#library-view .library-fold-button:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
 /* (0.6.623, maquette D4) The choice of several takes. The box above the sheet (empty, half, full); its number a button
    (« Choisir la prise 147 »); as soon as one is chosen, every number becomes a box: a small square before it. A take
    chosen: its box full, the tick in dark ink, an ivory filet of 2 px. */
-.library-all {
-  flex: none;
-  box-sizing: border-box;
-  width: 30px;
-  height: 30px;
-  min-height: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: none;
-  color: #151514;
-}
-.library-all:hover {
-  background: rgba(238, 232, 222, 0.06);
-}
-.library-all:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-.library-all[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
-}
-.library-all-box {
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  display: grid;
-  place-items: center;
-  box-shadow: inset 0 0 0 1.5px rgba(238, 232, 222, 0.45);
-}
-.library-all:is([aria-checked='true'], [aria-checked='mixed']) .library-all-box {
-  background: #eee8de;
-  box-shadow: none;
-}
-.library-all svg {
-  display: none;
-  width: 11px;
-  height: 11px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 3;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.library-all[aria-checked='true'] .library-all-tick,
-.library-all[aria-checked='mixed'] .library-all-dash {
-  display: block;
-}
 /* (0.6.928, Léo le 14/12) The same in the Prises of the Studio: a take is chosen there by its number too. */
-:is(#library-view, #bobine-view) .library-number {
+#bobine-view .library-number {
   --trait-x: 2px;
   --trait-y: 1px;
   min-height: 0;
@@ -9284,7 +8647,7 @@ body[data-view='library'] .library-view {
   border: 0;
   cursor: pointer;
 }
-:is(#library-view, #bobine-view) .library-number:focus-visible {
+#bobine-view .library-number:focus-visible {
   outline: 2px solid #eee8de;
   outline-offset: 2px;
 }
@@ -9292,7 +8655,7 @@ body[data-view='library'] .library-view {
    or the keyboard its case comes before it (its width from 0 to 11 px, 6 px from the number, in 0.22 s) and the short
    ivory line is drawn under it; as soon as one take is chosen, every number shows its case, empty; a take chosen, its
    case ticked, the line under its number, an ivory filet of 2 px inside the tile, over its picture. */
-:is(#library-view, #bobine-view) .library-box {
+#bobine-view .library-box {
   flex: none;
   display: flex;
   width: 0;
@@ -9304,26 +8667,26 @@ body[data-view='library'] .library-view {
     margin 0.22s cubic-bezier(0.16, 1, 0.3, 1),
     opacity 0.15s ease;
 }
-:is(#library-view, #bobine-view) .library-number:is(:hover, :focus-visible) .library-box,
-:is(#library-grid, #bobine-view .montage-grid).is-choosing .library-box {
+#bobine-view .library-number:is(:hover, :focus-visible) .library-box,
+#bobine-view .montage-grid.is-choosing .library-box {
   width: 11px;
   margin-right: 6px;
   opacity: 1;
 }
-:is(#library-view, #bobine-view) .library-box svg {
+#bobine-view .library-box svg {
   flex: none;
   width: 11px;
   height: 11px;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
 }
-:is(#library-view, #bobine-view) .library-box svg:last-child,
-:is(#library-view, #bobine-view) .library-tile.is-chosen .library-box svg:first-child {
+#bobine-view .library-box svg:last-child,
+#bobine-view .library-tile.is-chosen .library-box svg:first-child {
   display: none;
 }
-:is(#library-view, #bobine-view) .library-tile.is-chosen .library-box svg:last-child {
+#bobine-view .library-tile.is-chosen .library-box svg:last-child {
   display: block;
 }
-:is(#library-view, #bobine-view) .library-tile.is-chosen::after {
+#bobine-view .library-tile.is-chosen::after {
   box-shadow: inset 0 0 0 2px #ece6dd;
 }
 /* (0.6.623) The bar of the choice, at the foot of the page in the middle (0.6.830) of the takes: how many are chosen,
@@ -9474,159 +8837,10 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   justify-content: flex-end;
   gap: 8px;
 }
-/* (0.6.622) The fiche of a take, under its tile after half a second (maquette « Survol »): 320 px wide, without a
-   button; « PRISE 147 » in the hollow label of the window of a take, its kind, model and format in grey mono, its
-   prompt on three lines at most, where and when it was made. Over the tiles, never the pointer. */
-#library-view .library-fiche {
-  position: absolute;
-  top: var(--fiche-y, 0px);
-  left: var(--fiche-x, 0px);
-  z-index: 5;
-  box-sizing: border-box;
-  width: min(320px, 100%);
-  padding: 12px 14px;
-  background: #131312;
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
-    0 18px 40px rgba(0, 0, 0, 0.55);
-  pointer-events: none;
-}
 /* (0.6.830) Its line (« VIDEO · 05.04 S · LTX 2.5 · 9:16 ») too long beside « PRISE 123456 »: under it, whole. */
-.library-fiche-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  min-width: 0;
-}
-.library-fiche-take {
-  flex: none;
-  box-sizing: border-box;
-  height: 24px;
-  padding: 0 8px;
-  display: flex;
-  align-items: center;
-  background: rgba(0, 0, 0, 0.55);
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.07),
-    inset 0 1px 3px rgba(0, 0, 0, 0.6);
-  color: #eee8de;
-  font: 400 12px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-.library-fiche-info {
-  min-width: 0;
-  overflow: hidden;
-  color: #aaa7af;
-  font: 400 11px/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-fiche-prompt {
-  display: -webkit-box;
-  margin: 10px 0 0;
-  overflow: hidden;
-  color: #eee8de;
-  font: 400 13.5px/20px var(--font-ui);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
-.library-fiche-prompt[hidden] {
-  display: none;
-}
 /* (0.6.714) A take of a CLOUD model: its account and what it cost, a line of the fiche in the grey of its head. */
-.library-fiche-cloud {
-  display: block;
-  margin-top: 9px;
-}
-.library-fiche-cloud[hidden] {
-  display: none;
-}
-.library-fiche-where {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  margin-top: 10px;
-  color: #8b8891;
-  font: 400 12.5px/1.2 var(--font-ui);
-  white-space: nowrap;
-}
-.library-fiche-where svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.library-fiche-talk {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.library-fiche-date {
-  flex: none;
-  font: 400 11px/1.2 var(--font-mono);
-}
 /* A project with nothing in it (capture 39): in the middle of the page, its sentence in Gloock, a
    line, one way to begin (« + Nouvelle conversation », in glass). */
-#library-view > .library-creations:has(> .library-empty:not([hidden])) {
-  display: flex;
-  flex: 1 0 auto;
-  flex-direction: column;
-}
-.library-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  margin: auto 0;
-  padding: 40px 0 80px;
-  text-align: center;
-}
-.library-empty-title {
-  margin: 0;
-  color: var(--text-1);
-  font: 400 34px/1.15 'Gloock', var(--font-display, serif);
-}
-.library-empty-text {
-  margin: 0 0 8px;
-  color: var(--text-2);
-  font: 400 15px/1.5 var(--font-ui);
-}
-.library-door {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  height: 40px;
-  min-height: 0;
-  padding: 0 18px;
-  border: 1px solid rgba(238, 232, 222, 0.18);
-  background: rgba(238, 232, 222, 0.05);
-  color: var(--text-1);
-  font: 400 14px/1 var(--font-ui);
-}
-.library-door svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-}
-.library-door:hover {
-  border-color: rgba(238, 232, 222, 0.32);
-  background: rgba(238, 232, 222, 0.09);
-}
-@media (max-width: 720px) {
-  body[data-view='library'] .library-view {
-    padding: 18px 16px 32px;
-  }
-}
 
 /* ------------------------------------------------------------------ the window of a take (0.6.611) */
 /* La fenêtre d'une prise. Pas de bouton fermer.
@@ -10615,12 +9829,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   display: block;
   padding: 4px 0;
 }
-:is(
-    #original-dialog :is(.media-word, .media-mark, .take-card-infos),
-    #library-view .library-pile,
-    :is(#library-view, #bobine-view) .library-number,
-    :is(#library-view, #bobine-view) .library-marks > button
-  )::after {
+#original-dialog :is(.media-word, .media-mark, .take-card-infos)::after {
   content: '';
   position: absolute;
   right: var(--trait-x, 0px);
@@ -10636,10 +9845,9 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 #original-dialog .media-edge:focus-visible .media-word::after,
 #original-dialog .media-mark:is(:hover, [aria-pressed='true'])::after,
 #original-dialog .take-card-infos:is(:hover, [aria-pressed='true'])::after,
-#library-view .library-pile:is(:hover, :focus-visible)::after,
-:is(#library-view, #bobine-view) button.library-number:is(:hover, :focus-visible)::after,
-:is(#library-view, #bobine-view) .library-tile.is-chosen .library-number::after,
-:is(#library-view, #bobine-view) .library-marks > button:is(:hover, :focus-visible)::after {
+#bobine-view button.library-number:is(:hover, :focus-visible)::after,
+#bobine-view .library-tile.is-chosen .library-number::after,
+#bobine-view .library-marks > button:is(:hover, :focus-visible)::after {
   transform: scaleX(1);
 }
 #original-dialog .media-edge.is-end .media-word::after {
@@ -10647,13 +9855,8 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 }
 /* (0.6.923) Moins d'animations : il est là d'un coup, sans se tirer. */
 @media (prefers-reduced-motion: reduce) {
-  :is(
-      #original-dialog :is(.media-word, .media-mark, .take-card-infos),
-      #library-view .library-pile,
-      :is(#library-view, #bobine-view) .library-number,
-      :is(#library-view, #bobine-view) .library-marks > button
-    )::after,
-  :is(#library-view, #bobine-view) .library-box {
+  #original-dialog :is(.media-word, .media-mark, .take-card-infos)::after,
+#bobine-view .library-box {
     transition: none;
   }
 }
@@ -11477,64 +10680,16 @@ body:not([data-view='studio']) > .library-bar.is-studio {
     animation: none;
   }
 }
-/* The head of the Archives on one line of text. */
-/* In the column of the page, nothing shrinks: the sheet makes it scroll (a row of pills, which
-   scrolls sideways, was crushed to nothing by a long sheet). */
-#library-view > * {
-  flex-shrink: 0;
-}
 /* (0.6.474) The head of the Archives (the fil, the number of takes, Tout · Images · Vidéos · Sons) stays at the top:
    the sheet scrolls under it, the page does not. It went up with the sheet, out of sight and of reach (610 px above
    the window after a few rows). The sides and the foot of the page go to the head and to the sheet: its bar at the
    right edge of the window, as the bar of the page was. */
-body[data-view='library'] #library-view {
-  overflow-y: hidden;
-  padding: 18px 0 0 20px;
-  /* (0.6.625, maquette « Deux projets choisis ») Two columns under the head: the panel of filters at the left, 20 px
-     from the edges of the page and down to 20 px from its foot; the line and the sheet at its right, 32 px from it.
-     (21/12, Léo : « beaucoup plus beaux quand […] cette vue des filtres est […] moins large ») 216 px in every window. */
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
 /* (0.6.841) Its first row held the head of the page (the pill of the conversation until 0.6.810): the head is gone,
    the row stays, empty. */
-#library-view > .library-filters {
-  grid-column: 1;
-  grid-row: 2 / 4;
-  margin-bottom: 20px;
-}
-#library-view > .library-line {
-  grid-column: 2;
-  grid-row: 2;
-}
-#library-view > .library-creations {
-  grid-column: 2;
-  grid-row: 3;
-  min-height: 0;
-  padding: 8px 36px 48px 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
 /* (Merged with 0.6.478) However tall the window at the bottom right is with the queue of the Studio (work-miniature.mjs
    says its height), and 56 px more: its last row comes out from under it (280 px fixed, as 224 + 56, hid it). */
-body[data-work-mini~='corner'] #library-view > .library-creations {
-  padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
-}
 /* (0.6.830) The bar of the choice in the middle of the takes (the column of the sheet less the 44 px at its right),
    no longer of the page: in a window of 1270 px it stood on the foot of the panel of filters, « 4:3 » under it. */
-#library-view > .library-bar {
-  grid-column: 2;
-  left: calc(50% - 22px);
-}
-@media (max-width: 720px) {
-  #library-view > .library-line {
-    margin: 0 16px 8px 0;
-  }
-  #library-view > .library-creations {
-    padding: 8px 16px 32px 0;
-  }
-}
 
 /* ------------------------------------------------------------------ the Paramètres (phase 5) */
 /* (0.6.650) Les Paramètres refaits (parametres-refonte-maquette.md, 05/12) : une fenêtre de 1180 × 796 au plus,
@@ -13570,90 +12725,10 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
   padding-left: 12px;
 }
 
-/* (0.6.598) The sheet laid out by library.mjs: only the rows near the screen are in the page, each take at its place;
-   the sheet as high as all of them, for the bar of the page to say it. The page keeps the take at the top of the screen
-   where it is when the sheet is laid out again (not the browser as well), and a bar of the page that comes or goes does
-   not change the width of the sheet. (0.6.621) One sheet by date, its rows justified (justify): the takes in the sheet
-   itself, without a day around them. */
-#library-view > .library-creations {
-  position: relative;
-  overflow-anchor: none;
-  scrollbar-gutter: stable;
-}
-#library-view #library-grid {
-  position: relative;
-  display: block;
-  height: var(--sheet-height, 0px);
-}
-#library-view #library-grid .library-tile {
-  position: absolute;
-  top: var(--tile-y, 0px);
-  left: var(--tile-x, 0px);
-  width: var(--tile-w, 160px);
-  height: var(--tile-h, 160px);
-  max-width: none;
-  aspect-ratio: auto;
-}
 /* (0.6.598) A take while its picture comes, or whose thumbnail is still to be made: a gradient of its own colors, from
    its top left to its bottom right (`--tint-1` to `--tint-4`, the means of the quarters of its thumbnail, library.mjs),
    else a dark one of its kind, under the grain of the room (room.mjs), never over the picture: the picture covers both
    once it is decoded, in a tenth of a second. A sheet that waits for its takes has the same tiles, empty and still. */
-#library-view .library-tile {
-  --tint-1: #2c2826;
-  --tint-2: #272321;
-  --tint-3: #1e1b1a;
-  --tint-4: #191716;
-}
-#library-view .library-tile[data-media='video'] {
-  --tint-1: #24272d;
-  --tint-2: #202328;
-  --tint-3: #191b1f;
-  --tint-4: #15171a;
-}
-#library-view .library-tile[data-media='object'] {
-  --tint-1: #2a2727;
-  --tint-2: #2a2727;
-  --tint-3: #141416;
-  --tint-4: #141416;
-}
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick {
-  isolation: isolate;
-  background: linear-gradient(to right, var(--tint-3), var(--tint-4));
-}
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before,
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-}
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::before {
-  background: linear-gradient(to right, var(--tint-1), var(--tint-2));
-  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
-  mask-image: linear-gradient(to bottom, #000, transparent);
-}
-#library-view #library-grid .library-tile:not(.is-sound, .is-bobine) .library-pick::after {
-  background-image: var(--grain-image, none);
-  background-size: 256px 256px;
-  opacity: var(--grain-opacity, 0.2);
-  mix-blend-mode: var(--grain-blend, overlay);
-}
-:root[data-grain='aucun'] #library-view #library-grid .library-pick::after {
-  display: none;
-}
-#library-view #library-grid .library-pick > img {
-  opacity: 0;
-  transition: opacity 0.1s ease-out;
-}
-#library-view #library-grid .library-pick > img.is-shown {
-  opacity: 1;
-}
-@media (prefers-reduced-motion: reduce) {
-  #library-view #library-grid .library-pick > img {
-    transition: none;
-  }
-}
 
 /* The search of the settings: its rounded field says the focus, not a square around the text. */
 #settings-form .settings-search input:focus-visible {
@@ -16395,11 +15470,6 @@ body:not([data-view='chat']) .chat-plan {
 .work-mini.is-foot .work-mini-fold {
   display: none;
 }
-/* The Pellicule scrolls under it: its last row can come out from under it. (0.6.478) However tall it is with its
-   list (work-miniature.mjs says its height), and 56 px more, as before (224 + 56). */
-body[data-work-mini~='corner'] .library-view {
-  padding-bottom: calc(var(--work-mini-height, 224px) + 56px);
-}
 
 /* ------------------------------------------------------------------ the Studio held elsewhere (0.6.81) */
 /* A work of another conversation holds the Studio (a take made there, a proposal of Moodix AI on
@@ -18469,37 +17539,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   border-color: rgba(238, 232, 222, 0.4);
 }
 
-/* Une bobine dans les Archives (capture 92) : une bande de film perforée, les images de ses premières
-   prises, « BOBINE » en haut à gauche, son nom en bas à gauche, sa durée et ses prises en bas à droite. */
-/* (0.6.622, maquette D1) A bobine kept in the Archives: a strip of film, perforated above and under (4 px), three of its
-   pictures between, 3 px apart and 6 px from its ends, and at its foot its name and its length in mono. */
-/* (0.6.909, Léo le 13/12 : « les prises de la bobine sont moins hautes que les autres prises… ça se voit ») Ses images
-   ont la hauteur des prises d'à côté, d'un bord à l'autre de sa tuile : les perforations passent par-dessus, sur une
-   bande sombre qui les laisse deviner (elles étaient dans une marge de 10 px, au-dessus et au-dessous des images). */
-#library-view .library-tile.is-bobine .library-pick {
-  padding: 0;
-  background-color: #060508;
-}
-#library-view .library-tile.is-bobine .library-pick::before,
-#library-view .library-tile.is-bobine .library-pick::after {
-  content: '';
-  position: absolute;
-  right: 0;
-  left: 0;
-  z-index: 1;
-  height: 10px;
-  background:
-    repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.42) 0 6px, transparent 6px 13px) 6px 3px / calc(100% - 12px) 4px no-repeat,
-    rgba(6, 5, 8, 0.55);
-  pointer-events: none;
-}
-#library-view .library-tile.is-bobine .library-pick::before {
-  top: 0;
-}
-#library-view .library-tile.is-bobine .library-pick::after {
-  bottom: 0;
-}
-.library-reel,
 .bobine-menu-strip {
   display: flex;
   flex-direction: column;
@@ -18519,19 +17558,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   min-width: 0;
   height: 100%;
   object-fit: cover;
-}
-/* (0.6.923) Its label as the label of a sound (`.library-type`), 8 px from the left and the bottom of its tile, over
-   the shadow of its foot, cut as it. */
-#library-view .library-type.is-reel {
-  position: absolute;
-  bottom: 8px;
-  left: 8px;
-  z-index: 2;
-  max-width: calc(100% - 96px);
-  margin: 0;
-}
-#library-view .library-tile.is-column .library-type.is-reel {
-  max-width: calc(100% - 46px);
 }
 
 /* ------------------------------------------------------------------ La Bobine, ses retours du 20/11 (0.6.155) */
@@ -26761,8 +25787,7 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 /* (0.6.885) Sans trait au repos ; le champ du prompt s'allume quand « Créer », grisé, est cliqué (studio-called) :
    un `!important` éteignait ce signal. */
 #atelier .studio-prompt-field,
-#chat-form.composer,
-.workspace .library-find {
+#chat-form.composer {
   border-color: transparent;
   background: var(--scope-field);
   box-shadow: none;
@@ -26773,10 +25798,10 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
 /* (0.6.896, Léo le 13/12) Elle répond : un rien plus claire sous la souris ; quand on y écrit, son fond s'éclaire de
    même et un filet fin l'entoure. Ni halo ni couleur ; dans le Chat, dans la petite fenêtre, dans le Studio et dans les
    recherches. */
-:is(#atelier .studio-prompt-field, #chat-form.composer, .workspace .library-find):hover {
+:is(#atelier .studio-prompt-field, #chat-form.composer):hover {
   background: var(--scope-field-lit);
 }
-:is(#atelier .studio-prompt-field, #chat-form.composer, .workspace .library-find):focus-within {
+:is(#atelier .studio-prompt-field, #chat-form.composer):focus-within {
   background: var(--scope-field-lit);
   box-shadow: inset 0 0 0 1px var(--scope-field-edge);
 }
@@ -27017,50 +26042,8 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   color: #11110f;
 }
 
-/* ═════════ Les Archives : la planche posée sur la salle ; les filtres à gauche, un filet entre les deux. ═════════ */
-.workspace #library-view {
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-left: 0;
-}
-.workspace #library-filters {
-  align-self: stretch;
-  width: 216px;
-  margin: 0 32px 0 0;
-  padding: 14px 12px 0;
-  border: 0;
-  box-shadow: inset -1px 0 0 var(--scope-edge);
-}
-.workspace #library-view .library-line {
-  margin-top: 14px;
-}
 /* Repliés, plus de colonne : le bouton seul, son entonnoir à l'aplomb de la première prise, sur la ligne de la planche ;
    la planche dessous, sur toute la largeur. (Sans `:has` : chaque changement de la page en redemandait le style.) */
-.workspace #library-filters[data-folded] {
-  grid-row: 2;
-  align-self: start;
-  width: auto;
-  margin-right: 8px;
-  padding: 14px 0 0 14px;
-  box-shadow: none;
-}
-#library-filters[data-folded] .library-filters-head {
-  padding: 0;
-}
-#library-filters[data-folded] ~ .library-creations {
-  grid-column: 1 / -1;
-  padding-left: 20px;
-}
-.workspace #library-view .library-tile.is-sound .library-pick {
-  background: var(--scope-deep);
-}
-.workspace .library-all-box {
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.3);
-}
-.workspace #library-view .library-when {
-  background: var(--scope-ground);
-  box-shadow: none;
-}
 
 /* ═════════ (0.6.897, Léo le 13/12) La Distribution : sur les prises, et dans la fenêtre d'une image. ═════════ */
 
@@ -27853,11 +26836,6 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
   background: rgba(12, 12, 11, 0.72);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
 }
-/* Une bobine, vide ou pleine, va jusqu'aux bords de sa tuile : un filet le dit, ses bandes sombres la faisaient
-   paraître moins haute que ses voisines. */
-#library-view .library-tile.is-bobine .library-pick {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
-}
 /* Le reçu d'une prise dans la petite fenêtre : sa vignette, ses mots et « EN COURS » dessous, « Ouvrir » réduit à son
    triangle. Sur une seule rangée, il restait zéro pixel à ses mots : coupés lettre par lettre, ils faisaient une carte
    haute comme la fenêtre. */
@@ -28322,8 +27300,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
     transform: rotate(360deg);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-}
 /* ═════════ (21/12, les onglets en haut, étape 4) Moodix AI, la boule (maquette, .mxb) ═════════
    54 px, ronde (la seule forme ronde, choisie par Léo), en verre avec le grain : fond rgba(24, 24, 22, .82) (sans le
    flou de 14 px de la maquette : la feuille n'en met nulle part, « Aucun flou »), liseré ivoire à 16 %, ombre douce ; l'Éclipse de 24 px au milieu ; au survol, un voile ivoire à 6 % ; sa
@@ -28537,158 +27513,23 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   display: none;
 }
 
-/* ═════════ (21/12, Léo) Les Archives : le projet et ses conversations reviennent dans PROJETS, comme avant la pastille
-   (0.6.870–0.6.893). ═════════ */
-.library-cover {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  margin: 0 -2px;
-  background: #1a1a18 var(--cover, none) center / cover no-repeat;
-  opacity: 0.7;
-  transition: opacity 0.15s ease;
-}
-.library-choice:is(:hover, [aria-checked='true'], [aria-checked='mixed']) .library-cover {
-  opacity: 1;
-}
 /* The takes without a project: a hatched square for a picture. */
-.library-cover.is-none {
-  background: repeating-linear-gradient(135deg, rgba(238, 232, 222, 0.08) 0 2px, transparent 2px 5px);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.22);
-}
 /* (0.6.870) The conversations of a project chosen, under it: a hairline from its picture, their names, their numbers;
    then three dots for the others. (0.6.871, « c'est trop brusque ») It unfolds and folds, what is under it pushed. */
-.library-talks {
-  scroll-margin-bottom: 16px;
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    grid-template-rows 0.22s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.18s ease,
-    visibility 0s 0.22s;
-}
-.library-talks.is-open {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
-}
 @starting-style {
   .library-talks.is-open {
     grid-template-rows: 0fr;
     opacity: 0;
   }
 }
-.library-talks-lines {
-  min-height: 0;
-  margin-left: 17px;
-  padding-left: 10px;
-  overflow: hidden;
-  border-left: 1px solid rgba(238, 232, 222, 0.12);
-}
-@media (prefers-reduced-motion: reduce) {
-  .library-talks {
-    transition: none;
-  }
-}
-.library-section[data-section='projects'] .library-choice.is-talk {
-  height: calc(var(--row) - 2px);
-  font-size: 13px;
-}
-.library-talks-more {
-  width: 100%;
-  height: 24px;
-  min-height: 0;
-  margin: 0 0 8px;
-  padding: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 0;
-  background: none;
-  color: #86837e;
-}
-.library-talks-more > i {
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-}
-.library-talks-more:is(:hover, [aria-expanded='true']) {
-  background: rgba(238, 232, 222, 0.04);
-  color: #eee8de;
-}
 /* (0.6.870) The window of all the conversations of a project, at the right of the panel: a search, then each
    with the date of its newest take and its number; it scrolls by itself. (0.6.871, « trop brusque », « trop gros »)
    Small, it slides in from the dots. */
-.library-talks-window {
-  --row: 30px;
-  box-sizing: border-box;
-  width: min(288px, calc(100vw - 16px));
-  max-height: min(300px, calc(100vh - 16px));
-  padding: 10px 10px 6px;
-  display: flex;
-  flex-direction: column;
-  border: 0;
-  background: #1a1a18;
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
-    0 24px 60px rgba(0, 0, 0, 0.55);
-  color: #eee8de;
-  transition:
-    opacity 0.16s ease,
-    translate 0.2s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
 @starting-style {
   .library-talks-window {
     opacity: 0;
     translate: -8px 0;
   }
-}
-@media (prefers-reduced-motion: reduce) {
-  .library-talks-window {
-    transition: none;
-  }
-}
-.library-talks-window:not(:popover-open) {
-  display: none;
-}
-.library-talks-window .library-find {
-  height: 32px;
-  margin: 0;
-}
-.library-talks-list {
-  flex: 1;
-  min-height: 0;
-  margin: 6px -8px 0 0;
-  padding-right: 8px;
-  overflow: hidden auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
-}
-.library-talks-list .library-choice {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 30px;
-}
-.library-choice-date {
-  flex: none;
-  color: #86837e;
-  font: 400 12px/1 var(--font-ui);
-}
-.library-talks-list .library-choice-count {
-  min-width: 22px;
-  text-align: right;
-}
-.library-talks-none {
-  flex: 1;
-  margin: 10px 8px;
-  color: #86837e;
-  font: 400 13px/1.4 var(--font-ui);
-}
-.library-talks-none[hidden] {
-  display: none;
 }
 
 /* ------------------------------------------------------------------ les sous-agents (21/12) */

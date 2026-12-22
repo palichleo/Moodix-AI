@@ -611,8 +611,6 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
     ['distribution-model.mjs', "String(record?.prompt ?? '').startsWith(SHEET_PROMPT)"],
     // takeContent: the take is told by its caption on the line before (layoutRecord).
     ['generation-runtime.mjs', 'prompt: record.prompt,'],
-    // Sounds: never made with boxes.
-    ['library.mjs', "String(record.prompt || 'Son')"],
     ['montage.mjs', "if (id !== 'plans' && record?.prompt)"],
     // (0.6.520) A sound brought from the computer (0.6.517): what stands for its prompt is the name of its file.
     ['montage.mjs', "(item.source?.file ? record?.prompt || 'Son importé introuvable' : 'Son')"],
@@ -633,7 +631,7 @@ test('no screen shows the JSON of a prompt of boxes: a prompt read raw in the pa
   const helpers = /\blayout(?:Caption|Said|Title|Count|Of|Record|Call)\(|\breadLayoutPrompt\(|\btakeBoxes\(/,
     folder = new URL('../public/', import.meta.url),
     raw = [];
-  for (const name of readdirSync(folder).filter(file => /\.(mjs|js)$/.test(file)))
+  for (const name of ['', 'prises/'].flatMap(sous => readdirSync(new URL(sous, folder)).filter(file => /\.(mjs|js)$/.test(file)).map(file => sous + file)))
     readFileSync(new URL(name, folder), 'utf8')
       .split(/\r?\n/)
       .forEach((line, at) => {
