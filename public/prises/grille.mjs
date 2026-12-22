@@ -65,6 +65,14 @@ export function setupGrille(a) {
       kept.card.setAttribute('aria-setsize', String(a.sheet.size));
     }
   }
+  // Les écrans de rangées que la page tient au-dessus et au-dessous : moins, le temps des images qui suivent un saut.
+  let reach = AROUND,
+    widening = 0;
+  const widen = () => {
+    widening = 0;
+    reach = Math.min(AROUND, reach + 0.5);
+    paintWindow(true);
+  };
   /**
    * The rows within two screens of the one shown in the page, and those of the tile that has the focus and of the take
    * whose deletion is asked; the others out of it. Again as soon as the screen has moved by a quarter of its height (STEP ; `force`: at once,
@@ -73,10 +81,15 @@ export function setupGrille(a) {
   function paintWindow(force = false) {
     if (!a.loaded) return;
     const { top, height } = screenOf();
-    const above = a.band && (a.band.from <= 0 || top - (AROUND - STEP) * height >= a.band.from),
-      under = a.band && (a.band.to >= a.sheet.height || top + (AROUND + 1 - STEP) * height <= a.band.to);
+    // Un saut (la barre tirée, Origine, Fin) : ce qui se voit n'était pas dans la page. L'écran d'abord, le reste aux
+    // images suivantes ; les cinq écrans d'un coup coûtaient 80 ms (mille prises, mesuré).
+    const jumped = a.band && (top < a.band.from || (top + height > a.band.to && a.band.to < a.sheet.height));
+    if (jumped && globalThis.requestAnimationFrame) reach = STEP;
+    const above = a.band && (a.band.from <= 0 || top - (reach - STEP) * height >= a.band.from),
+      under = a.band && (a.band.to >= a.sheet.height || top + (reach + 1 - STEP) * height <= a.band.to);
     if (!force && above && under) return;
-    a.band = { from: top - AROUND * height, to: top + (AROUND + 1) * height };
+    a.band = { from: top - reach * height, to: top + (reach + 1) * height };
+    if (reach < AROUND && !widening) widening = requestAnimationFrame(widen);
     const pinned = [a.focused],
       rows = new Set(pinned.map(key => key && a.sheet.byKey.get(key)?.line.index).filter(Number.isInteger)),
       now = new Map(),
