@@ -18,7 +18,15 @@
  * one that reads the camera itself (Wan 2.2 Caméra); for an image, an angle (`angle:…`, `turn:…`). Every movement
  * of the list is the gesture `ballFor` draws, and gives it back (tests/camera-gesture.mjs).
  */
-import { angleId, angleMove, cameraHasSpeed, cameraMade, cameraOff } from './camera.mjs';
+import {
+  angleId,
+  angleMove,
+  cameraAmount,
+  cameraHasSpeed,
+  cameraMade,
+  cameraOf,
+  cameraOff,
+} from './camera.mjs';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const number = (value, otherwise) =>
@@ -192,6 +200,33 @@ export function ballFor(value) {
   else if (kind === 'truck') ball.shift = { x: go, y: 0 };
   else if (kind === 'crane') ball.shift = { x: 0, y: go };
   return ballOf(ball);
+}
+/**
+ * The camera a take was made with, from its sheet (`parameters`), as a draft of the Studio holds it, `{ move, speed, ball }`;
+ * null when it had none, or one no longer made. (22/12) A video guided by the relief of its image keeps its very ball
+ * (`guide_camera`): the plateau opens on it as it was. A model that reads the camera itself (Wan 2.2 Caméra) keeps how
+ * far it went (`camera_speed`), more finely than the three speeds of the words.
+ */
+export function cameraKept(parameters) {
+  const guided = parameters?.guide_camera;
+  if (guided && typeof guided === 'object' && !Array.isArray(guided)) {
+    const ball = ballOf(guided);
+    return { ...ballMove(true, ball), ball };
+  }
+  const made = cameraOf(parameters);
+  if (typeof parameters?.camera !== 'string') return made && !cameraOff(made.move) ? made : null;
+  if (!made || !cameraHasSpeed(made.move)) return made;
+  const times = cameraAmount(parameters),
+    { end, aim, shift, effect } = ballFor({ move: made.move, speed: 'normal' });
+  return {
+    ...made,
+    ball: ballOf({
+      end: { ...end, azimuth: end.azimuth * times, distance: end.distance ** times },
+      aim: { x: aim.x * times, y: aim.y * times },
+      shift: { x: shift.x * times, y: shift.y * times },
+      effect,
+    }),
+  };
 }
 
 // The angles of an image: eight directions around the subject, four heights, three distances.

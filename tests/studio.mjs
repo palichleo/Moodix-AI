@@ -1,4 +1,4 @@
-import { ballFor } from '../public/camera-gesture.mjs';
+import { ballFor, ballOf } from '../public/camera-gesture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const STUDIO_ID = '57ad1000-0000-4000-8000-000000000001';
@@ -10417,6 +10417,11 @@ test('(0.6.257, 22/12) the camera before a video: its line under the images, its
     // (0.6.212) One made with a movement the words do not hold since then: its prompt, the camera off, none sent.
     studio.show({ ...made, id: 'r3', parameters: { ...made.parameters, camera: { move: 'orbit_left', speed: 'slow' }, camera_prompt: 'The camera orbits.' } });
     assert.deepEqual([page.prompt().value, now().on], ['Le phare s’allume.', false]);
+    // (22/12) One guided by the relief of its image: the plateau opens on its very camera, all its movements.
+    const guided = ballOf({ end: { azimuth: 37, elevation: 0, distance: 1 }, shift: { x: 0, y: 20 }, effect: 'handheld' });
+    studio.show({ ...made, id: 'r4', parameters: { ...made.parameters, camera: undefined, guide: 'x', guide_camera: guided } });
+    assert.equal(now().on, true);
+    assert.deepEqual(ballOf(table().told.boule), guided);
     studio.show(made);
 
     // Wan 2.2: the same line, the same words. Wan 2.2 Caméra reads the camera itself: what is not in its list is said

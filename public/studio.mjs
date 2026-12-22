@@ -22,13 +22,14 @@ import * as cloudStudio from './studio-cloud.mjs';
 // (0.6.477) The boxes of MOSS Image: their editor, and their prompt shown as a person reads it.
 import { layoutCaption, readLayoutPrompt } from './layout-boxes.mjs';
 import { setupLayoutEditor } from './layout-editor.mjs';
-import { angleAlone, angleMove, cameraChoice, cameraHasSpeed, cameraLabel, cameraOf, cameraSpeedOver } from './camera.mjs';
+import { angleAlone, angleMove, cameraHasSpeed, cameraLabel, cameraSpeedOver } from './camera.mjs';
 import {
   ballAs,
   ballFor,
   ballMove,
   ballOf,
   cameraFor,
+  cameraKept,
   gestureAmount,
   ballPlayed,
 } from './camera-gesture.mjs';
@@ -10397,7 +10398,7 @@ export function setupStudio({
       workflow = madeWith(target, record),
       gone = [];
     // (0.6.211) With the camera it was made with (none: none): its prompt is kept without the sentence added.
-    Object.assign(draft, { prompt: String(record.prompt ?? ''), before: null, inputs: {}, extension: null, camera: typeof made.camera === 'string' ? cameraOf(made) : cameraChoice(made.camera) });
+    Object.assign(draft, { prompt: String(record.prompt ?? ''), before: null, inputs: {}, extension: null, camera: cameraKept(made) });
     // (22/12) Shown from another angle with nothing written: nothing was.
     if (angleAlone(draft.prompt, draft.camera)) draft.prompt = '';
     // (0.6.477) With the boxes it was made with, its prompt their caption (layout-editor.mjs).

@@ -10,7 +10,9 @@ import {
   cameraChoice,
   cameraHasSpeed,
   cameraLabel,
+  cameraOf,
   cameraSentence,
+  cameraSpeedOver,
   cameraSpeedValue,
   cameraTakes,
   withCamera,
@@ -23,7 +25,9 @@ import {
   ballMove,
   ballOf,
   cameraFor,
+  cameraKept,
   effectOff,
+  gestureAmount,
   gestureMove,
   speedOfAmount,
 } from '../public/camera-gesture.mjs';
@@ -222,4 +226,19 @@ test('an image carried from one model to the other keeps its angle; each ball is
   assert.deepEqual(ballMove('angle', ballOf(null)), { move: 'angle:front:level:medium', speed: 'normal' });
   assert.deepEqual(ballMove('turn', made), { move: 'turn:front_right:elevated:wide', speed: 'normal' });
   assert.equal(angleMove(ballMove('angle', ballOf(null)).move).name, 'Face');
+});
+
+test('(22/12) la caméra d’une prise se relit telle qu’elle est partie : la boule d’une vidéo guidée, la force de Wan 2.2 Caméra, les mots', () => {
+  const ball = ballOf({ end: { azimuth: 37, elevation: 0, distance: 0.8 }, shift: { x: 0, y: 20 }, effect: 'handheld' });
+  assert.deepEqual(cameraKept({ guide_camera: JSON.parse(JSON.stringify(ball)), guide: 'x' }).ball, ball);
+  assert.equal(cameraKept({ guide_camera: ballOf(null) }).move, 'static');
+  // Deux secondes de Wan : la même boule, au degré près, pas l'une des trois vitesses.
+  for (const set of [{ aim: { x: -31, y: 0 } }, { shift: { x: 0, y: 22 } }, { end: { azimuth: 23, elevation: 0, distance: 1 } }]) {
+    const wan = ballOf(set),
+      made = { camera: gestureMove(wan).move, camera_speed: cameraSpeedOver(gestureAmount(wan), 33), frames: 33 };
+    assert.deepEqual(cameraKept(made), { ...cameraOf(made), ball: wan });
+  }
+  assert.deepEqual(cameraKept({ camera: { move: 'pan_left', speed: 'slow' } }), { move: 'pan_left', speed: 'slow' });
+  // Un mouvement que les mots ne tiennent plus, « none », rien.
+  for (const parameters of [{ camera: { move: 'orbit_left', speed: 'slow' } }, { camera: 'none' }, {}, undefined, { guide_camera: 'x' }]) assert.equal(cameraKept(parameters), null);
 });

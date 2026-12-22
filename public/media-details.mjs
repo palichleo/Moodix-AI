@@ -14,6 +14,7 @@ import { generationTime, takeTime } from './generation-time.mjs';
 import { takeSeconds } from './take-length.mjs';
 import { cameraLabel, cameraOf, cameraSentence } from './camera.mjs';
 import { orbitLabel, orbitOf } from './camera-orbit.mjs';
+import { nommer } from './camera/geste.mjs';
 import { LAYOUT_NAMES, layoutOf } from './layout-boxes.mjs';
 import { detailWord } from './objects.mjs';
 import { CHOICE_NAMES, VALUE_NAMES } from './setting-names.mjs';
@@ -235,8 +236,10 @@ export function details(record, media, { file = '', place = '' } = {}) {
     const said = setting(key, parameters);
     if (said?.value) lines.push({ key, ...said });
   }
-  // Its camera: a movement, or the angle of an image (« Travelling avant, lent »).
-  const camera = cameraLabel(cameraOf(parameters));
+  // Its camera: a movement, or the angle of an image (« Travelling avant, lent »); all of them for a video that followed
+  // the relief of its image (« Orbite droite + Grue montante »).
+  const guided = parameters.guide_camera && typeof parameters.guide_camera === 'object',
+    camera = guided ? nommer(parameters.guide_camera, { cas: 'video' }).tout : cameraLabel(cameraOf(parameters));
   if (camera) lines.push({ key: 'camera', label: 'Caméra', value: camera });
   const refilmed = orbitOf(parameters);
   if (refilmed)
