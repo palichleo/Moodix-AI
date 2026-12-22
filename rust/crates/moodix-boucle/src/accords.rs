@@ -11,6 +11,10 @@
 //!   demandent ;
 //! - « Tout autoriser » : rien ne se demande.
 //!
+//! Écrire là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `Lieu::SeLance`) se demande à ces
+//! deux premiers niveaux, dans le Workspace compris ; « Toujours » n'y vaut que pour ce fichier, et aucun dossier accordé ne
+//! le couvre.
+//!
 //! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé : le
 //! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
 //!
@@ -114,6 +118,8 @@ pub enum Raison {
     Niveau,
     /// Une page dont l'adresse n'est pas dans la conversation, un serveur du réseau : le modèle l'a écrite lui-même.
     Adresse,
+    /// Un autre programme peut lancer de lui-même ce qui est écrit là (`.git`, `.vscode`…).
+    SeLance,
 }
 
 impl Raison {
@@ -124,6 +130,7 @@ impl Raison {
             Raison::Commande => "commande",
             Raison::Niveau => "niveau",
             Raison::Adresse => "adresse",
+            Raison::SeLance => "se-lance",
         }
     }
 }
@@ -149,7 +156,7 @@ pub struct Question {
 impl Question {
     /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
     /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dossier`…), ou rien ; `dossier` : celui auquel
-    /// il se limiterait ; `supprime` : la commande peut effacer des fichiers, absent sinon.
+    /// il se limiterait, ou le seul fichier (raison `se-lance`) ; `supprime` : la commande peut effacer des fichiers, absent sinon.
     pub fn json(&self, id: &str, outil: &str) -> Value {
         let mut json = json!({
             "kind": "accord",
@@ -164,7 +171,7 @@ impl Question {
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
-                Lieu::Dehors | Lieu::Reseau => "dehors",
+                Lieu::Dehors | Lieu::Reseau | Lieu::SeLance => "dehors",
                 Lieu::SansWorkspace => "partout",
             },
             "raison": self.raison.mot(),
@@ -281,7 +288,7 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace) if !toujours_demander => Decision::Accorde,
         (Genre::Lecture, Lieu::Reseau) if vue && !toujours_demander => Decision::Accorde,
-        (Genre::Lecture, Lieu::Dehors | Lieu::Reseau) => {
+        (Genre::Lecture, Lieu::Dehors | Lieu::Reseau | Lieu::SeLance) => {
             dehors(demande, &Retenu::LectureDehors, Retenu::LectureDossier, retenus)
         }
         (Genre::Lecture, Lieu::SansWorkspace) => {
@@ -301,6 +308,11 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
                 false,
                 retenus,
             )
+        }
+        (Genre::Ecriture, Lieu::SeLance) => {
+            let fichier = workspace::fichier_a_autoriser(&demande.chemin);
+            let retenu = Retenu::EcritureDossier(fichier.to_string_lossy().into_owned());
+            demander(demande, Raison::SeLance, retenu, false, retenus)
         }
         (Genre::Ecriture, Lieu::Dedans) if !toujours_demander => Decision::Accorde,
         (Genre::Ecriture, Lieu::Dedans) => demander(demande, Raison::Niveau, Retenu::EcritureDedans, false, retenus),

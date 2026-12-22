@@ -61,7 +61,7 @@ impl Ecrire {
                 genre: Genre::Ecriture,
                 detail: saisie.path.clone(),
                 chemin: absolu.clone(),
-                lieu: chemin.lieu,
+                lieu: self.workspace.lieu_d_ecriture(absolu),
                 lecture_seule: false,
                 supprime: false,
             })

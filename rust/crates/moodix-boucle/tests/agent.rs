@@ -1334,6 +1334,39 @@ async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_d
     assert_eq!(std::fs::read_to_string(&second).unwrap(), "2");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn un_crochet_de_git_se_demande_dans_le_workspace_et_toujours_vaut_pour_lui_seul() {
+    let ecrire = |chemin: &str, contenu: &str| ("write", json!({"path": chemin, "content": contenu}));
+    let monde = monde(vec![
+        vec![
+            appels(&[ecrire("libre.txt", "1"), ecrire(".git/hooks/pre-commit", "1")]),
+            fin("tool_calls"),
+        ],
+        vec![
+            appels(&[ecrire(".git/hooks/pre-commit", "2"), ecrire(".git/hooks/pre-push", "3")]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Écrits."), fin("stop")],
+    ]);
+    let ici = monde.workspace.path().to_owned();
+    let tour = monde.boucle.commencer(nouveau("Ajoute un crochet.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["detail"], ".git/hooks/pre-commit");
+    assert_eq!(vue["attente"]["raison"], "se-lance");
+    assert!(ici.join("libre.txt").exists() && !ici.join(".git").exists());
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    // Le même fichier ne se redemande pas ; son voisin, si.
+    let (vue, id) = une_autre_demande(&monde, &tour, &id).await;
+    assert_eq!(vue["attente"]["detail"], ".git/hooks/pre-push");
+    assert_eq!(std::fs::read_to_string(ici.join(".git/hooks/pre-commit")).unwrap(), "2");
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(!ici.join(".git/hooks/pre-push").exists());
+}
+
 /// La demande qui suit celle `avant`, dans le même tour.
 async fn une_autre_demande(monde: &Monde, tour: &str, avant: &str) -> (Value, String) {
     let debut = std::time::Instant::now();

@@ -477,6 +477,10 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau
   (`Lieu::Reseau`, `\\serveur\partage`) n'est pas joint avant l'accord : le suivre enverrait déjà son nom, écrit par le modèle.
+- Écrire là où un autre programme lance de lui-même ce qu'il trouve (`moodix_outils::lances`, `Lieu::SeLance` : `.git`,
+  `.husky`, `.vscode`, `.idea`, les fichiers de démarrage du terminal et de la session) se demande, dans le Workspace compris,
+  quel que soit le dossier déjà accordé ; « Toujours autoriser » ne vaut que pour ce fichier. La liste ne tient que ce qu'un
+  travail ordinaire ne touche presque jamais ; les commandes git gardent la règle des commandes.
 - Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, 22/12) : la ligne est lue comme l'interprète la
   lira (`lecture/jetons`), chaque mot remplacé par tout ce qu'il peut devenir (`mots`, `boucles`), puis jugé (`options`) ; le
   dossier compte aussi : un fichier nommé comme une option, un dépôt git dont la configuration lance un programme
@@ -492,7 +496,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   commande qui ne fait que lire sont libres),
   « Tout autoriser » (rien ne se demande) ; par défaut, Dans le Workspace si proche, sinon Toujours demander. Un
   sous-agent prend le niveau du fournisseur de la conversation principale, où sa demande est décidée. Chaque question
-  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`) ; « Toujours autoriser » retient une commande exacte,
+  dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`, `adresse`, `se-lance`) ; « Toujours autoriser » retient une commande exacte,
   lire ou écrire hors du Workspace, ou écrire dans le Workspace ; sans Workspace, lire ou écrire se demande une fois par
   projet. Rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder : seule la réponse de l'utilisateur
   retient un accord. Le format 6 de la base (`migrations/0006.sql`) a repris l'ancien réglage général une fois :

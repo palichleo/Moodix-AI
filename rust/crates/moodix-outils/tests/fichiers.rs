@@ -668,6 +668,36 @@ async fn modifier_hors_du_workspace_ne_montre_rien_d_un_fichier_que_personne_n_a
     }
 }
 
+#[tokio::test]
+async fn ecrire_ce_qui_se_lance_tout_seul_se_demande_dans_le_workspace_aussi() {
+    let d = Dossier::new(&[(".git/config", b"[core]\n"), ("a.txt", b"un\n")]);
+    let b = d.boite(50 * 1024, None);
+    // Lire `.git`, écrire ailleurs dans le Workspace : libre.
+    appeler(&b, "read", json!({"path":".git/config"})).await.unwrap();
+    appeler(&b, "write", json!({"path":".github/workflows/a.yml","content":"x"}))
+        .await
+        .unwrap();
+    appeler(&b, "edit", json!({"path":"a.txt","oldString":"un","newString":"deux"}))
+        .await
+        .unwrap();
+    for (outil, arguments) in [
+        ("write", json!({"path":".git/hooks/pre-commit","content":"x"})),
+        ("write", json!({"path":".vscode/tasks.json","content":"x"})),
+        (
+            "edit",
+            json!({"path":".git/config","oldString":"[core]","newString":"[core]\n\tfsmonitor = ./x"}),
+        ),
+    ] {
+        let dit = appeler(&b, outil, arguments).await.unwrap_err();
+        assert_eq!(
+            dit,
+            format!("the user did not allow this {outil} call (write). Do not retry it unchanged.")
+        );
+    }
+    assert!(!d.travail().join(".git/hooks").exists() && !d.travail().join(".vscode").exists());
+    assert_eq!(d.lire(".git/config"), "[core]\n");
+}
+
 /// Une adresse qui ne répond jamais : la question se pose sans avoir rien joint.
 #[cfg(windows)]
 #[tokio::test]

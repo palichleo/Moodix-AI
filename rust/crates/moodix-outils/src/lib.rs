@@ -33,6 +33,7 @@ pub mod dossiers;
 pub mod ecrire;
 pub mod empreintes;
 pub mod image;
+mod lances;
 pub mod lignes;
 pub mod lire;
 pub mod modifier;

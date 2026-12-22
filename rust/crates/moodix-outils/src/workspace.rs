@@ -14,6 +14,7 @@ use moodix_core::{Code, Probleme};
 
 use crate::dossiers::Rangement;
 use crate::empreintes::Empreintes;
+use crate::lances::se_lance;
 use crate::outil::Echec;
 
 /// Où tombe un chemin.
@@ -27,6 +28,9 @@ pub enum Lieu {
     SansWorkspace,
     /// Sur un serveur du réseau qui n'est pas celui du Workspace : rien n'y est lu, pas même s'il existe, avant l'accord.
     Reseau,
+    /// Où que ce soit, là où un autre programme lance de lui-même ce qu'il trouve (`.git`, `.vscode`…, `lances`). D'une
+    /// écriture seulement.
+    SeLance,
 }
 
 /// Un chemin résolu : tel que le modèle l'a voulu (les `..` défaits, les liens gardés) et où il tombe.
@@ -147,6 +151,14 @@ pub fn dossier_a_autoriser(chemin: &Path, maison: &Path) -> Option<PathBuf> {
     (!trop).then_some(dossier)
 }
 
+/// `chemin`, liens suivis, tel qu'un accord peut se limiter à ce fichier. Sur le réseau, rien n'est suivi.
+pub fn fichier_a_autoriser(chemin: &Path) -> PathBuf {
+    if serveur(chemin).is_some() {
+        return chemin.to_owned();
+    }
+    plus_proche_reel(chemin)
+}
+
 /// `chemin` tombe-t-il dans `dossier` (un chemin réel), ses liens suivis ? Un serveur que `dossier` ne nomme pas n'est pas
 /// joint pour le savoir.
 pub fn est_dans(chemin: &Path, dossier: &Path) -> bool {
@@ -229,6 +241,15 @@ impl Workspace {
             Some(racine) if plus_proche_reel(absolu).starts_with(racine) => Lieu::Dedans,
             Some(_) => Lieu::Dehors,
         }
+    }
+
+    /// Où tombe une écriture à `absolu`, par lui-même ou par ses liens.
+    pub fn lieu_d_ecriture(&self, absolu: &Path) -> Lieu {
+        let se_lance = |chemin: &Path| se_lance(chemin, self.racine.as_deref());
+        if se_lance(absolu) || (!self.sur_un_autre_serveur(absolu) && se_lance(&plus_proche_reel(absolu))) {
+            return Lieu::SeLance;
+        }
+        self.lieu(absolu)
     }
 
     fn sur_un_autre_serveur(&self, absolu: &Path) -> bool {

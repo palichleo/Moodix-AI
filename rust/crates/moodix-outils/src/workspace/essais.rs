@@ -110,6 +110,40 @@ fn un_lien_dont_la_cible_n_existe_pas_encore_est_dehors_aussi() {
     assert!(w.resoudre("un/x.txt").is_ok());
 }
 
+/// Écrit par un lien, un crochet de git en reste un.
+#[test]
+fn une_ecriture_qui_se_lancera_est_situee_a_part_meme_par_un_lien() {
+    let (temp, w) = dossiers();
+    let travail = temp.path().join("travail");
+    fs::create_dir_all(travail.join(".git/hooks")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(travail.join(".git"), travail.join("lien")).unwrap();
+    #[cfg(windows)]
+    {
+        let mut jonction = std::process::Command::new("cmd");
+        jonction
+            .args(["/C", "mklink", "/J"])
+            .arg(travail.join("lien"))
+            .arg(travail.join(".git"));
+        assert!(jonction.output().unwrap().status.success());
+    }
+    let ecrire = |saisi: &str| w.lieu_d_ecriture(&w.resoudre(saisi).unwrap().absolu);
+    for saisi in [
+        ".git/hooks/pre-commit",
+        "lien/hooks/pre-commit",
+        ".vscode/tasks.json",
+        "../ailleurs/.git/config",
+    ] {
+        assert_eq!(ecrire(saisi), Lieu::SeLance, "{saisi}");
+    }
+    assert_eq!(
+        (ecrire("src/a.txt"), ecrire("../ailleurs/a.txt")),
+        (Lieu::Dedans, Lieu::Dehors)
+    );
+    // Lire y reste libre.
+    assert_eq!(w.resoudre(".git/config").unwrap().lieu, Lieu::Dedans);
+}
+
 /// Une adresse qui ne répond jamais : si l'un de ces chemins était suivi, l'essai attendrait.
 #[cfg(windows)]
 #[test]

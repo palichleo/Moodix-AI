@@ -58,6 +58,9 @@ function raisonDite(demande) {
       return 'L’adresse a été écrite par le modèle.';
     case 'niveau':
       return 'Vous avez choisi « Toujours demander ».';
+    case 'se-lance':
+      // `.git`, `.vscode`, `.bashrc`… : git, l'éditeur ou le terminal s'en sert de lui-même.
+      return 'Ce qui est écrit là peut se lancer tout seul, plus tard.';
     default:
       return '';
   }
@@ -85,6 +88,7 @@ export function toujoursDit(demande) {
       return 'Toujours autoriser dans le Workspace';
     case 'ecriture-dossier':
     case 'lecture-dossier':
+      if (demande.raison === 'se-lance') return 'Toujours autoriser ce fichier';
       // (Son nom seul : le chemin est au-dessus, et entier dans la bulle.)
       return demande.dossier ? `Toujours autoriser dans « ${demande.dossier.split(/[\\/]/).filter(Boolean).at(-1)} »` : '';
     default:

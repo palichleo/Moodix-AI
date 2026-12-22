@@ -678,8 +678,12 @@ impl Conduite {
     fn situee(&self, demande: &Demande) -> Demande {
         use moodix_outils::Genre as Quoi;
         let mut situee = demande.clone();
-        if let (Some(revu), Quoi::Lecture | Quoi::Ecriture | Quoi::Commande) = (&self.revu, demande.genre) {
-            situee.lieu = revu.lieu(&demande.chemin);
+        if let Some(revu) = &self.revu {
+            situee.lieu = match demande.genre {
+                Quoi::Lecture | Quoi::Commande => revu.lieu(&demande.chemin),
+                Quoi::Ecriture => revu.lieu_d_ecriture(&demande.chemin),
+                Quoi::Web | Quoi::Recherche => demande.lieu,
+            };
         }
         situee
     }

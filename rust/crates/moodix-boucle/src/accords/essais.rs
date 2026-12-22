@@ -59,6 +59,7 @@ fn chaque_niveau_fait_ce_que_dit_sa_ligne_grise() {
         (ecriture(Lieu::Dedans), [true, false, false]),
         (ecriture(Lieu::Dehors), [true, true, false]),
         (ecriture(Lieu::SansWorkspace), [true, true, false]),
+        (ecriture(Lieu::SeLance), [true, true, false]),
         (lecture_seule("ls -la"), [true, false, false]),
         (commande("npm test", Lieu::Dedans), [true, true, false]),
         (commande("rm -rf /", Lieu::Dehors), [true, true, false]),
@@ -326,6 +327,44 @@ fn un_serveur_du_reseau_se_demande_meme_pour_lire_sauf_nomme_par_vous() {
     };
     assert_eq!(question.toujours, None);
     assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
+}
+
+/// Un crochet écrit dans `.git` partirait à la prochaine commande git de l'utilisateur.
+#[test]
+fn ecrire_ce_qui_se_lance_tout_seul_se_demande_malgre_tout_accord_plus_large() {
+    let dans = |nom: &str| Demande {
+        chemin: PathBuf::from(ailleurs()).join(".git").join(nom),
+        detail: format!(".git/{nom}"),
+        ..ecriture(Lieu::SeLance)
+    };
+    let crochet = dans("pre-commit");
+    let larges = [
+        Retenu::EcritureDedans,
+        Retenu::EcritureDehors,
+        Retenu::EcriturePartout,
+        Retenu::EcritureDossier(ailleurs()),
+        Retenu::EcritureDossier(crochet.chemin.parent().unwrap().to_string_lossy().into_owned()),
+    ];
+    for niveau in [Niveau::ToujoursDemander, Niveau::Workspace] {
+        let Decision::Demander(question) = decider(niveau, &crochet, &larges) else {
+            panic!("demandée");
+        };
+        assert_eq!(
+            (question.raison, &question.retenu_par_autoriser),
+            (Raison::SeLance, &None)
+        );
+        let vue = question.json("q", "write");
+        assert_eq!((&vue["raison"], &vue["unique"]), (&json!("se-lance"), &json!(false)));
+        // « Toujours » vaut pour ce fichier, pas pour ses voisins.
+        assert!(vue["dossier"].as_str().unwrap().ends_with("pre-commit"), "{vue}");
+        let retenu = [question.toujours.unwrap()];
+        assert_eq!(decider(niveau, &crochet, &retenu), Decision::Accorde);
+        assert!(matches!(
+            decider(niveau, &dans("config"), &retenu),
+            Decision::Demander(_)
+        ));
+    }
+    assert_eq!(decider(Niveau::ToutAutoriser, &crochet, &[]), Decision::Accorde);
 }
 
 #[test]

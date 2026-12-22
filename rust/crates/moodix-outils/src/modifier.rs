@@ -69,7 +69,7 @@ impl Modifier {
             genre: Genre::Ecriture,
             detail: saisie.path.clone(),
             chemin: absolu.to_owned(),
-            lieu: self.workspace.lieu(absolu),
+            lieu: self.workspace.lieu_d_ecriture(absolu),
             lecture_seule: false,
             supprime: false,
         };

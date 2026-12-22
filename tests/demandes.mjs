@@ -42,6 +42,11 @@ test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le dema
   assert.equal(objetDe(lire).verbe, 'Lire');
   assert.equal(titreDe(lire), 'Autoriser la lecture de ce fichier ?');
 
+  // Là où git, l'éditeur ou le terminal lance de lui-même ce qu'il trouve : demandé dans le Workspace aussi.
+  const crochet = { ...DEHORS, raison: 'se-lance', detail: '.git/hooks/pre-commit' };
+  assert.equal(titreDe(crochet), 'Autoriser l’écriture de ce fichier ?');
+  assert.equal(phraseDe(crochet), 'Ce qui est écrit là peut se lancer tout seul, plus tard.');
+
   // Sans Workspace : une seule demande, qui vaut pour tout le projet.
   // Une commande que le serveur voit effacer des fichiers.
   assert.equal(phraseDe({ ...COMMANDE, detail: 'rm -rf dist', supprime: true }), 'Peut effacer des fichiers.');
@@ -79,6 +84,7 @@ test('« Toujours autoriser » dit ce qu’il retiendra', () => {
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'F:\\Documents' }), 'Toujours autoriser dans « Documents »');
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier', dossier: '/home/lea/notes/' }), 'Toujours autoriser dans « notes »');
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier' }), '');
+  assert.equal(toujoursDit({ ...DEHORS, raison: 'se-lance', toujours: 'ecriture-dossier', dossier: 'F:\\Projet\\.git\\config' }), 'Toujours autoriser ce fichier');
 });
 
 test('Autoriser, Refuser, puis « Toujours autoriser » ; la réponse part une fois, et la demande s’en va avec son tour', async t => {
