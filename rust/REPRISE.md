@@ -130,7 +130,8 @@ cargo test --workspace
 cargo deny check                                                                      # licences et failles
 ```
 
-- Fabriquer l'installeur : `node rust/outils/fabriquer.mjs`, résultat dans `rust/target/paquet/`. Le dernier fabriqué est gardé
+- Fabriquer l'installeur : `node rust/outils/fabriquer.mjs`, résultat dans `rust/target/paquet/` (avec
+  `CARGO_TARGET_DIR`, dans son `paquet/`). Le dernier fabriqué est gardé
   hors git dans `claude_design/reecriture-rust/essai/`. Son dessin est dans `rust/crates/moodix-setup/interface/`, à part de
   la logique (`pont-essai.js` affiche chaque écran sans rien installer).
 - Essayer l'installeur sans rien écrire chez soi : option `--racine-essai <dossier>`.

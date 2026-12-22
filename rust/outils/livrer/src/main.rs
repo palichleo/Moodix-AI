@@ -9,8 +9,9 @@
 //!   fournisseur des essais (`MOODIX_FOURNISSEURS`), qu'une compilation `--release` laisse de côté ;
 //! - sa taille est dite.
 //!
-//! Le programme et sa liste vont dans `rust/target/livraison/moodix/` ; la compilation dans `rust/target/livraison/`
-//! (à part de celle de travail : d'autres options du compilateur la referaient en entier à chaque fois).
+//! La compilation va dans `livraison/` du dossier de compilation (`rust/target/`, ou `CARGO_TARGET_DIR`), à part de
+//! celle de travail : d'autres options du compilateur la referaient en entier à chaque fois. Le programme et sa
+//! liste vont dans son sous-dossier `moodix/`. `--compilation <dossier>` le donne : `fabriquer.mjs` sait ainsi où les lire.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -112,6 +113,21 @@ fn cible() -> &'static str {
     }
 }
 
+/// Où compiler : le dossier que donne `--compilation`, sinon `livraison` dans `CARGO_TARGET_DIR`, sinon
+/// `rust/target/livraison`. Un chemin relatif part de `rust/`, comme pour cargo.
+fn compilation(espace: &Path, arguments: &[OsString], cible_dir: Option<OsString>) -> Result<PathBuf, String> {
+    let choisi = match arguments {
+        [] => cible_dir
+            .filter(|dossier| !dossier.is_empty())
+            .map_or_else(|| espace.join("target"), |dossier| espace.join(dossier))
+            .join("livraison"),
+        [option, dossier] if option == "--compilation" && !dossier.is_empty() => espace.join(dossier),
+        _ => return Err("Usage : moodix-livrer [--compilation <dossier>]".into()),
+    };
+    // Écrit en entier : c'est sous ce nom que le compilateur le verra, et qu'il est effacé du programme.
+    std::path::absolute(&choisi).map_err(|erreur| format!("{} : {erreur}", choisi.display()))
+}
+
 fn livrer() -> Result<String, String> {
     let espace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     // Sans le préfixe `\\?\` que Windows donne aux chemins canoniques : l'éditeur de liens ne les lit pas tous.
@@ -123,7 +139,8 @@ fn livrer() -> Result<String, String> {
     let maison = maison().ok_or("dossier de l'utilisateur introuvable")?;
     let cargo_maison = dossier("CARGO_HOME", || Some(maison.join(".cargo"))).ok_or("CARGO_HOME")?;
     let rustup_maison = dossier("RUSTUP_HOME", || Some(maison.join(".rustup"))).ok_or("RUSTUP_HOME")?;
-    let compilation = espace.join("target").join("livraison");
+    let arguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    let compilation = compilation(&espace, &arguments, std::env::var_os("CARGO_TARGET_DIR"))?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
     // Renommés dans tout ce que le compilateur écrit : les dossiers de ce poste que le programme nommerait.
     let renommer = [
@@ -268,6 +285,36 @@ mod essais {
             traces(b"abc", &["ab".to_string()]).is_empty(),
             "trop court pour compter"
         );
+    }
+
+    #[test]
+    fn la_compilation_suit_le_dossier_donne_puis_cargo_target_dir() {
+        let (espace, ailleurs) = if cfg!(windows) {
+            (Path::new(r"C:\depot\rust"), r"D:\ailleurs")
+        } else {
+            (Path::new("/depot/rust"), "/ailleurs")
+        };
+        let dite = |arguments: &[&str], cible_dir: Option<&str>| {
+            let arguments: Vec<OsString> = arguments.iter().map(OsString::from).collect();
+            compilation(espace, &arguments, cible_dir.map(OsString::from))
+        };
+        let dans_le_depot = espace.join("target").join("livraison");
+        assert_eq!(dite(&[], None).unwrap(), dans_le_depot);
+        assert_eq!(dite(&[], Some("")).unwrap(), dans_le_depot);
+        assert_eq!(
+            dite(&[], Some(ailleurs)).unwrap(),
+            Path::new(ailleurs).join("livraison")
+        );
+        assert_eq!(
+            dite(&[], Some("autre")).unwrap(),
+            espace.join("autre").join("livraison")
+        );
+        assert_eq!(
+            dite(&["--compilation", ailleurs], Some("ignore")).unwrap(),
+            Path::new(ailleurs)
+        );
+        assert!(dite(&["--compilation"], None).is_err());
+        assert!(dite(&["--autre", ailleurs], None).is_err());
     }
 
     #[test]

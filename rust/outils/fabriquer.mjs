@@ -1,4 +1,5 @@
-// Fabrique le paquet de Moodix et l'installeur de CE système (Windows, Linux ou Mac), dans rust/target/paquet/ :
+// Fabrique le paquet de Moodix et l'installeur de CE système (Windows, Linux ou Mac), dans rust/target/paquet/ (ou
+// paquet/ de CARGO_TARGET_DIR) :
 //
 //   node rust/outils/fabriquer.mjs [--version 0.7.1] [--travail] [--sans-fenetre]
 //
@@ -29,7 +30,8 @@ const argument = nom => {
 const travail = process.argv.includes('--travail');
 const sansFenetre = process.argv.includes('--sans-fenetre');
 const cibleTravail = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(rust, 'target');
-// Le programme livré se compile à part (rust/outils/livrer) ; les outils de l'installeur avec lui.
+// Le programme livré se compile à part (rust/outils/livrer) ; les outils de l'installeur avec lui. Ce dossier est
+// décidé ici seulement et dit à chaque compilation : on lit le programme là où elle l'écrit.
 const cible = travail ? cibleTravail : join(cibleTravail, 'livraison');
 const profil = travail ? 'debug' : 'release';
 const exe = process.platform === 'win32' ? '.exe' : '';
@@ -51,7 +53,7 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version ?? '')) throw new Error(`V
 
 function lancer(programme, args, env = {}) {
   console.error(`> ${programme} ${args.join(' ')}`);
-  const fait = spawnSync(programme, args, { cwd: rust, stdio: 'inherit', env: { ...process.env, ...env } });
+  const fait = spawnSync(programme, args, { cwd: rust, stdio: 'inherit', env: { ...process.env, CARGO_TARGET_DIR: cibleTravail, ...env } });
   if (fait.status !== 0) throw new Error(`${programme} a échoué (${fait.status})`);
 }
 
@@ -59,13 +61,23 @@ function lancer(programme, args, env = {}) {
 const env = { MOODIX_VERSION: version };
 let programme, bibliotheques;
 if (travail) {
-  lancer('cargo', ['build', '--locked', '-p', 'moodix', ...(sansFenetre ? ['--no-default-features'] : [])], env);
+  lancer('cargo', ['build', '--locked', '--target-dir', cible, '-p', 'moodix', ...(sansFenetre ? ['--no-default-features'] : [])], env);
   programme = join(cible, profil, 'moodix' + exe);
 } else {
   if (sansFenetre) throw new Error('Le programme livré a toujours sa fenêtre : --sans-fenetre va avec --travail.');
-  lancer('cargo', ['run', '--locked', '--release', '-p', 'moodix-livrer'], env);
   programme = join(cible, 'moodix', 'moodix' + exe);
   bibliotheques = join(cible, 'moodix', 'BIBLIOTHEQUES.txt');
+  // Rien d'une fabrication d'avant : ce qui est là ensuite vient de celle-ci.
+  rmSync(programme, { force: true });
+  rmSync(bibliotheques, { force: true });
+  lancer('cargo', ['run', '--locked', '--release', '-p', 'moodix-livrer', '--', '--compilation', cible], env);
+}
+// Le programme emballé est celui qui vient d'être compilé, sinon rien n'est emballé.
+if (!existsSync(programme)) {
+  throw new Error(`Le programme compilé n'est pas là où on l'attend : ${programme}. Rien n'a été emballé.`);
+}
+if (!readFileSync(programme).includes(version)) {
+  throw new Error(`Le programme trouvé n'est pas le bon : ${programme} ne porte pas la version ${version}. Rien n'a été emballé.`);
 }
 // Les outils : les chemins de ce poste renommés comme dans le programme livré.
 const maison = process.env.USERPROFILE ?? process.env.HOME ?? '';
@@ -84,7 +96,7 @@ const renommer = travail
 lancer(
   'cargo',
   [
-    'build', '--locked', ...(travail ? [] : ['--release', '--target-dir', cible]),
+    'build', '--locked', ...(travail ? [] : ['--release']), '--target-dir', cible,
     '-p', 'moodix-setup', ...(sansFenetre ? ['--no-default-features'] : []),
   ],
   { ...env, ...renommer },
