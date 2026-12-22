@@ -180,6 +180,23 @@ test('le style : l’ancien tient tout entier dans sa couche, les nouvelles feui
   for (const [, adresse] of style.matchAll(/url\('([^']+)'\)/g)) await lire('style/' + adresse);
 });
 
+test('après un « :has() », une pièce dit son nom : sinon toute la conversation est relue au moindre changement', async () => {
+  // Le navigateur garde une seule liste pour toutes ces règles : une seule sans nom (« > * », « > :not(…) », « > span »)
+  // et tout ce qui est autour d'un changement est recalculé (30 ms par changement dans une longue conversation).
+  const fautes = [];
+  for (const nom of (await readdir(new URL('../public/', import.meta.url), { recursive: true })).map(nom => nom.replaceAll('\\', '/')).filter(nom => nom.endsWith('.css') && !nom.startsWith('vendor/')))
+    for (const [, regle] of (await lire(nom)).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{};]*:has\([^{};]*)\{/g)) {
+      let dedans = 0;
+      const tout = [...regle.trim()].map(lettre => ((dedans += lettre === '(' ? 1 : lettre === ')' ? -1 : 0), dedans && /[\s>+~,]/.test(lettre) ? '_' : lettre)).join('');
+      for (const une of tout.split(',')) {
+        const pieces = une.trim().split(/[\s>+~]+/), debut = pieces.findIndex(piece => piece.includes(':has('));
+        for (const piece of debut < 0 ? [] : pieces.slice(debut + 1))
+          if (/^(?:\*|div|span)?(?::(?!is|where)|$)/.test(piece)) fautes.push(nom + ' : ' + une.trim());
+      }
+    }
+  assert.deepEqual(fautes, []);
+});
+
 test('chaque icône demandée existe dans la page', async () => {
   const page = await lire('index.html'),
     connues = new Set([...page.matchAll(/id="k-([\w-]+)"/g)].map(trouve => trouve[1])),

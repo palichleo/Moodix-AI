@@ -5315,7 +5315,7 @@ html[data-fenetre='cadre']::after {
   letter-spacing: 0.25em;
   text-transform: uppercase;
 }
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-caption > span:not(.sr-only) {
+#messages .generation-card > .generation-frame[aria-busy='true'] ~ .generation-caption > span:not(.sr-only) {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -5326,7 +5326,7 @@ html[data-fenetre='cadre']::after {
   color: var(--text-2);
   font: 400 13px/1 var(--font-ui);
 }
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-caption > span:not(.sr-only)::before {
+#messages .generation-card > .generation-frame[aria-busy='true'] ~ .generation-caption > span:not(.sr-only)::before {
   content: '';
   flex: none;
   width: 5px;
@@ -5358,19 +5358,23 @@ html[data-fenetre='cadre']::after {
   overflow: hidden;
   background: rgba(255, 255, 255, 0.12);
 }
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress > span {
+#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress > span,
+#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress > span {
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
 }
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress.is-determinate > span {
+#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress.is-determinate > span,
+#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress.is-determinate > span {
   background: var(--accent);
   box-shadow: none;
   animation: none;
 }
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress.is-determinate > span::after,
+#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress.is-determinate > span::after,
+#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress.is-determinate > span::after,
 #messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress.is-determinate::after {
   display: none;
 }
-#messages .generation-card:has(> .generation-frame[aria-busy='true']) .generation-progress.is-determinate + span {
+#messages .generation-card > .generation-frame[aria-busy='true'] .generation-progress.is-determinate + span,
+#messages .generation-card > .generation-frame[aria-busy='true'] ~ :where(.generation-caption) .generation-progress.is-determinate + span {
   padding-right: 0;
 }
 /* A clip at the size of its format: 560 × 315 in 16:9, 360 × 360 square, 202 × 360 upright. */
@@ -16262,10 +16266,6 @@ html[data-page-hidden='true'] .montage-piece.is-making::after {
   position: static;
   grid-column: 2;
   transform: none;
-}
-#studio-view .studio-screen-head:has(> .studio-progress:not([hidden])) > :not(#studio-kinds, .studio-progress) {
-  grid-column: 3;
-  justify-self: end;
 }
 /* (0.6.518, maquette « format et résolution » of 30/11, variant A) The line « Résolution »: its word and the exact size
    above it as before; in the place of its bar, the named resolutions in chips as those of the format above (30 px,
