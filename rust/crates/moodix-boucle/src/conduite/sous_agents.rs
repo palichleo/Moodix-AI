@@ -81,6 +81,13 @@ impl Drop for ArretALaFin {
     }
 }
 
+/// Rend la main une fois la réponse de `vivant` finie.
+async fn finie(vivant: &Vivant) {
+    while !vivant.etat().fini() {
+        tokio::time::sleep(REGARD).await;
+    }
+}
+
 /// La boîte d'outils d'un sous-agent : ceux de son genre, avec les consignes de l'agent (et celles d'`explore`).
 pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
     let consignes = match genre {
@@ -237,16 +244,16 @@ impl Lanceur for LanceurDuTour {
                     )));
                 }
             };
-            // Moodix attend sa fin ; la réponse principale arrêtée l'arrête.
-            loop {
-                if vivant.etat().fini() {
-                    break;
-                }
-                tokio::select! {
-                    () = tokio::time::sleep(REGARD) => {}
-                    () = self.annulation.annulee() => vivant.annulation.annuler(),
-                    () = self.fin.annulee() => vivant.annulation.annuler(),
-                }
+            // Moodix attend sa fin ; la réponse principale arrêtée l'arrête, une seule fois : un arrêt donné le reste, et
+            // le regarder de nouveau tournerait à vide sans laisser le sous-agent finir.
+            let arretee = tokio::select! {
+                () = finie(&vivant) => false,
+                () = self.annulation.annulee() => true,
+                () = self.fin.annulee() => true,
+            };
+            if arretee {
+                vivant.annulation.annuler();
+                finie(&vivant).await;
             }
             let vue = vivant.vue();
             let fin = match vue["etat"].as_str() {

@@ -98,7 +98,11 @@ impl Fournisseur for FauxModele {
         }
         async move {
             if attendre {
-                porte.notified().await;
+                // Arrêté, il se coupe de lui-même, comme un vrai modèle.
+                tokio::select! {
+                    () = porte.notified() => {}
+                    () = demande.annulation.annulee() => return Err(Echec::Arrete),
+                }
             }
             let flux: Flux = Box::pin(futures_util::stream::iter(
                 morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
@@ -218,7 +222,12 @@ impl Modeles for ModelesAgent {
     }
 
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
-        vec![(Lieu::ModeleChat, Acces::Seul)]
+        // Un modèle en ligne (`chez`) répond à plusieurs à la fois.
+        let acces = match *self.modele.chez.lock().unwrap() {
+            Some(_) => Acces::Parmi(4),
+            None => Acces::Seul,
+        };
+        vec![(Lieu::ModeleChat, acces)]
     }
 
     fn passages_max(&self) -> u32 {
@@ -3057,7 +3066,6 @@ async fn arreter_la_conversation_principale_arrete_son_sous_agent() {
         .to_string();
     attendre_la_demande(&monde, 1).await;
     monde.boucle.arreter(&tour).await.unwrap();
-    monde.modele.porte.notify_one();
     attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
@@ -3070,6 +3078,78 @@ async fn arreter_la_conversation_principale_arrete_son_sous_agent() {
         .unwrap_or_default()
         .to_string();
     assert!(resultat.contains("The user stopped this subagent."), "{gardes:?}");
+}
+
+/// Une réponse qui lance un sous-agent par nom.
+fn plusieurs_task(noms: &[&str]) -> Vec<Value> {
+    let liste: Vec<(&str, Value)> = noms
+        .iter()
+        .map(|nom| {
+            (
+                "task",
+                json!({"description": nom, "prompt": format!("Fais {nom}."), "subagent_type": "general"}),
+            )
+        })
+        .collect();
+    vec![appels(&liste), fin("tool_calls")]
+}
+
+/// « Interrompre » pendant que `combien` sous-agents travaillent ; ce qui tourne encore trois secondes après.
+async fn encore_vivants_apres_l_arret(combien: usize, en_ligne: bool) -> Vec<String> {
+    let mut reponses = vec![plusieurs_task(&["un", "deux", "trois"][..combien])];
+    reponses.extend((0..combien).map(|_| vec![attendre(), texte("Jamais."), fin("stop")]));
+    let monde = monde(reponses);
+    if en_ligne {
+        *monde.modele.chez.lock().unwrap() = Some(moodix_boucle::accords::Fournisseur::local());
+    }
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, if en_ligne { combien } else { 1 }).await;
+    for _ in 0..200 {
+        if sous_agents(&monde).await.len() == combien {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    monde.boucle.arreter(&tour).await.unwrap();
+    let debut = std::time::Instant::now();
+    loop {
+        let mut encore = Vec::new();
+        let principale = monde.boucle.lire(&tour).await.unwrap()["etat"].clone();
+        if principale != "interrompu" {
+            encore.push(format!("la principale : {principale}"));
+        }
+        for enfant in sous_agents(&monde).await {
+            if let Some(vue) = monde.boucle.de_la_conversation(&enfant).await {
+                encore.push(format!("un sous-agent : {}", vue["etat"]));
+            }
+        }
+        if encore.is_empty() || debut.elapsed() > Duration::from_secs(3) {
+            return encore;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Un essai où une attente qui tourne à vide se voit : son exécuteur est laissé là au lieu d'être attendu (une tâche
+/// qui ne rend jamais la main le retiendrait pour toujours).
+#[test]
+fn interrompre_arrete_la_reponse_et_tous_ses_sous_agents() {
+    for (combien, en_ligne) in [(1, false), (2, false), (3, false), (1, true), (2, true), (3, true)] {
+        let executeur = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .enable_all()
+            .build()
+            .unwrap();
+        let encore = executeur.block_on(encore_vivants_apres_l_arret(combien, en_ligne));
+        executeur.shutdown_background();
+        assert!(
+            encore.is_empty(),
+            "{combien} sous-agents, en ligne : {en_ligne}, encore vivants : {encore:?}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
