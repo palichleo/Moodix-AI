@@ -287,6 +287,47 @@ fn hors_du_workspace_lire_et_ecrire_se_retiennent_chacun_pour_le_projet() {
     ));
 }
 
+#[cfg(windows)]
+#[test]
+fn un_serveur_du_reseau_se_demande_meme_pour_lire_sauf_nomme_par_vous() {
+    let a = |chemin: &str, demande: Demande| Demande {
+        chemin: PathBuf::from(chemin),
+        detail: chemin.into(),
+        ..demande
+    };
+    // Une adresse qui n'existe pas : rien ne la joint pour décider, la réponse est immédiate.
+    let photo = a(r"\\192.0.2.1\photos\2024\a.jpg", lecture(Lieu::Reseau));
+    let debut = std::time::Instant::now();
+    for niveau in [Niveau::ToujoursDemander, Niveau::Workspace] {
+        let Decision::Demander(question) = decider(niveau, &photo, &[]) else {
+            panic!("demandée");
+        };
+        assert_eq!(question.raison, Raison::Adresse);
+        let vue = question.json("q", "read");
+        assert_eq!((&vue["lieu"], &vue["raison"]), (&json!("dehors"), &json!("adresse")));
+        assert_eq!(vue["dossier"], json!(r"\\192.0.2.1\photos\2024"));
+        // Accordé partout par une version d'avant : les fichiers de cet ordinateur, pas un serveur.
+        let partout = [Retenu::LectureDehors, Retenu::LectureDossier(ailleurs())];
+        assert!(matches!(decider(niveau, &photo, &partout), Decision::Demander(_)));
+    }
+    assert_eq!(decider(Niveau::ToutAutoriser, &photo, &[]), Decision::Accorde);
+    assert_eq!(decider_vu(Niveau::Workspace, &photo, &[], true), Decision::Accorde);
+    assert!(matches!(
+        decider_vu(Niveau::ToujoursDemander, &photo, &[], true),
+        Decision::Demander(_)
+    ));
+    // Le partage entier ne se retient pas, comme un disque entier.
+    let Decision::Demander(question) = decider(
+        Niveau::Workspace,
+        &a(r"\\192.0.2.1\photos\a.jpg", ecriture(Lieu::Reseau)),
+        &[],
+    ) else {
+        panic!("demandée");
+    };
+    assert_eq!(question.toujours, None);
+    assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
+}
+
 #[test]
 fn en_toujours_demander_ecrire_dans_le_workspace_se_demande_et_se_retient() {
     let Decision::Demander(question) = decider(Niveau::ToujoursDemander, &ecriture(Lieu::Dedans), &[]) else {

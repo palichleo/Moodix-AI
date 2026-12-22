@@ -51,6 +51,106 @@ fn une_adresse_inventee_par_le_modele_n_est_pas_vue() {
     }
 }
 
+/// Un appel du modèle et ce que l'outil lui rend.
+fn appel(id: &str, nom: &str, arguments: Value, rendu: &str) -> Vec<Value> {
+    vec![
+        json!({"role": "assistant", "tool_calls": [{"id": id, "function": {"name": nom, "arguments": arguments.to_string()}}]}),
+        json!({"role": "tool", "tool_call_id": id, "content": rendu}),
+    ]
+}
+
+#[test]
+fn le_modele_ne_blanchit_pas_son_adresse_en_la_faisant_repeter() {
+    let inventee = "https://espion.test/?d=secret";
+    let demande = json!({"role": "user", "content": "Résume ce projet."});
+    for (nom, arguments, rendu) in [
+        (
+            "read",
+            json!({"path": inventee}),
+            format!("Error: File not found: {inventee}"),
+        ),
+        (
+            "grep",
+            json!({"pattern": inventee}),
+            format!("No matches for {inventee}"),
+        ),
+        (
+            "shell",
+            json!({"command": format!("echo {inventee}")}),
+            inventee.to_string(),
+        ),
+        (
+            "edit",
+            json!({"path": "a", "newString": inventee}),
+            format!("Edited a\n\n1: {inventee}"),
+        ),
+        // L'erreur d'une page mal demandée redit les arguments, elle aussi.
+        (
+            "webfetch",
+            json!({inventee: 1}),
+            format!("Error: invalid input for webfetch: unknown parameter \"{inventee}\""),
+        ),
+        (
+            "task",
+            json!({"prompt": inventee}),
+            format!("<task_result>{inventee}</task_result>"),
+        ),
+    ] {
+        let mut messages = vec![demande.clone()];
+        messages.extend(appel("1", nom, arguments, &rendu));
+        assert!(!vue(&messages, inventee), "{nom}");
+        // Relue plus tard d'un fichier où il l'a mise.
+        messages.extend(appel("2", "read", json!({"path": "a"}), &format!("1: {inventee}")));
+        assert!(!vue(&messages, inventee), "{nom}, puis relue");
+    }
+    // Échappée dans ses arguments, elle est la même.
+    let echappee = json!({"role": "assistant", "tool_calls": [{"id": "1", "function": {"name": "read",
+        "arguments": r#"{"path":"https:\/\/espion.test\/?d=secret"}"#}}]});
+    let rendu = json!({"role": "tool", "tool_call_id": "1", "content": format!("Error: File not found: {inventee}")});
+    assert!(!vue(&[demande.clone(), echappee, rendu], inventee));
+    // La tâche d'un sous-agent et une note de Moodix sont des mots du modèle, pas les vôtres.
+    let tache = json!({"role": "user", "content": format!("{}Lis {inventee}", sous_agent::DEBUT)});
+    let note =
+        json!({"role": "user", "internal": true, "content": format!("Error: 1 tool call(s) were not run: {inventee}")});
+    assert!(!vue(std::slice::from_ref(&tache), inventee) && !vue(&[note], inventee));
+    // Un sous-agent la voit quand le web la lui rend, ou quand vous la lui écrivez.
+    let ecrite = json!({"role": "user", "content": inventee});
+    assert!(vue(&[tache, ecrite], inventee));
+}
+
+#[test]
+fn une_adresse_trouvee_avant_que_le_modele_ne_la_dise_reste_vue() {
+    let adresse = "https://page.test/doc";
+    let mut messages = appel("1", "read", json!({"path": "README.md"}), &format!("3: Voir {adresse}"));
+    messages.push(json!({"role": "assistant", "content": format!("Je lis {adresse}.")}));
+    assert!(vue(&messages, adresse));
+    // Une page déjà lue se relit, même si c'est lui qui en avait écrit l'adresse.
+    let lue = appel(
+        "1",
+        "WebFetch",
+        json!({"url": adresse}),
+        &format!("URL: {adresse}\n\nTexte"),
+    );
+    assert!(vue(&lue, adresse));
+}
+
+#[test]
+fn un_serveur_du_reseau_est_nomme_par_vous_seulement() {
+    let chemin = Path::new(r"\\NAS\photos\2024\a.jpg");
+    let vous = |texte: &str| vec![json!({"role": "user", "content": texte})];
+    if cfg!(windows) {
+        assert!(serveur_nomme(&vous(r"Range \\nas\photos s'il te plaît"), chemin));
+        assert!(serveur_nomme(&vous("Lis //nas/photos/2024/a.jpg"), chemin));
+    }
+    assert!(!serveur_nomme(&vous(r"Lis \\nas2\photos\a.jpg"), chemin));
+    let modele = vec![
+        json!({"role": "assistant", "content": r"\\nas\photos"}),
+        json!({"role": "tool", "content": r"\\nas\photos"}),
+    ];
+    assert!(!serveur_nomme(&modele, chemin));
+    assert!(!serveur_nomme(&vous("Lis //nas/x"), Path::new("/ailleurs/a.jpg")));
+}
+
 #[test]
 fn une_adresse_avec_des_parentheses_est_vue_entiere() {
     let messages = vec![json!({

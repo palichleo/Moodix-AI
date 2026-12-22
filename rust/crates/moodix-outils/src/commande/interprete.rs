@@ -14,6 +14,30 @@ pub struct Interprete {
     powershell: bool,
 }
 
+/// Git Bash réduit `\\` à `\` dans une ligne que lui donne un programme de Windows (sauf devant un guillemet) : `\\'` y
+/// deviendrait `\'`, et la commande lancée ne serait plus celle qui a été montrée. Une suite de barres est donc doublée,
+/// moins une quand leur nombre est impair : pair ou impair, il le reste, même si Git Bash n'y touchait plus.
+fn pour_git_bash(ligne: &str) -> String {
+    // Sans espace, la ligne lui est donnée sans guillemets, et telle quelle.
+    if !cfg!(windows) || !ligne.contains([' ', '\t']) {
+        return ligne.to_owned();
+    }
+    let mut donnee = String::with_capacity(ligne.len());
+    let mut barres = 0;
+    for c in ligne.chars() {
+        if c == '\\' {
+            barres += 1;
+        } else {
+            if c != '"' {
+                donnee.extend(std::iter::repeat_n('\\', barres - barres % 2));
+            }
+            barres = 0;
+        }
+        donnee.push(c);
+    }
+    donnee
+}
+
 impl Interprete {
     /// `programme` : PowerShell si son nom le dit, un shell POSIX sinon.
     pub fn new(programme: &Path) -> Self {
@@ -68,6 +92,17 @@ impl Interprete {
         self.powershell
     }
 
+    /// Son langage est de ceux que la règle des lectures sait lire (`lecture`) ; pas fish, par exemple.
+    pub(crate) fn se_lit(&self) -> bool {
+        let nom = self
+            .programme
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        self.powershell || ["bash", "sh", "dash", "zsh", "ksh"].contains(&nom.as_str())
+    }
+
     /// Les arguments qui lui font lancer `ligne`.
     pub(crate) fn arguments(&self, ligne: &str) -> Vec<OsString> {
         if self.powershell {
@@ -78,7 +113,7 @@ impl Interprete {
                 ligne.into(),
             ]
         } else {
-            vec!["-c".into(), ligne.into()]
+            vec!["-c".into(), pour_git_bash(ligne).into()]
         }
     }
 }

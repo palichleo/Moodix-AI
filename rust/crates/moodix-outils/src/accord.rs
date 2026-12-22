@@ -54,7 +54,7 @@ pub struct Demande {
     pub chemin: PathBuf,
     /// Où tombe `chemin`.
     pub lieu: Lieu,
-    /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera) :
+    /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera et son dossier),
     /// ou une lecture, d'un fichier ou d'une page. Toujours faux pour une écriture.
     pub lecture_seule: bool,
     /// Une commande qui peut effacer des fichiers (`commande::peut_effacer`) : la demande le dit. Dans le doute, faux.

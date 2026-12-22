@@ -58,6 +58,11 @@ impl Empreintes {
         prendre(&self.0).insert(plus_proche_reel(chemin), empreinte(contenu));
     }
 
+    /// La conversation a déjà lu ou écrit ce fichier.
+    pub(crate) fn connait(&self, chemin: &Path) -> bool {
+        prendre(&self.0).contains_key(&plus_proche_reel(chemin))
+    }
+
     /// `contenu`, le texte de `chemin` aujourd'hui, n'est pas celui que la conversation connaît. Un fichier qu'elle n'a
     /// jamais lu n'a pas changé pour elle.
     pub(crate) fn a_change(&self, chemin: &Path, contenu: &str) -> bool {
@@ -68,8 +73,8 @@ impl Empreintes {
 
     /// La même question, le fichier lu sur le disque. Absent ou illisible, il n'y a rien à protéger.
     pub(crate) fn a_change_sur_le_disque(&self, chemin: &Path) -> bool {
-        let connu = prendre(&self.0).contains_key(&plus_proche_reel(chemin));
-        connu && fs::read(chemin).is_ok_and(|octets| self.a_change(chemin, &String::from_utf8_lossy(&octets)))
+        self.connait(chemin)
+            && fs::read(chemin).is_ok_and(|octets| self.a_change(chemin, &String::from_utf8_lossy(&octets)))
     }
 }
 

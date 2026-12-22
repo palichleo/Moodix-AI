@@ -3,9 +3,11 @@
 //! Workspace, l'agent travaille sur tout l'ordinateur.
 //!
 //! Agentix refusait tout chemin hors de son dossier. Moodix le permet et le dit (`Lieu`) : lire reste libre partout,
-//! une écriture hors du Workspace demande l'accord (`accord`).
+//! une écriture hors du Workspace demande l'accord (`accord`). Un chemin du réseau (`\\serveur\partage`) mène ailleurs que
+//! sur cet ordinateur : le suivre, c'est déjà joindre ce serveur. Il se situe donc sans être touché.
 
-use std::path::{Component, Path, PathBuf};
+use std::fs;
+use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
 use moodix_core::{Code, Probleme};
@@ -23,6 +25,8 @@ pub enum Lieu {
     Dehors,
     /// Il n'y a pas de Workspace : tout l'ordinateur.
     SansWorkspace,
+    /// Sur un serveur du réseau qui n'est pas celui du Workspace : rien n'y est lu, pas même s'il existe, avant l'accord.
+    Reseau,
 }
 
 /// Un chemin résolu : tel que le modèle l'a voulu (les `..` défaits, les liens gardés) et où il tombe.
@@ -52,10 +56,15 @@ fn simple(chemin: PathBuf) -> PathBuf {
     }
 }
 
-/// Le chemin réel de `cible` : sa plus longue partie qui existe, liens suivis, puis le reste tel quel.
+/// Les liens suivis d'affilée, au plus : au-delà, ils tournent en rond.
+const LIENS: usize = 40;
+
+/// Le chemin réel de `cible` : sa plus longue partie qui existe, liens suivis, puis le reste tel quel. Un lien dont la
+/// cible n'existe pas encore est suivi aussi : écrire à travers lui la créerait là où il mène.
 pub(crate) fn plus_proche_reel(cible: &Path) -> PathBuf {
     let mut manquants = Vec::new();
-    let mut courant = cible;
+    let mut courant = cible.to_owned();
+    let mut liens = 0;
     loop {
         if let Ok(reel) = courant.canonicalize() {
             return manquants
@@ -63,14 +72,51 @@ pub(crate) fn plus_proche_reel(cible: &Path) -> PathBuf {
                 .rev()
                 .fold(simple(reel), |chemin, nom| chemin.join(nom));
         }
-        match (courant.parent(), courant.file_name()) {
-            (Some(parent), Some(nom)) => {
-                manquants.push(nom.to_owned());
-                courant = parent;
+        let (Some(parent), Some(nom)) = (courant.parent(), courant.file_name()) else {
+            return cible.to_owned();
+        };
+        courant = match fs::read_link(&courant) {
+            Ok(vers) if liens < LIENS => {
+                liens += 1;
+                defait(&parent.join(vers))
             }
-            (Some(_) | None, Some(_) | None) => return cible.to_owned(),
+            Ok(_) | Err(_) => {
+                manquants.push(nom.to_owned());
+                parent.to_owned()
+            }
+        };
+    }
+}
+
+/// `chemin` sans ses `.` et ses `..`, d'après son seul texte.
+pub(crate) fn defait(chemin: &Path) -> PathBuf {
+    let mut entier = PathBuf::new();
+    for partie in chemin.components() {
+        match partie {
+            Component::ParentDir => {
+                entier.pop();
+            }
+            Component::CurDir => {}
+            autre @ (Component::Prefix(_) | Component::RootDir | Component::Normal(_)) => entier.push(autre),
         }
     }
+    entier
+}
+
+/// Le serveur d'un chemin du réseau (`\\serveur\partage`), en minuscules ; rien pour un chemin de cet ordinateur. Un nom
+/// propre à Windows (`\\.\pipe`, `\\?\GLOBALROOT`) peut mener au réseau lui aussi : il compte comme un serveur.
+pub fn serveur(chemin: &Path) -> Option<String> {
+    let Some(Component::Prefix(debut)) = chemin.components().next() else {
+        return None;
+    };
+    let nom = match debut.kind() {
+        Prefix::UNC(serveur, _) | Prefix::VerbatimUNC(serveur, _) => serveur,
+        Prefix::DeviceNS(nom) | Prefix::Verbatim(nom) => nom,
+        Prefix::Disk(_) | Prefix::VerbatimDisk(_) => return None,
+    };
+    let nom = nom.to_string_lossy().to_lowercase();
+    // `\\.\F:\dossier` est un disque.
+    (!(nom.len() == 2 && nom.ends_with(':'))).then_some(nom)
 }
 
 /// Le dossier réel de `dossier`, qui doit exister.
@@ -84,17 +130,30 @@ fn dossier_reel(dossier: &Path) -> Result<PathBuf, Probleme> {
 }
 
 /// Le dossier de `chemin` (lui-même s'il en est un), liens suivis, tel qu'un accord peut s'y limiter. Rien quand ce serait
-/// trop : la racine d'un disque, le dossier personnel `maison`, ou un dossier qui le contient.
+/// trop : la racine d'un disque, le dossier personnel `maison`, ou un dossier qui le contient. Sur le réseau, rien n'est
+/// suivi : le dossier est lu dans le chemin.
 pub fn dossier_a_autoriser(chemin: &Path, maison: &Path) -> Option<PathBuf> {
+    if serveur(chemin).is_some() {
+        let dossier = if chemin.extension().is_some() {
+            chemin.parent()?
+        } else {
+            chemin
+        };
+        return dossier.parent().is_some().then(|| dossier.to_owned());
+    }
     let reel = plus_proche_reel(chemin);
     let dossier = if reel.is_dir() { reel } else { reel.parent()?.to_owned() };
     let trop = dossier.parent().is_none() || plus_proche_reel(maison).starts_with(&dossier);
     (!trop).then_some(dossier)
 }
 
-/// `chemin` tombe-t-il dans `dossier` (un chemin réel), ses liens suivis ?
+/// `chemin` tombe-t-il dans `dossier` (un chemin réel), ses liens suivis ? Un serveur que `dossier` ne nomme pas n'est pas
+/// joint pour le savoir.
 pub fn est_dans(chemin: &Path, dossier: &Path) -> bool {
-    plus_proche_reel(chemin).starts_with(dossier)
+    match (serveur(chemin), serveur(dossier)) {
+        (None, None) => plus_proche_reel(chemin).starts_with(dossier),
+        (le_sien, voulu) => le_sien == voulu && plus_proche_reel(chemin).starts_with(plus_proche_reel(dossier)),
+    }
 }
 
 /// Le dossier personnel de l'utilisateur.
@@ -162,11 +221,18 @@ impl Workspace {
 
     /// Où tombe `absolu`, une fois ses liens suivis.
     pub fn lieu(&self, absolu: &Path) -> Lieu {
+        if self.sur_un_autre_serveur(absolu) {
+            return Lieu::Reseau;
+        }
         match &self.racine {
             None => Lieu::SansWorkspace,
             Some(racine) if plus_proche_reel(absolu).starts_with(racine) => Lieu::Dedans,
             Some(_) => Lieu::Dehors,
         }
+    }
+
+    fn sur_un_autre_serveur(&self, absolu: &Path) -> bool {
+        serveur(absolu).is_some_and(|nom| serveur(&self.depart).as_ref() != Some(&nom))
     }
 
     /// Le chemin que le modèle a écrit : relatif, il part du Workspace.
@@ -191,16 +257,7 @@ impl Workspace {
         } else {
             PathBuf::from(texte)
         };
-        let mut absolu = PathBuf::new();
-        for partie in self.depart.join(chemin).components() {
-            match partie {
-                Component::ParentDir => {
-                    absolu.pop();
-                }
-                Component::CurDir => {}
-                autre @ (Component::Prefix(_) | Component::RootDir | Component::Normal(_)) => absolu.push(autre),
-            }
-        }
+        let mut absolu = defait(&self.depart.join(chemin));
         if let Some(rangement) = &self.rangement {
             absolu = rangement.retrouver(&self.depart, absolu);
         }
@@ -210,7 +267,8 @@ impl Workspace {
 
     /// Comment le modèle lit un chemin : relatif dans le Workspace, entier ailleurs ; des `/` partout.
     pub fn afficher(&self, absolu: &Path) -> String {
-        let relatif = self.racine.as_deref().and_then(|racine| {
+        let proche = !self.sur_un_autre_serveur(absolu);
+        let relatif = self.racine.as_deref().filter(|_| proche).and_then(|racine| {
             absolu.strip_prefix(racine).ok().map(Path::to_path_buf).or_else(|| {
                 plus_proche_reel(absolu)
                     .strip_prefix(racine)

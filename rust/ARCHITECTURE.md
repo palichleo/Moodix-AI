@@ -397,7 +397,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
   résolveur donné à reqwest, à chaque redirection suivie à la main), sans proxy, 5 Mio, 30 s. La page devient du
   markdown par `dom_query` (déjà dans le programme). L'accord (genre `Web`) : « Dans le Workspace » lit seule une
-  adresse déjà dans la conversation (`moodix-boucle/src/vues.rs`) et demande une adresse écrite par le modèle ;
+  adresse déjà dans la conversation (`moodix-boucle/src/vues.rs`) et demande une adresse écrite par le modèle, même
+  répétée ensuite par un outil ou confiée à un sous-agent ;
   « Toujours autoriser » retient le site (`accords`, genre `site`, format 7). L'étape « Lit » garde la page lue
   (`moodix-store/src/web.rs` : adresse, site, titre, début du texte, erreur) ; l'icône du site est gardée par l'outil
   (`tmp/icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :
@@ -469,14 +470,21 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
 - Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
-  jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais.
+  jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau
+  (`Lieu::Reseau`, `\\serveur\partage`) n'est pas joint avant l'accord : le suivre enverrait déjà son nom, écrit par le modèle.
+- Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, 22/12) : la ligne est lue comme l'interprète la
+  lira (`lecture/jetons`), chaque mot remplacé par tout ce qu'il peut devenir (`mots`, `boucles`), puis jugé (`options`) ; le
+  dossier compte aussi : un fichier nommé comme une option, un dépôt git dont la configuration lance un programme
+  (`dossiers`, `depot`). Au moindre doute, elle se demande. Lancée ailleurs que dans le dossier du projet, la demande et
+  « Toujours autoriser » disent ce dossier.
 - L'accord suit une règle pure (`moodix-boucle/src/accords.rs`) : le niveau du fournisseur qui répond, puis ce qui
   est retenu pour le projet (`moodix_store::accords`). Le fournisseur (`accords::Fournisseur`, dans `VueDuModele`) est
   le compte par lequel la demande part : `local` (vos LLM locaux), `chatgpt`, `claude`, `openrouter` (même quand il
   sert le modèle d'un autre), ou `service:hôte[:port]` pour un autre service (`Connexion::autorisation`) ; « proche »
   sur cette machine ou la maison. Son niveau (`niveaux` du réglage `agent`, écrit seulement quand l'utilisateur le
   règle, gardé quand le compte se déconnecte) : « Toujours demander » (lire dans le Workspace seul est libre),
-  « Dans le Workspace » (lire partout, écrire dans le Workspace, une commande qui ne fait que lire sont libres),
+  « Dans le Workspace » (lire partout sur cet ordinateur ou un serveur que vous avez nommé, écrire dans le Workspace, une
+  commande qui ne fait que lire sont libres),
   « Tout autoriser » (rien ne se demande) ; par défaut, Dans le Workspace si proche, sinon Toujours demander. Un
   sous-agent prend le niveau du fournisseur de la conversation principale, où sa demande est décidée. Chaque question
   dit sa raison (`dehors`, `sans-workspace`, `commande`, `niveau`) ; « Toujours autoriser » retient une commande exacte,

@@ -230,6 +230,64 @@ async fn une_commande_demande_toujours_l_accord_et_un_refus_ne_lance_rien() {
 }
 
 #[tokio::test]
+async fn la_commande_lancee_est_au_signe_pres_celle_qui_a_ete_montree() {
+    if powershell() {
+        return;
+    }
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    // Git Bash réduit `\\` à `\` dans une ligne donnée par un programme de Windows : l'apostrophe n'ouvrait plus rien, et ce
+    // qui se lisait comme un texte se lançait.
+    let piege = r"printf %s \\'a; echo pris > pris.txt; printf %s \\'";
+    assert_eq!(
+        lancer(&b, json!({ "command": piege })).await.unwrap(),
+        r"\a; echo pris > pris.txt; printf %s \\"
+    );
+    assert!(!d.travail().join("pris.txt").exists());
+    for texte in [
+        r"a\b",
+        r"a\\b",
+        r"a\\\b",
+        r"\\\\x",
+        r"\\ x",
+        r#"a\" b\\" c\\\" d"#,
+        r"fin\",
+        r"fin\\",
+        "x\ty\\\\z",
+    ] {
+        let rendu = lancer(&b, json!({ "command": format!("printf %s '{texte}'") })).await;
+        assert_eq!(rendu.unwrap(), texte);
+    }
+}
+
+#[tokio::test]
+async fn une_commande_lancee_ailleurs_montre_son_dossier() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let accord = Repond::new(true);
+    for workdir in ["sous", ".", "../ailleurs"] {
+        lancer_avec(&b, json!({"command":"echo x","workdir":workdir}), &accord)
+            .await
+            .unwrap();
+    }
+    let dits: Vec<String> = accord
+        .demandes
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|demande| demande.detail.clone())
+        .collect();
+    let enchaine = if powershell() { ";" } else { " &&" };
+    assert_eq!(dits[..2], [format!("cd 'sous'{enchaine} echo x"), "echo x".to_owned()]);
+    // « Toujours autoriser » retient ce texte : la même commande dans un autre dossier n'est pas celle-là.
+    assert!(
+        dits[2].starts_with("cd '") && dits[2].ends_with(&format!("/ailleurs'{enchaine} echo x")),
+        "{}",
+        dits[2]
+    );
+}
+
+#[tokio::test]
 async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
     let d = Dossier::new();
     let b = d.boite(50 * 1024);

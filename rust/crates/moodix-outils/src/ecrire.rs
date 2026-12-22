@@ -12,7 +12,7 @@ use crate::accord::{Contexte, Demande, Genre};
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::{self, Lignes};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::workspace::Workspace;
+use crate::workspace::{Lieu, Workspace};
 
 pub struct Ecrire {
     spec: Spec,
@@ -45,11 +45,13 @@ impl Ecrire {
             .workspace
             .placer(self.workspace.resoudre(&saisie.path)?, &saisie.content);
         let absolu = &chemin.absolu;
-        if absolu.is_dir() {
+        // Un serveur du réseau n'est pas joint avant l'accord.
+        let proche = chemin.lieu != Lieu::Reseau;
+        if proche && absolu.is_dir() {
             return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
         }
         let empreintes = &self.workspace.empreintes;
-        if empreintes.a_change_sur_le_disque(absolu) {
+        if proche && empreintes.a_change_sur_le_disque(absolu) {
             return Err(a_relire(&self.workspace.afficher(absolu)));
         }
         // Toujours demandée : dans le Workspace aussi, le niveau « Toujours demander » vous la pose.

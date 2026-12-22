@@ -9,6 +9,7 @@ mod interprete;
 mod lecture;
 mod suppression;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,7 @@ use tokio::sync::Mutex;
 use crate::accord::{Contexte, Demande, Genre};
 use crate::outil::{Echec, FinDeCommande, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::taille::Limites;
-use crate::workspace::Workspace;
+use crate::workspace::{Lieu, Workspace};
 
 use direct::Direct;
 pub use interprete::Interprete;
@@ -116,6 +117,20 @@ impl Lancer {
         }
     }
 
+    /// Ce que la demande montre, et ce que « Toujours autoriser » retient : la commande exacte, avec le dossier où elle se
+    /// lance quand ce n'est pas celui du projet. « npm test » ici n'est pas « npm test » dans un autre dossier.
+    fn dite(&self, commande: &str, dossier: &Path) -> String {
+        if dossier == self.workspace.depart() {
+            return commande.to_owned();
+        }
+        let dossier = self.workspace.afficher(dossier);
+        if self.interprete.est_powershell() {
+            format!("cd '{}'; {commande}", dossier.replace('\'', "''"))
+        } else {
+            format!("cd '{}' && {commande}", dossier.replace('\'', r"'\''"))
+        }
+    }
+
     async fn lancer(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         if saisie.command.trim().is_empty() {
             return Err(Echec::new("command must not be empty"));
@@ -124,7 +139,10 @@ impl Lancer {
             Some(chemin) => self.workspace.resoudre(chemin)?.absolu,
             None => self.workspace.depart().to_owned(),
         };
-        if !dossier.is_dir() {
+        let lieu = self.workspace.lieu(&dossier);
+        // Un serveur du réseau n'est pas joint avant l'accord : le lancement dira si son dossier n'existe pas.
+        let proche = lieu != Lieu::Reseau;
+        if proche && !dossier.is_dir() {
             return Err(Echec(format!(
                 "workdir is not a directory: {}",
                 saisie.workdir.unwrap_or_default()
@@ -135,15 +153,18 @@ impl Lancer {
             Some(ms) => ms.min(DELAI_MAX_MS),
             None => DELAI_MS,
         };
+        let powershell = self.interprete.est_powershell();
         contexte
             .obtenir(Demande {
                 outil: self.spec.nom.clone(),
                 genre: Genre::Commande,
-                detail: saisie.command.clone(),
-                lieu: self.workspace.lieu(&dossier),
+                detail: self.dite(&saisie.command, &dossier),
+                lieu,
                 chemin: dossier.clone(),
-                lecture_seule: ne_fait_que_lire(&saisie.command, self.interprete.est_powershell()),
-                supprime: peut_effacer(&saisie.command, self.interprete.est_powershell()),
+                lecture_seule: proche
+                    && self.interprete.se_lit()
+                    && ne_fait_que_lire(&saisie.command, powershell, &dossier),
+                supprime: peut_effacer(&saisie.command, powershell),
             })
             .await?;
         let mut commande = Commande::new(self.interprete.programme())

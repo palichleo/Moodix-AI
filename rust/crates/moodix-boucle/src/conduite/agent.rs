@@ -626,9 +626,14 @@ impl Conduite {
         }
     }
 
-    /// L'adresse de la page que `demande` veut lire est-elle déjà dans cette conversation ?
+    /// L'adresse de la page que `demande` veut lire, ou le serveur du réseau, est-elle déjà dans cette conversation ?
     fn adresse_vue(&self, demande: &Demande) -> bool {
-        demande.genre == moodix_outils::Genre::Web && crate::vues::vue(&self.messages, &demande.detail)
+        use moodix_outils::Genre as Quoi;
+        match demande.genre {
+            Quoi::Web => crate::vues::vue(&self.messages, &demande.detail),
+            Quoi::Lecture => crate::vues::serveur_nomme(&self.messages, &demande.chemin),
+            Quoi::Ecriture | Quoi::Commande | Quoi::Recherche => false,
+        }
     }
 
     /// `vue` : l'adresse de la page est déjà dans la conversation du sous-agent qui demande ; `posee` : à qui dire que

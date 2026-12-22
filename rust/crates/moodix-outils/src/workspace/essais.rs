@@ -75,6 +75,73 @@ fn un_lien_qui_mene_hors_du_workspace_est_dehors() {
     assert_eq!(w.resoudre("sortie/neuf.txt").unwrap().lieu, Lieu::Dehors);
 }
 
+/// Écrire à travers un lien dont la cible n'existe pas encore la crée là où il mène.
+#[test]
+fn un_lien_dont_la_cible_n_existe_pas_encore_est_dehors_aussi() {
+    let (temp, w) = dossiers();
+    let travail = temp.path().join("travail");
+    let absent = temp.path().join("ailleurs").join("absent");
+    #[cfg(unix)]
+    let lier = |cible: &Path, lien: &Path| std::os::unix::fs::symlink(cible, lien).unwrap();
+    // Une jonction : un lien symbolique demande un droit que Windows ne donne pas à tous.
+    #[cfg(windows)]
+    let lier = |cible: &Path, lien: &Path| {
+        let jonction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(lien)
+            .arg(cible)
+            .output();
+        assert!(jonction.unwrap().status.success());
+    };
+    lier(&absent, &travail.join("sortie"));
+    lier(&travail.join("sortie"), &travail.join("detour"));
+    lier(&travail.join("neuf"), &travail.join("dedans"));
+    for (saisi, lieu) in [
+        ("sortie", Lieu::Dehors),
+        ("sortie/neuf.txt", Lieu::Dehors),
+        ("detour/neuf.txt", Lieu::Dehors),
+        ("dedans/neuf.txt", Lieu::Dedans),
+    ] {
+        assert_eq!(w.resoudre(saisi).unwrap().lieu, lieu, "{saisi}");
+    }
+    // Deux liens qui se renvoient l'un à l'autre ne tournent pas sans fin.
+    lier(&travail.join("deux"), &travail.join("un"));
+    lier(&travail.join("un"), &travail.join("deux"));
+    assert!(w.resoudre("un/x.txt").is_ok());
+}
+
+/// Une adresse qui ne répond jamais : si l'un de ces chemins était suivi, l'essai attendrait.
+#[cfg(windows)]
+#[test]
+fn un_serveur_du_reseau_n_est_pas_joint_pour_situer_un_chemin() {
+    let (_temp, w) = dossiers();
+    let debut = std::time::Instant::now();
+    for saisi in [
+        r"\\192.0.2.1\partage\secret.txt",
+        "//192.0.2.1/partage/secret.txt",
+        r"\\?\UNC\192.0.2.1\partage\x",
+        r"\\.\UNC\192.0.2.1\partage\x",
+        r"\\?\GLOBALROOT\Device\Mup\192.0.2.1\partage\x",
+    ] {
+        let chemin = w.resoudre(saisi).unwrap();
+        assert_eq!(chemin.lieu, Lieu::Reseau, "{saisi}");
+        assert!(!w.afficher(&chemin.absolu).is_empty());
+        assert!(!est_dans(&chemin.absolu, w.racine().unwrap()));
+    }
+    // L'accord se limite au dossier du fichier ; un partage entier ne se retient pas, comme un disque entier.
+    let autorise = |chemin: &str| dossier_a_autoriser(Path::new(chemin), w.racine().unwrap());
+    assert_eq!(
+        autorise(r"\\192.0.2.1\partage\a\b.txt"),
+        Some(PathBuf::from(r"\\192.0.2.1\partage\a"))
+    );
+    assert_eq!(autorise(r"\\192.0.2.1\partage\b.txt"), None);
+    assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
+    assert_eq!(serveur(Path::new(r"\\NAS\photos\a.jpg")).as_deref(), Some("nas"));
+    for local in [r"C:\x", r"\\?\C:\x", r"\\.\C:\x", "x", r"\x"] {
+        assert_eq!(serveur(Path::new(local)), None, "{local}");
+    }
+}
+
 #[test]
 fn sans_workspace_tout_l_ordinateur_et_les_chemins_relatifs_partent_du_dossier_donne() {
     let (temp, _) = dossiers();

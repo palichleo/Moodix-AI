@@ -11,6 +11,9 @@
 //!   demandent ;
 //! - « Tout autoriser » : rien ne se demande.
 //!
+//! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé : le
+//! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
+//!
 //! Une page du web (`webfetch`) : jamais libre à « Toujours demander » ; à « Dans le Workspace », libre si son adresse
 //! est déjà dans la conversation (écrite par l'utilisateur ou rendue par un outil, `vues`), demandée sinon : la parade
 //! contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question montre le site, et
@@ -109,7 +112,7 @@ pub enum Raison {
     Commande,
     /// Libre au niveau « Dans le Workspace », demandée parce que le fournisseur est à « Toujours demander ».
     Niveau,
-    /// Une page dont l'adresse n'est pas dans la conversation : le modèle l'a écrite lui-même.
+    /// Une page dont l'adresse n'est pas dans la conversation, un serveur du réseau : le modèle l'a écrite lui-même.
     Adresse,
 }
 
@@ -161,7 +164,7 @@ impl Question {
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
-                Lieu::Dehors => "dehors",
+                Lieu::Dehors | Lieu::Reseau => "dehors",
                 Lieu::SansWorkspace => "partout",
             },
             "raison": self.raison.mot(),
@@ -212,7 +215,7 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
 /// contient ce fichier ; sinon la question, dont « Toujours » se limite au dossier du fichier.
 fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, retenus: &[Retenu]) -> Decision {
     let accorde = retenus.iter().any(|retenu| {
-        retenu == partout
+        (retenu == partout && demande.lieu != Lieu::Reseau)
             || matches!(retenu, Retenu::LectureDossier(dossier) | Retenu::EcritureDossier(dossier)
                 if *retenu == limite(dossier.clone()) && workspace::est_dans(&demande.chemin, Path::new(dossier)))
     });
@@ -225,7 +228,10 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
         lieu: demande.lieu,
         detail: demande.detail.clone(),
         adresse: None,
-        raison: Raison::Dehors,
+        raison: match (demande.lieu, demande.genre) {
+            (Lieu::Reseau, Genre::Lecture) => Raison::Adresse,
+            (_, _) => Raison::Dehors,
+        },
         toujours: dossier.map(|dossier| limite(dossier.to_string_lossy().into_owned())),
         retenu_par_autoriser: None,
         supprime: demande.supprime,
@@ -257,7 +263,7 @@ pub fn decider(niveau: Niveau, demande: &Demande, retenus: &[Retenu]) -> Decisio
     decider_vu(niveau, demande, retenus, false)
 }
 
-/// La règle, et pour une page : `vue`, son adresse est déjà dans la conversation (`vues::vue`).
+/// La règle, et pour une page ou un serveur du réseau : `vue`, son adresse est déjà dans la conversation (`vues`).
 pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) -> Decision {
     if niveau == Niveau::ToutAutoriser {
         return Decision::Accorde;
@@ -273,8 +279,11 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
         (Genre::Recherche, _) => Decision::Accorde,
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
-        (Genre::Lecture, _) if !toujours_demander => Decision::Accorde,
-        (Genre::Lecture, Lieu::Dehors) => dehors(demande, &Retenu::LectureDehors, Retenu::LectureDossier, retenus),
+        (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace) if !toujours_demander => Decision::Accorde,
+        (Genre::Lecture, Lieu::Reseau) if vue && !toujours_demander => Decision::Accorde,
+        (Genre::Lecture, Lieu::Dehors | Lieu::Reseau) => {
+            dehors(demande, &Retenu::LectureDehors, Retenu::LectureDossier, retenus)
+        }
         (Genre::Lecture, Lieu::SansWorkspace) => {
             demander(demande, Raison::SansWorkspace, Retenu::LecturePartout, true, retenus)
         }
@@ -295,7 +304,9 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
         }
         (Genre::Ecriture, Lieu::Dedans) if !toujours_demander => Decision::Accorde,
         (Genre::Ecriture, Lieu::Dedans) => demander(demande, Raison::Niveau, Retenu::EcritureDedans, false, retenus),
-        (Genre::Ecriture, Lieu::Dehors) => dehors(demande, &Retenu::EcritureDehors, Retenu::EcritureDossier, retenus),
+        (Genre::Ecriture, Lieu::Dehors | Lieu::Reseau) => {
+            dehors(demande, &Retenu::EcritureDehors, Retenu::EcritureDossier, retenus)
+        }
         (Genre::Ecriture, Lieu::SansWorkspace) => {
             demander(demande, Raison::SansWorkspace, Retenu::EcriturePartout, true, retenus)
         }

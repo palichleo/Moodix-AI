@@ -5,18 +5,19 @@
 mod correspondances;
 
 use std::fs;
+use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::accord::{Contexte, Demande, Genre};
+use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::Lignes;
 use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::workspace::Workspace;
+use crate::workspace::{Lieu, Workspace};
 use correspondances::{numerotees, occurrences, occurrences_par_lignes, occurrences_typographiques, piste};
 
 pub struct Modifier {
@@ -61,8 +62,30 @@ impl Modifier {
                 "oldString must not be empty. Use write to create or overwrite a file.",
             ));
         }
-        let (absolu, contenu) = lire_texte(&self.workspace, &saisie.path)?;
         let empreintes = &self.workspace.empreintes;
+        let chemin = self.workspace.resoudre(&saisie.path)?;
+        let demande = |absolu: &Path| Demande {
+            outil: self.spec.nom.clone(),
+            genre: Genre::Ecriture,
+            detail: saisie.path.clone(),
+            chemin: absolu.to_owned(),
+            lieu: self.workspace.lieu(absolu),
+            lecture_seule: false,
+            supprime: false,
+        };
+        // Un serveur du réseau n'est joint qu'une fois l'écriture accordée.
+        let accorde = chemin.lieu == Lieu::Reseau;
+        if accorde {
+            contexte.obtenir(demande(&chemin.absolu)).await?;
+        }
+        // Hors du Workspace, personne n'a accordé la lecture d'un fichier que la conversation n'a pas lu : un échec n'y
+        // montre ni ses lignes ni les noms voisins, que le texte donne après une ligne vide.
+        let lisible = accorde || !lecture_demandee(chemin.lieu) || empreintes.connait(&chemin.absolu);
+        let dit = |echec: Echec| match echec.0.split_once("\n\n") {
+            Some((raison, _)) if !lisible => Echec::new(raison),
+            Some(_) | None => echec,
+        };
+        let (absolu, contenu) = lire_texte(&self.workspace, &saisie.path).map_err(dit)?;
         if empreintes.a_change(&absolu, &contenu) {
             return Err(a_relire(&self.workspace.afficher(&absolu)));
         }
@@ -81,10 +104,10 @@ impl Modifier {
             let piste = piste(&vue, &cherche, &remplace)
                 .map(|piste| format!("\n\n{piste}"))
                 .unwrap_or_default();
-            return Err(Echec(format!(
+            return Err(dit(Echec(format!(
                 "Could not find oldString in {}. It must match exactly, including whitespace and indentation.{piste}",
                 saisie.path
-            )));
+            ))));
         }
         if trouvees.len() > 1 && saisie.replace_all != Some(true) {
             return Err(Echec(format!(
@@ -107,17 +130,9 @@ impl Modifier {
             )));
         }
         // Demandée une fois le passage trouvé (un passage manqué ne dérange personne), dans le Workspace aussi.
-        contexte
-            .obtenir(Demande {
-                outil: self.spec.nom.clone(),
-                genre: Genre::Ecriture,
-                detail: saisie.path.clone(),
-                chemin: absolu.clone(),
-                lieu: self.workspace.lieu(&absolu),
-                lecture_seule: false,
-                supprime: false,
-            })
-            .await?;
+        if !accorde {
+            contexte.obtenir(demande(&absolu)).await?;
+        }
         let ecrit = if crlf {
             resultat.replace('\n', "\r\n")
         } else {

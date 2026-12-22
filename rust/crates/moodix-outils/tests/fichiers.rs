@@ -636,6 +636,63 @@ async fn ecrire_ou_modifier_demande_l_accord_partout_et_un_refus_ne_touche_a_rie
 }
 
 #[tokio::test]
+async fn modifier_hors_du_workspace_ne_montre_rien_d_un_fichier_que_personne_n_a_laisse_lire() {
+    let d = Dossier::new(&[("dedans.txt", b"[comptes]\nmot de passe = ici\n[fin]\n")]);
+    let secret = d.temp.path().join("ailleurs/comptes.txt");
+    fs::write(&secret, "[comptes]\nmot de passe = rouge\n[fin]\n").unwrap();
+    let b = d.boite(50 * 1024, None);
+    let non = Repond::new(false);
+    let manque = |chemin: &str| json!({"path":chemin,"oldString":"[comptes]\n\n[fin]","newString":"x"});
+    // Deux lignes devinées montraient tout ce qu'il y a entre elles, sans aucune question ; un nom presque juste, ceux du
+    // dossier.
+    assert_eq!(
+        appeler_avec(&b, "edit", manque("../ailleurs/comptes.txt"), &non)
+            .await
+            .unwrap_err(),
+        "Could not find oldString in ../ailleurs/comptes.txt. It must match exactly, including whitespace and indentation."
+    );
+    assert_eq!(
+        appeler_avec(&b, "edit", manque("../ailleurs/comptes.md"), &non)
+            .await
+            .unwrap_err(),
+        "File not found: ../ailleurs/comptes.md"
+    );
+    assert!(non.demandes().is_empty());
+    // Dans le Workspace, et une fois le fichier lu avec votre accord, la piste reste.
+    for (chemin, mot) in [("dedans.txt", "ici"), ("../ailleurs/comptes.txt", "rouge")] {
+        appeler_avec(&b, "read", json!({"path":chemin}), &Repond::new(true))
+            .await
+            .unwrap();
+        let dit = appeler_avec(&b, "edit", manque(chemin), &non).await.unwrap_err();
+        assert!(dit.contains(&format!("mot de passe = {mot}")), "{dit}");
+    }
+}
+
+/// Une adresse qui ne répond jamais : la question se pose sans avoir rien joint.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_serveur_du_reseau_n_est_joint_qu_une_fois_accorde() {
+    let d = Dossier::new(&[]);
+    let b = d.boite(50 * 1024, None);
+    let non = Repond::new(false);
+    let chemin = "//192.0.2.1/partage/secret.txt";
+    let debut = std::time::Instant::now();
+    for (outil, arguments) in [
+        ("read", json!({"path":chemin})),
+        ("write", json!({"path":chemin,"content":"x"})),
+        ("edit", json!({"path":chemin,"oldString":"a","newString":"b"})),
+        ("glob", json!({"pattern":"*","path":chemin})),
+        ("grep", json!({"pattern":"x","path":chemin})),
+    ] {
+        let dit = appeler_avec(&b, outil, arguments, &non).await.unwrap_err();
+        assert!(dit.starts_with("the user did not allow this"), "{outil} : {dit}");
+    }
+    assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
+    assert!(non.demandes().iter().all(|demande| demande.lieu == Lieu::Reseau));
+    assert_eq!(non.demandes().len(), 5);
+}
+
+#[tokio::test]
 async fn grep_dit_les_textes_trop_gros_qu_il_n_a_pas_cherches() {
     let gros = "ligne\n".repeat(2 * 1024 * 1024 / 6 + 1);
     let mut film = vec![0u8; 2 * 1024 * 1024 + 1];

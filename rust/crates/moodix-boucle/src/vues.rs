@@ -3,11 +3,18 @@
 //! consignes : au niveau « Dans le Workspace », une page dont l'adresse n'a pas été vue se demande. C'est la parade
 //! de l'API d'Anthropic (`web_fetch`) contre un modèle trompé qui glisserait un secret dans une adresse inventée.
 //!
+//! Le modèle ne blanchit pas la sienne en la faisant répéter : un outil qui la redit (« File not found: … »), la tâche
+//! qu'il écrit à un sous-agent, une note que Moodix ajoute ne comptent pas. Une page ou une recherche ne redisent que ce
+//! que le web contient.
+//!
 //! Deux adresses sont les mêmes à leur protocole, leur `www.`, leur fragment (`#…`) et leur `/` final près ; un
 //! paramètre (`?…`) en plus suffit à en faire une autre.
 
+use std::collections::HashSet;
+use std::path::Path;
 use std::sync::LazyLock;
 
+use moodix_outils::{sous_agent, web, workspace};
 use regex::Regex;
 use serde_json::Value;
 use url::Url;
@@ -46,21 +53,91 @@ fn textes(message: &Value) -> Vec<&str> {
     }
 }
 
+/// Un message que l'utilisateur a écrit : ni une note de Moodix, ni la tâche que le modèle donne à un sous-agent.
+fn de_l_utilisateur(message: &Value) -> bool {
+    message["role"] == "user"
+        && message["internal"] != true
+        && !textes(message).iter().any(|texte| texte.starts_with(sous_agent::DEBUT))
+}
+
+/// Tous les textes d'une valeur JSON, noms compris.
+fn textes_de(valeur: &Value) -> Vec<&str> {
+    match valeur {
+        Value::String(texte) => vec![texte],
+        Value::Array(valeurs) => valeurs.iter().flat_map(textes_de).collect(),
+        Value::Object(objet) => objet
+            .iter()
+            .flat_map(|(nom, valeur)| [vec![nom.as_str()], textes_de(valeur)].concat())
+            .collect(),
+        Value::Null | Value::Bool(_) | Value::Number(_) => Vec::new(),
+    }
+}
+
+/// `texte` contient-il l'adresse `cherchee` (déjà réduite) ?
+fn dite(texte: &str, cherchee: &str) -> bool {
+    ADRESSE.as_ref().is_some_and(|motif| {
+        motif
+            .find_iter(texte)
+            .map(|trouvee| avec_ses_parentheses(texte, trouvee.end(), trouvee.as_str()))
+            .any(|trouvee| reduite(trouvee).as_deref() == Some(cherchee))
+    })
+}
+
 /// `adresse` a-t-elle été écrite par l'utilisateur ou rendue par un outil dans `messages` ?
 pub fn vue(messages: &[Value], adresse: &str) -> bool {
-    let (Some(cherchee), Some(motif)) = (reduite(adresse), ADRESSE.as_ref()) else {
+    let Some(cherchee) = reduite(adresse) else {
         return false;
     };
-    messages
+    // Le modèle l'a écrite avant qu'un outil ne la rende : elle peut n'être que répétée.
+    let mut ecrite = false;
+    let mut du_web: HashSet<&str> = HashSet::new();
+    for message in messages {
+        let contient = || textes(message).iter().any(|texte| dite(texte, &cherchee));
+        if de_l_utilisateur(message) {
+            if contient() {
+                return true;
+            }
+        } else if message["role"] == "tool" {
+            // L'erreur d'un appel mal écrit redit ce que le modèle y a mis.
+            let rendu = textes(message).iter().all(|texte| !texte.starts_with("Error"));
+            let appel = message["tool_call_id"].as_str().unwrap_or_default();
+            if (!ecrite || (rendu && du_web.contains(appel))) && contient() {
+                return true;
+            }
+        } else if message["role"] != "system" {
+            ecrite |= contient();
+            for appel in message["tool_calls"].as_array().into_iter().flatten() {
+                let nom = appel["function"]["name"].as_str().unwrap_or_default();
+                if [web::lire::NOM, web::chercher::NOM]
+                    .iter()
+                    .any(|sien| sien.eq_ignore_ascii_case(nom))
+                {
+                    du_web.extend(appel["id"].as_str());
+                }
+                let ecrit = appel["function"]["arguments"].as_str().unwrap_or_default();
+                // Les arguments tels que l'outil les lit : `https:\/\/` y est `https://`.
+                ecrite |= dite(ecrit, &cherchee)
+                    || serde_json::from_str::<Value>(ecrit)
+                        .is_ok_and(|lus| textes_de(&lus).iter().any(|texte| dite(texte, &cherchee)));
+            }
+        }
+    }
+    false
+}
+
+/// L'utilisateur a-t-il nommé dans `messages` le serveur du réseau de `chemin` (`\\serveur\…`) ?
+pub fn serveur_nomme(messages: &[Value], chemin: &Path) -> bool {
+    let Some(serveur) = workspace::serveur(chemin) else {
+        return false;
+    };
+    let nomme = format!("//{serveur}/");
+    let ecrits = messages
         .iter()
-        .filter(|message| matches!(message["role"].as_str(), Some("user" | "tool")))
-        .flat_map(textes)
-        .flat_map(|texte| {
-            motif
-                .find_iter(texte)
-                .map(move |trouvee| avec_ses_parentheses(texte, trouvee.end(), trouvee.as_str()))
-        })
-        .any(|trouvee| reduite(trouvee).as_deref() == Some(cherchee.as_str()))
+        .filter(|message| de_l_utilisateur(message))
+        .flat_map(textes);
+    ecrits
+        .into_iter()
+        .any(|texte| texte.replace('\\', "/").to_lowercase().contains(&nomme))
 }
 
 /// L'adresse trouvée, avec les « ) » qui ferment une « ( » de l'adresse elle-même (`…/wiki/Rust_(langage)`) : le
