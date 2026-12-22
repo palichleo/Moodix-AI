@@ -13,6 +13,7 @@ mod personnage;
 mod reponses;
 mod sous_agents;
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -2423,15 +2424,16 @@ impl Boucle {
             .await?;
         let lignes = self.services.base.faire(|connexion| tours::ouverts(connexion)).await?;
         let nombre = lignes.len();
+        let coupes = lignes.iter().map(|ligne| ligne.conversation.clone()).collect();
         for ligne in lignes {
-            if let Err(probleme) = self.reprendre(ligne).await {
+            if let Err(probleme) = self.reprendre(ligne, &coupes).await {
                 tracing::warn!("Tour non repris : {probleme}");
             }
         }
         Ok(nombre)
     }
 
-    async fn reprendre(&self, ligne: tours::Ligne) -> Result<(), Probleme> {
+    async fn reprendre(&self, ligne: tours::Ligne, coupes: &HashSet<String>) -> Result<(), Probleme> {
         let donnees: Donnees = serde_json::from_value(ligne.json.clone()).map_err(Probleme::interne)?;
         let etat = EtatTour::depuis(&ligne.etat).unwrap_or(EtatTour::Interrompu);
         let dossier = self.services.historique_dossier.clone();
@@ -2447,12 +2449,15 @@ impl Boucle {
                 },
             )
             .await?;
-        let messages: Vec<Value> = lue
+        let mut messages: Vec<Value> = lue
             .as_ref()
             .and_then(|lue| lue.get("messages"))
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        if let Err(probleme) = sous_agents::rendre_les_coupes(&self.services, &ligne, coupes, &mut messages).await {
+            tracing::warn!("Sous-agents non relus après un arrêt : {probleme}");
+        }
         let dernier = messages
             .iter()
             .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)));

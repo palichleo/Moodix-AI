@@ -66,6 +66,18 @@ pub fn enfants(connexion: &Connection, parent: &str) -> Result<Vec<String>, Prob
     Ok(ids)
 }
 
+/// Le sous-agent que l'appel `appel` de `parent` a lancé ou repris en dernier.
+pub fn de_l_appel(connexion: &Connection, parent: &str, appel: &str) -> Result<Option<String>, Probleme> {
+    connexion
+        .query_row(
+            "SELECT id FROM conversations WHERE parent = ?1 AND appel = ?2 ORDER BY modifie_le DESC, id LIMIT 1",
+            params![parent, appel],
+            |ligne| ligne.get(0),
+        )
+        .optional()
+        .sql()
+}
+
 /// L'origine d'un message déposé au nom d'un sous-agent, si elle a sa forme :
 /// `{"genre": "sous-agent", "conversation": uuid, "nom": texte}`.
 pub fn garde(message: &Map<String, Value>) -> Option<Value> {

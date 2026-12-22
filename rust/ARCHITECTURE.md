@@ -341,7 +341,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   (`DemandeALaConduite`). Un sous-agent arrêté pendant sa question : elle s'efface, la suivante vient. Clé de cache :
   aucune n'est envoyée (Claude : `cache_control`
   sans clé ; les autres, rien), chaque sous-agent a son propre début de conversation. Après un redémarrage, rien
-  n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour. Un sous-agent écrit en
+  n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour ; l'appel d'un sous-agent
+  rend alors son rapport s'il avait fini, sinon « interrompu », à reprendre par `task_id` (`rendre_les_coupes`). Un
+  sous-agent écrit en
   route à la conversation principale par `send_message` (texte de Moodix) : dit aussitôt sur le fil du tour principal
   (`message-du-sous-agent` : `qui`, `conversation`, `texte`) et rendu avec son rapport (`<task_messages>`). Vous
   écrivez à un sous-agent qui travaille : son message attend dans sa boîte et part avant sa réponse suivante ; à un
@@ -350,8 +352,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   ensemble. Chaque sous-agent
   qui démarre est annoncé sur le fil du tour principal (`sous-agent` : `appel`, `conversation`, `nom`, `genre`) : la
   page dessine son bloc et suit son tour par sa conversation ; `GET /api/sous-agents?conversation=` rend
-  `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée. Arrêté avec la réponse principale, l'appel
-  d'un sous-agent reçoit son résultat « arrêté » (jamais rien : à la relecture, ce serait « interrompu »).
+  `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée. La réponse principale arrêtée, l'appel
+  de chaque sous-agent lancé reçoit son résultat : son rapport s'il avait fini, sinon « arrêté » (jamais rien).
   La page (21/12, maquettes « Moodix 2 » MdSousAgents, MdSousAgentMsg, MdSousAgentConv) : `public/sous-agents.mjs`
   (un bloc par appel `task` dans la réponse : logo, nom coupé avec sa bulle, état — travaille, son tour, accord jaune,
   fini blanc, arrêté blanc nom gris, échec et interrompu rouges —, suivi par le tour de sa conversation ; redessiné à la

@@ -3080,6 +3080,110 @@ async fn arreter_la_conversation_principale_arrete_son_sous_agent() {
     assert!(resultat.contains("The user stopped this subagent."), "{gardes:?}");
 }
 
+/// Le résultat gardé de chaque appel d'outil, dans l'ordre.
+async fn resultats_gardes(monde: &Monde) -> Vec<String> {
+    messages(monde)
+        .await
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].as_str().unwrap_or_default().to_string())
+        .collect()
+}
+
+/// Deux sous-agents en ligne : l'un travaille sans fin, l'autre a fini, après un message en route.
+async fn un_travaille_l_autre_a_fini() -> (Monde, String) {
+    let monde = monde(vec![
+        plusieurs_task(&["un", "deux"]),
+        vec![attendre(), texte("Jamais."), fin("stop")],
+        vec![
+            appels(&[("send_message", json!({"message": "J'ai vu b."}))]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Rapport entier."), fin("stop")],
+        vec![texte("Suite."), fin("stop")],
+    ]);
+    *monde.modele.chez.lock().unwrap() = Some(moodix_boucle::accords::Fournisseur::local());
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 3).await;
+    let debut = std::time::Instant::now();
+    loop {
+        let mut vivants = 0;
+        for enfant in sous_agents(&monde).await {
+            vivants += usize::from(monde.boucle.de_la_conversation(&enfant).await.is_some());
+        }
+        if vivants == 1 {
+            return (monde, tour);
+        }
+        assert!(debut.elapsed() < Duration::from_secs(10), "{vivants} travaillent");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+const RAPPORT_FINI: &str =
+    "<task_messages>\nJ'ai vu b.\n</task_messages>\n<task_result>\nRapport entier.\n</task_result>";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrompre_garde_ce_que_chaque_sous_agent_est_devenu() {
+    let (monde, tour) = un_travaille_l_autre_a_fini().await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    let gardes = resultats_gardes(&monde).await;
+    assert_eq!(gardes.len(), 2, "{gardes:?}");
+    assert!(gardes.iter().any(|r| r.contains(RAPPORT_FINI)), "{gardes:?}");
+    assert!(
+        gardes.iter().any(|r| r.contains("The user stopped this subagent.")),
+        "{gardes:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrompre_dit_arrete_chaque_sous_agent_qui_travaillait() {
+    let monde = monde(vec![
+        plusieurs_task(&["un", "deux"]),
+        vec![attendre(), texte("Jamais."), fin("stop")],
+        vec![attendre(), texte("Jamais."), fin("stop")],
+    ]);
+    *monde.modele.chez.lock().unwrap() = Some(moodix_boucle::accords::Fournisseur::local());
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 2).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    let gardes = resultats_gardes(&monde).await;
+    assert_eq!(gardes.len(), 2);
+    for garde in &gardes {
+        assert!(garde.contains("The user stopped this subagent."), "{gardes:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_un_redemarrage_chaque_sous_agent_dit_ce_qu_il_est_devenu() {
+    let (monde, _) = un_travaille_l_autre_a_fini().await;
+    // Un autre Moodix sur la même base, comme après un redémarrage.
+    let neuve = Boucle::new(monde.services.clone());
+    assert_eq!(neuve.au_lancement().await.unwrap(), 2);
+    let gardes = resultats_gardes(&monde).await;
+    assert_eq!(gardes.len(), 2, "{gardes:?}");
+    assert!(gardes.iter().any(|r| r.contains(RAPPORT_FINI)), "{gardes:?}");
+    let coupe = gardes
+        .iter()
+        .find(|r| r.contains("Interrupted before it finished. To continue its work"))
+        .unwrap_or_else(|| panic!("{gardes:?}"));
+    // Le numéro donné est bien celui d'un de ses sous-agents : il se reprend.
+    let enfants = sous_agents(&monde).await;
+    assert!(
+        enfants
+            .iter()
+            .any(|id| coupe.starts_with(&format!("<task id=\"{id}\""))),
+        "{coupe}"
+    );
+}
+
 /// Une réponse qui lance un sous-agent par nom.
 fn plusieurs_task(noms: &[&str]) -> Vec<Value> {
     let liste: Vec<(&str, Value)> = noms

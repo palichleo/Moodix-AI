@@ -21,6 +21,8 @@ import { MOODIX, messageDAgent } from './message-agent.mjs';
 export const OUTIL = 'task';
 /** Ce que le résultat dit d'un sous-agent arrêté par l'utilisateur (moodix-outils, `sous_agent::rendu`). */
 export const ARRETE_PAR_VOUS = 'The user stopped this subagent.';
+/** Ce que Moodix écrit d'un sous-agent coupé en route (Moodix fermé), sans qu'il ait été arrêté. */
+export const COUPE = 'Interrupted before it finished. To continue its work, call task again with this id as task_id.';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 
@@ -115,6 +117,7 @@ export function etatDuSousAgent({ tour = null, rapport = null, accord = false, v
   if (rapport) {
     if (rapport.fini) return dit('fini');
     if (rapport.arrete) return dit('arrete');
+    if (rapport.erreur === COUPE) return dit('interrompu');
     return dit('echec', erreurDite(rapport.erreur));
   }
   if (tour && FINIS.includes(tour.etat)) {

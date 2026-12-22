@@ -108,6 +108,8 @@ pub enum Fin {
     Echec(String),
     /// Arrêté par l'utilisateur.
     Arrete,
+    /// Coupé en route sans que personne l'arrête (Moodix fermé) : il se reprend.
+    Interrompu,
 }
 
 /// Le résultat que le modèle lit, au format d'OpenCode : `<task id="…" state="…"><task_result>…</task_result></task>`,
@@ -117,6 +119,11 @@ pub fn rendu(id: &str, fin: &Fin, messages: &[String]) -> String {
         Fin::Fini(texte) => ("completed", "task_result", texte.as_str()),
         Fin::Echec(erreur) => ("error", "task_error", erreur.as_str()),
         Fin::Arrete => ("error", "task_error", "The user stopped this subagent."),
+        Fin::Interrompu => (
+            "error",
+            "task_error",
+            "Interrupted before it finished. To continue its work, call task again with this id as task_id.",
+        ),
     };
     let ecrits = if messages.is_empty() {
         String::new()

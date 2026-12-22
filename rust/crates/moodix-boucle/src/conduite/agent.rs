@@ -12,16 +12,19 @@
 //! au modèle par l'outil, qui garde ses outils. Arrêté pendant l'attente, rien n'est lancé ; le serveur arrêté
 //! pendant l'attente, l'appel n'est jamais refait ; la page fermée, le tour attend sa réponse.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 
+use super::sous_agents::Lance;
 use super::{Arret, Conduite};
 use crate::accords::{self, Decision, Niveau, Question};
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_core::{Code, Probleme};
+use moodix_outils::sous_agent::Fin;
 use moodix_outils::{Accord, Contexte, Demande, Rendu, plan};
 use moodix_store::reglages::{self, Cle};
 
@@ -72,8 +75,36 @@ impl Accord for ParLaConduite {
 }
 
 impl Conduite {
-    /// Les appels d'agent, dans l'ordre ; `ecrits` : les arguments que le modèle a écrits pour chacun.
+    /// Les appels d'agent, dans l'ordre ; `ecrits` : les arguments que le modèle a écrits pour chacun. Coupés en route :
+    /// chaque sous-agent lancé dit ce qu'il est devenu, pas seulement celui qui était attendu.
     pub(super) async fn appels_d_agent(&mut self, appels: &[Value], ecrits: &[String]) -> Result<(), Arret> {
+        let mut lances = HashMap::new();
+        let fait = self.faire_les_appels(appels, ecrits, &mut lances).await;
+        if let Err(arret) = &fait {
+            let fin = match arret {
+                Arret::Arrete => Fin::Arrete,
+                Arret::Probleme { .. } => Fin::Interrompu,
+            };
+            for appel in appels {
+                let id = appel["id"].as_str().unwrap_or_default();
+                let mut resultats = self.messages.iter().rev().take_while(|m| m["role"] == "tool");
+                if resultats.any(|m| m["tool_call_id"] == id) {
+                    continue;
+                }
+                if let Some(rendu) = lances.get(id).and_then(|lance: &Lance| lance.a_l_arret(&fin)) {
+                    self.resultat_texte(id, rendu);
+                }
+            }
+        }
+        fait
+    }
+
+    async fn faire_les_appels(
+        &mut self,
+        appels: &[Value],
+        ecrits: &[String],
+        lances: &mut HashMap<String, Lance>,
+    ) -> Result<(), Arret> {
         let Some(boite) = self.agent.clone() else {
             return Err(Probleme::new(Code::AgentOutilIndisponible).into());
         };
@@ -85,8 +116,7 @@ impl Conduite {
         // Ceux qui restent quand la réponse s'arrête en route s'arrêtent avec elle.
         let fin_des_appels = moodix_core::Annulation::new();
         let _garde = super::sous_agents::ArretALaFin(fin_des_appels.clone());
-        let mut prelances = std::collections::HashMap::new();
-        let mut lances: std::collections::HashMap<String, super::sous_agents::Lance> = std::collections::HashMap::new();
+        let mut prelances = HashMap::new();
         if self.famille.is_none() {
             for (appel, ecrit) in appels.iter().zip(ecrits) {
                 let id = appel["id"].as_str().unwrap_or_default().to_string();
@@ -94,7 +124,7 @@ impl Conduite {
                     && let Ok(lus) = moodix_outils::arguments::lire(ecrit)
                     && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
                 {
-                    let lance = super::sous_agents::Lance::default();
+                    let lance = Lance::default();
                     lances.insert(id.clone(), lance.clone());
                     let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None, lance));
                     let tache = tokio::spawn(async move {
@@ -144,7 +174,7 @@ impl Conduite {
             // Un appel de la conversation principale peut lancer un sous-agent (une seule profondeur) : lancé plus haut
             // avec les autres de la réponse, il est attendu ici.
             let lanceur = self.famille.is_none().then(|| {
-                let lance = lances.remove(&id).unwrap_or_default();
+                let lance = lances.entry(id.clone()).or_default().clone();
                 self.lanceur(&id, &envoi, &fin_des_appels, prelances.remove(&id), lance)
             });
             // Un sous-agent écrit à la conversation principale (`send_message`).
@@ -174,14 +204,8 @@ impl Conduite {
             };
             let sortie = match fait {
                 Ok(sortie) => sortie,
-                // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête ; celui d'un sous-agent dit
-                // qu'il a été arrêté.
-                Err(_) => {
-                    if let Some(arrete) = lanceur.as_ref().and_then(super::sous_agents::LanceurDuTour::arrete) {
-                        self.resultat_texte(&id, arrete);
-                    }
-                    return Err(Arret::Arrete);
-                }
+                // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête.
+                Err(_) => return Err(Arret::Arrete),
             };
             if let Some(genre) = etape {
                 // Refusée : son étape s'est effacée devant l'attente de l'accord et n'a pas repris.

@@ -5,11 +5,12 @@
 //! droits ; il partage le compte des réponses du message (« Continuer ? ») et s'arrête avec la réponse principale.
 //! Une seule profondeur : un sous-agent ne lance pas de sous-agent.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use serde_json::{Map, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::Mutex as MutexAsync;
 use tokio::sync::mpsc;
 
@@ -17,10 +18,11 @@ use super::agent::DemandeALaConduite;
 use super::reponses::Reponses;
 use super::{Commence, Nouveau, Services, Suivis, Vivant, commencer_avec};
 use crate::tour::DemandeDuTour;
-use moodix_core::Annulation;
+use moodix_core::{Annulation, Probleme};
 use moodix_outils::Boite;
 use moodix_outils::outil::Echec;
 use moodix_outils::sous_agent::{self, DEBUT, Demande, Fin, Genre, Lanceur, Messager, rendu};
+use moodix_store::{conversations, tours};
 
 /// Le temps entre deux regards sur un sous-agent qui travaille.
 const REGARD: Duration = Duration::from_millis(100);
@@ -107,8 +109,72 @@ pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
         .avec_consignes(consignes)
 }
 
-/// Le sous-agent qu'un appel a lancé : sa conversation et les messages qu'il a écrits (pour dire « arrêté »).
-pub type Lance = Arc<std::sync::Mutex<Option<(String, Arc<std::sync::Mutex<Vec<String>>>)>>>;
+/// Le sous-agent qu'un appel a lancé, une fois parti.
+#[derive(Clone, Default)]
+pub struct Lance(Arc<std::sync::Mutex<Option<Parti>>>);
+
+#[derive(Clone)]
+struct Parti {
+    conversation: String,
+    rapports: Arc<std::sync::Mutex<Vec<String>>>,
+    messages: Arc<std::sync::Mutex<Vec<String>>>,
+    /// Son tour, une fois commencé.
+    vivant: Option<Arc<Vivant>>,
+}
+
+impl Parti {
+    fn rendu(&self, fin: &Fin) -> String {
+        let lus = |liste: &std::sync::Mutex<Vec<String>>| {
+            liste.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+        };
+        let mut ecrits = lus(&self.messages);
+        let mut rapports = lus(&self.rapports);
+        if let Fin::Fini(texte) = fin {
+            rapports.push(texte.clone());
+            return rendu(&self.conversation, &Fin::Fini(rapports.join("\n\n")), &ecrits);
+        }
+        // Arrêté ou en échec après un premier rapport : ce rapport reste lu.
+        ecrits.extend(rapports);
+        rendu(&self.conversation, fin, &ecrits)
+    }
+}
+
+/// Comment s'est arrêté un sous-agent dont la réponse est finie.
+fn issue(vivant: &Vivant) -> Fin {
+    let vue = vivant.vue();
+    match vue["etat"].as_str() {
+        Some("fini") => Fin::Fini(vue["texte"].as_str().unwrap_or_default().trim().to_string()),
+        Some("interrompu") => Fin::Arrete,
+        _ => Fin::Echec(erreur_dite(&vue["fin"])),
+    }
+}
+
+/// L'erreur d'un tour en échec, telle que l'utilisateur la lit.
+fn erreur_dite(fin: &Value) -> String {
+    fin["erreur"]
+        .as_str()
+        .filter(|erreur| !erreur.is_empty())
+        .unwrap_or("The subagent failed.")
+        .to_string()
+}
+
+impl Lance {
+    fn poser(&self, parti: Option<Parti>) {
+        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = parti;
+    }
+
+    /// Le résultat de l'appel quand la réponse principale s'arrête avant de le lire : le rapport d'un sous-agent déjà
+    /// fini, sinon `fin`. Rien : aucun sous-agent n'est parti.
+    pub fn a_l_arret(&self, fin: &Fin) -> Option<String> {
+        let parti = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()?;
+        let deja = parti.vivant.as_ref().filter(|vivant| vivant.etat().fini());
+        Some(parti.rendu(&deja.map_or_else(|| fin.clone(), |vivant| issue(vivant))))
+    }
+}
 
 /// Le lanceur d'un appel `task` de la conversation principale.
 pub struct LanceurDuTour {
@@ -133,25 +199,6 @@ pub struct LanceurDuTour {
     pub prelance: std::sync::Mutex<Option<tokio::task::JoinHandle<Result<String, Echec>>>>,
     /// Le sous-agent lancé pour cet appel, une fois parti (partagé avec son lancement d'avance).
     pub lance: Lance,
-}
-
-impl LanceurDuTour {
-    /// Le résultat d'un appel dont le sous-agent a été arrêté avec la réponse principale : « arrêté » (un bloc blanc à
-    /// l'écran, jamais un appel sans résultat, qui se lirait comme interrompu par un redémarrage).
-    pub fn arrete(&self) -> Option<String> {
-        let lance = self
-            .lance
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        lance.map(|(conversation, messages)| {
-            let ecrits = messages
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            rendu(&conversation, &Fin::Arrete, &ecrits)
-        })
-    }
 }
 
 impl LanceurDuTour {
@@ -214,10 +261,13 @@ impl Lanceur for LanceurDuTour {
                 messages: Arc::default(),
                 tour_parent: self.tour.clone(),
             };
-            let messages = famille.messages.clone();
-            let rapports = famille.rapports.clone();
-            *self.lance.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
-                Some((conversation.clone(), messages.clone()));
+            let mut parti = Parti {
+                conversation: conversation.clone(),
+                rapports: famille.rapports.clone(),
+                messages: famille.messages.clone(),
+                vivant: None,
+            };
+            self.lance.poser(Some(parti.clone()));
             let commence = commencer_avec(
                 self.services.clone(),
                 nouveau,
@@ -241,9 +291,12 @@ impl Lanceur for LanceurDuTour {
                             genre: demande.genre.nom().to_string(),
                         },
                     );
+                    parti.vivant = Some(vivant.clone());
+                    self.lance.poser(Some(parti.clone()));
                     vivant
                 }
                 Ok(Commence::EnAttente(_)) | Err(_) => {
+                    self.lance.poser(None);
                     return Err(Echec::new(format!(
                         "This subagent is still working: wait for its result before resuming it (task_id: {conversation})."
                     )));
@@ -260,29 +313,96 @@ impl Lanceur for LanceurDuTour {
                 vivant.annulation.annuler();
                 finie(&vivant).await;
             }
-            let vue = vivant.vue();
-            let mut rapports = std::mem::take(&mut *rapports.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
-            let fin = match vue["etat"].as_str() {
-                Some("fini") => {
-                    rapports.push(vue["texte"].as_str().unwrap_or_default().trim().to_string());
-                    Fin::Fini(std::mem::take(&mut rapports).join("\n\n"))
-                }
-                Some("interrompu") => Fin::Arrete,
-                _ => Fin::Echec(
-                    vue["fin"]["erreur"]
-                        .as_str()
-                        .filter(|e| !e.is_empty())
-                        .unwrap_or("The subagent failed.")
-                        .to_string(),
-                ),
-            };
-            let mut ecrits = messages
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .clone();
-            // Arrêté ou en échec après un premier rapport : ce rapport reste lu.
-            ecrits.extend(rapports);
-            Ok(rendu(&conversation, &fin, &ecrits))
+            Ok(parti.rendu(&issue(&vivant)))
         })
     }
+}
+
+/// Au lancement, dans la conversation d'un tour coupé (`ligne`), chaque appel `task` « resté sans suite » dit ce que son
+/// sous-agent est devenu : son rapport s'il avait fini, sinon qu'il se reprend. `coupes` : les conversations dont le
+/// tour était ouvert à l'arrêt.
+pub(super) async fn rendre_les_coupes(
+    services: &Services,
+    ligne: &tours::Ligne,
+    coupes: &HashSet<String>,
+    messages: &mut [Value],
+) -> Result<(), Probleme> {
+    let debut = messages
+        .iter()
+        .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
+        .unwrap_or_default();
+    for message in &mut messages[debut..] {
+        let sans_suite = message["role"] == "tool"
+            && message["content"]
+                .as_str()
+                .is_some_and(|contenu| contenu.contains("\"unanswered\":true"));
+        let Some(appel) = message["tool_call_id"].as_str().filter(|_| sans_suite) else {
+            continue;
+        };
+        let (parent, appel) = (ligne.conversation.clone(), appel.to_string());
+        let dossier = services.historique_dossier.clone();
+        let lu = services
+            .base
+            .faire(move |connexion| {
+                let Some(id) = moodix_store::sous_agents::de_l_appel(connexion, &parent, &appel)? else {
+                    return Ok(None);
+                };
+                let tour = tours::dernier_de(connexion, &id)?;
+                let conversation = conversations::lire(connexion, &dossier, &id)?;
+                Ok(tour.map(|tour| (id, tour, conversation)))
+            })
+            .await?;
+        // Un appel du même nom dans une réponse d'avant n'est pas celui-ci.
+        let Some((id, tour, conversation)) = lu.filter(|(_, tour, _)| tour.cree_le >= ligne.cree_le) else {
+            continue;
+        };
+        let (rapports, ecrits) = dits(conversation["messages"].as_array().map_or(&[], Vec::as_slice));
+        let parti = Parti {
+            conversation: id.clone(),
+            rapports: Arc::new(std::sync::Mutex::new(rapports)),
+            messages: Arc::new(std::sync::Mutex::new(ecrits)),
+            vivant: None,
+        };
+        let fin = match tour.etat.as_str() {
+            _ if coupes.contains(&id) => Fin::Interrompu,
+            "fini" => {
+                let dernier = parti
+                    .rapports
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .pop();
+                Fin::Fini(dernier.unwrap_or_default())
+            }
+            "echec" => Fin::Echec(erreur_dite(&tour.json["fin"])),
+            _ => Fin::Arrete,
+        };
+        message["content"] = json!(parti.rendu(&fin));
+    }
+    Ok(())
+}
+
+/// Ce qu'un sous-agent a dit depuis sa dernière tâche : ses rapports (ses réponses sans appel), et ce qu'il a écrit en
+/// route à la conversation principale.
+fn dits(messages: &[Value]) -> (Vec<String>, Vec<String>) {
+    let debut = messages
+        .iter()
+        .rposition(|m| m["role"] == "user" && m["content"].as_str().is_some_and(|c| c.starts_with(DEBUT)))
+        .unwrap_or_default();
+    let (mut rapports, mut ecrits) = (Vec::new(), Vec::new());
+    for message in messages[debut..].iter().filter(|m| m["role"] == "assistant") {
+        let appels = message["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
+        if appels.is_empty() {
+            rapports.push(message["content"].as_str().unwrap_or_default().trim().to_string());
+        }
+        for appel in appels {
+            if appel["function"]["name"] == sous_agent::MESSAGE
+                && let Ok(lus) =
+                    moodix_outils::arguments::lire(appel["function"]["arguments"].as_str().unwrap_or_default())
+                && let Some(texte) = lus.get("message").and_then(Value::as_str)
+            {
+                ecrits.push(texte.trim().to_string());
+            }
+        }
+    }
+    (rapports, ecrits)
 }

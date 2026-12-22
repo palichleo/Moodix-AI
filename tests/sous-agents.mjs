@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import {
   ARRETE_PAR_VOUS,
+  COUPE,
   argumentsDuSousAgent,
   blocDeSousAgent,
   estUnSousAgent,
@@ -173,6 +174,10 @@ test('chaque état du sous-agent : ce que son bloc montre, et sa bulle', () => {
   assert.deepEqual(etatDuSousAgent({ rapport: lireLeRapport(rapport('c1', 'error', ARRETE_PAR_VOUS)) }), {
     etat: 'arrete',
     bulle: 'Arrêté',
+  });
+  assert.deepEqual(etatDuSousAgent({ rapport: lireLeRapport(rapport('c1', 'error', COUPE)) }), {
+    etat: 'interrompu',
+    bulle: 'Interrompu',
   });
   assert.deepEqual(etatDuSousAgent({ rapport: lireLeRapport(rapport('c1', 'error', 'Outil inconnu.')) }), {
     etat: 'echec',
