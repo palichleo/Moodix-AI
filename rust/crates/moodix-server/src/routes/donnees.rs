@@ -869,6 +869,7 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
         .base
         .faire(move |connexion| corbeille::supprimer_projet(connexion, &session, &cible, &onglet))
         .await?;
+    super::file::dire(&etat).await;
     let vues: Vec<Value> = deplacees
         .into_iter()
         .map(|resume| vue_historique(&etat, resume))
@@ -897,15 +898,19 @@ async fn projet_deplacer(State(etat): State<Etat>, requete: Request) -> Resultat
 
 async fn preferences_changer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let (_, corps) = lire_corps(requete).await?;
-    let actuelles = preferences_actuelles(&etat).await?;
-    let suivantes = preferences::changer(&actuelles, &corps)?;
+    // (Ce qui est refusé pour lui-même se dit d'abord.)
+    preferences::changer(&preferences_actuelles(&etat).await?, &corps)?;
     if corps.contains_key("saveHistory") && creation_en_cours(&etat) {
         return Err(refus(Code::AttendreFinGeneration));
     }
-    reglages::ecrire(&etat.base, Cle::Preferences, &suivantes).await?;
+    let des_cartes = corps.contains_key("gpus");
+    let suivantes = reglages::changer(&etat.base, Cle::Preferences, move |avant| {
+        preferences::changer(&preferences::relire(avant), &corps)
+    })
+    .await?;
     // Les cartes graphiques : chaque moteur prend le choix à son démarrage suivant ; celui des créations, sans rien
     // à faire, aussitôt (le bloc n'est jamais tenu).
-    if corps.contains_key("gpus") {
+    if des_cartes {
         let cartes = etat.moteurs.cartes.clone();
         tokio::spawn(async move { cartes.appliquer().await });
     }

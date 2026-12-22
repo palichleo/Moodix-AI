@@ -137,9 +137,54 @@ pub async fn ecrire(base: &Base, cle: Cle, valeur: &Value) -> Result<(), Problem
     Ok(())
 }
 
+/// Change le réglage `cle` d'un seul geste : `changer` reçoit ce qui est gardé et rend ce qui l'est ensuite. Lu puis écrit
+/// en deux fois, deux changements arrivés ensemble en perdaient un.
+pub async fn changer(
+    base: &Base,
+    cle: Cle,
+    changer: impl FnOnce(Option<&Value>) -> Result<Value, Probleme> + Send + 'static,
+) -> Result<Value, Probleme> {
+    base.faire(move |connexion| {
+        let suivant = changer(lire_dans(connexion, cle)?.as_ref())?;
+        ecrire_dans(connexion, cle, Some(&suivant))?;
+        Ok(suivant)
+    })
+    .await
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[tokio::test]
+    async fn des_changements_arrives_ensemble_sont_tous_gardes() {
+        let dossier = tempfile::tempdir().unwrap();
+        let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+        let mut faits = tokio::task::JoinSet::new();
+        for n in 0..20 {
+            let base = base.clone();
+            faits.spawn(async move {
+                changer(&base, Cle::Preferences, move |avant| {
+                    let mut suivant = avant.cloned().unwrap_or_else(|| serde_json::json!({}));
+                    suivant[format!("reglage-{n}")] = serde_json::json!(n);
+                    Ok(suivant)
+                })
+                .await
+            });
+        }
+        while let Some(fait) = faits.join_next().await {
+            fait.unwrap().unwrap();
+        }
+        let garde = lire(&base, Cle::Preferences).await.unwrap().unwrap();
+        assert_eq!(garde.as_object().unwrap().len(), 20);
+        // Refusé : rien n'est écrit.
+        let refus = changer(&base, Cle::Preferences, |_| {
+            Err(Probleme::new(moodix_core::Code::ActionInvalide))
+        })
+        .await;
+        assert!(refus.is_err());
+        assert_eq!(lire(&base, Cle::Preferences).await.unwrap().unwrap(), garde);
+    }
 
     #[tokio::test]
     async fn un_reglage_se_relit_tel_qu_il_a_ete_ecrit() {

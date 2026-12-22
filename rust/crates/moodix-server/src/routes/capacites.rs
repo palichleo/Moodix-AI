@@ -153,8 +153,10 @@ async fn poser_le_defaut(State(etat): State<Etat>, requete: Request) -> Resultat
             id = None;
         }
     }
-    let suivant = choix::poser_le_defaut(choix_gardes(&etat).await?.as_ref(), &usage, id.as_ref())?;
-    reglages::ecrire(&etat.base, Cle::ChoixModeles, &suivant).await?;
+    reglages::changer(&etat.base, Cle::ChoixModeles, move |avant| {
+        choix::poser_le_defaut(avant, &usage, id.as_ref())
+    })
+    .await?;
     Ok(json(StatusCode::OK, &la_table_lue(&etat).await?))
 }
 
@@ -163,8 +165,11 @@ async fn poser_les_mots(State(etat): State<Etat>, requete: Request) -> Resultat 
     let entree = corps_objet(requete).await?;
     let modele = entree.get("model").cloned().unwrap_or(Value::Null);
     let texte = entree.get("text");
-    let suivant = choix::poser_les_mots(choix_gardes(&etat).await?.as_ref(), &modele, texte)?;
-    reglages::ecrire(&etat.base, Cle::ChoixModeles, &suivant).await?;
+    let (le_sien, dits) = (modele.clone(), texte.cloned());
+    reglages::changer(&etat.base, Cle::ChoixModeles, move |avant| {
+        choix::poser_les_mots(avant, &le_sien, dits.as_ref())
+    })
+    .await?;
     let (lu, _) = etat_du_directeur(&etat, Lecture::Attendre).await?;
     let trouve = lu.entrees.iter().find(|e| e.get("id") == Some(&modele));
     let dit = |cle: &str| {
@@ -189,12 +194,17 @@ async fn poser_un_modele_cloud(State(etat): State<Etat>, requete: Request) -> Re
     let entree = corps_objet(requete).await?;
     let modele = entree.get("model").cloned().unwrap_or(Value::Null);
     if let Some(ajoute) = entree.get("added").and_then(Value::as_bool) {
-        let suivant = choix::poser_l_ajout(choix_gardes(&etat).await?.as_ref(), &modele, ajoute)?;
-        reglages::ecrire(&etat.base, Cle::ChoixModeles, &suivant).await?;
+        let le_sien = modele.clone();
+        reglages::changer(&etat.base, Cle::ChoixModeles, move |avant| {
+            choix::poser_l_ajout(avant, &le_sien, ajoute)
+        })
+        .await?;
     }
-    if let Some(offert) = entree.get("offered").filter(|o| o.is_boolean()) {
-        let suivant = choix::poser_l_offre(choix_gardes(&etat).await?.as_ref(), &modele, offert)?;
-        reglages::ecrire(&etat.base, Cle::ChoixModeles, &suivant).await?;
+    if let Some(offert) = entree.get("offered").filter(|o| o.is_boolean()).cloned() {
+        reglages::changer(&etat.base, Cle::ChoixModeles, move |avant| {
+            choix::poser_l_offre(avant, &modele, &offert)
+        })
+        .await?;
     }
     if entree.get("added") == Some(&Value::Bool(true)) {
         let _ = etat_du_directeur(&etat, Lecture::Attendre).await;

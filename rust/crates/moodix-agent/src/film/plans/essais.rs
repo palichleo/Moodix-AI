@@ -143,6 +143,55 @@ fn un_plan_change_pendant_sa_creation_garde_sa_prise_et_reste_a_refaire() {
     assert_eq!(a_faire(&apres).len(), 1);
 }
 
+/// Son image de début, son modèle, un sujet, un réglage du panneau : autant que son texte. Ce que la page y range d'elle-même
+/// (les images de la Distribution, le guide de sa caméra, son cadre) ne le refait pas.
+#[test]
+fn une_image_ou_un_modele_changes_pendant_sa_creation_le_laissent_a_refaire() {
+    let film = bobine(json!([a_creer_ici("p1", 0.0, 5.0, "Un phare")]));
+    let depart = demande(&film, "p1", rien()).expect("p1").depart;
+    let apres = |changement: Value| {
+        let mut change = film.clone();
+        for (cle, valeur) in changement.as_object().expect("changement") {
+            let plan = &mut change["plans"][0];
+            match cle.strip_prefix("todo.") {
+                Some(cle) => plan["todo"][cle] = valeur.clone(),
+                None => plan[cle] = valeur.clone(),
+            }
+        }
+        poser_la_prise(&change, "p1", &video("v1", 5.0), &depart, "neuf").expect("posée")["plans"][0].clone()
+    };
+    let phare = json!({ "conversationId": "c", "runId": "i1", "output": 0 });
+    for change in [
+        json!({ "photos": { "start": phare } }),
+        json!({ "todo.model": "wan22" }),
+        json!({ "todo.subjects": [phare] }),
+        json!({ "todo.studio": { "draft": {}, "extra": { "args": { "seed": 7 } } } }),
+    ] {
+        let plan = apres(change.clone());
+        assert_eq!(plan["replaces"]["source"]["runId"], "v1", "{change}");
+        assert!(plan["todo"].is_object(), "{change}");
+    }
+    for change in [
+        json!({ "todo.subjects": [phare], "todo.cast": { "given": [phare] } }),
+        json!({ "todo.studio": { "draft": { "advanced": true }, "extra": { "args": {}, "guide": { "ball": {} } } } }),
+        json!({ "frame": "fill" }),
+    ] {
+        let plan = apres(change.clone());
+        assert_eq!(
+            (&plan["source"]["runId"], plan.get("todo")),
+            (&json!("v1"), None),
+            "{change}"
+        );
+    }
+    // Une file écrite par un Moodix d'avant ne dit que son texte et sa durée.
+    let ancien: Depart =
+        serde_json::from_value(json!({ "prompt": "Un phare", "secondes": 5.0, "de": 0.0, "parties": 1 })).expect("lue");
+    let mut change = film.clone();
+    change["plans"][0]["photos"] = json!({ "start": phare });
+    let posee = poser_la_prise(&change, "p1", &video("v1", 5.0), &ancien, "neuf").expect("posée");
+    assert_eq!(posee["plans"][0]["source"]["runId"], "v1");
+}
+
 #[test]
 fn un_plan_trop_long_se_fait_en_plusieurs_prises() {
     let modeles = [ltx()];

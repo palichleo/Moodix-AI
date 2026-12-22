@@ -918,7 +918,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     };
     let generation = match demande.get("generation") {
         Some(envoyee) => {
-            let envoyee = super::catalogue::avec_le_niveau_garde(&etat, envoyee).await?;
+            let envoyee = super::catalogue::avec_ce_qui_est_garde(&etat, envoyee).await?;
             Some(moodix_create::reglages::verifier(&envoyee)?)
         }
         None => None,

@@ -1,7 +1,7 @@
 /** La page rechargée revient où elle était (public/fenetre/retour.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CLE, retourALOnglet } from '../public/fenetre/retour.mjs';
+import { CLE, CLE_STUDIO, retourALOnglet } from '../public/fenetre/retour.mjs';
 
 const ICI = 'a1111111-1111-4111-8111-111111111111',
   NEUVE = 'c3333333-3333-4333-8333-333333333333';
@@ -44,6 +44,26 @@ test('un rechargement revient où était l’onglet : sa conversation et son lie
     ['montrer', 'studio'],
   ]);
   assert.equal(memoire.gardes.has(CLE), false, 'lu une fois');
+});
+
+test('ce qui s’écrivait au Studio revient avant sa conversation ; trop gros pour la mémoire de l’onglet, le reste revient', async () => {
+  const memoire = onglet(),
+    faits = [],
+    avecStudio = garde => {
+      const options = { etat: () => ({ conversationId: garde ? ICI : null, projectId: 'inbox', view: 'studio' }), connue: () => true, projetConnu: () => true };
+      return retourALOnglet({ ...options, memoire, ouvrir: async id => faits.push(['ouvrir', id]), choisirLeProjet: () => {}, montrer: lieu => faits.push(['montrer', lieu]), studio: () => ({ garder: () => garde, reprendre: rendu => faits.push(['studio', rendu]) }) });
+    };
+  avecStudio({ laisses: [[ICI, { drafts: { image: { prompt: 'Un phare' } } }]] }).garder();
+  await avecStudio(null).reprendre();
+  assert.deepEqual(faits.splice(0), [['studio', { laisses: [[ICI, { drafts: { image: { prompt: 'Un phare' } } }]] }], ['ouvrir', ICI], ['montrer', 'studio']]);
+  const poser = memoire.setItem;
+  memoire.setItem = (cle, valeur) => {
+    if (cle === CLE_STUDIO) throw new Error('QuotaExceededError');
+    poser(cle, valeur);
+  };
+  avecStudio({ laisses: [] }).garder();
+  await avecStudio(null).reprendre();
+  assert.deepEqual(faits, [['ouvrir', ICI], ['montrer', 'studio']]);
 });
 
 test('(0.6.183) rechargée dans la Bobine, elle revient dans la Bobine ; dans le Chat, sur sa conversation seule', async () => {

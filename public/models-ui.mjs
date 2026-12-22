@@ -202,7 +202,6 @@ export function setupModelsUI(kit) {
     try {
       const answer = await (await kit.api(route, body)).json();
       if (answer?.usages) capabilities = answer;
-      kit.changed();
       return answer;
     } catch (failure) {
       kit.status(failure.message, true);
@@ -542,13 +541,15 @@ export function setupModelsUI(kit) {
     return row;
   }
 
+  /** Whether a model is offered to Moodix AI: one of this computer, as its settings say it. */
+  const offeredNow = (entry, record) => (record ? kit.offered(record) : entry.offered !== false);
   /** « Proposé à Moodix AI », its switch (the one of the line of before, kept for each workflow of the model). */
   function offerSwitch(entry, record, held) {
     const label = node('label', 'mx-switch'),
       box = node('input');
     box.type = 'checkbox';
     box.id = 'model-offered';
-    box.checked = held ? false : entry.offered !== false;
+    box.checked = !held && offeredNow(entry, record);
     box.setAttribute('role', 'switch');
     box.setAttribute('aria-label', `Proposer ${nameOf(entry, kit.get().lines)} à Moodix AI`);
     box.dataset.nativeControl = 'true';
@@ -563,7 +564,7 @@ export function setupModelsUI(kit) {
       const done =
         entry.where === 'cloud'
           ? Boolean(await send('cloud/models', { model: entry.id, offered: enabled }))
-          : await kit.setOffered(record, enabled);
+          : await kit.setOffered(enabled);
       if (done && entry.where === 'cloud') {
         renderTable();
         renderModel();
@@ -605,8 +606,11 @@ export function setupModelsUI(kit) {
     async function save(text) {
       clearTimeout(timer);
       if (text !== null && text.trim() === kept.trim()) return;
+      // (Un autre réglage gardé pendant ce temps redessine la page : avec ce qui vient d'y être écrit.)
+      const before = entry.description;
+      if (text !== null) entry.description = kept = text;
       const answer = await kit.words(entry.id, text);
-      if (!answer) return;
+      if (!answer) return void (entry.description = kept = before ?? '');
       kept = answer.words ?? '';
       entry.description = kept;
       entry.words = answer.changed ? kept : null;
@@ -680,7 +684,7 @@ export function setupModelsUI(kit) {
     head.append(words, record || entry.where === 'cloud' ? offerSwitch(entry, record, held) : node('span'));
     body.append(whenBlock(entry));
     block.append(head, body);
-    block.dataset.off = String(Boolean(held) || entry.offered === false);
+    block.dataset.off = String(Boolean(held) || !offeredNow(entry, record));
     const section = node('section', 'mx-group mx-offer');
     section.append(node('h3', 'mx-group-title', 'Moodix AI'), block);
     return section;
@@ -1054,11 +1058,13 @@ export function setupModelsUI(kit) {
       const offer = downloads?.offers?.[entry.id] ?? null;
       const rows = purposeRows(entry, 'mx-line mx-purpose-line'),
         purposes = rows.length ? group('Il sert à', ...rows) : null,
-        lacking = ['download', 'downloading'].includes(state.state) && record;
+        lacking = ['download', 'downloading'].includes(state.state) && record,
+        // (Avant le bloc de Moodix AI, dont l'interrupteur est l'un d'eux.)
+        settings = record && settingsGroup(entry, record);
       if (purposes) purposes.children[1].className += ' mx-purpose-grid';
       if (lacking) shown.push(downloadBlock(entry, record, state, offer), purposes);
       else shown.push(purposes, aiBlock(entry, record, state));
-      if (record) shown.push(settingsGroup(entry, record));
+      if (settings) shown.push(settings);
       if (record) shown.push(filesGroup(entry, record, state, parts));
       if (entry.where === 'cloud') shown.push(accountGroup(entry), knowGroup(entry));
     }

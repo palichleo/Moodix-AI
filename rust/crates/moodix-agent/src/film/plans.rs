@@ -57,6 +57,9 @@ pub struct Depart {
     pub de: f64,
     /// Le nombre de prises qu'il faut pour le faire.
     pub parties: usize,
+    /// Le reste de ce qu'il demande (`demandee`) ; rien dans une file écrite par un Moodix d'avant.
+    #[serde(default)]
+    pub demandee: Value,
 }
 
 fn nombre(objet: &Value, cle: &str) -> f64 {
@@ -350,14 +353,37 @@ pub fn demande(bobine: &Value, id: &str, projet: Projet<'_>) -> Result<Demande, 
             secondes: longueur(plan),
             de,
             parties: compte,
+            demandee: demandee(plan),
         },
+    })
+}
+
+/// Ce qu'un plan demande en plus de son texte et de sa longueur : son modèle, ses images, ses sujets, ses réglages. Sans ce
+/// que la page y range d'elle-même : les images de la Distribution, le guide de sa caméra (public/studio/reunir.mjs).
+fn demandee(plan: &Value) -> Value {
+    let todo = &plan["todo"];
+    let donnees = todo.pointer("/cast/given").and_then(Value::as_array);
+    let sujets: Vec<&Value> = todo["subjects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|sujet| !donnees.is_some_and(|donnees| donnees.contains(sujet)))
+        .collect();
+    let extra = |cle: &str| {
+        let regle = todo.pointer(&format!("/studio/extra/{cle}"));
+        regle.filter(|r| **r != json!({}) && **r != json!([])).cloned()
+    };
+    json!({
+        "model": todo.get("model"), "suite": todo.get("suite"), "sujets": sujets, "photos": plan.get("photos"),
+        "poses": todo.pointer("/cast/hand"), "retires": todo.pointer("/cast/off"),
+        "args": extra("args"), "edits": extra("edits"), "styles": extra("styles"),
     })
 }
 
 /// La prise `fiche`, faite pour le plan `id`, mise à sa place dans la bobine telle qu'elle est maintenant
 /// (`withTodoMade`) ; rien quand le plan n'y est plus à créer. Faite en plusieurs, ce qui reste attend sous le même
-/// plan, sa première partie devient `neuf`. Son texte ou sa longueur changés pendant qu'elle se créait : elle est là,
-/// et le plan dit qu'il est à refaire (`replaces`).
+/// plan, sa première partie devient `neuf`. Ce qu'il demande changé pendant qu'elle se créait : elle est là, et le plan
+/// dit qu'il est à refaire (`replaces`).
 pub fn poser_la_prise(bobine: &Value, id: &str, fiche: &Value, depart: &Depart, neuf: &str) -> Option<Value> {
     let avant = plans(bobine);
     let rang = avant.iter().position(|plan| texte(plan, "id") == id)?;
@@ -369,7 +395,9 @@ pub fn poser_la_prise(bobine: &Value, id: &str, fiche: &Value, depart: &Depart, 
     let de = au_millieme(depart.de.clamp(0.0, entiere.map_or(depart.de, |e| (e - 0.1).max(0.0))));
     let jusqu_a = au_millieme(entiere.unwrap_or(de + longueur(&plan)).max(de + 0.1));
     let source = source_de(fiche);
-    let change = prompt_de(&plan) != depart.prompt || (longueur(&plan) - depart.secondes).abs() > 0.05;
+    let change = prompt_de(&plan) != depart.prompt
+        || (longueur(&plan) - depart.secondes).abs() > 0.05
+        || (!depart.demandee.is_null() && demandee(&plan) != depart.demandee);
     let mut apres = avant.clone();
     let suivants = colles_apres(&avant, rang);
     let mut renomme = false;

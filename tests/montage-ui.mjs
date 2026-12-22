@@ -212,7 +212,9 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
     if (route === 'montages/save') {
       if (changed && kept.has(body.montage.id) && body.revision !== kept.get(body.montage.id).updatedAt)
         throw Object.assign(new Error('Cette bobine a changé depuis.'), { code: 'bobine-changee-depuis' });
-      const saved = { ...body.montage, createdAt: '2026-11-20T03:00:00.000Z', updatedAt: '2026-11-20T03:00:01.000Z' };
+      // (Sa révision avance à chaque écriture, comme celle du serveur, quand l'essai la regarde.)
+      const last = changed && kept.get(body.montage.id)?.updatedAt,
+        saved = { ...body.montage, createdAt: '2026-11-20T03:00:00.000Z', updatedAt: last ? new Date(Date.parse(last) + 1000).toISOString() : '2026-11-20T03:00:01.000Z' };
       kept.set(saved.id, saved);
       return { json: async () => saved };
     }
@@ -233,7 +235,7 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
     }
     const found = kept.get(route.split('/').pop());
     if (found) return { json: async () => found };
-    throw new Error('Cette bobine n’existe plus.');
+    throw Object.assign(new Error('Cette bobine n’existe plus.'), { code: 'bobine-n-existe-plus' });
   };
   const notices = [],
     heard = new Map(),
@@ -3578,6 +3580,115 @@ test('une prise posée par le serveur pendant qu’on change la bobine : les deu
   assert.deepEqual([f.todos().length, f.ui.state().montage.updatedAt], [0, again.updatedAt]);
 });
 
+/** La bobine ouverte, changée au serveur par `changer` (le Chat, une prise qu'il a faite, une autre fenêtre). */
+const changeLa = (f, changer) => {
+  const { id: bobine } = f.ui.state().montage,
+    la = structuredClone(f.kept.get(bobine));
+  changer(la);
+  la.updatedAt = new Date(Date.parse(la.updatedAt) + 60_000).toISOString();
+  f.kept.set(bobine, la);
+  return { projet: 'inbox', id: bobine, revision: la.updatedAt, name: la.name };
+};
+const poserLa = la => {
+  const { todo, photos: gone, ...plan } = la.plans[0];
+  la.plans[0] = { ...plan, source: { conversationId: C, runId: id(5), output: 0 } };
+};
+
+test('la bobine changée dans le Chat ou une autre fenêtre : le Studio le montre, et son changement suivant ne l’efface pas', async () => {
+  const f = await setup({ extra: photos(), changed: true }).open();
+  lay(f);
+  await f.later();
+  const { id: bobine } = f.ui.state().montage,
+    secondes = plans => plans.map(plan => plan.to - plan.from);
+  await f.ui.changedThere(
+    changeLa(f, la => {
+      la.plans[1].to = 7.5;
+      la.plans.push({ id: id(900), at: 12.5, kind: 'video', from: 0, to: 5, frame: 'fit', volume: 1, todo: { prompt: 'Ajouté là.' } });
+    }),
+  );
+  assert.deepEqual([secondes(f.ui.state().montage.plans), f.lengths()], [[5, 7.5, 5], ['05.00 s', '07.50 s', '05.00 s']]);
+  f.write(0, 'Il lève les yeux.');
+  await f.later();
+  assert.deepEqual([secondes(f.kept.get(bobine).plans), f.kept.get(bobine).plans[0].todo.prompt], [[5, 7.5, 5], 'Il lève les yeux.']);
+  // Des événements perdus : relue.
+  changeLa(f, la => void (la.plans[2].todo.prompt = 'Changé pendant la coupure.'));
+  await f.ui.relire();
+  assert.equal(f.todos()[2].todo.prompt, 'Changé pendant la coupure.');
+});
+
+test('un mot écrit pendant que la page relit la bobine est gardé', async () => {
+  const f = await setup({ extra: photos(), changed: true }).open();
+  lay(f);
+  await f.later();
+  const { id: bobine } = f.ui.state().montage,
+    relue = f.ui.changedThere(changeLa(f, la => void (la.plans[1].to = 3)));
+  f.write(0, 'Écrit pendant la lecture.');
+  await relue;
+  await f.later();
+  const [un, deux] = f.kept.get(bobine).plans;
+  assert.deepEqual([un.todo.prompt, deux.to], ['Écrit pendant la lecture.', 3]);
+});
+
+test('« Annuler » une prise faite : elle reste à créer ; celle que le serveur a faite reste à sa place', async () => {
+  const f = await setup({ extra: photos(), changed: true, create: async () => made(50, 121) }).open(),
+    faites = plans => plans.map(plan => Boolean(plan.source));
+  lay(f);
+  f.write(0, 'Il lève les yeux.');
+  await f.later();
+  f.runs.push(made(50, 121));
+  await f.make(0);
+  const { id: bobine } = f.ui.state().montage;
+  assert.deepEqual(faites(f.kept.get(bobine).plans), [true, false]);
+  f.ui.undo();
+  await f.later();
+  await f.later();
+  assert.deepEqual([faites(f.ui.state().montage.plans), faites(f.kept.get(bobine).plans)], [[false, false], [false, false]]);
+  f.ui.redo();
+  await f.later();
+  assert.deepEqual(faites(f.kept.get(bobine).plans), [true, false]);
+  // Un texte changé, puis une prise que le serveur pose : « Annuler » rend le texte, la prise reste, à l'écran aussi.
+  const g = await setup({ extra: photos(), changed: true }).open();
+  lay(g);
+  g.write(1, 'Il regarde la mer.');
+  await g.later();
+  await g.ui.changedThere(changeLa(g, poserLa));
+  assert.deepEqual(g.names(), ['Prise 5', '']);
+  g.ui.undo();
+  assert.deepEqual([g.names(), g.todos()[0].todo.prompt], [['Prise 5', ''], '']);
+});
+
+test('la bobine ouverte est supprimée dans une autre fenêtre : la page la quitte, et ne la refait pas', async () => {
+  const f = await setup({ extra: photos(), changed: true }).open();
+  lay(f);
+  await f.later();
+  const { id: bobine } = f.ui.state().montage;
+  f.kept.delete(bobine);
+  await f.ui.changedThere({ projet: 'inbox', id: bobine, retiree: true });
+  await f.later();
+  assert.deepEqual([f.kept.has(bobine), f.ui.state().montage.id === bobine, f.notices], [false, false, ['« Sans titre » a été supprimée dans une autre fenêtre.']]);
+  // Supprimée d'ici, elle ne se dit pas deux fois.
+  const g = await setup({ extra: photos() }).open();
+  lay(g);
+  await g.later();
+  const sienne = g.ui.state().montage.id;
+  g.pick('remove');
+  g.get('bobine-ask-go')[0].onclick();
+  await g.ui.changedThere({ projet: 'inbox', id: sienne, retiree: true });
+  await settle();
+  assert.deepEqual(g.notices, ['Bobine mise de côté.']);
+});
+
+test('le menu des bobines les relit : un film fait dans le Chat y est ; celle qu’on vient de quitter garde sa longueur', async () => {
+  const f = await setup({ stored: [{ schemaVersion: 1, id: id(800), name: 'Le film', format: '16:9', plans: [], sounds: [] }], changed: true }).open();
+  f.get('montage-take')[0].ondblclick();
+  await f.later();
+  assert.deepEqual(f.ui.state().list.map(item => [item.name, item.seconds, item.pictures.length]), [['Le film', 5, 1]]);
+  f.kept.set(id(801), { schemaVersion: 1, id: id(801), name: 'Le film du Chat', format: '16:9', plans: [], sounds: [] });
+  f.bobines();
+  await settle();
+  assert.deepEqual(f.said('bobine-menu-name'), ['Le film', 'Le film du Chat']);
+});
+
 test('le serveur renomme la bobine ouverte : son nom est pris, et gardé au prochain changement ; jamais par-dessus celui de l’utilisateur', async () => {
   const f = await setup({ extra: photos() }).open();
   lay(f);
@@ -4400,7 +4511,9 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
   // never takes out the bobine open.
   f.pick(id(901));
   await settle();
-  const go = f.get('bobine-ask-go')[0];
+  const go = f.get('bobine-ask-go')[0],
+    lues = () => f.calls.filter(call => call.route === 'montages/inbox').length,
+    avant = lues();
   go.onclick();
   go.onclick();
   await settle();
@@ -4413,7 +4526,7 @@ test('an unreadable bobine is in the menu, never opened on its own, set aside if
     [['Bobine mise de côté.'], id(900), true],
   );
   assert.deepEqual(names(f), ['Le pêcheur à l’aube']);
-  assert.deepEqual([f.calls.filter(call => call.route === 'montages/inbox').length, f.ui.state().status], [1, '']);
+  assert.deepEqual([lues(), f.ui.state().status], [avant, '']);
   // The one open is taken out as before, by its own question.
   f.pick('remove');
   assert.deepEqual(question(f), ['Supprimer « Le pêcheur à l’aube » ?']);

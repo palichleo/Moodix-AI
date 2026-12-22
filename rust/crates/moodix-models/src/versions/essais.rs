@@ -390,6 +390,22 @@ fn une_version_se_nomme_sans_son_modele_son_format_ni_sa_fabrication() {
         ),
         ("ltx25", "mon-modele.Q8_0.gguf", "Mon modele"),
         ("ltx25", "cinema-Q4_K_M.gguf", "Cinema"),
+        // Converti par Moodix (`conversion::cible`) : la marque du GGUF reste au milieu du nom.
+        ("ltx25", "essai-Q8_0-int8.safetensors", "Essai"),
+        ("ltx25", "essai.Q4_K_M-int8.safetensors", "Essai"),
+        ("ltx25", "essai-Q5_K_S-int8.safetensors", "Essai"),
+        ("ltx25", "essai-IQ4_XS.gguf", "Essai"),
+        ("ltx25", "essai-Q3_K_XL-int8.safetensors", "Essai"),
+        ("ltx25", "essai_Q6_K.gguf", "Essai"),
+        ("ltx25", "essai-F16.gguf", "Essai"),
+        ("ltx25", "essai-BF16-int8.safetensors", "Essai"),
+        ("ltx25", "essai-FP8.safetensors", "Essai"),
+        ("ltx25", "essai_fp8_scaled.safetensors", "Essai"),
+        ("ltx25", "essai-INT8.safetensors", "Essai"),
+        ("ltx25", "LTX-2.5-dev-Q4_0-int8.safetensors", "Dev"),
+        ("krea2", "krea2_portraits_v3-Q8_0-int8.safetensors", "Portraits v3"),
+        // Un nom qui ressemble à une marque sans en être une reste entier.
+        ("ltx25", "essai_quartz_k2.safetensors", "Essai quartz k2"),
         ("krea2", "krea2_portraits_v3_bf16.safetensors", "Portraits v3"),
         ("ltx25", "ltx25-int8.safetensors", "ltx25-int8"),
         (

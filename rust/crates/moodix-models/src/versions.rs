@@ -96,10 +96,10 @@ fn teste(motif: &str, texte: &str) -> bool {
 /// Le nom court d'une version (`versionName`) : celui que sa famille donne aux fichiers qu'elle connaît, sinon le nom
 /// du fichier sans son modèle, son format ni sa fabrication ; le nom entier quand il ne reste rien.
 pub fn nom_de_version(fichier: &str, manifeste: Option<&Value>) -> String {
-    // (Sans la marque d'un GGUF : « .Q8_0 », « -Q4_K_M ».)
-    let sans_gguf = Regex::new(r"(?i)[._-]q\d+(?:_[a-z0-9]+)*$").map_or_else(
+    // (Sans la marque d'un GGUF, à la fin ou avant celle de sa conversion : « .Q8_0 », « -Q4_K_M », « -IQ4_XS », « -F16 ».)
+    let sans_gguf = Regex::new(r"(?i)[._-](?:i?q\d+(?:_(?:\d|k|x*[sml]|nl))*|b?f16|f32)([._-]|$)").map_or_else(
         |_| tige(fichier),
-        |marque| marque.replace(&tige(fichier), "").into_owned(),
+        |marque| marque.replace(&tige(fichier), "$1").into_owned(),
     );
     let modele = manifeste.and_then(|m| m.get("model"));
     for connu in liste_de(modele.and_then(|m| m.get("names"))) {

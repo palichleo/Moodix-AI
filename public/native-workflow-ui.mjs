@@ -110,6 +110,8 @@ export function setupNativeWorkflows(options) {
       onGoAccounts = () => {},
       // (0.6.730) « Coller un jeton »: the page of Hugging Face in Paramètres › Cloud, the one field of the token.
       onGoToken = () => {},
+      // The download followed from here is over, the settings closed perhaps: the Studio has its model.
+      onDownloaded = () => {},
     } = options,
     $ = id => document.getElementById(id);
   let families = [];
@@ -179,10 +181,7 @@ export function setupNativeWorkflows(options) {
     // The workflow whose licences with conditions are shown to be confirmed, before its download;
     // its « J’ai lu, télécharger », which takes the focus when the list is drawn again.
     licenseAsked = '',
-    confirmFocus = null,
-    // (0.6.102) A workflow saved, set back, deleted or shown again since the settings opened: the
-    // Studio reads its tools again once they close (takeChanges, app.js).
-    changedWorkflows = false;
+    confirmFocus = null;
   // Paths being registered from a file field: Save waits for them.
   const pendingFiles = new Set();
   const element = (tag, id, text = '') => {
@@ -513,36 +512,29 @@ export function setupNativeWorkflows(options) {
       const result = await run(async signal =>
         (await api('generation/models/version', { workflowId, path }, { signal })).json(),
       );
-      if (result) {
-        changedWorkflows = true;
-        apply(result, { settings: false });
-      }
+      if (result) apply(result, { settings: false });
     } catch (failure) {
       importStatus(failure.message, true);
     }
   }
   /**
-   * « Proposé à Moodix AI » of a model (0.6.130 on its line; 0.6.682 in its page): each of its workflows saved as its
-   * page of settings would save it with the switch turned. False when nothing ran (another action of the settings
-   * under way) or when it failed (said on the page).
+   * « Proposé à Moodix AI » of the model of the page: saved with its settings, in the same record and after what is being
+   * saved of them. Apart, each wrote the model whole, and the last one put the other back as it was. False when it failed
+   * (said on the page).
    */
-  async function setOffered(records, enabled) {
-    try {
-      importStatus('');
-      const done = await run(async signal => {
-        for (const record of records)
-          if ((record.enabled !== false) !== enabled)
-            await (await api('generation/workflows', { ...record, enabled }, { signal })).json();
-        return true;
-      });
-      if (!done) return false;
-      changedWorkflows = true;
-      await refresh({ settings: false });
-      return true;
-    } catch (failure) {
-      if (!controller.signal.aborted) importStatus(failure.message, true);
+  async function setOffered(enabled) {
+    importStatus('');
+    const field = $('native-workflow-enabled');
+    field.checked = enabled;
+    if (!(await flush())) {
+      // (Dit une fois, dans la page : la ligne revenue, ses réglages n'ont plus rien de refusé.)
+      importStatus(unsaved, true);
+      field.checked = !enabled;
+      void flush();
       return false;
     }
+    await refresh({ settings: false }).catch(failure => importStatus(failure.message, true));
+    return true;
   }
   /** « Rétablir les réglages de Moodix » of a workflow whose settings the user changed. */
   function resetControl(record, name = '') {
@@ -553,10 +545,7 @@ export function setupNativeWorkflows(options) {
           const result = await run(async signal =>
             (await api('generation/reset', { id: record.id }, { signal })).json(),
           );
-          if (result) {
-            changedWorkflows = true;
-            apply(result, { settings: false });
-          }
+          if (result) apply(result, { settings: false });
         } catch (failure) {
           importStatus(failure.message, true);
         }
@@ -615,6 +604,7 @@ export function setupNativeWorkflows(options) {
           engineSaid = '';
           if ($('settings').open) await refresh({ settings: false }).catch(() => renderList());
           else renderList();
+          onDownloaded();
           return;
         }
         if ($('settings').open && !draft) updateProgress();
@@ -661,9 +651,6 @@ export function setupNativeWorkflows(options) {
     goAccounts: why => onGoAccounts(why),
     goToken: why => onGoToken(why),
     status: (message, failed) => importStatus(message, failed),
-    changed: () => {
-      changedWorkflows = true;
-    },
     setBusy: () => setBusy(busy),
     refresh: () => refresh({ settings: false }),
     // (0.6.784) Two windows: « Modifier », the settings and the LoRA of the model; « Localiser », its files.
@@ -678,7 +665,9 @@ export function setupNativeWorkflows(options) {
         return '';
       }
     },
-    setOffered: (record, enabled) => setOffered([record], enabled),
+    // (Tel que la page le tient : un second appui peut attendre que le premier soit gardé.)
+    offered: record => (inPage && draft?.id === record.id ? $('native-workflow-enabled').checked : record.enabled !== false),
+    setOffered,
     words: async (model, text) => {
       try {
         importStatus('');
@@ -691,10 +680,7 @@ export function setupNativeWorkflows(options) {
     unhide: async () => {
       try {
         const result = await run(async signal => (await api('generation/unhide', {}, { signal })).json());
-        if (result) {
-          changedWorkflows = true;
-          apply(result, { settings: false });
-        }
+        if (result) apply(result, { settings: false });
       } catch (failure) {
         importStatus(failure.message, true);
       }
@@ -1884,7 +1870,11 @@ export function setupNativeWorkflows(options) {
   let pageBox = null,
     inPage = '';
   const stampOf = record =>
-    JSON.stringify([record.id, record.parameters, record.loras, record.profiles, record.promptExpansion, record.customized]);
+    JSON.stringify(
+      ['id', 'enabled', 'description', 'components', 'parameters', 'loras', 'profiles', 'promptExpansion', 'customized'].map(
+        name => record[name],
+      ),
+    );
   function settingsInPage(record, name) {
     if (!pageBox) {
       pageBox = node('div', 'mx-card mx-regs');
@@ -1999,7 +1989,6 @@ export function setupNativeWorkflows(options) {
       if (record.loras.some(lora => !lora.asset)) throw Error('Choisissez le fichier du LoRA des sujets.');
       const result = await (await api('generation/workflows', record, { signal: controller.signal })).json();
       if (session !== version) return true;
-      changedWorkflows = true;
       const saved = result.workflow || record,
         index = workflows.findIndex(item => item.id === saved.id);
       if (index < 0) workflows.push(saved);
@@ -2207,7 +2196,6 @@ export function setupNativeWorkflows(options) {
      * read at each opening): which model each usage takes by default, local or cloud. Null before it is read.
      */
     capabilities: () => modelsUI.tableData() ?? null,
-    /** (0.6.102) Whether a workflow was saved, set back, deleted or shown again since the last call. */
     /**
      * (0.6.683) A page of the tab « Modèles » was shown (the frame of the settings tells it): « Modèles cloud » (the
      * page « ajouter ») is drawn again in sight, its chips measured; the table, back from a page, too.
@@ -2215,11 +2203,6 @@ export function setupNativeWorkflows(options) {
     pageShown: page => {
       if (page === 'ajouter') modelsUI.renderAdd();
       if (page === '') modelsUI.renderTable();
-    },
-    takeChanges: () => {
-      const changed = changedWorkflows;
-      changedWorkflows = false;
-      return changed;
     },
   };
 }

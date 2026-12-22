@@ -445,6 +445,18 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
     let (statut, reponse) = demander(&lance, "POST /api/settings", Some(json!({ "generation": sans_niveau }))).await;
     assert_eq!(statut, 200, "{reponse}");
     assert_eq!(reponse["generation"]["niveauxCreation"]["local"], "tout-autoriser");
+    // Deux fenêtres, un dossier chacune : ce que l'une n'envoie pas reste ce que l'autre a gardé.
+    let mes = |nom: &str| dossier.path().join(nom).to_string_lossy().into_owned();
+    for (cle, nom) in [("loraRoot", "mes-lora"), ("vaeRoot", "mes-vae")] {
+        let envoye = json!({ "generation": { cle: mes(nom) } });
+        let (statut, reponse) = demander(&lance, "POST /api/settings", Some(envoye)).await;
+        assert_eq!(statut, 200, "{reponse}");
+    }
+    let (_, apres) = demander(&lance, "GET /api/bootstrap", None).await;
+    assert_eq!(
+        (&apres["generation"]["loraRoot"], &apres["generation"]["vaeRoot"]),
+        (&json!(mes("mes-lora")), &json!(mes("mes-vae")))
+    );
 
     // « Libérer la mémoire » sans rien laissé par une création : la carte n'avait rien à rendre.
     let (statut, rendu) = demander(&lance, "POST /api/memory/free", Some(json!({}))).await;

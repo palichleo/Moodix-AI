@@ -563,6 +563,53 @@ async fn le_serveur_change_une_bobine_sans_perdre_ce_que_la_page_y_ecrit() {
     retirer(&base, P, &bobine).await.unwrap();
     let partie = changer(&base, P, &bobine, |b| Some(b.clone())).await.unwrap_err();
     assert_eq!(partie.code, Code::BobineNExistePlus);
+    // Une page qui la tenait encore ne la refait pas ; sans révision, c'est une bobine neuve.
+    let relue = gardee["updatedAt"].as_str().unwrap();
+    let refus = enregistrer_depuis(&base, P, &gardee, false, Some(relue))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, Code::BobineNExistePlus);
+    assert!(lister(&base, P).await.unwrap().is_empty());
+    enregistrer(&base, P, &gardee, false).await.unwrap();
+}
+
+/// Un projet supprimé pendant que son film attend dans la file : ses plans attendent là où va sa bobine.
+#[tokio::test]
+async fn les_plans_qui_attendent_dans_la_file_suivent_leur_bobine() {
+    use crate::file_creations::{self, EtatDeLigne, Ligne};
+    let (_dossier, base) = ouvrir();
+    let bobine = id(900);
+    enregistrer(&base, P, &film(), false).await.unwrap();
+    // Le même identifiant est pris là où elle arrive : elle en reçoit un autre, ses plans avec elle.
+    enregistrer(&base, "inbox", &neuve(900, "Une autre"), false)
+        .await
+        .unwrap();
+    let ligne = |nom: &str, plan: Option<u32>| Ligne {
+        id: nom.into(),
+        conversation: C.into(),
+        projet: P.into(),
+        lieu: crate::traces::Lieu::Bobine,
+        etat: EtatDeLigne::Attend,
+        media: "video".into(),
+        modele: "LTX 2.5".into(),
+        prompt: "Un phare".into(),
+        demande: Value::Null,
+        plan: plan.map(|n| (id(900), id(n))),
+        appel: None,
+        essais: 0,
+        erreur: None,
+        cree_le: "2026-12-22T10:00:00.000Z".into(),
+    };
+    let lignes = vec![ligne("plan", Some(1)), ligne("seule", None)];
+    base.faire(move |c| file_creations::ajouter(c, lignes)).await.unwrap();
+    deplacer_projet(&base, P, "inbox").await.unwrap();
+    let arrivee = lister(&base, "inbox").await.unwrap();
+    let arrivee = arrivee.iter().find(|b| b["name"] == film()["name"]).unwrap()["id"].clone();
+    assert_ne!(arrivee, bobine.as_str());
+    let toutes = base.faire(|c| file_creations::toutes(c)).await.unwrap();
+    let suivies: Vec<_> = toutes.iter().map(|l| (l.projet.as_str(), l.plan.as_ref())).collect();
+    let plan = (arrivee.as_str().unwrap().to_string(), id(1));
+    assert_eq!(suivies, [("inbox", Some(&plan)), ("inbox", None)]);
 }
 
 #[test]

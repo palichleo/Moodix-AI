@@ -810,18 +810,23 @@ async fn montrer_caches(State(etat): State<Etat>) -> Resultat {
     Ok(json(StatusCode::OK, &instantane(&etat).await?))
 }
 
-/// Des réglages envoyés par la page, avec le niveau de la Création gardé : il se choisit dans les Autorisations
-/// (`POST /api/auto-launch`), aucun autre enregistrement ne le change.
-pub(crate) async fn avec_le_niveau_garde(etat: &Etat, envoyes: &Value) -> Result<Value, Probleme> {
+/// Des réglages envoyés par la page, avec ce qu'elle n'envoie pas tel qu'il est gardé (un dossier changé dans une autre
+/// fenêtre). Toujours gardé, le niveau de la Création : il se choisit dans les Autorisations (`POST /api/auto-launch`),
+/// aucun autre enregistrement ne le change.
+pub(crate) async fn avec_ce_qui_est_garde(etat: &Etat, envoyes: &Value) -> Result<Value, Probleme> {
+    let Some(envoyes) = envoyes.as_object() else {
+        return Ok(envoyes.clone());
+    };
     let gardes = reglages::lire(&etat.base, Cle::Generation).await?;
-    let mut envoyes = envoyes.clone();
-    if let Some(objet) = envoyes.as_object_mut() {
-        match gardes.as_ref().and_then(|g| g.get(reglages_generation::NIVEAUX)) {
-            Some(niveaux) => objet.insert(reglages_generation::NIVEAUX.into(), niveaux.clone()),
-            None => objet.shift_remove(reglages_generation::NIVEAUX),
-        };
-    }
-    Ok(envoyes)
+    let gardes = gardes.as_ref().and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut tout = serde_json::Map::from_iter([("pythonPath".to_string(), json!(""))]);
+    tout.extend(gardes.clone());
+    tout.extend(envoyes.clone());
+    match gardes.get(reglages_generation::NIVEAUX) {
+        Some(niveaux) => tout.insert(reglages_generation::NIVEAUX.into(), niveaux.clone()),
+        None => tout.shift_remove(reglages_generation::NIVEAUX),
+    };
+    Ok(Value::Object(tout))
 }
 
 /// Garde les réglages de la génération (`save`) : vérifiés, écrits, et le moteur arrêté ou démarré s'ils le demandent.
@@ -870,7 +875,7 @@ async fn essayer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     libre(&etat)?;
     let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
     if demande.get("pythonPath").is_some() {
-        garder_les_reglages(&etat, &avec_le_niveau_garde(&etat, &demande).await?).await?;
+        garder_les_reglages(&etat, &avec_ce_qui_est_garde(&etat, &demande).await?).await?;
     }
     demarrer(&etat);
     Ok(json(StatusCode::OK, &instantane(&etat).await?))

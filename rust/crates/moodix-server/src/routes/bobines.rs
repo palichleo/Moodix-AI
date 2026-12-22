@@ -109,7 +109,9 @@ async fn enregistrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
 
 async fn retirer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let corps = lire_corps(&entetes, corps).await?;
-    let retiree = bobines::retirer(&etat.base, texte(&corps, "project"), texte(&corps, "id")).await?;
+    let (projet, id) = (texte(&corps, "project"), texte(&corps, "id"));
+    let retiree = bobines::retirer(&etat.base, projet, id).await?;
+    publier(&etat, json!({ "projet": projet_de(projet), "id": id, "retiree": true }));
     Ok(json(StatusCode::OK, &retiree))
 }
 
@@ -167,10 +169,14 @@ async fn retirer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
 /// Une bobine écrite, par la page ou par le serveur : les pages qui la montrent la relisent (sa révision : `updatedAt`),
 /// et la file montre ses plans tels qu'elle les dit maintenant. Son nom avec elle : renommée, sa révision ne change pas.
 pub(crate) fn dire(etat: &Etat, projet: &str, bobine: &Value) {
-    etat.fil.publier(
-        moodix_core::evenements::Genre::Bobine,
+    publier(
+        etat,
         json!({ "projet": projet_de(projet), "id": bobine["id"], "revision": bobine["updatedAt"], "name": bobine["name"] }),
     );
+}
+
+fn publier(etat: &Etat, dite: Value) {
+    etat.fil.publier(moodix_core::evenements::Genre::Bobine, dite);
     let etat = etat.clone();
     tokio::spawn(async move { super::file::redire(&etat).await });
 }

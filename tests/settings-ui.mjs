@@ -600,8 +600,9 @@ test('(0.6.800) a folder of Génération is kept once left, by the settings resu
   ui.generationFields.vaeRoot = 'D:/VAE';
   await ui.leave('generation-vae-root', 'D:/VAE');
   await ui.settingsAutosave.flush();
-  // Its part alone: the LLM, its engine and the consignes are left as they are.
-  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, vaeRoot: 'D:/VAE' } }]);
+  // Its part alone: the LLM, its engine and the consignes are left as they are. (22/12) And that folder alone: another one,
+  // changed in another window, stays what it became there.
+  assert.deepEqual(ui.kept(), [{ generation: { vaeRoot: 'D:/VAE' } }]);
   assert.equal(result.config.modelPath, 'saved.gguf');
   assert.equal(ui.$('settings').open, true);
   assert.equal(ui.$('config-error').hidden, true);
@@ -684,7 +685,7 @@ test('a generation settings operation locks the model fields and the engine star
   ui.workflowOptions.onSettingsBusyChange(false);
   assert.equal(ui.$('config-fields').disabled, false);
   await ui.settingsAutosave.flush();
-  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, modelRoot: 'D:/models' } }]);
+  assert.deepEqual(ui.kept(), [{ generation: { modelRoot: 'D:/models' } }]);
 });
 
 test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, and its line says why', async () => {

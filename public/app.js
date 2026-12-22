@@ -5615,6 +5615,7 @@ const workflowsUI = setupNativeWorkflows({
   onShowPage: page => settingsPages.open('workflows', page, { way: false }),
   // (0.6.784) « Modèles cloud » with no account that creates: the tab Cloud, its list, what adds an account lit.
   onGoAccounts: why => openCloudLit('add', why),
+  onDownloaded: () => void state.studio?.workflowsSaved?.(),
 });
 workflowsReady = true;
 /** La conversation `id` dessinée de nouveau, telle que la page l'a ; mise de côté, à son retour. */
@@ -5689,6 +5690,7 @@ const retour = retourALOnglet({
     projectUI.render();
   },
   montrer: lieu => ({ studio: showStudio, bobine: showBobine, library: showLibrary })[lieu]?.(),
+  studio: () => state.studio,
 });
 // (0.6.469) Shown again as it was left (the browser kept it): it is here again, its requests are its own again.
 window.addEventListener('pageshow', event => {
@@ -5754,7 +5756,10 @@ settingsAutosave.part('generation', {
   dirty: () => JSON.stringify(workflowsUI.values()) !== state.generationKept,
   async save() {
     const sent = JSON.stringify(workflowsUI.values()),
-      saved = await keepSettings({ generation: JSON.parse(sent) });
+      before = JSON.parse(state.generationKept || '{}'),
+      // Ce qui a changé ici, seul : un dossier changé dans une autre fenêtre reste ce qu'il y est devenu.
+      changed = Object.entries(JSON.parse(sent)).filter(([key, value]) => before[key] !== value),
+      saved = await keepSettings({ generation: Object.fromEntries(changed) });
     state.generationKept = sent;
     // Its fields as the server keeps them (a path without its quotes), unless one changed meanwhile.
     if (!$('settings').open || JSON.stringify(workflowsUI.values()) !== sent) return;
@@ -6104,9 +6109,9 @@ let filePickerController = null;
 $('settings').addEventListener('close', () => {
   if ($('settings').open) return;
   state.studio?.invalidate?.({ tools: true });
-  // (0.6.102) A workflow saved meanwhile: the Studio reads its tools at once and shows what changed
-  // (its settings of the last take stay for the rest), where it waited to come on screen again.
-  if (workflowsUI.takeChanges?.()) void state.studio?.workflowsSaved?.();
+  // (0.6.102) The Studio reads its tools at once and shows what changed (its settings of the last take stay for the rest),
+  // where it waited to come on screen again: a workflow saved meanwhile, but also a folder, a model downloaded, an account.
+  void state.studio?.workflowsSaved?.();
   state.settingsSession = (state.settingsSession || 0) + 1;
   state.settingsLoading = false;
   state.settingsReady = false;
@@ -7355,6 +7360,7 @@ try {
   state.fil.ecouter('etat', status => void refreshStatus(status));
   void state.file.suivre(state.fil);
   state.fil.ecouter('bobine', ecrite => void state.studio?.bobine?.().changedThere?.(ecrite));
+  state.fil.ecouter('trou', () => void state.studio?.bobine?.().relire?.());
   // (21/12) The tabs: what Moodix AI does in each conversation, and its newest take (fenetre/barre.mjs).
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
@@ -7383,8 +7389,11 @@ try {
     api,
     fil: state.fil,
     projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
-    // Les Archives ouvertes montrent la prise qui vient d'arriver.
-    faites: () => state.view === 'library' && void libraryUI.refresh(),
+    // Les Archives ouvertes montrent la prise qui vient d'arriver ; le Studio aussi, même quand il ne l'a pas suivie.
+    faites: () => {
+      if (state.view === 'library') void libraryUI.refresh();
+      state.studio.arrivees();
+    },
     lieu: () => ({ vue: state.view, projet: state.projectId || 'inbox', chat: document.body.dataset.chat === 'open', prise: Boolean(document.body.dataset.take) }),
     // (Les Paramètres ouverts se ferment d'abord : la prise s'ouvrirait dessous.)
     ouvrir: (record, index) => {

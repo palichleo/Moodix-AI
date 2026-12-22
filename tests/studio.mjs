@@ -3212,7 +3212,9 @@ test('(0.6.767) a CLOUD take opened again puts its model in hand', async () => {
   }
 });
 
-test('the Studio is drawn whole once its engine is ready, even when a reading under way still said it started (0.6.480)', async () => {
+// (Une lecture à cheval sur le démarrage : aucun modèle encore, et plus rien qui dise que le moteur démarre.)
+for (const said of [{ state: 'starting' }, null])
+test('the Studio is drawn whole once its engine is ready, even when a reading under way said ' + (said ? 'it still started (0.6.480)' : 'no model and nothing of it'), async () => {
   let engine = { state: 'starting' },
     gate = null;
   const tools = {};
@@ -3222,6 +3224,7 @@ test('the Studio is drawn whole once its engine is ready, even when a reading un
     // A reading begins while the engine starts (the Studio opened again, a minute gone by), and answers late.
     let answer;
     gate = new Promise(resolve => (answer = resolve));
+    engine = said;
     page.studio.invalidate({ tools: true });
     const first = page.studio.prefetch();
     // The engine is ready meanwhile: app.js asks for the tools again (refreshStatus), and shares that reading.
@@ -6236,7 +6239,7 @@ test('a conversation opened sets the Studio as its last take was made: model, pr
   }
 });
 
-test('a take made from the chat since the Studio was last seen sets it again; one it made itself does not', async () => {
+test('a take made from the chat since the Studio was last seen sets it again; one it made itself does not, nor what is written there', async () => {
   const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     take = (id, prompt) => ({ id, conversationId: 'c1', workflowId: 'w', prompt, parameters: { width: 1024, height: 1024 }, outputs: [{ originalUrl: `/${id}.png`, thumbUrl: `/${id}.jpg` }] });
   const page = await studioPage(
@@ -6260,13 +6263,86 @@ test('a take made from the chat since the Studio was last seen sets it again; on
     page.prompt().oninput();
     await studio.open();
     assert.equal(page.prompt().value, 'un renard qui court');
-    // Made from the chat meanwhile: the Studio takes its settings when it comes back on screen.
+    // Made from the chat meanwhile: on the screen when the Studio comes back, the next one written there stays.
     runs.unshift(take('c', 'un lièvre'));
     studio.invalidate();
     await studio.open();
-    assert.equal(page.prompt().value, 'un lièvre');
-    assert.equal(body.find('studio-frame-result')[0].src, '/c.png');
+    assert.deepEqual([page.prompt().value, body.find('studio-frame-result')[0].src], ['un renard qui court', '/c.png']);
+    // Nothing written since the last take: the Studio takes the settings of the new one.
+    runs.unshift(take('d', 'un renard qui court'));
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    runs.unshift(take('e', 'un lièvre'));
+    studio.invalidate();
+    await studio.open();
+    assert.deepEqual([page.prompt().value, body.find('studio-frame-result')[0].src], ['un lièvre', '/e.png']);
   } finally {
+    restore();
+  }
+});
+
+test('ce qui est écrit au Studio reste : une création qui finit pendant qu’on est ailleurs, un onglet neuf qu’on quitte, une page rechargée', async () => {
+  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
+    take = (id, prompt) => ({ id, conversationId: 'c1', workflowId: 'w', prompt, parameters: { width: 1024, height: 1024 }, outputs: [{ originalUrl: `/${id}.png`, thumbUrl: `/${id}.jpg` }] });
+  let ici = 'c1';
+  const page = await studioPage(
+    { create_image: [image] },
+    { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'done', record: { id: 'b' } }) },
+    { runs: [take('a', 'un renard')], conversation: () => ici, project: () => 'p1' },
+  );
+  const { body, studio, runs, restore } = page,
+    ecrire = mots => {
+      page.prompt().value = mots;
+      page.prompt().oninput();
+    },
+    aller = async vers => {
+      ici = vers;
+      studio.conversationChanged();
+      await settle();
+    };
+  try {
+    // La suivante, écrite pendant que la première se crée ; on revient une fois celle-ci faite.
+    ecrire('un renard dans la neige');
+    await body.find('studio-go')[0].onclick();
+    await settle();
+    ecrire('le même, qui saute');
+    await aller(null);
+    runs.unshift(take('b', 'un renard dans la neige'));
+    assert.equal(page.prompt().value, '');
+    // L'onglet neuf : ce qu'on y écrit l'attend aussi.
+    ecrire('une idée neuve');
+    await aller('c1');
+    assert.equal(page.prompt().value, 'le même, qui saute');
+    await aller(null);
+    assert.equal(page.prompt().value, 'une idée neuve');
+    // Rechargée : la page suivante rend chacun à sa place, avant même d'avoir lu les prises.
+    const garde = JSON.parse(JSON.stringify(studio.garder()));
+    ecrire('');
+    await aller('c1');
+    ecrire('');
+    studio.reprendre(garde);
+    assert.equal(page.prompt().value, 'le même, qui saute');
+    await aller(null);
+    assert.equal(page.prompt().value, 'une idée neuve');
+  } finally {
+    restore();
+  }
+});
+
+test('des prises arrivées d’ailleurs (une création payante d’avant un rechargement) : le Studio à l’écran les montre', async () => {
+  const image = { id: 'w', name: 'Image', roles: {}, limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
+    take = id => ({ id, conversationId: 'c1', workflowId: 'w', prompt: 'un phare', parameters: { width: 1024, height: 1024 }, outputs: [{ originalUrl: `/${id}.png`, thumbUrl: `/${id}.jpg` }] });
+  const page = await studioPage({ create_image: [image] }, {}, { runs: [take('a')], project: () => 'p1' });
+  const { body, studio, runs, restore } = page,
+    vue = globalThis.document.body.dataset.view;
+  try {
+    runs.unshift(take('b'));
+    globalThis.document.body.dataset.view = 'studio';
+    studio.arrivees();
+    await settle();
+    assert.equal(body.find('studio-frame-result')[0].src, '/b.png');
+  } finally {
+    globalThis.document.body.dataset.view = vue;
     restore();
   }
 });
@@ -10072,6 +10148,55 @@ test('the bobine asks each take to its own model by its name, LTX 2.5 unless ano
     } finally {
       studio.restore();
     }
+  }
+});
+
+test('regarder une prise à créer de la bobine ne l’écrit pas ; son image de début, à la corbeille, lui reste jusqu’à ce qu’elle soit créée ou qu’une autre la remplace', async () => {
+  const video = { id: 'v', name: 'Clip', roles: { start_image: { count: 1, media: ['image'] } }, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
+    debut = { conversationId: 'c0', runId: 'partie', output: 0 },
+    plan = (id, at) => ({ id, at, kind: 'video', todo: { prompt: 'Il lève les yeux.' }, from: 0, to: 5, frame: 'fit', volume: 1, photos: { start: debut } }),
+    stored = { schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [], plans: [plan('a', 0), plan('b', 5)], updatedAt: 'a' };
+  const routes = new Proxy({}, {
+    get: (_, route) =>
+      typeof route !== 'string'
+        ? undefined
+        : route === 'tools/action'
+          ? () => ({ workflowName: 'Clip', requestId: 'q', plan: { parameters: {} } })
+          : route === 'tools/execute'
+            ? () => ({ id: 'j', state: 'error', error: 'La mémoire a manqué.' })
+            : route === 'montages/save'
+              ? body => ({ ...body.montage, createdAt: 'a', updatedAt: 'b' })
+              : /^montages\/[^/]+\/m1$/.test(route)
+                ? () => stored
+                : /^montages\/[^/]+$/.test(route)
+                  ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+                  : undefined,
+  });
+  const famille = { family: 'ltx25', name: 'Clip', sound: true, create_video: { id: 'v', name: 'Clip', roles: video.roles, longest: 10 }, extend_video: null },
+    page = await studioPage({ create_video: [video] }, routes, { runs: [], video: [famille] });
+  try {
+    const bobine = page.studio.bobine(),
+      desk = bobine.desk(),
+      attendre = ms => new Promise(suite => setTimeout(suite, ms)),
+      debuts = () => bobine.state().montage.plans.map(item => item.photos?.start?.runId);
+    await until(() => desk.find('montage-piece').length === 2);
+    for (const at of [0, 1]) {
+      desk.find('montage-piece')[at].onclick({ detail: 1 });
+      // (Ce que le panneau change se garde un peu après : 300 ms, puis 500.)
+      await attendre(400);
+    }
+    assert.deepEqual([debuts(), page.asked.some(([route]) => route === 'montages/save'), bobine.state().past], [['partie', 'partie'], false, 0]);
+    // Son texte changé : l'image lui reste.
+    page.prompt().value = 'Il regarde la mer.';
+    page.prompt().oninput();
+    await attendre(400);
+    assert.deepEqual([debuts(), bobine.state().montage.plans[1].todo.prompt], [['partie', 'partie'], 'Il regarde la mer.']);
+    // « Créer » : telle que le panneau la montre, sans image.
+    await page.body.find('studio-go')[0].onclick();
+    await until(() => bobine.state().failed.size === 1 && !bobine.state().filling);
+    assert.deepEqual(debuts(), ['partie', undefined]);
+  } finally {
+    page.restore();
   }
 });
 

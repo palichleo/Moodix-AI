@@ -299,7 +299,7 @@ pub async fn enregistrer(base: &Base, projet_choisi: &str, entree: &Value, archi
 }
 
 /// Comme `enregistrer` ; `depuis` : la révision (`updatedAt`) que la page a lue. Une autre est gardée depuis (un plan
-/// écrit, une prise posée par le serveur) : rien n'est écrit par-dessus.
+/// écrit, une prise posée par le serveur) : rien n'est écrit par-dessus. Supprimée depuis : elle n'est pas refaite.
 pub async fn enregistrer_depuis(
     base: &Base,
     projet_choisi: &str,
@@ -326,10 +326,11 @@ pub async fn enregistrer_depuis(
                 Lue::Illisible(_) => return Err(Probleme::new(Code::BobineIllisibleGardee)),
             },
         };
-        if let (Some(depuis), Some(avant)) = (&depuis, &avant)
-            && avant.get("updatedAt").and_then(Value::as_str) != Some(depuis)
-        {
-            return Err(Probleme::new(Code::BobineChangeeDepuis));
+        if let Some(depuis) = &depuis {
+            let avant = avant.as_ref().ok_or_else(|| Probleme::new(Code::BobineNExistePlus))?;
+            if avant.get("updatedAt").and_then(Value::as_str) != Some(depuis) {
+                return Err(Probleme::new(Code::BobineChangeeDepuis));
+            }
         }
         bobine.insert("updatedAt".into(), json!(apres(&maintenant, avant.as_ref())));
         if let Some(avant) = &avant {
@@ -521,8 +522,8 @@ pub async fn vider_corbeille(base: &Base, maintenant_ms: i64) -> Result<Vec<(Str
 
 /// Les bobines d'un projet qui part suivent ses prises, telles qu'elles sont, et celles mises de côté avec elles.
 /// Rien n'est écrit par-dessus là où elles arrivent : une bobine dont l'identifiant y est pris en reçoit un autre,
-/// dit aussi dans son texte quand il se lit. Les sons apportés de l'ordinateur (`montages/<projet>/sons/`) sont
-/// des fichiers : ils suivent avec les médias (étape 7).
+/// dit aussi dans son texte quand il se lit. Leurs plans qui attendent dans la file des créations suivent aussi. Les sons
+/// apportés de l'ordinateur (`montages/<projet>/sons/`) sont des fichiers : ils suivent avec les médias (étape 7).
 pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value, Probleme> {
     let de = projet(de)?.to_string();
     let vers = projet(vers)?.to_string();
@@ -548,6 +549,7 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value,
                         params![ligne.rang, id, texte],
                     )
                     .sql()?;
+                crate::file_creations::renommer_la_bobine(&transaction, &de, &ligne.id, &id)?;
             }
             transaction
                 .execute(
@@ -563,6 +565,7 @@ pub async fn deplacer_projet(base: &Base, de: &str, vers: &str) -> Result<Value,
                 params![de, vers],
             )
             .sql()?;
+        crate::file_creations::deplacer_projet(&transaction, &de, &vers)?;
         transaction.commit().sql()?;
         Ok(json!({ "moved": deplacees }))
     })

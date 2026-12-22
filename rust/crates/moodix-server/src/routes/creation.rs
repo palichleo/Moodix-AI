@@ -568,6 +568,8 @@ async fn actions(State(etat): State<Etat>) -> Resultat {
 /// `GET /api/studio` : les outils du Studio, les LoRA des dossiers, les réglages gardés, les modèles de la Bobine, et
 /// les modèles cloud d'un compte qui crée.
 async fn studio(State(etat): State<Etat>) -> Resultat {
+    // Lu avant les modèles : prêt entre les deux, la page croirait qu'aucun ne l'est et ne les relirait pas.
+    let moteur = etat.moteur_python.etat();
     let generation = reglages::lire(&etat.base, Cle::Generation).await?;
     let active = generation
         .as_ref()
@@ -585,7 +587,6 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         };
         catalogue.modeles_video(false)
     };
-    let moteur = etat.moteur_python.etat();
     let mut vue = Map::new();
     vue.insert("enabled".into(), json!(active));
     vue.insert("tools".into(), Value::Object(outils));

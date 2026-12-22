@@ -457,6 +457,8 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
     },
     // (0.6.730) The token is pasted in Paramètres › Cloud › Hugging Face; here, saved there as the server would.
     onGoToken: why => f.tokens.push(why),
+    // The Studio reads its models again.
+    onDownloaded: () => (f.downloaded = (f.downloaded ?? 0) + 1),
   });
   await f.ui.refresh();
   f.chip = (usageId, name) =>
@@ -607,7 +609,6 @@ test('the chevron of a row lists the models that do it; one chosen is the defaul
   await back.onclick();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image', model: null });
-  assert.equal(f.ui.takeChanges(), true, 'the Studio reads its tools again: its first model changed');
 });
 
 test('the page of a model: « Proposé à Moodix AI » first, its words, what it is for, « Prendre par défaut » (0.6.682)', async t => {
@@ -642,7 +643,6 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
     f.calls.filter(call => call.route === 'generation/workflows' && call.body).map(call => [call.body.id, call.body.enabled]),
     [['krea', false]],
   );
-  assert.equal(f.ui.takeChanges(), true);
   // What the server refuses is said in the page, and the switch goes back.
   f.failSave = true;
   box().checked = true;
@@ -754,7 +754,7 @@ test('greyed, with why: a model to download first, one this computer cannot run,
   assert.deepEqual([take.disabled, take.dataset.unavailable, take.title], [true, 'true', 'MOSS Image n’est pas proposé à Moodix AI : allumez-le dans sa page d’abord.']);
 });
 
-test('« Proposé à Moodix AI » turned while another save of the settings is under way: nothing runs, the switch as it was', async t => {
+test('« Proposé à Moodix AI » turned twice, or right after a setting of the page: each is kept, none puts the other back', async t => {
   const base = await setup(t);
   const f = await modelsPage(t, {
     table: { usages: [usage('image', 'Créer une image', 'krea')], models: [entry('krea', 'Krea 2', ['image'], { offered: false })] },
@@ -763,19 +763,78 @@ test('« Proposé à Moodix AI » turned while another save of the settings is u
   });
   const held = f.api;
   let release;
-  f.api = (route, body) =>
-    route === 'generation/workflows' && body ? new Promise(done => (release = () => done(held(route, body)))) : held(route, body);
+  f.api = (route, body) => {
+    if (route !== 'generation/workflows' || !body) return held(route, body);
+    return new Promise(done => {
+      release = () => {
+        // (The table says it of the model, as the server does.)
+        f.table.models[0].offered = body.enabled;
+        done(held(route, body));
+      };
+    });
+  };
   f.chip('image', 'Krea 2').onclick();
-  const first = f.$('model-offered');
-  first.checked = true;
-  const pending = first.onchange();
-  // (A second click before the first is saved: nothing is saved of it, and it is not left turned.)
-  first.checked = false;
-  await first.onchange();
-  assert.equal(first.checked, true);
+  const kept = () => f.calls.filter(call => call.route === 'generation/workflows' && call.body).map(({ body }) => [body.enabled, body.parameters.steps.value]),
+    box = () => f.$('model-offered'),
+    turn = on => {
+      box().checked = on;
+      return box().onchange();
+    },
+    // (Each save answered once it is asked.)
+    all = async work => {
+      const pending = Promise.all([work].flat());
+      for (let turns = 0; turns < 40; turns++) {
+        await new Promise(done => setTimeout(done, 0));
+        const answer = release;
+        release = null;
+        answer?.();
+      }
+      await pending;
+    },
+    steps = f.$('native-value-steps');
+  const start = Number(steps.value);
+  // A second click before the first is saved: that one kept, the page drawn again, the switch stays where it was put.
+  const first = turn(true);
+  await new Promise(done => setTimeout(done, 5));
+  const second = turn(false);
   release();
-  await pending;
-  assert.deepEqual(f.calls.filter(call => call.route === 'generation/workflows' && call.body).map(call => call.body.enabled), [true]);
+  await new Promise(done => setTimeout(done, 20));
+  assert.equal(box().checked, false);
+  await all([first, second]);
+  assert.deepEqual([kept(), box().checked], [[[true, start], [false, start]], false]);
+  // A setting typed, then the switch at once; the switch, then a setting.
+  const change = value => {
+    typed(f.$('native-value-steps'), value);
+    for (const listener of find(f.body(), 'mx-regs')[0].listeners.change) listener({ type: 'change', target: f.$('native-value-steps') });
+  };
+  change(start + 1);
+  await all(turn(true));
+  assert.deepEqual([kept().at(-1), box().checked], [[true, start + 1], true]);
+  const last = turn(false);
+  change(start + 2);
+  await all(last);
+  assert.deepEqual([kept().at(-1), box().checked], [[false, start + 2], false]);
+});
+
+test('« Quand il le choisit » typed, then the page drawn again before it is saved: what was typed is still there', async t => {
+  const base = await setup(t);
+  const f = await modelsPage(t, {
+    table: { usages: [usage('image', 'Créer une image', 'krea')], models: [entry('krea', 'Krea 2', ['image'])] },
+    workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image')],
+    lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }],
+  });
+  const held = f.api;
+  let answer;
+  f.api = (route, body) => (route === 'capabilities/words' ? new Promise(done => (answer = () => done(held(route, body)))) : held(route, body));
+  f.chip('image', 'Krea 2').onclick();
+  f.$('model-when').value = 'Pour les portraits.';
+  const saved = f.$('model-when').onblur();
+  typed(f.$('native-value-steps'), 12);
+  for (const listener of find(f.body(), 'mx-regs')[0].listeners.change) listener({ type: 'change', target: f.$('native-value-steps') });
+  await new Promise(done => setTimeout(done, 30));
+  assert.equal(f.$('model-when').value, 'Pour les portraits.');
+  answer();
+  await saved;
 });
 
 test('its versions in the place of its page: « Utiliser », its own « Proposé à Moodix AI », what it cannot read, and back', async t => {
@@ -994,6 +1053,35 @@ test('(0.6.506) « Arrêter » takes away what the start of the download said of
   await poll();
   assert.deepEqual(status(), [true, '']);
   assert.equal(f.$('model-page').dataset.state, 'download');
+});
+
+test('un téléchargement qui finit, les Paramètres fermés : le Studio relit ses modèles', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const base = await setup(t);
+  let job = { state: 'idle' };
+  const f = await modelsPage(t, {
+    table: { usages: [usage('upscale', 'Agrandir', 'whole', [], { verb: 'upscale' })], models: [entry('whole', 'Real-ESRGAN', ['upscale'], { ready: false })] },
+    workflows: [made(base, 'whole', 'Real-ESRGAN', 'realesrgan_image', 'image', { ready: false })],
+    lines: [{ name: 'Real-ESRGAN', workflows: [{ id: 'whole' }] }],
+    downloads: { offers: { whole: { files: [], bytes: GIGA, left: GIGA, complete: true, needsToken: false, page: '' } }, versions: {}, job, hasToken: false },
+  });
+  const answer = f.api;
+  f.api = async (route, body) => {
+    if (route === 'downloads/start') return Response.json((job = { state: 'running', name: 'Real-ESRGAN', workflowId: body.id, received: 0, total: GIGA }));
+    return route === 'downloads' ? Response.json({ job }) : answer(route, body);
+  };
+  const poll = async () => {
+    t.mock.timers.tick(1000);
+    for (let turn = 0; turn < 10; turn++) await new Promise(resolve => setImmediate(resolve));
+  };
+  f.chip('upscale', 'Real-ESRGAN').onclick();
+  await find(f.body(), 'model-download')[0].onclick();
+  f.$('settings').open = false;
+  await poll();
+  assert.equal(f.downloaded, undefined);
+  job = { ...job, state: 'done', received: GIGA };
+  await poll();
+  assert.equal(f.downloaded, 1);
 });
 
 test('a model behind a Hugging Face account: three steps, the token at the first, then its download (0.6.683)', async t => {

@@ -854,6 +854,18 @@ export function setupStudio({
     layout: false,
   });
   const drafts = Object.fromEntries(MODES.map(item => [item.id, blank()]));
+  // Ce que le panneau tenait quand une prise l'a réglé, ou quand une création en est partie, par mode. Écrit depuis, il est
+  // à l'utilisateur : aucune prise n'en prend la place (settle).
+  let poses = {};
+  const ecritDans = ({ prompt, inputs, layout, boxes: laid }) =>
+      JSON.stringify([
+        prompt.trim(),
+        Object.entries(inputs).flatMap(([role, items]) => (items ?? []).flatMap((item, at) => (item?.source ? [[role, at, item.source]] : []))),
+        layout ? laid : [],
+      ]),
+    RIEN = ecritDans(blank()),
+    /** Les modes où l'utilisateur a écrit depuis. */
+    ecrits = () => MODES.map(item => item.id).filter(id => ![RIEN, poses[id] ?? RIEN].includes(ecritDans(drafts[id])));
   // (0.6.477) The boxes of MOSS Image (public/layout-editor.mjs): their piece, their windows, the frame they are drawn
   // in; one thing open at a time with the other windows of the Studio. Frozen while a take is made, and under a
   // proposal of Moodix AI, whose boxes are its own.
@@ -5469,6 +5481,7 @@ export function setupStudio({
     let wanted;
     try {
       wanted = onTake ?? request();
+      if (!onTake) poses[mode] = ecritDans(drafts[mode]);
       // (0.6.909) Asked for a place of the track: said with the request, laid once made.
       const slot = !onTake && mode === 'image' && !wanted.finish ? slotNow() : null;
       if (slot) wanted = { ...wanted, slot: { id: slot.id, side: slot.side } };
@@ -6794,6 +6807,7 @@ export function setupStudio({
       // What a model showed first, for « Enregistrer » (paintSave): not the settings of the take followed.
       presetShown: { ...presetShown },
       baselines: { ...baselines },
+      poses: { ...poses },
     };
   }
   /** The Studio as `before` kept it (asItIs), with what its models had shown first. Nothing is drawn. */
@@ -8321,17 +8335,21 @@ export function setupStudio({
       : bound.element.to;
   function draftSaid() {
     if (bound.sound) return JSON.stringify([drafts.audio.prompt, soundLength(), bound.workflow]);
-    const draft = drafts.video;
-    return JSON.stringify([
-      draft.prompt,
-      takeLength(),
-      bound.family,
-      {
-        start: sourceOfInput(draft.inputs.start_image?.[0]) ?? null,
-        end: sourceOfInput(draft.inputs.end_image?.[0]) ?? null,
-      },
-      (draft.inputs.reference ?? []).map(sourceOfInput).filter(Boolean),
-    ]);
+    const { photos, subjects } = picturesOf(drafts.video);
+    return JSON.stringify([drafts.video.prompt, takeLength(), bound.family, photos, subjects]);
+  }
+  /**
+   * Les images et les sujets de la prise de la bobine, tels que le panneau les a. Une image que le projet n'a plus (à la
+   * corbeille) n'y est pas montrée : elle lui reste tant que rien ne prend sa place ; `montre` : ce qui se voit, rien d'autre.
+   */
+  function picturesOf(draft, { montre = false } = {}) {
+    const partie = source => (!montre && source && !inputOfSource(source) ? source : null),
+      { photos, subjects } = bound.element,
+      cote = (role, side) => sourceOfInput(draft.inputs[role]?.[0]) ?? partie(photos[side]);
+    return {
+      photos: { start: cote('start_image', 'start'), end: cote('end_image', 'end') },
+      subjects: [...(draft.inputs.reference ?? []).map(sourceOfInput), ...subjects.map(partie)].filter(Boolean),
+    };
   }
   /**
    * (0.6.600) The take to create chosen on the timeline, told by the bobine (onElement): set in the panel. Told again
@@ -8388,6 +8406,8 @@ export function setupStudio({
     lookAtBobine();
     lookAt(lookOfElement(element));
     render();
+    // (Ce que le panneau y met de lui-même en s'ouvrant n'est pas un changement : regarder une prise ne l'écrit pas.)
+    if (bound?.id === id) bound.patched = JSON.stringify(elementPatch());
   }
   /** (0.6.909) The place asked here, while it is still one (the bobine says so): { id, side, words }, or null. */
   function slotNow() {
@@ -8469,7 +8489,7 @@ export function setupStudio({
     render();
   }
   /** What the panel sends to the bobine for its take: its text, its length, its model, its images, its settings. */
-  function elementPatch() {
+  function elementPatch({ montre = false } = {}) {
     const draft = drafts[bound.kind ?? 'video'],
       element = bound.element,
       workflow = current(),
@@ -8490,24 +8510,23 @@ export function setupStudio({
       to: takeLength(),
       // (Its own model only once chosen here: the one it has by default stays its default, and nothing is written.)
       ...(bound.family !== element.family ? { model: bound.family } : {}),
-      photos: { start: sourceOfInput(draft.inputs.start_image?.[0]), end: sourceOfInput(draft.inputs.end_image?.[0]) },
-      subjects: (draft.inputs.reference ?? []).map(sourceOfInput).filter(Boolean),
+      ...picturesOf(draft, { montre }),
       studio: JSON.parse(
         JSON.stringify({ draft: kept, extra: workflow ? extrasOf(workflow, draft, { suite: element.suite }) : {} }),
       ),
     };
   }
-  /** What was changed in the panel goes to the take of the bobine, once for the changes of a moment. */
-  function syncElement() {
+  /** What was changed in the panel goes to the take of the bobine, once for the changes of a moment; `montre`: all it shows, to create it. */
+  function syncElement({ montre = false } = {}) {
     if (!bound) return;
     let patch;
     try {
-      patch = elementPatch();
+      patch = elementPatch({ montre });
     } catch {
       return;
     }
     const said = JSON.stringify(patch);
-    if (said === bound.patched) return;
+    if (said === bound.patched && !montre) return;
     bound.patched = said;
     montage.editElement(bound.id, patch);
   }
@@ -8515,7 +8534,7 @@ export function setupStudio({
   function syncSoon() {
     if (!bound) return;
     clearTimeout(syncTimer);
-    syncTimer = setTimeout(syncElement, 300);
+    syncTimer = setTimeout(() => syncElement(), 300);
   }
   /**
    * (0.6.600) What a take is sent with besides its text, its length, its size and its images: its camera, its seed, the
@@ -8610,7 +8629,7 @@ export function setupStudio({
   /** (0.6.600) « Créer » for the take of the bobine set here: it, or every take to create of the bobine (boundAll). */
   function createBound() {
     if (!bound) return;
-    syncElement();
+    syncElement({ montre: true });
     const series = montage.series();
     if (series?.stage === 'paused') return montage.resumeSeries();
     void montage.createElement(bound.id, { all: boundAll && montage.toCreate() > 1 });
@@ -10144,11 +10163,11 @@ export function setupStudio({
         // (0.6.192) A work followed again whose request waits for its model to be shown (showLate, 0.6.184).
         waiting = Boolean(working?.asked);
       if (!info || toolsStale) {
-        // (0.6.480) A reading under way as the engine got ready was asked before it was (load shares it): its answer
-        // still says the engine starts, and nothing drew the Studio again (« Le moteur démarre… » for good). Once more.
+        // (0.6.480) A reading under way as the engine got ready was asked before it was (load shares it): its answer has
+        // the models of before (none), and nothing drew the Studio again (« Aucun modèle prêt » for good). Once more.
         const shared = Boolean(loading);
         await load();
-        if (shared && info?.engine) await load();
+        if (shared) await load();
       }
       if (runsStale || runsFor !== where() || seenConversation !== conversation()) await refresh();
       // (0.6.192) Shown now that its model is read (the engine was not ready at the first reading): drawn.
@@ -10245,6 +10264,19 @@ export function setupStudio({
     finishing = animated = null;
     failure = '';
   }
+  /** Le Studio d'une conversation qu'on quitte (`regarde` : celui d'avant la prise qu'on y regardait). */
+  const laissee = (siens, regarde = { mode, drafts: siens, poses }) => ({ mode: regarde.mode, drafts: regarde.drafts, poses: { ...regarde.poses }, newest: lastSeen.get(draftsKey) ?? null });
+  /** … et rendu à son retour, tel qu'il était ; vrai s'il y en avait un. */
+  function rendre(cle) {
+    const laisse = leftDrafts.get(cle);
+    if (!laisse) return false;
+    leftDrafts.delete(cle);
+    for (const item of MODES) Object.assign(drafts[item.id], laisse.drafts?.[item.id]);
+    mode = laisse.mode ?? mode;
+    poses = { ...laisse.poses };
+    lastSeen.set(cle, laisse.newest ?? null);
+    return true;
+  }
   /** What names the conversation of the drafts: its identifier; a new one, by its project. */
   const draftKey = () => conversation() ?? 'new|' + project();
   /**
@@ -10280,16 +10312,20 @@ export function setupStudio({
     // (0.6.474) One not begun put in another project in the fil (`moved`: app.js, projectUI): the same one too, its
     // prompt and its inputs with it. Emptied as for another conversation, what was written was lost, there and back.
     const same = moved && Boolean(draftsKey?.startsWith('new|')) && next.startsWith('new|');
-    if (draftsKey !== null && next !== draftsKey && !begun && !same) {
-      if (!draftsKey.startsWith('new|')) {
-        leftDrafts.set(draftsKey, { mode, drafts: structuredClone(drafts), newest: lastSeen.get(draftsKey) ?? null });
+    // (La page vient de se charger : ce qu'elle gardait de cette conversation avant.)
+    if (draftsKey === null) rendre(next);
+    else if (next !== draftsKey && !begun && !same) {
+      // (Une nouvelle conversation où rien n'est écrit n'a rien à garder ; écrite, elle est rendue à la suivante de son projet,
+      // comme le brouillon du Chat.)
+      if (!draftsKey.startsWith('new|') || ecrits().length) {
+        leftDrafts.set(draftsKey, laissee(structuredClone(drafts)));
         if (leftDrafts.size > 40) leftDrafts.delete(leftDrafts.keys().next().value);
       }
-      // Empty until its takes are read (settle): the prompt and the inputs are a conversation's own.
-      for (const item of MODES) Object.assign(drafts[item.id], { prompt: '', before: null, inputs: {} });
-      // (0.6.477) The boxes too, a conversation's own as its prompt.
-      for (const item of MODES) Object.assign(drafts[item.id], { boxes: [], layout: false });
+      // The prompt and the inputs are a conversation's own: (0.6.477) its boxes too.
+      for (const item of MODES) Object.assign(drafts[item.id], { prompt: '', before: null, inputs: {}, boxes: [], layout: false });
+      poses = {};
       lastSeen.delete(next);
+      rendre(next);
       draftsEpoch++;
     }
     draftsKey = next;
@@ -10373,7 +10409,10 @@ export function setupStudio({
     if (angleAlone(draft.prompt, draft.camera)) draft.prompt = '';
     // (0.6.477) With the boxes it was made with, its prompt their caption (layout-editor.mjs).
     boxes.adopt(draft, record);
-    if (!workflow) return { lost: 0, gone };
+    if (!workflow) {
+      poses[target] = ecritDans(draft);
+      return { lost: 0, gone };
+    }
     // The LoRAs of the user are of one family of models: those of the family left wait for its return.
     const family = modelsOf(target).find(item => item.id === draft.workflow)?.family;
     if (family !== undefined && family !== workflow.family) {
@@ -10472,6 +10511,7 @@ export function setupStudio({
         };
       else lost++;
     }
+    poses[target] = ecritDans(draft);
     return { lost, gone };
   }
   /**
@@ -10506,28 +10546,23 @@ export function setupStudio({
     if (enriching && enrichEpoch === draftsEpoch) return false;
     const key = draftKey(),
       own = ownRuns(),
-      newest = own[0]?.id ?? null,
-      left = leftDrafts.get(key);
-    leftDrafts.delete(key);
-    if (!left && lastSeen.has(key) && lastSeen.get(key) === newest) return false;
-    // (The take it knew as the newest; none for a conversation never settled here, or one come back to: all
-    // its modes then, as when it is opened.)
-    const known = !left && lastSeen.has(key) ? lastSeen.get(key) : null;
+      newest = own[0]?.id ?? null;
+    if (lastSeen.has(key) && lastSeen.get(key) === newest) return false;
+    // (The take it knew as the newest; none for a conversation never settled here: all its modes then.)
+    const known = lastSeen.get(key) ?? null;
     lastSeen.set(key, newest);
     if (lastSeen.size > 200) lastSeen.delete(lastSeen.keys().next().value);
-    if (left && left.newest === newest) {
-      for (const item of MODES) Object.assign(drafts[item.id], left.drafts[item.id]);
-      mode = left.mode;
-      return true;
-    }
     if (!newest) return false;
     let lost = 0;
     const gone = [],
       // The modes of the takes made since the one it knew (`own` is newest first).
       since = known ? own.findIndex(record => record.id === known) : -1,
-      fresh = since > 0 ? new Set(own.slice(0, since).map(mediaOf)) : null;
+      fresh = since > 0 ? new Set(own.slice(0, since).map(mediaOf)) : null,
+      siens = ecrits();
     for (const item of MODES) {
       if (fresh && !fresh.has(item.id)) continue;
+      // (Écrit là depuis, la suivante à créer : elle reste.)
+      if (siens.includes(item.id)) continue;
       // The last take of the mode that one of its models made (not an enlargement, which has no settings).
       const models = new Set(modelsOf(item.id).map(model => model.id)),
         last = own.find(record => mediaOf(record) === item.id && models.has(record.workflowId));
@@ -10601,7 +10636,7 @@ export function setupStudio({
     Object.assign(kept, before.kept);
     // (0.6.321) With the clip in hand, whether its camera was being changed: « Prolonger » of it while another take
     // was looked at, then « Revenir », and « Changer la caméra » came back as « Générer la suite ».
-    ({ mode, advanced, pinned, extending, refilmId } = before);
+    ({ mode, advanced, pinned, extending, refilmId, poses } = before);
   }
   /**
    * A creation put on the screen to see what made it (16/11): dropped there from the Sortie or from
@@ -10632,7 +10667,7 @@ export function setupStudio({
     watched = bare = null;
     screenOn = 'media';
     sayScreen();
-    looked ??= { mode, drafts: structuredClone(drafts), advanced, kept: { ...kept }, pinned, extending, refilmId };
+    looked ??= { mode, drafts: structuredClone(drafts), advanced, kept: { ...kept }, pinned, extending, refilmId, poses: { ...poses } };
     const target = mediaOf(record);
     mode = target;
     kept[target] = record;
@@ -11029,6 +11064,15 @@ export function setupStudio({
     // La file du serveur a changé : « Créer » devient « Créer ensuite », une création que personne ne suit est suivie ici.
     fileChanged,
     /**
+     * Des prises viennent d'arriver, d'où que ce soit : une création payante lancée avant que la page ne soit rechargée, une
+     * autre conversation du projet. (Celles qu'il suit se lisent à leur fin.)
+     */
+    arrivees() {
+      runsStale = true;
+      if (!info || working || flights.size || settling || away() || globalThis.document?.body?.dataset?.view !== 'studio') return;
+      void refresh().then(settle).then(render, () => {});
+    },
+    /**
      * (22/12) Ce qu'une mise à jour doit laisser finir : une création qui se fait ou se prépare. Celle qui attend dans la
      * file du serveur n'en est pas : il la garde, et la fait à son retour.
      */
@@ -11036,21 +11080,15 @@ export function setupStudio({
     /** (22/12) Ce que Moodix redémarré remettra (`reprendre`) : le Studio de chaque conversation, tel qu'il est. */
     garder() {
       // Une prise regardée pour ce qui l'a faite : le Studio d'avant, pas celui de cette prise.
-      const { mode: ici, drafts: siens } = looked ?? { mode, drafts },
-        laisses = [...leftDrafts];
-      if (draftsKey !== null) laisses.push([draftsKey, { mode: ici, drafts: siens, newest: lastSeen.get(draftsKey) ?? null }]);
+      const laisses = [...leftDrafts];
+      if (draftsKey !== null) laisses.push([draftsKey, laissee(drafts, looked ?? undefined)]);
       // L'adresse d'un fichier de cette page ne mène nulle part dans la suivante.
       return { laisses: JSON.parse(JSON.stringify(laisses, (_, valeur) => (typeof valeur === 'string' && valeur.startsWith('blob:') ? '' : valeur))) };
     },
     reprendre(garde) {
       for (const [cle, laisse] of garde?.laisses ?? []) leftDrafts.set(cle, laisse);
-      const ici = leftDrafts.get(draftKey());
-      if (!ici) return;
-      leftDrafts.delete(draftKey());
-      for (const item of MODES) Object.assign(drafts[item.id], ici.drafts?.[item.id]);
-      mode = ici.mode ?? mode;
+      if (!rendre(draftKey())) return;
       draftsKey = draftKey();
-      lastSeen.set(draftsKey, ici.newest ?? null);
       if (info) render();
     },
     /**
