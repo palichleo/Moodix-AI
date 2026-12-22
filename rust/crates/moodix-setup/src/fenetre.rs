@@ -10,11 +10,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+mod milieu;
+
 use moodix_core::Probleme;
 use moodix_machine::systeme::{self, Genre};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
@@ -280,9 +281,8 @@ fn ouvrir(options: Options) -> Result<(), String> {
     let emplacements = options.emplacements().map_err(|p| p.texte())?;
     let boucle = EventLoopBuilder::<Message>::with_user_event().build();
     let constructeur = avec_icone(
-        WindowBuilder::new()
+        milieu::au_milieu(WindowBuilder::new(), &boucle)
             .with_title("Installer Moodix")
-            .with_inner_size(LogicalSize::new(900.0, 600.0))
             .with_resizable(false)
             .with_decorations(false),
     );
