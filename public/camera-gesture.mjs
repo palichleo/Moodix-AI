@@ -249,6 +249,9 @@ export function cameraFor(camera, value, model = '') {
     // Seen as it is: nothing to say to the model (the image as it was asked, or as it was given).
     if (at.view === 'front' && at.height === 'level' && at.shot === 'medium')
       return { name, state: 'ok', why: '', choice: null };
+    // (Tried on 22/12: asked for the back, Qwen-Image-Edit stops at the side.)
+    if (camera === 'turn' && at.view.startsWith('back'))
+      return { name, state: 'off', why: `${model} ne passe pas derrière le sujet : l’image partira sans cet angle. Krea 2 peut créer une image de dos.`, choice: null };
     return { name, state: 'warn', why: `Pas toujours suivi par ${model}.`, choice: { move, speed: 'normal' } };
   }
   const made = gestureMove(ball),

@@ -89,17 +89,18 @@ const SHOTS = {
   wide: ['plan large', 'wide shot', 1.6],
 };
 /**
- * What Qwen-Image-Edit is told to show an image again from there. (Tried on 22/12) « right side view » turns the subject,
- * always to the same side, and « close-up » changes nothing: the camera is told how far to turn, in the words it knows,
- * and the scene turns with it. From the front, higher or further, the words of the angle are enough.
+ * What Qwen-Image-Edit is told to show an image again from there. (Tried on 22/12) « right side view » shows the left side
+ * and « close-up » changes nothing: to the right, the camera is told how far to turn, in the words it knows, and the scene
+ * turns with it. Told the same to the left, it lays the image on its side: there, as from the front, the words of the
+ * angle stay (they turn the subject alone, to the good side).
  */
 function turned(view, height, shot, words) {
   const degrees = VIEWS[view][2],
     said = text => text[0].toUpperCase() + text.slice(1) + '.';
-  if (!degrees && shot !== 'close') return `Show the same scene from another camera angle: ${words}. Keep everything else unchanged.`;
+  if (degrees < 0 || degrees > 90 || (!degrees && shot !== 'close')) return `Show the same scene from another camera angle: ${words}. Keep everything else unchanged.`;
   return [
     degrees &&
-      `将镜头向${degrees > 0 ? '右' : '左'}旋转${Math.abs(degrees)}度 Rotate the camera ${Math.abs(degrees)} degrees to the ${degrees > 0 ? 'right' : 'left'}.`,
+      `将镜头向右旋转${degrees}度 Rotate the camera ${degrees} degrees to the right.`,
     height !== 'level' && said(HEIGHTS[height][1]),
     shot === 'close' && '将镜头转为特写镜头 Turn the camera to a close-up of the subject.',
     shot === 'wide' && said(SHOTS.wide[1]),

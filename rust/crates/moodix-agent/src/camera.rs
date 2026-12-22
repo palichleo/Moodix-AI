@@ -148,26 +148,22 @@ const PLANS: [(&str, &str, &str); 3] = [
 ];
 
 /// Ce que reçoit Qwen-Image-Edit pour remontrer une image de là (`turned` de public/camera.mjs). Essayé le 22/12 :
-/// « right side view » tourne le sujet, toujours du même côté, et « close-up » ne change rien ; dite en degrés, dans
-/// les mots qu'il connaît, c'est la caméra qui tourne, décor compris.
+/// « right side view » montre le côté gauche et « close-up » ne change rien ; à droite, dite en degrés dans les mots
+/// qu'il connaît, c'est la caméra qui tourne, décor compris. À gauche, ces mots-là couchent l'image : les mots de
+/// l'angle restent, comme de face.
 fn tournee(vue: &str, hauteur: &str, plan: &str, mots: &str) -> String {
-    let tour = match vue {
-        "front_right" => Some(("右", "right", 45)),
-        "right" => Some(("右", "right", 90)),
-        "back_right" => Some(("右", "right", 135)),
-        "back" => Some(("右", "right", 180)),
-        "back_left" => Some(("左", "left", 135)),
-        "left" => Some(("左", "left", 90)),
-        "front_left" => Some(("左", "left", 45)),
-        _ => None,
+    let degres = match vue {
+        "front_right" => 45,
+        "right" => 90,
+        _ => 0,
     };
-    if tour.is_none() && plan != "close" {
+    if degres == 0 && !(vue == "front" && plan == "close") {
         return format!("Show the same scene from another camera angle: {mots}. Keep everything else unchanged.");
     }
     let mut phrases = Vec::new();
-    if let Some((cote, side, degres)) = tour {
+    if degres > 0 {
         phrases.push(format!(
-            "将镜头向{cote}旋转{degres}度 Rotate the camera {degres} degrees to the {side}."
+            "将镜头向右旋转{degres}度 Rotate the camera {degres} degrees to the right."
         ));
     }
     match hauteur {
@@ -411,11 +407,20 @@ mod essais {
         assert_eq!(nom(&tourne), "Dos, plongée forte, plan large");
         assert_eq!(
             phrase(&tourne),
-            "将镜头向右旋转180度 Rotate the camera 180 degrees to the right. High-angle shot. Wide shot."
+            "Show the same scene from another camera angle: back view, high-angle shot, wide shot. Keep everything else unchanged."
         );
         assert_eq!(
-            phrase(&camera("turn:left:level:close", "normal")),
-            "将镜头向左旋转90度 Rotate the camera 90 degrees to the left. 将镜头转为特写镜头 Turn the camera to a close-up of the subject."
+            phrase(&camera("turn:right:high:medium", "normal")),
+            "将镜头向右旋转90度 Rotate the camera 90 degrees to the right. High-angle shot."
+        );
+        assert_eq!(
+            phrase(&camera("turn:front:level:close", "normal")),
+            "将镜头转为特写镜头 Turn the camera to a close-up of the subject."
+        );
+        // À gauche, « Rotate the camera… » couche l'image.
+        assert_eq!(
+            phrase(&camera("turn:left:level:medium", "normal")),
+            "Show the same scene from another camera angle: left side view, eye-level shot, medium shot. Keep everything else unchanged."
         );
         // De face, plus haut ou plus loin : les mots de l'angle suffisent.
         assert_eq!(

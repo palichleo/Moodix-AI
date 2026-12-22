@@ -169,6 +169,12 @@ test('the angle of an image: eight sides, four heights, three distances; named i
     withCamera('Vue de trois quarts', turned.choice),
     'Vue de trois quarts. 将镜头向右旋转45度 Rotate the camera 45 degrees to the right. Elevated shot.',
   );
+  // (Tried on 22/12) To the left, « Rotate the camera » lays the image on its side: the words of the angle. Behind the
+  // subject, it stops at the side: greyed, with what makes it.
+  const at = azimuth => cameraFor('turn', { end: { azimuth, elevation: 0, distance: 1 } }, 'Qwen-Image-Edit');
+  for (const azimuth of [-45, -90]) assert.match(cameraSentence(at(azimuth).choice), /^Show the same scene from another camera angle: (front-left quarter|left side) view/);
+  for (const azimuth of [135, 180, -135])
+    assert.deepEqual([at(azimuth).state, at(azimuth).choice, at(azimuth).why], ['off', null, 'Qwen-Image-Edit ne passe pas derrière le sujet : l’image partira sans cet angle. Krea 2 peut créer une image de dos.']);
   // An image to make (Krea 2, MOSS Image): its one pose at the start.
   const made = cameraFor('angle', { start: { azimuth: -45, elevation: -20, distance: 1 } }, 'Krea 2');
   assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'warn', 'Pas toujours suivi par Krea 2.']);
