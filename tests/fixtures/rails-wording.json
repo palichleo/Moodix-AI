@@ -2421,5 +2421,125 @@
    }
   ],
   "tool_choice": "auto"
+ },
+ "images": {
+  "sent": [
+   {
+    "role": "system",
+    "content": "Moodix."
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Le renard de la première dans le décor de la seconde."
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgo="
+      },
+      "file": "a.png",
+      "ref": "#ref5",
+      "resource": "11111111-1111-4111-8111-111111111111"
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgo="
+      },
+      "file": "b.png"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "Voici."
+   },
+   {
+    "role": "user",
+    "internal": true,
+    "content": [
+     {
+      "type": "text",
+      "text": "Une image lue."
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgo="
+      },
+      "ref": "#ref7"
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "Vue."
+   },
+   {
+    "role": "user",
+    "content": "Plus sombre que #ref5."
+   }
+  ],
+  "received": [
+   {
+    "role": "system",
+    "content": "Moodix."
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Le renard de la première dans le décor de la seconde."
+     },
+     {
+      "type": "text",
+      "text": "#ref5"
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgo="
+      }
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgo="
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "Voici."
+   },
+   {
+    "role": "user",
+    "content": [
+     {
+      "type": "text",
+      "text": "Une image lue."
+     },
+     {
+      "type": "image_url",
+      "image_url": {
+       "url": "data:image/png;base64,iVBORw0KGgo="
+      }
+     }
+    ]
+   },
+   {
+    "role": "assistant",
+    "content": "Vue."
+   },
+   {
+    "role": "user",
+    "content": "Plus sombre que #ref5."
+   }
+  ]
  }
 }

@@ -112,6 +112,26 @@ fn un_resume_remplace_le_debut_et_garde_les_images_jointes_et_leur_numero() {
     crate::corps::charge(&demande, true, &json!(4096), false).expect("demande valable");
 }
 
+/// Le numéro d'une image jointe, dit au modèle devant elle, la suit dans le bloc du résumé, et n'est jamais écrit sans
+/// elle ; les mots de l'utilisateur gardés par le résumé n'en ont pas.
+#[test]
+fn un_resume_garde_le_numero_devant_son_image_et_jamais_sans_elle() {
+    let mut messages = conversation();
+    messages[0]["content"][1]["ref"] = json!("#ref5");
+    messages[5]["allege"] = json!({"resume": "<conversation-summary>Résumé.</conversation-summary>"});
+    let lus = |messages: &[Value]| {
+        let demande = json!({"messages": vue(messages)});
+        crate::corps::charge(&demande, true, &json!(4096), false).expect("demande valable")["messages"].clone()
+    };
+    let bloc = lus(&messages)[0]["content"].as_array().expect("bloc").clone();
+    assert_eq!(bloc[1], json!({"type": "text", "text": "#ref5"}));
+    assert_eq!(bloc[2]["type"], "image_url");
+    assert_eq!(bloc.len(), 3);
+    // L'image retirée de la conversation : son numéro part avec elle.
+    messages[0]["content"].as_array_mut().expect("parties").remove(1);
+    assert!(!lus(&messages).to_string().contains("#ref5"));
+}
+
 #[test]
 fn un_second_resume_remplace_le_premier_et_un_resume_sans_image_est_du_texte() {
     let mut messages = conversation();

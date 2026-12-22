@@ -162,6 +162,24 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
     );
 }
 
+/// Une image jointe a son numéro de référence juste avant elle, quand il est connu ; sans lui, elle part comme avant,
+/// et rien n'est écrit devant une image que l'application a jointe elle-même.
+#[test]
+fn une_image_jointe_dit_son_numero_de_reference_juste_avant_elle() {
+    let cas = &reference()["images"];
+    let demande = json!({ "messages": cas["sent"], "project": "inbox" });
+    let charge = corps::charge(&demande, true, &json!(4096), false).unwrap();
+    assert_eq!(
+        moodix_agent::json::ecrire(&corps::corps_local(None, &charge)["messages"]),
+        moodix_agent::json::ecrire(&cas["received"])
+    );
+    // `{"image": n}` compte les images, pas leurs numéros.
+    assert_eq!(corps::images_jointes(demande["messages"].as_array().unwrap()), 2);
+    // Un modèle qui ne voit pas les images n'en reçoit pas le numéro non plus.
+    let aveugle = corps::charge(&corps::sans_images(&demande), false, &json!(4096), false).unwrap();
+    assert!(!aveugle["messages"][1].to_string().contains("#ref5"));
+}
+
 /// Les quatre niveaux de réflexion du modèle local. Instant et High envoient la requête d'avant (« Off », « On »),
 /// au caractère près ; Low et Medium y ajoutent seulement leur budget, et un modèle distant ne le reçoit pas.
 #[test]

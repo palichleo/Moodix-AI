@@ -382,6 +382,49 @@ async fn un_tour(monde: &Monde, mots: &str) -> Value {
     attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await
 }
 
+/// Le numéro d'une image jointe est lu juste avant elle, au message envoyé comme aux suivants (la conversation relue),
+/// et la conversation gardée n'a pas un mot de plus.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_modele_lit_le_numero_d_une_image_jointe_dans_toute_la_conversation() {
+    let monde = monde(vec![
+        vec![texte("Un renard."), fin("stop")],
+        vec![texte("Le même."), fin("stop")],
+    ]);
+    let png = [137u8, 80, 78, 71, 13, 10, 26, 10];
+    let garde = moodix_store::conversations::ajouter_original(&monde.services.historique_dossier, CONVERSATION, &png);
+    let fichier = garde.unwrap()["file"].as_str().unwrap().to_string();
+    let copie = "data:image/png;base64,iVBORw0KGgo=";
+    let mut premier = nouveau("");
+    premier.message = json!({"role": "user", "content": [
+        {"type": "text", "text": "Que montre #ref5 ?"},
+        {"type": "image_url", "image_url": {"url": copie}, "file": fichier, "ref": "#ref5"},
+    ]});
+    let vue = monde.boucle.commencer(premier).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let mut second = nouveau("Et maintenant ?");
+    second.copies.insert(fichier.clone(), json!(copie));
+    let vue = monde.boucle.commencer(second).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let attendu = json!([
+        {"type": "text", "text": "Que montre #ref5 ?"},
+        {"type": "text", "text": "#ref5"},
+        {"type": "image_url", "image_url": {"url": copie}},
+    ]);
+    for recu in &recus {
+        let parties = recu["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(json!(parties[..3]), attendu);
+    }
+    assert_eq!(recus.len(), 2);
+    assert_eq!(
+        messages(&monde).await[0]["content"],
+        json!([
+            {"type": "text", "text": "Que montre #ref5 ?"},
+            {"type": "image_url", "file": fichier, "ref": "#ref5"},
+        ])
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn les_appels_d_une_reponse_sont_faits_dans_l_ordre_et_leurs_resultats_rendus_tels_quels() {
     let monde = monde(vec![

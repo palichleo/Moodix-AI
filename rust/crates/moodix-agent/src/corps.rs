@@ -112,6 +112,17 @@ fn image_verifiee(partie: &Value) -> Result<Value, Probleme> {
     Ok(json!({"type": "image_url", "image_url": {"url": adresse}}))
 }
 
+/// Le numéro de référence d'une image que l'utilisateur a jointe (« #ref5 »), dit au modèle juste avant elle : celui
+/// qu'il lit dans la saisie et sous son message, et que les outils de création prennent. Écrit ici seulement, d'après
+/// l'image gardée : elle retirée de la conversation, il part avec elle. Rien quand il n'est pas connu.
+fn numero_de_reference(message: &Value, partie: &Value) -> Option<String> {
+    if !ecrit_par_l_utilisateur(message) {
+        return None;
+    }
+    let garde = moodix_store::messages::reference_d_image(partie.as_object()?);
+    garde.get("ref").and_then(Value::as_str).map(str::to_string)
+}
+
 /// `^data:image/(png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$`.
 fn image_locale(adresse: &str) -> bool {
     let reste = adresse
@@ -167,7 +178,11 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
                     if images > 64 {
                         return Err(Probleme::new(Code::AgentTropDImages));
                     }
-                    gardees.push(image_verifiee(partie)?);
+                    let image = image_verifiee(partie)?;
+                    if let Some(numero) = numero_de_reference(message, partie) {
+                        gardees.push(json!({"type": "text", "text": numero}));
+                    }
+                    gardees.push(image);
                 }
                 Value::Array(gardees)
             }
