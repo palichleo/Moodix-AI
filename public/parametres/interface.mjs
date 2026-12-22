@@ -75,21 +75,7 @@ export function setupInterfaceSettings({
   $('room-light-slot').replaceChildren(light);
   $('room-filters').replaceChildren(...filters);
 
-  /** Une rangée de choix du watermark (l'ancien dessin de la page Création). */
-  function segments(box, names, list, value, pick) {
-    box.replaceChildren(
-      ...list.map(id => {
-        const choice = node('button', 'settings-segment', names[id]);
-        choice.type = 'button';
-        choice.setAttribute('role', 'radio');
-        choice.setAttribute('aria-checked', String(String(value) === String(id)));
-        choice.onclick = () => pick(id);
-        return choice;
-      }),
-    );
-    box.setAttribute('aria-disabled', 'false');
-  }
-  /** L'image d'un watermark : le même crépuscule, la marque posée comme le moteur la pose. */
+  /** L'image d'un watermark : la même pour tous, la marque posée comme le moteur la pose. */
   function picture(id) {
     const frame = node('span', 'watermark-frame');
     if (id !== 'aucun') {
@@ -101,23 +87,22 @@ export function setupInterfaceSettings({
     }
     return frame;
   }
+  /** Trois images, leur nom dessous ; celle choisie est cernée. */
   function paintWatermark() {
     const box = $('watermark-choices');
-    segments(box, WATERMARK_NAMES, WATERMARKS, mark, id => change({}, id));
-    [...box.children].forEach((choice, at) => (choice.dataset.watermark = WATERMARKS[at]));
-    $('watermark-examples')?.replaceChildren(
+    box.replaceChildren(
       ...WATERMARKS.map(id => {
-        const example = node('button', 'watermark-example');
-        example.type = 'button';
-        example.dataset.watermark = id;
-        example.setAttribute('aria-label', 'Exemple : ' + WATERMARK_NAMES[id]);
-        example.setAttribute('aria-pressed', String(mark === id));
-        example.title = WATERMARK_NAMES[id];
-        example.append(picture(id));
-        example.onclick = () => change({}, id);
-        return example;
+        const choice = node('button', 'watermark-choice');
+        choice.type = 'button';
+        choice.dataset.watermark = id;
+        choice.setAttribute('role', 'radio');
+        choice.setAttribute('aria-checked', String(mark === id));
+        choice.append(picture(id), node('span', '', WATERMARK_NAMES[id]));
+        choice.onclick = () => change({}, id);
+        return choice;
       }),
     );
+    box.setAttribute('aria-disabled', 'false');
   }
   function paint() {
     $('room-lighting').replaceChildren(
@@ -147,7 +132,7 @@ export function setupInterfaceSettings({
   /** La pièce redessinée qui avait le clavier, pour le lui rendre. */
   function held() {
     const active = globalThis.document?.activeElement;
-    for (const id of ['room-choices', 'room-lighting', 'watermark-choices', 'watermark-examples']) {
+    for (const id of ['room-choices', 'room-lighting', 'watermark-choices']) {
       const at = active ? [...($(id)?.children ?? [])].indexOf(active) : -1;
       if (at >= 0) return () => $(id).children[at]?.focus?.();
     }

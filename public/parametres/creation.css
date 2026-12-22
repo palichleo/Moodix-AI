@@ -67,22 +67,50 @@
   top: 20px;
   right: 0;
 }
-/* (0.6.187) The watermark of the exports (watermark-maquette.md, capture 93) on a picture, laid as the engine lays it
-   (S, the short side: 7.5 % for L'Éclipse, the name at 4.5 %, 4 % from the corner, ivory at 85 % with its soft
-   shadow, F = 4.5 % of S): the examples of Paramètres › Génération. */
+/* Le watermark des films exportés : trois images, leur nom dessous, celle choisie cernée. La marque y est posée comme le
+   moteur la pose (S, le petit côté : 7,5 % pour L'Éclipse, 4,5 % pour le nom, à 4 % du coin). */
+#settings .watermark-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 18px;
+}
+#settings .watermark-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--gris-1);
+  text-align: left;
+  transition: color var(--d-couleur);
+}
+#settings .watermark-choice:is(:hover, [aria-checked='true']) {
+  color: var(--ivoire);
+}
 .watermark-frame {
-  --s: 112px;
+  --s: 138px;
   --f: calc(var(--s) * 0.045);
   position: relative;
   display: block;
-  width: 200px;
   height: var(--s);
   overflow: hidden;
-  border: 1px solid rgba(238, 232, 222, 0.16);
-  /* A dusk, as the picture of the maquette: never the grain on it. */
+  border-radius: var(--r-bloc);
   background:
-    radial-gradient(90% 55% at 68% 82%, rgba(222, 170, 178, 0.5), transparent 70%),
-    linear-gradient(180deg, #31476b 0%, #5d7399 42%, #9d94b0 68%, #c4a3aa 76%, #2a3144 77%, #171c29 100%);
+    radial-gradient(70% 60% at 62% 74%, rgba(196, 112, 172, 0.55), transparent 72%),
+    linear-gradient(180deg, #0b0d22 0%, #2c2876 34%, #703a96 58%, #c470ac 69%, #251433 70%, #0c0a18 100%);
+}
+.watermark-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+}
+#settings .watermark-choice[aria-checked='true'] .watermark-frame::after {
+  box-shadow: inset 0 0 0 2px var(--ivoire);
+}
+#settings .watermark-choice:focus-visible {
+  outline-offset: 4px;
 }
 .watermark-mark {
   position: absolute;
@@ -95,50 +123,10 @@
     drop-shadow(0 0 calc(var(--f) * 0.4) rgba(0, 0, 0, 0.32));
   pointer-events: none;
 }
-/* (0.6.801) Sous la ligne du Watermark de Paramètres › Génération, ses trois exemples (Léo, 05/12) : la même image,
-   le watermark posé comme le moteur le pose, celui choisi cerné de l'accent ; un clic sur un exemple le choisit.
-   Aucun mot dessous : la ligne au-dessus les dit, dans le même ordre, et ils sont alignés sous elle. Fenêtre
-   basse : l'image plus petite, et plus encore quand les Paramètres disent deux choses au-dessus de la page (une
-   création en cours et un refus), pour que la page ne défile jamais. */
-#settings .watermark-examples {
-  --example: 112px;
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding: 2px 0 14px;
-}
-#settings .watermark-example {
-  flex: none;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  line-height: 0;
-}
-#settings .watermark-example .watermark-frame {
-  --s: var(--example);
-  width: calc(var(--s) * 16 / 9);
-}
-#settings .watermark-example[data-watermark='eclipse-nom'] .watermark-mark {
+#settings .watermark-choice[data-watermark='eclipse-nom'] .watermark-mark {
   right: calc(var(--s) * 0.04);
   bottom: calc(var(--s) * 0.035);
   width: calc(var(--s) * 0.21);
-}
-#settings .watermark-example:hover .watermark-frame {
-  border-color: rgba(238, 232, 222, 0.34);
-}
-#settings .watermark-example[aria-pressed='true'] .watermark-frame {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-@media (max-height: 760px) {
-#settings .watermark-examples {
-    --example: 92px;
-    padding-bottom: 12px;
-  }
-#settings-body:has(> #config-error:not([hidden])):has(> #settings-held:not([hidden])) .watermark-examples {
-    --example: 60px;
-  }
 }
 /* ------------------------------------------------------------------ Paramètres › Modèles (0.6.119) */
 /* Maquette du 19/11, captures 65 à 69 : une ligne par modèle, toujours de 46 px, sans point d'état ni
@@ -165,50 +153,7 @@
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
-#settings .mx-btn {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 30px;
-  min-height: 0;
-  padding: 0 11px;
-  border: 0;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--mx-edge);
-  color: var(--text-1);
-  font: 400 12.5px/1 var(--font-ui);
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-}
-#settings .mx-btn:hover:not(:disabled) {
-  background: var(--mx-pick);
-}
-#settings .mx-btn.is-accent {
-  background: var(--accent);
-  box-shadow: none;
-  color: var(--on-accent);
-  font-weight: 500;
-}
-#settings .mx-btn.is-text {
-  padding: 0 6px;
-  box-shadow: none;
-  color: var(--text-2);
-}
-#settings .mx-btn.is-text:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text-1);
-}
-#settings .mx-btn:disabled {
-  opacity: 0.42;
-  cursor: default;
-}
-#settings .mx-btn svg {
-  width: 14px;
-  height: 14px;
-}
-#settings :is(.mx-btn, .mx-chip, .mx-help, .mx-switch input):focus-visible {
+#settings :is(.mx-chip, .mx-switch input):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -271,7 +216,7 @@
   gap: 10px;
 }
 #settings .mx-group-head .mx-btn {
-  height: 22px;
+  height: 26px;
   margin-left: auto;
   letter-spacing: 0;
   text-transform: none;
@@ -636,7 +581,7 @@
   text-transform: uppercase;
 }
 #settings .mx-label .mx-btn {
-  height: 22px;
+  height: 26px;
   margin-left: auto;
   letter-spacing: 0;
   text-transform: none;
@@ -864,10 +809,15 @@
 }
 
 /* ------------------------------------------------------------------- la page « Création » : genres, qui fait quoi */
+#settings .reg-creation .mx-card {
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  box-shadow: none;
+}
 #settings .reg-creation .mx-kinds {
   display: flex;
-  gap: 4px;
-  margin: 0 0 14px;
+  gap: 2px;
+  margin: 0 0 24px;
 }
 #settings .reg-creation .mx-kind {
   display: inline-flex;
@@ -878,13 +828,18 @@
 #settings .reg-creation .mx-yours {
   margin: 0 0 30px;
 }
+#settings .reg-creation .mx-yours:last-child,
+#settings .reg-creation .mx-yours:has(+ .mx-legend:empty) {
+  margin: 0;
+}
 #settings .reg-creation .mx-group-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 10px;
-  color: var(--gris-2);
-  font: 400 var(--t-petit) var(--jost);
+  height: auto;
+  margin: 0 0 8px;
+  color: var(--gris-1);
+  font: 400 var(--t-petit) / 1.5 var(--jost);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -925,7 +880,7 @@
   gap: 12px;
   min-width: 0;
   color: var(--ivoire);
-  font-weight: 400;
+  font: 400 var(--t-base) / 1.3 var(--jost);
 }
 #settings .reg-creation .mx-table .mx-default {
   display: flex;
@@ -988,10 +943,12 @@
   margin: 0;
   padding: 6px;
   overflow: auto;
-  border: 1px solid var(--fil);
+  border: 0;
   border-radius: var(--r-bloc);
-  background: #161615;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    var(--ombre);
 }
 #settings .reg-creation .mx-choice {
   display: flex;
@@ -1041,7 +998,7 @@
   border: 0;
   border-radius: 0;
   background: none;
-  color: var(--gris-2);
+  color: var(--gris-1);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -1100,8 +1057,12 @@
   border: 0;
   color: var(--gris-2);
 }
-#settings .reg-creation .mx-choose .icone,
-#settings .reg-creation .mx-choose svg {
+#settings .reg-creation :is(.mx-choose, .mx-model) > svg:last-child {
+  width: 14px;
+  height: 14px;
+  color: var(--gris-2);
+}
+#settings .reg-creation .mx-choose > svg {
   transform: rotate(90deg);
 }
 #settings .reg-creation .mx-legend:empty {
@@ -1122,10 +1083,45 @@
 }
 
 /* ------------------------------------------------------------------ La page d'un modèle (maquette) */
+#settings .model-page .mx-card {
+  padding: 0;
+}
+#settings .reg-creation .mx-btn > svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+#settings .model-page .mx-line {
+  min-height: 58px;
+  padding: 9px 18px;
+  border-color: var(--fil);
+}
+#settings .model-page .mx-name {
+  color: var(--ivoire);
+  font: 500 var(--t-base) / 1.4 var(--jost);
+}
+#settings .model-page .mx-sub {
+  margin: 0;
+  color: var(--gris-1);
+  font: 400 var(--t-petit) / 1.5 var(--jost);
+}
 /* « Il sert à » : deux colonnes, une ligne par usage ; « ■ Utilisé », ou le modèle d'aujourd'hui et « L'utiliser ». */
 #settings .model-page .mx-purpose-grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 0;
+  padding: 6px 0;
+}
+#settings .model-page .mx-purpose-grid:has(> :nth-child(2))::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 50%;
+  border-left: 1px solid var(--fil);
 }
 #settings .model-page .mx-purpose-line {
   display: flex;
@@ -1133,6 +1129,7 @@
   gap: 13px;
   min-height: 50px;
   padding: 0 18px;
+  border: 0;
 }
 #settings .model-page .mx-purpose-line .mx-about {
   flex: 1;
@@ -1142,6 +1139,7 @@
   display: flex;
   align-items: center;
   gap: 13px;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1236,6 +1234,33 @@
 #settings .model-page .mx-regs #native-workflow-parameters > .set-line:has(input[type='text']) {
   grid-column: 1 / -1;
 }
+#settings .model-page .mx-regs .set-more > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  list-style: none;
+  cursor: pointer;
+}
+#settings .model-page .mx-regs .set-more > summary::-webkit-details-marker {
+  display: none;
+}
+#settings .model-page .mx-regs .set-more > summary:hover {
+  color: var(--ivoire);
+}
+#settings .model-page .mx-regs .set-more > summary > svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  transform: rotate(90deg);
+}
+#settings .model-page .mx-regs .set-more[open] > summary > svg {
+  transform: rotate(-90deg);
+}
 #settings .model-page .mx-regs input[type='range'] {
   appearance: none;
   width: 108px;
@@ -1270,6 +1295,50 @@
 #settings .model-page .mx-regs > .config-error {
   margin: 0;
   padding: 10px 18px;
+}
+
+/* Ce qui manque, et le bouton qui le télécharge : un bloc comme les autres. */
+#settings .model-page .mx-get {
+  padding: 0;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  box-shadow: none;
+}
+#settings .model-page .mx-get .mx-ai-head {
+  min-height: 58px;
+  padding: 9px 18px;
+}
+#settings .model-page .mx-get .mx-ai-mark {
+  width: auto;
+  height: auto;
+  background: none;
+  color: var(--gris-2);
+}
+#settings .model-page .mx-ai-title {
+  color: var(--ivoire);
+  font: 500 var(--t-base) / 1.4 var(--jost);
+}
+#settings .model-page .mx-sub .is-mono {
+  font: inherit;
+}
+#settings .model-page .mx-get .mx-steps {
+  margin: 0;
+  border-top: 1px solid var(--fil);
+}
+#settings .model-page .mx-get .mx-step {
+  min-height: 58px;
+  padding: 9px 18px;
+  border: 0;
+}
+#settings .model-page .mx-get .mx-step ~ .mx-step {
+  border-top: 1px solid var(--fil);
+}
+#settings .model-page .mx-get .mx-step > .mx-about {
+  flex: 1;
+}
+#settings .model-page .mx-get .mx-confirm {
+  margin: 0;
+  padding: 9px 18px 18px;
 }
 
 /* « Moodix AI » : l'interrupteur, puis « Quand il le choisit ». */
@@ -1356,7 +1425,7 @@
   grid-column: 1 / -1;
 }
 #settings .model-page .mx-regs .set-name {
-  font-size: 14px;
+  font-size: var(--t-base);
 }
 #settings .model-page .mx-regs .set-reason {
   max-width: 150px;

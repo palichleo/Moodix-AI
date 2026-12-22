@@ -72,10 +72,12 @@ const scenes = {},
   duFichier = {};
 for (const nom of (await readdir(dossierScenes)).filter(nom => nom.endsWith('.mjs'))) {
   const lues = (await import(new URL(nom, dossierScenes).href)).default;
-  duFichier[nom.slice(0, -4)] = Object.keys(lues);
+  duFichier[nom.slice(0, -4)] = lues;
   Object.assign(scenes, lues);
 }
-const situations = voulues.length ? voulues : (duFichier[etape] ?? []),
+// Une situation que deux fichiers portent (« accueil », « p-interface ») : celle de l'étape demandée.
+Object.assign(scenes, duFichier[etape]);
+const situations = voulues.length ? voulues : Object.keys(duFichier[etape] ?? {}),
   inconnues = situations.filter(nom => !scenes[nom]);
 if (!situations.length || inconnues.length) {
   console.error(inconnues.length ? `Situation sans scène : ${inconnues.join(', ')}` : `Aucune scène pour « ${etape} ».`);

@@ -35,9 +35,9 @@ vec3 c=texture2D(C,vec2(fract(k),.5)).rgb;c*=c;float o=clamp(.70+1.2*b(vec3(v*1.
 c*=.38+.92*o*o;c=mix(c*(P<-.5?1.35:1.05),vec3(.78,.88,1.),rim*.45);
 gl_FragColor=vec4(en(c)*a,a);}`;
 
-const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, eclipse: dessins.eclipse, voix: dessins.voix, metal: null })),
+const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, eclipse: dessins.eclipse, voix: dessins.voix, lune: dessins.lune, metal: null })),
   // Combien de fois par seconde une forme rattrape son avancée : la voix répond tout de suite.
-  VITESSE = { eclipse: 3.6, voix: 16 };
+  VITESSE = { eclipse: 3.6, voix: 16, lune: 60 };
 /** Une forme de plus (une courbe) : `dessiner` reçoit ce que dit formes.mjs. */
 export function nouvelleForme(nom, dessiner) {
   formes.set(nom, dessiner);

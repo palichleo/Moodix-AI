@@ -10,9 +10,9 @@ export function gigabytes(bytes) {
   return Math.max(1, Math.round(value / 1024 ** 2)).toLocaleString('fr-FR') + ' Mo';
 }
 
-/** Under a local LLM: « 35 B (3 B actifs) · Q4_K_M · 20,1 Go », what its header says of it; its file else. */
+/** Beside a local LLM: « Q4_K_M · 20,1 Go » (its name says the rest); what its header says of it, else its file. */
 export function localLine(item, facts) {
-  const parts = [facts?.size, facts?.quant, facts?.bytes ? gigabytes(facts.bytes) : ''].filter(Boolean);
+  const parts = [facts?.quant, facts?.bytes ? gigabytes(facts.bytes) : ''].filter(Boolean);
   if (parts.length) return parts.join(' · ');
   return String(item?.modelPath || '')
     .split(/[\\/]/)

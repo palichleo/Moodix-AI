@@ -37,6 +37,7 @@ menuChoix({ nom: 'Autorisations', choix: [{ id, mot }], choisi, change });
 ouvrirMenu(ancre, [{ mot, icone, note, action }, null, { mot, eteint: 'La raison' }, { intitule: 'Un groupe' }]);
 const p = panneau({ nom, titre, parties: [bloc] });  bouton.onclick = () => basculer(p, bouton, { aligne: 'end' });
 signe('en-cours');                                         // a-vous, a-venir, fait, non-vu, rate, arrete, refuse
+// Une question avant tout le reste : <dialog class="neuf question">, son <h2>, ses mots, <div class="question-gestes"> (panneau.css).
 ```
 
 Chacun rend son élément ; `.mettre(valeur)` pour une valeur venue d'ailleurs. Une seule façon d'éteindre :
@@ -48,7 +49,7 @@ Il vous manque un composant : dites-le à la coordination, n'en faites pas un se
 
 ```js
 import { vif, avancer } from '../vivant/vif.mjs';
-vif('goutte');                            // goutte, filet, boule : elles vivent, sans avancée
+vif('goutte');                            // goutte, filet, boule : elles vivent, sans avancée ; lune : 1, elle bouge ; 0, l'image entière
 const prise = vif('metal', { p: 0.4 });   // metal (une prise en cours), eclipse (un anneau) : une avancée de 0 à 1
 avancer(prise, 0.6);                      // elle y va doucement ; à 1, tout le métal s'est ouvert
 ```

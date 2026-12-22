@@ -278,6 +278,10 @@
   .plateau-rang > .plateau-barre {
     display: none;
   }
+  /* Passés à la ligne, « Annuler » et « Créer » restent à droite. */
+  .plateau-vide + .bouton {
+    margin-left: auto;
+  }
 }
 
 /* ---------- la ligne « Caméra » sous les images : ce qui est réglé, et son interrupteur. */

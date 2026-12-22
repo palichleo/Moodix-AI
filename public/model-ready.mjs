@@ -23,7 +23,7 @@ export function beforeSending(config = {}, status = null) {
   if (status?.remote || (config.enginePath && config.modelPath)) return null;
   if (config.modelPath)
     return {
-      said: 'Le moteur llama.cpp manque : installez-le dans Paramètres › Application, Ordinateur et moteurs.',
+      said: 'Le moteur llama.cpp manque : installez-le dans Paramètres › Application.',
       tab: 'application',
     };
   return { said: 'Choisissez votre LLM dans Paramètres › Moodix AI avant le premier envoi.', tab: 'ai' };

@@ -73,7 +73,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
           : account.expired
             ? 'Abonnement · session expirée'
             : 'Abonnement · aucun';
-      offer = 'Avec votre abonnement ChatGPT Plus ou Pro';
+      offer = 'Moodix AI, avec votre abonnement Plus ou Pro';
     } else if (line.id === 'claude') {
       connected = Boolean(kept?.hasKey);
       state =
@@ -82,7 +82,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
           : connected
             ? 'Clé · enregistrée'
             : 'Clé · aucune';
-      offer = 'Avec une clé de la Claude Console';
+      offer = 'Moodix AI, avec une clé de la Claude Console';
     } else {
       connected = Boolean(kept?.hasKey || creator?.connected);
       const rest = restOf(creator);
@@ -91,7 +91,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
         : connected
           ? `Compte · connecté${rest}`
           : 'Compte · aucun';
-      offer = 'Payant, à l’usage. Moodix AI, et des modèles de création';
+      offer = 'Moodix AI et créations, payant à l’usage';
     }
     list.push({
       id: line.id,
@@ -132,7 +132,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
     fiche: null,
     badges: [{ text: BADGE.chat, on: true }],
     state: exa ? 'Clé · enregistrée' : 'Clé · aucune',
-    offer: 'Gratuit, facultatif. La recherche web, sans la limite partagée',
+    offer: 'La recherche web, gratuit et facultatif',
     connected: Boolean(exa),
     paid: false,
     cloud: null,
@@ -149,7 +149,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
       badges: creating(account),
       // (0.6.770, relecture de l'interface) Ce qui reste du plafond, comme OpenRouter sur la ligne d'à côté.
       state: account.connected ? 'Clé · enregistrée' + restOf(account) : 'Clé · aucune',
-      offer: 'Payant, à l’usage. Des modèles de création',
+      offer: 'Créations, payant à l’usage',
       connected: Boolean(account.connected),
       paid: true,
       cloud: account,
@@ -163,7 +163,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
     fiche: null,
     badges: [{ text: BADGE.download, on: true }],
     state: hf ? 'Jeton · enregistré' : 'Jeton · aucun',
-    offer: 'Gratuit. Pour télécharger LTX 2.5 et les modèles qui demandent un compte',
+    offer: 'Téléchargements, gratuit',
     connected: Boolean(hf),
     paid: false,
     cloud: null,
@@ -356,7 +356,7 @@ export function setupCloudSettings({
     });
 
   // ------------------------------------------------------------------ morceaux
-  function button(text, onclick, className = 'secondary', { label = '', title = '', disabled = false } = {}) {
+  function button(text, onclick, className = 'bouton creux', { label = '', title = '', disabled = false } = {}) {
     const element = node('button', className, text);
     element.type = 'button';
     element.onclick = onclick;
@@ -369,9 +369,6 @@ export function setupCloudSettings({
     const element = button('', onclick, 'cloud-icon-button', { label, title: label });
     element.append(icon(name));
     return element;
-  }
-  function badges(list) {
-    return list.map(item => node('span', 'cloud-badge' + (item.on ? '' : ' is-off'), item.text));
   }
   /**
    * Grisé avec sa raison dans sa bulle : `aria-disabled`, pas `disabled` (un bouton `disabled` ne reçoit ni le
@@ -386,10 +383,9 @@ export function setupCloudSettings({
   }
   /** Un interrupteur : un vrai bouton, `role="switch"`. Grisé, sa raison est dans sa bulle. */
   function toggle(on, label, onclick, { reason = '' } = {}) {
-    const element = button('', onclick, 'cloud-switch' + (on ? ' is-on' : ''), { label });
+    const element = button('', onclick, 'interrupteur', { label });
     element.setAttribute('role', 'switch');
     element.setAttribute('aria-checked', String(Boolean(on)));
-    element.append(node('span', 'cloud-switch-knob'));
     return reason ? greyed(element, reason) : element;
   }
   /** Un groupe (le dessin des Paramètres) : son titre en petites capitales, son « ? », puis sa carte. */
@@ -445,7 +441,7 @@ export function setupCloudSettings({
     top.append(...parts);
     return top;
   }
-  function head(title, { back = false, badge = '', end = [] } = {}) {
+  function head(title, { back = false, end = [] } = {}) {
     const top = node('header', 'settings-page-head cloud-head');
     if (back) {
       const leave = button('Cloud', () => go(''), 'settings-back', { label: 'Revenir à Cloud' });
@@ -454,7 +450,6 @@ export function setupCloudSettings({
       top.append(leave);
     }
     top.append(node('h2', 'settings-panel-title', title));
-    if (badge) top.append(node('span', 'cloud-badge', badge));
     const actions = node('div', 'settings-head-actions');
     actions.append(...end.filter(Boolean));
     top.append(actions);
@@ -471,7 +466,7 @@ export function setupCloudSettings({
    * La fiche de Moodix AI d'un fournisseur, prise telle quelle (remote-llm-ui.mjs) : ses boutons, son champ. Trouvée
    * par son nom (`data-account` : chatgpt, claude, openrouter), jamais par son rang (0.6.730).
    */
-  const ficheNamed = name => (remoteUI?.rows?.(working) ?? []).find(row => row?.dataset?.account === name) ?? null;
+  const ficheNamed = name => (remoteUI?.rows?.(working, name) ?? []).find(row => row?.dataset?.account === name) ?? null;
   const fiche = id => ficheNamed(id);
   /** La fiche d'un service à une adresse : sa ligne des « Autres services » de Moodix AI (`service:<id>`). */
   const serviceFiche = service => ficheNamed('service:' + service.id);
@@ -495,13 +490,13 @@ export function setupCloudSettings({
           const paste = button(
             account.kind === 'download' ? 'Coller un jeton' : 'Coller une clé',
             () => openAccount(account.id, true),
-            'secondary',
+            'bouton creux',
           );
           paste.dataset.opens = account.id;
           return paste;
         })(),
       );
-    const line = row([node('span', '', account.name), ...badges(account.badges)], account.offer);
+    const line = row(account.name, account.offer);
     line.classList.add('is-offer');
     const end = node('div', 'cloud-row-actions');
     end.append(...actions);
@@ -518,13 +513,7 @@ export function setupCloudSettings({
     });
     // (0.6.790) Son éditeur quitté ramène ici, le focus sur ce bouton (app.js, addressLeft).
     address.dataset.opens = 'address';
-    rows.push(
-      row(
-        [node('span', '', 'Mistral, OpenAI, Groq…'), ...badges([{ text: BADGE.chat, on: true }])],
-        'Avec une clé, à l’adresse du service',
-        address,
-      ),
-    );
+    rows.push(row('Mistral, OpenAI, Groq…', 'Moodix AI, avec une clé, à l’adresse du service', address));
     return card(
       'cloud compte comptes ajouter connecter openrouter chatgpt claude mistral runware hugging face exa recherche web jeton clé ' +
         'abonnement',
@@ -540,7 +529,7 @@ export function setupCloudSettings({
   function seenParts() {
     const rows = [];
     if (cloud?.setAside) {
-      const seen = button('J’ai vu', () => void post('cloud/spending/seen', {}), 'secondary', {
+      const seen = button('J’ai vu', () => void post('cloud/spending/seen', {}), 'bouton creux', {
         title: 'Les créations CLOUD reprennent ; le registre mis de côté reste dans data/',
       });
       const line = row('Registre des dépenses mis de côté', 'Illisible · les créations CLOUD attendent', seen);
@@ -555,10 +544,10 @@ export function setupCloudSettings({
         sub = result?.said ?? [item.model, item.accountName, item.price, when].filter(Boolean).join(' · '),
         end = node('div', 'cloud-row-actions');
       end.append(
-        button('Retrouver', () => void find(item), 'secondary', {
+        button('Retrouver', () => void find(item), 'bouton creux', {
           title: `Demander à ${item.accountName} où elle en est : rien n’est envoyé ni payé de nouveau`,
         }),
-        button('J’ai vu', () => void post('cloud/lost/seen', { id: item.id }), 'secondary', {
+        button('J’ai vu', () => void post('cloud/lost/seen', { id: item.id }), 'bouton creux', {
           title: 'Retirer cette ligne ; le registre garde ce qu’elle a compté',
         }),
       );
@@ -595,7 +584,7 @@ export function setupCloudSettings({
         end: [
           mine.length && offers.length
             ? (() => {
-                const add = button('Ajouter un compte', () => go('add'), 'settings-head-button');
+                const add = button('Ajouter un compte', () => go('add'), 'bouton creux settings-head-button');
                 // The frame of the settings opens it too, and gives its « ‹ Cloud » the focus (settings-pages.mjs).
                 add.dataset.settingsOpen = 'add';
                 add.dataset.opens = 'add';
@@ -621,7 +610,7 @@ export function setupCloudSettings({
           'Les modèles locaux n’en demandent aucun. Un compte ajoute des modèles cloud, ou débloque un téléchargement.',
         ),
       );
-      empty.append(cloudMark(), text);
+      empty.append(cloudMark(), text, node('span', 'cloud-empty-month', `${amountOf(cloud)} ce mois-ci`));
       parts.push(empty, section('Ce qu’un compte apporte'), offersCard());
     } else {
       // (0.6.731) More accounts than the room holds: in pages (« 1 / 2 », two arrows), as « Vos LLM »; never scrolled.
@@ -633,8 +622,7 @@ export function setupCloudSettings({
         const open = iconButton('sliders', `Réglages de ${account.name}`, () => openAccount(account.id));
         open.dataset.settingsOpen = 'account';
         open.dataset.opens = account.id;
-        const name = [node('span', '', account.name), ...badges(account.badges)],
-          line = row(name, account.state, open);
+        const line = row(account.name, account.state, open);
         line.dataset.account = account.id;
         return line;
       });
@@ -919,7 +907,7 @@ export function setupCloudSettings({
       leave = button('Annuler', () => {
         accord = null;
         render();
-      }, 'settings-head-button'),
+      }, 'bouton creux settings-head-button'),
       agree = button('Activer les créations cloud', () => {
         const body = accordBody(accord, cloud?.caps);
         if (!body) return;
@@ -927,7 +915,7 @@ export function setupCloudSettings({
           if (done) accord = null;
           render();
         });
-      }, 'primary');
+      }, 'bouton clair');
     if (missing.length) greyed(agree, `Il manque ${missing.join(', ')}.`);
     foot.append(checks, node('span', 'cloud-fill'), leave, agree);
     box.append(top, points, capRow, foot);
@@ -981,15 +969,15 @@ export function setupCloudSettings({
       }
     };
     const box = node('div', 'cloud-key');
-    box.append(input, button('Enregistrer', keep, 'primary'));
+    box.append(input, button('Enregistrer', keep, 'bouton clair'));
     const leave = () => {
       keyDraft = { open: false };
       input.value = '';
       render();
     };
-    if (account.connected) box.append(button('Annuler', leave, 'settings-head-button'));
+    if (account.connected) box.append(button('Annuler', leave, 'bouton creux settings-head-button'));
     if (download) {
-      const link = node('a', 'cloud-link', 'Créer un jeton');
+      const link = node('a', 'bouton doux', 'Créer un jeton');
       link.href = HF_TOKENS;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
@@ -997,7 +985,7 @@ export function setupCloudSettings({
       box.append(link);
     }
     if (search) {
-      const link = node('a', 'cloud-link', 'Créer une clé');
+      const link = node('a', 'bouton doux', 'Créer une clé');
       link.href = EXA_KEYS;
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
@@ -1060,11 +1048,11 @@ export function setupCloudSettings({
           button('Modifier', () => {
             onGo('ai');
             if (!remoteUI?.openService?.(account.service.id)) edit.click();
-          }, 'settings-head-button'),
+          }, 'bouton creux settings-head-button'),
         );
-      if (remove) end.push(button('Retirer', () => remove.click(), 'settings-head-button'));
-    } else if (account.connected) end.push(button('Se déconnecter', () => disconnect(account), 'settings-head-button'));
-    parts.push(head(account.name, { back: true, badge: 'COMPTE', end }), problem());
+      if (remove) end.push(button('Retirer', () => remove.click(), 'bouton creux settings-head-button'));
+    } else if (account.connected) end.push(button('Se déconnecter', () => disconnect(account), 'bouton creux settings-head-button'));
+    parts.push(head(account.name, { back: true, end }), problem());
     if (accord && accord.account === account.cloud?.id) {
       parts.push(accordCard(account));
       return void fill(pages.account, parts);
@@ -1079,7 +1067,7 @@ export function setupCloudSettings({
           lit ? 'Choisi pour le chat' : 'Pas choisi en ce moment',
         );
       const pick = ficheRow?.querySelector?.('.llm-pick');
-      let choose = lit ? null : button('Choisir', () => pick?.click(), 'secondary');
+      let choose = lit ? null : button('Choisir', () => pick?.click(), 'bouton creux');
       if (choose && (!account.connected || !pick)) choose = greyed(choose, 'Connectez d’abord ce compte.');
       const end = node('div', 'cloud-row-actions');
       end.append(...[state, choose].filter(Boolean));

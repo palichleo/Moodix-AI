@@ -479,7 +479,7 @@ export function setupNativeWorkflows(options) {
           importStatus(failure.message, true);
         }
       },
-      'text-button model-stop',
+      'bouton creux model-stop',
     );
     stop.title = 'Arrêter le téléchargement ; il reprendra où il en était.';
     stop.dataset.nativeControl = 'true';
@@ -1175,7 +1175,8 @@ export function setupNativeWorkflows(options) {
     // one the model takes) or, changed, the value of Moodix to take again.
     if (lead) side.append(node('span', 'set-reason', lead));
     if (held) {
-      side.append(node('span', 'set-reason', held));
+      side.append(node('span', 'set-reason sr-only', held));
+      side.title = held;
       unavailable(control, true);
     } else if (base !== undefined) side.append(back);
     side.append(shown);
@@ -1433,8 +1434,7 @@ export function setupNativeWorkflows(options) {
   function loraCount() {
     const limit = loraLimit(),
       full = readLoras.length >= limit,
-      engine = shownName || 'Ce modèle',
-      shown = readLoras.filter(item => !item.bound).length;
+      engine = shownName || 'Ce modèle';
     $('native-workflow-add-lora').dataset.unavailable = String(full);
     $('native-workflow-add-lora').disabled = busy || working || full;
     // Greyed, and said why: the model takes none, or no more.
@@ -1443,9 +1443,7 @@ export function setupNativeWorkflows(options) {
       ? `${engine} ne prend pas de LoRA.`
       : full
         ? `${limit} LoRA au plus pour ${engine}.`
-        : shown
-          ? ''
-          : 'Aucun LoRA ajouté.';
+        : '';
     $('native-lora-note').hidden = !$('native-lora-note').textContent;
   }
   /**
@@ -1783,8 +1781,10 @@ export function setupNativeWorkflows(options) {
     template.rows = 6;
     template.spellcheck = false;
     template.setAttribute('aria-label', 'Consigne d’enrichissement du prompt');
+    const summary = node('summary', '', 'Consigne d’enrichissement');
+    summary.append(icon('chevron'));
     instruction.append(
-      node('summary', '', 'Consigne d’enrichissement'),
+      summary,
       template,
       node('p', 'field-help', 'Le texte {{prompt}} est remplacé par le prompt demandé ; il doit apparaître une seule fois.'),
     );

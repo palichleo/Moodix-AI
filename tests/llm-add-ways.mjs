@@ -279,6 +279,14 @@ test('the fiches of the accounts in Moodix AI: those still to connect, or one by
   );
   assert.equal(claude.children[2].children[0], field, 'the same field: what was typed stays');
 
+  // (22/12) Paramètres › Cloud asks for the card of each account in turn: only the one asked is drawn, so that the one
+  // field of the key stays in the card of Claude (drawn again for the next account, it left with a card thrown away).
+  assert.deepEqual(names(remote.rows(false, 'claude')), ['claude']);
+  assert.ok(remote.rows(false, 'claude')[0].children.some(part => part.className === 'provider-key'));
+  assert.deepEqual(names(remote.rows(false, 'openrouter')), ['openrouter']);
+  assert.ok(!remote.rows(false, 'openrouter')[0].children.some(part => part.className === 'provider-key'));
+  assert.deepEqual(remote.rows(false, 'service:nobody'), []);
+
   // A key accepted: the account is connected, it leaves « Un compte »; its own fiche says it, « Se déconnecter ».
   field.value = 'sk-ant-test';
   keep.onclick();

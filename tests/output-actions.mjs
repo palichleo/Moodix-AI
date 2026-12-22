@@ -235,7 +235,7 @@ test('(0.6.843) a character, a place: on an image opened, on its receipt of the 
   const { TAKE_ACTIONS, ACTION_ROWS } = await import('../public/media-window.mjs');
   assert.deepEqual(ACTION_ROWS, {
     image: ['turn', 'upscale', 'animate', 'person', 'place'],
-    video: ['extend', 'refilm', 'interpolate', 'upscale'],
+    video: ['extend', 'refilm', 'upscale', 'interpolate'],
     audio: [],
     object: ['recentre', 'spin'],
   });

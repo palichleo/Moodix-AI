@@ -20,7 +20,7 @@ import { cloudAmount } from './cloud-spending.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupComputerLive } from './computer-live.mjs';
 import { setupInterfaceSettings } from './parametres/interface.mjs';
-import { setupHelpTips } from './help-tips.mjs';
+import { setupHelpTips, wholeWhenCut } from './help-tips.mjs';
 import { HELD_WORDS } from './creation-mots.mjs';
 import { blocDeLaFile, fileDesCreations } from './studio/file.mjs';
 import { parLaFile } from './studio/lancer.mjs';
@@ -1461,9 +1461,9 @@ function updateControls() {
   const sendName = dictating && !state.sendHeld ? dictating : 'Envoyer le message';
   if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
   $('send').hidden = !attendra && busy && !proposing;
-  const sendWhy = dictating || (held && HELD_WORDS);
-  if (sendWhy && $('send').dataset) $('send').dataset.tip = sendWhy;
-  else if ($('send').dataset?.tip) delete $('send').dataset.tip;
+  // Une icône seule a sa bulle : ce qu'elle fait, ou ce qui la retient.
+  const sendTip = dictating || (held && HELD_WORDS) || 'Envoyer (Entrée)';
+  if ($('send').dataset && $('send').dataset.tip !== sendTip) $('send').dataset.tip = sendTip;
   // Interrompre only while Moodix answers here (16/11). A proposal waiting for the user runs nothing: a new message
   // declines it. (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
   $('cancel').hidden = proposing || !busy;
@@ -1478,6 +1478,9 @@ function updateControls() {
   state.modelChoice?.render();
   // A proposal of Moodix waits: an image may go with the message that answers it (in its conversation).
   $('attach').disabled = (busy && !proposing) || state.preparing || state.loadingHistory;
+  // Grisé, il dit pourquoi, à la place de ce qu'il joint.
+  const joindre = busy && !proposing ? 'Joindre attend la fin de la réponse.' : 'Joindre une image (PNG, JPEG) ou une vidéo (MP4, WebM)';
+  if ($('attach').dataset && $('attach').dataset.tip !== joindre) $('attach').dataset.tip = joindre;
   $('prompt').disabled = state.loadingHistory;
   // (Moodix répond ici : sa ligne, dans le fil, dit ce qu'il fait ; la carte restée prise aussi, avec de quoi la libérer.)
   $('compose-state').textContent = held
@@ -1957,7 +1960,7 @@ async function showDictationEngine() {
     );
     engineWord(
       'dictation-engine-state',
-      said.engine?.error ? 'Problème' : said.installed ? 'À jour' : 'Non installé',
+      said.engine?.error ? 'Problème' : said.installed ? 'À jour' : 'Manquant',
       said.engine?.error ? 'problem' : said.installed ? 'ok' : 'off',
     );
   } catch {
@@ -2129,7 +2132,7 @@ function applyModelLibrary(library) {
 }
 /**
  * « Vos LLM » (0.6.656, maquette du 05/12): one line a LLM, the one of the chat lit. The round, its name, one badge
- * (LOCAL or CLOUD), in mono what it is (« 35 B (3 B actifs) · Q4_K_M · 20,1 Go », or how a service is linked), its
+ * (LOCAL or CLOUD), what it is (« Q4_K_M · 20,1 Go », or how a service is linked), its
  * icon Réglages. The services connected and the servers at an address after the local LLMs (remote-llm-ui.mjs). A list
  * longer than its room goes by pages (« 1 / 2 », two arrows, Page précédente / suivante at the keyboard): it never
  * scrolls.
@@ -2159,6 +2162,7 @@ function renderLLMList() {
     pick.setAttribute('role', 'radio');
     pick.setAttribute('aria-checked', String(lit));
     head.append(node('span', 'llm-name', name), node('span', 'llm-badge', 'LOCAL'));
+    wholeWhenCut(pick, head.children[0]);
     // (0.6.790) What refused its choice (the chat taken back from a remote model), in the place of its mono line.
     const key = 'local:' + item.id,
       refused = state.remoteUI?.refused?.(key) || '',
@@ -2182,7 +2186,7 @@ function renderLLMList() {
     settings.onclick = () => openLLMPage(item.id);
     row.append(pick);
     if (lit) {
-      const stop = node('button', 'settings-head-button llm-line-stop', 'Arrêter');
+      const stop = node('button', 'bouton creux settings-head-button llm-line-stop', 'Arrêter');
       stop.type = 'button';
       stop.title = 'Arrêter ce modèle et rendre la mémoire qu’il tient';
       stop.setAttribute('aria-label', 'Arrêter ' + name);
@@ -2200,6 +2204,7 @@ function renderLLMList() {
   paintAccountWay();
   if (!lines.length) {
     list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));
+    if (llmSearchRow) llmSearchRow.hidden = true;
     if ($('llm-more')) $('llm-more').hidden = true;
     if ($('llm-none')) $('llm-none').hidden = true;
     return;
@@ -2222,6 +2227,7 @@ function renderLLMList() {
     inside = Boolean(active && list.contains?.(active)),
     held = inside ? active.getAttribute?.('aria-label') : null,
     heldLine = inside && !held ? active.closest?.('[data-line]')?.dataset.line : null;
+  if (search) search.hidden = !others.length;
   list.replaceChildren(...(lit ? [lit] : []), ...(search && others.length ? [search] : []), ...others);
   state.llmOthers = others;
   filterLLMList();
@@ -6148,6 +6154,7 @@ $('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() 
 $('detected-model').onchange = chooseDetectedModel;
 $('add-llm').onclick = addLLM;
 $('remove-llm').onclick = removeLLM;
+for (const id of ['llm-page-title', 'model-page-title']) if ($(id)) wholeWhenCut($(id));
 $('llm-search').oninput = filterLLMList;
 $('llm-more').onclick = () => {
   state.llmShowAll = !state.llmShowAll;
@@ -6558,6 +6565,7 @@ state.autorisations = setupAutorisations({
   reglerAgent: (fournisseur, niveau) => void changeAgent({ fournisseur, niveau }),
   reglerCreation: niveau => void setCreationLocale(niveau),
   basculer: (capacite, active) => void changeAgent({ [capacite]: active }),
+  vivant: { vif, avancer },
 });
 state.autorisations.peindre();
 // Ce que le serveur garde de l'agent : relu à chaque ouverture des Paramètres.
@@ -7428,12 +7436,21 @@ try {
   void recentReady();
   // The Studio read ahead: drawn whole the first time it comes on screen.
   void firstScreens();
+  void llmsAhead().catch(() => {});
 } catch (error) {
   // Nothing is left waiting: each action then says itself what it could not do.
   tokenKnown();
   notice(error.message);
   updateControls();
   screensReady();
+}
+/**
+ * (22/12) « Vos LLM » lue d'avance, elle aussi : à la première ouverture des Paramètres, la liste arrivait après la page et
+ * poussait tout ce qui est dessous. Ouverts entre-temps, ils la lisent eux-mêmes.
+ */
+async function llmsAhead() {
+  const library = await (await api('models')).json();
+  if (!state.settingsSession) applyModelLibrary(library);
 }
 /**
  * (0.6.565, his word of 1/12: « inclure absolument toutes les choses qui sont à charger dans le chargement de

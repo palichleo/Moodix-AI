@@ -76,6 +76,16 @@ export function stateOf(entry, { lines, workflows, downloads } = {}) {
   return { state: shown.state, note: shown.note, bytes: shown.bytes };
 }
 
+/**
+ * (22/12) Ce que fait un usage, dit comme partout dans Moodix (« Créer », « Modifier », « Upscale »). La page Création
+ * montre un genre à la fois : son nom ne le redit pas. Un usage que la page ne connaît pas garde le nom du serveur.
+ */
+const USAGE_NAMES = Object.freeze({ image: 'Créer', image_edit: 'Modifier', video: 'Créer', extend: 'Prolonger', upscale: 'Upscale' });
+export const usageName = usage => USAGE_NAMES[usage?.id] ?? usage?.label ?? '';
+/** Le même là où rien d'autre ne dit le genre : une phrase, le catalogue d'un compte. */
+const WHOLE_NAMES = Object.freeze({ image_edit: 'Modifier une image', upscale: 'Upscale' });
+export const usageWhole = usage => WHOLE_NAMES[usage?.id] ?? usage?.label ?? '';
+
 /** Why a model's chip is greyed (the bubble says it), or '': not offered to Moodix AI, or this computer cannot. */
 export function heldOf(entry, usage, state) {
   if (state.state === 'unavailable') return state.note || 'Indisponible sur cet ordinateur.';
@@ -111,6 +121,7 @@ export function chipOf(entry, usage, context) {
     name,
     short: chipNameOf(name),
     where: entry.where,
+    media: entry.media ?? '',
     state: state.state,
     bytes: state.bytes,
     held,
@@ -133,7 +144,7 @@ export function rowsOf(capabilities, context = {}) {
       also = (usage.also ?? []).map(id => models.get(id)).filter(Boolean);
     return {
       id: usage.id,
-      label: usage.label,
+      label: usageName(usage),
       icon: USAGE_ICONS[usage.id] ?? 'grid',
       hand: usage.hand === true,
       off: usage.off || (!first && !also.length ? 'Aucun modèle ne le fait ici.' : ''),
@@ -177,7 +188,7 @@ export function dropRefusal(capabilities, modelId, usageId, context = {}) {
     entry = (capabilities?.models ?? []).find(item => item.id === modelId);
   if (!usage || !entry) return 'Ce modèle n’est plus là.';
   const name = nameOf(entry, context.lines);
-  if (!(entry.usages ?? []).includes(usageId)) return `${name} ne sait pas : ${usage.label.toLowerCase()}.`;
+  if (!(entry.usages ?? []).includes(usageId)) return `${name} ne sait pas : ${usageWhole(usage).toLowerCase()}.`;
   const state = stateOf(entry, context);
   if (state.state === 'unavailable') return state.note || `${name} ne tourne pas sur cet ordinateur.`;
   if (!usage.hand && entry.offered === false)
@@ -211,7 +222,7 @@ export function purposesOf(capabilities, entry, context = {}) {
         today = isDefault ? '' : nameOf(models.get(usage.default?.id), context.lines);
       return {
         id: usage.id,
-        label: usage.label,
+        label: usageName(usage),
         verb: usage.verb,
         hand: usage.hand === true,
         isDefault,

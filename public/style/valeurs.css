@@ -22,6 +22,7 @@
   --bord-champ-ecrit: rgba(238, 232, 222, 0.4);
   --survol: rgba(238, 232, 222, 0.055); /* le fond d'une ligne sous la souris */
   --choisi: rgba(238, 232, 222, 0.1); /* le fond d'une ligne choisie */
+  --surligne: rgba(238, 232, 222, 0.26); /* le texte sélectionné */
 
   --ombre: 0 24px 60px rgba(0, 0, 0, 0.72); /* sous un panneau ouvert */
 

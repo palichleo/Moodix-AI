@@ -17,6 +17,7 @@
  * compte » de Ajouter un LLM et celle de « Réglages » d'un LLM CLOUD : plus aucun geste de Moodix AI ne change
  * d'onglet. Un serveur à une adresse porte LOCAL ou CLOUD selon son adresse.
  */
+import { wholeWhenCut } from './help-tips.mjs';
 import { addressBadge } from './llm-lines.mjs';
 
 const POLL_MS = 1500;
@@ -534,7 +535,7 @@ export function setupRemoteModels({
     if (chosen?.hasKey) return 'Connecté · clé de votre compte gardée sur cet ordinateur';
     return 'Votre compte OpenRouter, sans copier de clé : modèles gratuits ou avec vos crédits';
   }
-  function button(text, onclick, className = 'text-button') {
+  function button(text, onclick, className = 'bouton doux') {
     const element = node('button', className, text);
     element.type = 'button';
     element.disabled = off;
@@ -548,7 +549,7 @@ export function setupRemoteModels({
       const account = view.chatgpt ?? {};
       if (account.pending) {
         if (links.chatgpt) {
-          const link = node('a', 'text-button', 'Ouvrir la page');
+          const link = node('a', 'bouton creux', 'Ouvrir la page');
           link.href = links.chatgpt;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';
@@ -556,18 +557,18 @@ export function setupRemoteModels({
         }
         box.append(button('Annuler', () => void cancelSignIn('chatgpt')));
       } else if (account.connected) box.append(button('Se déconnecter', () => void forget('chatgpt')));
-      else box.append(button('Continuer avec ChatGPT', () => void signInChatGPT(), 'secondary'));
+      else box.append(button('Continuer avec ChatGPT', () => void signInChatGPT(), 'bouton creux'));
     } else if (id === 'claude') {
       const library = view.claude?.library;
       if (library === 'installing') box.append(node('span', 'provider-working', 'Installation…'));
-      else if (library !== 'ready') box.append(button('Installer', () => void installClaude(), 'secondary'));
+      else if (library !== 'ready') box.append(button('Installer', () => void installClaude(), 'bouton creux'));
       else if (ofProvider('claude')?.hasKey) {
         box.append(button('Changer la clé', () => ((keyOpen = focusKey = true), onChange())));
         box.append(button('Se déconnecter', () => void forget('claude')));
-      } else if (!keyOpen) box.append(button('Associer une clé', () => ((keyOpen = focusKey = true), onChange()), 'secondary'));
+      } else if (!keyOpen) box.append(button('Associer une clé', () => ((keyOpen = focusKey = true), onChange()), 'bouton creux'));
     } else if (view.openrouter?.pending) {
       if (links.openrouter) {
-        const link = node('a', 'text-button', 'Ouvrir la page');
+        const link = node('a', 'bouton creux', 'Ouvrir la page');
         link.href = links.openrouter;
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
@@ -575,7 +576,7 @@ export function setupRemoteModels({
       }
       box.append(button('Annuler', () => void cancelSignIn('openrouter')));
     } else if (ofProvider('openrouter')?.hasKey) box.append(button('Se déconnecter', () => void forget('openrouter')));
-    else box.append(button('Se connecter', () => void signInOpenRouter(), 'secondary'));
+    else box.append(button('Se connecter', () => void signInOpenRouter(), 'bouton creux'));
     return box;
   }
   /** The field of the key of Claude, under its line. */
@@ -586,7 +587,7 @@ export function setupRemoteModels({
       keyInput.type = 'password';
       keyInput.autocomplete = 'off';
       keyInput.spellcheck = false;
-      keyInput.placeholder = 'sk-ant-…  (console.anthropic.com › API Keys)';
+      keyInput.placeholder = 'sk-ant-…, depuis console.anthropic.com';
       keyInput.setAttribute('aria-label', 'Clé d’API de la Claude Console');
       keyInput.addEventListener('keydown', event => {
         if (event.key === 'Enter') {
@@ -599,7 +600,7 @@ export function setupRemoteModels({
       keep = button(
         'Enregistrer',
         () => keyInput.value.trim() && void useProvider('claude', { key: keyInput.value.trim() }),
-        'primary',
+        'bouton clair',
       ),
       leave = button('Annuler', () => {
         keyOpen = false;
@@ -740,6 +741,7 @@ export function setupRemoteModels({
       path.title = refused;
     }
     choose.append(node('span', 'llm-radio'), head, path);
+    if (!greyed) wholeWhenCut(choose, head.children?.[0]);
     choose.disabled = busy || off;
     if (greyed) {
       // Greyed and still reached: its reason is read in its bubble, and at the keyboard.
@@ -812,8 +814,17 @@ export function setupRemoteModels({
    * The cards of the services, then the servers at an address (the block of Moodix AI before 0.6.656): Paramètres ›
    * Cloud takes each one by its name (`data-account`: chatgpt, claude, openrouter, service:<id>), never by its rank.
    */
-  function rows(busy) {
+  /**
+   * `only` : the card of one account alone (« claude », « service:<id> »). The field of the key of Claude is one, kept
+   * from one drawing to the next: with the other cards drawn for nothing, it left with them.
+   */
+  function rows(busy, only = '') {
     const rest = others();
+    if (only) {
+      const line = PROVIDER_LINES.find(item => item.id === only),
+        other = rest.find(item => 'service:' + item.id === only);
+      return line ? [providerRow(line, busy)] : other ? [otherRow(other, busy)] : [];
+    }
     return [
       ...PROVIDER_LINES.map(line => providerRow(line, busy)),
       ...(rest.length ? [node('p', 'llm-group', 'Autres services'), ...rest.map(item => otherRow(item, busy))] : []),

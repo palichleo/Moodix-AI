@@ -231,7 +231,7 @@ export const TAKE_ACTIONS = {
  */
 export const ACTION_ROWS = {
   image: ['turn', 'upscale', 'animate', 'person', 'place'],
-  video: ['extend', 'refilm', 'interpolate', 'upscale'],
+  video: ['extend', 'refilm', 'upscale', 'interpolate'],
   audio: [],
   object: ['recentre', 'spin'],
 };

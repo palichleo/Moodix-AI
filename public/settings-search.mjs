@@ -214,7 +214,7 @@ export function setupSettingsSearch({
           words.append(sub);
         }
         open.type = 'button';
-        open.className = 'secondary settings-found-open';
+        open.className = 'neuf bouton creux settings-found-open';
         open.textContent = 'Ouvrir';
         open.setAttribute('aria-label', 'Ouvrir : ' + entry.name);
         open.onclick = () => onOpen(entry);

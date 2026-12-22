@@ -148,7 +148,7 @@ export function setupModele(a) {
         a.failed
           ? 'Archives illisibles : ' + a.failed
           : onlyReels
-            ? 'Aucune bobine ici : « Enregistrer », dans la Bobine, en range une dans les Archives.'
+            ? 'Aucune bobine ici.'
             : a.runs.length || a.bobines.length
               ? 'Aucune prise avec ces filtres.'
               : 'Aucune création pour l’instant. Les images, vidéos et sons faits dans le Studio ou dans un chat ' +

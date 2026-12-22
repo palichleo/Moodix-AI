@@ -364,6 +364,15 @@ body[data-chat='open'] .composer-tools .dictation-mic.has-look {
 body[data-chat='open'] .composer-tools :is(.workspace-choice, .model-choice) {
   padding: 0 7px;
 }
+/* Le petit chat : sans dossier, l'icône suffit (sa bulle le dit) ; « Dossier » coupé en « D… » ne disait plus rien. */
+@container conv (width < 430px) {
+  .composer-tools .workspace-choice.is-none .workspace-choice-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
 /* Plus étroit que lui-même : le niveau de réflexion et ce que vous regardez laissent leur place au modèle. */
 @container conv (width < 376px) {
   .composer-tools :is(.model-choice-effort, .conv-look) {

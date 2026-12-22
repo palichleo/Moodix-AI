@@ -5405,7 +5405,7 @@ try {
         names = read.map(item => item.name).join(' · '),
         wanted = [];
       const rows = [
-        'Prolonger · Changer d’angle · Interpoler · Upscale · Refaire',
+        'Prolonger · Changer d’angle · Upscale · Interpoler · Refaire',
         'Changer d’angle · Upscale · Animer · Personnage · Lieu · Refaire',
       ];
       if (!rows.includes(names)) wanted.push('les actions : ' + names);
@@ -5614,7 +5614,7 @@ try {
       ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
         ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
             output: file('verification-tall.webm', 'video'), frame: [374, 664],
-            actions: ['Prolonger', 'Changer d’angle', 'Interpoler', 'Upscale', 'Refaire'], prompt: true }]
+            actions: ['Prolonger', 'Changer d’angle', 'Upscale', 'Interpoler', 'Refaire'], prompt: true }]
         : []),
       ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
         ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [560, 560],
@@ -9681,7 +9681,7 @@ try {
           (await js(`(() => {
             const prompt = document.getElementById('prompt'), send = document.getElementById('send'), mic = document.getElementById('dictate');
             return prompt.value === ${said('Un chat roux sur un toit.')} && prompt.placeholder === ${said(placeholder || HINT)} && !document.querySelector('#chat-form .dictee, #chat-form .is-dictating') &&
-              !send.disabled && send.dataset.tip === undefined && document.getElementById('attach').getClientRects().length > 0 && !mic.classList.contains('is-busy') && mic.getAttribute('aria-pressed') === 'false';
+              !send.disabled && send.dataset.tip === 'Envoyer (Entrée)' && document.getElementById('attach').getClientRects().length > 0 && !mic.classList.contains('is-busy') && mic.getAttribute('aria-pressed') === 'false';
           })()`))
         );
       },
@@ -10171,9 +10171,19 @@ try {
         const home = document.getElementById('cloud-home'), text = home?.innerText ?? '';
         return document.getElementById('settings-cloud-amount').textContent === '0,00 $' && /Aucun compte connecté/.test(text) &&
           /Ce qu’un compte apporte/i.test(text) && !/Dépenses/i.test(text) &&
-          [...home.querySelectorAll('.cloud-row')].map(row => row.querySelector('.cloud-row-title > span')?.textContent).join('|') ===
+          [...home.querySelectorAll('.cloud-row')].map(row => row.querySelector('.cloud-row-title')?.textContent).join('|') ===
             'ChatGPT|Claude|OpenRouter|Exa|Runware|Hugging Face|Mistral, OpenAI, Groq…';
       })()`), { within: 2500 });
+    // (22/12) Le champ de la clé partait avec la fiche du compte dessiné après : « Enregistrer », sans rien où écrire.
+    await run('Cloud : « Associer une clé » de Claude ouvre son champ, prêt à écrire ; « Annuler » le referme', () =>
+      js(`(() => { const go = [...document.querySelectorAll('#cloud-home button')].find(button => button.textContent === 'Associer une clé'); go?.click(); return Boolean(go); })()`),
+      () => js(`(() => {
+        const field = document.querySelector('#cloud-home .provider-key input');
+        return field?.getBoundingClientRect().width > 200 && document.activeElement === field && field.closest('.cloud-row').textContent.startsWith('Claude');
+      })()`), { within: 2500 });
+    await run('Cloud : la clé de Claude laissée', () =>
+      js(`(() => { [...document.querySelectorAll('#cloud-home .provider-key button')].find(button => button.textContent === 'Annuler').click(); return true; })()`),
+      () => js(`!document.querySelector('#cloud-home .provider-key')`), { within: 1500 });
     await run('Cloud : sans compte, aucun mot « cloud » hors de son onglet', async () => {
       for (const tab of ['ai', 'workflows', 'interface', 'application']) {
         await js(`document.getElementById('settings-tab-${tab}').click()`);
@@ -10665,51 +10675,45 @@ try {
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
         // (21/12) « Ce que Moodix AI lance seul » est parti dans les Autorisations de Moodix AI.
         // (22/12) L'enrichissement et le regard après chaque création ne sont plus des réglages.
-        return titles.join('|') === 'Ce qui sort de Moodix' &&
+        return titles.join('|') === 'Watermark des films exportés' &&
           !document.getElementById('generation-auto') && !document.getElementById('generation-cloud') &&
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
       })()`), { within: 2500 });
-    // (0.6.801) Under the line of the Watermark, its three examples (Léo, 05/12, on 0.6.780: « remets les trois
-    // exemples »): a picture each, its watermark laid on it, the one chosen outlined; a click on one chooses it, as its
-    // word does, and it is kept. With them the page still shows whole (FRAME_PAGES looks at it at four sizes, before).
+    // (22/12) Trois images, leur nom dessous (maquette) : chacune avec sa marque posée, celle choisie cernée ; un clic la
+    // choisit, et elle est gardée. The page still shows whole (FRAME_PAGES looks at it at four sizes, before).
     let markBefore = '';
     const { token: key801 } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       markKept = async () =>
         (await (await fetch(app.url + '/api/bootstrap', { headers: { Authorization: 'Bearer ' + key801 } })).json())
           .preferences?.watermark;
-    await run('Création : sous le Watermark, ses trois exemples ; un clic sur un exemple le choisit', async () => {
-      await js(`(() => { document.getElementById('watermark-examples').scrollIntoView({ block: 'end' }); return true; })()`);
+    const markPick = id => `document.querySelector('#watermark-choices > [data-watermark="${id}"]')`;
+    await run('Création : les trois images du Watermark ; un clic en choisit une, elle est gardée', async () => {
+      await js(`(() => { document.getElementById('watermark-choices').scrollIntoView({ block: 'end' }); return true; })()`);
       markBefore = await js(`document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark`);
-      return click(`#watermark-examples > [data-watermark="${markBefore === 'eclipse-nom' ? 'eclipse' : 'eclipse-nom'}"]`);
+      return click(`#watermark-choices > [data-watermark="${markBefore === 'eclipse-nom' ? 'eclipse' : 'eclipse-nom'}"]`);
     }, async () => {
       const chosen = await js(`(() => {
-        const examples = [...document.querySelectorAll('#watermark-examples > button.watermark-example')],
-          line = document.getElementById('watermark-choices').closest('.settings-row').getBoundingClientRect(),
-          card = document.getElementById('watermark-examples').closest('.settings-card').getBoundingClientRect(),
-          body = document.getElementById('settings-body'),
-          chosen = document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark,
-          boxes = examples.map(example => example.getBoundingClientRect()),
-          frames = examples.map(example => example.querySelector('.watermark-frame').getBoundingClientRect());
-        return examples.map(example => example.dataset.watermark).join('|') === 'aucun|eclipse|eclipse-nom' &&
-          examples.filter(example => example.getAttribute('aria-pressed') === 'true').map(example => example.dataset.watermark).join() === chosen &&
-          // Under the line, one beside the other, in the card; a picture in 16:9 each, the same size.
-          boxes.every(box => box.top >= line.bottom - 1 && box.bottom <= card.bottom + 0.5 && box.left >= card.left && box.right <= card.right + 0.5) &&
+        const choices = [...document.querySelectorAll('#watermark-choices > button.watermark-choice')],
+          card = document.getElementById('watermark-choices').closest('.settings-card').getBoundingClientRect(),
+          boxes = choices.map(choice => choice.getBoundingClientRect()),
+          frames = choices.map(choice => choice.querySelector('.watermark-frame').getBoundingClientRect());
+        return choices.map(choice => choice.dataset.watermark + ' ' + choice.textContent).join('|') === 'aucun Aucun|eclipse L’Éclipse|eclipse-nom L’Éclipse et le nom' &&
+          // One beside the other, in the card, as far from its left as from its right; pictures of the same size.
+          boxes.every(box => box.top >= card.top && box.bottom <= card.bottom + 0.5) && Math.abs((boxes[0].left - card.left) - (card.right - boxes[2].right)) < 1 &&
           boxes[0].right <= boxes[1].left && boxes[1].right <= boxes[2].left &&
-          frames.every(frame => frame.height >= 60 && Math.abs(frame.width / frame.height - 16 / 9) < 0.06 && Math.abs(frame.width - frames[0].width) < 0.5) &&
+          frames.every(frame => frame.height >= 60 && Math.abs(frame.width - frames[0].width) < 0.5) &&
           // Its watermark on each (none on « Aucun »), drawn, in the bottom right corner of its picture.
-          examples.map(example => example.querySelectorAll('img.watermark-mark').length).join('') === '011' &&
-          examples.slice(1).every((example, at) => { const mark = example.querySelector('img').getBoundingClientRect(), frame = frames[at + 1];
-            return example.querySelector('img').naturalWidth > 0 && mark.width > 3 && mark.right <= frame.right && mark.bottom <= frame.bottom &&
+          choices.map(choice => choice.querySelectorAll('img.watermark-mark').length).join('') === '011' &&
+          choices.slice(1).every((choice, at) => { const mark = choice.querySelector('img').getBoundingClientRect(), frame = frames[at + 1];
+            return choice.querySelector('img').naturalWidth > 0 && mark.width > 3 && mark.right <= frame.right && mark.bottom <= frame.bottom &&
               mark.left > frame.left + frame.width / 2 && mark.top > frame.top + frame.height / 2; }) &&
-          document.getElementById('settings').open ? chosen : '';
+          document.getElementById('settings').open ? document.querySelector('#watermark-choices > [aria-checked="true"]').dataset.watermark : '';
       })()`);
       return Boolean(chosen) && chosen !== markBefore && (await markKept()) === chosen;
     }, { within: 4000 });
-    await run('Création : le choix du Watermark par son mot, et l’exemple suit', () =>
-      click(`#watermark-choices > [data-watermark="${markBefore}"]`), async () =>
-      (await js(`[...document.querySelectorAll('#watermark-examples > [aria-pressed="true"]')].map(example => example.dataset.watermark).join()`)) === markBefore &&
-      (await markKept()) === markBefore, { within: 4000 });
+    await run('Création : le Watermark remis comme avant', () => js(`(() => { ${markPick(markBefore)}.click(); return true; })()`), async () =>
+      (await js(`${markPick(markBefore)}.getAttribute('aria-checked')`)) === 'true' && (await markKept()) === markBefore, { within: 4000 });
   }
   /**
    * (0.6.664) Each setting keeps its value. (0.6.800) The settings save themselves: no « Enregistrer », no « Annuler »,
@@ -12198,10 +12202,10 @@ try {
     await js(`(() => { const field = document.getElementById('llm-search'); field.value = ''; field.dispatchEvent(new Event('input')); return true; })()`);
     return vide && (await js(`document.getElementById('llm-none').hidden`));
   }, { within: 2000 });
-  // (21/12) Les Autorisations (maquette « Autorisations », validée par Léo le 21/12) : à la place de la carte
-  // « Capacités », deux cartes-onglets (Création, Agent) et une pastille par fournisseur connecté ; le menu d'une
-  // pastille (le système de menus de la page), l'option cachée du clic droit, sept fournisseurs sur plusieurs lignes,
-  // et le mouvement : seule la vidéo de la carte choisie tourne, aucune quand moins d'animations est demandé.
+  // (22/12) Les Autorisations (maquette « toute l'interface ») : deux cartes-onglets (Création, Agent) et une pastille
+  // par fournisseur connecté ; le menu d'une pastille (le système de menus de la page), l'option cachée du clic droit,
+  // sept fournisseurs sur plusieurs lignes, et le mouvement : seules les lignes de code de la carte Agent choisie
+  // bougent (la nuit de l'autre : tests/autorisations.mjs), aucune quand moins d'animations est demandé.
   const bloc = `document.getElementById('autorisations')`,
     pastilles = `[...document.querySelectorAll('#autorisations .autorisations-pastille')]`,
     menuOuvert = `document.querySelector('.autorisations-menu:popover-open')`,
@@ -12229,15 +12233,17 @@ try {
         section.querySelector('.help-tip').dataset.help === 'Ce que Moodix AI fait sans vous demander, service par service.' &&
         !document.getElementById('capacity-agent') && !document.getElementById('agent-accords') &&
         cartes.map(carte => carte.textContent).join('|') === 'Création|Agent' &&
-        cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 152) &&
+        cartes.every(carte => Math.round(carte.getBoundingClientRect().height) === 175) &&
         cartes[1].getAttribute('aria-selected') === 'true' && cartes[0].getAttribute('aria-selected') === 'false' &&
         liste.length === 1 && liste[0].textContent === 'Vos LLM locauxDans le Workspace' &&
-        Math.round(boite.height) === 14 + 152 + 14 + 40 + 16 &&
-        getComputedStyle(${bloc}.querySelector('.autorisations-code > span')).animationName === 'autorisations-ligne' &&
-        getComputedStyle(${bloc}.querySelector('.autorisations-mosaique > span')).animationName === 'none' &&
-        getComputedStyle(${bloc}).borderTopLeftRadius === '12px';
+        Math.round(boite.height) === Math.round(14 + 174.5 + 12 + 42 + 14) &&
+        getComputedStyle(${bloc}.querySelector('.autorisations-code i')).animationName === 'autorisations-ligne' &&
+        // La nuit de la Création est dessinée : un carré de sa lune.
+        (() => { const nuit = ${bloc}.querySelector('canvas.lune'), [r, v, b] = nuit.getContext('2d').getImageData(Math.round(nuit.width * 28.5 / 44), Math.round(nuit.height * 0.55), 1, 1).data;
+          return r > 236 && v > 218 && b > 222; })() &&
+        getComputedStyle(${bloc}).borderTopLeftRadius === '2px';
     })()`), { within: 2500 });
-  await run('Moodix AI : le menu d’une pastille, trois choix, dans la fenêtre ; « Tout autoriser » se garde, en ambre', async () => {
+  await run('Moodix AI : le menu d’une pastille, trois choix, dans la fenêtre ; « Tout autoriser » se garde, son signe plein, sans ambre', async () => {
     await click('#autorisations .autorisations-choix');
     await until(() => js(`Boolean(${menuOuvert})`), 1500);
     const choix = await js(`[...${menuOuvert}.querySelectorAll('.autorisations-option')].map(o => o.textContent).join('|')`);
@@ -12251,7 +12257,9 @@ try {
   }, () =>
     js(`(() => {
       const bouton = document.querySelector('#autorisations .autorisations-choix');
-      return !${menuOuvert} && bouton.textContent === 'Tout autoriser' && getComputedStyle(bouton).color === 'rgb(230, 184, 115)';
+      return !${menuOuvert} && bouton.textContent === 'Tout autoriser' &&
+        getComputedStyle(bouton.querySelector('.signe')).backgroundColor === 'rgb(238, 232, 222)' &&
+        ['rgb(194, 190, 182)', 'rgb(238, 232, 222)'].includes(getComputedStyle(bouton).color);
     })()`), { within: 3000 });
   await run('Moodix AI : le niveau remis « Dans le Workspace » ; Échap referme le menu sur son bouton', async () => {
     await click('#autorisations .autorisations-choix');
@@ -12286,7 +12294,7 @@ try {
       return liste.length === 7 && lignes.size >= 2 && liste.every(p => { const r = p.getBoundingClientRect();
         return r.left >= boite.left && r.right <= boite.right; }) && body.scrollWidth <= body.clientWidth + 1 &&
         document.documentElement.scrollHeight <= innerHeight + 1 &&
-        zone.getBoundingClientRect().bottom <= boite.bottom && (zone.clientHeight + 8) % 48 === 0 &&
+        zone.getBoundingClientRect().bottom <= boite.bottom && (zone.clientHeight + 8) % 50 === 0 &&
         liste[1].querySelector('.autorisations-adresse')?.textContent === '192.168.1.20' &&
         liste.map(p => p.querySelector('.autorisations-choix').textContent).join('|') ===
           'Dans le Workspace|Dans le Workspace|Toujours demander|Toujours demander|Toujours demander|Toujours demander|Dans le Workspace';
@@ -12300,23 +12308,22 @@ try {
     await key('Escape', 'Escape', 27);
     return dedans;
   }, { within: 4000 });
-  await run('Moodix AI : l’onglet Création, vos modèles locaux seuls, « Toujours demander » au départ ; sa vidéo tourne, l’autre est arrêtée', () =>
+  await run('Moodix AI : l’onglet Création, vos modèles locaux seuls, « Demander » au départ ; le code de l’autre est arrêté', () =>
     click('#autorisations-creation'), () =>
     js(`(() => {
       const liste = ${pastilles};
       return document.getElementById('autorisations-creation').getAttribute('aria-selected') === 'true' && liste.length === 1 &&
-        liste[0].textContent === 'Vos modèles locauxToujours demander' &&
-        getComputedStyle(${bloc}.querySelector('.autorisations-mosaique > span')).animationName === 'autorisations-pixel' &&
-        getComputedStyle(${bloc}.querySelector('.autorisations-code > span')).animationName === 'none';
+        liste[0].textContent === 'Vos modèles locauxDemander' &&
+        getComputedStyle(${bloc}.querySelector('.autorisations-code i')).animationName === 'none';
     })()`), { within: 2500 });
-  await run('Moodix AI : moins d’animations demandé, les deux vidéos sont fixes', async () => {
+  await run('Moodix AI : moins d’animations demandé, le code de la carte Agent ne bouge plus', async () => {
+    await click('#autorisations-agent');
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     return true;
   }, async () => {
-    const fixes = await js(`[...${bloc}.querySelectorAll('.autorisations-mosaique > span, .autorisations-code > span')]
-      .every(element => getComputedStyle(element).animationName === 'none')`);
+    const fixes = await js(`(() => { const lignes = [...${bloc}.querySelectorAll('.is-choisie .autorisations-code i')];
+      return lignes.length === 15 && lignes.every(element => element.getAnimations().every(un => un.playState === 'finished')); })()`);
     await send('Emulation.setEmulatedMedia', { features: [] });
-    await click('#autorisations-agent');
     return fixes;
   }, { within: 2000 });
   await run('Moodix AI : les connexions de l’essai retirées, vos LLM locaux seuls', () => connexions('retirer'), () =>
@@ -12413,7 +12420,7 @@ try {
         fiches.map(fiche => fiche.querySelector('.llm-fiche-name').textContent).join('|') === 'ChatGPT|Claude|OpenRouter' &&
         fiches.every(fiche => fiche.querySelector('.llm-fiche-said').textContent.length > 10 &&
           fiche.querySelectorAll('.provider-actions button').length === 1 &&
-          Math.round(fiche.querySelector('.provider-actions button').getBoundingClientRect().height) === 32) &&
+          Math.round(fiche.querySelector('.provider-actions button').getBoundingClientRect().height) === 34) &&
         !cards.querySelector('.llm-pick, input') && !cards.classList.contains('is-one') &&
         back.textContent.trim() === 'Ajouter un LLM' && back.getAttribute('aria-label') === 'Revenir à Ajouter un LLM' &&
         document.activeElement === back;
@@ -12431,10 +12438,10 @@ try {
   await run('Moodix AI : un serveur à une adresse, sa liste habillée', () => click('#add-api'), () =>
     js(`${aiPage('adresse')} && document.getElementById('api-preset').classList.contains('glass-select-native') &&
       Boolean(document.querySelector('#settings-panel-ai [data-settings-page="adresse"] button.glass-select')) &&
-      // (0.6.771) Its fields of 30 px within their lines, their text away from their edge.
+      // (0.6.771) Its fields of 40 px within their lines, their text away from their edge.
       ['api-url', 'api-key', 'api-model'].every(id => {
         const field = document.getElementById(id), style = field && getComputedStyle(field);
-        return style && Math.round(field.getBoundingClientRect().height) === 30 && parseFloat(style.paddingLeft) >= 8;
+        return style && Math.round(field.getBoundingClientRect().height) === 40 && parseFloat(style.paddingLeft) >= 8;
       }) &&
       // (0.6.790) A new one: « Ajouter » and « Annuler »; its « ‹ » named by the page it was opened from.
       document.getElementById('api-back').textContent.trim() === 'Ajouter un LLM' && document.getElementById('api-save').textContent === 'Ajouter' &&
@@ -12595,11 +12602,13 @@ try {
   await run('onglet Modèles : le tableau des usages', () => click('#settings-tab-workflows'), () =>
     js(`(() => {
       const rows = ${usageRows}, panel = document.getElementById('settings-panel-workflows');
-      // (0.6.785) Thirteen with « Voix d'un personnage », the model of the voice, after what makes the sounds.
-      return rows.length === 13 &&
+      // (0.6.785) « Voix d'un personnage », the model of the voice, after what makes the sounds. (22/12) « Upscale » twice:
+      // the model of the images, the model of the videos.
+      return rows.length === 14 &&
         rows.map(row => row.querySelector('.mx-usage').textContent).join('|') ===
-          'Créer une image|Retoucher une image|Créer une vidéo|Animer une image|Prolonger une vidéo|Remplacer un personnage|' +
-          'Changer d’angle|Musique|Bruitages|Voix d’un personnage|Objet 3D|Agrandir|Interpoler' &&
+          'Créer|Modifier|Créer|Animer une image|Prolonger|Remplacer un personnage|' +
+          'Changer d’angle|Musique|Bruitages|Voix d’un personnage|Objet 3D|Upscale|Upscale|Interpoler' &&
+        rows.filter(row => row.dataset.usage === 'upscale').map(row => row.dataset.kinds + ' ' + row.querySelector('.mx-chip > span').textContent).join('|') === 'image SeedVR2|video Real-ESRGAN · Vidéos' &&
         rows.every(row => row.querySelector('.mx-default .mx-chip')) &&
         [...document.querySelectorAll('#workflow-list .mx-chip:not(.mx-more)')].every(item => item.tagName === 'BUTTON' && (item.title || item.dataset.tip) && item.dataset.state === 'download') &&
         // Un genre à la fois : « Image » montre ses lignes et ses modèles seuls.
@@ -12625,10 +12634,10 @@ try {
       const page = ${modelPage}, body = ${modelBody};
       return page && !page.hidden && document.getElementById('model-page-title').textContent === 'Krea 2' &&
         document.getElementById('model-page-badge').textContent === 'LOCAL' &&
-        document.getElementById('model-page-does').textContent === 'Créer une image · Retoucher une image' &&
+        document.getElementById('model-page-does').textContent === 'Créer · Modifier' &&
         document.activeElement?.id === 'model-page-back' && Boolean(body.querySelector('.mx-get .model-download')) &&
         [...body.querySelectorAll('.mx-group-title')].map(item => item.textContent).join('|') === 'Il sert à|Ses réglages de départ|Ses fichiers' &&
-        [...body.querySelectorAll('.mx-purpose-line')].map(row => row.querySelector('.mx-name').textContent).join('|') === 'Créer une image|Retoucher une image' &&
+        [...body.querySelectorAll('.mx-purpose-line')].map(row => row.querySelector('.mx-name').textContent).join('|') === 'Créer|Modifier' &&
         (body.querySelector('.mx-license .mx-sub')?.dataset.tip || body.querySelector('.mx-license .mx-sub')?.title || '').length > 10 && Boolean(body.querySelector('.mx-license a[target="_blank"]')) && ${fits};
     })()`), { within: 2500 });
   // « Prendre par défaut » for « Retoucher une image », at the keys: the focus on it, Entrée.
@@ -12820,7 +12829,7 @@ try {
     js(`(() => {
       const rows = ${usageRows}, at = rows.findIndex(row => row.dataset.usage === 'voice'),
         chip = rows[at]?.querySelector('.mx-default .mx-chip'), name = rows[at]?.querySelector('.mx-usage');
-      return rows.length === 13 && at > 0 && rows[at - 1].dataset.usage === 'sound' &&
+      return rows.length === 14 && at > 0 && rows[at - 1].dataset.usage === 'sound' &&
         name.textContent.trim() === 'Voix d’un personnage' && /Distribution/.test(name.dataset.tip || name.title) &&
         chip?.dataset.state === 'download' && / Go$/.test(chip.querySelector('.mx-chip-size')?.textContent ?? '') &&
         Boolean(chip.querySelector('svg')) && /^À télécharger · /.test(chip.dataset.tip || chip.title) &&

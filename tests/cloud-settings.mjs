@@ -107,7 +107,7 @@ test('chaque compte dit à quoi il sert et son état, jamais une adresse e-mail'
   // (21/12) Exa : après les comptes de Moodix AI, gratuit et facultatif.
   assert.deepEqual(offers[1].badges, [{ text: 'MOODIX AI', on: true }]);
   assert.equal(offers[1].state, 'Clé · aucune');
-  assert.equal(offers[1].offer, 'Gratuit, facultatif. La recherche web, sans la limite partagée');
+  assert.equal(offers[1].offer, 'La recherche web, gratuit et facultatif');
   // Runware ne crée pas encore : son badge est éteint.
   assert.deepEqual(offers[2].badges, [{ text: 'CRÉATIONS', on: false }]);
   // Les dépenses du mois : une ligne par compte payant connecté ; leur total est le montant de l'onglet.

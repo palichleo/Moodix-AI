@@ -171,7 +171,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   min-height: 0;
   height: 100%;
   margin: 0;
-  padding: var(--set-pad);
+  padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
   background: none;
@@ -192,14 +192,6 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 /* Caché reste caché, quelle que soit la mise en page de l'élément. */
 #settings [hidden]:not(#_):not(#_) {
   display: none;
-}
-/* Les pages refaites portent leurs propres marges ; les autres gardent celles d'avant, autour d'elles. */
-#settings:not(.is-searching)[data-tab='interface'] #settings-form .settings-body,
-#settings:not(.is-searching)[data-tab='application'] #settings-form .settings-body,
-#settings:not(.is-searching)[data-tab='ai'][data-page=''] #settings-form .settings-body,
-#settings:not(.is-searching)[data-tab='workflows'][data-page=''] #settings-form .settings-body,
-#settings:not(.is-searching)[data-tab='cloud'][data-page=''] #settings-form .settings-body {
-  padding: 0;
 }
 #settings #settings-form .settings-held,
 #settings #settings-form .settings-body > .config-error {
@@ -349,6 +341,36 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   line-height: 1.4;
 }
 
+/* « ? », à côté de ce qu'il explique : un seul dessin dans toutes les pages, gris ; sa bulle au survol et au clavier. */
+#settings :is(.help-tip, .mx-help) {
+  display: inline-block;
+  position: static;
+  flex: none;
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--gris-2);
+  font: 400 var(--t-petit) / 1.5 var(--jost);
+  letter-spacing: 0;
+  cursor: default;
+  user-select: none;
+}
+#settings :is(.help-tip, .mx-help):is(:hover, :focus-visible) {
+  color: var(--ivoire);
+}
+/* Un bouton au bout d'une ligne (maquette) : 34 px. */
+#settings .settings-page:not(.ancien) :is(.settings-card, .mx-card, .mx-ai) .bouton {
+  height: 34px;
+  padding: 0 14px;
+}
+#settings .settings-page:not(.ancien) :is(.settings-card, .mx-card, .mx-ai) .bouton.doux {
+  padding: 0 10px;
+}
+
 /* ------------------------------------------------------------------------------------------------ Interface */
 #settings .reg-tuiles {
   padding: 18px;
@@ -422,8 +444,28 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings .reg-interface .glissiere > input {
   width: 130px;
 }
-#settings .reg-tuiles .light-scene-bubble {
+/* Une petite fenêtre : sa barre en haut, sa saisie au milieu du bas. Rien d'autre, et aucune couleur en plus. */
+#settings .reg-tuiles :is(.light-scene-bubble, .room-mini-bubble, .light-scene-box b, .room-mini-box b) {
   display: none;
+}
+#settings .reg-tuiles .light-scene::after,
+#settings .reg-tuiles .room-mini-bar {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 8px;
+  border-radius: 0;
+  background: rgba(5, 5, 5, 0.7);
+}
+#settings .reg-tuiles :is(.light-scene-box, .room-mini-box) {
+  inset: auto 16% 0;
+  height: 12px;
+  border-radius: 0;
+  background: rgba(5, 5, 5, 0.7);
+  box-shadow: none;
+}
+#settings .reg-tuiles .room-mini {
+  background: radial-gradient(circle at 30% 10%, rgba(238, 232, 222, 0.16), transparent 70%), var(--room-bg);
 }
 
 /* « Modèles cloud » sans compte qui crée : éteint, sa raison en bulle ; son clic mène à Cloud. */
@@ -496,6 +538,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 #settings .reg-courbe .live-area {
   fill: rgba(238, 232, 222, 0.06);
+  stroke: none;
 }
 #settings .reg-courbe .live-limit {
   display: none;
@@ -545,6 +588,10 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--gris-1);
   font-size: var(--t-bouton);
   white-space: nowrap;
+}
+#settings .reg-application .engine-ok[data-state='ok']::before {
+  margin-right: 7px;
+  color: var(--gris-2);
 }
 #settings .reg-application .engine-ok[data-state='problem'] {
   color: var(--ivoire);
@@ -908,89 +955,65 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings.is-searching details > summary {
   display: none;
 }
+#settings .settings-search-results {
+  width: min(860px, 100% - 48px);
+  margin: 0 auto;
+  padding: 44px 0 70px;
+}
 #settings .settings-found {
-  padding: 2px 16px;
-  background: var(--set-well);
-  box-shadow: inset 0 0 0 1px var(--set-rule);
+  margin: 22px 0 0;
+  padding: 0;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  list-style: none;
 }
 #settings .settings-found-row {
   display: flex;
   align-items: center;
   gap: 16px;
-  min-height: 64px;
-  padding: 7px 0;
+  min-height: 58px;
+  padding: 9px 18px;
 }
 #settings .settings-found-row + .settings-found-row {
-  border-top: 1px solid var(--set-rule);
+  border-top: 1px solid var(--fil);
 }
+/* Son nom d'abord, puis où il est, puis ce qu'il fait. */
 #settings .settings-found-words {
   display: flex;
   flex: 1;
   flex-direction: column;
   min-width: 0;
 }
-#settings .settings-found-path {
-  margin-bottom: 3px;
-  color: var(--text-3);
-  font: 400 var(--size-label) / 1.2 var(--font-mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
 #settings .settings-found-name {
-  color: var(--text-1);
-  font: 400 14px / 1.35 var(--font-ui);
+  order: -1;
+  color: var(--ivoire);
+  font: 500 var(--t-base) / 1.4 var(--jost);
+}
+#settings .settings-found-path,
+#settings .settings-found-words small,
+#settings .settings-neighbours {
+  color: var(--gris-1);
+  font: 400 var(--t-petit) / 1.5 var(--jost);
 }
 #settings .settings-found-words small {
   display: block;
-  margin-top: 2px;
   overflow: hidden;
-  color: var(--text-3);
-  font: 400 12.5px / 1.35 var(--font-ui);
+  color: var(--gris-2);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 #settings .settings-found mark.settings-hit {
   background: none;
   color: inherit;
-  box-shadow: inset 0 -2px 0 var(--accent);
+  box-shadow: inset 0 -1px 0 var(--ivoire);
 }
 #settings .settings-neighbours {
-  margin: 10px 4px 0;
-  color: var(--text-3);
-  font: 400 12.5px / 1.4 var(--font-ui);
+  margin: 12px 0 0;
 }
 #settings .settings-search-results .settings-empty {
-  margin: 12px 0;
+  margin: 0;
   padding: 28px 0;
-  color: var(--muted);
-  font-size: var(--size-1);
+  color: var(--gris-1);
+  font: 400 var(--t-base) / 1.5 var(--jost);
   text-align: center;
-}
-@media (max-height: 760px) {
-  #settings .settings-found-row {
-    min-height: 54px;
-    padding: 4px 0;
-  }
-}
-#settings .settings-found-open {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--r-petit);
-  box-shadow: inset 0 0 0 1px var(--set-button);
-  font: 400 13px / 1 var(--font-ui);
-  text-align: center;
-  color: var(--ink);
-  cursor: pointer;
-}
-#settings .settings-found-open:hover {
-  background: var(--set-pick);
-}
-#settings .settings-found-open:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
 }

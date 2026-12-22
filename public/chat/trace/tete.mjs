@@ -66,6 +66,8 @@ export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
       // Pendant qu'il lit, il n'écrit pas encore : « – ».
       poser(ecrits, sens === 'lit' ? '–' : sortie === null ? null : vitesseDite(sortie), sens === 'ecrit');
       vitesses.hidden = lus.element.hidden && ecrits.element.hidden;
+      // (Leur largeur n'est réservée que pendant qu'elles bougent : finie, « ↓ 912 » se lit sans trou.)
+      vitesses.classList.toggle('en-direct', Boolean(sens));
     },
     /** « Le modèle se charge · 0:42 · 35 % », à la place de la frise ; '' : la frise revient. */
     charge(texte) {

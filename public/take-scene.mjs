@@ -147,6 +147,7 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, on
     media.append(still);
     hit.type = infos.type = 'button';
     hit.tabIndex = -1;
+    hit.setAttribute('aria-label', 'Aller à cette prise');
     infos.setAttribute('aria-label', 'Infos');
     infos.title = 'Infos';
     infos.setAttribute('aria-pressed', 'false');

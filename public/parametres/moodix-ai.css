@@ -172,6 +172,8 @@
 #settings .reg-ai .is-head .llm-line-stop {
   order: 2;
   flex: none;
+  height: 34px;
+  padding: 0 14px;
 }
 #settings .reg-ai .llm-search {
   grid-column: 1 / -1;
@@ -182,6 +184,9 @@
   margin: 2px 0;
   padding: 0 12px;
   color: var(--gris-2);
+}
+#settings .reg-ai .llm-search[hidden] {
+  display: none;
 }
 #settings .reg-ai .llm-search svg {
   width: 15px;
@@ -244,7 +249,8 @@
   color: var(--ivoire);
   font: inherit;
   line-height: 1.55;
-  resize: vertical;
+  resize: none;
+  field-sizing: content;
 }
 #settings .reg-ai .instructions-card:focus-within {
   box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
@@ -275,350 +281,162 @@
   padding: 0 11px;
   font-size: 13px;
 }
+/* ------------------------------------------------------------------------------------------------ les Autorisations */
 #settings #autorisations {
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   margin: 0;
-  padding: 14px 16px 16px;
-  border-radius: max(var(--scope-r), calc(12px * var(--autorisations-arrondi)));
-  background: #121115;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
-  color: #eee8de;
-  font-family: var(--font-ui);
+  padding: 14px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
 }
-#settings #autorisations button {
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  border: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-#settings #autorisations button:focus-visible,
-.autorisations-option:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-#settings #autorisations :is(button, .autorisations-pastille):focus:not(:focus-visible) {
-  outline: none;
-}
-/* Les deux cartes : les onglets (elles choisissent ce qu'on règle, pas ce qui est actif). Leur taille ne change jamais. */
+/* Les deux cartes : elles choisissent ce qu'on règle, pas ce qui est actif. Leur taille ne change jamais. */
 #settings .autorisations-onglets {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
-#settings #autorisations .autorisations-carte {
-  height: 152px;
-  padding: 0;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  border-radius: max(var(--scope-r), calc(11px * var(--autorisations-arrondi)));
-  background: #0a090c;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
-  transition: box-shadow 0.3s;
-}
-#settings #autorisations .autorisations-carte.is-choisie {
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.34),
-    0 0 24px rgba(238, 232, 222, 0.06);
-}
-#settings .autorisations-video {
+#settings .autorisations-carte {
   position: relative;
   display: block;
-  flex: none;
-  width: 100%;
-  height: 112px;
   overflow: hidden;
-  opacity: 0.4;
-  transition: opacity 0.3s;
+  border-radius: var(--r-bouton);
+  background: #070708;
+  text-align: left;
+  opacity: 0.62;
+  transition: opacity var(--d-couleur);
 }
-#settings .autorisations-carte.is-choisie .autorisations-video {
+#settings .autorisations-carte:is(:hover, .is-choisie) {
   opacity: 1;
 }
-/* L'autre carte : sa vidéo coupée (pas en pause), sur son image complète. */
-#settings .autorisations-carte:not(.is-choisie) .autorisations-video * {
-  animation: none !important;
-}
-#settings .autorisations-mosaique {
+#settings .autorisations-carte::after {
+  content: '';
   position: absolute;
   inset: 0;
-  display: grid;
-  grid-template-columns: repeat(36, minmax(0, 1fr));
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  pointer-events: none;
 }
-#settings .autorisations-mosaique > span {
+#settings .autorisations-carte.is-choisie::after {
+  box-shadow: inset 0 0 0 2px var(--ivoire);
+}
+#settings .autorisations-carte:focus-visible {
+  outline-offset: 3px;
+}
+#settings .autorisations-video {
   display: block;
-  height: 11.2px;
-  animation: autorisations-pixel 5.2s steps(3) infinite;
-}
-#settings .autorisations-balayage {
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
-}
-#settings .autorisations-video.is-agent {
-  display: flex;
-  background: #0e0d12;
-}
-#settings .autorisations-arbre {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 6px;
-  width: 74px;
-  padding: 12px 0 0 10px;
-  background: rgba(238, 232, 222, 0.04);
-}
-#settings .autorisations-arbre > span {
-  display: flex;
-  gap: 3px;
-  transform-origin: left;
-  animation: autorisations-ligne 6s steps(3) infinite;
-}
-#settings .autorisations-arbre > span > span {
-  height: 5px;
-}
-#settings .autorisations-arbre > span > span:first-child {
-  width: 5px;
-}
-#settings .autorisations-arbre > span > span:last-child {
-  background: rgba(238, 232, 222, 0.32);
+  width: 100%;
+  height: 132px;
 }
 #settings .autorisations-code {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px 0 0 12px;
+  justify-content: center;
+  gap: 7px;
+  padding: 16px 18px;
 }
 #settings .autorisations-code > span {
   display: flex;
-  gap: 4px;
+  gap: 6px;
+}
+#settings .autorisations-code i {
   height: 6px;
-  transform-origin: left;
-  animation: autorisations-ligne 6s steps(4) infinite;
+  transform-origin: 0 50%;
 }
-#settings .autorisations-code > span > span {
-  height: 6px;
+#settings[open] .is-choisie .autorisations-code i {
+  animation: autorisations-ligne 9s var(--arrive) infinite both;
 }
-#settings .autorisations-construit {
-  position: absolute;
-  left: 74px;
-  right: 0;
-  bottom: 0;
-  height: 16px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding-left: 12px;
-  background: rgba(0, 0, 0, 0.45);
-  transform-origin: left;
-  animation: autorisations-ligne 6s steps(3) infinite;
-  animation-delay: 3.4s;
-}
-#settings .autorisations-construit > span:first-child {
-  width: 6px;
-  height: 6px;
-  background: #8fc99a;
-}
-#settings .autorisations-construit > span:last-child {
-  width: 60px;
-  height: 5px;
-  background: rgba(143, 201, 154, 0.6);
+/* Une ligne s'écrit, reste, s'efface. */
+@keyframes autorisations-ligne {
+  0% {
+    transform: scaleX(0);
+  }
+  6% {
+    transform: scaleX(1);
+  }
+  92% {
+    transform: scaleX(1);
+  }
+  100% {
+    transform: scaleX(0);
+  }
 }
 #settings .autorisations-carte-nom {
   display: flex;
-  flex: none;
   align-items: center;
-  gap: 9px;
-  height: 40px;
-  padding: 0 14px;
-  color: #8c8882;
-  font-size: 14px;
-  transition: color 0.3s;
-}
-#settings .autorisations-carte.is-choisie .autorisations-carte-nom {
-  color: #eee8de;
+  gap: 10px;
+  padding: 10px 14px;
+  color: var(--ivoire);
+  font-weight: 500;
 }
 #settings .autorisations-carte-icone,
-#settings .autorisations-carte-icone svg {
-  display: block;
-  width: 16px;
-  height: 16px;
+#settings .autorisations-chevron {
+  display: flex;
 }
 /* Une capacité désactivée (l'option cachée du clic droit) : sa carte grisée, rien d'autre ne le dit. */
-#settings .autorisations-carte.is-eteinte .autorisations-video {
+#settings .autorisations-carte.is-eteinte {
+  opacity: 0.3;
   filter: grayscale(1);
-  opacity: 0.16;
 }
-#settings .autorisations-carte.is-eteinte .autorisations-carte-nom {
-  color: #5f5c57;
-}
-/* Les pastilles, une par fournisseur : chacune à la taille de ce qu'elle tient, à la ligne d'elle-même. */
+/* Une pastille par fournisseur : chacune à la taille de ce qu'elle tient, à la ligne d'elle-même. */
 #settings .autorisations-pastilles {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 #settings .autorisations-pastille {
-  position: relative;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
   max-width: 100%;
-  height: 40px;
-  padding: 4px 4px 4px 13px;
-  border-radius: max(var(--scope-r), calc(10px * var(--autorisations-arrondi)));
-  background: rgba(238, 232, 222, 0.045);
+  height: 42px;
+  padding: 0 12px 0 14px;
+  border-radius: var(--r-bouton);
+  background: var(--survol);
+  white-space: nowrap;
+  transition: background var(--d-couleur);
+}
+#settings .autorisations-pastille:not(.is-fixe):is(:hover, .is-ouvert) {
+  background: rgba(238, 232, 222, 0.11);
 }
 #settings .autorisations-nom {
   display: flex;
   align-items: baseline;
-  gap: 7px;
+  gap: 8px;
   min-width: 0;
-  font-size: 13.5px;
-  white-space: nowrap;
+  color: var(--ivoire);
+  font-weight: 500;
 }
 #settings .autorisations-nom-texte {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* (La maquette dit 10,5 px : jamais un texte sous 12 px dans Moodix.) */
 #settings .autorisations-adresse {
   flex: none;
-  color: #85817b;
-  font-family: var(--font-mono);
-  font-size: 12px;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+#settings :is(.autorisations-fixe, .autorisations-choix) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 100%;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
 }
 #settings .autorisations-fixe {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 10px 0 8px;
-  color: #a39f99;
-  font-size: 12.5px;
-  white-space: nowrap;
+  color: var(--gris-2);
 }
-#settings #autorisations .autorisations-choix {
-  box-sizing: border-box;
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 7px;
-  height: 32px;
-  padding: 0 9px 0 8px;
-  border-radius: max(var(--scope-r), calc(7px * var(--autorisations-arrondi)));
-  background: rgba(0, 0, 0, 0.28);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-  color: #eee8de;
-  font-size: 12.5px;
-  white-space: nowrap;
+#settings .autorisations-pastille:is(:hover, .is-ouvert) .autorisations-choix {
+  color: var(--ivoire);
 }
-#settings #autorisations .autorisations-choix.is-ouvert {
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.3);
-}
-#settings #autorisations .autorisations-choix.is-tout,
-.autorisations-option.is-tout {
-  color: #e6b873;
-}
-:is(#settings .autorisations-picto, #settings .autorisations-cadenas),
-:is(#settings .autorisations-picto, #settings .autorisations-cadenas) svg {
-  display: block;
-  width: 15px;
-  height: 15px;
-}
-#settings .autorisations-chevron,
-#settings .autorisations-chevron svg {
-  display: block;
-  width: 9px;
-  height: 9px;
-  color: #a39f99;
-}
-/* Le menu ouvert (le système de menus de la page : il ne sort jamais de la fenêtre), sous la pastille. */
-.glass-menu.autorisations-menu {
-  gap: 0;
-  max-width: calc(100vw - 16px);
-  padding: 4px;
-  border: 0;
-  border-radius: max(var(--scope-r), calc(11px * var(--autorisations-arrondi, 1)));
-  background: #1e1d22;
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.12),
-    0 18px 40px rgba(0, 0, 0, 0.6);
-  color: #eee8de;
-  font-family: var(--font-ui);
-}
-.autorisations-option {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  height: 48px;
-  margin: 0;
-  padding: 0 14px 0 10px;
-  border: 0;
-  border-radius: max(var(--scope-r), calc(8px * var(--autorisations-arrondi, 1)));
-  background: transparent;
-  color: #eee8de;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.autorisations-option:hover {
-  background: rgba(238, 232, 222, 0.06);
-}
-.autorisations-option.is-choisie {
-  background: rgba(238, 232, 222, 0.08);
-}
-.autorisations-option[aria-disabled='true'] {
-  color: #6f6b66;
-  cursor: default;
-}
-.autorisations-option-picto,
-.autorisations-option-picto svg {
-  display: block;
-  flex: none;
-  width: 20px;
-  height: 20px;
-}
-.autorisations-option-mots {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  white-space: nowrap;
-}
-.autorisations-option-nom {
-  font-size: 13.5px;
-}
-/* (La maquette dit 11,5 px : jamais un texte sous 12 px dans Moodix.) */
-.autorisations-option-aide {
-  color: #8c8882;
-  font-size: 12px;
-}
-/* Les vidéos ne tournent que l'onglet Moodix AI montré ; moins d'animations demandé : aucune, image complète. */
-#settings:not([data-tab='ai']) #autorisations *,
-#settings:not([open]) #autorisations * {
-  animation: none !important;
-}
-@media (prefers-reduced-motion: reduce) {
-#settings #autorisations *,
-  .autorisations-option {
-    animation: none !important;
-    transition: none !important;
-  }
+.autorisations-menu .autorisations-option > .signe {
+  align-self: start;
+  margin: 6px 4px 0 2px;
 }
 
 /* La roue des réglages de la dictée, au bout de sa ligne. */
@@ -761,36 +579,35 @@
 }
 .notch-rail {
   position: absolute;
-  top: 7px;
-  height: 2px;
-  background: rgba(238, 232, 222, 0.18);
+  top: 8px;
+  height: 1px;
+  background: rgba(238, 232, 222, 0.24);
 }
 .notch-rail.is-lit {
-  background: var(--accent);
+  background: var(--gris-1);
 }
 .notch {
   position: absolute;
   top: 5px;
-  box-sizing: border-box;
-  width: 6px;
-  height: 6px;
-  margin-left: -3px;
-  background: rgba(238, 232, 222, 0.32);
+  width: 7px;
+  height: 7px;
+  margin-left: -3.5px;
+  border-radius: 1px;
+  background: #6f6b64;
 }
 .notch.is-lit {
-  background: var(--accent);
+  background: var(--gris-1);
 }
 .notch-label {
   position: absolute;
   top: 22px;
-  color: var(--text-3);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.06em;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
   white-space: nowrap;
   transform: translateX(-50%);
 }
 .notch-label.is-chosen {
-  color: var(--text-1);
+  color: var(--ivoire);
 }
 #settings .notch-scale .token-range {
   position: absolute;
@@ -899,6 +716,7 @@
   grid-template-columns: minmax(0, 1fr) 348px;
   align-items: center;
   gap: 14px;
+  min-height: 60px;
   margin: 0;
   padding: 9px 18px;
 }
@@ -911,11 +729,13 @@
   color: var(--ivoire);
   font-weight: 500;
 }
+/* (Le cran choisi dit déjà le nombre ; il reste pour qui n'y voit pas.) */
 #settings .reg-ai .llm-memory .token-title output {
-  display: block;
-  color: var(--gris-2);
-  font-size: var(--t-petit);
-  font-weight: 400;
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 #settings .reg-ai .llm-compute .compute-choice {
   display: flex;
@@ -943,14 +763,6 @@
 #api-status.is-error {
   color: var(--danger);
 }
-#settings .api-editor .path-input .text-button {
-  margin-left: 8px;
-  white-space: nowrap;
-}
-/* The fields of an API waiting for words are not something missing: their hint in grey. */
-#settings .api-editor .path-input input::placeholder {
-  color: var(--text-3);
-}
 /* ------------------------------------------------------------------ (0.6.480) A model not on this computer */
 
 .dictation-pick {
@@ -976,40 +788,18 @@
   opacity: 0.38;
   cursor: default;
 }
-/* (0.6.771, relecture de l'interface) The fields of 38 px of every page of Paramètres (`#settings :is(input…)`) won
-   over the lines above: fields of 38 px in lines of 36, their text against their edge. The form named, they keep the
-   30 px and the fine edge of the maquette, with room for their text. */
-#settings #settings-form :is(.llm-file-row, .api-editor) input:not([type='checkbox']) {
-  height: 30px;
-  min-height: 0;
-  padding: 0 10px;
-  border: 0;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--set-button);
-}
-#settings :is(.llm-file-row, .api-editor) .path-input input {
-  flex: 1 1 auto;
-  text-align: right;
-}
-#settings :is(.llm-file-row, .api-editor) .secondary {
-  flex: none;
-  min-height: 0;
-  height: 30px;
-  padding: 0 11px;
-  font-size: 13px;
-}
 /* Ajouter un LLM (0.6.790) : trois gestes, une ligne chacun, la ligne entière se clique (son icône, son nom, ce
-   qu'elle ajoute en petit, un chevron). Avant : cinq lignes de réglage, un bouton au bout de chacune. */
+   qu'elle ajoute en petit, un chevron). */
 #settings .llm-ways-card {
-  padding: 4px;
+  padding: 6px;
 }
 #settings .llm-ways-card > [data-settings-item] + [data-settings-item]:not([hidden]) {
   border-top: 0;
 }
 #settings .llm-way {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
 }
 #settings .llm-way-go {
   display: flex;
@@ -1017,57 +807,72 @@
   align-items: center;
   gap: 14px;
   min-width: 0;
-  min-height: 50px;
-  padding: 7px 12px;
-  border: 0;
-  background: transparent;
-  color: var(--text-1);
+  min-height: 58px;
+  padding: 8px 12px;
+  border-radius: var(--r-bouton);
+  color: var(--ivoire);
   text-align: left;
+  transition: background var(--d-couleur);
 }
-#settings .llm-way-go:hover:enabled:not([aria-disabled='true']) {
-  background: color-mix(in srgb, var(--text-1) 6%, transparent);
+#settings .llm-way-go:hover:not([aria-disabled='true']) {
+  background: var(--survol);
 }
 #settings .llm-way-go:is(:disabled, [aria-disabled='true']) {
   opacity: 0.45;
-  cursor: default;
 }
-#settings .llm-way-icon {
+#settings .llm-way-icon,
+#settings .llm-way-end {
   flex: none;
   width: 18px;
   height: 18px;
-  color: var(--text-2);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  color: var(--gris-2);
+}
+#settings .llm-way-end {
+  width: 14px;
+  height: 14px;
 }
 #settings .llm-way-text {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 3px;
   min-width: 0;
 }
 #settings .llm-way-name {
-  font: 400 14px/1.3 var(--font-ui);
+  font-weight: 500;
 }
 #settings .llm-way-sub {
   overflow: hidden;
-  color: var(--text-3);
-  font: 400 12.5px/1.3 var(--font-ui);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-#settings .llm-way-end {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  color: var(--text-3);
-}
-/* L'icône du dossier des LLM, au bout de la ligne du fichier : son centre sous celui des chevrons. */
+/* L'icône du dossier des LLM, au bout de la ligne du fichier : son centre sur celui des chevrons. */
 #settings .llm-way-side {
-  flex: none;
-  margin-right: 2px;
+  position: absolute;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-bouton);
+  color: var(--gris-2);
+}
+#settings .llm-way-side:hover:not([aria-disabled='true']) {
+  color: var(--ivoire);
+}
+#settings .llm-way-side svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 #settings .llm-way-side[aria-disabled='true'] {
-  opacity: 0.35;
-  cursor: default;
+  opacity: 0.45;
 }
 #settings .llm-way-error {
   margin: 0 12px 8px 44px;
@@ -1199,14 +1004,20 @@
 #settings .reg-ai .settings-row :is(input[type='text'], input[type='url'], input[type='password'], select),
 #settings .reg-ai .dictation-words {
   box-sizing: border-box;
-  height: 38px;
+  height: 40px;
   min-width: 0;
-  padding: 0 12px;
-  border: 1px solid var(--fil);
+  padding: 0 13px;
+  border: 1px solid var(--bord-champ);
   border-radius: var(--r-bouton);
-  background: none;
+  background: var(--creux);
   color: var(--ivoire);
   font: inherit;
+}
+#settings .reg-ai .settings-row :is(input[type='text'], input[type='url'], input[type='password'], select):hover {
+  border-color: var(--bord-champ-survol);
+}
+#settings .reg-ai .settings-row input::placeholder {
+  color: var(--gris-2);
 }
 #settings .reg-ai .settings-row select option {
   background: var(--noir);
@@ -1250,10 +1061,28 @@
   resize: none;
 }
 #settings .reg-ai .llm-advanced > summary {
-  padding: 12px 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 18px;
   border-top: 1px solid var(--fil);
-  color: var(--gris-2);
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  list-style: none;
   cursor: pointer;
+}
+#settings .reg-ai .llm-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+#settings .reg-ai .llm-advanced > summary:hover {
+  color: var(--ivoire);
+}
+#settings .reg-ai .llm-advanced > summary > .icone {
+  transition: transform var(--d-petit) var(--arrive);
+}
+#settings .reg-ai .llm-advanced[open] > summary > .icone {
+  transform: rotate(180deg);
 }
 #settings .reg-ai .llm-advanced-choice > button[aria-disabled='true'] {
   opacity: 0.45;
@@ -1261,36 +1090,31 @@
 }
 
 /* ------------------------------------------------------------------------------- « Un compte » : ses cartes */
-#settings .llm-account-cards {
-  padding: 2px 16px;
-  background: var(--set-well);
-  box-shadow: inset 0 0 0 1px var(--set-rule);
-}
 #settings .llm-fiche {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  column-gap: 18px;
-  min-height: 50px;
-  padding: 7px 0;
+  column-gap: 16px;
+  min-height: 58px;
+  padding: 9px 18px;
 }
 #settings .llm-fiche + .llm-fiche {
-  border-top: 1px solid var(--set-rule);
+  border-top: 1px solid var(--fil);
 }
 #settings .llm-fiche-text {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: 3px;
   min-width: 0;
 }
 #settings .llm-fiche-name {
-  font: 400 14px / 1.3 var(--font-ui);
+  color: var(--ivoire);
+  font-weight: 500;
 }
 #settings .llm-fiche-said {
   overflow: hidden;
-  color: var(--text-3);
-  font: 400 12.5px / 1.3 var(--font-ui);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1299,8 +1123,8 @@
   display: none;
 }
 #settings .llm-account-cards.is-one .llm-fiche-said {
-  color: var(--text-1);
-  font-size: 14px;
+  color: var(--ivoire);
+  font-size: var(--t-base);
 }
 #settings .llm-fiche .provider-actions {
   display: flex;
@@ -1309,33 +1133,6 @@
   justify-content: flex-end;
   gap: 8px;
 }
-#settings .llm-fiche .provider-actions :is(button, a),
-#settings .llm-fiche .provider-key button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--r-petit);
-  box-shadow: inset 0 0 0 1px var(--set-button);
-  color: var(--text-1);
-  font: 400 13px / 1 var(--font-ui);
-  text-align: center;
-  text-decoration: none;
-  cursor: pointer;
-}
-#settings .llm-fiche :is(button, a):disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-#settings .llm-fiche :is(.provider-actions button:hover:enabled, .provider-actions a:hover, .provider-key button:hover:enabled) {
-  background: var(--set-pick);
-}
-#settings .llm-fiche :is(button, a, input):focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
 #settings .llm-fiche :is(.provider-key, .provider-error) {
   flex: 0 0 100%;
 }
@@ -1343,41 +1140,15 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 0 4px;
+  padding: 10px 0 6px;
 }
 #settings .llm-fiche .provider-key input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 38px;
-  padding: 0 10px;
-  border: 1px solid rgba(238, 232, 222, 0.1);
-  border-radius: var(--r-petit);
-  background: rgba(0, 0, 0, 0.22);
-  color: var(--ink);
-  font: 400 13px / 1 var(--font-mono);
+  flex: 1;
 }
-#settings .llm-fiche .provider-key input::placeholder {
-  color: var(--text-3);
-}
-#settings .llm-fiche .provider-key button {
-  height: 34px;
-}
-#settings .llm-fiche .provider-key .primary {
-  padding: 10px 15px;
-  font: 700 15px / 22.5px var(--font-ui);
-  border: 1px solid var(--button);
-  background: var(--button);
-  color: var(--on-accent);
-  box-shadow: none;
-}
-#settings .llm-fiche .provider-key .primary:hover:enabled {
-  background: var(--button-hover);
-}
-#settings .llm-fiche .provider-working {
-  color: var(--text-3);
-  font: 400 13px / 1 var(--font-ui);
+#settings .provider-working {
+  color: var(--gris-2);
+  font-size: var(--t-petit);
 }
 #settings .llm-fiche .provider-error {
   margin: 6px 0 4px;
-  color: var(--danger);
 }

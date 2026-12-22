@@ -19,10 +19,11 @@
 :root {
   --success: #87ba97;
   --success-tint: #87ba9714;
-  --danger: #f0938d;
-  --danger-bg: #2a191b;
-  --danger-line: #744449;
-  --warning: #d6b77e;
+  /* (22/12) Sombre et blanc : ce qui n'a pas marché se dit en ivoire, jamais en ambre ni en rouge (maquette). */
+  --danger: #eee8de;
+  --danger-bg: rgba(238, 232, 222, 0.05);
+  --danger-line: rgba(238, 232, 222, 0.24);
+  --warning: #eee8de;
   --inset-shadow: #00000055;
   --overlay: #020305c7;
   color: var(--ink);
@@ -142,21 +143,6 @@ button svg {
   height: 160px;
   max-width: 300px;
   cursor: pointer;
-}
-.notice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--danger);
-  background: var(--danger-bg);
-  border: 1px solid var(--danger-line);
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  font-size: var(--size-1);
-  line-height: 1.6;
-}
-.notice span {
-  flex: 1;
 }
 .icon-button {
   width: 32px;
@@ -297,97 +283,14 @@ fieldset {
 .history-toggle input {
   flex-shrink: 0;
 }
-.history-clear-button {
-  flex-shrink: 0;
-  background: transparent;
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  padding: 8px 10px;
-  font-size: var(--size-1);
-}
-.history-clear-button:hover:enabled {
-  background: var(--danger-bg);
-}
 /* The bin of the history (0.6.103), under « Conserver les conversations »: each conversation, why and
    when it went, « Restaurer » and « Supprimer définitivement ». */
 /* (Léo, 12/12: « Pourquoi la liste est petite comme ça, alors qu'on a énormément de place ? ») No height of its own: it
    takes the height of its page, down to the bottom of the settings (the end of moodix.css), and scrolls only past it. */
-#history-delete-dialog {
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  width: 440px;
-  max-width: calc(100% - 32px);
-  height: fit-content;
-  min-height: 0;
-  overflow: auto;
-  max-height: calc(100dvh - 32px);
-  border: 1px solid var(--line);
-  padding: 24px;
-}
-#history-delete-dialog h2 {
-  font-size: 21px;
-  margin: 0 0 14px;
-}
-#history-delete-dialog p {
-  font-size: var(--size-1);
-  line-height: 1.8;
-  color: var(--muted);
-}
-.history-delete-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 10px;
-  margin-top: 24px;
-}
-.history-delete-actions .secondary {
-  font-size: var(--size-1);
-  min-height: 36px;
-  padding: 8px 12px;
-}
-
 .field-help {
   font-size: var(--size-1);
   line-height: 1.7;
   color: var(--muted);
-}
-
-.tool-dialog {
-  height: fit-content;
-  max-height: 85dvh;
-  width: 640px;
-  margin: auto;
-  padding: 25px;
-  border: 1px solid var(--line);
-}
-.tool-dialog h2 {
-  margin-top: 0;
-  font-weight: 500;
-}
-.tool-dialog p {
-  font-size: var(--size-1);
-  line-height: 1.7;
-  color: var(--muted);
-}
-.tool-dialog pre {
-  max-height: 40dvh;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font:
-    12px/1.6 ui-monospace,
-    monospace;
-  background: var(--surface);
-  padding: 14px;
-}
-.dialog-actions {
-  display: flex;
-  gap: 9px;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-}
-.dialog-actions button {
-  font-size: var(--size-1);
 }
 
 .path-input {
@@ -726,10 +629,6 @@ dialog::backdrop {
   line-height: 1.7;
 }
 
-#tool-dialog {
-  width: min(640px, calc(100vw - 32px));
-  overflow: auto;
-}
 
 /* The workflows of a section read as one list: a row each, name and state on the left, actions
    on the right, the description on one line (in full in its tooltip). */
@@ -742,16 +641,6 @@ dialog::backdrop {
 /* (0.6.784, retour du 05/12) Two windows for a model: « Localiser », its files alone (found or not, where, one
    « Localiser » a file); « Modifier », its settings and its LoRA alone. Each change is saved as it is made: no
    « Enregistrer », and « Rétablir » where there are settings to give back to Moodix. */
-
-/* The buttons stay in view while the advanced settings are open. */
-#tool-dialog .dialog-actions {
-  position: sticky;
-  bottom: -25px;
-  margin: 0 -25px -25px;
-  padding: 14px 25px 25px;
-  background: inherit;
-  border-top: 1px solid transparent;
-}
 
 /* A video proposal starts by itself: its button fills up until then. */
 
@@ -1197,14 +1086,6 @@ dialog,
 
 /* The bottom bar is one block, framed like « Nouvelle conversation ». */
 
-.workspace > .notice {
-  position: absolute;
-  z-index: 30;
-  right: 20px;
-  max-width: min(520px, calc(100% - 40px));
-  font-size: var(--size-1);
-  box-shadow: 0 6px 26px var(--shadow);
-}
 
 .asset-empty {
   font-size: var(--size-1);
@@ -1217,10 +1098,6 @@ dialog,
     display: flex;
     min-height: 0;
     height: 100dvh;
-  }
-  .workspace > .notice {
-    right: 14px;
-    max-width: calc(100% - 28px);
   }
 }
 
@@ -1378,9 +1255,6 @@ select:focus-visible {
 }
 
 /* ------------------------------------------------------------------ views */
-.workspace > .notice {
-  top: 76px;
-}
 
 /* ------------------------------------------------------------------ chat */
 /* Moodix AI in the chat (claude_design/maquettes/logo.md, Éclipse): a sphere lit from below and the
@@ -4456,9 +4330,9 @@ body:not([data-view='studio']) > .library-bar.is-studio {
    titles of the tabs and the summaries of the folded parts go while it lasts. */
 
 /* ------------------------------------------------------------------ the states (etats-maquette.md, 16/11) */
-/* One colour of alert, the amber of the missing file of the Workflows; never red. */
+/* One colour of alert, the ivory: never amber, never red (22/12). */
 :root {
-  --alert: #e7b76a;
+  --alert: #eee8de;
 }
 #return-text strong {
   color: var(--text-1);
@@ -4535,13 +4409,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   color: var(--text-1);
 }
 
-/* One colour of alert (etats-maquette.md): what went wrong is said in amber, never in red (the red
-   stays for what deletes). */
-:root:not([data-theme='light']) .notice {
-  border-color: color-mix(in srgb, var(--alert) 40%, transparent);
-  background: color-mix(in srgb, var(--alert) 10%, rgba(21, 21, 20, 0.9));
-  color: var(--alert);
-}
 
 /* ------------------------------------------------------------------ after the try of 0.6.22 (16/11) */
 /* From one view to another (Chat, Studio, Pellicule), the same in both directions: the view that
@@ -5997,8 +5864,7 @@ button.glass-select::after {
 
 /* ───────── Un seul rayon, pour la page, ses menus et ses fenêtres. Ce qui est un cercle par nature le reste : la
    salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même ; et
-   (21/12) la boule de Moodix AI, ronde par choix de Léo ; et (21/12) le bloc des Autorisations et son menu, arrondis
-   comme leur maquette (leurs coins : --autorisations-arrondi, plus bas). ───────── */
+   (21/12) la boule de Moodix AI, ronde par choix de Léo. ───────── */
 /* (Refonte) Seulement là où l'ancien style reste : ce qui est refait (« .neuf ») a ses arrondis. */
 /* (« :not(x-rien) » : le même poids que « body * » d’avant, que d’autres règles comptent battre.) */
 @scope (body, .ancien) to (.neuf) {
@@ -6006,10 +5872,6 @@ button.glass-select::after {
     *:not(x-rien):not(
       :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio),
       :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
-      #autorisations,
-      #autorisations *,
-      .autorisations-menu,
-      .autorisations-menu *,
       .camera-block-ball,
       .camera-scene-sun
     ) {
@@ -6099,43 +5961,5 @@ body input[type='range']::-webkit-slider-thumb {
   }
 }
 
-/* ------------------------------------------------------------------ (21/12) les Autorisations
-   Paramètres › Moodix AI, à la place de la carte « Capacités » (maquette « Autorisations » validée par Léo le 21/12,
-   Capacites.dc.html) : ses valeurs à la lettre, ses couleurs fixes quelle que soit la salle (l'ivoire, l'ambre de
-   « Tout autoriser », les couleurs des deux vidéos). Le seul bloc arrondi des Paramètres (une exception à « un seul
-   rayon ») : tous ses coins suivent --autorisations-arrondi (1 : ceux de la maquette, 12, 11, 10, 8 et 7 px ; 0 : le
-   rayon de toute la page, --scope-r). */
-#settings {
-  --autorisations-arrondi: 1;
-}
-
-@keyframes autorisations-pixel {
-  0% {
-    opacity: 0;
-  }
-  45% {
-    opacity: 1;
-  }
-  88% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@keyframes autorisations-ligne {
-  0% {
-    transform: scaleX(0);
-  }
-  6% {
-    transform: scaleX(1);
-  }
-  92% {
-    transform: scaleX(1);
-  }
-  100% {
-    transform: scaleX(0);
-  }
-}
 
 }

@@ -146,11 +146,14 @@
   stroke-width: 1.7;
 }
 .tete-vitesses b {
-  min-width: 2ch;
   font-weight: 400;
   text-align: right;
 }
-.tete-vitesses > span:first-child b {
+/* En direct, un chiffre de plus ne pousse rien. */
+.tete-vitesses.en-direct b {
+  min-width: 2ch;
+}
+.tete-vitesses.en-direct > span:first-child b {
   min-width: 5ch;
 }
 .tete-vitesses > em {

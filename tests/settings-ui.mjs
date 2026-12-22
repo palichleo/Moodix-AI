@@ -164,6 +164,8 @@ async function settingsUI({
     confirm,
     setupSettingsSearch: () => ({ reset() {}, refresh() {} }),
     setupHelpTips: () => ({ hide() {}, refresh() {} }),
+    // (22/12) Un nom coupé se lit dans sa bulle.
+    wholeWhenCut() {},
     setupGlassSelects() {},
     // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
     setupExternalLinks() {},
@@ -418,7 +420,7 @@ test('(22/12) a creation of another conversation, or of this one, holds nothing 
     ui.state.conversationId = conversationId;
     ui.updateControls();
     assert.deepEqual([line.textContent, ui.$('cancel').hidden], ['', true]);
-    assert.deepEqual([ui.$('send').hidden, ui.$('send').disabled, ui.$('send').dataset.tip], [false, false, undefined]);
+    assert.deepEqual([ui.$('send').hidden, ui.$('send').disabled, ui.$('send').dataset.tip], [false, false, 'Envoyer (Entrée)']);
   }
 });
 
@@ -436,7 +438,7 @@ test('la carte restée prise : le fil le dit, avec les mots du Studio ; Envoyer 
   // Rendue : plus rien.
   ui.state.status = { ...ui.state.status, toolJob: null };
   ui.updateControls();
-  assert.deepEqual([ui.carte()[0], line.textContent, ui.$('send').dataset.tip], [false, '', undefined]);
+  assert.deepEqual([ui.carte()[0], line.textContent, ui.$('send').dataset.tip], [false, '', 'Envoyer (Entrée)']);
 });
 
 test('an older settings load cannot unlock the next dialog', async () => {
@@ -1744,7 +1746,7 @@ test('« Arrêter » is on the line of the local LLM chosen only, at the left of
   };
   const stop = () => ui.$('llm-list').children[0].children[1];
   assert.deepEqual(draw({ state: 'ready' }), [
-    ['llm-pick', 'settings-head-button llm-line-stop', 'llm-edit llm-settings'],
+    ['llm-pick', 'bouton creux settings-head-button llm-line-stop', 'llm-edit llm-settings'],
     ['llm-pick', 'llm-edit llm-settings'],
   ]);
   assert.equal(stop().getAttribute('aria-disabled'), 'false');

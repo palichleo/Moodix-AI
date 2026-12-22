@@ -675,7 +675,8 @@ export function setupModelChoice({
     // The name and the level for whoever hears it, the reason when no level goes.
     button.setAttribute('aria-label', `${modelTip}. ${after}`);
     // No tip over the menu open over the pill.
-    if (root.hidden) button.dataset.tip = `${modelTip} · ${after}`;
+    // Grisé pendant que Moodix répond : il dit pourquoi.
+    if (root.hidden) button.dataset.tip = button.disabled ? `${modelTip}\nIl se change quand Moodix a fini.` : `${modelTip} · ${after}`;
     else delete button.dataset.tip;
     if (!root.hidden && !working) draw();
   }

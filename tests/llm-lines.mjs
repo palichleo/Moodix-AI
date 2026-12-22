@@ -4,10 +4,10 @@ import { addressBadge, computeNames, gigabytes, linesThatHold, listPage, localLi
 
 /** (0.6.656) What the lines of « Vos LLM » say, and the pages of a list longer than its room. */
 
-test('under a local LLM: its size, its quantification and its bytes, its file when its header says nothing', () => {
+test('beside a local LLM: its quantification and its bytes, its file when its header says nothing', () => {
   assert.equal(
     localLine({ modelPath: 'x' }, { size: '35 B (3 B actifs)', quant: 'Q4_K_M', bytes: 20.1 * 1024 ** 3 }),
-    '35 B (3 B actifs) · Q4_K_M · 20,1 Go',
+    'Q4_K_M · 20,1 Go',
   );
   assert.equal(localLine({ modelPath: 'D:\\LLM\\q6k\\model.gguf' }, null), 'model.gguf');
   assert.equal(gigabytes(500 * 1024 ** 2), '500 Mo');

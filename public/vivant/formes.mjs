@@ -109,6 +109,59 @@ export function boule({ c, l, h, peint }) {
   c.restore();
 }
 
+const CIEL = [
+    [11, 13, 34],
+    [44, 40, 118],
+    [112, 58, 150],
+    [196, 112, 172],
+  ],
+  LUNE = [246, 228, 232],
+  // Quand chaque nuit s'est mise à bouger.
+  levees = new WeakMap();
+const cielA = v => {
+  const a = Math.min(2.999, Math.max(0, v * 3)),
+    i = Math.floor(a);
+  return CIEL[i].map((z, j) => z + (CIEL[i + 1][j] - z) * (a - i));
+};
+/**
+ * Une nuit en carrés (Paramètres › Autorisations) : le ciel, la lune sur l'horizon, son reflet. `p` à 1 : les carrés
+ * restent, s'effacent, reviennent, en douze secondes, à partir de l'image entière. `p` à 0, ou au calme : l'image entière.
+ */
+export function lune({ c, l, h, t, p, calme, toile, peint, brouillon }) {
+  const X = 44,
+    Y = Math.max(8, Math.round((X * h) / l)),
+    { toile: carres, d } = brouillon(X, Y),
+    horizon = Math.round(Y * 0.62),
+    centre = X * 0.64,
+    bouge = !calme && p > 0.5;
+  if (!bouge) levees.delete(toile);
+  else if (!levees.has(toile)) levees.set(toile, t - 6);
+  const tour = bouge ? ((t - levees.get(toile)) % 12) / 12 : 0.7,
+    venu = tour < 0.5 ? tour / 0.5 : tour < 0.84 ? 1 : 1 - (tour - 0.84) / 0.16,
+    reflet = bouge ? t : 0;
+  d.clearRect(0, 0, X, Y);
+  peint(0, 0, X, Y, 90, 90, 440, (440 * Y) / X, d);
+  d.fillStyle = 'rgba(7,7,10,.45)';
+  d.fillRect(0, 0, X, Y);
+  for (let y = 0; y < Y; y++)
+    for (let x = 0; x < X; x++) {
+      const vague = 0.5 + 0.5 * Math.sin(x * 0.33 + 1.4 * Math.sin(y * 0.55 + 2)) * Math.cos(y * 0.7 + x * 0.13);
+      if ((0.5 * Math.hypot(x - centre, (y - horizon) * 1.5)) / X + 0.42 * vague > venu * 1.12 - 0.06) continue;
+      let couleur;
+      if (y < horizon) couleur = Math.hypot(x + 0.5 - centre, y + 0.5 - horizon) < Y * 0.36 ? LUNE : cielA(y / horizon);
+      else {
+        const v = (y - horizon) / (Y - horizon);
+        couleur = cielA(1 - v * 0.8).map(z => z * 0.34);
+        if (Math.abs(x + 0.5 - centre) < Y * 0.3 * (1 - v * 0.5) && Math.sin(y * 2.1 + x * 0.9 + reflet * 2.6) > -0.1)
+          couleur = couleur.map(z => z + 92 * (1 - v * 0.6));
+      }
+      d.fillStyle = `rgb(${couleur.map(Math.round).join(',')})`;
+      d.fillRect(x, y, 1, 1);
+    }
+  c.imageSmoothingEnabled = false;
+  c.drawImage(carres, 0, 0, l, h);
+}
+
 /** La mise à jour : la couronne de métal liquide d'une éclipse se referme à mesure qu'elle avance. */
 export function eclipse({ c, l, h, t, graine, p, peint, brouillon }) {
   const x = l / 2,

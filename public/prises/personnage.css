@@ -7,7 +7,9 @@
 #original-dialog.media-window .media-cast {
   flex: 1 1 auto;
   min-height: 0;
-  padding: 2px 20px 20px;
+  /* (Le filet du panneau reste visible autour de son pied, qui couvre ce qui défile.) */
+  margin: 0 1px 1px;
+  padding: 2px 19px 19px;
   overflow: hidden auto;
   scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
   scrollbar-width: thin;
@@ -255,15 +257,18 @@
 
 /* Au pied : « Ne plus en faire un personnage ». */
 #original-dialog .media-cast .cast-sheet-leave {
-  position: relative;
+  position: sticky;
+  z-index: 1;
+  bottom: -6px;
   align-self: flex-start;
   width: auto;
   height: 38px;
   margin: auto 0 -6px -10px;
   padding: 0 10px;
   border: 0;
-  background: none;
-  box-shadow: none;
+  background: var(--panneau);
+  box-shadow: 0 0 0 100vmax var(--panneau);
+  clip-path: inset(-8px -100vmax -40px);
   color: var(--gris-1);
   font: 500 var(--t-bouton) / 1 var(--jost);
 }

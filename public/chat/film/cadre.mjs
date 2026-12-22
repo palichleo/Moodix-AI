@@ -12,7 +12,7 @@ const FLOU = 8;
 /** `ouvrir()` : sa prise, en grand. */
 export function cadreDePlan({ ouvrir }) {
   const image = noeud('img', { alt: '', decoding: 'async', hidden: true }),
-    voir = noeud('button', { classe: 'film-voir', type: 'button', disabled: true, onclick: () => ouvrir() }, image),
+    voir = noeud('button', { classe: 'film-voir', type: 'button', disabled: true, 'aria-label': 'Voir en grand', onclick: () => ouvrir() }, image),
     element = noeud('span', { classe: 'film-cadre' }, voir);
   let metal = null,
     rate = null;
@@ -25,7 +25,7 @@ export function cadreDePlan({ ouvrir }) {
   /** Rien à ouvrir pour l'instant ; `echec` : il porte son signe. */
   function fermer(echec = false) {
     voir.disabled = true;
-    voir.removeAttribute('aria-label');
+    voir.setAttribute('aria-label', 'Voir en grand');
     if (echec === Boolean(rate)) return;
     rate?.remove();
     rate = echec ? signe('rate') : null;

@@ -234,6 +234,21 @@ test('the top bar: its icons say their name in the bubble, under them', () => {
   assert.equal(bubble.style.top, '59px', 'no room above it: under it, 8 px below');
 });
 
+test('(22/12) the bubble of a field comes with Tab, never with a focus the page gives or a click', () => {
+  // (The name of a character just made is given the focus: its bubble covered the portrait it names.)
+  const { body } = page();
+  const field = new Element('input', { attributes: { 'data-tip': 'Le nom écrit dans le texte des prises' } });
+  field.localName = 'input';
+  body.append(field);
+  setupHelpTips(body);
+  const bubble = body.children.find(child => child.className === 'help-bubble');
+  body.fire('focusin', { target: field, timeStamp: 1000 });
+  assert.equal(bubble.hidden, true);
+  body.fire('keydown', { key: 'Tab', timeStamp: 5000 });
+  body.fire('focusin', { target: field, timeStamp: 5002 });
+  assert.deepEqual([bubble.hidden, bubble.textContent], [false, 'Le nom écrit dans le texte des prises']);
+});
+
 test('in an open dialog, the bubble goes into it (a dialog is above the page)', () => {
   const { body } = page();
   const dialog = new Element('dialog', { id: 'settings' });

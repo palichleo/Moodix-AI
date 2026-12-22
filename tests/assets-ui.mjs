@@ -1441,7 +1441,7 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   buttons[2].onclick();
   await tick();
   assert.deepEqual(acted, [['image', 0, 'upscale']]);
-  // A clip: Refaire, then Prolonger · Changer d’angle · Interpoler · Upscale; no model here to upscale a clip.
+  // A clip: Refaire, then Prolonger · Changer d’angle · Upscale · Interpoler; no model here to upscale a clip.
   await ui.viewOutput(
     native('clip', {
       mediaType: 'video',
@@ -1451,12 +1451,12 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   );
   await tick();
   buttons = actionsOf($);
-  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Prolonger', 'Changer d’angle', 'Interpoler', 'Upscale']);
+  assert.deepEqual(buttons.map(nameOf), ['Refaire', 'Prolonger', 'Changer d’angle', 'Upscale', 'Interpoler']);
   assert.deepEqual(
     buttons.filter(button => button.attributes['aria-disabled'] === 'true').map(button => button.title.split('\n')[1]),
     ['Aucun modèle ne sait changer l’angle d’une vidéo.', 'Aucun modèle ne sait agrandir une vidéo.'],
   );
-  assert.deepEqual([buttons[1].title, buttons[3].title], ['Prolonger', 'Interpoler']);
+  assert.deepEqual([buttons[1].title, buttons[4].title], ['Prolonger', 'Interpoler']);
   // An object in 3D: Refaire, then Recentrer la vue · Tourner tout seul (they were on the object), greyed until it is
   // drawn.
   const object = native('object', { mediaType: 'object', outputs: [{ source: { filename: 'o.glb' }, take: 5 }] });

@@ -45,6 +45,58 @@
 .panneau > * + .panneau-partie {
   border-top: 1px solid var(--fil);
 }
+/*
+ * La question : une fenêtre qui attend sa réponse avant tout le reste (tout l'historique à la corbeille, une création
+ * payante). Un <dialog class="neuf question"> : son titre, ses mots, « question-gestes » à droite.
+ */
+.question {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 22px 24px 20px;
+  overflow: auto;
+  border: 0;
+  border-radius: var(--r-bloc);
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    var(--ombre);
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  line-height: 1.55;
+}
+.question.large {
+  width: 600px;
+}
+.question > h2 {
+  margin-bottom: 8px;
+  color: var(--ivoire);
+  font: 500 var(--t-lu) / 1.4 var(--jost);
+}
+.question > pre {
+  max-height: 40dvh;
+  margin-top: 12px;
+  padding: 14px;
+  overflow: auto;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  color: var(--texte);
+  font: 400 var(--t-mono) / 1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.question > .config-error {
+  margin-top: 10px;
+  color: var(--ivoire);
+}
+.question > .question-gestes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+
 /* L'intitulé d'un groupe de lignes, dans un panneau ou un menu. */
 .panneau .intitule {
   padding: 8px 10px 4px;

@@ -25,6 +25,8 @@ import {
   purposesOf,
   rowsOf,
   stateOf,
+  usageName,
+  usageWhole,
 } from './models-table.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { partsOf } from './model-sections.mjs';
@@ -60,6 +62,31 @@ const KINDS_OF = Object.freeze({
   object: 'object',
 });
 
+/**
+ * (22/12) Les lignes d'un usage, une par genre. Celui de deux genres (« Upscale ») n'y montre que les modèles de ce
+ * genre : sous « Vidéo », SeedVR2, qui n'agrandit que des images, passait pour celui des vidéos. Le premier qui sait le
+ * faire tient lieu de défaut quand celui de l'usage est de l'autre genre.
+ */
+function linesOf(row) {
+  const kinds = (KINDS_OF[row.id] ?? 'image').split(' ');
+  if (kinds.length < 2) return [{ row, kind: kinds[0] }];
+  return kinds.map(kind => {
+    const ofKind = chip => chip && (!chip.media || chip.media === kind),
+      also = row.chips.also.filter(ofKind),
+      first = ofKind(row.chips.default) ? row.chips.default : null;
+    return {
+      kind,
+      row: {
+        ...row,
+        off: row.off || (first || also.length ? '' : 'Aucun modèle ne le fait ici.'),
+        chips: { default: first ?? also[0] ?? null, also: first ? also : also.slice(1) },
+      },
+      // (Le défaut est à l'usage, pas au genre : il se choisit là où il est.)
+      fixed: !first,
+    };
+  });
+}
+
 export function setupModelsUI(kit) {
   const { node, icon } = kit;
   let capabilities = null,
@@ -78,14 +105,14 @@ export function setupModelsUI(kit) {
     // A request of the page under way (a default, a text, a switch): one at a time.
     sending = false;
 
-  const button = (text, action, className = 'mx-btn') => {
+  const button = (text, action, className = 'mx-btn bouton creux') => {
     const value = node('button', className, text);
     value.type = 'button';
     value.onclick = action;
     return value;
   };
   /** A link that opens in the browser (a licence, a page of Hugging Face). */
-  const outLink = (text, href, className = 'mx-btn') => {
+  const outLink = (text, href, className = 'mx-btn bouton creux') => {
     const link = node('a', className);
     link.href = href;
     link.target = '_blank';
@@ -303,18 +330,19 @@ export function setupModelsUI(kit) {
     card.setAttribute('aria-label', 'Ce que Moodix sait faire, et ses modèles');
     // « Vos modèles » : un modèle par ligne, avec tout ce qu'il sait faire.
     const models = new Map(),
-      held = (chip, row, kinds) => {
+      held = (chip, row, one) => {
         const model = models.get(chip.id) ?? { chip, usages: [], does: [], kinds: new Set() };
-        model.usages.push(row.id);
-        model.does.push(row.label);
-        for (const one of kinds.split(' ')) model.kinds.add(one);
+        if (!model.usages.includes(row.id)) {
+          model.usages.push(row.id);
+          model.does.push(row.label);
+        }
+        model.kinds.add(one);
         models.set(chip.id, model);
       };
-    for (const row of rows) {
+    for (const { row, kind: kinds, fixed } of rows.flatMap(linesOf)) {
       const line = node('div', 'mx-row'),
         name = node('span', 'mx-usage'),
-        first = node('span', 'mx-default mx-chips'),
-        kinds = KINDS_OF[row.id] ?? 'image';
+        first = node('span', 'mx-default mx-chips');
       first.dataset.usage = row.id;
       line.dataset.usage = row.id;
       line.dataset.kinds = kinds;
@@ -336,7 +364,7 @@ export function setupModelsUI(kit) {
       const chips = [row.chips.default, ...row.chips.also].filter(Boolean);
       for (const chip of chips) held(chip, row, kinds);
       // (Sans défaut, ou avec plus d'un modèle : la liste pour choisir.)
-      if (!row.off && (row.chips.also.length || !row.chips.default) && chips.length) choose = chooser(row, chips);
+      if (!row.off && !fixed && (row.chips.also.length || !row.chips.default) && chips.length) choose = chooser(row, chips);
       if (choose) {
         first.append(choose.open);
         line.dataset.choice = 'true';
@@ -447,7 +475,7 @@ export function setupModelsUI(kit) {
       const restore = button(
         `Réafficher les modèles retirés (${hidden})`,
         () => kit.unhide(),
-        'mx-btn is-text native-unhide',
+        'mx-btn bouton doux native-unhide',
       );
       restore.dataset.nativeControl = 'true';
       foot.append(restore);
@@ -561,7 +589,7 @@ export function setupModelsUI(kit) {
     const block = node('div', 'mx-when'),
       area = node('textarea', 'mx-zone'),
       headline = node('div', 'mx-label'),
-      reset = button('Rétablir', () => save(null), 'mx-btn is-text mx-reset-words'),
+      reset = button('Rétablir', () => save(null), 'mx-btn bouton doux mx-reset-words'),
       said = node('span', 'mx-saved');
     let timer = null,
       kept = entry.description ?? '';
@@ -614,14 +642,14 @@ export function setupModelsUI(kit) {
         badge.title = said.textContent;
         row.append(about, said, badge);
         if (purpose.explicit) {
-          const give = button('Rendre à Moodix', () => takeDefault(purpose.id, null), 'mx-btn is-text');
+          const give = button('Rendre à Moodix', () => takeDefault(purpose.id, null), 'mx-btn bouton doux');
           give.title = 'Moodix reprend son propre choix pour cet usage.';
           row.append(give);
         }
       } else {
         const today = node('span', 'mx-today', purpose.today || 'aucun');
         today.title = 'Aujourd’hui : ' + (purpose.today || 'aucun');
-        const take = button('L’utiliser', () => takeDefault(purpose.id, entry.id), 'mx-btn');
+        const take = button('L’utiliser', () => takeDefault(purpose.id, entry.id), 'mx-btn bouton doux');
         take.dataset.usage = purpose.id;
         take.setAttribute('aria-label', 'Prendre par défaut : ' + purpose.label);
         if (purpose.refusal) {
@@ -665,7 +693,7 @@ export function setupModelsUI(kit) {
       title = node('h3', 'mx-group-title', 'Ses réglages de départ');
     if (record?.customized) {
       const reset = kit.resetControl(record, name);
-      reset.className = 'mx-btn is-text model-reset';
+      reset.className = 'mx-btn bouton doux model-reset';
       title.append(reset);
     }
     section.append(title, kit.settings(record, name));
@@ -765,7 +793,7 @@ export function setupModelsUI(kit) {
         back.go();
         renderTable();
         renderAdd();
-      }, 'mx-btn is-text mx-group-action');
+      }, 'mx-btn bouton doux mx-group-action');
     take.title = 'Il reste au catalogue de son compte : « Modèles cloud » le remet.';
     card.append(...lines);
     title.append(take);
@@ -824,12 +852,12 @@ export function setupModelsUI(kit) {
       paste = button(
         'Coller un jeton',
         () => kit.goToken(`${name} se télécharge avec votre jeton Hugging Face.`),
-        'mx-btn is-accent',
+        'mx-btn bouton clair',
       );
     paste.id = 'model-hf-token';
     paste.title = 'Dans l’onglet Cloud, à Hugging Face : le seul endroit où il se colle.';
     paste.dataset.nativeControl = 'true';
-    const make = outLink('Créer un jeton', TOKENS, 'mx-btn is-text');
+    const make = outLink('Créer un jeton', TOKENS, 'mx-btn bouton doux');
     make.title = 'Sur huggingface.co, avec votre compte (gratuit) : un jeton de lecture suffit.';
     holder.append(make, paste);
     return step(
@@ -889,7 +917,7 @@ export function setupModelsUI(kit) {
     } else {
       // (Its click asks for the licences with conditions first, decision of 19/11, then « Accepter et télécharger ».)
       get = kit.downloadControl({ name }, record, offer, state.bytes);
-      get.className = 'mx-btn is-accent model-download';
+      get.className = 'mx-btn bouton clair model-download';
       // (0.6.784, retour du 05/12) No token kept: its click leads to Paramètres › Cloud, Hugging Face lit
       // (downloadControl); it was greyed until the token was pasted.
       if (gated && !hasToken) get.title = 'Demande votre jeton Hugging Face : il se colle dans l’onglet Cloud.';
@@ -932,7 +960,7 @@ export function setupModelsUI(kit) {
     const confirm = kit.licenseConfirm(record, offer);
     confirm.className += ' mx-confirm';
     for (const control of descendants(confirm).filter(item => item.tagName === 'BUTTON'))
-      control.className = 'mx-btn' + (/Accepter/.test(control.textContent) ? ' is-accent' : ' is-text');
+      control.className = 'mx-btn bouton ' + (/Accepter/.test(control.textContent) ? 'clair' : 'doux');
     return confirm;
   }
   /** Its versions, in the place of its page (« Changer »): each with « Utiliser », « Télécharger » or why not. */
@@ -945,12 +973,12 @@ export function setupModelsUI(kit) {
       else if (part.download) {
         const { id, offer, bytes } = part.download,
           get = kit.downloadControl({ name: part.name }, { id }, offer, bytes);
-        get.className += ' mx-btn';
+        get.className = 'mx-btn bouton creux model-download';
         actions.push(get);
       } else if (part.serves) actions.push(node('span', 'mx-badge is-accent', 'Utilisée'));
       else if (part.kind === 'other') {
         const use = kit.useControl(part);
-        use.className = 'mx-btn model-use';
+        use.className = 'mx-btn bouton creux model-use';
         // (0.6.782) « Utiliser » alone: the switch « Proposé à Moodix AI » is the model's, in its page.
         actions.push(use);
       } else if (part.kind === 'convert') actions.push(...convertControls(part));
@@ -1011,7 +1039,7 @@ export function setupModelsUI(kit) {
       entry.where === 'cloud' ? 'Payant, par votre compte ' + accountNames(entry) : 'Gratuit, sur votre carte';
     badge.hidden = versions || entry.where !== 'cloud';
     does.textContent = (entry.usages ?? [])
-      .map(id => usageOf(id)?.label)
+      .map(id => usageName(usageOf(id)))
       .filter(Boolean)
       .join(' · ');
     does.hidden = true;
@@ -1073,7 +1101,7 @@ export function setupModelsUI(kit) {
       const done = job.total ? Math.min(100, Math.floor((job.written / job.total) * 100)) : 0;
       return [
         node('span', 'mx-badge mx-converting', `Conversion · ${done} %`),
-        button('Arrêter', () => convertSend('generation/conversion/cancel', {}), 'mx-btn is-text'),
+        button('Arrêter', () => convertSend('generation/conversion/cancel', {}), 'mx-btn bouton doux'),
       ];
     }
     if (version.converted) {
@@ -1088,11 +1116,11 @@ export function setupModelsUI(kit) {
         button('Convertir', () => {
           asking = '';
           return convertSend('generation/conversion', { workflowId: part.entry.id, path: version.path });
-        }, 'mx-btn model-convert-go'),
+        }, 'mx-btn bouton creux model-convert-go'),
         button('Annuler', () => {
           asking = '';
           renderModel();
-        }, 'mx-btn is-text'),
+        }, 'mx-btn bouton doux'),
       ];
     }
     const other = conversion?.state === 'running',
@@ -1100,7 +1128,7 @@ export function setupModelsUI(kit) {
         if (other) return void kit.status('Une conversion est déjà en cours.', true);
         asking = version.path;
         renderModel();
-      }, 'mx-btn model-convert');
+      }, 'mx-btn bouton creux model-convert');
     if (other) {
       start.setAttribute('aria-disabled', 'true');
       start.title = 'Une conversion est déjà en cours.';
@@ -1263,14 +1291,14 @@ export function setupModelsUI(kit) {
       get = node('div', 'mx-progress');
       const bar = node('span', 'mx-bar'),
         fill = node('span'),
-        stop = button('Arrêter', () => voiceSend('voice/cancel'), 'text-button model-stop');
+        stop = button('Arrêter', () => voiceSend('voice/cancel'), 'bouton creux model-stop');
       fill.style.width = progressShare(job) + '%';
       bar.append(fill);
       stop.title = 'Arrêter le téléchargement ; il reprendra où il en était.';
       stop.dataset.nativeControl = 'true';
       get.append(node('span', 'mx-progress-text is-mono', progressText(job)), bar, stop);
     } else {
-      get = button('', () => voiceSend('voice/download'), 'mx-btn is-accent model-download');
+      get = button('', () => voiceSend('voice/download'), 'mx-btn bouton clair model-download');
       withIcon(get, 'download', 'Télécharger · ' + sizeText(model.left));
       get.id = 'voice-download';
       get.dataset.nativeControl = 'true';
@@ -1421,7 +1449,7 @@ export function setupModelsUI(kit) {
     else {
       for (const model of models) {
         const added = inList.has(model.id),
-          does = (model.usages ?? []).map(id => usageOf(id)?.label).filter(Boolean).join(' · '),
+          does = (model.usages ?? []).map(id => usageWhole(usageOf(id))).filter(Boolean).join(' · '),
           chip = button('', () => (added ? openModel(model.id, chip, 'ajouter') : addCloud(model.id)), 'mx-chip');
         chip.dataset.where = 'cloud';
         chip.dataset.model = model.id;

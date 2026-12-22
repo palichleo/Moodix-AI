@@ -198,8 +198,13 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     clearTimeout(timer);
     if (current && !current.contains(event.relatedTarget)) hide();
   });
+  // (22/12) Un champ où l'on écrit prend le contour du clavier même d'un clic : sa bulle ne vient alors que par Tab, ou
+  // sous le pointeur. Ouverte seule, elle couvrait le portrait du personnage que l'on nomme.
+  let tab = -Infinity;
+  root.addEventListener('keydown', event => event.key === 'Tab' && (tab = event.timeStamp ?? 0), true);
   root.addEventListener('focusin', event => {
     const target = targetOf(event.target);
+    if (['input', 'textarea'].includes(event.target?.localName) && !((event.timeStamp ?? 0) - tab < 400)) return;
     // At once when the keyboard brings the focus (a click focuses too: the pointer's delay then).
     if (target && (event.target.matches?.(':focus-visible') ?? true)) show(target);
   });

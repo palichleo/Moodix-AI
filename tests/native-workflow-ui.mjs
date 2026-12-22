@@ -521,9 +521,11 @@ test('the table: a row a usage, its model by default and the others, each a chip
   assert.deepEqual(
     rows.map(row => [row.dataset.usage, ...row.children.filter(cell => cell.className !== 'mx-choices').map(cell => words(cell).join(' '))]),
     [
-      ['image', 'Créer une image', 'Krea 2'],
-      ['image_edit', 'Retoucher une image', 'Qwen-Image-Edit'],
-      ['upscale', 'Agrandir', 'Real-ESRGAN · Images'],
+      ['image', 'Créer', 'Krea 2'],
+      ['image_edit', 'Modifier', 'Qwen-Image-Edit'],
+      // (22/12) Un usage de deux genres a une ligne dans chacun, avec le modèle de ce genre.
+      ['upscale', 'Upscale', 'Real-ESRGAN · Images'],
+      ['upscale', 'Upscale', 'Real-ESRGAN · Vidéos'],
       ['camera', 'Changer d’angle', 'LTX 2.5'],
       ['object', 'Objet 3D', '—'],
     ],
@@ -534,13 +536,20 @@ test('the table: a row a usage, its model by default and the others, each a chip
   // The four kinds: « Image » first, the others hidden; « 3D » shows its row.
   const shown = () => rows.filter(row => !row.hidden).map(row => row.dataset.usage);
   assert.deepEqual(shown(), ['image', 'image_edit', 'upscale']);
+  const upscalers = () => rows.filter(row => !row.hidden && row.dataset.usage === 'upscale').map(row => words(find(row, 'mx-default')[0]).join(' ')),
+    listed = () => find(f.$('workflow-list'), 'mx-model').filter(item => !item.hidden).map(item => item.dataset.model);
+  assert.deepEqual([upscalers(), listed()], [['Real-ESRGAN · Images'], ['krea', 'moss', 'qwen', 'esr-image']]);
+  find(f.$('workflow-list'), 'mx-kind')[1].onclick();
+  // Sous « Vidéo », celui qui sait les vidéos, sans liste : le défaut de l'usage est celui des images.
+  assert.deepEqual([upscalers(), listed()], [['Real-ESRGAN · Vidéos'], ['esr-video', 'refilm']]);
+  assert.equal(find(rows.filter(row => row.dataset.usage === 'upscale')[1], 'mx-choose').length, 0);
   find(f.$('workflow-list'), 'mx-kind')[3].onclick();
   assert.deepEqual(shown(), ['object']);
   find(f.$('workflow-list'), 'mx-kind')[0].onclick();
   // « Vos modèles »: one line a model, with what it does.
   assert.deepEqual(
     find(f.$('workflow-list'), 'mx-model').map(item => [item.dataset.model, words(find(item, 'mx-does')[0]).join(' ')]).slice(0, 3),
-    [['krea', 'Créer une image, retoucher une image'], ['moss', 'Créer une image'], ['qwen', 'Retoucher une image']],
+    [['krea', 'Créer, modifier'], ['moss', 'Créer'], ['qwen', 'Modifier']],
   );
   assert.doesNotMatch(words(f.$('workflow-list')).join(' '), /[Cc]loud|en ligne/);
   // The default is full, said Moodix's; a model not offered to Moodix AI is greyed, and says why.
@@ -560,7 +569,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
   assert.deepEqual(f.pages, ['modele']);
   assert.deepEqual(
     [f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent],
-    ['Krea 2', 'LOCAL', 'Créer une image · Retoucher une image'],
+    ['Krea 2', 'LOCAL', 'Créer · Modifier'],
   );
   assert.equal(f.$('model-page-back').focused, true);
   assert.deepEqual(words(f.$('model-page-back')), ['Création']);
@@ -657,16 +666,16 @@ test('the page of a model: « Proposé à Moodix AI » first, its words, what it
   // « Il sert à » : default of one usage (Moodix's choice), today Qwen-Image-Edit for the other, which it can take.
   const purposes = () => find(f.body(), 'mx-purpose-line');
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
-    'Créer une image | Choix de Moodix | Utilisé',
-    'Retoucher une image | Qwen-Image-Edit | L’utiliser',
+    'Créer | Choix de Moodix | Utilisé',
+    'Modifier | Qwen-Image-Edit | L’utiliser',
   ]);
   // What it takes there, under the pointer.
   assert.equal(find(purposes()[1], 'mx-name')[0].title, 'Prend une image à modifier. Ne prend pas des sujets.');
   await f.button(purposes()[1], 'L’utiliser').onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').map(call => call.body), [{ usage: 'image_edit', model: 'krea' }]);
   assert.deepEqual(purposes().map(row => words(row).join(' | ')), [
-    'Créer une image | Choix de Moodix | Utilisé',
-    'Retoucher une image | Choisi par vous | Utilisé | Rendre à Moodix',
+    'Créer | Choix de Moodix | Utilisé',
+    'Modifier | Choisi par vous | Utilisé | Rendre à Moodix',
   ]);
   // Given back to Moodix.
   f.table.usages[1].moodix = 'qwen';
@@ -1157,7 +1166,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   assert.ok(reads > first, `la table redemandée (${first} puis ${reads})`);
   // On the table: its cloud, its name and its price; the legend says what the cloud is.
   const chip = f.chip('video', 'Seedance 2.0 Mini');
-  assert.deepEqual([chip.dataset.where, words(chip)], ['cloud', ['Seedance 2.0 Mini', 'Créer une vidéo', '≈ 0,38 $ les 5 s']]);
+  assert.deepEqual([chip.dataset.where, words(chip)], ['cloud', ['Seedance 2.0 Mini', 'Créer', '≈ 0,38 $ les 5 s']]);
   assert.match(chip.title, /^Cloud · ≈ 0,38 \$ les 5 s · OpenRouter ou Runware$/);
   assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /Cloud · payant, avec votre compte et votre accord à chaque création/);
   chip.onclick();
@@ -1201,7 +1210,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   const again = find(f.$('model-add-list'), 'mx-chip').find(item => item.dataset.model === 'cloud:veo');
   assert.equal(again?.focused, true);
   const added = f.chip('video', 'Veo 3.1 Lite');
-  assert.deepEqual([added?.dataset.where, words(added)], ['cloud', ['Veo 3.1 Lite', 'Créer une vidéo', '≈ 0,20 $ les 4 s']]);
+  assert.deepEqual([added?.dataset.where, words(added)], ['cloud', ['Veo 3.1 Lite', 'Créer', '≈ 0,20 $ les 4 s']]);
   // (0.6.784, la règle des sous-pages) Its page opened from « Modèles cloud » comes back there, to its chip, and
   // says so: never to the table, where one did not go through.
   again.focused = false;
@@ -1546,7 +1555,9 @@ test('a video model: the size of its draft and of its final on a line each, what
   // Eight steps, the only value a distilled model takes: greyed, with why in the place of its base.
   const steps = f.$('native-value-steps');
   assert.deepEqual([steps.value, steps.disabled, steps.dataset.unavailable], [8, true, 'true']);
-  assert.equal(steps.parent.children.find(child => child.className === 'set-reason').textContent, 'Seule valeur que ce modèle accepte');
+  // (22/12) Dans la bulle de la valeur grisée, et pour qui n'y voit pas : plus dans la ligne.
+  assert.equal(steps.parent.children.find(child => child.className === 'set-reason sr-only').textContent, 'Seule valeur que ce modèle accepte');
+  assert.equal(steps.parent.title, 'Seule valeur que ce modèle accepte');
   assert.equal(steps.parent.parent.dataset.held, 'true');
   // A list of values is a list: the frames a continuation takes up.
   const overlap = f.$('native-value-overlap_frames');
@@ -1582,7 +1593,8 @@ test('a video model: the size of its draft and of its final on a line each, what
   );
   assert.match(subjects.children.at(-3).dataset.help, /^Activé seul quand un sujet est donné, jamais autrement\./);
   assert.deepEqual(saved.loras, ltx.loras);
-  assert.equal(f.$('native-lora-note').textContent, 'Aucun LoRA ajouté.');
+  // (22/12) Sans LoRA, « Ajouter un LoRA » suffit : rien ne le redit.
+  assert.equal(f.$('native-lora-note').textContent, '');
 
   // The draft and the final differ on it: a line each.
   const two = await setup(t),
@@ -1857,7 +1869,7 @@ test('a LoRA is one line: its file, its strength, when it is on; « Au choix de 
 test('a LoRA is added on and removed by its cross; a model that takes none says so, greyed', async t => {
   const f = await setup(t);
   await f.ui.edit(f.template, { name: 'Krea 2' });
-  assert.deepEqual([f.$('native-lora-note').textContent, f.$('native-lora-note').hidden], ['Aucun LoRA ajouté.', false]);
+  assert.deepEqual([f.$('native-lora-note').textContent, f.$('native-lora-note').hidden], ['', true]);
   assert.equal(f.$('native-lora-section').dataset.off, 'false');
   f.$('native-workflow-add-lora').onclick();
   f.$('native-workflow-add-lora').onclick();
@@ -1874,7 +1886,7 @@ test('a LoRA is added on and removed by its cross; a model that takes none says 
   assert.equal(f.$('native-workflow-error').hidden, true);
   first.children[4].onclick();
   linesOf(f, 'native-workflow-loras')[0].children[4].onclick();
-  assert.deepEqual([f.$('native-workflow-loras').children.length, f.$('native-lora-note').hidden], [0, false]);
+  assert.deepEqual([f.$('native-workflow-loras').children.length, f.$('native-lora-note').hidden], [0, true]);
   assert.equal(await f.ui.saveEditor(), true, f.$('native-workflow-error').textContent);
   assert.deepEqual(lastSave(f).loras, []);
   // Real-ESRGAN takes none: greyed, and said.
@@ -2236,7 +2248,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   await f.ui.refresh();
   // Its row, after « Bruitages »; what it is for under the pointer of its name.
   const rows = () => find(f.$('workflow-list'), 'mx-row');
-  assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'voice', 'upscale']);
+  assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'voice', 'upscale', 'upscale']);
   const name = find(f.row('voice'), 'mx-usage')[0];
   assert.deepEqual([words(name), name.title], [['Voix d’un personnage'], 'Donne sa voix à un personnage de la Distribution, d’après un enregistrement, et dit ses répliques.']);
   // Its chip: to download, its size on it, in the cell PAR DÉFAUT (nothing is dropped there); the legend says it.
@@ -2299,5 +2311,5 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   // A server that does not answer for the voice: no row, the table as before.
   f.api = async (route, body) => (route === 'voice' ? Response.json({ error: 'x' }, { status: 500 }) : answer(route, body));
   await f.ui.refresh();
-  assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'upscale']);
+  assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'upscale', 'upscale']);
 });

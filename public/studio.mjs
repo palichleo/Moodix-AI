@@ -235,16 +235,16 @@ const BLANK_WHY = {
  */
 const FINISH = {
   upscale: {
-    word: 'À agrandir',
-    go: 'Agrandir',
-    needless: 'Agrandir n’a pas besoin de prompt.',
+    word: 'À upscaler',
+    go: 'Upscale',
+    needless: 'Upscale n’a pas besoin de prompt.',
     line: 'Taille',
-    step: 'Agrandissement…',
+    step: 'Upscale…',
     badge: '↳ AGRANDIE',
     glyph: 'act-upscale',
     intention: media => `Agrandir ${media === 'video' ? 'la vidéo' : 'l’image'}.`,
     // (0.6.260) Why « × n » is greyed on its page: the same take made larger twice is the same take.
-    once: 'Agrandir fait une seule prise : la même prise agrandie deux fois donne la même image.',
+    once: 'Upscale fait une seule prise : la même, faite deux fois, donne la même image.',
   },
   interpolate: {
     word: 'À interpoler',
@@ -2086,7 +2086,7 @@ export function setupStudio({
     mark.setAttribute('aria-hidden', 'true');
     mark.append(icon(FINISH[verb].glyph));
     pick.append(seen ? preview : icon(mediaOf(record) === 'video' ? 'video' : 'image'), mark);
-    leave.setAttribute('aria-label', verb === 'upscale' ? 'Ne plus agrandir cette prise' : 'Ne plus interpoler cette prise');
+    leave.setAttribute('aria-label', verb === 'upscale' ? 'Ne plus upscaler cette prise' : 'Ne plus interpoler cette prise');
     leave.title = 'Retirer';
     leave.disabled = locked();
     tile.append(pick, leave);
@@ -7964,8 +7964,7 @@ export function setupStudio({
       said = error.length > 240 ? error.slice(0, 239).trimEnd() + '…' : error;
     if (said) return 'Moteur de génération indisponible : ' + said;
     return (
-      'Moteur de génération arrêté : préparez-le dans Paramètres › Application › Ordinateur et moteurs ' +
-      '(« Vérifier l’environnement »).'
+      'Moteur de génération arrêté : « Vérifier l’environnement », dans Paramètres › Application, le prépare.'
     );
   }
   /**
@@ -8002,15 +8001,18 @@ export function setupStudio({
    * Studio cannot be drawn yet (its tools read the first time, its engine that starts): the types, the line of the
    * model, the prompt and its foot (`go`: what stands where « Créer » comes), the pieces of the model in hand, held;
    * the screen, the
-   * line under it and its bar. Nothing moves when the Studio comes.
+   * line under it and its bar. Nothing moves when the Studio comes. `said`: why nothing can be made, in the middle of
+   * the screen.
    */
-  function shell(go = null) {
-    const write = node('section', 'studio-block is-input studio-write'),
+  function shell(go = null, said = '') {
+    // (22/12) Le même dessin que le Studio prêt (« neuf ») : sans lui, les dix secondes où le moteur démarre montraient
+    // les boutons nus du navigateur.
+    const write = node('section', 'studio-block is-input studio-write neuf colonne'),
       line = node('div', 'studio-create-line'),
       field = node('div', 'studio-field studio-prompt-field is-wide'),
       box = node('textarea', ''),
       foot = node('div', 'studio-prompt-foot'),
-      preview = node('section', 'studio-block is-preview studio-center'),
+      preview = node('section', 'studio-block is-preview studio-center neuf scene'),
       screen = node('div', 'studio-screen'),
       workflow = info ? current() : null;
     box.disabled = true;
@@ -8027,7 +8029,9 @@ export function setupStudio({
     }
     if (pieces) pieces.inert = true;
     write.append(...[kindsBar(), line, field, pieces].filter(Boolean));
-    screen.append(node('div', 'studio-stage'));
+    const stage = node('div', 'studio-stage');
+    if (said) stage.append(node('p', 'asset-empty', said));
+    screen.append(stage);
     // (0.6.474) With the line under the screen (moodix.css, .studio-under), empty, and its bar: as tall as it will be.
     preview.append(
       node('div', 'studio-screen-head'),
@@ -8065,8 +8069,9 @@ export function setupStudio({
 
   // ------------------------------------------------------------------ the page
   function message(text) {
-    const panel = node('section', 'studio-desk is-empty');
-    panel.append(node('p', 'asset-empty', text));
+    // (22/12) Le Studio comme il sera, et la raison au milieu de l'écran : seule, elle laissait des boutons nus.
+    const panel = node('div', 'studio-desk is-empty');
+    panel.append(...shell(null, text));
     return panel;
   }
   /**
@@ -9437,7 +9442,6 @@ export function setupStudio({
       prompt.id = 'studio-prompt';
       if (refilming() || needless) prompt.disabled = true;
       prompt.maxLength = 4000;
-      prompt.title = MODIFIER + ' + Entrée pour créer';
       aiTarget(prompt, 'prompt');
       promptField.append(prompt);
       if (bound && !bound.sound && mode === 'video')
@@ -9616,11 +9620,10 @@ export function setupStudio({
         'studio-go-label',
         next
           ? 'Créer ensuite'
-              : refilming()
-                ? 'Changer d’angle'
-                : finish
-                  ? FINISH[finish.verb].go
-                  : cloudStudio.cloudGo(workflow, draft) || 'Créer',
+              // (22/12) « Changer d'angle » : « Créer », le même mot que sous le plateau de la caméra, à sa droite.
+              : finish
+                ? FINISH[finish.verb].go
+                : cloudStudio.cloudGo(workflow, draft) || 'Créer',
       ),
       fill = node('span', 'studio-go-bar');
     goButton = go;

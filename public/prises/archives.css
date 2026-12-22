@@ -253,7 +253,7 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
     justify-content: center;
     gap: 4px;
     padding: 0 24px;
-    background: var(--noir);
+    background: var(--panneau);
     border-top: 1px solid var(--fil);
     white-space: nowrap;
   }

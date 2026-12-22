@@ -6,7 +6,7 @@ import {
   NIVEAUX_CREATION,
   fournisseursAgent,
   fournisseursCreation,
-  mosaique,
+  TOUJOURS,
   niveauAgent,
   setupAutorisations,
 } from '../public/autorisations.mjs';
@@ -142,10 +142,12 @@ test('un niveau jamais réglé est le défaut de la maquette ; réglé, il est g
   assert.deepEqual(
     NIVEAUX_CREATION.map(n => [n.nom, n.aide]),
     [
-      ['Toujours demander', 'Rien ne part sans Générer'],
-      ['Tout autoriser', 'Il ne demande plus rien'],
+      ['Demander', 'Il propose, vous lancez'],
+      ['Tout autoriser', 'Il lance ses créations sans attendre'],
     ],
   );
+  // Trois signes, les mêmes que partout (composants/signe.css) : vide, à moitié, plein.
+  assert.deepEqual([...NIVEAUX_AGENT, ...NIVEAUX_CREATION].map(n => n.signe), ['a-venir', 'arrete', 'non-vu', 'a-venir', 'non-vu']);
 });
 
 test('la Création : vos modèles locaux, puis chaque compte qui crée, sans menu', () => {
@@ -157,12 +159,48 @@ test('la Création : vos modèles locaux, puis chaque compte qui crée, sans men
   assert.equal(fournisseursCreation({}).length, 1);
 });
 
-test('la vidéo Création : 36 × 10 carrés, le soleil et ses décalages de la maquette', () => {
-  const carres = mosaique();
-  assert.equal(carres.length, 360);
-  assert.ok(carres.some(c => c.couleur === '#f2c77e') && carres.some(c => c.couleur === '#e3a56f'));
-  assert.equal(carres[0].decalage, '0.00s');
-  assert.equal(carres[1].decalage, '0.42s');
+test('la nuit de la Création ne bouge que sur la carte choisie', () => {
+  const avancees = [],
+    nuit = new Element('canvas', 'vif lune'),
+    racine = node('div');
+  const ui = setupAutorisations({
+    racine,
+    node,
+    donnees: () => ({ vue: { agent: true, creation: true, niveaux: {} }, remote: null, cloud: null, creationLocale: 'toujours-demander' }),
+    reglerAgent() {},
+    reglerCreation() {},
+    basculer() {},
+    vivant: { vif: forme => (assert.equal(forme, 'lune'), nuit), avancer: (toile, p) => avancees.push([toile === nuit, p]) },
+  });
+  ui.peindre();
+  assert.deepEqual(avancees.at(-1), [true, 0], 'l’Agent choisi : la nuit est fixe');
+  tous(racine, 'autorisations-carte')[0].onclick();
+  assert.deepEqual(avancees.at(-1), [true, 1]);
+  tous(racine, 'autorisations-carte')[1].onclick();
+  assert.deepEqual(avancees.at(-1), [true, 0]);
+});
+
+test('la nuit en carrés : entière au calme, elle repart de l’image entière quand elle bouge', async () => {
+  const { lune } = await import('../public/vivant/formes.mjs');
+  const toile = {};
+  /** Combien de carrés sont posés, et la couleur du milieu de la lune. */
+  const dessine = (t, p, calme = false) => {
+    let carres = 0,
+      auCentre = '';
+    const d = { clearRect() {}, fillStyle: '', fillRect(x, y, l) {
+      if (l !== 1) return;
+      carres++;
+      if (x === 28 && y === 7) auCentre = d.fillStyle;
+    } };
+    lune({ c: { drawImage() {} }, l: 880, h: 264, t, p, calme, toile, peint() {}, brouillon: () => ({ toile: {}, d }) });
+    return [carres, auCentre];
+  };
+  const entiere = 44 * 13;
+  assert.deepEqual(dessine(3, 0), [entiere, 'rgb(246,228,232)']);
+  assert.deepEqual(dessine(9, 1), [entiere, 'rgb(246,228,232)'], 'choisie : elle part de l’image entière');
+  assert.ok(dessine(9 + 5.9, 1)[0] < 60, 'puis elle s’efface');
+  assert.ok(dessine(9 + 9, 1)[0] > 200, 'et revient');
+  assert.deepEqual(dessine(9 + 5.9, 1, true), [entiere, 'rgb(246,228,232)'], 'moins d’animations : l’image entière');
 });
 
 function bloc({ vue = { agent: true, creation: true, niveaux: {} }, remote = REMOTE, cloud = CLOUD, creationLocale = 'tout-autoriser' } = {}) {
@@ -191,7 +229,8 @@ test('deux cartes-onglets, l’Agent choisi d’abord ; une pastille par fournis
   assert.equal(pastilles().length, 7);
   const claude = pastilles()[2];
   assert.match(texte(claude), /^Claude Tout autoriser$/);
-  assert.ok(tous(claude, 'autorisations-choix')[0].classList.contains('is-tout'), 'Tout autoriser en ambre');
+  assert.ok(tous(claude, 'signe')[0].classList.contains('non-vu'), 'Tout autoriser : le signe plein');
+  assert.equal(tous(claude, 'signe')[0].getAttribute('aria-hidden'), 'true');
   assert.match(texte(pastilles()[0]), /Vos LLM locaux Dans le Workspace/);
   assert.match(texte(pastilles()[5]), /Serveur 192\.168\.1\.20 Dans le Workspace/);
   // Aucun compte : une seule pastille.
@@ -204,11 +243,12 @@ test('le menu d’une pastille : trois choix avec leur ligne grise, le choisi ma
   bouton.onclick();
   const menu = ui.menu();
   assert.ok(menu, 'ouvert');
-  assert.equal(menu.getAttribute('role'), 'listbox');
+  assert.equal(menu.getAttribute('role'), 'menu');
+  assert.equal(bouton.getAttribute('aria-haspopup'), 'menu');
   assert.equal(bouton.getAttribute('aria-expanded'), 'true');
   const options = tous(menu, 'autorisations-option');
   assert.deepEqual(
-    options.map(o => [texte(o), o.getAttribute('aria-selected')]),
+    options.map(o => [texte(o), o.getAttribute('aria-checked')]),
     [
       ['Toujours demander Il demande, sauf pour lire le projet', 'true'],
       ['Dans le Workspace Libre dans le projet, sauf les commandes', 'false'],
@@ -222,7 +262,8 @@ test('le menu d’une pastille : trois choix avec leur ligne grise, le choisi ma
   menu.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
   assert.equal(ui.menu(), null);
   assert.equal(page.activeElement, bouton);
-  bouton.onclick();
+  // Un clic sur le nom ouvre le même menu : toute la pastille se clique.
+  tous(pastilles()[2], 'autorisations-nom')[0].onclick();
   tous(ui.menu(), 'autorisations-option')[2].onclick();
   assert.deepEqual(faits, [['agent', 'claude', 'tout-autoriser']]);
   assert.equal(ui.menu(), null);
@@ -238,15 +279,15 @@ test('l’onglet Création : vos modèles locaux à deux choix, un compte qui cr
   assert.match(texte(locaux), /Vos modèles locaux Tout autoriser/);
   assert.equal(tous(openrouter, 'autorisations-choix').length, 0, 'sans menu');
   assert.match(texte(openrouter), /OpenRouter Toujours demander/);
-  assert.equal(tous(runware, 'autorisations-cadenas').length, 1);
+  assert.deepEqual([runware.dataset.tip, runware.classList.contains('is-fixe')], [TOUJOURS, true], 'sa raison dans sa bulle');
   tous(locaux, 'autorisations-choix')[0].onclick();
   const options = tous(ui.menu(), 'autorisations-option');
-  assert.deepEqual(options.map(texte), ['Toujours demander Rien ne part sans Générer', 'Tout autoriser Il ne demande plus rien']);
+  assert.deepEqual(options.map(texte), ['Demander Il propose, vous lancez', 'Tout autoriser Il lance ses créations sans attendre']);
   options[0].onclick();
   assert.deepEqual(faits, [['creation', 'toujours-demander']]);
   etat.creationLocale = 'toujours-demander';
   ui.peindre();
-  assert.match(texte(pastilles()[0]), /Toujours demander/);
+  assert.match(texte(pastilles()[0]), /Vos modèles locaux Demander$/);
 });
 
 test('l’option cachée : un clic droit sur une carte désactive ou active ; la dernière active ne se désactive pas', () => {

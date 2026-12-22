@@ -17,32 +17,22 @@
   align-items: center;
   gap: 8px;
 }
-#settings .cloud-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  box-shadow: inset 0 0 0 1px var(--set-button, color-mix(in srgb, var(--text-1) 14%, transparent));
-  color: var(--text-2);
-  font: 400 var(--size-label)/1 var(--font-mono);
-  letter-spacing: 0.1em;
-  white-space: nowrap;
-}
-#settings .cloud-badge.is-off {
-  opacity: 0.45;
-}
-#settings .cloud-head > .cloud-badge {
-  align-self: center;
-  margin-top: 4px;
-}
 #settings .cloud-row .settings-row-name {
   min-width: 0;
 }
-#settings .cloud-row {
-  padding: 7px 0;
+/* Un titre, son « ? », son total au bout, puis sa carte. */
+#settings .settings-page.reg-cloud:not(.ancien) .cloud-block {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: 6px;
 }
-#settings .cloud-block > .cloud-total {
-  flex: none;
+#settings .settings-page.reg-cloud:not(.ancien) .cloud-block > .settings-card {
+  grid-column: 1 / -1;
+}
+#settings .settings-page.reg-cloud:not(.ancien) .cloud-block > .cloud-total {
+  grid-column: 3;
+  justify-self: end;
 }
 #settings .cloud-row .settings-row-name small {
   white-space: nowrap;
@@ -59,72 +49,24 @@
   align-items: center;
   gap: 8px;
 }
-/* (0.6.730) The buttons of the card of an account, at the head of its page: those of every head of a sub-page. */
-#settings .cloud-head .provider-actions :is(button, a) {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  min-height: 0;
-  padding: 0 12px;
-  border: 0;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--set-button);
-  color: var(--text-1);
-  font: 400 13px/1 var(--font-ui);
-  text-decoration: none;
-}
-#settings .cloud-head .provider-actions :is(button:hover:enabled, a:hover) {
-  background: var(--set-pick);
-}
 #settings .cloud-icon-button {
-  display: inline-grid;
+  display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
+  border-radius: var(--r-bouton);
+  color: var(--gris-1);
 }
 #settings .cloud-icon-button:hover:enabled {
-  background: var(--set-pick, color-mix(in srgb, var(--text-1) 7%, transparent));
-  color: var(--text-1);
+  background: var(--survol);
+  color: var(--ivoire);
 }
 #settings .cloud-icon-button svg {
-  width: 16px;
-  height: 16px;
-}
-/* L'interrupteur : le carré des Paramètres (36 × 20, coins de 6), dans l'accent allumé. */
-#settings .cloud-switch {
-  position: relative;
-  flex: none;
-  width: 36px;
-  height: 20px;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  background: color-mix(in srgb, var(--text-1) 14%, transparent);
-  transition: background-color 0.15s ease;
-}
-#settings .cloud-switch-knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 14px;
-  height: 14px;
-  background: var(--text-1);
-  transition: transform 0.15s ease;
-}
-#settings .cloud-switch.is-on {
-  background: var(--accent);
-}
-#settings .cloud-switch.is-on .cloud-switch-knob {
-  background: var(--on-accent, var(--bg));
-  transform: translateX(16px);
-}
-#settings .cloud-switch:disabled {
-  opacity: 0.4;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 /* Grisé avec sa raison dans sa bulle (aria-disabled : il garde le pointeur et le focus). */
 #settings .cloud-page [aria-disabled='true'] {
@@ -147,39 +89,46 @@
 #settings .cloud-state.is-on::before {
   background: var(--accent);
 }
-/* Aucun compte : la planche « CloudVide ». */
+/* Aucun compte. */
 #settings .cloud-empty {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 14px;
-  padding: 16px 18px;
+  padding: 12px 18px;
 }
 #settings .cloud-mark {
-  display: inline-grid;
+  display: grid;
   flex: none;
   place-items: center;
-  width: 38px;
-  height: 38px;
-  background: var(--set-pick, color-mix(in srgb, var(--text-1) 7%, transparent));
-  color: var(--text-2);
+  color: var(--gris-1);
 }
 #settings .cloud-mark svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
 }
 #settings .cloud-empty-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 4px;
-  max-width: 600px;
+  min-width: 0;
+  max-width: 620px;
 }
 #settings .cloud-empty-text strong {
-  color: var(--text-1);
-  font: 500 16px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font-weight: 500;
 }
-#settings .cloud-empty-text small {
-  color: var(--text-3);
-  font: 400 13px/1.45 var(--font-ui);
+#settings .cloud-empty-text small,
+#settings .cloud-empty-month {
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 1.5;
+}
+#settings .cloud-empty-month {
+  flex: none;
+  margin-left: auto;
 }
 /* Les dépenses du mois : le nom, la barre du plafond, ce qu'il reste, le mois en mono. */
 #settings .cloud-mono {
@@ -187,10 +136,6 @@
   font: 400 12.5px/1 var(--font-mono);
   letter-spacing: 0.02em;
   white-space: nowrap;
-}
-#settings .cloud-block > .cloud-total {
-  order: -1;
-  margin: calc(var(--set-group, 16px) - 2px) 4px 4px auto;
 }
 #settings .cloud-spend {
   display: grid;
@@ -294,19 +239,6 @@
 #settings .cloud-said .cloud-mono {
   color: var(--text-2);
 }
-#settings .cloud-link {
-  display: inline-flex;
-  align-items: center;
-  height: 32px;
-  padding: 0 12px;
-  box-shadow: inset 0 0 0 1px var(--set-button, color-mix(in srgb, var(--text-1) 14%, transparent));
-  color: var(--text-1);
-  font: 400 13px/1 var(--font-ui);
-  text-decoration: none;
-}
-#settings .cloud-link:hover {
-  background: var(--set-pick, color-mix(in srgb, var(--text-1) 7%, transparent));
-}
 #settings .cloud-caps .settings-segment {
   min-width: 52px;
 }
@@ -316,21 +248,43 @@
   align-items: center;
   gap: 8px;
 }
+/* Un champ de clé : celui de partout (creux, filet). */
+#settings :is(.cloud-key, .provider-key) input {
+  box-sizing: border-box;
+  height: 40px;
+  min-width: 0;
+  padding: 0 13px;
+  border: 1px solid var(--bord-champ);
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  color: var(--ivoire);
+  font: 400 13px / 1 var(--mono);
+}
+#settings :is(.cloud-key, .provider-key) input:hover {
+  border-color: var(--bord-champ-survol);
+}
+#settings :is(.cloud-key, .provider-key) input:focus-visible {
+  border-color: var(--bord-champ-ecrit);
+  outline: none;
+}
+#settings :is(.cloud-key, .provider-key) input::placeholder {
+  color: var(--gris-2);
+}
 #settings .cloud-key input {
   width: 260px;
-  min-height: 34px;
-  padding: 0 10px;
-  font: 400 13px/1 var(--font-mono);
-}
-#settings .cloud-key .primary {
-  height: 34px;
-  min-height: 34px;
 }
 /* La fiche d'une connexion de Moodix AI rangée ici : son champ de clé, ce qui l'a arrêtée, sous la ligne. */
 #settings .cloud-card .provider-key {
   display: flex;
+  flex: 1;
+  align-items: center;
   gap: 8px;
-  padding: 0 0 10px;
+}
+#settings .cloud-card .provider-key input {
+  flex: 1;
+}
+#settings .cloud-row-actions:has(> .provider-key) {
+  flex: 0 1 520px;
 }
 #settings .cloud-card .provider-error {
   margin: 0 0 10px;
@@ -454,8 +408,3 @@
   }
 }
 
-/* Les boutons d'une ligne de compte : encadrés, comme sur la maquette. */
-#settings .reg-cloud .cloud-row-actions > button {
-  border: 1px solid var(--fil);
-  border-radius: var(--r-bouton);
-}

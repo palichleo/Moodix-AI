@@ -1,3 +1,35 @@
+/* Un mot de la page (« Import de… », ce qui n'a pas marché) : en haut à droite, sous la barre, là où vient aussi la mise à
+   jour ; un panneau comme les autres, jusqu'à sa croix. */
+.avis {
+  position: absolute;
+  z-index: 30;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  width: max-content;
+  max-width: min(440px, calc(100% - 24px));
+  padding: 10px 8px 10px 16px;
+  border-radius: var(--r-bloc);
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    var(--ombre);
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  line-height: 1.45;
+}
+.avis[hidden] {
+  display: none;
+}
+.avis > span {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+
 /* L'annonce d'une création finie : une bulle sortie de la boule (annonce.mjs). Elle suit la boule, et se cache avec elle. */
 .annonce {
   position: absolute;

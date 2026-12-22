@@ -3113,6 +3113,8 @@ test('while the generation engine starts, the Studio says so in the place of « 
     // Its blocks as they will be (0.6.600: the panel and the screen);
     // nothing to press.
     assert.deepEqual([body.find('studio-block').length, body.find('studio-go').length], [2, 0]);
+    // (22/12) Dessinés comme le Studio prêt (studio/colonne.css, studio/scene.css), pas en boutons nus du navigateur.
+    assert.deepEqual([body.find('colonne').length, body.find('scene').length], [1, 1]);
     // In each mode.
     page.mode('audio');
     assert.deepEqual(words(), ['Le moteur démarre…']);
@@ -3248,9 +3250,11 @@ test('the engine stopped or failed, no model ready: that is said, not « vérifi
     page.studio.invalidate({ tools: true });
     await page.studio.prefetch();
     assert.deepEqual(said(), [
-      'Moteur de génération arrêté : préparez-le dans Paramètres › Application › Ordinateur et moteurs ' +
-        '(« Vérifier l’environnement »).',
+      'Moteur de génération arrêté : « Vérifier l’environnement », dans Paramètres › Application, le prépare.',
     ]);
+    // (22/12) Au milieu de l'écran, dans le Studio comme il sera : seule, la phrase laissait des boutons nus autour.
+    assert.deepEqual([page.body.find('colonne').length, page.body.find('scene').length], [1, 1]);
+    assert.equal(page.body.find('studio-stage')[0].children[0].className, 'asset-empty');
     // A model not on this computer all the same (a new installation): the Studio whole, its download offered.
     tools.create_image = [absentModel('krea', 'Krea 2')];
     page.studio.invalidate({ tools: true });
@@ -3550,9 +3554,9 @@ test('(0.6.506) Agrandir of a model whose files are here: « Télécharger · 2,
       asked.filter(([route]) => route === 'downloads/start').map(([, sent]) => sent),
       [{ id: 'sv' }],
     );
-    assert.deepEqual(lines(), ['Upscale SeedVR2 se télécharge : « Agrandir » revient à la fin.']);
+    assert.deepEqual(lines(), ['Upscale SeedVR2 se télécharge : « Upscale » revient à la fin.']);
     job = { ...job, engine: 'preparing', current: 'Préparation du moteur' };
-    const installs = 'Le moteur de génération s’installe, une seule fois : « Agrandir » revient à la fin.';
+    const installs = 'Le moteur de génération s’installe, une seule fois : « Upscale » revient à la fin.';
     assert.ok(await untilSeen(() => lines()[0] === installs), lines()[0]);
   } finally {
     restore();
@@ -4161,14 +4165,14 @@ test('(0.6.256) « Agrandir » prepares its page and waits for « ▶ Agrandir �
     rail('upscale').onclick();
     assert.equal(sent().length, 0, 'it waits for its button');
     const [piece] = body.find('studio-finish');
-    assert.equal(piece.find('studio-piece-word')[0].textContent, 'À agrandir');
-    assert.equal(piece.find('studio-slot-pick')[0].title, 'À agrandir · PRISE 1 · IMAGE');
+    assert.equal(piece.find('studio-piece-word')[0].textContent, 'À upscaler');
+    assert.equal(piece.find('studio-slot-pick')[0].title, 'À upscaler · PRISE 1 · IMAGE');
     // Its prompt greyed, empty, why under the pointer; the prompt of Image kept in its draft.
     const field = body.find('studio-prompt-field')[0];
-    assert.deepEqual([page.prompt().disabled, page.prompt().value, field.className.includes('is-needless'), field.title], [true, '', true, 'Agrandir n’a pas besoin de prompt.']);
+    assert.deepEqual([page.prompt().disabled, page.prompt().value, field.className.includes('is-needless'), field.title], [true, '', true, 'Upscale n’a pas besoin de prompt.']);
     assert.equal(body.find('studio-enrich').length, 0);
     // « ▶ Agrandir », lit; the button of the take pressed.
-    assert.deepEqual([goWord(), body.find('studio-go')[0].disabled], ['Agrandir', false]);
+    assert.deepEqual([goWord(), body.find('studio-go')[0].disabled], ['Upscale', false]);
     assert.deepEqual([rail('upscale').className.includes('is-on'), rail('upscale').attributes['aria-pressed']], [true, 'true']);
     // At the right: the model, « Taille » × 2 · × 4, the size it gives; no format, no LoRA, no « Plus de réglages ».
     // (0.6.600) Its factor and its size in the window of the Réglages, alone there; the format and the resolution under
@@ -4476,7 +4480,7 @@ test('(0.6.261) a take of the Chat made larger keeps the draft of Image as it is
     Object.assign(take, { running: false, ended: { type: 'done', record: made, message: '' } });
     studio.watch();
     await settle();
-    assert.deepEqual([body.find('studio-finish').length, body.find('studio-go-label')[0].textContent], [1, 'Agrandir']);
+    assert.deepEqual([body.find('studio-finish').length, body.find('studio-go-label')[0].textContent], [1, 'Upscale']);
   } finally {
     restore();
   }
@@ -4676,7 +4680,7 @@ test('(0.6.260) « − 1 + » is at one and greyed where « Créer » makes one 
     choose(3);
     // The page Agrandir: at one, greyed, why in its bubble; one enlargement.
     body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    const once = 'Agrandir fait une seule prise : la même prise agrandie deux fois donne la même image.';
+    const once = 'Upscale fait une seule prise : la même, faite deux fois, donne la même image.';
     assert.deepEqual(held(), ['1', true, true, once]);
     tries().children[2].onclick();
     await settle();
@@ -7950,7 +7954,7 @@ test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was b
   try {
     page.mode('video');
     cameraOf(page).onclick();
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer d’angle']);
+    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Créer']);
     const answer = studio.propose(continuation(), new AbortController().signal);
     await until(setAndWaiting(page));
     assert.deepEqual([body.find('studio-refilm').length, page.table(), prolonged(body).length], [0, undefined, 1]);
@@ -10704,7 +10708,7 @@ test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton
     // Its field is empty and closed: the prompt of the video being written is neither shown nor sent.
     assert.deepEqual(
       [body.find('studio-go-label')[0].textContent, go().disabled, page.prompt().placeholder, page.prompt().value, page.prompt().disabled],
-      ['Changer d’angle', false, 'Rien à écrire : seule la caméra change.', '', true],
+      ['Créer', false, 'Rien à écrire : seule la caméra change.', '', true],
     );
     // The angle shown at the start is the one that would be sent.
     const shown = page.table().boule().start;
@@ -10755,7 +10759,7 @@ test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton
     prolonger(page).onclick();
     assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, undefined, 0, 'Créer']);
     second(page)[0].onclick();
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer d’angle']);
+    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Créer']);
     // Nothing written at all: it is made all the same (the clip says what is filmed).
     page.table().told.annule();
     page.prompt().value = '';
@@ -10818,7 +10822,7 @@ test('(0.6.250) « Changer d’angle » : la taille à laquelle le clip est refi
     assert.deepEqual([body.find('studio-formats').length, body.find('studio-bar').filter(item => ['size', 'duration'].includes(item.dataset.ai)).length], [0, 0]);
     // Its own size, larger: said longer, in the colour of a warning, by how much. Never refused: the button stays lit.
     assert.deepEqual(move(body, 3), ['3', '3', '1344 × 768', 'Plus long à cette taille : environ 2 fois le temps de 1024 × 576.', 'true']);
-    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Changer d’angle', false]);
+    assert.deepEqual([go().disabled, body.find('studio-go-label')[0].textContent, looked(body).said.hidden], [false, 'Créer', false]);
     await generate();
     assert.deepEqual([sent().name, sent().arguments.size], ['refilm_video', { width: 1344, height: 768 }]);
     // The smallest: nothing to warn of. Sent as chosen.
@@ -11040,7 +11044,7 @@ test('« Animer » and « Modifier » of a take leave the page « Agrandir » or
     const { body } = growing;
     await settle();
     body.find('studio-bar-acts')[0].find('output-action-upscale')[0].onclick();
-    assert.deepEqual(shown(body), { mode: 'image', finish: 1, go: 'Agrandir' });
+    assert.deepEqual(shown(body), { mode: 'image', finish: 1, go: 'Upscale' });
     // « Modifier » of another image, from its menu: the page Image, that image in « Image à modifier ».
     takeMenuOf(growing, 'a').entry('Modifier').onclick();
     assert.deepEqual(shown(body), { mode: 'image', finish: 0, go: 'Créer' });
@@ -11525,12 +11529,12 @@ test('« Revenir » gives back « Changer d’angle » as it was, not a continua
     const { body, studio } = page,
       shown = () => [body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent];
     refilmOn(page);
-    assert.deepEqual(shown(), [1, 'Changer d’angle']);
+    assert.deepEqual(shown(), [1, 'Créer']);
     studio.show(runs[0]);
     prolonger(page).onclick();
     assert.deepEqual(prolonged(body), ['À prolonger · PRISE 1 · 05.04 S']);
     body.find('studio-look-back')[0].onclick();
-    assert.deepEqual(shown(), [1, 'Changer d’angle']);
+    assert.deepEqual(shown(), [1, 'Créer']);
   } finally {
     page.restore();
   }

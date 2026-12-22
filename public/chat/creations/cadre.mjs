@@ -29,7 +29,7 @@ function ratioDe({ media, largeur, hauteur, format = '' }) {
 export function cadreDeCreation(forme = {}) {
   const image = noeud('img', { alt: '', decoding: 'sync', hidden: true }),
     // L'image se clique et se glisse une fois faite ; le bouton est là dès le départ : elle ne change jamais de place.
-    ouvrir = noeud('button', { classe: 'creation-image', type: 'button', disabled: true }, image),
+    ouvrir = noeud('button', { classe: 'creation-image', type: 'button', disabled: true, 'aria-label': 'Voir en grand' }, image),
     mot = noeud('span', { classe: 'creation-mot mono' }),
     cadre = noeud('div', { classe: 'creation-cadre' }, ouvrir, mot),
     gestes = noeud('div', { classe: 'creation-gestes', hidden: true }),

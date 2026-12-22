@@ -274,7 +274,7 @@
   background: rgba(238, 232, 222, 0.42);
   box-shadow: none;
 }
-.colonne .studio-go > .icon {
+.colonne .studio-go > svg {
   width: 16px;
   height: 16px;
   margin-right: 8px;
