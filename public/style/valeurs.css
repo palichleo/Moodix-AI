@@ -1,0 +1,74 @@
+/*
+ * Les valeurs. Une valeur qui n'est pas ici n'a pas à exister : prenez la plus proche.
+ * (Maquette « toute l'interface » du 22/12 : valeurs.css et fiche.md.)
+ */
+:root {
+  /* ---------- les couleurs. Sombre et blanc : jamais d'ambre, jamais de violet en aplat. */
+  --ivoire: #eee8de; /* ce qui se lit d'abord, ce qui est choisi, ce que vous lancez */
+  --texte: #ddd8cf; /* un texte long */
+  --gris-1: #c2beb6; /* un second texte */
+  --gris-2: #a09c94; /* une icône au repos, une unité, une invite */
+  --encre: #0b0b0a; /* un texte posé sur l'ivoire */
+
+  --noir: rgba(9, 9, 8, 0.76); /* LE noir : barre du haut, saisie, bulles, blocs, Studio */
+  --panneau: #0f0f0e; /* ce qui s'ouvre par-dessus : opaque, toujours */
+  --creux: rgba(4, 4, 4, 0.72); /* un champ */
+  --etiquette: rgba(9, 9, 8, 0.74); /* un mot posé sur une image */
+
+  --fil: rgba(238, 232, 222, 0.085); /* un filet entre deux choses */
+  --bord: rgba(238, 232, 222, 0.13); /* le tour d'un panneau ouvert */
+  --bord-champ: rgba(238, 232, 222, 0.12);
+  --bord-champ-survol: rgba(238, 232, 222, 0.24);
+  --bord-champ-ecrit: rgba(238, 232, 222, 0.4);
+  --survol: rgba(238, 232, 222, 0.055); /* le fond d'une ligne sous la souris */
+  --choisi: rgba(238, 232, 222, 0.1); /* le fond d'une ligne choisie */
+
+  --ombre: 0 24px 60px rgba(0, 0, 0, 0.72); /* sous un panneau ouvert */
+
+  /* ---------- les arrondis. L'appli est carrée, la conversation est arrondie (« .conversation », plus bas), ce qui
+     vit est rond. Un composant lit --r-…, jamais un nombre : il prend ainsi l'arrondi de l'endroit où il est. */
+  --r-fenetre: 2px;
+  --r-bloc: 2px;
+  --r-bouton: 2px;
+  --r-petit: 2px;
+  --r-code: 2px;
+
+  /* ---------- les lettres : trois polices, sept tailles, et rien entre deux */
+  --jost: Jost, 'Segoe UI', sans-serif; /* tout ce qui se lit */
+  --gloock: Gloock, serif; /* un titre de page (40), la mise à jour (30, son nombre 42), un personnage (30) */
+  --mono: 'JetBrains Mono', monospace; /* une donnée : durée, taille, chemin, vitesse */
+  --t-petit: 13.5px; /* un intitulé, une précision */
+  --t-bouton: 14.5px; /* un bouton, une ligne, un onglet */
+  --t-base: 15px; /* l'appli */
+  --t-lu: 16.5px; /* la conversation, une saisie */
+  --t-fort: 19px;
+  --t-accueil: 23px; /* la saisie de l'accueil */
+  --t-mono: 12px; /* 11 dans une petite vignette, 13 dans un tableau */
+
+  /* ---------- le mouvement : organique et rapide. Rien ne défile de droite à gauche. */
+  --arrive: cubic-bezier(0.16, 1, 0.3, 1); /* ce qui apparaît, se déplie, se déplace */
+  --rebond: cubic-bezier(0.2, 1.15, 0.3, 1); /* la boule, le petit chat, l'annonce */
+  --passe: cubic-bezier(0.5, 0, 0.1, 1); /* la saisie qui descend depuis l'accueil */
+  --d-couleur: 0.2s; /* une couleur au survol */
+  --d-petit: 0.3s; /* un menu, une ligne, un mot qui se déroule */
+  --d-moyen: 0.42s; /* le petit chat, une carte de la vue des prises */
+  --d-grand: 0.7s; /* un reflet de métal, la saisie depuis l'accueil */
+
+  /* ---------- les tailles */
+  --barre: 40px;
+  --saisie: 784px; /* le fil fait 728 */
+  --petit-chat-l: 404px;
+  --petit-chat-h: 560px;
+  --boule: 58px; /* à 16 px du bord ; 58 px plus haut dans la vue des prises */
+  --goutte: 38px; /* dans une colonne de 32 ; dans le petit chat 33, colonne de 34 */
+  --studio-gauche: 300px;
+}
+
+/* Tout ce qui est de la conversation : le fil, la saisie, le petit chat, l'annonce. */
+.conversation {
+  --r-fenetre: 20px;
+  --r-bloc: 14px;
+  --r-bouton: 10px;
+  --r-petit: 7px;
+  --r-code: 5px;
+}

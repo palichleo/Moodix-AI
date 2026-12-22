@@ -26,6 +26,8 @@ mod references;
 mod reglage_agent;
 pub mod systeme;
 pub mod tours;
+mod traces;
+mod travaux;
 mod vignettes;
 pub mod web;
 
@@ -55,6 +57,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(agent::routes())
         .merge(reglage_agent::routes())
         .merge(tours::routes())
+        .merge(travaux::routes())
         .merge(distants::routes())
         .merge(medias::routes())
         .merge(exports::routes())

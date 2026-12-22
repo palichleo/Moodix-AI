@@ -18,8 +18,6 @@ pub const JAMAIS_MONTREE: &str = "La réponse a été interrompue avant que cett
 pub const ARRETEE: &str = "L’utilisateur a arrêté cette génération avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.";
 /// La ligne de Moodix quand le modèle revient après une création trop tard (`quietEnd`).
 pub const REPONDRA: &str = "Moodix répondra à votre prochain message.";
-/// Un modèle qui ne voit pas les images : rien ne lui est montré (`blind`).
-pub const PAS_REGARDEE: &str = "Pas regardée : ce modèle de chat ne voit pas les images.";
 /// La création faite et la sortie gardée, mais quelque chose a suivi qui n'a pas marché (`takeContent`, `error`).
 pub const INTERROMPUE_APRES: &str = "La génération a été interrompue après production de la sortie.";
 
@@ -181,6 +179,38 @@ pub fn mots_des_boites(nombre: usize) -> String {
         ecrit.push(chiffre);
     }
     format!("{ecrit} {}", if nombre > 1 { "boîtes" } else { "boîte" })
+}
+
+/// Un prompt tel qu'il se dit dans la conversation (`layoutSaid`) : celui de boîtes par sa légende et leur nombre.
+pub fn prompt_dit(prompt: &str) -> String {
+    match nombre_de_boites(prompt) {
+        0 => prompt.to_string(),
+        nombre => format!("{} ({})", moodix_store::texte::legende(prompt), mots_des_boites(nombre)),
+    }
+}
+
+/// L'appel d'une création à la main tel que la conversation le garde (`layoutCall`) : son prompt de boîtes dit.
+pub fn appel_dit(appel: &Value) -> Value {
+    let mut dit = appel.clone();
+    let Some(Value::Object(mut arguments)) = appel
+        .pointer("/function/arguments")
+        .and_then(Value::as_str)
+        .and_then(crate::json::lire)
+    else {
+        return dit;
+    };
+    let prompt = arguments.get("prompt").and_then(Value::as_str).unwrap_or_default();
+    if nombre_de_boites(prompt) > 0 {
+        let prompt = prompt_dit(prompt);
+        arguments.insert("prompt".into(), json!(prompt));
+        dit["function"]["arguments"] = json!(moodix_core::json::ecrire(&Value::Object(arguments)));
+    }
+    dit
+}
+
+/// Le résultat d'une création à la main ratée, tel qu'un message suivant le relit : ses outils sont là.
+pub fn echouee_avant(erreur: &str) -> String {
+    moodix_core::json::ecrire(&json!({"status": "error", "message": erreur, "note": consignes().echec_passe}))
 }
 
 /// La légende d'un prompt de boîtes (`layoutCaption`), sinon le texte tel quel ; et combien de boîtes il a.

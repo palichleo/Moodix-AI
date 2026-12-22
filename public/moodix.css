@@ -1,3 +1,5 @@
+/* L'interface d'avant : toute la feuille est dans la couche « ancien », la plus basse (style/style.css). */
+@layer ancien {
 /*
  * (0.6.882) Tout ce qui précède « Scope », la dernière section de cette feuille, est dans une couche : `avant`. Une
  * règle écrite hors de la couche l'emporte sur toute règle de la couche, quel que soit son poids : c'est ainsi que
@@ -2724,13 +2726,6 @@ dialog,
  * (prompt, input images), red for the action (preview, Générer), green for the settings
  * (model, length, style), yellow for what comes out (timeline, results).
  */
-@font-face {
-  font-family: 'JetBrains Mono';
-  src: url('/fonts/JetBrainsMono-Variable.ttf') format('truetype');
-  font-weight: 100 800;
-  font-style: normal;
-  font-display: swap;
-}
 
 /* ------------------------------------------------------------------ tokens */
 :root {
@@ -5948,33 +5943,11 @@ button.message-cited-item:focus-visible {
 /* ------------------------------------------------------------------ one tooltip, one ring (0.5.120)
    The help of a « ? » and the name of a control in one bubble (help-tips.mjs): one style, one
    delay. The help, longer, in lighter words; the name, short, as a label. */
-.help-bubble {
-  position: fixed;
-  z-index: 1000;
-  max-width: min(320px, calc(100vw - 16px));
-  padding: 5px 9px;
-  /* (0.6.893) De la matière des menus de la salle, un filet autour, une graisse normale : elle était bleu nuit, en gras. */
-  border: 1px solid var(--scope-rim);
-  background: var(--room-menu);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-  color: var(--text-1);
-  font-family: var(--font-ui);
-  font-size: var(--size-1);
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: 0;
-  text-transform: none;
-  pointer-events: none;
-}
-.help-bubble[data-kind='help'] {
-  padding: 9px 11px;
-  line-height: 1.55;
-}
 /* One ring for the keyboard's focus, everywhere: 2 px of --focus (it was white on the modes of
    the Studio and the projects, grey elsewhere). Where a control draws it inside itself, its offset
    stays; where it shows its focus otherwise (the message box), it has none. */
 /* (16/12) Pas sur un champ où l'on écrit : son filet discret, celui du prompt du Studio, suffit. */
-:focus-visible:not(input, textarea, select) {
+:focus-visible:not(input, textarea, select, :where(.neuf, .neuf *)) {
   outline-color: var(--focus) !important;
   outline-width: 2px !important;
 }
@@ -5991,38 +5964,6 @@ button.message-cited-item:focus-visible {
  * « :not([data-theme='light']) » of the selectors below matches every page. It stays for the weight
  * it gives them in the cascade: without it, some of these rules would lose to those of the parts above.
  */
-@font-face {
-  font-family: 'Gloock';
-  src: url('/fonts/Gloock-latin.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Gloock';
-  src: url('/fonts/Gloock-latin-ext.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
-  font-family: 'Jost';
-  src: url('/fonts/Jost-latin.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'Jost';
-  src: url('/fonts/Jost-latin-ext.woff2') format('woff2');
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
 
 /* Une salle : son fond, son verre (r, g, b), son menu opaque (entre les deux), son accent et l'encre
    posée dessus, ses trois gris (secondaire, tertiaire, discret). Le texte principal reste l'ivoire.
@@ -6158,273 +6099,6 @@ html:not([data-theme='light']) {
 :root:not([data-theme='light']) body {
   background: transparent;
   font-family: var(--font-ui);
-}
-
-/* ------------------------------------------------------------------ the room behind the page */
-.room {
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-  background: var(--room-bg);
-}
-/* La lumière de la dernière prise : deux images opaques de 128 px agrandies (room.mjs), un voile
-   en multiply et une lumière en screen ; sa force selon l'éclairage, sans la recalculer. */
-.room-veil,
-.room-glow {
-  position: absolute;
-  top: 46%;
-  left: 50%;
-  width: 1280px;
-  height: 1280px;
-  translate: -50% -50%;
-}
-.room-veil {
-  mix-blend-mode: multiply;
-  filter: invert(1) brightness(var(--light-strength, 1)) invert(1);
-}
-.room-glow {
-  mix-blend-mode: screen;
-  filter: brightness(var(--light-strength, 1));
-}
-/* (0.6.912) La lumière de la prise que montre la fenêtre d'une prise vient en fondu (0,5 s) par la seconde paire. */
-.room-veil,
-.room-glow {
-  transition: opacity 0.5s ease;
-}
-:is(.room-veil, .room-glow).is-off {
-  opacity: 0;
-}
-/* Plusieurs sources : un halo couleur de l'accent en haut à gauche, un halo ivoire en bas à droite,
-   le faisceau du haut ; des courbes douces en plusieurs paliers, sans flou. */
-.room-halos {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(
-      ellipse 34% 60% at 50% -12%,
-      color-mix(in srgb, var(--accent) 6%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 5.2%, transparent) 20%,
-      color-mix(in srgb, var(--accent) 3.4%, transparent) 42%,
-      color-mix(in srgb, var(--accent) 1.6%, transparent) 64%,
-      color-mix(in srgb, var(--accent) 0.4%, transparent) 84%,
-      transparent 100%
-    ),
-    radial-gradient(
-      circle 56vmax at 6% 4%,
-      color-mix(in srgb, var(--accent) 7%, transparent) 0%,
-      color-mix(in srgb, var(--accent) 6%, transparent) 18%,
-      color-mix(in srgb, var(--accent) 3.8%, transparent) 40%,
-      color-mix(in srgb, var(--accent) 1.7%, transparent) 62%,
-      color-mix(in srgb, var(--accent) 0.4%, transparent) 84%,
-      transparent 100%
-    ),
-    radial-gradient(
-      circle 48vmax at 96% 100%,
-      rgba(238, 232, 222, 0.04) 0%,
-      rgba(238, 232, 222, 0.034) 18%,
-      rgba(238, 232, 222, 0.022) 40%,
-      rgba(238, 232, 222, 0.01) 62%,
-      rgba(238, 232, 222, 0.002) 84%,
-      transparent 100%
-    );
-}
-:root:not([data-light='plusieurs']) .room-halos {
-  display: none;
-}
-/* La lumière irisée (18/11, lumiere-irisee-maquette.md ; captures 62 à 64), une option jamais
-   choisie par défaut : des bandes verticales de spectre, floues, au milieu de la pièce, éteintes en
-   haut, en bas et sur les côtés. À la place des lumières de la dernière prise (voile, lumière, halos
-   et faisceau) ; sous la vignette, le grain et le tramage, derrière le verre, jamais sur les images.
-   Immobile, la même dans toutes les salles. */
-.room-iris {
-  position: absolute;
-  inset: -40px;
-  display: none;
-  background: linear-gradient(
-    90deg,
-    transparent 4%,
-    rgba(120, 26, 22, 0.55) 15%,
-    rgba(60, 40, 22, 0.25) 22%,
-    rgba(38, 150, 40, 0.9) 31%,
-    rgba(110, 140, 30, 0.7) 39%,
-    rgba(165, 140, 34, 0.75) 45%,
-    rgba(70, 60, 70, 0.3) 51%,
-    rgba(40, 48, 200, 0.9) 57%,
-    rgba(86, 34, 196, 0.85) 64%,
-    rgba(70, 24, 110, 0.35) 70%,
-    rgba(170, 34, 170, 0.75) 77%,
-    rgba(130, 22, 48, 0.5) 86%,
-    transparent 95%
-  );
-  filter: blur(34px) saturate(1.05);
-  mix-blend-mode: screen;
-  opacity: 0.42;
-  -webkit-mask-image: radial-gradient(
-    ellipse 62% 58% at 50% 44%,
-    #000 0%,
-    rgba(0, 0, 0, 0.7) 42%,
-    rgba(0, 0, 0, 0.25) 70%,
-    transparent 92%
-  );
-  mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 0%, rgba(0, 0, 0, 0.7) 42%, rgba(0, 0, 0, 0.25) 70%, transparent 92%);
-}
-:root[data-lighting='irisee'] .room-iris {
-  display: block;
-}
-:root[data-lighting='irisee'] :is(.room-veil, .room-glow, .room-halos) {
-  display: none;
-}
-/* (0.6.456, Bobine Pro, B01, his mockup of 27/11) The light of the Bobine: the colour of the image under the head of
-   the timeline (montage.mjs, --bobine-light), a halo at 13 % at most behind the screen, very soft, in the place of the
-   light of the last take. The iridescent light never lights there, chosen or not: the colours are judged there. */
-@property --bobine-light {
-  syntax: '<color>';
-  inherits: true;
-  initial-value: rgba(0, 0, 0, 0);
-}
-.room-reel {
-  position: absolute;
-  inset: 0;
-  display: none;
-  /* Centred on the screen, as wide as it is high in the mockup (B01): it is seen above the screen and in the gaps
-     between the panels, never as far as the edges of the page. */
-  background: radial-gradient(
-    ellipse 48% 50% at 50% 41%,
-    color-mix(in srgb, var(--bobine-light) 13%, transparent) 0%,
-    color-mix(in srgb, var(--bobine-light) 12.2%, transparent) 26%,
-    color-mix(in srgb, var(--bobine-light) 9.6%, transparent) 48%,
-    color-mix(in srgb, var(--bobine-light) 5.6%, transparent) 68%,
-    color-mix(in srgb, var(--bobine-light) 2%, transparent) 86%,
-    transparent 100%
-  );
-  transition: --bobine-light 0.9s ease;
-}
-@media (prefers-reduced-motion: reduce) {
-  .room-reel {
-    transition: none;
-  }
-}
-/* (0.6.620) La lumière des Archives : on y juge des couleurs. Ni la lumière de la dernière prise, ni l'irisée (même
-   choisie), ni les halos de l'accent, ni le vignettage ; le fond de la salle, le grain et le tramage restent, avec un
-   très léger halo neutre en haut : ivoire à 3,5 % au plus, en cosinus sur dix paliers, sans flou (« Dégradés sans
-   bandes »). */
-.room-archives {
-  position: absolute;
-  inset: 0 0 auto;
-  height: 300px;
-  display: none;
-  background: radial-gradient(
-    ellipse 50% 100% at 50% 0%,
-    rgba(238, 232, 222, 0.035) 0%,
-    rgba(238, 232, 222, 0.0341) 7%,
-    rgba(238, 232, 222, 0.0317) 14%,
-    rgba(238, 232, 222, 0.0278) 21%,
-    rgba(238, 232, 222, 0.0229) 28%,
-    rgba(238, 232, 222, 0.0175) 35%,
-    rgba(238, 232, 222, 0.0121) 42%,
-    rgba(238, 232, 222, 0.0072) 49%,
-    rgba(238, 232, 222, 0.0033) 56%,
-    rgba(238, 232, 222, 0.0009) 63%,
-    transparent 70%
-  );
-}
-:root body[data-view='library'] .room-archives {
-  display: block;
-}
-:root body[data-view='library'] :is(.room-veil, .room-glow, .room-halos, .room-reel, .room-iris, .room-vignette) {
-  display: none;
-}
-/* Le vignettage, en S : 0,55 avec plusieurs sources, 0,32 avec une, 0,18 discret. */
-.room-vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    ellipse 78% 74% at 50% 46%,
-    transparent 0%,
-    transparent 38%,
-    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.05)) 50%,
-    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.2)) 62%,
-    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.46)) 74%,
-    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.76)) 87%,
-    rgb(0 0 0 / var(--vignette, 0.55)) 100%
-  );
-}
-/* Le grain, derrière le verre : 24 i/s, dix positions de la tuile en 0,4167 s ; figé si demandé,
-   pendant une génération, derrière une fenêtre, quand la page est cachée, ou avec moins
-   d'animations. Opacité = base × dose (room.mjs). */
-.room-grain {
-  position: absolute;
-  inset: -256px;
-  background-image: var(--grain-image, url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'256'%20height%3D'256'%3E%3Cfilter%20id%3D'g'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%20color-interpolation-filters%3D'sRGB'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'1.25'%20numOctaves%3D'1'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3CfeComponentTransfer%3E%3CfeFuncA%20type%3D'table'%20tableValues%3D'1%201'%2F%3E%3C%2FfeComponentTransfer%3E%3CfeGaussianBlur%20stdDeviation%3D'0.6'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'256'%20height%3D'256'%20filter%3D'url(%23g)'%2F%3E%3C%2Fsvg%3E"));
-  background-size: 256px 256px;
-  opacity: var(--grain-opacity, 0.2);
-  mix-blend-mode: var(--grain-blend, overlay);
-  animation: room-grain 0.4167s steps(1, end) infinite;
-}
-@keyframes room-grain {
-  0% {
-    transform: translate(0, 0);
-  }
-  10% {
-    transform: translate(-83px, 41px);
-  }
-  20% {
-    transform: translate(57px, -112px);
-  }
-  30% {
-    transform: translate(-129px, -38px);
-  }
-  40% {
-    transform: translate(102px, 87px);
-  }
-  50% {
-    transform: translate(-21px, 133px);
-  }
-  60% {
-    transform: translate(141px, -61px);
-  }
-  70% {
-    transform: translate(-97px, -121px);
-  }
-  80% {
-    transform: translate(29px, 66px);
-  }
-  90% {
-    transform: translate(-58px, -9px);
-  }
-}
-/* (0.6.900) A window open is read by the room, the bar and the page, which stand before it in the body (`~`), each
-   for itself: read by the body for what it holds, it had the style of the whole page computed again at each change. */
-:root[data-motion='fige'] .room-grain,
-:root[data-page-hidden='true'] .room-grain,
-:root[data-generating='true'] .room-grain,
-body :where(.room):has(~ dialog[open]) .room-grain {
-  animation-play-state: paused;
-}
-:root[data-grain='aucun'] .room-grain {
-  display: none;
-}
-/* Centre clair : le grain s'efface au milieu. */
-:root[data-filters~='centre'] .room-grain {
-  -webkit-mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
-  mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
-}
-@media (prefers-reduced-motion: reduce) {
-  .room-grain {
-    animation: none;
-  }
-}
-/* Le tramage, au-dessus de tout : une tuile de bruit bleu à 1,8 %, fixe, jamais animée ; ±1 niveau,
-   invisible, qui casse les marches des dégradés sombres. */
-.room-dither {
-  position: fixed;
-  inset: 0;
-  z-index: 2147483000;
-  pointer-events: none;
-  background: url('/assets/tramage-64.png') repeat;
-  opacity: 0.018;
 }
 
 /* Le filet aux quatre couleurs de l'ancienne fenêtre n'a plus sa place dans la salle. */
@@ -7560,11 +7234,6 @@ body:not([data-view='chat']) .resume {
 .take-play:hover {
   background: rgba(14, 14, 13, 0.8);
 }
-/* A tooltip of two lines: the name of an action, its help under it. */
-.help-bubble {
-  white-space: pre-line;
-}
-
 /* ------------------------------------------------------------------ the proposal card (phase 2) */
 /* La proposition de Moodix, dans son message (captures 11 et 12) : une carte de verre, « PROPOSITION ·
    VIDÉO · LTX 2.5 » et « DÉPART DANS 18 S » en tête, les réglages modifiables en place, Annuler et
@@ -12853,8 +12522,9 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 /* ÉCLAIRAGE : la même petite scène, éclairée de chaque façon ; les sources estompées avec l'irisée. */
 .light-choices {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 18px;
+  gap: 12px 18px;
   padding: 12px 0;
 }
 .light-group-name {
@@ -12886,8 +12556,8 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
   isolation: isolate;
 }
 .light-scene {
-  width: 128px;
-  height: 72px;
+  width: 96px;
+  height: 54px;
 }
 .light-choice[aria-checked='true'] .light-scene {
   box-shadow: 0 0 0 2px var(--ivory);
@@ -13018,6 +12688,12 @@ body[data-work-mini~='corner'] #library-view > .library-creations {
 .grain-preview .light-scene-iris {
   display: none;
   filter: blur(16px);
+}
+:root[data-lighting='essence'] .grain-preview-light {
+  background: url('assets/matiere/essence.webp') 50% 50% / cover;
+}
+:root[data-lighting='anodisee'] .grain-preview-light {
+  background: url('assets/matiere/anodisee.webp') 50% 50% / cover;
 }
 :root[data-lighting='irisee'] .grain-preview .light-scene-iris {
   display: block;
@@ -22333,13 +22009,6 @@ body[data-view='studio'][data-chat='open'] #atelier {
   opacity: 0.55;
   transform: scale(0.985);
 }
-:root body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) .room-reel {
-  display: block;
-}
-:root body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) :is(.room-veil, .room-glow, .room-iris) {
-  display: none;
-}
-
 /* --- Le panneau de création, sans onglet ni titre, sur toute la hauteur */
 #atelier #studio-view .studio-block.is-input > .studio-block-body {
   height: 100%;
@@ -26961,38 +26630,42 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
    salle derrière la page, les sphères et les anneaux, un bouton radio, la loupe, ce qui tourne sur lui-même ; et
    (21/12) la boule de Moodix AI, ronde par choix de Léo ; et (21/12) le bloc des Autorisations et son menu, arrondis
    comme leur maquette (leurs coins : --autorisations-arrondi, plus bas). ───────── */
-body
-  *:not(
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe, #agent-open),
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
-    #autorisations,
-    #autorisations *,
-    .autorisations-menu,
-    .autorisations-menu *,
-    .pi-sun,
-    .camera-block-ball,
-    .camera-scene-sun,
-    .dictation-dot
-  ) {
-  border-radius: var(--scope-r) !important;
-}
-body
-  *:not(
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
-    .studio-enrich-go,
-    .studio-progress,
-    .bobine-line-writing
-  )::before,
-body
-  *:not(
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
-    :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
-    .studio-enrich-go,
-    .studio-progress,
-    .bobine-line-writing
-  )::after {
-  border-radius: var(--scope-r) !important;
+/* (Refonte) Seulement là où l'ancien style reste : ce qui est refait (« .neuf ») a ses arrondis. */
+/* (« :not(x-rien) » : le même poids que « body * » d’avant, que d’autres règles comptent battre.) */
+@scope (body, .ancien) to (.neuf) {
+  :where(:scope)
+    *:not(x-rien):not(
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe, #agent-open),
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+      #autorisations,
+      #autorisations *,
+      .autorisations-menu,
+      .autorisations-menu *,
+      .pi-sun,
+      .camera-block-ball,
+      .camera-scene-sun,
+      .dictation-dot
+    ) {
+    border-radius: var(--scope-r) !important;
+  }
+  :where(:scope)
+    *:not(x-rien):not(
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+      .studio-enrich-go,
+      .studio-progress,
+      .bobine-line-writing
+    )::before,
+  :where(:scope)
+    *:not(x-rien):not(
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
+      .studio-enrich-go,
+      .studio-progress,
+      .bobine-line-writing
+    )::after {
+    border-radius: var(--scope-r) !important;
+  }
 }
 body ::-webkit-scrollbar-thumb,
 body input[type='range']::-webkit-slider-thumb {
@@ -27000,9 +26673,11 @@ body input[type='range']::-webkit-slider-thumb {
 }
 
 /* ───────── Aucun flou : ni sous un volet, ni sous un menu, ni sous une fenêtre. ───────── */
-body *:not(.room, .room *) {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+@scope (body, .ancien) to (.neuf) {
+  :where(:scope) *:not(x-rien):not(.room, .room *) {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 /* Moodix AI ouvert sur le Studio : sa fenêtre est opaque, le Studio reste tel quel derrière elle. (Éteint, l'écran
@@ -27013,22 +26688,6 @@ body *:not(.room, .room *) {
   opacity: 1 !important;
 }
 
-/* ───────── La salle garde sa lumière partout (la dernière prise, ou l'irisée) : sous la bobine à l'écran et dans les
-   Archives aussi. Elle s'y éteignait, et la page, qui n'a plus de panneaux, se retrouvait sur un fond nu (son mot du
-   12/12 : « le fond disparaît, c'est un bug »). Sous la bobine, la lueur du plan sous la tête de lecture (.room-reel)
-   s'y ajoute ; le halo neutre des Archives (.room-archives) n'a plus lieu d'être. (0.6.913) Une lumière cachée (un son
-   ouvert, sans image) le reste : montrée, c'était une image cassée de 1 280 px, deux traits du haut en bas. ───────── */
-:root:not([data-lighting='irisee']) body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) :is(.room-veil, .room-glow):not([hidden]),
-:root[data-lighting='irisee'] body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) .room-iris,
-:root:not([data-lighting='irisee']) body[data-view='library'] :is(.room-veil, .room-glow):not([hidden]),
-:root[data-lighting='irisee'] body[data-view='library'] .room-iris,
-:root[data-light='plusieurs']:not([data-lighting='irisee']) body[data-view='library'] .room-halos,
-:root body[data-view='library'] .room-vignette {
-  display: block !important;
-}
-:root body[data-view='library'] .room-archives {
-  display: none !important;
-}
 #atelier .studio-block,
 #atelier .studio-block > .studio-block-body,
 #atelier .studio-screen {
@@ -30618,4 +30277,5 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
     animation: none !important;
     transition: none !important;
   }
+}
 }

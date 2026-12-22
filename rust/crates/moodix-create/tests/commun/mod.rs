@@ -461,3 +461,17 @@ impl ModeleDeChat for ChatFaux {
         1
     }
 }
+
+/// La Création de cet ordinateur en « Tout autoriser ».
+pub async fn tout_autoriser(banc: &Banc) {
+    let mut reglages = banc.createur.reglages().await;
+    reglages.niveaux_creation.local = moodix_create::reglages::Niveau::ToutAutoriser;
+    let garde = moodix_create::reglages::verifier(&serde_json::to_value(&reglages).unwrap()).unwrap();
+    moodix_store::reglages::ecrire(
+        &banc.base,
+        moodix_store::reglages::Cle::Generation,
+        &Value::Object(garde),
+    )
+    .await
+    .unwrap();
+}

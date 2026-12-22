@@ -17,16 +17,17 @@ const drawn = image => decodeURIComponent(image.slice('url("data:image/svg+xml,'
 test('a saved setting is completed, and kept within its choices', () => {
   assert.deepEqual(roomSettings(), {
     room: 'salle',
-    lighting: 'prise',
+    lighting: 'essence',
     light: 'plusieurs',
     grain: 'poudre',
-    dose: 40,
+    dose: 70,
     motion: '24',
     filters: ['diffusion', 'lumiere'],
+    fond: 2,
   });
   assert.deepEqual(
     roomSettings({ room: 'velours', light: 'une', grain: 'film', dose: 73, motion: 'fige', filters: ['centre', 'x', 'lumiere'] }),
-    { room: 'velours', lighting: 'prise', light: 'une', grain: 'poudre', dose: 75, motion: 'fige', filters: ['lumiere', 'centre'] },
+    { room: 'velours', lighting: 'essence', light: 'une', grain: 'poudre', dose: 75, motion: 'fige', filters: ['lumiere', 'centre'], fond: 2 },
   );
   // (0.6.591) Poudre is the only grain kept: Oui, then Non. Fin, Film and Gros saved before become Oui (Poudre).
   assert.deepEqual(GRAINS, ['poudre', 'aucun']);
@@ -34,13 +35,13 @@ test('a saved setting is completed, and kept within its choices', () => {
   assert.equal(roomSettings({ grain: 'aucun' }).grain, 'aucun');
   assert.equal(roomSettings({ grain: 'sable' }).grain, 'poudre');
   assert.equal(roomSettings({ room: 'cinema' }).room, 'salle');
-  assert.equal(roomSettings({ dose: 'beaucoup' }).dose, 40);
+  assert.equal(roomSettings({ dose: 'beaucoup' }).dose, 70);
   assert.equal(roomSettings({ dose: 140 }).dose, 100);
   assert.equal(roomSettings({ motion: 'vite' }).motion, '24');
 });
 
 test('what the sheet reads: the grain is its base times the dose; the light and the vignette follow the lighting', () => {
-  const plain = roomStyle({});
+  const plain = roomStyle({ lighting: 'prise', dose: 40, fond: 2 });
   assert.deepEqual(plain.data, {
     room: 'salle',
     lighting: 'prise',
@@ -54,27 +55,33 @@ test('what the sheet reads: the grain is its base times the dose; the light and 
   assert.equal(plain.variables['--grain-blend'], 'overlay');
   assert.deepEqual([plain.variables['--light-strength'], plain.variables['--vignette']], ['1', '0.55']);
   // Bright points without it: 0.15 × 60 %.
-  const points = roomStyle({ filters: ['diffusion'], dose: 60, light: 'discret' });
+  const points = roomStyle({ lighting: 'prise', filters: ['diffusion'], dose: 60, light: 'discret', fond: 2 });
   assert.equal(Number(points.variables['--grain-opacity']).toFixed(3), '0.090');
   assert.equal(points.variables['--grain-blend'], 'normal');
   assert.deepEqual([points.variables['--light-strength'], points.variables['--vignette']], ['0.4', '0.18']);
   assert.deepEqual(
-    [roomStyle({ light: 'une' }).variables['--light-strength'], roomStyle({ light: 'une' }).variables['--vignette']],
+    ['--light-strength', '--vignette'].map(name => roomStyle({ lighting: 'prise', light: 'une', fond: 2 }).variables[name]),
     ['0.7', '0.32'],
   );
   assert.equal(roomStyle({ grain: 'aucun' }).variables['--grain-image'], 'none');
 });
 
-test('the light stays that of the last take unless the user chooses « Irisée »: nothing sets it by itself', async () => {
-  // The default, and what every setting saved before 0.6.81 (without the field) becomes.
-  assert.equal(DEFAULTS.lighting, 'prise');
-  assert.deepEqual(LIGHTINGS, ['prise', 'irisee']);
-  assert.equal(roomSettings().lighting, 'prise');
-  assert.equal(roomSettings({ room: 'lavande', light: 'discret', grain: 'aucun' }).lighting, 'prise', 'a room, a grain: not it');
+test('the light is the essence unless the user chooses another: nothing else sets it by itself', async () => {
+  assert.equal(DEFAULTS.lighting, 'essence');
+  assert.deepEqual(LIGHTINGS, ['essence', 'anodisee', 'irisee', 'prise']);
+  assert.equal(roomSettings().lighting, 'essence');
+  assert.equal(roomSettings({ room: 'lavande', light: 'discret', grain: 'aucun' }).lighting, 'essence', 'a room, a grain: not it');
   for (const odd of [undefined, null, '', 'Irisée', 'arc-en-ciel', 1, true, ['irisee'], { irisee: true }])
-    assert.equal(roomSettings({ lighting: odd }).lighting, 'prise', String(odd));
+    assert.equal(roomSettings({ lighting: odd }).lighting, 'essence', String(odd));
   // Chosen: kept as it is.
-  assert.equal(roomSettings({ lighting: 'irisee' }).lighting, 'irisee');
+  for (const fond of [undefined, 2])
+    for (const lighting of ['anodisee', 'irisee']) assert.equal(roomSettings({ lighting, fond }).lighting, lighting);
+  // Saved before the essence, « Dernière prise » and 40 % were those of the start: the new ones. Chosen since: kept.
+  assert.deepEqual([roomSettings({ lighting: 'prise', dose: 40 }).lighting, roomSettings({ lighting: 'prise', dose: 40 }).dose], ['essence', 70]);
+  const chosen = roomSettings({ lighting: 'prise', dose: 40, fond: 2 });
+  assert.deepEqual([chosen.lighting, chosen.dose], ['prise', 40]);
+  assert.deepEqual(roomSettings(chosen), chosen);
+  assert.equal(roomSettings({ lighting: 'prise', dose: 55 }).dose, 55, 'another dose was a choice');
   // With it, the sources no longer count: the vignette of several sources, whatever they are.
   const iridescent = roomStyle({ lighting: 'irisee', light: 'discret' });
   assert.equal(iridescent.data.lighting, 'irisee');

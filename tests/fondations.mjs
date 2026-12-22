@@ -1,0 +1,196 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, readdir } from 'node:fs/promises';
+import { creerMoteur } from '../public/vivant/vif.mjs';
+import { allure, cadence, poserEssence } from '../public/vivant/essence.mjs';
+import { lieuDeLaPage } from '../public/vivant/fond.mjs';
+
+const lire = nom => readFile(new URL('../public/' + nom, import.meta.url), 'utf8');
+
+/** Une fausse fenêtre : ses images avancent quand l'essai le dit ; `webgl` : elle a une carte graphique ou non. */
+function fausseFenetre({ webgl = true, calme = false } = {}) {
+  const demandes = [],
+    attentes = [],
+    observes = new Map(),
+    ecoutes = {},
+    vue = { contextes: 0, traces: 0, dessins: 0 };
+  // Tout ce qu'on demande au contexte existe : une fonction qui ne fait rien.
+  const contexte = () =>
+    new Proxy({}, {
+      get: (_, nom) =>
+        nom === 'drawArrays' ? () => void vue.traces++ : nom === 'drawImage' ? () => void vue.dessins++ : /^[A-Z_\d]+$/.test(nom) ? 1 : nom === 'isContextLost' ? () => false : () => ({ addColorStop() {} }),
+      set: () => true,
+    });
+  const toile = () => {
+    const gestes = {};
+    return {
+      clientWidth: 40, clientHeight: 40, width: 0, height: 0, hidden: false, style: {}, traits: {}, gestes,
+      setAttribute(nom, valeur) { this.traits[nom] = valeur; },
+      addEventListener: (nom, geste) => (gestes[nom] = geste),
+      getContext: sorte => (sorte === '2d' ? contexte() : webgl ? (vue.contextes++, contexte()) : null),
+    };
+  };
+  Object.assign(vue, {
+    document: { hidden: false, createElement: toile, addEventListener: (nom, geste) => (ecoutes[nom] = [...(ecoutes[nom] ?? []), geste]) },
+    matchMedia: () => ({ matches: calme }),
+    requestAnimationFrame: geste => (vue.reveils = (vue.reveils ?? 0) + 1, demandes.push(geste)),
+    setTimeout: (geste, delai) => attentes.push({ geste, a: vue.heure + delai }),
+    devicePixelRatio: 1,
+    Image: class { width = 640; height = 400; set src(_) { queueMicrotask(() => this.onload()); } },
+    IntersectionObserver: class {
+      constructor(geste) { this.geste = geste; }
+      observe(cible) { observes.set(cible, this.geste); }
+    },
+    toile,
+    voir: (cible, oui) => observes.get(cible)([{ target: cible, isIntersecting: oui }]),
+    cacher(oui) { vue.document.hidden = oui; for (const geste of ecoutes.visibilitychange ?? []) geste(); },
+    heure: 1000,
+    /** `combien` images de l'écran, à 60 par seconde. */
+    passer(combien) { for (let i = 0; i < combien; i++) { vue.heure += 1000 / 60; for (const une of attentes.splice(0)) if (une.a <= vue.heure) une.geste(); else attentes.push(une); for (const geste of demandes.splice(0)) geste(vue.heure); } },
+    enAttente: () => demandes.length,
+  });
+  return vue;
+}
+
+test('ce qui vit : un seul contexte WebGL pour tous les signes, arrêté quand plus rien ne se voit', () => {
+  const vue = fausseFenetre(),
+    moteur = creerMoteur(vue),
+    toiles = ['goutte', 'boule', 'eclipse', 'metal', 'filet'].map(forme => moteur.vif(forme, { p: 0.3 }));
+  assert.equal(vue.contextes, 0, 'rien à l’écran : rien ne démarre');
+  assert.equal(vue.enAttente(), 0);
+  for (const toile of toiles) vue.voir(toile, true);
+  vue.passer(60);
+  assert.equal(vue.contextes, 1);
+  assert.ok(vue.dessins > 0);
+  // Deux passes par image (la commune, la prise en cours), 30 images par seconde au plus.
+  assert.ok(vue.traces >= 40 && vue.traces <= 62, String(vue.traces));
+  // Hors de l'écran ou retirés de la page : tout s'arrête, et repart avec le premier qui revient.
+  for (const toile of toiles) vue.voir(toile, false);
+  vue.passer(2);
+  assert.equal(moteur.etat().tourne, false);
+  vue.voir(toiles[0], true);
+  assert.equal(moteur.etat().tourne, true);
+  // La fenêtre cachée : pareil.
+  vue.cacher(true);
+  vue.passer(2);
+  assert.equal(moteur.etat().tourne, false);
+  vue.cacher(false);
+  assert.equal(moteur.etat().tourne, true);
+  assert.throws(() => moteur.vif('étoile'), /inconnue/);
+});
+
+for (const [cas, options] of [['sans WebGL', { webgl: false }], ['avec « moins d’animations »', { calme: true }]])
+  test(`ce qui vit, ${cas} : une image fixe, refaite seulement quand une prise avance`, async () => {
+    const vue = fausseFenetre(options),
+      moteur = creerMoteur(vue),
+      toile = moteur.vif('boule', { p: 0.2 });
+    vue.voir(toile, true);
+    vue.passer(3);
+    await Promise.resolve();
+    vue.passer(3);
+    const dessins = vue.dessins;
+    assert.ok(dessins > 0, 'dessinée');
+    vue.passer(30);
+    assert.equal(vue.dessins, dessins, 'puis immobile');
+    assert.equal(moteur.etat().tourne, false);
+    moteur.avancer(toile, 0.6);
+    vue.passer(3);
+    assert.ok(vue.dessins > dessins, 'l’avancée se voit');
+  });
+
+test('le contexte perdu (la carte reprise), les signes gardent leur image, puis revivent', async () => {
+  const vue = fausseFenetre(),
+    faites = [],
+    creer = vue.document.createElement;
+  vue.document.createElement = nom => (faites.push(creer(nom)), faites.at(-1));
+  const moteur = creerMoteur(vue),
+    toile = moteur.vif('goutte');
+  vue.voir(toile, true);
+  vue.passer(3);
+  const nappe = faites.find(une => une.gestes.webglcontextlost);
+  nappe.gestes.webglcontextlost({ preventDefault() {} });
+  await Promise.resolve();
+  vue.passer(3);
+  assert.deepEqual([moteur.etat().webgl, moteur.etat().tourne], [false, false]);
+  nappe.gestes.webglcontextrestored();
+  vue.passer(3);
+  assert.deepEqual([moteur.etat().webgl, moteur.etat().tourne], [true, true]);
+});
+
+test('le fond : il coule quand Moodix travaille, ralentit quand il attend, s’éteint dans le Studio et devant une prise', () => {
+  const travail = allure({ etat: 'travail' }), demande = allure({ etat: 'demande' }), repos = allure(), accueil = allure({ vide: true });
+  assert.ok(travail.vitesse > demande.vitesse && demande.vitesse > repos.vitesse);
+  assert.ok(travail.lumiere > demande.lumiere && demande.lumiere > repos.lumiere && accueil.lumiere > repos.lumiere);
+  for (const lieu of ['studio', 'prise']) assert.equal(allure({ lieu, etat: 'travail' }).lumiere, 0);
+  assert.ok(cadence(travail.vitesse) > cadence(accueil.vitesse) && cadence(accueil.vitesse) > cadence(repos.vitesse));
+  const lieu = (corps, reglages) => lieuDeLaPage({ dataset: corps }, reglages);
+  assert.equal(lieu({ view: 'studio' }), 'studio');
+  assert.equal(lieu({ view: 'library', take: 'open' }), 'prise');
+  assert.equal(lieu({ view: 'chat' }, { open: true, dataset: { tab: 'interface' } }), 'interface');
+  assert.equal(lieu({}), 'chat');
+});
+
+test('l’essence ne calcule que ce qui se voit : rien quand elle n’est pas choisie, figée, éteinte, ou la fenêtre cachée', () => {
+  const vue = fausseFenetre(),
+    toile = vue.toile(), peinte = vue.toile(),
+    essence = poserEssence(toile, peinte, vue),
+    enUneSeconde = () => { const avant = essence.etat().images; vue.passer(60); return essence.etat().images - avant; };
+  essence.suivre({ etat: 'travail' });
+  assert.deepEqual([vue.contextes, enUneSeconde()], [0, 0], 'pas choisie');
+  essence.mettre(true);
+  vue.passer(600);
+  const coule = enUneSeconde();
+  assert.ok(coule >= 18 && coule <= 25, `en travail : ${coule}`);
+  essence.suivre({ etat: 'repos' });
+  vue.passer(900);
+  vue.reveils = 0;
+  assert.ok(enUneSeconde() <= 9 && vue.reveils <= 18, 'au repos, elle dort entre deux images : ' + vue.reveils);
+  essence.figer(true);
+  vue.passer(5);
+  assert.deepEqual([enUneSeconde(), toile.hidden], [0, false], 'une création locale : sa dernière image');
+  essence.figer(false);
+  assert.ok(enUneSeconde() > 0);
+  vue.cacher(true);
+  vue.passer(2);
+  assert.equal(enUneSeconde(), 0, 'cachée');
+  vue.cacher(false);
+  essence.suivre({ lieu: 'studio' });
+  vue.passer(900);
+  assert.deepEqual([enUneSeconde(), toile.hidden], [0, true], 'dans le Studio');
+  // Sans WebGL : la même, peinte.
+  const pauvre = fausseFenetre({ webgl: false }), image = pauvre.toile(), sans = poserEssence(pauvre.toile(), image, pauvre);
+  sans.mettre(true);
+  assert.deepEqual([image.hidden, sans.etat().tourne], [false, false]);
+});
+
+test('le style : l’ancien tient tout entier dans sa couche, les nouvelles feuilles sont toutes appelées', async () => {
+  for (const nom of ['moodix.css', 'distribution.css']) {
+    const feuille = (await lire(nom)).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    let ouverts = 0, fin = -1;
+    for (let i = 0; i < feuille.length && fin < 0; i++)
+      if (feuille[i] === '{') ouverts++;
+      else if (feuille[i] === '}' && --ouverts === 0) fin = i;
+    assert.ok(feuille.startsWith('@layer ancien {') && fin === feuille.length - 1, `${nom} : une règle est hors de la couche « ancien »`);
+  }
+  const style = await lire('style/style.css');
+  assert.match(style, /@layer ancien, valeurs, base, composants, lieux, calme;/);
+  for (const dossier of ['composants', 'vivant'])
+    for (const nom of (await readdir(new URL(`../public/${dossier}/`, import.meta.url))).filter(nom => nom.endsWith('.css')))
+      assert.ok(style.includes(`../${dossier}/${nom}`), `${dossier}/${nom} n'est appelée nulle part`);
+  for (const [, adresse] of style.matchAll(/url\('([^']+)'\)/g)) await lire('style/' + adresse);
+});
+
+test('chaque icône demandée existe dans la page', async () => {
+  const page = await lire('index.html'),
+    connues = new Set([...page.matchAll(/id="k-([\w-]+)"/g)].map(trouve => trouve[1])),
+    demandees = new Map();
+  const dossiers = (await readdir(new URL('../public/', import.meta.url), { recursive: true })).map(nom => nom.replaceAll('\\', '/'));
+  // Les fichiers qui se servent des composants : eux seuls prennent les icônes « k- ».
+  for (const nom of dossiers.filter(nom => nom.endsWith('.mjs') && !nom.startsWith('vendor/'))) {
+    const code = (await lire(nom)).replace(/\/\*[\s\S]*?\*\//g, '');
+    if (!nom.startsWith('composants/') && !code.includes('composants/')) continue;
+    for (const [, icone] of code.matchAll(/(?:\bicone\(|\bicone: )'([\w-]+)'/g)) demandees.set(icone, nom);
+  }
+  assert.deepEqual([...demandees].filter(([icone]) => !connues.has(icone)), []);
+  assert.equal(connues.size >= 77, true);
+});

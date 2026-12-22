@@ -8,14 +8,13 @@
  * en deux images opaques de 128 px (un voile en multiply, une lumière en screen), agrandies sans
  * flou en direct ; un tramage de bruit bleu passe sur tout l'écran.
  *
- * La lumière « Irisée » (18/11, lumiere-irisee-maquette.md) : une option, jamais celle par défaut.
- * Des bandes de spectre floues, immobiles, à la place des lumières de la dernière prise (moodix.css,
- * .room-iris) ; les sources ne valent alors plus rien, la vignette reste celle de plusieurs sources.
+ * Le fond (la « lumière ») a quatre formes, dessinées par vivant/fond.css : l'essence (vivant/essence.mjs), l'anodisée,
+ * l'irisée et la dernière prise. Dans le Studio et devant une prise, c'est toujours la dernière prise montrée.
  */
 
 export const ROOMS = ['salle', 'ecran', 'nuit', 'velours', 'tirage', 'lavande'];
-/** D'où vient la lumière : la dernière prise (par défaut), ou la lumière irisée. */
-export const LIGHTINGS = ['prise', 'irisee'];
+/** Le fond : l'essence (par défaut), l'anodisée, l'irisée, ou la lumière de la dernière prise (vivant/fond.css). */
+export const LIGHTINGS = ['essence', 'anodisee', 'irisee', 'prise'];
 /** Les sources de la lumière de la dernière prise. */
 export const LIGHTS = ['plusieurs', 'une', 'discret'];
 /**
@@ -28,14 +27,20 @@ export const FILTERS = ['diffusion', 'lumiere', 'centre'];
 /** Le réglage de l'application et de toutes les maquettes. */
 export const DEFAULTS = Object.freeze({
   room: 'salle',
-  // La dernière prise éclaire la pièce : rien ne met la lumière irisée tout seul.
-  lighting: 'prise',
+  lighting: 'essence',
   light: 'plusieurs',
   grain: 'poudre',
-  dose: 40,
+  dose: 70,
   motion: '24',
   filters: Object.freeze(['diffusion', 'lumiere']),
 });
+/**
+ * Un réglage enregistré avant l'essence ne dit pas si « Dernière prise » et 40 % avaient été choisis, ou s'ils étaient
+ * seulement ceux de départ : ils prennent les nouveaux. Tout autre choix est gardé. (Le serveur fait de même :
+ * preferences.rs.)
+ */
+const FOND = 2;
+const ANCIENS = { lighting: 'prise', dose: 40 };
 // Le bruit fractal du grain : fréquence × octaves.
 const NOISE = { poudre: [1.25, 1] };
 // La force de la lumière de la prise et le vignettage, selon l'éclairage.
@@ -44,6 +49,8 @@ const STRENGTH = { plusieurs: [1, 0.55], une: [0.7, 0.32], discret: [0.4, 0.18] 
 /** Un réglage complet et valide, à partir de ce qui a été enregistré (le reste par défaut). */
 export function roomSettings(saved = {}) {
   const pick = (value, list, fallback) => (list.includes(value) ? value : fallback);
+  const avant = !(Number(saved.fond) >= FOND);
+  if (avant) for (const [name, value] of Object.entries(ANCIENS)) if (saved[name] === value) saved = { ...saved, [name]: undefined };
   const dose = Number(saved.dose);
   return {
     room: pick(saved.room, ROOMS, DEFAULTS.room),
@@ -53,6 +60,7 @@ export function roomSettings(saved = {}) {
     dose: Number.isFinite(dose) ? Math.min(100, Math.max(0, Math.round(dose / 5) * 5)) : DEFAULTS.dose,
     motion: saved.motion === 'fige' ? 'fige' : '24',
     filters: Array.isArray(saved.filters) ? FILTERS.filter(name => saved.filters.includes(name)) : [...DEFAULTS.filters],
+    fond: FOND,
   };
 }
 
@@ -81,8 +89,8 @@ export function grainImage(grain, filters = DEFAULTS.filters) {
 export function roomStyle(settings) {
   const value = roomSettings(settings),
     lumiere = value.filters.includes('lumiere'),
-    // Irisée : les sources ne comptent plus, la vignette est celle de plusieurs sources.
-    [strength, vignette] = STRENGTH[value.lighting === 'irisee' ? 'plusieurs' : value.light];
+    // Les sources sont celles de la dernière prise : avec un autre fond, la vignette est celle de plusieurs.
+    [strength, vignette] = STRENGTH[value.lighting === 'prise' ? value.light : 'plusieurs'];
   return {
     data: {
       room: value.room,

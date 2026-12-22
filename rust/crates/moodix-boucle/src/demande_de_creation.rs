@@ -4,7 +4,7 @@
 //! dite, puis la proposition du créateur avec ce que la page en fait (une vidéo jamais montrée, une question, un film
 //! bien plus long qu'un clip).
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::creations::{Contexte, Creations};
 use crate::passage::Demande;
@@ -352,35 +352,16 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
         return Ok(Some(Demande::Relance { appel, message }));
     }
     if let (Some(vue), Some(objet)) = (scene, demande.as_object_mut()) {
-        const GARDE: &str = "Prompt de Moodix AI : à relire.";
-        let note = match &vue {
-            Ok(()) => "Prompt écrit par l’application d’après la vidéo et l’image du personnage.",
-            Err(_) => GARDE,
-        };
-        if let Some(Value::Array(notes)) = objet.get_mut("notes") {
-            notes.push(json!(note));
-        } else {
-            objet.insert("notes".into(), json!([note]));
-        }
-        if let Err(pourquoi) = vue {
-            let mut bulles = objet
-                .get("noteTips")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            bulles.insert(
-                GARDE.into(),
-                json!(format!(
-                    "Gardé tel que Moodix AI l’a écrit ({pourquoi}) : il doit décrire ce que la vidéo montre."
-                )),
-            );
-            objet.insert("noteTips".into(), Value::Object(bulles));
-        }
+        dire_la_scene(objet, &vue);
     }
     let appel_garde = demande.get("call").cloned().unwrap_or_else(|| natif.clone());
     let id = texte_de(&demande, "requestId");
+    // « Tout autoriser » : ni les mots d'avant une vidéo ni une question ne la retiennent. Jamais pour une création cloud.
+    let part_seule =
+        demande.get("autoAllow") == Some(&Value::Bool(true)) && demande.get("cloud").is_none_or(Value::is_null);
     if let Some(objet) = demande.as_object_mut()
         && !manque
+        && !part_seule
     {
         if video::annonce_manquante(lu.page, &appel_garde, !capable) {
             objet.insert("brief".into(), json!(true));
@@ -432,4 +413,33 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
         appel: appel_garde,
         json: demande,
     }))
+}
+
+/// Le prompt d'un personnage mis dans une vidéo, dit sur sa proposition : écrit d'après la scène, ou gardé tel quel, et
+/// pourquoi.
+pub(crate) fn dire_la_scene(objet: &mut Map<String, Value>, vue: &Result<(), String>) {
+    const GARDE: &str = "Prompt de Moodix AI : à relire.";
+    let note = match vue {
+        Ok(()) => "Prompt écrit par l’application d’après la vidéo et l’image du personnage.",
+        Err(_) => GARDE,
+    };
+    if let Some(Value::Array(notes)) = objet.get_mut("notes") {
+        notes.push(json!(note));
+    } else {
+        objet.insert("notes".into(), json!([note]));
+    }
+    if let Err(pourquoi) = vue {
+        let mut bulles = objet
+            .get("noteTips")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        bulles.insert(
+            GARDE.into(),
+            json!(format!(
+                "Gardé tel que Moodix AI l’a écrit ({pourquoi}) : il doit décrire ce que la vidéo montre."
+            )),
+        );
+        objet.insert("noteTips".into(), Value::Object(bulles));
+    }
 }

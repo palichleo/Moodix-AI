@@ -34,8 +34,8 @@ fn reglages_du_moteur(generation: Option<&Value>) -> ReglagesMoteur {
             .and_then(Value::as_str)
             .filter(|chemin| !chemin.is_empty())
             .map(PathBuf::from),
-        // Allumé sauf s'il est coupé (`warmEngine !== false`).
-        prechauffage: generation.get("warmEngine") != Some(&Value::Bool(false)),
+        // Toujours : ce n'est plus un réglage (22/12), un ancien « non » n'y change rien.
+        prechauffage: true,
     }
 }
 
@@ -112,11 +112,10 @@ mod essais {
             ReglagesMoteur {
                 active: false,
                 python: Some(PathBuf::from("C:/Python/python.exe")),
-                prechauffage: false,
+                prechauffage: true,
             }
         );
         assert!(reglages_du_moteur(Some(&json!({ "pythonPath": "" }))).python.is_none());
-        assert!(reglages_du_moteur(Some(&json!({ "warmEngine": null }))).prechauffage);
     }
 
     #[test]

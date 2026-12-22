@@ -242,10 +242,6 @@ export function setupNativeWorkflows(options) {
         if (
           root === $('settings-form') &&
           ![
-            'generation-review-images',
-            // (0.6.589) « Enrichissement intelligent »: the wand only, nothing of the engine.
-            'generation-smart-enrich',
-            'generation-review',
             // (0.6.826) « Vérifier l'environnement » is not locked here any more (it was greyed without a word):
             // the page greys it with its reason (app.js, engineControls), and a click then asks nothing.
             'native-convert-root',
@@ -343,13 +339,6 @@ export function setupNativeWorkflows(options) {
       // (21/12) Ce que Moodix AI lance seul n'est plus ici (Paramètres › Moodix AI, Autorisations) : le serveur garde
       // ce qu'il a quand ces deux clés ne viennent pas.
       enabled: true,
-      confirmReplacements: false,
-      reviewImages: $('generation-review-images').checked,
-      // (0.6.589) On unless its box is there and unticked.
-      smartEnrich: $('generation-smart-enrich')?.checked !== false,
-      reviewVideos: $('generation-review').checked,
-      // (0.6.105) On unless its box is there and unticked.
-      warmEngine: $('generation-warm')?.checked !== false,
       pythonPath: state.generation?.pythonPath || '',
       ...folderValues(),
     };
@@ -721,10 +710,6 @@ export function setupNativeWorkflows(options) {
     if (config) {
       state.generation = config;
       if (settings) {
-        $('generation-review-images').checked = config.reviewImages === true;
-        if ($('generation-smart-enrich')) $('generation-smart-enrich').checked = config.smartEnrich !== false;
-        $('generation-review').checked = config.reviewVideos === true;
-        if ($('generation-warm')) $('generation-warm').checked = config.warmEngine !== false;
         for (const [key, [id, role]] of Object.entries(folderControls))
           $(id).value = config[key] || folders[role] || '';
       }

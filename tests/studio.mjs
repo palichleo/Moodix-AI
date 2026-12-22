@@ -14747,8 +14747,8 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
   studio.lookAtBobine();
   const dialog = { open: true, close() { this.open = false; } };
   const state = { studio, view: 'archives', historyItems: [{ id: 'c1' }], messages: [{ role: 'user', content: 'Une image' }] };
-  let resolution = null, made = 0, fail = false, size, waiting = false;
-  const notices = [];
+  let resolution = null, made = 0, fail = false, ratee = false, size, waiting = false;
+  const notices = [], redraws = [];
   const noop = () => {};
   const context = {
     AbortController, state, studioUI: studio, windowMakeHeld: () => '', windowMakeWaits: () => waiting,
@@ -14788,6 +14788,7 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
       assert.equal(options.confirmed, true);
       assert.equal(options.review, false);
       assert.equal(options.studio, true);
+      if (ratee) return { content: '{"status":"error","message":"Mémoire insuffisante"}', images: [], failed: true, error: 'Mémoire insuffisante', cancelled: ratee === 'stop' };
       assert.equal(studio.proposing(), false);
       assert.equal(body.dataset.mode, 'video');
       assert.equal(page.prompt().value, lighthouse.prompt);
@@ -14812,7 +14813,7 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
     assistantMessage: () => ({ body: { replaceChildren: noop }, article: { remove: noop } }),
     generationUI: { mount: () => ({ progress: noop, finish: noop }) }, archiveMessages: list => list,
     layoutCall: call => call, persistConversation: noop, conversationTitle: () => '', contextMeter: { schedule: noop },
-    generationOver: noop, unsentNote: noop,
+    generationOver: noop, unsentNote: noop, rerender: id => redraws.push(id),
     // (21/12) « Quelque chose tourne », recalculé à la fin d'une création : aucune réponse ici.
     syncGenerating: () => (state.generating = Boolean(state.creating)),
   };
@@ -14849,6 +14850,21 @@ test('Animer ouvre le Studio, suit la vidéo sans confirmation et garde une nouv
     assert.equal(page.prompt().value, 'Texte à conserver');
     assert.equal(state.messages.length, 4);
     assert.equal(made, 1);
+    // (22/12) Partie puis ratée : la conversation garde sa ligne, son appel et l'erreur. Arrêtée : rien.
+    fail = false;
+    ratee = 'stop';
+    await make('animate', source, 2).catch(() => null);
+    assert.equal(made, 2);
+    assert.equal(state.messages.length, 4);
+    ratee = true;
+    await make('animate', source, 2).catch(() => null);
+    assert.equal(made, 3);
+    assert.deepEqual(Array.from(state.messages.slice(4), message => message.role), ['user', 'assistant', 'tool']);
+    assert.equal(state.messages[4].internal, true);
+    assert.match(state.messages[4].content, /^Studio · Vidéo : /);
+    assert.equal(state.messages[6].tool_call_id, state.messages[5].tool_calls[0].id);
+    assert.equal(JSON.parse(state.messages[6].content).status, 'error');
+    assert.deepEqual(redraws, ['c1']);
   } finally {
     page.restore();
   }

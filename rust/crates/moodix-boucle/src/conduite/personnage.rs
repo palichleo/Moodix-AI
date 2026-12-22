@@ -1,5 +1,5 @@
 //! Un personnage mis dans une vidéo sans son image (`replaceWithCharacter` de la page) : l'application fait son image,
-//! la montre dans le Studio, où l'utilisateur la garde (« OK »), en fait faire une autre (« Autre image ») ou annule ;
+//! la montre dans le Chat ou le Studio, où l'utilisateur la garde (« OK »), en fait faire une autre (« Autre image ») ou annule ;
 //! puis le remplacement part avec elle, son prompt écrit par le Studio d'après la vidéo et l'image gardée. Chaque étape
 //! est gardée dans le tour : la page fermée, le serveur relancé ou un second onglet la reprennent où elle en est.
 
@@ -186,7 +186,7 @@ impl Conduite {
                     // Partie aussitôt : l'utilisateur la vérifie juste après. Le Studio la dit image du personnage.
                     proposee["autoAllow"] = json!(true);
                     proposee["purpose"] = json!("character");
-                    let issue = self.une_creation(&proposee, true, false, Seule::Application).await?;
+                    let issue = self.une_creation(&proposee, true, Seule::Application).await?;
                     let Some(fiche) = issue.fiche else {
                         self.noter(if issue.erreur.is_empty() {
                             PAS_FAITE
@@ -203,6 +203,13 @@ impl Conduite {
                         ));
                     };
                     Pas::Verifier(fiche)
+                }
+                // « Tout autoriser » : rien ne l'arrête, cette image est gardée.
+                Pas::Verifier(fiche) if self.services.creations.reglages().await.tout_autoriser => {
+                    personnage.image = Some(texte(&fiche, "id"));
+                    let garde = personnage.clone();
+                    self.changer(|d| d.personnage = Some(garde));
+                    Pas::Remplacement
                 }
                 Pas::Verifier(fiche) => {
                     self.noter(CONVIENT);
@@ -244,6 +251,14 @@ impl Conduite {
                         .cloned()
                         .unwrap_or_default();
                     arguments.insert("reference".into(), json!({ "output": image }));
+                    // Hors du Studio, le serveur écrit lui-même le prompt, avant de proposer.
+                    let au_studio = self.verbe_du_studio("replace_character");
+                    let mut ecrite = None;
+                    if !au_studio {
+                        let (ecrits, vue) = self.scene_du_personnage(arguments).await?;
+                        arguments = ecrits;
+                        ecrite = Some(vue);
+                    }
                     let mut proposee = self
                         .services
                         .creations
@@ -252,8 +267,16 @@ impl Conduite {
                         .map_err(Rate::Echec)?;
                     // Son prompt est écrit dans le Studio d'après la vidéo et l'image gardée, avec ce que l'utilisateur
                     // a demandé (le modèle de chat revient pour lui).
-                    proposee["scene"] = json!({ "asked": texte(&personnage.demande, "asked") });
-                    let issue = self.une_creation(&proposee, true, false, Seule::Page).await?;
+                    let lancee = if au_studio {
+                        proposee["scene"] = json!({ "asked": texte(&personnage.demande, "asked") });
+                        Seule::Page
+                    } else {
+                        Seule::Reglages
+                    };
+                    if let (Some(vue), Some(objet)) = (&ecrite, proposee.as_object_mut()) {
+                        crate::demande_de_creation::dire_la_scene(objet, vue);
+                    }
+                    let issue = self.une_creation(&proposee, true, lancee).await?;
                     if issue.fiche.is_none() {
                         return Ok(issue.contenu);
                     }
@@ -268,7 +291,33 @@ impl Conduite {
         }
     }
 
-    /// L'image du personnage montrée dans le Studio, jusqu'à la réponse de l'utilisateur.
+    /// Le prompt du remplacement écrit par le modèle de chat, revenu de la carte, d'après la vidéo et l'image gardée ;
+    /// sinon tel quel, et pourquoi.
+    async fn scene_du_personnage(
+        &mut self,
+        arguments: Map<String, Value>,
+    ) -> Result<(Map<String, Value>, Result<(), String>), Rate> {
+        match self.modele_revenu().await {
+            Ok(true) => {}
+            Ok(false) => return Ok((arguments, Err("le modèle de chat n’est pas revenu".into()))),
+            Err(Arret::Probleme { probleme, .. }) => return Err(Rate::Echec(probleme)),
+            Err(Arret::Arrete) => return Err(Rate::Arretee),
+        }
+        let consignes = self.consignes.clone().unwrap_or_default();
+        let page = moodix_agent::transcription::messages_de_la_page(&self.messages, Some(&consignes), false, "");
+        let ecrite = self
+            .services
+            .creations
+            .ecrire_la_scene(Value::Object(arguments.clone()), page, self.vivant.conversation.clone())
+            .await;
+        Ok(match ecrite {
+            Ok(Value::Object(ecrits)) => (ecrits, Ok(())),
+            Ok(_) => (arguments, Err("raison inconnue".into())),
+            Err(pourquoi) => (arguments, Err(pourquoi)),
+        })
+    }
+
+    /// L'image du personnage montrée à l'utilisateur, jusqu'à la réponse de l'utilisateur.
     async fn verifier(&mut self, appel: &str, fiche: &Value) -> Result<(Verdict, String), Rate> {
         self.changer(|d| {
             d.attente = Some(Attente::Personnage {

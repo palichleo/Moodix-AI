@@ -12,6 +12,7 @@ use serde_json::Value;
 
 use crate::accord::Contexte;
 use crate::arguments;
+use crate::dossiers::DuTour;
 use crate::outil::{Outil, Rendu};
 use crate::taille::coupure_avant;
 use crate::workspace::Workspace;
@@ -53,6 +54,8 @@ pub struct Boite {
     outils: Vec<Box<dyn Outil>>,
     consignes: String,
     consignes_d_un_sous_agent: String,
+    /// Les dossiers de travail du projet par défaut ; rien ailleurs.
+    dossiers: Option<DuTour>,
 }
 
 impl Boite {
@@ -62,6 +65,7 @@ impl Boite {
             outils,
             consignes: String::new(),
             consignes_d_un_sous_agent: String::new(),
+            dossiers: None,
         }
     }
 
@@ -87,6 +91,31 @@ impl Boite {
     pub fn avec_consignes_d_un_sous_agent(mut self, consignes: String) -> Self {
         self.consignes_d_un_sous_agent = consignes;
         self
+    }
+
+    /// Avec les dossiers de travail du projet par défaut : ce qu'ils disent au modèle suit ses consignes.
+    pub fn avec_dossiers(mut self, dossiers: DuTour) -> Self {
+        let depart = format!("- Working directory: {}", self.workspace.depart().display());
+        let dite = self
+            .consignes
+            .replacen(&depart, &format!("{depart} (one folder per piece of work)"), 1);
+        self.consignes = format!("{dite}\n\n{}", dossiers.consignes());
+        self.consignes_d_un_sous_agent = format!(
+            "{}\n\n{}",
+            self.consignes_d_un_sous_agent,
+            dossiers.consignes_d_un_sous_agent()
+        )
+        .trim_end()
+        .to_owned();
+        self.dossiers = Some(dossiers);
+        self
+    }
+
+    /// La fin du tour de la conversation principale, qui répondait à `demande` (`dossiers::DuTour::finir`).
+    pub fn finir_le_tour(&self, demande: &str) -> std::io::Result<()> {
+        self.dossiers
+            .as_ref()
+            .map_or(Ok(()), |dossiers| dossiers.finir(demande))
     }
 
     pub fn consignes_d_un_sous_agent(&self) -> &str {

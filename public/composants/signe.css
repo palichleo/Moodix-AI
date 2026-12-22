@@ -1,0 +1,80 @@
+/*
+ * Les signes : les mêmes dans un onglet, un projet, un plan, une trace. 10 × 10.
+ * « En cours » est vivant : vif('goutte'), vivant/vif.mjs. Et ce qui se pose sur une image : l'étiquette, le pourcentage.
+ */
+.signe {
+  display: block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+}
+.signe.a-vous {
+  background: url('../assets/matiere/metal.webp') 45% 0 / 60px 100%;
+  outline: 1.5px solid var(--ivoire);
+  transform: rotate(45deg) scale(0.86);
+}
+.signe.a-venir {
+  border: 1.5px solid #75726b;
+}
+.signe.fait {
+  width: 6px;
+  height: 6px;
+  margin: 2px;
+  background: #aba8a1;
+}
+.signe.non-vu {
+  background: var(--ivoire);
+}
+.signe.arrete {
+  border: 1.5px solid var(--gris-1);
+  background: linear-gradient(90deg, var(--gris-1) 50%, transparent 50%);
+}
+.signe.refuse {
+  border: 1.5px solid var(--gris-1);
+  background: linear-gradient(135deg, transparent 42%, var(--gris-1) 42%, var(--gris-1) 58%, transparent 58%);
+}
+.signe.rate {
+  background: var(--ivoire);
+  clip-path: polygon(14% 0, 50% 36%, 86% 0, 100% 14%, 64% 50%, 100% 86%, 86% 100%, 50% 64%, 14% 100%, 0 86%, 36% 50%, 0 14%);
+}
+/* Le nom d'une prise, dedans, en haut à gauche. */
+.etiquette {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 20px);
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font-size: var(--t-petit);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Le pourcentage d'une création : en bas, au centre, partout le même. */
+.pourcentage {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font: 400 var(--t-mono) / 1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  transition: opacity 0.45s;
+  pointer-events: none;
+}

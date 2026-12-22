@@ -44,6 +44,7 @@ pub mod sous_agents;
 pub mod taches;
 pub mod texte;
 pub mod tours;
+pub mod traces;
 pub mod vignettes;
 pub mod web;
 

@@ -6,9 +6,11 @@
 //! une écriture hors du Workspace demande l'accord (`accord`).
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use moodix_core::{Code, Probleme};
 
+use crate::dossiers::Rangement;
 use crate::outil::Echec;
 
 /// Où tombe un chemin.
@@ -35,6 +37,8 @@ pub struct Workspace {
     racine: Option<PathBuf>,
     /// D'où partent les chemins relatifs : la racine, ou le dossier donné sans Workspace.
     depart: PathBuf,
+    /// Le dossier de départ tient un dossier par travail (`dossiers`) : un fichier écrit sans le sien en reçoit un.
+    rangement: Option<Arc<Rangement>>,
 }
 
 /// Sous Windows, un chemin réel commence par `\\?\`, que ni le modèle ni une commande n'attendent.
@@ -83,6 +87,7 @@ impl Workspace {
         Ok(Self {
             depart: racine.clone(),
             racine: Some(racine),
+            rangement: None,
         })
     }
 
@@ -91,7 +96,27 @@ impl Workspace {
         Ok(Self {
             racine: None,
             depart: dossier_reel(depart)?,
+            rangement: None,
         })
+    }
+
+    /// Sans Workspace, en partant de `travaux`, où chaque travail a son dossier (`dossiers`).
+    pub fn par_travail(travaux: &Path) -> Result<Self, Probleme> {
+        Ok(Self {
+            rangement: Some(Arc::default()),
+            ..Self::aucun(travaux)?
+        })
+    }
+
+    /// Où écrire à `chemin`, dont voici le `contenu` : là, sauf un fichier sans dossier parmi les travaux.
+    pub(crate) fn placer(&self, chemin: Chemin, contenu: &str) -> Chemin {
+        match &self.rangement {
+            Some(rangement) => Chemin {
+                absolu: rangement.placer(&self.depart, chemin.absolu, contenu),
+                lieu: chemin.lieu,
+            },
+            None => chemin,
+        }
     }
 
     pub fn racine(&self) -> Option<&Path> {
@@ -143,6 +168,9 @@ impl Workspace {
                 Component::CurDir => {}
                 autre @ (Component::Prefix(_) | Component::RootDir | Component::Normal(_)) => absolu.push(autre),
             }
+        }
+        if let Some(rangement) = &self.rangement {
+            absolu = rangement.retrouver(&self.depart, absolu);
         }
         let lieu = self.lieu(&absolu);
         Ok(Chemin { absolu, lieu })

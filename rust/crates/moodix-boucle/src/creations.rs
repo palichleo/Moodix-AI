@@ -37,9 +37,8 @@ pub struct Accord {
 /// Les réglages de la génération que la boucle lit.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reglages {
-    /// Le modèle regarde chaque image faite (`reviewImages`), chaque vidéo (`reviewVideos`).
-    pub regarder_images: bool,
-    pub regarder_videos: bool,
+    /// « Tout autoriser » : les créations de cet ordinateur partent sans rien demander.
+    pub tout_autoriser: bool,
     /// Les outils permis dans un message (`maxIterations`).
     pub tours_max: i64,
 }

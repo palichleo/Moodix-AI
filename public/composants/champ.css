@@ -1,0 +1,80 @@
+/* Le champ : creux noir, filet, 15 px. Une étiquette au-dessus ; à plusieurs lignes, il grandit avec son texte. */
+.champ {
+  display: block;
+  min-width: 0;
+}
+.champ > .champ-nom {
+  display: block;
+  padding: 0 0 7px 1px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.champ > .champ-creux {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  color: var(--gris-2);
+  transition: box-shadow var(--d-couleur);
+}
+.champ > .champ-creux:hover {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-survol);
+}
+.champ > .champ-creux:focus-within:not(:has(button:focus-visible)) {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.champ > .champ-creux > .icone {
+  margin-left: 13px;
+}
+.champ :is(input, textarea) {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 0 15px;
+  color: var(--ivoire);
+  font-size: var(--t-base);
+}
+.champ > .champ-creux > .icone + :is(input, textarea) {
+  padding-left: 10px;
+}
+.champ input {
+  height: 44px;
+}
+.champ textarea {
+  display: block;
+  field-sizing: content;
+  min-height: 48px;
+  max-height: 260px;
+  padding-block: 12px;
+  overflow: auto;
+  line-height: 1.6;
+}
+.champ textarea::-webkit-scrollbar {
+  display: none;
+}
+.champ.donnee :is(input, textarea) {
+  font: 400 13px/1.6 var(--mono);
+}
+.champ.petit input {
+  height: 36px;
+  padding: 0 11px;
+  font-size: var(--t-petit);
+}
+/* Le mot au bout du champ (« Localiser »). */
+.champ > .champ-creux > .champ-bout {
+  flex: none;
+  align-self: stretch;
+  padding: 0 15px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  transition: color var(--d-couleur);
+}
+.champ > .champ-creux > .champ-bout:hover {
+  color: var(--ivoire);
+}
+.champ:has(:is(input, textarea):disabled) {
+  opacity: 0.5;
+}

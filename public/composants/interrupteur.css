@@ -1,0 +1,44 @@
+/* L'interrupteur : ivoire quand il est mis. */
+.interrupteur {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.12);
+  transition: background var(--d-couleur);
+}
+/* Sa prise est plus grande que lui. */
+.interrupteur::before {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+.interrupteur::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: max(0px, calc(var(--r-petit) - 1px));
+  background: #aba8a1;
+  transition:
+    transform var(--d-couleur),
+    background var(--d-couleur);
+}
+.interrupteur:hover:not([aria-disabled='true']) {
+  background: rgba(238, 232, 222, 0.2);
+}
+.interrupteur[aria-checked='true'],
+.interrupteur[aria-checked='true']:hover:not([aria-disabled='true']) {
+  background: var(--ivoire);
+}
+.interrupteur[aria-checked='true']::after {
+  background: var(--encre);
+  transform: translateX(14px);
+}
+.interrupteur[aria-disabled='true'] {
+  opacity: 0.45;
+}

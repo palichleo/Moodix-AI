@@ -10,7 +10,9 @@ use crate::js::espace;
 use crate::texte::debut;
 
 const SALLES: [&str; 6] = ["salle", "ecran", "nuit", "velours", "tirage", "lavande"];
-const ECLAIRAGES: [&str; 2] = ["prise", "irisee"];
+const ECLAIRAGES: [&str; 4] = ["essence", "anodisee", "irisee", "prise"];
+/// La version des réglages du fond (public/room.mjs, `FOND`) : avant elle, « prise » et 40 étaient ceux de départ.
+const FOND: i64 = 2;
 const LUMIERES: [&str; 3] = ["plusieurs", "une", "discret"];
 const GRAINS: [&str; 2] = ["poudre", "aucun"];
 const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
@@ -61,11 +63,19 @@ fn choisir(valeur: Option<&Value>, liste: &[&str], defaut: &str) -> String {
 
 /// Un réglage de la salle complet et valide (`roomSettings`).
 pub fn salle(enregistree: &Map<String, Value>) -> Value {
+    let avant = enregistree
+        .get("fond")
+        .and_then(Value::as_i64)
+        .is_none_or(|fond| fond < FOND);
     let dose = nombre(enregistree.get("dose"));
-    let dose = if dose.is_finite() {
+    let dose = if dose.is_finite() && !(avant && dose == 40.0) {
         nombre_js(((dose / 5.0 + 0.5).floor() * 5.0).clamp(0.0, 100.0))
     } else {
-        json!(40)
+        json!(70)
+    };
+    let eclairage = match choisir(enregistree.get("lighting"), &ECLAIRAGES, "essence") {
+        ancien if avant && ancien == "prise" => "essence".to_string(),
+        choisi => choisi,
     };
     let grain = match enregistree.get("grain").and_then(Value::as_str) {
         Some(ancien) if ANCIENS_GRAINS.contains(&ancien) => "poudre".to_string(),
@@ -80,12 +90,13 @@ pub fn salle(enregistree: &Map<String, Value>) -> Value {
     };
     json!({
         "room": choisir(enregistree.get("room"), &SALLES, "salle"),
-        "lighting": choisir(enregistree.get("lighting"), &ECLAIRAGES, "prise"),
+        "lighting": eclairage,
         "light": choisir(enregistree.get("light"), &LUMIERES, "plusieurs"),
         "grain": grain,
         "dose": dose,
         "motion": if enregistree.get("motion").and_then(Value::as_str) == Some("fige") { "fige" } else { "24" },
         "filters": filtres,
+        "fond": FOND,
     })
 }
 
@@ -278,10 +289,30 @@ mod essais {
         );
         assert_eq!(
             lue,
-            json!({"room": "nuit", "lighting": "prise", "light": "plusieurs", "grain": "poudre", "dose": 35, "motion": "fige", "filters": ["centre"]})
+            json!({"room": "nuit", "lighting": "essence", "light": "plusieurs", "grain": "poudre", "dose": 35, "motion": "fige", "filters": ["centre"], "fond": 2})
         );
-        assert_eq!(salle(&Map::new())["dose"], json!(40));
+        assert_eq!(salle(&Map::new())["dose"], json!(70));
         assert_eq!(salle(json!({"dose": 300}).as_object().unwrap())["dose"], json!(100));
+    }
+
+    #[test]
+    fn les_reglages_de_depart_d_avant_l_essence_prennent_les_nouveaux_un_choix_est_garde() {
+        let lue = |enregistree: Value| {
+            let lue = salle(enregistree.as_object().unwrap());
+            (lue["lighting"].clone(), lue["dose"].clone())
+        };
+        assert_eq!(
+            lue(json!({"lighting": "prise", "dose": 40})),
+            (json!("essence"), json!(70))
+        );
+        assert_eq!(
+            lue(json!({"lighting": "irisee", "dose": 55})),
+            (json!("irisee"), json!(55))
+        );
+        assert_eq!(
+            lue(json!({"lighting": "prise", "dose": 40, "fond": 2})),
+            (json!("prise"), json!(40))
+        );
     }
 
     #[test]

@@ -58,21 +58,18 @@ function fixture(t) {
 
 test('Éclairage: « Lumière » is « Dernière prise » unless the user chooses « Irisée »; with it, « Sources » fades and cannot be used', async t => {
   const { ui, $, root, chosen, named, sent } = fixture(t);
-  // Nothing saved (a first launch, or preferences of before 0.6.81): the light of the last take.
-  assert.equal(chosen('room-lighting'), 'Dernière prise');
+  // Nothing saved (a first launch): the essence. The sources are those of the last take: faded with any other light.
+  assert.equal(chosen('room-lighting'), 'Essence');
+  assert.equal(root.dataset.lighting, 'essence');
+  assert.equal($('room-sources').marks.has('is-faded'), true);
+  assert.deepEqual($('room-lighting').children.map(named), ['Essence', 'Anodisée', 'Irisée', 'Dernière prise']);
+  $('room-lighting').children[3].onclick();
   assert.equal(root.dataset.lighting, 'prise');
   assert.equal(chosen('room-light'), 'Plusieurs sources');
   assert.equal($('room-sources').marks.has('is-faded'), false);
   assert.equal($('room-light').children.some(item => item.disabled), false);
-  assert.deepEqual(
-    $('room-lighting').children.map(item => [named(item), item.title]),
-    [
-      ['Dernière prise', 'La dernière prise éclaire la pièce et change avec elle'],
-      ['Irisée', 'Une lumière irisée, comme le reflet d’un disque. Elle ne change pas avec les prises'],
-    ],
-  );
   // Chosen: on the page at once, the sources faded, out of reach of the pointer and of the keyboard.
-  $('room-lighting').children[1].onclick();
+  $('room-lighting').children[2].onclick();
   assert.equal(root.dataset.lighting, 'irisee');
   assert.equal(chosen('room-lighting'), 'Irisée');
   assert.equal($('room-sources').marks.has('is-faded'), true);
@@ -82,12 +79,12 @@ test('Éclairage: « Lumière » is « Dernière prise » unless the user choose
   // Kept with the other settings of the interface.
   assert.equal(ui.dirty(), true);
   await ui.save();
-  assert.deepEqual(sent.at(-1), ['preferences', { room: { room: 'salle', lighting: 'irisee', light: 'plusieurs', grain: 'poudre', dose: 40, motion: '24', filters: ['diffusion', 'lumiere'] } }]);
+  assert.deepEqual(sent.at(-1), ['preferences', { room: { room: 'salle', lighting: 'irisee', light: 'plusieurs', grain: 'poudre', dose: 70, motion: '24', filters: ['diffusion', 'lumiere'], fond: 2 } }]);
   assert.equal(ui.dirty(), false);
-  // « Rétablir les réglages par défaut »: the light of the last take again.
+  // « Rétablir les réglages par défaut »: the essence again.
   $('room-reset').onclick();
-  assert.equal(root.dataset.lighting, 'prise');
-  assert.equal($('room-sources').marks.has('is-faded'), false);
+  assert.equal(root.dataset.lighting, 'essence');
+  assert.equal($('room-sources').marks.has('is-faded'), true);
   // Its save refused (0.6.800: no « Enregistrer », the settings take it back): what was kept.
   ui.revert();
   assert.equal(root.dataset.lighting, 'irisee');
@@ -97,7 +94,7 @@ test('(0.6.800) each choice of the room is told at once; the dose of the grain f
   const { ui, $, root, told } = fixture(t);
   $('room-choices').children[1].onclick();
   const room = root.dataset.room;
-  assert.deepEqual(told, [room + ' 40']);
+  assert.deepEqual(told, [room + ' 70']);
   // The slider moves: the page follows it, nothing is told yet.
   for (const dose of ['45', '52', '60']) {
     $('room-dose').value = dose;
@@ -108,7 +105,7 @@ test('(0.6.800) each choice of the room is told at once; the dose of the grain f
   assert.equal(ui.dirty(), true);
   // Let go: told once, with where it stopped.
   $('room-dose').onchange();
-  assert.deepEqual(told, [room + ' 40', room + ' 60']);
+  assert.deepEqual(told, [room + ' 70', room + ' 60']);
   // « Rétablir les réglages par défaut »: a choice as another.
   $('room-reset').onclick();
   assert.equal(told.length, 3);

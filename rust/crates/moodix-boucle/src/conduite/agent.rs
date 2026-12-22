@@ -684,12 +684,28 @@ impl Conduite {
         Ok(accorde)
     }
 
+    /// La fin du tour pour les dossiers de travail du projet par défaut : une fiche à ceux que le modèle a laissés sans
+    /// la leur. Un sous-agent laisse ce soin à la conversation principale.
+    pub(super) fn ranger_les_dossiers(&self) {
+        if self.famille.is_none()
+            && let Some(boite) = &self.agent
+            && let Err(erreur) = boite.finir_le_tour(&crate::agent::demande(&self.messages))
+        {
+            tracing::warn!("Dossier de travail laissé sans fiche : {erreur}");
+        }
+    }
+
     /// Les outils d'agent du tour, lus une fois : rien quand la capacité est éteinte, ou son réglage illisible.
     pub(super) async fn lire_l_agent(&mut self) {
         if self.agent.is_some() {
             return;
         }
-        match self.services.modeles.agent(&self.projet).await {
+        match self
+            .services
+            .modeles
+            .agent(&self.projet, &self.vivant.conversation)
+            .await
+        {
             // La conversation principale lance des sous-agents ; un sous-agent n'a que les outils de son genre.
             Ok(boite) => {
                 self.agent = boite

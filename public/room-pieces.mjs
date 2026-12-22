@@ -5,7 +5,7 @@
  * - FOND: each room is a small screen of Moodix in its colours (its bar, a bubble, the box and its accent), drawn
  *   with the room's own colours (moodix.css, `.room-sample[data-room]`, the same rules as the page's).
  * - ÉCLAIRAGE: each choice is the same small scene lit its way: the last take (its light, the one of the page, and
- *   its sources: several, one, discreet) or the iridescent light.
+ *   its sources: several, one, discreet), the iridescent light, or the two that flow (vivant/fond.css).
  * - GRAIN ET FILTRES: a live preview, the grain layer of the page over it (the same tile, dose, blend, motion and
  *   centre); still when the system asks for less motion (moodix.css).
  *
@@ -19,7 +19,7 @@ const ROOM_NAMES = {
   tirage: 'Tirage',
   lavande: 'Lavande',
 };
-const LIGHTING_NAMES = { prise: 'Dernière prise', irisee: 'Irisée' };
+const LIGHTING_NAMES = { essence: 'Essence', anodisee: 'Anodisée', irisee: 'Irisée', prise: 'Dernière prise' };
 export const LIGHT_NAMES = { plusieurs: 'Plusieurs sources', une: 'Une source', discret: 'Discret' };
 
 /** The light of the last take on the page (room.mjs, `.room-glow`): what « Dernière prise » shows, or nothing. */
@@ -68,14 +68,14 @@ export function lightScene(node, { lighting, light = 'plusieurs', name, chosen, 
     if (src) take.src = src;
     else take.hidden = true;
     scene.append(take, node('i', 'light-scene-halo'), node('i', 'light-scene-beam'), node('i', 'light-scene-vignette'));
-  } else scene.append(node('i', 'light-scene-iris'));
+  } else scene.append(node('i', lighting === 'irisee' ? 'light-scene-iris' : 'light-scene-matiere is-' + lighting));
   box.append(node('b'));
   scene.append(node('i', 'light-scene-bubble'), box);
   button.append(scene, node('span', 'room-piece-name', name));
   return button;
 }
 
-/** The scenes of « Lumière »: Dernière prise · Irisée. */
+/** The scenes of « Fond »: Essence · Anodisée · Irisée · Dernière prise. */
 export function lightingScenes(node, lightings, current, pick, tips = {}) {
   return lightings.map(id => {
     const button = lightScene(node, { lighting: id, name: LIGHTING_NAMES[id], chosen: current === id, tip: tips[id] });

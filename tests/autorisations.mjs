@@ -143,7 +143,7 @@ test('un niveau jamais réglé est le défaut de la maquette ; réglé, il est g
     NIVEAUX_CREATION.map(n => [n.nom, n.aide]),
     [
       ['Toujours demander', 'Rien ne part sans Générer'],
-      ['Tout autoriser', 'Il lance seul, sauf vidéo nouvelle et son'],
+      ['Tout autoriser', 'Il ne demande plus rien'],
     ],
   );
 });
@@ -241,7 +241,7 @@ test('l’onglet Création : vos modèles locaux à deux choix, un compte qui cr
   assert.equal(tous(runware, 'autorisations-cadenas').length, 1);
   tous(locaux, 'autorisations-choix')[0].onclick();
   const options = tous(ui.menu(), 'autorisations-option');
-  assert.deepEqual(options.map(texte), ['Toujours demander Rien ne part sans Générer', 'Tout autoriser Il lance seul, sauf vidéo nouvelle et son']);
+  assert.deepEqual(options.map(texte), ['Toujours demander Rien ne part sans Générer', 'Tout autoriser Il ne demande plus rien']);
   options[0].onclick();
   assert.deepEqual(faits, [['creation', 'toujours-demander']]);
   etat.creationLocale = 'toujours-demander';

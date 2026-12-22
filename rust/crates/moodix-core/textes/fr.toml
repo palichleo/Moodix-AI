@@ -1128,6 +1128,7 @@
 "action-invalide" = "Action invalide."
 "identifiant-generation-requis" = "Identifiant de génération requis."
 "generation-deja-en-cours" = "Une génération est déjà en cours."
+"creation-interrompue" = "Moodix s’est fermé avant la fin de cette création : rien n’a été fait."
 "moodix-repond-attendre" = "Moodix AI répond : attendez la fin de sa réponse."
 "attendre-fin-generation-en-cours" = "Attendez la fin de la génération en cours."
 "reglage-auto-invalide" = "Réglage invalide."

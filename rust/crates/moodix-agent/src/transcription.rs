@@ -4,9 +4,8 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::motif;
 use crate::textes::consignes;
-use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, role_est, texte, vrai};
+use crate::valeur::{champ, ecrit_par_l_utilisateur, liste, role_est, texte, vrai};
 
 /// Ce qu'un appel fait, dans les mots de la page (`madeName`).
 pub fn nom_fait(nom: &str) -> String {
@@ -109,49 +108,6 @@ pub fn appels_fermes(messages: &[Value]) -> Vec<Value> {
         }
     }
     fermes
-}
-
-/// Ce que le modèle apprend avec les copies de ce qu'il vient de créer (`lookNote`).
-pub fn note_du_regard(fiches: &[Value]) -> String {
-    let prises: Vec<String> = fiches
-        .iter()
-        .flat_map(|fiche| liste(Some(fiche), "outputs"))
-        .filter_map(|sortie| entier(champ(Some(sortie), "take")))
-        .map(|n| n.to_string())
-        .collect();
-    let video = fiches
-        .iter()
-        .any(|fiche| texte(Some(fiche), "mediaType") == Some("video"));
-    let lesquelles = if prises.is_empty() {
-        String::new()
-    } else {
-        format!(" (PRISE {})", prises.join(", PRISE "))
-    };
-    format!(
-        "{COPIES} ce que tu viens de créer{lesquelles}. {}Dis à l’utilisateur, dans sa langue et en deux ou trois phrases, ce que tu y vois et ce qui s’écarte de sa demande. Tu ne peux rien créer dans cette réponse : une correction utile, propose-la, il décidera.",
-        if video {
-            "Une vidéo est une planche d’images numérotées, avec leur temps : ni son mouvement ni son son ne s’y voient. "
-        } else {
-            ""
-        }
-    )
-}
-
-motif!(pas_vue, r" Tu ne l’as pas vue : .*?(?= Pour la changer ensuite|$)", "s");
-
-/// Le résultat d'une création une fois sa copie montrée au modèle (`shownResult`).
-pub fn resultat_montre(contenu: &str) -> Option<String> {
-    let mut resultat = crate::json::lire(contenu)?;
-    if let Some(note) = texte(Some(&resultat), "note").map(str::to_string)
-        && let Some(objet) = resultat.as_object_mut()
-    {
-        let nouvelle = match pas_vue().find(&note) {
-            Ok(Some(trouve)) => format!("{}{}", &note[..trouve.start()], &note[trouve.end()..]),
-            _ => note,
-        };
-        objet.insert("note".into(), json!(nouvelle));
-    }
-    Some(crate::json::ecrire(&resultat))
 }
 
 /// La ligne de tête de chaque demande de la page et les messages (`chatRequest` de public/app.js) : la ligne du

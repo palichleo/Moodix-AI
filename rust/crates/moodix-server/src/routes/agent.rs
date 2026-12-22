@@ -562,28 +562,23 @@ async fn enrichir(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) ->
             .into()),
         };
     }
-    let reglages_generation = crate::routes::catalogue::reglages_de_la_generation(&etat).await?;
-    let donnees: Vec<Value> = if reglages_generation.get("smartEnrich") != Some(&Value::Bool(false)) {
-        demande
-            .get("inputs")
-            .and_then(Value::as_array)
-            .map(|liste| {
-                liste
-                    .iter()
-                    .filter(|item| {
-                        item.get("role")
-                            .and_then(Value::as_str)
-                            .is_some_and(|r| ROLES_MONTRES.contains(&r))
-                            && item.get("source").is_some_and(Value::is_object)
-                    })
-                    .take(5)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
-    } else {
-        Vec::new()
-    };
+    let donnees: Vec<Value> = demande
+        .get("inputs")
+        .and_then(Value::as_array)
+        .map(|liste| {
+            liste
+                .iter()
+                .filter(|item| {
+                    item.get("role")
+                        .and_then(Value::as_str)
+                        .is_some_and(|r| ROLES_MONTRES.contains(&r))
+                        && item.get("source").is_some_and(Value::is_object)
+                })
+                .take(5)
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
     let voit = modele.etat.vision && modele.etat.pret;
     let mut images = Vec::new();
     if voit {

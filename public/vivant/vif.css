@@ -1,0 +1,38 @@
+/* Ce qui vit (vif.mjs) : la place de chaque forme. Une goutte déborde de sa case, elle respire. */
+.vif {
+  display: block;
+  flex: none;
+}
+/* Dans un onglet, un projet, un plan, une ligne de sous-agent : la place d'un signe de 10 px. */
+.vif.goutte {
+  width: 26px;
+  height: 26px;
+  margin: -8px;
+}
+/* Devant MOODIX. */
+.vif.goutte.grande {
+  width: var(--goutte);
+  height: var(--goutte);
+  margin: 0;
+}
+.vif.filet {
+  width: 100%;
+  height: 3px;
+}
+.vif.boule {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* Il couvre le cadre de la prise ; l'image qui vient est dessous. */
+.vif.metal {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.vif.eclipse {
+  width: 236px;
+  height: 236px;
+}

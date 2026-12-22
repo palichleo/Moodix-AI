@@ -692,7 +692,7 @@ async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
     assert!(banc.moteur.recus().is_empty());
     let gardes = banc.createur.reglages().await;
     assert!(
-        gardes.auto_allow && gardes.auto_allow_videos,
+        moodix_create::execution::part_seule(&gardes),
         "« Toujours » est gardé : la Création locale passe à « Tout autoriser »"
     );
 }
@@ -807,36 +807,50 @@ async fn une_creation_d_une_conversation_effacee_ne_se_relance_plus() {
     );
 }
 
-/// Un son se confirme toujours avec le jeton de sa proposition, jamais par « Toujours » ni seul, même en « Tout
-/// autoriser » ; un mélange d'avant (les images seules, pas les vidéos) se lit « Toujours demander » : une vidéo ne
-/// prend jamais l'autorisation des images.
+/// « Tout autoriser » : une image, un son et une vidéo partent sans clic, avec le jeton de leur proposition.
+#[tokio::test]
+async fn en_tout_autoriser_une_image_un_son_et_une_video_partent_seuls() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    commun::tout_autoriser(&banc).await;
+    for (famille, verbe) in [
+        ("krea2", "create_image"),
+        ("moss_sfx", "create_audio"),
+        ("ltx25", "create_video"),
+    ] {
+        let proposee = banc
+            .createur
+            .proposer(
+                &[appel(
+                    verbe,
+                    json!({ "prompt": "Le vent", "workflow": workflow_de(famille), "seed": 1 }),
+                )],
+                a_la_main(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(proposee["autoAllow"], true, "{famille}");
+        let seule = |jeton: Option<&str>| Acceptation {
+            permission: Some("auto".into()),
+            jeton: jeton.map(str::to_string),
+            ..accepter(&proposee, "")
+        };
+        banc.createur.accepter(seule(Some("autre"))).await.unwrap_err();
+        banc.createur
+            .accepter(seule(proposee["approvalToken"].as_str()))
+            .await
+            .unwrap();
+        let fini = attendre(&banc).await;
+        assert_eq!(fini["state"], "done", "{famille} : {fini}");
+    }
+}
+
+/// En « Demander », un son et une vidéo se confirment avec le jeton de leur proposition, jamais par « Toujours » ni
+/// seuls.
 #[tokio::test]
 async fn un_son_et_une_video_demandent_chacun_leur_confirmation() {
     let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
-    let son_en_tout_autoriser = banc
-        .createur
-        .proposer(
-            &[appel(
-                "create_audio",
-                json!({ "prompt": "Le vent", "workflow": workflow_de("moss_sfx"), "seed": 1 }),
-            )],
-            a_la_main(),
-        )
-        .await
-        .unwrap();
-    assert!(banc.createur.reglages().await.auto_allow_videos);
-    assert_eq!(son_en_tout_autoriser["autoAllow"], false);
-    let mut reglages = banc.createur.reglages().await;
-    reglages.auto_allow = true;
-    reglages.auto_allow_videos = false;
-    moodix_store::reglages::ecrire(
-        &banc.base,
-        moodix_store::reglages::Cle::Generation,
-        &serde_json::to_value(&reglages).unwrap(),
-    )
-    .await
-    .unwrap();
     for (famille, verbe, quoi) in [("moss_sfx", "create_audio", "son"), ("ltx25", "create_video", "vidéo")] {
         let proposee = banc
             .createur

@@ -123,6 +123,18 @@ pub fn workspace(connexion: &Connection, id: &str) -> Result<Option<String>, Pro
         .filter(|dossier| !dossier.trim().is_empty()))
 }
 
+/// Le projet dont `dossier` est le Workspace, le premier de la liste ; rien quand aucun ne l'a.
+pub fn par_workspace(connexion: &Connection, dossier: &str) -> Result<Option<String>, Probleme> {
+    connexion
+        .query_row(
+            "SELECT id FROM projets WHERE workspace = ?1 ORDER BY rang, rowid LIMIT 1",
+            params![dossier],
+            |ligne| ligne.get(0),
+        )
+        .optional()
+        .sql()
+}
+
 /// Choisit le Workspace du projet `id` (rien : tout l'ordinateur). Le dossier est vérifié avant, par qui sait lire
 /// le disque. Rend vrai s'il a changé ; les accords retenus du projet sont alors oubliés : ils valaient pour l'autre dossier.
 pub fn choisir_workspace(connexion: &Connection, id: &str, dossier: Option<&str>) -> Result<bool, Probleme> {
@@ -211,6 +223,8 @@ mod essais {
         assert_eq!(workspace(&connexion, &id).unwrap(), None);
         assert!(choisir_workspace(&connexion, &id, Some("  F:\\phare ")).unwrap());
         assert_eq!(workspace(&connexion, &id).unwrap().as_deref(), Some("F:\\phare"));
+        assert_eq!(par_workspace(&connexion, "F:\\phare").unwrap(), Some(id.clone()));
+        assert_eq!(par_workspace(&connexion, "F:\\autre").unwrap(), None);
         // Le même dossier : rien ne change, l'accord retenu pour lui reste. « Sans projet » a le sien, à part.
         crate::accords::retenir(&connexion, &id, &crate::accords::Retenu::EcritureDehors).unwrap();
         assert!(!choisir_workspace(&connexion, &id, Some("F:\\phare")).unwrap());

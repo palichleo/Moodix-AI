@@ -180,6 +180,65 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     arreter(lance).await;
 }
 
+/// Une création lancée à la main dans le Studio, Moodix fermé avant sa fin : au lancement suivant, sa conversation dit
+/// qu'elle a raté, la liste aussi, et elle se relance.
+#[tokio::test]
+async fn une_creation_du_studio_coupee_laisse_sa_trace_au_lancement_suivant() {
+    use moodix_store::traces::{self, Lieu, Trace};
+    const CONVERSATION: &str = "11111111-2222-4333-8444-666666666666";
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let (statut, _) = demander(
+        &lance,
+        "POST /api/tools/execute",
+        Some(json!({ "requestId": CONVERSATION, "permission": "once", "trace": "ailleurs" })),
+    )
+    .await;
+    assert_eq!(statut, 400, "une trace inconnue");
+    lance
+        .etat
+        .base
+        .faire(|connexion| {
+            traces::garder(
+                connexion,
+                &Trace {
+                    id: 0,
+                    conversation: CONVERSATION.into(),
+                    projet: "inbox".into(),
+                    lieu: Lieu::Studio,
+                    existait: false,
+                    media: "image".into(),
+                    prompt: "A lighthouse".into(),
+                    appel: json!({ "id": "a", "type": "function",
+                        "function": { "name": "create_image", "arguments": "{\"prompt\":\"A lighthouse\"}" } }),
+                },
+            )
+        })
+        .await
+        .unwrap();
+    let lance = relancer(lance, dossier.path()).await;
+    let mut lue = Value::Null;
+    for _ in 0..100 {
+        let (statut, dite) = demander(&lance, &format!("GET /api/history/{CONVERSATION}"), None).await;
+        if statut == 200 {
+            lue = dite;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(lue["echec"], "a", "{lue}");
+    let resultat: Value = serde_json::from_str(lue["messages"][2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(resultat["status"], "error");
+    assert_eq!(
+        resultat["message"],
+        "Moodix s’est fermé avant la fin de cette création : rien n’a été fait."
+    );
+    let relance = json!({ "conversationId": CONVERSATION, "callId": "a" });
+    let (statut, proposee) = demander(&lance, "POST /api/tools/again", Some(relance)).await;
+    assert_eq!((statut, &proposee["reproposed"]), (200, &json!(true)), "{proposee}");
+    arreter(lance).await;
+}
+
 /// « Relancer » une création ratée relue dans sa conversation après un redémarrage : proposée de nouveau d'après son
 /// appel gardé, et jamais lancée sans que l'utilisateur l'ait vue. Un appel que la conversation n'a pas : refusé.
 #[tokio::test]
@@ -291,41 +350,33 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
     let (_, refus) = demander(&lance, "POST /api/settings", Some(json!({ "llms": [] }))).await;
     assert_eq!(refus["error"], "Réglages des LLM invalides.");
 
-    // La génération envoyée seule (telle que la page la tient, changée) : gardée, le reste tel quel. Ce que Moodix AI
-    // lance seul n'y est plus : la page ne l'envoie pas, il est gardé tel quel ; il se règle ensemble, images et
-    // vidéos, par `/api/auto-launch` (« Tout autoriser » pour une installation neuve).
+    // La génération envoyée seule (telle que la page la tient, changée) : gardée, le reste tel quel. Le niveau de la
+    // Création se règle par `/api/auto-launch` seul (« Demander » pour une installation neuve) : la page qui envoie ses
+    // réglages, avec un autre niveau ou sans, ne le change pas. Ce qui n'est plus un réglage est laissé de côté.
     let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
-    assert_eq!(
-        (
-            &depart["generation"]["autoAllow"],
-            &depart["generation"]["autoAllowVideos"]
-        ),
-        (&json!(true), &json!(true))
-    );
-    let (statut, reponse) = demander(
-        &lance,
-        "POST /api/auto-launch",
-        Some(json!({ "niveau": "toujours-demander" })),
-    )
-    .await;
-    assert_eq!(statut, 200, "{reponse}");
-    let mut generation = reponse["generation"].clone();
-    generation.as_object_mut().unwrap().remove("autoAllow");
-    generation.as_object_mut().unwrap().remove("autoAllowVideos");
+    assert_eq!(depart["generation"]["niveauxCreation"], json!({ "local": "demander" }));
+    assert_eq!(depart["generation"]["autoAllow"], json!(false));
+    let mut generation = depart["generation"].clone();
+    generation["niveauxCreation"] = json!({ "local": "tout-autoriser" });
+    generation["autoAllow"] = json!(true);
+    generation["maxIterations"] = json!(100);
     generation["reviewImages"] = json!(true);
+    generation["smartEnrich"] = json!(false);
     let (statut, reponse) = demander(&lance, "POST /api/settings", Some(json!({ "generation": generation }))).await;
     assert_eq!(statut, 200, "{reponse}");
     assert_eq!(
         (
-            &reponse["generation"]["autoAllowVideos"],
+            &reponse["generation"]["niveauxCreation"]["local"],
             &reponse["generation"]["autoAllow"],
-            &reponse["generation"]["reviewImages"]
+            reponse["generation"].get("reviewImages"),
+            reponse["generation"].get("smartEnrich")
         ),
-        (&json!(false), &json!(false), &json!(true))
+        (&json!("demander"), &json!(false), None, None)
     );
     assert_eq!(&reponse["config"], suivante);
     for faux in [
         json!({ "niveau": "workspace" }),
+        json!({ "fournisseur": "openrouter", "niveau": "tout-autoriser" }),
         json!({ "media": "image", "on": true }),
     ] {
         let (statut, _) = demander(&lance, "POST /api/auto-launch", Some(faux.clone())).await;
@@ -339,11 +390,20 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
     .await;
     assert_eq!(
         (
+            &reponse["generation"]["niveauxCreation"]["local"],
             &reponse["generation"]["autoAllow"],
             &reponse["generation"]["autoAllowVideos"]
         ),
-        (&json!(true), &json!(true))
+        (&json!("tout-autoriser"), &json!(true), &json!(true))
     );
+    // Enregistrer d'autres réglages sans le dire (la page d'aujourd'hui) le garde.
+    let mut sans_niveau = reponse["generation"].clone();
+    for cle in ["niveauxCreation", "autoAllow", "autoAllowVideos"] {
+        sans_niveau.as_object_mut().unwrap().remove(cle);
+    }
+    let (statut, reponse) = demander(&lance, "POST /api/settings", Some(json!({ "generation": sans_niveau }))).await;
+    assert_eq!(statut, 200, "{reponse}");
+    assert_eq!(reponse["generation"]["niveauxCreation"]["local"], "tout-autoriser");
 
     // « Libérer la mémoire » sans rien laissé par une création : la carte n'avait rien à rendre.
     let (statut, rendu) = demander(&lance, "POST /api/memory/free", Some(json!({}))).await;

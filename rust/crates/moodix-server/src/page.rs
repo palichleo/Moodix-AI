@@ -21,6 +21,7 @@ fn type_de(nom: &str) -> Option<&'static str> {
         "svg" => "image/svg+xml",
         "ico" => "image/x-icon",
         "png" => "image/png",
+        "webp" => "image/webp",
         "woff2" => "font/woff2",
         "ttf" => "font/ttf",
         _ => return None,
@@ -117,14 +118,19 @@ mod essais {
         fs::write(racine.join("index.html"), "<!doctype html>").unwrap();
         fs::write(racine.join("app.js"), "1").unwrap();
         fs::write(racine.join("fonts").join("Jost-latin.woff2"), "f").unwrap();
+        fs::write(racine.join("fonts").join("nappe.webp"), "i").unwrap();
         fs::write(racine.join("fonts").join("OFL-Jost.txt"), "licence").unwrap();
         fs::write(racine.join("vendor").join("three.LICENSE"), "licence").unwrap();
         let page = Page::lire(racine).unwrap();
-        assert_eq!(page.adresses(), vec!["/", "/app.js", "/fonts/Jost-latin.woff2"]);
+        assert_eq!(
+            page.adresses(),
+            vec!["/", "/app.js", "/fonts/Jost-latin.woff2", "/fonts/nappe.webp"]
+        );
         assert_eq!(
             page.fichier("/app.js").unwrap().type_mime,
             "text/javascript; charset=utf-8"
         );
+        assert_eq!(page.fichier("/fonts/nappe.webp").unwrap().type_mime, "image/webp");
         assert!(page.fichier("/index.html").is_none());
         assert_eq!(page.empreinte.len(), 64);
     }

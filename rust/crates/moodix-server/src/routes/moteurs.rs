@@ -902,27 +902,13 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         None => avant.clone(),
         Some(donnee) => reglages_llm::normaliser(donnee)?,
     };
-    // Ce que Moodix AI lance seul ne se règle plus dans Génération (les Autorisations, `POST /api/auto-launch`) : la
-    // génération envoyée sans ces deux clés garde celles qui sont gardées.
-    let gardee = reglages::lire(&etat.base, Cle::Generation).await?;
-    let generation = demande
-        .get("generation")
-        .map(|envoyee| {
-            let mut envoyee = envoyee.clone();
-            if let Some(objet) = envoyee.as_object_mut() {
-                for cle in ["autoAllow", "autoAllowVideos"] {
-                    if let Some(valeur) = gardee
-                        .as_ref()
-                        .and_then(|g| g.get(cle))
-                        .filter(|_| !objet.contains_key(cle))
-                    {
-                        objet.insert(cle.into(), valeur.clone());
-                    }
-                }
-            }
-            moodix_create::reglages::verifier(&envoyee)
-        })
-        .transpose()?;
+    let generation = match demande.get("generation") {
+        Some(envoyee) => {
+            let envoyee = super::catalogue::avec_le_niveau_garde(&etat, envoyee).await?;
+            Some(moodix_create::reglages::verifier(&envoyee)?)
+        }
+        None => None,
+    };
     let consignes_avant = reglages::lire(&etat.base, Cle::Consignes)
         .await?
         .and_then(|v| v.as_str().map(str::to_string))

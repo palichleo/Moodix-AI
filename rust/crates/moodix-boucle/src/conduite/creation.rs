@@ -1,9 +1,10 @@
 //! La création demandée par le modèle, dans le tour (la fin de la boucle de `sendMessage`, avec `requestTool`,
 //! `runSeries` et `takeContent` de la page) : la proposition gardée dans le tour avec son jeton, l'accord de la page
 //! (« Générer », « Refuser », « Annuler ») ou le départ seul que les réglages permettent, la création suivie jusqu'à sa
-//! fin, son résultat écrit pour le modèle, les images suivantes d'une série, ce qu'il regarde ensuite.
+//! fin, son résultat écrit pour le modèle, les images suivantes d'une série. Rien n'est regardé après elle : le modèle
+//! est rappelé une fois, sans rien montrer, pour la suite du travail demandé (une image, puis sa vidéo).
 //!
-//! La page montre la carte et le Studio ; elle décide par `POST /api/tours/{id}/reponse` et suit la création par
+//! La page montre la demande ; elle décide par `POST /api/tours/{id}/reponse` et suit la création par
 //! `/api/tools/job` comme avant. Fermée, rien ne change : la proposition attend, la création se fait, le résultat est
 //! écrit ici.
 
@@ -22,8 +23,8 @@ use moodix_agent::serie;
 use moodix_core::{Code, Probleme};
 use moodix_store::etapes::Genre;
 
-/// Le temps qu'une proposition qui part seule attend la page avant que le serveur ne la lance lui-même : la page la
-/// pose d'abord dans le Studio quand il est à l'écran.
+/// Le temps qu'une proposition qui part seule attend la page avant que le serveur ne la lance lui-même, quand le Studio
+/// est à l'écran : la page l'y pose d'abord. Ailleurs, le serveur la lance aussitôt.
 const LA_PAGE_D_ABORD: Duration = Duration::from_secs(3);
 /// Le pas du suivi d'une création.
 const PAS: Duration = Duration::from_millis(250);
@@ -65,7 +66,6 @@ pub struct Decidee {
 pub(super) struct Issue {
     pub contenu: String,
     pub fiche: Option<Value>,
-    pub images: Vec<String>,
     pub refusee: bool,
     pub echouee: bool,
     pub erreur: String,
@@ -73,14 +73,6 @@ pub(super) struct Issue {
     pub arretee: bool,
     /// Ce qui a suivi la dernière image d'une série (`late`).
     pub tard: String,
-}
-
-/// Une création regardée par le modèle ensuite (`toLook`).
-#[derive(Debug, Clone)]
-pub(super) struct ARegarder {
-    pub fiche: Value,
-    pub images: Vec<String>,
-    pub appel: String,
 }
 
 /// Pourquoi une création n'a pas donné d'issue.
@@ -182,8 +174,13 @@ impl Conduite {
         if demande.get("cloud").is_some_and(|c| !c.is_null()) {
             return false;
         }
-        let verbe = verbe_de(demande);
-        self.donnees().demande.studio.contains(&verbe)
+        self.verbe_du_studio(&verbe_de(demande))
+    }
+
+    /// Ce verbe se pose dans le Studio de la page : elle a dit lesquels avec le message. Aucun : tout se fait dans le
+    /// Chat.
+    pub(super) fn verbe_du_studio(&self, verbe: &str) -> bool {
+        self.donnees().demande.studio.iter().any(|v| v == verbe)
     }
 
     /// Le résultat de l'appel dans la conversation : un seul à la fois ; une série remplace le sien après chaque
@@ -316,14 +313,7 @@ impl Conduite {
             .and_then(Value::as_str)
             .filter(|m| !m.is_empty());
         let serie = demande.get("series").filter(|s| s.is_object()).cloned();
-        let voulue = match media {
-            Some("video") => reglages.regarder_videos,
-            Some(_) => false,
-            None => reglages.regarder_images && serie.is_none(),
-        };
-        let (_, vue) = self.services.modeles.actuel().await?;
-        let du_studio = self.donnees().demande.in_studio;
-        let gardee = du_studio && studio && !(voulue && vue.vision);
+        let gardee = self.donnees().demande.in_studio && studio;
         let question = texte(&demande, "question");
         // L'appel gardé avant que sa prise ne se fasse : la page rechargée ou fermée, la conversation le sait.
         self.ecrire(EtatTour::Outil, None, true).await?;
@@ -335,9 +325,7 @@ impl Conduite {
             };
             mots::avec_question(&dans, &question)
         };
-        let premiere = self
-            .une_creation(&demande, gardee, voulue && vue.vision, Seule::Reglages)
-            .await;
+        let premiere = self.une_creation(&demande, gardee, Seule::Reglages).await;
         let mut issue = match premiere {
             Ok(issue) => issue,
             Err(rate) => {
@@ -373,24 +361,11 @@ impl Conduite {
             }
         }
         self.repondre_a(&appel, mettre(issue.contenu.clone()));
-        let regarde = voulue && issue.fiche.is_some() && !issue.echouee;
-        let aveugle = if regarde && !vue.vision { mots::PAS_REGARDEE } else { "" };
         if gardee && !issue.refusee {
             // La création est à l'écran du Studio ; le modèle de chat attend le message suivant.
-            self.changer(|d| d.note = aveugle.into());
+            self.changer(|d| d.note.clear());
             self.ecrire(EtatTour::Outil, None, true).await?;
             return Ok(Apres::Fin);
-        }
-        if regarde
-            && aveugle.is_empty()
-            && !issue.images.is_empty()
-            && let Some(fiche) = &issue.fiche
-        {
-            self.a_regarder.push(super::creation::ARegarder {
-                fiche: fiche.clone(),
-                images: issue.images.clone(),
-                appel: appel.clone(),
-            });
         }
         if issue.refusee {
             self.ecrire(EtatTour::Outil, None, true).await?;
@@ -425,11 +400,7 @@ impl Conduite {
                 issue.erreur.clone()
             }
         } else {
-            [dirigee.as_str(), aveugle]
-                .into_iter()
-                .filter(|m| !m.is_empty())
-                .collect::<Vec<_>>()
-                .join(" ")
+            dirigee
         };
         let tours_max = if reglages.tours_max > 0 { reglages.tours_max } else { 10 };
         // L'Agent allumé, seuls les outils de création partent : lire, chercher, écrire et lancer une commande restent.
@@ -498,7 +469,6 @@ impl Conduite {
         let total = serie_dite.get("total").and_then(Value::as_u64).unwrap_or(1) as usize;
         let depuis = serie_dite.get("index").and_then(Value::as_u64).unwrap_or(1) as usize;
         let mut contenus = vec![premiere.contenu.clone()];
-        let mut images = premiere.images.clone();
         let mut derniere = premiere;
         let mut faites = 1;
         let mut arret = String::new();
@@ -515,7 +485,7 @@ impl Conduite {
                 self.services.creations.suivante(&id).await.map_err(Rate::Echec)
             };
             let issue = match suivante {
-                Ok(proposee) => self.une_creation(&proposee, gardee, false, Seule::Reglages).await,
+                Ok(proposee) => self.une_creation(&proposee, gardee, Seule::Reglages).await,
                 Err(rate) => Err(rate),
             };
             let issue = match issue {
@@ -536,7 +506,6 @@ impl Conduite {
             }
             if issue.echouee && issue.fiche.is_some() {
                 // Faite quand même (ce qui a raté vient après elle) : une image de la série.
-                images.extend(issue.images.iter().cloned());
                 let erreur = issue.erreur.clone();
                 derniere = issue;
                 if rang == total {
@@ -562,7 +531,6 @@ impl Conduite {
                 break;
             }
             faites = rang + 1 - depuis;
-            images.extend(issue.images.iter().cloned());
             derniere = issue;
         }
         if !arret.is_empty() {
@@ -570,7 +538,6 @@ impl Conduite {
         }
         Ok(Issue {
             contenu: serie::contenu_de_serie(&contenus, total, &arret),
-            images,
             echouee: false,
             refusee: false,
             arretee: !arret.is_empty(),
@@ -580,13 +547,7 @@ impl Conduite {
     }
 
     /// Une proposition jusqu'à son issue : gardée dans le tour, décidée par la page (ou partie seule), créée, suivie.
-    pub(super) async fn une_creation(
-        &mut self,
-        demande: &Value,
-        gardee: bool,
-        copies: bool,
-        lancee: Seule,
-    ) -> Result<Issue, Rate> {
+    pub(super) async fn une_creation(&mut self, demande: &Value, gardee: bool, lancee: Seule) -> Result<Issue, Rate> {
         let mut demande = demande.clone();
         let appel = id_d_appel(&demande);
         let verbe = verbe_de(&demande);
@@ -610,14 +571,21 @@ impl Conduite {
             demande: demande.clone(),
         });
         let annulation = self.vivant.annulation.clone();
+        let la_page_d_abord = if self.dans_le_studio(&demande) {
+            LA_PAGE_D_ABORD
+        } else {
+            Duration::ZERO
+        };
         let mut attendre_la_page = seule;
         let travail = loop {
             let delai = tokio::time::sleep(if attendre_la_page {
-                LA_PAGE_D_ABORD
+                la_page_d_abord
             } else {
                 Duration::from_secs(24 * 60 * 60)
             });
             let decidee = tokio::select! {
+                // Dans cet ordre : une réponse déjà là, ou un arrêt, passe avant le départ.
+                biased;
                 reponse = self.reponses.recv() => match reponse {
                     Some(Reponse::Decision(decidee)) => Some(*decidee),
                     Some(Reponse::SurPrises(_) | Reponse::Personnage { .. } | Reponse::Accord { .. }) => continue,
@@ -763,7 +731,6 @@ impl Conduite {
         self.vivant.etape_finie(None);
         self.changer(|d| d.creation = None);
         let fini = fini?;
-        let conversation = self.vivant.conversation.clone();
         let Some(fiche) = fini.get("record").filter(|r| r.is_object()).cloned() else {
             let erreur = texte(&fini, "error");
             return Ok(Issue {
@@ -783,15 +750,9 @@ impl Conduite {
                 dite
             }
         };
-        let images = if copies {
-            self.services.creations.copies(&conversation, &fiche).await
-        } else {
-            Vec::new()
-        };
         Ok(Issue {
             contenu: mots::contenu_de_prise(&fiche, Some(&verbe), gardee, &erreur),
             fiche: Some(fiche),
-            images,
             echouee: !erreur.is_empty(),
             erreur,
             ..Issue::default()
@@ -942,49 +903,6 @@ impl Conduite {
             return Err(Arret::Arrete);
         }
         Ok(revenu.is_ok())
-    }
-
-    /// Ce qu'il vient de créer, montré au modèle quand il ne demande plus rien : ses copies (les quatre dernières
-    /// créations au plus), sans outil (`lookNote`).
-    pub(super) async fn montrer_ce_qui_est_fait(&mut self) -> Result<(), Arret> {
-        let tous: Vec<ARegarder> = std::mem::take(&mut self.a_regarder);
-        let montres = tous[tous.len().saturating_sub(4)..].to_vec();
-        for montre in &montres {
-            if let Some(dit) = self
-                .messages
-                .iter_mut()
-                .find(|m| m["role"] == "tool" && m["tool_call_id"] == montre.appel.as_str())
-                && let Some(nouveau) = dit["content"]
-                    .as_str()
-                    .and_then(moodix_agent::transcription::resultat_montre)
-            {
-                dit["content"] = json!(nouveau);
-            }
-        }
-        let fiches: Vec<Value> = montres.iter().map(|m| m.fiche.clone()).collect();
-        let mut parties = vec![json!({"type": "text", "text": moodix_agent::transcription::note_du_regard(&fiches)})];
-        parties.extend(
-            montres
-                .iter()
-                .flat_map(|m| m.images.iter())
-                .map(|url| json!({"type": "image_url", "image_url": {"url": url}})),
-        );
-        self.messages
-            .push(json!({"role": "user", "internal": true, "content": parties}));
-        self.regardees = fiches
-            .iter()
-            .map(|f| json!({"id": f.get("id"), "conversationId": f.get("conversationId")}))
-            .collect();
-        self.regard = true;
-        self.silencieux = false;
-        self.changer(|d| {
-            d.compteurs.outils = false;
-            d.compteurs.lectures_coupees = true;
-            d.texte.clear();
-            d.raisonnement.clear();
-        });
-        self.ecrire(EtatTour::Outil, None, true).await?;
-        Ok(())
     }
 
     /// Les mots du modèle sur ce qu'il a regardé, gardés comme l'analyse de chaque prise (`saveReview`).

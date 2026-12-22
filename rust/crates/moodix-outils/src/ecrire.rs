@@ -39,7 +39,9 @@ impl Ecrire {
     }
 
     async fn ecrire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
-        let chemin = self.workspace.resoudre(&saisie.path)?;
+        let chemin = self
+            .workspace
+            .placer(self.workspace.resoudre(&saisie.path)?, &saisie.content);
         let absolu = &chemin.absolu;
         if absolu.is_dir() {
             return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));

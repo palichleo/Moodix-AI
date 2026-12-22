@@ -1,3 +1,5 @@
+/* L'interface d'avant : toute la feuille est dans la couche « ancien », la plus basse (style/style.css). */
+@layer ancien {
 /* (0.6.882) Dans la couche `avant`, comme tout ce qui précède « Scope » dans moodix.css (voir sa tête). */
 @layer avant {
 
@@ -872,4 +874,5 @@ div.cast-sheet-uses {
 }
 
 /* Fin de la couche `avant`. */
+}
 }

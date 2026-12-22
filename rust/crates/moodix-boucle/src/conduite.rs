@@ -45,7 +45,7 @@ use moodix_store::prises::Session;
 use moodix_store::{Base, Sql, conversations, tours};
 
 /// Les réponses du modèle dans un tour, au plus : le garde-fou d'une boucle qui ne finirait pas. Assez pour cent
-/// créations, chacune suivie de ce que le modèle en dit et de son regard, et sous les mille messages qu'une
+/// créations, chacune suivie de ce que le modèle en dit, et sous les mille messages qu'une
 /// conversation garde (un appel et son résultat par réponse).
 pub const PASSAGES_MAX: u32 = 400;
 
@@ -73,7 +73,8 @@ pub trait Modeles: Send + Sync {
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)>;
     /// Les outils d'agent d'un tour dans le projet `projet`, quand la capacité Agent est allumée : sur son
     /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (le défaut de ce trait, pour les essais).
-    fn agent<'a>(&'a self, _projet: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
+    /// `conversation` : celle du tour, pour ce qu'elle a déjà lu de ses dossiers de travail (`moodix_outils::dossiers`).
+    fn agent<'a>(&'a self, _projet: &'a str, _conversation: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         Box::pin(async { Ok(None) })
     }
     /// Les réponses du modèle dans un tour, au plus (`PASSAGES_MAX`). Le fusible des modèles payants (« Continuer ? »
@@ -393,10 +394,6 @@ struct Conduite {
     repris: bool,
     /// Après une prise que le modèle n'a pas vue, il ne peut qu'enchaîner un autre outil (`silent`).
     silencieux: bool,
-    /// Il regarde ce qu'il vient de créer, sans outil (`looking`).
-    regard: bool,
-    /// Ce qu'il regardera quand il ne demandera plus rien (`toLook`).
-    a_regarder: Vec<creation::ARegarder>,
     /// Les prises dont ses mots suivants sont l'analyse (`reviewed`).
     regardees: Vec<Value>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
@@ -714,8 +711,6 @@ async fn commencer_dedans(
         rendu: false,
         repris: false,
         silencieux: false,
-        regard: false,
-        a_regarder: Vec::new(),
         regardees: Vec::new(),
         apres_creation: false,
         agent: None,
@@ -1116,6 +1111,7 @@ impl Conduite {
 
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
     async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
+        self.ranger_les_dossiers();
         // L'étape en cours quand le tour s'arrête (une attente, une lecture) finit avec lui, et le dit.
         if etat == EtatTour::Interrompu {
             self.vivant.etape_issue(Issue::Arrete, None);
@@ -1456,7 +1452,7 @@ impl Conduite {
                     references: sortie.retirees.clone(),
                 });
             }
-            if sortie.coupe && sortie.texte.is_empty() && !self.regard && !briefing {
+            if sortie.coupe && sortie.texte.is_empty() && !briefing {
                 sortie.texte = if compteurs.outils && compteurs.creations {
                     notes::OUTIL_PAS_LANCE.into()
                 } else {
@@ -1472,13 +1468,8 @@ impl Conduite {
                     d.texte.clear();
                     d.raisonnement.clear();
                 });
-                if self.a_regarder.is_empty() {
-                    self.publier(EvenementTour::Silence {});
-                    return Ok(());
-                }
-                // Plus rien à créer : ce qu'il a créé lui est montré, sans outil.
-                self.montrer_ce_qui_est_fait().await?;
-                continue;
+                self.publier(EvenementTour::Silence {});
+                return Ok(());
             }
             self.silencieux = false;
             self.garder_les_analyses(&sortie).await;
@@ -1509,14 +1500,6 @@ impl Conduite {
                 continue;
             }
             let Some(demande) = sortie.demande.take() else {
-                if self.regard && sortie.texte.trim().is_empty() {
-                    self.changer(|d| {
-                        d.texte.clear();
-                        d.raisonnement.clear();
-                    });
-                    self.publier(EvenementTour::Silence {});
-                    return Ok(());
-                }
                 let redemande = self.donnees().compteurs.redemande;
                 let note = if sortie.fin == "length" {
                     notes::LIMITE_DE_SORTIE.to_string()
@@ -2498,8 +2481,6 @@ impl Boucle {
             rendu: false,
             repris: true,
             silencieux: false,
-            regard: false,
-            a_regarder: Vec::new(),
             regardees: Vec::new(),
             apres_creation: false,
             agent: None,

@@ -27,7 +27,7 @@ export const NIVEAUX_AGENT = Object.freeze([
 /** Les deux niveaux de la Création locale. */
 export const NIVEAUX_CREATION = Object.freeze([
   { id: 'toujours-demander', nom: 'Toujours demander', aide: 'Rien ne part sans Générer', picto: 1 },
-  { id: 'tout-autoriser', nom: 'Tout autoriser', aide: 'Il lance seul, sauf vidéo nouvelle et son', picto: 3 },
+  { id: 'tout-autoriser', nom: 'Tout autoriser', aide: 'Il ne demande plus rien', picto: 3 },
 ]);
 
 /** Le niveau d'un fournisseur jamais réglé. */

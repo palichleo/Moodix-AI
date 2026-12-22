@@ -958,6 +958,8 @@ const chrome = spawn(
   { stdio: 'ignore', windowsHide: !WINDOW },
 );
 const problems = [];
+// (MOODIX_CHECK_STYLES) Ce que la comparaison a trouvé, dit aussi quand une étape arrête tout avant la fin.
+let sayStyles = () => {};
 let socket,
   step = 'chargement';
 // (0.6.890) The loadings Windows refused for want of room (see `Log.entryAdded`).
@@ -1668,6 +1670,15 @@ try {
       : null,
     styleDiffs = new Map(),
     styleCount = { steps: 0, elements: 0, ms: 0 };
+  if (STYLES) sayStyles = () => {
+    console.log(
+      `Styles comparés après ${styleCount.steps} étapes (${styleCount.elements} lectures d’éléments, ${Math.round(styleCount.ms / 1000)} s) : ` +
+        (styleDiffs.size ? `${styleDiffs.size} écart(s).` : 'aucun écart.'),
+    );
+    for (const [key, { step: where, before, after, times }] of [...styleDiffs].slice(0, 200))
+      console.log(`  · ${key}\n      ${before} → ${after} (${times} fois, d’abord « ${where} »)`);
+    if (styleDiffs.size) problems.push(['styles', 'écart', `${styleDiffs.size} écart(s) entre les feuilles de ${STYLES} et celles de public/`]);
+  };
   async function sameStyles(name) {
     const began = Date.now();
     if (!(await js('Boolean(window.__styleProbe)')))
@@ -8438,7 +8449,9 @@ try {
         const light = await until(
           () =>
             js(`(() => {
-              const shown = selector => getComputedStyle(document.querySelector(selector)).display !== 'none',
+              // Un fond s'efface en fondu : ce qui compte est où il va.
+              const shown = selector => { const piece = document.querySelector(selector); for (const move of piece.getAnimations()) if (move instanceof CSSTransition) move.finish();
+                  const style = getComputedStyle(piece); return style.display !== 'none' && style.visibility !== 'hidden' && Number(style.opacity) > 0; },
                 root = document.documentElement,
                 before = root.dataset.lighting;
               root.dataset.lighting = 'irisee';
@@ -8447,7 +8460,7 @@ try {
               const take = shown('.room-veil') && shown('.room-glow') && !shown('.room-iris');
               if (before === undefined) delete root.dataset.lighting; else root.dataset.lighting = before;
               return document.body.dataset.chat === 'open' && document.getElementById('prompt').placeholder === 'Écrivez à Moodix AI…'
-                && iris && take && shown('.room-vignette') && !shown('.room-reel') && !shown('.room-archives') && shown('.room-grain');
+                && iris && take && shown('.room-vignette') && !shown('.room-reel') && shown('.room-grain');
             })()`),
           1500,
         );
@@ -10457,7 +10470,7 @@ try {
     await js(`document.getElementById('settings-tab-ai').click()`);
   }
   /**
-   * (0.6.661-0.6.663) Application: Conversations, Démarrage, one line for the engines (« Tout fonctionne » or what
+   * (0.6.661-0.6.663) Application: Conversations, one line for the engines (« Tout fonctionne » or what
    * does not), L'application. « Ordinateur et moteurs »: the computer live (four boxes, the curves filled by the
    * server's measures), then what runs Moodix. (0.6.802) A line there says a name, a version and a state, the rest in
    * its bubble; no button is greyed without its reason; « Libérer la mémoire »; « Journaux » is a sub-page of the tab,
@@ -10606,7 +10619,7 @@ try {
   async function settingsApplication() {
     // (Cartes graphiques, 11/12) Their block above « Ordinateur et moteurs » (graphicsCards). (Léo, 12/12) No group
     // « L'application » any more: « Redémarrer » and « Fermer » alone, side by side, at the bottom right of the page.
-    await run('Application : quatre groupes, une ligne pour les moteurs, « Redémarrer · Fermer » en bas à droite', () => click('#settings-tab-application'), () =>
+    await run('Application : trois groupes, une ligne pour les moteurs, « Redémarrer · Fermer » en bas à droite', () => click('#settings-tab-application'), () =>
       js(`(() => {
         const page = document.querySelector('#settings-panel-application [data-settings-page=""]'),
           titles = [...page.querySelectorAll('.settings-block > h3')].map(h => h.textContent),
@@ -10616,13 +10629,13 @@ try {
           a = restart.getBoundingClientRect(), b = close.getBoundingClientRect(),
           card = page.querySelector('.settings-card').getBoundingClientRect(),
           actions = restart.parentElement;
-        return titles.join('|') === 'Conversations|Démarrage|Cartes graphiques|Ordinateur et moteurs' &&
+        return titles.join('|') === 'Conversations|Cartes graphiques|Ordinateur et moteurs' &&
           actions === close.parentElement && actions.children.length === 2 &&
           !actions.closest('.settings-card') && actions.innerText.replace(/\\s+/g, ' ').trim() === 'Redémarrer Fermer' &&
           restart.textContent === 'Redémarrer' && close.textContent === 'Fermer' && Boolean(restart.dataset.tip) && Boolean(close.dataset.tip) &&
           Math.abs(a.top - b.top) < 0.5 && a.right < b.left && b.left - a.right <= 12 && Math.abs(b.right - card.right) <= 1 &&
           body.scrollHeight <= body.clientHeight + 1 && Math.abs(b.bottom - foot) <= 1.5 &&
-          document.getElementById('engines-said').textContent.length > 0 && Boolean(document.getElementById('generation-warm').closest('#settings-panel-application')) &&
+          document.getElementById('engines-said').textContent.length > 0 &&
           document.getElementById('history-trash-count').textContent.length > 0;
       })()`), { within: 2500 });
     await applicationRetouches();
@@ -10797,14 +10810,11 @@ try {
       click('#settings-tab-generation'), () =>
       js(`(() => {
         const titles = [...document.querySelectorAll('#settings-panel-generation .settings-block > h3')].map(h => h.textContent),
-          toggles = [...document.querySelectorAll('#settings-panel-generation .history-toggle')],
           marks = [...document.querySelectorAll('#watermark-choices > [role="radio"]')];
         // (21/12) « Ce que Moodix AI lance seul » est parti dans les Autorisations de Moodix AI.
-        return titles.join('|') === 'Les prompts|Après chaque création|Ce qui sort de Moodix' &&
-          toggles.length === 3 && toggles.every(toggle => toggle.dataset.tip || toggle.title) &&
+        // (22/12) L'enrichissement et le regard après chaque création ne sont plus des réglages.
+        return titles.join('|') === 'Ce qui sort de Moodix' &&
           !document.getElementById('generation-auto') && !document.getElementById('generation-cloud') &&
-          // (0.6.771) The lines of a card one under the other, without a margin of their own, as in the other cards.
-          toggles.every(toggle => parseFloat(getComputedStyle(toggle).marginBottom) === 0) &&
           !document.getElementById('generation-enabled') && !document.getElementById('generation-confirm-replace') &&
           marks.length === 3 && marks.filter(mark => mark.getAttribute('aria-checked') === 'true').length === 1;
       })()`), { within: 2500 });
@@ -10850,13 +10860,13 @@ try {
   }
   /**
    * (0.6.664) Each setting keeps its value. (0.6.800) The settings save themselves: no « Enregistrer », no « Annuler »,
-   * no question when they close. One setting of each kind (a switch, a choice, a slider, a text) is changed without any
+   * no question when they close. One setting of each kind (a choice, a slider, a text) is changed without any
    * button and read back after the page is loaded again; a field still in hand when the settings close is kept, and
    * nothing is asked; a save refused is said and its setting comes back. Then everything is put back, for the steps
    * after it.
    */
   async function settingsKept() {
-    const field = `document.getElementById('generation-review-images')`,
+    const field = `document.getElementById('generation-models-dir')`,
       dose = `document.getElementById('room-dose')`,
       text = `document.getElementById('global-instructions')`,
       mark = `document.querySelector('#watermark-choices > [aria-checked="true"]')?.dataset.watermark`,
@@ -10868,8 +10878,7 @@ try {
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       server = async route =>
         (await fetch(app.url + '/api/' + route, { headers: { Authorization: 'Bearer ' + token } })).json(),
-      instructions = async () => (await server('bootstrap')).instructions || '',
-      reviewed = async () => (await server('generation')).config.reviewImages;
+      instructions = async () => (await server('bootstrap')).instructions || '';
     /** The settings open on `tab`, read (their fields are locked while they load). */
     const open = async tab => {
       if (!(await js(`document.getElementById('settings').open`)) && !(await click('#settings-open'))) return false;
@@ -10899,20 +10908,16 @@ try {
             button.getClientRects().length && /^(Enregistrer|Annuler)$/.test(button.textContent.trim())) &&
           Math.abs(body.bottom - frame.bottom) <= 2;
       })()`), { within: 2500 });
-    await run('Génération : un interrupteur changé est gardé sans bouton', async () => {
-      before.review = await js(`${field}.checked`);
+    await run('Génération : un choix (le Watermark) est gardé sans bouton', async () => {
       before.mark = await js(mark);
       // (What the settings said before it: an engine of the chat that did not start, said there, is not a refusal.)
       before.said = await js(SAID);
-      return js(`(() => { ${field}.click(); return true; })()`);
-    }, async () => (await reviewed()) === !before.review && (await js(`${field}.checked === ${!before.review} &&
-        document.getElementById('settings').open`)) && (await js(SAID)) === before.said, { within: 6000 });
-    await run('Génération : un choix (le Watermark) est gardé sans bouton', () =>
-      js(`(() => { const other = document.querySelector('#watermark-choices > [aria-checked="false"]'); other.click(); return true; })()`),
-      async () => {
-        const chosen = await js(mark);
-        return chosen !== before.mark && (await server('bootstrap')).preferences?.watermark === chosen;
-      }, { within: 4000 });
+      return js(`(() => { const other = document.querySelector('#watermark-choices > [aria-checked="false"]'); other.click(); return true; })()`);
+    }, async () => {
+      const chosen = await js(mark);
+      return chosen !== before.mark && (await server('bootstrap')).preferences?.watermark === chosen &&
+        (await js(`document.getElementById('settings').open`)) && (await js(SAID)) === before.said;
+    }, { within: 6000 });
     await run('Interface : un curseur (la dose du grain) n’enregistre rien en bougeant, et se garde une fois lâché', async () => {
       await click('#settings-tab-interface');
       // (Without grain its dose is out of reach: « Oui » first.)
@@ -10943,8 +10948,8 @@ try {
       before.typing = (await instructions()) === before.words;
       return js(`(() => { ${text}.blur(); return true; })()`);
     }, async () => before.typing && (await instructions()) === WORDS, { within: 4000 });
-    await run('Paramètres : rechargée, la page retrouve l’interrupteur, le choix, le curseur et le texte', () => again('generation'), async () =>
-      (await js(`${field}.checked === ${!before.review} && ${mark} !== ${JSON.stringify(before.mark)} &&
+    await run('Paramètres : rechargée, la page retrouve le choix, le curseur et le texte', () => again('generation'), async () =>
+      (await js(`${mark} !== ${JSON.stringify(before.mark)} &&
         Number(${dose}.value) === ${before.next} && ${text}.value === ${JSON.stringify(WORDS)}`)), { within: 4000 });
     await run('Paramètres : Échap ferme sans rien demander, le champ encore en main est gardé', async () => {
       await click('#settings-tab-ai');
@@ -10979,26 +10984,31 @@ try {
               { status: 500, headers: { 'Content-Type': 'application/json' } })))
           : reach(address, options);
         return true; })()`);
-      return js(`(() => { ${field}.click(); return true; })()`);
-    }, async () => (await reviewed()) === !before.review && (await js(`(() => {
+      // The consignes of Moodix AI, typed then left.
+      await click('#settings-tab-ai');
+      await js(`(() => { document.querySelector('#settings-panel-ai [data-settings-open="' +
+        ${text}.closest('[data-settings-page]').dataset.settingsPage + '"]')?.click(); return true; })()`);
+      await until(() => js(`${text}.getClientRects().length > 0`), 2000);
+      await js(`(() => { ${text}.focus(); ${text}.select(); return true; })()`);
+      await send('Input.insertText', { text: WORDS });
+      return js(`(() => { ${text}.blur(); return true; })()`);
+    }, async () => (await instructions()) === before.words && (await js(`(() => {
         const said = document.getElementById('config-error'), body = document.getElementById('settings-body');
-        return ${field}.checked === ${!before.review} && !said.hidden && said.getClientRects().length > 0 &&
+        return ${text}.value === ${JSON.stringify(before.words)} && !said.hidden && said.getClientRects().length > 0 &&
           said.textContent === 'Écriture impossible (vérification).' && document.getElementById('settings').open &&
           body.scrollHeight <= body.clientHeight + 1;
       })()`)), { within: 4000, allowed: /settings/ });
     await run('Paramètres : remis comme avant, et retrouvés ainsi après un rechargement', async () => {
-      await js(`(() => { ${field}.click(); return true; })()`);
       await js(`(() => { document.querySelector('#watermark-choices > [data-watermark="${before.mark}"]').click(); return true; })()`);
       await js(`(() => { ${dose}.value = '${before.dose}'; ${dose}.dispatchEvent(new Event('input', { bubbles: true }));
         ${dose}.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
       if (before.grainless) await js(GRAIN);
-      if ((await until(async () => (await reviewed()) === before.review, 6000)) !== true) return false;
       await until(async () => (await server('bootstrap')).preferences?.watermark === before.mark, 4000);
       await wait(400);
       return again('generation');
-    }, async () => (await js(`${field}.checked === ${before.review} && ${mark} === ${JSON.stringify(before.mark)} &&
+    }, async () => (await js(`${mark} === ${JSON.stringify(before.mark)} &&
         Number(${dose}.value) === ${before.dose} && ${text}.value === ${JSON.stringify(before.words)}`)) &&
-      (await js(SAID)) === before.said && (await reviewed()) === before.review, { within: 4000 });
+      (await js(SAID)) === before.said, { within: 4000 });
     await key('Escape', 'Escape', 27);
   }
   /**
@@ -11018,11 +11028,11 @@ try {
           grain = document.querySelector('#settings-panel-interface .grain-preview .grain-preview-grain'),
           reset = document.getElementById('room-reset');
         return screens.length === 6 && colours.size === 6 && screens.filter(screen => screen.getAttribute('aria-checked') === 'true').length === 1 &&
-          scenes.length === 5 && Boolean(grain) && getComputedStyle(grain).backgroundImage !== 'none' &&
+          scenes.length === 7 && Boolean(grain) && getComputedStyle(grain).backgroundImage !== 'none' &&
           reset.closest('.settings-page-head') && !document.getElementById('watermark-choices').closest('#settings-panel-interface');
       })()`), { within: 2500 });
     await run('Interface : Irisée estompe les sources, hors d’atteinte', () =>
-      js(`(() => { document.querySelectorAll('#room-lighting > .light-choice')[1].click(); return true; })()`), () =>
+      js(`(() => { document.querySelectorAll('#room-lighting > .light-choice')[2].click(); return true; })()`), () =>
       js(`document.documentElement.dataset.lighting === 'irisee' && document.getElementById('room-sources').classList.contains('is-faded') &&
         [...document.querySelectorAll('#room-light > button')].every(button => button.disabled)`), { within: 1500 });
     const card = `getComputedStyle(document.querySelector('#settings-panel-interface .settings-card')).backgroundColor`;
@@ -11034,10 +11044,10 @@ try {
       (await js(`document.documentElement.dataset.room === 'lavande' &&
         document.querySelector('#room-choices > [data-room="lavande"]').getAttribute('aria-checked') === 'true'`)) &&
       (await js(card)) !== salle, { within: 1500 });
-    await run('Interface : « Rétablir les réglages par défaut », la Salle et la dernière prise', () =>
+    await run('Interface : « Rétablir les réglages par défaut », la Salle et l’essence', () =>
       click('#room-reset'), () =>
-      js(`document.documentElement.dataset.room === 'salle' && document.documentElement.dataset.lighting === 'prise' &&
-        !document.getElementById('room-sources').classList.contains('is-faded')`), { within: 1500 });
+      js(`document.documentElement.dataset.room === 'salle' && document.documentElement.dataset.lighting === 'essence' &&
+        document.getElementById('room-sources').classList.contains('is-faded')`), { within: 1500 });
   }
   /**
    * (0.6.452) The microphone of the dictation in the Studio, with the tools of the shipped workflows (without them,
@@ -12436,12 +12446,12 @@ try {
     await key('Escape', 'Escape', 27);
     return dedans;
   }, { within: 4000 });
-  await run('Moodix AI : l’onglet Création, vos modèles locaux seuls, « Tout autoriser » ; sa vidéo tourne, l’autre est arrêtée', () =>
+  await run('Moodix AI : l’onglet Création, vos modèles locaux seuls, « Toujours demander » au départ ; sa vidéo tourne, l’autre est arrêtée', () =>
     click('#autorisations-creation'), () =>
     js(`(() => {
       const liste = ${pastilles};
       return document.getElementById('autorisations-creation').getAttribute('aria-selected') === 'true' && liste.length === 1 &&
-        liste[0].textContent === 'Vos modèles locauxTout autoriser' &&
+        liste[0].textContent === 'Vos modèles locauxToujours demander' &&
         getComputedStyle(${bloc}.querySelector('.autorisations-mosaique > span')).animationName === 'autorisations-pixel' &&
         getComputedStyle(${bloc}.querySelector('.autorisations-code > span')).animationName === 'none';
     })()`), { within: 2500 });
@@ -13263,15 +13273,8 @@ try {
   if (SEEN) await writeFile(SEEN, [...seenLines].sort().join('\n') + '\n');
   if (RULES)
     await writeFile(RULES, JSON.stringify(Object.fromEntries([...rulesUsed].map(([name, used]) => [name, [...used]]))));
-  if (STYLES) {
-    console.log(
-      `Styles comparés après ${styleCount.steps} étapes (${styleCount.elements} lectures d’éléments, ${Math.round(styleCount.ms / 1000)} s) : ` +
-        (styleDiffs.size ? `${styleDiffs.size} écart(s).` : 'aucun écart.'),
-    );
-    for (const [key, { step: where, before, after, times }] of [...styleDiffs].slice(0, 200))
-      console.log(`  · ${key}\n      ${before} → ${after} (${times} fois, d’abord « ${where} »)`);
-    if (styleDiffs.size) problems.push(['styles', 'écart', `${styleDiffs.size} écart(s) entre les feuilles de ${STYLES} et celles de public/`]);
-  }
+  sayStyles();
+  sayStyles = () => {};
   if (surveyed.size) {
     console.log(`Alignements du Studio, relevé (${surveyed.size}) :`);
     for (const [what, steps] of surveyed)
@@ -13289,6 +13292,7 @@ try {
   if (!FLUIDITY && !STYLES && !RULES && CHECKED) await notePassed(CHECKED);
   await finish(0);
 } catch (error) {
+  sayStyles();
   console.error('Vérification de l’interface impossible : ' + error.message);
   for (const [where, kind, what] of problems) console.error(`  · ${where} [${kind}] ${what}`);
   await finish(1);

@@ -1,0 +1,288 @@
+/*
+ * Le fond : ce qui est derrière toute la page (index.html, « .room »). Du bas vers le haut : le noir de la teinte
+ * choisie, les halos, la lumière choisie (« data-lighting » : essence, anodisee, irisee, prise), la vignette, le grain.
+ * Dans le Studio et devant une prise ouverte, la lumière est toujours celle de la dernière prise montrée.
+ * Les réglages : room.mjs. L'essence : essence.mjs. Les couleurs de chaque teinte sont encore dans moodix.css.
+ */
+.room {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  background: var(--room-bg);
+  pointer-events: none;
+}
+/* Une lueur couleur de l'accent en haut à gauche, une ivoire en bas à droite, le faisceau du haut. */
+.room-halos {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 34% 60% at 50% -12%,
+      color-mix(in srgb, var(--accent) 6%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 5.2%, transparent) 20%,
+      color-mix(in srgb, var(--accent) 3.4%, transparent) 42%,
+      color-mix(in srgb, var(--accent) 1.6%, transparent) 64%,
+      color-mix(in srgb, var(--accent) 0.4%, transparent) 84%,
+      transparent 100%
+    ),
+    radial-gradient(
+      circle 56vmax at 6% 4%,
+      color-mix(in srgb, var(--accent) 7%, transparent) 0%,
+      color-mix(in srgb, var(--accent) 6%, transparent) 18%,
+      color-mix(in srgb, var(--accent) 3.8%, transparent) 40%,
+      color-mix(in srgb, var(--accent) 1.7%, transparent) 62%,
+      color-mix(in srgb, var(--accent) 0.4%, transparent) 84%,
+      transparent 100%
+    ),
+    radial-gradient(
+      circle 48vmax at 96% 100%,
+      rgba(238, 232, 222, 0.04) 0%,
+      rgba(238, 232, 222, 0.034) 18%,
+      rgba(238, 232, 222, 0.022) 40%,
+      rgba(238, 232, 222, 0.01) 62%,
+      rgba(238, 232, 222, 0.002) 84%,
+      transparent 100%
+    );
+}
+:root:not([data-light='plusieurs']) .room-halos,
+:root[data-lighting='irisee'] .room-halos {
+  display: none;
+}
+
+/* ---------- l'essence : une nappe irisée qui coule (essence.mjs). Sa force est dans son dessin. */
+.room-essence {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: screen;
+}
+/* Sans WebGL : la même, peinte. */
+.room-essence-peinte {
+  position: absolute;
+  inset: 0;
+  background: url('../assets/matiere/essence.webp') 50% 50% / 100% 100%;
+  mix-blend-mode: screen;
+  transition: opacity 1.1s ease;
+}
+
+/* ---------- l'anodisée : la même matière, immobile et diffuse. Plus forte quand Moodix travaille (« data-fond »). */
+.room-anodisee {
+  position: absolute;
+  inset: 0;
+  background: url('../assets/matiere/anodisee.webp') 50% 50% / 100% 100%;
+  mix-blend-mode: screen;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 1.1s ease,
+    visibility 1.1s;
+}
+:root[data-lighting='anodisee'] body:not([data-view='studio'], [data-take='open']) .room-anodisee {
+  opacity: 0.34;
+  visibility: visible;
+}
+:root[data-lighting='anodisee'][data-fond='vide'] body:not([data-view='studio'], [data-take='open']) .room-anodisee {
+  opacity: 0.62;
+}
+:root[data-lighting='anodisee'][data-fond='demande'] body:not([data-view='studio'], [data-take='open']) .room-anodisee {
+  opacity: 0.25;
+}
+:root[data-lighting='anodisee'][data-fond='travail'] body:not([data-view='studio'], [data-take='open']) .room-anodisee {
+  opacity: 1;
+}
+
+/* ---------- l'irisée : des bandes de spectre, floues, au milieu de la pièce. */
+.room-iris {
+  position: absolute;
+  inset: -40px;
+  background: linear-gradient(
+    90deg,
+    transparent 4%,
+    rgba(120, 26, 22, 0.55) 15%,
+    rgba(60, 40, 22, 0.25) 22%,
+    rgba(38, 150, 40, 0.9) 31%,
+    rgba(110, 140, 30, 0.7) 39%,
+    rgba(165, 140, 34, 0.75) 45%,
+    rgba(70, 60, 70, 0.3) 51%,
+    rgba(40, 48, 200, 0.9) 57%,
+    rgba(86, 34, 196, 0.85) 64%,
+    rgba(70, 24, 110, 0.35) 70%,
+    rgba(170, 34, 170, 0.75) 77%,
+    rgba(130, 22, 48, 0.5) 86%,
+    transparent 95%
+  );
+  filter: blur(34px) saturate(1.05);
+  mix-blend-mode: screen;
+  opacity: 0.42;
+  -webkit-mask-image: radial-gradient(
+    ellipse 62% 58% at 50% 44%,
+    #000 0%,
+    rgba(0, 0, 0, 0.7) 42%,
+    rgba(0, 0, 0, 0.25) 70%,
+    transparent 92%
+  );
+  mask-image: radial-gradient(ellipse 62% 58% at 50% 44%, #000 0%, rgba(0, 0, 0, 0.7) 42%, rgba(0, 0, 0, 0.25) 70%, transparent 92%);
+}
+:root:not([data-lighting='irisee']) .room-iris,
+body:is([data-view='studio'], [data-take='open']) .room-iris {
+  display: none;
+}
+
+/* ---------- la dernière prise : deux images opaques de 128 px agrandies (room.mjs), un voile en multiply et une
+   lumière en screen ; sa force selon les sources, sans la recalculer. La prise suivante vient en fondu par la seconde
+   paire. */
+.room-veil,
+.room-glow {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  width: 1280px;
+  height: 1280px;
+  translate: -50% -50%;
+  transition:
+    opacity 0.5s ease,
+    visibility 0.5s;
+}
+.room-veil {
+  mix-blend-mode: multiply;
+  filter: invert(1) brightness(var(--light-strength, 1)) invert(1);
+}
+.room-glow {
+  mix-blend-mode: screen;
+  filter: brightness(var(--light-strength, 1));
+}
+:is(.room-veil, .room-glow).is-off,
+:root:not([data-lighting='prise']) body:not([data-view='studio'], [data-take='open']) :is(.room-veil, .room-glow) {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* ---------- la lueur du plan sous la tête de lecture de la bobine (montage.mjs, --bobine-light), 13 % au plus. */
+@property --bobine-light {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(0, 0, 0, 0);
+}
+.room-reel {
+  position: absolute;
+  inset: 0;
+  display: none;
+  /* Centred on the screen, as wide as it is high in the mockup (B01): it is seen above the screen and in the gaps
+     between the panels, never as far as the edges of the page. */
+  background: radial-gradient(
+    ellipse 48% 50% at 50% 41%,
+    color-mix(in srgb, var(--bobine-light) 13%, transparent) 0%,
+    color-mix(in srgb, var(--bobine-light) 12.2%, transparent) 26%,
+    color-mix(in srgb, var(--bobine-light) 9.6%, transparent) 48%,
+    color-mix(in srgb, var(--bobine-light) 5.6%, transparent) 68%,
+    color-mix(in srgb, var(--bobine-light) 2%, transparent) 86%,
+    transparent 100%
+  );
+  transition: --bobine-light 0.9s ease;
+}
+:root body[data-view='studio'] :where(.room):has(~ :where(.workspace) > #atelier[data-screen='reel']) .room-reel {
+  display: block;
+}
+
+/* La vignette : 0,55 avec plusieurs sources, 0,32 avec une, 0,18 discret. */
+.room-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 78% 74% at 50% 46%,
+    transparent 0%,
+    transparent 38%,
+    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.05)) 50%,
+    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.2)) 62%,
+    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.46)) 74%,
+    rgb(0 0 0 / calc(var(--vignette, 0.55) * 0.76)) 87%,
+    rgb(0 0 0 / var(--vignette, 0.55)) 100%
+  );
+}
+
+/* Le grain : 24 i/s, dix positions de la tuile en 0,4167 s ; figé si demandé, pendant une création, derrière une
+   fenêtre, quand la page est cachée, ou avec moins d'animations. Opacité = base × dose (room.mjs). */
+.room-grain {
+  position: absolute;
+  inset: -256px;
+  background-image: var(--grain-image, url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'256'%20height%3D'256'%3E%3Cfilter%20id%3D'g'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%20color-interpolation-filters%3D'sRGB'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'1.25'%20numOctaves%3D'1'%20stitchTiles%3D'stitch'%2F%3E%3CfeColorMatrix%20type%3D'saturate'%20values%3D'0'%2F%3E%3CfeComponentTransfer%3E%3CfeFuncA%20type%3D'table'%20tableValues%3D'1%201'%2F%3E%3C%2FfeComponentTransfer%3E%3CfeGaussianBlur%20stdDeviation%3D'0.6'%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D'256'%20height%3D'256'%20filter%3D'url(%23g)'%2F%3E%3C%2Fsvg%3E"));
+  background-size: 256px 256px;
+  opacity: var(--grain-opacity, 0.2);
+  mix-blend-mode: var(--grain-blend, overlay);
+  animation: room-grain 0.4167s steps(1, end) infinite;
+}
+@keyframes room-grain {
+  0% {
+    transform: translate(0, 0);
+  }
+  10% {
+    transform: translate(-83px, 41px);
+  }
+  20% {
+    transform: translate(57px, -112px);
+  }
+  30% {
+    transform: translate(-129px, -38px);
+  }
+  40% {
+    transform: translate(102px, 87px);
+  }
+  50% {
+    transform: translate(-21px, 133px);
+  }
+  60% {
+    transform: translate(141px, -61px);
+  }
+  70% {
+    transform: translate(-97px, -121px);
+  }
+  80% {
+    transform: translate(29px, 66px);
+  }
+  90% {
+    transform: translate(-58px, -9px);
+  }
+}
+/* (Une fenêtre ouverte se lit par la pièce, qui la précède dans la page : lu par le corps, toute la page était refaite.) */
+:root[data-motion='fige'] .room-grain,
+:root[data-page-hidden='true'] .room-grain,
+:root[data-generating='true'] .room-grain,
+body :where(.room):has(~ dialog[open]) .room-grain {
+  animation-play-state: paused;
+}
+:root[data-grain='aucun'] .room-grain {
+  display: none;
+}
+/* Centre clair : le grain s'efface au milieu. */
+:root[data-filters~='centre'] .room-grain {
+  -webkit-mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
+  mask-image: radial-gradient(ellipse 58% 54% at 50% 46%, transparent 30%, #000 82%);
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-grain {
+    animation: none;
+  }
+  .room > * {
+    transition: none;
+  }
+}
+/* Le tramage, au-dessus de tout : une tuile de bruit bleu à 1,8 %, fixe. Invisible, il casse les marches des dégradés. */
+.room-dither {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  background: url('../assets/tramage-64.png') repeat;
+  opacity: 0.018;
+  pointer-events: none;
+}
+
+/* Dans Paramètres › Interface, le petit écran de chaque fond (room-pieces.mjs). */
+.light-scene > .light-scene-matiere {
+  inset: 0;
+  background: url('../assets/matiere/essence.webp') 50% 50% / cover;
+}
+.light-scene > .light-scene-matiere.is-anodisee {
+  background-image: url('../assets/matiere/anodisee.webp');
+}

@@ -19,7 +19,7 @@ use crate::createur::Createur;
 use crate::demande::{Contexte, appel_neuf};
 use crate::durees::{Durees, Horloge};
 use crate::proposition::{self, Depart, Maquette, Proposition};
-use crate::reglages::ReglagesGeneration;
+use crate::reglages::{Niveau, ReglagesGeneration};
 use crate::travail::{Apercu, EtatTravail, Travail};
 
 /// Le délai donné au moteur pour rendre la carte, compté dès qu'il en a le tour (`RELEASE_TIMEOUT_MS`).
@@ -44,15 +44,10 @@ const COPIES: [(&str, &str); 6] = [
     ("audio/wav", ".wav"),
 ];
 
-/// Si une proposition part sans le clic de l'utilisateur (`runsByItself`) : une image ou une vidéo comme les
-/// réglages le disent ; un personnage remplacé comme les autres vidéos, sauf si l'utilisateur a demandé de confirmer
-/// chaque remplacement ; un son jamais.
-pub fn part_seule(reglages: &ReglagesGeneration, media: Media, verbe: &str) -> bool {
-    match media {
-        Media::Image => reglages.auto_allow,
-        Media::Video => reglages.auto_allow_videos && !(verbe == "replace_character" && reglages.confirm_replacements),
-        Media::Audio | Media::Objet => false,
-    }
+/// Si une création de cet ordinateur part sans rien demander (`runsByItself`) : « Tout autoriser », quel que soit ce
+/// qu'elle fait. Une création cloud ne passe pas par ici : elle demande toujours.
+pub fn part_seule(reglages: &ReglagesGeneration) -> bool {
+    reglages.niveaux_creation.local == Niveau::ToutAutoriser
 }
 
 /// Ce qui reste d'une création qui n'est pas allée au bout, sous son nom (`leftTemporaries`).
@@ -171,7 +166,7 @@ impl Createur {
         let donnee = if seule {
             match proposition.depart {
                 Depart::Suit => true,
-                Depart::Seule => part_seule(&reglages, proposition.media, proposition.verbe()),
+                Depart::Seule => part_seule(&reglages),
                 Depart::ParClic | Depart::Retenue => false,
             }
         } else {
@@ -396,9 +391,8 @@ impl Createur {
         }
         if toujours {
             let mut nouveaux = reglages.clone();
-            // « Toujours autoriser » : la Création locale passe à « Tout autoriser » (images et vidéos ensemble).
-            nouveaux.auto_allow = true;
-            nouveaux.auto_allow_videos = true;
+            // « Toujours autoriser » : la Création locale passe à « Tout autoriser ».
+            nouveaux.niveaux_creation.local = Niveau::ToutAutoriser;
             self.garder_reglages(&nouveaux).await?;
         }
         // Arrêtée pendant que « Toujours » se gardait : rien ne part, le modèle de chat reste.

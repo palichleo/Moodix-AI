@@ -576,10 +576,7 @@ impl Createur {
         match proposition.depart {
             Depart::Retenue | Depart::ParClic => false,
             Depart::Suit => true,
-            Depart::Seule => {
-                let reglages = self.reglages().await;
-                crate::execution::part_seule(&reglages, proposition.media, proposition.verbe())
-            }
+            Depart::Seule => crate::execution::part_seule(&self.reglages().await),
         }
     }
 

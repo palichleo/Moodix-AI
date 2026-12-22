@@ -164,6 +164,44 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn un_dossier_du_projet_par_defaut_devient_un_projet_une_seule_fois() {
+    let donnees = moodix_essais::dossier().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let vide = lire(&lance, "/api/agent/travaux").await.json();
+    assert_eq!(vide["travaux"], json!([]));
+    let dossier = Path::new(vide["path"].as_str().unwrap()).join("compteur-de-mots");
+    std::fs::create_dir_all(&dossier).unwrap();
+    std::fs::write(dossier.join("AGENTS.md"), "# Compteur\n\nCompte les mots.\n").unwrap();
+    let vu = lire(&lance, "/api/agent/travaux").await.json()["travaux"][0].clone();
+    assert_eq!(vu["folder"], "compteur-de-mots");
+    assert_eq!(vu["about"], "Compteur : Compte les mots.");
+    assert_eq!(vu["project"], Value::Null);
+    let faire = |corps| poster(&lance, "/api/agent/travaux/projet", corps);
+    let projet = faire(json!({"folder": "compteur-de-mots"})).await.json()["project"].clone();
+    assert_eq!(projet["name"], "Compteur de mots");
+    let id = projet["id"].as_str().unwrap();
+    // Le dossier est son Workspace, là où il était.
+    let agent = lire(&lance, &format!("/api/agent?project={id}")).await.json();
+    assert_eq!(agent["workspace"]["path"], vu["path"]);
+    assert_eq!(
+        lire(&lance, "/api/agent/travaux").await.json()["travaux"][0]["project"],
+        id
+    );
+    // Redemandé : le même projet.
+    assert_eq!(
+        faire(json!({"folder": "compteur-de-mots", "name": "Autre"}))
+            .await
+            .json()["project"],
+        projet
+    );
+    // Un nom de dossier de la liste, jamais un chemin.
+    for faux in [json!({"folder": "../"}), json!({"folder": "inconnu"}), json!({})] {
+        assert_eq!(faire(faux).await.statut, 404);
+    }
+    arreter(lance).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn le_niveau_d_un_fournisseur_se_garde_meme_deconnecte_et_un_accord_retenu_s_oublie() {
     let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;

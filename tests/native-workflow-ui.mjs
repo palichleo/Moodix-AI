@@ -197,13 +197,13 @@ async function setup(t) {
 
 test('private setup progress refreshes without overwriting unsaved settings or blocking the editor', async t => {
   const f = await setup(t);
-  f.$('generation-review').checked = true;
+  f.$('generation-vae-root').value = 'D:/VAE';
   f.ui.updateRunner({ state: 'installing', progress: 'Installation des bibliothèques…' });
   assert.match(f.$('generation-status').textContent, /Préparation automatique.*bibliothèques/);
-  assert.equal(f.$('generation-review').checked, true);
+  assert.equal(f.$('generation-vae-root').value, 'D:/VAE');
   f.ui.updateRunner({ state: 'ready' });
   assert.match(f.$('generation-status').textContent, /Prêt/);
-  assert.equal(f.$('generation-review').checked, true);
+  assert.equal(f.$('generation-vae-root').value, 'D:/VAE');
 });
 
 test('invalid server save preserves editor and last valid workflow', async t => {
@@ -223,11 +223,6 @@ test('settings read native generation values and descriptions come from workflow
   // (21/12) Ce que Moodix AI lance seul n'est plus envoyé d'ici : le serveur garde ce qu'il a.
   assert.deepEqual(f.ui.values(), {
     enabled: true,
-    confirmReplacements: false,
-    reviewImages: false,
-    smartEnrich: true,
-    reviewVideos: false,
-    warmEngine: true,
     pythonPath: '',
     modelsDir: '',
     modelRoot: '',
@@ -311,8 +306,6 @@ for (const later of [undefined, { settings: false }])
       second = ui.refresh(later);
     setTimeout(open, 20);
     await first;
-    // (0.6.664) « Activer la génération locale » is no longer a field: another one says the settings were read.
-    assert.equal(f.$('generation-review-images').checked, false);
     assert.equal(f.$('generation-vae-root').value, 'C:/atelier/models/VAE');
     await second;
   });

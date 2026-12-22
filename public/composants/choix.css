@@ -1,0 +1,27 @@
+/* Quelques mots en ligne, un seul choisi (« Figé · 24 i/s »). Au-delà de cinq, prenez le menu. */
+.choix {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+.choix > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+  transition: color var(--d-couleur);
+}
+.choix > button:hover:not([aria-disabled='true']) {
+  color: var(--ivoire);
+}
+.choix > button[aria-checked='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.choix > button[aria-disabled='true'] {
+  opacity: 0.45;
+}

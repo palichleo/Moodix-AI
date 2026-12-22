@@ -3,8 +3,8 @@
  * light and grain, applied at once on the page (room.mjs, applyRoom) and, since 0.6.800, kept at
  * once with the other preferences (`onChange`: the settings save themselves); « Rétablir les
  * réglages par défaut » puts the defaults back. Grain « Non » fades Dose, Mouvement, Filtres.
- * Éclairage (18/11, lumiere-irisee-maquette.md): « Lumière », Dernière prise (the default) or
- * Irisée; « Sources », those of the light of the last take, faded and out of reach with Irisée.
+ * Éclairage : « Lumière », le fond (Essence par défaut, Anodisée, Irisée, Dernière prise : vivant/fond.css) ;
+ * « Sources », those of the light of the last take, faded and out of reach with any other.
  * (0.6.187) Watermark (watermark-maquette.md, capture 93): the one of the videos that go out of Moodix,
  * Aucun · L'Éclipse · L'Éclipse et le nom, each shown on a picture with its watermark laid; L'Éclipse by
  * default. Set here only (decision of 21/11), kept with the room.
@@ -17,11 +17,6 @@ import { DEFAULTS, FILTERS, GRAINS, LIGHTINGS, LIGHTS, ROOMS, applyRoom, roomSet
 import { WATERMARKS, WATERMARK_DEFAULT, WATERMARK_NAMES, watermarkSetting } from './watermark.mjs';
 import { grainPreview, lightingScenes, roomScreen, sourceScenes } from './room-pieces.mjs';
 
-// Under the pointer (lumiere-irisee-maquette.md).
-const LIGHTING_TIPS = {
-  prise: 'La dernière prise éclaire la pièce et change avec elle',
-  irisee: 'Une lumière irisée, comme le reflet d’un disque. Elle ne change pas avec les prises',
-};
 // (0.6.591) « Grain : Oui / Non » in place of « Texture »: Poudre is the only grain kept (decision of 2/12).
 const GRAIN_NAMES = { poudre: 'Oui', aucun: 'Non' };
 // Under the pointer of Dose, Mouvement and Filtres while there is no grain.
@@ -86,13 +81,13 @@ export function setupInterfaceSettings({
     );
     // ÉCLAIRAGE: the same small scene lit each way.
     $('room-lighting').replaceChildren(
-      ...lightingScenes(node, LIGHTINGS, current.lighting, lighting => change({ lighting }), LIGHTING_TIPS),
+      ...lightingScenes(node, LIGHTINGS, current.lighting, lighting => change({ lighting })),
     );
     // The sources are those of the light of the last take: with Irisée, they fade and cannot be chosen.
-    const iridescent = current.lighting === 'irisee';
-    $('room-light').replaceChildren(...sourceScenes(node, LIGHTS, current.light, light => change({ light }), iridescent));
-    $('room-light').setAttribute('aria-disabled', String(iridescent));
-    $('room-sources')?.classList?.toggle('is-faded', iridescent);
+    const sansSources = current.lighting !== 'prise';
+    $('room-light').replaceChildren(...sourceScenes(node, LIGHTS, current.light, light => change({ light }), sansSources));
+    $('room-light').setAttribute('aria-disabled', String(sansSources));
+    $('room-sources')?.classList?.toggle('is-faded', sansSources);
     // GRAIN ET FILTRES: the live preview, made once in its place (the page's grain lies on it).
     const slot = $('room-grain-preview');
     if (slot && !slot.children?.length) slot.append(grainPreview(node));

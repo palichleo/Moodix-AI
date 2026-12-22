@@ -1,0 +1,83 @@
+/* Le menu : un panneau de lignes. */
+.panneau.menu-lignes {
+  width: max-content;
+  min-width: 170px;
+  max-height: min(420px, calc(100vh - 16px));
+  padding: 6px;
+  overflow: auto;
+}
+.panneau.menu-lignes::-webkit-scrollbar {
+  display: none;
+}
+.menu-lignes button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: max(2px, calc(var(--r-bloc) - 7px));
+  color: var(--texte);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+}
+.menu-lignes button > .icone {
+  color: var(--gris-2);
+}
+.menu-lignes button > .menu-mot {
+  flex: 1;
+}
+.menu-lignes button > .menu-note {
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+.menu-lignes button:is(:hover, :focus-visible):not([aria-disabled='true']) {
+  background: rgba(238, 232, 222, 0.06);
+  color: var(--ivoire);
+}
+.menu-lignes button:focus-visible {
+  outline-offset: -2px;
+}
+.menu-lignes button[aria-checked='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.menu-lignes button[aria-disabled='true'] {
+  opacity: 0.45;
+}
+.menu-lignes > hr {
+  height: 1px;
+  margin: 6px 4px;
+  border: 0;
+  background: var(--fil);
+}
+/* Le bouton qui ouvre un menu et montre le choix fait. */
+.menu-choix {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  max-width: 100%;
+  padding: 0 9px 0 12px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+  transition: color var(--d-couleur);
+}
+.menu-choix > .icone {
+  color: var(--gris-2);
+  transition: transform var(--d-petit) var(--arrive);
+}
+.menu-choix:is(:hover, [aria-expanded='true']):not([aria-disabled='true']) {
+  color: var(--ivoire);
+}
+.menu-choix[aria-expanded='true'] {
+  background: var(--choisi);
+}
+.menu-choix[aria-expanded='true'] > .icone:last-child {
+  transform: rotate(180deg);
+}
+.menu-choix[aria-disabled='true'] {
+  opacity: 0.45;
+}

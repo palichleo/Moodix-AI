@@ -193,6 +193,10 @@ autoriser » un site pour le projet, son hôte gardé dans `commande`), ses lign
 Le format 8 (`migrations/0008.sql`, 21/12/2026) : chercher sur le web. `accords` prend le genre `recherche` (« Toujours
 autoriser les recherches », demandé au niveau « Toujours demander » seulement), ses lignes gardées.
 
+Le format 10 (`migrations/0010.sql`, 22/12/2026) : `traces`, une création lancée à la main (Studio, Bobine) du départ à sa
+ligne dans la conversation (`trace` de `POST /api/tools/execute`, `routes/traces.rs`). Le serveur écrit lui-même la ligne,
+l'appel et son résultat, réussie ou ratée, page fermée ou Moodix relancé ; arrêtée par l'utilisateur, rien.
+
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
 transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
@@ -420,6 +424,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   gardé, comme une prise lue.
 - La taille des résultats suit la fenêtre du modèle choisi (un distant : 32 768). Sans Workspace : tout l'ordinateur,
   depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
+- Le projet par défaut sans Workspace (`moodix_outils::dossiers`, 22/12) : l'agent part de `<données>/travaux`, un dossier
+  par travail, chacun avec un `AGENTS.md`. Ses consignes finissent par la liste de ces dossiers, faite par Moodix : le modèle
+  voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`). La
+  liste lue par une conversation ne change pas pour les dossiers qu'elle fait elle-même : le modèle relirait tout. Les accords
+  sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
+  `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
 - Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais.
@@ -455,12 +465,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   seulement, aucune quand moins d'animations est demandé. Trop de fournisseurs pour la fenêtre : la zone des pastilles
   défile dans son bloc, par lignes entières, « Vos LLM » déjà à son minimum (`tenirLesPastilles`) ; la page jamais.
   Ses coins suivent `--autorisations-arrondi` (0 : le rayon de toute la page), une exception à « un seul rayon ».
-- Ce que Moodix AI lance seul sur cet ordinateur (les Autorisations, onglet Création) est un seul niveau, gardé dans
-  les deux clés `autoAllow` et `autoAllowVideos` de la génération, toujours égales (`moodix_create::reglages::verifier`
-  les rend égales à la lecture : différentes, « Toujours demander » ; absentes, « Tout autoriser », le défaut neuf).
-  « Tout autoriser » : une image part seule, une vidéo déjà vue et répondue aussi ; une vidéo nouvelle, un son, un
-  objet 3D attendent toujours « Générer » (`demande_de_creation`, `part_seule`). Réglé par `POST /api/auto-launch`
-  (`{niveau}`), « Toujours autoriser » d'une proposition, « Lancer directement » du bloc Compris ; `POST /api/settings`
+- Les créations que Moodix AI lance (les Autorisations, onglet Création) : un niveau par fournisseur,
+  `niveauxCreation.local` de la génération, `demander` (le défaut) ou `tout-autoriser`. Le serveur décide
+  (`demande_de_creation`, `part_seule`). « Tout autoriser » : image, vidéo, son, objet 3D partent seuls. L'ancien choix ne
+  valait pas pour une vidéo nouvelle ni un son : il devient « demander » (`moodix_create::reglages::verifier`), et
+  `autoAllow`, `autoAllowVideos` n'en sont plus que la copie, pour la page. Réglé par `POST /api/auto-launch`
+  (`{fournisseur, niveau}`), « Toujours autoriser » d'une proposition, « Lancer directement » du bloc Compris ; `POST /api/settings`
   ne l'envoie plus et garde ce qui est gardé. La fenêtre « Autoriser la génération ? » ne lance seule une vidéo après
   30 s qu'en « Tout autoriser ». Une création cloud demande toujours, avec son prix.
 - La page (`public/accords.mjs`, `public/workspace.mjs`, `tours.mjs`) : la zone de demande au-dessus de la saisie suit

@@ -1,0 +1,120 @@
+/*
+ * La base de ce qui est refait. « .neuf » sur la racine d'un endroit : tout ce qu'il contient oublie l'ancien style
+ * d'un coup, et repart de zéro (le navigateur nu, puis les règles ci-dessous, puis les composants, puis le lieu).
+ * « .ancien » sur un bloc pas encore refait, dans un endroit neuf : lui et ce qu'il contient gardent l'ancien style.
+ */
+@scope (.neuf) to (.ancien) {
+  /* (Tout en « :where », et « button:scope » à côté de « button » : une pièce est elle-même « .neuf », dans un endroit
+     « .neuf ». Sans le nommer, la racine d'un « @scope » n'est pas prise par ses règles.) */
+  :where(:scope, :scope *:not(svg, svg *)) {
+    all: revert;
+    box-sizing: border-box;
+  }
+  /* Une pièce neuve posée dans l'ancien ne prend pas ses lettres. */
+  :where(:scope) {
+    color: var(--ivoire);
+    font: 400 var(--t-base) / 1.5 var(--jost);
+    letter-spacing: normal;
+    text-transform: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  :where(p, h1, h2, h3, h4, ul, ol, figure, fieldset) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  :where(h1, h2, h3, h4) {
+    font: inherit;
+  }
+  :where(ul, ol) {
+    list-style: none;
+  }
+  :where(button, button:scope) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--r-bouton);
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  :where(button:disabled, [aria-disabled='true'], [aria-disabled='true']:scope) {
+    cursor: default;
+  }
+  :where(input, textarea) {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    resize: none;
+  }
+  :where(input, textarea)::placeholder {
+    color: var(--gris-2);
+    opacity: 1;
+  }
+  :where(a) {
+    color: var(--ivoire);
+  }
+  :where(a:hover) {
+    color: #fff;
+  }
+  :where(img, video, canvas) {
+    display: block;
+  }
+  /* Un seul contour pour le clavier. Un champ où l'on écrit montre le sien (composants/champ.css). */
+  :focus-visible:not(input, textarea),
+  :scope:focus-visible:not(input, textarea) {
+    outline: 2px solid var(--ivoire);
+    outline-offset: 2px;
+  }
+  /* Une icône : trait de 1,5, bouts ronds. 18 px ; 14 dans un texte (« .petite »), 22 seule (« .grande »). */
+  .icone {
+    display: block;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+  .icone.petite {
+    width: 14px;
+    height: 14px;
+  }
+  .icone.grande {
+    width: 22px;
+    height: 22px;
+  }
+  /* Une donnée. */
+  .mono {
+    font-family: var(--mono);
+    font-size: var(--t-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  /* Une ligne coupée par « … » (sa bulle : wholeWhenCut, help-tips.mjs). */
+  .coupe {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Ce qui déborde défile dans son bloc, sans barre. */
+  .defile {
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .defile::-webkit-scrollbar {
+    display: none;
+  }
+}

@@ -1,4 +1,5 @@
 import { refreshLight, showTakeReady } from './room.mjs';
+import { setupFond } from './vivant/fond.mjs';
 import { imageReference, withReference, withoutReference } from './reference-tokens.mjs';
 import { markReferences, removedNotice, setupReferencePeek, setupReferencePicker } from './reference-picker.mjs';
 import { setupUnexpectedErrors } from './unexpected-errors.mjs';
@@ -1463,6 +1464,12 @@ function updateControls() {
   // A generation runs (the model's answer or a take): the room stops its grain, so that the page
   // takes nothing from the GPU while it works (moodix.css, part 4).
   document.documentElement.dataset.generating = String(Boolean(state.generating || toolBusy));
+  // Le fond (vivant/fond.mjs) : il coule quand Moodix travaille ici, ralentit quand il vous attend.
+  document.documentElement.dataset.creation = String(toolBusy);
+  state.fond?.dire({
+    etat: state.agentAsk?.enCours() || state.studio?.proposing?.() ? 'demande' : busyHere() ? 'travail' : 'repos',
+    vide: !$('welcome').hidden,
+  });
   // The card held by the last generation: « Libérer le GPU » where it is seen (the composer, the
   // Studio drawn again when that changes).
   const held = Boolean(s.toolJob?.blocked);
@@ -1707,14 +1714,8 @@ function updateControls() {
   // (21/12) La vue d'un sous-agent ouverte : la saisie lui écrit, le modèle et « Joindre » grisés avec leur raison.
   state.vueSousAgent?.peindre();
 }
-// What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its switches, kept as they
-// change, and its folders, kept once their field is left (0.6.800).
-const GENERATION_SWITCHES = [
-  'generation-review-images',
-  'generation-smart-enrich',
-  'generation-review',
-  'generation-warm',
-];
+// What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its folders, kept once their
+// field is left (0.6.800). (22/12) Ses interrupteurs ne sont plus des réglages.
 const GENERATION_FOLDERS = [
   'generation-models-dir',
   'native-convert-root',
@@ -1733,18 +1734,17 @@ const GENERATION_FOLDERS = [
  */
 function holdGenerationSettings(busy, reason) {
   const others = [
-    'generation-warm',
     'generation-models-dir',
     'generation-text-encoder-root',
     'generation-tokenizer-root',
     'generation-upscale-root',
     'generation-latent-upscale-root',
   ];
-  for (const id of others.flatMap(id => (id === 'generation-warm' ? [id] : [id, id + '-browse']))) {
+  for (const id of others.flatMap(id => [id, id + '-browse'])) {
     const control = $(id);
     if (control) control.disabled = Boolean(busy);
   }
-  for (const id of [...GENERATION_SWITCHES, ...GENERATION_FOLDERS]) {
+  for (const id of GENERATION_FOLDERS) {
     const line = $(id)?.closest?.('.history-toggle, .set-line, .models-file-row');
     if (!line?.dataset) continue;
     if (reason) {
@@ -5243,10 +5243,8 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
   const generation = generationUI.mount(view.generations, request, { compact: viaStudio, conversationId: talkId });
   const history = [{ role: 'assistant', content: words, tool_calls: [request.call] }];
   const compris = viaStudio ? (state.corner?.compris({ view, request, words: saidFor(history, request.call) }) ?? null) : null;
-  const review = state.generation?.reviewVideos === true,
-    lookAtImage = !request.mediaType && state.generation?.reviewImages === true && !request.series,
-    wanted = request.mediaType === 'video' ? review : lookAtImage;
-  const kept = fromStudio && viaStudio && !(wanted && seesImages());
+  // (22/12) Plus rien n'est regardé après une création.
+  const kept = fromStudio && viaStudio;
   const decide = body => api(`tours/${tourId}/reponse`, body);
   let result,
     away = false;
@@ -5268,8 +5266,8 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
       },
       image => generation.image(image),
       {
-        review,
-        reviewImages: lookAtImage,
+        review: false,
+        reviewImages: false,
         conversationId: talkId,
         execute: body => decide({ decision: 'execute', ...body }),
         decline: decision => decide({ decision, requestId: request.requestId }),
@@ -5314,14 +5312,12 @@ async function creationOfTurn({ view, request, tourId, talkId, signal, fromStudi
   compris?.finished(result);
   settle(result);
   if (result.denied && request.question && !view.body.textContent.trim()) view.body.textContent = request.question;
-  const look = wanted && Boolean(result.record) && !result.failed,
-    blind = look && !seesImages() ? 'Pas regardée : ce modèle de chat ne voit pas les images.' : '';
   const routed =
     result.record && !result.failed && !request.mediaType && (!viaStudio || away) ? (request.notes ?? []).join(' ') : '';
   const note =
     result.failed && result.record && !madeHeld(result.error)
       ? result.error || 'Analyse indisponible.'
-      : [routed, blind].filter(Boolean).join(' ');
+      : routed;
   return { ...result, note };
 }
 /**
@@ -5675,7 +5671,7 @@ async function runInStudio(proposal, { signal, onProgress, conversationId = stat
   kinds.object = 'Objet 3D';
   // Its line and its call are kept as it starts (0.6.82): the page reloaded meanwhile, the conversation
   // exists, in its project, and the page that shows it next finds its take (take-recovery.mjs). Taken
-  // back when nothing is made: a creation of the Studio that fails says nothing in the conversation.
+  // back when it is stopped or never starts.
   const begun = holderOf(talkId),
     before = [...(begun.messages ?? [])],
     // As it was before (0.6.87): what it kept saved (a message taken back into the box with
@@ -5756,14 +5752,17 @@ async function runInStudio(proposal, { signal, onProgress, conversationId = stat
     result = { record: made, content: takeContent(made, { request: proposal, studio: true }), images: [], failed: false, error: '' };
     found = true;
   }
-  // Nothing made, nothing to tell: the Studio says why.
   if (!result.record) {
     view.article.remove();
-    await takeBack();
-    return result;
+    // Arrêtée : rien à garder. (22/12) Ratée : la conversation garde son appel et l'erreur, et la dit.
+    if (!result.failed || result.cancelled) {
+      await takeBack();
+      return result;
+    }
+    found = true;
   }
-  const prompt = layoutSaid(String(proposal.plan?.prompt || proposal.args?.prompt || result.record.prompt || '')),
-    said = `${place} · ${kinds[result.record.mediaType || 'image'] ?? 'Image'} : ${prompt}`.slice(0, 4000);
+  const prompt = layoutSaid(String(proposal.plan?.prompt || proposal.args?.prompt || result.record?.prompt || '')),
+    said = `${place} · ${kinds[(result.record ?? proposal).mediaType || 'image'] ?? 'Image'} : ${prompt}`.slice(0, 4000);
   const talk = holderOf(talkId);
   // A conversation begun in the Studio still gets the global instructions with its first message.
   if (!talk.messages?.length) talk.conversationInstructions ??= state.globalInstructions || '';
@@ -5781,7 +5780,7 @@ async function runInStudio(proposal, { signal, onProgress, conversationId = stat
   // Named by its prompt alone, as the server names it (the pill of the title bar says the mode).
   const named = conversationTitle(said).slice(0, 120);
   if (named) nameHere(talkId, named);
-  // A take found after its stop: drawn from the conversation, its card having gone.
+  // A take found after its stop, or a failure: drawn from the conversation, its card having gone.
   if (found) rerender(talkId);
   if (shownHere(talkId)) turnActions();
   await persistConversation(talkId);
@@ -6783,7 +6782,7 @@ settingsAutosave.part('gpus', {
   revert: () => graphicsUI.revert(),
 });
 // The fields kept when they are left and at Entrée; the field in hand when the settings close. (The switches and the
-// folders of the generation: GENERATION_SWITCHES and GENERATION_FOLDERS, beside updateControls.)
+// folders of the generation: GENERATION_FOLDERS, beside updateControls.)
 const settingsFields = watchSettingsFields(
   [
     [$('global-instructions'), 'instructions'],
@@ -6796,7 +6795,6 @@ const settingsFields = watchSettingsFields(
   name => (name === 'llm-memory' ? keepLLMMemory() : void keepSetting(name)),
   { page: document },
 );
-for (const id of GENERATION_SWITCHES) $(id)?.addEventListener?.('change', () => void keepSetting('generation'));
 // « Détecter » writes its field itself: kept once it did.
 for (const id of GENERATION_FOLDERS)
   $(id + '-detect')?.addEventListener?.('click', () => queueMicrotask(() => void keepSetting('generation')));
@@ -8872,6 +8870,7 @@ new MutationObserver(() => promptExamples.refresh()).observe(document.documentEl
   attributeFilter: ['data-montre', 'data-scene'],
 });
 followWelcome();
+state.fond = setupFond();
 // The room (« Salle obscure », room.mjs): the light of the latest take behind the page, made once per
 // take; a take ready while the page is out of sight lights a dot on the icon of its tab (logo.md).
 let newestTake;

@@ -217,12 +217,11 @@ async fn rafraichir(etat: &Etat) -> Result<Option<Value>, Probleme> {
 pub(crate) fn config(generation: Option<&Value>) -> Map<String, Value> {
     generation
         .and_then(|g| reglages_generation::verifier(g).ok())
-        .unwrap_or_else(
-            || match serde_json::to_value(reglages_generation::ReglagesGeneration::default()) {
-                Ok(Value::Object(objet)) => objet,
-                Ok(_) | Err(_) => Map::new(),
-            },
-        )
+        .or_else(|| {
+            let neufs = serde_json::to_value(reglages_generation::ReglagesGeneration::default()).ok()?;
+            reglages_generation::verifier(&neufs).ok()
+        })
+        .unwrap_or_default()
 }
 
 /// Ce que le moteur dit de chaque famille, et pourquoi pas tant qu'il n'est pas prêt (`syncCapabilities`).
@@ -801,6 +800,20 @@ async fn montrer_caches(State(etat): State<Etat>) -> Resultat {
     Ok(json(StatusCode::OK, &instantane(&etat).await?))
 }
 
+/// Des réglages envoyés par la page, avec le niveau de la Création gardé : il se choisit dans les Autorisations
+/// (`POST /api/auto-launch`), aucun autre enregistrement ne le change.
+pub(crate) async fn avec_le_niveau_garde(etat: &Etat, envoyes: &Value) -> Result<Value, Probleme> {
+    let gardes = reglages::lire(&etat.base, Cle::Generation).await?;
+    let mut envoyes = envoyes.clone();
+    if let Some(objet) = envoyes.as_object_mut() {
+        match gardes.as_ref().and_then(|g| g.get(reglages_generation::NIVEAUX)) {
+            Some(niveaux) => objet.insert(reglages_generation::NIVEAUX.into(), niveaux.clone()),
+            None => objet.shift_remove(reglages_generation::NIVEAUX),
+        };
+    }
+    Ok(envoyes)
+}
+
 /// Garde les réglages de la génération (`save`) : vérifiés, écrits, et le moteur arrêté ou démarré s'ils le demandent.
 pub(crate) async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(), Probleme> {
     let suivant = reglages_generation::verifier(valeur)?;
@@ -815,7 +828,7 @@ pub(crate) async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(
     let reglages_moteur = moodix_engines::python::ReglagesMoteur {
         active,
         python: python.clone(),
-        prechauffage: suivant.get("warmEngine") != Some(&Value::Bool(false)),
+        prechauffage: true,
     };
     let change = python != avant.python;
     let allume = !avant.active && active;
@@ -847,7 +860,7 @@ async fn essayer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     libre(&etat)?;
     let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
     if demande.get("pythonPath").is_some() {
-        garder_les_reglages(&etat, &demande).await?;
+        garder_les_reglages(&etat, &avec_le_niveau_garde(&etat, &demande).await?).await?;
     }
     demarrer(&etat);
     Ok(json(StatusCode::OK, &instantane(&etat).await?))

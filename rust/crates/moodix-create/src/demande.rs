@@ -830,7 +830,7 @@ impl Createur {
             avertissement: String::new(),
             note_tenues: String::new(),
         };
-        let auto = crate::execution::part_seule(&reglages, proposition.media, proposition.verbe());
+        let auto = crate::execution::part_seule(&reglages);
         proposition.depart = if auto { Depart::Seule } else { Depart::ParClic };
         let mut vue = proposition::vue(&mut proposition, self.monde(), &familles, auto);
         let id = proposition.id.clone();

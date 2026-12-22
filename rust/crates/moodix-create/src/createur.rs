@@ -213,10 +213,11 @@ impl Createur {
         for (cle, v) in valeur.as_object().cloned().unwrap_or_default() {
             fusion.insert(cle, v);
         }
+        let garde = crate::reglages::verifier(&Value::Object(fusion))?;
         moodix_store::reglages::ecrire(
             &self.options().base,
             moodix_store::reglages::Cle::Generation,
-            &Value::Object(fusion),
+            &Value::Object(garde),
         )
         .await
     }

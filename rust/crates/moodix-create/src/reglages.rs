@@ -18,66 +18,70 @@ pub const DOSSIERS: [&str; 8] = [
     "latentUpscaleRoot",
 ];
 
-/// Vérifie les réglages de la génération (`generationConfig`) et les rend comme ils se gardent : deux réglages sortis
-/// des Paramètres remis comme la mise à jour les trouve (génération allumée, remplacement d'un personnage sans
-/// redemander), 100 créations par message, les absents à leur valeur d'avant leur existence.
+/// Ce que Moodix AI fait d'une création avant de la lancer (les Autorisations, onglet Création).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Niveau {
+    /// Chaque création attend votre accord.
+    #[default]
+    Demander,
+    /// Elle part sans rien demander.
+    ToutAutoriser,
+}
+
+impl Niveau {
+    /// Le niveau que la page nomme (`toujours-demander` : son nom d'avant).
+    pub fn depuis(nom: &str) -> Option<Niveau> {
+        match nom {
+            "demander" | "toujours-demander" => Some(Niveau::Demander),
+            "tout-autoriser" => Some(Niveau::ToutAutoriser),
+            _ => None,
+        }
+    }
+}
+
+/// Le niveau de chaque fournisseur. Seul cet ordinateur se règle : une création cloud est payante, elle demande toujours.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Niveaux {
+    pub local: Niveau,
+}
+
+/// La clé des niveaux dans les réglages gardés.
+pub const NIVEAUX: &str = "niveauxCreation";
+
+/// Vérifie les réglages de la génération (`generationConfig`) et les rend comme ils se gardent : la génération allumée,
+/// 100 créations par message, un chemin absent vide. Ce qui n'est plus un réglage (l'enrichissement et la préparation du
+/// moteur, toujours faits ; le regard sur chaque création, retiré le 22/12) est laissé de côté, quoi qu'un vieux fichier
+/// en dise.
 ///
-/// Ce que Moodix AI lance seul sur cet ordinateur (les Autorisations, onglet Création, 21/12) est un seul niveau,
-/// gardé dans les deux clés d'avant, toujours égales : `autoAllow` et `autoAllowVideos` vrais, « Tout autoriser »
-/// (les images partent seules, et une vidéo déjà vue et à laquelle vous avez répondu) ; faux, « Toujours demander ».
-/// Absentes toutes deux : « Tout autoriser », le défaut d'une installation neuve. Différentes (le réglage d'usine
-/// d'avant, images non et vidéos oui, ou un choix d'une seule des deux) : « Toujours demander », pour ne jamais lancer
-/// seul plus qu'avant.
+/// Sans niveau gardé : « Demander », quoi que disent les deux clés d'avant (`autoAllow`, `autoAllowVideos`). Leur « Tout
+/// autoriser » demandait encore pour une vidéo nouvelle, un son et un objet 3D ; celui d'aujourd'hui ne demande plus rien,
+/// et personne ne doit y passer sans l'avoir choisi. Les deux clés restent écrites d'après le niveau, pour la page qui les
+/// lit encore.
 pub fn verifier(valeur: &Value) -> Result<Map<String, Value>, Probleme> {
     let invalide = || Probleme::new(Code::ParametresGenerationInvalides);
     let Some(objet) = valeur.as_object() else {
         return Err(invalide());
     };
-    let booleen_ou_absent = |cle: &str| objet.get(cle).is_none_or(Value::is_boolean);
     let iterations = objet
         .get("maxIterations")
         .is_none_or(|n| moodix_core::json::entier(Some(n)).is_some_and(|n| (1..=10_000).contains(&n)));
-    let bons = booleen_ou_absent("enabled")
-        && booleen_ou_absent("autoAllow")
-        && iterations
-        && [
-            "reviewVideos",
-            "reviewImages",
-            "smartEnrich",
-            "autoAllowVideos",
-            "confirmReplacements",
-            "warmEngine",
-        ]
-        .iter()
-        .all(|cle| booleen_ou_absent(cle));
-    if !bons {
+    if !objet.get("enabled").is_none_or(Value::is_boolean) || !iterations {
         return Err(invalide());
     }
-    let non_faux = |cle: &str| objet.get(cle) != Some(&Value::Bool(false));
-    let lance_seul = match (
-        objet.get("autoAllow").and_then(Value::as_bool),
-        objet.get("autoAllowVideos").and_then(Value::as_bool),
-    ) {
-        (None, None) => true,
-        // Absentes une à une, leurs valeurs d'avant leur existence : les images non, les vidéos oui.
-        (images, videos) => images.unwrap_or(false) && videos.unwrap_or(true),
-    };
+    let local = objet
+        .get(NIVEAUX)
+        .and_then(|n| n.get("local"))
+        .and_then(Value::as_str)
+        .and_then(Niveau::depuis)
+        .unwrap_or_default();
+    let lance_seul = local == Niveau::ToutAutoriser;
     let mut garde = Map::new();
     garde.insert("enabled".into(), json!(true));
     garde.insert("autoAllow".into(), json!(lance_seul));
     garde.insert("maxIterations".into(), json!(CREATIONS_PAR_MESSAGE));
-    garde.insert(
-        "reviewVideos".into(),
-        json!(objet.get("reviewVideos") == Some(&Value::Bool(true))),
-    );
-    garde.insert(
-        "reviewImages".into(),
-        json!(objet.get("reviewImages") == Some(&Value::Bool(true))),
-    );
-    garde.insert("smartEnrich".into(), json!(non_faux("smartEnrich")));
     garde.insert("autoAllowVideos".into(), json!(lance_seul));
-    garde.insert("confirmReplacements".into(), json!(false));
-    garde.insert("warmEngine".into(), json!(non_faux("warmEngine")));
+    garde.insert(NIVEAUX.into(), json!(Niveaux { local }));
     for cle in std::iter::once("pythonPath").chain(DOSSIERS) {
         if DOSSIERS.contains(&cle) && !objet.contains_key(cle) {
             garde.insert(cle.into(), json!(""));
@@ -110,14 +114,9 @@ pub const CREATIONS_PAR_MESSAGE: u32 = 100;
 #[serde(rename_all = "camelCase")]
 pub struct ReglagesGeneration {
     pub enabled: bool,
-    pub auto_allow: bool,
-    pub auto_allow_videos: bool,
-    pub confirm_replacements: bool,
     pub max_iterations: u32,
-    pub review_videos: bool,
-    pub review_images: bool,
-    pub smart_enrich: bool,
-    pub warm_engine: bool,
+    #[serde(default)]
+    pub niveaux_creation: Niveaux,
     pub python_path: String,
     pub models_dir: String,
     pub model_root: String,
@@ -133,14 +132,8 @@ impl Default for ReglagesGeneration {
     fn default() -> Self {
         ReglagesGeneration {
             enabled: true,
-            auto_allow: true,
-            auto_allow_videos: true,
-            confirm_replacements: false,
             max_iterations: CREATIONS_PAR_MESSAGE,
-            review_videos: false,
-            review_images: false,
-            smart_enrich: true,
-            warm_engine: true,
+            niveaux_creation: Niveaux::default(),
             python_path: String::new(),
             models_dir: String::new(),
             model_root: String::new(),
@@ -159,12 +152,11 @@ mod essais {
     use super::*;
 
     #[test]
-    fn les_reglages_par_defaut_sont_ceux_de_l_ancien_serveur_et_la_creation_locale_tout_autoriser() {
+    fn les_reglages_par_defaut_demandent_avant_chaque_creation() {
         assert_eq!(
             serde_json::to_string(&ReglagesGeneration::default()).unwrap(),
             concat!(
-                r#"{"enabled":true,"autoAllow":true,"autoAllowVideos":true,"confirmReplacements":false,"#,
-                r#""maxIterations":100,"reviewVideos":false,"reviewImages":false,"smartEnrich":true,"warmEngine":true,"#,
+                r#"{"enabled":true,"maxIterations":100,"niveauxCreation":{"local":"demander"},"#,
                 r#""pythonPath":"","modelsDir":"","modelRoot":"","vaeRoot":"","loraRoot":"","textEncoderRoot":"","#,
                 r#""tokenizerRoot":"","upscaleRoot":"","latentUpscaleRoot":""}"#
             )
@@ -184,7 +176,8 @@ mod essais_verifier {
         } else {
             "/opt/python/bin/python3"
         };
-        let garde = verifier(&json!({ "autoAllow": true, "pythonPath": format!(" \"{python}\" "), "maxIterations": 3, "enabled": false })).unwrap();
+        let garde = verifier(&json!({ "pythonPath": format!(" \"{python}\" "), "maxIterations": 3, "enabled": false }))
+            .unwrap();
         assert_eq!(garde["enabled"], true);
         assert_eq!(garde["maxIterations"], 100);
         assert_eq!(garde["pythonPath"], python);
@@ -192,20 +185,16 @@ mod essais_verifier {
         assert_eq!(garde.keys().next().map(String::as_str), Some("enabled"));
         for (valeur, phrase) in [
             (
-                json!({ "autoAllow": "oui", "pythonPath": "" }),
+                json!({ "enabled": "oui", "pythonPath": "" }),
                 "Paramètres de génération invalides.",
             ),
+            (json!({}), "Chemin de génération invalide."),
             (
-                json!({ "autoAllowVideos": 1, "pythonPath": "" }),
-                "Paramètres de génération invalides.",
-            ),
-            (json!({ "autoAllow": false }), "Chemin de génération invalide."),
-            (
-                json!({ "autoAllow": false, "pythonPath": "", "modelsDir": "relatif" }),
+                json!({ "pythonPath": "", "modelsDir": "relatif" }),
                 "Un chemin absolu est requis.",
             ),
             (
-                json!({ "autoAllow": false, "pythonPath": "", "maxIterations": 0 }),
+                json!({ "pythonPath": "", "maxIterations": 0 }),
                 "Paramètres de génération invalides.",
             ),
         ] {
@@ -214,30 +203,71 @@ mod essais_verifier {
     }
 
     #[test]
-    fn ce_que_moodix_ai_lance_seul_est_un_seul_niveau_et_un_melange_se_lit_toujours_demander() {
-        let niveau = |valeur: Value| {
+    fn personne_ne_passe_a_tout_autoriser_sans_l_avoir_choisi() {
+        let niveau = |mut valeur: Value| {
+            valeur["pythonPath"] = json!("");
             let garde = verifier(&valeur).unwrap();
+            // La page d'aujourd'hui lit encore les deux clés d'avant : elles suivent le niveau.
             assert_eq!(garde["autoAllow"], garde["autoAllowVideos"], "{valeur}");
-            garde["autoAllow"].as_bool().unwrap()
+            assert_eq!(
+                garde["autoAllow"],
+                garde[NIVEAUX]["local"] == "tout-autoriser",
+                "{valeur}"
+            );
+            garde[NIVEAUX]["local"].as_str().unwrap().to_string()
         };
-        let avec = |autres: Value| {
-            let mut objet = json!({ "pythonPath": "" });
-            objet
-                .as_object_mut()
-                .unwrap()
-                .extend(autres.as_object().unwrap().clone());
-            objet
-        };
-        // Choisis ensemble : gardés.
-        assert!(niveau(avec(json!({ "autoAllow": true, "autoAllowVideos": true }))));
-        assert!(!niveau(avec(json!({ "autoAllow": false, "autoAllowVideos": false }))));
-        // Le réglage d'usine d'avant (images non, vidéos oui), ou l'inverse : jamais plus de lancements qu'avant.
-        assert!(!niveau(avec(json!({ "autoAllow": false, "autoAllowVideos": true }))));
-        assert!(!niveau(avec(json!({ "autoAllow": true, "autoAllowVideos": false }))));
-        assert!(!niveau(avec(json!({ "autoAllow": false }))));
-        // Les images choisies quand les vidéos n'existaient pas encore : les vidéos étaient permises, tout l'est.
-        assert!(niveau(avec(json!({ "autoAllow": true }))));
-        // Rien d'écrit : une installation neuve, « Tout autoriser ».
-        assert!(niveau(avec(json!({}))));
+        assert_eq!(
+            niveau(json!({ "niveauxCreation": { "local": "tout-autoriser" } })),
+            "tout-autoriser"
+        );
+        assert_eq!(
+            niveau(json!({ "niveauxCreation": { "local": "demander" } })),
+            "demander"
+        );
+        // Les choix d'avant, tous : l'ancien « Tout autoriser » demandait encore pour une vidéo nouvelle et un son.
+        for (images, videos) in [(true, true), (true, false), (false, true), (false, false)] {
+            assert_eq!(
+                niveau(json!({ "autoAllow": images, "autoAllowVideos": videos })),
+                "demander"
+            );
+        }
+        // Rien d'écrit, ou un niveau qui ne se lit pas.
+        assert_eq!(niveau(json!({})), "demander");
+        assert_eq!(niveau(json!({ "niveauxCreation": { "local": "partout" } })), "demander");
+        assert_eq!(niveau(json!({ "niveauxCreation": 3 })), "demander");
+        // Le choix fait depuis l'emporte sur les deux clés d'avant.
+        assert_eq!(
+            niveau(json!({ "autoAllow": true, "autoAllowVideos": true, "niveauxCreation": { "local": "demander" } })),
+            "demander"
+        );
+    }
+
+    #[test]
+    fn un_vieux_fichier_se_relit_sans_perte_et_sans_ce_qui_n_est_plus_un_reglage() {
+        let modeles = if cfg!(windows) { "D:\\Modèles" } else { "/modeles" };
+        let garde = verifier(&json!({
+            "enabled": true, "autoAllow": true, "maxIterations": 100, "reviewVideos": true, "reviewImages": true,
+            "smartEnrich": false, "autoAllowVideos": true, "confirmReplacements": true, "warmEngine": false,
+            "pythonPath": "", "modelsDir": modeles, "loraRoot": modeles,
+        }))
+        .unwrap();
+        assert_eq!(garde["modelsDir"], modeles);
+        assert_eq!(garde["loraRoot"], modeles);
+        for partie in [
+            "reviewVideos",
+            "reviewImages",
+            "smartEnrich",
+            "warmEngine",
+            "confirmReplacements",
+        ] {
+            assert!(!garde.contains_key(partie), "{partie}");
+        }
+        // Un ancien réglage abîmé ne fait plus perdre les autres.
+        assert_eq!(
+            verifier(&json!({ "smartEnrich": "non", "pythonPath": "", "modelsDir": modeles })).unwrap()["modelsDir"],
+            modeles
+        );
+        let relus: ReglagesGeneration = serde_json::from_value(Value::Object(garde)).unwrap();
+        assert_eq!(relus.models_dir, modeles);
     }
 }

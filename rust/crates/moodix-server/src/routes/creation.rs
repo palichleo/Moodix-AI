@@ -20,6 +20,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_create::distant::creation::{Generer, SourceEntree, Sources};
 use moodix_create::execution::Acceptation;
 use moodix_create::monde::{Futur, ModeleDeChat, Monde, Moteur};
+use moodix_create::reglages::Niveau;
 use moodix_create::{Createur, OptionsCreateur};
 use moodix_engines::python::etat::EtatMoteur;
 use moodix_media::image_fixe::{ImageFixe, Laquelle};
@@ -50,7 +51,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/tools/remake", route_post(refaire))
         .route("/api/tools/recover", route_post(reprendre_la_carte))
         .route("/api/tools/leave", route_post(partir))
-        .route("/api/auto-launch", route_post(lancer_seules))
+        .route("/api/auto-launch", route_post(regler_le_niveau))
 }
 
 /// Le monde de la création, vu du serveur. Il garde l'état sans le tenir en vie : la création est dedans.
@@ -488,6 +489,7 @@ pub async fn au_lancement(etat: &Etat, monde: &MondeServeur) {
         }
         Err(probleme) => tracing::warn!("reprise des créations : {probleme}"),
     }
+    super::traces::au_lancement(etat).await;
 }
 
 /// L'onglet de la page qui parle (`X-Moodix-Tab`) : celui qui a lancé la création est là (`seen`).
@@ -880,7 +882,8 @@ async fn action(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Re
     ok(&taillee)
 }
 
-/// `POST /api/tools/execute` : « Générer ».
+/// `POST /api/tools/execute` : « Générer ». Avec `trace` (`studio`, `bobine`), le serveur écrit lui-même la création dans
+/// sa conversation quand elle finit, réussie ou ratée.
 async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     let id = demande
@@ -891,6 +894,7 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     let permission = demande.get("permission").and_then(Value::as_str).map(str::to_string);
     let jeton = demande.get("approvalToken").and_then(Value::as_str).map(str::to_string);
     let tab = onglet(&entetes);
+    let trace = super::traces::preparer(&etat, demande.get("trace"), &id)?;
     if etat.distant.proposition(&id).is_some() {
         let vue = etat
             .createur
@@ -906,6 +910,7 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
                 },
             )
             .await?;
+        super::traces::commencer(&etat, trace, &vue).await;
         return Ok(json(StatusCode::ACCEPTED, &vue));
     }
     let mut vue = etat
@@ -919,6 +924,7 @@ async fn executer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
             bobine: demande.get("bobine").cloned(),
         })
         .await?;
+    super::traces::commencer(&etat, trace, &vue).await;
     if let Some(fiche) = vue.get("record").cloned() {
         vue["record"] = vue_de_prise(&etat, &fiche).await;
     }
@@ -1118,15 +1124,19 @@ async fn partir(State(etat): State<Etat>, entetes: HeaderMap) -> Resultat {
     ok(&json!({ "left": true }))
 }
 
-/// `POST /api/auto-launch` (`{niveau}`) : ce que Moodix AI lance seul sur cet ordinateur, les images et les vidéos
-/// ensemble (les Autorisations, onglet Création ; « Lancer directement » du bloc Compris) : `tout-autoriser` ou
-/// `toujours-demander`.
-async fn lancer_seules(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+/// `POST /api/auto-launch` (`{fournisseur?, niveau}`) : ce que Moodix AI fait d'une création avant de la lancer (les
+/// Autorisations, onglet Création ; « Lancer directement » du bloc Compris) : `demander` ou `tout-autoriser`. Seul cet
+/// ordinateur (`local`) se règle : une création cloud est payante, elle demande toujours.
+async fn regler_le_niveau(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let allume = match demande.get("niveau").and_then(Value::as_str) {
-        Some("tout-autoriser") => true,
-        Some("toujours-demander") => false,
-        Some(_) | None => return Err(Probleme::new(Code::ReglageInvalide).into()),
+    let local = demande.get("fournisseur").is_none_or(|f| f == "local");
+    let Some(niveau) = demande
+        .get("niveau")
+        .and_then(Value::as_str)
+        .and_then(Niveau::depuis)
+        .filter(|_| local)
+    else {
+        return Err(Probleme::new(Code::ReglageInvalide).into());
     };
     if etat
         .file
@@ -1137,8 +1147,7 @@ async fn lancer_seules(State(etat): State<Etat>, entetes: HeaderMap, corps: Body
         return Err(Probleme::new(Code::OperationEnCours).into());
     }
     let mut reglages_generation = etat.createur.reglages().await;
-    reglages_generation.auto_allow = allume;
-    reglages_generation.auto_allow_videos = allume;
+    reglages_generation.niveaux_creation.local = niveau;
     super::catalogue::garder_les_reglages(
         &etat,
         &serde_json::to_value(&reglages_generation).map_err(Probleme::interne)?,

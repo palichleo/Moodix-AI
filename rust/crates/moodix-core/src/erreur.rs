@@ -925,6 +925,7 @@ codes! {
     IdentifiantGenerationRequis => "identifiant-generation-requis", 400;
     GenerationDejaEnCours => "generation-deja-en-cours", 409;
     MoodixRepondAttendre => "moodix-repond-attendre", 409;
+    CreationInterrompue => "creation-interrompue", 500;
     AttendreFinGenerationEnCours => "attendre-fin-generation-en-cours", 409;
     ReglageInvalide => "reglage-auto-invalide", 400;
     // Les modèles de chat distants (moodix-distants : lib/remote-models.mjs, lib/chat-model.mjs, lib/chatgpt.mjs,

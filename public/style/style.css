@@ -1,0 +1,30 @@
+/*
+ * Le style de Moodix. Le seul fichier que la page appelle : il dit l'ordre des couches, puis va chercher le reste.
+ * Une couche plus bas dans cette liste gagne toujours sur celles du dessus, quel que soit le poids des sélecteurs.
+ *   ancien      l'interface d'avant (moodix.css, distribution.css). Elle rétrécit à chaque étape, puis disparaît.
+ *   valeurs     les couleurs, les tailles, les arrondis, les courbes.
+ *   base        la remise à zéro de ce qui est refait (« .neuf »).
+ *   composants  un composant, un fichier.
+ *   lieux       un endroit de l'appli, un fichier : ajoutez votre ligne à la fin.
+ *   calme       « moins d'animations », qui gagne sur tout le reste.
+ * Attention : un « !important » de la couche « ancien » gagne sur tout. Le nouveau style n'en écrit pas.
+ */
+@layer ancien, valeurs, base, composants, lieux, calme;
+
+@import url('polices.css');
+@import url('valeurs.css') layer(valeurs);
+@import url('base.css') layer(base);
+@import url('calme.css') layer(calme);
+
+@import url('../composants/bouton.css') layer(composants);
+@import url('../composants/champ.css') layer(composants);
+@import url('../composants/interrupteur.css') layer(composants);
+@import url('../composants/glissiere.css') layer(composants);
+@import url('../composants/choix.css') layer(composants);
+@import url('../composants/panneau.css') layer(composants);
+@import url('../composants/menu.css') layer(composants);
+@import url('../composants/bulle.css') layer(composants);
+@import url('../composants/signe.css') layer(composants);
+
+@import url('../vivant/vif.css') layer(composants);
+@import url('../vivant/fond.css') layer(lieux);

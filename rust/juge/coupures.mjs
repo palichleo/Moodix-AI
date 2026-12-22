@@ -20,7 +20,8 @@ const ici = dirname(fileURLToPath(import.meta.url)),
   EXE = process.platform === 'win32' ? '.exe' : '';
 const args = process.argv.slice(2),
   moodix = args.includes('--nouveau') ? args[args.indexOf('--nouveau') + 1] : join(rust, 'target', 'debug', 'moodix' + EXE),
-  relais = join(rust, 'target', 'debug', 'moodix-juge-relais' + EXE);
+  // À côté du programme : le dossier de compilation peut être ailleurs (CARGO_TARGET_DIR).
+  relais = join(dirname(moodix), 'moodix-juge-relais' + EXE);
 const pause = ms => new Promise(ok => setTimeout(ok, ms));
 const resultats = [];
 const verifier = (nom, vrai, detail = '') => {
@@ -93,7 +94,6 @@ const racine = await mkdtemp(join(process.env.MOODIX_JUGE_TEMP || tmpdir(), 'cou
 const dossiers = await preparer(join(racine, 'travail'), 'moteurs', { relais, faux: join(ici, 'faux') });
 const MODELES = process.env.MOODIX_JUGE_MODELES ?? '';
 if (MODELES) {
-  // Chaque vidéo faite est regardée par le modèle (sa planche, cas 21).
   const reglages = join(dossiers.donnees, 'generation.json');
   // Le tokenizer du repérage de SCAIL-2 (le remplacement d'un personnage, cas 23-26) dans un dossier à part : les
   // modèles de l'utilisateur ne l'ont pas toujours, le faux moteur ne le lit pas (celui de CLIP en petit).
@@ -109,7 +109,7 @@ if (MODELES) {
     await writeFile(join(clip, nom), contenu);
   await writeFile(
     reglages,
-    JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES, reviewVideos: true, tokenizerRoot: tokenizers }),
+    JSON.stringify({ ...JSON.parse(await readFile(reglages, 'utf8')), modelsDir: MODELES, tokenizerRoot: tokenizers }),
   );
 }
 // Un modèle qui voit : un projecteur (factice) à côté de lui.
@@ -135,13 +135,13 @@ await api.lire('/api/start', {});
   verifier('… et la réponse entière est gardée', lue.messages?.at(-1)?.content === Array.from({ length: 8 }, (_, i) => `mot${i} `).join(''));
 }
 
-// 2. Deux onglets : le second ne lance pas un second tour, il suit celui qui tourne.
+// 2. Deux onglets : le second ne lance pas un second tour, son message attend et il suit celui qui tourne.
 {
   const conversation = uuid(2);
   const { corps: tour } = await api.tour(conversation, 'Encore lentement. {{lent:12}}');
   await api.attendre(tour.id, ['modele']);
   const second = await api.tour(conversation, 'Un autre message, d’un second onglet.');
-  verifier('deux onglets : le second message est refusé tant que le tour tourne', second.statut === 409, second.corps?.code);
+  verifier('deux onglets : le second message attend tant que le tour tourne', second.statut === 202 && Boolean(second.corps?.enAttente), `${second.statut} ${JSON.stringify(second.corps).slice(0, 120)}`);
   const suivi = (await api.lire(`/api/tours?conversation=${conversation}`)).corps;
   verifier('… et le second onglet trouve le tour à suivre', suivi?.tour?.id === tour.id);
   await api.attendre(tour.id, ['fini']);
@@ -240,7 +240,7 @@ const pret = async () => {
     await pause(200);
   }
 };
-const seules = on => api.lire('/api/auto-launch', { media: 'image', on });
+const seules = on => api.lire('/api/auto-launch', { fournisseur: 'local', niveau: on ? 'tout-autoriser' : 'demander' });
 const finDeCreation = async () => {
   for (let essai = 0; essai < 600; essai++) {
     const job = (await api.lire('/api/tools/job')).corps;
@@ -410,16 +410,19 @@ else {
     const apres = await liberations();
     verifier('le modèle de chat démarré par un tour : la carte rendue d’abord', fin.etat === 'fini' && apres === avant + 1, `${fin.etat} ${avant} → ${apres}`);
   }
-  // 14. Un message pendant une création : refusé comme `/api/chat` le refusait (« La génération utilise le GPU. »).
+  // 14. Un message pendant une création : sa réponse commence, attend que la carte soit rendue, puis se fait.
   {
     await api.lire('/api/start', {});
     await pret();
     await seules(true);
     const { corps: tour } = await api.tour(uuid('f'), 'Une image lente. ' + image('LENT-JUGE A field of tulips'));
     for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
-    const refus = await api.tour(uuid('0'), 'Bonjour pendant la création.');
-    verifier('un message pendant une création est refusé', refus.statut === 409 && refus.corps?.code === 'boucle-generation-gpu', `${refus.statut} ${refus.corps?.code}`);
+    const pendant = await api.tour(uuid('0'), 'Bonjour pendant la création.');
+    const enPause = (await api.lire(`/api/tours?conversation=${uuid('0')}`)).corps?.tour?.etat;
+    verifier('un message pendant une création est reçu, et attend', pendant.statut === 202 && enPause !== 'fini', `${pendant.statut} ${enPause}`);
     await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 90000);
+    const reprise = await api.attendre(pendant.corps?.id, ['fini', 'echec', 'interrompu'], 90000);
+    verifier('… et se fait une fois la carte rendue', reprise.etat === 'fini', reprise.etat);
     await seules(false);
   }
   // 16-19. Une vidéo cloud demandée au chat (Runware, le faux service ; le modèle choisi pour les vidéos) : son prix et
@@ -462,15 +465,15 @@ else {
       verifier('… refusée, ou « Générer » sans l’accord de son prix : rien n’est envoyé', refusee.etat === 'fini' && sans.statut === 403 && sansFin.etat === 'echec' && envoyees() === 1 && (await registre()).length === 1, `${sans.statut} ${sansFin.etat} ${envoyees()}`);
     }
     {
-      await api.lire('/api/auto-launch', { media: 'video', on: true });
+      await seules(true);
       const { corps: tour } = await api.tour(numero(4), video('A brown bear'));
       await api.attendre(tour.id, ['attente', 'fini', 'echec']);
       await pause(6000);
       const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
-      verifier('… « Lancer seules », la page fermée : elle ne part jamais sans son accord', encore.etat === 'attente' && envoyees() === 1, `${encore.etat} ${envoyees()}`);
+      verifier('… « Tout autoriser », la page fermée : elle ne part jamais sans son accord', encore.etat === 'attente' && envoyees() === 1, `${encore.etat} ${envoyees()}`);
       await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'deny', requestId: encore.attente.requestId });
       await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
-      await api.lire('/api/auto-launch', { media: 'video', on: false });
+      await seules(false);
     }
     {
       const conversation = numero(5);
@@ -552,7 +555,7 @@ else {
       }
       await pause(4000);
       const encore = (await api.lire(`/api/tours/${tour.id}`)).corps;
-      verifier('… « OK » : le remplacement proposé avec l’image gardée, il attend « Générer »', encore?.etat === 'attente' && encore.attente?.scene && JSON.stringify(encore.attente.call ?? {}).includes(seconde.attente.verifier.id), `${encore?.etat} ${encore?.fin?.erreur ?? ''}`);
+      verifier('… « OK » : le remplacement proposé avec l’image gardée, il attend « Générer »', encore?.etat === 'attente' && !encore.attente?.scene && (encore.attente?.notes ?? []).some(note => note.startsWith('Prompt ')) && JSON.stringify(encore.attente.call ?? {}).includes(seconde.attente.verifier.id), `${encore?.etat} ${encore?.fin?.erreur ?? ''}`);
       if (encore?.attente) await api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: encore.attente.requestId, approvalToken: encore.attente.approvalToken, permission: 'once', studio: true });
       const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 120000);
       const dit = await resultat(conversation);
@@ -581,9 +584,8 @@ else {
     await seules(false);
   }
   // 20-21. Ce que le modèle regarde, dessiné par le serveur (la page fermée) : deux prises lues ensemble, une seule
-  // image (`contactSheet`) ; une vidéo faite, sa planche (`prepareStoryboard`).
+  // image (`contactSheet`). En « Tout autoriser », une vidéo part sans rien demander, et n'est pas regardée ensuite.
   {
-    const accordLocal = attente => ({ decision: 'execute', requestId: attente.requestId, approvalToken: attente.approvalToken, permission: 'once' });
     // Les images du dernier message interne que le faux modèle a reçu avec `marque`.
     const vues = async marque => {
       const noms = (await readdir(join(dossiers.journal, 'llama'))).sort().reverse();
@@ -613,20 +615,69 @@ else {
     await api.attendre(lecture.id, ['fini', 'echec', 'interrompu'], 60000);
     const planche = await vues('Planche des prises');
     verifier('deux prises lues ensemble : une seule image, dessinée par le serveur', numeros.length === 2 && planche.length === 1 && largeur(planche[0]) === 664, `${finSerie.etat} ${ditSerie.made}/${ditSerie.asked} ${ditSerie.status ?? ''} ${numeros} ${planche.length}`);
-    await api.lire('/api/auto-launch', { media: 'video', on: true });
     const { corps: video } = await api.tour(
       conversation,
       `Anime la prise ${numeros[0]}. {{appel:create_video:${JSON.stringify({ prompt: 'The lighthouse beam turns slowly over the calm sea, ' + DETAILS + ', the camera moves slowly and smoothly, ambient sound of waves, steady pace, no cuts', start_image: { take: numeros[0] } })}}}`,
     );
-    const attente = await api.attendre(video.id, ['attente', 'fini', 'echec']);
-    if (attente.etat === 'attente') await api.lire(`/api/tours/${video.id}/reponse`, accordLocal(attente.attente));
     const fin = await api.attendre(video.id, ['fini', 'echec', 'interrompu'], 120000);
+    const vue = (await api.lire(`/api/gallery/${conversation}`)).corps?.runs?.length;
     const regardees = await vues('ce que tu viens de créer');
-    // La vidéo du faux moteur (64 × 64, une seconde) : quatre instants en deux sur deux, une planche de 1024 de côté.
-    verifier('une vidéo faite, la page fermée : le modèle regarde sa planche', fin.etat === 'fini' && regardees.length === 1 && largeur(regardees[0]) === 1024, `${fin.etat} ${fin.fin?.erreur ?? ''} ${regardees.length} ${regardees[0] ? largeur(regardees[0]) : ''}`);
+    verifier('en « Tout autoriser », une vidéo part seule, la page fermée, et le modèle ne la regarde pas', fin.etat === 'fini' && vue === 3 && regardees.length === 0, `${fin.etat} ${fin.fin?.erreur ?? ''} ${vue} ${regardees.length}`);
+    // 27. Une création du Chat ratée : son échec est dans la conversation, et le tour va à sa fin.
+    const ratee = numero(9);
+    const { corps: echec } = await api.tour(ratee, 'Une image. ' + image('ÉCHEC-JUGE A paper crane'));
+    const finEchec = await api.attendre(echec.id, ['fini', 'echec', 'interrompu'], 60000);
+    const lueRatee = (await api.lire(`/api/history/${ratee}`)).corps;
+    verifier('une création du Chat ratée : dite dans la conversation et dans la liste', finEchec.etat === 'fini' && (await resultat(ratee)).status === 'error' && Boolean(lueRatee?.echec), `${finEchec.etat} ${lueRatee?.echec}`);
     await seules(false);
-    await api.lire('/api/auto-launch', { media: 'video', on: false });
   }
+}
+
+// 28-31. Une création lancée à la main (`trace`), la page fermée : le serveur l'écrit lui-même dans sa conversation,
+// réussie, ratée, ou coupée par un arrêt du serveur ; arrêtée par l'utilisateur, il n'écrit rien.
+if (MODELES) {
+  await api.lire('/api/start', {});
+  await pret();
+  const lancer = async (conversation, prompt, trace = 'studio') => {
+    const proposee = (await api.lire('/api/tools/action', { name: 'create_image', conversationId: conversation, studio: true, project: 'inbox', arguments: { prompt: prompt + ', ' + DETAILS, seed: 3 } })).corps;
+    return api.lire('/api/tools/execute', { requestId: proposee?.requestId, approvalToken: proposee?.approvalToken, permission: 'once', studio: true, trace });
+  };
+  const ecrite = async conversation => {
+    for (let essai = 0; essai < 150; essai++) {
+      const lue = await api.lire(`/api/history/${conversation}`);
+      if (lue.statut === 200 && lue.corps.messages?.at(-1)?.role === 'tool') return lue.corps;
+      await pause(200);
+    }
+    return null;
+  };
+  const roles = lue => (lue?.messages ?? []).map(m => m.role).join();
+  const TROIS = 'user,assistant,tool';
+  const faite = numero(10);
+  const parti = await lancer(faite, 'A red bicycle');
+  const lueFaite = await ecrite(faite);
+  verifier('une création à la main, la page fermée : écrite par le serveur', parti.statut === 202 && roles(lueFaite) === TROIS && lueFaite.messages[0].internal === true && lueFaite.messages[0].content.startsWith('Studio · Image : A red bicycle') && (await resultat(faite)).status === 'success' && !lueFaite.echec, `${parti.statut} ${roles(lueFaite)}`);
+  const ratee = numero(11);
+  await lancer(ratee, 'ÉCHEC-JUGE A red bicycle', 'bobine');
+  const lueRatee = await ecrite(ratee);
+  verifier('… ratée : écrite aussi, et la liste le dit', roles(lueRatee) === TROIS && lueRatee.messages[0].content.startsWith('Bobine · Image : ') && (await resultat(ratee)).status === 'error' && lueRatee.echec === lueRatee.messages[2].tool_call_id, `${roles(lueRatee)} ${lueRatee?.echec}`);
+  const encore = await api.lire('/api/tools/again', { conversationId: ratee, callId: lueRatee?.echec });
+  verifier('… et elle se relance', encore.statut === 200 && encore.corps?.requestId, String(encore.statut));
+  const arretee = numero(12);
+  const { corps: travail } = await lancer(arretee, 'LENT-JUGE A red bicycle');
+  for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+  await api.lire('/api/tools/cancel', { jobId: travail?.id });
+  await finDeCreation();
+  await pause(1500);
+  verifier('… arrêtée : rien n’est écrit', (await api.lire(`/api/history/${arretee}`)).statut === 404, '');
+  const coupee = numero(13);
+  await pret();
+  await lancer(coupee, 'LENT-JUGE A blue bicycle');
+  for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
+  await serveur.tuer();
+  serveur = await relancer(dossiers);
+  api = client(serveur);
+  const lueCoupee = await ecrite(coupee);
+  verifier('… le serveur tué pendant qu’elle se fait : écrite ratée au lancement suivant, une fois', roles(lueCoupee) === TROIS && (await resultat(coupee)).status === 'error' && Boolean(lueCoupee.echec) && (await prises(coupee)) === 0, `${roles(lueCoupee)}`);
 }
 
 // 15. La vraie page ouverte pendant une réponse, le serveur tué net puis relancé sur le même port : la page reprend

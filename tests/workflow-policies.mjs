@@ -9,10 +9,6 @@ test('(0.6.800) the settings save themselves: every field of Génération the se
   // (0.6.664) « Activer la génération locale » and « Demander avant de remplacer un personnage » left the settings.
   // (21/12) Ce que Moodix AI lance seul a quitté Génération (les Autorisations de Moodix AI, POST /api/auto-launch).
   const saved = [
-    'generation-review-images',
-    'generation-smart-enrich',
-    'generation-review',
-    'generation-warm',
     'generation-models-dir',
     'native-convert-root',
     'generation-vae-root',
@@ -28,19 +24,13 @@ test('(0.6.800) the settings save themselves: every field of Génération the se
     assert.match(html, new RegExp(`id="${id}"`), id);
     assert.match(ui, new RegExp(`'${id}'`), `${id} is read by values()`);
   }
-  // What the page keeps as it changes (app.js: the switches at their change, the folders once their field is left).
+  // What the page keeps as it changes (app.js: the folders once their field is left). (22/12) Plus d'interrupteur.
   const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8'),
     listed = name =>
       [...app.match(new RegExp('const ' + name + ' = \\[([\\s\\S]*?)\\];'))[1].matchAll(/'([a-z-]+)'/g)].map(
         match => match[1],
       );
-  assert.deepEqual([...listed('GENERATION_SWITCHES'), ...listed('GENERATION_FOLDERS')], saved);
-  assert.ok(
-    app.includes(
-      'for (const id of GENERATION_SWITCHES) ' +
-        "$(id)?.addEventListener?.('change', () => void keepSetting('generation'));",
-    ),
-  );
+  assert.deepEqual(listed('GENERATION_FOLDERS'), saved);
   assert.ok(app.includes("...GENERATION_FOLDERS.map(id => [$(id), 'generation']),"));
   // The folders of values() are all there, and nothing else is saved of Génération.
   const folders = [...ui.match(/const folderControls = \{([\s\S]*?)\};/)[1].matchAll(/\['([a-z-]+)'/g)].map(match => match[1]);

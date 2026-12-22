@@ -40,6 +40,22 @@ pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) 
     definitions.extend(outils);
 }
 
+/// Ce que l'utilisateur a demandé en dernier, son texte seul ; vide quand il n'a rien écrit.
+pub fn demande(messages: &[Value]) -> String {
+    let Some(message) = messages.iter().rev().find(|message| message["role"] == "user") else {
+        return String::new();
+    };
+    match &message["content"] {
+        Value::String(texte) => texte.clone(),
+        Value::Array(parties) => parties
+            .iter()
+            .filter_map(|partie| partie["text"].as_str())
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::Object(_) => String::new(),
+    }
+}
+
 /// Ce que le modèle lit des appels de sa réponse qui n'ont pas été faits (`noms`) : ceux au-delà du plafond, ceux
 /// écrits après une création ou un outil qui n'existe pas.
 pub fn pas_faits(noms: &[String]) -> String {

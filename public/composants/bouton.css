@@ -1,0 +1,104 @@
+/*
+ * Les trois boutons et le mot nu.
+ *   .bouton.oui     métal irisé : ce que Moodix vous propose. Un seul à la fois à l'écran.
+ *   .bouton.creux   métal noir : tous les autres.
+ *   .bouton.clair   ivoire : ce que vous lancez vous-même (Créer).
+ *   .bouton.doux    un mot nu ; un trait se tire dessous au survol.
+ * Et .bouton-icone : une icône seule, toujours avec son nom (sa bulle).
+ */
+.bouton {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 18px;
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bouton.large {
+  display: flex;
+  width: 100%;
+}
+.bouton.oui {
+  background: url('../assets/matiere/metal.webp') 30% 0 / 210px 100%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 6px 26px rgba(90, 60, 220, 0.28);
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  transition: background-position var(--d-grand) var(--arrive);
+}
+.bouton.creux {
+  background: url('../assets/matiere/metal-noir.webp') 30% 0 / 210px 100%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.15),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 3px 14px rgba(0, 0, 0, 0.34);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  transition:
+    background-position var(--d-grand) var(--arrive),
+    color var(--d-couleur);
+}
+.bouton:is(.oui, .creux):hover:not([aria-disabled='true'], :disabled) {
+  background-position: 85% 0;
+  color: #fff;
+}
+.bouton.clair {
+  background: linear-gradient(#f4efe7, #e5dfd4);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 3px 14px rgba(0, 0, 0, 0.34);
+  color: var(--encre);
+}
+.bouton.clair:hover:not([aria-disabled='true'], :disabled) {
+  background: #fff;
+}
+.bouton.doux {
+  padding: 0 10px;
+  color: var(--gris-1);
+  transition: color var(--d-couleur);
+}
+.bouton.doux::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 7px;
+  left: 10px;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform var(--d-petit) var(--arrive);
+}
+.bouton.doux:hover:not([aria-disabled='true'], :disabled) {
+  color: var(--ivoire);
+}
+.bouton.doux:hover:not([aria-disabled='true'], :disabled)::after {
+  transform: none;
+}
+.bouton-icone {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  color: var(--gris-2);
+  transition: color var(--d-couleur);
+}
+.bouton-icone:hover:not([aria-disabled='true'], :disabled),
+.bouton-icone:is([aria-pressed='true'], [aria-expanded='true']) {
+  color: var(--ivoire);
+}
+.bouton-icone:is([aria-pressed='true'], [aria-expanded='true']) {
+  background: var(--choisi);
+}
+/* Indisponible : éteint, sa raison dans sa bulle, jamais caché. */
+:is(.bouton, .bouton-icone):is([aria-disabled='true'], :disabled) {
+  opacity: 0.45;
+}

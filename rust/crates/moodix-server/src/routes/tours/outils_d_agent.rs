@@ -13,7 +13,8 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::commande::Interprete;
 use moodix_outils::image::Images;
 use moodix_outils::taille::taille_pour;
-use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
+use moodix_outils::{Boite, Limites, Options, Workspace, dossiers, outils_d_agent};
+use moodix_store::projets::INBOX;
 use moodix_store::reglages::{self, Cle};
 
 use crate::etat::{Etat, Interieur};
@@ -29,17 +30,34 @@ pub(crate) fn creation_allumee(reglage: Option<&Value>) -> bool {
     reglage.and_then(|reglage| reglage.get("creation")) != Some(&Value::Bool(false))
 }
 
-/// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.
-pub(crate) fn depart(etat: &Etat) -> PathBuf {
+/// Le dossier personnel de l'utilisateur.
+fn maison() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .filter(|dossier| dossier.is_dir())
-        .unwrap_or_else(|| etat.dossiers.donnees.clone())
 }
 
-/// Les outils d'agent d'un tour du projet `projet` ; rien quand la capacité est éteinte. Un Workspace choisi qui
-/// n'existe plus n'est jamais remplacé en silence par tout l'ordinateur : l'erreur le dit.
-pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Probleme> {
+/// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.
+fn depart(etat: &Etat) -> PathBuf {
+    maison().unwrap_or_else(|| etat.dossiers.donnees.clone())
+}
+
+/// Les travaux du projet par défaut, un dossier chacun, dans le dossier des données.
+pub(crate) fn travaux(etat: &Etat) -> PathBuf {
+    etat.dossiers.donnees.join(dossiers::DOSSIER)
+}
+
+/// Les outils d'agent d'un tour de `conversation`, dans le projet `projet` ; rien quand la capacité est éteinte. Un
+/// Workspace choisi qui n'existe plus n'est jamais remplacé en silence par tout l'ordinateur : l'erreur le dit.
+///
+/// Dans le projet par défaut sans Workspace, l'agent part du dossier des travaux et range chacun dans le sien
+/// (`moodix_outils::dossiers`). Partout ailleurs, rien n'en est dit au modèle.
+pub(super) async fn boite(
+    etat: &Etat,
+    projet: &str,
+    conversation: &str,
+    memoire: &Arc<dossiers::Memoire>,
+) -> Result<Option<Boite>, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
     if !allumee(reglage.as_ref()) {
         return Ok(None);
@@ -50,16 +68,24 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
             .faire(move |connexion| moodix_store::projets::workspace(connexion, &projet))
             .await?
     };
-    let workspace = match dossier.map(PathBuf::from) {
-        Some(dossier) => Workspace::dossier(&dossier)?,
-        None => Workspace::aucun(&depart(etat))?,
+    let (workspace, du_tour) = match dossier {
+        Some(dossier) => (Workspace::dossier(Path::new(&dossier))?, None),
+        None if projet == INBOX => dans_ses_dossiers(&travaux(etat), maison().as_deref(), conversation, memoire)
+            .map_or_else(
+                |erreur| {
+                    tracing::warn!("Dossier des travaux inaccessible : {erreur}");
+                    Workspace::aucun(&depart(etat)).map(|workspace| (workspace, None))
+                },
+                |(workspace, du_tour)| Ok((workspace, Some(du_tour))),
+            )?,
+        None => (Workspace::aucun(&depart(etat))?, None),
     };
     let config = crate::routes::moteurs::config(etat).await?;
     let (_, vue) = super::modele_actuel(etat).await?;
     let images: Option<Arc<dyn Images>> = vue
         .vision
         .then(|| Arc::new(ImagesDuServeur { etat: etat.faible() }) as Arc<dyn Images>);
-    Ok(Some(outils_d_agent(Options {
+    let boite = outils_d_agent(Options {
         workspace,
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
@@ -76,7 +102,23 @@ pub(super) async fn boite(etat: &Etat, projet: &str) -> Result<Option<Boite>, Pr
             Ok(exa) => Some(exa.avec_cle(crate::routes::web::cle_d_exa(etat).await)),
             Err(_) => None,
         },
-    })))
+    });
+    Ok(Some(match du_tour {
+        Some(du_tour) => boite.avec_dossiers(du_tour),
+        None => boite,
+    }))
+}
+
+/// Tout l'ordinateur, en partant du dossier des travaux : les autorisations restent celles d'un projet sans Workspace.
+fn dans_ses_dossiers(
+    travaux: &Path,
+    maison: Option<&Path>,
+    conversation: &str,
+    memoire: &Arc<dossiers::Memoire>,
+) -> Result<(Workspace, dossiers::DuTour), Probleme> {
+    let du_tour =
+        dossiers::DuTour::ouvrir(travaux, maison, conversation, memoire.clone()).map_err(Probleme::interne)?;
+    Ok((Workspace::par_travail(travaux)?, du_tour))
 }
 
 /// La taille d'un résultat d'outil, d'après la fenêtre du modèle qui répond (celle que l'allègement de la conversation
@@ -119,6 +161,19 @@ mod essais {
         assert_eq!(taille_d_un_resultat(Some(65_536), 4096), (65_536 - 4096) / 12 * 3);
         // Un service qui ne dit pas la sienne : la plus petite que Moodix accepte.
         assert_eq!(taille_d_un_resultat(None, 4096), 8 * 1024);
+    }
+
+    #[test]
+    fn les_travaux_du_projet_par_defaut_n_ouvrent_aucun_droit() {
+        let temp = moodix_essais::dossier().unwrap();
+        let travaux = temp.path().join(dossiers::DOSSIER);
+        let (workspace, _du_tour) = dans_ses_dossiers(&travaux, None, "a", &Arc::default()).unwrap();
+        // Le dossier est fait, l'agent en part ; ce n'est pas un Workspace : écrire s'y demande comme avant.
+        assert!(travaux.is_dir());
+        assert_eq!(workspace.racine(), None);
+        let ecrit = workspace.resoudre("compteur/compter.py").unwrap();
+        assert!(ecrit.absolu.ends_with("travaux/compteur/compter.py"));
+        assert_eq!(ecrit.lieu, moodix_outils::Lieu::SansWorkspace);
     }
 
     #[test]

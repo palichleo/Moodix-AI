@@ -6,7 +6,10 @@ import { readdir, readFile } from 'node:fs/promises';
 // app.js imports with stubs, so this checks every import between the page's modules directly.
 test('every named import between the page modules exists', async () => {
   const folder = new URL('../public/', import.meta.url);
-  const files = (await readdir(folder)).filter(name => /\.(mjs|js)$/.test(name));
+  // Sous-dossiers compris (composants/, vivant/…) ; ceux qu'on n'a pas écrits (vendor) ont leurs propres essais.
+  const files = (await readdir(folder, { recursive: true }))
+    .map(name => name.replaceAll('\\', '/'))
+    .filter(name => /\.(mjs|js)$/.test(name) && !name.startsWith('vendor/'));
   const sources = new Map();
   for (const name of files) sources.set(name, await readFile(new URL(name, folder), 'utf8'));
   const exported = source =>
@@ -18,7 +21,8 @@ test('every named import between the page modules exists', async () => {
     ]);
   const missing = [];
   for (const [name, source] of sources)
-    for (const [, names, target] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'\.\/([^']+)'/g)) {
+    for (const [, names, address] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*'(\.{1,2}\/[^']+)'/g)) {
+      const target = new URL(address, new URL(name, 'x:/')).pathname.slice(1);
       assert.ok(sources.has(target), `${name} imports ${target}, which does not exist`);
       const available = exported(sources.get(target));
       for (const imported of names.split(',').map(part => part.trim().split(/\s+as\s+/)[0]).filter(Boolean))

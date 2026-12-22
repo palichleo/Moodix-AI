@@ -504,7 +504,7 @@ test('settings fields remain locked until every settings load succeeds', async (
   );
   await ui.leave('global-instructions', 'Typed over settings never read');
   await ui.leave('engine-path', 'D:/llama/llama-server.exe');
-  ui.$('generation-review-images').listeners.change[0]();
+  await ui.leave('generation-vae-root', 'D:/VAE');
   await ui.settingsAutosave.flush();
   assert.deepEqual(ui.kept(), []);
 });
@@ -610,7 +610,7 @@ test('(0.6.800) a save refused once the settings are closed is said in the notic
   assert.equal(ui.$('global-instructions').value, '');
 });
 
-test('(0.6.800) a switch of Génération is kept as it changes, by the settings result, without a second read', async () => {
+test('(0.6.800) a folder of Génération is kept once left, by the settings result, without a second read', async () => {
   let result;
   const ui = await settingsUI({
     saved: saved => {
@@ -619,25 +619,19 @@ test('(0.6.800) a switch of Génération is kept as it changes, by the settings 
     },
   });
   await ui.open();
-  ui.generationFields.reviewImages = true;
-  ui.$('generation-review-images').listeners.change[0]();
+  ui.generationFields.vaeRoot = 'D:/VAE';
+  await ui.leave('generation-vae-root', 'D:/VAE');
   await ui.settingsAutosave.flush();
   // Its part alone: the LLM, its engine and the consignes are left as they are.
-  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, reviewImages: true } }]);
+  assert.deepEqual(ui.kept(), [{ generation: { ...savedGeneration, vaeRoot: 'D:/VAE' } }]);
   assert.equal(result.config.modelPath, 'saved.gguf');
   assert.equal(ui.$('settings').open, true);
   assert.equal(ui.$('config-error').hidden, true);
 });
 
-test('(0.6.800) every switch and every folder of Génération keeps itself, one save for one change', async () => {
+test('(0.6.800) every folder of Génération keeps itself, one save for one change', async () => {
   // (21/12) Ce que Moodix AI lance seul a quitté Génération pour les Autorisations de Moodix AI.
-  const switches = [
-      'generation-review-images',
-      'generation-smart-enrich',
-      'generation-review',
-      'generation-warm',
-    ],
-    folders = [
+  const folders = [
       'generation-models-dir',
       'native-convert-root',
       'generation-vae-root',
@@ -650,14 +644,6 @@ test('(0.6.800) every switch and every folder of Génération keeps itself, one 
   const ui = await settingsUI();
   await ui.open();
   let sent = 0;
-  for (const id of switches) {
-    ui.generationFields[id] = true;
-    ui.$(id).listeners.change[0]();
-    await ui.settingsAutosave.flush();
-    assert.equal(ui.kept().length, ++sent, id);
-    assert.deepEqual(Object.keys(ui.kept().at(-1)), ['generation'], id);
-    assert.equal(ui.kept().at(-1).generation[id], true, id);
-  }
   for (const id of folders) {
     // Typed: nothing. Left: kept. Left again as it is: nothing more.
     ui.generationFields[id] = 'D:/dossier de ' + id;
@@ -665,6 +651,7 @@ test('(0.6.800) every switch and every folder of Génération keeps itself, one 
     assert.equal(ui.kept().length, sent, id);
     await ui.leave(id);
     assert.equal(ui.kept().length, ++sent, id);
+    assert.deepEqual(Object.keys(ui.kept().at(-1)), ['generation'], id);
     assert.equal(ui.kept().at(-1).generation[id], 'D:/dossier de ' + id, id);
     await ui.leave(id);
     assert.equal(ui.kept().length, sent, id);
@@ -688,8 +675,8 @@ test('(0.6.800) a setting refused is said and goes back to what is kept: Génér
   });
   await ui.open();
   ui.state.generation = { ...savedGeneration };
-  ui.generationFields.reviewImages = true;
-  ui.$('generation-review-images').listeners.change[0]();
+  ui.generationFields.vaeRoot = 'D:/VAE';
+  await ui.leave('generation-vae-root', 'D:/VAE');
   await ui.settingsAutosave.flush();
   assert.equal(ui.$('config-error').hidden, false);
   assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');
@@ -729,15 +716,15 @@ test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, a
   await ui.open();
   // The lines of two settings the page of the models leaves free (native-workflow-ui.mjs, setBusy).
   const lines = Object.fromEntries(
-    ['generation-warm', 'generation-models-dir'].map(id => {
-      const own = 'Le moteur charge ses bibliothèques au lancement.',
-        line = { dataset: id === 'generation-warm' ? { tip: own } : {} };
+    ['generation-tokenizer-root', 'generation-models-dir'].map(id => {
+      const own = 'Les tokenizers que Moodix lit.',
+        line = { dataset: id === 'generation-tokenizer-root' ? { tip: own } : {} };
       ui.$(id).closest = () => line;
       return [id, line];
     }),
   );
   const held = () =>
-    ['generation-warm', 'generation-models-dir', 'generation-models-dir-browse', 'global-instructions'].map(id =>
+    ['generation-tokenizer-root', 'generation-models-dir', 'generation-models-dir-browse', 'global-instructions'].map(id =>
       Boolean(ui.$(id).disabled),
     );
   ui.updateControls();
@@ -757,9 +744,9 @@ test('(0.6.800) during a creation or an answer, what cannot be kept is greyed, a
   ui.state.generating = false;
   ui.updateControls();
   assert.deepEqual(held(), [false, false, false, false]);
-  assert.equal(lines['generation-warm'].dataset.tip, 'Le moteur charge ses bibliothèques au lancement.');
+  assert.equal(lines['generation-tokenizer-root'].dataset.tip, 'Les tokenizers que Moodix lit.');
   assert.equal('tip' in lines['generation-models-dir'].dataset, false);
-  assert.equal('idleTip' in lines['generation-warm'].dataset, false);
+  assert.equal('idleTip' in lines['generation-tokenizer-root'].dataset, false);
 });
 
 test('a field refused is said with its reason and goes back to what is kept; engine polling keeps the reason', async () => {

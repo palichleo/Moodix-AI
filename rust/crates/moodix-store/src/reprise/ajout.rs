@@ -58,6 +58,7 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     // Ni un tour ni une création en cours ne viennent d'un ancien dossier.
     ("tours", None),
     ("creations_en_cours", None),
+    ("traces", None),
     // Un accord est une permission donnée sur cet ordinateur : il ne vient jamais d'un autre dossier.
     ("accords", None),
     // Un message en attente appartient à une réponse en cours sur cet ordinateur : il ne vient pas d'un ancien dossier.

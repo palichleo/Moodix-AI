@@ -294,7 +294,7 @@ impl Modeles for EnLigne {
         vec![(Lieu::ModeleChat, Acces::Parmi(4))]
     }
 
-    fn agent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
+    fn agent<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         async move {
             Ok(Some(outils_d_agent(Options {
                 workspace: Workspace::dossier(&self.workspace)?,

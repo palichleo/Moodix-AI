@@ -55,7 +55,10 @@ pub fn routes() -> Router<Etat> {
 
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
 pub fn boucle(etat: &Etat) -> Boucle {
-    let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur { etat: etat.faible() });
+    let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur {
+        etat: etat.faible(),
+        dossiers: Arc::default(),
+    });
     let creations: Arc<dyn Creations> = Arc::new(CreationsDuServeur { etat: etat.faible() });
     Boucle::new(Arc::new(Services {
         base: etat.base.clone(),
@@ -199,8 +202,7 @@ impl Creations for CreationsDuServeur {
             };
             let lus = etat.createur.reglages().await;
             Reglages {
-                regarder_images: lus.review_images,
-                regarder_videos: lus.review_videos,
+                tout_autoriser: moodix_create::execution::part_seule(&lus),
                 tours_max: i64::from(lus.max_iterations),
             }
         }
@@ -378,6 +380,8 @@ pub async fn au_lancement(etat: &Etat) {
 /// Le modèle de chat du serveur, tel que la boucle le voit.
 struct ModelesDuServeur {
     etat: Weak<Interieur>,
+    /// Ce que chaque conversation du projet par défaut a lu de ses dossiers de travail.
+    dossiers: Arc<moodix_outils::dossiers::Memoire>,
 }
 
 impl ModelesDuServeur {
@@ -547,8 +551,12 @@ impl Modeles for ModelesDuServeur {
         }
     }
 
-    fn agent<'a>(&'a self, projet: &'a str) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {
-        async move { outils_d_agent::boite(&self.etat()?, projet).await }.boxed()
+    fn agent<'a>(
+        &'a self,
+        projet: &'a str,
+        conversation: &'a str,
+    ) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {
+        async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers).await }.boxed()
     }
 }
 

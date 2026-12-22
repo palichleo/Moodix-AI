@@ -1,0 +1,17 @@
+/* « Moins d'animations » : tout ce qui est refait se pose d'un coup. Ce qui vit se fige de lui-même (vivant/vif.mjs). */
+@media (prefers-reduced-motion: reduce) {
+  @scope (.neuf) to (.ancien) {
+    :scope,
+    :scope *,
+    :scope::before,
+    :scope::after,
+    :scope *::before,
+    :scope *::after {
+      transition-duration: 0.01ms;
+      transition-delay: 0s;
+      animation-duration: 0.01ms;
+      animation-delay: 0s;
+      animation-iteration-count: 1;
+    }
+  }
+}

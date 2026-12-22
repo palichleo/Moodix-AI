@@ -167,7 +167,7 @@ pub struct Personnage {
 #[serde(rename_all = "camelCase")]
 pub struct Compteurs {
     /// Les outils encore offerts (`allowTools`). Retirés le temps d'un passage qui ne doit qu'écrire (les mots au-dessus
-    /// d'une vidéo, le regard sur une création), après une création ratée ou arrêtée, et à la limite des créations du
+    /// d'une vidéo), après une création ratée ou arrêtée, et à la limite des créations du
     /// message ; jamais après un appel refusé : son erreur exacte est rendue au modèle.
     pub outils: bool,
     /// Les outils de création encore offerts, l'Agent allumé : retirés seuls après une création ratée ou arrêtée,

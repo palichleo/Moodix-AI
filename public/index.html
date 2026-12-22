@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr" data-room="salle" data-lighting="prise" data-light="plusieurs" data-grain="poudre" data-motion="24" data-filters="diffusion lumiere">
+<html lang="fr" data-room="salle" data-lighting="essence" data-light="plusieurs" data-grain="poudre" data-motion="24" data-filters="diffusion lumiere">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -11,6 +11,7 @@
   <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png?v=4">
   <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.svg?v=4">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=4">
+  <link rel="stylesheet" href="/style/style.css">
   <link rel="stylesheet" href="/moodix.css">
   <link rel="stylesheet" href="/distribution.css">
   <link rel="preload" href="/fonts/Jost-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -18,7 +19,87 @@
   <script src="/boot-guard.js"></script><script type="module" src="/app.js"></script>
 </head>
 <body data-view="chat">
-  <div class="room" aria-hidden="true"><img class="room-veil" alt="" hidden><img class="room-glow" alt="" hidden><img class="room-veil is-off" alt="" hidden><img class="room-glow is-off" alt="" hidden><div class="room-halos"></div><div class="room-reel"></div><div class="room-iris"></div><div class="room-archives"></div><div class="room-vignette"></div><div class="room-grain"></div></div>
+  <div class="room" aria-hidden="true"><img class="room-veil" alt="" hidden><img class="room-glow" alt="" hidden><img class="room-veil is-off" alt="" hidden><img class="room-glow is-off" alt="" hidden><div class="room-halos"></div><canvas id="room-essence" class="room-essence" hidden></canvas><div id="room-essence-peinte" class="room-essence-peinte" hidden></div><div class="room-anodisee"></div><div class="room-reel"></div><div class="room-iris"></div><div class="room-vignette"></div><div class="room-grain"></div></div>
+  <!-- Les 77 icônes de l'interface refaite (composants/noeud.mjs, icone) ; celles d'avant sont dessous. -->
+  <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="k-pense" viewBox="0 0 24 24"><path d="M9 17.5h6M10 20.5h4M12 3.5a6 6 0 0 0-3.6 10.8c.6.5.9 1 .9 1.7v.5h5.4V16c0-.7.3-1.2.9-1.7A6 6 0 0 0 12 3.5Z"/></symbol>
+    <symbol id="k-cherche" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></symbol>
+    <symbol id="k-lit" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6ZM14 3.5v4h4"/></symbol>
+    <symbol id="k-ecrit" viewBox="0 0 24 24"><path d="m15 5 4 4L8.5 19.5 4 20l.5-4.5Z"/></symbol>
+    <symbol id="k-lance" viewBox="0 0 24 24"><path d="m5 7 5 5-5 5M12.5 17H19"/></symbol>
+    <symbol id="k-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.3"/><path d="M3.7 12h16.6M12 3.7c5 5 5 11.6 0 16.6M12 3.7c-5 5-5 11.6 0 16.6"/></symbol>
+    <symbol id="k-cree" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"/><circle cx="9" cy="9" r="1.4"/><path d="m4 17 5-4.5 3.5 3 3.5-4.5 4 5"/></symbol>
+    <symbol id="k-allege" viewBox="0 0 24 24"><path d="M4 12h16M12 3.5v5m-2.5-2L12 9l2.5-2.5M12 20.5v-5m-2.5 2L12 15l2.5 2.5"/></symbol>
+    <symbol id="k-agents" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2"/><circle cx="18" cy="5.5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="18.5" r="2"/><path d="M7.5 12H16M7.3 11 16.2 6.5M7.3 13l8.9 4.5"/></symbol>
+    <symbol id="k-chev" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+    <symbol id="k-droite" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+    <symbol id="k-roue" viewBox="0 0 24 24"><path d="M9.67 4.45 9.89 1.61h4.22l.22 2.84a7.9 7.9 0 0 1 3.04 1.75l2.57-1.22 2.11 3.65-2.35 1.62a7.9 7.9 0 0 1 0 3.5l2.35 1.62-2.11 3.65-2.57-1.22a7.9 7.9 0 0 1-3.04 1.75l-.22 2.84H9.89l-.22-2.84a7.9 7.9 0 0 1-3.04-1.75l-2.57 1.22-2.11-3.65 2.35-1.62a7.9 7.9 0 0 1 0-3.5L1.95 8.63l2.11-3.65L6.63 6.2a7.9 7.9 0 0 1 3.04-1.75Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="k-dossier" viewBox="0 0 24 24"><path d="M3.5 6h6l2 2.5h9V19h-17Z"/></symbol>
+    <symbol id="k-grille" viewBox="0 0 24 24"><path d="M4 4h6.5v6.5H4ZM13.5 4H20v6.5h-6.5ZM4 13.5h6.5V20H4ZM13.5 13.5H20V20h-6.5Z"/></symbol>
+    <symbol id="k-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="k-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M6.5 17.5l11-11"/></symbol>
+    <symbol id="k-studio" viewBox="0 0 24 24"><path d="M4 4h16v16H4ZM9.5 4v16M9.5 14.5H20"/></symbol>
+    <symbol id="k-bulle" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-4 3.5V16H4Z"/></symbol>
+    <symbol id="k-mic" viewBox="0 0 24 24"><rect x="9.5" y="3.5" width="5" height="10.5" rx="2.5"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/></symbol>
+    <symbol id="k-haut" viewBox="0 0 24 24"><path d="M12 19V5.5m-5.5 5.5L12 5.5l5.5 5.5"/></symbol>
+    <symbol id="k-carre" viewBox="0 0 24 24"><path d="M8 8h8v8H8Z"/></symbol>
+    <symbol id="k-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="k-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7ZM13.5 5H17v14h-3.5Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="k-perso" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c.6-4.4 3.6-6.5 7.5-6.5s6.9 2.1 7.5 6.5"/></symbol>
+    <symbol id="k-lieu" viewBox="0 0 24 24"><path d="m3 19 6-10 4 6 2.5-3.5L21 19Z"/><circle cx="17" cy="7" r="1.8"/></symbol>
+    <symbol id="k-anime" viewBox="0 0 24 24"><path d="M3.5 6h12v12h-12ZM15.5 10.5l5-3v9l-5-3"/></symbol>
+    <symbol id="k-son" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></symbol>
+    <symbol id="k-objet" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9ZM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
+    <symbol id="k-film" viewBox="0 0 24 24"><path d="M3.5 5h17v14h-17ZM3.5 9h17M3.5 15h17M8 5v4M12 5v4M16 5v4M8 15v4M12 15v4M16 15v4"/></symbol>
+    <symbol id="k-copie" viewBox="0 0 24 24"><path d="M8.5 8.5H20V20H8.5ZM15.5 8.5V4H4v11.5h4.5"/></symbol>
+    <symbol id="k-eclipse" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12.5" fill="none" stroke="#eee8de" stroke-opacity=".3" stroke-width="1.2"/><path d="M4.63 10.81A12.5 12.5 0 1 0 27.37 10.81A11.4 11.4 0 0 1 4.63 10.81Z" fill="#eee8de" stroke="none"/></symbol>
+    <symbol id="k-min" viewBox="0 0 24 24"><path d="M5.5 12h13"/></symbol>
+    <symbol id="k-max" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></symbol>
+    <symbol id="k-rest" viewBox="0 0 24 24"><rect x="5" y="8" width="11" height="11" rx="1.8"/><path d="M8.5 8V6.8A1.8 1.8 0 0 1 10.3 5H17.2A1.8 1.8 0 0 1 19 6.8v6.9a1.8 1.8 0 0 1-1.8 1.8H16"/></symbol>
+    <symbol id="k-regl" viewBox="0 0 24 24"><path d="M4 8h8M17 8h3M4 16h3M12 16h8"/><circle cx="14.5" cy="8" r="2.3"/><circle cx="9.5" cy="16" r="2.3"/></symbol>
+    <symbol id="k-bagu" viewBox="0 0 24 24"><path d="M10 4.5c.7 4 2 5.3 6 6-4 .7-5.3 2-6 6-.7-4-2-5.3-6-6 4-.7 5.3-2 6-6ZM18 14.5c.35 2 1 2.65 3 3-2 .35-2.65 1-3 3-.35-2-1-2.65-3-3 2-.35 2.65-1 3-3Z"/></symbol>
+    <symbol id="k-moins" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+    <symbol id="k-boucle" viewBox="0 0 24 24"><path d="M5 11V8.5h13M15.5 6 18 8.5 15.5 11M19 13v2.5H6M8.5 13 6 15.5 8.5 18"/></symbol>
+    <symbol id="k-vol" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4ZM15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="k-prec" viewBox="0 0 24 24"><path d="M18 6v12l-9-6ZM6 6v12"/></symbol>
+    <symbol id="k-suiv" viewBox="0 0 24 24"><path d="M6 6v12l9-6ZM18 6v12"/></symbol>
+    <symbol id="k-recul" viewBox="0 0 24 24"><path d="M12 7v10l-7-5ZM19.5 7v10l-7-5Z"/></symbol>
+    <symbol id="k-avance" viewBox="0 0 24 24"><path d="M12 7v10l7-5ZM4.5 7v10l7-5Z"/></symbol>
+    <symbol id="k-plein" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="k-cam" viewBox="0 0 24 24"><path d="M3.5 11.5h11v8h-11ZM14.5 14l6-2.5v8l-6-2.5"/><circle cx="6.3" cy="7" r="2.8"/><circle cx="12.3" cy="7.6" r="2.2"/></symbol>
+    <symbol id="k-etoile" viewBox="0 0 24 24"><path d="m12 4 2.45 5.2 5.55.75-4.05 3.95 1 5.6L12 16.8 7.05 19.5l1-5.6L4 9.95l5.55-.75Z"/></symbol>
+    <symbol id="k-pouce" viewBox="0 0 24 24"><path d="M4 11h3.5v8.5H4ZM7.5 11.5 11 4.5c1.5 0 2.3 1 2.3 2.3V10h5.2c1 0 1.7.9 1.5 1.9l-1.2 6c-.15.9-.9 1.6-1.8 1.6H7.5"/></symbol>
+    <symbol id="k-pouceb" viewBox="0 0 24 24"><path d="M4 13h3.5V4.5H4ZM7.5 12.5 11 19.5c1.5 0 2.3-1 2.3-2.3V14h5.2c1 0 1.7-.9 1.5-1.9l-1.2-6c-.15-.9-.9-1.6-1.8-1.6H7.5"/></symbol>
+    <symbol id="k-corb" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10.5 11v5M13.5 11v5"/></symbol>
+    <symbol id="k-tele" viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4L12 15.5l4.5-4.5M5 19.5h14"/></symbol>
+    <symbol id="k-refaire" viewBox="0 0 24 24"><path d="M5 5v5h5M5.5 10A7.5 7.5 0 1 1 5 14"/></symbol>
+    <symbol id="k-annule" viewBox="0 0 24 24"><path d="M8.5 5.5 4.5 9.5l4 4M5 9.5h9.5a5 5 0 0 1 0 10H9"/></symbol>
+    <symbol id="k-retabl" viewBox="0 0 24 24"><path d="m15.5 5.5 4 4-4 4M19 9.5H9.5a5 5 0 0 0 0 10H15"/></symbol>
+    <symbol id="k-angle" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8m-2.5-2.5L16 12l-2.5 2.5"/></symbol>
+    <symbol id="k-upsc" viewBox="0 0 24 24"><path d="M4 4h16v16H4ZM4 13h7v7M14 6.5h3.5V10M17.5 6.5 13 11"/></symbol>
+    <symbol id="k-prol" viewBox="0 0 24 24"><path d="M4 12h11m-4-4 4 4-4 4M19.5 5v14"/></symbol>
+    <symbol id="k-fluid" viewBox="0 0 24 24"><path d="M3.5 6h4v12h-4ZM10 6h4v12h-4ZM16.5 6h4v12h-4Z"/></symbol>
+    <symbol id="k-rempl" viewBox="0 0 24 24"><path d="M4 8h15m-3.5-3.5L19 8l-3.5 3.5M20 16H5m3.5-3.5L5 16l3.5 3.5"/></symbol>
+    <symbol id="k-pann" viewBox="0 0 24 24"><path d="M4 5h16v14H4ZM14.5 5v14"/></symbol>
+    <symbol id="k-nuage" viewBox="0 0 24 24"><path d="M7.5 18.5a4 4 0 0 1-.6-7.95 5.3 5.3 0 0 1 10.3-.8A4.4 4.4 0 0 1 16.8 18.5Z"/></symbol>
+    <symbol id="k-note" viewBox="0 0 24 24"><path d="M9 17V6l10-2v11"/><circle cx="6.5" cy="17" r="2.5"/><circle cx="16.5" cy="15" r="2.5"/></symbol>
+    <symbol id="k-coche" viewBox="0 0 24 24"><path d="m5.5 12.5 4.5 4.5 8.5-9.5"/></symbol>
+    <symbol id="k-cible" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></symbol>
+    <symbol id="k-tourne" viewBox="0 0 24 24"><path d="M20 12c0 2.2-3.6 4-8 4s-8-1.8-8-4 3.6-4 8-4c2.3 0 4.4.5 5.9 1.3M18.5 6v3.5H15"/></symbol>
+    <symbol id="k-de" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="M9 9h.01M15 15h.01M15 9h.01M9 15h.01M12 12h.01" stroke-width="2.2"/></symbol>
+    <symbol id="k-dossierp" viewBox="0 0 24 24"><path d="M12.5 19H3.5V6h6l2 2.5h9V12M17.5 14v6.5M14.3 17.2h6.4"/></symbol>
+    <symbol id="k-recentre" viewBox="0 0 24 24"><path d="M12 4v5M12 15v5M4 12h5M15 12h5"/></symbol>
+    <symbol id="k-points" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.1" fill="currentColor"></circle><circle cx="12" cy="12" r="1.1" fill="currentColor"></circle><circle cx="18.5" cy="12" r="1.1" fill="currentColor"></circle></symbol>
+    <symbol id="k-monte" viewBox="0 0 24 24"><path d="M12 19V5.5M6.5 11 12 5.5 17.5 11"></path></symbol>
+    <symbol id="k-descend" viewBox="0 0 24 24"><path d="M12 5v13.5M6.5 13 12 18.5 17.5 13"></path></symbol>
+    <symbol id="k-pied" viewBox="0 0 24 24"><path d="M8 4h8v5.5H8ZM12 9.5V13m0 0-5 7.5M12 13l5 7.5M12 13v7.5"></path></symbol>
+    <symbol id="k-rails" viewBox="0 0 24 24"><path d="M8.5 4 5 20M15.5 4 19 20M7.6 8h8.8M6.7 12.3h10.6M5.7 16.8h12.6"></path></symbol>
+    <symbol id="k-tour" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.2"></circle><path d="M19.4 8.5A8.2 8.2 0 1 0 20.2 12M20 4.5v4h-4"></path></symbol>
+    <symbol id="k-main" viewBox="0 0 24 24"><path d="M3.5 9.5c2.1-3 3.4 2.6 5.6 0s3.5 2.6 5.7 0 3.4 1.6 5.7-1M3.5 15.5c2.1-3 3.4 2.6 5.6 0s3.5 2.6 5.7 0 3.4 1.6 5.7-1"></path></symbol>
+    <symbol id="k-suit" viewBox="0 0 24 24"><circle cx="17" cy="12" r="3.5"></circle><path d="M3.5 12h7m-3-3.5L11 12l-3.5 3.5"></path></symbol>
+    <symbol id="k-pivote" viewBox="0 0 24 24"><path d="M4 11h9.5v8.5H4ZM10.5 5h4.5a4.5 4.5 0 0 1 4.5 4.5V14m-2.7-2.7 2.7 2.7 2.7-2.7"></path></symbol>
+    <symbol id="k-animer" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="1"></rect><path d="M10 8.3v7.4l5.8-3.7Z"></path></symbol>
+  </svg>
   <svg class="icon-defs" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol><symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h8M17 8h3M4 16h3M12 16h8"/><circle cx="14.5" cy="8" r="2.2"/><circle cx="9.5" cy="16" r="2.2"/></symbol>
@@ -220,8 +301,6 @@
 <div class="settings-page" data-settings-page="">
 <header class="settings-page-head"><h2 class="settings-panel-title">Génération</h2></header>
 
-<section class="settings-block prompt-settings" data-settings-section="Les prompts"><h3>Les prompts</h3><div class="settings-card"><div data-settings-item data-settings-keywords="enrichissement intelligent baguette prompt images enrichir"><label class="history-toggle" title="La baguette du Studio et de la Bobine montre à Moodix AI les images données au modèle (début, fin, sujets, image à modifier) : le prompt enrichi va dans leur sens. Désactivé, il ne lit que vos mots. Il faut un modèle de chat qui voit les images."><input id="generation-smart-enrich" type="checkbox">Enrichissement intelligent</label></div></div></section>
-<section class="settings-block review-settings" data-settings-section="Après chaque création"><h3>Après chaque création</h3><div class="settings-card"><div data-settings-item data-settings-keywords="regarder analyse vérifier image vidéo moodix ai création"><label class="history-toggle" title="Il se recharge pour la regarder."><input id="generation-review-images" type="checkbox">Faire regarder chaque image par Moodix AI</label><label class="history-toggle generation-auto-label" title="Environ une minute de plus."><input id="generation-review" type="checkbox">Faire regarder chaque vidéo par Moodix AI</label></div></div></section>
 <section class="settings-block watermark-settings" data-settings-section="Ce qui sort de Moodix"><h3>Ce qui sort de Moodix</h3><div class="settings-card"><div data-settings-item data-settings-keywords="watermark filigrane logo éclipse nom moodix signature export bobine vidéo tiktok"><div class="settings-row"><span class="settings-row-name" id="watermark-name" title="Sur les vidéos qui sortent de Moodix. Vos prises restent sans watermark.">Watermark</span><div id="watermark-choices" class="settings-segments" role="radiogroup" aria-labelledby="watermark-name"></div></div><div id="watermark-examples" class="watermark-examples"></div></div></div></section>
 </div>
 </div>
@@ -264,7 +343,7 @@
 <div class="settings-page" data-settings-page="">
 <header class="settings-page-head"><h2 class="settings-panel-title">Interface</h2><div class="settings-head-actions"><button id="room-reset" type="button" class="settings-reset"><svg aria-hidden="true"><use href="#i-undo"/></svg>Rétablir les réglages par défaut</button></div></header>
 <section class="settings-block interface-settings" data-settings-section="Fond"><h3>Fond</h3><div class="settings-card"><div data-settings-item data-settings-name="Fond" data-settings-sub="Salle, Écran éteint, Nuit américaine, Velours, Tirage, Lavande" data-settings-keywords="fond salle couleur thème interface écran"><div id="room-choices" class="room-screens" role="radiogroup" aria-label="Fond"></div></div></div></section>
-<section class="settings-block interface-settings" data-settings-section="Éclairage"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : La lumière de la dernière prise change avec chaque prise ; l’irisée reste la même. Les sources ne valent que pour la dernière prise." data-help="La lumière de la dernière prise change avec chaque prise ; l’irisée reste la même. Les sources ne valent que pour la dernière prise.">?</span><h3>Éclairage</h3><div class="settings-card"><div class="light-choices"><div data-settings-item data-settings-name="Lumière" data-settings-sub="Dernière prise · Irisée" data-settings-keywords="éclairage lumière dernière prise irisée spectre arc-en-ciel" class="light-group"><p id="room-lighting-name" class="light-group-name">Lumière</p><div id="room-lighting" class="light-group-scenes" role="radiogroup" aria-labelledby="room-lighting-name"></div></div><span class="light-group-rule" aria-hidden="true"></span><div id="room-sources" data-settings-item data-settings-name="Sources" data-settings-sub="Plusieurs sources · Une source · Discret" data-settings-keywords="éclairage sources lumière dernière prise plusieurs une discret" class="light-group"><p id="room-light-name" class="light-group-name">Sources</p><div id="room-light" class="light-group-scenes" role="radiogroup" aria-label="Sources de la lumière de la dernière prise"></div></div></div></div></section>
+<section class="settings-block interface-settings" data-settings-section="Éclairage"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : La lumière de la dernière prise change avec chaque prise ; l’irisée reste la même. Les sources ne valent que pour la dernière prise." data-help="La lumière de la dernière prise change avec chaque prise ; l’irisée reste la même. Les sources ne valent que pour la dernière prise.">?</span><h3>Éclairage</h3><div class="settings-card"><div class="light-choices"><div data-settings-item data-settings-name="Lumière" data-settings-sub="Essence · Anodisée · Irisée · Dernière prise" data-settings-keywords="éclairage lumière fond essence anodisée dernière prise irisée spectre arc-en-ciel" class="light-group"><p id="room-lighting-name" class="light-group-name">Lumière</p><div id="room-lighting" class="light-group-scenes" role="radiogroup" aria-labelledby="room-lighting-name"></div></div><span class="light-group-rule" aria-hidden="true"></span><div id="room-sources" data-settings-item data-settings-name="Sources" data-settings-sub="Plusieurs sources · Une source · Discret" data-settings-keywords="éclairage sources lumière dernière prise plusieurs une discret" class="light-group"><p id="room-light-name" class="light-group-name">Sources</p><div id="room-light" class="light-group-scenes" role="radiogroup" aria-label="Sources de la lumière de la dernière prise"></div></div></div></div></section>
 <section class="settings-block interface-settings" data-settings-section="Grain et filtres"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Le grain est derrière le verre, jamais sur les images. Figé, il ne bouge plus ; pendant une génération il s’arrête toujours." data-help="Le grain est derrière le verre, jamais sur les images. Figé, il ne bouge plus ; pendant une génération il s’arrête toujours.">?</span><h3>Grain et filtres</h3><div class="settings-card"><div data-settings-item data-settings-keywords="grain texture dose mouvement filtres film aperçu" class="grain-settings"><span id="room-grain-preview" class="grain-preview-slot"></span><div class="grain-settings-rows"><div class="settings-row"><span class="settings-row-name">Grain</span><div id="room-grain" class="settings-segments" role="radiogroup" aria-label="Grain"></div></div><div class="settings-row room-grain-more"><label class="settings-row-name" for="room-dose">Dose</label><div class="room-dose"><input id="room-dose" type="range" min="0" max="100" step="5"><output id="room-dose-value" for="room-dose"></output></div></div><div class="settings-row room-grain-more"><span class="settings-row-name">Mouvement</span><div id="room-motion" class="settings-segments" role="radiogroup" aria-label="Mouvement du grain"></div></div><div class="settings-row room-grain-more"><span class="settings-row-name">Filtres</span><div id="room-filters" class="settings-chips" role="group" aria-label="Filtres du grain"></div></div></div></div></div></section>
 </div>
 </div>
@@ -272,7 +351,6 @@
 <div class="settings-page" data-settings-page="">
 <header class="settings-page-head"><h2 class="settings-panel-title">Application</h2></header>
 <section class="settings-block preference-settings" data-settings-section="Conversations"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Si les conversations sont gardées sur cet ordinateur." data-help="Si les conversations sont gardées sur cet ordinateur.">?</span><h3>Conversations</h3><div class="settings-card"><div data-settings-item data-settings-keywords="historique conserver conversations corbeille restaurer"><label class="history-toggle" for="history-enabled"><input id="history-enabled" type="checkbox" checked><span>Conserver les conversations</span></label><div class="settings-row"><span class="settings-row-name">Corbeille<small id="history-trash-count">Vide</small></span><span class="settings-row-actions"><button id="history-clear" type="button" class="secondary history-clear-icon" aria-label="Supprimer tout l’historique" title="Supprimer tout l’historique"><svg aria-hidden="true"><use href="#i-trash"/></svg></button><button type="button" class="secondary" data-settings-open="corbeille">Ouvrir</button></span></div></div></div></section><div data-settings-item data-settings-only-search data-settings-name="Supprimer tout l’historique" data-settings-sub="Toutes les conversations vont à la corbeille, pendant 30 jours" data-settings-path="Application › Conversations" data-settings-target="history-clear" data-settings-keywords="supprimer effacer vider tout historique conversations corbeille" hidden></div>
-<section class="settings-block startup-settings" data-settings-section="Démarrage"><h3>Démarrage</h3><div class="settings-card"><div data-settings-item data-settings-keywords="démarrage lancement préparer moteur génération ram mémoire"><label class="history-toggle" title="Le moteur charge ses bibliothèques en arrière-plan dès le lancement de Moodix : la première image ou vidéo d’une session part environ 5 secondes plus tôt. Cela prend environ 0,7 Go de mémoire vive en permanence. Un changement est pris en compte au prochain lancement."><input id="generation-warm" type="checkbox">Préparer le moteur de génération au lancement</label></div></div></section>
 <section class="settings-block gpu-settings" data-settings-section="Cartes graphiques"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Où tourne chaque moteur de Moodix. En Automatique, Moodix choisit lui-même : ce qu’il prend a un fond discret. Les images, les vidéos, la voix, la musique et les bruitages passent par Génération. Une création cloud ne prend aucune carte." data-help="Où tourne chaque moteur de Moodix. En Automatique, Moodix choisit lui-même : ce qu’il prend a un fond discret. Les images, les vidéos, la voix, la musique et les bruitages passent par Génération. Une création cloud ne prend aucune carte.">?</span><h3>Cartes graphiques</h3><div class="settings-card gpu-card"><div data-settings-item data-settings-name="Cartes graphiques" data-settings-sub="Génération, LLM, Dictée" data-settings-keywords="carte cartes graphique graphiques gpu deux cartes dual gpu multi-gpu multigpu plusieurs attribution des cartes répartir répartition llm local génération dictée processeur automatique nvidia rtx"><div id="gpu-rows" class="gpu-rows"></div></div></div></section><section class="settings-block system-settings" data-settings-section="Ordinateur et moteurs"><h3>Ordinateur et moteurs</h3><div class="settings-card"><div data-settings-item data-settings-name="Ordinateur et moteurs" data-settings-sub="L’état des moteurs, leurs versions, les journaux" data-settings-keywords="ordinateur moteurs composants versions carte graphique journaux llama.cpp mise à jour état diagnostic"><div class="settings-row engines-row"><span class="settings-row-name"><span id="engines-state" class="engines-state" data-state="ok"><i aria-hidden="true"></i><span id="engines-said">Tout fonctionne</span></span><small id="engines-sub"></small></span><span class="settings-row-actions"><button id="engines-llama" type="button" class="primary settings-small-accent" hidden><svg aria-hidden="true"><use href="#i-update"/></svg><span id="engines-llama-label">Mettre à jour llama.cpp</span></button><button type="button" class="secondary" data-settings-open="journaux">Journaux</button><button type="button" class="secondary" data-settings-open="systeme">Ouvrir</button></span></div></div></div></section>
 <div class="app-actions"><button id="restart-app" type="button" class="secondary app-restart" title="Arrêter puis relancer le serveur local et le modèle ; la conversation ouverte et son brouillon sont repris">Redémarrer</button><button id="shutdown-app" type="button" class="secondary app-shutdown" title="Arrêter le serveur local et le modèle">Fermer</button></div><div data-settings-item data-settings-only-search data-settings-name="Redémarrer" data-settings-sub="Arrêter puis relancer Moodix ; la conversation ouverte est reprise" data-settings-path="Application" data-settings-target="restart-app" data-settings-keywords="redémarrer relancer application serveur" hidden></div><div data-settings-item data-settings-only-search data-settings-name="Fermer l’application" data-settings-sub="Arrêter le serveur local et le modèle" data-settings-path="Application" data-settings-target="shutdown-app" data-settings-keywords="fermer quitter arrêter application serveur" hidden></div><div data-settings-item data-settings-only-search data-settings-name="Mise à jour de Moodix" data-settings-sub="En bas à gauche des Paramètres" data-settings-path="Paramètres" data-settings-target="settings-update-check" data-settings-keywords="mise à jour update version moodix installer vérifier chercher" hidden></div>
 </div>

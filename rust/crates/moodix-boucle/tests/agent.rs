@@ -30,6 +30,7 @@ use moodix_core::{Annulation, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
 use moodix_outils::commande::Interprete;
+use moodix_outils::dossiers::DuTour;
 use moodix_outils::image::Images;
 use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
 use moodix_store::Base;
@@ -42,6 +43,8 @@ const LIMITE: u32 = 12;
 
 #[derive(Default)]
 struct FauxModele {
+    /// Le projet par défaut : l'agent range chaque travail dans son dossier ; rien : un Workspace.
+    travaux: Mutex<Option<Arc<moodix_outils::dossiers::Memoire>>>,
     reponses: Mutex<Vec<Vec<Value>>>,
     recus: Mutex<Vec<Value>>,
     /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
@@ -234,13 +237,18 @@ impl Modeles for ModelesAgent {
         LIMITE
     }
 
-    fn agent<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
+    fn agent<'a>(&'a self, _: &'a str, conversation: &'a str) -> BoxFuture<'a, Result<Option<Boite>, Probleme>> {
         async move {
             if !self.allume {
                 return Ok(None);
             }
-            Ok(Some(outils_d_agent(Options {
-                workspace: Workspace::dossier(&self.workspace)?,
+            let memoire = self.modele.travaux.lock().unwrap().clone();
+            let du_tour = memoire.map(|memoire| DuTour::ouvrir(&self.workspace, None, conversation, memoire).unwrap());
+            let boite = outils_d_agent(Options {
+                workspace: match du_tour {
+                    Some(_) => Workspace::par_travail(&self.workspace)?,
+                    None => Workspace::dossier(&self.workspace)?,
+                },
                 creation: true,
                 limites: Limites {
                     octets: 8 * 1024,
@@ -251,7 +259,11 @@ impl Modeles for ModelesAgent {
                 interprete: Some(Interprete::detecter()),
                 web: self.web.clone(),
                 recherche: self.recherche.clone(),
-            })))
+            });
+            Ok(Some(match du_tour {
+                Some(du_tour) => boite.avec_dossiers(du_tour),
+                None => boite,
+            }))
         }
         .boxed()
     }
@@ -1275,6 +1287,37 @@ async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_d
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(std::fs::read_to_string(&premier).unwrap(), "1");
     assert_eq!(std::fs::read_to_string(&second).unwrap(), "2");
+}
+
+/// Dans le projet par défaut, un modèle qui oublie de dire ce qu'est son dossier : Moodix le dit à la fin du tour, et la
+/// conversation suivante lit que ce dossier existe. La même conversation, elle, relit mot pour mot les mêmes consignes.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_travail_du_projet_par_defaut_est_connu_des_autres_conversations() {
+    // Il oublie aussi le dossier : Moodix lui en donne un, et le résultat de l'outil dit où.
+    let ecrire = json!({"path": "compteur.py", "content": "print(1)"});
+    let monde = monde(vec![
+        vec![appels(&[("write", ecrire)]), fin("tool_calls")],
+        vec![texte("C'est dans compteur."), fin("stop")],
+        vec![texte("De rien."), fin("stop")],
+        vec![texte("Je le vois."), fin("stop")],
+    ]);
+    *monde.modele.travaux.lock().unwrap() = Some(Arc::default());
+    regler(&monde, "tout-autoriser").await;
+    un_tour(&monde, "Compte les mots d'un fichier").await;
+    let fiche = std::fs::read_to_string(monde.workspace.path().join("compteur/AGENTS.md")).unwrap();
+    assert_eq!(fiche, "# compteur\n\nCompte les mots d'un fichier\n\n- compteur.py\n");
+    un_tour(&monde, "Merci").await;
+    let mut autre = nouveau("Mon compteur ?");
+    autre.conversation = "bbbbbbbb-0000-4000-8000-000000000002".into();
+    let vue = monde.boucle.commencer(autre).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let consignes = |rang: usize| recus[rang]["messages"][0]["content"].as_str().unwrap().to_string();
+    assert!(consignes(0).ends_with("\n- (none yet)"));
+    let rendu = recus[1]["messages"].as_array().unwrap().last().unwrap()["content"].to_string();
+    assert!(rendu.contains("/compteur/compteur.py (1 line)"), "{rendu}");
+    assert_eq!(consignes(0), consignes(2));
+    assert!(consignes(3).ends_with("\n- compteur: compteur : Compte les mots d'un fichier"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

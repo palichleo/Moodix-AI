@@ -15,7 +15,6 @@ use futures_util::stream;
 use moodix_core::evenements::{Genre, Recu};
 use moodix_core::file::Genre as TravailFile;
 use moodix_core::{Code, Probleme};
-use moodix_create::reglages::ReglagesGeneration;
 use moodix_engines::etat::EtatModele;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -110,10 +109,11 @@ async fn bootstrap(State(etat): State<Etat>, Query(question): Query<HashMap<Stri
     let config = crate::routes::moteurs::config(&etat).await?.en_json();
     let instructions = reglage_ou(&etat, Cle::Consignes, || json!("")).await?;
     let preferences = reglage_ou(&etat, Cle::Preferences, || json!({ "saveHistory": true })).await?;
-    let generation = reglage_ou(&etat, Cle::Generation, || {
-        serde_json::to_value(ReglagesGeneration::default()).unwrap_or_default()
-    })
-    .await?;
+    let generation = crate::routes::catalogue::config(
+        moodix_store::reglages::lire(&etat.base, Cle::Generation)
+            .await?
+            .as_ref(),
+    );
     // Une liste de LLM illisible n'en montre aucun, et le dit : la page s'ouvre quand même.
     let (llm, avertissement) = crate::routes::modeles::llm_enregistres(&etat).await;
     let nom_du_modele = crate::routes::modeles::nom_du_llm(&llm, &config);
