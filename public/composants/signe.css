@@ -58,6 +58,10 @@
   white-space: nowrap;
   pointer-events: none;
 }
+/* (Coupé, un mot garde le bas de ses lettres.) */
+.etiquette > .coupe {
+  line-height: 1.5;
+}
 /* Le pourcentage d'une création : en bas, au centre, partout le même. */
 .pourcentage {
   position: absolute;

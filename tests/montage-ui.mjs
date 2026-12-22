@@ -261,6 +261,7 @@ function setup({ removeAll = null, deleteHeld = null, stored = [], fail = {}, ex
     showTake: record => calls.push({ route: 'open', body: record.id }),
     // (0.6.841) A take opened in the window of a take (a click on its tile of the Prises).
     openTake: record => calls.push({ route: 'window', body: record.id }),
+    openArchives: project => calls.push({ route: 'archives', body: project }),
     newId: () => id(made++),
     thumbnail,
     timers: { set: work => queue.push(work), clear: at => (queue[at - 1] = null) },
@@ -1597,6 +1598,37 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   f.plans()[2].onkeydown({ key: 'Delete' });
   await f.ui.exportFilm();
   assert.equal(f.calls.at(-1).route, 'montages/export');
+});
+
+test('(22/12) la caméra d’un plan de film suit le relief de son image de début, comme dans le Studio ; en mots quand elle ne le peut pas', async () => {
+  // (Avant : le guide ne partait que du Studio, le plan de la bobine recevait les mots de la caméra.)
+  const photo = n => ({ conversationId: C, runId: id(n), output: 0 }),
+    ball = { start: { azimuth: 0, elevation: 0, distance: 1 }, end: { azimuth: 40, elevation: 0, distance: 1 } },
+    demande = async (plus, photos = { start: photo(3) }) => {
+      const demandes = [],
+        todo = {
+          prompt: 'Le phare s’allume.', model: 'ltx25', ...plus,
+          studio: { extra: { args: { camera: 'orbit_right', camera_speed: 'normal', seed: 7 }, guide: { ball, family: 'ltx25' } } },
+        },
+        f = await setup({
+          stored: [{
+            schemaVersion: 1, id: id(970), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
+            plans: [{ id: id(971), kind: 'video', todo, from: 0, to: 5, frame: 'fit', volume: 1, photos }],
+          }],
+          create: async wanted => (demandes.push(structuredClone(wanted)), null),
+        }).open();
+      await settle();
+      void f.make(0);
+      await settle();
+      const { args, maquette } = demandes.at(-1);
+      return { mots: [args.camera, args.camera_speed], guide: args.maquette, maquette, graine: args.seed };
+    };
+  assert.deepEqual(await demande({}), { mots: [undefined, undefined], guide: true, maquette: { source: { output: id(3) }, ball }, graine: 7 });
+  const enMots = { mots: ['orbit_right', 'normal'], guide: undefined, maquette: undefined, graine: 7 };
+  // Un autre modèle choisi depuis, plus d’image de début, des sujets : ses mots, comme avant.
+  assert.deepEqual(await demande({ model: 'wan22' }), enMots);
+  assert.deepEqual(await demande({}, {}), enMots);
+  assert.deepEqual(await demande({ subjects: [photo(3)] }), enMots);
 });
 
 test('a take to create whose images are gone says which, in the words of the Bobine: « image de début », « image de fin » (0.6.190)', async () => {
@@ -4489,7 +4521,7 @@ test('(0.6.897) the head of the takes is its tools alone: no title, no number, n
   assert.deepEqual(heads.map(head => head.children.map(part => part.className)), [['bobine-panel-tools']]);
   assert.deepEqual(
     heads[0].children[0].children.map(tool => tool.className.split(' ').at(-1)),
-    ['montage-search', 'montage-shape', 'montage-sort'],
+    ['montage-search', 'montage-archives', 'montage-sort'],
   );
   assert.equal(under(f.root).some(item => item.tagName === 'H2'), false);
   assert.deepEqual([f.get('bobine-side-tab'), f.get('bobine-panel-name'), f.get('bobine-panel-count')], [[], [], []]);
@@ -4668,7 +4700,7 @@ test('(0.6.457, Bobine Pro, B01) « Plein écran » puts the screen and its row 
   }
 });
 
-test('(0.6.463) a button of the row pressed with the mouse gives the keys back to the preview, « En liste » to the desk; pressed with the keyboard, each keeps them', async () => {
+test('(0.6.463) a button of the row pressed with the mouse gives the keys back to the preview, pressed with the keyboard, each keeps them', async () => {
   const f = await setup().open();
   for (const at of [0, 1]) f.get('montage-take')[at].ondblclick();
   const section = f.get('montage-screen')[0],
@@ -4700,13 +4732,6 @@ test('(0.6.463) a button of the row pressed with the mouse gives the keys back t
   // A button that has them (the keyboard) keeps them as before: the space bar presses it.
   key('End', f.button('Prise suivante'));
   assert.equal(f.ui.state().head, 0);
-  // « En liste »: pressed with the mouse, the desk has the keys; with the keyboard, the button again (its words changed).
-  shown.activeElement = f.button('En liste');
-  f.button('En liste').onclick({ detail: 1 });
-  assert.equal(shown.activeElement, f.root);
-  shown.activeElement = f.button('En grille');
-  f.button('En grille').onclick({ detail: 0 });
-  assert.equal(shown.activeElement, f.button('En liste'));
 });
 
 test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn again (its format changed, Ctrl + Z, its takes read again): the film goes on, the frame takes its shape', async () => {
@@ -4768,7 +4793,7 @@ test('(0.6.457, Bobine Pro, B01-B03) the screen names only a take to create, or 
 });
 
 // (0.6.458, Bobine Pro, lot 3, B01) The takes of the project.
-test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en liste » in its head; a tile, its picture in a frame and at its foot « Prise n » with its length or the sign of an image', async () => {
+test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « Archives du projet » in its head; a tile, its picture in a frame and at its foot « Prise n » with its length or the sign of an image', async () => {
   // (0.6.600, his rule of 04/12) « Tout ⌄ » after them, which unfolds the kinds; a tile, three things: its picture,
   // « Prise n », the icon of its kind (no length any more).
   const f = await setup().open();
@@ -4784,7 +4809,7 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
     [search.children[1], ...others].map(tool => [tool.attributes['aria-label'], tool.title, tool.children[0].className]),
     [
       ['Chercher une prise', 'Chercher une prise', 'icon-search'],
-      ['En liste', 'En liste', 'icon-grid'],
+      ['Archives du projet', 'Archives du projet', 'icon-grid'],
       ['Type de prise : tout', undefined, 'icon-tries-down'],
     ],
   );
@@ -4830,7 +4855,13 @@ test('(0.6.458, Bobine Pro, B01) « Prises »: its loupe and « En grille ou en 
       ['library-marks', ''],
     ],
   );
-  assert.equal(f.get('montage-grid')[0].dataset.layout, 'grid');
+});
+
+test('(Léo, 22/12) « Archives du projet », at the head of the Prises: the Archives on the project in hand; no list view any more', async () => {
+  const f = await setup().open();
+  f.button('Archives du projet').onclick();
+  assert.deepEqual(f.calls.filter(call => call.route === 'archives').map(call => call.body), ['inbox']);
+  assert.deepEqual([f.button('En liste'), f.button('En grille'), f.get('montage-grid')[0].dataset.layout], [undefined, undefined, undefined]);
 });
 
 test('(0.6.458) the search of « Prises » finds every word: a number by its start, the words of its text or of its model without accents nor capitals', async () => {
@@ -4903,30 +4934,6 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field in the head
   assert.equal(f.get('montage-search-words')[0].value, '');
   f.button('Fermer la recherche').onclick();
   assert.deepEqual([f.get('montage-search')[0].dataset.open, f.focused()], ['false', f.button('Chercher une prise')]);
-});
-
-test('(0.6.458, Bobine Pro, B01) « En liste »: a line per take, its picture, « Prise n », its length and the start of its text; « En grille » brings the grid back, the screen untouched', async () => {
-  const extra = [take(7, 'video', { prompt: '  ' + 'a'.repeat(300), parameters: { frames: 48, fps: 24 } }), take(8, 'image', { prompt: '' })];
-  const f = await setup({ extra }).open();
-  const screen = f.get('montage-screen')[0];
-  f.button('En liste').focus();
-  f.button('En liste').onclick();
-  assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.focused(), f.button('En grille').children[0].className], ['list', f.button('En grille'), 'icon-list']);
-  // Its text, cut to 240 letters (the line ends it with « … »); without one, its model. (0.6.600, his rule of 04/12) In
-  // a
-  // list as in a grid, three things and nothing else: its picture, « Prise n », the icon of its kind. (0.6.841) The
-  // pieces of the tile of the Archives, in a list as in a grid (laid in a row by moodix.css).
-  assert.deepEqual(
-    f.get('montage-take').find(tile => tile.dataset.id === id(7)).children.map(child => child.className),
-    ['library-pick', 'library-shade', 'library-number', 'library-foot'],
-  );
-  assert.equal(f.get('montage-screen')[0], screen);
-  f.button('En grille').onclick();
-  assert.deepEqual([f.get('montage-grid')[0].dataset.layout, f.get('montage-take-text').length, f.focused(), f.get('montage-screen')[0]], ['grid', 0, f.button('En liste'), screen]);
-  // Kept while the page lives: drawn again (another kind), the list stays a list.
-  f.button('En liste').onclick();
-  f.get('montage-filter')[2].onclick();
-  assert.equal(f.get('montage-grid')[0].dataset.layout, 'list');
 });
 
 test('(0.6.459, Bobine Pro, B01) the takes show their pictures along them and the wave of their sound, each film read once, two at once', async () => {

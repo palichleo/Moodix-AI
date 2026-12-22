@@ -413,9 +413,14 @@ pub async fn executer(appel: Appel) -> Result<Sortie, Probleme> {
     if fin.success() {
         return Ok(Sortie { sortie, erreurs });
     }
+    let code = fin.code().map_or_else(|| "null".to_owned(), |code| code.to_string());
+    // Ce qu'il a écrit à côté de sa phrase (le détail d'une conversion ratée) ne se montre pas : il reste au journal.
+    if !sortie.trim().is_empty() {
+        let programme = appel.programme.display();
+        tracing::error!("{programme} s’est arrêté (code {code}). Sa sortie :\n{}", sortie.trim());
+    }
     let dit = derniers(erreurs.trim(), ERREUR_DITE);
     if dit.is_empty() {
-        let code = fin.code().map_or_else(|| "null".to_owned(), |code| code.to_string());
         return Err(Probleme::new(Code::PreparationPythonInterrompue).avec("code", code));
     }
     Err(Probleme::new(Code::PythonDit).avec("message", dit))

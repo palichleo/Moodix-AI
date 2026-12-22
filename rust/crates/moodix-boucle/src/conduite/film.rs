@@ -40,7 +40,12 @@ impl Conduite {
         let Some(bobine) = bobine else {
             // Aucun plan : pas de bobine, et la raison dans la conversation.
             let probleme = ecrit.coupe.unwrap_or_else(|| Probleme::new(Code::FilmSansPlan));
-            self.resultat(appel, json!({ "status": "error", "message": probleme.texte() }));
+            // Arrêté par l'utilisateur : rien n'a été écrit, et ce n'est pas une erreur.
+            if self.vivant.annulation.est_annulee() {
+                self.resultat_texte(appel, moodix_agent::creation::arretee());
+            } else {
+                self.resultat(appel, json!({ "status": "error", "message": probleme.texte() }));
+            }
             self.ecrire(EtatTour::Outil, None, true).await?;
             return Err(self.fin_du_film(probleme));
         };

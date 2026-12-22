@@ -260,6 +260,10 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     if let Some(allege) = crate::allege::garde(message) {
         forme.insert(crate::allege::CHAMP.into(), allege);
     }
+    // Une création ratée faute de mémoire : la taille plus petite proposée.
+    if let Some(refaire) = crate::refaire::garde(message) {
+        forme.insert(crate::refaire::CHAMP.into(), refaire);
+    }
     // Déposé au nom d'un sous-agent : de qui il vient.
     if let Some(origine) = crate::sous_agents::garde(message) {
         forme.insert(crate::sous_agents::CHAMP.into(), origine);

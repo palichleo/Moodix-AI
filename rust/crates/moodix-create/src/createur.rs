@@ -69,6 +69,19 @@ pub(crate) struct Serie {
     pub creee: Instant,
     /// Sa première image est partie : les suivantes suivent seules (`agreed`).
     pub convenue: bool,
+    /// La même création refaite, une graine par prise : aucun autre prompt.
+    pub meme: bool,
+}
+
+impl Serie {
+    /// Il lui reste une image à faire.
+    pub fn reste(&self) -> bool {
+        if self.meme {
+            self.rang < self.total
+        } else {
+            !self.prompts.is_empty()
+        }
+    }
 }
 
 #[derive(Default)]

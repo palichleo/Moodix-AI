@@ -63,6 +63,9 @@ fn main() {
         ("une_carte_pleine_est_dite_et_garde_plus_de_place", || {
             une_carte_pleine_est_dite_et_garde_plus_de_place().boxed()
         }),
+        ("les_mots_devines_essayes_d_eux_memes", || {
+            les_mots_devines_essayes_d_eux_memes().boxed()
+        }),
         ("les_mots_devines_quand_ils_sont_choisis", || {
             les_mots_devines_quand_ils_sont_choisis().boxed()
         }),
@@ -150,6 +153,8 @@ struct Lieu {
     dossier: PathBuf,
     moteur: PathBuf,
     modele: PathBuf,
+    /// « Automatique » essaie-t-il le MTP ? Non, tel que Moodix est livré.
+    mtp_essaye: bool,
     /// Le dossier, effacé avec le lieu (ceux des builds le sont avec leur racine).
     _garde: Option<tempfile::TempDir>,
 }
@@ -178,6 +183,7 @@ impl Lieu {
             dossier,
             moteur,
             modele,
+            mtp_essaye: false,
             _garde: Some(garde),
         }
     }
@@ -242,6 +248,7 @@ impl Lieu {
             completer: None,
             constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
             journaux: Some(self.dossier.join("journaux")),
+            mtp_essaye: self.mtp_essaye,
         })
     }
 }
@@ -652,8 +659,11 @@ async fn ce_que_le_modele_a_montre_est_garde() {
     moteur.arreter().await;
     let constats = constats(&lieu);
     assert_eq!(constats.len(), 1);
-    assert_eq!(constats[0]["lusParS"], 2223.03);
-    assert_eq!(constats[0]["ecritsParS"], 118.71);
+    assert_eq!(
+        constats[0]["reponses"],
+        json!([[1678.0, 1678.0 / 2223.03, 400.0, 400.0 / 118.71]])
+    );
+    assert_eq!(constats[0]["lancements"], 1);
     assert_eq!(
         (&constats[0]["acceptes"], &constats[0]["proposes"]),
         (&json!(198), &json!(200))
@@ -720,62 +730,67 @@ async fn une_carte_pleine_est_dite_et_garde_plus_de_place() {
     plus_rien(&lieu);
 }
 
+/// Un modèle de chat de quatre couches, dont la dernière porte ce tenseur : celui de sa tête MTP, ou un autre.
+fn modele_mtp(tete: &str) -> Vec<u8> {
+    entete(
+        &[
+            ("general.architecture", "qwen35"),
+            ("tokenizer.ggml.model", "gpt2"),
+            ("tokenizer.chat_template", "{{ messages }}"),
+        ],
+        &[
+            ("qwen35.block_count", 4),
+            ("qwen35.nextn_predict_layers", 1),
+            ("qwen35.embedding_length", 2048),
+            ("qwen35.attention.head_count", 8),
+        ],
+        &["token_embd.weight", tete],
+    )
+}
+
+/// L'aide d'un moteur qui sait deviner de ces façons.
+fn aide_mtp(genres: &str) -> String {
+    format!(
+        "----- common params -----\n\n\
+         -fit,  --fit [on|off]                   whether to adjust unset arguments to fit\n\
+         --spec-type {genres}\n\
+         \x20                                       comma-separated list of types of speculative decoding"
+    )
+}
+
+const TETE_MTP: &str = "blk.3.nextn.eh_proj.weight";
+
 /// « Deviner les mots suivants (MTP) : Toujours » : lancé avec, sa place comptée ; sans quand le modèle n'a pas de tête
 /// (un en-tête qui ment), que le moteur ne sait pas faire ou refuse, ou que la carte n'a pas la place. C'est dit.
 async fn les_mots_devines_quand_ils_sont_choisis() {
-    let modele = |tete: &str| {
-        entete(
-            &[
-                ("general.architecture", "qwen35"),
-                ("tokenizer.ggml.model", "gpt2"),
-                ("tokenizer.chat_template", "{{ messages }}"),
-            ],
-            &[
-                ("qwen35.block_count", 4),
-                ("qwen35.nextn_predict_layers", 1),
-                ("qwen35.embedding_length", 2048),
-                ("qwen35.attention.head_count", 8),
-            ],
-            &["token_embd.weight", tete],
-        )
-    };
-    let aide = |genres: &str| {
-        format!(
-            "----- common params -----\n\n\
-             -fit,  --fit [on|off]                   whether to adjust unset arguments to fit\n\
-             --spec-type {genres}\n\
-             \x20                                       comma-separated list of types of speculative decoding"
-        )
-    };
-    let tete = "blk.3.nextn.eh_proj.weight";
     for (nom, reglage, tete, choix, attendu, avis) in [
         (
             "mtp",
-            json!({ "aide": aide("none,draft-simple,draft-mtp,ngram-mod") }),
-            tete,
+            json!({ "aide": aide_mtp("none,draft-simple,draft-mtp,ngram-mod") }),
+            TETE_MTP,
             Mtp::Always,
             "--spec-type ngram-mod,draft-mtp --spec-draft-n-max 2",
             "",
         ),
         (
             "mtp-seule",
-            json!({ "aide": aide("none,draft-mtp") }),
-            tete,
+            json!({ "aide": aide_mtp("none,draft-mtp") }),
+            TETE_MTP,
             Mtp::Always,
             "--spec-type draft-mtp --spec-draft-n-max 2",
             "",
         ),
         (
             "mtp-auto",
-            json!({ "aide": aide("none,draft-mtp") }),
-            tete,
+            json!({ "aide": aide_mtp("none,draft-mtp") }),
+            TETE_MTP,
             Mtp::Auto,
             "",
             "",
         ),
         (
             "mtp-ment",
-            json!({ "aide": aide("none,draft-mtp") }),
+            json!({ "aide": aide_mtp("none,draft-mtp") }),
             "blk.2.attn_norm.weight",
             Mtp::Always,
             "",
@@ -784,22 +799,22 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
         (
             "mtp-inconnu",
             json!({}),
-            tete,
+            TETE_MTP,
             Mtp::Always,
             "",
             "Ce llama.cpp ne sait pas deviner les mots suivants (MTP) : le modèle est lancé sans.",
         ),
         (
             "mtp-refuse",
-            json!({ "aide": aide("none,draft-mtp"), "refuseMtp": true }),
-            tete,
+            json!({ "aide": aide_mtp("none,draft-mtp"), "refuseMtp": true }),
+            TETE_MTP,
             Mtp::Always,
             "",
             "Ce modèle ne s’ouvre pas en devinant les mots suivants (MTP) : il est lancé sans.",
         ),
     ] {
         let lieu = Lieu::new(nom, reglage);
-        std::fs::write(&lieu.modele, modele(tete)).unwrap();
+        std::fs::write(&lieu.modele, modele_mtp(tete)).unwrap();
         let mut lancement = lieu.lancement();
         (lancement.couches_gpu, lancement.options.mtp) = (999, choix);
         let (lance, dit) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lancement).await;
@@ -809,6 +824,83 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
         assert_eq!(dit, avis, "{nom}");
         plus_rien(&lieu);
     }
+}
+
+/// « Deviner les mots suivants (MTP) : Automatique » : essayé un lancement sur deux, gardé quand les réponses le
+/// prouvent, retiré quand il fait perdre du temps, que le moteur le refuse ou s'arrête. Rien n'en est dit.
+async fn les_mots_devines_essayes_d_eux_memes() {
+    let reponses = |vitesse: f64| {
+        (0..20)
+            .flat_map(|_| {
+                [
+                    "prompt eval time =     500.00 ms /  1000 tokens (    0.50 ms per token,  2000.00 tokens per second)"
+                        .to_string(),
+                    format!("eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"),
+                ]
+            })
+            .collect::<Vec<_>>()
+    };
+    let aide = aide_mtp("none,draft-mtp");
+    // Le modèle demande 11 Go : il est entier sur une carte de 24.
+    let regle = |avec: f64| {
+        json!({
+            "aide": aide,
+            "mesure": { "f16": ["CUDA0 7000 3500 300"], "q8_0": ["CUDA0 7000 1860 300"] },
+            "lignes": reponses(100.0),
+            "lignesMtp": reponses(avec),
+        })
+    };
+    let mut refus = regle(120.0);
+    refus["refuseMtp"] = json!(true);
+    // Tel que Moodix est livré : jamais essayé, même quand il ferait gagner.
+    let mut trop_gros = regle(120.0);
+    trop_gros["mesure"] = json!({ "f16": ["CUDA0 27000 3500 300"], "q8_0": ["CUDA0 27000 1860 300"] });
+    for (nom, reglage, attendus) in [
+        ("mtp-livre", regle(120.0), [false; 6]),
+        ("mtp-gagne", regle(120.0), [false, true, false, true, true, true]),
+        ("mtp-egal", regle(102.0), [false, true, false, true, false, false]),
+        ("mtp-perd", regle(60.0), [false, true, false, false, false, false]),
+        // Une part au processeur : l'essai se sentirait.
+        ("mtp-processeur", trop_gros, [false; 6]),
+        // Refusé au deuxième lancement : relancé sans aussitôt, et plus jamais essayé.
+        ("mtp-jamais", refus, [false, true, false, false, false, false]),
+    ] {
+        let mut lieu = Lieu::new(nom, reglage).avec_fit_params();
+        lieu.mtp_essaye = nom != "mtp-livre";
+        std::fs::write(&lieu.modele, modele_mtp(TETE_MTP)).unwrap();
+        while lieu.lancements().len() < attendus.len() {
+            let mut lancement = lieu.lancement();
+            lancement.couches_gpu = 999;
+            let (_, dit) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lancement).await;
+            assert_eq!(dit, "", "{nom}");
+        }
+        let devines: Vec<bool> = lieu
+            .lancements()
+            .iter()
+            .map(|lance| arguments_de(lance).contains("--spec-type"))
+            .collect();
+        assert_eq!(devines, attendus, "{nom}");
+        plus_rien(&lieu);
+    }
+    // Il s'arrête en pleine réponse pendant un essai : le suivant est lancé sans, et ceux d'après aussi.
+    let mut lieu = Lieu::new("mtp-tombe", regle(120.0)).avec_fit_params();
+    lieu.mtp_essaye = true;
+    std::fs::write(&lieu.modele, modele_mtp(TETE_MTP)).unwrap();
+    for devine in [false, true, false, false] {
+        let moteur = lieu.moteur_avec(carte_de(24576.0));
+        let mut lancement = lieu.lancement();
+        lancement.couches_gpu = 999;
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        let lance = lieu.lancements().pop().unwrap();
+        assert_eq!(arguments_de(&lance).contains("--spec-type"), devine);
+        if devine {
+            demander(&moteur, "plante").await;
+            attendre_etat(&moteur, |etat| etat == EtatModele::Error, Duration::from_secs(5)).await;
+        }
+        moteur.arreter().await;
+    }
+    plus_rien(&lieu);
 }
 
 /// Un modèle qui dit accepter 64 K : demandé à 128 K, il est refusé avant tout lancement et son plafond est dit ;
@@ -1176,6 +1268,7 @@ fn builds(nom: &str, liste: &[(&str, Value)]) -> (tempfile::TempDir, Vec<Lieu>) 
                 moteur: dossier.join(exe("llama-server")),
                 dossier,
                 modele,
+                mtp_essaye: false,
                 _garde: None,
             }
         })

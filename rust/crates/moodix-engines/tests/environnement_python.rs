@@ -554,6 +554,63 @@ async fn une_commande_qui_echoue_dit_sa_sortie_d_erreur_ou_son_code() {
     );
 }
 
+/// Ce que le journal reçoit pendant un essai.
+#[derive(Clone, Default)]
+struct Journal(Arc<Mutex<String>>);
+
+impl tracing::field::Visit for Journal {
+    fn record_debug(&mut self, _: &tracing::field::Field, dit: &dyn std::fmt::Debug) {
+        self.0.lock().unwrap().push_str(&format!("{dit:?}\n"));
+    }
+}
+
+impl tracing::Subscriber for Journal {
+    fn enabled(&self, infos: &tracing::Metadata<'_>) -> bool {
+        *infos.level() == tracing::Level::ERROR
+    }
+    fn new_span(&self, _: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        tracing::span::Id::from_u64(1)
+    }
+    fn record(&self, _: &tracing::span::Id, _: &tracing::span::Record<'_>) {}
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+    fn event(&self, evenement: &tracing::Event<'_>) {
+        evenement.record(&mut self.clone());
+    }
+    fn enter(&self, _: &tracing::span::Id) {}
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// Une conversion ratée dit sa phrase sur la sortie d'erreur, et le détail sur l'autre : il reste au journal.
+#[tokio::test]
+async fn le_detail_d_une_commande_qui_echoue_reste_au_journal() {
+    let journal = Journal::default();
+    let _garde = tracing::subscriber::set_default(journal.clone());
+    let (programme, arguments): (&str, [&str; 2]) = if cfg!(windows) {
+        (
+            "cmd",
+            ["/C", "echo ValueError: tenseur 12& echo Fichier abime 1>&2 & exit 1"],
+        )
+    } else {
+        (
+            "sh",
+            ["-c", "echo ValueError: tenseur 12; echo Fichier abime >&2; exit 1"],
+        )
+    };
+    let appel = Appel {
+        programme: programme.into(),
+        arguments: arguments.iter().map(OsString::from).collect(),
+        dossier: std::env::temp_dir(),
+        variables: Vec::new(),
+        annulation: Annulation::new(),
+    };
+    assert_eq!(executer(appel).await.unwrap_err().texte(), "Fichier abime");
+    let dit = journal.0.lock().unwrap().clone();
+    assert!(
+        dit.contains("(code 1)") && dit.contains("ValueError: tenseur 12"),
+        "{dit}"
+    );
+}
+
 #[tokio::test]
 async fn la_verification_est_faite_une_fois_puis_sautee_tant_que_rien_ne_change() {
     let banc = Banc::new();

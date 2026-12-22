@@ -1,0 +1,423 @@
+/** Ce que Moodix vous demande, au bout du fil (public/chat/demandes/). */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { demandesDAccord, objetDe, phraseDe, quiDemande, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
+import { blocDeDemande } from '../public/chat/demandes/bloc.mjs';
+import { blocageDit, blocDuBlocage } from '../public/chat/demandes/blocage.mjs';
+import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
+import { fileDesDemandes } from '../public/chat/demandes/file.mjs';
+import { blocDesRemarques, blocDuChoix } from '../public/chat/demandes/prises.mjs';
+import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
+
+const COMMANDE = { kind: 'accord', id: 'q1', outil: 'shell', genre: 'commande', lieu: 'dedans', raison: 'commande', detail: 'npm test', toujours: 'commande', unique: false };
+const DEHORS = { ...COMMANDE, id: 'q2', outil: 'write', genre: 'ecriture', lieu: 'dehors', raison: 'dehors', detail: 'F:\\Documents\\notes.md', toujours: 'ecriture-dehors' };
+
+const mots = zone => [...zone.querySelectorAll('.bouton')].map(bouton => bouton.textContent);
+const lignes = zone => [...zone.querySelector('.demande-objet').children].map(ligne => ligne.textContent);
+const dit = (zone, classe) => zone.querySelector('.' + classe)?.textContent ?? '';
+
+/** Le bout du fil, sa file, et ce qui part au serveur. */
+function monter(t, { repondre, montree, notice } = {}) {
+  const page = poserPage(t),
+    racine = document.createElement('div'),
+    envoyes = [];
+  page.corps.append(racine);
+  const file = fileDesDemandes({ racine, montree }),
+    accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), notice });
+  return { racine, file, accords, envoyes };
+}
+
+test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le demande', () => {
+  assert.deepEqual(objetDe(COMMANDE), { verbe: 'Lancer', lignes: ['npm test'], mono: true });
+  assert.equal(titreDe(COMMANDE), 'Autoriser cette commande ?');
+  assert.equal(phraseDe(COMMANDE), 'Peut modifier des fichiers.');
+  assert.equal(phraseDe({ ...COMMANDE, detail: 'npm ci\nnpm test\n' }), 'Peuvent modifier des fichiers.');
+  assert.deepEqual(objetDe({ ...COMMANDE, detail: 'npm ci\r\nnpm test\r\n' }).lignes, ['npm ci', 'npm test']);
+  assert.equal(phraseDe({ ...COMMANDE, detail: 'ls', raison: 'niveau' }), 'Vous avez choisi « Toujours demander ».');
+
+  assert.deepEqual(objetDe(DEHORS), { verbe: 'Écrire', lignes: ['F:\\Documents\\notes.md'], mono: true });
+  assert.equal(titreDe(DEHORS), 'Autoriser l’écriture de ce fichier ?');
+  assert.equal(phraseDe(DEHORS), 'Il est hors du Workspace.');
+  const lire = { ...DEHORS, outil: 'read', genre: 'lecture', toujours: 'lecture-dehors' };
+  assert.equal(objetDe(lire).verbe, 'Lire');
+  assert.equal(titreDe(lire), 'Autoriser la lecture de ce fichier ?');
+
+  // Sans Workspace : une seule demande, qui vaut pour tout le projet.
+  const partout = { ...DEHORS, lieu: 'partout', raison: 'sans-workspace', toujours: null, unique: true };
+  assert.equal(titreDe(partout), 'Autoriser l’écriture sur tout l’ordinateur ?');
+  assert.equal(titreDe({ ...partout, genre: 'lecture' }), 'Autoriser la lecture sur tout l’ordinateur ?');
+  assert.equal(phraseDe(partout), 'Ce projet n’a pas de Workspace. L’accord vaut pour tout le projet.');
+
+  // D'une page, l'adresse entière ; d'une recherche, ses mots, et où ils partent.
+  const page = { ...COMMANDE, outil: 'webfetch', genre: 'web', lieu: 'dehors', raison: 'adresse', detail: 'docs.rs', adresse: 'https://docs.rs/reqwest/latest/reqwest/struct.Client.html?recherche=longue', toujours: 'site' };
+  assert.deepEqual(objetDe(page), { verbe: 'Lire', lignes: [page.adresse], mono: true });
+  assert.equal(titreDe(page), 'Autoriser la lecture de cette page ?');
+  assert.equal(phraseDe(page), 'L’adresse a été écrite par le modèle.');
+  assert.equal(phraseDe({ ...page, raison: 'niveau' }), 'Vous avez choisi « Toujours demander ».');
+  const recherche = { ...COMMANDE, outil: 'websearch', genre: 'recherche', lieu: 'dehors', raison: 'niveau', detail: 'webview2 avif', toujours: 'recherche' };
+  assert.deepEqual(objetDe(recherche), { verbe: 'Chercher', lignes: ['webview2 avif'], mono: false });
+  assert.equal(titreDe(recherche), 'Autoriser cette recherche ?');
+  assert.equal(phraseDe(recherche), 'Ces mots partent chez Exa.');
+});
+
+test('« Toujours autoriser » dit ce qu’il retiendra', () => {
+  assert.equal(toujoursDit(COMMANDE), 'Toujours autoriser « npm test »');
+  // Une commande longue, ou de plusieurs lignes, n'est pas répétée dans le bouton.
+  assert.equal(toujoursDit({ ...COMMANDE, detail: 'npm run build && npx vitest run src/archives --reporter=verbose' }), 'Toujours autoriser cette commande');
+  // Plusieurs lignes ne reviennent jamais telles quelles : rien à retenir.
+  assert.equal(toujoursDit({ ...COMMANDE, detail: 'npm ci\nrm -rf x' }), '');
+  assert.equal(toujoursDit({ ...COMMANDE, toujours: 'site', detail: 'docs.rs' }), 'Toujours autoriser ce site');
+  assert.equal(toujoursDit({ ...COMMANDE, toujours: 'recherche' }), 'Toujours autoriser les recherches');
+  assert.equal(toujoursDit({ ...DEHORS, lieu: 'dedans', toujours: 'ecriture-dedans' }), 'Toujours autoriser dans le Workspace');
+  assert.equal(toujoursDit(DEHORS), 'Toujours autoriser hors du Workspace');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dehors' }), 'Toujours autoriser hors du Workspace');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: null }), '');
+  // Hors du Workspace, un dossier seulement ; sans dossier à nommer, rien à retenir.
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'F:\\Documents' }), 'Toujours autoriser dans « Documents »');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier', dossier: '/home/lea/notes/' }), 'Toujours autoriser dans « notes »');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier' }), '');
+});
+
+test('Autoriser, Refuser, puis « Toujours autoriser » ; la réponse part une fois, et la demande s’en va avec son tour', async t => {
+  let ecran = 'c1';
+  const { racine, file, accords, envoyes } = monter(t, { montree: talkId => talkId === ecran });
+  assert.equal(racine.hidden, true);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  assert.equal(racine.hidden, false);
+  assert.equal(racine.querySelector('.demande').getAttribute('aria-label'), 'Autoriser cette commande ?');
+  assert.equal(racine.querySelector('.signe').getAttribute('aria-label'), 'À vous');
+  assert.equal(dit(racine, 'demande-verbe'), 'Lancer');
+  assert.deepEqual(lignes(racine), ['npm test']);
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser', 'Toujours autoriser « npm test »']);
+  assert.equal(leBouton(racine, 'Toujours autoriser « npm test »').dataset.tip, 'Retenu pour ce projet, dans toutes ses conversations');
+
+  leBouton(racine, 'Toujours autoriser « npm test »').click();
+  leBouton(racine, 'Autoriser').onclick();
+  await attendre(0);
+  assert.deepEqual(envoyes, [['t1', 'q1', 'always']]);
+  assert.ok(racine.querySelectorAll('.bouton').every(bouton => bouton.disabled));
+  // Elle reste jusqu'à ce que son tour n'attende plus.
+  accords.retirer('un-autre-tour');
+  assert.equal(racine.hidden, false);
+  accords.retirer('t1');
+  assert.equal(racine.hidden, true);
+
+  // Une autre conversation à l'écran : elle attend, cachée, et revient avec la sienne.
+  accords.montrer({ tourId: 't2', talkId: 'c1', demande: { ...COMMANDE, id: 'q2' } });
+  ecran = 'c2';
+  file.suivre();
+  assert.equal(racine.hidden, true);
+  ecran = 'c1';
+  file.suivre();
+  assert.equal(racine.hidden, false);
+  leBouton(racine, 'Refuser').click();
+  await attendre(0);
+  assert.deepEqual(envoyes.at(-1), ['t2', 'q2', 'deny']);
+});
+
+test('une réponse que le serveur refuse est dite, et la demande se laisse presser de nouveau', async t => {
+  const dits = [];
+  const { racine, accords } = monter(t, {
+    repondre: async () => {
+      throw new Error('Rien n’attend cette réponse.');
+    },
+    notice: message => dits.push(message),
+  });
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, toujours: false } });
+  assert.deepEqual(mots(racine), ['Autoriser', 'Refuser']);
+  leBouton(racine, 'Autoriser').click();
+  await attendre(0);
+  assert.deepEqual(dits, ['Rien n’attend cette réponse.']);
+  assert.ok(racine.querySelectorAll('.bouton').every(bouton => !bouton.disabled));
+  // Une attente qui n'est pas un accord ne se dessine pas ici.
+  accords.retirer('t1');
+  accords.montrer({ tourId: 't3', talkId: 'c1', demande: { kind: 'remarks' } });
+  assert.equal(racine.hidden, true);
+});
+
+test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', async t => {
+  const { racine, accords, envoyes } = monter(t);
+  accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q9', reponses: 400 } });
+  assert.equal(dit(racine, 'demande-titre'), 'Continuer ?');
+  assert.equal(dit(racine, 'demande-phrase'), 'Moodix a déjà répondu 400 fois dans ce message.');
+  assert.equal(racine.querySelector('.demande-objet'), null);
+  assert.deepEqual(mots(racine), ['Continuer', 'Arrêter']);
+  leBouton(racine, 'Continuer').click();
+  await attendre(0);
+  assert.deepEqual(envoyes, [['t9', 'q9', 'allow']]);
+});
+
+test('une longue commande : trois lignes, le nombre de celles qui manquent, toutes d’un clic', t => {
+  const { racine, accords } = monter(t);
+  const longue = Array.from({ length: 7 }, (_, rang) => `etape ${rang + 1}`);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, detail: longue.join('\n') } });
+  assert.deepEqual(lignes(racine), longue.slice(0, 3));
+  const suite = racine.querySelector('.demande-encore');
+  assert.equal(suite.textContent, 'Encore 4 lignes');
+  suite.click();
+  assert.deepEqual(lignes(racine), longue);
+  assert.equal(racine.querySelector('.demande-encore'), null);
+  // Quatre lignes : la quatrième prendrait la place de dire qu'elle manque.
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, id: 'q4', detail: longue.slice(0, 4).join('\n') } });
+  assert.equal(lignes(racine).length, 4);
+  assert.equal(racine.querySelector('.demande-encore'), null);
+});
+
+test('plusieurs demandes : la plus ancienne de la conversation à l’écran, « 1 sur 2 », puis la suivante', async t => {
+  let ecran = 'c1';
+  const { racine, file, accords, envoyes } = monter(t, { montree: talkId => talkId === ecran });
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  assert.equal(racine.querySelector('.demande-compte').hidden, true);
+  const dessinee = racine.querySelector('.demande');
+  // Celle d'une autre conversation ne prend pas sa place, ne la redessine pas, et ne se compte pas ici.
+  accords.montrer({ tourId: 't2', talkId: 'c2', demande: { ...COMMANDE, id: 'q2', detail: 'cargo build' } });
+  assert.equal(racine.querySelector('.demande'), dessinee);
+  assert.equal(racine.querySelector('.demande-compte').hidden, true);
+  accords.montrer({ tourId: 't3', talkId: 'c1', demande: { ...COMMANDE, id: 'q3', detail: 'npm run lint' } });
+  assert.equal(dit(racine, 'demande-compte'), '1 sur 2');
+  assert.deepEqual(lignes(racine), ['npm test']);
+  // La même, redite, ne change rien ; une nouvelle du même tour passe après celle qui attendait déjà.
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  assert.equal(racine.querySelector('.demande'), dessinee);
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...COMMANDE, id: 'q5', detail: 'npm run build' } });
+  assert.deepEqual(lignes(racine), ['npm run lint']);
+  accords.retirer('t3');
+  assert.deepEqual(lignes(racine), ['npm run build']);
+  assert.equal(racine.querySelector('.demande-compte').hidden, true);
+
+  ecran = 'c2';
+  file.suivre();
+  assert.deepEqual(lignes(racine), ['cargo build']);
+  assert.equal(file.enCours().cle, 't2');
+  leBouton(racine, 'Autoriser').click();
+  await attendre(0);
+  assert.deepEqual(envoyes, [['t2', 'q2', 'allow']]);
+  ecran = 'c3';
+  file.suivre();
+  assert.equal(racine.hidden, true);
+  file.retirer();
+  assert.deepEqual(file.attentes(), []);
+});
+
+test('un sous-agent : son nom dans la phrase, l’icône de ce qu’il fait à la place du signe', t => {
+  const { racine, accords } = monter(t);
+  const demande = { ...COMMANDE, qui: 'Tests des exports' };
+  assert.equal(quiDemande(demande), 'Tests des exports');
+  assert.equal(quiDemande({ ...COMMANDE, qui: '   ' }), '');
+  assert.equal(phraseDe(demande), 'Demandé par « Tests des exports ». Peut modifier des fichiers.');
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande });
+  assert.equal(racine.querySelector('.demande').getAttribute('aria-label'), 'Tests des exports : Autoriser cette commande ?');
+  // Sa ligne dans le fil porte déjà « À vous ».
+  assert.equal(racine.querySelector('.signe'), null);
+  assert.equal(racine.querySelector('.demande-signe use').getAttribute('href'), '#k-lance');
+});
+
+test('ses mots relus : corrigés dans le texte, ils partent tels que vous les laissez, une fois', t => {
+  poserPage(t);
+  const recues = [];
+  const bloc = blocDesRemarques({
+    prises: [
+      { take: 2, understood: 'Plus de brume.', thumb: '/v/2.webp', media: 'image' },
+      { take: 4, understood: 'Sans nuages.', media: 'audio' },
+    ],
+    repondre: reponse => recues.push(reponse),
+  });
+  const { element } = bloc;
+  assert.equal(dit(element, 'demande-titre'), 'C’est bien ça ?');
+  assert.equal(dit(element, 'demande-phrase'), 'Corrigez directement dans le texte.');
+  assert.deepEqual(element.querySelectorAll('.demande-numero').map(un => un.textContent), ['Prise 2', 'Prise 4']);
+  assert.equal(element.querySelector('img').getAttribute('src'), '/v/2.webp');
+  assert.equal(element.querySelectorAll('.demande-cadre use')[0].getAttribute('href'), '#k-son');
+  const textes = element.querySelectorAll('textarea');
+  assert.equal(textes[0].getAttribute('aria-label'), 'Ce que Moodix a compris de la prise 2');
+  textes[0].value = '  Une brume plus épaisse.  ';
+  textes[1].value = '';
+  assert.deepEqual(mots(element), ['Valider', 'Non, pas ça']);
+  leBouton(element, 'Valider').click();
+  bloc.repondre(false);
+  assert.deepEqual(recues, [{ validated: true, items: [{ take: 2, understood: 'Une brume plus épaisse.' }, { take: 4, understood: '—' }] }]);
+  assert.ok(element.querySelectorAll('.bouton').every(bouton => bouton.disabled));
+  assert.ok(textes.every(texte => texte.hasAttribute('readonly')));
+});
+
+test('laquelle ? Un clic sur une prise répond ; « Aucune des deux » n’en choisit pas', t => {
+  poserPage(t);
+  const recues = [];
+  const poser = prises => blocDuChoix({ question: 'Laquelle préférez-vous reprendre ?', prises, repondre: reponse => recues.push(reponse) });
+  const deux = [
+    { take: 4, mots: 'De jour', thumb: '/v/4.webp', media: 'image' },
+    { take: 1, mots: '', media: 'video' },
+  ];
+  const { element } = poser(deux);
+  assert.equal(dit(element, 'demande-titre'), 'Laquelle préférez-vous reprendre ?');
+  const cartes = element.querySelectorAll('.demande-choix');
+  assert.deepEqual(cartes.map(carte => carte.getAttribute('aria-label')), ['Prise 4 : De jour', 'Prise 1']);
+  assert.deepEqual(mots(element), ['Aucune des deux']);
+  cartes[0].click();
+  assert.deepEqual(recues, [{ take: 4 }]);
+  assert.ok(cartes.every(carte => carte.disabled));
+  leBouton(poser(deux).element, 'Aucune des deux').click();
+  assert.deepEqual(recues.at(-1), {});
+  assert.deepEqual(mots(poser([...deux, { take: 7 }]).element), ['Aucune']);
+});
+
+test('ce qui est écrit dans une demande reste là quand on change de conversation', t => {
+  let ecran = 'c1';
+  const { racine, file } = monter(t, { montree: talkId => talkId === ecran });
+  const bloc = blocDesRemarques({ prises: [{ take: 2, understood: 'Plus de brume.' }], repondre: () => {} });
+  file.poser('remarques', { talkId: 'c1', demande: { kind: 'remarks' }, bloc });
+  racine.querySelector('textarea').value = 'Une brume plus épaisse.';
+  ecran = 'c2';
+  file.suivre();
+  assert.equal(racine.querySelector('textarea'), null);
+  ecran = 'c1';
+  file.suivre();
+  assert.equal(racine.querySelector('textarea').value, 'Une brume plus épaisse.');
+});
+
+test('un message resté sans réponse : ce qui s’est passé, qu’il est gardé, ce qui débloque', t => {
+  poserPage(t);
+  const moteur = blocageDit({ code: 'moteur', erreur: 'Le moteur s’est arrêté.', modele: 'Qwen3.5-9B', ici: true });
+  assert.equal(moteur.titre, 'Le moteur de Qwen3.5-9B s’est arrêté.');
+  assert.equal(moteur.phrase, 'Votre message est gardé. Il repartira avec le moteur.');
+  assert.deepEqual(moteur.gestes.map(geste => geste.mot), ['Relancer', 'Changer de modèle', 'Voir les journaux']);
+
+  const contexte = { code: 'contexte', ici: true, contexte: 32768, maximum: 262144 };
+  assert.equal(blocageDit(contexte).titre, 'La conversation ne tient plus dans le modèle.');
+  assert.equal(blocageDit(contexte).phrase, 'Même allégée, elle dépasse 32 k. Votre message est gardé.');
+  assert.deepEqual(blocageDit(contexte).gestes.map(geste => geste.mot), ['Passer à 64 k', 'Retirer le message', 'Nouvelle conversation']);
+  assert.equal(blocageDit(contexte).gestes[0].contexte, 65536);
+  // Le modèle n'en accepte pas davantage, ou il est en ligne : rien à agrandir.
+  assert.equal(blocageDit({ ...contexte, maximum: 32768 }).gestes[0].mot, 'Retirer le message');
+  assert.equal(blocageDit({ ...contexte, ici: false }).gestes[0].mot, 'Retirer le message');
+  assert.equal(blocageDit({ ...contexte, maximum: 40960 }).gestes[0].mot, 'Passer à 40 k');
+
+  // Une autre erreur : sa première phrase en titre, le reste dessous, entier ; un nom de fichier n'est pas une phrase.
+  const autre = blocageDit({ erreur: 'Le fichier Qwen3.5-9B.Q4.gguf est abîmé. Téléchargez-le de nouveau. Rien d’autre n’a changé.', ici: true });
+  assert.equal(autre.titre, 'Le fichier Qwen3.5-9B.Q4.gguf est abîmé.');
+  assert.equal(autre.phrase, 'Téléchargez-le de nouveau. Rien d’autre n’a changé. Votre message est gardé.');
+  assert.deepEqual(blocageDit({ erreur: 'ChatGPT ne répond pas.' }).gestes.map(geste => geste.mot), ['Réessayer', 'Changer de modèle']);
+  assert.equal(blocageDit().titre, 'La connexion a été interrompue.');
+
+  const presses = [];
+  const { element } = blocDuBlocage(blocageDit(contexte), { agrandir: geste => presses.push(geste.contexte), retirer: () => presses.push('retirer') });
+  assert.ok(element.classList.contains('seule'));
+  // Un geste que la page n'a pas ne se propose pas.
+  assert.deepEqual(mots(element), ['Passer à 64 k', 'Retirer le message']);
+  leBouton(element, 'Passer à 64 k').click();
+  leBouton(element, 'Retirer le message').click();
+  assert.deepEqual(presses, [65536, 'retirer']);
+});
+
+test('le bloc : un seul bouton irisé, une bulle qui dit ce qu’un mot ne dit pas', t => {
+  poserPage(t);
+  const { element, compter } = blocDeDemande({ nom: 'Essai', titre: 'Essai', boutons: [{ mot: 'Oui', sorte: 'oui', action: () => {} }, { mot: 'Non', action: () => {} }] });
+  assert.deepEqual(element.querySelectorAll('.bouton').map(bouton => bouton.className), ['neuf bouton oui', 'neuf bouton creux']);
+  assert.equal(element.getAttribute('role'), 'group');
+  compter(1, 3);
+  assert.equal(dit(element, 'demande-compte'), '1 sur 3');
+  compter(1, 1);
+  assert.equal(element.querySelector('.demande-compte').hidden, true);
+});
+
+/** Tout le bout du fil, comme la page le monte ; `dits` : ce qu'elle en apprend. */
+function leBoutDuFil(t, { ecran = () => 'c1', ...plus } = {}) {
+  const page = poserPage(t),
+    racine = document.createElement('div'),
+    zone = document.createElement('main'),
+    ou = document.createElement('div'),
+    dits = [];
+  page.corps.append(zone, ou);
+  zone.append(racine);
+  const demandes = demandesDuChat({
+    racine,
+    zone,
+    ou,
+    montree: (talkId, demande) => demande.kind === 'carte' || talkId === ecran(),
+    repondre: async () => {},
+    quandChange: (bloc, tenait) => dits.push([bloc?.nom ?? null, tenait]),
+    quandBloque: (talkId, oui) => dits.push([talkId, oui]),
+    ...plus,
+  });
+  return { racine, ou, demandes, dits };
+}
+const CHOIX = { kind: 'choice', question: 'Laquelle ?', takes: [4, 1] };
+
+test('une question sur vos prises : leurs images, votre réponse telle que le modèle la lit', async t => {
+  const { racine, demandes, dits } = leBoutDuFil(t, { prisesDe: async talkId => new Map([[4, { thumb: `/${talkId}/4.webp`, media: 'image', mots: 'De jour' }]]) });
+  let dite = demandes.demander({ request: CHOIX, tourId: 't1', talkId: 'c1' });
+  await attendre(0);
+  assert.equal(racine.querySelector('img').getAttribute('src'), '/c1/4.webp');
+  assert.deepEqual(racine.querySelectorAll('.demande-choix').map(carte => carte.getAttribute('aria-label')), ['Prise 4 : De jour', 'Prise 1']);
+  assert.deepEqual(dits, [['Laquelle ?', false]]);
+  racine.querySelector('.demande-choix').click();
+  assert.deepEqual(await dite, { status: 'chosen', take: 4, message: 'L’utilisateur a choisi la prise 4.' });
+  assert.equal(racine.hidden, true);
+  assert.deepEqual(dits.at(-1), [null, false]);
+
+  dite = demandes.demander({ request: { kind: 'remarks', items: [{ take: 2, understood: 'Plus de brume.' }] }, tourId: 't1', talkId: 'c1' });
+  await attendre(0);
+  leBouton(racine, 'Non, pas ça').click();
+  assert.equal((await dite).status, 'not_validated');
+  // Ses prises illisibles : la question se pose quand même, sans images.
+  const nue = leBoutDuFil(t, { prisesDe: async () => Promise.reject(new Error('muet')) });
+  void nue.demandes.demander({ request: CHOIX, tourId: 't1', talkId: 'c1' });
+  await attendre(0);
+  assert.equal(nue.racine.querySelectorAll('.demande-choix').length, 2);
+});
+
+test('une question retirée avant votre réponse ne répond rien, même arrêtée pendant que ses images se lisent', async t => {
+  let lues;
+  const { racine, demandes } = leBoutDuFil(t, { prisesDe: () => new Promise(dire => (lues = () => dire(new Map()))) });
+  for (const quand of ['avant', 'après']) {
+    const fin = new AbortController(),
+      dite = demandes.demander({ request: CHOIX, tourId: 't1', talkId: 'c1', signal: fin.signal });
+    if (quand === 'avant') fin.abort();
+    lues();
+    await attendre(0);
+    assert.equal(racine.hidden, quand === 'avant');
+    fin.abort();
+    assert.equal(await dite, null, quand);
+    assert.equal(racine.hidden, true);
+  }
+});
+
+test('un message sans réponse attend dans sa conversation, l’onglet le sait ; la carte restée prise se dit partout', async t => {
+  let ecran = 'c1';
+  const { racine, demandes, dits } = leBoutDuFil(t, { ecran: () => ecran }),
+    presses = [];
+  demandes.bloquer('c1', blocageDit({ erreur: 'ChatGPT ne répond pas.' }), { relancer: () => presses.push('relancer') });
+  assert.equal(demandes.bloquee('c1'), true);
+  assert.deepEqual(dits, [['ChatGPT ne répond pas.', false], ['c1', true]]);
+  leBouton(racine, 'Réessayer').click();
+  assert.deepEqual(presses, ['relancer']);
+  demandes.debloquer('c1');
+  demandes.debloquer('c1');
+  assert.deepEqual(dits.slice(2), [[null, false], ['c1', false]]);
+
+  let rendre;
+  const carte = { dit: 'La carte graphique est restée prise.', liberer: () => new Promise(dire => (rendre = dire)) };
+  demandes.carte(true, carte);
+  const dessinee = racine.querySelector('.demande');
+  ecran = 'c2';
+  demandes.suivre();
+  demandes.carte(true, carte);
+  assert.equal(racine.querySelector('.demande'), dessinee, 'redite, elle reste la même');
+  assert.equal(demandes.enCours().demande.kind, 'carte');
+  leBouton(racine, 'Libérer le GPU').click();
+  assert.ok(leBouton(racine, 'Libérer le GPU').disabled);
+  // Pas rendue : on peut réessayer.
+  rendre();
+  await attendre(0);
+  assert.ok(!leBouton(racine, 'Libérer le GPU').disabled);
+  demandes.carte(false);
+  assert.equal(racine.hidden, true);
+});
+
+test('le clavier dans la demande qui s’en va : la page le sait, pour le poser ailleurs', t => {
+  const { racine, demandes, dits } = leBoutDuFil(t);
+  demandes.accord({ tourId: 't1', talkId: 'c1', demande: COMMANDE });
+  leBouton(racine, 'Autoriser').focus();
+  demandes.accord({ tourId: 't1' });
+  assert.deepEqual(dits, [['Autoriser cette commande ?', false], [null, true]]);
+});

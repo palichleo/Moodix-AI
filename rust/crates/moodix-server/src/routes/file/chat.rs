@@ -7,6 +7,7 @@ use moodix_agent::serie;
 use moodix_boucle::creations::{Accord, Confiee};
 use moodix_core::{Code, Probleme};
 use moodix_store::file_creations::{self, EtatDeLigne, Ligne};
+use moodix_store::refaire::Resultat;
 use moodix_store::traces::{Lieu, Trace};
 use serde_json::{Value, json};
 
@@ -28,6 +29,10 @@ fn garde(confiee: &Confiee) -> Result<Value, Probleme> {
 
 fn appel(confiee: &Confiee) -> Value {
     confiee.demande.get("call").cloned().unwrap_or(Value::Null)
+}
+
+fn est_une_video(confiee: &Confiee) -> bool {
+    confiee.demande["mediaType"] == "video"
 }
 
 /// L'appel sous lequel sa prise se range : celui du message.
@@ -58,8 +63,8 @@ pub(super) async fn recevoir(etat: &Etat, billet: Billet, confiee: Confiee) -> R
         .await
 }
 
-/// Sa proposition, telle qu'acceptée. Moodix relancé, la même est refaite de son appel ; changée à la main avant
-/// l'accord, elle ne l'est pas : l'utilisateur la redemande.
+/// Sa proposition, telle qu'acceptée. Moodix relancé, la même est refaite de son appel, avec ce que l'utilisateur avait
+/// changé sur sa carte ; quand cela ne se peut plus, elle ne l'est pas : il la redemande.
 pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -> Result<Confiee, Probleme> {
     if etat.createur.connait(&confiee.accord.proposition) {
         return Ok(confiee);
@@ -99,6 +104,11 @@ pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -
             },
         )
         .await?;
+    let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, &confiee.demande).await;
+    if !entiere {
+        let _ = etat.createur.arreter(Some(&dit(&refaite, "requestId")), None);
+        return Err(Probleme::new(Code::AppelExpire));
+    }
     confiee.accord.proposition = dit(&refaite, "requestId");
     confiee.accord.jeton = Some(dit(&refaite, "approvalToken"));
     let question = confiee.demande.get("question").cloned();
@@ -146,15 +156,18 @@ pub(super) async fn finir(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option
             erreur => erreur,
         }),
     };
+    // La mémoire de la carte n'a pas suffi : la conversation garde la taille plus petite à proposer.
+    let refaire = fin.get("refaire").filter(|r| fiche.is_none() && r.is_object()).cloned();
     confiee.contenus.push(contenu);
     let serie = confiee.demande.get("series").cloned().unwrap_or(Value::Null);
     let total = serie.get("total").and_then(Value::as_u64).unwrap_or(1) as usize;
     if total <= 1 {
         let contenu = confiee.contenus.pop().unwrap_or_default();
-        repondre(etat, ligne, &confiee, contenu).await;
+        repondre(etat, ligne, &confiee, Resultat { contenu, refaire }).await;
         return Ok(false);
     }
     let faites = confiee.contenus.len();
+    let video = est_une_video(&confiee);
     let numero = dit(&serie, "id");
     let suivante = if faites < total && fiche.is_some() && erreur_vide(fin) {
         etat.createur.suivante(&numero).await.map(Some)
@@ -172,18 +185,18 @@ pub(super) async fn finir(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option
             etat.createur.garder_pour_la_file(&confiee.accord.proposition);
             confiee.demande = proposee;
             redemander(etat, &ligne.id, &confiee).await?;
-            (serie::interrompue_dit(faites, total), true)
+            (serie::interrompue_dit(faites, total, video), true)
         }
         Ok(None) if faites >= total => (String::new(), false),
-        Ok(None) if fin["state"] == "cancelled" => (serie::arretee_dit(faites - 1, total), false),
-        Ok(None) => (format!("L’image {faites} a échoué : la série s’arrête là."), false),
-        Err(probleme) => (
-            format!("Série arrêtée à l’image {} : {}", faites + 1, probleme.texte()),
+        Ok(None) if fin["state"] == "cancelled" => (serie::arretee_dit(faites - 1, total, video), false),
+        Ok(None) => (
+            format!("{} {faites} a échoué : la série s’arrête là.", serie::la_prise(video)),
             false,
         ),
+        Err(probleme) => (serie::arretee_a(faites + 1, &probleme.texte(), video), false),
     };
     let contenu = serie::contenu_de_serie(&confiee.contenus, total, &arret);
-    repondre(etat, ligne, &confiee, contenu).await;
+    repondre(etat, ligne, &confiee, Resultat { contenu, refaire }).await;
     if !encore {
         let createur = etat.createur.clone();
         tokio::spawn(async move { createur.finir_serie(&numero).await });
@@ -198,7 +211,7 @@ fn erreur_vide(fin: &Value) -> bool {
 /// Elle n'a pas pu partir : la conversation le dit, la file la garde avec sa raison.
 pub(super) async fn echouee(etat: &Etat, ligne: &Ligne, raison: &str) {
     if let Some(confiee) = de(ligne) {
-        repondre(etat, ligne, &confiee, mots::echouee_avant(raison)).await;
+        repondre(etat, ligne, &confiee, mots::echouee_avant(raison).into()).await;
     }
 }
 
@@ -216,12 +229,17 @@ pub(super) async fn retiree(etat: &Etat, ligne: &Ligne) {
         let total = confiee.demande.pointer("/series/total").and_then(Value::as_u64);
         let faites = confiee.contenus.len();
         let total = total.map_or(faites, |total| total as usize);
-        serie::contenu_de_serie(&confiee.contenus, total, &serie::arretee_dit(faites, total))
+        serie::contenu_de_serie(
+            &confiee.contenus,
+            total,
+            &serie::arretee_dit(faites, total, est_une_video(&confiee)),
+        )
     };
-    repondre(etat, ligne, &confiee, contenu).await;
+    repondre(etat, ligne, &confiee, contenu.into()).await;
 }
 
-async fn repondre(etat: &Etat, ligne: &Ligne, confiee: &Confiee, contenu: String) {
+async fn repondre(etat: &Etat, ligne: &Ligne, confiee: &Confiee, resultat: Resultat) {
+    let Resultat { contenu, refaire } = resultat;
     let contenu = if confiee.studio && !confiee.gardee {
         mots::resultat_studio(&contenu)
     } else {
@@ -239,7 +257,7 @@ async fn repondre(etat: &Etat, ligne: &Ligne, confiee: &Confiee, contenu: String
         du_chat: true,
     };
     let contenu = mots::avec_question(&contenu, &dit(&confiee.demande, "question"));
-    if let Err(probleme) = traces::repondre_au_chat(etat, trace, contenu).await {
+    if let Err(probleme) = traces::repondre_au_chat(etat, trace, Resultat { contenu, refaire }).await {
         tracing::warn!("résultat d’une création du Chat non gardé : {probleme}");
     }
 }

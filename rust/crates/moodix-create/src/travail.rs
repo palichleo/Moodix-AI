@@ -9,6 +9,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Media;
 use crate::durees::{Horloge, Moment};
+use crate::etapes::Phase;
 
 /// Le temps qu'un onglet qui a lancé une création peut se taire avant d'être tenu pour parti (`OWNER_AWAY_MS`).
 const ONGLET_PARTI: std::time::Duration = std::time::Duration::from_secs(75);
@@ -71,7 +72,11 @@ pub struct Travail {
     pub proposition: String,
     pub etat: EtatTravail,
     pub progression: String,
+    /// Où en est le moteur, d'après ce qu'il dit.
+    pub phase: Phase,
     pub erreur: Option<String>,
+    /// La mémoire de la carte n'a pas suffi : une taille plus petite que ce modèle fait bien (`{mot, change}`).
+    pub refaire: Option<Value>,
     /// L'erreur de la création elle-même, avant celle de la carte rendue (`executionError`).
     pub erreur_de_creation: String,
     pub fiche: Option<Map<String, Value>>,
@@ -116,16 +121,33 @@ impl Travail {
         }
     }
 
+    /// Où en est la création, vue de la page (`phase`) : la carte cédée n'est pas encore un début, la carte rendue finit.
+    fn phase(&self) -> Phase {
+        match self.etat {
+            EtatTravail::Verification | EtatTravail::Liberation => Phase::Chargement,
+            EtatTravail::Generation => self.phase,
+            EtatTravail::Rendu
+            | EtatTravail::Relance
+            | EtatTravail::Faite
+            | EtatTravail::Echouee
+            | EtatTravail::Arretee => Phase::Fin,
+        }
+    }
+
     /// Ce que la page lit (`status`) ; `vue` : avec de quoi dessiner sa carte (`proposal`).
     pub fn etat_dit(&mut self, avec_la_vue: bool) -> Value {
         let mut dit = Map::new();
         dit.insert("id".into(), json!(self.id));
         dit.insert("state".into(), json!(self.etat.nom()));
         dit.insert("progress".into(), json!(self.progression));
+        dit.insert("phase".into(), json!(self.phase().nom()));
         let part = self.horloge.as_mut().map(|h| h.part(self.etat.moment()));
         dit.insert("fraction".into(), part.map_or(Value::Null, moodix_core::json::nombre));
         if let Some(erreur) = &self.erreur {
             dit.insert("error".into(), json!(erreur));
+        }
+        if let Some(refaire) = &self.refaire {
+            dit.insert("refaire".into(), refaire.clone());
         }
         if let Some(fiche) = &self.fiche {
             dit.insert("record".into(), Value::Object(fiche.clone()));

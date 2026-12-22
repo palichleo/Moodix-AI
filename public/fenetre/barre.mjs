@@ -92,11 +92,16 @@ export function setupTabs({
   }
   /** Ce que dit une conversation, dans son onglet comme dans les projets : { signe, vignette }. */
   const ditDe = id => ({
-    signe: signeDe({ ...de(id), rate: Boolean(de(id).rate) || echecNonVu(id) }),
+    signe: signeDe({ ...de(id), attend: Boolean(de(id).attend || de(id).bloquee), rate: Boolean(de(id).rate) || echecNonVu(id) }),
     vignette: id ? vignette(id) : '',
   });
   // Les tours vus de chaque conversation principale : leur dernier état, le dernier changé à la fin.
-  const toursDe = new Map();
+  const toursDe = new Map(),
+    /** Ce qu'une conversation fait, d'après ses tours et la création en cours. */
+    travailDe = id => {
+      const dit = selonLesTours(toursDe.get(id)?.values() ?? []);
+      return job?.conversationId === id ? { ...dit, travaille: true } : dit;
+    };
   let relus = false,
     // Rien n'est gardé avant que la liste gardée ait été relue (au lancement, la page se dessine avant de la relire).
     lue = false,
@@ -357,7 +362,7 @@ export function setupTabs({
           tour = evenement.id ?? evenement.conversationId;
         tours.delete(tour);
         toursDe.set(onglet, tours.set(tour, evenement.etat));
-        noter(onglet, selonLesTours(tours.values()));
+        noter(onglet, travailDe(onglet));
       });
       // (Le fil dit une prise changée par le serveur ; une prise faite, c'est la fin de sa création : `statut`.)
       relirePrises = prises;
@@ -366,10 +371,14 @@ export function setupTabs({
     /** L'état du serveur : la création en cours (une seule à la fois aujourd'hui), dans sa conversation. */
     statut(status) {
       const suivant = status?.toolJob ?? null,
-        enCours = suivant && !ARRETEES.includes(suivant.state) ? suivant : null;
-      if (job && (!enCours || enCours.conversationId !== job.conversationId)) {
-        const finie = job;
-        noter(finie.conversationId, { travaille: false, rate: suivant?.state === 'error' && suivant.conversationId === finie.conversationId });
+        enCours = suivant && !ARRETEES.includes(suivant.state) ? suivant : null,
+        finie = job && enCours?.conversationId !== job.conversationId ? job : null,
+        commence = Boolean(enCours) && job?.conversationId !== enCours.conversationId;
+      job = enCours;
+      if (finie) {
+        // (Le tour qui l'a demandée continue : l'onglet travaille encore.)
+        const { travaille, attend } = travailDe(finie.conversationId);
+        noter(finie.conversationId, { travaille, attend, rate: suivant?.state === 'error' && suivant.conversationId === finie.conversationId });
         relirePrises();
         // Finie, elle n'est plus dans l'état du serveur : a-t-elle raté ? Arrêtée par l'utilisateur, ce n'est pas un échec.
         void Promise.resolve()
@@ -380,8 +389,11 @@ export function setupTabs({
           })
           .catch(() => {});
       }
-      if (enCours && (!job || job.conversationId !== enCours.conversationId)) noter(enCours.conversationId, { travaille: true });
-      job = enCours;
+      if (commence) noter(enCours.conversationId, { travaille: true });
+    },
+    /** Un message de la conversation `id` est resté sans réponse (chat/demandes/) : elle vous attend. */
+    bloquee(id, oui) {
+      if (Boolean(de(id).bloquee) !== oui) noter(id, { bloquee: oui });
     },
     /** Le fil : la conversation `id` écrite par le serveur, et l'appel de sa dernière création si elle a raté. */
     echec(id, appel = null) {

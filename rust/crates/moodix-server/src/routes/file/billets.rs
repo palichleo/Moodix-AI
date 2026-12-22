@@ -24,6 +24,8 @@ pub struct Billet {
     pub id: String,
     pub conversation: String,
     pub projet: String,
+    /// L'appel sous lequel sa prise se range.
+    pub appel: String,
     pub media: String,
     pub modele: String,
     pub prompt: String,
@@ -41,6 +43,7 @@ impl Billet {
             "etat": if self.passe { "encours" } else { "attend" },
             "conversationId": self.conversation,
             "projet": self.projet,
+            "callId": self.appel,
             "media": self.media,
             "workflowName": self.modele,
             "prompt": self.prompt,
@@ -109,6 +112,11 @@ pub async fn prendre(etat: &Etat, demande: &Value, conversation: &str, projet: &
         id: uuid::Uuid::new_v4().to_string(),
         conversation: conversation.into(),
         projet: projet.into(),
+        appel: demande
+            .pointer("/call/id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .into(),
         media: super::media_de(demande),
         modele: dit("workflowName"),
         prompt: super::prompt_de(demande, &Value::Null),

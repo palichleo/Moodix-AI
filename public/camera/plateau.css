@@ -103,6 +103,10 @@
   color: var(--gris-1);
   white-space: pre;
 }
+/* L'angle montré ne sera pas fait : son nom s'éteint, sa raison est dessous. */
+.plateau-retour[data-eteint='true'] > .plateau-nom > b {
+  color: var(--gris-2);
+}
 .plateau-note {
   padding: 9px 13px 11px;
   border-top: 1px solid var(--fil);
@@ -260,7 +264,7 @@
   }
 }
 @container (max-width: 580px) {
-  .plateau-rang .choix > button[aria-checked='false'] > svg + span {
+  .plateau-facons > button[aria-checked='false'] > span {
     display: none;
   }
 }
@@ -274,4 +278,73 @@
   .plateau-rang > .plateau-barre {
     display: none;
   }
+}
+
+/* ---------- la ligne « Caméra » sous les images : ce qui est réglé, et son interrupteur. */
+.camera-ligne {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 46px;
+  padding-right: 14px;
+  border-top: 1px solid var(--fil);
+}
+.camera-ligne:has(> .camera-block-open:hover) {
+  background: var(--survol);
+}
+.camera-ligne:has(> .camera-block-open[aria-expanded='true']) {
+  background: var(--choisi);
+}
+.camera-block-open {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 8px 0 14px;
+  font-size: var(--t-bouton);
+}
+.camera-block-open > svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+.camera-block-title {
+  font-weight: 500;
+}
+.camera-block-name {
+  flex: 1;
+  overflow: hidden;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.camera-ligne:not(.is-on) .camera-block-name {
+  color: var(--gris-2);
+}
+.camera-ligne.is-off .camera-block-open,
+.camera-block-open[aria-disabled='true'] {
+  opacity: 0.5;
+}
+.camera-block-remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
+  color: var(--gris-1);
+}
+.camera-block-remove:hover {
+  color: var(--ivoire);
+}
+.camera-block-remove > svg {
+  width: 14px;
+  height: 14px;
+}
+/* Le plateau ouvert, l'écran et sa barre restent dessous à leur place, sans se voir. */
+.sous-plateau {
+  visibility: hidden;
 }

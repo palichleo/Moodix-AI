@@ -761,8 +761,90 @@ fn l_ordre_des_noms_est_celui_de_locale_compare() {
 }
 
 #[test]
-fn le_nom_d_un_llm_sans_ligne_est_celui_de_son_dossier() {
-    assert_eq!(nom_du_dossier(""), "");
-    let chemin = Path::new("modeles").join("Qwen3.5-9B").join("modele.gguf");
-    assert_eq!(nom_du_dossier(&chemin.to_string_lossy()), "Qwen3.5-9B");
+fn le_nom_du_llm_en_usage_vient_de_sa_ligne_puis_de_son_fichier_jamais_d_un_dossier() {
+    use crate::gguf::lecteur::fabrique::paire_texte;
+    use crate::gguf::nature::essais::avec;
+    let banc = banc();
+    let llms = banc.modeles.join("LLMs");
+    let pose = gguf(&llms, "Qwen4-35B-A3B-Q4_K_M-00001-of-00002.gguf");
+    // Pas de ligne : son fichier, sans son morceau.
+    assert_eq!(nom_en_usage(&[], &pose, ""), "Qwen4-35B-A3B-Q4_K_M");
+    assert_eq!(nom_en_usage(&[], "", ""), "");
+    // Une ligne du même fichier, avec un autre projecteur ; celle de la même paire passe d'abord.
+    let ligne = |projecteur: &str, name: &str| profil(pose.clone(), projecteur.into(), name.into());
+    let liste = [ligne("a.gguf", "Le mien"), ligne("b.gguf", "L’autre")];
+    assert_eq!(nom_en_usage(&liste, &pose, ""), "Le mien");
+    assert_eq!(nom_en_usage(&liste, &pose, "b.gguf"), "L’autre");
+    // Un fichier au nom de tout le monde : son en-tête, quand il en dit plus.
+    let dit = |fichier: &str, nom: &str| {
+        let paires = [
+            paire_texte("general.architecture", "essai"),
+            paire_texte("general.name", nom),
+        ];
+        gguf_avec(&llms, fichier, &avec(&paires, "token_embd.weight"))
+    };
+    assert_eq!(nom_du_modele(&dit("unsloth.Q4_K_M.gguf", "Mistral 7B")), "Mistral 7B");
+    assert_eq!(nom_du_modele(&dit("ggml-model-q4_0.gguf", "model")), "ggml-model-q4_0");
+    assert_eq!(
+        nom_du_modele(&dit("NemoChonk-IQ3_XXS.gguf", "Hf_Nano_Src")),
+        "NemoChonk-IQ3_XXS"
+    );
+}
+
+#[test]
+fn un_llm_ajoute_sans_nom_ne_prend_pas_celui_d_un_dossier_partage() {
+    let banc = banc();
+    let llms = banc.modeles.join("LLMs");
+    let nom = |chemin: &str| {
+        let entree = entree(&[("modelPath", chemin), ("projectorPath", "")]);
+        let ajoute = banc.bibliotheque.ajouter(&mut Donnees::default(), &entree).unwrap();
+        ajoute.0.name
+    };
+    assert_eq!(nom(&gguf(&llms.join("Mon modèle"), "text.gguf")), "Mon modèle");
+    // Le dossier où les LLM sont cherchés, ou un dossier de plusieurs : aucun n'est à lui.
+    assert_eq!(nom(&gguf(&llms, "Qwen4.gguf")), "Qwen4");
+    let lot = banc.racine.join("Lot");
+    gguf_avec(&lot, "Autre.gguf", &modele("qwen3", 64));
+    assert_eq!(nom(&gguf_avec(&lot, "Gemma.gguf", &modele("gemma", 64))), "Gemma");
+}
+
+#[test]
+fn le_llm_en_usage_n_est_dans_la_liste_qu_une_fois() {
+    let banc = banc();
+    let llms = banc.modeles.join("LLMs");
+    let pose = gguf_avec(&llms, "Pose-Q4_K_M.gguf", &modele("qwen3", 64));
+    let sien = gguf_avec(&banc.modeles.join("vision"), "mmproj-Pose.gguf", &projecteur(64, 2));
+    let range = gguf_avec(&llms.join("Range"), "text.gguf", &modele("qwen3", 32));
+    gguf_avec(&llms.join("Range"), "mmproj.gguf", &projecteur(32, 2));
+    let vus = |donnees: &Donnees, fichier: &str| -> Vec<(String, String)> {
+        let trouves = banc.chercher(donnees).detected;
+        let du_fichier = trouves.into_iter().filter(|llm| llm.model_path == fichier);
+        du_fichier.map(|llm| (llm.id, llm.projector_path)).collect()
+    };
+    // Personne ne s'en sert : la recherche leur donne leur projecteur.
+    assert_eq!(
+        vus(&Donnees::default(), &pose),
+        [(identifiant(&pose, &sien), sien.clone())]
+    );
+    for fichier in [&pose, &range] {
+        // En usage sans projecteur : il reste ainsi, une fois.
+        let mut donnees = Donnees {
+            en_usage: (fichier.clone(), String::new()),
+            ..Donnees::default()
+        };
+        assert_eq!(vus(&donnees, fichier), [(identifiant(fichier, ""), String::new())]);
+        // Son projecteur n'est plus là : le bon est proposé.
+        donnees.en_usage.1 = "disparu.gguf".into();
+        assert_ne!(vus(&donnees, fichier)[0].1, "");
+        // Enregistré avec un autre : pas une seconde ligne.
+        donnees.models = vec![profil(fichier.clone(), String::new(), "Le mien".into())];
+        donnees.en_usage = Default::default();
+        assert_eq!(vus(&donnees, fichier), []);
+        // Retiré pendant qu'il sert : il ne revient pas avec ce projecteur.
+        donnees.models.clear();
+        donnees.en_usage = (fichier.clone(), String::new());
+        let id = json!(identifiant(fichier, ""));
+        banc.bibliotheque.retirer(&mut donnees, &id, &banc.familles).unwrap();
+        assert_eq!(vus(&donnees, fichier), []);
+    }
 }

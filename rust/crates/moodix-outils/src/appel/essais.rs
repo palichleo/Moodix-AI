@@ -35,6 +35,7 @@ impl Outil for Ecrit {
                     chemin: chemin.absolu,
                     lieu: chemin.lieu,
                     lecture_seule: false,
+                    supprime: false,
                 })
                 .await?;
             self.rend.clone().map(Rendu::Texte).map_err(Echec)

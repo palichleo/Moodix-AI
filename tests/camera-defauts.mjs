@@ -1,8 +1,9 @@
 /** Ce que l'écran dit de la caméra, ce que le guide montre et ce que le modèle reçoit ne font qu'un (22/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ballOf, ballPlayed, dragPose, gestureAmount, gestureMove } from '../public/camera-gesture.mjs';
+import { ballOf, ballPlayed, gestureAmount, gestureMove } from '../public/camera-gesture.mjs';
 import { cameraOf, cameraSpeedOver } from '../public/camera.mjs';
+import { capacites, tirer } from '../public/camera/geste.mjs';
 import { maquetteReason, posesOf } from '../public/maquette.mjs';
 
 const info = { fov: 40, distance: 4, subject: [0, 0, -4] };
@@ -44,8 +45,9 @@ test('« À l’épaule » part de l’image, et tremble pareil à toute durée'
 });
 
 test('une vidéo tirée derrière le sujet ne repart pas de l’autre côté ; une image en fait le tour', () => {
-  assert.equal(dragPose({ azimuth: 170 }, 60, 0, 68, false).azimuth, 180);
-  assert.ok(dragPose({ azimuth: 170 }, 60, 0, 68).azimuth < 0);
+  const loin = peut => tirer({ start: { azimuth: 0 }, end: { azimuth: 170 } }, 'tour', 400, 0, peut).end.azimuth;
+  assert.equal(loin(capacites({ cas: 'video', guide: true })), 180);
+  assert.ok(tirer({ start: { azimuth: 170 }, end: { azimuth: 170 } }, 'tour', 60, 0, capacites({ cas: 'image' })).start.azimuth < 0);
 });
 
 test('Wan 2.2 Caméra : le mouvement réglé, entier, à toute durée', () => {

@@ -1,9 +1,9 @@
 /** Étape 3, le fil du Chat : ce que Moodix fait pendant une réponse, sa trace, son plan, ses sous-agents, sa réponse finie. */
 import { conversation as garder, recharger } from './chat.mjs';
 
-const TOUR = 'essai',
-  U = 'Améliore la page d’accueil et ajoute une galerie.',
-  SITE = 'Le site vitrine';
+export const TOUR = 'essai',
+  U = 'Améliore la page d’accueil et ajoute une galerie.';
+const SITE = 'Le site vitrine';
 
 // ---------- ce que la conversation garde
 /** La seule conversation du serveur : celle de la situation. */
@@ -18,27 +18,27 @@ const fait = (nom, args, resultat, etape) => {
   return { appel: { id, type: 'function', function: { name: nom, arguments: JSON.stringify(args) } }, resultat: { role: 'tool', tool_call_id: id, content: resultat }, etape: { ms: 200, ...etape } };
 };
 /** Un passage du modèle : ses mots, ses appels, leurs résultats. */
-const passage = (texte, faits = [], plus = {}) => {
+export const passage = (texte, faits = [], plus = {}) => {
   const { avant = [], ...reste } = plus;
   return [
     { role: 'assistant', content: texte, ...(faits.length ? { tool_calls: faits.map(un => un.appel) } : {}), etapes: [...avant, ...faits.map(un => un.etape)], ...reste },
     ...faits.map(un => un.resultat),
   ];
 };
-const pensee = (texte, secondes) => ({ genre: 'pense', ms: secondes * 1000, resume: texte.split('\n')[0] });
+export const pensee = (texte, secondes) => ({ genre: 'pense', ms: secondes * 1000, resume: texte.split('\n')[0] });
 const PENSEE = 'L’utilisateur veut un avis sur le site. Je commence par regarder la structure du dossier, puis je lis la page d’accueil et la feuille de style.\nIl faudra vérifier que le titre est bien lisible sur fond sombre, et que le logo a un texte alternatif.';
 const LU = fait('read', { path: 'index.html' }, '1: <header class="hero">\n2:   <img src="images/logo.png">\n3:   <h1>Atelier Lumen</h1>\n4: </header>\n\n(End - 4 lines in total)', { genre: 'lit', resume: 'index.html' }),
   FEUILLE = fait('read', { path: 'src/style.css' }, '1: .hero h1 {\n2:   font-size: 2rem;\n3: }\n\n(End - 3 lines in total)', { genre: 'lit', resume: 'src/style.css' }),
   CHERCHE = fait('glob', { pattern: '**/*' }, 'index.html\nsrc/style.css\nimages/logo.png', { genre: 'cherche', resume: '**/*' }),
   ECRIT = fait('edit', { path: 'src/style.css', oldString: '.hero h1 {\n  font-size: 2rem;\n}', newString: '.hero h1 {\n  font-size: 4.5rem;\n  letter-spacing: -0.02em;\n}' }, 'Edited src/style.css (1 replacement)', { genre: 'ecrit', resume: 'src/style.css', plus: 2, moins: 1 }),
   BUILD = fait('shell', { command: 'npm run build' }, '> site-vitrine@1.2.0 build\n> node build.mjs\n\nImages : 12 sur 12\nTerminé en 17,8 s\n\n[exit code 0, 18.0 s]', { genre: 'commande', resume: 'npm run build', ms: 18_000, issue: 'fini' });
-const DEBUT = [{ role: 'user', content: U }, ...passage('', [CHERCHE, LU, FEUILLE], { reasoning_content: PENSEE, avant: [pensee(PENSEE, 25)] })],
-  SUIVI = [...DEBUT, ...passage('Le titre est trop discret. Je l’agrandis, puis je vérifie que le site se construit.', [ECRIT])];
+const DEBUT = [{ role: 'user', content: U }, ...passage('', [CHERCHE, LU, FEUILLE], { reasoning_content: PENSEE, avant: [pensee(PENSEE, 25)] })];
+export const SUIVI = [...DEBUT, ...passage('Le titre est trop discret. Je l’agrandis, puis je vérifie que le site se construit.', [ECRIT])];
 /** Les étapes que le serveur dit finies, telles que ces messages les gardent. */
 const etapesDe = messages => messages.flatMap(message => message.etapes ?? []);
 
 /** La conversation `messages` ouverte, avec une réponse que le serveur conduit encore : `tour`, son état. */
-async function enCours(a, messages, tour = {}, { titre = SITE, pendant } = {}) {
+export async function enCours(a, messages, tour = {}, { titre = SITE, pendant } = {}) {
   await a.poster('/api/preferences', { saveHistory: true });
   const id = await conversation(a, titre, messages),
     vue = { id: TOUR, conversationId: id, etat: 'modele', texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, etape: null, ms: 34_000, ...tour, etapes: [...etapesDe(messages), ...(tour.etapes ?? [])] };
@@ -62,14 +62,14 @@ async function ouvrir(a, combien = 1) {
 }
 const LIMITE = 'Web search rate limited: the free limit of Exa is reached for now.';
 /** Une réponse finie, telle que la conversation la garde. */
-async function finie(a, messages, titre = SITE) {
+export async function finie(a, messages, titre = SITE) {
   await a.poster('/api/preferences', { saveHistory: true });
   await conversation(a, titre, messages);
   await ouvrir(a, 2);
 }
 const RANGE = 'Range les images du site.';
 /** La même conversation dans le petit chat, par-dessus le Studio. */
-async function auPetitChat(a) {
+export async function auPetitChat(a) {
   await a.clic('#studio-open');
   await a.pause(1500);
   await a.clic('#agent-open');
@@ -90,13 +90,13 @@ const RECHERCHE = { requete: 'galerie photo css grid responsive', finie: true, r
 ] };
 /** Ce que l'outil en rend au modèle. */
 const TROUVE = RECHERCHE.resultats.map(({ adresse, titre, extrait }) => `## [${titre}](${adresse})\n\n${extrait.replace('. Avec', '.\n\nAvec')}`).join('\n\n');
-const PLAN = ['Lire la page d’accueil', 'Agrandir le titre', 'Ajouter une section Galerie avec le logo', 'Vérifier le rendu avec la commande de build'],
-  PLONG = ['Lire la page d’accueil', 'Agrandir le titre', 'Ajouter la galerie', 'Écrire build.mjs', 'Optimiser les images en AVIF et WebP', 'Ajouter le texte alternatif de chaque image', 'Créer la page Contact avec un formulaire', 'Vérifier le contraste de chaque bouton', 'Tester sur mobile, tablette et grand écran', 'Préparer le script de mise en ligne', 'Relire les textes avec le client', 'Mettre en ligne et vérifier les liens', 'Envoyer le récapitulatif au client'];
+const PLAN = ['Lire la page d’accueil', 'Agrandir le titre', 'Ajouter une section Galerie avec le logo', 'Vérifier le rendu avec la commande de build'];
+export const PLONG = ['Lire la page d’accueil', 'Agrandir le titre', 'Ajouter la galerie', 'Écrire build.mjs', 'Optimiser les images en AVIF et WebP', 'Ajouter le texte alternatif de chaque image', 'Créer la page Contact avec un formulaire', 'Vérifier le contraste de chaque bouton', 'Tester sur mobile, tablette et grand écran', 'Préparer le script de mise en ligne', 'Relire les textes avec le client', 'Mettre en ligne et vérifier les liens', 'Envoyer le récapitulatif au client'];
 /** Un plan dont l'étape `ici` se fait. */
-const taches = (plan, ici) => plan.map((texte, i) => ({ texte, etat: i < ici ? 'faite' : i === ici ? 'en-cours' : 'a-faire' }));
+export const taches = (plan, ici) => plan.map((texte, i) => ({ texte, etat: i < ici ? 'faite' : i === ici ? 'en-cours' : 'a-faire' }));
 /** Des sous-agents lancés : `[nom, tour ou résultat]`. Un tour : il travaille encore ; un texte : ce que l'appel a rendu. */
-const VERIFICATIONS = 'Je confie quatre vérifications à des sous-agents.',
-  rendu = (id, etat, texte) => `<task id="${id}" state="${etat}">\n<task_${etat === 'completed' ? 'result' : 'error'}>\n${texte}\n</task_${etat === 'completed' ? 'result' : 'error'}>\n</task>`;
+const VERIFICATIONS = 'Je confie quatre vérifications à des sous-agents.';
+export const rendu = (id, etat, texte) => `<task id="${id}" state="${etat}">\n<task_${etat === 'completed' ? 'result' : 'error'}>\n${texte}\n</task_${etat === 'completed' ? 'result' : 'error'}>\n</task>`;
 function delegues(mots, siens) {
   const lances = siens.map(([nom, suite, ms]) => ({ ...fait('task', { description: nom, prompt: `Vérifie : ${nom}.`, subagent_type: 'general' }, '', {}), suite, ms, id: crypto.randomUUID() }));
   return {
@@ -108,7 +108,7 @@ function delegues(mots, siens) {
   };
 }
 /** La demande qu'un sous-agent fait passer par la conversation principale. */
-const ACCORD = {
+export const ACCORD = {
   kind: 'accord',
   id: 'accord-1',
   genre: 'commande',
@@ -119,7 +119,7 @@ const ACCORD = {
 };
 const FAIT = (etape, plus) => ({ etape: { ms: 1000, ...etape }, ...plus }),
   A_VENIR = FAIT({ genre: 'attend', resume: 'son tour' });
-async function avecSousAgents(a, mots, siens, tour = {}, ouverte = enCours) {
+export async function avecSousAgents(a, mots, siens, tour = {}, ouverte = enCours) {
   const { messages, vus } = delegues(mots, siens);
   await a.remplacer('/api/sous-agents?conversation=', { sousAgents: vus });
   return { vus, ...(await ouverte(a, [...SUIVI, ...messages], { ms: 56_000, etat: 'outil', ...tour })) };
@@ -127,6 +127,11 @@ async function avecSousAgents(a, mots, siens, tour = {}, ouverte = enCours) {
 const GALERIE = [...SUIVI, { role: 'assistant', content: 'J’ajoute maintenant la galerie.', etapes: [] }];
 
 export default {
+  // Une longue réponse : la frise garde sa place, ses premiers traits sortent.
+  longue: Object.assign(
+    a => enCours(a, [...DEBUT, ...Array.from({ length: 60 }, () => passage('', [LU, ECRIT], { avant: [pensee('Je continue.', 3)] })).flat()], { ms: 512_000, etape: { genre: 'commande', resume: 'npm run build', ms: 7000 } }),
+    { seule: true },
+  ),
   pense: a => enCours(a, [{ role: 'user', content: U }], { ms: 4000, etape: { genre: 'pense', ms: 4000 }, raisonnement: 'Je commence par regarder la structure du dossier…' }),
   pensee: async a => {
     await enCours(a, [{ role: 'user', content: U }], { ms: 9000, etape: { genre: 'pense', ms: 9000 }, raisonnement: PENSEE });

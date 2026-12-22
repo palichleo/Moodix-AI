@@ -975,10 +975,13 @@ async fn reviser(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    if let Some(revue) = etat.distant.reviser(id, &changements) {
-        return ok(&revue?);
-    }
-    ok(&etat.createur.reviser(&Value::Object(demande)).await?)
+    let revue = match etat.distant.reviser(id, &changements) {
+        Some(revue) => revue?,
+        None => etat.createur.reviser(&Value::Object(demande)).await?,
+    };
+    // Le tour qui l'attend garde celle-ci : relue, relancée ou partie seule, elle est telle que l'utilisateur la voit.
+    etat.boucle().revue(&revue).await;
+    ok(&revue)
 }
 
 /// Une création ratée relue dans sa conversation, que le créateur ne connaît plus (Moodix relancé depuis) : son appel
@@ -1038,27 +1041,45 @@ async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> Result<Valu
 }
 
 /// `POST /api/tools/again` : « Relancer » une création qui a échoué, par sa proposition (`requestId`), ou par son appel
-/// dans sa conversation (`conversationId`, `callId`) quand la page la relit.
+/// dans sa conversation (`conversationId`, `callId`) quand la page la relit. `edit` : vrai, elle attend « Générer » ;
+/// des changements (celui de `refaire`), ils y sont faits d'abord.
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     if chat_occupe(&etat) {
         return Err(Probleme::new(Code::ReponseEnCoursAttendre).into());
     }
     let dit = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default();
-    let modifier = demande.get("edit") == Some(&Value::Bool(true));
-    if dit("callId").is_empty() {
-        return ok(&etat.createur.relancer(dit("requestId"), modifier).await?);
-    }
+    let changements = demande.get("edit").filter(|edit| edit.is_object());
+    let modifier = changements.is_some() || demande.get("edit") == Some(&Value::Bool(true));
     let (conversation, appel) = (dit("conversationId"), dit("callId"));
-    if !est_uuid(conversation) {
+    let rendue = if appel.is_empty() {
+        etat.createur.relancer(dit("requestId"), modifier).await?
+    } else if !est_uuid(conversation) {
         return Err(Probleme::new(Code::NePeutPlusEtreRelancee).into());
-    }
-    match etat.createur.relancer_l_appel(conversation, appel, modifier).await {
-        Err(probleme) if probleme.code == Code::NePeutPlusEtreRelancee => {
-            ok(&reproposer(&etat, conversation, appel).await?)
+    } else {
+        match etat.createur.relancer_l_appel(conversation, appel, modifier).await {
+            Err(probleme) if probleme.code == Code::NePeutPlusEtreRelancee => {
+                reproposer(&etat, conversation, appel).await?
+            }
+            rendue => rendue?,
         }
-        rendue => ok(&rendue?),
+    };
+    // Sans proposition (un modèle à télécharger d'abord) : rien à changer encore.
+    let Some(changements) = changements.filter(|_| rendue.get("requestId").is_some_and(Value::is_string)) else {
+        return ok(&rendue);
+    };
+    let mut revue = etat
+        .createur
+        .reviser(&json!({
+            "requestId": rendue.get("requestId"),
+            "approvalToken": rendue.get("approvalToken"),
+            "edits": changements,
+        }))
+        .await?;
+    if let Some(refaite) = rendue.get("reproposed") {
+        revue["reproposed"] = refaite.clone();
     }
+    ok(&revue)
 }
 
 /// `POST /api/tools/series` : l'image suivante d'une série, ou sa fin (`end`).

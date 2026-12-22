@@ -285,6 +285,18 @@ async fn le_niveau_d_un_fournisseur_se_garde_meme_deconnecte_et_un_accord_retenu
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn les_tours_se_lisent_tous_ou_pour_une_conversation() {
+    let donnees = moodix_essais::dossier().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    assert_eq!(lire(&lance, "/api/tours").await.json(), json!({"tours": []}));
+    // Rien ne tourne et rien ne bloque : `bloque` est absent.
+    let route = "/api/tours?conversation=aaaaaaaa-0000-4000-8000-000000000010";
+    assert_eq!(lire(&lance, route).await.json(), json!({"tour": null}));
+    assert_eq!(lire(&lance, "/api/tours?conversation=faux").await.statut, 400);
+    arreter(lance).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
     let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;

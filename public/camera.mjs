@@ -225,6 +225,8 @@ export function cameraLabel(value) {
   return move.name + (said ? ', ' + said : '');
 }
 
+/** Whether a prompt is only the name of the angle an image is shown again from (« Profil droit, plongée »). */
+export const angleAlone = (prompt, value) => cameraMade(value)?.move.startsWith('turn:') === true && String(prompt ?? '').trim() === cameraLabel(value);
 /**
  * A prompt with the sentence of the camera after it, as the model is given it: the prompt ends its own
  * sentence first (« …sur le ponton » → « …sur le ponton. The camera slowly dollies in. »). The prompt alone
@@ -237,7 +239,8 @@ export function withCamera(prompt, value) {
   const text = String(prompt ?? '')
     .trim()
     .replace(/[\s,;:]+$/, '');
-  if (!text) return sentence;
+  // (22/12) An image shown from another angle, nothing written: its prompt is the name of that angle, never for the model.
+  if (!text || angleAlone(text, value)) return sentence;
   // Ended already, a quote or a bracket closed after its full stop too: « …"Come in." ».
   return text + (/[.!?…][»”"')\]]*$/.test(text) ? ' ' : '. ') + sentence;
 }

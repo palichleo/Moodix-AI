@@ -702,5 +702,7 @@ export function setupModelChoice({
     return loading;
   }
   render();
-  return { render, refresh, close };
+  /** Le modèle qui répond maintenant, tel que la saisie le nomme. */
+  const nom = () => current()?.name ?? '';
+  return { render, refresh, open, close, nom };
 }

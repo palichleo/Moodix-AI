@@ -33,7 +33,7 @@ impl Conversation {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mtp {
-    /// Pas encore : la règle qui le choisira se mesure (`llama::constats`).
+    /// Essayé un lancement sur deux, puis gardé s'il fait gagner du temps ici (`llama::devine`).
     #[default]
     Auto,
     Always,

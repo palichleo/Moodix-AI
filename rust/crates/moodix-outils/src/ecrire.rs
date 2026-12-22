@@ -56,6 +56,7 @@ impl Ecrire {
                 chemin: absolu.clone(),
                 lieu: chemin.lieu,
                 lecture_seule: false,
+                supprime: false,
             })
             .await?;
         let existait = absolu.exists();

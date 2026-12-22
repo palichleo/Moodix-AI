@@ -148,6 +148,8 @@ pub enum Reponse {
     SurPrises(Value),
     /// La décision sur une proposition de création.
     Decision(Box<creation::Decidee>),
+    /// Un réglage changé sur la carte de la proposition qui attend : celle qui la remplace, telle que la page la reçoit.
+    Revue(Box<Value>),
     /// L'image d'un personnage vérifiée dans le Studio (`checkCharacter`), et le prompt de son écran.
     Personnage { verdict: Verdict, prompt: String },
     /// La réponse à une demande d'accord (`id` : celle de la demande montrée).
@@ -1088,9 +1090,9 @@ impl Conduite {
             entree.insert("id".into(), json!(self.vivant.conversation));
             entree.insert("messages".into(), Value::Array(a_garder(&self.messages)));
             // Comme la page : une réponse qui n'a pas fini (arrêtée, en échec) reste « incomplète », sauf le modèle
-            // jamais venu ; reprise après un arrêt du serveur, elle n'attend plus rien.
+            // jamais venu et le message resté sans réponse ; reprise après un arrêt du serveur, elle n'attend plus rien.
             let pas_finie = match &donnees.fin {
-                Some(fin) if etat.fini() && !self.repris => !fin.complet && !fin.modele_absent,
+                Some(fin) if etat.fini() && !self.repris => !fin.complet && !fin.modele_absent && !fin.sans_reponse,
                 Some(_) | None => !etat.fini(),
             };
             entree.insert("incomplete".into(), json!(pas_finie || self.rendu));
@@ -1246,10 +1248,13 @@ impl Conduite {
                 }
             }
             self.messages.push(Value::Object(message));
-        } else if !a_appele && etat != EtatTour::Fini && !fin.modele_absent {
-            // Rien reçu : le message revient dans la boîte de la page, et reste gardé comme le dernier, pas parti.
+        } else if !a_appele && etat == EtatTour::Interrompu {
+            // Arrêté avant le premier mot : le message revient dans la boîte de la page, et reste gardé comme le dernier,
+            // pas parti.
             fin.rendu = true;
             self.rendu = true;
+        } else if !a_appele && etat == EtatTour::Echec {
+            fin.sans_reponse = true;
         }
         // Le bilan du tour : ce qu'il a duré, les vitesses du modèle ; dit à la page, gardé avec son dernier message.
         let (lus, ecrits) = self
@@ -2482,6 +2487,49 @@ impl Boucle {
             .map(|v| v.vue())
     }
 
+    /// Tous les tours qui tournent : où, et sous quelle conversation (`racine` : celle qui a lancé ce sous-agent, ou
+    /// elle-même).
+    pub async fn en_cours(&self) -> Value {
+        let vivants = self.vivants.lock().await;
+        let tours: Vec<Value> = vivants
+            .iter()
+            .map(|v| (v, v.etat()))
+            .filter(|(_, etat)| !etat.fini())
+            .map(|(v, etat)| {
+                json!({
+                    "id": v.id,
+                    "conversationId": v.conversation,
+                    "racine": v.parent.as_ref().unwrap_or(&v.conversation),
+                    "etat": etat.nom(),
+                })
+            })
+            .collect();
+        json!({ "tours": tours })
+    }
+
+    /// Le dernier message d'une conversation est resté sans réponse, son tour en échec avant le premier mot : sa fin, qui
+    /// dit pourquoi.
+    pub async fn bloque(&self, conversation: &str) -> Result<Option<Value>, Probleme> {
+        let id = conversation.to_string();
+        self.services
+            .base
+            .faire(move |connexion| {
+                let Some(mut tour) = tours::dernier_de(connexion, &id)? else {
+                    return Ok(None);
+                };
+                let fin = tour.json["fin"].take();
+                if fin["sansReponse"] != true || conversations::resume_de(connexion, &id)?.is_none() {
+                    return Ok(None);
+                }
+                let messages = conversations::messages_de(connexion, &id)?;
+                let attend = messages
+                    .last()
+                    .is_some_and(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)));
+                Ok(attend.then(|| json!({ "fin": fin })))
+            })
+            .await
+    }
+
     /// Où en est un tour : vivant, ou relu dans la base.
     pub async fn lire(&self, id: &str) -> Result<Value, Probleme> {
         if let Some(vivant) = self.vivant(id).await {
@@ -2528,12 +2576,30 @@ impl Boucle {
                     && (*choix != crate::accords::Choix::Revoir || demande["kind"] == "accord"))
             }
             (Reponse::Decision(_), Some(_)) => true,
+            (Reponse::Revue(revue), Some(attente)) => {
+                matches!(attente, Attente::Creation { ref appel, .. } if revue.pointer("/call/id").and_then(Value::as_str) == Some(appel))
+            }
             (_, None) => false,
         };
         if !attendue || vivant.repondre(reponse).is_err() {
             return Err(Probleme::new(Code::BoucleTourSansAttente));
         }
         Ok(vivant.vue())
+    }
+
+    /// Une proposition changée sur sa carte : le tour qui l'attend prend celle qui la remplace (sa taille, son nombre,
+    /// son modèle), et la garde. Rien à faire quand aucun ne l'attend (le Studio).
+    pub async fn revue(&self, revue: &Value) {
+        let ids: Vec<String> = self.vivants.lock().await.iter().map(|v| v.id.clone()).collect();
+        for id in ids {
+            if self
+                .repondre(&id, Reponse::Revue(Box::new(revue.clone())))
+                .await
+                .is_ok()
+            {
+                return;
+            }
+        }
     }
 
     /// La décision de la page sur une proposition du tour : l'état de la création qui part (comme
@@ -2867,7 +2933,7 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::Personnage { .. } | Reponse::Accord { .. }) => {}
+                Some(Reponse::Personnage { .. } | Reponse::Accord { .. } | Reponse::Revue(_)) => {}
                 None => return Err(Arret::Arrete),
             }
         }

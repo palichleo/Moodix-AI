@@ -102,10 +102,86 @@ pub fn libelle(valeur: &Value, media: Media) -> String {
     .to_string()
 }
 
+/// Où en est la création elle-même (`phase`) : la page dit « Chargement », puis montre le pourcentage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Phase {
+    /// Le moteur part, charge ses fichiers, lit le prompt et les images : rien n'est encore fait.
+    #[default]
+    Chargement,
+    /// Sa première étape est commencée.
+    Creation,
+    /// Décodage, enregistrement.
+    Fin,
+}
+
+impl Phase {
+    pub fn nom(self) -> &'static str {
+        match self {
+            Phase::Chargement => "chargement",
+            Phase::Creation => "creation",
+            Phase::Fin => "fin",
+        }
+    }
+
+    /// La phase après cette avancée du moteur, quelle que soit sa famille : une étape comptée crée ; un nouvel essai
+    /// repart de rien ; ce qui décode ou enregistre finit. Le reste ne la change pas.
+    pub fn apres(self, valeur: &Value) -> Phase {
+        let etape = valeur
+            .as_str()
+            .or_else(|| valeur.get("stage").and_then(Value::as_str))
+            .unwrap_or_default();
+        if etape.starts_with("retrying") {
+            Phase::Chargement
+        } else if valeur.get("step").is_some_and(Value::is_number) || etape == "denoising ready" {
+            Phase::Creation
+        } else if ["decoding", "saving"].iter().any(|debut| etape.starts_with(debut))
+            || etape.ends_with("decoded")
+            || etape == "video sampled"
+        {
+            Phase::Fin
+        } else {
+            self
+        }
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn la_phase_suit_le_moteur_quelle_que_soit_la_famille() {
+        let mut phase = Phase::default();
+        for (avancee, voulue) in [
+            (json!("loading text encoder"), "chargement"),
+            (
+                json!({ "stage": "estimating depth", "frame": 3, "frames": 9 }),
+                "chargement",
+            ),
+            (json!({ "stage": "sampling video" }), "chargement"),
+            (
+                json!({ "stage": "generating video", "step": 1, "total": 8 }),
+                "creation",
+            ),
+            (json!({ "stage": "upscaling video latents" }), "creation"),
+            (
+                json!({ "stage": "retrying with a smaller share of the model" }),
+                "chargement",
+            ),
+            (
+                json!({ "stage": "generating music", "step": 0, "total": 8 }),
+                "creation",
+            ),
+            (json!({ "stage": "video sampled" }), "fin"),
+            (json!({ "stage": "decoding audio" }), "fin"),
+            (json!("denoising ready"), "creation"),
+            (json!("decoded"), "fin"),
+        ] {
+            phase = phase.apres(&avancee);
+            assert_eq!(phase.nom(), voulue, "{avancee}");
+        }
+    }
 
     #[test]
     fn une_etape_se_dit_en_mots() {

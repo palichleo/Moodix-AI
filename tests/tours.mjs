@@ -1,7 +1,8 @@
 /** Un tour conduit par le serveur, montré par la page (public/tours.mjs) : ce que le fil dit, et ce qu'il en reste. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { reprendreLeTour, tourParLeServeur, tourVivant, vueDuTourEnCours } from '../public/tours.mjs';
+import { objetDit } from '../public/chat/trace/etapes.mjs';
+import { etapeDite, reprendreLeTour, tourParLeServeur, tourVivant, vueDuTourEnCours } from '../public/tours.mjs';
 
 /** Le fil du serveur : `dire` envoie un événement du tour à la page. */
 function fauxFil() {
@@ -34,9 +35,9 @@ function page(plus = {}) {
   return { lignes, modelLoading, ui, vue, dits };
 }
 
-async function tour(evenements, { signal = new AbortController().signal } = {}) {
+async function tour(evenements, { signal = new AbortController().signal, ...plus } = {}) {
   const fil = fauxFil(),
-    { lignes, modelLoading, ui, vue, dits } = page(),
+    { lignes, modelLoading, ui, vue, dits } = page(plus),
     demandes = [],
     poses = [],
     api = async (route, body) => {
@@ -186,14 +187,14 @@ test('« Interrompre » sur un tour repris l’arrête au serveur, et la page le
   });
   assert.ok(demandes.includes('tours/t1/arreter'));
   assert.ok(!demandes.includes('tools/cancel'));
-  assert.deepEqual(relus, [{ id: 'c1', arrete: true }]);
+  assert.deepEqual(relus, [{ id: 'c1', arrete: true, fin: { etat: 'interrompu' } }]);
   assert.deepEqual(ordre, ['debut', 'fin', 'relire']);
 });
 
 test('un tour repris fini avant que la page n’écoute est relu à sa fin, sans rester occupé', async () => {
   const { demandes, relus } = await repris('fini');
   assert.ok(demandes.includes('tours/t1'));
-  assert.deepEqual(relus, [{ id: 'c1', arrete: false }]);
+  assert.deepEqual(relus, [{ id: 'c1', arrete: false, fin: { etat: 'fini' } }]);
 });
 
 test('un tour repris continue dans la réponse où ce qu’il a déjà fait est dessiné, sans second en-tête', async () => {
@@ -296,4 +297,130 @@ test('un tour fini ou un serveur muet ne se reprend pas', async () => {
   );
   const vivant = { id: 't1', etat: 'attente' };
   assert.deepEqual(await tourVivant(repond({ tour: vivant }), 'c1'), vivant);
+});
+
+test('la réponse dit qu’elle attend « votre accord » quand le tour en attend un, et seulement alors', () => {
+  const attend = { etat: 'attente', attente: { kind: 'accord' }, etape: { genre: 'attend', ms: 1200, resume: 'npm test' } },
+    dite = traits => objetDit(etapeDite(traits));
+  assert.equal(dite(attend), 'votre accord · npm test');
+  // Une question sur des prises attend « votre réponse ».
+  assert.equal(dite({ ...attend, attente: { kind: 'remarks' } }), 'votre réponse · npm test');
+  assert.equal(etapeDite({ etat: 'modele', etape: null }), null);
+  // Une réponse qui attend sa place n'attend rien de vous ; un sous-agent dont la demande vous est posée, si.
+  assert.equal(dite({ etat: 'modele', etape: { genre: 'attend', ms: 9, resume: 'son tour' } }), 'son tour');
+  assert.equal(dite({ etat: 'effet', etape: { genre: 'attend', ms: 9, resume: 'npm test', accord: true } }), 'votre accord · npm test');
+});
+
+const QUESTION = { quoi: 'appel', demande: { kind: 'choice', question: 'Laquelle ?', takes: [4, 1] } },
+  dansLEtat = etat => ({ quoi: 'etat', etat, tour: { etat } });
+
+test('une question sur vos prises attend votre réponse, puis la rend au tour', async () => {
+  const posees = [];
+  const { demandes } = await tour([QUESTION, dansLEtat('attente'), dansLEtat('outil'), fin], {
+    askTakes: async ({ request, tourId, talkId, signal }) => {
+      posees.push([request.question, tourId, talkId, signal.aborted]);
+      return { status: 'chosen', take: 4 };
+    },
+  });
+  assert.deepEqual(posees, [['Laquelle ?', 't1', 'c1', false]]);
+  assert.deepEqual(demandes.slice(1), [{ route: 'tours/t1/reponse', body: { said: { status: 'chosen', take: 4 } } }]);
+});
+
+test('une question répondue ailleurs, ou dont le tour s’arrête, se retire sans rien envoyer', async () => {
+  for (const suite of [
+    // (Ce que le tour faisait avant de la poser ne la retire pas : seulement ce qui vient après son attente.)
+    [dansLEtat('outil'), dansLEtat('attente'), dansLEtat('outil'), fin],
+    [dansLEtat('attente'), { quoi: 'etat', etat: 'echec', tour: { etat: 'echec', fin: { erreur: 'coupé' } } }],
+  ]) {
+    let encore = null;
+    const { demandes } = await tour([QUESTION, ...suite], {
+      askTakes: ({ signal }) =>
+        new Promise(dire => {
+          encore = 0;
+          signal.addEventListener('abort', () => dire(null), { once: true });
+          setTimeout(() => (encore = signal.aborted ? 0 : 1), 7);
+        }),
+    });
+    assert.notEqual(encore, null);
+    assert.deepEqual(demandes.map(item => item.route), ['tours']);
+  }
+});
+
+test('un tour repris à qui des événements ont manqué : ses mots entiers, ses étapes, et la question posée entre-temps', async () => {
+  const fil = fauxFil(),
+    textes = [],
+    questions = [],
+    envois = [],
+    laisser = () => new Promise(resolve => setTimeout(resolve, 5)),
+    { ui, dits } = page({
+      renderText: (_, texte) => textes.push(texte),
+      askTakes: async ({ request }) => (questions.push(request.call.id), { status: 'chosen', take: 2 }),
+    });
+  let vue = { etat: 'modele', texte: 'Le titre' };
+  const fini = reprendreLeTour({
+    api: async (route, body) => {
+      if (body) envois.push([route, body]);
+      return { json: async () => vue };
+    },
+    fil,
+    ui,
+    conversationId: 'c1',
+    tour: { id: 't1', ...vue },
+    debut() {},
+    fin() {},
+    relire: async () => {},
+  });
+  await laisser();
+  fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: ' lisible' } }] } });
+  vue = { etat: 'modele', texte: 'Le titre est lisible', etapes: [{ genre: 'lit' }], ms: 900 };
+  fil.trou();
+  await laisser();
+  assert.equal(textes.at(-1), 'Le titre est lisible');
+  assert.deepEqual(dits.findLast(([nom]) => nom === 'montrer'), ['montrer', [{ genre: 'lit' }], null, 900]);
+  // Les mots arrivés pendant qu'elle le relisait restent.
+  fil.trou();
+  fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: ', et grand.' } }] } });
+  await laisser();
+  assert.equal(textes.at(-1), 'Le titre est lisible, et grand.');
+  // Posée une seule fois, et sa réponse rendue au tour.
+  vue = { etat: 'attente', texte: '', attente: { kind: 'choice', question: 'Laquelle ?', takes: [1, 2], call: { id: 'a7' } } };
+  for (let fois = 0; fois < 2; fois++) {
+    fil.trou();
+    await laisser();
+  }
+  assert.deepEqual(questions, ['a7']);
+  assert.deepEqual(envois, [['tours/t1/reponse', { said: { status: 'chosen', take: 2 } }]]);
+  fil.dire(fin);
+  await fini;
+});
+
+test('une question posée pendant que des événements manquaient est montrée par la page qui a envoyé le message', async () => {
+  const fil = fauxFil(),
+    questions = [],
+    laisser = () => new Promise(resolve => setTimeout(resolve, 5)),
+    { modelLoading, ui, vue } = page({
+      askTakes: async ({ request }) => (questions.push(request.call.id), { status: 'chosen', take: 2 }),
+    }),
+    demande = { ...QUESTION.demande, call: { id: 'a7' } };
+  const fini = tourParLeServeur({
+    api: async () => ({ json: async () => ({ id: 't1', etat: 'attente', texte: 'Un choix.', attente: demande }) }),
+    fil,
+    ui,
+    signal: new AbortController().signal,
+    talkId: 'c1',
+    view: vue(),
+    history: [],
+    content: 'Anime la meilleure',
+    loading: modelLoading(),
+    started: 0,
+    poser() {},
+  });
+  await laisser();
+  for (let fois = 0; fois < 2; fois++) {
+    fil.trou();
+    await laisser();
+  }
+  assert.deepEqual(questions, ['a7']);
+  fil.dire(fin);
+  await fini;
 });

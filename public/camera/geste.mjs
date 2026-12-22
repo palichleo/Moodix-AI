@@ -8,7 +8,7 @@
  *   tour    elle tourne autour du sujet (`end`)
  * Un modèle qui ne sait faire qu'un mouvement : en commencer un autre remplace le premier. Rien ne se perd en silence.
  */
-import { BALL_BOUNDS, angleOfPose, ballOf, ballPlayed, effectOff, gestureAmount, gesturesOf, speedOfAmount } from '../camera-gesture.mjs';
+import { BALL_BOUNDS, angleOfPose, ballOf, ballPlayed, cameraFor, effectOff, gestureAmount, gesturesOf, speedOfAmount } from '../camera-gesture.mjs';
 import { CAMERA_MOVES, CAMERA_SPEEDS, angleId, angleMove, cameraHasSpeed, cameraOff, cameraSpeedOver } from '../camera.mjs';
 import { ORBIT_WARNS, orbitBounds, orbitRefusal, orbitWorst } from '../camera-orbit.mjs';
 import { ease, poseAlong } from '../maquette.mjs';
@@ -22,13 +22,16 @@ const AILLEURS = 'LTX 2.5 avec une image de début, ou Wan 2.2 Caméra';
  * (changer l'angle d'une prise). `camera` : ce que le Studio sait du modèle (camera-gesture.mjs, cameraFor) ; `guide` :
  * la vidéo suivra le relief de son image de début, et les mouvements se combinent. `raisons` : pourquoi une chose est
  * éteinte, '' quand elle ne l'est pas. `imageDeFin` : la vidéo en a une, et c'est elle qui commande l'arrivée.
+ * `pourquoi` : ce qui manque pour que la vidéo suive le relief de son image.
  */
-export function capacites({ cas = 'video', camera = true, guide = false, modele = '', refilm = null, imageDeFin = false }) {
+export function capacites({ cas = 'video', camera = true, guide = false, modele = '', refilm = null, imageDeFin = false, pourquoi = '' }) {
   if (cas !== 'video') {
     const bornes = cas === 'prise' ? orbitBounds(refilm) : null,
       fixe = bornes && bornes.distance.min === bornes.distance.max;
     return {
       cas,
+      camera,
+      modele,
       bornes,
       seul: false,
       tour: true,
@@ -60,9 +63,11 @@ export function capacites({ cas = 'video', camera = true, guide = false, modele 
       ? imageDeFin
         ? 'L’image de fin décide où la caméra arrive.'
         : ''
-      : liste
-        ? 'Un seul mouvement à la fois avec ce modèle.'
-        : 'Un seul mouvement à la fois, pas toujours suivi.' + (tour && monte ? '' : ' Pour monter ou tourner autour du sujet : ' + AILLEURS + '.'),
+      : pourquoi
+        ? 'Un seul mouvement à la fois. ' + pourquoi
+        : liste
+          ? 'Un seul mouvement à la fois avec ce modèle.'
+          : 'Un seul mouvement à la fois, pas toujours suivi.' + (tour && monte ? '' : ' Pour monter ou tourner autour du sujet : ' + AILLEURS + '.'),
   };
 }
 
@@ -213,8 +218,13 @@ export const placer = boule => {
     ici = face(b.end) ? b.start : b.end;
   return ballOf({ start: ici, end: ici });
 };
-/** Pourquoi cette prise ne peut pas être refaite de là, '' quand elle le peut (camera-orbit.mjs). */
-export const refus = (boule, peut) => (peut.bornes ? orbitRefusal(camerasDe(boule), peut.bornes) : '');
+/** Pourquoi cet angle ne sera pas fait, '' quand il le sera : une prise trop près (camera-orbit.mjs), une image de dos. */
+export const refus = (boule, peut) => {
+  if (peut.bornes) return orbitRefusal(camerasDe(boule), peut.bornes);
+  if (peut.camera !== 'angle' && peut.camera !== 'turn') return '';
+  const { state, why } = cameraFor(peut.camera, ballOf(boule), peut.modele);
+  return state === 'off' ? why : '';
+};
 /** Ce que le modèle risque d'en faire, quand il la fait : un angle qu'il connaît moins bien. */
 export const doute = (boule, peut) =>
   peut.bornes && orbitWorst(camerasDe(boule), peut.bornes) === 'maybe' ? ORBIT_WARNS.maybe : '';

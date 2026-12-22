@@ -124,17 +124,19 @@ export function markTakes(root, node, icon = null) {
  * - `done` (a creation finished less than a second ago): « Prise 184 créée », lit, and a tick;
  * - `question` (Moodix AI asks): « Une question sur la 184 », lit, « ? »;
  * - `waiting` (a proposal waits for « Valider »): « À valider : une image », lit, « ? »;
+ * - `waiting` too, `asks`: what waits for the user in the thread, in its own words (chat/demandes/);
  * - `failed` (a creation failed, not seen yet): « La 71 n’a pas pu être créée », in amber;
  * - `working`: what it does in one line (« Génération »), and how far (`fraction`, its ring);
  * - `rest`: the name of the conversation, in grey.
- * `input`: { title, answering, step, activity: { working, proposing, failure }, done: { text, at }, seenFailure,
- * now }.
+ * `input`: { title, answering, step, asks, activity: { working, proposing, failure }, done: { text, at },
+ * seenFailure, now }.
  */
 export function pillView(input = {}) {
   const now = input.now ?? Date.now(),
     activity = input.activity ?? {},
     title = String(input.title || 'Nouvelle conversation');
   if (input.done?.text && now - input.done.at < DONE_MS) return { state: 'done', text: input.done.text, fraction: 1 };
+  if (input.asks) return { state: 'waiting', text: input.asks, fraction: null };
   const proposing = activity.proposing;
   if (proposing?.question) {
     const about = Number.isInteger(proposing.take) ? ` sur la ${proposing.take}` : '';

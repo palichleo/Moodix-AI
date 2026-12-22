@@ -29,6 +29,7 @@
 
 @import url('../vivant/vif.css') layer(composants);
 @import url('../vivant/fond.css') layer(lieux);
+@import url('../camera/plateau.css') layer(lieux);
 @import url('../prises/archives.css') layer(lieux);
 @import url('../prises/vue.css') layer(lieux);
 @import url('../prises/infos.css') layer(lieux);
@@ -46,4 +47,5 @@
 @import url('../chat/trace/trace.css') layer(lieux);
 @import url('../chat/trace/puits.css') layer(lieux);
 @import url('../chat/sous-agents.css') layer(lieux);
+@import url('../chat/demandes/demandes.css') layer(lieux);
 @import url('../chat/reperes.css') layer(lieux);

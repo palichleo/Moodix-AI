@@ -251,6 +251,7 @@ export function creerDecor({ perdu = () => {} } = {}) {
       devant: forme(points, indices),
       fond: forme(fp, fi),
       tan: [tanX, tanY],
+      panneau: !depths,
     };
   }
   const plancher = y => forme([[-6, 3], [6, 3], [6, -7], [-6, -7]].flatMap(([x, z]) => [x, y, z, 0, 0]), [0, 1, 2, 0, 2, 3]);
@@ -277,7 +278,8 @@ export function creerDecor({ perdu = () => {} } = {}) {
       gl.bindVertexArray(f.objet);
       gl.drawElements(gl.TRIANGLES, f.n, gl.UNSIGNED_INT, 0);
     };
-    if (!relief) {
+    // (Sans relief, une image vue de profil ou de dos n'est qu'un trait, ou se lit à l'envers : le buste dit l'angle.)
+    if (!relief || (retour && relief.panneau && vue.d[2] > -0.45)) {
       gl.disable(gl.DEPTH_TEST);
       const u = avec(P.buste);
       gl.uniform2f(u.R, l, h);

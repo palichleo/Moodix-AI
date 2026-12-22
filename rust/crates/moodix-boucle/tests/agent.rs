@@ -399,6 +399,18 @@ async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
     }
 }
 
+/// La conversation est gardée comme « pas partie ou pas finie ».
+async fn incomplete(monde: &Monde) -> bool {
+    let dossier = monde.services.historique_dossier.clone();
+    let lue = monde
+        .services
+        .base
+        .faire(move |connexion| moodix_store::conversations::lire(connexion, &dossier, CONVERSATION))
+        .await
+        .unwrap();
+    lue["incomplete"] == true
+}
+
 async fn messages(monde: &Monde) -> Vec<Value> {
     let dossier = monde.services.historique_dossier.clone();
     let lue = monde
@@ -3036,6 +3048,41 @@ async fn refuse_encore_apres_trois_essais_le_tour_s_arrete_et_le_dit() {
     assert!(fini["fin"]["erreur"].as_str().is_some_and(|e| !e.is_empty()), "{fini}");
     assert_eq!(fini["fin"]["code"], "distant-limite-atteinte");
     assert!(fini["fin"].get("contexte").is_none() && fini["fin"].get("maximum").is_none());
+    // Pas arrêté par l'utilisateur : son message reste envoyé, sans réponse, et la conversation dit pourquoi.
+    assert_eq!(fini["fin"]["rendu"], false);
+    assert_eq!(fini["fin"]["sansReponse"], true);
+    assert!(!incomplete(&monde).await);
+    let bloque = monde.boucle.bloque(CONVERSATION).await.unwrap().unwrap();
+    assert_eq!(bloque, json!({ "fin": fini["fin"] }));
+    // Redemandé, le même message repart une seule fois ; répondu, plus rien ne la bloque.
+    let mut encore = nouveau("");
+    encore.regenerer = true;
+    let vue = monde.boucle.commencer(encore).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    assert_eq!(echanges(&monde).await, ["user : Bonjour.", "assistant : Jamais."]);
+    assert_eq!(monde.boucle.bloque(CONVERSATION).await.unwrap(), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_retire_apres_un_echec_ne_bloque_plus() {
+    let monde = monde(vec![vec![texte("Salut."), fin("stop")], trop(), trop(), trop(), trop()]);
+    un_tour(&monde, "Bonjour.").await;
+    let vue = monde.boucle.commencer(nouveau("Encore.")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "echec").await;
+    assert!(monde.boucle.bloque(CONVERSATION).await.unwrap().is_some());
+    monde
+        .services
+        .base
+        .faire(|c| {
+            c.execute(
+                "DELETE FROM messages WHERE conversation = ?1 AND rang = (SELECT max(rang) FROM messages WHERE conversation = ?1)",
+                [CONVERSATION],
+            )
+            .map_err(Probleme::interne)
+        })
+        .await
+        .unwrap();
+    assert_eq!(monde.boucle.bloque(CONVERSATION).await.unwrap(), None);
 }
 
 /// Chaque passage d'une réponse relit chaque message de l'utilisateur une seule fois, à sa place : le dernier est

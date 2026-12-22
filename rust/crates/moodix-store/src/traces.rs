@@ -8,6 +8,7 @@ use moodix_core::Probleme;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
+use crate::refaire::Resultat;
 use crate::texte::{NOTE_BOBINE, NOTE_STUDIO, debut};
 use crate::{Sql, conversations, projets, tours};
 
@@ -197,7 +198,7 @@ pub fn ranger(
     connexion: &mut Connection,
     historique: &Path,
     trace: &Trace,
-    resultat: &str,
+    resultat: &Resultat,
     consignes: &str,
 ) -> Result<Rangement, Probleme> {
     let transaction = connexion.transaction().sql()?;
@@ -253,9 +254,11 @@ pub fn ranger(
             transaction.commit().sql()?;
             return Ok(Rangement::Partie);
         };
-        sien["content"] = json!(resultat);
+        if let Some(sien) = sien.as_object_mut() {
+            resultat.poser(sien);
+        }
     } else {
-        messages.extend(trace.messages(resultat));
+        messages.extend(trace.messages(&resultat.contenu));
     }
     entree.insert("incomplete".into(), json!(en_attente.is_some()));
     messages.extend(en_attente);

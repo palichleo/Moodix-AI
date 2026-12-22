@@ -16,6 +16,7 @@ mod carnet;
 pub mod carte;
 pub mod choix;
 pub mod constats;
+mod devine;
 pub mod environnement;
 pub mod garde;
 mod patience;
@@ -49,7 +50,7 @@ use tokio::sync::watch;
 pub use arguments::{Entrees, arguments, cle_placee};
 use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
-use constats::Constats;
+use constats::{Constats, Suivi};
 use environnement::Variables;
 use patience::{Patience, Signes};
 
@@ -148,6 +149,10 @@ pub struct Options {
     pub constats: Arc<Constats>,
     /// Le dossier de son journal sur le disque ; rien : la page seule le montre.
     pub journaux: Option<PathBuf>,
+    /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? Pas aujourd'hui : avec elle,
+    /// llama.cpp peut s'arrêter au message qui suit une réponse vide (ggml-org/llama.cpp n° 35474, sans correction au
+    /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur.
+    pub mtp_essaye: bool,
 }
 
 impl Options {
@@ -162,6 +167,7 @@ impl Options {
             completer: None,
             constats: Arc::new(Constats::new(None)),
             journaux: None,
+            mtp_essaye: false,
         }
     }
 }
@@ -201,8 +207,8 @@ struct Interieur {
     etat: EtatModele,
     journal: VecDeque<String>,
     carnet: Carnet,
-    /// Le lancement en cours, tel que les constats le reconnaissent.
-    constat: String,
+    /// Le lancement en cours, tel que les constats le suivent.
+    constat: Suivi,
     /// Les lignes écrites depuis le démarrage, celles qui sont sorties du journal comprises.
     ecrites: u64,
     erreur: String,
@@ -276,7 +282,7 @@ struct Contexte {
     blocs: Option<u32>,
     /// Ce que son moteur a compté.
     mesures: Mesures,
-    /// Les mots suivants sont devinés : ce que son moteur sait faire de sa tête MTP ; rien : lancé sans.
+    /// Ce que son moteur sait faire de sa tête MTP, pour deviner les mots suivants ; rien : toujours lancé sans.
     mtp: Option<TeteMtp>,
     /// Ce qui est dit de ce démarrage : un moteur choisi à la place de celui réglé, un réglage qui ne peut pas être
     /// suivi.
@@ -321,6 +327,8 @@ struct Lance {
     tuer: Annulation,
     depuis: u64,
     lecteurs: Vec<tokio::task::JoinHandle<()>>,
+    /// Il devine les mots suivants.
+    devine: bool,
 }
 
 fn lire_variable(nom: &str) -> Option<std::ffi::OsString> {
@@ -336,7 +344,7 @@ impl Moteur {
                 etat: EtatModele::Stopped,
                 journal: VecDeque::new(),
                 carnet,
-                constat: String::new(),
+                constat: Suivi::default(),
                 ecrites: 0,
                 erreur: String::new(),
                 vision: false,
@@ -692,7 +700,17 @@ impl Moteur {
         }
         let a_ajuster = lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES && compte.is_none();
         // Ce que ce moteur sait faire, demandé à lui-même.
-        let mtp_voulu = lancement.chat && lancement.options.mtp == Mtp::Always;
+        let mtp_voulu = lancement.chat
+            && match lancement.options.mtp {
+                Mtp::Always => true,
+                Mtp::Never => false,
+                // Des couches choisies à la main ne lui laissent pas sa place.
+                Mtp::Auto => {
+                    self.options.mtp_essaye
+                        && lancement.couches_gpu == TOUTES_LES_COUCHES
+                        && disposition.as_ref().is_some_and(moodix_models::gguf::mtp::present)
+                }
+            };
         let aide = if a_ajuster || mtp_voulu || (compte.is_some() && lancement.couches_gpu > 0) {
             tokio::select! {
                 aide = self.options.sondes.aide(Path::new(&lancement.moteur), &variables) => aide,
@@ -712,6 +730,8 @@ impl Moteur {
         } else {
             (None, None)
         };
+        // Automatique : ce que Moodix essaie de lui-même ne se dit pas.
+        let sans_mtp = sans_mtp.filter(|_| lancement.options.mtp == Mtp::Always);
         let avis_moteur = joindre([avis_moteur, sans_mtp.map(|code| Probleme::new(code).texte())]);
         let savoir = aide.map_or_else(Savoir::default, |aide| Savoir {
             cache: aide.connait("--moe-cache-mib"),
@@ -809,21 +829,35 @@ impl Moteur {
         // Un modèle dense laissé à llama.cpp : sa marge dépend de chaque carte.
         let ajustable = contexte.dense.is_some_and(|dense| dense.ajuste);
         let demandees = contexte.peripheriques.as_ref().map(|p| p.cards.clone());
-        let constat = json!([
-            cle_placee(
-                &lancement.modele,
-                &lancement.projecteur,
-                lancement.contexte,
-                lancement.couches_gpu,
-                demandees.as_deref(),
-            ),
-            contexte.fichiers,
-            lancement.moteur,
-            lancement.options,
-        ])
-        .to_string();
-        // Une carte qui a débordé la dernière fois garde plus de place libre.
-        let crans = f64::from(self.options.constats.lire(&constat).crans);
+        // Avec et sans les mots devinés, ce sont deux constats.
+        let constat = |mtp| {
+            json!([
+                cle_placee(
+                    &lancement.modele,
+                    &lancement.projecteur,
+                    lancement.contexte,
+                    lancement.couches_gpu,
+                    demandees.as_deref(),
+                ),
+                contexte.fichiers,
+                lancement.moteur,
+                reglages_llm::Options {
+                    mtp,
+                    ..lancement.options
+                },
+            ])
+            .to_string()
+        };
+        let (sans, avec) = (constat(Mtp::Auto), constat(Mtp::Always));
+        let automatique = lancement.options.mtp == Mtp::Auto;
+        let (su_sans, su_avec) = (self.options.constats.lire(&sans), self.options.constats.lire(&avec));
+        let tete = contexte
+            .mtp
+            .as_ref()
+            .filter(|_| !automatique || devine::voulu(&su_sans, &su_avec));
+        // Une carte qui a débordé la dernière fois garde plus de place libre, la tête MTP en plus ou non.
+        let en_plus = tete.map_or(0, |_| su_avec.crans);
+        let crans = f64::from(su_sans.crans.max(en_plus));
         let retrait = |totale: f64| crans * marge_de_carte(totale);
         // La carte telle qu'elle est maintenant : ce que le lancement d'avant en prenait est rendu.
         let carte: Option<EtatCarte> =
@@ -866,7 +900,7 @@ impl Moteur {
                 },
             )
         };
-        let mut mtp = contexte.mtp.as_ref().map(|tete| {
+        let mut mtp = tete.map(|tete| {
             (
                 tete,
                 moodix_models::gguf::mtp::octets(&tete.disposition, lancement.contexte),
@@ -874,7 +908,12 @@ impl Moteur {
         });
         let mut placement = placer(mtp.map_or(0.0, |(_, prise)| prise));
         let mut sans_place = None;
-        // Le contexte demandé et la carte passent avant les mots devinés.
+        // Essayés d'eux-mêmes, les mots devinés ne doivent pas se sentir : jamais avec une part du modèle au processeur, où
+        // chaque mot mal deviné coûte cher (mesuré le 22/12 sur un mélange d'experts : trois fois plus lent).
+        if automatique && mtp.is_some() && !placement.entier {
+            (mtp, placement) = (None, placer(0.0));
+        }
+        // Le contexte demandé et la carte passent avant eux.
         if mtp.is_some() && (placement.contexte.is_some() || placement.couches_gpu == Some(0)) {
             let sans = placer(0.0);
             if (sans.contexte, sans.couches_gpu) != (placement.contexte, placement.couches_gpu) {
@@ -882,6 +921,7 @@ impl Moteur {
                 sans_place = Some(Probleme::new(Code::MoteurMtpSansPlace).texte());
             }
         }
+        let devine = mtp.is_some();
         let port = port_libre().map_err(Probleme::interne)?;
         // Arrêté pendant que la carte était lue : rien n'est lancé derrière l'arrêt.
         if contexte.arret.est_annulee() {
@@ -1044,7 +1084,7 @@ impl Moteur {
                 couches_gpu: couches,
             });
             interieur.avis.clone_from(&avis);
-            interieur.constat = constat;
+            interieur.constat = Suivi::new(if devine { avec } else { sans });
             interieur.progression = None;
             interieur.entier_si_dit = None;
             interieur.partie_si_dit = None;
@@ -1098,7 +1138,7 @@ impl Moteur {
         let (chat, a_la_main) = (lancement.chat && couches > 0, contexte.a_la_main().is_some());
         tokio::spawn(async move {
             if moteur.clone().attendre_pret(id, port, arret, pret, vision).await {
-                let constat = moteur.verrou().constat.clone();
+                let constat = moteur.verrou().constat.cle.clone();
                 moteur.options.constats.ouvert(&constat, &fichier, &programme);
                 if chat {
                     moteur.regarder_la_carte(id, demandees, a_la_main).await;
@@ -1116,6 +1156,7 @@ impl Moteur {
             tuer,
             depuis,
             lecteurs,
+            devine,
         }))
     }
 
@@ -1198,11 +1239,14 @@ impl Moteur {
     /// Une vitesse, ou des mots devinés, que le programme `id` vient d'écrire : gardés pour les prochains lancements.
     fn noter_la_mesure(&self, id: u64, ligne: &str) {
         let Some(mesure) = constats::mesure(ligne) else { return };
-        let interieur = self.verrou();
+        let mut interieur = self.verrou();
         if interieur.enfant.as_ref().is_some_and(|(sien, _)| *sien == id) {
-            let constat = interieur.constat.clone();
+            let note = interieur.constat.noter(mesure);
+            let cle = interieur.constat.cle.clone();
             drop(interieur);
-            self.options.constats.mesurer(&constat, mesure);
+            if let Some(note) = note {
+                self.options.constats.garder(&cle, note);
+            }
         }
     }
 
@@ -1226,7 +1270,8 @@ impl Moteur {
         if interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
             return;
         }
-        let constat = interieur.constat.clone();
+        interieur.constat.deborde = deborde;
+        let constat = interieur.constat.cle.clone();
         let avis = deborde.then(|| {
             // Des couches choisies à la main le restent : à l'utilisateur de les baisser.
             Probleme::new(if a_la_main {
@@ -1302,14 +1347,24 @@ impl Moteur {
             } else {
                 None
             };
-            let sans_mtp = chargeait && (manque || (refuse && correction.is_none())) && contexte.mtp.take().is_some();
+            // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent.
+            let essai_mtp = lance.devine && contexte.lancement.options.mtp == Mtp::Auto && !port_pris;
+            let sans_mtp = lance.devine
+                && chargeait
+                && (essai_mtp || manque || (refuse && correction.is_none()))
+                && contexte.mtp.take().is_some();
+            if essai_mtp && !contexte.arret.est_annulee() {
+                let cle = self.verrou().constat.cle.clone();
+                self.options.constats.refuser(&cle, manque);
+            }
             if chargeait
                 && (relance_memoire || sans_mtp || correction.is_some() || (port_pris && ports < RELANCES_PORT))
             {
                 if sans_mtp {
                     let avis = Probleme::new(Code::MoteurMtpRefuse).texte();
                     self.ecrire(&avis);
-                    contexte.avis_moteur = joindre([contexte.avis_moteur.take(), Some(avis)]);
+                    let dit = (!essai_mtp).then_some(avis);
+                    contexte.avis_moteur = joindre([contexte.avis_moteur.take(), dit]);
                 } else if let Some(correction) = correction {
                     contexte.remplacement = correction;
                 } else if relance_memoire {

@@ -230,7 +230,7 @@ mod essais {
             verbe(&json!({}), &json!({ "pipeline": "nope" }), m)
                 .unwrap_err()
                 .texte(),
-            "Unsupported pipeline"
+            "Ce Moodix ne connaît pas ce modèle : mettez Moodix à jour, ou choisissez un autre modèle dans le Studio."
         );
     }
 

@@ -1,5 +1,5 @@
 //! Ce que chaque lancement a montré, gardé d'une fois à l'autre (`moteur-constats.json`, dans les données) : ses
-//! vitesses, ce que la tête MTP a deviné juste, et la place à laisser en plus sur une carte qui a débordé. Un
+//! dernières réponses, ce que la tête MTP a deviné juste, et la place à laisser en plus sur une carte qui a débordé. Un
 //! lancement est reconnu à son modèle, son moteur, ses cartes et ses réglages : en changer un repart de rien.
 
 use std::collections::BTreeMap;
@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 
 use super::garde::Garde;
 
-/// Les réponses qui comptent dans une moyenne : les vieilles s'effacent peu à peu.
-const MOYENNE: f64 = 8.0;
-/// Une réponse plus courte, une lecture plus courte ne disent rien d'une vitesse.
+/// Les réponses gardées : les plus vieilles s'effacent.
+const GARDEES: usize = 40;
+/// Une réponse plus courte ne dit rien d'une vitesse.
 const JETONS_UTILES: f64 = 32.0;
 /// La place laissée en plus, au plus, en marges de carte (`placement::marge_de_carte`).
 const CRANS: u32 = 6;
+/// Assez de refus pour ne plus essayer. La mémoire peut manquer une fois à cause d'un autre programme.
+pub const REFUSE: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -24,15 +26,76 @@ pub struct Constat {
     /// Le modèle et le moteur qui l'a ouvert.
     pub modele: String,
     pub moteur: String,
-    /// Jetons lus et écrits par seconde, en moyenne sur les dernières réponses ; 0 : pas encore mesuré.
-    pub lus_par_s: f64,
-    pub ecrits_par_s: f64,
-    pub reponses: u64,
+    /// Ses dernières réponses, la plus récente à la fin : jetons lus, secondes, jetons écrits, secondes.
+    pub reponses: Vec<[f64; 4]>,
+    /// Les lancements dont une réponse a été gardée.
+    pub lancements: u32,
     /// Les jetons devinés d'avance, et ceux qui étaient justes.
     pub proposes: u64,
     pub acceptes: u64,
     /// Les marges de carte à laisser libres en plus : elle a débordé tant de fois de suite.
     pub crans: u32,
+    /// Les essais des mots devinés arrêtés en route : le moteur les refuse ou tombe (`REFUSE`), ou la mémoire manque (un).
+    pub refus: u32,
+}
+
+/// Le lancement en cours, tel que les constats le suivent.
+#[derive(Debug, Default)]
+pub struct Suivi {
+    pub cle: String,
+    /// Sa carte est pleine : ses vitesses ne sont pas celles de ce réglage.
+    pub deborde: bool,
+    /// Ce que la réponse en cours a lu : jetons, secondes.
+    lu: (f64, f64),
+    compte: bool,
+}
+
+impl Suivi {
+    pub fn new(cle: String) -> Self {
+        Suivi {
+            cle,
+            ..Suivi::default()
+        }
+    }
+
+    /// Ce qu'il y a à garder de cette mesure ; rien : la réponse n'est pas finie, ou ne dit rien de ce réglage.
+    pub fn noter(&mut self, mesure: Mesure) -> Option<Note> {
+        if self.deborde {
+            return None;
+        }
+        match mesure {
+            Mesure::Lus { jetons, par_s } => {
+                self.lu = if par_s > 0.0 {
+                    (jetons, jetons / par_s)
+                } else {
+                    (0.0, 0.0)
+                };
+                None
+            }
+            Mesure::Ecrits { jetons, par_s } => {
+                let (lus, lecture) = std::mem::take(&mut self.lu);
+                (jetons >= JETONS_UTILES && par_s > 0.0).then(|| Note::Reponse {
+                    premiere: !std::mem::replace(&mut self.compte, true),
+                    passage: [lus, lecture, jetons, jetons / par_s],
+                })
+            }
+            Mesure::Devines { acceptes, proposes } => Some(Note::Devines { acceptes, proposes }),
+        }
+    }
+}
+
+/// Ce qu'un lancement vient de montrer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Note {
+    /// Une réponse finie, telle que `Constat::reponses` la garde ; `premiere` : celle de ce lancement.
+    Reponse {
+        premiere: bool,
+        passage: [f64; 4],
+    },
+    Devines {
+        acceptes: u64,
+        proposes: u64,
+    },
 }
 
 /// Une mesure que llama-server écrit dans son journal à la fin de chaque réponse.
@@ -69,14 +132,6 @@ pub fn mesure(ligne: &str) -> Option<Mesure> {
     })
 }
 
-fn moyenne(avant: f64, neuve: f64) -> f64 {
-    if avant > 0.0 {
-        avant + (neuve - avant) / MOYENNE
-    } else {
-        neuve
-    }
-}
-
 /// Les constats de ce Moodix.
 pub type Constats = Garde<Constat>;
 
@@ -105,22 +160,25 @@ impl Constats {
             .collect()
     }
 
-    /// Note ce qu'une réponse a montré.
-    pub fn mesurer(&self, cle: &str, mesure: Mesure) {
-        self.changer(cle, |constat| match mesure {
-            Mesure::Lus { jetons, par_s } if jetons >= JETONS_UTILES && par_s > 0.0 => {
-                constat.lus_par_s = moyenne(constat.lus_par_s, par_s);
+    /// Garde ce qu'un lancement vient de montrer.
+    pub fn garder(&self, cle: &str, note: Note) {
+        self.changer(cle, |constat| match note {
+            Note::Reponse { premiere, passage } => {
+                constat.lancements += u32::from(premiere);
+                constat.reponses.push(passage);
+                let trop = constat.reponses.len().saturating_sub(GARDEES);
+                constat.reponses.drain(..trop);
             }
-            Mesure::Ecrits { jetons, par_s } if jetons >= JETONS_UTILES && par_s > 0.0 => {
-                constat.ecrits_par_s = moyenne(constat.ecrits_par_s, par_s);
-                constat.reponses += 1;
-            }
-            Mesure::Devines { acceptes, proposes } => {
+            Note::Devines { acceptes, proposes } => {
                 constat.acceptes += acceptes;
                 constat.proposes += proposes;
             }
-            Mesure::Lus { .. } | Mesure::Ecrits { .. } => {}
         });
+    }
+
+    /// Ce modèle s'est arrêté tout seul en devinant les mots suivants, faute de mémoire ou non.
+    pub fn refuser(&self, cle: &str, memoire: bool) {
+        self.changer(cle, |constat| constat.refus += if memoire { 1 } else { REFUSE });
     }
 
     /// Le modèle est prêt : sa carte a débordé, et il faudra lui laisser une marge de plus ; ou elle a de la place à
@@ -175,43 +233,63 @@ mod essais {
     }
 
     #[test]
-    fn les_constats_se_gardent_et_se_moyennent() {
+    fn les_constats_se_gardent_d_un_lancement_a_l_autre() {
         let dossier = tempfile::tempdir().unwrap();
         let fichier = dossier.path().join("moteur-constats.json");
         let constats = Constats::new(Some(fichier.clone()));
-        constats.mesurer(
-            "a",
-            Mesure::Ecrits {
-                jetons: 400.0,
-                par_s: 80.0,
-            },
-        );
-        constats.mesurer(
-            "a",
-            Mesure::Ecrits {
-                jetons: 5.0,
-                par_s: 3.0,
-            },
-        );
-        constats.mesurer(
-            "a",
-            Mesure::Ecrits {
-                jetons: 400.0,
-                par_s: 96.0,
-            },
-        );
-        constats.mesurer(
-            "a",
-            Mesure::Devines {
-                acceptes: 12,
-                proposes: 17,
-            },
-        );
+        // Deux lancements : une réponse trop courte ne compte pas, ce qu'elle a lu non plus.
+        for par_s in [80.0, 100.0] {
+            let mut suivi = Suivi::new("a".into());
+            for mesure in [
+                Mesure::Lus {
+                    jetons: 9000.0,
+                    par_s: 1.0,
+                },
+                Mesure::Ecrits { jetons: 5.0, par_s },
+                Mesure::Lus {
+                    jetons: 1000.0,
+                    par_s: 2000.0,
+                },
+                Mesure::Ecrits { jetons: 400.0, par_s },
+                Mesure::Ecrits { jetons: 200.0, par_s },
+                Mesure::Devines {
+                    acceptes: 6,
+                    proposes: 8,
+                },
+            ] {
+                if let Some(note) = suivi.noter(mesure) {
+                    constats.garder("a", note);
+                }
+            }
+            suivi.deborde = true;
+            assert_eq!(suivi.noter(Mesure::Ecrits { jetons: 400.0, par_s }), None);
+        }
         constats.carte("a", true, false);
         constats.carte("a", true, false);
         let relu = Constats::new(Some(fichier.clone())).lire("a");
-        assert_eq!((relu.ecrits_par_s, relu.reponses), (82.0, 2));
-        assert_eq!((relu.acceptes, relu.proposes, relu.crans), (12, 17, 2));
+        assert_eq!(
+            relu.reponses,
+            [
+                [1000.0, 0.5, 400.0, 5.0],
+                [0.0, 0.0, 200.0, 2.5],
+                [1000.0, 0.5, 400.0, 4.0],
+                [0.0, 0.0, 200.0, 2.0],
+            ]
+        );
+        assert_eq!((relu.lancements, relu.refus), (2, 0));
+        assert_eq!((relu.acceptes, relu.proposes, relu.crans), (12, 16, 2));
+        constats.refuser("a", true);
+        assert_eq!(constats.lire("a").refus, 1);
+        constats.refuser("a", false);
+        assert!(constats.lire("a").refus >= REFUSE);
+        // Les plus vieilles réponses s'effacent.
+        for rang in 0..GARDEES + 3 {
+            let passage = [0.0, 0.0, 100.0 + rang as f64, 2.0];
+            let premiere = rang == 0;
+            constats.garder("longue", Note::Reponse { premiere, passage });
+        }
+        let gardees = constats.lire("longue").reponses;
+        assert_eq!((gardees.len(), gardees[0][2]), (GARDEES, 103.0));
         constats.carte("a", false, false);
         assert_eq!(constats.lire("a").crans, 2);
         constats.carte("a", false, true);

@@ -2,6 +2,8 @@
 //! lu pendant qu'il s'écrit. Un plan écrit en entier est posé dans la bobine, puis dit, jamais avant ; ce qui coupe la
 //! réponse laisse les plans déjà posés. « Tout autoriser » : le film complet part dans la file.
 
+pub mod vue;
+
 use std::time::Duration;
 
 use futures_util::StreamExt;

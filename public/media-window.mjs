@@ -847,8 +847,24 @@ export function setupMediaWindow({
     { passive: false },
   );
   // ------------------------------------------------------------------ closing
+  // (Léo, 22/12) Un clic à côté ferme : le fond, le tour de l'image, les vides de la bande du bas et des voisines du
+  // haut. Ni un tirer, ni le clic qui ne fait que refermer un menu (il part avant la fenêtre : lu à la capture).
+  const AROUND_IT = ['media-box', 'media-scene', 'media-rail', 'media-zone', 'media-fil', 'media-fil-takes', 'media-take-actions', 'media-bar-middle', 'media-bar-start', 'media-opinions'];
+  let pressed = null,
+    menuOpen = false;
+  globalThis.addEventListener?.(
+    'pointerdown',
+    () => (menuOpen = Boolean(globalThis.document?.querySelector?.('.glass-menu:popover-open, .cast-chooser:popover-open'))),
+    true,
+  );
+  dialog.addEventListener?.('pointerdown', event => (pressed = event));
+  const dragged = event =>
+    event.type === 'click' && pressed && Math.hypot(event.clientX - pressed.clientX, event.clientY - pressed.clientY) > 5;
   dismissSettingsOnOutsideClick(dialog, undefined, {
-    empty: target => target === dialog || target === $('media-box'),
+    empty: (target, event) =>
+      !menuOpen &&
+      !dragged(event) &&
+      (target === dialog || AROUND_IT.some(id => target === $(id)) || Boolean(target?.classList?.contains?.('media-bar-group'))),
   });
   dialog.addEventListener('close', clean);
   dialog.addEventListener('close', forget);
@@ -862,6 +878,8 @@ export function setupMediaWindow({
     // whole again. The focus in the bar above it (Moodix AI): app.js.
     if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing) {
       event.preventDefault();
+      // Dans un champ de la fiche, Échap le quitte seulement (ce qui est écrit est gardé) : la prise reste.
+      if (/^(INPUT|TEXTAREA)$/.test(event.target?.tagName ?? '')) return void dialog.focus?.({ preventScroll: true });
       return void (zoom ? unzoom() : dialog.close());
     }
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).

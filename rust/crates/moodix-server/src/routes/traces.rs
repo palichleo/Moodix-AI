@@ -6,9 +6,10 @@ use std::time::Duration;
 use moodix_agent::creation as mots;
 use moodix_core::evenements::Genre;
 use moodix_core::{Code, Probleme};
+use moodix_store::refaire::Resultat;
 use moodix_store::reglages::{self, Cle};
 use moodix_store::traces::{self, Lieu, Rangement, Trace};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::etat::Etat;
 
@@ -123,13 +124,13 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
         let Some(etat) = Etat::depuis(&faible) else { return };
         let resultat = resultat_de(&etat, &trace, fin.as_ref()).await;
         drop(etat);
-        ecrire(&faible, trace, resultat).await;
+        ecrire(&faible, trace, resultat.map(Resultat::from)).await;
     });
     Ok(())
 }
 
 /// Le résultat d'une création du Chat laissée à la file, écrit à la place de « elle attend son tour ».
-pub(super) async fn repondre_au_chat(etat: &Etat, trace: Trace, resultat: String) -> Result<(), Probleme> {
+pub(super) async fn repondre_au_chat(etat: &Etat, trace: Trace, resultat: Resultat) -> Result<(), Probleme> {
     let trace = if historique_garde(etat).await? {
         etat.base
             .faire(move |connexion| {
@@ -166,7 +167,7 @@ pub async fn au_lancement(etat: &Etat) {
             let Ok(trace) = reconnue else { return };
             let resultat = resultat_de(&etat, &trace, None).await;
             drop(etat);
-            ecrire(&faible, trace, resultat).await;
+            ecrire(&faible, trace, resultat.map(Resultat::from)).await;
         }
     });
 }
@@ -224,7 +225,7 @@ async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<
 }
 
 /// Écrit la trace, une réponse en cours dans sa conversation finie d'abord, et le dit à la page.
-async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, resultat: Option<String>) {
+async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, resultat: Option<Resultat>) {
     let gardee = trace.id != 0;
     let Some(resultat) = resultat else {
         if gardee
@@ -238,11 +239,14 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
         }
         return;
     };
-    let remplace = json!({ "role": "tool", "tool_call_id": trace.id_d_appel(), "content": resultat });
+    let mut remplace = Map::new();
+    remplace.insert("role".into(), json!("tool"));
+    remplace.insert("tool_call_id".into(), json!(trace.id_d_appel()));
+    resultat.poser(&mut remplace);
     let (ajoutes, remplace) = if !trace.du_chat {
-        (json!(trace.messages(&resultat)), Value::Null)
+        (json!(trace.messages(&resultat.contenu)), Value::Null)
     } else {
-        (json!([]), remplace)
+        (json!([]), Value::Object(remplace))
     };
     let resume = loop {
         let Some(etat) = Etat::depuis(faible) else { return };

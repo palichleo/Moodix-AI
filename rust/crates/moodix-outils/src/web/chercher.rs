@@ -114,6 +114,7 @@ impl Chercher {
                 chemin: PathBuf::new(),
                 lieu: Lieu::Dehors,
                 lecture_seule: true,
+                supprime: false,
             })
             .await?;
         let resultats = self

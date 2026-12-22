@@ -473,105 +473,60 @@ const STUDIO_LAYOUT = `(async () => {
           say('« Ajouter » propose encore la Caméra');
         again.click();
       }
-      // (0.6.257, 0.6.521, claude_design/camera-boule-30-11) With a model that takes the camera: its block under the
-      // images, turned on by its switch; its ball with the gauge at its left, three chips at its right, « Début » and
-      // « Fin » under it, whole in its column, which does not scroll; nothing in it under 12 px, nothing moving by
-      // itself. On one line (a window under 884 px high), its small ball opens the whole one beside the block, whole
-      // in the window, never over « Générer » nor above its column, closed by Échap. From its rest, the camera dragged
-      // to the left on the sphere is an orbit (an image: seen from three quarters); the wheel brings it nearer; the
-      // switch turns it off again.
-      const cameraBlock = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
-      if (cameraBlock()) {
-        const toggle = () => cameraBlock()?.querySelector('.camera-block-switch'),
-          named = () => cameraBlock()?.querySelector('.camera-block-name')?.textContent;
-        if (toggle()?.getAttribute('aria-checked') !== 'true') toggle()?.click();
-        if (toggle()?.getAttribute('aria-checked') !== 'true') say('la Caméra ne s’active pas');
-        const own = cameraBlock().getBoundingClientRect(),
-          input = cameraBlock().closest('.studio-block'),
+      // (22/12, étape 8) With a model that takes the camera: its line under the images, whole in its column, which does
+      // not scroll; pressed, the plateau in the place of the take, whole: nothing under 12 px, no word cut, nothing out
+      // of it, « Terminé » in the window. The arrows push the camera to the right (a travelling; an image: seen from
+      // three quarters), back to where it stood. Échap closes it, and the switch puts the draft back as it was.
+      const cameraLine = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
+      if (cameraLine()) {
+        const toggle = () => cameraLine()?.querySelector('.camera-block-switch'),
+          on = () => toggle()?.getAttribute('aria-checked') === 'true',
+          named = () => cameraLine()?.querySelector('.camera-block-name')?.textContent,
+          table = () => document.querySelector('#studio-view .plateau'),
+          before = on(),
+          own = cameraLine().getBoundingClientRect(),
+          input = cameraLine().closest('.studio-block'),
           column = input?.getBoundingClientRect(),
-          line = cameraBlock().classList.contains('is-line');
-        if (column && (own.left < column.left - 1 || own.right > column.right + 1))
-          say('le bloc Caméra sort de sa colonne');
+          small = root => [...root.querySelectorAll('*')].filter(item => !item.childElementCount && item.textContent.trim() && item.checkVisibility() && parseFloat(getComputedStyle(item).fontSize) < 12);
+        if (column && (own.left < column.left - 1 || own.right > column.right + 1)) say('la ligne Caméra sort de sa colonne');
         if (input && input.scrollHeight > input.clientHeight + 1)
-          say('la colonne Entrée défile de ' + (input.scrollHeight - input.clientHeight) + ' px avec le bloc Caméra');
-        if (line) {
-          cameraBlock().querySelector('.camera-block-ball')?.click();
-          await new Promise(resolve => setTimeout(resolve, 50));
-        }
-        const holder = line ? document.querySelector('#studio-view .camera-block-pane:popover-open') : cameraBlock();
-        if (!holder) say('la fenêtre de la boule de la Caméra ne s’ouvre pas');
+          say('la colonne Entrée défile de ' + (input.scrollHeight - input.clientHeight) + ' px avec la ligne Caméra');
+        if (small(cameraLine()).length) say('texte de la ligne Caméra sous 12 px');
+        cameraLine().querySelector('.camera-block-open').click();
+        await new Promise(resolve => setTimeout(resolve, 120));
+        if (!table()) say('le plateau de la Caméra ne s’ouvre pas');
         else {
-          const ball = holder.querySelector('.camera-block-globe'),
-            box = ball?.getBoundingClientRect(),
-            pieces = [
-              holder.querySelector('.camera-gauge'),
-              ...holder.querySelectorAll('.camera-block-effects .studio-camera-speed'),
-              ...holder.querySelectorAll('.camera-block-ends .studio-orbit-end'),
-            ].filter(piece => piece?.getBoundingClientRect().height);
-          if (!box?.width || pieces.length !== 6)
-            say('la boule de la Caméra n’a pas ses pièces (' + pieces.length + ' sur 6)');
-          const all = [...holder.querySelectorAll('*'), ...cameraBlock().querySelectorAll('*')],
-            small = item => parseFloat(getComputedStyle(item).fontSize) < 12,
-            tiny = all.filter(item => !item.childElementCount && item.textContent.trim() && small(item)),
-            // (What is not drawn does not move: the bar of the cube of the maquette, shown only while it is prepared.)
-            moving = all.filter(item => item.checkVisibility() && getComputedStyle(item).animationName !== 'none'),
-            classes = list => [...new Set(list.map(item => item.className))].join(', ');
-          if (tiny.length) say('texte de la Caméra sous 12 px (' + classes(tiny) + ')');
-          if (moving.length) say('la boule de la Caméra bouge toute seule (' + classes(moving) + ')');
-          if (line) {
-            const pane = holder.getBoundingClientRect(),
-              go = document.querySelector('#studio-view .studio-go-group')?.getBoundingClientRect(),
-              over = go && pane.left < go.right && pane.right > go.left && pane.top < go.bottom && pane.bottom > go.top;
-            if (pane.left < 0 || pane.top < 0 || pane.right > innerWidth || pane.bottom > innerHeight)
-              say('la fenêtre de la boule sort de la fenêtre');
-            if (over) say('la fenêtre de la boule passe sur « Créer »');
-            if (column && pane.top < column.top - 1)
-              say('la fenêtre de la boule monte ' + Math.round(column.top - pane.top) + ' px au-dessus de sa colonne');
-            if (holder.scrollHeight > holder.clientHeight + 1) say('la fenêtre de la boule défile');
-          }
-          if (box?.width) {
-            // (0.6.521) Every model of a mode shares its draft, and its ball: left as it was found (the drag
-            // brought back in the same gesture, the wheel turned back), for the next model and the next size. An
-            // image names an angle (dragged to the left: three quarters), a video a movement.
-            const at = {
-                clientX: box.left + box.width / 2,
-                clientY: box.top + box.height / 2,
-                pointerId: 7,
-                bubbles: true,
-              },
-              image = mode === 'Image',
-              rest = image ? 'Face' : 'Fixe',
-              before = named(),
-              move = dx => ball.dispatchEvent(new PointerEvent('pointermove', { ...at, clientX: at.clientX + dx })),
-              wheel = deltaY => {
-                for (let turn = 0; turn < 8; turn++)
-                  ball.dispatchEvent(new WheelEvent('wheel', { ...at, deltaY, cancelable: true }));
-              };
-            if (before !== rest) say('la boule ne part pas du repos : « ' + before + ' » au lieu de « ' + rest + ' »');
-            ball.dispatchEvent(new PointerEvent('pointerdown', at));
-            move(-box.width / 4);
-            const pulled = named();
-            move(0);
-            ball.dispatchEvent(new PointerEvent('pointerup', at));
-            if (image ? !pulled.startsWith('3/4 gauche') : pulled !== 'Orbite gauche')
-              say('la boule tirée vers la gauche donne « ' + pulled + ' »');
-            if (named() !== rest) say('la boule ramenée au milieu donne « ' + named() + ' »');
-            wheel(-100);
-            const nearer = named();
-            wheel(100);
-            if (nearer !== (image ? 'Face, gros plan' : 'Travelling avant'))
-              say('la molette sur la boule donne « ' + nearer + ' »');
-            if (named() !== rest) say('la molette tournée dans l’autre sens donne « ' + named() + ' »');
-          }
-          if (line) {
-            holder.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-            await new Promise(resolve => setTimeout(resolve, 0));
-            if (document.querySelector('#studio-view .camera-block-pane:popover-open'))
-              say('Échap ne ferme pas la fenêtre de la boule');
-          }
+          const box = table().getBoundingClientRect(),
+            screen = table().closest('.is-preview').getBoundingClientRect(),
+            pieces = [...table().querySelectorAll('.plateau-commandes button, .plateau-commandes input, .plateau-retour, .plateau-toile')].filter(item => item.checkVisibility()),
+            out = pieces.filter(item => {
+              const at = item.getBoundingClientRect();
+              return at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1;
+            }),
+            cut = [...table().querySelectorAll('.plateau-commandes button > span')].filter(item => item.checkVisibility() && item.scrollWidth > item.clientWidth + 1),
+            words = list => [...new Set(list.map(item => item.textContent.trim() || item.className))].join(', ');
+          if (pieces.length < 8) say('le plateau n’a pas ses commandes (' + pieces.length + ')');
+          if (Math.abs(box.width - screen.width) > 3 || box.bottom > screen.bottom + 1 || box.bottom > innerHeight) say('le plateau n’est pas à la place de la prise');
+          if (out.length) say('sort du plateau : ' + words(out));
+          if (cut.length) say('mot coupé sur le plateau : ' + words(cut));
+          if (small(table()).length) say('texte du plateau sous 12 px : ' + words(small(table())));
+          const scene = table().querySelector('.plateau-toile'),
+            press = (key, times) => {
+              for (let step = 0; step < times; step++) scene.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            },
+            image = mode === 'Image',
+            rest = named();
+          press('ArrowRight', image ? 1 : 4);
+          const pushed = named();
+          if (image ? !pushed.startsWith('3/4 droit') : !pushed.startsWith('Travelling latéral droit')) say('la caméra poussée à droite donne « ' + pushed + ' »');
+          press('ArrowLeft', image ? 1 : 4);
+          if (before && named() !== rest) say('la caméra ramenée donne « ' + named() + ' » au lieu de « ' + rest + ' »');
+          scene.focus();
+          scene.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          await new Promise(resolve => setTimeout(resolve, 0));
+          if (table()) say('Échap ne ferme pas le plateau');
         }
-        toggle()?.click();
-        if (toggle()?.getAttribute('aria-checked') !== 'false') say('la Caméra ne se coupe pas');
+        if (on() !== before) toggle()?.click();
       }
       // (0.6.206) « Plus de réglages » is a window, shown once the Studio is drawn: read then, with its fields
       // (look), and closed again so that the next model is read as it opens. (0.6.600) The window of the Réglages.
@@ -745,6 +700,8 @@ const ALIGNED = `(() => {
     if (element.children.length || !element.textContent.trim() || !seen(element)) continue;
     if (element.matches('textarea, input, select, option, .sr-only') || element.closest('svg, .sr-only')) continue;
     if (getComputedStyle(element).overflowX === 'visible' || element.scrollWidth <= element.clientWidth + 1) continue;
+    // (Its bubble comes under the pointer: public/help-tips.mjs, wholeWhenCut.)
+    if (!element.closest('[data-tip], [data-help], [title]')) element.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
     // (Its bubble comes under the pointer: public/help-tips.mjs, wholeWhenCut.)
     if (!element.closest('[data-tip], [data-help], [title]')) element.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
     if (!element.closest('[data-tip], [data-help], [title]'))
@@ -3439,11 +3396,10 @@ try {
     await run('Archives : filtre 3D', () => click(three), () =>
       js(`document.querySelector('${three}').getAttribute('aria-checked') === 'true'`), { soon: true });
     await run('Chat depuis les Archives (objet 3D)', () => click('#chat-open'), view('chat'), { soon: true });
-    await run('Retour dans les Archives avec la recherche et le filtre', () => openArchives(), () =>
-      js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '2 trellis' &&
-        document.querySelector('${three}').getAttribute('aria-checked') === 'true'`));
-    // Every filter back (« Tout remettre »).
-    await click('#library-reset:not([hidden])');
+    // (Léo, 22/12) L'onglet ouvre tout, à chaque fois : la recherche et le filtre laissés là ne sont plus.
+    await run('Retour dans les Archives par l’onglet : tout, sans recherche ni filtre', () => openArchives(), () =>
+      js(`document.body.dataset.view === 'library' && document.getElementById('library-search').value === '' &&
+        document.querySelector('${three}').getAttribute('aria-checked') === 'false' && document.getElementById('library-reset').hidden`));
   }
   /**
    * (0.6.598) The sheet of the Archives with many takes: 400 images of a conversation of their own, one picture drawn
@@ -4877,11 +4833,14 @@ try {
       }, { soon: true },
     );
     await run(
-      'Archives : AVIS gardé en quittant les Archives ; « Tout remettre » n’en laisse aucun choisi',
+      'Archives : revenir par l’onglet ne garde aucun avis choisi ; « Tout remettre » n’en laisse aucun non plus',
       async () => {
         await click('#chat-open');
         await wait(300);
         await openArchives();
+        await wait(300);
+        if ((await seeAvis()).lit !== '') return false;
+        await click(lineOf('opinions', 'favorite'));
         await wait(300);
         if ((await seeAvis()).lit !== 'favorite') return false;
         return click('#library-reset');
@@ -5031,16 +4990,10 @@ try {
     );
     // (What it found, said once when it does not hold.)
     if (takesSeen !== true) problems.push([step, 'état', 'les Prises : ' + takesSeen]);
-    for (const shape of ['grid', 'list', 'grid']) {
-      const grid = '#bobine-view .montage-grid[data-layout="' + shape + '"]';
-      await run('Prises, dessin Image devant le numéro (' + shape + ')', async () => {
-        if (await js(`Boolean(document.querySelector('${grid}'))`)) return true;
-        return click('#bobine-view .montage-shape');
-      }, async () => {
-        const tiles = JSON.parse(await js(kindsSeen(grid + ' .montage-take[data-media="image"]:not([data-cast])')));
-        return tiles.length > 0 && tiles.every(tile => tile.kind === '#i-pl-image' && Math.abs(tile.gap - 6) <= 0.5);
-      }, { within: 2000 });
-    }
+    await run('Prises, dessin Image devant le numéro', async () => true, async () => {
+      const tiles = JSON.parse(await js(kindsSeen('#bobine-view .montage-grid .montage-take[data-media="image"]:not([data-cast])')));
+      return tiles.length > 0 && tiles.every(tile => tile.kind === '#i-pl-image' && Math.abs(tile.gap - 6) <= 0.5);
+    }, { within: 2000 });
     // (0.6.909, Léo le 13/12 : « ça décale tous les icônes à droite… pendant l'animation », « pas aligné avec le début
     // à gauche de la prise ») « Chercher une prise » opens towards the left: at each picture of its opening the two
     // tools at its right are where they were, the takes too; open, its left edge is that of the takes.
@@ -5052,7 +5005,7 @@ try {
       async () => {
         seekSeen = await js(`new Promise(async done => {
           const edge = (at, side) => Math.round(document.querySelector('#bobine-view ' + at).getBoundingClientRect()[side] * 10) / 10,
-            now = () => [edge('.montage-shape', 'left'), edge('.montage-sort', 'left'), edge('.montage-grid', 'top')].join('/');
+            now = () => [edge('.montage-archives', 'left'), edge('.montage-sort', 'left'), edge('.montage-grid', 'top')].join('/');
           for (let same = 0, last = now(), since = performance.now(); same < 10 && performance.now() - since < 3000; ) {
             await new Promise(requestAnimationFrame);
             same = now() === last ? same + 1 : 0;
@@ -5099,6 +5052,53 @@ try {
       () => zoomedSeen === '',
     );
     if (zoomedSeen) problems.push([step, 'état', 'la piste zoomée : ' + zoomedSeen]);
+    // (Léo, 22/12) « Archives du projet », à la tête des Prises : les Archives sur ce seul projet, sa ligne signalée, la
+    // colonne des filtres dépliée ; là, un clic à côté d’une prise ouverte la ferme ; puis l’onglet ouvre tout.
+    const FILTERS_SEEN = `(() => ({ view: document.body.dataset.view, unfolded: !('folded' in document.getElementById('library-filters').dataset),
+      projects: [...document.querySelectorAll('#library-sections [data-section="projects"] [data-value]:not([data-value="all"])[aria-checked="true"]')].map(line => line.dataset.value),
+      others: [...document.querySelectorAll('#library-sections [data-section]:not([data-section="projects"]) [data-value]:not([data-value="all"])[aria-checked="true"]')].length,
+      lit: [...document.querySelectorAll('#library-sections .is-signale')].map(line => line.dataset.value), words: document.getElementById('library-search').value }))()`;
+    const foldedBefore = await js(`'folded' in document.getElementById('library-filters').dataset`);
+    let fromStudio = null;
+    await run(
+      'Studio : « Archives du projet » ouvre les Archives sur ce seul projet, sa ligne signalée, la colonne dépliée (22/12)',
+      async () => click('#bobine-view .montage-archives'),
+      async () => {
+        const seen = await js(FILTERS_SEEN);
+        // (La ligne n'est signalée qu'un moment : le premier qui la voit est gardé.)
+        if (seen.lit.length) fromStudio = seen;
+        return Boolean(fromStudio) && fromStudio.view === 'library' && fromStudio.unfolded && fromStudio.projects.length === 1
+          && fromStudio.lit.join() === fromStudio.projects.join() && !fromStudio.others && !fromStudio.words;
+      },
+      { within: 5000 },
+    );
+    if (!fromStudio) problems.push([step, 'état', 'aucune ligne signalée : ' + JSON.stringify(await js(FILTERS_SEEN))]);
+    await run(
+      'Une prise ouverte : un clic dans le vide de sa bande la ferme (22/12)',
+      async () => {
+        if (!(await click('#library-grid .library-tile .library-pick'))) return false;
+        if (!(await until(() => js(`document.getElementById('original-dialog').open`), 3000))) return false;
+        await wait(600);
+        const at = await js(`(() => { const bar = document.getElementById('media-take-actions').getBoundingClientRect(); return { x: bar.left + 220, y: bar.top + bar.height / 2 }; })()`);
+        for (const type of ['mousePressed', 'mouseReleased'])
+          await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+        return true;
+      },
+      () => js(`!document.getElementById('original-dialog').open`),
+      { within: 2000 },
+    );
+    // (L'onglet depuis là ramène au Studio ; pressé de nouveau, il ouvre tout.)
+    await click('#library-open');
+    await until(() => js(`document.body.dataset.view === 'studio'`), 3000);
+    await run(
+      'L’onglet « Archives » ouvre tout, sans aucun filtre, la colonne comme elle était laissée (22/12)',
+      async () => click('#library-open'),
+      async () => {
+        const seen = await js(FILTERS_SEEN);
+        return seen.view === 'library' && !seen.projects.length && !seen.others && !seen.words && !seen.lit.length && seen.unfolded !== foldedBefore;
+      },
+      { within: 5000 },
+    );
     // The page as the steps after expect it: the project it had, in the Archives.
     await project(before);
     await openArchives();
@@ -8157,8 +8157,14 @@ try {
           (words(element) ? ' « ' + words(element) + ' »' : ''),
         seen = element => element.getClientRects().length > 0 &&
           element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !element.closest('.conv-edge, .sr-only'),
-        // (Un texte coupé reçoit sa bulle quand la souris passe dessus, help-tips.mjs : elle y passe.)
-        tipped = element => { element.dispatchEvent(new Event('pointerover')); return Boolean(element.closest('[data-tip], [title], [data-help]')); };
+        // (Un texte coupé reçoit sa bulle quand la souris passe dessus, ou sur le bouton qui le tient, help-tips.mjs : elle y passe.)
+        tipped = element => {
+          for (let at = element; at && panel.contains(at); at = at.parentElement) at.dispatchEvent(new Event('pointerover'));
+          return Boolean(element.closest('[data-tip], [title], [data-help]'));
+        },
+        // Le nom d'une prise, son numéro, son pourcentage : écrits exprès sur leur image, dans son cadre.
+        written = (picture, element) => picture.matches('img, video, canvas') &&
+          Boolean(element.closest('.etiquette, .pourcentage, .demande-numero')) && picture.parentElement.contains(element);
       if (box.left < -0.5 || box.top < -0.5 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
         found.push('la fenêtre sort de la page');
       // Ce qui se voit d'un élément : son rectangle, rogné par ce qui le coupe jusqu'à la fenêtre. « scrolled » : rogné
@@ -8213,6 +8219,7 @@ try {
         for (let b = a + 1; b < atoms.length; b++) {
           const one = atoms[a], two = atoms[b];
           if (one.element.contains(two.element) || two.element.contains(one.element)) continue;
+          if (written(one.element, two.element) || written(two.element, one.element)) continue;
           // (Ce qui défile passe sous l'en-tête et le pied, qui ne défilent pas : ce n'est pas posé dessus.)
           const scrolls = item => Boolean(item.element.closest('.chat-area'));
           if (scrolls(one) !== scrolls(two)) continue;
@@ -8233,7 +8240,7 @@ try {
         else if (reach(id) === null && !(strip && ['attach', 'dictate'].includes(id))) found.push('#' + id + ' absent');
       if (reach('send') !== true && reach('cancel') !== true && !strip) found.push('ni Envoyer ni Interrompre à portée');
       const form = document.getElementById('chat-form').getBoundingClientRect();
-      for (const id of ['attach', 'composer-recover', 'cancel', 'dictate', 'send']) {
+      for (const id of ['attach', 'cancel', 'dictate', 'send']) {
         const element = document.getElementById(id);
         if (!element?.getClientRects().length || style(element).visibility === 'hidden') continue;
         const r = element.getBoundingClientRect();
@@ -8252,19 +8259,21 @@ try {
         for (const [name, value] of [['droite', right], ['bas', bottom], ['l', ${width}], ['h', ${height}]]) panel.style.setProperty('--petit-' + name, value + 'px'); })()`);
     await run(
       'Fenêtre de Moodix AI : à sa taille et plus petite, rien ne sort, ne se coupe ni ne se chevauche, dans chacun de ses états',
-      // Its states, written in the page as app.js writes them: the blocks « Compris » are those of compris.mjs, the
-      // long answer is drawn by markdown.mjs.
+      // Its states, written in the page as app.js writes them: the blocks « Compris » are those of compris.mjs, what
+      // Moodix asks those of chat/demandes/, the long answer is drawn by markdown.mjs.
       () =>
         js(`(async () => {
           const compris = await import('/compris.mjs'), { markdownToHtml } = await import('/markdown.mjs'), { vif } = await import('/vivant/vif.mjs'),
-            { traceDeReponse } = await import('/chat/trace/trace.mjs');
+            { traceDeReponse } = await import('/chat/trace/trace.mjs'), { demandesDAccord } = await import('/chat/demandes/accords.mjs'),
+            { blocDeDemande } = await import('/chat/demandes/bloc.mjs'), { blocDesRemarques, blocDuChoix } = await import('/chat/demandes/prises.mjs'),
+            { blocageDit, blocDuBlocage } = await import('/chat/demandes/blocage.mjs');
           const node = (tag, name, text) => { const made = document.createElement(tag); if (name) made.className = name; if (text !== undefined) made.textContent = text; return made; };
           const icon = name => { const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
             svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
           const messages = document.getElementById('messages'), area = document.querySelector('#chat-panel .chat-area'), prompt = document.getElementById('prompt'),
             picture = document.querySelector('#chat-form #dictate .conv-look img')?.src || '', by = id => document.getElementById(id),
             was = { title: by('conversation-title').textContent, prompt: prompt.value },
-            SHOWN = ['send', 'cancel', 'composer-recover'];
+            demandes = by('demandes'), SHOWN = ['send', 'cancel'];
           // (The page hides and shows those again at each state of the engine, by their attribute: shown here by their
           // own style, which it leaves alone. No sheet written in the page: its content policy refuses them.)
           const shown = (how = {}) => {
@@ -8282,7 +8291,7 @@ try {
             made.append(leave, vif(writing ? 'filet' : 'voix', { p: 0.6 }), node('span', 'dictee-temps', '12:34'), node('span', 'dictee-dit', 'Dictée : écoute en cours'));
             options.append(made);
           };
-          const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); };
+          const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); demandes.replaceChildren(); demandes.hidden = true; };
           const bottom = () => { area.scrollTop = area.scrollHeight; };
           const write = text => { prompt.value = text; prompt.dispatchEvent(new Event('input', { bubbles: true })); };
           // An answer of Moodix, drawn by trace.mjs: its line at its longest (its steps, its time, both speeds).
@@ -8328,6 +8337,11 @@ try {
             body.innerHTML = markdownToHtml(ANSWER);
             return user;
           };
+          // Ce qu'il demande, au bout du fil.
+          const ask = (made, { answer = true } = {}) => { answer ? reply({ bilan: null }) : clear(); demandes.replaceChildren(made.element); demandes.hidden = false; };
+          const approval = demande => demandesDAccord({ file: { de: () => null, poser: (key, { bloc }) => ask(bloc), retirer: () => {} } })
+            .montrer({ tourId: 'essai', talkId: 'essai', demande: { kind: 'accord', id: 'a1', ...demande } });
+          const nothing = () => {};
           // (Each state ends at the foot of the conversation, but those that say where they stand: true.)
           window.__held = {
             bottom,
@@ -8349,18 +8363,26 @@ try {
                 made.update({ state: 'done' });
                 made.element.after(compris.doneLine({ node, icon, text: '9 prises créées · 2 textes écrits' }));
               },
-              'des remarques sur trois prises': () => void reply({ bilan: null }).grid.append(compris.setupRemarks({ node, items: [184, 185, 186].map((take, index) => ({
+              'des remarques sur trois prises': () => ask(blocDesRemarques({ repondre: nothing, prises: [184, 185, 186].map((take, index) => ({
                 take, thumb: picture, media: 'image',
-                understood: ['Plus sombre, la mer agitée.', 'Garder telle quelle.', 'Resserrer le cadrage sur le rocher, sans toucher au ciel.'][index] })) }).element),
-              'un choix entre deux prises': () => void reply({ bilan: null }).grid.append(compris.setupChoice({ node, question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?',
-                takes: [185, 186].map(take => ({ take, thumb: picture, media: 'image' })) }).element),
+                understood: ['Plus sombre, la mer agitée.', 'Garder telle quelle.', 'Resserrer le cadrage sur le rocher, sans toucher au ciel.'][index] })) })),
+              'un choix entre deux prises': () => ask(blocDuChoix({ question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?', repondre: nothing,
+                prises: [185, 186].map(take => ({ take, mots: 'Un phare sur son rocher, la nuit', thumb: picture, media: 'image' })) })),
+              'une commande à autoriser': () => approval({ genre: 'commande', raison: 'commande', detail: 'npm run build', toujours: 'commande' }),
+              'une longue commande d’un sous-agent': () => approval({ genre: 'commande', raison: 'commande', qui: 'Préparer la mise en ligne',
+                detail: ['npx sharp-cli -i "images/*.png" -o dist/images/en-pleine-taille -f avif --quality 62', 'npm ci', 'npm test', 'npm run build', 'npm run lint'].join('\\n') }),
+              'un fichier hors du Workspace': () => approval({ genre: 'ecriture', raison: 'dehors', toujours: 'ecriture-dossier',
+                detail: 'F:\\\\Documents\\\\Un dossier au nom assez long\\\\reperes-de-lumiere-du-phare.md', dossier: 'F:\\\\Documents\\\\Un dossier au nom assez long' }),
+              'un message resté sans réponse': () => ask(blocDuBlocage(blocageDit({ code: 'moteur', erreur: '', modele: 'Qwen3.5-9B' }),
+                { relancer: nothing, modele: nothing, journaux: nothing, retirer: nothing, nouvelle: nothing }), { answer: false }),
               'une longue saisie': () => { clear(); write(ASKED + ' ' + ASKED); },
               // The dictation in the input, its strip in the place of « + », written as dictation.mjs writes it
               // (listening, writing): its model is not simulated yet at this point of the verification.
               'la dictée écoute': () => { write(''); strip(false); },
               'la dictée écrit': () => strip(true),
               'pendant la réponse': () => { strip(null); shown({ send: 'none', cancel: 'grid' }); },
-              '« Libérer le GPU »': () => shown({ 'composer-recover': 'inline-flex' }),
+              '« Libérer le GPU »': () => { shown(); ask(blocDeDemande({ nom: 'La carte', titre: 'La carte graphique est restée prise par la dernière génération.',
+                seule: true, boutons: [{ mot: 'Libérer le GPU', sorte: 'oui', action: nothing }] })); },
               // (Written where the page reads it: the pill says it at its next word.)
               'un long nom de conversation': () => { shown();
                 by('conversation-title').textContent = 'Un phare dans la nuit, la mer agitée et la brume au ras de l’eau';
@@ -9078,39 +9100,27 @@ try {
     );
   }
   /**
-   * (0.6.262, 0.6.521) The ball of the camera at the keys, at 1440 × 900 under LTX 2.5, the camera off. (0.6.564) The
-   * block is one line at every size: its small ball opens the whole one beside it. Tab from the small ball goes to the
-   * gauge, then to the ball; Maj and the arrows there raise its aim (the camera on again, a
-   * panoramic up); Maj+Tab back to the gauge, Début (Home) as near as it goes, a travelling forwards; Tab twice,
-   * « Zoom », Entrée: a zoom. Each with the focus seen.
+   * (22/12, étape 8) The camera at the keys, at 1440 × 900 under LTX 2.5, the camera off: Entrée on its line opens the
+   * plateau, the focus on the scene; the arrows push the camera (the camera on, a travelling), « Autour » and « Terminé »
+   * reached by Tab, the focus seen; « Terminé » closes it, the focus back on the line.
    */
   async function cameraKeys() {
     const at = async () =>
       JSON.parse(
         await js(`(() => {
           const now = document.activeElement,
-            block = document.querySelector('#studio-view .studio-camera-block:not(.is-off)'),
-            where = !now?.closest('.studio-camera-block')
-              ? String(now?.className || now?.tagName)
-              : now.classList.contains('camera-block-switch')
-                ? 'switch'
-                : now.classList.contains('camera-gauge')
-                  ? 'gauge'
-                  : now.classList.contains('camera-block-globe')
-                    ? 'ball'
-                    : now.dataset.effect
-                      ? 'chip:' + now.dataset.effect + ':' + now.getAttribute('aria-pressed')
-                      : String(now.className);
+            line = document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
           return JSON.stringify([
-            where,
-            block?.querySelector('.camera-block-switch')?.getAttribute('aria-checked') === 'true',
-            block?.querySelector('.camera-block-name')?.textContent ?? '',
+            now?.closest('.plateau') ? (now.classList.contains('plateau-toile') ? 'scène' : now.textContent.trim() || now.getAttribute('aria-label')) : now?.classList.contains('camera-block-open') ? 'ligne' : String(now?.className || now?.tagName),
+            line?.querySelector('.camera-block-switch')?.getAttribute('aria-checked') === 'true',
+            line?.querySelector('.camera-block-name')?.textContent ?? '',
             Boolean(now?.matches(':focus-visible')),
+            Boolean(document.querySelector('#studio-view .plateau')),
           ]);
         })()`),
       );
     await run(
-      'Studio : Tab de la petite boule de la Caméra à sa jauge, le focus vu (1440 × 900)',
+      'Studio : Entrée sur la ligne Caméra ouvre le plateau, le focus sur la scène (1440 × 900)',
       async () => {
         await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
         const ready = await js(`(async () => {
@@ -9121,59 +9131,42 @@ try {
           pick.value = ltx.value;
           pick.onchange();
           await new Promise(resolve => setTimeout(resolve, 200));
-          const toggle = () =>
-            document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-switch');
-          if (toggle()?.getAttribute('aria-checked') === 'true') toggle().click();
-          const small = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off) .camera-block-ball');
-          if (!document.querySelector('#studio-view .camera-block-pane:popover-open')) small()?.click();
-          await new Promise(resolve => setTimeout(resolve, 100));
-          small()?.focus();
-          return Boolean(toggle() && document.querySelector('#studio-view .camera-block-pane:popover-open'));
+          const line = () => document.querySelector('#studio-view .studio-camera-block:not(.is-off)');
+          if (line()?.querySelector('.camera-block-switch').getAttribute('aria-checked') === 'true') line().querySelector('.camera-block-switch').click();
+          line()?.querySelector('.camera-block-open').focus();
+          return Boolean(line());
         })()`);
         if (!ready) return false;
-        await key('Tab', 'Tab', 9);
+        await press('Enter', 'Enter', 13, '\r');
       },
       async () => {
-        const [where, on, , visible] = await at();
-        return where === 'gauge' && !on && visible;
+        const [where, on, , visible, open] = await at();
+        return open && where === 'scène' && !on && visible;
       },
       { within: 1500 },
     );
     await run(
-      'Studio : Maj et les flèches sur la boule de la Caméra lèvent son regard, la Caméra rallumée',
+      'Studio : les flèches poussent la caméra du plateau, la Caméra rallumée',
       async () => {
-        await key('Tab', 'Tab', 9);
-        if ((await at())[0] !== 'ball') return false;
-        for (let step = 0; step < 4; step++) await key('ArrowUp', 'ArrowUp', 38, 8);
+        for (let step = 0; step < 4; step++) await key('ArrowRight', 'ArrowRight', 39);
       },
       async () => {
-        const [where, on, named, visible] = await at();
-        return where === 'ball' && on && named === 'Panoramique vers le haut' && visible;
+        const [where, on, named] = await at();
+        return where === 'scène' && on && named.startsWith('Travelling latéral droit');
       },
       { within: 1000 },
     );
     await run(
-      'Studio : Début sur la jauge de la Caméra, au plus près : un travelling avant',
+      'Studio : « Terminé » du plateau par Tab et Entrée, le focus rendu à la ligne',
       async () => {
-        await key('Tab', 'Tab', 9, 8);
-        await key('Home', 'Home', 36);
-      },
-      async () => {
-        const [where, , named] = await at();
-        return where === 'gauge' && named === 'Travelling avant';
-      },
-      { within: 1000 },
-    );
-    await run(
-      'Studio : « Zoom » de la Caméra par Tab et Entrée',
-      async () => {
-        await key('Tab', 'Tab', 9);
-        await key('Tab', 'Tab', 9);
+        for (let step = 0; step < 14 && (await at())[0] !== 'Terminé'; step++) await key('Tab', 'Tab', 9);
+        const [where, , , visible] = await at();
+        if (where !== 'Terminé' || !visible) return false;
         await press('Enter', 'Enter', 13, '\r');
       },
       async () => {
-        const [where, , named, visible] = await at();
-        return where === 'chip:zoom:true' && named === 'Zoom avant' && visible;
+        const [where, on, , visible, open] = await at();
+        return !open && on && where === 'ligne' && visible;
       },
       { within: 1000 },
     );
@@ -9182,8 +9175,7 @@ try {
   }
   /**
    * (0.6.262) Pieces kept for another model: Début, Fin and two subjects given under LTX 2.5, the camera on, then Wan
-   * 2.2 (it takes Début alone). Their line under the plateau, the block « Caméra » on one line (0.6.521: its small
-   * ball),
+   * 2.2 (it takes Début alone). Their line under the pieces, the line « Caméra »,
    * and the column « Entrée » does not scroll at 1912 × 948 nor at 1440 × 900 (by 40 and 44 px before; at 1280 × 720
    * the plateau itself is too tall with them, since 0.6.202). Then Wan 2.1 SCAIL-2, which takes no camera: the block
    * kept is one line (it was 326 px high, the column scrolled by 183 and 187 px).
@@ -9242,7 +9234,7 @@ try {
           return choose('Wan 2.2');
         })()`);
       },
-      () => over('is-line'), { soon: true },
+      () => over('camera-ligne'), { soon: true },
     );
     await run(
       'Studio : la Caméra gardée sous Wan 2.1 SCAIL-2, sur une ligne, la colonne Entrée sans défilement',
@@ -12285,9 +12277,9 @@ try {
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
   });
-  const remarksBlock = '#messages .compris.is-remarks';
+  const remarksBlock = '#demandes .demande';
   await run(
-    'Compris : des remarques sur deux prises, leur bloc à valider',
+    'Demandes : des remarques sur deux prises, ce qu’il en a compris à valider',
     async () => {
       await wait(600);
       await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Relecture : [Prise 1] j’aime bien. [Prise 2] trop claire.'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -12296,16 +12288,17 @@ try {
     () =>
       js(`(() => {
         const block = document.querySelector('${remarksBlock}'),
-          lines = [...(block?.querySelectorAll('.compris-take') ?? [])].map(take =>
-            take.querySelector('.compris-take-name').textContent + ' : ' + take.querySelector('textarea').value);
-        return block?.dataset.state === 'waiting' && lines.join(' | ') === ${JSON.stringify(remarks.map(({ take, understood }) => `Prise ${take} : ${understood}`).join(' | '))} &&
-          [...block.querySelectorAll('textarea')].every(field => field.scrollHeight <= field.clientHeight + 1 && field.clientHeight >= 50) &&
-          block.querySelector('.compris-validate').checkVisibility() && block.getBoundingClientRect().right <= innerWidth;
+          lines = [...(block?.querySelectorAll('.demande-remarque') ?? [])].map(take =>
+            take.querySelector('.demande-numero').textContent + ' : ' + take.querySelector('textarea').value);
+        return block?.getAttribute('aria-busy') !== 'true' && lines.join(' | ') === ${JSON.stringify(remarks.map(({ take, understood }) => `Prise ${take} : ${understood}`).join(' | '))} &&
+          [...block.querySelectorAll('textarea')].every(field => field.scrollHeight <= field.clientHeight + 1) &&
+          block.querySelector('.demande-gestes .bouton').checkVisibility() && block.getBoundingClientRect().right <= innerWidth &&
+          document.getElementById('prompt').placeholder === 'Ou dites-lui autre chose…';
       })()`),
     { within: 8000 },
   );
-  await run('Compris : « Valider », Moodix AI répond', () => click(remarksBlock + ' .compris-validate'), () =>
-    js(`[...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
+  await run('Demandes : « Valider », Moodix AI répond', () => click(remarksBlock + ' .demande-gestes .bouton'), () =>
+    js(`document.getElementById('demandes').hidden && [...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
       document.getElementById('cancel').hidden && document.getElementById('notice').hidden !== false`), { within: 8000 });
   simulated = null;
   // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the
@@ -12313,14 +12306,14 @@ try {
   await development('essai/statut', {});
   await send('Fetch.disable');
   await run(
-    'Compris : la conversation rouverte dit les remarques validées',
+    'Demandes : la conversation rouverte dit les remarques validées',
     () => newTalk().then(() => wait(700)).then(() => talkInPanel('Relecture')),
     () =>
       js(`[...document.querySelectorAll('#messages .message.assistant .message-body')].map(body => body.textContent.trim()).join(' | ') ===
         'Remarques validées : prises 1 et 2. | C’est noté.'`),
     { within: 5000 },
   );
-  await run('Compris : nouvelle conversation après lui', () => newTalk(), () =>
+  await run('Demandes : nouvelle conversation après elles', () => newTalk(), () =>
     js(`document.body.dataset.view === 'chat' && !document.querySelector('#messages > article')`), { soon: true });
   // Typed with a real key, as a person does: the page has had a gesture of its user, so that its
   // « Quitter la page ? » (a draft in the box) may show at the reload below (Ctrl+B gave it that

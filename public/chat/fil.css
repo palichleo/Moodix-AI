@@ -161,7 +161,6 @@
 .message-note.error {
   color: var(--ivoire);
 }
-.message-waiting.is-failed,
 .note-du-fil {
   display: flex;
   flex-wrap: wrap;

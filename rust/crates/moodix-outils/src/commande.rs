@@ -7,6 +7,7 @@
 mod direct;
 mod interprete;
 mod lecture;
+mod suppression;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,6 +27,7 @@ use crate::workspace::Workspace;
 use direct::Direct;
 pub use interprete::Interprete;
 pub use lecture::ne_fait_que_lire;
+pub use suppression::peut_effacer;
 
 pub const DELAI_MS: u64 = 120_000;
 pub const DELAI_MAX_MS: u64 = 600_000;
@@ -141,6 +143,7 @@ impl Lancer {
                 lieu: self.workspace.lieu(&dossier),
                 chemin: dossier.clone(),
                 lecture_seule: ne_fait_que_lire(&saisie.command, self.interprete.est_powershell()),
+                supprime: peut_effacer(&saisie.command, self.interprete.est_powershell()),
             })
             .await?;
         let mut commande = Commande::new(self.interprete.programme())

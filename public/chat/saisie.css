@@ -214,23 +214,6 @@
 .compose-state.is-link:is(:hover, :focus-visible) {
   color: var(--ivoire);
 }
-.composer-recover {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 9px;
-  font-size: var(--t-bouton);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.composer-recover:hover {
-  background: var(--choisi);
-}
-.composer-recover > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* Le contexte : un rond ; son nombre à partir de 90 %. */
 .context-meter {
@@ -389,9 +372,6 @@ body[data-chat='open'] .composer-tools :is(.workspace-choice, .model-choice) {
 }
 /* Plus étroit que lui-même : le niveau de réflexion et ce que vous regardez laissent leur place au modèle. */
 @container conv (width < 376px) {
-  .composer-recover {
-    max-width: 72px;
-  }
   .composer-tools :is(.model-choice-effort, .conv-look) {
     display: none;
   }

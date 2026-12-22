@@ -620,6 +620,29 @@ else {
     for (let essai = 0; essai < 100 && !(await place(chat)).includes('denied'); essai++) await pause(100);
     verifier('… retirée de la file : rien n’est créé, la conversation le sait', Boolean(ligne) && (await prises(chat)) === 0 && (await place(chat)).startsWith('user,appel,tool:denied'), `${await prises(chat)} ${await place(chat)}`);
   }
+  // Une proposition déjà montrée, ses réglages changés, mise dans la file telle quelle ; le serveur tué, elle est refaite.
+  {
+    const [devant, montree] = [numero(33), numero(34)];
+    const { corps: proposee } = await api.lire('/api/tools/action', { name: 'create_image', arguments: { prompt: 'A marble fountain, ' + DETAILS }, conversationId: montree, project: 'inbox', studio: true });
+    const autre = proposee?.choix?.find(ligne => ligne.cle === 'format')?.liste.find(choix => choix.change && !choix.choisi);
+    const { corps: revue } = await api.lire('/api/tools/revise', { requestId: proposee?.requestId, approvalToken: proposee?.approvalToken, edits: autre?.change });
+    const voulue = [revue?.cadre?.largeur, revue?.cadre?.hauteur].join('x');
+    await enFile(devant, 'LENT-JUGE A dry fountain');
+    const demande = { requestId: revue?.requestId, approvalToken: revue?.approvalToken, trace: 'studio', conversationId: montree, project: 'inbox' };
+    const ajoutee = await api.lire('/api/file', demande);
+    const encore = await api.lire('/api/file', demande);
+    verifier('une proposition montrée va dans la file, une seule fois, avec son appel', ajoutee.statut === 202 && ajoutee.corps?.element?.callId === revue?.call?.id && Boolean(revue?.call?.id) && encore.statut >= 400, `${ajoutee.statut} ${ajoutee.corps?.element?.callId} ${encore.statut}`);
+    await seCree();
+    await tuer();
+    const vide = await fileFinie();
+    const prise = ((await api.lire(`/api/gallery/${montree}`)).corps?.runs ?? [])[0];
+    const faite = [prise?.parameters?.width, prise?.parameters?.height].join('x');
+    verifier('… le serveur tué avant son tour : elle se fait une fois, aux réglages choisis', vide && (await prises(montree)) === 1 && (await prises(devant)) === 1 && faite === voulue, `${await prises(montree)} ${faite} ${voulue} « ${await etats()} »`);
+    const { corps: refaite } = await api.lire('/api/tools/remake', { conversationId: montree, id: prise?.id, project: 'inbox' });
+    const remise = await api.lire('/api/file', { requestId: refaite?.requestId, approvalToken: refaite?.approvalToken, trace: 'studio', conversationId: montree, project: 'inbox' });
+    const finie = await fileFinie();
+    verifier('… « Refaire » aussi', remise.statut === 202 && finie && (await prises(montree)) === 2, `${remise.statut} ${await prises(montree)}`);
+  }
   // 38-43. Un film écrit par le serveur (`film: true`) : ses plans se posent un à un dans une bobine ; coupé, mal écrit,
   // le serveur tué : ceux déjà écrits restent, et c'est dit ; ses créations partent dans la file en une seule demande.
   {
@@ -685,6 +708,29 @@ else {
       const vue = (await api.lire(`/api/tours/${tour.id}`)).corps;
       const poses = plans(await bobine(conversation)).length;
       verifier('serveur tué pendant qu’un film s’écrit : ses plans restent, la conversation le dit', vue?.etat === 'interrompu' && poses >= 2 && poses < 20 && Boolean((await resultat(conversation)).erreur), `${vue?.etat} ${poses}`);
+    }
+    // Le film vu du Chat : un plan raté faute de mémoire propose une taille plus petite, qui le fait ; tenue ensuite.
+    {
+      await api.lire('/api/start', {});
+      await pret();
+      const [conversation, id] = [numero(46), numero(946)];
+      const montage = {
+        schemaVersion: 1, id, name: 'Mémoire', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
+        plans: [{ id: numero(947), kind: 'video', from: 0, to: 2, todo: { prompt: 'Une rue sous la pluie, MÉMOIRE-JUGE, ' + DETAILS } }],
+      };
+      await api.lire('/api/montages/save', { project: 'inbox', montage });
+      const vue = async () => (await api.lire(`/api/film?projet=inbox&id=${id}`)).corps;
+      await api.lire('/api/file/film', { projet: 'inbox', id, conversationId: conversation });
+      await fileFinie();
+      const ratee = await vue();
+      const [plan] = ratee?.plans ?? [];
+      verifier('le film vu du Chat : un plan raté faute de mémoire propose une taille plus petite', plan?.etat === 'echec' && Boolean(plan.erreur) && Boolean(plan.refaire?.change), JSON.stringify(plan)?.slice(0, 300));
+      const { corps: changee } = await api.lire('/api/film', { projet: 'inbox', id, revision: ratee?.revision, change: plan?.refaire?.change ?? {} });
+      const taille = changee?.choix?.find(ligne => ligne.cle === 'taille')?.mot;
+      await api.lire('/api/file/relancer', { id: plan?.file });
+      await fileFinie();
+      const [fait] = (await vue())?.plans ?? [];
+      verifier('… choisie puis relancée, le plan se fait', taille === plan?.refaire?.mot && fait?.etat === 'fait' && Boolean(fait.prise?.adresse) && !fait.refaire, `${taille} ${JSON.stringify(fait)?.slice(0, 300)}`);
     }
     {
       await api.lire('/api/start', {});

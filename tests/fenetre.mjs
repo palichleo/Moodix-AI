@@ -29,6 +29,51 @@ test('un appui dans la barre déplace la fenêtre, un double-clic l’agrandit, 
   assert.equal(dragFor({ button: 2, detail: 1, target: sur('vide') }), null);
 });
 
+test('une prise ouverte : un clic dans le vide de la barre la ferme ; tirée, la barre déplace la fenêtre', () => {
+  const emetteur = () => {
+      const gestes = {};
+      return {
+        addEventListener: (nom, geste) => (gestes[nom] ??= new Set()).add(geste),
+        removeEventListener: (nom, geste) => gestes[nom]?.delete(geste),
+        dire: (nom, traits) => [...(gestes[nom] ?? [])].forEach(geste => geste({ button: 0, detail: 1, clientX: 100, clientY: 20, target: vide, ...traits })),
+      };
+    },
+    vide = { closest: () => null },
+    bouton = { closest: () => ({}) },
+    barre = Object.assign(emetteur(), { dataset: {} }),
+    autres = { dataset: {}, setAttribute() {} },
+    faits = [],
+    win = Object.assign(emetteur(), {
+      MutationObserver: class { observe() {} },
+      __TAURI__: { window: { getCurrentWindow: () => ({ startDragging: () => faits.push('part'), toggleMaximize: () => faits.push('agrandie') }) } },
+    });
+  let ouverte = false;
+  setupWindowBar({
+    doc: { documentElement: { dataset: { fenetre: 'cadre' } }, getElementById: id => (id === 'window-bar' ? barre : autres), hasFocus: () => true },
+    win,
+    clic: { attendu: () => ouverte, faire: () => (faits.push('fermée'), (ouverte = false)) },
+  });
+  // Rien d'ouvert : la fenêtre part au premier appui.
+  barre.dire('mousedown');
+  barre.dire('click');
+  assert.deepEqual(faits.splice(0), ['part']);
+  // Une prise ouverte : appuyée puis relâchée sur place.
+  ouverte = true;
+  barre.dire('mousedown');
+  win.dire('mousemove', { clientX: 102 });
+  win.dire('mouseup');
+  barre.dire('click', { target: bouton });
+  assert.deepEqual(faits.splice(0), []);
+  barre.dire('click');
+  assert.deepEqual(faits.splice(0), ['fermée']);
+  // Tirée : elle part, une fois, et la prise reste.
+  ouverte = true;
+  barre.dire('mousedown');
+  win.dire('mousemove', { clientX: 110 });
+  win.dire('mousemove', { clientX: 130 });
+  assert.deepEqual(faits, ['part']);
+});
+
 test('dans un navigateur, ou sans fenêtre de Moodix, la barre ne commande rien', () => {
   const doc = { documentElement: { dataset: {} }, getElementById: () => ({}) };
   assert.equal(setupWindowBar({ doc, win: {} }), null);

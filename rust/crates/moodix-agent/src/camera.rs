@@ -336,7 +336,8 @@ pub fn avec_camera(prompt: &str, camera: &Camera) -> String {
         return prompt.to_string();
     }
     let texte = sans_espaces(prompt).trim_end_matches(|c: char| espace(c) || matches!(c, ',' | ';' | ':'));
-    if texte.is_empty() {
+    // (Une image remontrée d'un autre angle, sans un mot écrit : son prompt est le nom de l'angle, pas pour le modèle.)
+    if texte.is_empty() || (camera.mouvement.starts_with("turn:") && texte == nom(camera)) {
         return phrase;
     }
     let fini = {
@@ -421,6 +422,13 @@ mod essais {
         assert_eq!(
             phrase(&camera("turn:left:level:medium", "normal")),
             "Show the same scene from another camera angle: left side view, eye-level shot, medium shot. Keep everything else unchanged."
+        );
+        // Rien d'écrit : la page donne le nom de l'angle, le modèle n'en reçoit que la phrase.
+        let profil = camera("turn:right:elevated:medium", "normal");
+        assert_eq!(avec_camera("Profil droit, plongée", &profil), phrase(&profil));
+        assert_eq!(
+            avec_camera("Un robot", &profil),
+            format!("Un robot. {}", phrase(&profil))
         );
         // De face, plus haut ou plus loin : les mots de l'angle suffisent.
         assert_eq!(

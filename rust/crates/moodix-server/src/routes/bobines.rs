@@ -176,6 +176,6 @@ pub(crate) fn dire(etat: &Etat, projet: &str, bobine: &Value) {
 }
 
 /// Le projet d'une demande comme les fichiers des bobines le nomment : « Sans projet » quand rien n'est dit.
-fn projet_de(projet: &str) -> &str {
+pub(crate) fn projet_de(projet: &str) -> &str {
     if projet.is_empty() { "inbox" } else { projet }
 }

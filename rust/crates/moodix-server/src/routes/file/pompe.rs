@@ -17,6 +17,8 @@ use crate::routes::{tours, traces};
 
 /// Le pas du suivi d'une création, et d'une file qui attend la carte.
 const PAS: Duration = Duration::from_millis(250);
+/// Ce qu'une ligne ratée garde quand la mémoire de la carte n'a pas suffi : la taille essayée.
+pub(crate) const SANS_MEMOIRE: &str = "sansMemoire";
 /// Après un lancement, le moteur des créations dit ses modèles un moment après : une création reprise l'attend.
 const MOTEUR_REVENU: Duration = Duration::from_secs(90);
 
@@ -150,6 +152,20 @@ async fn libre(etat: &Etat, ligne: &Ligne) -> bool {
         && !une_reponse_d_abord(etat, "").await
 }
 
+/// L'appel sous lequel cette création se range : connu dès la file pour celles du Chat et pour une proposition déjà
+/// montrée ; pour une autre, à son départ.
+pub(super) fn appel_de(ligne: &Ligne) -> Option<String> {
+    if let Some(confiee) = chat::de(ligne) {
+        return Some(chat::id_d_appel(&confiee));
+    }
+    ligne
+        .demande
+        .pointer("/proposition/callId")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .or_else(|| ligne.appel.clone())
+}
+
 /// Propose une création telle que la file la garde, sans la lancer. `appel` : l'identifiant sous lequel elle se rangera.
 pub(super) async fn proposer(
     etat: &Etat,
@@ -157,6 +173,9 @@ pub(super) async fn proposer(
     demande: &Value,
     appel: Option<&str>,
 ) -> Result<Value, Probleme> {
+    if let Some(montree) = demande.get("proposition") {
+        return reproposer(etat, conversation, demande, montree).await;
+    }
     let nom = demande.get("name").and_then(Value::as_str).unwrap_or_default();
     if !moodix_agent::passages::studio::STUDIO_VERBES.contains(&nom) {
         return Err(Probleme::new(Code::ActionInconnue));
@@ -216,6 +235,50 @@ pub(super) async fn proposer(
         }
     }
     Ok(proposee)
+}
+
+/// Une proposition déjà montrée, mise dans la file telle quelle : la même tant qu'elle est là ; Moodix relancé, refaite
+/// de son appel, avec ce que l'utilisateur y avait changé.
+async fn reproposer(etat: &Etat, conversation: &str, demande: &Value, montree: &Value) -> Result<Value, Probleme> {
+    if etat.createur.connait(&id_de(montree)) {
+        return Ok(montree.clone());
+    }
+    let dit = |objet: &Value, cle: &str| super::dit(objet, cle);
+    let appel = dit(montree, "callId");
+    let refaite = if let Some(prise) = demande.get("refaite") {
+        let ou = Some(dit(prise, "output_conversation")).filter(|ou| !ou.is_empty());
+        let rang = prise.get("output_index").and_then(Value::as_u64).unwrap_or(0) as usize;
+        etat.createur
+            .refaire_sous(
+                ou.as_deref().unwrap_or(conversation),
+                &dit(prise, "output_id"),
+                rang,
+                appel,
+            )
+            .await?
+    } else {
+        let mut a_la_main = crate::routes::creation::appel_a_la_main(&dit(demande, "name"), &demande["arguments"]);
+        a_la_main["id"] = json!(appel);
+        etat.createur
+            .proposer(
+                &[a_la_main],
+                moodix_create::demande::Contexte {
+                    conversation: conversation.to_string(),
+                    tour: uuid::Uuid::new_v4().to_string(),
+                    styles: demande.get("styles").cloned(),
+                    versions: demande.get("versions").and_then(Value::as_str).map(str::to_string),
+                    a_la_main: true,
+                    ..moodix_create::demande::Contexte::default()
+                },
+            )
+            .await?
+    };
+    let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, demande).await;
+    if entiere {
+        return Ok(refaite);
+    }
+    oublier_la_proposition(etat, &refaite);
+    Err(Probleme::new(Code::AppelExpire))
 }
 
 fn id_de(proposee: &Value) -> String {
@@ -291,9 +354,9 @@ enum Issue {
 
 /// Fait une création de la file, de son départ à sa fin ; faux quand elle n'a pas pu partir et attend encore.
 async fn creer(etat: &Etat, ligne: Ligne, reessayer: bool) -> bool {
-    let appel = match chat::de(&ligne) {
-        Some(confiee) => chat::id_d_appel(&confiee),
-        None => format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
+    let appel = match appel_de(&ligne) {
+        Some(appel) if ligne.plan.is_none() => appel,
+        _ => format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
     };
     let (demande, depart) = match demande_de(etat, &ligne).await {
         Ok(Some(demande)) => demande,
@@ -395,8 +458,12 @@ async fn lancer(etat: &Etat, ligne: &Ligne, demande: &Value, appel: &str) -> Iss
             Issue::Partie(vue)
         }
         Err(probleme) => {
-            oublier_la_proposition(etat, &proposee);
-            if matches!(probleme.code, Code::OperationGpuEnCours | Code::ApplicationFermeture) {
+            let encore = matches!(probleme.code, Code::OperationGpuEnCours | Code::ApplicationFermeture);
+            // Déjà montrée, elle attend telle quelle ; une autre se repropose.
+            if !encore || demande.pointer("/proposition/requestId") != proposee.get("requestId") {
+                oublier_la_proposition(etat, &proposee);
+            }
+            if encore {
                 Issue::PasMaintenant
             } else {
                 Issue::Refusee(probleme)
@@ -504,7 +571,28 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
         vide if vide.is_empty() => Probleme::new(Code::CreationInterrompue).texte(),
         raison => raison,
     };
+    if fin.get("refaire").is_some_and(Value::is_object) {
+        retenir_sans_memoire(etat, ligne).await;
+    }
     ecrire(etat, &ligne.id, Suite::Echouee(raison)).await
+}
+
+/// La mémoire de la carte n'a pas suffi pour ce plan : la taille du film est gardée avec son échec, la vue du film en
+/// propose une plus petite.
+async fn retenir_sans_memoire(etat: &Etat, ligne: &Ligne) {
+    let Some((bobine, _)) = &ligne.plan else { return };
+    let Ok(film) = bobines::lire(&etat.base, &ligne.projet, bobine).await else {
+        return;
+    };
+    let id = ligne.id.clone();
+    let garde = json!({ SANS_MEMOIRE: { "width": film["width"], "height": film["height"] } });
+    let gardee = etat
+        .base
+        .faire(move |connexion| file_creations::redemander(connexion, &id, &garde))
+        .await;
+    if let Err(probleme) = gardee {
+        tracing::warn!("taille d’un plan raté non gardée : {probleme}");
+    }
 }
 
 /// Sa prise rangée, si elle l'est : une série du Chat en a déjà une par image faite.

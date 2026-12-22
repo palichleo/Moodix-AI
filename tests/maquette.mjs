@@ -42,20 +42,20 @@ test('(0.6.548) the path of the camera: from the ball, eased, around what the mi
   assert.deepEqual(sceneSize({ width: 960, height: 540 }), { width: 960, height: 544 });
 });
 
-test('(0.6.548) why the cube is greyed: the model, a new video, the start image, what Moodix lacks, the camera', () => {
+test('(0.6.548) why a video does not follow the relief of its image: the model, a new video, the start image, what Moodix lacks, the camera', () => {
   const ltx = { name: 'LTX 2.5', family: 'ltx25' },
     ready = { workflow: ltx, start: { source: { resource: 'r' } }, ball: {} },
     none = { lora: '', depth: '' };
   const wan = { name: 'Wan 2.2', family: 'wan22' };
   assert.equal(maquetteReason({ ...ready, workflow: wan }, none), PAGE_SAID.model('Wan 2.2'));
-  assert.equal(PAGE_SAID.model('Wan 2.2'), 'Wan 2.2 ne suit pas une maquette : LTX 2.5 le fait.');
+  assert.equal(PAGE_SAID.model('Wan 2.2'), 'Wan 2.2 ne suit pas le relief d’une image : LTX 2.5 le fait.');
   assert.equal(maquetteReason({ ...ready, other: true }, none), PAGE_SAID.other);
   // (0.6.558, relecture B6) Under a proposal of Moodix AI, made without a guide: greyed, said in its bubble.
   assert.equal(maquetteReason({ ...ready, proposed: true }, none), PAGE_SAID.proposed);
-  assert.equal(PAGE_SAID.proposed, 'La vidéo proposée par Moodix AI ne suit pas la maquette.');
+  assert.equal(PAGE_SAID.proposed, 'La vidéo proposée par Moodix AI suit les mots de la caméra, pas son trajet exact.');
   assert.equal(
     maquetteReason({ ...ready, start: null }, none),
-    'Il faut une image de début : Moodix en tire la maquette.',
+    'Il faut une image de début : Moodix en tire le relief.',
   );
   assert.equal(maquetteReason(ready, { lora: 'Il manque le LoRA.', depth: '' }), 'Il manque le LoRA.');
   assert.equal(maquetteReason(ready, { lora: '', depth: 'Il manque la profondeur.' }), 'Il manque la profondeur.');
@@ -64,59 +64,23 @@ test('(0.6.548) why the cube is greyed: the model, a new video, the start image,
   assert.equal(maquetteReason(ready, none), '');
 });
 
-test('(0.6.558) the preview of the maquette gives its memory back when its view is left', async t => {
-  // (Relecture B7) Looked at, then another mode: its WebGL drawing and its shadow of 4096 stayed on the card.
-  const { createMaquette } = await import('../public/maquette.mjs');
-  const fake = () => {
-    const made = {
-      children: [],
-      parentNode: null,
-      isConnected: true,
-      style: {},
-      dataset: {},
-      attributes: {},
-      classList: { add() {}, remove() {} },
-      setAttribute: (name, value) => (made.attributes[name] = value),
-      getAttribute: name => made.attributes[name] ?? null,
-      removeAttribute: name => delete made.attributes[name],
-      append: (...items) => {
-        for (const item of items) {
-          made.children.push(item);
-          item.parentNode = made;
-        }
-      },
-      replaceChildren: (...items) => {
-        made.children = [];
-        made.append(...items);
-      },
-      contains: item => made.children.includes(item),
-      remove: () => {
-        if (made.parentNode) made.parentNode.children = made.parentNode.children.filter(item => item !== made);
-        made.parentNode = null;
-      },
-      getBoundingClientRect: () => ({ width: 320 }),
-    };
-    return made;
-  };
-  const kept = { document: globalThis.document, raf: globalThis.requestAnimationFrame };
+test('(22/12) le relief dit au plateau s’il guide la vidéo, et le guide rend sa mémoire', async t => {
+  const { createMaquette } = await import('../public/maquette.mjs'),
+    avant = globalThis.document;
   globalThis.document = {};
-  globalThis.requestAnimationFrame = () => 1;
-  globalThis.cancelAnimationFrame ??= () => {};
-  t.after(() => {
-    globalThis.document = kept.document;
-    globalThis.requestAnimationFrame = kept.raf;
-  });
+  t.after(() => (globalThis.document = avant));
   const width = 64,
     height = 32,
-    info = { width, height, fov: 40, distance: 4, subject: [0, 0, -4] };
-  const routes = {
-    'studio/maquette': { lora: '', depth: '' },
-    'studio/scene': { key: 'k', width, height, info },
+    info = { width, height, fov: 40, distance: 4, subject: [0, 0, -4] },
+    demandes = [],
+    manque = { lora: '', depth: '' };
+  const api = async (route, corps, options) => {
+    demandes.push([route, corps, options]);
+    return {
+      json: async () => ({ 'studio/maquette': manque, 'studio/scene': { key: 'k', width, height, info }, 'studio/guide': { parti: true } })[route],
+      arrayBuffer: async () => new ArrayBuffer(4 * width * height),
+    };
   };
-  const api = async route => ({
-    json: async () => routes[route],
-    arrayBuffer: async () => new ArrayBuffer(4 * width * height),
-  });
   const ctx = {
     mode: 'video',
     workflow: { name: 'LTX 2.5', family: 'ltx25' },
@@ -125,41 +89,42 @@ test('(0.6.558) the preview of the maquette gives its memory back when its view 
     size: { width: 768, height: 448 },
     seconds: 5,
   };
-  const worlds = [];
-  const draw = async () => {
-    const made = { canvas: fake(), disposed: 0, draw() {}, dispose: () => made.disposed++ };
-    worlds.push(made);
-    return made;
-  };
-  const maquette = createMaquette({ api, node: fake, icon: fake, context: () => ctx, draw, canDraw: () => true });
-  const tick = () => new Promise(resolve => setTimeout(resolve, 5));
-  maquette.state();
+  const mondes = [],
+    draw = async () => {
+      const fait = { canvas: { toBlob: rendre => rendre(new Blob(['png'])) }, rendus: 0, draw() {}, dispose: () => fait.rendus++ };
+      mondes.push(fait);
+      return fait;
+    };
+  let dits = 0;
+  const maquette = createMaquette({ api, context: () => ctx, onChange: () => dits++, draw, canDraw: () => true }),
+    tick = () => new Promise(fini => setTimeout(fini, 5));
+  // En attente de ce qui manque : le plateau montre déjà tous les mouvements, la vidéo ne partirait pas encore guidée.
+  assert.deepEqual([maquette.relief().guide, maquette.lit()], [true, null]);
   await tick();
-  maquette.state();
+  // La caméra éteinte : le relief se prépare quand même, dès que l’image est là.
+  ctx.ball = null;
+  assert.equal(maquette.relief().preparing, true);
   await tick();
-  const frame = fake();
-  maquette.views();
-  maquette.place(frame);
-  // (0.6.893) One button: pressed, the maquette; pressed again, the image.
-  const cube = () => maquette.views();
-  cube().onclick();
+  const pret = maquette.relief();
+  assert.deepEqual([pret.guide, pret.preparing, pret.lacking, pret.data.info, pret.data.depths.length], [true, false, '', info, width * height]);
+  assert.ok(pret.key && dits >= 2);
+  assert.equal(maquette.lit(), null);
+  ctx.ball = { end: { azimuth: 20, elevation: 0, distance: 1 } };
+  assert.deepEqual(maquette.lit(), { source: ctx.start.source, ball: ctx.ball, conversationId: '' });
+  // Le guide : une image par instant, et la mémoire de la carte rendue.
+  await maquette.guide({ requestId: 'q', plan: { parameters: { width: 768, height: 448, frames: 9 } } }, maquette.lit());
+  assert.deepEqual([demandes.at(-1)[0], demandes.at(-1)[2].headers['X-Request-Id'], mondes.length, mondes[0].rendus], ['studio/guide', 'q', 1, 1]);
+  // Un autre modèle, une proposition, une suite : pas de guide, et rien à en dire sur le plateau.
+  for (const autre of [{ workflow: { name: 'Wan 2.2', family: 'wan22' } }, { other: true }, { proposed: true }, { start: null }]) {
+    const dit = maquette.relief({ ...ctx, ...autre });
+    assert.deepEqual([dit.guide, dit.lacking], [false, '']);
+  }
+  // Un fichier qui manque : dit.
+  manque.lora = 'Il manque le LoRA.';
+  const sans = createMaquette({ api, context: () => ctx, draw, canDraw: () => true });
+  sans.relief();
   await tick();
-  assert.equal(worlds.length, 1, 'drawn once');
-  assert.equal(worlds[0].disposed, 0);
-  // Another mode: given back at once.
-  ctx.mode = 'image';
-  maquette.place(frame);
-  assert.equal(worlds[0].disposed, 1);
-  // The cube chosen again in Vidéo: drawn anew.
-  ctx.mode = 'video';
-  maquette.place(frame);
-  cube().onclick();
-  await tick();
-  assert.equal(worlds.length, 2);
-  // The image chosen: given back too.
-  cube().onclick();
-  maquette.place(frame);
-  assert.equal(worlds[1].disposed, 1);
+  assert.deepEqual([sans.relief().guide, sans.relief().lacking], [false, 'Il manque le LoRA.']);
 });
 
 test('(0.6.550) the warnings, never a limit: a path into the scene, a foreground very near', () => {

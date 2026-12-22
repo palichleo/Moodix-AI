@@ -292,6 +292,10 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.
+- **Deviner les mots suivants (MTP), en Automatique** (`llama/devine.rs`) : essayé un lancement sur deux, sans lancement
+  en plus et seulement quand le modèle reste entier sur ses cartes. Gardé si les réponses de cet ordinateur
+  (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise. Retiré dès qu'il fait perdre du temps,
+  que le moteur le refuse ou s'arrête. Rien n'en est dit.
 - **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau
   `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur, la dictée suit le LLM en
   vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
@@ -500,8 +504,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`{fournisseur, niveau}`), « Toujours autoriser » d'une proposition, « Lancer directement » du bloc Compris ; `POST /api/settings`
   ne l'envoie plus et garde ce qui est gardé. La fenêtre « Autoriser la génération ? » ne lance seule une vidéo après
   30 s qu'en « Tout autoriser ». Une création cloud demande toujours, avec son prix.
-- La page (`public/accords.mjs`, `public/workspace.mjs`, `tours.mjs`) : la zone de demande au-dessus de la saisie suit
-  l'attente du tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
+- La page (`public/chat/demandes/`, `public/workspace.mjs`, `tours.mjs`) : la demande, au bout du fil, suit l'attente du
+  tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
   grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).
 - Un modèle distant avec l'agent (`remote.leaves`) : avant le premier message pour un dossier et un service, la page
   dit que ce qu'il lit part chez ce service (`annonceDistante`), puis le retient (`POST /api/agent/averti`, `avertis`

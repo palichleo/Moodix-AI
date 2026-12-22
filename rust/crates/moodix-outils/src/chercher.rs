@@ -73,6 +73,7 @@ async fn accord_de_lecture(
             chemin: absolu,
             lieu,
             lecture_seule: true,
+            supprime: false,
         })
         .await
 }

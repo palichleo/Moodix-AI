@@ -18,7 +18,7 @@
  * of camera (`made`, kept by the application) or, when it never made one, how many times longer than the size
  * advised. No time measured on another computer is said.
  *
- * Nothing here needs the page: the Studio draws with what these functions say (public/studio.mjs).
+ * Nothing here needs the page: the plateau (public/camera/) draws with what these functions say.
  */
 import { nearestFormat, sizesFor } from './formats.mjs';
 
@@ -103,8 +103,6 @@ export function orbitDraft(value, bounds = ORBIT_BOUNDS) {
     end: orbitPose(value.end ?? fresh.end, bounds),
   };
 }
-/** The pose the bars and the pointer set: the one held, or the end in hand of the two. */
-export const orbitCurrent = draft => (draft.mode === 'fixed' ? draft.fixed : draft[draft.active]);
 /** The poses the clip will be filmed with: one held, or the start then the end. */
 export const orbitPoses = draft => (draft.mode === 'fixed' ? [draft.fixed] : [draft.start, draft.end]);
 
@@ -125,13 +123,7 @@ export function orbitWorst(draft, bounds = ORBIT_BOUNDS) {
   if (!poses.some(pose => Math.hypot(pose.azimuth, pose.elevation) >= bounds.near)) return 'near';
   return zones.includes('maybe') ? 'maybe' : 'safe';
 }
-// What the tool says of each, at its foot and over the guide.
-export const ORBIT_SAID = {
-  safe: 'Angle sûr',
-  maybe: 'Angle moins sûr',
-  out: 'Hors du modèle',
-  near: 'Trop près de l’origine',
-};
+// What the plateau says of each, under what the camera sees.
 export const ORBIT_WARNS = {
   safe: '',
   maybe: 'Angle possible, moins sûr : le modèle tourne souvent moins que demandé.',
@@ -145,11 +137,9 @@ export function orbitRefusal(draft, bounds = ORBIT_BOUNDS) {
 }
 
 const degrees = value => Math.round(value) + '°';
-/** A pose as its end of the window names it: « 35° · 23° ». */
+/** A pose in words: « 35° · 23° ». */
 export const poseText = pose => `${degrees(pose.azimuth)} · ${degrees(pose.elevation)}`;
-/** How far, as the bar says it: « × 1,0 ». */
-export const distanceText = value => '× ' + Number(value).toFixed(1).replace('.', ',');
-/** The camera of a draft as its piece names it: « fixe, 30° · 10° », « 0° · 0° → 30° · 10° ». */
+/** The camera of a draft as the sheet of a take names it: « fixe, 30° · 10° », « 0° · 0° → 30° · 10° ». */
 export const orbitLabel = draft => (draft.mode === 'fixed' ? 'fixe, ' + poseText(draft.fixed) : poseText(draft.start) + ' → ' + poseText(draft.end));
 
 /** What the verb is sent: the pose held, or the one of the end with the one of the start. */
@@ -238,81 +228,4 @@ export function refilmSaid(size, sizes, seconds, bounds = ORBIT_BOUNDS) {
     times = start ? Math.round((pixelsOf(size) / pixelsOf(start)) * 2) / 2 : 1;
   if (times < 1.5) return { text: '', warn: false };
   return { text: `Plus long à cette taille : environ ${String(times).replace('.', ',')} fois le temps de ${start.width} × ${start.height}.`, warn: true };
-}
-
-/** The pose between two, `at` from 0 (the first) to 1 (the second). */
-export const poseBetween = (start, end, at) => ({
-  azimuth: start.azimuth + (end.azimuth - start.azimuth) * at,
-  elevation: start.elevation + (end.elevation - start.elevation) * at,
-  distance: start.distance + (end.distance - start.distance) * at,
-});
-
-// The sphere of the window, seen from a little above: its radius, its centre, how far it is tilted.
-export const GLOBE = { radius: 68, x: 143, y: 86, width: 286, height: 176, tilt: 20 };
-/**
- * Where a camera is drawn on the sphere: `{ x, y, behind }`. In front of the clip at its bottom (« face »),
- * to its right at the right; nearer the centre as it comes nearer (`bounds.distance`).
- */
-export function globePoint(pose, bounds = ORBIT_BOUNDS) {
-  const turn = (pose.azimuth * Math.PI) / 180,
-    rise = (pose.elevation * Math.PI) / 180,
-    tilt = (GLOBE.tilt * Math.PI) / 180,
-    { min, max } = bounds.distance,
-    // As far as it may go: on the sphere. As near: at six tenths of its radius.
-    radius = GLOBE.radius * (0.6 + 0.4 * clamp((pose.distance - min) / (max - min || 1), 0, 1)),
-    x = radius * Math.cos(rise) * Math.sin(turn),
-    y = radius * Math.sin(rise),
-    z = radius * Math.cos(rise) * Math.cos(turn);
-  return { x: GLOBE.x + x, y: GLOBE.y - (y * Math.cos(tilt) - z * Math.sin(tilt)), behind: y * Math.sin(tilt) + z * Math.cos(tilt) < 0 };
-}
-/**
- * The pose a point of the sphere names, for the pointer that drags a camera there: in front of the clip only
- * (its back is set by the bar), its distance kept.
- */
-export function globePose(x, y, pose, bounds = ORBIT_BOUNDS) {
-  const up = clamp((GLOBE.y - y) / GLOBE.radius, -1, 1),
-    elevation = clamp(Math.round((Math.asin(up) * 180) / Math.PI) + 8, bounds.elevation.min, bounds.elevation.max),
-    side = clamp((x - GLOBE.x) / (GLOBE.radius * Math.max(0.2, Math.cos((elevation * Math.PI) / 180))), -1, 1),
-    azimuth = clamp(Math.round((Math.asin(side) * 180) / Math.PI / 5) * 5, bounds.azimuth.min, bounds.azimuth.max);
-  return orbitPose({ azimuth, elevation, distance: pose.distance }, bounds);
-}
-/**
- * The ring of the zones around the equator of the sphere: a CSS conic gradient of a circle seen from above (the
- * page lays it flat), whose colours are the three variables of moodix.css. In front of the clip at its bottom,
- * to its right at the right: an azimuth `a` is the angle 180° - a of the gradient.
- */
-export function ringGradient(bounds = ORBIT_BOUNDS) {
-  // (Around the equator the camera is level: each zone goes as far to the side as its ellipse is wide.)
-  const [safeFrom, safeTo] = [-bounds.zones.safe.azimuth, bounds.zones.safe.azimuth],
-    [maybeFrom, maybeTo] = [-bounds.zones.maybe.azimuth, bounds.zones.maybe.azimuth],
-    at = azimuth => Math.round((180 - clamp(azimuth, -180, 180)) * 10) / 10,
-    stops = [
-      ['out', 0, at(maybeTo)],
-      ['maybe', at(maybeTo), at(safeTo)],
-      ['safe', at(safeTo), at(safeFrom)],
-      ['maybe', at(safeFrom), at(maybeFrom)],
-      ['out', at(maybeFrom), 360],
-    ].filter(([, from, to]) => to > from);
-  return 'conic-gradient(' + stops.map(([zone, from, to]) => `var(--orbit-${zone}) ${from}deg ${to}deg`).join(', ') + ')';
-}
-/** The path of the camera on the sphere, from the start to the end of a draft: thirteen points `{ x, y, behind }`. */
-export function globeDots(draft, bounds = ORBIT_BOUNDS) {
-  return Array.from({ length: 13 }, (_, at) => globePoint(poseBetween(draft.start, draft.end, at / 12), bounds));
-}
-
-// How far the eye stands from the picture of the guide, in hundredths of the width of its frame (moodix.css
-// gives the same perspective to its lens).
-export const GUIDE_LENS = 82;
-/**
- * The simple guide: the picture of the clip stood up in space, seen from a pose. The CSS transform of its world
- * (moodix.css draws it in perspective). It asks no model and no graphics card; it does not show what the model
- * will invent of the sides.
- */
-export function guideTransform(pose) {
-  // In hundredths of the width of its frame (`cqw`), as its perspective is (GUIDE_LENS): it is the same picture
-  // in a small frame and in a large one. As far as the camera of the clip stood (1): the picture as it is.
-  // Twice as far: half as large.
-  const round = value => Math.round(value * 10) / 10 || 0,
-    depth = round(-GUIDE_LENS * (clamp(pose.distance, 0.1, 10) - 1));
-  return `translateZ(${depth}cqw) rotateX(${round(-pose.elevation)}deg) rotateY(${round(-pose.azimuth)}deg)`;
 }

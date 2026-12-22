@@ -66,7 +66,7 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     welcome: { hidden: false },
     'conversation-title': { textContent: 'A' },
   };
-  const seen = { asked: [], followed: [], confirms: [], rerendered: [], spared: [], dropped: [], notices: [] };
+  const seen = { asked: [], followed: [], confirms: [], rerendered: [], spared: [], dropped: [], notices: [], bloques: [] };
   const state = {
     view: 'chat',
     conversationId: 'A',
@@ -108,6 +108,9 @@ async function pageOfAsides({ saveHistory = true, stored = {}, lives = {}, repre
     scrollToBottom() {},
     updateControls() {},
     unsentNote() {},
+    // Un message resté sans réponse (chat/demandes/) : dit à l'ouverture, ou à la fin du tour qu'on suivait.
+    sansReponse() {},
+    bloquer: (id, raison) => seen.bloques.push([id, raison.erreur]),
     offerDetached: async () => {},
     notice: text => text && seen.notices.push(text),
     rememberConversation() {},
@@ -305,7 +308,26 @@ test('(21/12) an answer followed in a conversation set aside is read again there
     // Back to it: drawn as the server kept it.
     await page.loadConversation('A');
     assert.deepEqual(plain([state.conversationId, state.messages, seen.rerendered]), ['A', finished.slice(0, -1), ['A']]);
+    assert.deepEqual(seen.bloques, []);
   }
+});
+
+test('un tour suivi qui échoue sans un mot : son message reste dans le fil, et la page dit pourquoi', async () => {
+  const messages = [{ role: 'user', content: 'Note mes idées.' }];
+  const page = await pageOfAsides({
+    saveHistory: false,
+    stored: { A: record('A', 'a') },
+    reprendre: async ({ conversationId, debut, fin, relire }) => {
+      debut();
+      fin();
+      await relire(conversationId, { arrete: false, fin: { etat: 'echec', erreur: 'Le moteur s’est arrêté.' } });
+    },
+    kept: { A: { messages, incomplete: true, revision: 3 } },
+  });
+  const { seen, state, fields } = page;
+  await page.follow('A', { id: 't-A' });
+  assert.deepEqual(plain([state.messages, state.archiveSnapshot, fields.prompt.value]), [messages, { messages, incomplete: false }, '']);
+  assert.deepEqual(seen.bloques, [['A', 'Le moteur s’est arrêté.']]);
 });
 
 test('(21/12) the messages that waited at the server go into the page of their conversation, shown or set aside, never into the one shown', async () => {

@@ -54,6 +54,8 @@ pub struct Donnees {
     pub excluded: Vec<String>,
     pub settings: IndexMap<String, Memoire>,
     pub initial: Option<Memoire>,
+    /// Le modèle et le projecteur en usage (config.json, jamais écrits ici) : la recherche les laisse ensemble.
+    pub en_usage: (String, String),
 }
 
 /// Un dossier cherché qui ne s'est pas lu, et pourquoi.
@@ -92,16 +94,54 @@ pub fn identifiant(modele: &str, projecteur: &str) -> String {
     hex::encode(Sha256::digest(texte.as_bytes()))
 }
 
-/// Le nom du dossier d'un chemin (`modelFolderName`).
-pub fn nom_du_dossier(chemin: &str) -> String {
-    if chemin.is_empty() {
-        return String::new();
-    }
-    Path::new(chemin)
-        .parent()
-        .and_then(Path::file_name)
+fn meme_fichier(un: &str, autre: &str) -> bool {
+    sans_casse(un) == sans_casse(autre)
+}
+
+/// Le nom montré du LLM en usage : celui de sa ligne, sinon d'une ligne du même fichier (son projecteur a changé
+/// depuis), sinon celui que dit son fichier.
+pub fn nom_en_usage(liste: &[Llm], modele: &str, projecteur: &str) -> String {
+    let id = identifiant(modele, projecteur);
+    liste
+        .iter()
+        .find(|llm| llm.id == id)
+        .or_else(|| liste.iter().find(|llm| meme_fichier(&llm.model_path, modele)))
+        .map_or_else(|| nom_du_modele(modele), |llm| llm.name.clone())
+}
+
+/// Le nom d'un LLM qui n'en a pas reçu : celui de son fichier, comme dans la liste. Un fichier au nom de tout le monde
+/// (« model-Q4_K_M.gguf ») prend celui de son en-tête ; pas les autres : on y lit parfois « Hf_Nano_Src », et le même
+/// nom pour deux versions. Jamais celui d'un dossier : beaucoup de LLM sont posés dans le même.
+pub fn nom_du_modele(chemin: &str) -> String {
+    let fichier = Path::new(chemin)
+        .file_name()
         .map(|nom| nom.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let nom = nom_du_fichier(&fichier);
+    if !nom.is_empty() && de_tout_le_monde(&nom) {
+        return nom_de_l_entete(Path::new(chemin)).unwrap_or(nom);
+    }
+    nom
+}
+
+/// Un nom qui ne dit pas quel modèle c'est, sa quantification mise à part.
+fn de_tout_le_monde(nom: &str) -> bool {
+    const MOTS: [&str; 10] = [
+        "model", "modele", "modèle", "ggml", "gguf", "main", "merged", "output", "unsloth", "weights",
+    ];
+    let quantification = crate::faits::quantification(Path::new(nom), &Map::new()).to_lowercase();
+    nom.to_lowercase()
+        .replace(&quantification, "")
+        .split(['-', '_', '.', ' '])
+        .all(|mot| mot.is_empty() || MOTS.contains(&mot))
+}
+
+/// `general.name`, quand il se lit et qu'il en dit plus que le fichier.
+fn nom_de_l_entete(chemin: &Path) -> Option<String> {
+    let entete = crate::gguf::entete(chemin, crate::gguf::LIMITE_ENTETE)?;
+    let dit = entete.metadonnees.get("general.name").cloned();
+    let lu = nom(Some(&dit?), String::new).ok()?;
+    (!de_tout_le_monde(&lu)).then_some(lu)
 }
 
 /// Un nombre entier d'un JSON (`Number.isInteger`), dans ses bornes.
@@ -278,10 +318,10 @@ fn verifier(modele: Option<&Value>, projecteur: Option<&Value>) -> Result<(Strin
     Ok((modele, projecteur))
 }
 
-/// Le nom d'un LLM (`modelName`) : celui donné, de 1 à 120 caractères, sinon celui de son dossier.
-fn nom(valeur: Option<&Value>, sinon: String) -> Result<String, Probleme> {
+/// Le nom d'un LLM (`modelName`) : celui donné, de 1 à 120 caractères, sinon `sinon`.
+fn nom(valeur: Option<&Value>, sinon: impl FnOnce() -> String) -> Result<String, Probleme> {
     match valeur {
-        None => Ok(sinon),
+        None => Ok(sinon()),
         Some(Value::String(texte))
             if !texte.trim().is_empty()
                 && texte.trim().encode_utf16().count() <= 120
@@ -293,13 +333,13 @@ fn nom(valeur: Option<&Value>, sinon: String) -> Result<String, Probleme> {
     }
 }
 
-fn profil(modele: String, projecteur: String, donne: Option<&Value>) -> Result<Llm, Probleme> {
-    Ok(Llm {
+fn profil(modele: String, projecteur: String, name: String) -> Llm {
+    Llm {
         id: identifiant(&modele, &projecteur),
-        name: nom(donne, nom_du_dossier(&modele))?,
+        name,
         model_path: modele,
         projector_path: projecteur,
-    })
+    }
 }
 
 /// `relocate` : un chemin gardé par cette installation quand elle vivait ailleurs ; s'il n'existe plus, le même
@@ -349,6 +389,19 @@ pub struct Bibliotheque {
     pub autres: Vec<PathBuf>,
 }
 
+impl Donnees {
+    /// Le LLM en usage reste dans la liste avec le projecteur qu'il a : la recherche lui en donne parfois un autre, et
+    /// il y serait deux fois. Un projecteur qui n'est plus là ne le retient pas.
+    fn garder_l_usage(&self, llm: &mut Llm) {
+        let (modele, projecteur) = &self.en_usage;
+        if meme_fichier(&llm.model_path, modele) && (projecteur.is_empty() || Path::new(projecteur).is_file()) {
+            llm.model_path.clone_from(modele);
+            llm.projector_path.clone_from(projecteur);
+            llm.id = identifiant(modele, projecteur);
+        }
+    }
+}
+
 impl Bibliotheque {
     /// Les dossiers cherchés : `<modèles>/LLMs`, `<modèles>`, puis les autres, chacun une fois.
     pub fn dossiers(&self) -> Vec<PathBuf> {
@@ -392,14 +445,32 @@ impl Bibliotheque {
                     .or_else(|| item.get(cle).cloned())
             };
             let (modele, projecteur) = chemins(relu("modelPath").as_ref(), relu("projectorPath").as_ref(), true)?;
-            models.push(profil(modele, projecteur, item.get("name"))?);
+            let name = nom(item.get("name"), || self.nom_trouve(&modele))?;
+            models.push(profil(modele, projecteur, name));
         }
         Ok(Donnees {
             models,
             excluded,
             settings,
             initial,
+            en_usage: Default::default(),
         })
+    }
+
+    /// Le nom d'un LLM ajouté sans le sien : celui de son dossier quand il y est seul, sinon celui de son fichier. Un
+    /// dossier cherché (« LLMs ») n'est à aucun LLM.
+    fn nom_trouve(&self, modele: &str) -> String {
+        let cherches = self.dossiers();
+        let cherche = |dossier: &Path| {
+            let egal = |autre: &PathBuf| meme_fichier(&autre.to_string_lossy(), &dossier.to_string_lossy());
+            cherches.iter().any(egal)
+        };
+        Path::new(modele)
+            .parent()
+            .filter(|dossier| !cherche(dossier))
+            .filter(|dossier| principaux(dossier, &fichiers_de(dossier).unwrap_or_default()).len() == 1)
+            .and_then(Path::file_name)
+            .map_or_else(|| nom_du_modele(modele), |nom| nom.to_string_lossy().into_owned())
     }
 
     /// La forme de `models.json` : ses LLM (chemins et noms), ceux retirés, les valeurs de chacun.
@@ -501,7 +572,8 @@ impl Bibliotheque {
     /// Ajoute (ou renomme) un LLM. Rend le LLM, et si la liste a changé.
     pub fn ajouter(&self, donnees: &mut Donnees, entree: &Map<String, Value>) -> Result<(Llm, bool), Probleme> {
         let (modele, projecteur) = verifier(entree.get("modelPath"), entree.get("projectorPath"))?;
-        let item = profil(modele, projecteur, entree.get("name"))?;
+        let name = nom(entree.get("name"), || self.nom_trouve(&modele))?;
+        let item = profil(modele, projecteur, name);
         let id_donne = match entree.get("id") {
             None => None,
             Some(Value::String(id)) if identifiant_valide(id) => Some(id.clone()),
@@ -709,8 +781,17 @@ impl Bibliotheque {
             let lu = self.lire_dossier(&dossier, &nom, &mut poses);
             let dit = match lu {
                 Ok(None) => None,
-                Ok(Some((llm, dit))) => {
-                    if !donnees.excluded.contains(&llm.id) {
+                Ok(Some((mut llm, dit))) => {
+                    donnees.garder_l_usage(&mut llm);
+                    // Enregistré avec un autre projecteur : pas une seconde fois.
+                    let siens = || {
+                        donnees
+                            .models
+                            .iter()
+                            .filter(|autre| meme_fichier(&autre.model_path, &llm.model_path))
+                    };
+                    let connu = siens().next().is_some() && !siens().any(|autre| autre.id == llm.id);
+                    if !connu && !donnees.excluded.contains(&llm.id) {
                         trouves.detected.push(llm);
                     }
                     dit
@@ -725,8 +806,6 @@ impl Bibliotheque {
         for (nom, lu) in poses {
             match lu {
                 Ok(mut llm) => {
-                    // Déjà dans la liste (avec un autre projecteur, ou sans), ou retiré d'elle : pas une seconde fois.
-                    let meme = |autre: &Llm| sans_casse(&autre.model_path) == sans_casse(&llm.model_path);
                     let seul = identifiant(&llm.model_path, "");
                     // Réglé par l'utilisateur quand rien ne lui donnait ce projecteur : il reste tel qu'il l'a réglé.
                     if projecteurs::sans_nom(Path::new(&llm.projector_path))
@@ -736,6 +815,9 @@ impl Bibliotheque {
                         llm.projector_path.clear();
                         llm.id.clone_from(&seul);
                     }
+                    donnees.garder_l_usage(&mut llm);
+                    // Déjà dans la liste (avec un autre projecteur, ou sans), ou retiré d'elle : pas une seconde fois.
+                    let meme = |autre: &Llm| meme_fichier(&autre.model_path, &llm.model_path);
                     if !donnees.models.iter().chain(&trouves.detected).any(meme)
                         && !donnees.excluded.iter().any(|id| *id == llm.id || *id == seul)
                     {
@@ -787,7 +869,7 @@ impl Bibliotheque {
                     Some(&json!(chemin.to_string_lossy())),
                     Some(&json!(projecteur.to_string_lossy())),
                 )?;
-                profil(modele, projecteur, Some(&json!(nom)))
+                Ok(profil(modele, projecteur, nom.clone()))
             });
             poses.push((nom, lu));
         }
@@ -838,7 +920,7 @@ impl Bibliotheque {
             Some(&json!(modele.to_string_lossy())),
             Some(&json!(projecteur.unwrap_or_default().to_string_lossy())),
         )?;
-        Ok(Some((profil(modele, projecteur, None)?, dit)))
+        Ok(Some((profil(modele, projecteur, nom.to_string()), dit)))
     }
 }
 
@@ -898,10 +980,7 @@ fn complet(fichiers: &[String], fichier: &str) -> Result<(), Probleme> {
 
 /// Le nom d'un LLM d'après son fichier : sans `.gguf` ni son rang de morceau, 120 caractères au plus.
 fn nom_du_fichier(fichier: &str) -> String {
-    let sans = match morceau(fichier) {
-        Some((base, _, _)) => base,
-        None => fichier.get(..fichier.len().saturating_sub(5)).unwrap_or(fichier),
-    };
+    let sans = crate::faits::sans_extension(fichier);
     String::from_utf16_lossy(&sans.encode_utf16().take(120).collect::<Vec<u16>>())
 }
 

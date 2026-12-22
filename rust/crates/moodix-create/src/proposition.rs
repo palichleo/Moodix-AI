@@ -12,6 +12,7 @@ use moodix_models::workflows::travail::{Aspect, places_decrites, reglages_modifi
 use serde_json::{Map, Value, json};
 
 use crate::Media;
+use crate::choix::Carte;
 use crate::monde::Monde;
 
 /// Le temps qu'une proposition attend l'accord.
@@ -110,6 +111,15 @@ pub struct PlaceEnSerie {
     pub serie: String,
     pub rang: usize,
     pub total: usize,
+    /// La même création refaite (« × 3 »), une graine par prise ; sinon un prompt par image.
+    pub meme: bool,
+}
+
+impl PlaceEnSerie {
+    /// Ce que la page en lit (`series`).
+    pub fn vue(&self) -> Value {
+        json!({ "id": self.serie, "index": self.rang, "total": self.total })
+    }
 }
 
 /// Une proposition gardée (`pending`).
@@ -164,6 +174,10 @@ pub struct Proposition {
     /// La ligne de la carte (`warning`) et la note de ce qu'elle n'envoie pas (`heldNote`), dites à la création.
     pub avertissement: String,
     pub note_tenues: String,
+    /// Ce que son cadre et ses réglages lisent (`Createur::lire_la_carte`).
+    pub carte: Carte,
+    /// Ce que l'utilisateur a changé sur sa carte, dans l'ordre (`edits`) : refaite de son appel, elle le reprend.
+    pub modifs: Vec<Value>,
 }
 
 impl Proposition {
@@ -649,6 +663,14 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
         plan.insert("edited".into(), json!(proposition.changes.keys().collect::<Vec<_>>()));
     }
     vue.insert("plan".into(), Value::Object(plan));
+    if let Some(serie) = &proposition.serie {
+        vue.insert("series".into(), serie.vue());
+    }
+    if !proposition.modifs.is_empty() {
+        vue.insert("modifs".into(), json!(proposition.modifs));
+    }
+    vue.insert("cadre".into(), crate::cadre::cadre(proposition, monde, familles));
+    vue.insert("choix".into(), crate::choix::choix(proposition, familles));
     Value::Object(vue)
 }
 
@@ -710,11 +732,9 @@ pub fn vue_suivie(proposition: &Proposition, monde: &dyn Monde, familles: &Famil
         vue.insert("bobine".into(), bobine.clone());
     }
     if let Some(serie) = &proposition.serie {
-        vue.insert(
-            "series".into(),
-            json!({ "id": serie.serie, "index": serie.rang, "total": serie.total }),
-        );
+        vue.insert("series".into(), serie.vue());
     }
+    vue.insert("cadre".into(), crate::cadre::cadre(proposition, monde, familles));
     Value::Object(vue)
 }
 

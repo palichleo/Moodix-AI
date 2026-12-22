@@ -91,6 +91,8 @@ pub(super) struct Issue {
     pub arretee: bool,
     /// Ce qui a suivi la dernière image d'une série (`late`).
     pub tard: String,
+    /// Ratée faute de mémoire : la taille plus petite à proposer (`{mot, change}`), à côté du résultat, jamais dedans.
+    pub refaire: Option<Value>,
 }
 
 /// Pourquoi une création n'a pas donné d'issue.
@@ -146,6 +148,11 @@ fn id_d_appel(demande: &Value) -> String {
         .to_string()
 }
 
+/// Une proposition de vidéo.
+fn est_une_video(demande: &Value) -> bool {
+    demande.get("mediaType").and_then(Value::as_str) == Some("video")
+}
+
 /// Combien d'images l'appel demande : la première et sa série (`asked`).
 pub(super) fn demandees(appel: &Value) -> usize {
     let arguments = appel
@@ -157,6 +164,24 @@ pub(super) fn demandees(appel: &Value) -> usize {
         .and_then(|a| a.get("series"))
         .and_then(Value::as_array)
         .map_or(0, Vec::len)
+}
+
+/// Ce que la boucle a ajouté à une proposition pour la page, gardé par celle qui la remplace.
+fn garder_les_mots(nouvelle: &mut Value, avant: &Value) {
+    let Some(objet) = nouvelle.as_object_mut() else {
+        return;
+    };
+    for cle in ["question", "brief", "cardBrief", "studioBrief", "purpose"] {
+        if let Some(valeur) = avant.get(cle) {
+            objet.insert(cle.into(), valeur.clone());
+        }
+    }
+}
+
+/// La proposition que l'utilisateur vient de changer prend la place de celle d'avant.
+fn remplacer(demande: &mut Value, mut revue: Value) {
+    garder_les_mots(&mut revue, demande);
+    *demande = revue;
 }
 
 /// Le résultat d'un appel dont les prises ont été retrouvées (`recoveredContent`).
@@ -174,7 +199,7 @@ pub(super) fn contenu_retrouve(demande: &Value, fiches: &[Value], studio: bool) 
             .map(|f| mots::contenu_de_prise(f, verbe, false, ""))
             .collect();
         let arret = if fiches.len() < demandees {
-            serie::interrompue_dit(fiches.len(), demandees)
+            serie::interrompue_dit(fiches.len(), demandees, est_une_video(demande))
         } else {
             String::new()
         };
@@ -214,6 +239,18 @@ impl Conduite {
             return;
         }
         self.resultat_texte(appel, contenu);
+    }
+
+    /// Ce que l'utilisateur peut faire d'une création ratée, à côté de son résultat : le modèle ne le lit pas.
+    fn proposer_de_refaire(&mut self, appel: &str, refaire: Option<&Value>) {
+        if let Some(dernier) = self
+            .messages
+            .last_mut()
+            .filter(|dernier| dernier["role"] == "tool" && dernier["tool_call_id"] == appel)
+            && let (Some(message), Some(refaire)) = (dernier.as_object_mut(), refaire)
+        {
+            message.insert(moodix_store::refaire::CHAMP.into(), refaire.clone());
+        }
     }
 
     /// Une vidéo jamais montrée (`brief`) : Moodix dit d'abord ce qu'elle sera, la carte vient sous ses mots.
@@ -322,7 +359,7 @@ impl Conduite {
     }
 
     /// La création d'une proposition, puis ce que la boucle fait ensuite.
-    pub(super) async fn creer(&mut self, demande: Value) -> Result<Apres, Arret> {
+    pub(super) async fn creer(&mut self, mut demande: Value) -> Result<Apres, Arret> {
         self.changer(|d| d.compteurs.iterations += 1);
         let appel = id_d_appel(&demande);
         let studio = self.dans_le_studio(&demande);
@@ -330,8 +367,8 @@ impl Conduite {
         let media = demande
             .get("mediaType")
             .and_then(Value::as_str)
-            .filter(|m| !m.is_empty());
-        let serie = demande.get("series").filter(|s| s.is_object()).cloned();
+            .filter(|m| !m.is_empty())
+            .map(str::to_string);
         let gardee = self.donnees().demande.in_studio && studio;
         let question = texte(&demande, "question");
         // L'appel gardé avant que sa prise ne se fasse : la page rechargée ou fermée, la conversation le sait.
@@ -345,7 +382,9 @@ impl Conduite {
             mots::avec_question(&dans, &question)
         };
         self.confiable = true;
-        let premiere = self.une_creation(&demande, gardee, Seule::Reglages).await;
+        let premiere = self.une_creation(&mut demande, gardee, Seule::Reglages).await;
+        // Lue après son accord : l'utilisateur a pu en changer le nombre sur sa carte.
+        let serie = demande.get("series").filter(|s| s.is_object()).cloned();
         let mut issue = match premiere {
             Ok(issue) => issue,
             Err(rate) => {
@@ -386,6 +425,7 @@ impl Conduite {
             }
         }
         self.repondre_a(&appel, mettre(issue.contenu.clone()));
+        self.proposer_de_refaire(&appel, issue.refaire.as_ref());
         if gardee && !issue.refusee {
             // La création est à l'écran du Studio ; le modèle de chat attend le message suivant.
             self.changer(|d| d.note.clear());
@@ -493,13 +533,16 @@ impl Conduite {
             .to_string();
         let total = serie_dite.get("total").and_then(Value::as_u64).unwrap_or(1) as usize;
         let depuis = serie_dite.get("index").and_then(Value::as_u64).unwrap_or(1) as usize;
+        let video = est_une_video(demande);
+        let la_prise = serie::la_prise(video);
+        let mut refaire = None;
         let mut contenus = vec![premiere.contenu.clone()];
         let mut derniere = premiere;
         let mut faites = 1;
         let mut arret = String::new();
         let mut tard = String::new();
         for rang in depuis + 1..=total {
-            let en_route = serie::contenu_de_serie(&contenus, total, &serie::interrompue_dit(faites, total));
+            let en_route = serie::contenu_de_serie(&contenus, total, &serie::interrompue_dit(faites, total, video));
             self.repondre_a(&appel, mettre(en_route));
             if let Err(arret) = self.ecrire(EtatTour::Effet, None, true).await {
                 tracing::warn!("Série non gardée : {arret}");
@@ -510,7 +553,7 @@ impl Conduite {
                 self.services.creations.suivante(&id).await.map_err(Rate::Echec)
             };
             let issue = match suivante {
-                Ok(proposee) => self.une_creation(&proposee, gardee, Seule::Reglages).await,
+                Ok(mut proposee) => self.une_creation(&mut proposee, gardee, Seule::Reglages).await,
                 Err(rate) => Err(rate),
             };
             let issue = match issue {
@@ -518,15 +561,15 @@ impl Conduite {
                 Err(rate) => {
                     self.services.creations.finir_serie(&id).await;
                     let dit = match &rate {
-                        Rate::Arretee => serie::arretee_dit(faites, total),
-                        Rate::Echec(probleme) => format!("Série arrêtée à l’image {rang} : {}", probleme.texte()),
+                        Rate::Arretee => serie::arretee_dit(faites, total, video),
+                        Rate::Echec(probleme) => serie::arretee_a(rang, &probleme.texte(), video),
                     };
                     return Err((rate, serie::contenu_de_serie(&contenus, total, &dit)));
                 }
             };
             contenus.push(issue.contenu.clone());
             if issue.refusee {
-                arret = format!("L’image {rang} a été refusée : la série s’arrête là.");
+                arret = format!("{la_prise} {rang} a été refusée : la série s’arrête là.");
                 break;
             }
             if issue.echouee && issue.fiche.is_some() {
@@ -535,14 +578,18 @@ impl Conduite {
                 derniere = issue;
                 if rang == total {
                     tard = if erreur.is_empty() {
-                        "Une erreur a suivi la dernière image.".into()
+                        if video {
+                            "Une erreur a suivi la dernière vidéo.".into()
+                        } else {
+                            "Une erreur a suivi la dernière image.".into()
+                        }
                     } else {
                         erreur
                     };
                     break;
                 }
                 arret = format!(
-                    "L’image {rang} est faite, mais une erreur a suivi{} : la série s’arrête là.",
+                    "{la_prise} {rang} est faite, mais une erreur a suivi{} : la série s’arrête là.",
                     if erreur.is_empty() {
                         String::new()
                     } else {
@@ -552,7 +599,8 @@ impl Conduite {
                 break;
             }
             if issue.echouee || issue.fiche.is_none() {
-                arret = format!("L’image {rang} a échoué : la série s’arrête là.");
+                arret = format!("{la_prise} {rang} a échoué : la série s’arrête là.");
+                refaire = issue.refaire;
                 break;
             }
             faites = rang + 1 - depuis;
@@ -567,20 +615,26 @@ impl Conduite {
             refusee: false,
             arretee: !arret.is_empty(),
             tard,
+            refaire,
             ..derniere
         })
     }
 
     /// Une proposition jusqu'à son issue : gardée dans le tour, décidée par la page (ou partie seule), créée, suivie.
-    pub(super) async fn une_creation(&mut self, demande: &Value, gardee: bool, lancee: Seule) -> Result<Issue, Rate> {
-        let mut demande = demande.clone();
-        let appel = id_d_appel(&demande);
-        let verbe = verbe_de(&demande);
+    /// `demande` : la proposition, puis celle qui l'a remplacée quand l'utilisateur en a changé un réglage.
+    pub(super) async fn une_creation(
+        &mut self,
+        demande: &mut Value,
+        gardee: bool,
+        lancee: Seule,
+    ) -> Result<Issue, Rate> {
+        let appel = id_d_appel(demande);
+        let verbe = verbe_de(demande);
         let seule = demande.get("autoAllow") == Some(&Value::Bool(true)) && lancee != Seule::Page;
         let application = lancee == Seule::Application;
         // Les étapes disent le modèle qui crée. L'accord de l'utilisateur est attendu depuis là ; partie seule, ou
         // lancée par le Studio de la page, la proposition n'attend personne.
-        let nom = texte(&demande, "workflowName");
+        let mut nom = texte(demande, "workflowName");
         let mut attendue = !seule && lancee != Seule::Page;
         if attendue {
             self.vivant.etape_de_l_appel(Genre::Attend, &nom, &appel);
@@ -596,7 +650,7 @@ impl Conduite {
             demande: demande.clone(),
         });
         let annulation = self.vivant.annulation.clone();
-        let la_page_d_abord = if self.dans_le_studio(&demande) {
+        let la_page_d_abord = if self.dans_le_studio(demande) {
             LA_PAGE_D_ABORD
         } else {
             Duration::ZERO
@@ -614,11 +668,28 @@ impl Conduite {
                 biased;
                 reponse = self.reponses.recv() => match reponse {
                     Some(Reponse::Decision(decidee)) => Some(*decidee),
+                    Some(Reponse::Revue(revue)) => {
+                        remplacer(demande, *revue);
+                        nom = texte(demande, "workflowName");
+                        if attendre_la_page && demande.get("autoAllow") != Some(&Value::Bool(true)) {
+                            attendre_la_page = false;
+                            attendue = true;
+                            self.vivant.etape_de_l_appel(Genre::Attend, &nom, &appel);
+                        }
+                        self.changer(|d| {
+                            d.attente = Some(Attente::Creation {
+                                appel: appel.clone(),
+                                demande: demande.clone(),
+                            })
+                        });
+                        self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+                        continue;
+                    }
                     Some(Reponse::SurPrises(_) | Reponse::Personnage { .. } | Reponse::Accord { .. }) => continue,
                     None => return Err(Rate::Arretee),
                 },
                 () = annulation.annulee() => {
-                    self.services.creations.refuser(&texte(&demande, "requestId"));
+                    self.services.creations.refuser(&texte(demande, "requestId"));
                     self.changer(|d| d.attente = None);
                     self.accord_attendu(&mut attendue);
                     return Err(Rate::Arretee);
@@ -632,11 +703,11 @@ impl Conduite {
                 ..
             }) = decidee
             {
-                if rang_en_serie(&demande) > 1 {
+                if rang_en_serie(demande) > 1 {
                     let _ = retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                     continue;
                 }
-                self.services.creations.refuser(&texte(&demande, "requestId"));
+                self.services.creations.refuser(&texte(demande, "requestId"));
                 self.changer(|d| d.attente = None);
                 self.accord_attendu(&mut attendue);
                 return Ok(Issue {
@@ -652,9 +723,9 @@ impl Conduite {
                     attendre_la_page = false;
                     (
                         Accord {
-                            proposition: texte(&demande, "requestId"),
+                            proposition: texte(demande, "requestId"),
                             permission: Some(if application { "once" } else { "auto" }.into()),
-                            jeton: Some(texte(&demande, "approvalToken")),
+                            jeton: Some(texte(demande, "approvalToken")),
                             studio: application,
                             ..Accord::default()
                         },
@@ -668,7 +739,7 @@ impl Conduite {
                 }) => {
                     // Une autre proposition que celle qui attend : sa révision (refusée avec elle), ou une carte
                     // d'avant restée dans un autre onglet, qui ne refuse rien ici.
-                    let celle_ci = texte(&demande, "requestId");
+                    let celle_ci = texte(demande, "requestId");
                     if proposition != celle_ci {
                         if !self.services.creations.connue(&proposition) {
                             let _ = retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
@@ -705,7 +776,7 @@ impl Conduite {
             // « Générer » d'une proposition que le créateur ne connaît plus et qui n'est pas celle qui attend (une
             // carte d'avant, restée dans un autre onglet) : refusé à sa page, et celle qui attend attend encore. Jamais
             // refaite à sa place : son accord ne vaut que pour elle.
-            let celle_ci = texte(&demande, "requestId");
+            let celle_ci = texte(demande, "requestId");
             if accord.proposition != celle_ci && !self.services.creations.connue(&accord.proposition) {
                 if let Some(retour) = retour {
                     let _ = retour.send(Err(Probleme::new(Code::AppelExpire)));
@@ -715,7 +786,7 @@ impl Conduite {
             attendre_la_page = false;
             self.accord_attendu(&mut attendue);
             // Une autre création tient la carte, ou attend depuis plus longtemps : celle-ci prend son tour après elle.
-            let place = match self.a_son_tour(&demande, &accord, gardee).await? {
+            let place = match self.a_son_tour(demande, &accord, gardee).await? {
                 Tour::Venu(place) => place,
                 Tour::Arrete => {
                     self.services.creations.refuser(&accord.proposition);
@@ -761,13 +832,13 @@ impl Conduite {
             if let Err(probleme) = &accepte
                 && probleme.code == Code::AppelExpire
                 && accord.proposition == celle_ci
-                && let Some(nouvelle) = self.reproposer(&demande).await
+                && let Some(nouvelle) = self.reproposer(demande).await
             {
                 // Expirée pendant qu'elle attendait (la page fermée longtemps) : la même, proposée de nouveau.
-                demande = nouvelle;
+                *demande = nouvelle;
                 let mut encore = accord.clone();
-                encore.proposition = texte(&demande, "requestId");
-                encore.jeton = Some(texte(&demande, "approvalToken"));
+                encore.proposition = texte(demande, "requestId");
+                encore.jeton = Some(texte(demande, "approvalToken"));
                 accepte = self.services.creations.accepter(encore).await;
             }
             match accepte {
@@ -815,6 +886,7 @@ impl Conduite {
                 contenu: mots::echouee(&erreur, self.agent.is_some()),
                 echouee: true,
                 erreur,
+                refaire: fini.get("refaire").filter(|r| r.is_object()).cloned(),
                 ..Issue::default()
             });
         };
@@ -951,21 +1023,15 @@ impl Conduite {
                 }
             }
         };
-        if let Some(objet) = nouvelle.as_object_mut() {
-            for cle in ["question", "brief", "cardBrief", "studioBrief"] {
-                if let Some(valeur) = demande.get(cle) {
-                    objet.insert(cle.into(), valeur.clone());
-                }
-            }
-            if demande.get("autoAllow") == Some(&Value::Bool(false)) {
-                objet.insert("autoAllow".into(), json!(false));
-                let id = objet
-                    .get("requestId")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                self.services.creations.retenir(&id);
-            }
+        // Ce qu'il avait changé sur la carte y est remis ; ce qui ne se peut plus : elle attend « Générer », montrée telle
+        // qu'elle est.
+        let (reprise, entiere) = self.services.creations.reprendre_les_modifs(nouvelle, demande).await;
+        nouvelle = reprise;
+        let attend = !entiere || demande.get("autoAllow") == Some(&Value::Bool(false));
+        garder_les_mots(&mut nouvelle, demande);
+        if attend {
+            nouvelle["autoAllow"] = json!(false);
+            self.services.creations.retenir(&texte(&nouvelle, "requestId"));
         }
         Some(nouvelle)
     }

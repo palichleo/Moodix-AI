@@ -1,3 +1,4 @@
+import { ballFor } from '../public/camera-gesture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 const STUDIO_ID = '57ad1000-0000-4000-8000-000000000001';
@@ -779,6 +780,7 @@ async function studioPage(tools, routes = {}, options = {}) {
         : () => null,
       // (0.6.600) Where the menu of a take of the Prises goes (its tile is in no block of the Studio).
       body: new Element('body'),
+      createElementNS: (_space, tag) => new Element(tag),
       addEventListener: (type, listener) =>
         type === 'keydown' ? pageKeys.push(listener) : type === 'pointerdown' && pagePointers.push(listener),
     },
@@ -791,7 +793,31 @@ async function studioPage(tools, routes = {}, options = {}) {
   };
   const before = Object.fromEntries(Object.keys(globals).map(key => [key, globalThis[key]]));
   Object.assign(globalThis, globals);
-  const { setupStudio } = await import('../public/studio.mjs');
+  const { setupStudio } = await import('../public/studio.mjs'),
+    { capacites, poser } = await import('../public/camera/geste.mjs');
+  // (22/12) The plateau of the camera (public/camera/plateau.mjs) draws on a canvas, which this page has not: what the
+  // Studio tells it (`told`), and a hand on it (`hand`, a ball), kept as the real one keeps it (geste.mjs, poser).
+  const tables = [],
+    makePlateau = asked => {
+      const table = Object.assign(new Element('section', 'plateau'), { told: { ...asked }, aimed: 0 });
+      let ball = poser(asked.boule, capacites(asked));
+      Object.assign(table, {
+        boule: () => ball,
+        mettre: now => {
+          Object.assign(table.told, now);
+          if ('boule' in now) ball = poser(now.boule, capacites(table.told));
+        },
+        fermer: () => (table.closed = true),
+        viser: () => table.aimed++,
+        hand: next => {
+          ball = poser(next, capacites(table.told));
+          table.told.change(ball);
+        },
+        done: () => table.told.termine(ball),
+      });
+      tables.push(table);
+      return table;
+    };
   const asked = [],
     notices = [],
     revealed = [],
@@ -860,6 +886,7 @@ async function studioPage(tools, routes = {}, options = {}) {
     ensureConversation: async () => options.conversation?.() ?? 'c1',
     reveal: () => revealed.push(true),
     pace: 0,
+    makePlateau,
     ...(options.run ? { run: options.run } : {}),
     ...(options.openStudio ? { openStudio: options.openStudio } : {}),
     // (0.6.253) The bubble shown at once by « Générer » greyed and pressed: what it says then.
@@ -878,6 +905,9 @@ async function studioPage(tools, routes = {}, options = {}) {
     said,
     pageKeys,
     pagePointers,
+    /** The plateau of the camera on the screen, undefined when it is closed. */
+    table: () => page['studio-body'].find('plateau')[0],
+    tables,
     runs,
     restore: () => Object.assign(globalThis, before),
     /** Opens a mode by its tab ('image', 'video', 'audio', 'object'): (0.6.600) Vidéo · Image · Son · 3D since. */
@@ -7317,9 +7347,8 @@ test('(0.6.558) « vas-y » said before the proposal is set waits for it, never 
   }
 });
 
-test('(0.6.558) no cube of the maquette under a proposal of Moodix AI (0.6.893: it is in the window of the camera, which a proposal does not show), nothing asked for its scene', async () => {
+test('(0.6.558) under a proposal of Moodix AI, no relief is made for its image: its video is made without a guide', async () => {
   // (Relecture B6) Lit under a proposal of LTX 2.5: its scene was made, but « Générer » makes the video without it.
-  const { MAQUETTE_SAID } = await import('../public/maquette.mjs');
   const recorded = await recordedProposal(),
     { tools, runs } = replayStudio();
   Object.assign(tools.create_video[1], { family: 'ltx25', camera: true });
@@ -7327,12 +7356,10 @@ test('(0.6.558) no cube of the maquette under a proposal of Moodix AI (0.6.893: 
   try {
     const answer = page.studio.propose(structuredClone(recorded.request), new AbortController().signal);
     await until(setAndWaiting(page));
-    const cube = () => page.body.find('maquette-vue-tab')[0];
-    assert.equal(cube(), undefined);
+    assert.equal(page.table(), undefined);
     assert.equal(page.asked.some(([route]) => route === 'studio/scene'), false);
     page.studio.decline();
     assert.equal(await answer, 'deny');
-    assert.notEqual(cube()?.dataset.tip, MAQUETTE_SAID.proposed);
   } finally {
     page.restore();
   }
@@ -8100,7 +8127,7 @@ test('(0.6.251) après un changement de caméra fait ici, la barre de la taille 
     await settle();
     assert.deepEqual([read(), said().hidden, said().textContent, said().dataset.warn], [2, false, 'Environ 4 min 30 sur cet ordinateur.', 'false']);
     // (Read once: not again at each change of camera.)
-    body.find('studio-orbit-window')[0].find('studio-window-foot')[0].children.at(-1).onclick();
+    page.table().told.annule();
     second().onclick();
     await settle();
     assert.equal(read(), 2);
@@ -8122,7 +8149,7 @@ test('(0.6.244) a continuation Moodix AI proposes of the clip whose camera was b
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer d’angle']);
     const answer = studio.propose(continuation(), new AbortController().signal);
     await until(setAndWaiting(page));
-    assert.deepEqual([body.find('studio-refilm').length, body.find('studio-orbit').length, body.find('studio-guide').length, prolonged(body).length], [0, 0, 0, 1]);
+    assert.deepEqual([body.find('studio-refilm').length, page.table(), prolonged(body).length], [0, undefined, 1]);
     assert.match(prolonged(body)[0], /^À prolonger · /);
     studio.decline();
     assert.equal(await answer, 'deny');
@@ -10535,17 +10562,25 @@ test('the Éclipse of the bobine (0.6.710: no button any more, askAgent): the ch
   }
 });
 
-/** (0.6.773) The bubble of the name of the camera: its name whole, then why (« Fixe. Jamais essayé… »). */
-function why(name) {
-  const tip = name.dataset.tip ?? '';
-  assert.ok(tip.startsWith(name.textContent), 'la bulle dit le nom entier : ' + tip);
-  return tip.slice(name.textContent.length).replace(/^. /, '');
+/** (22/12) The line of the camera in the column of the images: what it says, its button, its switch, its ×. */
+function lineOf(body) {
+  const block = body.find('studio-camera-block')[0],
+    part = name => block?.find('camera-block-' + name)[0],
+    [open, name, toggle] = ['open', 'name', 'switch'].map(part);
+  return {
+    block,
+    open,
+    toggle,
+    remove: part('remove'),
+    name,
+    // Its name, what the model makes of it, and why in its bubble.
+    said: name && [name.textContent, name.dataset.state, open.dataset.tip ?? ''],
+    on: toggle?.attributes['aria-checked'] === 'true',
+  };
 }
-test('(0.6.257, 0.6.521) the camera before a video: its block under the images, its switch, its ball moved by a hand, sent with « Générer »; greyed under a model that does not take it', async () => {
-  // (claude_design/camera-boule-30-11, version 2) The menu of seventeen small balls of 0.6.257 is gone: one ball in
-  // the block, the distance on a gauge at its left, « Zoom », « À l’épaule », « Suivi » at its right, « Début » and
-  // « Fin » under it, the name of what it makes above; no degree, no sentence; why in the bubble only. What it gives
-  // the model is what the menu gave (tests/camera-gesture.mjs): a movement of the list and its speed.
+test('(0.6.257, 22/12) the camera before a video: its line under the images, its switch, the plateau in the place of the take, what is sent; greyed under a model that does not take it', async () => {
+  // (Maquette « toute l'interface », fiche § 8) The ball, its window and the cube are gone: one line that says what is
+  // set, and the plateau (public/camera/). What it gives the model is what the ball gave (tests/camera-gesture.mjs).
   const image = { count: 1, media: ['image'] },
     shape = {
       limits: sizes,
@@ -10608,466 +10643,160 @@ test('(0.6.257, 0.6.521) the camera before a video: its block under the images, 
       parameters: { width: 768, height: 448, frames: 121, fps: 24, seed: 8 },
       outputs: [{ take: 5, originalUrl: '/v/5.mp4', thumbUrl: '/t/5.webp' }],
     };
-  // The parts of the block, found again after each drawing.
-  // (0.6.564) The block is one line at every size: its whole ball is in the window its small ball opens. `closed`:
-  // as it is drawn, without opening it.
-  const parts = (body, { closed = false } = {}) => {
-    let block = body.find('studio-camera-block')[0];
-    const small = block?.find('camera-block-ball')[0];
-    if (!closed && small && !small.disabled && !block.find('camera-block-pane')[0]) {
-      small.onclick();
-      block = body.find('studio-camera-block')[0];
-    }
-    return {
-      block,
-      toggle: block?.find('camera-block-switch')[0],
-      remove: block?.find('camera-block-remove')[0],
-      name: block?.find('camera-block-name')[0],
-      why: block?.find('camera-block-why')[0],
-      stage: block?.find('camera-block-stage')[0],
-      gauge: block?.find('camera-gauge')[0],
-      knob: block?.find('camera-gauge-knob')[0],
-      ball: block?.find('camera-block-globe')[0],
-      globe: block?.find('camera-block-globe')[0]?.find('camera-globe')[0],
-      chips: block?.find('camera-block-effects')[0]?.children ?? [],
-      ends: block?.find('camera-block-ends')[0]?.children ?? [],
-      opener: block?.find('camera-block-ball')[0],
-      pane: block?.find('camera-block-pane')[0],
-    };
+  const routes = {
+    'tools/action': () => ({ requestId: 'q', approvalToken: 't', plan: { parameters: {} } }),
+    'tools/revise': () => ({ requestId: 'q2', plan: { parameters: {} } }),
+    'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
   };
-  const words = control => control.children.map(part => part.textContent).join(''),
-    pressed = list => list.filter(item => item.attributes['aria-pressed'] === 'true').map(words),
-    greyed = list => list.map(item => item.disabled),
-    // (0.6.773) Its bubble says its name whole first (cut in the line of the block): what follows is why.
-    said = now => [now.name.textContent, now.name.dataset.state, why(now.name)],
-    // A hand on the ball: pressed on a part of it (the camera anywhere, `aim` the cross, `line` the line), dragged by
-    // (dx, dy) pixels, let go. (No box in this page: a pixel is a unit of the globe, 68 its radius, 30° ≈ 35.6 px.)
-    drag = (ball, dx, dy, part) => {
-      const target = { closest: () => (part ? { dataset: { part } } : null) };
-      ball.onpointerdown({ target, clientX: 100, clientY: 100, pointerId: 1, preventDefault() {} });
-      ball.onpointermove({ clientX: 100 + dx / 2, clientY: 100 + dy / 2 });
-      ball.onpointermove({ clientX: 100 + dx, clientY: 100 + dy });
-      ball.onpointerup();
-    },
-    press = (control, key, more = {}) => {
-      let prevented = false;
-      control.onkeydown({ key, ...more, preventDefault: () => (prevented = true) });
-      return prevented;
-    },
-    wheel = (control, deltaY, times = 1) => {
-      for (let turn = 0; turn < times; turn++) control.onwheel({ deltaY, preventDefault() {} });
-    },
-    DEG = (Math.PI * 68) / 180;
-  let hang = false;
-  const page = await studioPage(
-    { create_image: [still], create_video: [ltx, wan, omni, reads] },
-    {
-      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
-      // Each made at once (an error), the last one left running.
-      'tools/execute': () => (hang ? new Promise(() => {}) : { id: 'j', state: 'error', error: 'rien' }),
-    },
-    { runs: [] },
-  );
+  const page = await studioPage({ create_image: [still], create_video: [ltx, wan, omni, reads] }, routes, { runs: [made, plain] });
   const { body, studio, asked, notices, restore } = page;
   try {
     page.mode('video');
-    const add = () => body.find('studio-add')[0],
-      menu = () => add().children[2],
-      list = () =>
-        menu().children.map(item =>
-          item.className === 'glass-menu-rule' ? '—' : item.children.map(part => part.textContent).join(' · '),
-        ),
-      now = () => parts(body),
-      sent = () => asked.filter(([route]) => route === 'tools/action').at(-1)[1].arguments,
-      generate = async () => {
-        page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
-        await settle();
-        ({ block, toggle, name, stage, gauge, knob, ball, globe, chips, ends } = now());
-      };
-    // LTX 2.5 (K02): « Ajouter » has no camera; the block is under the plateau, in the column of the images.
-    assert.equal(list().filter(line => /Caméra/.test(line)).length, 0, JSON.stringify(list()));
-    const column = body.find('studio-inputs')[0];
-    assert.deepEqual(column.children.map(block => block.className), [
-      'studio-input-block studio-plateau',
-      'studio-input-block studio-camera-block is-line',
-    ]);
-    let { block, toggle, name, stage, gauge, knob, ball, globe, chips, ends } = now();
-    assert.deepEqual([block.tag, block.attributes['aria-label'], block.find('camera-block-title')[0].textContent], [
-      'section',
-      'Caméra',
-      'Caméra',
-    ]);
-    // (0.6.564) One line at every size: its head (the title, the switch), its small ball, the name; the whole ball
-    // between its gauge and its chips, « Début » and « Fin », in the window the small ball opens.
-    assert.match(block.className, / is-line/);
-    assert.deepEqual(block.children.map(part => part.className.split(' ').at(-1)), [
-      'camera-block-head',
-      'camera-block-ball',
-      'camera-block-name',
-      'camera-block-pane',
-    ]);
-    assert.deepEqual(stage.children.map(part => part.className), ['camera-gauge', 'camera-block-globe', 'camera-block-effects']);
-    // At the start, « Au choix du modèle »: the switch off, the ball dimmed.
-    assert.deepEqual(
-      [toggle.attributes.role, toggle.attributes['aria-checked'], toggle.attributes['aria-label'], toggle.title],
-      ['switch', 'false', 'Caméra choisie', 'Activer : la caméra de la boule revient'],
-    );
-    assert.deepEqual(said(now()), ['Au choix du modèle', 'model', '']);
-    assert.deepEqual([block.className.includes('is-on'), globe.className], [false, 'camera-globe is-dim']);
-    // The ball, the gauge and the chips are reached by Tab, and named for a screen reader.
-    assert.deepEqual(
-      [ball.attributes.role, ball.attributes['aria-roledescription'], ball.tabIndex, ball.dataset.ai, ball.attributes['aria-label']],
-      ['slider', 'boule de la caméra', 0, 'camera-move', 'Caméra · Au choix du modèle'],
-    );
-    assert.deepEqual(
-      [gauge.attributes.role, gauge.attributes['aria-orientation'], gauge.attributes['aria-label'], gauge.tabIndex, gauge.dataset.tip],
-      ['slider', 'vertical', 'Distance', 0, 'Distance : la molette sur la boule'],
-    );
-    assert.deepEqual([gauge.attributes['aria-valuenow'], gauge.attributes['aria-valuetext'], knob.style.top], ['1', 'moyen', '50%']);
-    assert.deepEqual([chips.map(words), chips.map(chip => chip.dataset.effect), greyed(chips), pressed(chips)], [
-      ['Zoom', 'À l’épaule', 'Suivi'],
-      ['zoom', 'handheld', 'follow'],
-      [false, false, false],
-      [],
-    ]);
-    // « Fin » is what the ball sets; « Début » is the first image, it does not move: why under the pointer, on a press.
-    assert.deepEqual([ends.map(words), pressed(ends), ends.map(end => end.dataset.tip ?? '')], [
-      ['Début', 'Fin'],
-      ['Fin'],
-      ['C’est le début de la vidéo : il ne se déplace pas.', ''],
-    ]);
-    ends[0].onclick();
-    assert.equal(notices.at(-1), 'C’est le début de la vidéo : il ne se déplace pas.');
-    // The sphere: the subject at its middle (the sign of an image while no image starts the video), the camera at its
-    // start and at its end, its aim and the line; no path while nothing moved.
-    assert.deepEqual(globe.children.map(part => part.className), [
-      'camera-globe-sphere',
-      'camera-globe-ring',
-      'camera-globe-subject',
-      'studio-orbit-trail',
-      'camera-globe-line',
-      'camera-globe-aim',
-      'studio-orbit-mark is-start',
-      'studio-orbit-mark is-end',
-    ]);
-    assert.equal(globe.children[2].children[0].glyph, 'image');
-    assert.equal(globe.children[3].hidden, true);
-    page.prompt().value = 'Le pêcheur lève les yeux';
-    page.prompt().oninput();
-    // On: a fixed camera, as the ball is; drawn in place, the screen as it was.
-    const frame = body.find('studio-frame')[0];
-    toggle.onclick();
-    assert.deepEqual([block.className.includes('is-on'), toggle.attributes['aria-checked'], toggle.title, globe.className], [
-      true,
-      'true',
-      'Désactiver : le modèle choisit',
-      'camera-globe',
-    ]);
-    assert.deepEqual([said(now()), ball.attributes['aria-label']], [['Fixe', 'ok', ''], 'Caméra · Fixe']);
-    assert.equal(body.find('studio-frame')[0], frame, 'the screen is not drawn again');
-    // The camera dragged to the left, around the subject: an orbit, which LTX 2.5 does not do with words. Said by the
-    // name greyed, why in its bubble only; the ball dimmed; nothing of it will be sent.
-    drag(ball, -30 * DEG, 0);
-    assert.deepEqual(said(now()), [
-      'Orbite gauche',
-      'off',
-      'LTX 2.5 ne sait pas tourner autour du sujet : la vidéo partira sans ce mouvement. Wan 2.2 Caméra le sait.',
-    ]);
-    // (No line of why in the block: « trop de texte ».)
-    assert.deepEqual([block.className.includes('is-refused'), globe.className, now().why], [true, 'camera-globe is-dim', undefined]);
-    assert.equal(globe.children[3].hidden, false, 'its path drawn');
-    assert.equal(body.find('studio-frame')[0], frame, 'the screen is not drawn again for a gesture');
-    await generate();
-    assert.deepEqual([sent().prompt, 'camera' in sent(), 'camera_speed' in sent()], ['Le pêcheur lève les yeux', false, false]);
-    // Brought back by the arrows (5° each), then its aim to the left (Maj): a slow panoramic, the sentence of the menu.
-    assert.equal(press(ball, 'ArrowRight'), true);
-    for (let step = 0; step < 5; step++) press(ball, 'ArrowRight');
-    assert.deepEqual(said(now()), ['Fixe', 'ok', '']);
-    press(ball, 'ArrowLeft', { shiftKey: true });
-    press(ball, 'ArrowLeft', { shiftKey: true });
-    assert.deepEqual([said(now()), ball.attributes['aria-valuetext']], [['Panoramique gauche', 'ok', ''], 'Panoramique gauche']);
-    await generate();
-    assert.deepEqual([sent().prompt, sent().camera, sent().camera_speed], ['Le pêcheur lève les yeux', 'pan_left', 'slow']);
-    assert.equal(page.prompt().value, 'Le pêcheur lève les yeux', 'nothing is written in the prompt of the Studio');
-    // The cross dragged further: the same panoramic, faster.
-    drag(ball, -50 * DEG, 0, 'aim');
-    await generate();
-    assert.deepEqual([now().name.textContent, sent().camera, sent().camera_speed], ['Panoramique gauche', 'pan_left', 'fast']);
-    // The line dragged up: the camera and its aim carried together, a crane; greyed under LTX 2.5 as the orbit.
-    drag(ball, 60 * DEG, 0, 'aim');
-    drag(ball, 0, -40 * DEG, 'line');
-    assert.deepEqual(said(now()).slice(0, 2), ['Grue montante', 'off']);
-    drag(ball, 0, 40 * DEG, 'line');
-    assert.deepEqual(said(now()), ['Fixe', 'ok', '']);
-    // The wheel on the ball brings the camera nearer: a travelling forwards; the gauge follows it.
-    wheel(ball, -100, 6);
-    assert.deepEqual([said(now()), gauge.attributes['aria-valuenow'], gauge.attributes['aria-valuetext']], [
-      ['Travelling avant', 'ok', ''],
-      '0.66',
-      'près',
-    ]);
-    assert.equal(Math.round(parseFloat(knob.style.top)), 20);
-    await generate();
-    assert.deepEqual([sent().camera, sent().camera_speed], ['dolly_in', 'normal']);
-    // « Zoom »: the same distance read as a zoom; pressed again, a travelling.
-    chips[0].onclick();
-    assert.deepEqual([now().name.textContent, pressed(chips)], ['Zoom avant', ['Zoom']]);
-    chips[0].onclick();
-    assert.deepEqual([now().name.textContent, pressed(chips)], ['Travelling avant', []]);
-    // The gauge by its keys: End as far as it goes, a travelling back, fast.
-    assert.equal(press(gauge, 'End'), true);
-    assert.deepEqual([now().name.textContent, gauge.attributes['aria-valuenow'], knob.style.top], ['Travelling arrière', '2', '100%']);
-    await generate();
-    assert.deepEqual([sent().camera, sent().camera_speed], ['dolly_out', 'fast']);
-    // Page haut on the ball: nearer by a step.
-    press(ball, 'PageUp');
-    assert.equal(gauge.attributes['aria-valuenow'], '1.87');
-    // « À l’épaule »: one at a time; a movement without speed goes alone.
-    chips[1].onclick();
-    chips[2].onclick();
-    assert.deepEqual([now().name.textContent, pressed(chips)], ['Suivi du sujet', ['Suivi']]);
-    chips[1].onclick();
-    assert.deepEqual([now().name.textContent, pressed(chips)], ['À l’épaule', ['À l’épaule']]);
-    await generate();
-    assert.deepEqual([sent().camera, 'camera_speed' in sent()], ['handheld', false]);
-    // Off: nothing of it is sent; on again, the ball as it was.
-    toggle.onclick();
-    assert.deepEqual([said(now()), pressed(chips), globe.className], [['Au choix du modèle', 'model', ''], [], 'camera-globe is-dim']);
-    await generate();
-    assert.deepEqual(['camera' in sent(), 'camera_speed' in sent()], [false, false]);
-    toggle.onclick();
-    assert.deepEqual([now().name.textContent, gauge.attributes['aria-valuenow']], ['À l’épaule', '1.87']);
-    // Drawn again: the same.
-    studio.render();
-    assert.deepEqual([now().name.textContent, now().gauge.attributes['aria-valuenow'], pressed(now().chips)], [
-      'À l’épaule',
-      '1.87',
-      ['À l’épaule'],
-    ]);
-    // An image in Début: it is the subject at the middle of the ball.
-    add().children[0].onclick();
-    menu().children.find(item => item.children?.[0]?.textContent === 'Image de début').onclick();
-    const picker = page.page['studio-view'].children.find(child => child.tag === 'input');
-    picker.files = [{ name: 'debut.png', type: 'image/png' }];
-    await picker.onchange();
-    await settle();
-    ({ globe } = now());
-    assert.deepEqual([globe.children[2].children[0].tag, globe.children[2].children[0].src], ['img', '/preview/debut.png']);
-    // (0.6.466) While it is made: the block stays free, for the next request; what was sent stays as it was.
-    hang = true;
-    await generate();
-    assert.deepEqual([toggle.disabled, ball.title, greyed(chips)], [false, '', [false, false, false]]);
-    const before = notices.length;
-    chips[1].onclick();
-    press(ball, 'ArrowLeft');
-    assert.deepEqual([notices.length, now().name.textContent, sent().camera], [before, 'Travelling arrière', 'handheld']);
-  } finally {
-    restore();
-  }
-
-  // Another Studio, nothing being made: what goes with each model, what is kept, a take looked at.
-  const next = await studioPage(
-    { create_image: [still], create_video: [ltx, wan, omni, reads] },
-    {
-      'tools/action': () => ({ requestId: 'q', approvalToken: 't', plan: { parameters: {} } }),
-      'tools/revise': () => ({ requestId: 'q2', plan: { parameters: {} } }),
-      'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
-    },
-    { runs: [made, plain] },
-  );
-  try {
-    const { body, studio, asked, notices } = next;
-    next.mode('video');
-    const add = () => body.find('studio-add')[0],
-      menu = () => add().children[2],
-      list = () =>
-        menu().children.map(item =>
-          item.className === 'glass-menu-rule' ? '—' : item.children.map(part => part.textContent).join(' · '),
-        ),
+    const now = () => lineOf(body),
       model = id => {
         const chosen = body.find('studio-model-pick')[0];
         chosen.value = id;
         chosen.onchange();
       },
-      now = () => parts(body),
+      menu = () => body.find('studio-add')[0].children[2],
       sent = () => asked.filter(([route]) => route === 'tools/action').at(-1)[1].arguments,
+      camera = () => [sent().camera, sent().camera_speed],
       revised = () => asked.filter(([route]) => route === 'tools/revise').at(-1)?.[1].edits,
       generate = async () => {
-        next.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
+        page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
         await settle();
       },
-      write = text => {
-        next.prompt().value = text;
-        next.prompt().oninput();
-      };
-    // The Studio opens on the settings of the newest take of its conversation: its camera with them, on the ball (the
-    // movement of the menu it was made with, drawn as its gesture), and « Générer » sends it as it was.
-    assert.deepEqual([now().toggle.attributes['aria-checked'], said(now()), next.prompt().value], [
-      'true',
-      ['Panoramique vers le haut', 'ok', ''],
-      'Le phare s’allume.',
+      // The plateau, opened by its line when it is closed; a hand on it.
+      table = () => page.table() ?? (now().open.onclick(), page.table()),
+      hand = (move, speed = 'normal') => table().hand(ballFor({ move, speed })),
+      escape = () => page.pageKeys.forEach(listen => listen({ key: 'Escape', target: globalThis.document.body, preventDefault() {}, stopPropagation() {} }));
+    // The Studio opens on the settings of the newest take of its conversation: its camera with them, sent as it was.
+    assert.deepEqual([now().on, now().name.textContent, page.prompt().value], [true, 'Panoramique vers le haut, rapide', 'Le phare s’allume.']);
+    await generate();
+    assert.deepEqual(camera(), ['tilt_up', 'fast']);
+
+    // One line under the plateau of the images: its button (the name of the movement), its switch. « Ajouter » has none.
+    assert.deepEqual(body.find('studio-inputs')[0].children.map(block => block.className.split(' ').slice(0, 3).join(' ')), [
+      'studio-input-block studio-plateau',
+      'neuf studio-camera-block camera-ligne',
     ]);
-    await generate();
-    assert.deepEqual([sent().camera, sent().camera_speed], ['tilt_up', 'fast']);
-    // Off: nothing of it is sent; on again, the camera of that take comes back.
+    assert.equal(menu().children.some(item => item.children.some(part => part.textContent === 'Caméra')), false);
+    assert.deepEqual([now().block.attributes['aria-label'], now().open.children[1].textContent, now().open.dataset.ai], ['Caméra', 'Caméra', 'camera-move']);
+    assert.deepEqual([now().toggle.attributes.role, now().toggle.attributes['aria-label'], now().toggle.title], ['switch', 'Caméra choisie', 'Désactiver : le modèle choisit']);
+    // Off: nothing of it is sent; on again, as it was. The screen is not drawn again for it.
+    const frame = body.find('studio-frame')[0];
     now().toggle.onclick();
-    write('Un phare');
+    assert.deepEqual([now().said, now().on, now().toggle.title], [['Au choix du modèle', 'model', ''], false, 'Activer']);
+    assert.equal(body.find('studio-frame')[0], frame);
     await generate();
-    assert.deepEqual(['camera' in sent(), 'camera_speed' in sent()], [false, false]);
+    assert.deepEqual(camera(), [undefined, undefined]);
     now().toggle.onclick();
-    assert.equal(now().name.textContent, 'Panoramique vers le haut');
-    // Wan 2.2 takes it too: the same block, the same ball.
+    assert.equal(now().name.textContent, 'Panoramique vers le haut, rapide');
+    now().toggle.onclick();
+
+    // Its button opens the plateau over the take, which waits behind it; opening it chooses nothing.
+    now().open.onclick();
+    const first = page.table();
+    assert.deepEqual([first.told.cas, first.told.modele, first.told.guide, first.told.relief, first.aimed], ['video', 'LTX 2.5', false, null, 1]);
+    assert.deepEqual([now().on, now().open.attributes['aria-expanded']], [false, 'true']);
+    assert.ok(first.parentNode.children.every(child => child === first || child.inert));
+    // A gesture chooses it: a panoramic, slow, then fast, as the menu gave them. Nothing is written in the prompt.
+    hand('pan_left', 'slow');
+    assert.deepEqual([now().on, now().said], [true, ['Panoramique gauche, lent', 'ok', '']]);
+    assert.equal(page.table(), first, 'the same plateau, its gesture not cut');
+    // Drawn again meanwhile: the same plateau still, with what it was told.
+    studio.render();
+    assert.deepEqual([page.table() === first, first.told.boule.aim.x < 0], [true, true]);
+    await generate();
+    assert.deepEqual([...camera(), sent().prompt, page.prompt().value], ['pan_left', 'slow', 'Le phare s’allume.', 'Le phare s’allume.']);
+    // The creation gone, the screen shows it: the plateau is closed, its memory given back.
+    assert.deepEqual([page.table(), first.closed], [undefined, true]);
+    hand('dolly_in');
+    await generate();
+    assert.deepEqual(camera(), ['dolly_in', 'normal']);
+    hand('handheld');
+    await generate();
+    assert.deepEqual(camera(), ['handheld', undefined]);
+    // « Terminé »: closed, kept; Échap the same. Without a gesture, « Terminé » chooses what is shown: a still camera.
+    table().done();
+    assert.deepEqual([page.table(), now().name.textContent], [undefined, 'À l’épaule']);
+    table();
+    escape();
+    assert.deepEqual([page.table(), now().name.textContent], [undefined, 'À l’épaule']);
+    table().hand(null);
+    now().toggle.onclick();
+    assert.equal(page.table(), undefined, 'forgotten: nothing left to set');
+    table().done();
+    assert.deepEqual([now().on, now().name.textContent], [true, 'Plan fixe']);
+    await generate();
+    assert.deepEqual(camera(), ['static', undefined]);
+    // Another kind than the video, or a take looked at: the plateau leaves the screen.
+    table();
+    page.mode('image');
+    assert.deepEqual([page.table(), body.find('studio-camera-block').length], [undefined, 0]);
+    page.mode('video');
+    assert.equal(page.table(), undefined);
+    table();
+    studio.show(plain);
+    assert.deepEqual([page.table(), now().on, now().name.textContent], [undefined, false, 'Au choix du modèle']);
+    studio.show(made);
+    assert.deepEqual([page.prompt().value, now().name.textContent], ['Le phare s’allume.', 'Panoramique vers le haut, rapide']);
+    // (0.6.212) One made with a movement the words do not hold since then: its prompt, the camera off, none sent.
+    studio.show({ ...made, id: 'r3', parameters: { ...made.parameters, camera: { move: 'orbit_left', speed: 'slow' }, camera_prompt: 'The camera orbits.' } });
+    assert.deepEqual([page.prompt().value, now().on], ['Le phare s’allume.', false]);
+    studio.show(made);
+
+    // Wan 2.2: the same line, the same words. Wan 2.2 Caméra reads the camera itself: what is not in its list is said
+    // (why in the bubble) and not sent; its two settings as the menu set them.
     model('w');
-    assert.deepEqual([now().block.className.includes('is-off'), now().toggle.attributes['aria-checked'], now().name.textContent], [
-      false,
-      'true',
-      'Panoramique vers le haut',
-    ]);
-    // Wan 2.2 Caméra: the same ball. What is not in its list greyed: the chips (why in their bubble), the movement
-    // (the name greyed, why in its bubble), and nothing of it sent.
+    assert.deepEqual(now().said, ['Panoramique vers le haut, rapide', 'ok', '']);
     model('c');
-    let shown = now();
-    assert.deepEqual([shown.ball.attributes.role, greyed(shown.chips), shown.chips.map(chip => chip.dataset.tip)], [
-      'slider',
-      [true, true, true],
-      ['Wan 2.2 Caméra ne le fait pas.', 'Wan 2.2 Caméra ne le fait pas.', 'Wan 2.2 Caméra ne le fait pas.'],
-    ]);
-    assert.deepEqual(said(shown), ['Panoramique vers le haut', 'off', 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.']);
-    shown.chips[0].onclick();
-    assert.deepEqual([notices.at(-1), pressed(now().chips)], ['Wan 2.2 Caméra ne le fait pas.', []]);
-    assert.equal(body.find('studio-camera').length, 0, 'no piece « Caméra » of its own any more');
+    assert.deepEqual(now().said.slice(1), ['off', 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.']);
     await generate();
-    assert.deepEqual(['camera' in sent(), revised()?.camera], [false, undefined]);
-    // Its aim to the left: a panoramic of its list, its two settings as the menu set them.
-    for (let step = 0; step < 8; step++) press(shown.ball, 'ArrowDown', { shiftKey: true });
-    for (let step = 0; step < 6; step++) press(shown.ball, 'ArrowLeft', { shiftKey: true });
-    assert.deepEqual(said(now()), ['Panoramique gauche', 'ok', '']);
+    assert.deepEqual([sent().camera, revised()?.camera], [undefined, undefined]);
+    hand('pan_left');
+    assert.deepEqual(table().told.camera, { moves: ['dolly_in', 'pan_left'], speed: true });
+    assert.deepEqual(now().said, ['Panoramique gauche', 'ok', '']);
     await generate();
     assert.deepEqual([revised().camera, revised().camera_speed, 'camera' in sent()], ['pan_left', 1, false]);
-    // A model that does not take it (capture 96): the block kept, greyed, why under its name, its × in place of the
-    // switch, no ball; a line under the plateau says it will not go; nothing of it is sent; « Ajouter » says nothing.
+    // (Capture 96) A model that does not take it: the line kept, greyed, why in its bubble, its × in place of the switch;
+    // a line under the pieces says it will not go; nothing of it is sent.
+    table();
     model('o');
-    const kept = now();
-    assert.deepEqual(
-      [kept.block.className.includes('is-off'), kept.toggle ?? null, kept.remove.attributes['aria-label'], kept.remove.title],
-      [true, null, 'Retirer la caméra', 'Retirer'],
-    );
-    assert.deepEqual([kept.why.textContent, kept.why.hidden, kept.name.textContent, kept.ball ?? null], [
-      'Caméra gardée : MiniMax H3 Omni ne la prend pas.',
-      false,
-      'Panoramique gauche',
-      null,
-    ]);
-    assert.deepEqual(body.find('studio-plateau-note').map(line => line.children[1].textContent), [
-      'La caméra ne partira pas avec MiniMax H3 Omni.',
-    ]);
-    assert.deepEqual([body.find('studio-camera').length, body.find('studio-kept').length], [0, 0]);
-    assert.equal(list().filter(line => /Caméra/.test(line)).length, 0, JSON.stringify(list()));
+    assert.deepEqual([page.table(), now().toggle, now().remove.attributes['aria-label'], now().open.disabled], [undefined, undefined, 'Retirer', true]);
+    assert.deepEqual(now().said, ['Panoramique gauche', 'off', 'Caméra gardée : MiniMax H3 Omni ne la prend pas.']);
+    now().open.onclick();
+    assert.deepEqual([page.table(), notices.at(-1)], [undefined, 'Caméra gardée : MiniMax H3 Omni ne la prend pas.']);
+    assert.deepEqual(body.find('studio-plateau-note').map(line => line.children[1].textContent), ['La caméra ne partira pas avec MiniMax H3 Omni.']);
     await generate();
-    assert.deepEqual(['camera' in sent(), 'camera_speed' in sent()], [false, false]);
-    // Back with LTX 2.5: the block as it was.
+    assert.deepEqual(camera(), [undefined, undefined]);
     model('l');
-    assert.deepEqual([now().block.className.includes('is-off'), now().name.textContent], [false, 'Panoramique gauche']);
-    // Kept, its × takes it away, and the line with it; back under LTX 2.5 off, its switch brings the ball back.
+    assert.deepEqual(now().said, ['Panoramique gauche', 'ok', '']);
+    // Its × takes it away, and the line with it; back under LTX 2.5 off, its switch brings it back.
     model('o');
     now().remove.onclick();
     assert.deepEqual([body.find('studio-camera-block').length, body.find('studio-plateau-note').length], [0, 0]);
     model('l');
-    assert.deepEqual([now().toggle.attributes['aria-checked'], now().name.textContent], ['false', 'Au choix du modèle']);
+    assert.equal(now().on, false);
     now().toggle.onclick();
     assert.equal(now().name.textContent, 'Panoramique gauche');
-    // Image: no model of images here takes a camera (Krea 2 without `camera`), so no block.
-    next.mode('image');
-    assert.deepEqual([body.find('studio-camera-block').length, body.find('studio-camera').length], [0, 0]);
 
-    // A take made with a camera, looked at (« Afficher dans le Studio »): its prompt as it was written, its camera
-    // back on the ball; one made without: the block off.
-    studio.show(made);
-    assert.deepEqual([body.dataset.mode, next.prompt().value, now().name.textContent], ['video', 'Le phare s’allume.', 'Panoramique vers le haut']);
-    studio.show(plain);
-    assert.deepEqual([next.prompt().value, now().toggle.attributes['aria-checked'], now().name.textContent], [
-      'La mer.',
-      'false',
-      'Au choix du modèle',
-    ]);
-    // (0.6.212) One made with a movement the words do not hold since then: its prompt, the block off, none sent.
-    studio.show({
-      ...made,
-      id: 'r3',
-      parameters: { ...made.parameters, camera: { move: 'orbit_left', speed: 'slow' }, camera_prompt: 'The camera orbits.' },
-    });
-    assert.deepEqual([next.prompt().value, now().toggle.attributes['aria-checked']], ['Le phare s’allume.', 'false']);
-    await generate();
-    assert.deepEqual([sent().prompt, 'camera' in sent(), 'camera_speed' in sent()], ['Le phare s’allume.', false, false]);
-    // (0.6.262) A piece kept for another model (the end image of LTX 2.5, under Wan 2.2): its line under the plateau,
-    // and the block on one line, so that the column does not scroll: a small ball, which opens the whole one in its
-    // window beside the block (Échap closes it). Kept itself, under MiniMax H3 Omni, the block is its one line.
-    model('l');
-    now().toggle.onclick();
-    add().children[0].onclick();
-    menu().children.find(item => item.children?.[0]?.textContent === 'Image de fin').onclick();
-    const picker = next.page['studio-view'].children.find(child => child.tag === 'input');
-    picker.files = [{ name: 'fin.png', type: 'image/png' }];
+    // An image of start: the plateau stands on it. (Its relief is not made here: a page without 3D.)
+    body.find('studio-add')[0].children[0].onclick();
+    menu().children.find(item => item.children?.[0]?.textContent === 'Image de début').onclick();
+    const picker = page.page['studio-view'].children.find(child => child.tag === 'input');
+    picker.files = [{ name: 'debut.png', type: 'image/png' }];
     await picker.onchange();
     await settle();
-    const form = () => [
-      now().block.className.includes('is-line'),
-      now().block.className.includes('is-off'),
-      body.find('studio-plateau-note').map(line => line.children[1].textContent),
-    ];
-    // (0.6.564) On one line already, as at every size.
-    assert.deepEqual(form(), [true, false, []]);
-    model('w');
-    assert.deepEqual(form(), [true, false, ['L’image de fin ne partira pas avec Wan 2.2.']]);
-    // Its window closed again (a click on the small ball), as it is before a click.
-    if (parts(body, { closed: true }).pane) parts(body, { closed: true }).opener.onclick();
-    studio.render();
-    shown = parts(body, { closed: true });
-    assert.deepEqual(
-      [shown.opener.attributes['aria-haspopup'], shown.opener.attributes['aria-expanded'], shown.opener.attributes['aria-label'], shown.stage ?? null],
-      ['dialog', 'false', 'Caméra · Panoramique gauche', null],
-    );
-    assert.equal(shown.opener.find('camera-globe')[0].className, 'camera-globe is-mini');
-    shown.opener.onclick();
-    shown = now();
-    assert.deepEqual([shown.pane.attributes.role, shown.pane.attributes['aria-label'], shown.opener.attributes['aria-expanded']], [
-      'dialog',
-      'Caméra',
-      'true',
-    ]);
-    // Its name above the ball, whole (cut in the line of the block), then the ball, « Début » and « Fin ». (0.6.893) The
-    // cube of the maquette of LTX 2.5 last, drawn at the top right of the window (it was on the screen).
-    assert.deepEqual(shown.pane.children.map(part => part.className.split(' ').at(-1)), [
-      'camera-block-pane-name',
-      'camera-block-stage',
-      'camera-block-ends',
-      'maquette-vue-tab',
-    ]);
-    assert.equal(shown.pane.children[0].textContent, 'Panoramique gauche');
-    // The ball of the window is the one of the block: a gesture there names it in the block and above itself.
-    press(shown.ball, 'ArrowRight', { shiftKey: true });
-    press(shown.ball, 'ArrowRight', { shiftKey: true });
-    assert.equal(now().name.textContent, 'Panoramique gauche');
-    for (let step = 0; step < 8; step++) press(shown.ball, 'ArrowRight', { shiftKey: true });
-    assert.deepEqual([now().name.textContent, shown.opener.attributes['aria-label'], shown.pane.children[0].textContent], [
-      'Panoramique droit',
-      'Caméra · Panoramique droit',
-      'Panoramique droit',
-    ]);
-    shown.pane.onkeydown({ key: 'Escape', preventDefault() {}, stopPropagation() {} });
-    studio.render();
-    const closed = parts(body, { closed: true });
-    assert.deepEqual([closed.pane ?? null, closed.opener.attributes['aria-expanded']], [null, 'false']);
-    model('o');
-    assert.deepEqual(form(), [false, true, ['L’image de fin et la caméra ne partiront pas avec MiniMax H3 Omni.']]);
+    assert.equal(table().told.relief.adresse, '/preview/debut.png');
   } finally {
-    next.restore();
+    restore();
   }
 });
 
-test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no block in a continuation, none under a proposal of Moodix AI; it is back after them', async () => {
+test('(0.6.211, 0.6.257, 22/12) the camera is for a new video made by hand: no line in a continuation, off under a proposal of Moodix AI; it is back after them', async () => {
   // A continuation starts from its clip alone, and a proposal has the pieces Moodix AI chose: the camera the user
-  // had set is neither shown nor sent there, and waits for the next video made by hand. (0.6.257: its block, on.)
+  // had set is neither shown nor sent there, and waits for the next video made by hand.
   const { tools, runs } = continuing();
   // (Its two tools with the camera, to see that the Studio itself leaves it out of a continuation: the server
   // gives it to a new video only.)
@@ -11077,20 +10806,6 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
     { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
     { runs },
   );
-  const block = body => body.find('studio-camera-block')[0],
-    film = body => block(body).find('camera-block-switch')[0].onclick(),
-    // (0.6.521) A panoramic to the left, by the keys on the ball (its aim).
-    opened = body => {
-      const found = body.find('studio-camera-block')[0],
-        small = found?.find('camera-block-ball')[0];
-      if (small && !small.disabled && !found.find('camera-block-pane')[0]) small.onclick();
-      return body.find('studio-camera-block')[0];
-    },
-    pan = body => {
-      const ball = opened(body).find('camera-block-globe')[0];
-      for (let step = 0; step < 6; step++) ball.onkeydown({ key: 'ArrowLeft', shiftKey: true, preventDefault() {} });
-    },
-    named = body => block(body).find('camera-block-name')[0].textContent;
   try {
     const { body, asked } = page,
       sent = () => asked.filter(([route]) => route === 'tools/action').at(-1)[1],
@@ -11099,50 +10814,45 @@ test('(0.6.211, 0.6.257, 0.6.521) the camera is for a new video made by hand: no
         await settle();
       };
     page.mode('video');
-    film(body);
-    pan(body);
-    assert.equal(named(body), 'Panoramique gauche');
-    // « Prolonger »: its clip, no camera; nothing of it is sent.
+    lineOf(body).open.onclick();
+    page.table().hand(ballFor({ move: 'pan_left', speed: 'normal' }));
+    assert.equal(lineOf(body).name.textContent, 'Panoramique gauche');
+    // « Prolonger »: its clip, no camera, the plateau closed; nothing of it is sent.
     prolonger(page).onclick();
-    assert.deepEqual([prolonged(body).length, body.find('studio-camera-block').length, body.find('studio-plateau-note').length], [
-      1, 0, 0,
-    ]);
+    assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-camera-block').length, body.find('studio-plateau-note').length], [1, undefined, 0, 0]);
     page.prompt().value = 'Il se lève.';
     page.prompt().oninput();
     await generate();
     assert.deepEqual([sent().name, 'camera' in sent().arguments, 'camera_speed' in sent().arguments], ['extend_video', false, false]);
-    // The continuation left: the camera is in its block again, as it was set, and goes with a new video.
+    // The continuation left: the camera is in its line again, as it was set, and goes with a new video.
     prolongWindow(body).way('Retirer').onclick();
-    assert.deepEqual([prolonged(body).length, named(body)], [0, 'Panoramique gauche']);
+    assert.deepEqual([prolonged(body).length, lineOf(body).name.textContent, page.table()], [0, 'Panoramique gauche', undefined]);
     await generate();
     assert.deepEqual([sent().name, sent().arguments.camera, sent().arguments.camera_speed], ['create_video', 'pan_left', 'normal']);
   } finally {
     page.restore();
   }
-  // Under a proposal of Moodix AI: the block stays in its place, off, free to set; refused, the camera is back.
+  // Under a proposal of Moodix AI: the line stays in its place, off, free to set; refused, the camera is back.
   const { clip, request } = proposalOf();
   page = await studioPage({ create_video: [{ ...clip, camera: true }] }, {});
   try {
     page.mode('video');
-    film(page.body);
-    assert.equal(block(page.body).find('camera-block-switch')[0].attributes['aria-checked'], 'true');
+    lineOf(page.body).toggle.onclick();
+    assert.equal(lineOf(page.body).on, true);
     const answer = page.studio.propose(request, new AbortController().signal);
     await settle();
-    assert.deepEqual([page.studio.proposing(), page.body.find('studio-camera-block').length, block(page.body).find('camera-block-switch')[0].attributes['aria-checked']], [
-      true, 1, 'false',
-    ]);
+    assert.deepEqual([page.studio.proposing(), page.body.find('studio-camera-block').length, lineOf(page.body).on], [true, 1, false]);
     page.studio.decline();
     assert.equal(await answer, 'deny');
-    assert.equal(block(page.body).find('camera-block-switch')[0].attributes['aria-checked'], 'true');
+    assert.equal(lineOf(page.body).on, true);
   } finally {
     page.restore();
   }
 });
 
-test('(0.6.521) the camera of an image: the same ball, its one pose, its angle named and amber (never tried), sent as the angle of the list', async () => {
-  // (claude_design/camera-boule-30-11, version 2, v2-3 and v2-4) Krea 2 and MOSS Image make an image from where the
-  // camera stands (`angle`, its pose at « Début »); Qwen-Image-Edit shows its image from another angle (`turn`, the
-  // image at the front, the new angle at « Fin »). No aim, no chip (« Pour une vidéo seulement. »), no movement.
+test('(0.6.521, 22/12) the angle of an image: the same line and the same plateau, its angle named and amber (never tried), sent as the angle of the list', async () => {
+  // Krea 2 and MOSS Image make an image from where the camera stands (`angle`, its pose at the start of the ball);
+  // Qwen-Image-Edit shows its image from another angle (`turn`, the new angle at its end).
   const square = { limits: sizes, size: { width: 1024, height: 1024 }, settings: [] },
     image = { count: 1, media: ['image'] },
     krea = { ...square, id: 'k', name: 'Krea 2', family: 'krea2', camera: 'angle', roles: {} },
@@ -11154,110 +10864,97 @@ test('(0.6.521) the camera of an image: the same ball, its one pose, its angle n
     { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
     { runs: [] },
   );
-  const { body, asked, notices, restore } = page;
+  const { body, asked, restore } = page;
   try {
     page.mode('image');
-    const block = () => body.find('studio-camera-block')[0],
-      opened = () => {
-      const found = body.find('studio-camera-block')[0],
-        small = found?.find('camera-block-ball')[0];
-      if (small && !small.disabled && !found.find('camera-block-pane')[0]) small.onclick();
-      return body.find('studio-camera-block')[0];
-    },
-      ball = () => opened().find('camera-block-globe')[0],
-      name = () => block().find('camera-block-name')[0],
-      said = () => [name().textContent, name().dataset.state, why(name())],
-      chips = () => opened().find('camera-block-effects')[0].children,
-      ends = () => opened().find('camera-block-ends')[0].children,
-      globe = () => ball().find('camera-globe')[0],
+    const now = () => lineOf(body),
+      table = () => page.table() ?? (now().open.onclick(), page.table()),
+      at = (azimuth, elevation = 0, distance = 1) => {
+        const pose = { azimuth, elevation, distance };
+        table().hand({ start: pose, end: pose });
+      },
       model = id => {
         const chosen = body.find('studio-model-pick')[0];
         chosen.value = id;
         chosen.onchange();
       },
-      keys = (key, times, more = {}) => {
-        for (let step = 0; step < times; step++) ball().onkeydown({ key, ...more, preventDefault() {} });
-      },
-      drag = (dx, dy) => {
-        ball().onpointerdown({ target: { closest: () => null }, clientX: 0, clientY: 0, preventDefault() {} });
-        ball().onpointermove({ clientX: dx, clientY: dy });
-        ball().onpointerup();
-      },
       sent = () => asked.filter(([route]) => route === 'tools/action').at(-1)[1].arguments,
       generate = async () => {
         page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
         await settle();
-      },
-      DEG = (Math.PI * 68) / 180;
+      };
     page.prompt().value = 'Un phare dans la brume';
     page.prompt().oninput();
     model('k');
-    block().find('camera-block-switch')[0].onclick();
-    // As it is made without the ball: « Face », nothing to say, nothing sent.
-    assert.deepEqual(said(), ['Face', 'ok', '']);
-    assert.deepEqual([chips().map(chip => chip.disabled), chips().map(chip => chip.dataset.tip)], [
-      [true, true, true],
-      ['Pour une vidéo seulement.', 'Pour une vidéo seulement.', 'Pour une vidéo seulement.'],
-    ]);
-    // One pose, at « Début »: « Fin » greyed with why; no aim, no line, no path, no end on the sphere.
-    assert.deepEqual(
-      [ends().map(end => end.attributes['aria-pressed']), ends()[1].disabled, ends()[1].dataset.tip],
-      [['true', 'false'], true, 'Une image ne bouge pas.'],
-    );
-    assert.deepEqual([globe().find('camera-globe-aim').length, globe().find('camera-globe-line').length], [0, 0]);
-    assert.deepEqual([globe().find('is-end')[0].hidden, globe().find('studio-orbit-trail')[0].hidden], [true, true]);
-    ends()[1].onclick();
-    assert.equal(notices.at(-1), 'Une image ne bouge pas.');
+    assert.deepEqual([now().block.attributes['aria-label'], now().open.children[1].textContent, now().toggle.attributes['aria-label']], ['Angle', 'Angle', 'Angle choisi']);
+    now().toggle.onclick();
+    // As it is made without it: « Face », nothing to say, nothing sent.
+    assert.deepEqual(now().said, ['Face', 'ok', '']);
     await generate();
     assert.deepEqual([sent().prompt, 'camera' in sent()], ['Un phare dans la brume', false]);
-    // The camera dragged to the right of the subject, raised, taken back: its angle, amber, why in its bubble.
-    drag(45 * DEG, 0);
-    assert.deepEqual(said(), ['3/4 droit', 'warn', 'Pas toujours suivi par Krea 2.']);
-    assert.equal(block().className.includes('is-warn'), true);
-    keys('ArrowUp', 6);
-    // (Maj on an image turns the camera as the arrows alone: it has no aim.)
-    keys('ArrowRight', 1, { shiftKey: true });
-    keys('ArrowLeft', 1);
-    for (let turn = 0; turn < 5; turn++) ball().onwheel({ deltaY: 100, preventDefault() {} });
-    assert.deepEqual(said(), ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Krea 2.']);
+    // The camera to the right of the subject: its angle, why in its bubble. Between two angles, the nearest one.
+    at(50);
+    assert.deepEqual([table().told.cas, now().said], ['image', ['3/4 droit', 'warn', 'Pas toujours suivi par Krea 2.']]);
+    at(45, 30, 1.6);
+    assert.deepEqual(now().said, ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Krea 2.']);
     await generate();
     assert.deepEqual([sent().prompt, sent().camera, 'camera_speed' in sent()], ['Un phare dans la brume', 'angle:front_right:elevated:wide', false]);
-    // Qwen-Image-Edit: the same angle, now the one to show its image from; « Début » is the image, « Fin » the angle.
+    // Qwen-Image-Edit: the same angle, now the one to show its image from.
     model('q');
-    assert.deepEqual(said(), ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Qwen-Image-Edit.']);
-    assert.deepEqual([ends().map(end => end.attributes['aria-pressed']), ends()[0].disabled, ends()[0].dataset.tip], [
-      ['false', 'true'],
-      false,
-      'C’est l’image à modifier, vue de face.',
-    ]);
-    assert.equal(globe().find('is-end')[0].hidden, false);
+    assert.deepEqual(now().said, ['3/4 droit, plongée, plan large', 'warn', 'Pas toujours suivi par Qwen-Image-Edit.']);
     await generate();
     assert.equal(sent().camera, 'turn:front_right:elevated:wide');
+    // (22/12) Its image and an angle are enough: nothing to write. Behind the subject, or back at the front, there is
+    // nothing to ask: « Créer » is greyed again, and says what is missing.
+    // (Drawn again: the fake page has no selector for the button as the hand moves.)
+    const go = () => (page.studio.render(), body.find('studio-go')[0]),
+      count = () => asked.filter(([route]) => route === 'tools/action').length;
+    body.find('studio-slot')[0].find('studio-slot-pick')[0].onclick();
+    const picker = page.page['studio-view'].children.find(child => child.tag === 'input');
+    picker.files = [{ name: 'phare.png', type: 'image/png' }];
+    await picker.onchange();
+    await settle();
+    at(45, 30, 1.6);
+    page.prompt().value = '';
+    page.prompt().oninput();
+    assert.equal(go().disabled, false);
+    await generate();
+    assert.deepEqual([sent().prompt, sent().camera], ['3/4 droit, plongée, plan large', 'turn:front_right:elevated:wide']);
+    const before = count();
+    for (const side of [180, 0]) {
+      at(side);
+      assert.deepEqual([go().disabled, go().title], [true, 'Tournez la caméra, ou décrivez ce qui change.']);
+      await generate();
+      assert.equal(count(), before);
+    }
+    at(-45);
+    assert.equal(go().disabled, false);
+    page.prompt().value = 'Un phare dans la brume';
+    page.prompt().oninput();
     // Back to the front, at its distance: nothing to say to the model.
-    drag(-45 * DEG, 30 * DEG);
-    for (let turn = 0; turn < 5; turn++) ball().onwheel({ deltaY: -100, preventDefault() {} });
-    assert.deepEqual(said(), ['Face', 'ok', '']);
+    at(0);
+    assert.deepEqual(now().said, ['Face', 'ok', '']);
     await generate();
     assert.equal('camera' in sent(), false);
-    // Under a model of images that takes no camera: kept, greyed, its line under the plateau; nothing of it sent.
-    keys('ArrowLeft', 18);
-    assert.equal(name().textContent, 'Profil gauche');
+    // Under a model of images that takes no camera: kept, greyed, its line under the pieces; nothing of it sent.
+    at(-90);
+    assert.equal(now().name.textContent, 'Profil gauche');
     model('z');
-    assert.deepEqual([block().className.includes('is-off'), name().textContent, ball() ?? null], [true, 'Profil gauche', null]);
-    assert.deepEqual(body.find('studio-plateau-note').map(line => line.children[1].textContent), ['La caméra ne partira pas avec Z-Image.']);
+    assert.deepEqual([page.table(), now().open.disabled, now().said], [undefined, true, ['Profil gauche', 'off', 'Angle gardé : Z-Image ne le prend pas.']]);
+    assert.deepEqual(body.find('studio-plateau-note').map(line => line.children[1].textContent), ['L’image à modifier et la caméra ne partiront pas avec Z-Image.']);
     await generate();
     assert.equal('camera' in sent(), false);
     // The camera of a video is its own: under LTX 2.5, off.
     page.mode('video');
-    assert.deepEqual([block().find('camera-block-switch')[0].attributes['aria-checked'], name().textContent], ['false', 'Au choix du modèle']);
+    assert.deepEqual(now().said, ['Au choix du modèle', 'model', '']);
   } finally {
     restore();
   }
 });
 
-test('(0.6.240) « Changer d’angle » d’une vidéo faite : son bouton sur un clip, le clip et sa caméra sur le plateau, l’outil, ce qui est envoyé', async () => {
-  // (Maquette du 22/11, claude_design/maquettes-camera) A clip filmed again from a camera placed by hand, by a
-  // model made for it (verb refilm_video): one pose held, or two, the camera going from the first to the second.
+test('(0.6.240, 22/12) « Changer d’angle » d’une vidéo faite : son bouton sur un clip, le clip seul sous le prompt, le plateau sur l’écran, ce qui est envoyé', async () => {
+  // A clip filmed again from a camera placed by hand, by a model made for it (verb refilm_video): the same angle from
+  // the start to the end, or two, the camera going from the first to the second.
   const { tools, runs } = continuing(),
     routes = { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) },
     // What the server says its model holds: how far its bars go, its two zones (ellipses), how near the camera of
@@ -11303,219 +11000,100 @@ test('(0.6.240) « Changer d’angle » d’une vidéo faite : son bouton sur un
   try {
     const { body, asked } = page,
       sent = () => asked.filter(([route]) => route === 'tools/action').at(-1)[1],
+      count = () => asked.filter(([route]) => route === 'tools/action').length,
       generate = async () => {
         page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
         await settle();
       },
-      pick = () => body.find('studio-orbit')[0].find('studio-slot-pick')[0],
-      // (Its window closes with each creation: opened again from its case when it is not there.)
-      pane = () => body.find('studio-orbit-window')[0] ?? (pick().onclick(), body.find('studio-orbit-window')[0]),
-      modes = () => pane().find('studio-orbit-modes')[0].children,
-      ends = () => pane().find('studio-orbit-ends')[0],
-      bar = name => pane().find('studio-orbit-bar').find(line => line.children[0].textContent === name).children[1],
-      told = () => [pane().find('studio-window-said')[0].textContent, pane().find('studio-window-said')[0].dataset.zone],
-      mark = name => pane().find('studio-orbit-mark').find(item => item.className.includes('is-' + name)),
-      guide = () => body.find('studio-guide')[0],
-      world = () => guide().find('studio-guide-world')[0],
-      warn = () => guide().find('studio-guide-warn')[0],
-      go = () => body.find('studio-go')[0];
+      at = (azimuth, elevation = 0, distance = 1) => ({ azimuth, elevation, distance }),
+      hand = (start, end = start) => page.table().hand({ start, end }),
+      go = () => body.find('studio-go')[0],
+      lit = 'Créer (Ctrl+Entrée)';
     page.mode('video');
     // On an image, (0.6.600) the « Changer d’angle » of an image (Qwen Image Edit), greyed here without it.
-    assert.equal(
-      cameraOf(page, 'fox').dataset.tip,
-      'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
-    );
+    assert.equal(cameraOf(page, 'fox').dataset.tip, 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.');
     // Its entry in the menu of the clip, beside « Prolonger »: its name, its words under the pointer.
     assert.deepEqual(takeMenuOf(page, 'film').words().slice(0, 2), ['Prolonger', 'Changer d’angle']);
     const [button] = second(page);
     assert.deepEqual([button.className, button.dataset.tip], ['glass-menu-item', 'Changer d’angle : la même scène, vue d’un autre angle']);
     button.onclick();
-    // Its tool open at once: it is what the action is for.
-    assert.equal(body.find('studio-orbit-window').length, 1);
-    // The plateau: the clip « À refilmer », then its camera; no line of time, no other case.
+    // Under the prompt, the clip alone « À refilmer »: no line of time, no other case, no line « Caméra ».
     const [row] = body.find('studio-refilm');
     assert.deepEqual([row.className, row.attributes['aria-label'], row.children.map(piece => piece.find('studio-piece-word')[0].textContent)], [
-      'studio-plateau-row studio-frames studio-refilm', 'Vidéo à refilmer et caméra', ['À refilmer', 'Caméra'],
+      'studio-plateau-row studio-frames studio-refilm', 'Vidéo à refilmer', ['À refilmer'],
     ]);
     const clip = body.find('studio-prolong')[0];
     assert.match(clip.find('studio-slot-pick')[0].title, /^À refilmer · /);
     assert.deepEqual([clip.find('studio-slot-badge')[0].children[0].glyph, clip.find('studio-slot-remove')[0].attributes['aria-label']], ['camera', 'Retirer la vidéo à refilmer']);
-    assert.deepEqual([body.find('studio-span').length, body.find('studio-add').length], [0, 0]);
-    // The tool, open at once: one pose held, a little to the right and above; its three bars within what the
-    // model holds; on the sphere, that camera alone.
-    assert.deepEqual([pane().className, pane().attributes.role, pane().attributes['aria-label'], pick().title, pick().attributes['aria-expanded'], pick().children[0].glyph], [
-      'glass-menu studio-piece-window studio-orbit-window', 'dialog', 'Caméra', 'Caméra · fixe, 30° · 10°', 'true', 'camera',
-    ]);
-    assert.deepEqual(modes().map(choice => [choice.children[0].textContent, choice.dataset.mode, choice.attributes['aria-pressed']]), [
-      ['Fixe', 'fixed', 'true'],
-      ['Du début à la fin', 'move', 'false'],
-    ]);
-    assert.deepEqual(
-      pane().find('studio-orbit-bar').map(line => [line.children[0].textContent, line.children[1].type, line.children[1].min, line.children[1].max, line.children[1].step, line.children[1].value, line.children[2].textContent]),
-      [
-        ['Azimut', 'range', '-90', '90', '5', '30', '30°'],
-        ['Hauteur', 'range', '-35', '45', '1', '10', '10°'],
-        ['Distance', 'range', '0.5', '2', '0.05', '1', '× 1,0'],
-      ],
-    );
-    assert.deepEqual(pane().find('studio-orbit-scale').map(scale => scale.children.map(word => word.textContent).join(' ')), ['Gauche Face Droite', 'Bas Haut', 'Serré Large']);
-    assert.deepEqual(pane().find('studio-orbit-bar').map(line => [line.className, line.children[1].disabled]), Array(3).fill(['studio-orbit-bar', false]));
-    assert.deepEqual([ends().hidden, mark('fixed').hidden, mark('start').hidden, mark('end').hidden, pane().find('studio-orbit-trail')[0].hidden, pane().find('studio-orbit-play')[0].hidden], [true, false, true, true, true, true]);
-    assert.deepEqual(pane().find('studio-orbit-zone').map(zone => [zone.dataset.zone, zone.textContent]), [['safe', 'sûr'], ['maybe', 'possible'], ['out', 'hors du modèle']]);
-    assert.match(pane().find('studio-orbit-ring')[0].style.background, /^conic-gradient\(var\(--orbit-out\) 0deg 90deg, var\(--orbit-maybe\) 90deg 135deg, var\(--orbit-safe\) 135deg 225deg/);
-    assert.deepEqual(told(), ['Angle sûr', 'safe']);
-    // (Short words, read whole beside « Aperçu » and « Retirer »; what the angles are counted from is under the sphere.)
-    assert.equal(body.find('studio-orbit-face')[0].textContent, 'face : la caméra de la vidéo');
-    // The simple guide on the screen: the picture of the clip, seen from that pose; it says it is no preview.
-    assert.deepEqual([guide().find('studio-guide-said')[0].textContent, guide().find('studio-guide-card').at(-1).children[0]?.src, world().style.transform, warn().hidden], [
-      'Guide, pas le rendu : l’image de la vidéo, vue de la caméra réglée', runs[1].outputs[0].thumbUrl, 'translateZ(0cqw) rotateX(-10deg) rotateY(-30deg)', true,
-    ]);
+    assert.deepEqual(['studio-span', 'studio-add', 'studio-camera-block'].map(name => body.find(name).length), [0, 0, 0]);
+    // On the screen at once, the plateau: the picture of the clip, its number, what its model holds, both its ends.
+    const { told } = page.table();
+    assert.deepEqual([told.cas, told.mouvement, told.refilm, told.relief, page.table().aimed], ['prise', true, bounds, { adresse: runs[1].outputs[0].thumbUrl }, 1]);
+    assert.match(told.titre, /^Changer d’angle, prise \d+$/);
     // « Générer » is « Changer d’angle », lit without a prompt: the clip says what is filmed.
     // Its field is empty and closed: the prompt of the video being written is neither shown nor sent.
     assert.deepEqual(
       [body.find('studio-go-label')[0].textContent, go().disabled, page.prompt().placeholder, page.prompt().value, page.prompt().disabled],
       ['Changer d’angle', false, 'Rien à écrire : seule la caméra change.', '', true],
     );
-    // A bar moved: its value, the name of the piece, the guide and what the tool says of that angle follow in place.
-    const window = pane(),
-      // (Its words when it is lit: those of « Générer », its keys with them.)
-      lit = 'Créer (Ctrl+Entrée)',
-      count = () => asked.filter(([route]) => route === 'tools/action').length;
+    // The angle shown at the start is the one that would be sent.
+    const shown = page.table().boule().start;
     assert.equal(go().title, lit);
-    // The camera of the clip itself, or hardly another: nothing is made of it. « Changer d’angle » is greyed and
-    // says why, in place; its keys make nothing either.
-    bar('Azimut').value = '0';
-    bar('Azimut').oninput();
-    bar('Hauteur').value = '3';
-    bar('Hauteur').oninput();
-    assert.deepEqual([told(), warn().hidden, warn().textContent, warn().dataset.zone], [['Trop près de l’origine', 'near'], false, 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.', 'near']);
-    assert.deepEqual([go().disabled, go().title, pane()], [true, 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.', window]);
-    const before = count();
+    // The camera of the clip itself: nothing is made of it. Greyed, why in the bubble, in place; its keys make nothing.
+    const near = 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.',
+      table = page.table(),
+      before = count();
+    hand(at(0));
+    assert.deepEqual([go().disabled, go().title, page.table() === table], [true, near, true]);
     await generate();
-    // (Its window stays open, and the screen says the same.) (0.6.253) In the bubble of « Générer » greyed and
-    // pressed (generer-maquette.md), no longer on a line under it.
-    assert.deepEqual([count(), body.find('studio-orbit-window').length, page.said.at(-1), body.find('studio-error')], [before, 1, 'Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.', []]);
-    const again = pane();
-    bar('Hauteur').value = '10';
-    bar('Hauteur').oninput();
-    assert.deepEqual([told(), go().disabled, go().title], [['Angle sûr', 'safe'], false, lit]);
-    bar('Azimut').value = '50';
-    bar('Azimut').oninput();
-    assert.deepEqual([bar('Azimut').value, pick().title, pane(), world().style.transform], ['50', 'Caméra · fixe, 50° · 10°', again, 'translateZ(0cqw) rotateX(-10deg) rotateY(-50deg)']);
-    assert.deepEqual([told(), warn().hidden, warn().textContent, warn().dataset.zone], [['Angle moins sûr', 'maybe'], false, 'Angle possible, moins sûr : le modèle tourne souvent moins que demandé.', 'maybe']);
-    bar('Distance').value = '1.5';
-    bar('Distance').oninput();
-    assert.deepEqual([pane().find('studio-orbit-bar')[2].children[2].textContent, world().style.transform], ['× 1,5', 'translateZ(-41cqw) rotateX(-10deg) rotateY(-50deg)']);
-    // Sent: the verb, the clip, the pose held; no prompt, no length, no camera of a new video.
+    assert.deepEqual([count(), page.said.at(-1), page.table() === table], [before, near, true]);
+    // (Drawn again, « Créer » of the plateau says the same.)
+    page.studio.render();
+    assert.equal(page.table().told.empeche, near);
+    // The same angle from the start to the end: one pose sent; no prompt, no length, no camera of a new video.
+    hand(shown);
+    assert.deepEqual([go().disabled, go().title], [false, lit]);
     await generate();
     assert.equal(sent().name, 'refilm_video');
-    assert.deepEqual(sent().arguments.camera, { azimuth: 50, elevation: 10, distance: 1.5 });
+    assert.deepEqual(sent().arguments.camera, shown);
     assert.deepEqual(
-      [sent().arguments.intention, JSON.stringify(sent().arguments.source).includes('film'), 'camera_start' in sent().arguments, 'prompt' in sent().arguments, 'duration' in sent().arguments, 'camera_speed' in sent().arguments],
+      [sent().arguments.intention, JSON.stringify(sent().arguments.source).includes('film'), ...['camera_start', 'prompt', 'duration', 'camera_speed'].map(key => key in sent().arguments)],
       ['Angle changé, demandé dans le Studio.', true, false, false, false, false],
     );
-    // « Du début à la fin »: its two ends, the one of the end in hand; on the sphere both, and the path between.
-    modes()[1].onclick();
-    assert.deepEqual([modes().map(choice => choice.attributes['aria-pressed']), ends().hidden, mark('fixed').hidden, mark('start').hidden, mark('end').hidden], [['false', 'true'], false, true, false, false]);
-    assert.deepEqual(ends().children.map(end => [end.children[0].textContent, end.dataset.end, end.attributes['aria-pressed'], end.children[1].textContent]), [
-      ['Début', 'start', 'false', '0° · 0°'],
-      ['Fin', 'end', 'true', '30° · 10°'],
-    ]);
-    assert.deepEqual([pane().find('studio-orbit-trail')[0].hidden, pane().find('studio-orbit-trail')[0].children.length, pane().find('studio-orbit-play')[0].hidden, pick().title], [false, 13, false, 'Caméra · 0° · 0° → 30° · 10°']);
-    assert.deepEqual([mark('end').dataset.active, mark('start').dataset.active, bar('Azimut').value], ['true', 'false', '30']);
-    // The start in hand: the bars set it.
-    ends().children[0].onclick();
-    bar('Azimut').value = '-20';
-    bar('Azimut').oninput();
-    assert.deepEqual([ends().children.map(end => end.attributes['aria-pressed']), pick().title, mark('start').dataset.active], [['true', 'false'], 'Caméra · -20° · 0° → 30° · 10°', 'true']);
-    // The guide says what the camera comes to as a whole, as the foot of the window does: its start less sure
-    // here, while the end in hand, the one it shows, is sure.
-    bar('Azimut').value = '60';
-    bar('Azimut').oninput();
-    ends().children[1].onclick();
-    assert.deepEqual([told(), warn().dataset.zone, warn().hidden, world().style.transform], [['Angle moins sûr', 'maybe'], 'maybe', false, 'translateZ(0cqw) rotateX(-10deg) rotateY(-30deg)']);
-    ends().children[0].onclick();
-    bar('Azimut').value = '-20';
-    bar('Azimut').oninput();
-    assert.deepEqual([told(), warn().hidden], [['Angle sûr', 'safe'], true]);
-    // The pointer on the sphere drags the camera in hand: to the right of the clip here, by steps of five degrees.
-    const globe = pane().find('studio-orbit-globe')[0];
-    globe.getBoundingClientRect = () => ({ left: 100, top: 50, width: 286, height: 176 });
-    globe.onpointerdown({ clientX: 100 + 143 + 30, clientY: 50 + 86, pointerId: 1, target: mark('end') });
-    const dragged = Number(bar('Azimut').value);
-    assert.ok(dragged > 0 && dragged % 5 === 0, String(dragged));
-    assert.deepEqual([ends().children.map(end => end.attributes['aria-pressed']), typeof globe.onpointermove], [['false', 'true'], 'function']);
-    globe.onpointerup();
-    assert.equal(globe.onpointermove, null);
-    bar('Azimut').value = '70';
-    bar('Azimut').oninput();
-    assert.deepEqual([told(), go().disabled], [['Angle moins sûr', 'maybe'], false]);
-    // Far to the side and high at once: out of what the model learnt (its zones are ellipses). Not made either.
-    bar('Hauteur').value = '40';
-    bar('Hauteur').oninput();
-    assert.deepEqual([told(), warn().textContent, go().disabled, go().title], [['Hors du modèle', 'out'], 'Hors de ce que le modèle sait faire : il n’a pas appris cet angle.', true, 'Hors de ce que le modèle sait faire : il n’a pas appris cet angle.']);
-    const held = count();
-    await generate();
-    assert.equal(count(), held);
-    bar('Hauteur').value = '8';
-    bar('Hauteur').oninput();
-    assert.deepEqual([told(), go().disabled], [['Angle moins sûr', 'maybe'], false]);
-    // « Aperçu »: the guide goes from the start to the end, once.
-    pane().find('studio-orbit-play')[0].onclick();
-    assert.deepEqual([world().style.transform, world().style.transition], ['translateZ(0cqw) rotateX(-8deg) rotateY(-70deg)', 'transform 3s cubic-bezier(0.45, 0, 0.3, 1)']);
-    // Sent: the pose of the end, and the one of the start.
-    await generate();
-    assert.deepEqual([sent().name, sent().arguments.camera_start, sent().arguments.camera.azimuth, 'prompt' in sent().arguments], ['refilm_video', { azimuth: -20, elevation: 0, distance: 1 }, 70, false]);
-    // « Retirer », at the foot of the tool: a new video again; « Prolonger » of the same clip is a continuation.
-    pane().find('studio-window-foot')[0].children.at(-1).onclick();
-    // (The prompt of the video being written is back in its field, as it was.)
+    // Not made (« rien », here): the plateau is back as it was, and says why.
+    assert.deepEqual([page.table().boule().start, page.table().told.avis], [shown, 'rien']);
+    // Its end moved: both are sent. « Créer » of the plateau is the one of the Studio.
+    hand(at(-45), at(45));
+    page.table().done();
+    await settle();
+    assert.deepEqual([sent().name, sent().arguments.camera_start, sent().arguments.camera], ['refilm_video', at(-45), at(45)]);
+    // « Annuler »: a new video again, the prompt being written back in its field.
+    second(page)[0].onclick();
+    page.table().told.annule();
     assert.deepEqual(
-      [body.find('studio-refilm').length, body.find('studio-guide').length, body.find('studio-go-label')[0].textContent, page.prompt().value, page.prompt().disabled ?? false],
-      [0, 0, 'Créer', 'un renard court', false],
+      [body.find('studio-refilm').length, page.table(), body.find('studio-go-label')[0].textContent, page.prompt().value, page.prompt().disabled ?? false],
+      [0, undefined, 'Créer', 'un renard court', false],
     );
     prolonger(page).onclick();
-    assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-go-label')[0].textContent], [1, 0, 'Créer']);
+    assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-go-label')[0].textContent], [1, undefined, 'Créer']);
     assert.match(prolonged(body)[0], /^À prolonger · /);
     await generate();
     assert.equal(sent().name, 'extend_video');
-    // And the camera of the clip changed again keeps what was set.
+    // (0.6.244) « Prolonger » of the clip whose camera is being changed, without « Annuler » first: a continuation.
     second(page)[0].onclick();
-    assert.equal(pick().title, 'Caméra · -20° · 0° → 70° · 8°');
-    // (0.6.244) « Prolonger » of the clip whose camera is being changed, without « Retirer » first: a continuation,
-    // not the camera still.
+    assert.deepEqual([page.table().boule().start, page.table().boule().end], [at(-45), at(45)]);
     prolonger(page).onclick();
-    assert.deepEqual([prolonged(body).length, body.find('studio-orbit').length, body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 0, 0, 'Créer']);
+    assert.deepEqual([prolonged(body).length, page.table(), body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, undefined, 0, 'Créer']);
     second(page)[0].onclick();
     assert.deepEqual([body.find('studio-refilm').length, body.find('studio-go-label')[0].textContent], [1, 'Changer d’angle']);
     // Nothing written at all: it is made all the same (the clip says what is filmed).
-    pane().find('studio-window-foot')[0].children.at(-1).onclick();
+    page.table().told.annule();
     page.prompt().value = '';
     page.prompt().oninput();
     second(page)[0].onclick();
     const last = count();
     await generate();
     assert.deepEqual([count(), sent().name, 'prompt' in sent().arguments], [last + 1, 'refilm_video', false]);
-  } finally {
-    page.restore();
-  }
-
-  // A model that does not hold the distance yet: its bar stays, greyed, and says why. (0.6.250) A clip long for
-  // its size is not refused any more: its size is chosen, see below.
-  const reason = 'La distance ne marche pas encore avec ce modèle : son auteur le dit.',
-    less = { ...film, refilm: { ...bounds, distance: { min: 1, max: 1, unavailable: reason } } };
-  page = await studioPage({ ...tools, refilm_video: [less] }, routes, { runs });
-  try {
-    const { body } = page;
-    page.mode('video');
-    second(page)[0].onclick();
-    const pane = body.find('studio-orbit-window')[0],
-      [, , distance] = pane.find('studio-orbit-bar'),
-      [, , scale] = pane.find('studio-orbit-scale'),
-      go = () => body.find('studio-go')[0];
-    assert.deepEqual([distance.className, distance.title, distance.children[1].disabled, distance.children[1].min, distance.children[1].max, distance.children[2].textContent], ['studio-orbit-bar is-off', reason, true, '1', '1', '× 1,0']);
-    assert.deepEqual([scale.className, scale.title, scale.children.map(word => word.textContent)], ['studio-orbit-scale is-off', reason, ['Pas encore avec ce modèle']]);
-    assert.deepEqual(pane.find('studio-orbit-bar').slice(0, 2).map(line => line.children[1].disabled), [false, false]);
-    assert.deepEqual([go().disabled, go().title], [false, 'Créer (Ctrl+Entrée)']);
   } finally {
     page.restore();
   }

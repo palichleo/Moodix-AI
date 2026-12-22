@@ -57,6 +57,8 @@ pub struct Demande {
     /// Une commande qui ne fait que lire (`commande::ne_fait_que_lire`, d'après l'interprète qui la lancera) :
     /// ou une lecture, d'un fichier ou d'une page. Toujours faux pour une écriture.
     pub lecture_seule: bool,
+    /// Une commande qui peut effacer des fichiers (`commande::peut_effacer`) : la demande le dit. Dans le doute, faux.
+    pub supprime: bool,
 }
 
 /// À qui un outil demande son accord. Vrai : accordé.

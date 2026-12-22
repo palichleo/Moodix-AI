@@ -263,6 +263,9 @@ export function setupGrille(a) {
         line = mine && mine.top + mine.height > top && mine.top < top + height ? mine : a.sheet.lines[rowAt(top + 0.5)];
       if (line) anchor = { key: line === mine ? held : line.cells[0].item.key, offset: line.top - top };
     }
+    // La grille reposée de zéro (ouverture, filtre, taille) : l’écran d’abord, le reste aux images suivantes, comme
+    // après un saut. À grande fenêtre, ses cinq écrans d’un coup coûtaient trois fois plus à l’ouverture.
+    if (!keep && globalThis.requestAnimationFrame) reach = STEP;
     a.sheet = layoutSheet(a.model, widthOf(), a.row);
     setVar(grid, '--sheet-height', px(a.sheet.height));
     const found = anchor && a.sheet.byKey.get(anchor.key);

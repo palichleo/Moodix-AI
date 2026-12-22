@@ -242,6 +242,7 @@ impl Lire {
                     chemin: chemin.absolu.clone(),
                     lieu: chemin.lieu,
                     lecture_seule: true,
+                    supprime: false,
                 })
                 .await?;
         }

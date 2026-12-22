@@ -10,7 +10,8 @@
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
 //!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
 //! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants ;
-//! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ;
+//! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ; `lignesMtp` :
+//!   les mêmes, quand il devine les mots suivants ;
 //! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
 //! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
@@ -187,11 +188,17 @@ pub fn principal() {
         eprintln!("llama_model_load: error loading model: missing tensor 'blk.3.nextn.eh_proj.weight'");
         std::process::exit(1);
     }
-    if reglage["refuseMtp"] == true && args.iter().any(|arg| arg == "--spec-type") {
+    let devine = args.iter().any(|arg| arg == "--spec-type");
+    if reglage["refuseMtp"] == true && devine {
         eprintln!("srv load_model: error loading model: failed to create MTP context");
         std::process::exit(1);
     }
-    for ligne in reglage["lignes"].as_array().into_iter().flatten() {
+    let dites = if devine && !reglage["lignesMtp"].is_null() {
+        "lignesMtp"
+    } else {
+        "lignes"
+    };
+    for ligne in reglage[dites].as_array().into_iter().flatten() {
         eprintln!("{}", ligne.as_str().unwrap_or_default());
     }
     if let Some(sortie) = reglage.get("sortie").filter(|sortie| sortie.is_object()) {

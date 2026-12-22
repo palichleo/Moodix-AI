@@ -319,6 +319,10 @@ async fn un_seul_tour_par_conversation_et_l_arret_rend_le_message() {
     assert_eq!(attend["enAttente"]["message"]["content"], "Encore ?", "{attend}");
     assert!(attend.get("id").is_none(), "{attend}");
     assert_eq!(monde.boucle.de_la_conversation(CONVERSATION).await.unwrap()["id"], id);
+    assert_eq!(
+        monde.boucle.en_cours().await,
+        json!({"tours": [{"id": id, "conversationId": CONVERSATION, "racine": CONVERSATION, "etat": "modele"}]})
+    );
     // « Régénérer » pendant la réponse reste refusé.
     let mut regenerer = nouveau("");
     regenerer.regenerer = true;
@@ -328,6 +332,9 @@ async fn un_seul_tour_par_conversation_et_l_arret_rend_le_message() {
     let fin = attendre_l_etat(&monde.boucle, &id, "interrompu").await;
     // Rien reçu : le message revient dans la boîte de la page, et reste le dernier, pas parti.
     assert_eq!(fin["fin"]["rendu"], true);
+    assert!(fin["fin"].get("sansReponse").is_none());
+    assert_eq!(monde.boucle.bloque(CONVERSATION).await.unwrap(), None);
+    assert_eq!(monde.boucle.en_cours().await, json!({"tours": []}));
     let (gardes, incomplete) = messages(&monde).await;
     assert!(incomplete);
     assert_eq!(gardes.last().unwrap()["content"], "Réponds lentement.");
@@ -768,6 +775,8 @@ async fn une_question_qui_attendait_attend_encore_apres_l_arret() {
 }
 
 const PROPOSITION: &str = "proposition-1";
+/// L'identifiant que `appel` donne au premier appel d'une réponse.
+const APPEL: &str = "call_create_image";
 const TRAVAIL: &str = "travail-1";
 const PRISE: &str = "44444444-4444-4444-8444-444444444444";
 static SANS: SansCreations = SansCreations;
@@ -781,8 +790,14 @@ struct FaussesCreations {
     /// Le film qu'elles écrivent : combien de plans, et s'il s'arrête en chemin.
     plans: usize,
     coupe: bool,
+    /// Le film attend que l'utilisateur l'arrête, avant son premier plan.
+    attend: bool,
     /// Ce qui a été créé depuis le message précédent est montré avec le suivant.
     montre: bool,
+    /// La création rate : la mémoire de la carte n'a pas suffi.
+    sans_memoire: bool,
+    /// Les propositions acceptées, et les séries dont la suivante est demandée.
+    demandees: std::sync::Mutex<Vec<String>>,
 }
 
 impl Creations for FaussesCreations {
@@ -792,7 +807,8 @@ impl Creations for FaussesCreations {
         async move { Ok(proposee) }.boxed()
     }
 
-    fn accepter(&self, _: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
+    fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
+        self.demandees.lock().unwrap().push(accord.proposition);
         self.acceptee.store(true, Ordering::SeqCst);
         async { Ok(json!({"id": TRAVAIL, "state": "running"})) }.boxed()
     }
@@ -818,13 +834,27 @@ impl Creations for FaussesCreations {
         if !self.finie.load(Ordering::SeqCst) {
             return Some(json!({"id": TRAVAIL, "state": "running"}));
         }
+        if self.sans_memoire {
+            return Some(
+                json!({"id": TRAVAIL, "state": "error", "error": "La carte a manqué de mémoire.",
+                "refaire": {"mot": "768 × 448", "change": {"width": 768, "height": 448}}}),
+            );
+        }
         let fiche = json!({"id": PRISE, "conversationId": CONVERSATION, "workflowName": "Krea 2", "prompt": "Un phare.",
             "outputs": [{"take": 1}], "parameters": {}});
         Some(json!({"id": TRAVAIL, "state": "done", "record": fiche}))
     }
 
     fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
-        SANS.suivante(serie)
+        async move {
+            if serie != "serie-1" {
+                return SANS.suivante(serie).await;
+            }
+            self.demandees.lock().unwrap().push(serie.into());
+            Ok(json!({"requestId": "proposition-3", "approvalToken": "jeton", "call": {"id": APPEL}, "tool": "create_image",
+                "workflowName": "Krea 2", "autoAllow": true, "series": {"id": serie, "index": 2, "total": 2}}))
+        }
+        .boxed()
     }
 
     fn finir_serie<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, ()> {
@@ -896,6 +926,10 @@ impl Creations for FaussesCreations {
 
     fn ecrire_le_film(&self, film: AEcrire) -> BoxFuture<'_, Result<Ecrit, Probleme>> {
         async move {
+            if self.attend {
+                film.annulation.annulee().await;
+                return Err(Probleme::new(Code::FilmCoupe));
+            }
             for rang in 1..=self.plans {
                 let _ = film.plans.send(PlanEcrit {
                     bobine: json!({"projet": film.projet, "id": "bobine-1", "name": "Film"}),
@@ -915,6 +949,7 @@ impl Creations for FaussesCreations {
 
 /// Un film que la page laisse écrire au serveur : ce que la conversation en garde, l'état du tour et son erreur.
 async fn un_film(creations: FaussesCreations) -> (Value, Value) {
+    let attend = creations.attend;
     let monde = monde_avec(
         moodix_essais::dossier().unwrap(),
         vec![Ecrite::Morceaux(vec![
@@ -934,6 +969,9 @@ async fn un_film(creations: FaussesCreations) -> (Value, Value) {
     let mut fini = Value::Null;
     for _ in 0..3000 {
         fini = monde.boucle.lire(&id).await.unwrap();
+        if attend && fini["etat"] == "outil" {
+            monde.boucle.arreter(&id).await.unwrap();
+        }
         if ["fini", "echec", "interrompu"].iter().any(|etat| fini["etat"] == *etat) {
             break;
         }
@@ -978,6 +1016,14 @@ async fn un_film_ecrit_par_le_serveur_dit_ou_il_est_et_s_il_s_est_arrete_en_chem
     let (tour, garde) = un_film(FaussesCreations::default()).await;
     assert_eq!(tour["etat"], "echec", "{tour}");
     assert_eq!(garde["status"], "error");
+    // Arrêté par l'utilisateur avant le premier plan : rien n'a été écrit, et ce n'est pas une erreur.
+    let (tour, garde) = un_film(FaussesCreations {
+        attend: true,
+        ..FaussesCreations::default()
+    })
+    .await;
+    assert_eq!(tour["etat"], "interrompu", "{tour}");
+    assert_eq!(garde["status"], "cancelled");
 }
 
 /// Un dossier livré avec Moodix, depuis la racine du dépôt.
@@ -1335,4 +1381,108 @@ async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots_et_eteint_rien_ne_part() {
             assert_eq!(vu, json!(["Merci !"]));
         }
     }
+}
+
+/// Un tour qui propose une image et attend « Générer ».
+async fn un_tour_qui_propose(creations: Arc<FaussesCreations>) -> (Monde, String) {
+    let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+    let monde = monde_avec(
+        moodix_essais::dossier().unwrap(),
+        vec![
+            Ecrite::Morceaux(vec![
+                appel("create_image", &json!({"prompt": prompt})),
+                fin("tool_calls"),
+            ]),
+            Ecrite::Morceaux(vec![texte("Voilà."), fin("stop")]),
+        ],
+        livres(),
+        creations,
+    );
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Fais-moi l'image d'un phare."))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    (monde, id)
+}
+
+async fn generer(monde: &Monde, tour: &str, proposition: &str) {
+    let accord = Accord {
+        proposition: proposition.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..Accord::default()
+    };
+    monde
+        .boucle
+        .decider(tour, proposition.into(), Decision::Executer(Box::new(accord)))
+        .await
+        .unwrap();
+}
+
+/// Un réglage changé sur la carte (« × 2 ») : le tour garde la proposition qui remplace la sienne, deux de suite aussi,
+/// et fait toute la série d'un seul accord ; son résultat les dit toutes.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_reglage_change_sur_la_carte_est_celui_que_le_tour_fait() {
+    let creations = Arc::new(FaussesCreations::default());
+    creations.finie.store(true, Ordering::SeqCst);
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+    let revue = |proposition: &str| {
+        json!({"requestId": proposition, "approvalToken": "jeton", "call": {"id": APPEL}, "tool": "create_image",
+            "workflowName": "MOSS Image", "autoAllow": false, "series": {"id": "serie-1", "index": 1, "total": 2}})
+    };
+    // Celle d'une autre conversation ne change rien ici.
+    let mut ailleurs = revue("ailleurs");
+    ailleurs["call"]["id"] = json!("un-autre-appel");
+    monde.boucle.revue(&ailleurs).await;
+    monde.boucle.revue(&revue("entre-deux")).await;
+    monde.boucle.revue(&revue("proposition-2")).await;
+    let mut attente = Value::Null;
+    for _ in 0..200 {
+        attente = attendre_l_etat(&monde.boucle, &id, "attente").await["attente"].clone();
+        if attente["requestId"] == "proposition-2" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(attente["requestId"], "proposition-2");
+    assert_eq!(attente["workflowName"], "MOSS Image");
+    generer(&monde, &id, "proposition-2").await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!(
+        *creations.demandees.lock().unwrap(),
+        ["proposition-2", "serie-1", "proposition-3"]
+    );
+    let (gardes, _) = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (&resultat["made"], &resultat["asked"]),
+        (&json!(2), &json!(2)),
+        "{resultat}"
+    );
+}
+
+/// Ratée faute de mémoire : la taille plus petite reste à côté du résultat dans la conversation, le modèle ne la lit
+/// jamais.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_taille_plus_petite_se_garde_a_cote_du_resultat_jamais_pour_le_modele() {
+    let creations = Arc::new(FaussesCreations {
+        sans_memoire: true,
+        ..FaussesCreations::default()
+    });
+    creations.finie.store(true, Ordering::SeqCst);
+    let (monde, id) = un_tour_qui_propose(creations).await;
+    generer(&monde, &id, PROPOSITION).await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes[2]["refaire"]["mot"], "768 × 448", "{gardes:?}");
+    assert!(!gardes[2]["content"].as_str().unwrap().contains("768"));
+    let recus = monde.modele.recus.lock().unwrap();
+    assert!(recus.len() > 1, "le modèle a repris après elle");
+    assert!(
+        recus.iter().all(|recu| !recu.to_string().contains("refaire")),
+        "jamais lue"
+    );
 }

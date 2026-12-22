@@ -186,7 +186,7 @@ impl Conduite {
                     // Partie aussitôt : l'utilisateur la vérifie juste après. Le Studio la dit image du personnage.
                     proposee["autoAllow"] = json!(true);
                     proposee["purpose"] = json!("character");
-                    let issue = self.une_creation(&proposee, true, Seule::Application).await?;
+                    let issue = self.une_creation(&mut proposee, true, Seule::Application).await?;
                     let Some(fiche) = issue.fiche else {
                         self.noter(if issue.erreur.is_empty() {
                             PAS_FAITE
@@ -276,7 +276,7 @@ impl Conduite {
                     if let (Some(vue), Some(objet)) = (&ecrite, proposee.as_object_mut()) {
                         crate::demande_de_creation::dire_la_scene(objet, vue);
                     }
-                    let issue = self.une_creation(&proposee, true, lancee).await?;
+                    let issue = self.une_creation(&mut proposee, true, lancee).await?;
                     if issue.fiche.is_none() {
                         return Ok(issue.contenu);
                     }
@@ -347,7 +347,7 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::SurPrises(_) | Reponse::Accord { .. }) => {}
+                Some(Reponse::SurPrises(_) | Reponse::Accord { .. } | Reponse::Revue(_)) => {}
                 None => {
                     self.changer(|d| d.attente = None);
                     return Err(Rate::Arretee);

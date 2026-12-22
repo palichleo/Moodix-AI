@@ -17,7 +17,7 @@ import { takeSeconds } from './take-length.mjs';
  * name and its length to its fiche and shows one bar of its wave in two (`is-small`).
  */
 export const SLIM = 50;
-export const FLAT = 60;
+const FLAT = 60;
 export const SMALL = 140;
 /**
  * (0.6.923, maquette « les boutons d'une prise ») Under this width what stands at the foot of a tile is laid in a

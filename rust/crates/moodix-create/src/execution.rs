@@ -95,6 +95,16 @@ fn images_jointes_de(fiche: &Map<String, Value>) -> Vec<Value> {
     vec![json!({ "role": "user", "content": parties })]
 }
 
+/// Une proposition déjà montrée, telle que la file la garde.
+#[derive(Debug, Clone)]
+pub struct PourLaFile {
+    /// Son appel, ce que l'utilisateur y a changé, et la proposition elle-même tant qu'elle est là.
+    pub demande: Value,
+    pub media: String,
+    pub modele: String,
+    pub prompt: String,
+}
+
 /// Ce que la page demande en acceptant une proposition (`execute`).
 #[derive(Debug, Clone, Default)]
 pub struct Acceptation {
@@ -248,7 +258,9 @@ impl Createur {
                 proposition: proposition.id.clone(),
                 etat: EtatTravail::Verification,
                 progression: "Vérification du moteur de génération…".into(),
+                phase: crate::etapes::Phase::default(),
                 erreur: None,
+                refaire: None,
                 erreur_de_creation: String::new(),
                 fiche: None,
                 avertissement: None,
@@ -710,7 +722,7 @@ impl Createur {
                             "Génération arrêtée.".into()
                         } else {
                             let fini = |cle: &str| moodix_agent::valeur::fini(parametres.get(cle));
-                            moodix_engines::python::echec::expliquer(
+                            let explique = moodix_engines::python::echec::expliquer(
                                 &probleme.texte(),
                                 &moodix_engines::python::echec::Travail {
                                     media: match proposition.media {
@@ -725,8 +737,11 @@ impl Createur {
                                     recouvrement: fini("overlap_frames").unwrap_or(0.0),
                                     suite: proposition.suite(),
                                 },
-                            )
-                            .texte()
+                            );
+                            if explique.code == Code::CarteSansMemoire {
+                                t.refaire = crate::choix::plus_petite(&proposition, &self.monde().familles());
+                            }
+                            explique.texte()
                         });
                     }
                 }
@@ -741,7 +756,7 @@ impl Createur {
                 .serie
                 .as_ref()
                 .and_then(|s| etat.series.iter().find(|x| x.id == s.serie))
-                .is_some_and(|s| !s.prompts.is_empty());
+                .is_some_and(crate::createur::Serie::reste);
             (recharger && !erreur && !self.ferme() && reste_a_faire, erreur)
         };
         let _ = erreur;
@@ -781,6 +796,7 @@ impl Createur {
             }
             return;
         }
+        t.phase = t.phase.apres(valeur);
         t.progression = crate::etapes::libelle(valeur, media);
         if let Some(nom) = crate::durees::etape(valeur) {
             let pas = valeur.get("step").and_then(Value::as_f64);
@@ -1309,6 +1325,53 @@ impl Createur {
         }
     }
 
+    /// Une proposition déjà montrée, laissée à la file (`POST /api/file`) : elle n'expire plus. Rend de quoi la refaire
+    /// si Moodix s'arrête avant son tour.
+    pub fn laisser_a_la_file(&self, id: &str, jeton: &str, conversation: &str) -> Result<PourLaFile, Probleme> {
+        let mut etat = self.etat();
+        let maintenant = Instant::now();
+        let Some(p) = etat.proposition(id).filter(|p| p.vivante(maintenant)) else {
+            return Err(Probleme::new(Code::AppelExpire));
+        };
+        if p.jeton != jeton || p.conversation != conversation || !p.a_la_main {
+            return Err(Probleme::new(Code::ActionInvalide));
+        }
+        match p.vie {
+            Vie::Proposee => {}
+            Vie::DansLaFile => return Err(Probleme::new(Code::AppelExpire)),
+            Vie::AttendUnTelechargement(_) => {
+                return Err(Probleme::new(Code::ModeleAbsentIci).avec("nom", p.workflow.nom()));
+            }
+        }
+        let mut demande = json!({
+            "name": p.verbe(),
+            "arguments": Self::arguments_de(&p.appel)?,
+            "styles": p.styles,
+            "modifs": p.modifs,
+            "proposition": { "requestId": p.id, "approvalToken": p.jeton, "callId": p.id_d_appel() },
+        });
+        if let Some(versions) = &p.versions {
+            demande["versions"] = json!(versions);
+        }
+        if let Some(refaite) = &p.refaite_de {
+            demande["refaite"] = json!(refaite);
+        }
+        p.vie = Vie::DansLaFile;
+        Ok(PourLaFile {
+            demande,
+            media: p.media.nom().into(),
+            modele: p.workflow.nom().into(),
+            prompt: moodix_agent::valeur::dit(p.parametres().get("prompt")),
+        })
+    }
+
+    /// La file n'en a pas voulu : la proposition redevient ce qu'elle était.
+    pub fn reprendre_a_la_file(&self, id: &str) {
+        if let Some(p) = self.etat().proposition(id) {
+            p.vie = Vie::Proposee;
+        }
+    }
+
     /// Encore là, à lancer telle quelle.
     pub fn connait(&self, id: &str) -> bool {
         let maintenant = Instant::now();
@@ -1440,6 +1503,7 @@ impl Createur {
         }
         let familles = self.monde().familles();
         let auto = self.depart_de(&faite).await;
+        self.lire_la_carte(&mut faite).await;
         let vue = proposition::vue(&mut faite, self.monde(), &familles, auto);
         self.etat().garder(faite);
         Ok(vue)
@@ -1465,6 +1529,17 @@ impl Createur {
     /// « Refaire » d'une prise (`remake`) : la même création proposée de nouveau d'après sa fiche, avec une nouvelle
     /// graine.
     pub async fn refaire(&self, conversation: &str, id: &str, rang: usize) -> Result<Value, Probleme> {
+        self.refaire_sous(conversation, id, rang, appel_neuf()).await
+    }
+
+    /// `refaire`, sous cet appel : une proposition de la file, reprise après un redémarrage, garde le sien.
+    pub async fn refaire_sous(
+        &self,
+        conversation: &str,
+        id: &str,
+        rang: usize,
+        appel: String,
+    ) -> Result<Value, Probleme> {
         self.ouvert()?;
         if !est_uuid(conversation) || !est_uuid(id) {
             return Err(Probleme::new(Code::PriseInvalide));
@@ -1533,7 +1608,7 @@ impl Createur {
             Value::Object(arguments)
         };
         let appel = json!({
-            "id": appel_neuf(),
+            "id": appel,
             "type": "function",
             "function": { "name": verbe, "arguments": moodix_core::json::ecrire(&arguments) },
         });

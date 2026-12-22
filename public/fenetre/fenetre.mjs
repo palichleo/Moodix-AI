@@ -8,21 +8,30 @@
  * rien ne change.
  */
 
-/** Ce qu'un appui dans la barre fait de la fenêtre : rien sur un bouton, les onglets ou ce qui est ouvert, agrandir au second clic, sinon la déplacer. */
+/** Son vide : ni un bouton, ni les onglets, ni ce qui est ouvert. */
+const dansLeVide = cible => !cible?.closest?.('button, a, input, textarea, select, [role="tab"], [data-no-drag], [popover]');
+/** Ce qu'un appui dans la barre fait de la fenêtre : rien hors de son vide, agrandir au second clic, sinon la déplacer. */
 export function dragFor(event) {
-  if (event.button !== 0) return null;
-  if (event.target?.closest?.('button, a, input, textarea, select, [role="tab"], [data-no-drag], [popover]')) return null;
+  if (event.button !== 0 || !dansLeVide(event.target)) return null;
   return event.detail === 2 ? 'agrandir' : 'deplacer';
 }
+/** Tirée d'autant de pixels, la barre n'est plus cliquée. */
+const TIREE = 4;
 
 /**
  * Les boutons branchés sur la fenêtre. Rien dans un navigateur : ils y restent cachés. Rend la fenêtre commandée, ou
  * null (le contrôle d'interface : un navigateur qui se dit la fenêtre).
+ *
+ * `clic` : `{attendu(), faire()}`, ce que fait un simple clic dans son vide quand il est attendu (fermer une prise
+ * ouverte) ; la fenêtre ne part alors qu'une fois la barre tirée.
  */
-export function setupWindowBar({ doc = document, win = globalThis } = {}) {
+export function setupWindowBar({ doc = document, win = globalThis, clic = { attendu: () => false } } = {}) {
   const root = doc.documentElement,
     bar = doc.getElementById('window-bar'),
     fenetre = win.__TAURI__?.window?.getCurrentWindow?.();
+  bar?.addEventListener?.('click', event => {
+    if (event.detail < 2 && dansLeVide(event.target) && clic.attendu()) clic.faire();
+  });
   if (!bar || !root.dataset.fenetre || !fenetre) return null;
   const agrandir = doc.getElementById('window-maximize');
   // Agrandie ou non : la fenêtre le dit à la page (cadre.js, `data-fenetre` « plein » ou « cadre »), et la page le
@@ -42,10 +51,23 @@ export function setupWindowBar({ doc = document, win = globalThis } = {}) {
   doc.getElementById('window-minimize').onclick = () => fenetre.minimize();
   agrandir.onclick = () => fenetre.toggleMaximize();
   doc.getElementById('window-close').onclick = () => fenetre.close();
+  function unefoisTiree(depart) {
+    const suivre = event => {
+        if (Math.hypot(event.clientX - depart.clientX, event.clientY - depart.clientY) < TIREE) return;
+        lacher();
+        fenetre.startDragging();
+      },
+      lacher = () => {
+        win.removeEventListener('mousemove', suivre);
+        win.removeEventListener('mouseup', lacher);
+      };
+    win.addEventListener('mousemove', suivre);
+    win.addEventListener('mouseup', lacher);
+  }
   bar.addEventListener('mousedown', event => {
     const geste = dragFor(event);
     if (geste === 'agrandir') fenetre.toggleMaximize();
-    else if (geste === 'deplacer') fenetre.startDragging();
+    else if (geste === 'deplacer') clic.attendu() ? unefoisTiree(event) : fenetre.startDragging();
   });
   // Grisés quand la fenêtre n'est pas devant, comme ceux de Windows.
   const devant = () => (bar.dataset.active = String(doc.hasFocus()));

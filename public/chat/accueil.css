@@ -1,7 +1,23 @@
 /* L'accueil : la saisie en grand, l'icône de l'exemple sous elle, trois conversations récentes au pied. La saisie grandit
    vers le haut : ce qu'il y a sous elle ne bouge pas. */
+/* Du fil, une seule chose y a sa place, juste au-dessus de la saisie : la carte graphique restée prise. */
 .workspace > #chat-panel:has(> #chat-area > #messages:empty) > #chat-area {
+  position: absolute;
+  right: anchor(right);
+  bottom: anchor(top);
+  left: anchor(left);
+  padding: 0 0 18px 26px;
+  position-anchor: --saisie-d-accueil;
+  mask-image: none;
+}
+.workspace > #chat-panel:has(> #chat-area > #messages:empty) > #chat-area:not(:has(> .demandes:not([hidden]))) {
   display: none;
+}
+.workspace > #chat-panel:has(> #chat-area > #messages:empty) .demandes {
+  margin: 0;
+}
+.workspace > #chat-panel:has(> #chat-area > #messages:empty) .composer {
+  anchor-name: --saisie-d-accueil;
 }
 .workspace > #chat-panel:has(> #chat-area > #messages:empty) > .composer-region {
   flex: 1 1 0;

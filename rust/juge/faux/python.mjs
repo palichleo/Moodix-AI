@@ -54,11 +54,14 @@ const PNG = Buffer.concat([
 /**
  * Une création : son image écrite. Les mots du prompt jouent la création (rust/juge/boucle.mjs) : « ÉCHEC-JUGE »
  * la fait échouer, « LENT-JUGE » la fait durer huit secondes (de quoi l'arrêter ou couper le serveur),
+ * « MÉMOIRE-JUGE » manque de mémoire au-delà d'un demi-million de points,
  * « APRES-FICHIER-JUGE » tarde dix secondes une fois son fichier écrit.
  */
 async function generer(id, travail) {
   const prompt = String(travail.parameters?.prompt ?? '');
   if (prompt.includes('ÉCHEC-JUGE')) throw new Error('Le faux moteur du juge a échoué exprès.');
+  if (prompt.includes('MÉMOIRE-JUGE') && travail.parameters.width * travail.parameters.height > 500_000)
+    throw new Error('CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 16.00 GiB');
   if (prompt.includes('LENT-JUGE'))
     for (let pas = 1; pas <= 8; pas++) {
       dire({ event: 'progress', id, data: { step: pas, total: 8 } });

@@ -497,7 +497,7 @@ impl Createur {
     }
 
     /// La taille d'une entrée qui est une prise ou une référence.
-    async fn taille_d_une_entree(
+    pub(crate) async fn taille_d_une_entree(
         &self,
         source: &Map<String, Value>,
         conversation: &str,
@@ -594,39 +594,7 @@ impl Createur {
                 .and_then(|u| u.get("url"))
                 .or_else(|| gardee.and_then(|g| g.get("url")))
                 .and_then(Value::as_str);
-            if let Some(piece) = piece.filter(|p| piece_d_origine(p)) {
-                let mut avec = Map::new();
-                avec.insert("attachment".into(), json!(piece));
-                match self.fichier(&avec, conversation).await {
-                    Ok(fichier) => tokio::task::spawn_blocking(move || {
-                        let mut octets = vec![0u8; 262_144];
-                        use std::io::Read;
-                        let lus = std::fs::File::open(&fichier.chemin)
-                            .and_then(|mut f| f.read(&mut octets))
-                            .ok()?;
-                        octets.truncate(lus);
-                        moodix_store::image_taille::taille_image(&octets)
-                    })
-                    .await
-                    .ok()
-                    .flatten()
-                    .map(|t| (f64::from(t.largeur), f64::from(t.hauteur))),
-                    Err(_) => None,
-                }
-            } else if let Some(url) = url.filter(|u| u.starts_with("data:image/")) {
-                use base64::Engine as _;
-                let debut = url.find(',').map_or(0, |v| v + 1);
-                let fin = (debut + 350_000).min(url.len());
-                let morceau = &url[debut..fin];
-                let morceau = &morceau[..morceau.len() - morceau.len() % 4];
-                base64::engine::general_purpose::STANDARD
-                    .decode(morceau)
-                    .ok()
-                    .and_then(|octets| moodix_store::image_taille::taille_image(&octets))
-                    .map(|t| (f64::from(t.largeur), f64::from(t.hauteur)))
-            } else {
-                None
-            }
+            self.taille_d_une_image_jointe(piece, url, conversation).await
         } else {
             None
         };
@@ -635,6 +603,44 @@ impl Createur {
             largeur: Some(largeur),
             hauteur: Some(hauteur),
         })
+    }
+
+    /// La taille d'une image jointe au message : son fichier d'origine, sinon la copie que le message porte.
+    pub(crate) async fn taille_d_une_image_jointe(
+        &self,
+        piece: Option<&str>,
+        url: Option<&str>,
+        conversation: &str,
+    ) -> Option<(f64, f64)> {
+        let taille = if let Some(piece) = piece.filter(|p| piece_d_origine(p)) {
+            let mut avec = Map::new();
+            avec.insert("attachment".into(), json!(piece));
+            let fichier = self.fichier(&avec, conversation).await.ok()?;
+            tokio::task::spawn_blocking(move || {
+                let mut octets = vec![0u8; 262_144];
+                use std::io::Read;
+                let lus = std::fs::File::open(&fichier.chemin)
+                    .and_then(|mut f| f.read(&mut octets))
+                    .ok()?;
+                octets.truncate(lus);
+                moodix_store::image_taille::taille_image(&octets)
+            })
+            .await
+            .ok()
+            .flatten()
+        } else {
+            use base64::Engine as _;
+            let url = url.filter(|u| u.starts_with("data:image/"))?;
+            let debut = url.find(',').map_or(0, |v| v + 1);
+            let fin = (debut + 350_000).min(url.len());
+            let morceau = &url[debut..fin];
+            let morceau = &morceau[..morceau.len() - morceau.len() % 4];
+            base64::engine::general_purpose::STANDARD
+                .decode(morceau)
+                .ok()
+                .and_then(|octets| moodix_store::image_taille::taille_image(&octets))
+        }?;
+        Some((f64::from(taille.largeur), f64::from(taille.hauteur)))
     }
 
     /// La taille et la cadence d'une vidéo source, autant que ses fiches le disent (`#videoFormat`).

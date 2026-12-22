@@ -23,14 +23,9 @@ import {
   ballMove,
   ballOf,
   cameraFor,
-  distanceAt,
-  dragOffset,
-  dragPose,
   effectOff,
-  gaugeOf,
   gestureMove,
   speedOfAmount,
-  wheelDistance,
 } from '../public/camera-gesture.mjs';
 
 // (0.6.521) The ball of the camera before a take (claude_design/camera-boule-30-11): the gesture read as what the
@@ -134,24 +129,6 @@ test('a ball is kept within its bounds, whatever it is given', () => {
   assert.deepEqual(ballOf({ start: { azimuth: -45 } }).end, { azimuth: -45, elevation: 0, distance: 1 });
 });
 
-test('the pointer, the wheel and the gauge', () => {
-  // Along the equator of a sphere 68 px wide, 68 × π / 180 px a degree.
-  assert.equal(dragPose({ azimuth: 0, elevation: 0, distance: 1 }, (68 * Math.PI) / 180 * 30, 0, 68).azimuth, 30);
-  assert.equal(dragPose({ azimuth: 0, elevation: 0, distance: 1 }, 0, -(68 * Math.PI) / 180 * 20, 68).elevation, 20);
-  // Past the back, round from the other side; the distance kept.
-  assert.deepEqual(dragPose({ azimuth: 170, elevation: 0, distance: 1.4 }, (68 * Math.PI) / 180 * 20, 0, 68), { azimuth: -170, elevation: 0, distance: 1.4 });
-  assert.equal(dragPose({ azimuth: 0, elevation: 70, distance: 1 }, 0, -100, 68).elevation, BALL_BOUNDS.elevation.max);
-  assert.deepEqual(dragOffset({ x: 0, y: 0 }, -(68 * Math.PI) / 180 * 30, 0, 68), { x: -30, y: 0 });
-  assert.deepEqual(dragOffset({ x: 50, y: 0 }, 1000, 0, 68), { x: 60, y: 0 });
-  // The gauge: the nearest at its top, the farthest at its bottom; the start of a video at a half.
-  assert.deepEqual([0.5, 1, 2].map(gaugeOf), [0, 0.5, 1]);
-  assert.deepEqual([0, 0.5, 1, -1, 2].map(distanceAt), [0.5, 1, 2, 0.5, 2]);
-  // The wheel up comes nearer, a twentieth of the gauge a step, never beyond it.
-  assert.ok(wheelDistance(1, -1) < 1 && wheelDistance(1, 1) > 1);
-  assert.equal(wheelDistance(1, -20), 0.5);
-  assert.equal(wheelDistance(1, 40), 2);
-});
-
 test('the angle of an image: eight sides, four heights, three distances; named in French, said in English', () => {
   assert.deepEqual(angleOfPose({ azimuth: 38, elevation: 22, distance: 1 }), { view: 'front_right', height: 'elevated', shot: 'medium' });
   assert.deepEqual(angleOfPose({ azimuth: -170, elevation: -20, distance: 0.6 }), { view: 'back', height: 'low', shot: 'close' });
@@ -175,6 +152,8 @@ test('the angle of an image: eight sides, four heights, three distances; named i
   for (const azimuth of [-45, -90]) assert.match(cameraSentence(at(azimuth).choice), /^Show the same scene from another camera angle: (front-left quarter|left side) view/);
   for (const azimuth of [135, 180, -135])
     assert.deepEqual([at(azimuth).state, at(azimuth).choice, at(azimuth).why], ['off', null, 'Qwen-Image-Edit ne passe pas derrière le sujet : l’image partira sans cet angle. Krea 2 peut créer une image de dos.']);
+  // Nothing written: the prompt is the name of the angle, the model is told its sentence alone.
+  assert.equal(withCamera('3/4 droit, plongée', turned.choice), cameraSentence(turned.choice));
   // An image to make (Krea 2, MOSS Image): its one pose at the start.
   const made = cameraFor('angle', { start: { azimuth: -45, elevation: -20, distance: 1 } }, 'Krea 2');
   assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'warn', 'Pas toujours suivi par Krea 2.']);

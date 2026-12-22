@@ -1,19 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  GLOBE,
-  GUIDE_LENS,
   ORBIT_BOUNDS,
-  ORBIT_SAID,
   ORBIT_WARNS,
-  distanceText,
-  globeDots,
-  globePoint,
-  globePose,
-  guideTransform,
   orbitArgs,
   orbitBounds,
-  orbitCurrent,
   orbitDraft,
   orbitFresh,
   orbitLabel,
@@ -23,13 +14,11 @@ import {
   orbitRefusal,
   orbitWorst,
   orbitZone,
-  poseBetween,
   poseText,
   refilmSaid,
   refilmSizes,
   refilmStart,
   refilmTime,
-  ringGradient,
   workSaid,
 } from '../public/camera-orbit.mjs';
 
@@ -83,7 +72,6 @@ test('a pose stays within the bounds of the tool; the bounds are the server’s 
   assert.deepEqual(held.distance, { min: 1, max: 1, unavailable: 'La distance ne marche pas encore avec ce modèle : son auteur le dit.' });
   assert.deepEqual(orbitBounds({ distance: { min: 0.8, max: 1.2, unavailable: 7 } }).distance, { min: 0.8, max: 1.2 });
   assert.equal(orbitPose({ azimuth: 10, elevation: 0, distance: 1.7 }, held).distance, 1);
-  assert.ok(Number.isFinite(globePoint({ azimuth: 10, elevation: 0, distance: 1 }, held).x));
 });
 
 test('the draft of the tool: one pose held, or two; what the verb is sent; what a take gives back', () => {
@@ -92,19 +80,16 @@ test('the draft of the tool: one pose held, or two; what the verb is sent; what 
   assert.deepEqual(orbitDraft(null), fresh);
   assert.deepEqual(orbitDraft({ mode: 'spin', active: 'x', fixed: { azimuth: 999 } }).fixed, { azimuth: 90, elevation: 0, distance: 1 });
   assert.deepEqual([orbitDraft({ mode: 'move', active: 'start' }).mode, orbitDraft({ mode: 'move', active: 'start' }).active], ['move', 'start']);
-  // Held: the bars set that pose, and it is the one sent.
-  assert.equal(orbitCurrent(fresh), fresh.fixed);
+  // Held: that pose is the one sent.
   assert.deepEqual(orbitPoses(fresh), [fresh.fixed]);
   assert.deepEqual(orbitArgs(fresh), { camera: { azimuth: 30, elevation: 10, distance: 1 } });
   assert.equal(orbitLabel(fresh), 'fixe, 30° · 10°');
-  // From a start to an end: the bars set the end in hand; both are sent, the end as `camera`.
+  // From a start to an end: both are sent, the end as `camera`.
   const moving = { ...fresh, mode: 'move', start: { azimuth: -10, elevation: 5, distance: 1.5 }, end: { azimuth: 40, elevation: 20, distance: 0.8 } };
-  assert.equal(orbitCurrent(moving), moving.end);
-  assert.equal(orbitCurrent({ ...moving, active: 'start' }), moving.start);
   assert.deepEqual(orbitPoses(moving), [moving.start, moving.end]);
   assert.deepEqual(orbitArgs(moving), { camera: { azimuth: 40, elevation: 20, distance: 0.8 }, camera_start: { azimuth: -10, elevation: 5, distance: 1.5 } });
   assert.equal(orbitLabel(moving), '-10° · 5° → 40° · 20°');
-  assert.deepEqual([poseText({ azimuth: -12.4, elevation: 3.6, distance: 1 }), distanceText(1), distanceText(0.75)], ['-12° · 4°', '× 1,0', '× 0,8']);
+  assert.equal(poseText({ azimuth: -12.4, elevation: 3.6, distance: 1 }), '-12° · 4°');
   // The sheet of a take made so gives its draft back; one made otherwise, none.
   assert.deepEqual(orbitOf({ refilm: orbitArgs(moving) }), { mode: 'move', active: 'end', fixed: moving.end, start: moving.start, end: moving.end });
   assert.deepEqual(orbitOf({ refilm: orbitArgs(fresh) }), { mode: 'fixed', active: 'end', fixed: fresh.fixed, start: { azimuth: 0, elevation: 0, distance: 1 }, end: fresh.fixed });
@@ -139,8 +124,7 @@ test('where a camera stands in what the model holds: sure, possible, never learn
   assert.equal(orbitWorst({ ...draft, mode: 'fixed', fixed: origin }, orbitBounds({ near: 0 })), 'safe');
   // With the zones of another model.
   assert.equal(orbitZone(at(40, 0), orbitBounds({ zones: { safe: { azimuth: 30, up: 20, down: 20 } } })), 'maybe');
-  // What the tool says of each: in a few words at its foot, whole over the guide.
-  assert.deepEqual(ORBIT_SAID, { safe: 'Angle sûr', maybe: 'Angle moins sûr', out: 'Hors du modèle', near: 'Trop près de l’origine' });
+  // What the plateau says of each.
   assert.deepEqual(ORBIT_WARNS, {
     safe: '',
     maybe: 'Angle possible, moins sûr : le modèle tourne souvent moins que demandé.',
@@ -215,50 +199,4 @@ test('(0.6.250) the size a clip is filmed again at: those of its format up to it
   assert.equal(refilmStart(sizes, seconds, orbitBounds({ made: [{ pixels: 768 * 448, frames: 121, seconds: 113 }], patience: 30 })), at('768 × 448'));
   // A time as a sentence says it.
   assert.deepEqual([3, 20, 57, 58, 100, 223, 290, 296, 354, 660].map(workSaid), ['5 s', '20 s', '55 s', '1 min', '1 min 40', '3 min 40', '4 min 50', '5 min', '6 min', '11 min']);
-});
-
-test('the sphere: a camera in front at its bottom, to the right at its right, behind greyed; the pointer names a pose', () => {
-  const far = { azimuth: 0, elevation: 0, distance: 2 },
-    round = point => [Math.round(point.x), Math.round(point.y), point.behind];
-  // In front of the clip, as far as it goes: on the sphere, below its centre (seen from a little above).
-  assert.deepEqual(round(globePoint(far)), [GLOBE.x, GLOBE.y + Math.round(GLOBE.radius * Math.sin((GLOBE.tilt * Math.PI) / 180)), false]);
-  // To the right, to the left, above; behind the clip.
-  assert.deepEqual(round(globePoint({ ...far, azimuth: 90 })), [GLOBE.x + GLOBE.radius, GLOBE.y, false]);
-  assert.deepEqual(round(globePoint({ ...far, azimuth: -90 })), [GLOBE.x - GLOBE.radius, GLOBE.y, false]);
-  assert.ok(globePoint({ ...far, elevation: 60 }).y < globePoint(far).y);
-  assert.equal(globePoint({ ...far, azimuth: 180 }).behind, true);
-  // Nearer the clip, nearer the centre.
-  const near = globePoint({ azimuth: 90, elevation: 0, distance: 0.5 });
-  assert.equal(Math.round(near.x), GLOBE.x + Math.round(GLOBE.radius * 0.6));
-  // The pointer: the pose under it, by steps of five degrees to the side, its distance kept; never out of the bounds.
-  assert.deepEqual(globePose(GLOBE.x, GLOBE.y, { azimuth: 77, elevation: 3, distance: 1.4 }), { azimuth: 0, elevation: 8, distance: 1.4 });
-  const right = globePose(GLOBE.x + 40, GLOBE.y, far);
-  assert.ok(right.azimuth > 0 && right.azimuth % 5 === 0, JSON.stringify(right));
-  assert.ok(globePose(GLOBE.x - 40, GLOBE.y, far).azimuth < 0);
-  assert.ok(globePose(GLOBE.x, GLOBE.y - 50, far).elevation > globePose(GLOBE.x, GLOBE.y + 10, far).elevation);
-  assert.deepEqual(globePose(-999, 999, far), { azimuth: -90, elevation: -35, distance: 2 });
-  // The ring of the zones around its equator, where the camera is level: in front of the clip at the bottom of
-  // the circle (180°), its right at the right (90°); sure from -45° to 45°, possible to 90°, its back never learnt.
-  assert.equal(
-    ringGradient(),
-    'conic-gradient(var(--orbit-out) 0deg 90deg, var(--orbit-maybe) 90deg 135deg, var(--orbit-safe) 135deg 225deg, var(--orbit-maybe) 225deg 270deg, var(--orbit-out) 270deg 360deg)',
-  );
-  assert.equal(
-    ringGradient(orbitBounds({ zones: { safe: { azimuth: 180, up: 30, down: 20 }, maybe: { azimuth: 180, up: 45, down: 35 } } })),
-    'conic-gradient(var(--orbit-safe) 0deg 360deg)',
-  );
-  // The path from a start to an end: thirteen points, from the left of the sphere to its right here.
-  const path = globeDots({ start: { azimuth: -30, elevation: 0, distance: 1 }, end: { azimuth: 30, elevation: 0, distance: 1 } });
-  assert.equal(path.length, 13);
-  assert.ok(path[0].x < GLOBE.x && path.at(-1).x > GLOBE.x && Math.abs(path[6].x - GLOBE.x) < 0.01);
-  assert.deepEqual(poseBetween({ azimuth: 0, elevation: 0, distance: 1 }, { azimuth: 40, elevation: 20, distance: 2 }, 0.5), { azimuth: 20, elevation: 10, distance: 1.5 });
-});
-
-test('the simple guide: the picture of the clip stood up in space, seen from the pose', () => {
-  // The camera of the clip: the picture as it is.
-  assert.equal(guideTransform({ azimuth: 0, elevation: 0, distance: 1 }), 'translateZ(0cqw) rotateX(0deg) rotateY(0deg)');
-  // To the right: the picture turns the other way; above: it leans; twice as far, half as large; half as far, twice.
-  assert.equal(guideTransform({ azimuth: 30, elevation: 10, distance: 1 }), 'translateZ(0cqw) rotateX(-10deg) rotateY(-30deg)');
-  assert.equal(guideTransform({ azimuth: -12.34, elevation: 0, distance: 2 }), `translateZ(${-GUIDE_LENS}cqw) rotateX(0deg) rotateY(12.3deg)`);
-  assert.equal(guideTransform({ azimuth: 0, elevation: 0, distance: 0.5 }), `translateZ(${GUIDE_LENS / 2}cqw) rotateX(0deg) rotateY(0deg)`);
 });

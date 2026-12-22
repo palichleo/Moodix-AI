@@ -51,7 +51,7 @@ pub(super) async fn depuis(base: &Base, conversation: &str, regenere: bool) -> R
     Ok(precedent.and_then(|ligne| {
         let texte = |cle: &str| ligne.json.get(cle).and_then(Value::as_str).map(str::to_string);
         let fin = |cle: &str| ligne.json.get("fin").and_then(|fin| fin.get(cle)) == Some(&Value::Bool(true));
-        if regenere || fin("rendu") || fin("modeleAbsent") {
+        if regenere || fin("rendu") || fin("sansReponse") || fin("modeleAbsent") {
             texte("vuDepuis")
         } else {
             texte("messageLe").or(Some(ligne.cree_le.clone()))

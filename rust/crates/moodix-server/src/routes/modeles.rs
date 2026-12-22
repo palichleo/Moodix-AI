@@ -105,7 +105,10 @@ async fn la_bibliotheque(etat: &Etat) -> Result<Bibliotheque, Probleme> {
 }
 
 async fn lire_donnees(etat: &Etat, bibliotheque: &Bibliotheque) -> Result<Donnees, Probleme> {
-    bibliotheque.lire(reglages::lire(&etat.base, Cle::Modeles).await?.as_ref())
+    let mut donnees = bibliotheque.lire(reglages::lire(&etat.base, Cle::Modeles).await?.as_ref())?;
+    let config = super::moteurs::config(etat).await?;
+    donnees.en_usage = (config.model_path, config.projector_path);
+    Ok(donnees)
 }
 
 async fn ecrire_donnees(etat: &Etat, donnees: &Donnees) -> Result<(), Probleme> {
@@ -143,14 +146,10 @@ pub async fn llm_enregistres(etat: &Etat) -> (Vec<Llm>, String) {
     }
 }
 
-/// Le nom montré du LLM que config.json fait tourner : celui de sa ligne, sinon le nom de son dossier.
+/// Le nom montré du LLM que config.json fait tourner (`bibliotheque::nom_en_usage`).
 pub fn nom_du_llm(liste: &[Llm], config: &Value) -> String {
-    let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default().to_string();
-    let (modele, projecteur) = (lu("modelPath"), lu("projectorPath"));
-    liste
-        .iter()
-        .find(|llm| llm.model_path == modele && llm.projector_path == projecteur)
-        .map_or_else(|| bibliotheque::nom_du_dossier(&modele), |llm| llm.name.clone())
+    let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default();
+    bibliotheque::nom_en_usage(liste, lu("modelPath"), lu("projectorPath"))
 }
 
 /// La recherche lit les dossiers des modèles : hors du fil des demandes.

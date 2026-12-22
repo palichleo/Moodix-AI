@@ -18,6 +18,7 @@ import {
   rowOf,
 } from '../public/prises/rangees.mjs';
 import { setupLibrary } from '../public/prises/archives.mjs';
+import { setupGrille } from '../public/prises/grille.mjs';
 import { setupFiltersFold, FOLD_KEY } from '../public/prises/filtres.mjs';
 import { lengthText } from '../public/take-tile.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
@@ -318,4 +319,68 @@ test('(Léo le 20/12) la colonne des filtres se replie et se déplie par son bou
   const refuses = { getItem() { throw Error('non'); }, setItem() { throw Error('non'); }, removeItem() { throw Error('non'); } },
     sans = setupFiltersFold({ panel: element(), button: element(), storage: refuses });
   assert.equal(sans.open(), false);
+});
+
+test('(Léo, 22/12) depuis le Studio, la colonne des filtres s’ouvre pour cette visite seulement : rien n’est gardé, et la visite suivante la retrouve comme laissée', () => {
+  const kept = new Map(),
+    storage = { getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)), removeItem: key => kept.delete(key) },
+    element = () => ({ dataset: {}, setAttribute() {} }),
+    panel = element(),
+    button = element(),
+    fold = setupFiltersFold({ panel, button, storage });
+  fold.unfold();
+  assert.deepEqual([fold.open(), 'folded' in panel.dataset, kept.has(FOLD_KEY)], [true, false, false]);
+  fold.restore();
+  assert.deepEqual([fold.open(), panel.dataset.folded], [false, '']);
+  // Le bouton pressé pendant la visite : c'est son choix, la visite suivante le garde.
+  fold.unfold();
+  button.onclick();
+  fold.restore();
+  assert.equal(fold.open(), false);
+  button.onclick();
+  fold.restore();
+  assert.deepEqual([fold.open(), kept.get(FOLD_KEY)], [true, 'ouverts']);
+  // Déjà ouverte par lui : la visite n'y change rien.
+  fold.unfold();
+  fold.restore();
+  assert.equal(fold.open(), true);
+});
+
+test('la grille posée de zéro ne met que l’écran dans la page, puis le reste aux images suivantes', () => {
+  // Une page réduite à ce que la grille touche : mille prises carrées, un écran de 600 px de haut.
+  const element = () => ({
+    style: { setProperty() {} }, classList: { toggle() {}, add() {}, remove() {} }, children: [], scrollTop: 0,
+    setAttribute() {}, addEventListener() {}, contains: () => false, append() {}, prepend() {},
+    replaceChildren(...children) { this.children = children; },
+  });
+  const grid = element(), box = Object.assign(element(), { clientHeight: 600 }), pieces = { 'library-grid': grid };
+  Object.assign(grid, { clientWidth: 900, offsetTop: 0, parentElement: box });
+  const a = {
+    $: id => (pieces[id] ??= element()), node: element, row: 180, cards: new Map(), opened: new Map(),
+    tile(record, key) {
+      if (!this.cards.has(key)) this.cards.set(key, { card: element() });
+      return this.cards.get(key);
+    },
+    paintChosen() {}, hideFiche() {}, watcher: () => null, unwant() {},
+  };
+  const images = [], avant = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = suite => images.push(suite);
+  try {
+    setupGrille(a);
+    a.model = Array.from({ length: 1000 }, (_, n) => ({ key: 'p' + n, ratio: 1, record: {} }));
+    a.loaded = true;
+    const tout = () => { while (images.length) images.shift()(); return grid.children.length; };
+    a.relayout(false);
+    const premier = grid.children.length, ensuite = tout();
+    assert.ok(premier * 2 <= ensuite, `l’écran d’abord : ${premier} tuiles, puis ${ensuite}`);
+    // Rouverte ou filtrée : de nouveau l'écran d'abord, les tuiles lointaines sorties avant la mise en page.
+    a.relayout(false);
+    assert.equal(grid.children.length, premier);
+    assert.equal(tout(), ensuite);
+    // Une prise arrivée, un avis donné (même place gardée) : rien ne sort de la page.
+    a.relayout(true);
+    assert.equal(grid.children.length, ensuite);
+  } finally {
+    globalThis.requestAnimationFrame = avant;
+  }
 });

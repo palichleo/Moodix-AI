@@ -15,11 +15,13 @@ use moodix_store::{image_taille, preferences, prises};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::modele::{Compte, Demande, Fichier, Fichiers, Media, ModeleDistant, Role, Verbe};
+use crate::etapes::Phase;
+
+use super::modele::{Compte, Demande, Estimation, Fichier, Fichiers, Media, ModeleDistant, Role, Verbe};
 use super::nombres::{au_dixieme, dollars, nombre_lu};
 use super::service::{Echec, Envoye, Fait, Panne, Rendu, Suivi, chaine};
 use super::table::{self, Entree, cloud_name, cloud_workflow_id};
-use super::{Distant, Etape, depassement, estimer, libelle_du_prix, registre, registre_de_cote, tenir, vrai};
+use super::{Distant, Etape, choix, depassement, estimer, libelle_du_prix, registre, registre_de_cote, tenir, vrai};
 
 /// Un accord vaut quinze minutes.
 pub const ACCORD_VALIDITE: Duration = Duration::from_secs(15 * 60);
@@ -69,6 +71,17 @@ pub struct PrixAccorde {
     pub libelle: String,
 }
 
+impl PrixAccorde {
+    fn de(estimation: &Estimation, media: Media, demande: &Demande) -> PrixAccorde {
+        PrixAccorde {
+            usd: estimation.usd,
+            max: estimation.max,
+            detail: estimation.detail.clone(),
+            libelle: libelle_du_prix(estimation, media, demande),
+        }
+    }
+}
+
 /// Ce qu'une proposition cloud garde : sa demande, son prix, son accord.
 #[derive(Debug, Clone)]
 pub struct Nuage {
@@ -105,6 +118,8 @@ impl Nuage {
 #[derive(Debug, Clone)]
 pub struct Proposition {
     pub nuage: Nuage,
+    /// Le modèle tel que son service le dit : ses formats, ses durées, son prix.
+    pub modele: ModeleDistant,
     /// L'appel d'outil qui l'a demandée (`{ id, function: { name, arguments } }`).
     pub appel: Value,
     pub conversation: String,
@@ -115,6 +130,8 @@ pub struct Proposition {
     /// Le jeton de cette proposition.
     pub jeton: String,
     pub notes: Vec<String>,
+    /// Celles qui disent un format ou une durée pas faits : elles partent quand l'utilisateur les change.
+    pub ecarts: Vec<String>,
 }
 
 /// Ce qu'on demande d'une proposition.
@@ -198,6 +215,12 @@ impl Travail {
         vue.insert("id".into(), json!(self.id));
         vue.insert("state".into(), json!(self.etat.nom()));
         vue.insert("progress".into(), json!(self.progression));
+        let phase = match self.etat {
+            EtatTravail::Verification => Phase::Chargement,
+            EtatTravail::Creation => Phase::Creation,
+            EtatTravail::Fait | EtatTravail::Erreur | EtatTravail::Arrete => Phase::Fin,
+        };
+        vue.insert("phase".into(), json!(phase.nom()));
         vue.insert("fraction".into(), Value::Null);
         if let Some(erreur) = &self.erreur {
             vue.insert("error".into(), json!(erreur));
@@ -554,12 +577,7 @@ impl Distant {
             compte: route.compte,
             modele: route.modele.clone(),
             media: modele.media,
-            prix: PrixAccorde {
-                usd: estimation.usd,
-                max: estimation.max,
-                detail: estimation.detail.clone(),
-                libelle: libelle_du_prix(&estimation, modele.media, &requete),
-            },
+            prix: PrixAccorde::de(&estimation, modele.media, &requete),
             demande: requete,
             sources,
             // Ce que dit le compte qui crée, pas l'union de tous ses comptes.
@@ -607,11 +625,12 @@ impl Distant {
             dit.push(note_citees(&laissees, &entree.nom, aucune));
         }
         let mut notes = demande.notes.clone();
-        notes.extend(dits);
+        notes.extend(dits.iter().cloned());
         notes.extend(dit);
         let requete_id = uuid::Uuid::new_v4().to_string();
         let proposition = Proposition {
             nuage,
+            modele,
             appel: demande.appel,
             conversation: demande.conversation,
             tour: demande.tour,
@@ -619,6 +638,7 @@ impl Distant {
             cree: Instant::now(),
             jeton: uuid::Uuid::new_v4().to_string(),
             notes,
+            ecarts: dits,
         };
         let vue = vue_de(&requete_id, &proposition, Some(entree));
         let mut etat = tenir(&self.etat);
@@ -645,22 +665,40 @@ impl Distant {
         tenir(&self.etat).propositions.get(requete).cloned()
     }
 
-    /// Une proposition revue sur sa carte : son prompt seulement ; un nouveau prix, un nouvel accord. Rien si ce n'est
-    /// pas une proposition cloud.
+    /// Une proposition revue sur sa carte : son prompt, son format, sa durée ; un nouveau prix, un nouvel accord. Rien si
+    /// ce n'est pas une proposition cloud.
     pub fn reviser(&self, requete: &str, changements: &Map<String, Value>) -> Option<Result<Value, Probleme>> {
         let mut etat = tenir(&self.etat);
         let proposition = etat.propositions.get_mut(requete)?;
-        if changements.keys().any(|cle| cle != "prompt") {
+        if changements
+            .keys()
+            .any(|cle| !matches!(cle.as_str(), "prompt" | "format" | "duration"))
+        {
             return Some(Err(Probleme::new(Code::CloudSeChangeParSonPrompt)));
         }
+        // Changée sur une copie : refusée, la proposition reste celle d'avant, à son prix.
+        let mut revu = proposition.nuage.clone();
         if let Some(Value::String(prompt)) = changements.get("prompt") {
             let prompt = sans_espaces_autour(prompt);
             if prompt.is_empty() || prompt.encode_utf16().count() > 8000 {
                 return Some(Err(Probleme::new(Code::CloudPromptInvalide)));
             }
-            proposition.nuage.demande.prompt = prompt.to_owned();
-            proposition.nuage.empreinte = proposition.nuage.empreinte();
+            revu.demande.prompt = prompt.to_owned();
         }
+        match choix::changer(&mut revu, &proposition.modele, changements) {
+            Ok(false) => {}
+            Ok(true) => {
+                let Some(estimation) = super::modele::prix_reel(estimer(&proposition.modele, &revu.demande)) else {
+                    return Some(Err(Probleme::new(Code::CloudPrixNonPublie).avec("modele", &revu.nom)));
+                };
+                revu.prix = PrixAccorde::de(&estimation, revu.media, &revu.demande);
+                let ecarts = std::mem::take(&mut proposition.ecarts);
+                proposition.notes.retain(|note| !ecarts.contains(note));
+            }
+            Err(probleme) => return Some(Err(probleme)),
+        }
+        revu.empreinte = revu.empreinte();
+        proposition.nuage = revu;
         proposition.jeton = uuid::Uuid::new_v4().to_string();
         proposition.nuage.accord = uuid::Uuid::new_v4().to_string();
         proposition.cree = Instant::now();
@@ -1639,6 +1677,8 @@ pub fn vue_de(requete: &str, proposition: &Proposition, entree: Option<&Entree>)
         );
     }
     vue.insert("cloud".into(), Value::Object(cloud));
+    vue.insert("cadre".into(), choix::cadre(nuage));
+    vue.insert("choix".into(), choix::choix(nuage, &proposition.modele));
     Value::Object(vue)
 }
 

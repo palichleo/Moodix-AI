@@ -165,7 +165,9 @@ test('the last message the user wrote can be taken back, not one the application
 async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
-  const done = [];
+  const done = [],
+    debloquees = [],
+    bloques = [];
   const context = {
     ...chatVideos,
     imageReference,
@@ -182,6 +184,8 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
       generating: Boolean(busy),
       creating: busy === 'creation',
       turns: new Map(busy === 'answer' ? [['c1', {}]] : busy === 'elsewhere' ? [['c2', {}]] : []),
+      // Le bloc d'un message resté sans réponse s'en va avec lui (chat/demandes/).
+      demandes: { debloquer: id => debloquees.push(id), bloquee: id => bloques.includes(id) },
     },
     $: id => fields[id] ?? (fields[id] = { requestSubmit: () => done.push('envoi') }),
     notice: text => done.push('avis : ' + text),
@@ -189,6 +193,7 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
     renderTranscript: shown => done.push('affiche ' + shown.length),
     // Nothing set aside beside it (0.6.90): « Régénérer » may begin.
     mayBeginBeside: () => true,
+    bloquer: id => bloques.push(id),
     // The line of a message waiting in the box (0.6.103), drawn by the page.
     unsentNote() {},
     turnActions() {},
@@ -197,17 +202,18 @@ async function page(messages, { prompt = '', busy = false, yes = true } = {}) {
     contextMeter: { schedule() {} },
     persistConversation: async () => done.push('enregistre'),
   };
-  // The function that reads a saved message back, then the one under test.
-  const reader = source.indexOf('function savedUser(');
+  // The functions that read a saved message back, or see one without an answer, then the one under test.
+  const whole = name => source.slice(source.indexOf(name), source.indexOf('\n}', source.indexOf(name)) + 2);
   runInNewContext(
-    source.slice(reader, source.indexOf('\n}', reader) + 2) +
+    whole('function savedUser(') +
+      whole('function sansReponse(') +
       source.slice(source.indexOf('async function takeBack('), source.indexOf('function assistantMessage(')) +
       // (21/12) The registry of turns (busyHere, answering…).
       source.slice(source.indexOf('function beginTurn('), source.indexOf('function beginWork(')) +
-      ';this.takeBack=takeBack;',
+      ';this.takeBack=takeBack;this.sansReponse=sansReponse;',
     context,
   );
-  return { ...context, fields, done };
+  return { ...context, fields, done, debloquees, bloques };
 }
 const exchange = () => [
   { role: 'user', content: 'premier' },
@@ -223,9 +229,26 @@ const exchange = () => [
   { role: 'tool', tool_call_id: 'c', content: '{"run_id":"r"}' },
 ];
 
+test('un message resté sans réponse est dit une fois ; pas celui d’un bouton, ni pendant que Moodix répond', async () => {
+  const seul = [{ role: 'user', content: 'Améliore le titre.' }],
+    dits = async (messages, options) => {
+      const { sansReponse, bloques } = await page(messages, options);
+      sansReponse('c1');
+      sansReponse('c1');
+      return bloques;
+    };
+  assert.deepEqual(await dits(seul), ['c1']);
+  assert.deepEqual(await dits(seul, { busy: 'answer' }), []);
+  assert.deepEqual(await dits([]), []);
+  assert.deepEqual(await dits(exchange()), []);
+  // Le bouton d'une prise écrit son propre message : il n'a rien à relancer ni à retirer.
+  assert.deepEqual(await dits([{ role: 'user', content: 'Upscale de la sortie e7e4ac1a-2bef-4c7f-adf8-fce2835dcdd6.' }]), []);
+});
+
 test('« Modifier » puts the last message back in the message box and removes its reply', async () => {
-  const { state, fields, done, takeBack } = await page(exchange(), { prompt: 'déjà écrit' });
+  const { state, fields, done, debloquees, takeBack } = await page(exchange(), { prompt: 'déjà écrit' });
   await takeBack(false);
+  assert.deepEqual(debloquees, ['c1']);
   assert.equal(state.messages.length, 2);
   assert.equal(fields.prompt.value, 'second\n\ndéjà écrit');
   assert.deepEqual(JSON.parse(JSON.stringify(state.images)), [
@@ -430,4 +453,14 @@ test('(0.6.943) what Moodix AI asked about takes is said by its answer, never as
   // Sent back to the model before the user saw anything: the line of any call sent back.
   const refused = { status: 'error', message: 'items doit donner…', note: 'Appel refusé avant toute génération. Corrige…' };
   for (const name of ['confirm_remarks', 'mark_takes']) assert.equal(asked(name, refused), 'Moodix AI a revu sa demande.');
+});
+
+test('un appel de l’agent relu ne se dit pas « génération interrompue »', () => {
+  const appel = { id: 'call_0', function: { name: 'shell', arguments: '{"command":"npm test"}' } };
+  assert.equal(callNote(appel, { role: 'tool', tool_call_id: 'call_0', content: '(no output, exit code 0, 0.1 s)' }), '');
+  assert.equal(callNote({ ...appel, function: { name: 'write' } }, undefined), '');
+  // Le plan de travail du modèle non plus : il se montre à part.
+  assert.equal(callNote({ ...appel, function: { name: 'todowrite' } }, { role: 'tool', tool_call_id: 'call_0', content: 'Todos cleared' }), '');
+  // Une création sans résultat le dit toujours.
+  assert.equal(callNote({ id: 'c', function: { name: 'create_image' } }, undefined), 'Image : génération interrompue.');
 });

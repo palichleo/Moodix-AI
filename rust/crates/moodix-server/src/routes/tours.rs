@@ -184,6 +184,16 @@ impl Creations for CreationsDuServeur {
         }
     }
 
+    fn reprendre_les_modifs<'a>(&'a self, refaite: Value, avant: &'a Value) -> BoxFuture<'a, (Value, bool)> {
+        async move {
+            match self.etat() {
+                Ok(etat) => etat.createur.reprendre_les_modifs(refaite, avant).await,
+                Err(_) => (refaite, false),
+            }
+        }
+        .boxed()
+    }
+
     fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
         async move { self.etat()?.createur.suivante(serie).await }.boxed()
     }
@@ -711,10 +721,22 @@ fn refuser_pendant_une_creation(etat: &Etat) -> Result<(), Probleme> {
     Ok(())
 }
 
+/// Le tour de `?conversation=`, ou ce qui l'a laissée sans réponse (`bloque`) ; sans elle, tous ceux qui tournent.
 async fn de_la_conversation(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
-    let conversation = uuid_de(question.get("conversation").map(|c| json!(c)).as_ref())?;
+    let Some(conversation) = question.get("conversation") else {
+        return Ok(json(StatusCode::OK, &etat.boucle().en_cours().await));
+    };
+    let conversation = uuid_de(Some(&json!(conversation)))?;
     let tour = etat.boucle().de_la_conversation(&conversation).await;
-    Ok(json(StatusCode::OK, &json!({ "tour": tour })))
+    let bloque = match tour {
+        Some(_) => None,
+        None => etat.boucle().bloque(&conversation).await?,
+    };
+    let mut vue = json!({ "tour": tour });
+    if let Some(bloque) = bloque {
+        vue["bloque"] = bloque;
+    }
+    Ok(json(StatusCode::OK, &vue))
 }
 
 /// Les sous-agents de la conversation `?conversation=` (une page rechargée redessine leurs blocs).

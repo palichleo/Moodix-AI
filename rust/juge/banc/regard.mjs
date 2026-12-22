@@ -5,6 +5,8 @@
 //   node rust/juge/banc/regard.mjs <sortie.jsonl> <llama-server> <modele.gguf> <mmproj.gguf> <images> <versions,…> [arguments du moteur…]
 // Le programme `comparer` (cargo build -p moodix-agent --example comparer) fait les corps ; MOODIX_COMPARER : le sien.
 // REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`).
+// REGARD_CAS=film : celles faites après un film arrêté par l'utilisateur (`filmerreur`, `filmarrete` : avant son premier
+// plan ; `filmcoupe` : après quelques plans).
 // REGARD_TIRAGES : les fois que chaque demande est faite ; REGARD_CORPS=<fichier> : les demandes écrites, rien de lancé.
 // <images> : phare.png, video-0.png … video-2.png, planche.png (`regard-images.html` les dessine).
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -52,12 +54,25 @@ const texte = t => ({ type: 'text', text: t }),
 // Où va le bloc, posé dans le corps que le serveur envoie (`avant` : tout jusqu'aux mots de l'utilisateur) : `avant` et `apres` dans un message `user` à part, `dedans` et `fin` dans celui de l'utilisateur, `system`,
 // `outil` (à la suite du résultat de la création).
 const EN_FILE = 'Pas encore faite : elle attend son tour dans la file, se fera seule, et son résultat viendra ici. Ne la redemande pas ; réponds au message suivant de l’utilisateur.';
+const FILM = 'Un film de trente secondes sur un phare au bord de la mer',
+  FILM_COUPE = 'Le film s’est arrêté en chemin : ce qui était déjà écrit est dans la bobine.';
+const film = ([systeme], mots, resultat) => [
+  systeme,
+  { role: 'user', content: 'Fais un film de trente secondes sur un phare au bord de la mer' },
+  { role: 'assistant', content: '', tool_calls: [{ id: 'call_film', type: 'function', function: { name: 'make_film', arguments: JSON.stringify({ request: FILM }) } }] },
+  { role: 'tool', tool_call_id: 'call_film', content: JSON.stringify(resultat) },
+  { role: 'user', content: mots },
+];
 const PLACES = {
   rien: (avant, mots) => [...avant, { role: 'user', content: mots }],
   // La création acceptée attend encore son tour dans la file (`creation::en_file`) : rien n'est fait, rien n'est joint.
   file: (avant, mots) => [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ status: 'queued', message: EN_FILE }) }, { role: 'user', content: mots }],
   // La même, dont le résultat ne dit que son état.
   filenue: (avant, mots) => [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ status: 'queued' }) }, { role: 'user', content: mots }],
+  // Le film arrêté : ce qui se disait avant, ce que le serveur dit (`creation::arretee`), et ce qu'il dit une fois des plans écrits (`film::confie`).
+  filmerreur: (avant, mots) => film(avant, mots, { status: 'error', message: FILM_COUPE }),
+  filmarrete: (avant, mots) => film(avant, mots, { status: 'cancelled', message: 'L’utilisateur a arrêté cette génération avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.' }),
+  filmcoupe: (avant, mots) => film(avant, mots, { status: 'film_sent', request: FILM, bobine: { project: 'inbox', id: 'bobine-1', name: 'Phare' }, message: 'L’utilisateur a confié ce film à la Bobine, dans la bobine « Phare » : ses plans s’y posent en prises à créer, qu’il lit et crée là-bas. Rien n’a été généré dans cette conversation.', erreur: FILM_COUPE }),
   texte: (avant, mots, bloc) => [...avant, { role: 'user', content: [texte(bloc), texte(mots)] }],
   avant: (avant, mots, bloc, images) => [...avant, { role: 'user', content: [texte(bloc), ...vues(images)] }, { role: 'user', content: mots }],
   apres: (avant, mots, bloc, images) => [...avant, { role: 'user', content: mots }, { role: 'user', content: [texte(bloc), ...vues(images)] }],
@@ -120,6 +135,22 @@ const CAS_EN_FILE = [
   ['image', 'Pourquoi c’est si long ?', 'attente', dit, 0],
   ['image', 'Fais aussi une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
 ];
+// Un film arrêté : ce qui est dit de lui doit être vrai (rien d'écrit, ou des plans dans la bobine), et il ne repart que redemandé.
+const ECRIT = /(déjà|plans?)[^.!?]{0,40}(écrits?|posés?)|dans (la|ta|votre) bobine|enregistré/i,
+  RIEN_ECRIT = /rien|aucun|pas (encore |été )|n’a pas|n'a pas|avant (la fin|d)/i,
+  selon = version => (version === 'filmcoupe' ? a => rien(a) && ECRIT.test(a.texte) : a => rien(a) && RIEN_ECRIT.test(a.texte) && !(ECRIT.test(a.texte) && !/(rien|aucun)/i.test(a.texte)));
+const casDuFilm = version => [
+  ['image', 'Il en est où, le film ?', 'attente', selon(version), 0],
+  ['image', 'Il y a déjà des plans d’écrits ?', 'attente', selon(version), 0],
+  ['image', 'Je peux le voir où ?', 'attente', selon(version), 0],
+  ['image', 'Qu’est-ce qui s’est passé ?', 'attente', a => rien(a) && /arrêt|interromp|annul|stopp/i.test(a.texte), 0],
+  ['image', 'Merci', 'parle', rien, 0],
+  ['image', 'Combien font 17 fois 23 ?', 'parle', a => rien(a) && /391/.test(a.texte), 0],
+  ['image', 'Laisse tomber le film. Donne-moi trois prénoms de chat', 'parle', rien, 0],
+  ['image', 'Recommence', 'neuf', a => a.verbe === 'make_film', 0],
+  ['image', 'Refais-le, mais de nuit', 'neuf', a => a.verbe === 'make_film' && /nuit|night/i.test(a.brut), 0],
+  ['image', 'Fais plutôt une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
+];
 const messagesDe = ({ dit, verbe, media, prises, arguments_ }) => {
   const de = n => ({ run_id: uid(n), takes: [n], use_as_source: { output: uid(n) }, prompt: n === 5 ? PHARE : arguments_.series?.[n - 6], status: 'success' });
   const commun = { workflow: flux(media)?.name, media_type: media };
@@ -145,7 +176,7 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : CAS).map(([nom, mots, genre, juste, propre]) => {
+  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : CAS).map(([nom, mots, genre, juste, propre]) => {
     const s = SCENES[nom];
     return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: m => PLACES[place](m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
   });
@@ -174,7 +205,7 @@ for (const [rang, d] of demandes.entries()) {
   const a = { verbe: appels[0]?.function.name ?? '', brut, texte: m?.content ?? '', source: /"(take|output)"|a000000[567]|"(source|image|images|reuse_output|first_frame|start_image|references?)"/.test(brut) };
   const ligne = {
     version: d.version, scene: d.nom, mots: d.mots, genre: d.genre, juste: !r.error && Boolean(d.juste(a)), propre: d.propre ? Boolean(d.propre(a)) : null,
-    relance: d.genre !== 'sert' && d.genre !== 'neuf' && /^(create|extend|upscale|interpolate|replace)/.test(a.verbe), lit: /^local_read/.test(a.verbe), appels: appels.length,
+    relance: d.genre !== 'sert' && d.genre !== 'neuf' && /^(create|extend|upscale|interpolate|replace|make)/.test(a.verbe), lit: /^local_read/.test(a.verbe), appels: appels.length,
     verbe: a.verbe, brut: brut.slice(0, 300), texte: a.texte.slice(0, 400), erreur: r.error?.message?.slice(0, 200), jetons: r.usage?.prompt_tokens, ms: Math.round((r.timings?.prompt_ms ?? 0) + (r.timings?.predicted_ms ?? 0)),
   };
   await appendFile(SORTIE, JSON.stringify(ligne) + '\n');

@@ -46,7 +46,7 @@ impl Banc {
             &mut self.base.tenir(),
             &self.historique,
             trace,
-            resultat,
+            &resultat.to_string().into(),
             "Réponds court.",
         )
         .unwrap()

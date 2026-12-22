@@ -904,6 +904,15 @@ codes! {
     MaquetteNouvelleVideo => "maquette-nouvelle-video", 400;
     MaquettePasPrete => "maquette-pas-prete", 409;
     MaquetteValeurInvalide => "maquette-valeur-invalide", 400;
+    ChoixAvecLeSon => "choix-avec-le-son", 200;
+    ChoixFinesse => "choix-finesse", 200;
+    ChoixFormatAutre => "choix-format-autre", 200;
+    ChoixFormatLibre => "choix-format-libre", 200;
+    ChoixSansLeSon => "choix-sans-le-son", 200;
+    ModeleAbsentIci => "modele-absent-ici", 409;
+    ModeleSansCesEntrees => "modele-sans-ces-entrees", 400;
+    NombreInvalide => "nombre-invalide", 400;
+    NombrePasIci => "nombre-pas-ici", 400;
     ModeleNeSeChangePasIci => "modele-ne-se-change-pas-ici", 400;
     ModeleNeSeChoisitPas => "modele-ne-se-choisit-pas", 400;
     ModeleSeChangeSeul => "modele-se-change-seul", 400;
@@ -974,6 +983,9 @@ codes! {
     FilmRefuse => "film-refuse", 502;
     FilmSansPlan => "film-sans-plan", 502;
     BobineChangeeDepuis => "bobine-changee-depuis", 409;
+    FilmTailleTenue => "film-taille-tenue", 409;
+    ModelePasCetteTaille => "modele-pas-cette-taille", 409;
+    PlanSeCree => "plan-se-cree", 409;
     ReglageInvalide => "reglage-auto-invalide", 400;
     // Les modèles de chat distants (moodix-distants : lib/remote-models.mjs, lib/chat-model.mjs, lib/chatgpt.mjs,
     // lib/claude.mjs, lib/openrouter.mjs, les routes /api/remote/*). {detail} : « (ce que le service a dit) » ou rien.

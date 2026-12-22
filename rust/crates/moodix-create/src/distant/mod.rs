@@ -16,6 +16,7 @@
 //!
 //! Rien n'est essayé avec une vraie clé : les essais le font contre de faux services sur 127.0.0.1.
 
+mod choix;
 pub mod creation;
 pub mod modele;
 pub mod nombres;

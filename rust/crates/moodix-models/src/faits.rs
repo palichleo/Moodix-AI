@@ -149,7 +149,7 @@ pub fn quantification(chemin: &Path, metadonnees: &Map<String, Value>) -> String
 }
 
 /// Le nom sans `(-NNNNN-of-NNNNN)?.gguf` (sans tenir compte de la casse).
-fn sans_extension(nom: &str) -> &str {
+pub(crate) fn sans_extension(nom: &str) -> &str {
     let Some(base) = nom
         .len()
         .checked_sub(5)

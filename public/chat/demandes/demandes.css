@@ -1,0 +1,210 @@
+/* Ce que Moodix demande, au bout du fil : son signe, ce qu'il veut faire et sur quoi, une phrase, ses boutons. */
+.demandes {
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+.demandes[hidden] {
+  display: none;
+}
+.demande {
+  display: grid;
+  grid-template-columns: var(--signes) minmax(0, 1fr);
+  padding: 7px 0 4px;
+  outline: none;
+  animation: demande-arrive var(--d-petit) var(--arrive);
+}
+@keyframes demande-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+/* Sans réponse au-dessus : un message qui n'a pas pu partir. */
+.demande.seule {
+  margin-top: 26px;
+}
+.demande-signe {
+  padding: 6px 0 0 3px;
+  color: var(--gris-2);
+}
+.demande-dit {
+  display: grid;
+  grid-template-columns: var(--verbes) minmax(0, 1fr) auto;
+  align-items: baseline;
+}
+.demande-dit.seul {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+:is(.demande-verbe, .demande-objet, .demande-titre) {
+  color: var(--ivoire);
+  font-size: var(--t-lu);
+}
+.demande-verbe {
+  font-weight: 500;
+}
+.demande-titre {
+  font-weight: 600;
+}
+/* Tel quel, en entier : très long, il défile, sa barre le dit. */
+.demande-objet {
+  max-height: 320px;
+  overflow: auto;
+  outline: none;
+}
+.demande-objet.mono {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.demande-objet > div {
+  min-height: 1lh;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.demande-compte {
+  padding-right: 26px;
+  color: var(--ivoire);
+  font-size: var(--t-petit);
+}
+.demande-compte[hidden] {
+  display: none;
+}
+.demande-suite {
+  display: flex;
+  flex-direction: column;
+  grid-column: 2 / -1;
+  gap: 14px;
+}
+.demande-dit.seul > .demande-suite {
+  grid-column: 1 / -1;
+}
+.demande-encore {
+  align-self: flex-start;
+  margin-bottom: -11px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  transition: color var(--d-couleur);
+}
+.demande-encore:hover {
+  color: var(--ivoire);
+}
+.demande-phrase {
+  padding-top: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-base);
+}
+.demande-gestes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 2px 0 8px;
+}
+.demande-gestes:first-child {
+  padding-top: 14px;
+}
+.demande-gestes .bouton {
+  max-width: 100%;
+  font-size: var(--t-base);
+}
+.demande-gestes .bouton > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Vos prises : ce qu'il a compris de chacune, ou laquelle vous vouliez dire. */
+.demande-remarques {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+.demande-remarque {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+.demande-cadre {
+  position: relative;
+  display: grid;
+  height: 64px;
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: var(--creux);
+  color: var(--gris-2);
+  place-items: center;
+}
+.demande-cadre > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.demande-cadre::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  transition: box-shadow var(--d-couleur);
+  pointer-events: none;
+}
+.demande-numero {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: 2px 6px;
+  border-radius: 0 var(--r-code) 0 0;
+  background: var(--etiquette);
+  color: var(--texte);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.demande-prises {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-top: 4px;
+}
+.demande-choix {
+  width: min(300px, 100%);
+  height: 169px;
+}
+.demande-choix:not(:disabled):hover::after {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.demande-choix .coupe {
+  color: var(--gris-1);
+  font-weight: 400;
+}
+
+/* Une demande hors de vue. */
+.rappel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+}
+.rappel[hidden] {
+  display: none;
+}
+
+/* Le petit chat. */
+body > #chat-panel .demande-dit:not(.seul) {
+  grid-template-columns: var(--verbes) minmax(0, 1fr);
+}
+body > #chat-panel .demande-compte {
+  display: none;
+}
+body > #chat-panel .demande-suite {
+  grid-column: 1 / -1;
+}
+/* (Le troisième bouton y passe toujours à la ligne : son mot sous les deux autres.) */
+body > #chat-panel .demande-gestes .doux {
+  margin-left: -10px;
+}
+body > #chat-panel .demande-remarque {
+  grid-template-columns: 78px minmax(0, 1fr);
+  gap: 10px;
+}

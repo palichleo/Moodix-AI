@@ -8,8 +8,8 @@
  *
  * `cas` : 'video' (le mouvement d'une vidéo), 'image' (l'angle d'une image), 'prise' (« Changer d'angle » ; `titre`,
  * `refilm`, `annule` ; `mouvement` : c'est une vidéo, son angle peut changer du début à la fin). `boule`, `camera` : voir geste.mjs. `images` : combien le modèle en dessine, `duree` en secondes.
- * `relief` : `{ image, info, depths }` (le relief du guide, /api/studio/scene), `{ image }` (l'image seule, debout), ou
- * null : un buste. `attente` : ce que Moodix prépare. `avis` : ce qu'il faut savoir de ce trajet. `change` à chaque geste lâché, avec la boule telle qu'elle partira.
+ * `relief` : `{ adresse, info, depths, cle }` (l'image et son relief, /api/studio/scene), `{ adresse }` (l'image seule,
+ * debout), ou null : un buste. `empeche` : pourquoi une prise ne peut pas partir maintenant. `attente` : ce que Moodix prépare. `avis` : ce qu'il faut savoir de ce trajet. `garde` : le résultat a la forme de l'image. `change` à chaque geste lâché, avec la boule telle qu'elle partira.
  */
 import { angleMove } from '../camera.mjs';
 import { bouton, boutonIcone } from '../composants/bouton.mjs';
@@ -74,7 +74,9 @@ export function plateau(depart) {
     pertes = 0,
     essaye = false,
     mesure = true,
-    ferme = false;
+    ferme = false,
+    recu = '',
+    lisant = false;
   const video = etat.cas === 'video',
     // Une prise filmée a un début et une fin : la main règle l'un ou l'autre. Une vidéo à faire part de son image.
     deuxBouts = etat.cas === 'prise' && Boolean(etat.mouvement),
@@ -111,6 +113,8 @@ export function plateau(depart) {
   let facons, pres, presMot, effets, lire, debut, fin, file, tete, duree, hauteurs, plans;
   if (video) {
     facons = choix({ nom: 'La caméra', choix: FACONS, choisi: facon, change: id => ((facon = id), dire()) });
+    // (Sa classe, et non « svg + span » : cette règle ferait recalculer la page à chaque élément ajouté.)
+    facons.classList.add('plateau-facons');
     for (const element of facons.children) element.dataset.tip = FACONS.find(({ id }) => id === element.dataset.id).dit;
     presMot = noeud('span', { 'aria-hidden': 'true' });
     pres = glissiere({ nom: 'Avancer', min: -1, max: 1, pas: 0.01, valeur: 0, dit: null, large: true, bouge: v => presser(v, false), garde: v => presser(v, true) });
@@ -181,12 +185,13 @@ export function plateau(depart) {
     suite.textContent = quoi.suite;
     dit.dataset.tip = quoi.tout;
     if (quoi.tout === quoi.nom + quoi.suite) delete dit.dataset.tip;
-    note.textContent = video ? geste.noteDe(peut, allure) || etat.avis || '' : geste.doute(boule, peut);
+    note.textContent = video ? geste.noteDe(peut, allure) || etat.avis || '' : geste.refus(boule, peut) || geste.doute(boule, peut) || etat.avis || '';
     note.hidden = !note.textContent;
+    retour.dataset.eteint = String(!video && Boolean(geste.refus(boule, peut)));
     attente.textContent = etat.attente;
     attente.hidden = !etat.attente;
     const refus = geste.refus(boule, peut);
-    eteindre(fini, etat.cas === 'prise' ? refus : '');
+    eteindre(fini, etat.cas === 'prise' ? refus || etat.empeche : '');
     eteindre(zero, geste.auRepos(boule) ? (video ? 'Rien ne bouge déjà.' : 'Déjà de face.') : '');
     if (video) {
       const ici = FACONS.find(({ id }) => id === facon);
@@ -324,7 +329,7 @@ export function plateau(depart) {
   voit.onpointerdown = evenement => prendre(evenement, -1.3);
   for (const element of [toile, voit]) {
     element.onpointermove = tirer;
-    element.onpointerup = element.onpointercancel = lacher;
+    element.onpointerup = element.onpointercancel = element.onlostpointercapture = lacher;
   }
   toile.onpointerleave = () => {
     if (prise) return;
@@ -413,7 +418,7 @@ export function plateau(depart) {
   /** Une image du plateau. Rend vrai s'il faut encore bouger (le cadrage qui se resserre). */
   function peindre() {
     const t = tailler(toile);
-    if (!t) return false;
+    if (!t || lisant) return false;
     const { c, l, h } = t,
       p = px(),
       allure = geste.allure(boule, peut, etat.images),
@@ -441,7 +446,7 @@ export function plateau(depart) {
     cibles = { fleches: [], marques: [] };
     if (!video) {
       const bornes = peut.bornes?.azimuth ?? { min: -180, max: 180 };
-      cibles.marques = trait.marques(COTES.filter(({ azimuth }) => azimuth >= bornes.min && azimuth <= bornes.max), Math.round(tenue().azimuth / 45) * 45 || 0, tenue().distance, typeof vise === 'number' ? vise : null);
+      cibles.marques = trait.marques(COTES.filter(({ azimuth }) => azimuth >= bornes.min && azimuth <= bornes.max).map(cote => ({ ...cote, eteint: Boolean(geste.refus(geste.deplacer(boule, { azimuth: cote.azimuth }, bout), peut)) })), Math.round(tenue().azimuth / 45) * 45 || 0, tenue().distance, typeof vise === 'number' ? vise : null);
     }
     if (temps) {
       if (deplace && boule.effect !== 'handheld') trait.trajet(Array.from({ length: 41 }, (_, i) => geste.poseA(boule, i / 40, { fov: champ(), allure: { part: allure.part, doux: false } }).o));
@@ -502,15 +507,49 @@ export function plateau(depart) {
         if (++pertes < 3) setTimeout(() => !ferme && (ouvrir(), salir()), 400);
       },
     });
+    planter();
+  }
+  /** Le décor de l'image en main, ou le buste. */
+  function planter() {
     decor?.poser(etat.relief?.image ? { format: etat.format, champ: geste.champDe(etat.format), ...etat.relief } : null);
     vignettes = '';
+    serre = 0;
+    salir();
+  }
+  /** `garde` : le résultat aura la forme de l'image en main, pas celle du réglage. */
+  function ajuster() {
+    const { naturalWidth: large, naturalHeight: haut } = etat.relief?.image ?? {};
+    if (!etat.garde || !(large > 0 && haut > 0)) return;
+    etat.format = { width: Math.round((768 * large) / haut), height: 768 };
+    mesure = true;
+  }
+  /** Le relief reçu : son image se lit d'abord, et le plateau garde ce qu'il montrait jusque-là. */
+  function recevoir(relief) {
+    const cle = relief ? [relief.adresse, relief.cle, Boolean(relief.depths), etat.format.width / etat.format.height].join('|') : '';
+    if (cle === recu) return;
+    recu = cle;
+    const mettre = image => {
+      if (ferme || cle !== recu) return;
+      lisant = false;
+      etat.relief = image ? { ...relief, image } : null;
+      ajuster();
+      planter();
+    };
+    if (!relief?.adresse) return mettre(relief?.image ?? null);
+    if (etat.relief?.adresse === relief.adresse && etat.relief.image) return mettre(etat.relief.image);
+    const image = new Image();
+    lisant = !etat.relief;
+    image.onload = () => mettre(image);
+    // (Illisible : le buste, le plateau sert quand même.)
+    image.onerror = () => mettre(null);
+    image.src = relief.adresse;
   }
   /** Les tailles du retour et des deux vignettes, d'après la place et le format. */
   function mesurer() {
     mesure = false;
     const ratio = etat.format.width / etat.format.height,
-      haut = Math.min(ratio < 1 ? 230 : 172, scene.clientHeight * 0.45),
-      large = Math.min(300, haut * ratio, scene.clientWidth * 0.42);
+      haut = Math.min(ratio < 1 ? 230 : 172, scene.clientHeight * 0.4),
+      large = Math.min(300, haut * ratio, scene.clientWidth * 0.36);
     voit.style.width = Math.round(large) + 'px';
     voit.style.height = Math.round(large / ratio) + 'px';
     for (const vignette of temps ? [debut, fin] : []) vignette.image.style.width = Math.round(borne(36 * ratio, 16, 64)) + 'px';
@@ -528,15 +567,14 @@ export function plateau(depart) {
 
   /** Ce qui change autour de lui : le modèle, le relief qui arrive, la durée… */
   racine.mettre = neuf => {
-    Object.assign(etat, neuf);
+    const { relief, ...reste } = neuf;
+    Object.assign(etat, reste);
+    ajuster();
     peut = geste.capacites(etat);
-    if ('relief' in neuf) {
-      decor?.poser(etat.relief?.image ? { format: etat.format, champ: geste.champDe(etat.format), ...etat.relief } : null);
-      vignettes = '';
-      serre = 0;
-    }
+    if ('relief' in neuf) recevoir(relief);
     mesure = true;
-    if ('boule' in neuf) {
+    // (Pendant qu'on tire, c'est la main qui décide.)
+    if ('boule' in neuf && !prise?.boule) {
       const avant = JSON.stringify(boule);
       boule = geste.poser(etat.cas === 'image' ? geste.placer(neuf.boule) : neuf.boule, peut);
       // Un autre mouvement venu d'ailleurs : la façon qui l'a fait. Le sien qui revient ne change rien.
@@ -546,6 +584,7 @@ export function plateau(depart) {
     dire();
   };
   racine.boule = () => boule;
+  racine.viser = () => toile.focus({ preventScroll: true });
   racine.fermer = () => {
     ferme = true;
     cancelAnimationFrame(tour);
@@ -559,6 +598,11 @@ export function plateau(depart) {
   };
   boule = geste.poser(etat.cas === 'image' ? geste.placer(etat.boule) : etat.boule, peut);
   if (video) facon = geste.faconDe(boule, peut);
+  {
+    const { relief } = etat;
+    etat.relief = null;
+    recevoir(relief);
+  }
   dire();
   return racine;
 }

@@ -110,6 +110,7 @@ impl Modifier {
                 chemin: absolu.clone(),
                 lieu: self.workspace.lieu(&absolu),
                 lecture_seule: false,
+                supprime: false,
             })
             .await?;
         let ecrit = if crlf {

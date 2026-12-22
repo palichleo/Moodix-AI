@@ -9,12 +9,14 @@ fn commande(texte: &str, lieu: Lieu) -> Demande {
         chemin: PathBuf::from("/projet"),
         lieu,
         lecture_seule: false,
+        supprime: false,
     }
 }
 
 fn lecture_seule(texte: &str) -> Demande {
     Demande {
         lecture_seule: true,
+        supprime: false,
         ..commande(texte, Lieu::Dedans)
     }
 }
@@ -27,6 +29,7 @@ fn ecriture(lieu: Lieu) -> Demande {
         chemin: PathBuf::from("/ailleurs/notes.txt"),
         lieu,
         lecture_seule: false,
+        supprime: false,
     }
 }
 
@@ -38,6 +41,7 @@ fn lecture(lieu: Lieu) -> Demande {
         chemin: PathBuf::from("/ailleurs/notes.txt"),
         lieu,
         lecture_seule: true,
+        supprime: false,
     }
 }
 
@@ -156,6 +160,22 @@ fn en_toujours_demander_une_commande_de_lecture_se_demande_et_se_retient_comme_u
 fn ailleurs() -> String {
     let dossier = std::path::absolute("/ailleurs").unwrap();
     dossier.to_string_lossy().into_owned()
+}
+
+#[test]
+fn une_commande_qui_peut_effacer_le_dit() {
+    let vue = |supprime| {
+        let demande = Demande {
+            supprime,
+            ..commande("rm a", Lieu::Dedans)
+        };
+        let Decision::Demander(question) = decider(Niveau::Workspace, &demande, &[]) else {
+            panic!("demandée");
+        };
+        question.json("q", "shell")
+    };
+    assert_eq!(vue(true)["supprime"], true);
+    assert!(vue(false).get("supprime").is_none());
 }
 
 #[test]
@@ -352,6 +372,7 @@ fn page_web(adresse: &str) -> Demande {
         chemin: PathBuf::new(),
         lieu: Lieu::Dehors,
         lecture_seule: true,
+        supprime: false,
     }
 }
 
@@ -432,6 +453,7 @@ fn une_recherche_ne_se_demande_qu_a_toujours_demander_et_s_y_retient() {
         chemin: PathBuf::new(),
         lieu: Lieu::Dehors,
         lecture_seule: true,
+        supprime: false,
     };
     let demandee = |niveau| matches!(decider(niveau, &recherche, &[]), Decision::Demander(_));
     assert_eq!(NIVEAUX.map(demandee), [true, false, false]);

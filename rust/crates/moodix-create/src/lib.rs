@@ -2,6 +2,7 @@
 //!
 //! - `createur` : ce que les routes et la boucle de l'agent appellent (lib/tool-runtime.mjs, `ToolRuntime`, en
 //!   types) ; `demande`, `revision`, `execution`, `entrees`, `series`, `reprise` : son travail.
+//! - `cadre`, `choix` : ce qu'une création sera et ses réglages, tels que la page les montre pour n'importe quel modèle.
 //! - `proposition`, `travail` : une proposition et une création, leurs états fermés, ce que la page en lit.
 //! - `monde` : ce que la création lit et fait hors d'elle (le catalogue, le moteur, le modèle de chat), que le serveur
 //!   implémente.
@@ -15,6 +16,8 @@
 //! Dépend de `moodix-core`, `moodix-store`, `moodix-models`, `moodix-engines`, `moodix-media` et `moodix-agent` (le
 //! catalogue des outils).
 
+pub(crate) mod cadre;
+pub mod choix;
 pub mod createur;
 pub mod defaut_choisi;
 pub mod demande;
@@ -24,6 +27,7 @@ pub mod durees;
 pub mod entrees;
 pub mod etapes;
 pub mod execution;
+pub mod film;
 pub mod modele_nomme;
 pub mod monde;
 pub mod prereglages;

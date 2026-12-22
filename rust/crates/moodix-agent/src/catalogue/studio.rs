@@ -1147,7 +1147,7 @@ impl<'a> Catalogue<'a> {
 }
 
 /// `×4` lu dans un nom : le facteur.
-fn facteur_dit(texte_: &str) -> Option<u64> {
+pub(super) fn facteur_dit(texte_: &str) -> Option<u64> {
     let (_, apres) = texte_.split_once('×')?;
     let chiffres: String = apres.trim_start().chars().take_while(char::is_ascii_digit).collect();
     chiffres.parse().ok()

@@ -26,14 +26,31 @@ pub fn texte_interrompu(texte: &str) -> bool {
     crate::motifs::trouve(interrompue(), texte)
 }
 
+/// Ce qu'une série compte : des images, ou des vidéos.
+fn prise(video: bool) -> &'static str {
+    if video { "vidéo" } else { "image" }
+}
+
+/// « L’image », « La vidéo ».
+pub fn la_prise(video: bool) -> &'static str {
+    if video { "La vidéo" } else { "L’image" }
+}
+
+/// Arrêtée avant de faire celle de ce rang.
+pub fn arretee_a(rang: usize, raison: &str, video: bool) -> String {
+    let la = if video { "la vidéo" } else { "l’image" };
+    format!("Série arrêtée à {la} {rang} : {raison}")
+}
+
 fn pluriel(n: usize) -> &'static str {
     if n > 1 { "s" } else { "" }
 }
 
 /// Ce que le modèle apprend d'une série arrêtée en route (`seriesNote`).
-pub fn note_de_serie(faites: usize, total: usize) -> String {
+pub fn note_de_serie(faites: usize, total: usize, video: bool) -> String {
     format!(
-        "Série incomplète : {faites} image{} sur {total} {} à l’utilisateur, les autres non. Ne refais jamais celles qui existent. Si l’utilisateur demande la suite, appelle l’outil pour celles qui manquent seulement.",
+        "Série incomplète : {faites} {}{} sur {total} {} à l’utilisateur, les autres non. Ne refais jamais celles qui existent. Si l’utilisateur demande la suite, appelle l’outil pour celles qui manquent seulement.",
+        prise(video),
         pluriel(faites),
         if faites > 1 {
             "sont faites et montrées"
@@ -44,9 +61,10 @@ pub fn note_de_serie(faites: usize, total: usize) -> String {
 }
 
 /// Ce que la conversation garde pendant que la série se fait (`interrupted`).
-pub fn interrompue_dit(faites: usize, total: usize) -> String {
+pub fn interrompue_dit(faites: usize, total: usize, video: bool) -> String {
     format!(
-        "Série interrompue avant sa fin : {faites} image{} sur {total} {}.",
+        "Série interrompue avant sa fin : {faites} {}{} sur {total} {}.",
+        prise(video),
         pluriel(faites),
         if faites > 1 {
             "ont été faites"
@@ -57,9 +75,10 @@ pub fn interrompue_dit(faites: usize, total: usize) -> String {
 }
 
 /// Arrêtée par l'utilisateur (`stoppedAfter`).
-pub fn arretee_dit(faites: usize, total: usize) -> String {
+pub fn arretee_dit(faites: usize, total: usize, video: bool) -> String {
     format!(
-        "Série arrêtée par l’utilisateur : {faites} image{} sur {total} {}.",
+        "Série arrêtée par l’utilisateur : {faites} {}{} sur {total} {}.",
+        prise(video),
         pluriel(faites),
         if faites > 1 {
             "ont été faites"
@@ -67,6 +86,17 @@ pub fn arretee_dit(faites: usize, total: usize) -> String {
             "a été faite"
         }
     )
+}
+
+/// Ce que le modèle apprend d'une série entière.
+fn faite_dit(video: bool) -> String {
+    let dite = &crate::textes::consignes().serie_faite;
+    if video {
+        dite.replacen("Images", "Vidéos", 1)
+            .replacen("une image à la fois", "une vidéo à la fois", 1)
+    } else {
+        dite.clone()
+    }
 }
 
 /// Les résultats des images d'une série en un seul (`seriesContent`). `arret` : pourquoi elle en a moins.
@@ -102,6 +132,7 @@ pub fn contenu_de_serie(contenus: &[String], total: usize, arret: &str) -> Strin
         partage.shift_remove(cle);
     }
     let parametres = premier.get("parameters");
+    let video = premier.get("media_type").and_then(Value::as_str) == Some("video");
     let mut sortie = Map::new();
     let etat = if faites.len() == total {
         "success"
@@ -153,14 +184,14 @@ pub fn contenu_de_serie(contenus: &[String], total: usize, arret: &str) -> Strin
         sortie.insert("message".into(), json!(arret));
     }
     if !faites.is_empty() && faites.len() < total {
-        sortie.insert("note".into(), json!(note_de_serie(faites.len(), total)));
+        sortie.insert("note".into(), json!(note_de_serie(faites.len(), total, video)));
     } else if let Some(note) = echec
         .and_then(|e| e.get("note"))
         .filter(|n| crate::valeur::vrai(Some(n)))
     {
         sortie.insert("note".into(), note.clone());
     } else if faites.len() == total {
-        sortie.insert("note".into(), json!(crate::textes::consignes().serie_faite));
+        sortie.insert("note".into(), json!(faite_dit(video)));
     }
     crate::json::ecrire(&Value::Object(sortie))
 }

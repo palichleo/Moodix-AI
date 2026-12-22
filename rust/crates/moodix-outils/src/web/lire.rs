@@ -114,6 +114,7 @@ impl LirePage {
                 chemin: PathBuf::new(),
                 lieu: Lieu::Dehors,
                 lecture_seule: true,
+                supprime: false,
             })
             .await?;
         let format = Format::depuis(saisie.format.as_deref());

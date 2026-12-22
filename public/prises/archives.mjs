@@ -170,19 +170,27 @@ export function setupLibrary({
     a.render();
   }
   return {
-    /** Reopen the current selection, or start a fresh view of an explicitly requested project. */
-    async show({ project } = {}) {
+    /**
+     * Reopen the current selection, or (Léo, 22/12) with `project`, a fresh view: every filter and the words searched
+     * gone, that one project chosen ('all': none). `signal`: the column of the filters unfolded for this visit, the line
+     * of the project lit once.
+     */
+    async show({ project, signal = false } = {}) {
       a.choice.unask();
+      // The column as the user left it (a visit from the Studio had unfolded it).
+      a.filtersFold?.restore();
       if (project !== undefined) {
-        // (0.6.830) AVIS stays as it was left: it is remembered, the other sections are not.
-        for (const id of SECTION_IDS) if (id !== 'opinions') filter[id] = null;
+        for (const id of SECTION_IDS) filter[id] = null;
         a.dropTalks();
+        search.value = '';
         if (project !== 'all') filter.projects = new Set([project]);
       }
+      if (signal) a.filtersFold?.unfold();
       a.render({ keep: false });
       // The page knows at once the project shown (the logo opens a chat in it).
       a.onFilter(a.summary());
       await refresh();
+      if (signal) a.signalProject(project);
     },
     refresh,
     render: () => a.render(),

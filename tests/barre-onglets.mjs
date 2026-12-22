@@ -46,6 +46,25 @@ test('une création ratée dans un autre onglet : ambre, d’après ce que le se
   }
 });
 
+test('la création finie, sa réponse continue : l’onglet travaille encore ; tout fini, il dit une fois « pas vu »', async t => {
+  const { barre } = laBarre(t, { historyItems: [{ id: 'a' }, { id: 'b' }], ouverte: 'b' }),
+    ecoutes = {},
+    tour = etat => ecoutes.tour({ quoi: 'etat', id: 't1', conversationId: 'a', etat });
+  barre.suivre({ ecouter: (genre, rappel) => (ecoutes[genre] = rappel) });
+  tour('effet');
+  barre.statut({ toolJob: enCours });
+  assert.equal(barre.ditDe('a').signe, 'en-cours');
+  barre.statut({ toolJob: null });
+  assert.equal(barre.ditDe('a').signe, 'en-cours');
+  // Dans l'autre ordre : la réponse finie pendant que la création va encore.
+  barre.statut({ toolJob: { ...enCours, id: 'j2' } });
+  tour('fini');
+  assert.equal(barre.ditDe('a').signe, 'en-cours');
+  barre.statut({ toolJob: null });
+  await attendre();
+  assert.equal(barre.ditDe('a').signe, 'non-vu');
+});
+
 test('ratée pendant que la page n’était pas là : la liste le dit ; vue une fois, l’ambre s’en va et ne revient pas', async t => {
   const garde = new Map(),
     historyItems = [{ id: 'a', echec: 'appel-1' }, { id: 'b', echec: null }],
@@ -93,6 +112,11 @@ test('chaque onglet dit son nom et son signe, sinon sa dernière prise ; redessi
   assert.equal(port.querySelector('.signe').getAttribute('aria-label'), 'À vous');
   assert.equal(port.querySelector('img'), null, 'le signe prend la place de la vignette');
   assert.deepEqual(onglets(), [phare, port, digue], 'les mêmes éléments');
+  // Un message resté sans réponse vous attend aussi, dans la conversation ouverte comme dans une autre.
+  barre.bloquee('c', true);
+  assert.equal(digue.querySelector('.signe').getAttribute('aria-label'), 'À vous');
+  barre.bloquee('c', false);
+  assert.equal(digue.querySelector('.signe'), null);
   // Fini : pas encore vu, jusqu'à ce qu'on y aille.
   entendre({ quoi: 'etat', id: 't1', conversationId: 'b', etat: 'fini' });
   assert.equal(port.querySelector('.signe').getAttribute('aria-label'), 'Fini, pas vu');

@@ -134,3 +134,17 @@ test('le sol se pose sous ce qui est proche', () => {
   const sol = solDe({ info: { width, height, distance: 4, fov: 38 }, depths });
   assert.ok(Math.abs(sol + 0.31) < 0.01, String(sol));
 });
+
+test('un angle que le modèle ne fait pas est éteint sur le plateau, avec sa raison ; une prise trop près aussi', () => {
+  const pose = azimuth => ({ azimuth, elevation: 0, distance: 1 }),
+    tenue = azimuth => ({ start: pose(azimuth), end: pose(azimuth) }),
+    qwen = capacites({ cas: 'image', camera: 'turn', modele: 'Qwen-Image-Edit' }),
+    krea = capacites({ cas: 'image', camera: 'angle', modele: 'Krea 2' }),
+    prise = capacites({ cas: 'prise' });
+  for (const cote of [135, 180, -135]) {
+    assert.match(refus(tenue(cote), qwen), /^Qwen-Image-Edit ne passe pas derrière le sujet/);
+    assert.equal(refus(tenue(cote), krea), '');
+  }
+  for (const cote of [0, 45, 90, -45, -90]) assert.equal(refus(tenue(cote), qwen), '');
+  assert.notEqual(refus(tenue(0), prise), '');
+});

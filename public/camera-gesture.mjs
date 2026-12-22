@@ -308,7 +308,7 @@ const MOVE_NAMES = {
 };
 
 /**
- * Why a chip at the right of the ball is greyed for that model, '' when it takes it: all of them for an image;
+ * Why an effect is greyed for that model, '' when it takes it: all of them for an image;
  * for a model that reads the camera itself, what is not in its list.
  */
 export function effectOff(camera, effect, model = '') {
@@ -317,37 +317,3 @@ export function effectOff(camera, effect, model = '') {
   const moves = { zoom: ['zoom_in', 'zoom_out'], handheld: ['handheld'], follow: ['follow'] }[effect] ?? [];
   return moves.some(move => camera.moves.includes(move)) ? '' : `${model} ne le fait pas.`;
 }
-
-// The pointer and the keys on the ball. A pixel of a sphere `radius` pixels wide turns 180 / (π × radius) degrees:
-// along its equator, the camera follows the pointer.
-const perPixel = radius => 180 / (Math.PI * Math.max(1, radius));
-/**
- * The camera dragged by (dx, dy) pixels on a sphere of that radius: around the subject, raised or lowered. `round`:
- * past the back it comes round from the other side (an image has one pose); a video stops at the back, or its movement
- * would leave the other way.
- */
-export function dragPose(value, dx, dy, radius, round = true) {
-  const at = pose(value);
-  let azimuth = at.azimuth + dx * perPixel(radius);
-  // Past the back, round again from the other side: the whole turn.
-  if (round && azimuth > 180) azimuth -= 360;
-  if (round && azimuth < -180) azimuth += 360;
-  return pose({ azimuth, elevation: at.elevation - dy * perPixel(radius), distance: at.distance });
-}
-/** An aim or a shift dragged by (dx, dy) pixels on a sphere of that radius (up is positive). */
-export function dragOffset(value, dx, dy, radius, most = BALL_BOUNDS.aim) {
-  const step = perPixel(radius);
-  return offset({ x: number(value?.x, 0) + dx * step, y: number(value?.y, 0) - dy * step }, most);
-}
-/** Where a distance stands on its gauge: 0 as near as it goes (its top), 1 as far (its bottom). */
-export function gaugeOf(distance) {
-  const { min, max } = BALL_BOUNDS.distance;
-  return Math.log(clamp(number(distance, 1), min, max) / min) / Math.log(max / min);
-}
-/** The distance at a place of the gauge (0: its top). */
-export function distanceAt(at) {
-  const { min, max } = BALL_BOUNDS.distance;
-  return pose({ distance: min * (max / min) ** clamp(number(at, 0), 0, 1) }).distance;
-}
-/** The distance after `steps` turns of the wheel (up, negative: nearer), a twentieth of the gauge each. */
-export const wheelDistance = (distance, steps) => distanceAt(gaugeOf(distance) + steps / 20);

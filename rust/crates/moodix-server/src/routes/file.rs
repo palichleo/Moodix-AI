@@ -86,6 +86,9 @@ pub async fn vue(etat: &Etat) -> Result<Value, Probleme> {
         if let Some((bobine, plan)) = &ligne.plan {
             element["bobine"] = json!({ "projet": ligne.projet, "id": bobine, "plan": plan });
         }
+        if let Some(appel) = pompe::appel_de(ligne) {
+            element["callId"] = json!(appel);
+        }
         if let Some(erreur) = &ligne.erreur {
             element["erreur"] = json!(erreur);
         }
@@ -163,6 +166,8 @@ fn ou(etat: &Etat, demande: &Map<String, Value>) -> Result<(String, String), Pro
 /// `POST /api/file` : une création du Studio au bout de la file. Elle est d'abord proposée, sans partir : ce qui
 /// l'empêche se dit tout de suite, et son modèle est nommé. Un fichier lui manque : la proposition est rendue, pour son
 /// téléchargement, et rien n'est ajouté.
+///
+/// Avec `requestId` et `approvalToken` au lieu de `name` et `arguments` : une proposition déjà montrée, telle quelle.
 async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let recue = corps::objet(&entetes, corps, corps::LIMITE).await?;
     let (conversation, projet) = ou(&etat, &recue)?;
@@ -173,6 +178,28 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
             .and_then(Lieu::lire)
             .ok_or_else(|| Probleme::new(Code::ActionInvalide))?,
     };
+    if recue.contains_key("requestId") {
+        let id = texte(&recue, "requestId");
+        // Une création payante part d'un clic, à son prix : jamais de la file.
+        if etat.distant.proposition(&id).is_some() {
+            return Err(Probleme::new(Code::FileSansCloud).into());
+        }
+        let montree = etat
+            .createur
+            .laisser_a_la_file(&id, &texte(&recue, "approvalToken"), &conversation)?;
+        let ligne = Ligne {
+            media: montree.media,
+            modele: montree.modele,
+            prompt: moodix_agent::creation::prompt_dit(&montree.prompt),
+            demande: montree.demande,
+            ..ligne_neuve(conversation, projet, lieu)
+        };
+        let rangee = ranger(&etat, ligne).await;
+        if rangee.is_err() {
+            etat.createur.reprendre_a_la_file(&id);
+        }
+        return rangee;
+    }
     if !recue.get("arguments").is_some_and(Value::is_object) {
         return Err(Probleme::new(Code::ActionInvalide).into());
     }
@@ -192,27 +219,42 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         ));
     }
     let ligne = Ligne {
+        media: media_de(&proposee),
+        modele: dit(&proposee, "workflowName"),
+        prompt: prompt_de(&proposee, &demande),
+        demande,
+        ..ligne_neuve(conversation, projet, lieu)
+    };
+    ranger(&etat, ligne).await
+}
+
+fn ligne_neuve(conversation: String, projet: String, lieu: Lieu) -> Ligne {
+    Ligne {
         id: uuid::Uuid::new_v4().to_string(),
         conversation,
         projet,
         lieu,
         etat: EtatDeLigne::Attend,
-        media: media_de(&proposee),
-        modele: dit(&proposee, "workflowName"),
-        prompt: prompt_de(&proposee, &demande),
-        demande,
+        media: String::new(),
+        modele: String::new(),
+        prompt: String::new(),
+        demande: Value::Null,
         plan: None,
         appel: None,
         essais: 0,
         erreur: None,
         cree_le: instants::maintenant(),
-    };
+    }
+}
+
+/// Met cette création au bout de la file ; la réponse la dit.
+async fn ranger(etat: &Etat, ligne: Ligne) -> Resultat {
     let id = ligne.id.clone();
     etat.base
         .faire(move |connexion| file_creations::ajouter(connexion, vec![ligne]))
         .await?;
-    dire(&etat).await;
-    let element = vue(&etat).await?["elements"]
+    dire(etat).await;
+    let element = vue(etat).await?["elements"]
         .as_array()
         .and_then(|elements| elements.iter().find(|e| e["id"] == id.as_str()).cloned());
     Ok(reponse(StatusCode::ACCEPTED, &json!({ "element": element })))
@@ -292,8 +334,16 @@ async fn retirer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         })
         .await?
         .ok_or_else(|| Probleme::new(Code::FileIntrouvable))?;
-    chat::retiree(&etat, &retiree).await;
+    oublier(&etat, &retiree).await;
     rendre(&etat).await
+}
+
+/// Une création quitte la file sans se faire : sa proposition est oubliée, et le Chat le sait.
+async fn oublier(etat: &Etat, ligne: &Ligne) {
+    if let Some(proposee) = ligne.demande.get("proposition") {
+        pompe::oublier_la_proposition(etat, proposee);
+    }
+    chat::retiree(etat, ligne).await;
 }
 
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
@@ -319,7 +369,7 @@ async fn vider(State(etat): State<Etat>) -> Resultat {
         })
         .await?;
     for ligne in &parties {
-        chat::retiree(&etat, ligne).await;
+        oublier(&etat, ligne).await;
     }
     rendre(&etat).await
 }

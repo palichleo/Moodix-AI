@@ -258,6 +258,9 @@ pub struct Fin {
     pub contexte: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub maximum: Option<u64>,
+    /// En échec avant le premier mot, sans qu'on l'ait arrêté : le message reste envoyé, sans réponse.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sans_reponse: bool,
     /// Le message est revenu dans la boîte : rien n'a été reçu.
     #[serde(default)]
     pub rendu: bool,

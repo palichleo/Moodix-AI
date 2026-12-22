@@ -8,6 +8,8 @@ use moodix_store::distribution::replie;
 use moodix_store::js::{self, au_millieme};
 use serde_json::{Map, Value, json};
 
+pub mod modeles;
+
 use crate::passages::arrangeur::bobine::{self as lecture, Lien, Piste, a_creer, lien, secondes_de_prise};
 
 /// Une prise à créer dure entre ces secondes, celles-ci d'ordinaire (`TODO_LIMITS`).
@@ -108,8 +110,9 @@ fn source_de(fiche: &Value) -> Value {
     json!({ "conversationId": fiche.get("conversationId"), "runId": fiche.get("id"), "output": 0 })
 }
 
-impl Projet<'_> {
-    fn prise(&self, source: &Value) -> Option<&Value> {
+impl<'a> Projet<'a> {
+    /// La fiche d'une prise du projet, d'après la source d'un plan.
+    pub fn prise(&self, source: &Value) -> Option<&'a Value> {
         self.prises.iter().find(|prise| {
             prise.get("id") == source.get("runId") && prise.get("conversationId") == source.get("conversationId")
         })
@@ -133,7 +136,7 @@ impl Projet<'_> {
 
     /// Le modèle d'un plan : le sien quand cet ordinateur le connaît ; sinon LTX 2.5 quand il est prêt, ou le premier
     /// prêt qui le fait tel qu'il est.
-    fn modele(&self, plan: &Value, verbe: &str) -> Option<&Value> {
+    fn modele(&self, plan: &Value, verbe: &str) -> Option<&'a Value> {
         let famille = |nom: &str| self.modeles.iter().find(|m| m.get("family") == Some(&json!(nom)));
         if let Some(choisi) = plan.pointer("/todo/model").and_then(Value::as_str).and_then(famille) {
             return Some(choisi);
@@ -263,15 +266,9 @@ pub fn demande(bobine: &Value, id: &str, projet: Projet<'_>) -> Result<Demande, 
     };
     let verbe = if suite { "extend_video" } else { "create_video" };
     let modele = projet.modele(plan, verbe);
-    let nom = modele.map(|m| texte(m, "name")).unwrap_or_default();
     let sien = modele.and_then(|m| m.get(verbe)).filter(|v| v.is_object());
-    if let Some(raison) = sien.and_then(|v| v.get("unavailable")).and_then(Value::as_str) {
-        return Err(Probleme::new(Code::PlanModeleIndisponible)
-            .avec("nom", nom)
-            .avec("raison", raison));
-    }
-    if modele.is_some() && sien.is_none() {
-        return Err(Probleme::new(Code::PlanModeleNeProlongePas).avec("nom", nom));
+    if let Some(refus) = modele.and_then(|modele| modeles::refus(plan, modele, suite)) {
+        return Err(refus);
     }
     let places = |role: &str| match sien {
         None => usize::MAX,
@@ -283,18 +280,6 @@ pub fn demande(bobine: &Value, id: &str, projet: Projet<'_>) -> Result<Demande, 
     let debut = plan.pointer("/photos/start").filter(|p| js::vrai(Some(p)));
     let arrivee = plan.pointer("/photos/end").filter(|p| js::vrai(Some(p)));
     let (compte, secondes) = parties(plan, modele, suite);
-    if compte == 1
-        && !suite
-        && let Some(longue) = au_plus(modele, "create_video")
-        && longueur(plan) > longue + 1e-9
-    {
-        return Err(Probleme::new(Code::PlanTropLong)
-            .avec("nom", nom)
-            .avec("max", js::nombre_dit(dixieme(longue))));
-    }
-    if debut.is_none() && js::vrai(sien.and_then(|v| v.pointer("/roles/start_image/required"))) {
-        return Err(Probleme::new(Code::PlanSansImageDeDebut).avec("nom", nom));
-    }
     if compte > 1 && tous.len() + compte - 1 > PLANS_MAX {
         return Err(Probleme::new(Code::PlanBobinePleine).avec("max", PLANS_MAX));
     }
@@ -386,9 +371,7 @@ pub fn poser_la_prise(bobine: &Value, id: &str, fiche: &Value, depart: &Depart, 
     let source = source_de(fiche);
     let change = prompt_de(&plan) != depart.prompt || (longueur(&plan) - depart.secondes).abs() > 0.05;
     let mut apres = avant.clone();
-    let suivants: Vec<usize> = (rang + 1..avant.len())
-        .take_while(|ici| (nombre(&avant[*ici], "at") - fin(&avant[ici - 1])).abs() < PRES)
-        .collect();
+    let suivants = colles_apres(&avant, rang);
     let mut renomme = false;
     let decalage = if change {
         apres[rang]["replaces"] = json!({ "source": source, "from": js::nombre(de), "to": js::nombre(jusqu_a) });
@@ -435,6 +418,24 @@ pub fn poser_la_prise(bobine: &Value, id: &str, fiche: &Value, depart: &Depart, 
     };
     decaler(&mut apres, &suivants, decalage);
     Some(avec_les_plans(bobine, &avant, &apres, renomme.then_some((id, neuf))))
+}
+
+/// Les plans collés l'un à l'autre après celui-ci : ce qui suit sa fin quand elle bouge.
+fn colles_apres(plans: &[Value], rang: usize) -> Vec<usize> {
+    (rang + 1..plans.len())
+        .take_while(|ici| (nombre(&plans[*ici], "at") - fin(&plans[ici - 1])).abs() < PRES)
+        .collect()
+}
+
+/// La bobine avec cette longueur pour un plan à créer ; ce qui est collé à sa fin la suit. Rien quand il est déjà fait.
+pub fn changer_la_longueur(bobine: &Value, id: &str, secondes: f64) -> Option<Value> {
+    let avant = plans(bobine);
+    let rang = avant.iter().position(|plan| texte(plan, "id") == id && a_creer(plan))?;
+    let mut apres = avant.clone();
+    apres[rang]["to"] = js::nombre(au_millieme(nombre(&avant[rang], "from") + secondes));
+    let decalage = fin(&apres[rang]) - fin(&avant[rang]);
+    decaler(&mut apres, &colles_apres(&avant, rang), decalage);
+    Some(avec_les_plans(bobine, &avant, &apres, None))
 }
 
 fn decaler(plans: &mut [Value], rangs: &[usize], de: f64) {

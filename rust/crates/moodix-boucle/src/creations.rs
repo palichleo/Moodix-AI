@@ -88,6 +88,11 @@ pub trait Creations: Send + Sync {
     fn arreter(&self, travail: &str);
     /// La création en cours ou la dernière, telle que `/api/tools/job` la rend (sa fiche brute).
     fn travail(&self) -> Option<Value>;
+    /// Une proposition refaite de son appel reprend ce que l'utilisateur avait changé sur la carte d'`avant` ; faux :
+    /// tout n'a pas pu l'être.
+    fn reprendre_les_modifs<'a>(&'a self, refaite: Value, _avant: &'a Value) -> BoxFuture<'a, (Value, bool)> {
+        async { (refaite, true) }.boxed()
+    }
     /// L'image suivante d'une série (`next`).
     fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>>;
     /// La série s'arrête avant sa dernière image (`endSeries`).

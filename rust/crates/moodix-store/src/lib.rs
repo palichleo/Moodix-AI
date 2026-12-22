@@ -38,6 +38,7 @@ pub mod messages;
 pub mod preferences;
 pub mod prises;
 pub mod projets;
+pub mod refaire;
 pub mod reglages;
 pub mod reprise;
 pub mod session_maj;

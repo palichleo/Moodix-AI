@@ -7,6 +7,7 @@
 //! clés de chaque schéma.
 
 mod entrees;
+mod offerts;
 mod route;
 mod studio;
 
@@ -14,6 +15,7 @@ pub use entrees::{
     Fournies, Laissee, NonPlacee, Placee, Placement, et_liste, nom_de_place, note_des_tenues, ou_liste, reference_de,
     sujets_pris,
 };
+pub use offerts::ModeleOffert;
 pub use route::{EntreeLaissee, OptionsRoute, Origine, Route};
 pub use studio::ContexteStudio;
 

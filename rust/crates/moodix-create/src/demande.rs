@@ -842,6 +842,8 @@ impl Createur {
             bobine: None,
             avertissement: String::new(),
             note_tenues: String::new(),
+            carte: crate::choix::Carte::default(),
+            modifs: Vec::new(),
         };
         if matches!(proposition.maquette, Some(Maquette::Guidee(_)))
             && let Some((fiche, _)) = &refaire
@@ -851,6 +853,7 @@ impl Createur {
         }
         let auto = crate::execution::part_seule(&reglages);
         proposition.depart = if auto { Depart::Seule } else { Depart::ParClic };
+        self.lire_la_carte(&mut proposition).await;
         let mut vue = proposition::vue(&mut proposition, self.monde(), &familles, auto);
         let id = proposition.id.clone();
         let appel_garde = proposition.appel.clone();
@@ -882,6 +885,7 @@ impl Createur {
                 total: 0,
                 creee: Instant::now(),
                 convenue: false,
+                meme: false,
             },
         ))
     }
@@ -893,6 +897,29 @@ impl Createur {
         serie.id = id.clone();
         serie.total = total;
         serie.prompts = prompts.into();
+        let place = PlaceEnSerie {
+            serie: id,
+            rang: 1,
+            total,
+            meme: false,
+        };
+        self.garder_la_serie(serie);
+        let choix = self.etat().proposition(proposition).map(|gardee| {
+            gardee.serie = Some(place.clone());
+            crate::choix::choix(gardee, &self.monde().familles())
+        });
+        if let Some(objet) = vue.as_object_mut() {
+            objet.insert("series".into(), place.vue());
+            // Un prompt par image : le nombre de fois ne s'y règle plus.
+            if let Some(choix) = choix {
+                objet.insert("choix".into(), choix);
+            }
+        }
+        vue
+    }
+
+    /// Range une série parmi celles qui attendent, à la place de la plus ancienne quand il y en a trop.
+    pub(crate) fn garder_la_serie(&self, serie: Serie) {
         let mut etat = self.etat();
         let maintenant = Instant::now();
         etat.series
@@ -901,17 +928,6 @@ impl Createur {
             etat.series.remove(0);
         }
         etat.series.push(serie);
-        if let Some(gardee) = etat.proposition(proposition) {
-            gardee.serie = Some(PlaceEnSerie {
-                serie: id.clone(),
-                rang: 1,
-                total,
-            });
-        }
-        if let Some(objet) = vue.as_object_mut() {
-            objet.insert("series".into(), json!({ "id": id, "index": 1, "total": total }));
-        }
-        vue
     }
 
     /// Route l'appel (`tools.route`), après le directeur des modèles.

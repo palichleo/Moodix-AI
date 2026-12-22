@@ -666,3 +666,70 @@ async fn une_bobine_mise_de_cote_depuis_plus_de_trente_jours_part_au_lancement()
     );
     essai.arreter().await;
 }
+
+/// Le film vu du Chat : une seule vue, un changement la rend de nouveau ; une révision passée n'écrit rien.
+#[tokio::test]
+async fn le_film_se_lit_et_se_change_du_chat() {
+    let mut essai = Essai::nouveau().await;
+    let id = "00000901-0000-4000-8000-000000000000";
+    let plan = "00000001-0000-4000-8000-000000000000";
+    let bobine = json!({
+        "schemaVersion": 1, "id": id, "name": "Le phare", "format": "16:9", "width": 1344, "height": 768, "fps": 24,
+        "plans": [{ "id": plan, "kind": "video", "from": 0, "to": 5, "todo": { "prompt": "Un phare" } }], "sounds": [],
+    });
+    let gardee = essai
+        .post("/api/montages/save", json!({ "project": "inbox", "montage": bobine }))
+        .await;
+    assert_eq!(gardee.statut, 200);
+    let lue = essai.get(&format!("/api/film?projet=inbox&id={id}")).await;
+    assert_eq!(lue.statut, 200, "{:?}", lue.erreur());
+    let vue = lue.json();
+    assert_eq!(
+        (&vue["projet"], &vue["id"], &vue["name"]),
+        (&json!("inbox"), &json!(id), &json!("Le phare"))
+    );
+    assert_eq!(vue["revision"], gardee.json()["updatedAt"]);
+    assert_eq!(
+        (&vue["plans"][0]["etat"], &vue["plans"][0]["rang"]),
+        (&json!("a-creer"), &json!(1))
+    );
+
+    let demande = |change: Value| json!({ "projet": "inbox", "id": id, "revision": vue["revision"], "change": change });
+    let format = vue["choix"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["cle"] == "format")
+        .unwrap();
+    let autre = format["liste"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["mot"] == "9:16")
+        .unwrap();
+    let changee = essai.post("/api/film", demande(autre["change"].clone())).await;
+    assert_eq!(changee.statut, 200, "{:?}", changee.erreur());
+    let changee = changee.json();
+    assert_ne!(changee["revision"], vue["revision"]);
+    let relue = essai.get(&format!("/api/montages/inbox/{id}")).await.json();
+    assert_eq!((&relue["format"], &relue["width"]), (&json!("9:16"), &json!(768)));
+    assert_eq!(
+        essai.get(&format!("/api/film?projet=inbox&id={id}")).await.json(),
+        changee
+    );
+
+    let passee = essai
+        .post("/api/film", demande(json!({ "plan": plan, "secondes": 4 })))
+        .await;
+    assert_eq!(passee.statut, 409);
+    assert_eq!(passee.json()["code"], "bobine-changee-depuis");
+    assert_eq!(essai.get(&format!("/api/montages/inbox/{id}")).await.json(), relue);
+    assert_eq!(
+        essai
+            .get("/api/film?projet=inbox&id=00000902-0000-4000-8000-000000000000")
+            .await
+            .statut,
+        404
+    );
+    essai.arreter().await;
+}

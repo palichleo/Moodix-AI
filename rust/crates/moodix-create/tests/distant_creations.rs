@@ -696,7 +696,7 @@ async fn le_catalogue_relu_entre_la_proposition_et_le_clic_rien_ne_part_a_un_aut
 }
 
 #[tokio::test]
-async fn revue_une_proposition_cloud_change_par_son_prompt_avec_un_nouvel_accord() {
+async fn revue_une_proposition_cloud_change_de_prompt_et_de_duree_avec_un_nouvel_accord() {
     let faux = faux_cloud::openrouter(1).await;
     let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
@@ -708,7 +708,7 @@ async fn revue_une_proposition_cloud_change_par_son_prompt_avec_un_nouvel_accord
         .unwrap();
     let proposition = monde.video(json!({})).await.unwrap();
     let id = proposition["requestId"].as_str().unwrap();
-    let autre = Map::from_iter([("duration".to_owned(), json!(8))]);
+    let autre = Map::from_iter([("width".to_owned(), json!(8))]);
     assert_eq!(
         monde.distant.reviser(id, &autre).unwrap().unwrap_err().code,
         Code::CloudSeChangeParSonPrompt
@@ -726,9 +726,36 @@ async fn revue_une_proposition_cloud_change_par_son_prompt_avec_un_nouvel_accord
         proposition["cloud"]["agreement"]["token"]
     );
     assert_ne!(revue["approvalToken"], proposition["approvalToken"]);
+    // Chaque réglage montré se prend, donne le mot annoncé et le prix de cette demande.
+    let mut derniere = revue;
+    for cle in ["format", "duree"] {
+        let de = |vue: &Value| {
+            let lignes = vue["choix"].as_array().unwrap();
+            lignes.iter().find(|ligne| ligne["cle"] == cle).unwrap().clone()
+        };
+        let liste = de(&derniere)["liste"].as_array().unwrap().clone();
+        assert!(liste.len() > 1 && liste.len() <= 12, "{cle} : {liste:?}");
+        for possible in liste.iter().filter(|p| p.get("change").is_some()) {
+            let change = possible["change"].as_object().unwrap();
+            let revue = monde.distant.reviser(id, change).unwrap().unwrap();
+            assert_eq!(de(&revue)["mot"], possible["mot"]);
+            assert_eq!(revue["cloud"]["agreement"]["usd"], revue["cloud"]["price"]);
+            assert_ne!(
+                revue["cloud"]["agreement"]["token"],
+                derniere["cloud"]["agreement"]["token"]
+            );
+            derniere = revue;
+        }
+    }
+    let secondes = derniere["cadre"]["secondes"].as_f64().unwrap();
+    assert_ne!(secondes, proposition["cadre"]["secondes"].as_f64().unwrap());
+    let rapport = derniere["cloud"]["price"].as_f64().unwrap() / proposition["cloud"]["price"].as_f64().unwrap();
+    assert!(rapport > 1.0, "plus longue, plus chère : {rapport}");
+    let trop = Map::from_iter([("duration".to_owned(), json!(4000))]);
+    assert!(monde.distant.reviser(id, &trop).unwrap().is_err());
     // L'ancien accord ne vaut plus.
     assert_eq!(monde.generer(&proposition).await.unwrap_err().statut, 403);
-    monde.generer(&revue).await.unwrap();
+    monde.generer(&derniere).await.unwrap();
     assert_eq!(monde.fini().await["record"]["prompt"], json!("A white fox."));
     assert!(monde.distant.reviser("inconnue", &nouveau).is_none());
 }

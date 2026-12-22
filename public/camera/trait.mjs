@@ -237,16 +237,21 @@ export function pinceau({ c, vue, pj, px, sol, metal }) {
     const autour = (degres, r) => [Math.sin(degres * rad) * r, sol, SUJET[2] + Math.cos(degres * rad) * r];
     for (const r of [0.6, 1, 1.6])
       trait(Array.from({ length: 73 }, (_, i) => autour(i * 5, r)), Math.abs(r - rayon) < 0.12 ? 0.34 : 0.1);
-    return azimuts.map(({ azimuth, nom }) => {
+    return azimuts.map(({ azimuth, nom, eteint }) => {
       const p = autour(azimuth, rayon),
         e = pj(p),
         la = azimuth === ici;
-      for (const s of [-1, 1]) trait([plus(p, [-0.035, 0, -0.035 * s]), plus(p, [0.035, 0, 0.035 * s])], la ? 0.95 : 0.5, la ? 2 : 1.4);
-      if (azimuth === choisi) mot(nom, e[0], e[1] + 24 * px, 0.95);
+      for (const s of [-1, 1]) trait([plus(p, [-0.035, 0, -0.035 * s]), plus(p, [0.035, 0, 0.035 * s])], eteint ? 0.16 : la ? 0.95 : 0.5, la ? 2 : 1.4);
+      if (azimuth === choisi) mot(nom, e[0], e[1] + 24 * px, eteint ? 0.45 : 0.95);
       return { azimuth, x: e[0] / px, y: e[1] / px };
     });
   }
 
+  /** L'angle d'une flèche de côté : celui du mouvement, sans jamais se coucher sur « haut » ou « bas ». */
+  const penche = (x, y, cote) => {
+    const large = Math.abs(x) || 1;
+    return Math.atan2(Math.max(-0.5 * large, Math.min(0.5 * large, y)), x || cote);
+  };
   /** Les flèches autour de la caméra : `[{ sens, x, y }]`. `vise` : celle qui est sous la souris. */
   function fleches(P, sens, vise) {
     const vers = { gauche: fois(P.r, -1), droite: P.r, haut: [0, 1, 0], bas: [0, -1, 0] };
@@ -255,7 +260,7 @@ export function pinceau({ c, vue, pj, px, sol, metal }) {
         o = pj(P.o),
         v = pj(plus(P.o, fois(vers[nom], nom === 'haut' ? 0.25 : 0.185))),
         long = Math.hypot(v[0] - o[0], v[1] - o[1]),
-        angle = droit ? (nom === 'haut' ? -Math.PI / 2 : Math.PI / 2) : long > 3 * px ? Math.atan2(v[1] - o[1], v[0] - o[0]) : nom === 'droite' ? 0 : Math.PI,
+        angle = droit ? (nom === 'haut' ? -Math.PI / 2 : Math.PI / 2) : long > 3 * px ? penche(v[0] - o[0], v[1] - o[1], nom === 'droite' ? 1 : -1) : nom === 'droite' ? 0 : Math.PI,
         m = Math.max(long, (nom === 'haut' ? 74 : 60) * px),
         x = o[0] + Math.cos(angle) * m,
         y = o[1] + Math.sin(angle) * m,

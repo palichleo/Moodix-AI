@@ -14,12 +14,17 @@ import { KINDS, ROLES, OPINIONS, SECTION_IDS, TALKS, UNFOLD_MS, PANEL, mediaOf, 
  */
 export const FOLD_KEY = 'moodix.archives.filtres';
 export function setupFiltersFold({ panel, button, storage = globalThis.localStorage, active = () => false }) {
-  let open = false;
-  try {
-    open = storage?.getItem?.(FOLD_KEY) === 'ouverts';
-  } catch {
-    // A browser that keeps nothing: folded, as at first.
-  }
+  const left = () => {
+    try {
+      return storage?.getItem?.(FOLD_KEY) === 'ouverts';
+    } catch {
+      // A browser that keeps nothing: folded, as at first.
+      return false;
+    }
+  };
+  let open = left(),
+    // Unfolded for one visit (from the Studio): nothing kept, unless the button is pressed.
+    lent = false;
   function paint() {
     const on = active(),
       said = open ? 'Replier les filtres' : on ? 'Déplier les filtres : un filtre est actif' : 'Déplier les filtres';
@@ -33,6 +38,7 @@ export function setupFiltersFold({ panel, button, storage = globalThis.localStor
   }
   button.onclick = () => {
     open = !open;
+    lent = false;
     try {
       if (open) storage?.setItem?.(FOLD_KEY, 'ouverts');
       else storage?.removeItem?.(FOLD_KEY);
@@ -42,7 +48,21 @@ export function setupFiltersFold({ panel, button, storage = globalThis.localStor
     paint();
   };
   paint();
-  return { paint, open: () => open };
+  return {
+    paint,
+    open: () => open,
+    unfold() {
+      if (open) return;
+      open = lent = true;
+      paint();
+    },
+    restore() {
+      if (!lent) return;
+      lent = false;
+      open = left();
+      paint();
+    },
+  };
 }
 
 export function setupFiltres(a) {
@@ -428,5 +448,18 @@ export function setupFiltres(a) {
       ? reels + (reels > 1 ? ' bobines' : ' bobine')
       : takes + (takes > 1 ? ' prises' : ' prise');
   }
-  Object.assign(a, { paintPanel, paintTotal, summary, projectOrder, dropTalks });
+  /**
+   * (Léo, 22/12) Ouvertes depuis le Studio, les Archives ne montrent qu'un projet : sa ligne le dit d'une lumière qui
+   * passe (archives.css), pour qu'on comprenne pourquoi des prises manquent.
+   */
+  let unlit = 0;
+  function signalProject(project) {
+    const line = choices.get('projects ' + project)?.button;
+    if (!line) return;
+    line.scrollIntoView?.({ block: 'nearest' });
+    line.classList.add('is-signale');
+    clearTimeout(unlit);
+    unlit = setTimeout(() => line.classList.remove('is-signale'), 1800);
+  }
+  Object.assign(a, { paintPanel, paintTotal, summary, projectOrder, dropTalks, signalProject });
 }

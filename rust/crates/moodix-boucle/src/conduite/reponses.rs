@@ -190,7 +190,9 @@ impl Conduite {
                 Some(Reponse::Decision(decidee)) => {
                     let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
                 }
-                Some(Reponse::Accord { .. } | Reponse::SurPrises(_) | Reponse::Personnage { .. }) => {}
+                Some(
+                    Reponse::Accord { .. } | Reponse::SurPrises(_) | Reponse::Personnage { .. } | Reponse::Revue(_),
+                ) => {}
                 None => return None,
             }
         }

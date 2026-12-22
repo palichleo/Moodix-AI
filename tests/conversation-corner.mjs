@@ -31,6 +31,8 @@ test('the pill says what Moodix AI does, composed from the page: rest, working, 
   assert.equal(pillView({ now, activity: { proposing: { words: 'un film de 1:30' } } }).text, 'À valider : un film de 1:30');
   assert.equal(pillView({ now, activity: { proposing: { question: 'Quel ciel ?', take: 184 } } }).text, 'Une question sur la 184');
   assert.equal(pillView({ now, activity: { proposing: { question: 'Quel ciel ?' } } }).state, 'question');
+  // Une demande dans le fil : ses mots, avant ce que Moodix est en train d'écrire.
+  assert.deepEqual(pillView({ now, answering: true, asks: 'Autoriser cette commande ?' }), { state: 'waiting', text: 'Autoriser cette commande ?', fraction: null });
   const failed = { failure: { text: 'Le modèle n’a pas pu être chargé.', take: 71 } };
   assert.deepEqual(pillView({ now, activity: failed }), {
     state: 'failed',

@@ -1936,3 +1936,47 @@ test('(0.6.614) a clip without a thumbnail lights the scene with its own first p
   assert.equal(painted.length, count, 'its light kept, not read again');
   $('original-dialog').close();
 });
+
+test('(Léo, 22/12) un clic à côté de la prise ferme sa fenêtre : le tour de l’image, la bande vide, les vides du haut ; pas l’image, un bouton ni le panneau, pas un tirer, pas le clic qui referme un menu', async t => {
+  const heard = [],
+    previous = globalThis.addEventListener;
+  globalThis.addEventListener = (name, fn) => heard.push(fn);
+  t.after(() => (globalThis.addEventListener = previous));
+  const { $ } = await fixture(t),
+    dialog = $('original-dialog'),
+    band = new Element();
+  band.classList.add('media-bar-group');
+  let menu = null;
+  globalThis.document.querySelector = () => menu;
+  const click = (target, to = { x: 10, y: 10 }) => {
+    dialog.open = true;
+    heard.forEach(fn => fn({}));
+    dialog.listeners.pointerdown.forEach(fn => fn({ type: 'pointerdown', clientX: 10, clientY: 10, target, detail: 1 }));
+    dialog.listeners.click.forEach(fn => fn({ type: 'click', clientX: to.x, clientY: to.y, target, detail: 1 }));
+    return !dialog.open;
+  };
+  for (const id of ['media-box', 'media-scene', 'media-rail', 'media-zone', 'media-fil', 'media-fil-takes', 'media-take-actions', 'media-bar-middle', 'media-bar-start', 'media-opinions'])
+    assert.equal(click($(id)), true, id);
+  assert.equal(click(band), true, 'entre deux actions');
+  for (const id of ['media-frame', 'original-image', 'media-wave', 'take-player', 'media-download', 'media-like', 'media-panel', 'media-panel-body', 'media-prompt'])
+    assert.equal(click($(id)), false, id);
+  // Tiré de plus de 5 px : ce n'est pas un clic.
+  assert.equal(click($('media-zone'), { x: 40, y: 10 }), false);
+  // Un menu ouvert : ce clic le referme, la prise reste.
+  menu = {};
+  assert.equal(click($('media-zone')), false);
+});
+
+test('(Léo, 22/12) Échap dans un champ de la fiche le quitte et garde la prise ouverte ; hors d’un champ, il la ferme', async t => {
+  const { $ } = await fixture(t),
+    dialog = $('original-dialog');
+  let held = 0;
+  dialog.focus = () => held++;
+  const escape = target => dialog.listeners.keydown.forEach(fn => fn({ key: 'Escape', target, preventDefault() {} }));
+  dialog.open = true;
+  escape({ tagName: 'INPUT' });
+  escape({ tagName: 'TEXTAREA' });
+  assert.deepEqual([dialog.open, held], [true, 2]);
+  escape(dialog);
+  assert.equal(dialog.open, false);
+});

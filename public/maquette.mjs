@@ -18,20 +18,18 @@
  */
 
 export const MAQUETTE_SAID = {
-  image: 'Revoir l’image',
-  view: 'Voir la maquette grise : le mouvement de la caméra',
-  noStart: 'Il faut une image de début : Moodix en tire la maquette.',
-  model: name => `${name} ne suit pas une maquette : LTX 2.5 le fait.`,
-  other: 'La maquette part de l’image de début d’une nouvelle vidéo.',
-  proposed: 'La vidéo proposée par Moodix AI ne suit pas la maquette.',
-  preparing: 'Moodix prépare la maquette',
-  subjects: 'La maquette ne va pas avec des sujets : la vidéo suit les mots de la caméra.',
-  follow: 'Suivre le sujet : la maquette ne bouge pas, la vidéo suit les mots de la caméra.',
-  noCamera: 'Allumez la caméra : la maquette en joue le mouvement.',
-  noWebgl: 'Ce navigateur ne dessine pas la maquette en 3D.',
-  failed: 'La maquette de cette image n’a pas pu être faite.',
-  entering: 'La caméra entre dans la scène : la maquette s’y troue, la vidéo peut s’en écarter.',
-  near: 'Un premier plan très proche : la vidéo peut s’en écarter.',
+  noStart: 'Il faut une image de début : Moodix en tire le relief.',
+  model: name => `${name} ne suit pas le relief d’une image : LTX 2.5 le fait.`,
+  other: 'Le relief est celui de l’image de début d’une nouvelle vidéo.',
+  proposed: 'La vidéo proposée par Moodix AI suit les mots de la caméra, pas son trajet exact.',
+  preparing: 'Moodix prépare le relief de l’image',
+  subjects: 'Avec des sujets, la vidéo suit les mots de la caméra, pas son trajet exact.',
+  follow: 'Suivre le sujet : la vidéo suit les mots de la caméra, pas un trajet exact.',
+  noCamera: 'Allumez la caméra : la vidéo en suivra le trajet.',
+  noWebgl: 'La 3D n’est pas disponible ici : la vidéo suit les mots de la caméra, pas son trajet exact.',
+  failed: 'Le relief de cette image n’a pas pu être fait : la vidéo suit les mots de la caméra.',
+  entering: 'La caméra entre dans l’image : la vidéo peut s’écarter de ce trajet.',
+  near: 'Un premier plan très proche : la vidéo peut s’écarter de ce trajet.',
 };
 
 // The scene (runner/scene.py) and its drawing (essai H, scene.html).
@@ -341,37 +339,16 @@ function webgl() {
 }
 
 /**
- * The maquette of the Studio. `api`, `node`, `icon`: the page's own; `context()`: what the Studio has in hand, read at
- * each use (`{ mode, workflow, other, start, ball, size, seconds, busy, conversationId }`); `onChange()`: draws the
- * Studio again (the scene came, the cube changed).
+ * The relief of the Studio. `api`: the page's own; `context()`: what the Studio has in hand, read at each use (`{ mode,
+ * workflow, other, start, ball, size, seconds, busy, conversationId }`); `onChange()`: its scene came, or what it lacks
+ * is known. The plateau of the camera (public/camera/) shows it; the guide of a take is drawn here.
  */
-export function createMaquette({ api, node, icon, context, onChange = () => {}, draw = world, canDraw = webgl }) {
+export function createMaquette({ api, context, onChange = () => {}, draw = world, canDraw = webgl }) {
   let status = null,
     statusAt = 0,
     statusAsked = null,
-    scene = null,
-    view = 'image',
-    wantPlay = false,
-    playing = null,
-    preview = null,
-    previewKey = '',
-    moved = null,
-    shownAt = 1;
-  let canWebgl = typeof document === 'undefined' ? false : canDraw(),
-    losses = 0;
-  const
-    screen = typeof document === 'undefined' ? null : node('div', 'maquette-ecran'),
-    label = typeof document === 'undefined' ? null : node('span', 'studio-frame-label is-take', 'MAQUETTE'),
-    line = typeof document === 'undefined' ? null : node('div', 'maquette-avance'),
-    lineFill = typeof document === 'undefined' ? null : node('span');
-  if (screen) {
-    label.dataset.maquette = 'etiquette';
-    line.append(lineFill);
-    line.setAttribute('aria-hidden', 'true');
-    screen.setAttribute('role', 'img');
-    screen.setAttribute('aria-label', MAQUETTE_SAID.view);
-    screen.onclick = () => play();
-  }
+    scene = null;
+  const canWebgl = typeof document === 'undefined' ? false : canDraw();
 
   /** What Moodix lacks for it, read again at most every 20 s (a LoRA put in its folder meanwhile). */
   function readStatus() {
@@ -444,200 +421,20 @@ export function createMaquette({ api, node, icon, context, onChange = () => {}, 
     return { source: ctx.start.source, ball: ctx.ball, conversationId: ctx.conversationId ?? '' };
   }
 
-  // The cube and the frame drawn last: set again in place by a gesture on the ball, the scene come, the camera
-  // switched (refresh), never by drawing the Studio again (the drag and the focus on the ball would be lost).
-  let tabs = null,
-    shownFrame = null;
   /**
-   * The cube of the maquette: pressed, the screen shows the maquette, the movement of the camera played on it; pressed
-   * again, the image. Greyed with why in its bubble. (0.6.893, Léo le 13/12) One button in the window of the camera, whose
-   * movement it shows (studio.mjs, cameraBlock): it was two icons at the top right of the screen, the image | the maquette.
+   * What the plateau is told: whether the video will follow the relief of its image (`guide`), the relief itself once
+   * made (`data`, `key`), whether it is being made, and why there is none when something is missing (`lacking`).
    */
-  function views(ctx = context()) {
-    const now = state(ctx);
-    if (now.reason === 'off') {
-      tabs = null;
-      return null;
-    }
-    const cube = node('button', 'maquette-vue-tab'),
-      bar = node('div', 'generation-progress maquette-vue-bar');
-    bar.setAttribute('aria-hidden', 'true');
-    bar.append(node('span'));
-    cube.type = 'button';
-    cube.onclick = () => {
-      if (cube.getAttribute('aria-disabled') === 'true') return;
-      view = view === 'maquette' ? 'image' : 'maquette';
-      if (view === 'maquette') wantPlay = true;
-      else stop();
-      refresh();
+  function relief(ctx = context()) {
+    const now = state({ ...ctx, ball: {} }),
+      ours = ctx.workflow?.family === 'ltx25' && ctx.start && !ctx.other && !ctx.proposed;
+    return {
+      guide: !now.reason || Boolean(now.waiting),
+      preparing: now.preparing,
+      data: now.scene?.data ?? null,
+      key: now.scene?.key ?? '',
+      lacking: ours && now.reason && !now.waiting ? now.reason : '',
     };
-    // (The cube of the mock-up, i-cube among the icons of index.html.)
-    cube.append(icon('cube'), bar);
-    cube.dataset.maquette = 'cube';
-    tabs = { cube, bar };
-    paintTabs(now, ctx);
-    return cube;
-  }
-  function paintTabs(now, ctx) {
-    if (!tabs) return;
-    const off = Boolean(now.reason) || now.preparing,
-      shown = !off && view === 'maquette',
-      tip = now.preparing ? MAQUETTE_SAID.preparing : now.reason || (shown ? MAQUETTE_SAID.image : MAQUETTE_SAID.view);
-    tabs.cube.dataset.tip = tip;
-    tabs.cube.setAttribute('aria-label', tip);
-    tabs.cube.setAttribute('aria-pressed', String(shown));
-    if (ctx.busy || off) tabs.cube.setAttribute('aria-disabled', 'true');
-    else tabs.cube.removeAttribute('aria-disabled');
-    tabs.bar.hidden = !now.preparing;
-  }
-
-  /** The maquette over the frame of the screen when it is the view chosen (the frame drawn with the Studio). */
-  function place(frame, ctx = context()) {
-    shownFrame = frame ?? null;
-    const now = state(ctx);
-    if (!screen || !frame || view !== 'maquette' || now.reason || now.preparing || !now.scene?.data || ctx.busy) {
-      if (view === 'maquette' && (now.reason || ctx.busy)) view = 'image';
-      stop();
-      detach();
-      // (0.6.558, relecture B7) Its view left (another mode, the image): its drawing and its shadow given back to
-      // the card, shared with the engine and the chat model; drawn again when the cube is chosen again.
-      if (view !== 'maquette') forget();
-      return;
-    }
-    frame.classList.add('maquette-has-decor');
-    if (screen.parentNode !== frame) frame.append(screen, label);
-    if (!screen.contains(line)) screen.append(line);
-    void show(now.scene, ctx, frame);
-  }
-  function detach() {
-    if (!screen?.parentNode) return;
-    screen.parentNode.classList?.remove('maquette-has-decor');
-    screen.remove();
-    label.remove();
-  }
-  /** The icons and the screen set again as things are now (a gesture, the camera switched, the scene come). */
-  function refresh() {
-    const ctx = context(),
-      now = state(ctx);
-    if (now.reason === 'off') return;
-    paintTabs(now, ctx);
-    if (shownFrame?.isConnected) place(shownFrame, ctx);
-  }
-
-  /** The preview drawn at the size of the screen, its last frame shown, or the movement played when asked. */
-  async function show(current, ctx, frame) {
-    // (Its width is set on it by the Studio before it is in the page.)
-    const across = parseFloat(frame.style.width) || frame.getBoundingClientRect?.().width || 0,
-      scale = Math.min(2, globalThis.devicePixelRatio || 1),
-      info = current.data.info,
-      width = Math.max(64, Math.min(info.width, Math.round((across || info.width / 2) * scale))),
-      height = Math.max(36, Math.round((width * info.height) / info.width)),
-      key = current.key + '|' + width + 'x' + height;
-    try {
-      if (previewKey !== key) {
-        preview?.dispose();
-        preview = null;
-        previewKey = key;
-        const made = await draw(current.data, width, height, () => lostPreview(key));
-        // (Another size asked meanwhile: this one goes, its memory given back.)
-        if (previewKey !== key) return made.dispose();
-        preview = made;
-        screen.replaceChildren(preview.canvas, line);
-      } else if (!preview) {
-        // (Being made by the call before, which shows it.)
-        return;
-      } else if (!screen.contains(preview.canvas)) screen.replaceChildren(preview.canvas, line);
-    } catch {
-      previewKey = '';
-      // (Drawn again after its drawing was taken back: the browser may not give a new one at once.)
-      if (losses) retry();
-      return;
-    }
-    const poses = posesOf(ctx.ball, info, framesOf(ctx.seconds));
-    if (wantPlay) {
-      wantPlay = false;
-      play(poses);
-    } else if (!playing) {
-      preview.draw(poses[Math.min(poses.length - 1, Math.round(shownAt * (poses.length - 1)))]);
-      lineFill.style.width = shownAt * 100 + '%';
-    }
-  }
-
-  /**
-   * The drawing of the preview taken back by the browser (the card reset, short of memory): drawn again in a new one,
-   * a few times at most; after that the cube is greyed (« ce navigateur ne dessine pas la maquette »).
-   */
-  function lostPreview(key) {
-    if (previewKey !== key) return;
-    stop();
-    const gone = preview;
-    preview = null;
-    previewKey = '';
-    screen.replaceChildren(line);
-    try {
-      gone?.dispose();
-    } catch {}
-    retry();
-  }
-  function forget() {
-    const gone = preview;
-    preview = null;
-    previewKey = '';
-    if (!gone) return;
-    screen.replaceChildren(line);
-    try {
-      gone.dispose();
-    } catch {}
-  }
-  function retry() {
-    if (++losses > 4) {
-      canWebgl = false;
-      return refresh();
-    }
-    setTimeout(refresh, 600 * losses);
-  }
-
-  /** The movement played once, at 24 frames a second, then held on its end. */
-  function play(poses) {
-    const ctx = context(),
-      info = scene?.data?.info;
-    if (!preview || !info || !ctx.ball) {
-      wantPlay = true;
-      return;
-    }
-    poses ??= posesOf(ctx.ball, info, framesOf(ctx.seconds));
-    stop();
-    const began = performance.now(),
-      run = { id: 0 };
-    playing = run;
-    const tick = () => {
-      if (playing !== run || !preview) return;
-      const index = Math.min(poses.length - 1, Math.floor(((performance.now() - began) / 1000) * FPS));
-      preview.draw(poses[index]);
-      shownAt = poses.length > 1 ? index / (poses.length - 1) : 1;
-      lineFill.style.width = shownAt * 100 + '%';
-      if (index < poses.length - 1) run.id = requestAnimationFrame(tick);
-      else playing = null;
-    };
-    tick();
-  }
-  function stop() {
-    if (playing) cancelAnimationFrame(playing.id);
-    playing = null;
-  }
-  /** A gesture on the ball: the movement played once the hand is still (a quarter of a second). */
-  function gesture() {
-    clearTimeout(moved);
-    moved = setTimeout(() => {
-      const ctx = context();
-      if (lit(ctx)) {
-        view = 'maquette';
-        wantPlay = true;
-        shownAt = 1;
-      }
-      moved = null;
-      refresh();
-    }, 250);
   }
 
   /** What the bubble of the camera's name says (lot 6), '' when nothing: only when the maquette guides the take. */
@@ -651,7 +448,7 @@ export function createMaquette({ api, node, icon, context, onChange = () => {}, 
   }
   let warned = { key: '', said: '' };
   /**
-   * What the block of the camera says of its ball (public/camera-gesture.mjs, cameraFor): with the maquette, every
+   * What the line of the camera says of its ball (public/camera-gesture.mjs, cameraFor): with the relief, every
    * movement is made (state 'ok', the name in white), amber with the bubble of the warning (lot 6).
    */
   function camera(said, on) {
@@ -663,16 +460,12 @@ export function createMaquette({ api, node, icon, context, onChange = () => {}, 
 
   /**
    * The guide of a proposal, drawn at its size and its length and given to it (lib/tool-runtime.mjs, attachGuide):
-   * `asked` is what lit() gave when it was asked. The preview's memory on the card is given back first.
+   * `asked` is what lit() gave when it was asked.
    */
   async function guide(proposed, asked, { signal } = {}) {
     const parameters = proposed.plan?.parameters ?? {},
       { width, height, frames } = parameters;
     if (![width, height, frames].every(Number.isInteger)) throw Error(MAQUETTE_SAID.failed);
-    stop();
-    preview?.dispose();
-    preview = null;
-    previewKey = '';
     const size = sceneSize({ width, height }),
       ctx = { ...context(), start: { source: asked.source }, conversationId: asked.conversationId },
       made = await ask(ctx, size);
@@ -701,5 +494,5 @@ export function createMaquette({ api, node, icon, context, onChange = () => {}, 
     ).json();
   }
 
-  return { views, place, refresh, lit, gesture, camera, cameraWarning, guide, state };
+  return { relief, lit, camera, cameraWarning, guide };
 }

@@ -466,25 +466,22 @@ test('le fil du tour principal annonce ses sous-agents et leurs messages ; une v
   assert.ok(!envoyes.some(chemin => chemin.endsWith('/arreter')));
 });
 
-test('la zone des accords, la conversation d’un sous-agent ouverte : seulement les demandes faites à son nom', async t => {
+test('la conversation d’un sous-agent ouverte : seulement les demandes faites à son nom', async t => {
   poserPage(t);
-  const { zoneDAccord } = await import('../public/accords.mjs'),
-    racine = element('div');
+  const { fileDesDemandes } = await import('../public/chat/demandes/file.mjs'),
+    { demandesDAccord, quiDemande } = await import('../public/chat/demandes/accords.mjs'),
+    racine = document.createElement('div');
   let vue = '';
-  const zone = zoneDAccord({
-    racine,
-    node: element,
-    repondre: async () => {},
-    montree: (_talkId, demande) => !vue || demande?.kind === 'continuer' || demande?.qui === vue,
-  });
+  const file = fileDesDemandes({ racine, montree: (_talkId, demande) => !vue || demande.kind === 'continuer' || quiDemande(demande) === vue }),
+    accords = demandesDAccord({ file, repondre: async () => {} });
   const commande = { kind: 'accord', genre: 'commande', lieu: 'dedans', detail: 'npm test' };
-  zone.montrer({ tourId: 't1', talkId: 'p', demande: { ...commande, id: 'q1', qui: 'Tests des exports' } });
-  zone.montrer({ tourId: 't2', talkId: 'p', demande: { ...commande, id: 'q2', qui: 'Grille' } });
-  assert.equal(zone.enCours().demande.id, 'q1');
+  accords.montrer({ tourId: 't1', talkId: 'p', demande: { ...commande, id: 'q1', qui: 'Tests des exports' } });
+  accords.montrer({ tourId: 't2', talkId: 'p', demande: { ...commande, id: 'q2', qui: 'Grille' } });
+  assert.equal(file.enCours().demande.id, 'q1');
   vue = 'Grille';
-  zone.suivre();
-  assert.equal(zone.enCours().demande.id, 'q2');
+  file.suivre();
+  assert.equal(file.enCours().demande.id, 'q2');
   vue = 'Changelog';
-  zone.suivre();
+  file.suivre();
   assert.equal(racine.hidden, true);
 });

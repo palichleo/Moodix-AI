@@ -18,6 +18,11 @@ use crate::proposition::{
     self, Depart, Proposition, Vie, etiquette_de_role, role_de_famille, roles_movibles, verbe_de_regle,
 };
 
+/// Les changements gardés d'une proposition, les derniers.
+const MODIFS_MAX: usize = 60;
+/// Ce que l'utilisateur a choisi sur la carte et qui suit un changement de modèle.
+const CHOIX_GARDES: [&str; 5] = ["width", "height", "audio", "detail", "seconds"];
+
 /// Des entrées d'une proposition, résolues.
 type Entrees = Vec<Map<String, Value>>;
 
@@ -143,6 +148,36 @@ fn image_du_format(entrees: &[Map<String, Value>]) -> String {
 }
 
 impl Createur {
+    /// Une proposition refaite de son appel (expirée, ou Moodix relancé) reprend ce que l'utilisateur avait changé sur
+    /// sa carte (`modifs` de celle d'avant). La suivante d'une série ne la recommence pas. Faux : l'un d'eux ne se fait
+    /// plus, elle est rendue telle qu'avant lui.
+    pub async fn reprendre_les_modifs(&self, refaite: Value, avant: &Value) -> (Value, bool) {
+        let suivante = avant.pointer("/series/index").and_then(Value::as_u64).unwrap_or(1) > 1;
+        let mut refaite = refaite;
+        for modif in avant.get("modifs").and_then(Value::as_array).into_iter().flatten() {
+            let mut modif = modif.as_object().cloned().unwrap_or_default();
+            if suivante {
+                modif.shift_remove("nombre");
+            }
+            if modif.is_empty() {
+                continue;
+            }
+            let demande = json!({
+                "requestId": refaite.get("requestId"),
+                "approvalToken": refaite.get("approvalToken"),
+                "edits": modif,
+            });
+            match self.reviser(&demande).await {
+                Ok(revue) => refaite = revue,
+                Err(probleme) => {
+                    tracing::warn!("Un réglage de la carte n'est pas repris : {probleme}");
+                    return (refaite, false);
+                }
+            }
+        }
+        (refaite, true)
+    }
+
     /// Les changements de l'utilisateur sur une proposition (`revise`).
     pub async fn reviser(&self, demande: &Value) -> Result<Value, Probleme> {
         self.ouvert()?;
@@ -164,6 +199,12 @@ impl Createur {
         let Some(changements) = demande.get("edits").and_then(Value::as_object).cloned() else {
             return Err(Probleme::new(Code::ModificationsInvalides));
         };
+        let mut proposition = proposition;
+        proposition.modifs.push(Value::Object(changements.clone()));
+        if proposition.modifs.len() > MODIFS_MAX {
+            proposition.modifs.remove(0);
+        }
+        let proposition = proposition;
         let familles = self.monde().familles();
         let workflow = self
             .monde()
@@ -181,6 +222,10 @@ impl Createur {
         let styles = autres.shift_remove("styles");
         let modele = autres.shift_remove("workflow");
         let retrait = autres.shift_remove("remove");
+        let nombre = autres
+            .shift_remove("nombre")
+            .map(|n| crate::choix::nombre_demande(&n))
+            .transpose()?;
         // Un clip filmé de nouveau : sa caméra peut changer sur la proposition, vérifiée comme à la demande ; jamais son
         // clip, sa longueur ni sa taille. `camera_start: null` : la caméra est tenue.
         let mut refilm = proposition.refilm.clone();
@@ -245,10 +290,11 @@ impl Createur {
         }
         let mut offre: Option<Value> = None;
         if let Some(modele) = modele.as_ref().filter(|m| m.as_str() != Some(workflow.id())) {
-            let Some(modele) = modele.as_str().filter(|_| proposition.modeles.is_some()) else {
+            let se_change = proposition.modeles.is_some() || crate::choix::change_de_modele(&proposition);
+            let Some(modele) = modele.as_str().filter(|_| se_change) else {
                 return Err(Probleme::new(Code::ModeleNeSeChangePasIci));
             };
-            if ajout.is_some() || retrait.is_some() || loras.is_some() || styles.is_some() {
+            if ajout.is_some() || retrait.is_some() || loras.is_some() || styles.is_some() || nombre.is_some() {
                 return Err(Probleme::new(Code::ModeleSeChangeSeul));
             }
             let workflows = self.monde().workflows().await?;
@@ -262,8 +308,17 @@ impl Createur {
                 .unwrap_or_default()
                 .into_iter()
                 .find(|c| c.get("workflowId").and_then(Value::as_str) == Some(modele));
-            let Some(choix) = choix else {
-                return Err(Probleme::new(Code::ModeleNeSeChoisitPas));
+            // La carte d'une vidéo dit un modèle par famille ; sinon, tous ceux de ce verbe.
+            let choix = match choix {
+                Some(choix) => choix,
+                None => match catalogue
+                    .modeles_du_verbe(&verbe, &entrees_du_verbe, workflow.id(), proposition.a_la_main)
+                    .into_iter()
+                    .find(|offert| offert.workflow == modele)
+                {
+                    Some(offert) => json!({ "off": offert.eteint }),
+                    None => return Err(Probleme::new(Code::ModeleNeSeChoisitPas)),
+                },
             };
             if let Some(eteint) = choix.get("off").and_then(Value::as_str) {
                 return Err(Probleme::new(Code::RaisonDite).avec("raison", eteint));
@@ -568,6 +623,10 @@ impl Createur {
             }
             nouvelle.maquette = Some(proposition::Maquette::Demandee);
         }
+        if let Some(nombre) = nombre {
+            self.repeter(&mut nouvelle, nombre)?;
+        }
+        self.lire_la_carte(&mut nouvelle).await;
         let auto = self.depart_de(&nouvelle).await;
         let mut vue = proposition::vue(&mut nouvelle, self.monde(), &familles, auto);
         {
@@ -682,7 +741,7 @@ impl Createur {
             workflows: &workflows,
             familles: &familles,
         };
-        let (filtres, mut fournies) = catalogue.sources(&verbe, &donnes, false)?;
+        let (filtres, mut fournies) = catalogue.sources(&verbe, &donnes, proposition.a_la_main)?;
         for (_, sources) in fournies.iter_mut() {
             for source in sources.iter_mut() {
                 let cle = moodix_core::json::ecrire(&Value::Object(source.clone()));
@@ -699,6 +758,7 @@ impl Createur {
             &filtres,
             &fournies,
             OptionsRoute {
+                a_la_main: proposition.a_la_main,
                 choisi: true,
                 noms_des_loras: Some(&noms),
                 ..OptionsRoute::default()
@@ -809,26 +869,27 @@ impl Createur {
             .taille_source(&choisi, &args_valeur, &proposition.conversation)
             .await;
         let args_accord = args.clone();
+        let options = Options {
+            graine: tapee
+                .map(|g| json!(g))
+                .or_else(|| proposition.graine_de_base.clone())
+                .or_else(|| montre.get("seed").cloned()),
+            entrees_a_venir: true,
+            taille_source: taille_source.map(|(l, h)| moodix_core::formats::Taille {
+                largeur: l as i64,
+                hauteur: h as i64,
+            }),
+            format: aspect.clone(),
+            a_la_main: proposition.a_la_main,
+            ..Options::default()
+        };
         let travail = self
             .monde()
-            .preparer(
-                choisi.clone(),
-                args_valeur,
-                Options {
-                    graine: tapee
-                        .map(|g| json!(g))
-                        .or_else(|| proposition.graine_de_base.clone())
-                        .or_else(|| montre.get("seed").cloned()),
-                    entrees_a_venir: true,
-                    taille_source: taille_source.map(|(l, h)| moodix_core::formats::Taille {
-                        largeur: l as i64,
-                        hauteur: h as i64,
-                    }),
-                    format: aspect.clone(),
-                    ..Options::default()
-                },
-            )
+            .preparer(choisi.clone(), args_valeur.clone(), options.clone())
             .await?;
+        let (travail, changes) = self
+            .avec_les_choix_gardes(&choisi, args_valeur, options, travail, &changes)
+            .await;
         if let Some(clip) = references
             .iter()
             .find(|r| r.get("role").and_then(Value::as_str) == Some("source_video"))
@@ -894,7 +955,7 @@ impl Createur {
             taille_source,
             aspect,
             aspect_suit: suit,
-            changes: Map::new(),
+            changes,
             styles,
             styles_gardes,
             styles_manquants,
@@ -906,12 +967,54 @@ impl Createur {
             modeles,
             ..proposition.clone()
         };
+        self.lire_la_carte(&mut nouvelle).await;
         let auto = self.depart_de(&nouvelle).await;
         let vue = proposition::vue(&mut nouvelle, self.monde(), &familles, auto);
         let mut etat = self.etat();
         etat.retirer(id);
         etat.garder(nouvelle);
         Ok(vue)
+    }
+
+    /// Le travail d'un autre modèle avec ce que l'utilisateur avait choisi sur la carte, quand ce modèle le fait aussi :
+    /// sa taille, son son, sa finesse, sa durée. Sans sa taille seulement, quand elle seule ne va pas.
+    async fn avec_les_choix_gardes(
+        &self,
+        workflow: &Workflow,
+        arguments: Value,
+        options: Options,
+        travail: Value,
+        changes: &Map<String, Value>,
+    ) -> (Value, Map<String, Value>) {
+        let siens = travail.get("parameters").and_then(Value::as_object);
+        let gardes: Map<String, Value> = changes
+            .iter()
+            .filter(|(cle, valeur)| {
+                CHOIX_GARDES.contains(&cle.as_str())
+                    && siens.is_some_and(|siens| siens.get(*cle).is_some_and(|sien| sien != *valeur))
+            })
+            .map(|(cle, valeur)| (cle.clone(), valeur.clone()))
+            .collect();
+        let mut sans_taille = gardes.clone();
+        sans_taille.shift_remove("width");
+        sans_taille.shift_remove("height");
+        for essai in [gardes, sans_taille] {
+            if essai.is_empty() {
+                break;
+            }
+            let options = Options {
+                changes: essai.clone(),
+                ..options.clone()
+            };
+            if let Ok(fait) = self
+                .monde()
+                .preparer(workflow.clone(), arguments.clone(), options)
+                .await
+            {
+                return (fait, essai);
+            }
+        }
+        (travail, Map::new())
     }
 
     pub(crate) async fn styles_gardes_pour(&self, workflow: &str) -> (Vec<Value>, Vec<Value>) {

@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
 import { DICTATING } from '../public/dictation.mjs';
-import { HELD_TIP, HELD_WORDS } from '../public/generation-ui.mjs';
+import { HELD_WORDS } from '../public/generation-ui.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
 import * as llmLines from '../public/llm-lines.mjs';
@@ -99,6 +99,8 @@ async function settingsUI({
     windowListeners = {};
   let workflowOptions,
     meterOptions,
+    // (La carte restée prise, telle que la page l'a dite la dernière fois au fil.)
+    carte = [false],
     meterSchedules = 0;
   const workflowsUI = {
     refresh: options => {
@@ -130,8 +132,7 @@ async function settingsUI({
     crypto: { randomUUID: () => '11111111-1111-4111-8111-111111111111' },
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
     setupGenerationUI: () => ({ clear() {}, restore() {}, held() {} }),
-    // (0.6.474) The words of the card held, and the bubble of « Libérer le GPU », in the Chat as in the Studio.
-    HELD_TIP,
+    // (0.6.474) The words of the card held, in the Chat as in the Studio.
     HELD_WORDS,
     // The window of the queue of the Studio (work-miniature.mjs): nothing waits here, it shows nothing.
     setupMiniature: () => ({ element: null, queue() {}, place() {} }),
@@ -151,8 +152,6 @@ async function settingsUI({
     takeMark: () => '',
     DONE_MS: 1000,
     setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
-    setupRemarks: () => ({ element: $('remarks'), answer() {} }),
-    setupChoice: () => ({ element: $('choice'), answer() {} }),
     // What the page finds of a creation made while no page followed it (0.6.82): nothing here.
     setupTakeRecovery: () => ({
       waiting: () => new Set(),
@@ -177,8 +176,9 @@ async function settingsUI({
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
-    // (20/12) The agent: its zone of approval and its Workspace chip (accords.mjs, workspace.mjs): nothing of these tests.
-    zoneDAccord: () => ({ enCours: () => false, montrer() {}, retirer() {}, suivre() {} }),
+    // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
+    demandesDuChat: () => ({ enCours: () => null, accord() {}, suivre() {}, debloquer() {}, bloquee: () => false, carte: (...dit) => (carte = dit) }),
+    blocageDit: () => ({}),
     // (21/12) The messages written during an answer, waiting (chat/attente.mjs): nothing of these tests.
     messagesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',
@@ -345,6 +345,7 @@ async function settingsUI({
     workflowOptions,
     meterOptions,
     meterSchedules: () => meterSchedules,
+    carte: () => carte,
     generationFields,
     page: context.document,
     async open() {
@@ -440,22 +441,21 @@ test('(0.6.474) a generation of another conversation that no work of this page f
   assert.equal(went.length, 2);
 });
 
-test('(0.6.474) the card held: the words of the Studio beside « Libérer le GPU », and its bubble', async () => {
-  // (Étude du 27/11, défaut 7.) The button alone in the box of the Chat: no sentence, no bubble.
+test('la carte restée prise : le fil le dit, avec les mots du Studio ; Envoyer grisé dit pourquoi', async () => {
   const ui = await settingsUI(),
     line = ui.$('compose-state');
-  assert.equal(ui.$('composer-recover').dataset.tip, HELD_TIP);
   ui.state.status = {
     ...ui.state.status,
     toolJob: { id: 'j', state: 'error', blocked: true, conversationId: 'e5555555-5555-4555-8555-555555555555' },
   };
   ui.updateControls();
-  assert.equal(ui.$('composer-recover').hidden, false);
-  assert.deepEqual([line.textContent, line.dataset.tip], [HELD_WORDS, HELD_WORDS]);
-  // Free again: neither.
+  assert.deepEqual([ui.carte()[0], ui.carte()[1].dit, typeof ui.carte()[1].liberer], [true, HELD_WORDS, 'function']);
+  assert.deepEqual([ui.$('send').hidden, ui.$('send').disabled, ui.$('send').dataset.tip], [false, true, HELD_WORDS]);
+  assert.equal(line.textContent, '');
+  // Rendue : plus rien.
   ui.state.status = { ...ui.state.status, toolJob: null };
   ui.updateControls();
-  assert.deepEqual([ui.$('composer-recover').hidden, line.textContent, line.dataset.tip], [true, '', undefined]);
+  assert.deepEqual([ui.carte()[0], line.textContent, ui.$('send').dataset.tip], [false, '', undefined]);
 });
 
 test('an older settings load cannot unlock the next dialog', async () => {

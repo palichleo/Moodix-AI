@@ -25,7 +25,7 @@ import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './m
 import { missingThumbnail, thumbnailOf } from './thumbnails.mjs';
 import { liveTake } from './live-preview.mjs';
 import { completeStrip, filmStrip, posterOf } from './reel-pictures.mjs';
-import { COLUMN, FLAT, SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
+import { SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
 import { castKind, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
 import { deleteQuestion } from './take-delete.mjs';
@@ -214,6 +214,8 @@ export function setupMontage({
   showTake = () => {},
   // (0.6.600) « Ouvrir »: the take whole, with its details (the window of the Studio), from its menu.
   openTake = () => {},
+  // (Léo, 22/12) The Archives on one project alone (app.js, showLibrary).
+  openArchives = () => {},
   // (0.6.600) The menu of a take of the Prises, against its tile: `takeMenu(record, tile, pick)` (the actions of the
   // Studio).
   takeMenu = null,
@@ -338,9 +340,8 @@ export function setupMontage({
     stored = false,
     chosen = null,
     filter = 'all',
-    // (0.6.458, Bobine Pro, B01) « Prises » in a grid or in a list, and what is looked for there (null: the field is
-    // closed). Kept while the page lives, as the filter is.
-    layout = 'grid',
+    // (0.6.458, Bobine Pro, B01) What is looked for in « Prises » (null: the field is closed). Kept while the page lives,
+    // as the filter is.
     sought = null,
     // (0.6.600, AtelierTri) « Tout ⌄ » unfolds Tout · Images · Vidéos · Sons · 3D under the head of the Prises.
     sorting = false,
@@ -2082,24 +2083,10 @@ export function setupMontage({
   function takes() {
     const { section, body } = block('is-settings', 'montage-takes'),
       all = runs() ?? [],
-      // (0.6.458, Bobine Pro, B01) At the right of its head: the search, then the grid or the list. Its icon says the
-      // one shown, its words what a press turns it to, as « Couper le son » does under the screen.
+      // (0.6.458, Bobine Pro, B01) At the right of its head: the search; (Léo, 22/12) then the Archives on this project
+      // alone, all its conversations.
       seek = seekField(),
-      shape = button(
-        'bobine-panel-tool montage-shape',
-        '',
-        event => {
-          // (Its words change with it: the focus goes back to it by its place, not by them.) (0.6.463) Pressed with
-          // the mouse, to the desk: kept by the button, the space bar turned the takes back instead of reading the film.
-          const had = page?.document?.activeElement === shape;
-          layout = layout === 'grid' ? 'list' : 'grid';
-          redrawTakes();
-          if (event?.detail > 0) root?.focus?.({ preventScroll: true });
-          else if (had) live.shapeTool?.focus?.({ preventScroll: true });
-        },
-        layout,
-        layout === 'grid' ? 'En liste' : 'En grille',
-      ),
+      archives = button('bobine-panel-tool montage-archives', '', () => openArchives(project()), 'grid', 'Archives du projet'),
       // (0.6.600, AtelierTri) One button « Tout ⌄ », the kind shown and a chevron: it unfolds the five kinds under the
       // head.
       kind = FILTERS.find(([id]) => id === filter)?.[1] ?? 'Tout',
@@ -2112,11 +2099,10 @@ export function setupMontage({
       under = node('div', 'montage-filters-anchor'),
       filters = node('div', 'montage-filters'),
       grid = node('div', 'montage-grid');
-    tools.append(seek, shape, sort);
+    tools.append(seek, archives, sort);
     headRow.append(tools);
     sort.setAttribute('aria-expanded', String(sorting));
     sort.setAttribute('aria-label', 'Type de prise : ' + kind.toLowerCase());
-    grid.dataset.layout = layout;
     // (0.6.906) Only its rows on the screen are in the page (pageTakes): the others are drawn as it scrolls to them.
     // A new grid is not measured yet.
     live.room = null;
@@ -2138,7 +2124,7 @@ export function setupMontage({
       pill.setAttribute('aria-pressed', String(filter === id));
       filters.append(pill);
     }
-    Object.assign(live, { grid, shapeTool: shape, sortTool: sort, filters });
+    Object.assign(live, { grid, sortTool: sort, filters });
     // (0.6.928) Échap while the Prises have the focus lets go of the takes chosen, as in the Archives.
     grid.addEventListener?.('keydown', event => {
       if (event.key !== 'Escape' || !choosing()) return;
@@ -2371,7 +2357,7 @@ export function setupMontage({
   /**
    * (0.6.906, Léo le 13/12 : « vas-y, virtualise ») The tiles of the rows on the screen, and of one screen above and
    * under them, are in the page; the others are not drawn, their room kept empty (two thousand takes made two thousand
-   * tiles: the Studio opened in a second, « En liste » took 750 ms). Called as the grid scrolls, is filled, is
+   * tiles: the Studio opened in a second, a change of view took 750 ms). Called as the grid scrolls, is filled, is
    * measured. The tile that has the keys and the one the hand carries are never taken out: out of their rows, they
    * take no room (moodix.css, `is-away`).
    */
@@ -2460,15 +2446,13 @@ export function setupMontage({
   }
   /**
    * (0.6.841) The tiles of the Prises drawn for their size (take-tile.mjs, sizeTile), as in the Archives: (0.6.924)
-   * their marks in a column on a narrow one. They all have the size of the first in the grid; in a list, each is a row,
-   * its marks in a row.
+   * their marks in a column on a narrow one. They all have the size of the first in the grid.
    */
   function sizeTakes() {
-    const box = layout === 'grid' ? live.room : null;
+    const box = live.room;
     for (const kept of live.tiles?.values() ?? []) {
-      if (layout !== 'grid') sizeTile(kept, COLUMN, FLAT);
-      else if (box?.width > 0 && box.height > 0) sizeTile(kept, box.width, box.height);
-      if (kept.media === 'audio') kept.card.classList.toggle('is-small', layout !== 'grid' || box?.width < SMALL);
+      if (box?.width > 0 && box.height > 0) sizeTile(kept, box.width, box.height);
+      if (kept.media === 'audio') kept.card.classList.toggle('is-small', box?.width < SMALL);
     }
   }
   const Observer = page?.ResizeObserver ?? null,
@@ -2476,7 +2460,7 @@ export function setupMontage({
   /**
    * (0.6.458, Bobine Pro, B01) « Chercher une prise »: the takes shown follow each letter, the rest of the page
    * untouched. Échap empties it, then closes it. (0.6.896, Léo le 13/12) In the head itself: its loupe, and its field
-   * that opens towards the left, between the loupe and « En grille ou en liste » (moodix.css grows it); it was a row of
+   * that opens towards the left, between the loupe and « Archives du projet » (moodix.css grows it); it was a row of
    * its own under the head, which pushed the takes down at once. (0.6.910, Léo le 14/12 : « il faut que la loupe, elle
    * soit à droite pour qu'elle bouge pas ») The loupe after its field: it stays where it is, the field opens at its left.
    */
@@ -3458,6 +3442,17 @@ export function setupMontage({
       failed.set(id, error.message);
       return null;
     }
+    // (22/12) Its camera, as the Studio sends it: along the relief of its image of start, no word of the camera then. Not
+    // for a take made in parts (the movement is the whole take's), nor once its image or its model is another.
+    const guide =
+      extra.guide?.ball && extra.guide.family === familyOf(itemOf(id)) && args.start_image && !args.reference && !wanted.parts
+        ? extra.guide.ball
+        : null;
+    if (guide) {
+      delete args.camera;
+      delete args.camera_speed;
+      args.maquette = true;
+    }
     stop();
     await keep();
     failed.delete(id);
@@ -3481,6 +3476,7 @@ export function setupMontage({
           args,
           size: filmSize(),
           place: { id: montage.id, plan: id, from: wanted.from },
+          ...(guide ? { maquette: { source: args.start_image, ball: guide } } : {}),
           ...(Array.isArray(extra.styles) ? { styles: extra.styles } : {}),
           ...(extra.edits && typeof extra.edits === 'object' ? { edits: extra.edits } : {}),
         },

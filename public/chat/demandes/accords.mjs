@@ -1,0 +1,149 @@
+/**
+ * Les autorisations : Moodix veut lancer une commande, écrire ou lire un fichier, lire une page ou chercher sur le web.
+ * Ce qu'il veut faire est montré tel quel ; dessous, pourquoi il le demande. Trois réponses : Autoriser, Refuser, ou
+ * toujours, pour ce projet. « Continuer ? » suit le même chemin, quand la réponse s'allonge.
+ *
+ * La demande vient du serveur (`kind: 'accord'` ou `'continuer'` dans l'attente du tour), la réponse y repart
+ * (`{accord: {id, choix}}`) : lui seul retient un « toujours ».
+ */
+import { blocDeDemande } from './bloc.mjs';
+
+const RETENU = 'retenu pour ce projet, dans toutes ses conversations';
+/** Ce que « toujours » retient, en entier : le site, le dossier. */
+const retenuDit = (sur = '') => (sur ? `${sur} : ${RETENU}` : RETENU[0].toUpperCase() + RETENU.slice(1));
+
+/** Qui demande : le nom du sous-agent, sinon '' (Moodix lui-même). */
+export const quiDemande = demande => (typeof demande?.qui === 'string' ? demande.qui.trim() : '');
+
+/** Toute la demande en une question, lue à voix haute. */
+export function titreDe(demande) {
+  if (demande.kind === 'continuer') return 'Continuer ?';
+  switch (demande.genre) {
+    case 'commande':
+      return 'Autoriser cette commande ?';
+    case 'web':
+      return 'Autoriser la lecture de cette page ?';
+    case 'recherche':
+      return 'Autoriser cette recherche ?';
+    case 'lecture':
+      return demande.lieu === 'partout' ? 'Autoriser la lecture sur tout l’ordinateur ?' : 'Autoriser la lecture de ce fichier ?';
+    default:
+      return demande.lieu === 'partout' ? 'Autoriser l’écriture sur tout l’ordinateur ?' : 'Autoriser l’écriture de ce fichier ?';
+  }
+}
+
+const VERBES = { commande: 'Lancer', web: 'Lire', lecture: 'Lire', recherche: 'Chercher' };
+/** Les icônes de la trace (trace/etapes.mjs), pour un sous-agent : sa ligne porte déjà le signe « À vous ». */
+const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web' };
+/** Ce qu'il veut faire, et sur quoi : `{verbe, lignes, mono}`. Rien n'y est résumé. */
+export function objetDe(demande) {
+  // D'une page, l'adresse entière : le site seul ne dit pas ce qui est lu.
+  const objet = String((demande.genre === 'web' && demande.adresse) || demande.detail || '').replace(/\s+$/, '');
+  return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/), mono: demande.genre !== 'recherche' };
+}
+
+/** Pourquoi il le demande. */
+function raisonDite(demande) {
+  if (demande.kind === 'continuer') return `Moodix a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
+  if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
+  switch (demande.raison) {
+    case 'commande':
+      return objetDe(demande).lignes.length > 1 ? 'Peuvent modifier des fichiers.' : 'Peut modifier des fichiers.';
+    case 'dehors':
+      return 'Il est hors du Workspace.';
+    case 'sans-workspace':
+      return 'Ce projet n’a pas de Workspace.' + (demande.unique ? ' L’accord vaut pour tout le projet.' : '');
+    case 'adresse':
+      return 'L’adresse a été écrite par le modèle.';
+    case 'niveau':
+      return 'Vous avez choisi « Toujours demander ».';
+    default:
+      return '';
+  }
+}
+/** La phrase sous la demande : qui la fait, quand c'est un sous-agent, et pourquoi. */
+export function phraseDe(demande) {
+  const qui = quiDemande(demande);
+  return [qui && `Demandé par « ${qui} ».`, raisonDite(demande)].filter(Boolean).join(' ');
+}
+
+/** Ce que « Toujours autoriser » retiendrait, d'après le serveur ; '' : il n'y en a pas. */
+export function toujoursDit(demande) {
+  switch (demande.toujours) {
+    case 'commande': {
+      const { lignes } = objetDe(demande);
+      // Plusieurs lignes ne reviennent jamais telles quelles.
+      if (lignes.length > 1) return '';
+      return lignes[0].length <= 32 ? `Toujours autoriser « ${lignes[0]} »` : 'Toujours autoriser cette commande';
+    }
+    case 'site':
+      return 'Toujours autoriser ce site';
+    case 'recherche':
+      return 'Toujours autoriser les recherches';
+    case 'ecriture-dedans':
+      return 'Toujours autoriser dans le Workspace';
+    case 'ecriture-dossier':
+    case 'lecture-dossier':
+      // (Son nom seul : le chemin est au-dessus, et entier dans la bulle.)
+      return demande.dossier ? `Toujours autoriser dans « ${demande.dossier.split(/[\\/]/).filter(Boolean).at(-1)} »` : '';
+    default:
+      return demande.toujours ? 'Toujours autoriser hors du Workspace' : '';
+  }
+}
+
+/**
+ * `file` : ce qui vous attend, au bout du fil (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
+ * `deny`, `always`) ; `notice` dit une erreur.
+ */
+export function demandesDAccord({ file, repondre, notice = () => {} }) {
+  /** Chaque tour a au plus une demande : `tourId → l'identifiant de la sienne`. */
+  const posees = new Map();
+
+  function blocDe(tourId, demande) {
+    let parti = false;
+    const choisir = choix => async () => {
+      if (parti) return;
+      parti = true;
+      bloc.occuper(true);
+      try {
+        await repondre(tourId, demande.id, choix);
+      } catch (erreur) {
+        parti = false;
+        bloc.occuper(false);
+        notice(erreur?.message ?? String(erreur));
+      }
+    };
+    const continuer = demande.kind === 'continuer',
+      toujours = continuer ? '' : toujoursDit(demande),
+      qui = quiDemande(demande);
+    const bloc = blocDeDemande({
+      nom: [qui, titreDe(demande)].filter(Boolean).join(' : '),
+      ...(continuer ? { titre: titreDe(demande) } : objetDe(demande)),
+      phrase: phraseDe(demande),
+      marque: qui && !continuer ? (ICONES[demande.genre] ?? 'ecrit') : '',
+      boutons: [
+        { mot: continuer ? 'Continuer' : 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? retenuDit() : '' },
+        { mot: continuer ? 'Arrêter' : 'Refuser', sorte: 'creux', action: choisir('deny') },
+        ...(toujours
+          ? [{ mot: toujours, sorte: 'doux', action: choisir('always'), bulle: retenuDit(demande.toujours === 'site' ? demande.detail : demande.dossier) }]
+          : []),
+      ],
+    });
+    return bloc;
+  }
+
+  return {
+    /** Le tour `tourId` attend l'accord `demande` ; redite, elle ne change rien. */
+    montrer({ tourId, talkId, demande }) {
+      if (demande?.kind !== 'accord' && demande?.kind !== 'continuer') return;
+      if (posees.get(tourId) === demande.id && file.de(tourId)) return;
+      posees.set(tourId, demande.id);
+      file.poser(tourId, { talkId, demande, bloc: blocDe(tourId, demande) });
+    },
+    /** Le tour n'attend plus d'accord : répondu ici ou ailleurs, arrêté, fini. */
+    retirer(tourId) {
+      if (!posees.delete(tourId)) return;
+      file.retirer(tourId);
+    },
+  };
+}

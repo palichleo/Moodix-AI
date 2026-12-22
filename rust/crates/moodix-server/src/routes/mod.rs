@@ -59,6 +59,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(conversion::routes())
         .merge(creation::routes())
         .merge(file::routes())
+        .merge(film::vue::routes())
         .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())

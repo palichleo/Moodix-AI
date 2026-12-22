@@ -75,6 +75,8 @@ pub enum Conduite {
     EcritPuisSeTait,
     /// Il échoue, dans les mots du moteur.
     Echoue,
+    /// La mémoire de la carte ne suffit pas.
+    SansMemoire,
     /// Il écrit l'image et sa fiche, puis échoue (un plantage en rendant la carte).
     EcritPuisEchoue,
     /// Il écrit la fiche, mais pas l'image entière (restée `.png.tmp`), puis échoue.
@@ -155,6 +157,10 @@ impl Moteur for MoteurFaux {
             match conduite {
                 Conduite::Reussit => Ok(self.ecrire(&travail)),
                 Conduite::Echoue => Err(Probleme::new(Code::PythonDit).avec("message", "le moteur a échoué")),
+                Conduite::SansMemoire => Err(Probleme::new(Code::PythonDit).avec(
+                    "message",
+                    "CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 16.00 GiB",
+                )),
                 Conduite::EcritPuisEchoue => {
                     self.ecrire(&travail);
                     Err(Probleme::new(Code::PythonDit).avec("message", "le moteur s'est arrêté net"))
@@ -276,8 +282,9 @@ impl Monde for MondeFaux {
         })
     }
 
-    fn apercu(&self, _reference: &Map<String, Value>, _conversation: &str, _media: &str) -> Option<String> {
-        None
+    fn apercu(&self, reference: &Map<String, Value>, _conversation: &str, media: &str) -> Option<String> {
+        let prise = reference.get("output_id")?.as_str()?;
+        Some(format!("/apercu/{media}/{prise}"))
     }
 }
 
