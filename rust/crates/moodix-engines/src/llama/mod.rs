@@ -63,7 +63,8 @@ const DIT_CHARGEMENT: &str = "Chargement des fichiers locaux…";
 const DIT_PRET: &str = "Moteur prêt.";
 const DIT_MEMOIRE: &str = "Mémoire insuffisante : nouvel essai avec une plus grande part du modèle sur le processeur.";
 const DIT_PORT: &str = "Port déjà pris : nouvel essai sur un autre port.";
-const DIT_QWEN35: &str = "Compatibilité Qwen3.5 : MTP déclaré sans poids, désactivé en mémoire. Fichier GGUF inchangé.";
+const DIT_CORRIGE: &str =
+    "Ce modèle annonce une couche MTP sans ses poids : elle est retirée au lancement. Son fichier reste inchangé.";
 const DIT_PAS_CUDA: &str =
     "Ce llama.cpp n’est pas fait pour CUDA : le choix des cartes graphiques ne s’applique pas à lui.";
 
@@ -110,8 +111,6 @@ pub type Cartes = Arc<dyn Fn() -> BoxFuture<'static, Option<Peripheriques>> + Se
 /// Ce que le moteur demande au monde : remplacé dans les essais.
 #[derive(Clone)]
 pub struct Options {
-    /// Où les copies corrigées des modèles sont gardées (`model-cache`).
-    pub cache: PathBuf,
     pub cartes: Option<Cartes>,
     pub lire_carte: LireCarte,
     pub lire_memoire: LireMemoire,
@@ -127,9 +126,8 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn systeme(cache: PathBuf) -> Self {
+    pub fn systeme() -> Self {
         Options {
-            cache,
             cartes: None,
             lire_carte: carte::carte_systeme(),
             lire_memoire: carte::memoire_systeme(),
@@ -231,7 +229,10 @@ impl Drop for Occupation {
 struct Contexte {
     lancement: Lancement,
     modele: String,
+    /// Les valeurs du modèle remplacées au lancement (`--override-kv`) ; vide : lancé tel quel.
     remplacement: String,
+    /// Celles à essayer si le moteur refuse le modèle tel quel.
+    correction: Option<String>,
     profil: Option<Profil>,
     /// Les tenseurs d'après lesquels Moodix compte son placement (`profils::disposition_comptee`).
     compte: Option<Disposition>,
@@ -506,8 +507,24 @@ impl Moteur {
             .first()
             .cloned()
             .unwrap_or_else(|| PathBuf::from(&lancement.modele));
+        // L'en-tête entier : ce qu'est le modèle, et ce qui peut s'y remplacer.
+        let lu = premier.clone();
+        let (disposition, discute) = tokio::task::spawn_blocking(move || {
+            (
+                moodix_models::gguf::disposition(&lu, moodix_models::gguf::LIMITE_DISPOSITION),
+                moodix_models::bibliotheque::discute(&lu),
+            )
+        })
+        .await
+        .map_err(Probleme::interne)?;
+        if lancement.chat {
+            discute?;
+        }
+        let mut correction = disposition.as_ref().and_then(moodix_models::gguf::mtp::remplacement);
+        let mut remplacement = String::new();
         // Le llama.cpp qui ouvre ce modèle et voit la carte quand il est prévu pour elle (choix.rs).
-        let mut avis_moteur = None;
+        let mut avis_moteur = (lancement.chat && disposition.as_ref().is_some_and(sans_gabarit))
+            .then(|| Probleme::new(Code::MoteurSansGabarit).texte());
         let mut choisies = None;
         if let Some(racine) = &self.options.builds {
             let couches = lancement.couches_gpu;
@@ -519,20 +536,15 @@ impl Moteur {
                 self.avertir();
             };
             let carte = couches > 0 && peripheriques.as_ref().is_some_and(|p| !p.cpu && !p.cards.is_empty());
-            let lu = premier.clone();
-            let architecture =
-                tokio::task::spawn_blocking(move || profils::entete(&lu).map(|entete| entete.architecture))
-                    .await
-                    .ok()
-                    .flatten();
             let choisi = choix::choisir(
                 &*self.options.sondes,
                 &choix::Demande {
                     moteur: Path::new(&lancement.moteur),
                     modele: &premier,
-                    architecture: architecture.as_deref(),
+                    architecture: disposition.as_ref().map(|lue| lue.architecture.as_str()),
                     racine,
                     carte,
+                    corrigeable: correction.is_some(),
                     variables: &variables,
                     completer: self.options.completer.as_ref(),
                     annoncer: &annoncer,
@@ -543,16 +555,22 @@ impl Moteur {
                 self.ecrire(dit);
             }
             lancement.moteur = choisi.moteur.to_string_lossy().into_owned();
-            avis_moteur = choisi.avis;
+            avis_moteur = [choisi.avis, avis_moteur]
+                .into_iter()
+                .flatten()
+                .reduce(|un, autre| format!("{un} {autre}"));
+            if choisi.corriger {
+                remplacement = correction.take().unwrap_or_default();
+            }
             choisies = Some(choisi.variables);
         }
         if arret.est_annulee() {
             return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
         }
-        let cache = self.options.cache.clone();
         let demande = lancement.contexte;
-        let (prepare, profil, compte, blocs, dits) = tokio::task::spawn_blocking(move || {
-            // Un contexte au-delà de ce que le modèle dit accepter : refusé avant toute copie.
+        let modele = premier.to_string_lossy().into_owned();
+        let (profil, compte, blocs) = tokio::task::spawn_blocking(move || {
+            // Un contexte au-delà de ce que le modèle dit accepter est refusé.
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(moodix_models::contexte::du_modele);
             moodix_models::contexte::verifier(demande, accepte)?;
@@ -564,18 +582,12 @@ impl Moteur {
                     .as_u64()
                     .and_then(|n| u32::try_from(n).ok())
             });
-            let mut dits = Vec::new();
-            let prepare = moodix_models::gguf::mtp::preparer(&premier, &cache, &mut |dit| dits.push(dit));
             let profil = profils::profil(&premier);
             let compte = profils::disposition_comptee(&premier, profil.as_ref());
-            Ok::<_, Probleme>((prepare, profil, compte, blocs, dits))
+            Ok::<_, Probleme>((profil, compte, blocs))
         })
         .await
         .map_err(Probleme::interne)??;
-        for dit in dits {
-            self.ecrire(&dit);
-        }
-        let prepare = prepare.map_err(|raison| Probleme::new(Code::MoteurRefus).avec("raison", raison))?;
         // Le projecteur compte dans le placement de tout modèle du chat, et de ceux que Moodix place lui-même.
         let projecteur = if (lancement.chat || profil.is_some() || compte.is_some()) && !lancement.projecteur.is_empty()
         {
@@ -655,8 +667,9 @@ impl Moteur {
         }
         let contexte = Contexte {
             lancement,
-            modele: prepare.chemin.to_string_lossy().into_owned(),
-            remplacement: prepare.remplacement,
+            modele,
+            remplacement,
+            correction,
             profil,
             compte,
             dense,
@@ -750,7 +763,7 @@ impl Moteur {
             placement: &placement,
         });
         if !contexte.remplacement.is_empty() {
-            self.ecrire(DIT_QWEN35);
+            self.ecrire(DIT_CORRIGE);
         }
         let nom = contexte
             .profil
@@ -995,8 +1008,9 @@ impl Moteur {
         self.avertir();
     }
 
-    /// Suit les programmes d'un démarrage jusqu'au dernier : relancé quand la mémoire manque ou que le port est pris.
-    async fn suivre(self: Arc<Self>, contexte: Contexte, premier: Option<Lance>) {
+    /// Suit les programmes d'un démarrage jusqu'au dernier : relancé quand la mémoire manque, que le port est pris, ou
+    /// que le moteur refuse un modèle dont des valeurs peuvent être remplacées.
+    async fn suivre(self: Arc<Self>, mut contexte: Contexte, premier: Option<Lance>) {
         let compte = contexte.compte.is_some();
         // Peut descendre d'un cran : ce que Moodix compte, et un modèle de chat laissé à « toutes les couches ».
         let lancement = &contexte.lancement;
@@ -1022,7 +1036,7 @@ impl Moteur {
             for lecteur in lance.lecteurs.drain(..) {
                 let _ = tokio::time::timeout(Duration::from_secs(1), lecteur).await;
             }
-            let (manque, port_pris, chargeait, sur_la_carte) = {
+            let (manque, port_pris, chargeait, sur_la_carte, refuse) = {
                 let mut interieur = self.verrou();
                 if interieur.enfant.as_ref().is_none_or(|(id, _)| *id != lance.id) {
                     break;
@@ -1040,12 +1054,20 @@ impl Moteur {
                     dites > 0 && port_deja_pris(&recentes),
                     interieur.etat == EtatModele::Loading && !contexte.arret.est_annulee(),
                     interieur.pose.as_ref().is_some_and(|pose| pose.couches_gpu > 0),
+                    dites > 0 && profils::cause_dite(&recentes).is_some(),
                 )
             };
             // Rien à descendre quand rien n'était plus sur la carte.
             let relance_memoire = baissable && manque && sur_la_carte && essai < RELANCES_MEMOIRE;
-            if chargeait && (relance_memoire || (port_pris && ports < RELANCES_PORT)) {
-                if relance_memoire {
+            let correction = if refuse && !manque && !port_pris {
+                contexte.correction.take()
+            } else {
+                None
+            };
+            if chargeait && (relance_memoire || correction.is_some() || (port_pris && ports < RELANCES_PORT)) {
+                if let Some(correction) = correction {
+                    contexte.remplacement = correction;
+                } else if relance_memoire {
                     essai += 1;
                     self.ecrire(DIT_MEMOIRE);
                 } else {
@@ -1096,6 +1118,12 @@ impl Moteur {
                         None => Probleme::new(Code::MoteurMemoireCarte),
                     };
                     interieur.erreur = probleme.texte();
+                }
+                if interieur.erreur.is_empty() && chargeait && !manque {
+                    let journal: Vec<String> = interieur.journal.iter().cloned().collect();
+                    if let Some(cause) = profils::cause_dite(&journal) {
+                        interieur.erreur = profils::modele_illisible_par(&cause);
+                    }
                 }
                 if interieur.erreur.is_empty() {
                     interieur.erreur = Probleme::new(Code::MoteurArrete)
@@ -1239,6 +1267,12 @@ impl Moteur {
             self.avertir();
         }
     }
+}
+
+/// Le modèle a un vocabulaire, mais ne dit pas comment une conversation s'y écrit.
+fn sans_gabarit(disposition: &Disposition) -> bool {
+    let dit = |cle: &str| disposition.metadonnees.contains_key(cle);
+    dit("tokenizer.ggml.model") && !dit("tokenizer.chat_template")
 }
 
 /// Des marges en Mio, une par carte, telles que `LLAMA_ARG_FIT_TARGET` les prend.

@@ -48,6 +48,12 @@ fn main() {
         }),
         ("port_deja_pris", || port_deja_pris().boxed()),
         ("modele_illisible", || modele_illisible().boxed()),
+        ("un_modele_part_tel_quel_puis_corrige", || {
+            un_modele_part_tel_quel_puis_corrige().boxed()
+        }),
+        ("le_refus_dit_ce_qu_est_le_fichier", || {
+            le_refus_dit_ce_qu_est_le_fichier().boxed()
+        }),
         ("hors_contexte", || hors_contexte().boxed()),
         ("memoire_insuffisante_puis_assez", || {
             memoire_insuffisante_puis_assez().boxed()
@@ -200,7 +206,6 @@ impl Lieu {
         lues: Arc<AtomicUsize>,
     ) -> Arc<Moteur> {
         Moteur::new(Options {
-            cache: self.dossier.join("model-cache"),
             cartes: peripheriques.map(|peripheriques| {
                 Arc::new(move || {
                     let peripheriques = peripheriques.clone();
@@ -484,10 +489,8 @@ async fn modele_illisible() {
     plus_rien(&lieu);
 }
 
-/// Un modèle qui dit accepter 64 K : demandé à 128 K, il est refusé avant tout lancement et son plafond est dit ;
-/// à 64 K, il démarre.
-async fn hors_contexte() {
-    let lieu = Lieu::new("hors-contexte", json!({}));
+/// L'en-tête d'un modèle : ses mots, ses nombres, et ses tenseurs (32 octets chacun, écrits après).
+fn entete(textes: &[(&str, &str)], nombres: &[(&str, u32)], tenseurs: &[&str]) -> Vec<u8> {
     fn mots(valeur: &str) -> Vec<u8> {
         let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
         octets.extend_from_slice(valeur.as_bytes());
@@ -495,14 +498,114 @@ async fn hors_contexte() {
     }
     let mut octets = b"GGUF".to_vec();
     octets.extend(3u32.to_le_bytes());
-    octets.extend(0u64.to_le_bytes());
-    octets.extend(2u64.to_le_bytes());
-    octets.extend(mots("general.architecture"));
-    octets.extend(8u32.to_le_bytes());
-    octets.extend(mots("llama"));
-    octets.extend(mots("llama.context_length"));
-    octets.extend(4u32.to_le_bytes());
-    octets.extend(65_536u32.to_le_bytes());
+    octets.extend((tenseurs.len() as u64).to_le_bytes());
+    octets.extend(((textes.len() + nombres.len()) as u64).to_le_bytes());
+    for (cle, valeur) in textes {
+        octets.extend(mots(cle));
+        octets.extend(8u32.to_le_bytes());
+        octets.extend(mots(valeur));
+    }
+    for (cle, valeur) in nombres {
+        octets.extend(mots(cle));
+        octets.extend(4u32.to_le_bytes());
+        octets.extend(valeur.to_le_bytes());
+    }
+    for (rang, nom) in tenseurs.iter().enumerate() {
+        octets.extend(mots(nom));
+        octets.extend(1u32.to_le_bytes());
+        octets.extend(8u64.to_le_bytes());
+        octets.extend(0u32.to_le_bytes());
+        octets.extend((rang as u64 * 32).to_le_bytes());
+    }
+    octets.resize(octets.len() + 32 * (tenseurs.len() + 1), 0);
+    octets
+}
+
+/// Un modèle qui annonce une couche MTP sans ses poids : lancé tel quel. Un moteur qui le refuse est relancé une fois
+/// avec cette couche retirée ; aucun fichier n'est écrit.
+async fn un_modele_part_tel_quel_puis_corrige() {
+    let modele = entete(
+        &[
+            ("general.architecture", "qwen35"),
+            ("tokenizer.ggml.model", "gpt2"),
+            ("tokenizer.chat_template", "{{ messages }}"),
+        ],
+        &[("qwen35.block_count", 4), ("qwen35.nextn_predict_layers", 1)],
+        &["token_embd.weight", "blk.2.attn_norm.weight"],
+    );
+    for (refuse, lancements) in [(false, 1), (true, 2)] {
+        let lieu = Lieu::new("mtp-absent", json!({ "refuseTelQuel": refuse }));
+        std::fs::write(&lieu.modele, &modele).unwrap();
+        let moteur = lieu.moteur();
+        moteur.demarrer(lieu.lancement()).await.unwrap();
+        pret(&moteur).await;
+        let lances = lieu.lancements();
+        assert_eq!(lances.len(), lancements);
+        for (rang, lance) in lances.iter().enumerate() {
+            let args: Vec<&str> = lance["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            assert!(
+                args.contains(&lieu.modele.to_str().unwrap()),
+                "le fichier de l'utilisateur"
+            );
+            let corrige = args.contains(&"qwen35.block_count=int:3,qwen35.nextn_predict_layers=int:0");
+            assert_eq!(corrige, rang == 1);
+        }
+        assert_eq!(std::fs::read(&lieu.modele).unwrap(), modele);
+        moteur.arreter().await;
+        plus_rien(&lieu);
+    }
+}
+
+/// Une pièce d'un autre modèle n'est pas lancée ; ce que llama.cpp dit d'un fichier qu'il refuse est montré.
+async fn le_refus_dit_ce_qu_est_le_fichier() {
+    let lieu = Lieu::new("piece", json!({}));
+    std::fs::write(
+        &lieu.modele,
+        entete(&[("general.architecture", "qwen4exp-mtp")], &[], &["eh_proj.weight"]),
+    )
+    .unwrap();
+    let refus = lieu.moteur().demarrer(lieu.lancement()).await.unwrap_err();
+    assert_eq!(
+        refus.texte(),
+        "« modele.gguf » est une pièce faite pour un autre modèle : il ne s’ouvre pas seul."
+    );
+    assert!(lieu.lancements().is_empty());
+    for (dit, attendu) in [
+        (
+            "tensor 'blk.3.ffn_up.weight' data is not within the file bounds, model is corrupted or incomplete",
+            "Le fichier de ce modèle est incomplet ou abîmé : aucun moteur ne peut l’ouvrir. Téléchargez-le de nouveau.",
+        ),
+        (
+            "wrong number of tensors; expected 400, got 399",
+            "Ce moteur llama.cpp ne sait pas lire ce modèle (il dit : « wrong number of tensors; expected 400, got 399 \
+             »). Installez la version récente : Paramètres › Application › Ordinateur et moteurs, « Installer » sur la \
+             ligne llama.cpp.",
+        ),
+    ] {
+        let dit = format!("llama_model_load: error loading model: {dit}");
+        let lieu = Lieu::new("refus", json!({ "sortie": { "code": 1, "dit": dit } }));
+        let moteur = lieu.moteur();
+        moteur.demarrer(lieu.lancement()).await.unwrap();
+        attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(10)).await;
+        assert_eq!(moteur.erreur(), attendu);
+        plus_rien(&lieu);
+    }
+}
+
+/// Un modèle qui dit accepter 64 K : demandé à 128 K, il est refusé avant tout lancement et son plafond est dit ;
+/// à 64 K, il démarre.
+async fn hors_contexte() {
+    let lieu = Lieu::new("hors-contexte", json!({}));
+    let octets = entete(
+        &[("general.architecture", "llama")],
+        &[("llama.context_length", 65_536)],
+        &[],
+    );
     std::fs::write(&lieu.modele, octets).unwrap();
     let moteur = lieu.moteur();
     let refus = moteur
@@ -876,7 +979,6 @@ fn moteur_du_chat(racine: &Path) -> Arc<Moteur> {
         several: false,
     };
     Moteur::new(Options {
-        cache: racine.join("model-cache"),
         cartes: Some(Arc::new(move || {
             let une = une.clone();
             Box::pin(async move { Some(une) }) as BoxFuture<'static, _>
@@ -1002,7 +1104,6 @@ async fn deux_cartes_la_plus_libre_d_abord() {
     let lues = Arc::new(AtomicUsize::new(0));
     let compte = lues.clone();
     let moteur = Moteur::new(Options {
-        cache: lieu.dossier.join("model-cache"),
         cartes: Some(Arc::new(move || {
             let deux = deux.clone();
             Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
@@ -1224,7 +1325,7 @@ async fn dense_sur_deux_cartes_une_marge_par_carte() {
         card: None,
         several: true,
     };
-    let mut options = Options::systeme(lieu.dossier.join("model-cache"));
+    let mut options = Options::systeme();
     options.cartes = Some(Arc::new(move || {
         let deux = deux.clone();
         Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>

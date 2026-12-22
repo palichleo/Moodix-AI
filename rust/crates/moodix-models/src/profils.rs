@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
+use moodix_core::{Code, Probleme};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -471,11 +472,34 @@ pub fn inconnu_du_moteur(journal: &[String]) -> Option<(Inconnu, String)> {
     })
 }
 
-/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle, dit à l'utilisateur : quoi faire.
+/// llama.cpp dit-il que le fichier lui-même est abîmé ou incomplet ? Aucune autre version ne le lira.
+pub fn fichier_abime(journal: &[String]) -> bool {
+    journal.iter().any(|ligne| {
+        let bas = ligne.to_ascii_lowercase();
+        ["corrupted or incomplete", "not within the file bounds", "invalid magic"]
+            .iter()
+            .any(|dit| bas.contains(dit))
+    })
+}
+
+/// Ce que llama.cpp dit l'avoir arrêté en chargeant un modèle (« error loading model: … »), tel quel.
+pub fn cause_dite(journal: &[String]) -> Option<String> {
+    let cause = journal
+        .iter()
+        .rev()
+        .find_map(|ligne| ligne.split_once("error loading model: "))
+        .map(|(_, cause)| cause.trim())?;
+    let dit: String = cause.chars().take(200).collect();
+    (!dit.is_empty()).then(|| Probleme::new(Code::MoteurDit).avec("dit", dit).texte())
+}
+
+/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle, ou que son fichier est abîmé, dit à
+/// l'utilisateur : quoi faire.
 pub fn modele_illisible(journal: &[String]) -> String {
     match inconnu_du_moteur(journal) {
         Some((Inconnu::Architecture, nom)) => modele_illisible_par(&format!("architecture « {nom} »")),
         Some((Inconnu::Decoupage, nom)) => modele_illisible_par(&format!("découpage du texte « {nom} »")),
+        None if fichier_abime(journal) => Probleme::new(Code::GgufAbime).texte(),
         None => String::new(),
     }
 }

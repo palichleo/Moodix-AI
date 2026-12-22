@@ -89,7 +89,6 @@ impl Moteurs {
             let change = change.clone();
             Arc::new(move || change.notify_one()) as Arc<dyn Fn() + Send + Sync>
         };
-        let cache = dossiers.donnees.join("model-cache");
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
@@ -119,7 +118,7 @@ impl Moteurs {
                             as futures_util::future::BoxFuture<'static, _>
                     }) as moodix_engines::llama::Completer
                 }),
-                ..Options::systeme(cache.clone())
+                ..Options::systeme()
             })
         };
         let modeles = Arc::new(RwLock::new(dossiers.modeles.clone()));

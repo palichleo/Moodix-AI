@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::familles;
+use crate::gguf::nature::essais::{modele, piece, projecteur};
 
 struct Banc {
     _dossier: tempfile::TempDir,
@@ -86,33 +87,144 @@ fn les_dossiers_ranges_donnent_les_llm_et_leurs_projecteurs_sans_prendre_ceux_de
 }
 
 #[test]
-fn la_recherche_trouve_le_projecteur_nomme_ses_llm_et_dit_les_dossiers_ambigus() {
+fn la_recherche_trouve_le_projecteur_et_chaque_llm_d_un_dossier() {
     let banc = banc();
     gguf(&banc.modeles.join("My vision model"), "z.gguf");
     gguf(&banc.modeles.join("My vision model"), "a.MMProj.gguf");
     gguf(&banc.modeles.join("My vision model"), "a.MMProj.gguf.part");
     gguf(&banc.modeles.join("Text only"), "model.gguf");
-    gguf(&banc.modeles.join("Ambiguous"), "a.gguf");
-    gguf(&banc.modeles.join("Ambiguous"), "b.gguf");
+    gguf(&banc.modeles.join("Two versions"), "a.gguf");
+    gguf(&banc.modeles.join("Two versions"), "b.gguf");
     gguf_avec(&banc.modeles.join("Invalid"), "a.gguf", b"not GGUF");
     gguf(&banc.modeles.join("Projector only"), "mmproj.gguf");
     let trouves = banc.chercher(&Donnees::default());
     let noms: Vec<&str> = trouves.detected.iter().map(|llm| llm.name.as_str()).collect();
-    assert_eq!(noms, ["My vision model", "Text only"]);
-    assert!(trouves.detected[0].projector_path.ends_with("a.MMProj.gguf"));
-    assert!(trouves.detected[0].model_path.ends_with("z.gguf"));
-    assert_eq!(trouves.errors.len(), 3);
-    assert_eq!(
-        trouves.errors[0],
-        Erreur {
-            name: "Ambiguous".into(),
-            error: "Un seul GGUF principal et au maximum un projecteur mmproj sont attendus.".into()
-        }
-    );
+    assert_eq!(noms, ["a", "b", "My vision model", "Text only"]);
+    assert!(trouves.detected[2].projector_path.ends_with("a.MMProj.gguf"));
+    assert!(trouves.detected[2].model_path.ends_with("z.gguf"));
+    assert_eq!(trouves.errors.len(), 2);
     assert!(
-        trouves.errors[1]
+        trouves.errors[0]
             .error
             .starts_with("Fichier GGUF invalide ou inaccessible : ")
+    );
+    assert_eq!(
+        trouves.errors[1],
+        Erreur {
+            name: "Projector only".into(),
+            error: "Il n’y a pas de modèle de discussion dans ce dossier, seulement un projecteur de vision.".into()
+        }
+    );
+}
+
+/// Le nom de chaque LLM trouvé, et le fichier de son projecteur.
+fn paires(trouves: &Trouves) -> Vec<(String, String)> {
+    let fichier = |chemin: &str| {
+        Path::new(chemin)
+            .file_name()
+            .map(|nom| nom.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    trouves
+        .detected
+        .iter()
+        .map(|llm| (llm.name.clone(), fichier(&llm.projector_path)))
+        .collect()
+}
+
+fn paire(nom: &str, projecteur: &str) -> (String, String) {
+    (nom.into(), projecteur.into())
+}
+
+/// Un projecteur sans nom de modèle va à celui dont il a la largeur, quand un seul modèle l'a.
+#[test]
+fn un_projecteur_pose_va_au_modele_de_sa_largeur() {
+    let banc = banc();
+    let llms = banc.modeles.join("LLMs");
+    let vision = banc.modeles.join("vision");
+    gguf_avec(&llms, "Neuf-9B-Q4_K_M.gguf", &modele("neuf", 4096));
+    gguf_avec(&llms, "Neuf-9B-Q8_0.gguf", &modele("neuf", 4096));
+    let petit = gguf_avec(&llms, "Petit-4B-Q4.gguf", &modele("petit", 2560));
+    gguf_avec(&llms, "Autre-27B-Q4.gguf", &modele("autre", 5120));
+    gguf_avec(&vision, "mmproj-F16.gguf", &projecteur(4096, 27));
+    gguf_avec(&vision, "mmproj-model-f16.gguf", &projecteur(2560, 27));
+    gguf_avec(&vision, "mmproj-Inconnu-F16.gguf", &projecteur(5120, 27));
+    let mut donnees = Donnees::default();
+    let trouves = banc.chercher(&donnees);
+    assert_eq!(
+        paires(&trouves),
+        [
+            // Il porte le nom d'un autre : il n'est pas donné.
+            paire("Autre-27B-Q4", ""),
+            paire("Neuf-9B-Q4_K_M", "mmproj-F16.gguf"),
+            paire("Neuf-9B-Q8_0", "mmproj-F16.gguf"),
+            paire("Petit-4B-Q4", "mmproj-model-f16.gguf"),
+        ]
+    );
+    assert!(trouves.errors.is_empty(), "{:?}", trouves.errors);
+    // Réglé par l'utilisateur avant que Moodix ne sache l'associer : il garde ses réglages, sans vision.
+    let config = json!({ "contextSize": 8192, "maxOutputTokens": 4096, "gpuLayers": 999 });
+    let voulu = json!({ "contextSize": 65536, "maxOutputTokens": 8192, "gpuLayers": 999 });
+    let seul = identifiant(&petit, "");
+    Bibliotheque::retenir(&mut donnees, &json!({ (seul.clone()): voulu }), &config).unwrap();
+    let trouves = banc.chercher(&donnees);
+    assert_eq!(trouves.detected[3].id, seul);
+    // Deux modèles différents de la même largeur : personne ne peut dire à qui il est.
+    gguf_avec(&llms, "Quatrieme-9B-Q4.gguf", &modele("quatrieme", 4096));
+    let vus = paires(&banc.chercher(&Donnees::default()));
+    assert_eq!(vus[1], paire("Neuf-9B-Q4_K_M", ""));
+}
+
+/// Un dossier de plusieurs modèles les donne tous ; une pièce ou un modèle qui classe n'y est pas un LLM.
+#[test]
+fn un_dossier_de_plusieurs_modeles_les_donne_tous() {
+    let banc = banc();
+    let dossier = banc.modeles.join("LLMs").join("Famille");
+    gguf_avec(&dossier, "Fam-9B-Q4.gguf", &modele("fam", 4096));
+    gguf_avec(&dossier, "Fam-4B-Q4.gguf", &modele("fam", 2560));
+    gguf_avec(&dossier, "mtp-q2_0.gguf", &piece());
+    gguf_avec(&dossier, "mmproj-F16.gguf", &projecteur(4096, 27));
+    let seul = banc.modeles.join("LLMs").join("Pièce");
+    gguf_avec(&seul, "mtp-q2_0.gguf", &piece());
+    // Un seul modèle, deux formats du même projecteur : le plus léger. Deux projecteurs différents : dit, sans refus.
+    let formats = banc.modeles.join("LLMs").join("Formats");
+    gguf_avec(&formats, "m.gguf", &modele("fam", 4096));
+    gguf_avec(&formats, "mmproj-F16.gguf", &projecteur(4096, 27));
+    let mut lourd = projecteur(4096, 27);
+    lourd.resize(lourd.len() + 512, 0);
+    gguf_avec(&formats, "mmproj-BF16.gguf", &lourd);
+    let deux = banc.modeles.join("LLMs").join("Deux");
+    gguf_avec(&deux, "m.gguf", &modele("fam", 4096));
+    gguf_avec(&deux, "mmproj-a.gguf", &projecteur(4096, 27));
+    gguf_avec(&deux, "mmproj-b.gguf", &projecteur(4096, 32));
+    let trouves = banc.chercher(&Donnees::default());
+    assert_eq!(
+        paires(&trouves),
+        [
+            paire("Deux", ""),
+            paire("Fam-4B-Q4", ""),
+            paire("Fam-9B-Q4", "mmproj-F16.gguf"),
+            paire("Formats", "mmproj-F16.gguf"),
+        ]
+    );
+    let erreurs: Vec<(&str, &str)> = trouves
+        .errors
+        .iter()
+        .map(|erreur| (erreur.name.as_str(), erreur.error.as_str()))
+        .collect();
+    assert_eq!(
+        erreurs,
+        [
+            (
+                "Deux",
+                "Plusieurs projecteurs de vision sont possibles : le modèle s’ouvre sans vision. Indiquez le sien sur la \
+                 page de ce modèle."
+            ),
+            (
+                "Pièce",
+                "« mtp-q2_0.gguf » est une pièce faite pour un autre modèle : il ne s’ouvre pas seul."
+            ),
+        ]
     );
 }
 

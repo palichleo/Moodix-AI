@@ -155,6 +155,11 @@ cargo deny check                                                                
   plus demandés (`--moe-cache-mib`, `moe/cache.rs`), à une ou plusieurs cartes ; jamais sans elle à plusieurs : la
   vitesse serait divisée par deux. Le contexte est gardé en 16 bits, ou en 8 quand la carte tient ainsi au moins une
   couche d'experts de plus ; jamais en 4. Il n'est réduit qu'en dernier, et c'est dit (`moteur-contexte-reduit`).
+- Un modèle de chat est toujours ouvert depuis son fichier, jamais depuis une copie. Refusé pendant sa lecture, il est
+  relancé une fois avec les valeurs de son en-tête qui gênent remplacées au lancement (`gguf/mtp.rs`, `--override-kv`).
+  Ce qu'est un GGUF (modèle, projecteur, pièce d'un autre, classement) se lit dans son en-tête (`gguf/nature.rs`), pas
+  dans son nom ; le projecteur d'un modèle est celui qui a sa largeur. Les copies d'avant (`model-cache`) ne sont
+  effacées que sur un clic (`copies.rs`).
 
 ## Les pièges déjà payés
 

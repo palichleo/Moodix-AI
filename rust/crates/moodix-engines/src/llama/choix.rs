@@ -9,7 +9,9 @@
 //!      c'est dit (le réglage ne change pas) ;
 //!    - c'est le llama-server de l'utilisateur (« Localiser le mien ») : son choix reste ; le lancement est refusé, en
 //!      nommant le build qui le peut ;
-//! 3. aucun : refusé, avec la raison. Un modèle prévu pour la carte n'est jamais lancé en silence sur le processeur.
+//! 3. aucun : le moteur réglé, avec des valeurs du modèle remplacées au lancement, quand cela peut suffire ; sinon
+//!    refusé, avec la raison. Un fichier abîmé est nommé pour ce qu'il est : un autre moteur n'y changerait rien. Un
+//!    modèle prévu pour la carte n'est jamais lancé en silence sur le processeur.
 //!
 //! Ce qu'un moteur ne peut pas dire (pas de `llama-tokenize`, pas de `--list-devices`) ne l'écarte pas : il est lancé
 //! comme avant.
@@ -19,6 +21,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use moodix_core::{Code, Probleme};
+use moodix_models::gguf::Defaut;
 
 use super::environnement::Variables;
 use super::sonde::{Aide, Ouverture};
@@ -100,6 +103,8 @@ pub struct Demande<'a> {
     pub racine: &'a Path,
     /// Le modèle est prévu pour la carte : des couches y vont, et l'ordinateur en a une.
     pub carte: bool,
+    /// Des valeurs du modèle peuvent être remplacées au lancement (`gguf::mtp::remplacement`).
+    pub corrigeable: bool,
     /// L'environnement d'un moteur (environnement.rs).
     pub variables: &'a (dyn Fn(&Path) -> Variables + Send + Sync),
     /// Complète un build de Moodix à qui manquent ses bibliothèques de carte ; rien : personne ne le peut ici.
@@ -117,6 +122,8 @@ pub struct Choisi {
     pub dits: Vec<String>,
     /// Ce que l'utilisateur voit pendant le chargement (un autre build que celui réglé).
     pub avis: Option<String>,
+    /// À lancer avec les valeurs remplacées : aucun moteur ne lit le modèle tel quel.
+    pub corriger: bool,
 }
 
 /// Pourquoi un moteur ne convient pas, en mots, à placer après son nom.
@@ -124,6 +131,10 @@ pub struct Choisi {
 enum Ecart {
     /// Il ne lit pas le modèle : ce qui lui manque (« architecture « nemochonk » »).
     Lit(String),
+    /// Il s'arrête en le lisant : ce qu'il en dit.
+    Echoue(String),
+    /// Le fichier est abîmé.
+    Abime,
     /// Il ne voit aucune carte : pourquoi.
     Carte(String),
 }
@@ -131,7 +142,10 @@ enum Ecart {
 impl Ecart {
     fn pourquoi(&self) -> String {
         match self {
-            Ecart::Lit(raison) => Probleme::new(Code::MoteurNeLitPas).avec("raison", raison).texte(),
+            Ecart::Lit(raison) | Ecart::Echoue(raison) => {
+                Probleme::new(Code::MoteurNeLitPas).avec("raison", raison).texte()
+            }
+            Ecart::Abime => Probleme::new(Code::GgufAbime).texte(),
             Ecart::Carte(pourquoi) => pourquoi.clone(),
         }
     }
@@ -160,11 +174,14 @@ fn cuda(genre: &str) -> String {
 /// Le moteur convient-il ? Ses variables et ce qui en est dit.
 async fn essayer(sondes: &dyn Sondes, demande: &Demande<'_>, moteur: &Path) -> Result<(Variables, Vec<String>), Ecart> {
     let variables = (demande.variables)(moteur);
-    if let Ouverture::Non(raison) = sondes
+    match sondes
         .ouvre(moteur, demande.modele, demande.architecture, &variables)
         .await
     {
-        return Err(Ecart::Lit(raison));
+        Ouverture::Oui | Ouverture::Inconnue => {}
+        Ouverture::Non(raison) => return Err(Ecart::Lit(raison)),
+        Ouverture::Echoue(raison) => return Err(Ecart::Echoue(raison)),
+        Ouverture::Abime => return Err(Ecart::Abime),
     }
     if !demande.carte {
         return Ok((variables, Vec::new()));
@@ -228,10 +245,14 @@ pub async fn choisir(sondes: &dyn Sondes, demande: &Demande<'_>) -> Result<Chois
                 variables,
                 dits,
                 avis: None,
+                corriger: false,
             });
         }
         Err(ecart) => ecart,
     };
+    if ecart == Ecart::Abime {
+        return Err(Probleme::new(Code::GgufAbime));
+    }
     let choisi = nom(demande.moteur, demande.racine);
     let a_nous = build_de(demande.moteur, demande.racine).is_some();
     let autres: Vec<Build> = builds_dans(demande.racine, Genres::Tous)
@@ -259,13 +280,32 @@ pub async fn choisir(sondes: &dyn Sondes, demande: &Demande<'_>) -> Result<Chois
             variables,
             dits,
             avis: Some(avis),
+            corriger: false,
         });
+    }
+    if matches!(ecart, Ecart::Echoue(_)) {
+        if let Some(defaut) = moodix_models::gguf::defaut(demande.modele) {
+            return Err(Probleme::new(match defaut {
+                Defaut::Ancien => Code::GgufAncien,
+                Defaut::Abime => Code::GgufAbime,
+            }));
+        }
+        if demande.corrigeable {
+            return Ok(Choisi {
+                moteur: demande.moteur.to_path_buf(),
+                variables: (demande.variables)(demande.moteur),
+                dits: Vec::new(),
+                avis: None,
+                corriger: true,
+            });
+        }
     }
     Err(match ecart {
         // Le moteur ne lit pas le modèle, et aucun build installé non plus : en installer un plus récent.
-        Ecart::Lit(raison) => {
+        Ecart::Lit(raison) | Ecart::Echoue(raison) => {
             Probleme::new(Code::MoteurRefus).avec("raison", moodix_models::profils::modele_illisible_par(&raison))
         }
+        Ecart::Abime => Probleme::new(Code::GgufAbime),
         Ecart::Carte(pourquoi) => Probleme::new(Code::MoteurPasSurLeProcesseur)
             .avec("choisi", choisi)
             .avec("pourquoi", pourquoi),

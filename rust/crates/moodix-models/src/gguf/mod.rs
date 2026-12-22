@@ -3,13 +3,14 @@
 
 pub mod lecteur;
 pub mod mtp;
+pub mod nature;
 
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Number, Value, json};
 
 use lecteur::{Curseur, Faute, TABLEAU, TEXTE, largeur};
 
@@ -69,29 +70,80 @@ pub(crate) fn lire_debut(fichier: &mut File, longueur: u64) -> io::Result<Vec<u8
     Ok(octets)
 }
 
-/// Une valeur gardée des métadonnées : mot, nombre entier, booléen.
-fn valeur_simple(curseur: &mut Curseur<'_>, genre: u32, booleens: bool) -> Result<Option<Value>, Faute> {
-    let taille = largeur(genre).ok_or(Faute::Invalide)?;
-    let debut = curseur.avancer(taille)?;
-    let octets = &curseur.octets[debut..curseur.position];
+/// Une valeur des métadonnées : un nombre, ou oui et non. Rien pour un nombre à virgule qui n'en est pas un.
+fn valeur_simple(curseur: &mut Curseur<'_>, genre: u32) -> Result<Option<Value>, Faute> {
+    let octets = curseur.morceau(largeur(genre).ok_or(Faute::Invalide)?)?;
+    let mut tableau = [0; 8];
+    tableau[..octets.len()].copy_from_slice(octets);
+    let brut = u64::from_le_bytes(tableau);
+    let virgule = |valeur: f64| Number::from_f64(valeur).map(Value::Number);
+    // Les plus petits que 64 bits : leurs octets sont les premiers.
     Ok(match genre {
-        4 => Some(json!(u32::from_le_bytes([octets[0], octets[1], octets[2], octets[3]]))),
-        5 => Some(json!(i32::from_le_bytes([octets[0], octets[1], octets[2], octets[3]]))),
-        7 if booleens => Some(json!(octets[0] != 0)),
-        10 => {
-            let mut tableau = [0; 8];
-            tableau.copy_from_slice(octets);
-            Some(json!(u64::from_le_bytes(tableau)))
-        }
+        0 | 2 | 4 | 10 => Some(json!(brut)),
+        1 => Some(json!(i8::from_le_bytes([tableau[0]]))),
+        3 => Some(json!(i16::from_le_bytes([tableau[0], tableau[1]]))),
+        5 => Some(json!(i32::from_le_bytes([
+            tableau[0], tableau[1], tableau[2], tableau[3]
+        ]))),
+        11 => Some(json!(brut.cast_signed())),
+        6 => virgule(f64::from(f32::from_le_bytes([
+            tableau[0], tableau[1], tableau[2], tableau[3],
+        ]))),
+        12 => virgule(f64::from_bits(brut)),
+        7 => Some(json!(brut != 0)),
         _ => None,
     })
 }
 
-/// La plus longue liste d'entiers gardée (une valeur par couche).
+/// La plus longue liste gardée (une valeur par couche) : celles du vocabulaire sont passées.
 const LISTE_GARDEE: u64 = 4096;
 
-/// Les métadonnées gardées et les octets de chaque tenseur d'un fichier.
-type Lue = (Map<String, Value>, BTreeMap<String, u64>);
+/// Lit `nombre` paires dans `metadonnees` : mots, nombres, oui ou non, et leurs listes courtes. Une coupure ou un
+/// type inconnu s'arrête là ; ce qui précède est gardé.
+fn lire_paires(curseur: &mut Curseur<'_>, nombre: u64, metadonnees: &mut Map<String, Value>) -> Result<(), Faute> {
+    for _ in 0..nombre {
+        let cle = curseur.texte()?;
+        let genre = curseur.u32()?;
+        if genre == TEXTE {
+            let texte = curseur.texte()?;
+            metadonnees.insert(cle, Value::String(texte));
+        } else if genre == TABLEAU {
+            let element = curseur.u32()?;
+            let longueur = curseur.u64()?;
+            if element == TEXTE {
+                for _ in 0..longueur {
+                    curseur.sauter_texte()?;
+                }
+            } else if longueur <= LISTE_GARDEE {
+                let mut liste = Vec::new();
+                for _ in 0..longueur {
+                    liste.push(valeur_simple(curseur, element)?.unwrap_or_default());
+                }
+                metadonnees.insert(cle, Value::Array(liste));
+            } else {
+                curseur.sauter(largeur(element).ok_or(Faute::Invalide)?, longueur)?;
+            }
+        } else if let Some(valeur) = valeur_simple(curseur, genre)? {
+            metadonnees.insert(cle, valeur);
+        }
+    }
+    Ok(())
+}
+
+/// Les versions du format que Moodix et llama.cpp lisent (la 2 et la 3 s'écrivent pareil ; la 1, plus personne).
+fn version_lue(version: u32) -> bool {
+    matches!(version, 2 | 3)
+}
+
+/// L'en-tête d'un fichier, lu en entier.
+#[derive(Debug, Clone, Default)]
+struct Lue {
+    metadonnees: Map<String, Value>,
+    /// Les octets de chaque tenseur.
+    tenseurs: BTreeMap<String, u64>,
+    /// Un tenseur commence après la fin du fichier : il en manque un bout.
+    coupe: bool,
+}
 
 /// Ce qu'une disposition dit d'un modèle : ce qu'il est, et les octets de chaque tenseur.
 #[derive(Debug, Clone, PartialEq)]
@@ -105,7 +157,7 @@ pub struct Disposition {
     pub fichiers: Vec<PathBuf>,
 }
 
-/// Les métadonnées gardées (textes, entiers, booléens) et les tenseurs d'un en-tête (lib/gguf-layout.mjs, `parse`).
+/// Les métadonnées et les tenseurs d'un en-tête (lib/gguf-layout.mjs, `parse`).
 fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
     if octets.len() < 24 {
         return Err(Faute::Coupe);
@@ -114,7 +166,7 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         return Err(Faute::Invalide);
     }
     let mut curseur = Curseur::new(octets, 4);
-    if curseur.u32()? != 3 {
+    if !version_lue(curseur.u32()?) {
         return Err(Faute::Invalide);
     }
     let nombre = curseur.u64()?;
@@ -123,35 +175,7 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         return Err(Faute::Invalide);
     }
     let mut metadonnees = Map::new();
-    for _ in 0..paires {
-        let cle = curseur.texte()?;
-        let genre = curseur.u32()?;
-        if genre == TEXTE {
-            let texte = curseur.texte()?;
-            metadonnees.insert(cle, Value::String(texte));
-        } else if genre == TABLEAU {
-            let element = curseur.u32()?;
-            let longueur = curseur.u64()?;
-            // Une liste d'entiers par couche (les têtes gardées de chaque couche d'un modèle hybride) : gardée.
-            if matches!(element, 4 | 5) && longueur <= LISTE_GARDEE {
-                let mut liste = Vec::new();
-                for _ in 0..longueur {
-                    liste.extend(valeur_simple(&mut curseur, element, false)?);
-                }
-                metadonnees.insert(cle, Value::Array(liste));
-            } else if let Some(taille) = largeur(element) {
-                curseur.sauter(taille, longueur)?;
-            } else if element == TEXTE {
-                for _ in 0..longueur {
-                    curseur.sauter_texte()?;
-                }
-            } else {
-                return Err(Faute::Invalide);
-            }
-        } else if let Some(valeur) = valeur_simple(&mut curseur, genre, true)? {
-            metadonnees.insert(cle, valeur);
-        }
-    }
+    lire_paires(&mut curseur, paires, &mut metadonnees)?;
     let mut listes = Vec::new();
     for _ in 0..nombre {
         let nom = curseur.texte()?;
@@ -172,6 +196,9 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
     let donnees = fin_entete.div_ceil(alignement) * alignement;
     listes.sort_by_key(|(_, position)| *position);
     let mut tenseurs = BTreeMap::new();
+    let coupe = listes
+        .last()
+        .is_some_and(|(_, position)| donnees.saturating_add(*position) >= taille_fichier);
     // Les octets d'un tenseur : jusqu'au suivant dans le fichier (son remplissage avec, 31 octets au plus).
     for (rang, (nom, position)) in listes.iter().enumerate() {
         let fin = match listes.get(rang + 1) {
@@ -181,24 +208,52 @@ fn lire_disposition(octets: &[u8], taille_fichier: u64) -> Result<Lue, Faute> {
         let octets = (fin - i128::from(*position)).max(0);
         tenseurs.insert(nom.clone(), u64::try_from(octets).unwrap_or(u64::MAX));
     }
-    Ok((metadonnees, tenseurs))
+    Ok(Lue {
+        metadonnees,
+        tenseurs,
+        coupe,
+    })
 }
 
 /// L'en-tête d'un fichier, lu de plus en plus loin tant qu'il dépasse (celui d'un grand vocabulaire fait 10 Mo).
-fn lire_entete_entier(chemin: &Path, limite: u64) -> Option<(Lue, u64)> {
-    let mut fichier = File::open(chemin).ok()?;
-    let taille = fichier.metadata().ok()?.len();
+fn lire_entete_entier(chemin: &Path, limite: u64) -> Result<(Lue, u64), Faute> {
+    let illisible = |_: io::Error| Faute::Invalide;
+    let mut fichier = File::open(chemin).map_err(illisible)?;
+    let taille = fichier.metadata().map_err(illisible)?.len();
     let mut longueur = taille.min(4 * MIO);
     loop {
-        let octets = lire_debut(&mut fichier, longueur).ok()?;
+        let octets = lire_debut(&mut fichier, longueur).map_err(illisible)?;
         match lire_disposition(&octets, taille) {
-            Ok(lue) => return Some((lue, taille)),
+            Ok(lue) => return Ok((lue, taille)),
             Err(Faute::Coupe) if longueur < taille && longueur < limite => {
                 longueur = taille.min(longueur.saturating_mul(4));
             }
-            Err(Faute::Coupe | Faute::Invalide) => return None,
+            Err(faute) => return Err(faute),
         }
     }
+}
+
+/// Pourquoi aucun llama.cpp ne lira ce fichier, quelle que soit sa version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Defaut {
+    /// La version 1 du format, que llama.cpp ne lit plus.
+    Ancien,
+    /// Il en manque un bout, ou son en-tête n'a pas de sens.
+    Abime,
+}
+
+/// Le défaut du modèle à `chemin`, cherché dans chacun de ses morceaux ; rien quand ses fichiers sont entiers.
+pub fn defaut(chemin: &Path) -> Option<Defaut> {
+    morceaux(chemin).iter().find_map(|fichier| {
+        let debut = File::open(fichier).and_then(|mut fichier| lire_debut(&mut fichier, 8));
+        if debut.is_ok_and(|debut| debut == b"GGUF\x01\0\0\0") {
+            return Some(Defaut::Ancien);
+        }
+        match lire_entete_entier(fichier, LIMITE_DISPOSITION) {
+            Ok((lue, _)) if !lue.coupe => None,
+            Ok(_) | Err(_) => Some(Defaut::Abime),
+        }
+    })
 }
 
 /// La disposition du modèle à `chemin` (n'importe lequel de ses morceaux) ; `None` quand un de ses fichiers ne
@@ -209,12 +264,12 @@ pub fn disposition(chemin: &Path, limite: u64) -> Option<Disposition> {
     let mut tenseurs = BTreeMap::new();
     let mut taille = 0;
     for fichier in &fichiers {
-        let ((siennes, ses_tenseurs), sa_taille) = lire_entete_entier(fichier, limite)?;
+        let (lue, sa_taille) = lire_entete_entier(fichier, limite).ok()?;
         // Le premier morceau dit ce qu'est le modèle ; les autres en redisent peu.
         if metadonnees.is_none() {
-            metadonnees = Some(siennes);
+            metadonnees = Some(lue.metadonnees);
         }
-        tenseurs.extend(ses_tenseurs);
+        tenseurs.extend(lue.tenseurs);
         taille += sa_taille;
     }
     let metadonnees = metadonnees.unwrap_or_default();
@@ -235,8 +290,8 @@ pub fn disposition(chemin: &Path, limite: u64) -> Option<Disposition> {
 /// La limite ordinaire d'un en-tête lu pour la disposition.
 pub const LIMITE_DISPOSITION: u64 = 512 * MIO;
 
-/// Ce que le début d'un GGUF dit : son architecture et les nombres et mots de ses métadonnées (lib/llm-profiles.mjs,
-/// `modelHeader`). Les tables du tokenizer, après, ne servent pas.
+/// Ce que le début d'un GGUF dit : son architecture et ses métadonnées (lib/llm-profiles.mjs, `modelHeader`). Ce qui
+/// vient après le vocabulaire (son modèle de discussion) n'y est pas : `disposition` lit l'en-tête entier.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entete {
     pub architecture: String,
@@ -267,41 +322,13 @@ fn lire_metadonnees(octets: &[u8]) -> Option<(String, Map<String, Value>)> {
         return Some((String::new(), metadonnees));
     }
     let mut curseur = Curseur::new(octets, 4);
-    if curseur.u32().ok()? != 3 {
+    if !version_lue(curseur.u32().ok()?) {
         return Some((String::new(), metadonnees));
     }
     curseur.u64().ok()?;
     let paires = curseur.u64().ok()?;
     // Coupé à la fin de ce qui a été lu, ou un type inconnu : ce qui précède reste.
-    let _ = (|| -> Result<(), Faute> {
-        for _ in 0..paires.min(10_000) {
-            let cle = curseur.texte()?;
-            let genre = curseur.u32()?;
-            if genre == TEXTE {
-                let texte = curseur.texte()?;
-                metadonnees.insert(cle, Value::String(texte));
-            } else if genre == TABLEAU {
-                let element = curseur.u32()?;
-                let nombre = curseur.u64()?;
-                if let Some(taille) = largeur(element) {
-                    curseur.sauter(taille, nombre)?;
-                } else if element == TEXTE {
-                    for _ in 0..nombre {
-                        curseur.sauter_texte()?;
-                    }
-                } else {
-                    return Ok(());
-                }
-            } else if largeur(genre).is_some() {
-                if let Some(valeur) = valeur_simple(&mut curseur, genre, false)? {
-                    metadonnees.insert(cle, valeur);
-                }
-            } else {
-                return Ok(());
-            }
-        }
-        Ok(())
-    })();
+    let _ = lire_paires(&mut curseur, paires.min(10_000), &mut metadonnees);
     let architecture = metadonnees
         .get("general.architecture")
         .and_then(Value::as_str)
@@ -345,10 +372,100 @@ mod essais {
             &[("b".into(), vec![4], 0, 64), ("a".into(), vec![4], 0, 0)],
         );
         let donnees = (entete.len() as u64).div_ceil(32) * 32;
-        let (metadonnees, tenseurs) = lire_disposition(&entete, donnees + 100).unwrap();
-        assert_eq!(metadonnees["general.architecture"], "qwen4exp");
-        assert_eq!(tenseurs["a"], 64);
-        assert_eq!(tenseurs["b"], 36);
+        let lue = lire_disposition(&entete, donnees + 100).unwrap();
+        assert_eq!(lue.metadonnees["general.architecture"], "qwen4exp");
+        assert_eq!(lue.tenseurs["a"], 64);
+        assert_eq!(lue.tenseurs["b"], 36);
+        assert!(!lue.coupe);
+        // Le fichier finit avant le début de « b » : il en manque un bout.
+        assert!(lire_disposition(&entete, donnees + 64).unwrap().coupe);
+    }
+
+    #[test]
+    fn chaque_genre_de_valeur_se_lit_dans_les_versions_2_et_3() {
+        let liste = |genre: u32, valeurs: &[&[u8]]| {
+            let mut octets = u32(genre);
+            octets.extend(u64(valeurs.len() as u64));
+            octets.extend(valeurs.concat());
+            octets
+        };
+        let paires: Vec<Paire> = vec![
+            ("u8".into(), 0, vec![200]),
+            ("i8".into(), 1, vec![0xFE]),
+            ("u16".into(), 2, 60_000u16.to_le_bytes().to_vec()),
+            ("i16".into(), 3, (-2i16).to_le_bytes().to_vec()),
+            ("u32".into(), 4, u32(7)),
+            ("i32".into(), 5, (-7i32).to_le_bytes().to_vec()),
+            ("f32".into(), 6, 0.5f32.to_le_bytes().to_vec()),
+            ("oui".into(), 7, vec![1]),
+            ("u64".into(), 10, u64(1 << 40)),
+            ("i64".into(), 11, (-9i64).to_le_bytes().to_vec()),
+            ("f64".into(), 12, 0.25f64.to_le_bytes().to_vec()),
+            ("couches".into(), 9, liste(7, &[&[1], &[0], &[1]])),
+            (
+                "tailles".into(),
+                9,
+                liste(6, &[&1.5f32.to_le_bytes(), &2f32.to_le_bytes()]),
+            ),
+            ("mots".into(), 9, liste(8, &[&texte("a"), &texte("bc")])),
+            // Après le vocabulaire, comme le modèle de discussion d'un vrai fichier.
+            paire_texte("tokenizer.chat_template", "{{ messages }}"),
+        ];
+        for version in [2, 3] {
+            let entete = gguf(version, &paires, &[]);
+            let lues = lire_disposition(&entete, entete.len() as u64).unwrap().metadonnees;
+            for (cle, valeur) in [
+                ("u8", json!(200)),
+                ("i8", json!(-2)),
+                ("u16", json!(60_000)),
+                ("i16", json!(-2)),
+                ("u32", json!(7)),
+                ("i32", json!(-7)),
+                ("f32", json!(0.5)),
+                ("oui", json!(true)),
+                ("u64", json!(1u64 << 40)),
+                ("i64", json!(-9)),
+                ("f64", json!(0.25)),
+                ("couches", json!([true, false, true])),
+                ("tailles", json!([1.5, 2.0])),
+                ("tokenizer.chat_template", json!("{{ messages }}")),
+            ] {
+                assert_eq!(lues[cle], valeur, "{cle}, version {version}");
+            }
+            assert!(!lues.contains_key("mots"));
+            assert_eq!(lire_metadonnees(&entete).unwrap().1, lues);
+        }
+        assert_eq!(
+            lire_disposition(&gguf(1, &paires, &[]), 1000).map(|_| ()),
+            Err(Faute::Invalide)
+        );
+    }
+
+    #[test]
+    fn un_fichier_abime_ou_trop_ancien_est_nomme_pour_ce_qu_il_est() {
+        let dossier = tempfile::tempdir().unwrap();
+        let entete = modele(
+            &[paire_texte("general.architecture", "llama")],
+            &[("a".into(), vec![4], 0, 0), ("b".into(), vec![4], 0, 4096)],
+        );
+        let ecrire = |nom: &str, octets: &[u8]| {
+            let chemin = dossier.path().join(nom);
+            std::fs::write(&chemin, octets).unwrap();
+            defaut(&chemin)
+        };
+        let mut entier = entete.clone();
+        entier.resize(entete.len() + 8192, 0);
+        assert_eq!(ecrire("entier.gguf", &entier), None);
+        assert_eq!(ecrire("coupe.gguf", &entier[..entete.len() + 100]), Some(Defaut::Abime));
+        assert_eq!(ecrire("entete.gguf", &entete[..40]), Some(Defaut::Abime));
+        assert_eq!(
+            ecrire("autre.gguf", b"<html>404</html>, un site a repondu ceci"),
+            Some(Defaut::Abime)
+        );
+        assert_eq!(ecrire("ancien.gguf", &gguf(1, &[], &[])), Some(Defaut::Ancien));
+        // Un morceau abîmé suffit.
+        ecrire("m-00001-of-00002.gguf", &entier);
+        assert_eq!(ecrire("m-00002-of-00002.gguf", &entete[..40]), Some(Defaut::Abime));
     }
 
     #[test]

@@ -7,6 +7,7 @@
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
 //! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
 //!
+//! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
 //! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
 //!   llama.cpp (« load_tensors: offloaded 20/33 layers to GPU ») ;
@@ -162,6 +163,10 @@ pub fn principal() {
     };
     if reglage["refuseCarte"] == true && couches > 0 {
         eprintln!("0.01.002.003 E llama_model_load: error loading model: cudaMalloc failed: out of memory");
+        std::process::exit(1);
+    }
+    if reglage["refuseTelQuel"] == true && !args.iter().any(|arg| arg == "--override-kv") {
+        eprintln!("llama_model_load: error loading model: missing tensor 'blk.3.nextn.eh_proj.weight'");
         std::process::exit(1);
     }
     if let Some(sortie) = reglage.get("sortie").filter(|sortie| sortie.is_object()) {

@@ -14,6 +14,7 @@
 //! - `sources` : runner/downloads.json et les licences (lib/model-license-list.mjs).
 //! - `telechargements` : les fichiers des modèles livrés (lib/model-downloads.mjs).
 //! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
+//! - `copies` : les copies de modèles des versions d'avant, que Moodix n'ouvre plus.
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
 //!
@@ -25,6 +26,7 @@ pub mod arbre;
 pub mod bibliotheque;
 pub mod conseil;
 pub mod contexte;
+pub mod copies;
 pub mod dossiers;
 pub mod faits;
 pub mod familles;

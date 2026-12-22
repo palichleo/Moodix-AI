@@ -176,6 +176,34 @@ async fn retirer_un_llm_laisse_l_autre_choix_et_vide_celui_qui_tourne() {
     arreter(lance).await;
 }
 
+/// Les copies de modèles des versions d'avant : dites, et effacées seulement quand la page les nomme.
+#[tokio::test]
+async fn les_anciennes_copies_ne_partent_que_demandees() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let cache = dossier.path().join("model-cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    let nom = format!("qwen35-compatible-{}.gguf", "a".repeat(20));
+    std::fs::write(cache.join(&nom), [0; 300]).unwrap();
+    std::fs::write(cache.join("autre.txt"), b"x").unwrap();
+    let lance = lancer_sur(dossier.path(), &dossier.path().join("modeles")).await;
+    let (statut, vue) = demander(&lance, "GET /api/models/copies", None).await;
+    assert_eq!(
+        (statut, vue),
+        (
+            200,
+            json!({ "bytes": 300, "copies": [{ "name": nom, "bytes": 300, "source": "", "sourcePresent": false }] })
+        )
+    );
+    let effacer = "POST /api/models/copies/effacer";
+    let (statut, _) = demander(&lance, effacer, Some(json!({ "names": ["autre.txt"] }))).await;
+    assert_eq!(statut, 404);
+    assert!(cache.join(&nom).exists());
+    let (statut, vue) = demander(&lance, effacer, Some(json!({ "names": [nom] }))).await;
+    assert_eq!((statut, vue), (200, json!({ "bytes": 0, "copies": [], "freed": 300 })));
+    assert!(cache.join("autre.txt").exists() && !cache.join(&nom).exists());
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn les_telechargements_et_le_jeton_sans_jamais_rendre_le_jeton() {
     let dossier = moodix_essais::dossier().unwrap();

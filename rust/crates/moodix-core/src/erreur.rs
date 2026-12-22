@@ -436,7 +436,15 @@ codes! {
     CheminsAutreLlm => "chemins-autre-llm", 409;
     BibliothequeLimitee => "bibliotheque-limitee", 400;
     TropDeModelesRetires => "trop-de-modeles-retires", 400;
-    UnSeulGgufPrincipal => "un-seul-gguf-principal", 400;
+    ModeleAbsentDuDossier => "modele-absent-du-dossier", 400;
+    GgufPiece => "gguf-piece", 400;
+    GgufClassement => "gguf-classement", 400;
+    GgufAncien => "gguf-ancien", 400;
+    GgufAbime => "gguf-abime", 400;
+    ProjecteurAttendu => "projecteur-attendu", 400;
+    ProjecteursAuChoix => "projecteurs-au-choix", 400;
+    CopieDeModeleInconnue => "copie-de-modele-inconnue", 404;
+    CopieDeModeleOuverte => "copie-de-modele-ouverte", 409;
     MorceauDeModeleAbsent => "morceau-de-modele-absent", 400;
     TropDeLlm => "trop-de-llm", 400;
     ReglagesLlmInvalides => "reglages-llm-invalides", 400;
@@ -764,6 +772,8 @@ codes! {
     MoteurEnPartieSurLeProcesseur => "moteur-en-partie-sur-le-processeur", 400;
     MoteurTropGrosProcesseur => "moteur-trop-gros-processeur", 400;
     MoteurContexteReduit => "moteur-contexte-reduit", 400;
+    MoteurSansGabarit => "moteur-sans-gabarit", 400;
+    MoteurDit => "moteur-dit", 400;
     MoteurLeVotre => "moteur-le-votre", 400;
     MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;
     MoteurBibliothequesEnTelechargement => "moteur-bibliotheques-en-telechargement", 200;

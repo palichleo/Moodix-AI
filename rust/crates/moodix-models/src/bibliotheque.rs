@@ -21,6 +21,9 @@ use sha2::{Digest, Sha256};
 use crate::arbre;
 use crate::contexte;
 use crate::familles::Familles;
+use crate::gguf::nature::{Nature, fiche};
+
+mod projecteurs;
 
 /// Les trois réglages de mémoire et de calcul d'un LLM (ceux de config.json que le moteur lit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -216,22 +219,41 @@ fn gguf(chemin: &str) -> Result<(), Probleme> {
     lisible.ok_or_else(|| Probleme::new(Code::GgufInvalide).avec("chemin", chemin))
 }
 
+fn nom_seul(chemin: &Path) -> String {
+    chemin.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// Ce modèle peut-il tenir une conversation ? Une pièce d'un autre modèle et un modèle qui classe des textes, non :
+/// dit avant de lancer un moteur pour rien.
+pub fn discute(modele: &Path) -> Result<(), Probleme> {
+    let code = match fiche(modele).nature {
+        Nature::Discussion | Nature::Inconnue => return Ok(()),
+        Nature::Projecteur => return Err(Probleme::new(Code::MmprojPasPrincipal)),
+        Nature::Piece => Code::GgufPiece,
+        Nature::Classement => Code::GgufClassement,
+    };
+    Err(Probleme::new(code).avec("nom", nom_seul(modele)))
+}
+
 /// `validate` : les deux chemins, puis leurs fichiers.
 fn verifier(modele: Option<&Value>, projecteur: Option<&Value>) -> Result<(String, String), Probleme> {
     let (modele, projecteur) = chemins(modele, projecteur, false)?;
-    let nom = Path::new(&modele)
-        .file_name()
-        .map(|nom| nom.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if nom.contains("mmproj") {
+    if projecteurs::est_un_projecteur(Path::new(&modele)) {
         return Err(Probleme::new(Code::MmprojPasPrincipal));
     }
     if projecteur == modele {
         return Err(Probleme::new(Code::ModeleProjecteurDifferents));
     }
     gguf(&modele)?;
+    discute(Path::new(&modele))?;
     if !projecteur.is_empty() {
         gguf(&projecteur)?;
+        if !matches!(
+            fiche(Path::new(&projecteur)).nature,
+            Nature::Projecteur | Nature::Inconnue
+        ) {
+            return Err(Probleme::new(Code::ProjecteurAttendu).avec("nom", nom_seul(Path::new(&projecteur))));
+        }
     }
     Ok((modele, projecteur))
 }
@@ -496,8 +518,8 @@ impl Bibliotheque {
     }
 
     /// Un fichier .gguf montré par l'utilisateur (« Ajouter un LLM »), ajouté tout de suite : `(llm, connu)`. Un LLM
-    /// déjà fait de ce fichier est rendu tel quel. Sinon il est gardé avec le seul projecteur mmproj de son dossier
-    /// quand il y en a un, et nommé d'après son fichier.
+    /// déjà fait de ce fichier est rendu tel quel. Sinon il est gardé avec le projecteur de son dossier quand il y en a
+    /// un pour lui (projecteurs.rs), et nommé d'après son fichier.
     pub fn localiser(
         &self,
         donnees: &mut Donnees,
@@ -535,20 +557,10 @@ impl Bibliotheque {
         };
         let nom: String = String::from_utf16_lossy(&sans_extension.encode_utf16().take(120).collect::<Vec<u16>>());
         let dossier = Path::new(&modele).parent().map(Path::to_path_buf).unwrap_or_default();
-        let visions: Vec<String> = fs::read_dir(&dossier)
-            .map(|entrees| {
-                entrees
-                    .filter_map(Result::ok)
-                    .filter(|entree| entree.file_type().is_ok_and(|genre| genre.is_file()))
-                    .map(|entree| entree.file_name().to_string_lossy().into_owned())
-                    .filter(|nom| {
-                        let bas = nom.to_lowercase();
-                        bas.contains("mmproj") && bas.ends_with(".gguf")
-                    })
-                    .map(|nom| dossier.join(nom).to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let visions: Vec<PathBuf> = projecteurs_de(&dossier, &fichiers_de(&dossier).unwrap_or_default())
+            .into_iter()
+            .filter(|chemin| chemin.to_string_lossy().to_lowercase().ends_with(".gguf"))
+            .collect();
         let entree = |projecteur: &str| {
             let mut entree = Map::new();
             entree.insert("modelPath".into(), json!(modele));
@@ -556,8 +568,8 @@ impl Bibliotheque {
             entree.insert("name".into(), json!(nom));
             entree
         };
-        if let [projecteur] = visions.as_slice() {
-            match self.ajouter(donnees, &entree(projecteur)) {
+        if let Some(projecteur) = projecteurs::d_un_modele_seul(&nom, Path::new(&modele), &visions) {
+            match self.ajouter(donnees, &entree(&projecteur.to_string_lossy())) {
                 Ok((llm, change)) => return Ok((llm, false, change)),
                 // Un projecteur qui n'en est pas un (son en-tête) : le LLM seul ; tout autre refus est dit.
                 Err(erreur) if erreur.code == Code::GgufInvalide => {}
@@ -622,8 +634,8 @@ impl Bibliotheque {
     }
 
     /// Cherche les LLM (`scan`) dans `<modèles>/LLMs`, `<modèles>` et les autres dossiers cherchés qui existent : un
-    /// dossier par LLM, et chaque `.gguf` posé là tel quel. Le dossier des modèles et son `LLMs` sont faits s'ils
-    /// manquent.
+    /// dossier par LLM (ou par lot de LLM), et chaque `.gguf` posé là tel quel. Le dossier des modèles et son `LLMs`
+    /// sont faits s'ils manquent.
     pub fn chercher(&self, donnees: &Donnees, familles: &Familles) -> Trouves {
         let llms = self.dossier.join("LLMs");
         let _ = fs::create_dir_all(&llms);
@@ -665,25 +677,36 @@ impl Bibliotheque {
         dossiers.sort_by(|(un, _), (autre, _)| comparer_noms(un, autre));
         let mut trouves = Trouves::default();
         for (nom, dossier) in dossiers {
-            match self.lire_dossier(&dossier, &nom) {
-                Ok(None) => {}
-                Ok(Some(llm)) => {
+            let lu = self.lire_dossier(&dossier, &nom, &mut poses);
+            let dit = match lu {
+                Ok(None) => None,
+                Ok(Some((llm, dit))) => {
                     if !donnees.excluded.contains(&llm.id) {
                         trouves.detected.push(llm);
                     }
+                    dit
                 }
-                Err(erreur) => trouves.errors.push(Erreur {
-                    name: nom,
-                    error: erreur.texte(),
-                }),
-            }
+                Err(erreur) => Some(erreur),
+            };
+            trouves.errors.extend(dit.map(|erreur| Erreur {
+                name: nom,
+                error: erreur.texte(),
+            }));
         }
         for (nom, lu) in poses {
             match lu {
-                Ok(llm) => {
+                Ok(mut llm) => {
                     // Déjà dans la liste (avec un autre projecteur, ou sans), ou retiré d'elle : pas une seconde fois.
                     let meme = |autre: &Llm| sans_casse(&autre.model_path) == sans_casse(&llm.model_path);
                     let seul = identifiant(&llm.model_path, "");
+                    // Réglé par l'utilisateur quand rien ne lui donnait ce projecteur : il reste tel qu'il l'a réglé.
+                    if projecteurs::sans_nom(Path::new(&llm.projector_path))
+                        && donnees.settings.contains_key(&seul)
+                        && !donnees.settings.contains_key(&llm.id)
+                    {
+                        llm.projector_path.clear();
+                        llm.id.clone_from(&seul);
+                    }
                     if !donnees.models.iter().chain(&trouves.detected).any(meme)
                         && !donnees.excluded.iter().any(|id| *id == llm.id || *id == seul)
                     {
@@ -706,56 +729,62 @@ impl Bibliotheque {
     /// projecteur qui porte son nom (à côté, ou dans `<modèles>/vision`).
     fn poses_dans(&self, parent: &Path, poses: &mut Vec<(String, Result<Llm, Probleme>)>) {
         let fichiers = fichiers_de(parent).unwrap_or_default();
+        let principaux = principaux(parent, &fichiers);
+        if principaux.is_empty() {
+            return;
+        }
+        let mut visions = projecteurs_de(parent, &fichiers);
         let vision = self.dossier.join("vision");
-        let visions: Vec<PathBuf> = [parent, vision.as_path()]
-            .into_iter()
-            .filter(|dossier| dossier_ordinaire(dossier))
-            .flat_map(|dossier| {
-                let noms = fichiers_de(dossier).unwrap_or_default();
-                noms.into_iter().map(move |nom| dossier.join(nom))
-            })
-            .collect();
-        for fichier in principaux(&fichiers) {
+        if dossier_ordinaire(&vision) {
+            visions.extend(projecteurs_de(&vision, &fichiers_de(&vision).unwrap_or_default()));
+        }
+        Self::poser(parent, &fichiers, &principaux, &visions, poses);
+    }
+
+    /// Plusieurs LLM côte à côte dans `dossier` : un par fichier, nommé d'après lui, chacun avec son projecteur.
+    fn poser(
+        dossier: &Path,
+        fichiers: &[String],
+        principaux: &[&String],
+        visions: &[PathBuf],
+        poses: &mut Vec<(String, Result<Llm, Probleme>)>,
+    ) {
+        let voisins: Vec<PathBuf> = principaux.iter().map(|nom| dossier.join(nom)).collect();
+        for (fichier, chemin) in principaux.iter().zip(&voisins) {
             let nom = nom_du_fichier(fichier);
-            let lu = complet(&fichiers, fichier).and_then(|()| {
-                let modele = parent.join(fichier).to_string_lossy().into_owned();
-                let projecteur = projecteur_de(&nom, &visions).unwrap_or_default();
-                let (modele, projecteur) = verifier(Some(&json!(modele)), Some(&json!(projecteur)))?;
+            let lu = complet(fichiers, fichier).and_then(|()| {
+                let projecteur = projecteurs::d_un_modele_parmi(&nom, chemin, &voisins, visions).unwrap_or_default();
+                let (modele, projecteur) = verifier(
+                    Some(&json!(chemin.to_string_lossy())),
+                    Some(&json!(projecteur.to_string_lossy())),
+                )?;
                 profil(modele, projecteur, Some(&json!(nom)))
             });
             poses.push((nom, lu));
         }
     }
 
-    /// Le LLM d'un dossier : un GGUF principal et au plus un projecteur (à côté, ou dans `<modèles>/vision/<nom>`).
-    fn lire_dossier(&self, dossier: &Path, nom: &str) -> Result<Option<Llm>, Probleme> {
+    /// Le LLM d'un dossier, son projecteur (à côté, ou dans `<modèles>/vision/<nom>`), et ce qu'il faut dire de lui.
+    /// Un dossier de plusieurs LLM les donne à `poses`, comme s'ils étaient posés là.
+    fn lire_dossier(
+        &self,
+        dossier: &Path,
+        nom: &str,
+        poses: &mut Vec<(String, Result<Llm, Probleme>)>,
+    ) -> Result<Option<(Llm, Option<Probleme>)>, Probleme> {
         if !dossier_ordinaire(dossier) {
             return Err(Probleme::new(Code::DossierNonSur));
         }
         let fichiers = fichiers_de(dossier).map_err(Probleme::interne)?;
-        let principaux = principaux(&fichiers);
-        // Un téléchargement en cours n'est pas un projecteur ; un fichier entier d'un autre genre l'est encore (dit).
-        let projecteur = |nom: &&String| {
-            let bas = nom.to_lowercase();
-            bas.contains("mmproj") && !bas.ends_with(".part")
-        };
-        let mut visions: Vec<String> = fichiers
-            .iter()
-            .filter(projecteur)
-            .map(|nom| dossier.join(nom).to_string_lossy().into_owned())
-            .collect();
+        let principaux = principaux(dossier, &fichiers);
+        let mut visions = projecteurs_de(dossier, &fichiers);
         if visions.is_empty() {
             let apparie = self.dossier.join("vision").join(nom);
             if apparie.exists() {
                 if !dossier_ordinaire(&apparie) {
                     return Err(Probleme::new(Code::DossierNonSur));
                 }
-                visions = fichiers_de(&apparie)
-                    .map_err(Probleme::interne)?
-                    .iter()
-                    .filter(projecteur)
-                    .map(|nom| apparie.join(nom).to_string_lossy().into_owned())
-                    .collect();
+                visions = projecteurs_de(&apparie, &fichiers_de(&apparie).map_err(Probleme::interne)?);
             }
         }
         if principaux.is_empty()
@@ -764,14 +793,23 @@ impl Bibliotheque {
         {
             return Ok(None);
         }
-        if principaux.len() != 1 || visions.len() > 1 {
-            return Err(Probleme::new(Code::UnSeulGgufPrincipal));
-        }
-        complet(&fichiers, principaux[0])?;
-        let modele = dossier.join(principaux[0]).to_string_lossy().into_owned();
-        let projecteur = visions.pop().unwrap_or_default();
-        let (modele, projecteur) = verifier(Some(&json!(modele)), Some(&json!(projecteur)))?;
-        profil(modele, projecteur, None).map(Some)
+        let principal = match principaux.as_slice() {
+            [] => return Err(Probleme::new(Code::ModeleAbsentDuDossier)),
+            [seul] => *seul,
+            plusieurs => {
+                Self::poser(dossier, &fichiers, plusieurs, &visions, poses);
+                return Ok(None);
+            }
+        };
+        complet(&fichiers, principal)?;
+        let modele = dossier.join(principal);
+        let projecteur = projecteurs::d_un_modele_seul(&nom_du_fichier(principal), &modele, &visions);
+        let dit = (projecteur.is_none() && !visions.is_empty()).then(|| Probleme::new(Code::ProjecteursAuChoix));
+        let (modele, projecteur) = verifier(
+            Some(&json!(modele.to_string_lossy())),
+            Some(&json!(projecteur.unwrap_or_default().to_string_lossy())),
+        )?;
+        Ok(Some((profil(modele, projecteur, None)?, dit)))
     }
 }
 
@@ -785,21 +823,35 @@ fn morceau(fichier: &str) -> Option<(&str, u32, u32)> {
     Some((nom, lu(rang)?, lu(nombre)?))
 }
 
-/// Les GGUF principaux parmi ces fichiers : ni un projecteur, ni la suite d'un modèle en morceaux.
-fn principaux(fichiers: &[String]) -> Vec<&String> {
+/// Les projecteurs parmi les fichiers de `dossier`.
+fn projecteurs_de(dossier: &Path, fichiers: &[String]) -> Vec<PathBuf> {
     fichiers
         .iter()
+        .map(|nom| dossier.join(nom))
+        .filter(|chemin| projecteurs::est_un_projecteur(chemin))
+        .collect()
+}
+
+/// Les GGUF principaux parmi les fichiers de `dossier` : ni un projecteur, ni la suite d'un modèle en morceaux. Une
+/// pièce d'un autre modèle, un modèle qui ne discute pas : seulement quand il n'y a qu'eux, pour dire ce qu'ils sont.
+fn principaux<'a>(dossier: &Path, fichiers: &'a [String]) -> Vec<&'a String> {
+    let mut trouves: Vec<&String> = fichiers
+        .iter()
         .filter(|nom| {
-            let bas = nom.to_lowercase();
-            bas.ends_with(".gguf")
-                && !bas.contains("mmproj")
+            nom.to_lowercase().ends_with(".gguf")
+                && !projecteurs::est_un_projecteur(&dossier.join(nom))
                 && morceau(nom).is_none_or(|(base, rang, nombre)| {
                     // Sans son premier morceau, la suite parle pour lui : le modèle est dit incomplet, pas oublié.
                     rang == 1
                         || !(1..rang).any(|avant| fichiers.contains(&format!("{base}-{avant:05}-of-{nombre:05}.gguf")))
                 })
         })
-        .collect()
+        .collect();
+    let discute = |nom: &&String| discute(&dossier.join(nom)).is_ok() || morceau(nom).is_some();
+    if trouves.iter().any(discute) {
+        trouves.retain(discute);
+    }
+    trouves
 }
 
 /// Un modèle en morceaux les a tous, à côté de `fichier`.
@@ -822,33 +874,6 @@ fn nom_du_fichier(fichier: &str) -> String {
         None => fichier.get(..fichier.len().saturating_sub(5)).unwrap_or(fichier),
     };
     String::from_utf16_lossy(&sans.encode_utf16().take(120).collect::<Vec<u16>>())
-}
-
-/// Le seul projecteur qui porte le nom de ce modèle : « Qwen.mmproj-f16.gguf » ou « mmproj-Qwen.gguf » pour
-/// « Qwen.Q6_K.gguf ». Un projecteur sans nom de modèle (« mmproj-F16.gguf ») n'est donné à aucun.
-fn projecteur_de(nom: &str, fichiers: &[PathBuf]) -> Option<String> {
-    let modele = nom.to_lowercase();
-    let separe = |lettre: char| matches!(lettre, '-' | '_' | '.' | ' ');
-    let sien = |chemin: &&PathBuf| {
-        let bas = chemin.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-        let Some((avant, apres)) = bas.strip_suffix(".gguf").and_then(|corps| corps.split_once("mmproj")) else {
-            return false;
-        };
-        let avant = avant.trim_matches(separe);
-        let base = if avant.is_empty() {
-            // Après « mmproj », le format suit le nom : « -Qwen-9B-F16 ».
-            let apres = apres.trim_matches(separe);
-            apres.rsplit_once(separe).map_or("", |(base, _)| base)
-        } else {
-            avant
-        };
-        !base.is_empty() && modele.strip_prefix(base).is_some_and(|reste| reste.starts_with(separe))
-    };
-    let mut siens = fichiers.iter().filter(sien);
-    match (siens.next(), siens.next()) {
-        (Some(seul), None) => Some(seul.to_string_lossy().into_owned()),
-        _ => None,
-    }
 }
 
 /// Les fichiers ordinaires d'un dossier, par nom.

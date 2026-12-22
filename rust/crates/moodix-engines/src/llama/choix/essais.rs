@@ -129,9 +129,48 @@ fn demande<'a>(moteur: &'a Path, racine: &'a Path, carte: bool) -> Demande<'a> {
         architecture: Some("nemochonk"),
         racine,
         carte,
+        corrigeable: false,
         variables: &variables,
         completer: None,
         annoncer: &rien,
+    }
+}
+
+/// Un fichier refusé par tous les moteurs est nommé pour ce qu'il est ; entier, il part avec des valeurs remplacées
+/// quand cela peut suffire, sinon une version récente est conseillée.
+#[tokio::test]
+async fn un_modele_que_personne_ne_lit() {
+    let racine = racine(&[("b100-cpu", false), ("b200-cpu", false)]);
+    let regle = serveur(racine.path(), "b200-cpu");
+    let echoue = Ouverture::Echoue("il dit : « missing tensor »".into());
+    let mut entier = b"GGUF\x03\0\0\0".to_vec();
+    entier.resize(24, 0);
+    for (octets, corrigeable, ouverture, attendu) in [
+        (entier.as_slice(), true, echoue.clone(), Ok(true)),
+        (entier.as_slice(), false, echoue.clone(), Err(Code::MoteurRefus)),
+        (b"GGUF\x03\0\0\0".as_slice(), true, echoue.clone(), Err(Code::GgufAbime)),
+        (b"GGUF\x01\0\0\0".as_slice(), true, echoue, Err(Code::GgufAncien)),
+        (entier.as_slice(), true, Ouverture::Abime, Err(Code::GgufAbime)),
+        (entier.as_slice(), true, nemochonk_inconnu(), Err(Code::MoteurRefus)),
+    ] {
+        let modele = racine.path().join("modele.gguf");
+        std::fs::write(&modele, octets).unwrap();
+        let faux = Faux {
+            lit: vec![("b100", ouverture.clone()), ("b200", ouverture.clone())],
+            voit: Box::new(|_, _| None),
+            demandes: Mutex::default(),
+        };
+        let demande = Demande {
+            modele: &modele,
+            corrigeable,
+            ..demande(&regle, racine.path(), false)
+        };
+        let choisi = choisir(&faux, &demande).await;
+        assert_eq!(
+            choisi.map(|choisi| choisi.corriger).map_err(|refus| refus.code),
+            attendu,
+            "{ouverture:?} {corrigeable}"
+        );
     }
 }
 

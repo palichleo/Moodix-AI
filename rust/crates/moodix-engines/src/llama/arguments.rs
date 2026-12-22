@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 /// Ce qu'un lancement décide avant d'écrire ses arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entrees<'a> {
-    /// Le fichier lancé (la copie corrigée d'un Qwen3.5, sinon le premier morceau du modèle).
+    /// Le fichier lancé, l'original : le premier morceau d'un modèle qui en a plusieurs.
     pub modele: &'a str,
     pub port: u16,
     pub cle: &'a str,

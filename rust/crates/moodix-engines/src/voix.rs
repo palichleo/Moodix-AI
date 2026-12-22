@@ -969,7 +969,7 @@ mod essais {
             builds_de_la_dictee: donnees.join("dictee"),
             carte_occupee: Arc::new(|| false),
             lire_carte: crate::llama::carte::carte_systeme(),
-            moteur: Moteur::new(crate::llama::Options::systeme(donnees.join("cache"))),
+            moteur: Moteur::new(crate::llama::Options::systeme()),
             repos: REPOS,
             file: None,
         })

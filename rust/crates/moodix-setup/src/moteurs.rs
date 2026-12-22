@@ -124,9 +124,7 @@ pub async fn installer_dictee(
         noms: Arc::new(|| Box::pin(async { Vec::new() })),
         carte_occupee: Arc::new(|| false),
         ou: Arc::new(|| Box::pin(async { None })),
-        moteur: moodix_engines::llama::Moteur::new(moodix_engines::llama::Options::systeme(
-            donnees.join("model-cache"),
-        )),
+        moteur: moodix_engines::llama::Moteur::new(moodix_engines::llama::Options::systeme()),
         repos: dictee::REPOS,
         file: None,
     });

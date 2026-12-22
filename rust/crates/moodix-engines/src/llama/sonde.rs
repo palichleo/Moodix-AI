@@ -23,6 +23,10 @@ pub enum Ouverture {
     Oui,
     /// Il ne le lit pas : ce qui lui manque, en mots (« architecture « nemochonk » »).
     Non(String),
+    /// Il s'arrête en le lisant, sans rien nommer qu'il ne connaisse pas : ce qu'il en dit.
+    Echoue(String),
+    /// Le fichier est abîmé ou incomplet : aucun moteur ne le lira.
+    Abime,
     /// Personne ne peut le dire (pas de `llama-tokenize` à côté du moteur, une autre fin) : lancé comme avant.
     Inconnue,
 }
@@ -221,20 +225,31 @@ pub async fn ouvre(moteur: &Path, modele: &Path, architecture: Option<&str>, var
         moodix_machine::commande::executer(&tokeniseur, &arguments, &variables, Duration::from_secs(30)).await;
     match reponse {
         Some(reponse) if reponse.code == Some(0) => Ouverture::Oui,
-        Some(reponse) if reponse.code.is_some() => Ouverture::Non(
-            ce_qui_manque(&reponse.sortie)
-                .or_else(|| {
-                    let architecture = architecture?;
-                    (connue_du_moteur(moteur, architecture) == Some(false)).then(|| {
-                        Probleme::new(Code::MoteurArchitectureInconnue)
-                            .avec("nom", architecture)
-                            .texte()
-                    })
-                })
-                .unwrap_or_else(|| Probleme::new(Code::MoteurLectureEchouee).texte()),
-        ),
+        Some(reponse) if reponse.code.is_some() => refus(moteur, architecture, &reponse.sortie),
         Some(_) | None => Ouverture::Inconnue,
     }
+}
+
+/// Pourquoi ce moteur, qui a fini en erreur, ne lit pas le modèle.
+fn refus(moteur: &Path, architecture: Option<&str>, sortie: &str) -> Ouverture {
+    if let Some(manque) = ce_qui_manque(sortie) {
+        return Ouverture::Non(manque);
+    }
+    if let Some(architecture) = architecture.filter(|nom| connue_du_moteur(moteur, nom) == Some(false)) {
+        return Ouverture::Non(
+            Probleme::new(Code::MoteurArchitectureInconnue)
+                .avec("nom", architecture)
+                .texte(),
+        );
+    }
+    let lignes: Vec<String> = sortie.lines().map(String::from).collect();
+    if moodix_models::profils::fichier_abime(&lignes) {
+        return Ouverture::Abime;
+    }
+    Ouverture::Echoue(
+        moodix_models::profils::cause_dite(&lignes)
+            .unwrap_or_else(|| Probleme::new(Code::MoteurLectureEchouee).texte()),
+    )
 }
 
 /// Les cartes que le moteur voit (« CUDA0: NVIDIA GeForce RTX 3090 (24575 MiB, 23332 MiB free) ») ; rien quand il
@@ -309,6 +324,31 @@ mod essais {
             "découpage du texte « qwen4 »"
         );
         assert_eq!(ce_qui_manque("error: failed to open file"), None);
+    }
+
+    #[test]
+    fn un_refus_nomme_le_moteur_ou_le_fichier() {
+        let moteur = Path::new("/nulle/part/llama-server");
+        let dit = |sortie: &str| refus(moteur, Some("llama"), sortie);
+        assert_eq!(
+            dit("E llama_model_load: error loading model: unknown model architecture: 'x'"),
+            Ouverture::Non("architecture « x »".into())
+        );
+        assert_eq!(
+            dit(
+                "E llama_model_load: error loading model: tensor 'blk.3.ffn_up.weight' data is not within the file \
+                 bounds, model is corrupted or incomplete"
+            ),
+            Ouverture::Abime
+        );
+        assert_eq!(
+            dit("E llama_model_load: error loading model: missing tensor 'blk.32.attn_norm.weight'"),
+            Ouverture::Echoue("il dit : « missing tensor 'blk.32.attn_norm.weight' »".into())
+        );
+        assert_eq!(
+            dit("Segmentation fault"),
+            Ouverture::Echoue("il s’arrête en le lisant".into())
+        );
     }
 
     #[test]
