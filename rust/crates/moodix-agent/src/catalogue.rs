@@ -1029,7 +1029,7 @@ impl Catalogue<'_> {
                 json!({
                     "type": "string",
                     "maxLength": QUESTION_MAX,
-                    "description": "Only when one choice really changes the result and the user did not say it: one short question in the user’s language, shown over « Générer ». Nothing starts until they answer. Omit it otherwise.",
+                    "description": "Only when one choice really changes the result and the user did not say it: one short question in the user’s language, shown over « Créer ». Nothing starts until they answer. Omit it otherwise.",
                 }),
             );
         }

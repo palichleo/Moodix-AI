@@ -207,7 +207,7 @@ fn images_boutons_et_brouillons_promus_ne_demandent_pas_d_accord() {
 #[test]
 fn ce_qui_est_dit_a_moodix_pour_ses_mots_court() {
     let (carte, studio) = (&consignes().carte, &consignes().studio);
-    assert!(carte.contains("Nothing is generated yet") && carte.contains("« Générer » and « Annuler »"));
+    assert!(carte.contains("Nothing is generated yet") && carte.contains("« Créer » and « Refuser »"));
     assert!(
         studio.contains(
             "The Studio now shows this proposal to the user (its length, its format, its prompt, its images)"

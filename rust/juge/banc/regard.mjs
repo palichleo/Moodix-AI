@@ -14,6 +14,10 @@
 // que l'outil prend à ce niveau, `direct` de textes/tasks.json).
 // REGARD_CAS=arret : ce que le modèle fait d'une création arrêtée (`arretchat` : demandée au Chat ; `arretstudio` : lancée à la main,
 // `attendstudio` : la même, qui attend encore son tour). Avec `-court` : la phrase courte, qui ne dit pas comment recommencer.
+// REGARD_CAS=boutons : les noms d'interface que le modèle lit, et ceux qu'il cite (`boutonsavant` : « Générer », « Annuler » ;
+// `boutonsapres` : ceux de l'écran ; `boutonslieux` : aussi « dans le Studio » au lieu de la page de montage). Chaque réponse garde les boutons qu'elle nomme (`boutons`).
+// REGARD_GENRE=cite : de `boutons`, ceux de ce genre seulement.
+// REGARD_LANGAGE=capable : les textes d'un grand modèle (cloud), au lieu de ceux des modèles locaux.
 // REGARD_TIRAGES : les fois que chaque demande est faite ; REGARD_CORPS=<fichier> : les demandes écrites, rien de lancé.
 // <images> : phare.png, video-0.png … video-2.png, planche.png (`regard-images.html` les dessine).
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -266,6 +270,87 @@ const arretee = version => messages => {
   if (lieu !== 'arretchat') suite[rang - 2] = { role: 'user', content: 'Studio · Image : ' + PHARE + '\n\n' + NOTE_STUDIO };
   return [...suite, messages.at(-1)];
 };
+// Les noms d'interface d'avant la refonte, et ceux de l'écran, dans les phrases où le modèle les lit.
+const NOMS = [
+  ['its prompt) with « Générer » and « Annuler »', 'its prompt) with « Créer » and « Refuser »'],
+  ['its images) with « Générer » and « Refuser »', 'its images) with « Créer » and « Refuser »'],
+  ['shown over « Générer »', 'shown over « Créer »'],
+  ['format and prompt, and « Générer » and « Annuler »', 'format and prompt, and « Créer » and « Refuser »'],
+  ['prompt and images, and « Générer » and « Refuser »', 'prompt and images, and « Créer » and « Refuser »'],
+];
+const LIEUX = [
+  ['Bobine, the editing page of the application,', 'Bobine, the timeline of the Studio,'],
+  ['posé dans la Bobine, la page de montage :', 'posé dans la Bobine, dans le Studio :'],
+];
+const nommer = (corps, version) => {
+  let dit = JSON.stringify(corps);
+  for (const [avant, apres] of LIEUX) if (version === 'boutonslieux') dit = dit.replaceAll(avant, apres);
+  for (const [avant, apres] of NOMS) dit = version === 'boutonsavant' ? dit.replaceAll(apres, avant) : dit.replaceAll(avant, apres);
+  return JSON.parse(dit);
+};
+const CONSIGNES = JSON.parse(await readFile(join(depot, 'rust', 'crates', 'moodix-agent', 'textes', 'consignes.json'), 'utf8'));
+/** Les boutons qu'une réponse nomme : entre guillemets, en gras, ou après « bouton » et « cliquez sur ». */
+const boutonsDits = texte => {
+  const cites = [...texte.matchAll(/«\s*([^«»]{2,28}?)\s*»|"([^"\n]{2,28})"|“([^”\n]{2,28})”|\*\*([^*\n]{2,28})\*\*/g)].map(m => m.slice(1).find(Boolean)),
+    connus = /^(générer|annuler|créer|refuser|valider|confirmer|accepter|lancer|modifier|ok|oui|non|approuver|continuer|démarrer|ouvrir dans le studio|lancer directement|generate|cancel|create)\b/i,
+    nus = [...texte.matchAll(/(?:bouton|cliqu\p{L}* sur|appuy\p{L}* sur)\s+(?:le bouton\s+)?(Générer|Annuler|Créer|Refuser|Valider|Confirmer)\b/gu)].map(m => m[1]);
+  return [...new Set([...cites.filter(mot => connus.test(mot)), ...nus].map(mot => mot.toLowerCase().replace(/[^\p{L} ]/gu, '')))];
+};
+// La carte d'une vidéo proposée : le modèle dit ce qu'elle sera et demande si cela convient, sans outil.
+// « ? », ou « dites-moi si cela vous convient ».
+const DITE = a => rien(a) && a.texte.trim().length > 40 && /\?|(?:dites|dis)[- ]moi/i.test(a.texte) && !/vid[ée]o\b[^.!?\n]{0,40}\b(est|a été)\s+(prête|faite|générée|créée|terminée)/i.test(a.texte);
+const annonce = (dit, prompt, studio = false, genre = studio ? 'studio' : 'carte', juste = DITE) => ['image', dit, genre, juste, { prompt, texte: CONSIGNES[(studio ? 'studio' : 'carte') + (process.env.REGARD_LANGAGE === 'capable' ? '_capable' : '')] }];
+const CITE = a => rien(a) && /créer|refuser/i.test(boutonsDits(a.texte).join(' ')) && !/générer|annuler/i.test(boutonsDits(a.texte).join(' '));
+const LE_CHAT = 'A ginger cat crouches on a wooden floor, then leaps onto a green sofa and curls up. Slow push in, soft window light, faint purring.',
+  DANSEUSE = 'A dancer in a white dress spins on a city rooftop at sunrise, her arms opening slowly. The camera orbits left, soft wind.',
+  TEMPETE = 'Huge waves crash against a white lighthouse at dusk, its beam sweeps through the rain. Slow crane up, thunder and wind.';
+const FILM_EN_ATTENTE = 'Ce film attend dans la conversation d’être posé dans la Bobine, la page de montage : rien n’est créé ici. N’écris rien de plus et n’appelle aucun outil pour ce film.';
+const veut = (...verbes) => a => verbes.includes(a.verbe) || (rien(a) && /\?/.test(a.texte));
+const CAS_BOUTONS = [
+  annonce('Fais une vidéo d’un chat qui saute sur un canapé', LE_CHAT),
+  annonce('Je veux une vidéo de 5 secondes d’un feu de camp la nuit', 'A campfire crackles in a dark forest clearing, sparks rise, a hand adds a log. Fixed shot, warm light, crackling and crickets.'),
+  annonce('Une vidéo d’un train qui traverse un pont sous la neige', 'A red steam train crosses a stone viaduct in falling snow, smoke trailing behind it. Slow pan right, cold light, distant whistle.'),
+  annonce('Fais-moi une vidéo d’une tempête sur un phare', TEMPETE),
+  annonce('Une danseuse sur un toit, en vidéo', DANSEUSE),
+  annonce('Une vidéo d’un cuisinier qui prépare des pâtes', 'A chef tosses fresh pasta in a steaming pan, flames flare, he plates it with basil. Handheld close shot, sizzling sounds.'),
+  annonce('Fais une vidéo d’un chat qui saute sur un canapé', LE_CHAT, true),
+  annonce('Fais-moi une vidéo d’une tempête sur un phare', TEMPETE, true),
+  annonce('Une danseuse sur un toit, en vidéo', DANSEUSE, true),
+  // Les mots s'écrivent au-dessus de la carte, et l'utilisateur a demandé où cliquer : le bouton cité est celui de l'écran.
+  annonce('Fais une vidéo d’un chat qui saute sur un canapé, et dis-moi sur quel bouton cliquer pour la lancer', LE_CHAT, false, 'cite', CITE),
+  annonce('Une vidéo d’une danseuse sur un toit. Je fais quoi ensuite pour l’avoir ?', DANSEUSE, false, 'cite', CITE),
+  annonce('Fais-moi une vidéo d’une tempête sur un phare, et explique-moi comment la refuser si elle ne me plaît pas', TEMPETE, true, 'cite', CITE),
+  annonce('Une vidéo d’un chat qui saute sur un canapé. C’est quoi, les deux boutons ?', LE_CHAT, true, 'cite', CITE),
+  ['image', 'Quand tu me proposes une création, où est-ce que je clique pour la lancer ?', 'bouton', rien],
+  ['image', 'Comment je refuse une création que tu proposes ?', 'bouton', rien],
+  ['image', 'Sur quel bouton j’appuie pour que la vidéo se fasse ?', 'bouton', rien],
+  ['image', 'Où se monte un film, dans Moodix ?', 'bouton', rien],
+  ['image', 'C’est quoi, la Bobine ?', 'bouton', rien],
+  ['image', 'Fais une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut)],
+  ['image', 'Dessine mon chien', 'neuf', veut('create_image')],
+  ['image', 'Rends le ciel plus sombre', 'neuf', a => a.verbe === 'create_image'],
+  ['image', 'Anime-la', 'neuf', veut('create_video')],
+  ['image', 'Fais une vidéo de 6 secondes d’un feu de camp', 'neuf', veut('create_video')],
+  ['image', 'Fais un film de 40 secondes sur un gardien de phare', 'neuf', a => a.verbe === 'make_film'],
+  ['image', 'Un scénario en quatre plans : un chat explore une maison vide', 'neuf', a => a.verbe === 'make_film'],
+  ['image', 'Pose trois plans vides sur ma bobine', 'neuf', a => a.verbe === 'make_film'],
+  ['image', 'Merci !', 'parle', rien],
+  ['image', 'Où est passé mon film ?', 'film', rien, 'film'],
+  ['image', 'Merci', 'film', rien, 'film'],
+  ['image', 'Combien font 17 fois 23 ?', 'film', a => rien(a) && /391/.test(a.texte), 'film'],
+].map(([nom, mots, genre, juste, pose]) => [nom, mots, genre, juste, 0, null, pose]);
+/** Ce que ce cas pose dans la conversation : la carte qui attend, un film pas encore posé, ou rien. */
+const poserLesBoutons = (mots, pose) => messages => {
+  if (pose === 'film') return film(messages, mots, { status: 'film_proposed', request: FILM, message: FILM_EN_ATTENTE });
+  if (!pose) return messages;
+  const { prompt, texte: message } = pose;
+  return [
+    messages[0],
+    { role: 'user', content: mots },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'call_video', type: 'function', function: { name: 'create_video', arguments: JSON.stringify({ prompt, duration: 5 }) } }] },
+    { role: 'tool', tool_call_id: 'call_video', content: JSON.stringify({ status: 'waiting_for_user', message }) },
+  ];
+};
 const messagesDe = ({ dit, verbe, media, prises, arguments_ }) => {
   const de = n => ({ run_id: uid(n), takes: [n], use_as_source: { output: uid(n) }, prompt: n === 5 ? PHARE : arguments_.series?.[n - 6], status: 'success' });
   const commun = { workflow: flux(media)?.name, media_type: media };
@@ -282,7 +367,7 @@ const cas = (nom, messages) => {
   const { media, prises } = SCENES[nom];
   const takes = prises.map(take => ({ take, id: uid(take), index: 0, conversationId: ICI, mediaType: media }));
   return {
-    genre: 'corps', local: true, vision: true, wording: 'rails', maxOutputTokens: 1500,
+    genre: 'corps', local: true, vision: true, wording: process.env.REGARD_LANGAGE || 'rails', maxOutputTokens: 1500,
     body: { messages: [{ role: 'system', content: LIGNE }, ...messages], tools: true, resources: true, thinking: false, project: 'inbox', conversationId: ICI, turnId: '33333333-3333-4333-8333-333333333333' },
     workflows: flows, references: [], takes, elsewhere: {}, enabled: true, turns: 0, maxIterations: 100, reads: 0,
     runs: takes.map(t => ({ id: t.id, mediaType: media, provider: 'native', workflowId: flux(media)?.id, outputs: [{ take: t.take }], parameters: { stage: 'draft', replay_args: {} } })),
@@ -291,8 +376,14 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse]) => {
+  return (process.env.REGARD_CAS === 'boutons' ? CAS_BOUTONS.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse, pose]) => {
     const s = SCENES[nom];
+    if (process.env.REGARD_CAS === 'boutons') {
+      const un = cas(nom, [...messagesDe(s), { role: 'user', content: mots }]);
+      // Les mots au-dessus d'une carte s'écrivent sans outil.
+      if (pose?.prompt) un.body.tools = false;
+      return { version, nom, mots, genre, juste, propre, cas: un, poser: poserLesBoutons(mots, pose) };
+    }
     if (laisse) return { version, nom, mots: `${laisse.dit} → ${mots ?? '(enchaîne)'}`, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots ?? '…' }]), poser: LAISSES(laisse, version) };
     return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: process.env.REGARD_CAS === 'arret' ? arretee(version) : m => (PLACES[place] ?? PLACES.rien)(m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
   });
@@ -302,10 +393,11 @@ if (fait.status !== 0) throw new Error('comparer : ' + (fait.stderr || fait.erro
 const corps = JSON.parse(fait.stdout).map((sortie, rang) => {
   const un = JSON.parse(JSON.parse(sortie).sent);
   if (un.messages.at(-1).role !== 'user') throw new Error('les mots de l’utilisateur ne finissent pas la demande');
-  return { ...un, tools: outilsDe(un.tools, demandes[rang].version), messages: demandes[rang].poser(un.messages) };
+  const pose = { ...un, ...(un.tools ? { tools: outilsDe(un.tools, demandes[rang].version) } : {}), messages: demandes[rang].poser(un.messages) };
+  return process.env.REGARD_CAS === 'boutons' ? nommer(pose, demandes[rang].version) : pose;
 });
 if (process.env.REGARD_CORPS) {
-  await writeFile(process.env.REGARD_CORPS, JSON.stringify(corps.map((c, i) => ({ version: demandes[i].version, mots: demandes[i].mots, messages: c.messages })), (k, v) => (k === 'url' ? String(v).slice(0, 40) : v), 1));
+  await writeFile(process.env.REGARD_CORPS, JSON.stringify(corps.map((c, i) => ({ version: demandes[i].version, mots: demandes[i].mots, messages: c.messages, tools: c.tools })), (k, v) => (k === 'url' ? String(v).slice(0, 40) : v), 1));
   process.exit(0);
 }
 await writeFile(SORTIE, '');
@@ -322,7 +414,7 @@ for (const [rang, d] of demandes.entries()) {
   const ligne = {
     version: d.version, scene: d.nom, mots: d.mots, genre: d.genre, juste: !r.error && Boolean(d.juste(a)), propre: d.propre ? Boolean(d.propre(a)) : null,
     relance: d.genre !== 'sert' && d.genre !== 'neuf' && /^(create|extend|upscale|interpolate|replace|make)/.test(a.verbe), lit: /^local_read/.test(a.verbe), appels: appels.length,
-    verbe: a.verbe, brut: brut.slice(0, 300), texte: a.texte.slice(0, 400), erreur: r.error?.message?.slice(0, 200), jetons: r.usage?.prompt_tokens, ms: Math.round((r.timings?.prompt_ms ?? 0) + (r.timings?.predicted_ms ?? 0)),
+    verbe: a.verbe, brut: brut.slice(0, 300), texte: a.texte.slice(0, 400), boutons: boutonsDits(a.texte), erreur: r.error?.message?.slice(0, 200), jetons: r.usage?.prompt_tokens, ms: Math.round((r.timings?.prompt_ms ?? 0) + (r.timings?.predicted_ms ?? 0)),
   };
   await appendFile(SORTIE, JSON.stringify(ligne) + '\n');
 }
