@@ -326,7 +326,8 @@ impl Conduite {
             })
         });
         // L'avis de l'utilisateur sur cette image est attendu depuis là : une étape du tour, au nom de son modèle.
-        self.vivant.etape_commence(Genre::Attend, &texte(fiche, "workflowName"));
+        self.vivant
+            .etape_de_l_appel(Genre::Attend, &texte(fiche, "workflowName"), appel);
         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
         self.publier(EvenementTour::VerifierPersonnage { fiche: fiche.clone() });
         let annulation = self.vivant.annulation.clone();

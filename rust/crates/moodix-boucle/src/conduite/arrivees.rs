@@ -137,13 +137,16 @@ pub(super) async fn relancer(
         return;
     }
     let pris = {
-        let mut gardes = vivants.lock().await;
+        let gardes = vivants.lock().await;
         // « Interrompre » pendant que la réponse finissait : elle est entière, mais rien ne repart seul.
         if arret.est_annulee() {
             return;
         }
-        gardes.retain(|vivant| !vivant.etat().fini());
-        if gardes.iter().any(|vivant| vivant.conversation == conversation) {
+        // Finie, elle reste là jusqu'à la suivante : ses appels se relisent même quand rien n'est gardé.
+        if gardes
+            .iter()
+            .any(|vivant| vivant.conversation == conversation && !vivant.etat().fini())
+        {
             return;
         }
         let conversation = conversation.clone();

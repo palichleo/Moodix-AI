@@ -85,12 +85,13 @@ async fn rendu(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<(
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let sortie = boite.appeler("shell", &arguments.to_string(), &contexte).await.unwrap();
     match sortie.rendu {
         Rendu::Texte(texte) if sortie.echoue => Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned()),
         Rendu::Commande { texte, fin } if !sortie.echoue => Ok((texte, fin)),
-        autre @ (Rendu::Texte(_) | Rendu::Commande { .. } | Rendu::Image { .. }) => {
+        autre @ (Rendu::Texte(_) | Rendu::Commande { .. } | Rendu::Ecriture { .. } | Rendu::Image { .. }) => {
             panic!("ni une commande finie ni un échec : {autre:?}")
         }
     }
@@ -243,6 +244,7 @@ async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let fichier = d.travail().join("pid.txt");
     let arret = annulation.clone();
@@ -359,4 +361,51 @@ fn les_noms_des_outils_d_agent_sont_tous_dans_noms() {
     let mut attendus: Vec<String> = moodix_outils::NOMS.iter().map(|nom| (*nom).to_string()).collect();
     attendus.sort();
     assert_eq!(noms, attendus);
+}
+
+/// Ce qui est dit d'une commande pendant qu'elle tourne, et quand.
+#[derive(Default)]
+struct Ecoutee(Mutex<Vec<(Instant, String)>>);
+
+impl moodix_outils::Ecoute for Ecoutee {
+    fn sortie(&self, texte: &str) {
+        self.0.lock().unwrap().push((Instant::now(), texte.to_owned()));
+    }
+}
+
+#[tokio::test]
+async fn ce_qu_une_commande_ecrit_se_suit_pendant_qu_elle_tourne_et_le_modele_n_y_gagne_rien() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    let commande = if powershell() {
+        "echo un; Start-Sleep 2; echo deux"
+    } else {
+        "echo un; sleep 2; echo deux"
+    };
+    let arguments = json!({ "command": commande }).to_string();
+    let (annulation, accord, ecoutee) = (Annulation::new(), Repond::new(true), Ecoutee::default());
+    let contexte = Contexte {
+        accord: &accord,
+        annulation: &annulation,
+        lanceur: None,
+        messager: None,
+        ecoute: Some(&ecoutee),
+    };
+    let sortie = b.appeler("shell", &arguments, &contexte).await.unwrap();
+    let finie = Instant::now();
+    let dits = ecoutee.0.into_inner().unwrap();
+    let tout: String = dits.iter().map(|(_, texte)| texte.as_str()).collect();
+    assert_eq!(
+        tout.trim_end().lines().map(str::trim_end).collect::<Vec<_>>(),
+        ["un", "deux"]
+    );
+    assert!(
+        finie - dits[0].0 > Duration::from_millis(900),
+        "la première ligne se voit avant la fin"
+    );
+    // Le modèle lit la même chose, suivie ou non.
+    let seule = lancer_avec(&b, json!({ "command": commande }), &Repond::new(true))
+        .await
+        .unwrap();
+    assert_eq!(sortie.rendu.texte(), seule);
 }

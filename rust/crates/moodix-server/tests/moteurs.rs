@@ -419,6 +419,33 @@ async fn un_autre_llm_choisi_l_ancien_quitte_la_carte() {
     .await;
     assert_eq!(meme.statut, 200, "{}", meme.texte());
     assert_eq!(etat(&lance).await["state"], "ready");
+    // Le même, dont le chemin est gardé avec l'autre barre : il reste prêt aussi.
+    if cfg!(windows) {
+        let texte = premier.to_str().unwrap();
+        let autre_barre = if texte.contains('/') {
+            texte.replace('/', "\\")
+        } else {
+            texte.replace('\\', "/")
+        };
+        let penche = id_de(
+            demander(
+                &lance,
+                "POST",
+                "/api/models/add",
+                &json!({ "name": "Premier", "modelPath": autre_barre, "projectorPath": "" }).to_string(),
+            )
+            .await,
+        );
+        let choisi = demander(
+            &lance,
+            "POST",
+            "/api/models/select",
+            &json!({ "id": penche }).to_string(),
+        )
+        .await;
+        assert_eq!(choisi.statut, 200, "{}", choisi.texte());
+        assert_eq!(etat(&lance).await["state"], "ready");
+    }
     // Un autre : l'ancien quitte la carte.
     let choisi = demander(
         &lance,

@@ -158,6 +158,7 @@ async fn sans_lanceur_un_sous_agent_ne_lance_rien() {
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let rendu = outil
         .executer(

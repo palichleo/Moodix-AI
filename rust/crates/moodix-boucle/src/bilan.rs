@@ -1,6 +1,5 @@
 //! Le bilan d'un tour qui finit (`moodix_store::bilan` dit ce qu'il est) : ce qu'il a duré, sans le temps passé à
-//! attendre l'utilisateur. Les vitesses du modèle passent par ses morceaux, jusqu'à la page qui les montre pendant
-//! qu'il répond : elles ne sont pas gardées.
+//! attendre l'utilisateur, et les vitesses moyennes du modèle (`crate::vitesses`).
 
 use std::time::Duration;
 
@@ -12,9 +11,9 @@ use moodix_store::etapes::{Etape, Genre};
 
 /// Le bilan d'un tour qui finit : `ecoule`, le temps depuis son message (rien pour un tour repris après un arrêt du
 /// serveur, dont le début n'est plus connu), moins ce que ses étapes ont passé à attendre l'utilisateur.
-pub fn du_tour(ecoule: Option<Duration>, etapes: &[Value]) -> Bilan {
+pub fn du_tour<'a>(ecoule: Option<Duration>, etapes: impl IntoIterator<Item = &'a Value>) -> Bilan {
     let attendu: u64 = etapes
-        .iter()
+        .into_iter()
         .filter_map(Etape::lire)
         .filter(|etape| etape.genre == Genre::Attend)
         .map(|etape| etape.ms)
@@ -25,6 +24,7 @@ pub fn du_tour(ecoule: Option<Duration>, etapes: &[Value]) -> Bilan {
                 .unwrap_or(u64::MAX)
                 .saturating_sub(attendu)
         }),
+        ..Bilan::default()
     }
 }
 
@@ -67,7 +67,10 @@ mod essais {
 
     #[test]
     fn le_bilan_se_pose_sur_le_dernier_message_de_moodix_du_tour() {
-        let bilan = Bilan { ms: Some(4000) };
+        let bilan = Bilan {
+            ms: Some(4000),
+            ..Bilan::default()
+        };
         let mut messages = vec![
             json!({"role": "user", "content": "Avant."}),
             json!({"role": "assistant", "content": "Réponse d'avant."}),

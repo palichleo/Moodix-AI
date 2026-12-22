@@ -44,6 +44,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/tours", route_post(commencer).get(de_la_conversation))
         .route("/api/tours/{id}", route_get(lire))
         .route("/api/sous-agents", route_get(sous_agents))
+        .route("/api/history/{conversation}/appels/{appel}", route_get(appel))
         .route("/api/tours/{id}/arreter", route_post(arreter))
         .route("/api/tours/{id}/reponse", route_post(repondre))
         .route("/api/chat", route_post(chat))
@@ -704,6 +705,16 @@ async fn de_la_conversation(State(etat): State<Etat>, Query(question): Query<Has
 async fn sous_agents(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {
     let conversation = uuid_de(question.get("conversation").map(|c| json!(c)).as_ref())?;
     Ok(json(StatusCode::OK, &etat.boucle().sous_agents(&conversation).await?))
+}
+
+/// Un appel d'outil relu : `{nom, arguments, resultat}`, comme la conversation les garde.
+async fn appel(State(etat): State<Etat>, Path((conversation, appel)): Path<(String, String)>) -> Resultat {
+    let conversation = uuid_de(Some(&json!(conversation)))?;
+    let historique = crate::routes::donnees::historique_garde(&etat).await?;
+    Ok(json(
+        StatusCode::OK,
+        &etat.boucle().appel(&conversation, &appel, historique).await?,
+    ))
 }
 
 async fn lire(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {

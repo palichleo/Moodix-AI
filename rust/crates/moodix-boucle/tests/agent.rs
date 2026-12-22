@@ -9,7 +9,7 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -374,17 +374,22 @@ fn nouveau(mots: &str) -> Nouveau {
 }
 
 async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
-    for _ in 0..300 {
+    // Une machine chargée le ralentit : seul le temps où il ne bouge plus compte.
+    let (mut derniere, mut bouge) = (Value::Null, Instant::now());
+    loop {
         let vue = boucle.lire(id).await.unwrap();
         if vue["etat"] == voulu {
             return vue;
         }
+        assert!(
+            vue != derniere || bouge.elapsed() < Duration::from_secs(10),
+            "le tour n'est jamais arrivé à « {voulu} » : {vue}"
+        );
+        if vue != derniere {
+            (derniere, bouge) = (vue, Instant::now());
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!(
-        "le tour n'est jamais arrivé à « {voulu} » : {}",
-        boucle.lire(id).await.unwrap()
-    );
 }
 
 async fn messages(monde: &Monde) -> Vec<Value> {
@@ -1935,7 +1940,8 @@ async fn agent_eteint_ni_la_vue_ni_la_conversation_ne_changent() {
             "fin",
             "etapes",
             "etape",
-            "bilan"
+            "bilan",
+            "ms"
         ]
     );
     assert!(messages(&monde).await.iter().all(|m| m.get("taches").is_none()));
@@ -3189,12 +3195,34 @@ async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_so
         .as_str()
         .unwrap()
         .to_string();
+    let depart = std::time::Instant::now();
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["qui"], "Trouver les exports");
     assert_eq!(vue["attente"]["genre"], "lecture");
+    // L'attente est celle de l'appel qui l'a lancé ; ensuite, il travaille de nouveau, et rien n'est compté deux fois.
+    assert_eq!(vue["etape"]["genre"], "attend");
+    assert_eq!(vue["etape"]["appel"], "call_0");
+    let avant = vue["ms"].as_u64().unwrap();
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let apres = monde.boucle.lire(&tour).await.unwrap()["ms"].as_u64().unwrap();
+    assert!(
+        apres < avant + 200,
+        "votre attente n'est pas comptée : {avant} puis {apres}"
+    );
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let ecoule = u64::try_from(depart.elapsed().as_millis()).unwrap();
     assert_eq!(fini["texte"], "Le sous-agent l'a lu.");
+    let etapes = fini["etapes"].as_array().unwrap();
+    assert_eq!([&etapes[0]["genre"], &etapes[1]["genre"]], ["attend", "delegue"]);
+    assert_eq!(etapes[1]["resume"], "Trouver les exports");
+    let [attendu, delegue] = [0, 1].map(|rang| etapes[rang]["ms"].as_u64().unwrap());
+    assert!(attendu >= 400);
+    // `avant` : ce que le tour avait déjà pris, plus large que ce que le chronomètre de l'essai a manqué.
+    assert!(
+        attendu + delegue <= avant + ecoule,
+        "{attendu} + {delegue} sur {avant} + {ecoule}"
+    );
     assert_eq!(resultats_relus(&monde, 2), ["1: loin\n\n(End - 1 lines in total)"]);
 }
 
@@ -3705,7 +3733,7 @@ async fn arreter_a_la_limite_d_un_sous_agent_arrete_toute_la_reponse() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn un_sous_agent_arrete_a_la_limite_rend_la_main_a_la_conversation_principale() {
-    let (monde, tour, _) = un_sous_agent_a_la_limite(Vec::new()).await;
+    let (monde, tour, premiere) = un_sous_agent_a_la_limite(Vec::new()).await;
     let enfant = sous_agents(&monde).await.pop().unwrap();
     monde.boucle.arreter(&tour_de(&monde, &enfant).await).await.unwrap();
     // La limite vaut pour toute la réponse : la conversation principale la demande pour elle, son appel rendu.
@@ -3714,7 +3742,17 @@ async fn un_sous_agent_arrete_a_la_limite_rend_la_main_a_la_conversation_princip
         assert!(debut.elapsed() < Duration::from_secs(10), "il ne s'arrête pas");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    let vue = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    // Sa question à lui s'efface avant que la conversation principale pose la sienne : entre les deux, le tour est encore
+    // « en attente », sans question ou avec l'ancienne. C'est la nouvelle qui est attendue.
+    let vue = loop {
+        let vue = monde.boucle.lire(&tour).await.unwrap();
+        if vue["attente"]["id"].as_str().is_some_and(|id| id != premiere) {
+            break vue;
+        }
+        assert!(debut.elapsed() < Duration::from_secs(20), "elle ne la pose pas : {vue}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(vue["etat"], "attente");
     assert_eq!(vue["attente"]["kind"], "continuer");
 }
 
@@ -3958,10 +3996,341 @@ async fn un_sous_agent_qui_demarre_est_annonce_et_se_retrouve_apres_un_rechargem
     assert_eq!(annonce["nom"], "Trouver les exports");
     assert_eq!(annonce["genre"], "explore");
     let appel = annonce["appel"].as_str().unwrap().to_string();
+    // Fini, il porte le bilan de sa dernière réponse ; supprimée ou illisible, sa conversation n'en a pas, et la liste
+    // reste.
     let liste = monde.boucle.sous_agents(CONVERSATION).await.unwrap();
+    let sien = &liste["sousAgents"][0];
+    assert!(sien["bilan"]["ms"].is_u64(), "{liste}");
     assert_eq!(
         liste,
+        json!({"sousAgents": [{"conversationId": enfant, "appel": appel, "tour": null, "bilan": sien["bilan"]}]})
+    );
+    monde
+        .services
+        .base
+        .faire(|c| {
+            c.execute("UPDATE messages SET json = 'illisible' WHERE json LIKE '%bilan%'", [])
+                .map_err(Probleme::interne)
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        monde.boucle.sous_agents(CONVERSATION).await.unwrap(),
         json!({"sousAgents": [{"conversationId": enfant, "appel": appel, "tour": null}]})
+    );
+}
+
+/// Ce que le fil a dit d'un `quoi`, dans l'ordre.
+async fn dits(monde: &Monde, quoi: &str) -> Vec<Value> {
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut vus = Vec::new();
+    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
+        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
+    {
+        if evenement.donnees["quoi"] == quoi {
+            vus.push(evenement.donnees.clone());
+        }
+    }
+    vus
+}
+
+/// Les étapes gardées, sans leurs durées.
+async fn etapes_sans_duree(monde: &Monde) -> Vec<Value> {
+    messages(monde)
+        .await
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .map(|mut etape| {
+            etape.as_object_mut().unwrap().shift_remove("ms");
+            etape
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_etape_dit_son_appel_et_une_ecriture_les_lignes_qu_elle_change() {
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("write", json!({"path": "conte.txt", "content": "un\ndeux\ntrois\n"})),
+                (
+                    "edit",
+                    json!({"path": "conte.txt", "oldString": "deux", "newString": "2\n2 bis"}),
+                ),
+                (
+                    "edit",
+                    json!({"path": "conte.txt", "oldString": "absent", "newString": "x"}),
+                ),
+                ("read", json!({"path": "conte.txt"})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Écris un conte.").await;
+    let attendues = json!([
+        {"genre": "ecrit", "resume": "conte.txt", "appel": "call_0", "plus": 3, "moins": 0, "cree": true},
+        {"genre": "ecrit", "resume": "conte.txt", "appel": "call_1", "plus": 2, "moins": 1},
+        {"genre": "ecrit", "resume": "conte.txt", "issue": "echec", "appel": "call_2"},
+        {"genre": "lit", "resume": "conte.txt", "appel": "call_3"},
+    ]);
+    assert_eq!(json!(etapes_sans_duree(&monde).await), attendues);
+    assert_eq!(fini["etapes"].as_array().unwrap().len(), 4);
+    // Le message suivant repart sans rien de tout cela.
+    monde
+        .modele
+        .reponses
+        .lock()
+        .unwrap()
+        .push(vec![texte("De rien."), fin("stop")]);
+    un_tour(&monde, "Merci.").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let envoye = recus.last().unwrap()["messages"].to_string();
+    for absent in ["\"etapes\"", "\"bilan\"", "\"appel\"", "\"moins\"", "\"cree\""] {
+        assert!(!envoye.contains(absent), "{absent} : {envoye}");
+    }
+    // Ce que la conversation relue envoie est mot pour mot ce que le tour avait envoyé.
+    let avant = recus[1]["messages"].as_array().unwrap();
+    let apres = recus[2]["messages"].as_array().unwrap();
+    let outils = |liste: &[Value]| -> Vec<Value> {
+        liste
+            .iter()
+            .filter(|m| m["role"] == "tool" || m.get("tool_calls").is_some())
+            .cloned()
+            .collect()
+    };
+    assert_eq!(outils(avant), outils(apres));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_sortie_d_une_commande_se_dit_pendant_qu_elle_tourne_et_rien_de_plus_ne_va_au_modele() {
+    let monde = monde(vec![
+        vec![
+            appels(&[(
+                "shell",
+                json!({"command": "echo début; while [ ! -f assez.txt ]; do sleep 0.05; done; echo fin"}),
+            )]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Lance.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["etape"]["appel"], "call_0", "l'attente dit l'appel qui l'attend");
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let debut = std::time::Instant::now();
+    let etape = loop {
+        let etape = monde.boucle.lire(&tour).await.unwrap()["etape"].clone();
+        if etape.get("sortie").is_some() {
+            break etape;
+        }
+        assert!(debut.elapsed() < Duration::from_secs(20), "rien n'est dit");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(etape["genre"], "commande");
+    assert_eq!(etape["appel"], "call_0");
+    assert_eq!(etape["sortie"], "début\n");
+    // Pas encore fini : l'appel se relit, sans résultat.
+    let relu = monde.boucle.appel(CONVERSATION, "call_0", true).await.unwrap();
+    assert_eq!(relu["nom"], "shell");
+    assert!(relu["arguments"].as_str().unwrap().contains("echo début"));
+    assert_eq!(relu["resultat"], Value::Null);
+    std::fs::write(monde.workspace.path().join("assez.txt"), "").unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let dits = dits(&monde, "sortie").await;
+    assert!(dits.iter().all(|dit| dit["appel"] == "call_0"));
+    let tout: String = dits.iter().map(|dit| dit["texte"].as_str().unwrap()).collect();
+    assert_eq!(tout, "début\nfin\n");
+    let resultat = resultats_relus(&monde, 1).pop().unwrap();
+    assert_eq!(resultat.matches("début").count(), 1);
+    assert!(
+        etapes_sans_duree(&monde)
+            .await
+            .iter()
+            .all(|e| e.get("sortie").is_none())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_se_relit_pendant_le_tour_puis_dans_la_conversation() {
+    let deux = |suite: Vec<Value>| {
+        vec![
+            vec![
+                appels(&[
+                    ("glob", json!({"pattern": "*.txt"})),
+                    ("read", json!({"path": "absent.txt"})),
+                ]),
+                fin("tool_calls"),
+            ],
+            suite,
+        ]
+    };
+    let garde = monde(deux(vec![attendre(), texte("Voilà."), fin("stop")]));
+    ecrire_les_fichiers(&garde, &["a.txt"]);
+    let tour = garde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&garde, 1).await;
+    // Le tour n'est pas fini : ce que le modèle vient de lire est déjà là, mot pour mot.
+    let lus = resultats_relus(&garde, 1);
+    for (rang, nom) in ["glob", "read"].iter().enumerate() {
+        let relu = garde
+            .boucle
+            .appel(CONVERSATION, &format!("call_{rang}"), true)
+            .await
+            .unwrap();
+        assert_eq!(relu["nom"], *nom);
+        assert_eq!(relu["resultat"], lus[rang].as_str());
+    }
+    let vivant = garde.boucle.appel(CONVERSATION, "call_0", true).await.unwrap();
+    garde.modele.porte.notify_one();
+    attendre_l_etat(&garde.boucle, &tour, "fini").await;
+    // Un autre tour : l'appel du premier se relit dans la conversation, pareil.
+    garde
+        .modele
+        .reponses
+        .lock()
+        .unwrap()
+        .push(vec![texte("De rien."), fin("stop")]);
+    un_tour(&garde, "Merci.").await;
+    assert_eq!(garde.boucle.appel(CONVERSATION, "call_0", true).await.unwrap(), vivant);
+    for (conversation, appel) in [
+        (CONVERSATION, "call_9"),
+        ("22222222-2222-4222-8222-222222222222", "call_0"),
+    ] {
+        let refus = garde.boucle.appel(conversation, appel, true).await.unwrap_err();
+        assert_eq!(refus.code, moodix_core::Code::AppelAbsent);
+        assert_eq!(refus.code.statut(), 404);
+    }
+    // Rien n'est gardé : le dernier tour les a encore.
+    let sans = monde(deux(vec![texte("Voilà."), fin("stop")]));
+    let vue = sans
+        .boucle
+        .commencer(Nouveau {
+            historique: false,
+            ..nouveau("Cherche.")
+        })
+        .await
+        .unwrap();
+    attendre_l_etat(&sans.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let relu = sans.boucle.appel(CONVERSATION, "call_1", false).await.unwrap();
+    assert_eq!(relu["resultat"], resultats_relus(&sans, 1)[1].as_str());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_service_qui_renumerote_ses_appels_a_chaque_reponse_garde_chacun_le_sien() {
+    let monde = monde(vec![
+        vec![appels(&[("glob", json!({"pattern": "*.txt"}))]), fin("tool_calls")],
+        vec![appels(&[("glob", json!({"pattern": "*.md"}))]), fin("tool_calls")],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    ecrire_les_fichiers(&monde, &["a.txt", "b.md"]);
+    un_tour(&monde, "Cherche.").await;
+    let appels_dits: Vec<Value> = etapes_sans_duree(&monde)
+        .await
+        .iter()
+        .map(|etape| etape["appel"].clone())
+        .collect();
+    assert_eq!(appels_dits, ["call_0", "call_0_2"]);
+    for (appel, fichier) in [("call_0", "a.txt"), ("call_0_2", "b.md")] {
+        let relu = monde.boucle.appel(CONVERSATION, appel, true).await.unwrap();
+        assert!(relu["resultat"].as_str().unwrap().contains(fichier), "{relu}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_sous_agents_d_une_reponse_sont_une_seule_etape() {
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                (
+                    "task",
+                    json!({"description": "un", "prompt": "Fais un.", "subagent_type": "general"}),
+                ),
+                ("glob", json!({"pattern": "*.txt"})),
+                (
+                    "task",
+                    json!({"description": "deux", "prompt": "Fais deux.", "subagent_type": "general"}),
+                ),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Rapport."), fin("stop")],
+        vec![texte("Rapport."), fin("stop")],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Délègue.").await;
+    assert_eq!(
+        json!(etapes_sans_duree(&monde).await),
+        json!([
+            {"genre": "cherche", "resume": "*.txt", "appel": "call_1"},
+            {"genre": "delegue", "resume": "2 sous-agents", "appels": ["call_0", "call_2"]},
+        ])
+    );
+    assert_eq!(fini["ms"], fini["bilan"]["ms"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrompre_finit_l_etape_des_sous_agents_sans_en_perdre_une_autre() {
+    let monde = monde(vec![
+        plusieurs_task(&["un", "deux"]),
+        vec![attendre(), texte("Jamais."), fin("stop")],
+        vec![attendre(), texte("Jamais."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 1).await;
+    let vue = monde.boucle.lire(&tour).await.unwrap();
+    assert_eq!(vue["etape"]["genre"], "delegue", "{vue}");
+    assert_eq!(vue["etape"]["appels"], json!(["call_0", "call_1"]));
+    assert!(vue["ms"].is_u64());
+    monde.boucle.arreter(&tour).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(
+        json!(etapes_sans_duree(&monde).await),
+        json!([{"genre": "delegue", "resume": "2 sous-agents", "issue": "arrete", "appels": ["call_0", "call_1"]}])
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_vitesses_d_un_tour_reunissent_ses_passages() {
+    let timings = |lus: u64, ecrits: u64| {
+        json!({"choices": [], "timings": {"cache_n": 0, "prompt_n": lus, "prompt_ms": 1000.0,
+            "predicted_n": ecrits, "predicted_ms": 1000.0}})
+    };
+    let monde = monde(vec![
+        vec![
+            appels(&[("glob", json!({"pattern": "*.txt"}))]),
+            fin("tool_calls"),
+            timings(3000, 40),
+        ],
+        // Il dit où il en est de sa lecture avant d'écrire : un morceau sans `choices`, qui n'est pas une réponse vide.
+        vec![
+            json!({"prompt_progress": {"total": 100, "cache": 0, "processed": 50, "time_ms": 20}}),
+            texte("Voilà."),
+            fin("stop"),
+            timings(1000, 60),
+        ],
+    ]);
+    let fini = un_tour(&monde, "Cherche.").await;
+    assert_eq!(fini["texte"], "Voilà.");
+    assert_eq!(fini["bilan"]["lus"], 2000.0);
+    assert_eq!(fini["bilan"]["ecrits"], 50.0);
+    assert_eq!(messages(&monde).await.last().unwrap()["bilan"], fini["bilan"]);
+    let progres: Vec<Value> = dits(&monde, "morceau")
+        .await
+        .iter()
+        .filter_map(|dit| dit["morceau"].get("prompt_progress").cloned())
+        .collect();
+    assert_eq!(
+        progres,
+        [json!({"total": 100, "cache": 0, "processed": 50, "time_ms": 20})]
     );
 }
 

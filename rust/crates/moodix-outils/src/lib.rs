@@ -31,6 +31,7 @@ pub mod consignes;
 pub mod dossiers;
 pub mod ecrire;
 pub mod image;
+pub mod lignes;
 pub mod lire;
 pub mod modifier;
 pub mod outil;
@@ -42,8 +43,9 @@ pub mod workspace;
 
 use std::sync::Arc;
 
-pub use accord::{Accord, Contexte, Demande, Genre, Refus};
+pub use accord::{Accord, Contexte, Demande, Ecoute, Genre, Refus};
 pub use appel::{Boite, Sortie};
+pub use lignes::Lignes;
 pub use outil::{Echec, FinDeCommande, Outil, Rendu, Spec};
 pub use taille::Limites;
 pub use workspace::{Chemin, Lieu, Workspace};

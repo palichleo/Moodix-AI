@@ -87,6 +87,14 @@ pub struct Contexte<'a> {
     pub lanceur: Option<&'a dyn crate::sous_agent::Lanceur>,
     /// Où va le message d'un sous-agent (`sous_agent::Message`) : la boucle, pour un sous-agent seulement.
     pub messager: Option<&'a dyn crate::sous_agent::Messager>,
+    /// Qui suit ce qu'une commande écrit pendant qu'elle tourne ; rien : elle ne se lit qu'à sa fin.
+    pub ecoute: Option<&'a dyn Ecoute>,
+}
+
+/// Ce qu'une commande écrit, dit au fur et à mesure (`commande::direct`). Le modèle n'en reçoit rien.
+pub trait Ecoute: Send + Sync {
+    /// Le texte ajouté depuis la fois d'avant, jamais vide.
+    fn sortie(&self, texte: &str);
 }
 
 impl Contexte<'_> {

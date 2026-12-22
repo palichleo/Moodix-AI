@@ -115,7 +115,7 @@ impl Conduite {
         if principale.send(DemandeALaConduite::Continuer(retour)).is_err() {
             return Ok(false);
         }
-        self.vivant.etape_attend_l_accord("");
+        self.vivant.etape_attend_l_accord("", None);
         self.ecrire(EtatTour::Contexte, None, false).await?;
         let annulation = self.vivant.annulation.clone();
         let continuer = tokio::select! {

@@ -386,8 +386,27 @@ mod essais {
         let sortie = normaliser(Some(&entree), &mut *sans_image()).unwrap();
         assert_eq!(
             serde_json::to_string(&sortie).unwrap(),
-            r#"[{"role":"user","content":"Un phare."},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{}"}}],"reasoning_seconds":4,"reasoning_content":"pensé","etapes":[{"genre":"pense","ms":4000,"resume":"Un phare."},{"genre":"genere","ms":48000,"resume":"Krea 2"}]},{"role":"tool","content":"{}","tool_call_id":"call_1"},{"role":"assistant","content":"Voilà.","bilan":{"ms":72000},"taches":[{"texte":"Un phare","etat":"faite"}]},{"role":"user","content":"Merci."}]"#
+            r#"[{"role":"user","content":"Un phare."},{"role":"assistant","content":"","tool_calls":[{"id":"call_1","type":"function","function":{"name":"create_image","arguments":"{}"}}],"reasoning_seconds":4,"reasoning_content":"pensé","etapes":[{"genre":"pense","ms":4000,"resume":"Un phare."},{"genre":"genere","ms":48000,"resume":"Krea 2"}]},{"role":"tool","content":"{}","tool_call_id":"call_1"},{"role":"assistant","content":"Voilà.","bilan":{"ms":72000,"lus":1760,"ecrits":58},"taches":[{"texte":"Un phare","etat":"faite"}]},{"role":"user","content":"Merci."}]"#
         );
+    }
+
+    /// Ce que le serveur a écrit avec un message de Moodix survit, au caractère près, à une page qui l'enregistre.
+    #[test]
+    fn rien_de_la_trace_d_un_tour_ne_se_perd_quand_la_page_enregistre() {
+        let message = json!({"role": "assistant", "content": "Voilà.",
+            "etapes": [
+                {"genre": "pense", "ms": 4000, "resume": "Un phare."},
+                {"genre": "ecrit", "ms": 12, "resume": "a.txt", "appel": "call_1", "plus": 12, "moins": 3},
+                {"genre": "ecrit", "ms": 9, "resume": "b.txt", "appel": "call_2", "plus": 4, "moins": 0, "cree": true},
+                {"genre": "ecrit", "ms": 9, "resume": "c.txt", "issue": "refuse", "appel": "call_3"},
+                {"genre": "attend", "ms": 900, "resume": "npm test", "appel": "call_4"},
+                {"genre": "commande", "ms": 900, "resume": "npm test", "issue": "echec", "code": 1, "appel": "call_4"},
+                {"genre": "delegue", "ms": 9000, "resume": "2 sous-agents", "appels": ["call_5", "call_6"]},
+            ],
+            "bilan": {"ms": 72000, "lus": 1760.5, "ecrits": 3.4},
+        });
+        let sortie = normaliser(Some(&json!([message])), &mut *sans_image()).unwrap();
+        assert_eq!(sortie[0].to_string(), message.to_string());
     }
 
     #[test]

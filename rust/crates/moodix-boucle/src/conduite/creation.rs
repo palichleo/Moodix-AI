@@ -209,6 +209,7 @@ impl Conduite {
             && dernier["role"] == "tool"
             && dernier["tool_call_id"] == appel
         {
+            self.vivant.appels().resultat(appel, &contenu);
             dernier["content"] = json!(contenu);
             return;
         }
@@ -582,7 +583,7 @@ impl Conduite {
         let nom = texte(&demande, "workflowName");
         let mut attendue = !seule && lancee != Seule::Page;
         if attendue {
-            self.vivant.etape_commence(Genre::Attend, &nom);
+            self.vivant.etape_de_l_appel(Genre::Attend, &nom, &appel);
         }
         self.changer(|d| {
             d.attente = Some(Attente::Creation {
@@ -742,7 +743,7 @@ impl Conduite {
                 }
             };
             // De l'accord à sa fin : une étape du tour, dite à la page avec l'état qui suit.
-            self.vivant.etape_commence(Genre::Genere, &nom);
+            self.vivant.etape_de_l_appel(Genre::Genere, &nom, &appel);
             let effet = Effet::Creation {
                 appel: appel.clone(),
                 proposition: accord.proposition.clone(),
@@ -794,7 +795,7 @@ impl Conduite {
                             })
                         });
                         attendue = true;
-                        self.vivant.etape_commence(Genre::Attend, &nom);
+                        self.vivant.etape_de_l_appel(Genre::Attend, &nom, &appel);
                         self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
                         continue;
                     }
@@ -849,9 +850,10 @@ impl Conduite {
             creations.garder_pour_la_file(&accord.proposition);
             place.dire().await;
             let annulation = self.vivant.annulation.clone();
-            self.vivant.etape_commence(
+            self.vivant.etape_de_l_appel(
                 Genre::Attend,
                 &moodix_core::textes::texte(Code::BoucleAttendCreation, &[]),
+                &id_d_appel(demande),
             );
             self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
             while !place.a_son_tour().await {

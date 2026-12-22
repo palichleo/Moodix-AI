@@ -4,6 +4,7 @@
 //! avec elle, et rien ne lui survit si Moodix s'arrête. Une commande demande toujours l'accord, dans le Workspace
 //! comme ailleurs.
 
+mod direct;
 mod interprete;
 mod lecture;
 
@@ -22,6 +23,7 @@ use crate::outil::{Echec, FinDeCommande, Outil, Rendu, Spec, lire_arguments, spe
 use crate::taille::Limites;
 use crate::workspace::Workspace;
 
+use direct::Direct;
 pub use interprete::Interprete;
 pub use lecture::ne_fait_que_lire;
 
@@ -160,11 +162,24 @@ impl Lancer {
             tokio::spawn(lire_flux(enfant.sortie(), ecrit.clone())),
             tokio::spawn(lire_flux(enfant.erreurs(), ecrit.clone())),
         ];
-        let fin = tokio::select! {
-            biased;
-            () = contexte.annulation.annulee() => Fin::Arret,
-            fin = enfant.attendre() => Fin::Finie(fin.ok().and_then(|fin| fin.code())),
-            () = tokio::time::sleep(Duration::from_millis(delai)) => Fin::Delai,
+        let mut en_direct = Direct::default();
+        let fin = {
+            let attente = enfant.attendre();
+            let limite = tokio::time::sleep(Duration::from_millis(delai));
+            tokio::pin!(attente, limite);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = contexte.annulation.annulee() => break Fin::Arret,
+                    fin = &mut attente => break Fin::Finie(fin.ok().and_then(|fin| fin.code())),
+                    () = &mut limite => break Fin::Delai,
+                    () = tokio::time::sleep(direct::PAS), if contexte.ecoute.is_some() => {
+                        if let Some(ecoute) = contexte.ecoute {
+                            en_direct.dire(&ecrit.lock().await.0, false, ecoute);
+                        }
+                    }
+                }
+            }
         };
         let code = match fin {
             Fin::Finie(code) => code,
@@ -178,6 +193,9 @@ impl Lancer {
             return Err(Echec::new("Command stopped by the user."));
         }
         let (octets, perdus) = std::mem::take(&mut *ecrit.lock().await);
+        if let Some(ecoute) = contexte.ecoute {
+            en_direct.dire(&octets, true, ecoute);
+        }
         let mut sortie = String::from_utf8_lossy(&octets)
             .replace("\r\n", "\n")
             .trim_end()

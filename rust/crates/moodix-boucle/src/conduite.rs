@@ -34,6 +34,7 @@ use crate::lectures;
 use crate::notes;
 use crate::passage::{self, Demande, Relais};
 use crate::tour::{Attente, Compteurs, DemandeDuTour, Donnees, Effet, EtatTour, Fin};
+use crate::vitesses::Vitesses;
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::corps::{LECTURES_PAR_TOUR, PLAFOND_DES_LECTURES};
 use moodix_agent::transcription;
@@ -42,7 +43,7 @@ use moodix_core::file::{Acces, File, Lieu, Politique};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::Fournisseur;
 use moodix_outils::Boite;
-use moodix_store::etapes::{Genre, Issue};
+use moodix_store::etapes::{Genre, Issue, Lignes};
 use moodix_store::prises::Session;
 use moodix_store::{Base, Sql, conversations, tours};
 
@@ -185,6 +186,10 @@ pub struct Vivant {
     parent: Option<String>,
     /// L'étape en cours (il pense, lit, attend, génère) : dite à la page avec la vue du tour.
     etape: std::sync::Mutex<Option<Ouverte>>,
+    /// Quand son message est arrivé ; rien pour un tour repris après un arrêt du serveur.
+    debut: Option<Instant>,
+    /// Ses appels d'outil et ce que le modèle en a lu, pour qui les relit pendant qu'il tourne.
+    appels: std::sync::Mutex<crate::relire::Appels>,
 }
 
 impl Vivant {
@@ -192,7 +197,23 @@ impl Vivant {
     pub fn vue(&self) -> Value {
         let en_cours = self.etape_en_cours();
         let (etat, donnees) = &*self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        vue_du_tour(&self.id, &self.conversation, *etat, donnees, en_cours)
+        self.vue_de(*etat, donnees, en_cours)
+    }
+
+    /// La vue du tour dans cet état : `ms`, ce que la réponse a pris jusqu'ici, comme son bilan le comptera.
+    fn vue_de(&self, etat: EtatTour, donnees: &Donnees, en_cours: Option<Value>) -> Value {
+        let ms = if etat.fini() {
+            ms_du_bilan(donnees)
+        } else {
+            let etapes = donnees.etapes.iter().chain(en_cours.as_ref());
+            crate::bilan::du_tour(self.debut.map(|debut| debut.elapsed()), etapes).ms
+        };
+        vue_du_tour(&self.id, &self.conversation, etat, donnees, en_cours, ms)
+    }
+
+    /// Ses appels d'outil.
+    fn appels(&self) -> std::sync::MutexGuard<'_, crate::relire::Appels> {
+        self.appels.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// L'étape en cours, comme la page la lit ; rien entre deux étapes.
@@ -217,24 +238,66 @@ impl Vivant {
         *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Ouverte::new(genre, resume));
     }
 
-    /// L'attente de l'accord de l'utilisateur commence ; `demande` : ce qui est demandé.
-    fn etape_attend_l_accord(&self, demande: &str) {
+    /// L'étape de l'appel d'outil `appel` commence maintenant.
+    fn etape_de_l_appel(&self, genre: Genre, resume: &str, appel: &str) {
+        self.etape_reprise(Some(Ouverte::new(genre, resume).de_l_appel(appel)));
+    }
+
+    /// L'attente de l'accord de l'utilisateur commence ; `demande` : ce qui est demandé ; `appel` : l'appel qui
+    /// l'attend.
+    fn etape_attend_l_accord(&self, demande: &str, appel: Option<&str>) {
         let mut ouverte = Ouverte::new(Genre::Attend, &premiere_ligne(demande));
         ouverte.accord = true;
+        ouverte.appel = appel.map(str::to_string);
         *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(ouverte);
     }
 
-    /// L'étape en cours, mise de côté le temps d'une autre (`etape_reprise`) ; son temps court toujours.
+    /// L'étape en cours, mise de côté le temps d'une autre (`etape_reprise`).
     fn etape_suspendue(&self) -> Option<Ouverte> {
         self.etape
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take()
+            .map(Ouverte::de_cote)
     }
 
     /// L'étape mise de côté redevient celle en cours.
     fn etape_reprise(&self, suspendue: Option<Ouverte>) {
-        *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = suspendue;
+        *self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = suspendue.map(Ouverte::reprise);
+    }
+
+    /// Les sous-agents de la réponse sont l'étape en cours.
+    fn etape_delegue(&self) -> bool {
+        self.etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|ouverte| ouverte.genre == Genre::Delegue)
+    }
+
+    /// Ce que l'écriture en cours a changé.
+    fn etape_lignes(&self, lignes: Option<Lignes>) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.lignes = lignes;
+        }
+    }
+
+    /// Ce que la commande de l'appel `appel` vient d'écrire.
+    fn etape_sortie(&self, appel: &str, texte: &str) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+            .filter(|ouverte| ouverte.genre == Genre::Commande && ouverte.appel.as_deref() == Some(appel))
+        {
+            ouverte.ecrit(texte);
+        }
     }
 
     /// L'étape en cours finit : elle rejoint celles du tour. `resume` : ce qu'elle était, quand on ne le sait qu'à
@@ -339,8 +402,16 @@ impl Vivant {
 
 /// Ce que la page lit d'un tour ; `en_cours` : son étape en cours (`{genre, ms, resume}`), s'il est vivant. Son plan
 /// (`taches`) n'y est que s'il en a un : un tour sans plan se lit comme avant. Ce qu'il attend n'y est que dans l'état
-/// où l'on peut y répondre (`Vivant::repondre`) : préparée, la demande n'est pas encore posée.
-pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donnees, en_cours: Option<Value>) -> Value {
+/// où l'on peut y répondre (`Vivant::repondre`) : préparée, la demande n'est pas encore posée. `ms` : ce qu'il a pris
+/// jusqu'ici, quand c'est su.
+fn vue_du_tour(
+    id: &str,
+    conversation: &str,
+    etat: EtatTour,
+    donnees: &Donnees,
+    en_cours: Option<Value>,
+    ms: Option<u64>,
+) -> Value {
     let mut vue = json!({
         "id": id,
         "conversationId": conversation,
@@ -360,7 +431,15 @@ pub fn vue_du_tour(id: &str, conversation: &str, etat: EtatTour, donnees: &Donne
     {
         objet.insert("taches".into(), json!(donnees.taches));
     }
+    if let (Some(ms), Some(objet)) = (ms, vue.as_object_mut()) {
+        objet.insert("ms".into(), json!(ms));
+    }
     vue
+}
+
+/// Ce que le bilan d'un tour fini dit de son temps.
+fn ms_du_bilan(donnees: &Donnees) -> Option<u64> {
+    donnees.bilan.as_ref()?.get("ms")?.as_u64()
 }
 
 fn attente_json(attente: &Attente) -> Value {
@@ -388,8 +467,8 @@ struct Conduite {
     reflexion: Option<f64>,
     /// Les étapes du tour déjà posées sur ses messages : les autres le sont à l'écriture suivante.
     carnet: Carnet,
-    /// Quand son message est arrivé ; rien pour un tour repris après un arrêt du serveur.
-    debut: Option<Instant>,
+    /// Les vitesses du modèle, passage après passage, pour le bilan du tour.
+    vitesses: Arc<std::sync::Mutex<Vitesses>>,
     /// Un outil a été donné dans ce tour (`usedTool`).
     appele: bool,
     /// Rien n.a été reçu : le message, revenu dans la boîte de la page, reste le dernier et pas parti.
@@ -716,6 +795,8 @@ async fn commencer_dedans(
         close: AtomicBool::new(false),
         parent: famille.as_ref().map(|famille| famille.parent.clone()),
         etape: std::sync::Mutex::new(None),
+        debut: Some(Instant::now()),
+        appels: std::sync::Mutex::default(),
     });
     let mut conduite = Conduite {
         services: services.clone(),
@@ -729,7 +810,7 @@ async fn commencer_dedans(
         cree_le: moodix_store::instants::maintenant(),
         reflexion: None,
         carnet: Carnet::default(),
-        debut: Some(Instant::now()),
+        vitesses: Arc::default(),
         appele: false,
         rendu: false,
         repris: false,
@@ -891,12 +972,17 @@ struct RelaisDuFil {
     id: String,
     conversation: String,
     vivant: Arc<Vivant>,
+    vitesses: Arc<std::sync::Mutex<Vitesses>>,
     reflexion: Option<Instant>,
     reflexion_finie: Option<f64>,
 }
 
 impl Relais for RelaisDuFil {
     fn morceau(&mut self, valeur: &Value) {
+        self.vitesses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .lire(valeur, Instant::now());
         let delta = valeur.pointer("/choices/0/delta");
         let raison = delta
             .and_then(|d| d.get("reasoning_content"))
@@ -1083,13 +1169,7 @@ impl Conduite {
         }
         self.publier(EvenementTour::Etat {
             etat,
-            tour: vue_du_tour(
-                &self.vivant.id,
-                &self.vivant.conversation,
-                etat,
-                &donnees,
-                self.vivant.etape_en_cours(),
-            ),
+            tour: self.vivant.vue_de(etat, &donnees, self.vivant.etape_en_cours()),
         });
         Ok(())
     }
@@ -1165,8 +1245,14 @@ impl Conduite {
             fin.rendu = true;
             self.rendu = true;
         }
-        // Le bilan du tour : ce qu'il a duré ; dit à la page, gardé avec son dernier message.
-        let bilan = crate::bilan::du_tour(self.debut.map(|debut| debut.elapsed()), &donnees.etapes);
+        // Le bilan du tour : ce qu'il a duré, les vitesses du modèle ; dit à la page, gardé avec son dernier message.
+        let (lus, ecrits) = self
+            .vitesses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .moyennes();
+        let bilan = crate::bilan::du_tour(self.vivant.debut.map(|debut| debut.elapsed()), &donnees.etapes)
+            .avec_vitesses(lus, ecrits);
         crate::bilan::poser(&bilan, &mut self.messages);
         self.changer(|donnees| {
             donnees.fin = Some(fin.clone());
@@ -1196,13 +1282,7 @@ impl Conduite {
             let donnees = self.donnees();
             self.publier(EvenementTour::Etat {
                 etat: EtatTour::Echec,
-                tour: vue_du_tour(
-                    &self.vivant.id,
-                    &self.vivant.conversation,
-                    EtatTour::Echec,
-                    &donnees,
-                    None,
-                ),
+                tour: self.vivant.vue_de(EtatTour::Echec, &donnees, None),
             });
         }
     }
@@ -1323,9 +1403,14 @@ impl Conduite {
                 id: self.vivant.id.clone(),
                 conversation: self.vivant.conversation.clone(),
                 vivant: self.vivant.clone(),
+                vitesses: self.vitesses.clone(),
                 reflexion: None,
                 reflexion_finie: None,
             };
+            self.vitesses
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .nouveau_passage();
             let arret = annulation.clone();
             let place_arret = place.annulation().clone();
             let suivi = tokio::spawn(async move {
@@ -1608,7 +1693,7 @@ impl Conduite {
                             demande: json.clone(),
                         });
                     });
-                    self.vivant.etape_commence(Genre::Attend, question_de(&json));
+                    self.vivant.etape_de_l_appel(Genre::Attend, question_de(&json), &id);
                     self.ecrire(EtatTour::Attente, None, false).await?;
                     let dit = self.reponse_sur_prises().await?;
                     self.changer(|d| d.attente = None);
@@ -1717,6 +1802,7 @@ impl Conduite {
             }
         }
         if !appels.is_empty() {
+            self.vivant.appels().faits(&appels);
             message.insert("tool_calls".into(), json!(appels));
         }
         self.messages.push(Value::Object(message));
@@ -1814,6 +1900,7 @@ impl Conduite {
     }
 
     fn resultat_texte(&mut self, appel: &str, contenu: String) {
+        self.vivant.appels().resultat(appel, &contenu);
         self.messages
             .push(json!({"role": "tool", "tool_call_id": appel, "content": contenu}));
     }
@@ -1929,7 +2016,7 @@ impl Conduite {
             .to_string();
         let sienne = ici.clone();
         let effet = Effet::Lecture { appel: appel.into() };
-        self.vivant.etape_commence(Genre::Lit, "");
+        self.vivant.etape_de_l_appel(Genre::Lit, "", appel);
         self.ecrire(EtatTour::Effet, Some(&effet), false).await?;
         let arguments = json!({"run_id": run_id, "output_index": index});
         let lue = self.lire_avec_copie(ici, arguments, true).await;
@@ -2035,7 +2122,7 @@ impl Conduite {
             .map(|n| format!("PRISE {n}"))
             .collect::<Vec<_>>()
             .join(", ");
-        self.vivant.etape_commence(Genre::Lit, &nommees);
+        self.vivant.etape_de_l_appel(Genre::Lit, &nommees, appel);
         self.ecrire(EtatTour::Effet, Some(&Effet::Lecture { appel: appel.into() }), false)
             .await?;
         let mut regardees: Vec<(Value, lectures::Lue)> = Vec::new();
@@ -2132,7 +2219,7 @@ impl Conduite {
         self.publier(EvenementTour::Note {
             note: "Consultation des références…".into(),
         });
-        self.vivant.etape_commence(Genre::Lit, "");
+        self.vivant.etape_de_l_appel(Genre::Lit, "", appel);
         self.ecrire(EtatTour::Effet, Some(&Effet::References { appel: appel.into() }), false)
             .await?;
         let mut choisies = Vec::new();
@@ -2323,7 +2410,38 @@ impl Boucle {
         self.vivants.lock().await.iter().find(|v| v.id == id).cloned()
     }
 
-    /// Les sous-agents d'une conversation : leur conversation, l'appel qui les a lancés, et leur tour s'il tourne.
+    /// Un appel d'outil d'une conversation, relu : `{nom, arguments, resultat}`. Le dernier tour d'abord, à jour dès que
+    /// l'appel finit ; puis la conversation gardée, quand l'historique l'est (`historique`).
+    pub async fn appel(&self, conversation: &str, appel: &str, historique: bool) -> Result<Value, Probleme> {
+        let sien = {
+            let vivants = self.vivants.lock().await;
+            vivants.iter().find(|v| v.conversation == conversation).cloned()
+        };
+        if let Some(relu) = sien.as_ref().and_then(|vivant| vivant.appels().lire(appel)) {
+            return Ok(relu.json());
+        }
+        let absent = || Probleme::new(Code::AppelAbsent);
+        if !historique {
+            return Err(absent());
+        }
+        let id = conversation.to_string();
+        let messages = self
+            .services
+            .base
+            .faire(move |connexion| {
+                Ok(match conversations::resume_de(connexion, &id)? {
+                    Some(_) => conversations::messages_de(connexion, &id)?,
+                    None => Vec::new(),
+                })
+            })
+            .await?;
+        crate::relire::dans(&messages, appel)
+            .map(|relu| relu.json())
+            .ok_or_else(absent)
+    }
+
+    /// Les sous-agents d'une conversation : leur conversation, l'appel qui les a lancés, leur tour s'il tourne, et le
+    /// bilan de leur dernière réponse.
     pub async fn sous_agents(&self, conversation: &str) -> Result<Value, Probleme> {
         let parent = conversation.to_string();
         let enfants = self
@@ -2334,15 +2452,21 @@ impl Boucle {
                     .into_iter()
                     .map(|id| {
                         let parente = moodix_store::sous_agents::parente(connexion, &id)?;
-                        Ok((id, parente.map(|p| p.appel).unwrap_or_default()))
+                        // Illisible, elle n'a pas de bilan ; la liste reste.
+                        let bilan = moodix_store::bilan::dernier(connexion, &id).ok().flatten();
+                        Ok((id, parente.map(|p| p.appel).unwrap_or_default(), bilan))
                     })
                     .collect::<Result<Vec<_>, Probleme>>()
             })
             .await?;
         let mut liste = Vec::with_capacity(enfants.len());
-        for (id, appel) in enfants {
+        for (id, appel, bilan) in enfants {
             let tour = self.de_la_conversation(&id).await;
-            liste.push(json!({ "conversationId": id, "appel": appel, "tour": tour }));
+            let mut dit = json!({ "conversationId": id, "appel": appel, "tour": tour });
+            if let (Some(bilan), Some(objet)) = (bilan, dit.as_object_mut()) {
+                objet.insert("bilan".into(), bilan);
+            }
+            liste.push(dit);
         }
         Ok(json!({ "sousAgents": liste }))
     }
@@ -2370,7 +2494,8 @@ impl Boucle {
             .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
         let etat = EtatTour::depuis(&ligne.etat).ok_or_else(|| Probleme::interne("état de tour inconnu"))?;
         let donnees: Donnees = serde_json::from_value(ligne.json).map_err(Probleme::interne)?;
-        Ok(vue_du_tour(&ligne.id, &ligne.conversation, etat, &donnees, None))
+        let ms = ms_du_bilan(&donnees);
+        Ok(vue_du_tour(&ligne.id, &ligne.conversation, etat, &donnees, None, ms))
     }
 
     /// « Interrompre » : le tour s'arrête aussitôt (la réponse en cours coupée, l'attente levée).
@@ -2513,6 +2638,8 @@ impl Boucle {
             close: AtomicBool::new(false),
             parent: None,
             etape: std::sync::Mutex::new(None),
+            debut: None,
+            appels: std::sync::Mutex::default(),
         });
         let carnet = Carnet::repris(&donnees.etapes, &messages);
         let mut conduite = Conduite {
@@ -2531,7 +2658,7 @@ impl Boucle {
             cree_le: ligne.cree_le.clone(),
             reflexion: None,
             carnet,
-            debut: None,
+            vitesses: Arc::default(),
             appele,
             rendu: false,
             repris: true,
@@ -2756,13 +2883,13 @@ impl Conduite {
         let annulation = self.vivant.annulation.clone();
         // Reprise après un arrêt du serveur, la question attend de nouveau : une étape du tour, depuis là.
         if !self.vivant.etape_ouverte() {
-            let question = match self.donnees().attente {
-                Some(Attente::SurPrises { demande, .. }) => question_de(&demande).to_string(),
+            let (question, appel) = match self.donnees().attente {
+                Some(Attente::SurPrises { demande, appel }) => (question_de(&demande).to_string(), appel),
                 Some(Attente::Creation { .. } | Attente::Personnage { .. } | Attente::Accord { .. }) | None => {
-                    String::new()
+                    Default::default()
                 }
             };
-            self.vivant.etape_commence(Genre::Attend, &question);
+            self.vivant.etape_de_l_appel(Genre::Attend, &question, &appel);
         }
         loop {
             let recue = tokio::select! {

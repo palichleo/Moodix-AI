@@ -8,7 +8,10 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use moodix_agent::valeur::{ecrit_par_l_utilisateur, role_est};
-use moodix_store::etapes::{CHAMP, ETAPES_MAX, Etape, Genre, Issue};
+use moodix_store::etapes::{CHAMP, ETAPES_MAX, Etape, Genre, Issue, Lignes};
+
+/// Ce que la page qui revient lit de la sortie d'une commande en cours : sa fin, en caractères.
+pub const SORTIE_MAX: usize = 4000;
 
 /// L'étape en cours d'un tour.
 #[derive(Debug, Clone)]
@@ -27,6 +30,16 @@ pub struct Ouverte {
     /// Elle attend votre accord (posé ici, ou dans la conversation principale pour un sous-agent) : dit à la page
     /// pendant qu'elle dure, jamais gardé.
     pub accord: bool,
+    /// L'appel d'outil dont elle est l'étape, ou dont elle attend l'accord.
+    pub appel: Option<String>,
+    /// Ce qu'une écriture a changé ; dit juste avant sa fin.
+    pub lignes: Option<Lignes>,
+    /// Les appels des sous-agents (genre `delegue`).
+    pub appels: Vec<String>,
+    /// La fin de ce que la commande a écrit : dite à la page pendant qu'elle tourne, jamais gardée.
+    sortie: String,
+    /// Depuis quand elle est de côté : une autre se fait, son temps à elle s'arrête.
+    de_cote: Option<Instant>,
 }
 
 impl Ouverte {
@@ -40,6 +53,40 @@ impl Ouverte {
             recherche: None,
             issue: None,
             accord: false,
+            appel: None,
+            lignes: None,
+            appels: Vec::new(),
+            sortie: String::new(),
+            de_cote: None,
+        }
+    }
+
+    /// La même, pour l'appel `appel`.
+    pub fn de_l_appel(mut self, appel: &str) -> Ouverte {
+        self.appel = Some(appel.to_string());
+        self
+    }
+
+    /// Mise de côté le temps d'une autre étape.
+    pub fn de_cote(mut self) -> Ouverte {
+        self.de_cote = Some(Instant::now());
+        self
+    }
+
+    /// De nouveau en cours : le temps passé de côté est celui de l'autre étape, jamais compté deux fois.
+    pub fn reprise(mut self) -> Ouverte {
+        if let Some(depuis) = self.de_cote.take() {
+            self.depuis += depuis.elapsed();
+        }
+        self
+    }
+
+    /// Ce que la commande vient d'écrire ; seule la fin de tout ce qu'elle a écrit est tenue.
+    pub fn ecrit(&mut self, texte: &str) {
+        self.sortie.push_str(texte);
+        let trop = self.sortie.chars().count().saturating_sub(SORTIE_MAX);
+        if let Some((coupe, _)) = self.sortie.char_indices().nth(trop) {
+            self.sortie.drain(..coupe);
         }
     }
 
@@ -54,15 +101,22 @@ impl Ouverte {
                 self.issue.map(|(issue, _)| issue),
                 self.issue.and_then(|(_, code)| code),
             )
+            .avec_appel(self.appel.clone())
+            .avec_lignes(self.lignes)
+            .avec_appels(self.appels.clone())
     }
 
-    /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici ; `accord` quand elle attend le vôtre.
+    /// Ce que la page en lit : `{genre, ms, resume}`, le temps passé jusqu'ici ; `accord` quand elle attend le vôtre,
+    /// `sortie` quand la commande a déjà écrit.
     pub fn json(&self) -> Value {
         let mut json = self.finie(None).json();
-        if self.accord
-            && let Some(objet) = json.as_object_mut()
-        {
-            objet.insert("accord".into(), json!(true));
+        if let Some(objet) = json.as_object_mut() {
+            if self.accord {
+                objet.insert("accord".into(), json!(true));
+            }
+            if !self.sortie.is_empty() {
+                objet.insert("sortie".into(), json!(self.sortie));
+            }
         }
         json
     }
@@ -202,6 +256,36 @@ mod essais {
         assert!(ouverte.json()["ms"].is_u64());
         assert_eq!(ouverte.finie(Some("PRISE 2")).resume, "PRISE 2");
         assert_eq!(Ouverte::new(Genre::Genere, "Krea 2").finie(None).resume, "Krea 2");
+    }
+
+    #[test]
+    fn la_sortie_d_une_commande_se_dit_en_cours_et_ne_se_garde_pas() {
+        let mut commande = Ouverte::new(Genre::Commande, "npm test").de_l_appel("call_1");
+        assert!(commande.json().get("sortie").is_none());
+        commande.ecrit("début ");
+        commande.ecrit(&"é".repeat(SORTIE_MAX - 1));
+        commande.ecrit("!");
+        let dite = commande.json()["sortie"].as_str().unwrap().to_string();
+        assert_eq!(dite.chars().count(), SORTIE_MAX);
+        assert!(dite.starts_with('é') && dite.ends_with("é!"));
+        let gardee = commande.finie(None).json();
+        assert!(gardee.get("sortie").is_none());
+        assert_eq!(gardee["appel"], "call_1");
+    }
+
+    #[test]
+    fn une_etape_mise_de_cote_ne_compte_pas_le_temps_de_l_autre() {
+        let mut ouverte = Ouverte::new(Genre::Delegue, "2 sous-agents");
+        let maintenant = Instant::now();
+        let il_y_a = |secondes| {
+            maintenant
+                .checked_sub(std::time::Duration::from_secs(secondes))
+                .unwrap()
+        };
+        ouverte.depuis = il_y_a(100);
+        ouverte.de_cote = Some(il_y_a(60));
+        let ms = ouverte.reprise().finie(None).ms;
+        assert!((40_000..45_000).contains(&ms), "{ms}");
     }
 
     #[test]

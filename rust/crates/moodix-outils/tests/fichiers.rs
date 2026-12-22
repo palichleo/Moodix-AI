@@ -94,12 +94,10 @@ async fn appeler_avec(boite: &Boite, nom: &str, arguments: Value, accord: &dyn A
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let sortie = boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap();
-    let texte = match sortie.rendu {
-        Rendu::Texte(texte) | Rendu::Commande { texte, .. } => texte,
-        Rendu::Image { texte, .. } => texte,
-    };
+    let texte = sortie.rendu.en_texte();
     if sortie.echoue {
         Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned())
     } else {
@@ -318,6 +316,7 @@ async fn une_image_lue_est_montree_au_modele_quand_il_voit_les_images() {
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let sortie = b
         .appeler("read", r#"{"path":"photos/chat.png"}"#, &contexte)
@@ -372,6 +371,7 @@ async fn une_vraie_image_passe_par_la_copie_reduite_que_moodix_fait_deja() {
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let sortie = b.appeler("read", r#"{"path":"point.png"}"#, &contexte).await.unwrap();
     let Rendu::Image { adresse, texte } = sortie.rendu else {
@@ -769,6 +769,7 @@ async fn un_arret_pendant_une_recherche_l_arrete_et_n_est_pas_rendu_au_modele() 
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     for (nom, arguments) in [
         ("grep", r#"{"pattern":"x"}"#),
@@ -797,6 +798,7 @@ async fn un_appel_mal_forme_revient_au_modele_avec_sa_raison_exacte() {
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let coupe = b.appeler("read", "{\"path\": \"a.txt\"", &contexte).await.unwrap();
     let Rendu::Texte(coupe) = coupe.rendu else {
@@ -856,4 +858,56 @@ fn les_descriptions_et_les_schemas_sont_ceux_d_agentix_puis_d_opencode_mot_pour_
         r#"{"function":{"description":"Create and update a todo list for the current session. The user sees it as your working plan.\n\nUse it proactively when a task has 3 or more distinct steps, or when the user gives several tasks or asks for a todo list. Skip it for a single simple task or a purely conversational request. When in doubt, use it.\n\n- Send the full list on every call; it replaces the previous one.\n- Mark items `in_progress` when you start them and `completed` as soon as they're actually done.\n- Keep only one item `in_progress` at a time.\n- Only call it when the list changes.","name":"todowrite","parameters":{"additionalProperties":false,"properties":{"todos":{"description":"The updated todo list","items":{"additionalProperties":false,"properties":{"content":{"description":"Brief description of the task","type":"string"},"status":{"description":"Current status of the task: pending, in_progress, completed","enum":["pending","in_progress","completed"],"type":"string"}},"required":["content","status"],"type":"object"},"type":"array"}},"required":["todos"],"type":"object"}},"type":"function"}"#,
     ];
     assert_eq!(partent, attendus);
+}
+
+#[tokio::test]
+async fn une_ecriture_dit_a_l_application_les_lignes_changees_et_au_modele_les_memes_mots() {
+    let d = Dossier::new(&[("a.txt", b"un\r\ndeux\r\ntrois\r\n")]);
+    let b = d.boite(8192, None);
+    let annulation = Annulation::new();
+    let accord = Repond::new(true);
+    let contexte = Contexte {
+        accord: &accord,
+        annulation: &annulation,
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+    };
+    for (outil, arguments, dit, plus, moins, cree) in [
+        (
+            "edit",
+            json!({"path":"a.txt","oldString":"deux","newString":"2\n2 bis"}),
+            "Edited a.txt (1 replacement)",
+            2,
+            1,
+            false,
+        ),
+        (
+            "write",
+            json!({"path":"a.txt","content":"un\n2\ntrois\nquatre\n"}),
+            "Overwrote a.txt (4 lines)",
+            1,
+            1,
+            false,
+        ),
+        (
+            "write",
+            json!({"path":"neuf/b.txt","content":"un\ndeux"}),
+            "Created neuf/b.txt (2 lines)",
+            2,
+            0,
+            true,
+        ),
+    ] {
+        let sortie = b.appeler(outil, &arguments.to_string(), &contexte).await.unwrap();
+        let Rendu::Ecriture { texte, lignes } = sortie.rendu else {
+            panic!("une écriture")
+        };
+        assert!(texte.replace('\\', "/").starts_with(dit), "{texte}");
+        assert_eq!(lignes, Some(moodix_outils::Lignes { plus, moins, cree }), "{dit}");
+    }
+    // Ratée, elle ne dit aucune ligne.
+    let ratee = json!({"path":"a.txt","oldString":"absent","newString":"x"}).to_string();
+    let sortie = b.appeler("edit", &ratee, &contexte).await.unwrap();
+    assert!(sortie.echoue && matches!(sortie.rendu, Rendu::Texte(_)));
 }

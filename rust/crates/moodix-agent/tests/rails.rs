@@ -235,21 +235,26 @@ fn article_de(item: &Value) -> moodix_store::references::Article {
     }
 }
 
-/// La seule chose ajoutée à la requête du modèle local pour la vue de la réflexion : `"timings_per_token": true`, à la
-/// fin, pour que llama.cpp dise ses vitesses dans chaque morceau. Un compte des jetons ne la porte
-/// pas, et aucun service distant ne la reçoit.
+/// Les seules choses ajoutées à la requête du modèle local pour la vue de la réflexion : `"timings_per_token": true` et
+/// `"return_progress": true`, à la fin, pour que llama.cpp dise ses vitesses dans chaque morceau et où il en est de sa
+/// lecture. Un compte des jetons ne les porte pas, et aucun service distant ne les reçoit.
 #[test]
 fn le_moteur_local_dit_ses_vitesses_dans_chaque_morceau_et_rien_d_autre_ne_change() {
     let demande = json!({ "messages": [{ "role": "user", "content": "Bonjour" }], "project": "inbox" });
     let envoye = corps::charge(&demande, false, &json!(4096), false).unwrap();
     let compte = corps::charge(&demande, false, &json!(4096), true).unwrap();
     assert_eq!(envoye["timings_per_token"], true);
-    assert!(compte.get("timings_per_token").is_none());
+    assert_eq!(envoye["return_progress"], true);
+    assert!(compte.get("timings_per_token").is_none() && compte.get("return_progress").is_none());
     let ecrit = moodix_agent::json::ecrire(&envoye);
-    assert!(ecrit.ends_with(r#""chat_template_kwargs":{"enable_thinking":true},"timings_per_token":true}"#));
-    // Sans elle, c'est exactement la requête d'avant.
+    assert!(ecrit.ends_with(
+        r#""chat_template_kwargs":{"enable_thinking":true},"timings_per_token":true,"return_progress":true}"#
+    ));
+    // Sans elles, c'est exactement la requête d'avant.
     let mut sans = envoye.clone();
-    sans.as_object_mut().unwrap().shift_remove("timings_per_token");
+    for cle in ["timings_per_token", "return_progress"] {
+        sans.as_object_mut().unwrap().shift_remove(cle);
+    }
     assert_eq!(
         moodix_agent::json::ecrire(&sans),
         r#"{"model":"local","messages":[{"role":"user","content":"Bonjour"}],"stream":true,"stream_options":{"include_usage":true},"temperature":0.7,"top_p":0.95,"top_k":20,"max_tokens":4096,"reasoning_format":"deepseek","chat_template_kwargs":{"enable_thinking":true}}"#
@@ -259,11 +264,8 @@ fn le_moteur_local_dit_ses_vitesses_dans_chaque_morceau_et_rien_d_autre_ne_chang
         model: "m",
         effort: "",
     };
-    assert!(
-        corps::corps_distant(&envoye, &connexion, false)
-            .get("timings_per_token")
-            .is_none()
-    );
+    let distant = corps::corps_distant(&envoye, &connexion, false);
+    assert!(distant.get("timings_per_token").is_none() && distant.get("return_progress").is_none());
 }
 
 /// Les étapes d'un tour, son bilan et son plan, gardés avec un message de Moodix (`etapes`, `bilan`, `taches`), ne
@@ -287,7 +289,9 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
     let sans = corps_pour(None);
     let avec = corps_pour(Some(json!([
         { "genre": "pense", "ms": 4000, "resume": "Un phare." },
-        { "genre": "genere", "ms": 48000, "resume": "Krea 2" },
+        { "genre": "genere", "ms": 48000, "resume": "Krea 2", "appel": "call_1" },
+        { "genre": "ecrit", "ms": 5, "resume": "a.txt", "appel": "call_2", "plus": 12, "moins": 3, "cree": true },
+        { "genre": "delegue", "ms": 9000, "resume": "2 sous-agents", "appels": ["call_3", "call_4"] },
     ])));
     assert_eq!(moodix_agent::json::ecrire(&avec), moodix_agent::json::ecrire(&sans));
     assert_eq!(

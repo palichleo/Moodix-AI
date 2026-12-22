@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre};
+use crate::lignes::{self, Lignes};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::Workspace;
 
@@ -58,18 +59,22 @@ impl Ecrire {
             })
             .await?;
         let existait = absolu.exists();
+        let avant = lignes::avant(absolu);
         let rate = |erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path));
         if let Some(parent) = absolu.parent() {
             fs::create_dir_all(parent).map_err(rate)?;
         }
         fs::write(absolu, &saisie.content).map_err(rate)?;
-        let lignes = saisie.content.lines().count();
-        Ok(Rendu::Texte(format!(
-            "{} {} ({lignes} line{})",
-            if existait { "Overwrote" } else { "Created" },
-            self.workspace.afficher(absolu),
-            if lignes == 1 { "" } else { "s" }
-        )))
+        let nombre = saisie.content.lines().count();
+        Ok(Rendu::Ecriture {
+            texte: format!(
+                "{} {} ({nombre} line{})",
+                if existait { "Overwrote" } else { "Created" },
+                self.workspace.afficher(absolu),
+                if nombre == 1 { "" } else { "s" }
+            ),
+            lignes: avant.ok().map(|avant| Lignes::entre(avant.as_deref(), &saisie.content)),
+        })
     }
 }
 

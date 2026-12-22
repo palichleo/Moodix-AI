@@ -620,6 +620,9 @@ codes! {
     BoucleAttendCreation => "boucle-attend-creation", 200;
     // L'étape d'une réponse qui attend sa place derrière celle d'une autre conversation (ou d'un autre sous-agent).
     BoucleAttendSonTour => "boucle-attend-son-tour", 200;
+    // L'étape de plusieurs sous-agents qui travaillent ensemble, et un appel d'outil relu qui n'est plus là.
+    BoucleSousAgents => "boucle-sous-agents", 200;
+    AppelAbsent => "appel-absent", 404;
     CompactionLectures => "compaction-lectures", 200;
     CompactionImages => "compaction-images", 200;
     CompactionResultats => "compaction-resultats", 200;

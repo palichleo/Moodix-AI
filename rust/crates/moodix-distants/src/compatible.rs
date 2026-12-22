@@ -41,6 +41,7 @@ pub fn corps_distant(corps: &Value, connexion: &AvecCle, breve: bool) -> Value {
         "reasoning_format",
         "reasoning_budget_tokens",
         "timings_per_token",
+        "return_progress",
         "chat_template_kwargs",
         "top_k",
         "model",

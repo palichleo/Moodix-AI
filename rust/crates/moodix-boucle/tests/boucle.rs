@@ -1031,7 +1031,7 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
                 dit(json!({"reasoning_content": "Un phare au crépuscule.\nJe prépare l'image."})).json(),
                 appel("create_image", &json!({"prompt": prompt})),
                 fin("tool_calls"),
-                // Ce que llama.cpp dit à la fin de sa réponse : ses vitesses, avec l'usage (relayées, jamais gardées).
+                // Ce que llama.cpp dit à la fin de sa réponse : ses vitesses, avec l'usage.
                 json!({"choices": [], "usage": {"prompt_tokens": 880, "completion_tokens": 29},
                     "timings": {"prompt_n": 880, "prompt_ms": 500.0, "predicted_n": 29, "predicted_ms": 500.0}}),
             ]),
@@ -1083,9 +1083,10 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
     assert_eq!(genres_de(&fini), ["pense", "attend", "genere", "pense"]);
     assert!(fini["etape"].is_null(), "plus rien n'est en cours");
-    // Le bilan du tour : son temps sans l'attente de l'accord ; les vitesses du modèle n'y sont pas.
+    // Le bilan du tour : son temps sans l'attente de l'accord, et les vitesses moyennes du modèle.
     let ecoule = u64::try_from(depart.elapsed().as_millis()).unwrap();
-    assert_eq!(fini["bilan"].as_object().unwrap().len(), 1);
+    assert_eq!(fini["bilan"]["lus"], 1760.0);
+    assert_eq!(fini["bilan"]["ecrits"], 58.0);
     let (duree, attendu, creation) = (
         fini["bilan"]["ms"].as_u64().unwrap(),
         fini["etapes"][1]["ms"].as_u64().unwrap(),

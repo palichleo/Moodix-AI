@@ -127,7 +127,7 @@ async fn preferences_actuelles(etat: &Etat) -> Result<Value, Probleme> {
     ))
 }
 
-async fn historique_garde(etat: &Etat) -> Result<bool, Probleme> {
+pub(crate) async fn historique_garde(etat: &Etat) -> Result<bool, Probleme> {
     Ok(preferences::garde_l_historique(&preferences_actuelles(etat).await?))
 }
 

@@ -251,10 +251,12 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
     if let Some(budget) = reflexion.budget(max_sortie.as_u64().unwrap_or(4096)) {
         corps["reasoning_budget_tokens"] = json!(budget);
     }
-    // Ses vitesses dans chaque morceau (`timings`), pas seulement dans le dernier : la page les montre pendant qu'il
-    // répond. Rien d'autre ne change à la requête ; un compte des jetons ne les demande pas.
+    // Ses vitesses dans chaque morceau (`timings`), pas seulement dans le dernier, et où il en est de sa lecture
+    // (`prompt_progress`) : la page les montre pendant qu'il répond. Rien d'autre ne change à la requête ; un compte des
+    // jetons ne les demande pas, un moteur qui ne les connaît pas les ignore.
     if !pour_compter {
         corps["timings_per_token"] = json!(true);
+        corps["return_progress"] = json!(true);
     }
     Ok(corps)
 }
@@ -546,6 +548,7 @@ pub fn corps_distant(corps: &Value, connexion: &Connexion<'_>, bref: bool) -> Va
         "reasoning_format",
         "reasoning_budget_tokens",
         "timings_per_token",
+        "return_progress",
         "top_k",
         "model",
         "thinking",

@@ -298,6 +298,36 @@ async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn un_appel_garde_se_relit_par_son_adresse() {
+    let donnees = moodix_essais::dossier().unwrap();
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let conversation = "aaaaaaaa-0000-4000-8000-000000000011";
+    let gardee = poster(
+        &lance,
+        "/api/history/save",
+        json!({"id": conversation, "messages": [
+            {"role": "user", "content": "Lis."},
+            {"role": "assistant", "content": "", "tool_calls": [
+                {"id": "call_1", "type": "function", "function": {"name": "read", "arguments": "{\"path\":\"a.txt\"}"}}
+            ]},
+            {"role": "tool", "tool_call_id": "call_1", "content": "1: un"},
+        ]}),
+    )
+    .await;
+    assert_eq!(gardee.statut, 200);
+    let relu = lire(&lance, &format!("/api/history/{conversation}/appels/call_1")).await;
+    assert_eq!(relu.statut, 200);
+    assert_eq!(
+        relu.json(),
+        json!({"nom": "read", "arguments": "{\"path\":\"a.txt\"}", "resultat": "1: un"})
+    );
+    let absent = lire(&lance, &format!("/api/history/{conversation}/appels/call_2")).await;
+    assert_eq!(absent.statut, 404);
+    assert_eq!(absent.json()["code"], "appel-absent");
+    arreter(lance).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
     let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;

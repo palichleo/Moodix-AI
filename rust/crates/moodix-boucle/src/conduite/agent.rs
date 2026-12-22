@@ -26,12 +26,15 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinSet;
 
 use super::sous_agents::Lance;
-use super::{Arret, Conduite};
+use super::{Arret, Conduite, Vivant};
 use crate::accords::{self, Decision, Niveau, Question};
+use crate::etapes::Ouverte;
+use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_outils::sous_agent::Fin;
-use moodix_outils::{Accord, Boite, Contexte, Demande, Rendu, Sortie, plan};
+use moodix_outils::{Accord, Boite, Contexte, Demande, Ecoute, Rendu, Sortie, plan};
+use moodix_store::etapes::{Genre, Issue};
 use moodix_store::reglages::{self, Cle};
 
 /// Les lectures d'une réponse qui se font ensemble, au plus.
@@ -45,13 +48,56 @@ type Lecture = JoinSet<(Result<Sortie, Probleme>, bool)>;
 struct Partis {
     sous_agents: HashMap<String, Lance>,
     lectures: HashMap<String, Lecture>,
+    /// L'étape des sous-agents, de côté tant qu'un autre appel de la réponse se fait.
+    delegue: Option<Ouverte>,
+}
+
+/// Le sous-agent qui demande un accord : son nom, et l'appel `task` qui l'a lancé.
+pub(super) struct Demandeur {
+    nom: String,
+    appel: String,
+}
+
+/// Ce qu'une commande écrit, dit à la page pendant qu'elle tourne.
+struct EnDirect {
+    vivant: Arc<Vivant>,
+    fil: Arc<moodix_core::evenements::Fil>,
+    appel: String,
+}
+
+impl Ecoute for EnDirect {
+    fn sortie(&self, texte: &str) {
+        self.vivant.etape_sortie(&self.appel, texte);
+        crate::evenement::publier(
+            &self.fil,
+            &self.vivant.id,
+            &self.vivant.conversation,
+            &EvenementTour::Sortie {
+                appel: self.appel.clone(),
+                texte: texte.to_string(),
+            },
+        );
+    }
+}
+
+/// L'étape des sous-agents lancés dans une réponse (`(appel, nom)`, dans son ordre) : le nom d'un seul, leur nombre
+/// pour plusieurs. De côté jusqu'au premier de leurs appels ; rien quand il n'y en a pas.
+fn etape_des_sous_agents(lances: &[(String, String)]) -> Option<Ouverte> {
+    let resume = match lances {
+        [] => return None,
+        [(_, nom)] => nom.clone(),
+        plusieurs => moodix_core::textes::texte(Code::BoucleSousAgents, &[("nombre", plusieurs.len().to_string())]),
+    };
+    let mut ouverte = Ouverte::new(Genre::Delegue, &resume);
+    ouverte.appels = lances.iter().map(|(appel, _)| appel.clone()).collect();
+    Some(ouverte.de_cote())
 }
 
 /// Une demande d'accord en route vers la conduite qui la décide.
 pub(super) struct DemandeDAccord {
     demande: Demande,
-    /// Le sous-agent qui la fait (son nom) ; rien : la conversation elle-même.
-    qui: Option<String>,
+    /// Le sous-agent qui la fait ; rien : la conversation elle-même.
+    qui: Option<Demandeur>,
     /// L'adresse de la page est déjà dans la conversation du sous-agent (`vues::vue`).
     vue: bool,
     /// L'appel de la lecture qui la fait, partie avec ses voisines : posée à son tour seulement.
@@ -147,6 +193,7 @@ fn lire_ensemble(
                     annulation: &annulation,
                     lanceur: None,
                     messager: None,
+                    ecoute: None,
                 };
                 let fait = boite.appeler(&outil, &ecrit, &contexte).await;
                 (fait, accord.refuse.load(Ordering::Relaxed))
@@ -183,10 +230,18 @@ impl Conduite {
                 if let Some(rendu) = partis.sous_agents.get(id).and_then(|lance| lance.a_l_arret(&fin)) {
                     self.resultat_texte(id, rendu);
                 } else if let Some(Ok((Ok(sortie), _))) = partis.lectures.get_mut(id).and_then(JoinSet::try_join_next) {
-                    let (Rendu::Texte(texte) | Rendu::Commande { texte, .. } | Rendu::Image { texte, .. }) =
-                        sortie.rendu;
-                    self.resultat_texte(id, texte);
+                    self.resultat_texte(id, sortie.rendu.en_texte());
                 }
+            }
+            // Coupée pendant un autre appel : cette étape-là finit, puis celle des sous-agents finira avec le tour.
+            if let Some(delegue) = partis.delegue.take() {
+                let issue = match arret {
+                    Arret::Arrete => Issue::Arrete,
+                    Arret::Probleme { .. } => Issue::Echec,
+                };
+                self.vivant.etape_issue(issue, None);
+                self.vivant.etape_finie(None);
+                self.vivant.etape_reprise(Some(delegue));
             }
         }
         if !laisses.is_empty() {
@@ -214,6 +269,7 @@ impl Conduite {
         let fin_des_appels = moodix_core::Annulation::new();
         let _garde = super::sous_agents::ArretALaFin(fin_des_appels.clone());
         let mut prelances = HashMap::new();
+        let mut delegues: Vec<(String, String)> = Vec::new();
         // Le même appel une troisième fois de suite : pas fait, le modèle lit pourquoi. Compté avant de lancer quoi que
         // ce soit : un sous-agent répété ne part pas.
         let mut repete = self.donnees().compteurs.repete;
@@ -231,6 +287,7 @@ impl Conduite {
                     && let Ok(lus) = moodix_outils::arguments::lire(ecrit)
                     && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
                 {
+                    delegues.push((id.clone(), demande.description.clone()));
                     let lance = Lance::default();
                     partis.sous_agents.insert(id.clone(), lance.clone());
                     let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None, lance));
@@ -241,6 +298,7 @@ impl Conduite {
                 }
             }
         }
+        partis.delegue = etape_des_sous_agents(&delegues);
         // Les demandes d'accord des lectures parties d'avance, jusqu'au tour de leur appel.
         let mut reportees: HashMap<String, DemandeDAccord> = HashMap::new();
         for (rang, (appel, ecrit)) in appels.iter().zip(ecrits).enumerate() {
@@ -253,9 +311,16 @@ impl Conduite {
             // Le plan n'est pas une étape : il se montre à part (son appel reste noté comme les autres).
             let nom = crate::agent::outil_vise(&boite, outil).unwrap_or_else(|| outil.to_string());
             let etape = crate::agent::genre(&nom);
+            let delegue = delegues.iter().any(|(autre, _)| *autre == id);
+            if delegue && partis.delegue.is_some() {
+                self.vivant.etape_reprise(partis.delegue.take());
+            }
             if let Some(genre) = etape {
+                if self.vivant.etape_delegue() {
+                    partis.delegue = self.vivant.etape_suspendue();
+                }
                 let vise = crate::agent::vise(&boite, outil, ecrit);
-                self.vivant.etape_commence(genre, &vise);
+                self.vivant.etape_de_l_appel(genre, &vise, &id);
                 // Une page du web : son bloc la montre pendant qu'elle se lit.
                 if nom == moodix_outils::web::lire::NOM {
                     self.vivant.etape_web(crate::agent::page_en_cours(&vise));
@@ -301,11 +366,17 @@ impl Conduite {
                     famille,
                     conversation: self.vivant.conversation.clone(),
                 });
+            let en_direct = EnDirect {
+                vivant: self.vivant.clone(),
+                fil: self.services.fil.clone(),
+                appel: id.clone(),
+            };
             let contexte = Contexte {
                 accord: &accord,
                 annulation: &annulation,
                 lanceur: lanceur.as_ref().map(|l| l as &dyn moodix_outils::sous_agent::Lanceur),
                 messager: messager.as_ref().map(|m| m as &dyn moodix_outils::sous_agent::Messager),
+                ecoute: Some(&en_direct),
             };
             if let Some(demande) = reportees.remove(&id) {
                 self.repondre_a_la_famille(&effet, DemandeALaConduite::Accord(demande))
@@ -357,7 +428,10 @@ impl Conduite {
             if let Some(genre) = etape {
                 // Refusée : son étape s'est effacée devant l'attente de l'accord et n'a pas repris.
                 if !self.vivant.etape_ouverte() {
-                    self.vivant.etape_commence(genre, &sortie.detail);
+                    self.vivant.etape_de_l_appel(genre, &sortie.detail, &id);
+                }
+                if let Rendu::Ecriture { lignes, .. } = &sortie.rendu {
+                    self.vivant.etape_lignes(lignes.map(crate::agent::lignes));
                 }
                 if nom == moodix_outils::web::lire::NOM {
                     self.vivant
@@ -374,6 +448,8 @@ impl Conduite {
                     self.vivant.etape_issue(issue, code);
                 }
                 self.vivant.etape_finie(Some(&sortie.detail));
+            } else if delegues.last().is_some_and(|(derniere, _)| *derniere == id) {
+                self.vivant.etape_finie(None);
             }
             // Un plan accepté devient celui du tour : la page le montre, la conversation le garde.
             if nom == plan::NOM
@@ -383,7 +459,9 @@ impl Conduite {
                 self.changer(|d| d.taches = crate::taches::du_plan(&taches));
             }
             match sortie.rendu {
-                Rendu::Texte(texte) | Rendu::Commande { texte, .. } => self.resultat_texte(&id, texte),
+                Rendu::Texte(texte) | Rendu::Commande { texte, .. } | Rendu::Ecriture { texte, .. } => {
+                    self.resultat_texte(&id, texte)
+                }
                 Rendu::Image { adresse, texte } => {
                     images.push(json!({
                         "role": "user",
@@ -428,21 +506,24 @@ impl Conduite {
                 posee,
                 mut retour,
             }) => {
-                let principale = self
-                    .famille
-                    .as_ref()
-                    .and_then(|famille| Some((famille.accords.clone()?, famille.nom.clone())));
+                let principale = self.famille.as_ref().and_then(|famille| {
+                    let demandeur = Demandeur {
+                        nom: famille.nom.clone(),
+                        appel: famille.appel.clone(),
+                    };
+                    Some((famille.accords.clone()?, demandeur))
+                });
                 let accorde = match principale {
                     // Un sous-agent : sa demande va à la conversation principale, qui la pose avec son nom (`explore`
                     // refuse d'abord tout ce qui ne fait pas que lire).
-                    Some((principale, nom)) => {
+                    Some((principale, demandeur)) => {
                         !self.refuse_par_le_genre(&demande)
                             && self
-                                .accord_de_la_principale(effet, &principale, demande, nom, vue)
+                                .accord_de_la_principale(effet, &principale, demande, demandeur, vue)
                                 .await?
                     }
                     None => {
-                        self.accord(effet, &demande, qui.as_deref(), vue, posee, &mut retour)
+                        self.accord(effet, &demande, qui.as_ref(), vue, posee, &mut retour)
                             .await?
                     }
                 };
@@ -489,14 +570,14 @@ impl Conduite {
         effet: &Effet,
         principale: &mpsc::UnboundedSender<DemandeALaConduite>,
         demande: Demande,
-        nom: String,
+        demandeur: Demandeur,
         vue: bool,
     ) -> Result<bool, Arret> {
         let (retour, mut recu) = oneshot::channel();
         let (posee, est_posee) = oneshot::channel();
         let envoyee = principale.send(DemandeALaConduite::Accord(DemandeDAccord {
             demande: demande.clone(),
-            qui: Some(nom),
+            qui: Some(demandeur),
             // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
             vue: vue || self.adresse_vue(&demande),
             lecture: None,
@@ -513,7 +594,7 @@ impl Conduite {
             () = annulation.annulee() => return Ok(false),
         };
         if attend {
-            self.vivant.etape_attend_l_accord(&demande.detail);
+            self.vivant.etape_attend_l_accord(&demande.detail, Some(effet.appel()));
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
         let accorde = tokio::select! {
@@ -523,7 +604,7 @@ impl Conduite {
         if attend {
             self.vivant.etape_finie(None);
             if accorde {
-                self.etape_de_l_outil(&demande);
+                self.etape_de_l_outil(&demande, effet.appel());
             }
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
@@ -531,11 +612,11 @@ impl Conduite {
     }
 
     /// L'étape d'un outil qui a demandé un accord : il fait maintenant ce qu'il a demandé.
-    fn etape_de_l_outil(&self, demande: &Demande) {
+    fn etape_de_l_outil(&self, demande: &Demande, appel: &str) {
         let Some(genre) = crate::agent::genre(&demande.outil) else {
             return;
         };
-        self.vivant.etape_commence(genre, &demande.detail);
+        self.vivant.etape_de_l_appel(genre, &demande.detail, appel);
         if demande.outil == moodix_outils::web::lire::NOM {
             self.vivant.etape_web(crate::agent::page_en_cours(&demande.detail));
         }
@@ -556,7 +637,7 @@ impl Conduite {
         &mut self,
         effet: &Effet,
         demande: &Demande,
-        qui: Option<&str>,
+        qui: Option<&Demandeur>,
         vue: bool,
         posee: Option<oneshot::Sender<()>>,
         demandeur: &mut oneshot::Sender<bool>,
@@ -628,7 +709,7 @@ impl Conduite {
         effet: &Effet,
         demande: &Demande,
         question: Question,
-        qui: Option<&str>,
+        qui: Option<&Demandeur>,
         posee: Option<oneshot::Sender<()>>,
         demandeur: &mut oneshot::Sender<bool>,
     ) -> Result<bool, Arret> {
@@ -636,7 +717,8 @@ impl Conduite {
         // La demande d'un sous-agent n'interrompt pas ce que la conversation principale fait elle-même : son étape
         // revient ensuite. Celle de son propre outil s'efface : il n'a encore rien fait.
         let suspendue = self.vivant.etape_suspendue().filter(|_| qui.is_some());
-        self.vivant.etape_attend_l_accord(&question.detail);
+        let appel = qui.map_or(effet.appel(), |demandeur| demandeur.appel.as_str());
+        self.vivant.etape_attend_l_accord(&question.detail, Some(appel));
         self.changer(|d| {
             d.attente = Some(Attente::Accord {
                 appel: effet.appel().to_string(),
@@ -644,7 +726,7 @@ impl Conduite {
                     // Demandé par un sous-agent : son nom, que la zone dit devant la question.
                     let mut json = question.json(&id, &demande.outil);
                     if let (Some(qui), Some(objet)) = (qui, json.as_object_mut()) {
-                        objet.insert("qui".into(), json!(qui));
+                        objet.insert("qui".into(), json!(qui.nom));
                     }
                     json
                 },
@@ -678,7 +760,7 @@ impl Conduite {
         }
         // Refusé, l'outil ne fait rien : son étape ne reprend pas. Celle de l'outil d'un sous-agent est dans son tour.
         if accorde && qui.is_none() {
-            self.etape_de_l_outil(demande);
+            self.etape_de_l_outil(demande, effet.appel());
         }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         Ok(accorde)

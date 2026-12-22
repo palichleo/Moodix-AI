@@ -294,9 +294,19 @@ async fn localiser(State(etat): State<Etat>, requete: Request) -> Resultat {
     ))
 }
 
-fn meme_paire(llm: &Llm, config: &Value) -> bool {
+/// Deux façons d'écrire le même chemin (`F:/a.gguf` et `F:\a.gguf`, et sous Windows les majuscules) : un seul fichier.
+fn meme_chemin(un: &str, autre: &str) -> bool {
+    let entier = |chemin: &str| {
+        let absolu =
+            std::path::absolute(chemin).map_or_else(|_| chemin.to_string(), |a| a.to_string_lossy().into_owned());
+        if cfg!(windows) { absolu.to_lowercase() } else { absolu }
+    };
+    un == autre || (!un.is_empty() && !autre.is_empty() && entier(un) == entier(autre))
+}
+
+fn meme_paire(modele: &str, projecteur: &str, config: &Value) -> bool {
     let lu = |cle: &str| config.get(cle).and_then(Value::as_str).unwrap_or_default();
-    llm.model_path == lu("modelPath") && llm.projector_path == lu("projectorPath")
+    meme_chemin(modele, lu("modelPath")) && meme_chemin(projecteur, lu("projectorPath"))
 }
 
 /// Retire un LLM. Celui que config.json fait tourner : ses chemins sont vidés d'abord (rétablis si le retrait
@@ -317,7 +327,9 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
             .into_iter()
             .find(|llm| Some(llm.id.as_str()) == id.as_str()),
     };
-    let actif = candidat.as_ref().is_some_and(|llm| meme_paire(llm, &avant));
+    let actif = candidat
+        .as_ref()
+        .is_some_and(|llm| meme_paire(&llm.model_path, &llm.projector_path, &avant));
     let mut config = avant.clone();
     if actif {
         if let Value::Object(objet) = &mut config {
@@ -373,8 +385,8 @@ async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
         ));
     }
     reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
-    let lance = |config: &Value| (config.get("modelPath").cloned(), config.get("projectorPath").cloned());
-    if lance(&suivante) != lance(&config) {
+    let lu = |cle: &str| suivante.get(cle).and_then(Value::as_str).unwrap_or_default();
+    if !meme_paire(lu("modelPath"), lu("projectorPath"), &config) {
         etat.moteurs.chat.arreter().await;
     }
     Ok(json(

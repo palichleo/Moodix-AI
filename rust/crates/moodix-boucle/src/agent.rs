@@ -149,7 +149,7 @@ pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
             }
             page.extrait = Some(corps.to_string());
         }
-        Rendu::Image { .. } | Rendu::Commande { .. } => {}
+        Rendu::Image { .. } | Rendu::Commande { .. } | Rendu::Ecriture { .. } => {}
     }
     page.tenue()
 }
@@ -165,7 +165,17 @@ pub fn issue(rendu: &Rendu, echoue: bool, refuse: bool) -> Option<(Issue, Option
             FinDeCommande::Code(code) => Some((Issue::Echec, *code)),
             FinDeCommande::Delai => Some((Issue::Delai, None)),
         },
-        Rendu::Texte(_) | Rendu::Image { .. } => None,
+        Rendu::Texte(_) | Rendu::Ecriture { .. } | Rendu::Image { .. } => None,
+    }
+}
+
+/// Ce qu'une écriture a changé, tel que son étape le garde.
+pub fn lignes(changees: moodix_outils::Lignes) -> moodix_store::etapes::Lignes {
+    let compte = |nombre: usize| u64::try_from(nombre).unwrap_or(u64::MAX);
+    moodix_store::etapes::Lignes {
+        plus: compte(changees.plus),
+        moins: compte(changees.moins),
+        cree: changees.cree,
     }
 }
 

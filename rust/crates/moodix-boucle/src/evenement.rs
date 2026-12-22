@@ -67,6 +67,8 @@ pub enum EvenementTour {
     FinDiscrete { texte: String, nouvelle: bool },
     /// Une proposition à montrer et à décider.
     Proposition { demande: Value },
+    /// Ce que la commande de l'appel `appel` vient d'écrire, pendant qu'elle tourne : à la suite de la fois d'avant.
+    Sortie { appel: String, texte: String },
     /// Une phrase pour l'utilisateur, hors du message (`notice`).
     Avertir { message: String },
     /// L'image d'un personnage à vérifier dans le Studio (sa fiche) : « OK », « Autre image », « Annuler ».
@@ -236,8 +238,15 @@ mod essais {
                 json!({"quoi": "verifier-personnage", "fiche": {"id": "p"}}),
             ),
             (EvenementTour::Complet {}, json!({"quoi": "complet"})),
+            (
+                EvenementTour::Sortie {
+                    appel: "a".into(),
+                    texte: "ok\n".into(),
+                },
+                json!({"quoi": "sortie", "appel": "a", "texte": "ok\n"}),
+            ),
         ];
-        assert_eq!(vus.len(), 22);
+        assert_eq!(vus.len(), 23);
         for (evenement, attendu) in vus {
             let mut complet = json!({"id": "t1", "conversationId": "c1"});
             if let (Some(objet), Value::Object(champs)) = (complet.as_object_mut(), attendu) {

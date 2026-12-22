@@ -23,14 +23,13 @@ async fn appeler(boite: &Boite, nom: &str, arguments: &str) -> Sortie {
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     boite.appeler(nom, arguments, &contexte).await.expect("pas arrêté")
 }
 
 fn texte_de(sortie: &Sortie) -> &str {
-    match &sortie.rendu {
-        Rendu::Texte(texte) | Rendu::Commande { texte, .. } | Rendu::Image { texte, .. } => texte,
-    }
+    sortie.rendu.texte()
 }
 
 fn tache(texte: &str, etat: Etat) -> Tache {

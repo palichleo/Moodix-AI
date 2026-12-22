@@ -511,6 +511,8 @@
 "compaction-etape" = "{avant} → {apres}"
 "boucle-attend-creation" = "la fin de la création"
 "boucle-attend-son-tour" = "son tour"
+"boucle-sous-agents" = "{nombre} sous-agents"
+"appel-absent" = "Le détail de cet appel n’est plus gardé."
 "compaction-lectures" = "{n} lecture{s} déjà relue{s}"
 "compaction-images" = "{n} image{s} déjà vue{s}"
 "compaction-resultats" = "{n} ancien{s} résultat{s} d’outils"

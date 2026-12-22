@@ -5,7 +5,8 @@
 use serde_json::{Map, Value, json};
 
 use crate::js::espaces_reduits;
-use crate::texte::debut;
+use crate::messages::APPELS_MAX;
+use crate::texte::{debut, motifs};
 
 /// Le champ d'un message de Moodix où ses étapes sont gardées.
 pub const CHAMP: &str = "etapes";
@@ -35,10 +36,12 @@ pub enum Genre {
     Commande,
     /// Moodix allège le contexte du modèle : ce qu'il relit d'une longue conversation, rendu plus court.
     Allege,
+    /// Les sous-agents lancés dans une même réponse travaillent : une seule étape pour tous.
+    Delegue,
 }
 
 impl Genre {
-    pub const TOUS: [Genre; 8] = [
+    pub const TOUS: [Genre; 9] = [
         Genre::Pense,
         Genre::Lit,
         Genre::Genere,
@@ -47,6 +50,7 @@ impl Genre {
         Genre::Ecrit,
         Genre::Commande,
         Genre::Allege,
+        Genre::Delegue,
     ];
 
     pub fn nom(self) -> &'static str {
@@ -59,6 +63,7 @@ impl Genre {
             Genre::Ecrit => "ecrit",
             Genre::Commande => "commande",
             Genre::Allege => "allege",
+            Genre::Delegue => "delegue",
         }
     }
 
@@ -97,6 +102,16 @@ impl Issue {
     }
 }
 
+/// Ce qu'une écriture a changé dans son fichier, compté sur lui avant et après.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Lignes {
+    /// Les lignes ajoutées, et celles retirées.
+    pub plus: u64,
+    pub moins: u64,
+    /// Le fichier n'existait pas.
+    pub cree: bool,
+}
+
 /// Une étape finie.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Etape {
@@ -115,6 +130,12 @@ pub struct Etape {
     pub issue: Option<Issue>,
     /// Le code rendu par une commande en échec, quand il est connu.
     pub code: Option<i32>,
+    /// L'appel d'outil dont elle est l'étape, ou dont elle attend l'accord. Une pensée, un allègement n'en ont pas.
+    pub appel: Option<String>,
+    /// Ce que l'écriture a changé (genre `ecrit` réussie seulement).
+    pub lignes: Option<Lignes>,
+    /// Les appels `task` des sous-agents, dans l'ordre de la réponse (genre `delegue` seulement).
+    pub appels: Vec<String>,
 }
 
 impl Etape {
@@ -134,14 +155,44 @@ impl Etape {
             recherche: None,
             issue: None,
             code: None,
+            appel: None,
+            lignes: None,
+            appels: Vec::new(),
         }
     }
 
-    /// Avec son issue, pour ce que fait l'agent (lire, chercher, écrire, une commande) ; les autres genres n'en ont
-    /// pas. Le code n'est gardé qu'avec une commande en échec.
+    /// Avec l'appel d'outil dont elle est l'étape ; laissé de côté quand il n'a pas la forme d'un identifiant.
+    pub fn avec_appel(mut self, appel: Option<String>) -> Etape {
+        let sans = matches!(self.genre, Genre::Pense | Genre::Allege | Genre::Delegue);
+        self.appel = appel.filter(|id| !sans && motifs::appel_id().is_match(id));
+        self
+    }
+
+    /// Avec ce que l'écriture a changé ; laissé de côté pour une étape d'un autre genre.
+    pub fn avec_lignes(mut self, lignes: Option<Lignes>) -> Etape {
+        self.lignes = lignes.filter(|_| self.genre == Genre::Ecrit);
+        self
+    }
+
+    /// Avec les appels des sous-agents ; laissés de côté pour une étape d'un autre genre.
+    pub fn avec_appels(mut self, appels: Vec<String>) -> Etape {
+        if self.genre == Genre::Delegue {
+            self.appels = appels;
+            self.appels.retain(|id| motifs::appel_id().is_match(id));
+            self.appels.truncate(APPELS_MAX);
+        }
+        self
+    }
+
+    /// Avec son issue, pour ce que fait l'agent (lire, chercher, écrire, une commande, ses sous-agents) ; les autres
+    /// genres n'en ont pas. Le code n'est gardé qu'avec une commande en échec.
     pub fn avec_issue(mut self, issue: Option<Issue>, code: Option<i32>) -> Etape {
-        self.issue =
-            issue.filter(|_| matches!(self.genre, Genre::Lit | Genre::Cherche | Genre::Ecrit | Genre::Commande));
+        self.issue = issue.filter(|_| {
+            matches!(
+                self.genre,
+                Genre::Lit | Genre::Cherche | Genre::Ecrit | Genre::Commande | Genre::Delegue
+            )
+        });
         self.code = code.filter(|_| self.genre == Genre::Commande && self.issue == Some(Issue::Echec));
         self
     }
@@ -182,6 +233,21 @@ impl Etape {
                 objet.insert("code".into(), json!(code));
             }
         }
+        if let Some(objet) = json.as_object_mut() {
+            if let Some(appel) = &self.appel {
+                objet.insert("appel".into(), json!(appel));
+            }
+            if let Some(lignes) = self.lignes {
+                objet.insert("plus".into(), json!(lignes.plus));
+                objet.insert("moins".into(), json!(lignes.moins));
+                if lignes.cree {
+                    objet.insert("cree".into(), json!(true));
+                }
+            }
+            if !self.appels.is_empty() {
+                objet.insert("appels".into(), json!(self.appels));
+            }
+        }
         json
     }
 
@@ -198,12 +264,27 @@ impl Etape {
             .get("code")
             .and_then(Value::as_i64)
             .and_then(|code| i32::try_from(code).ok());
+        let appel = valeur.get("appel").and_then(Value::as_str).map(str::to_string);
+        let nombre = |cle: &str| valeur.get(cle).and_then(Value::as_u64);
+        let lignes = nombre("plus").zip(nombre("moins")).map(|(plus, moins)| Lignes {
+            plus,
+            moins,
+            cree: valeur.get("cree") == Some(&Value::Bool(true)),
+        });
+        let appels = valeur
+            .get("appels")
+            .and_then(Value::as_array)
+            .map(|appels| appels.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
         Some(
             Etape::new(genre, ms, resume)
                 .avec_compact(compact)
                 .avec_web(web)
                 .avec_recherche(recherche)
-                .avec_issue(issue, code),
+                .avec_issue(issue, code)
+                .avec_appel(appel)
+                .avec_lignes(lignes)
+                .avec_appels(appels),
         )
     }
 }
@@ -328,6 +409,36 @@ mod essais {
         // Une issue inconnue est laissée de côté, l'étape reste.
         let inconnue = Etape::lire(&json!({"genre": "lit", "ms": 1, "resume": "x", "issue": "danse"})).unwrap();
         assert_eq!(inconnue.issue, None);
+    }
+
+    #[test]
+    fn une_etape_garde_son_appel_ses_lignes_et_ses_sous_agents() {
+        for gardee in [
+            json!({"genre": "ecrit", "ms": 5, "resume": "a.txt", "appel": "call_1", "plus": 12, "moins": 0, "cree": true}),
+            json!({"genre": "ecrit", "ms": 5, "resume": "a.txt", "appel": "call_1", "plus": 2, "moins": 3}),
+            json!({"genre": "attend", "ms": 5, "resume": "npm test", "appel": "call_2"}),
+            json!({"genre": "delegue", "ms": 5, "resume": "2 sous-agents", "appels": ["call_3", "call_4"]}),
+            json!({"genre": "delegue", "ms": 5, "resume": "Images", "issue": "arrete", "appels": ["call_3"]}),
+        ] {
+            assert_eq!(Etape::lire(&gardee).unwrap().json(), gardee);
+        }
+        // Ce qui n'est pas à elle, ou n'a pas sa forme, est laissé de côté ; l'étape reste.
+        let nue = |genre: &str| json!({"genre": genre, "ms": 5, "resume": "x"});
+        for (genre, champs) in [
+            ("pense", json!({"appel": "call_1", "appels": ["call_1"]})),
+            ("allege", json!({"appel": "call_1"})),
+            (
+                "commande",
+                json!({"plus": 1, "moins": 1, "appel": "pas un identifiant"}),
+            ),
+            ("ecrit", json!({"plus": 1, "cree": true})),
+            ("ecrit", json!({"plus": -1, "moins": 1})),
+            ("delegue", json!({"appel": "call_1", "appels": [3, "à refuser"]})),
+        ] {
+            let mut lue = nue(genre);
+            lue.as_object_mut().unwrap().extend(champs.as_object().unwrap().clone());
+            assert_eq!(Etape::lire(&lue).unwrap().json(), nue(genre), "{genre}");
+        }
     }
 
     #[test]

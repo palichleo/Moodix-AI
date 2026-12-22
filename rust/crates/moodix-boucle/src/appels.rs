@@ -24,6 +24,29 @@ impl Appel {
     }
 }
 
+/// Un service qui numérote ses appels depuis zéro à chaque réponse redonne un identifiant déjà pris dans la
+/// conversation : ici, chacun a le sien dès qu'il est lu, celui que `moodix_store::messages::appels_uniques` lui donnait
+/// déjà dans la demande au modèle.
+pub fn distinguer(appels: &mut [Appel], messages: &[Value]) {
+    let pris: std::collections::HashSet<&str> = messages
+        .iter()
+        .filter_map(|message| message.get("tool_calls").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|appel| appel.get("id").and_then(Value::as_str))
+        .collect();
+    for appel in appels {
+        let origine = appel.id.clone();
+        for n in 2.. {
+            if !pris.contains(appel.id.as_str()) {
+                break;
+            }
+            let suffixe = format!("_{n}");
+            let garde = 128usize.saturating_sub(suffixe.len());
+            appel.id = format!("{}{suffixe}", moodix_store::texte::debut(&origine, garde));
+        }
+    }
+}
+
 /// Ajoute les morceaux d'appels d'un `delta` (`collectToolCalls`). Les appels au-delà de `APPELS_MAX` ne sont pas
 /// faits : seul leur nom est retenu, par rang (`en_trop`), pour le dire au modèle.
 pub fn recueillir(
@@ -93,6 +116,27 @@ pub fn nouvel_id() -> String {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_identifiant_deja_pris_dans_la_conversation_est_distingue_comme_dans_la_demande() {
+        let appel = |id: &str| Appel {
+            id: id.into(),
+            nom: "read".into(),
+            arguments: "{}".into(),
+        };
+        let mut messages = vec![json!({"role": "user", "content": "Lis."})];
+        let mut redonnes = messages.clone();
+        for attendu in ["call_0", "call_0_2", "call_0_3"] {
+            let mut appels = [appel("call_0"), appel("libre")];
+            distinguer(&mut appels, &messages);
+            assert_eq!((appels[0].id.as_str(), appels[1].id.as_str()), (attendu, "libre"));
+            messages.push(json!({"role": "assistant", "content": "", "tool_calls": [appels[0].json()]}));
+            redonnes.push(json!({"role": "assistant", "content": "", "tool_calls": [appel("call_0").json()]}));
+        }
+        // Ce qui part au modèle est ce qu'il recevait.
+        assert_eq!(moodix_store::messages::appels_uniques(&redonnes), messages);
+        assert_eq!(moodix_store::messages::appels_uniques(&messages), messages);
+    }
 
     #[test]
     fn les_morceaux_s_assemblent_et_le_premier_entier_se_lit() {

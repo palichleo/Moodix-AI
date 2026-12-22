@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::accord::Contexte;
+use crate::lignes::Lignes;
 
 /// Un échec attendu. Son message va au modèle sans changement : il dit ce qui s'est passé et quoi faire ensuite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,11 +27,38 @@ pub enum Rendu {
         texte: String,
         fin: FinDeCommande,
     },
+    /// Un fichier écrit (le modèle ne lit que ce texte), et ce qui y a changé, pour l'application.
+    Ecriture {
+        texte: String,
+        /// Rien : l'ancien fichier ne se lisait pas.
+        lignes: Option<Lignes>,
+    },
     /// Une image à montrer : sa copie réduite en adresse `data:` et une ligne qui la nomme.
     Image {
         adresse: String,
         texte: String,
     },
+}
+
+impl Rendu {
+    /// Ce que le modèle lit.
+    pub fn texte(&self) -> &str {
+        match self {
+            Rendu::Texte(texte)
+            | Rendu::Commande { texte, .. }
+            | Rendu::Ecriture { texte, .. }
+            | Rendu::Image { texte, .. } => texte,
+        }
+    }
+
+    pub fn en_texte(self) -> String {
+        match self {
+            Rendu::Texte(texte)
+            | Rendu::Commande { texte, .. }
+            | Rendu::Ecriture { texte, .. }
+            | Rendu::Image { texte, .. } => texte,
+        }
+    }
 }
 
 /// Comment une commande lancée a fini.

@@ -434,6 +434,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if appels.is_empty() {
         return Ok(sortie);
     }
+    appels::distinguer(&mut appels, &page);
     if sortie.fin != "tool_calls" {
         return Err(Probleme::new(Code::BoucleAppelIncomplet));
     }

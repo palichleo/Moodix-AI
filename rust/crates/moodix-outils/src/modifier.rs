@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre};
+use crate::lignes::Lignes;
 use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::Workspace;
@@ -122,13 +123,16 @@ impl Modifier {
         let apres: Vec<&str> = resultat.split('\n').collect();
         let de = premiere.saturating_sub(3);
         let a = (premiere + remplace.split('\n').count().min(20) + 2).min(apres.len());
-        Ok(Rendu::Texte(format!(
-            "Edited {} ({} replacement{})\n\n{}",
-            self.workspace.afficher(&absolu),
-            trouvees.len(),
-            if trouvees.len() == 1 { "" } else { "s" },
-            numerotees(&apres[de..a], de)
-        )))
+        Ok(Rendu::Ecriture {
+            texte: format!(
+                "Edited {} ({} replacement{})\n\n{}",
+                self.workspace.afficher(&absolu),
+                trouvees.len(),
+                if trouvees.len() == 1 { "" } else { "s" },
+                numerotees(&apres[de..a], de)
+            ),
+            lignes: Some(Lignes::entre(Some(&vue), &resultat)),
+        })
     }
 }
 

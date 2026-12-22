@@ -92,15 +92,13 @@ async fn appeler(boite: &Boite, nom: &str, arguments: Value, accord: &dyn Accord
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     boite.appeler(nom, &arguments.to_string(), &contexte).await.unwrap()
 }
 
 fn texte_de(sortie: &Sortie) -> &str {
-    match &sortie.rendu {
-        Rendu::Texte(texte) | Rendu::Commande { texte, .. } => texte,
-        Rendu::Image { texte, .. } => texte,
-    }
+    sortie.rendu.texte()
 }
 
 #[tokio::test]
@@ -195,6 +193,7 @@ async fn un_arret_avant_l_appel_ou_pendant_l_attente_de_l_accord_n_est_pas_rendu
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let arrete = boite
         .appeler("write", r#"{"path":"a.txt"}"#, &contexte)
@@ -209,6 +208,7 @@ async fn un_arret_avant_l_appel_ou_pendant_l_attente_de_l_accord_n_est_pas_rendu
         annulation: &annulation,
         lanceur: None,
         messager: None,
+        ecoute: None,
     };
     let arret = annulation.clone();
     let (fait, ()) = tokio::join!(

@@ -81,6 +81,7 @@ fn la_demande_laisse_ce_que_seul_llama_cpp_connait() {
         "reasoning_format": "deepseek",
         "chat_template_kwargs": { "enable_thinking": true },
         "timings_per_token": true,
+        "return_progress": true,
         "tools": [{ "type": "function", "function": { "name": "create_image", "parameters": {} } }],
         "tool_choice": "auto",
         "parallel_tool_calls": false,
@@ -94,6 +95,7 @@ fn la_demande_laisse_ce_que_seul_llama_cpp_connait() {
         "chat_template_kwargs",
         "max_tokens",
         "timings_per_token",
+        "return_progress",
     ] {
         assert!(envoye.get(cle).is_none(), "{cle}");
     }

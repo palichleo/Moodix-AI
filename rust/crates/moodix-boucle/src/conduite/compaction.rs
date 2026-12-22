@@ -416,13 +416,7 @@ impl Conduite {
         let etat = self.vivant.etat();
         self.publier(EvenementTour::Etat {
             etat,
-            tour: super::vue_du_tour(
-                &self.vivant.id,
-                &self.vivant.conversation,
-                etat,
-                &self.donnees(),
-                self.vivant.etape_en_cours(),
-            ),
+            tour: self.vivant.vue_de(etat, &self.donnees(), self.vivant.etape_en_cours()),
         });
     }
 
