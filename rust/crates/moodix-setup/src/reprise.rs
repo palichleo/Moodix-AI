@@ -108,14 +108,16 @@ pub fn trouver(raccourcis: &[PathBuf]) -> Option<PathBuf> {
     }
 }
 
-/// Le dossier de `programme`, si c'est celui d'un ancien Moodix (son serveur était en JavaScript) qui a servi.
+/// Le dossier de `programme`, si c'est celui d'un ancien Moodix qui a servi. Son serveur (`server.mjs`) n'y est plus quand
+/// ses sources ont été mises à jour par git ; ses dossiers restent, et un Moodix d'aujourd'hui se reconnaît à sa fiche.
 #[cfg_attr(
     not(windows),
     allow(dead_code, reason = "sans raccourci à suivre, rien à reconnaître")
 )]
 fn ancien_autour(programme: &Path) -> Option<PathBuf> {
     let dossier = programme.parent()?;
-    (dossier.join("server.mjs").is_file() && ressemble_a_un_ancien(dossier)).then(|| dossier.to_path_buf())
+    let aujourd_hui = dossier.join(crate::disposition::INSTALLATION).is_file();
+    (!aujourd_hui && ressemble_a_un_ancien(dossier)).then(|| dossier.to_path_buf())
 }
 
 /// Les modèles de l'ancien dossier, s'il en a (`models/` avec au moins un fichier) : ils peuvent y rester.
@@ -172,13 +174,11 @@ mod essais {
         let dossier = ici.path().join("Moodix été");
         std::fs::create_dir_all(dossier.join("history")).unwrap();
         let programme = dossier.join("Moodix.exe");
-        assert_eq!(
-            ancien_autour(&programme),
-            None,
-            "celui d'aujourd'hui n'a pas de server.mjs"
-        );
-        std::fs::write(dossier.join("server.mjs"), b"").unwrap();
-        assert_eq!(ancien_autour(&programme), Some(dossier));
+        // Même sans son programme ni son serveur : `git pull` les a retirés.
+        assert_eq!(ancien_autour(&programme), Some(dossier.clone()));
+        std::fs::write(dossier.join(crate::disposition::INSTALLATION), b"{}").unwrap();
+        assert_eq!(ancien_autour(&programme), None, "celui d'aujourd'hui");
+        assert_eq!(ancien_autour(&ici.path().join("ailleurs").join("Moodix.exe")), None);
     }
 
     #[test]

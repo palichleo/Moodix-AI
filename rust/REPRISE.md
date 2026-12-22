@@ -60,8 +60,10 @@ carte qui travaille).
 
 ### Essais privés et distribution
 
-- Sur `moodix-rust`, envoyer une balise `v0.7.N` déclenche la fabrication d’un brouillon GitHub pour Windows.
-  Les sources restent dans Code. La publication du brouillon dans Releases est manuelle.
+- Une balise `v0.7.N` fabrique l'installeur chez GitHub, l'essaie et publie la version (`rust/outils/CLES.md`).
+- Qui a l'ancien Moodix : `node rust/outils/essai-ancien-moodix.mjs` joue ce qui lui arrive. Sans git, il ne voit rien et
+  garde le sien ; après `git pull`, `Lancer-Windows.cmd` et `lancer-linux.sh`, à la racine, lui disent où aller. Ne jamais
+  redonner à `package.json` le nom `atelier-local` avec une version : l'ancien s'y mettrait à jour, et casserait.
 - Les testeurs reçoivent l'installeur Windows et choisissent « Mettre à jour ». Aucun envoi sur GitHub sans demande.
 - Avant les mises à jour automatiques, le propriétaire crée la clé (`node rust/outils/publier.mjs cle`,
   `rust/outils/CLES.md`). Les premières copies devront recevoir une fois par installeur la version qui la connaît.

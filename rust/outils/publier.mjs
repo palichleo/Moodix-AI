@@ -2,6 +2,7 @@
 //
 //   node rust/outils/publier.mjs cle              une seule fois : la clé qui signe les mises à jour
 //   node rust/outils/publier.mjs version          la version à publier, et la balise à envoyer
+//   node rust/outils/publier.mjs notes 0.7.165    le texte de sa page chez GitHub (la fabrication le fait seule)
 //   node rust/outils/publier.mjs signer 0.7.165   une fois la version publiée chez GitHub : les copies installées la prennent
 //
 // La clé privée reste sur cet ordinateur (`~/.moodix/moodix-signature.cle`, ou `--cle <fichier>`) : jamais dans git, chez
@@ -28,6 +29,7 @@ const cle = resolve(option('--cle', join(homedir(), '.moodix', 'moodix-signature
   adresse = option('--adresse', 'https://github.com/palichleo/Moodix-AI/releases/download'),
   distant = option('--distant', 'origin'),
   PUBLIQUE = option('--publique', join(rust, 'crates', 'moodix-setup', 'cle-publique.txt')),
+  dossierDesNotes = option('--dossier', join(process.env.CARGO_TARGET_DIR || join(rust, 'target'), 'paquet')),
   sansEnvoi = drapeau('--sans-envoi');
 const travail = option('--depot', depot);
 const git = (args, options = {}) => execFileSync('git', args, { cwd: travail, encoding: 'utf8', ...options }).trim();
@@ -82,6 +84,25 @@ function enPlace() {
   return { commit, manifeste: JSON.parse(git(['show', `${commit}:stable/canal.json`])) };
 }
 
+/** La page de la version chez GitHub : notes-de-version.md, avec les noms, la taille et l'empreinte des fichiers de `dossier`. */
+function notes(version, dossier) {
+  const installeur = `Installer-Moodix-${version}-windows-x86_64.exe`,
+    octets = readFileSync(join(dossier, installeur)),
+    signee = readFileSync(PUBLIQUE, 'utf8').split('\n').some(ligne => /^[0-9a-f]{64}$/.test(ligne.trim()));
+  const mots = {
+    installeur,
+    paquet: `moodix-${version}-windows-x86_64.zip`,
+    taille: `${Math.round(octets.length / 2 ** 20)} Mo`,
+    empreinte: createHash('sha256').update(octets).digest('hex'),
+    readme: 'https://github.com/palichleo/Moodix-AI#readme',
+    // Sans la clé de signature, cette version n'acceptera aucune mise à jour : c'est dit.
+    'mises-a-jour': signee
+      ? 'Ensuite, Moodix se met à jour tout seul, quand vous le lui dites.'
+      : 'Cette version ne se met pas encore à jour toute seule : pour passer à la suivante, vous lancerez son installeur. Tout ce que vous aurez fait restera.',
+  };
+  return readFileSync(join(rust, 'outils', 'notes-de-version.md'), 'utf8').replace(/\{([a-z-]+)\}/g, (tout, nom) => mots[nom] ?? tout);
+}
+
 const nombres = version => version.split('.').map(Number);
 const plusRecente = (a, b) => nombres(a).reduce((s, n, i) => s || n - nombres(b)[i], 0) > 0;
 
@@ -121,8 +142,9 @@ try {
   else if (quoi === 'version') {
     const version = prochaine();
     console.log(`Moodix ${version}\n\n  git tag v${version}\n  git push origin v${version}`);
-  } else if (quoi === 'signer') await signer(suite[0]);
-  else throw new Error('cle, version ou signer (rust/outils/CLES.md)');
+  } else if (quoi === 'notes') process.stdout.write(notes(suite[0], resolve(dossierDesNotes)));
+  else if (quoi === 'signer') await signer(suite[0]);
+  else throw new Error('cle, version, notes ou signer (rust/outils/CLES.md)');
 } catch (erreur) {
   console.error(`✗ ${erreur.message}`);
   process.exitCode = 1;

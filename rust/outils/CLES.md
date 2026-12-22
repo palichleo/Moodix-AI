@@ -23,9 +23,11 @@ seule à `rust/crates/moodix-setup/cle-publique.txt`. Une clé qui existe n'est 
 
 ## Publier une version (Windows)
 
-1. `node rust/outils/publier.mjs version` dit la version et les deux commandes de la balise. La balise envoyée, GitHub
-   essaie, fabrique, et prépare un brouillon avec l'installeur et le paquet (`.github/workflows/installeur-windows.yml`).
-2. Essayer cet installeur, puis publier le brouillon chez GitHub (« Publish release »).
+1. La première fois, ou après un gros changement : la répétition. Chez GitHub, « Actions », « Publier Moodix pour Windows »,
+   « Run workflow » avec la version. Tout se fabrique et s'essaie, rien n'est publié.
+2. `node rust/outils/publier.mjs version` dit la version et les deux commandes de la balise. La balise envoyée, GitHub essaie,
+   fabrique, installe et ouvre l'installeur fini (`verifier-installeur.mjs`), puis publie la version, avec sa page
+   (`notes-de-version.md`) : elle devient la principale. Une étape rate : rien n'est publié.
 3. `node rust/outils/publier.mjs signer <version>` : relit les fichiers publiés, signe leur description, l'envoie sur la
    branche `canal`. Les copies installées la lisent à leur prochain lancement. Sans cette commande, aucune ne bouge.
 

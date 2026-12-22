@@ -10,7 +10,7 @@ export const T = {
   coupee: 'L’installation n’est pas finie',
   coupeeDetail: 'Elle reprendra là où elle s’est arrêtée.',
   reprendre: 'Reprendre',
-  reprise: (c, p) => `${pluriel(c, 'conversation')} et ${pluriel(p, 'prise')} de votre ancien Moodix seront reprises.`,
+  reprise: (c, p) => `${liste([c && pluriel(c, 'conversation'), p && pluriel(p, 'prise')].filter(Boolean)) || 'Les réglages'} de votre ancien Moodix ${c + p === 1 ? 'sera reprise' : c + p ? 'seront reprises' : 'seront repris'}.`,
   nePasReprendre: 'Ne pas reprendre',
   // Les dossiers.
   ou: 'Où installer Moodix',
