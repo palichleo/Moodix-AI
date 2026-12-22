@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><title>Les images de regard.mjs</title><script>
+// Un phare à droite, un petit bateau à voile rouge à gauche ; il va vers la droite dans la vidéo. Dessinés ici : aucune
+// image à garder dans le dépôt. `window.images` : {nom: data URL}.
+const dessiner = (c, x, { ciel = ['#4aa3e8', '#cfe9fb'], mer = '#1f6f9e', bateau = 0.25, astre = '#ffe27a', larg = 960, haut = 540 } = {}) => {
+  const p = c.getContext('2d'), g = p.createLinearGradient(0, 0, 0, haut * 0.6);
+  p.save(); p.translate(x, 0); p.beginPath(); p.rect(0, 0, larg, haut); p.clip();
+  g.addColorStop(0, ciel[0]); g.addColorStop(1, ciel[1]); p.fillStyle = g; p.fillRect(0, 0, larg, haut);
+  p.fillStyle = astre; p.beginPath(); p.arc(larg * 0.45, haut * 0.16, haut * 0.05, 0, 7); p.fill();
+  p.fillStyle = mer; p.fillRect(0, haut * 0.6, larg, haut);
+  p.strokeStyle = 'rgba(255,255,255,.35)'; p.lineWidth = 2;
+  for (let i = 0; i < 40; i++) { const a = (i * 137) % larg, b = haut * 0.63 + ((i * 53) % (haut * 0.35)); p.beginPath(); p.moveTo(a, b); p.lineTo(a + 40, b); p.stroke(); }
+  p.fillStyle = '#5b5148'; p.beginPath(); p.moveTo(larg * 0.62, haut); p.lineTo(larg * 0.7, haut * 0.66); p.lineTo(larg * 0.86, haut * 0.62); p.lineTo(larg, haut * 0.72); p.lineTo(larg, haut); p.fill();
+  const t = larg * 0.79, l = larg * 0.035; p.fillStyle = '#f7f5ef'; p.beginPath(); p.moveTo(t - l, haut * 0.65); p.lineTo(t - l * 0.65, haut * 0.24); p.lineTo(t + l * 0.65, haut * 0.24); p.lineTo(t + l, haut * 0.65); p.fill();
+  p.fillStyle = '#c8202a'; p.fillRect(t - l * 0.8, haut * 0.19, l * 1.6, haut * 0.05); p.beginPath(); p.moveTo(t - l * 0.8, haut * 0.19); p.lineTo(t, haut * 0.12); p.lineTo(t + l * 0.8, haut * 0.19); p.fill();
+  const b = larg * bateau, h = haut * 0.7; p.fillStyle = '#3a2a1c'; p.beginPath(); p.moveTo(b - 45, h); p.lineTo(b + 50, h); p.lineTo(b + 30, h + 20); p.lineTo(b - 30, h + 20); p.fill();
+  p.fillStyle = '#e01b24'; p.beginPath(); p.moveTo(b, h - 5); p.lineTo(b, h - 95); p.lineTo(b + 45, h - 5); p.fill();
+  p.restore();
+};
+const toile = (l, h) => Object.assign(document.createElement('canvas'), { width: l, height: h });
+const images = {}, une = (nom, o) => { const c = toile(960, 540); dessiner(c, 0, o); images[nom] = c.toDataURL(); };
+une('phare', {});
+[0.1, 0.32, 0.55].forEach((bateau, n) => une('video-' + n, { bateau }));
+{ const c = toile(1440, 310), p = c.getContext('2d'), nuit = { ciel: ['#050a1c', '#16264a'], mer: '#0a1a30', astre: '#e8eefc' }, soir = { ciel: ['#5a2a6a', '#ff9a4a'], mer: '#7a4a5a', astre: '#ffd08a' };
+  p.fillStyle = '#111'; p.fillRect(0, 0, 1440, 310);
+  [{}, nuit, soir].forEach((o, n) => { dessiner(c, n * 480, { ...o, larg: 476, haut: 270 }); p.fillStyle = '#fff'; p.font = '22px sans-serif'; p.fillText('PRISE ' + (5 + n), n * 480 + 12, 298); });
+  images.planche = c.toDataURL(); }
+window.images = images;
+</script>

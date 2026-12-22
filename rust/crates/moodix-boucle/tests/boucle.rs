@@ -46,6 +46,8 @@ enum Ecrite {
 struct FauxModele {
     reponses: Mutex<Vec<Ecrite>>,
     recus: Mutex<Vec<Value>>,
+    /// Il voit les images.
+    voit: AtomicBool,
 }
 
 impl Fournisseur for FauxModele {
@@ -96,7 +98,7 @@ impl Fournisseur for FauxModele {
     }
 
     fn voit_les_images(&self) -> bool {
-        false
+        self.voit.load(Ordering::SeqCst)
     }
 }
 
@@ -107,13 +109,14 @@ struct FauxModeles(Arc<FauxModele>, Vec<Value>, Arc<moodix_models::familles::Fam
 impl Modeles for FauxModeles {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.0.clone();
+        let vision = self.0.voit.load(Ordering::SeqCst);
         async move {
             Ok((
                 modele,
                 VueDuModele {
                     formulation: Formulation::de(None),
                     local: true,
-                    vision: false,
+                    vision,
                     max_sortie: json!(4096),
                     fenetre: None,
                     nom: "faux".into(),
@@ -778,6 +781,8 @@ struct FaussesCreations {
     /// Le film qu'elles écrivent : combien de plans, et s'il s'arrête en chemin.
     plans: usize,
     coupe: bool,
+    /// Ce qui a été créé depuis le message précédent est montré avec le suivant.
+    montre: bool,
 }
 
 impl Creations for FaussesCreations {
@@ -796,6 +801,10 @@ impl Creations for FaussesCreations {
 
     fn connue(&self, proposition: &str) -> bool {
         proposition == PROPOSITION
+    }
+
+    fn montre_ce_qui_est_cree(&self) -> bool {
+        self.montre
     }
 
     fn retenir(&self, _: &str) {}
@@ -1237,4 +1246,92 @@ async fn une_conversation_allegee_est_relue_allegee_par_le_modele_et_gardee_enti
     assert_eq!(gardes[2]["allege"], json!({"texte": "[Old tool output cleared.]"}));
     assert_eq!(gardes[1]["reasoning_content"], "Je lis.");
     assert_eq!(gardes[5]["content"], "Oui.");
+}
+
+/// Une image du Studio rangée maintenant dans la conversation, sa copie réduite en mémoire.
+async fn une_image_du_studio(monde: &Monde) {
+    let entree = json!({"mediaType": "image", "id": PRISE, "conversationId": CONVERSATION, "workflowId": "krea-2",
+        "workflowName": "Krea 2", "prompt": "Un phare.", "parameters": {}, "provider": "native",
+        "createdAt": moodix_store::instants::maintenant(),
+        "outputs": [{"source": {"filename": "phare.png", "subfolder": "image", "type": "output"}, "take": 5,
+            "width": 1280, "height": 720, "analysisDataUrl": COPIE}]});
+    let session = monde.services.session.clone();
+    monde
+        .services
+        .base
+        .faire(move |connexion| moodix_store::prises::mettre(connexion, &session, &entree, true))
+        .await
+        .unwrap();
+}
+
+const COPIE: &str = "data:image/png;base64,iVBORw0KGgo=";
+
+/// Un message, sa réponse, et ce que le modèle a reçu en dernier : ce message, précédé de ce que l'interface a joint.
+async fn dire(monde: &Monde, message: Nouveau) -> Value {
+    *monde.modele.reponses.lock().unwrap() = vec![Ecrite::Morceaux(vec![texte("Oui."), fin("stop")])];
+    let vue = monde.boucle.commencer(message).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    // Deux dates de la même milliseconde ne se départagent pas.
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    let recus = monde.modele.recus.lock().unwrap();
+    let messages = recus.last().unwrap()["messages"].as_array().cloned().unwrap();
+    let siens = messages.rsplit(|m| m["role"] != "user").next().unwrap_or_default();
+    json!(siens.iter().map(|m| m["content"].clone()).collect::<Vec<_>>())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_le_suivant() {
+    let creations = Arc::new(FaussesCreations {
+        montre: true,
+        ..FaussesCreations::default()
+    });
+    let monde = monde_avec(moodix_essais::dossier().unwrap(), Vec::new(), Vec::new(), creations);
+    monde.modele.voit.store(true, Ordering::SeqCst);
+    assert_eq!(dire(&monde, nouveau("Bonjour")).await, json!(["Bonjour"]));
+    une_image_du_studio(&monde).await;
+    let vu = dire(&monde, nouveau("Merci !")).await;
+    let dit = vu[0][0]["text"].as_str().unwrap();
+    assert!(
+        dit.starts_with("<moodix_interface>") && dit.contains("PRISE 5, image, Krea 2, 1280 × 720"),
+        "{vu}"
+    );
+    assert_eq!(
+        (&vu[0][1]["image_url"]["url"], &vu[1]),
+        (&json!(COPIE), &json!("Merci !"))
+    );
+    assert_eq!(vu.as_array().unwrap().len(), 2);
+    // Régénéré, le même message montre la même chose.
+    let mut regenerer = nouveau("");
+    regenerer.regenerer = true;
+    assert_eq!(dire(&monde, regenerer).await, vu);
+    // Ni la conversation gardée, ni le message d'après n'en portent rien.
+    let gardes = messages(&monde).await.0;
+    assert_eq!(gardes[2]["content"], "Merci !");
+    assert_eq!(dire(&monde, nouveau("Et ensuite ?")).await, json!(["Et ensuite ?"]));
+    let recus = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
+    assert!(!recus.contains("moodix_interface") && !recus.contains(COPIE), "{recus}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots_et_eteint_rien_ne_part() {
+    for montre in [true, false] {
+        let creations = Arc::new(FaussesCreations {
+            montre,
+            ..FaussesCreations::default()
+        });
+        let monde = monde_avec(moodix_essais::dossier().unwrap(), Vec::new(), Vec::new(), creations);
+        dire(&monde, nouveau("Bonjour")).await;
+        une_image_du_studio(&monde).await;
+        let vu = dire(&monde, nouveau("Merci !")).await;
+        if montre {
+            assert_eq!(vu.as_array().unwrap().len(), 2, "{vu}");
+            assert_eq!(vu[0].as_array().unwrap().len(), 1, "{vu}");
+            assert!(
+                !vu.to_string().contains("jointe") && vu.to_string().contains("PRISE 5"),
+                "{vu}"
+            );
+        } else {
+            assert_eq!(vu, json!(["Merci !"]));
+        }
+    }
 }

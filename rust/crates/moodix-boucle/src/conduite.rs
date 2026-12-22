@@ -11,6 +11,7 @@ pub mod creation;
 mod film;
 mod pause;
 mod personnage;
+pub(crate) mod regard;
 mod reponses;
 mod sous_agents;
 
@@ -399,6 +400,8 @@ struct Conduite {
     silencieux: bool,
     /// Les prises dont ses mots suivants sont l'analyse (`reviewed`).
     regardees: Vec<Value>,
+    /// Ce qui a été créé depuis le message précédent, joint à celui-ci.
+    regard: Option<regard::Regard>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
     /// La création qui se demande peut être laissée à la file (`Confiee`) : rien ne la suit dans ce tour.
@@ -676,6 +679,11 @@ async fn commencer_dedans(
     messages.extend(boite.avant.iter().map(arrivees::message_de));
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
+    let vu_depuis = if famille.is_none() && services.creations.montre_ce_qui_est_cree() {
+        regard::depuis(&services.base, &conversation, nouveau.regenerer).await?
+    } else {
+        None
+    };
     let donnees = Donnees {
         projet: nouveau.projet.clone(),
         demande: nouveau.demande.clone(),
@@ -695,6 +703,8 @@ async fn commencer_dedans(
         etapes: Vec::new(),
         bilan: None,
         taches: Vec::new(),
+        vu_depuis,
+        message_le: None,
     };
     let (envoi, reception) = mpsc::channel(1);
     let vivant = Arc::new(Vivant {
@@ -724,6 +734,7 @@ async fn commencer_dedans(
         rendu: false,
         repris: false,
         silencieux: false,
+        regard: None,
         regardees: Vec::new(),
         apres_creation: false,
         confiable: false,
@@ -1222,6 +1233,10 @@ impl Conduite {
             });
         }
         self.lire_l_agent().await;
+        if let Some(depuis) = self.donnees().vu_depuis {
+            let jusqu_a = self.donnees().message_le.unwrap_or_else(|| self.cree_le.clone());
+            self.regard = self.regarder(&depuis, &jusqu_a).await;
+        }
         loop {
             if annulation.est_annulee() {
                 return Err(Arret::Arrete);
@@ -1258,6 +1273,9 @@ impl Conduite {
                 d.raisonnement.clear();
             });
             let mut demande = self.demande_au_modele(&compteurs, muet, distant);
+            if let Some(regard) = &self.regard {
+                regard.poser(&mut demande, vue.vision);
+            }
             // Les images que le modèle peut encore aller chercher dans ce message : autant que la place sous le seuil
             // de l'allègement en laisse.
             if let Some(objet) = demande.as_object_mut() {
@@ -1393,6 +1411,10 @@ impl Conduite {
                 Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
                     tracing::warn!("Contexte dépassé : {}", probleme.texte());
                     self.reponses_du_tour.rendre();
+                    // Les copies jointes d'office partent les premières : la conversation n'y perd rien.
+                    if self.regard.take().is_some() {
+                        continue;
+                    }
                     if self.force
                         || !self
                             .alleger_de_force(
@@ -2514,6 +2536,7 @@ impl Boucle {
             rendu: false,
             repris: true,
             silencieux: false,
+            regard: None,
             regardees: Vec::new(),
             apres_creation: false,
             confiable: false,

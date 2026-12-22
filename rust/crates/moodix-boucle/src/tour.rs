@@ -299,6 +299,12 @@ pub struct Donnees {
     /// la page avec chaque état, posé sur le dernier message de Moodix à chaque écriture de la conversation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub taches: Vec<Value>,
+    /// Ce que son message montre au modèle a été créé depuis cette date (`conduite::regard`) ; rien, il ne montre rien.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vu_depuis: Option<String>,
+    /// La date du dernier message de l'utilisateur quand il l'a écrit pendant la réponse.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_le: Option<String>,
 }
 
 #[cfg(test)]

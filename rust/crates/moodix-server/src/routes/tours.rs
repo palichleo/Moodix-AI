@@ -377,6 +377,11 @@ impl Creations for CreationsDuServeur {
         .boxed()
     }
 
+    fn montre_ce_qui_est_cree(&self) -> bool {
+        // Éteint : Léo l'allume après avoir lu les chiffres (`MOODIX_REGARD=1` pour l'essayer).
+        std::env::var_os("MOODIX_REGARD").is_some_and(|voulu| voulu == "1")
+    }
+
     fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
         async move {
             let etat = self.etat().ok()?;

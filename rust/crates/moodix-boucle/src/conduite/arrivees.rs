@@ -91,6 +91,7 @@ impl Conduite {
             self.messages.push(message_de(arrivee));
             self.a_effacer.push(arrivee.id);
         }
+        self.regarder_encore().await;
         self.publier(EvenementTour::Livres {
             arrivees: pris.iter().map(Arrivee::json).collect(),
         });

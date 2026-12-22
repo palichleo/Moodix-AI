@@ -43,15 +43,28 @@ impl Fournisseur for ModeleLocal {
             let corps = moodix_agent::corps::corps_local(adresse.architecture, &demande.corps);
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;
-            let envoi = client
-                .post(format!("{}/v1/chat/completions", adresse.base))
-                .header("Content-Type", "application/json")
-                .bearer_auth(&adresse.cle)
-                .body(moodix_core::json::ecrire(&corps))
-                .send();
-            let reponse = tokio::select! {
-                reponse = envoi => reponse.map_err(|erreur| Echec::dit(Probleme::new(Code::BoucleConnexionCoupee).cause(erreur)))?,
-                () = demande.annulation.annulee() => return Err(Echec::Arrete),
+            let envoyer = async |corps: &Value| {
+                let envoi = client
+                    .post(format!("{}/v1/chat/completions", adresse.base))
+                    .header("Content-Type", "application/json")
+                    .bearer_auth(&adresse.cle)
+                    .body(moodix_core::json::ecrire(corps))
+                    .send();
+                tokio::select! {
+                    reponse = envoi => reponse.map_err(|erreur| Echec::dit(Probleme::new(Code::BoucleConnexionCoupee).cause(erreur))),
+                    () = demande.annulation.annulee() => Err(Echec::Arrete),
+                }
+            };
+            // Ce que l'interface montre va dans le résultat de la création ; un modèle qui n'y lit pas les images refuse
+            // la demande aussitôt, et la reçoit telle quelle.
+            let reponse = match crate::conduite::regard::dans_le_resultat(&corps) {
+                Some(range) => match envoyer(&range).await? {
+                    refus if refus.status().is_client_error() || refus.status().is_server_error() => {
+                        envoyer(&corps).await?
+                    }
+                    reponse => reponse,
+                },
+                None => envoyer(&corps).await?,
             };
             let statut = reponse.status();
             if !statut.is_success() {
