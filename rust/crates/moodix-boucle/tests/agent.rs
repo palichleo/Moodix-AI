@@ -3334,6 +3334,172 @@ async fn un_message_a_un_sous_agent_qui_a_fini_est_refuse_clairement() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn un_message_ecrit_pendant_les_derniers_mots_d_un_sous_agent_lui_fait_faire_une_reponse_de_plus() {
+    let monde = monde(vec![
+        task("explore", "Cherche."),
+        vec![attendre(), texte("Rapport entier."), fin("stop")],
+        vec![texte("Et b.txt est vide."), fin("stop")],
+        vec![texte("Noté."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 1).await;
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    monde
+        .boucle
+        .commencer(nouveau_dans(&enfant, "Regarde aussi b.txt."))
+        .await
+        .unwrap();
+    monde.modele.porte.notify_one();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Noté.");
+    // Il l'a lu, après ses premiers mots.
+    let relus = monde.modele.recus.lock().unwrap()[2]["messages"].clone();
+    let derniers: Vec<&Value> = relus.as_array().unwrap().iter().rev().take(2).collect();
+    assert_eq!(derniers[0]["content"], "Regarde aussi b.txt.");
+    assert_eq!(derniers[1]["content"], "Rapport entier.");
+    // La conversation principale lit tout ce qu'il a trouvé, pas seulement sa dernière réponse.
+    let rapport = resultats_relus(&monde, 3).pop().unwrap();
+    assert!(
+        rapport.contains("<task_result>\nRapport entier.\n\nEt b.txt est vide.\n</task_result>"),
+        "{rapport}"
+    );
+    // Parti une fois, il n'est plus nulle part dans la boîte.
+    let remis = monde
+        .services
+        .base
+        .faire(move |c| {
+            moodix_store::arrivees::remettre(c)?;
+            moodix_store::arrivees::en_attente(c, &enfant)
+        })
+        .await
+        .unwrap();
+    assert!(remis.is_empty(), "{remis:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_en_echec_repris_garde_sa_premiere_tache() {
+    let monde = monde(vec![
+        task("explore", "Compte les pages."),
+        vec![json!({"refus": "moteur occupé"})],
+        vec![texte("Il a échoué."), fin("stop")],
+    ]);
+    un_tour(&monde, "Délègue.").await;
+    let enfant = sous_agents(&monde).await.pop().unwrap();
+    monde.modele.reponses.lock().unwrap().extend([
+        vec![
+            appels(&[(
+                "task",
+                json!({"description": "Reprendre", "prompt": "Reprends.", "subagent_type": "explore", "task_id": enfant}),
+            )]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Douze pages."), fin("stop")],
+        vec![texte("Douze."), fin("stop")],
+    ]);
+    un_tour(&monde, "Reprends-le.").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let lus = recus[4]["messages"].to_string();
+    assert!(lus.contains("Compte les pages.") && lus.contains("Reprends."), "{lus}");
+}
+
+/// Une réponse qui finit avec un message en attente, et la base qui refuse ce que `refus` (un déclencheur) dit.
+async fn un_message_en_attente_et_la_base_refuse(refus: &str, reponses: Vec<Vec<Value>>) -> (Monde, String) {
+    let monde = monde(reponses);
+    let tour = monde.boucle.commencer(nouveau("Dessine un phare.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 0).await;
+    monde.boucle.commencer(nouveau("Puis la mer.")).await.unwrap();
+    monde.services.base.tenir().execute_batch(refus).unwrap();
+    monde.modele.porte.notify_one();
+    (monde, tour)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_qui_ne_commence_pas_remet_son_message_en_attente() {
+    let (monde, tour) = un_message_en_attente_et_la_base_refuse(
+        "CREATE TRIGGER plein BEFORE INSERT ON tours WHEN NEW.etat = 'recu' BEGIN SELECT RAISE(ABORT, 'disque plein'); END;",
+        vec![
+            vec![attendre(), texte("Voici le phare."), fin("stop")],
+            vec![texte("Et voici la mer."), fin("stop")],
+        ],
+    )
+    .await;
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    // Il attend encore, et la conversation ne l'a pas gardé à moitié.
+    assert_eq!(en_attente(&monde).await, ["Puis la mer."]);
+    assert_eq!(
+        echanges(&monde).await,
+        ["user : Dessine un phare.", "assistant : Voici le phare."]
+    );
+    // La place revenue, il part avec le message suivant.
+    monde
+        .services
+        .base
+        .tenir()
+        .execute_batch("DROP TRIGGER plein;")
+        .unwrap();
+    un_tour(&monde, "Et une barque.").await;
+    assert_eq!(
+        echanges(&monde).await[2..],
+        [
+            "user : Puis la mer.",
+            "user : Et une barque.",
+            "assistant : Et voici la mer."
+        ]
+    );
+    assert!(en_attente(&monde).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_que_la_conversation_n_a_pas_pu_garder_revient_en_attente() {
+    let (monde, tour) = un_message_en_attente_et_la_base_refuse(
+        "CREATE TRIGGER plein BEFORE INSERT ON messages WHEN NEW.json LIKE '%Puis la mer%' \
+         BEGIN SELECT RAISE(ABORT, 'disque plein'); END;",
+        vec![vec![
+            attendre(),
+            appels(&[("glob", json!({"pattern": "*.txt"}))]),
+            fin("tool_calls"),
+        ]],
+    )
+    .await;
+    attendre_l_etat(&monde.boucle, &tour, "echec").await;
+    assert_eq!(en_attente(&monde).await, ["Puis la mer."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_livre_dont_l_ecriture_echoue_une_fois_n_est_ni_perdu_ni_double() {
+    let (monde, tour) = un_message_en_attente_et_la_base_refuse(
+        "CREATE TRIGGER plein BEFORE UPDATE ON tours WHEN NEW.etat = 'contexte' \
+         BEGIN SELECT RAISE(ABORT, 'disque plein'); END;",
+        vec![vec![
+            attendre(),
+            appels(&[("glob", json!({"pattern": "*.txt"}))]),
+            fin("tool_calls"),
+        ]],
+    )
+    .await;
+    attendre_l_etat(&monde.boucle, &tour, "echec").await;
+    // La fin du tour l'a écrit dans la conversation : il n'attend plus, même après un redémarrage.
+    monde
+        .services
+        .base
+        .faire(|c| moodix_store::arrivees::remettre(c))
+        .await
+        .unwrap();
+    assert!(en_attente(&monde).await.is_empty());
+    assert_eq!(
+        echanges(&monde).await,
+        ["user : Dessine un phare.", "user : Puis la mer."]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn un_sous_agent_qui_demarre_est_annonce_et_se_retrouve_apres_un_rechargement() {
     let monde = monde(vec![
         task("explore", "Cherche."),

@@ -15,6 +15,7 @@ mod sous_agents;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use futures_util::future::BoxFuture;
@@ -40,7 +41,7 @@ use moodix_distants::Fournisseur;
 use moodix_outils::Boite;
 use moodix_store::etapes::{Genre, Issue};
 use moodix_store::prises::Session;
-use moodix_store::{Base, conversations, tours};
+use moodix_store::{Base, Sql, conversations, tours};
 
 /// Les réponses du modèle dans un tour, au plus : le garde-fou d'une boucle qui ne finirait pas. Assez pour cent
 /// créations, chacune suivie de ce que le modèle en dit et de son regard, et sous les mille messages qu'une
@@ -174,6 +175,8 @@ pub struct Vivant {
     pub annulation: Annulation,
     reponses: mpsc::Sender<Reponse>,
     etat: std::sync::Mutex<(EtatTour, Donnees)>,
+    /// Un sous-agent qui a dit ses derniers mots : on ne lui écrit plus (`clore`).
+    close: AtomicBool,
     /// L'étape en cours (il pense, lit, attend, génère) : dite à la page avec la vue du tour.
     etape: std::sync::Mutex<Option<Ouverte>>,
 }
@@ -447,9 +450,18 @@ fn commencer_avec(
     boite: Option<arrivees::DeLaBoite>,
     famille: Option<sous_agents::Famille>,
 ) -> BoxFuture<'static, Result<Commence, Probleme>> {
-    Box::pin(commencer_dedans(services, nouveau, vivants, suivis, boite, famille))
+    Box::pin(async move {
+        let mut pris: Vec<i64> = boite.as_ref().map(|boite| boite.ids.clone()).unwrap_or_default();
+        let commence = commencer_dedans(services.clone(), nouveau, vivants, suivis, boite, famille, &mut pris).await;
+        // Rien n'a commencé : les messages pris dans la boîte y retournent.
+        if commence.is_err() {
+            arrivees::remettre(&services, pris).await;
+        }
+        commence
+    })
 }
 
+/// `pris` : les messages pris dans la boîte, à y remettre si rien ne commence.
 async fn commencer_dedans(
     services: Arc<Services>,
     nouveau: Nouveau,
@@ -457,6 +469,7 @@ async fn commencer_dedans(
     suivis: Suivis,
     boite: Option<arrivees::DeLaBoite>,
     famille: Option<sous_agents::Famille>,
+    pris: &mut Vec<i64>,
 ) -> Result<Commence, Probleme> {
     if let Some(famille) = &famille {
         tracing::info!(
@@ -519,16 +532,17 @@ async fn commencer_dedans(
         gardes = vivants.lock().await;
         gardes.retain(|vivant| !vivant.etat().fini());
     }
-    if gardes.iter().any(|vivant| vivant.conversation == nouveau.conversation) {
+    let en_cours = gardes.iter().find(|vivant| vivant.conversation == nouveau.conversation);
+    if let Some(en_cours) = en_cours {
         // Une réponse tourne : le message attend dans la boîte de la conversation (la régénération, elle, attend la
         // fin). Lancée par la boîte et devancée par un autre message : ses messages y retournent.
-        if let Some(boite) = boite {
-            arrivees::remettre(&services, boite.ids).await;
+        // Régénérer attend la fin ; un sous-agent qui travaille encore ne se reprend pas.
+        if boite.is_some() || nouveau.regenerer || famille.is_some() {
             return Err(Probleme::new(Code::BoucleTourEnCours));
         }
-        // Régénérer attend la fin ; un sous-agent qui travaille encore ne se reprend pas.
-        if nouveau.regenerer || famille.is_some() {
-            return Err(Probleme::new(Code::BoucleTourEnCours));
+        // Un sous-agent qui a dit ses derniers mots ne lira plus rien.
+        if en_cours.close.load(Ordering::SeqCst) {
+            return Err(Probleme::new(Code::SousAgentFini));
         }
         let conversation = nouveau.conversation.clone();
         let depose = arrivees::a_deposer(&nouveau);
@@ -588,8 +602,10 @@ async fn commencer_dedans(
                     .map(Vec::as_slice)
                     .unwrap_or_default(),
             );
-            // Son dernier message jamais parti attend dans la boîte de la page : c'est lui qui repart.
-            if lue.get("incomplete") == Some(&Value::Bool(true))
+            // Son dernier message jamais parti attend dans la boîte de la page : c'est lui qui repart. Celui d'un
+            // sous-agent n'attend nulle part ailleurs : il reste.
+            if famille.is_none()
+                && lue.get("incomplete") == Some(&Value::Bool(true))
                 && messages
                     .last()
                     .is_some_and(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
@@ -642,7 +658,8 @@ async fn commencer_dedans(
                 .base
                 .faire(move |connexion| moodix_store::arrivees::prendre(connexion, &conversation, usize::MAX))
                 .await?;
-            let ids = avant.iter().map(|a| a.id).collect();
+            let ids: Vec<i64> = avant.iter().map(|a| a.id).collect();
+            pris.clone_from(&ids);
             arrivees::DeLaBoite { avant, ids }
         }
     };
@@ -676,6 +693,7 @@ async fn commencer_dedans(
         annulation: Annulation::new(),
         reponses: envoi,
         etat: std::sync::Mutex::new((EtatTour::Recu, donnees)),
+        close: AtomicBool::new(false),
         etape: std::sync::Mutex::new(None),
     });
     let mut conduite = Conduite {
@@ -969,7 +987,7 @@ impl Conduite {
         let dossier = self.services.historique_dossier.clone();
         // Les messages de la boîte que cette écriture met dans la conversation : ils partent de la boîte avec elle.
         let effaces = if conversation {
-            std::mem::take(&mut self.a_effacer)
+            self.a_effacer.clone()
         } else {
             Vec::new()
         };
@@ -980,6 +998,7 @@ impl Conduite {
             .services
             .base
             .faire(move |connexion| {
+                let transaction = connexion.transaction().sql()?;
                 let resume = match a_ecrire {
                     Some(mut entree) => {
                         let options = conversations::Options {
@@ -987,13 +1006,18 @@ impl Conduite {
                             exiger_projet: true,
                             ..conversations::Options::default()
                         };
-                        match conversations::enregistrer(connexion, &dossier, &entree, &options) {
+                        match conversations::enregistrer_dans(&transaction, &dossier, &entree, &options) {
                             // Enregistrée ailleurs pendant le tour (un autre onglet) : le tour, qui la conduit, l'écrit
                             // quand même. Ce qu'il remplace reste dans les versions gardées si des messages en partent.
                             Err(probleme) if probleme.code == Code::ConversationPerimee => {
                                 tracing::warn!("Conversation écrite ailleurs pendant un tour : le tour la récrit.");
                                 entree.remove("revision");
-                                Some(conversations::enregistrer(connexion, &dossier, &entree, &options)?)
+                                Some(conversations::enregistrer_dans(
+                                    &transaction,
+                                    &dossier,
+                                    &entree,
+                                    &options,
+                                )?)
                             }
                             ecrite => Some(ecrite?),
                         }
@@ -1001,10 +1025,11 @@ impl Conduite {
                     None => None,
                 };
                 if let (Some((parent, appel)), Some(_)) = (&parente, &resume) {
-                    moodix_store::sous_agents::poser(connexion, &ligne.conversation, parent, appel)?;
+                    moodix_store::sous_agents::poser(&transaction, &ligne.conversation, parent, appel)?;
                 }
-                tours::ecrire(connexion, &ligne)?;
-                moodix_store::arrivees::effacer(connexion, &effaces)?;
+                tours::ecrire(&transaction, &ligne)?;
+                moodix_store::arrivees::effacer(&transaction, &effaces)?;
+                transaction.commit().sql()?;
                 Ok(resume)
             })
             .await;
@@ -1018,6 +1043,9 @@ impl Conduite {
                 .0 = etat;
         }
         let ecrite = ecrite?;
+        if conversation {
+            self.a_effacer.clear();
+        }
         if let Some(resume) = &ecrite {
             self.revision = resume.get("revision").and_then(Value::as_i64);
         }
@@ -1139,6 +1167,8 @@ impl Conduite {
             complet: false,
         };
         self.changer(|donnees| donnees.fin = Some(fin));
+        // Les messages de la boîte que la conversation n'a pas pu garder y retournent.
+        arrivees::remettre(&self.services, std::mem::take(&mut self.a_effacer)).await;
         if let Err(probleme) = self.ecrire(EtatTour::Echec, None, false).await {
             tracing::warn!("Tour {} non écrit à sa fin : {probleme}", self.vivant.id);
             let donnees = self.donnees();
@@ -1495,6 +1525,20 @@ impl Conduite {
                     String::new()
                 };
                 self.changer(|d| d.note = note.clone());
+                // Un message écrit à un sous-agent pendant ses derniers mots : son rapport est gardé, et il répond
+                // encore.
+                if let Some(famille) = self.famille.clone()
+                    && !self.clore().await
+                {
+                    famille
+                        .rapports
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(sortie.texte.trim().to_string());
+                    self.garder_la_reponse(&sortie, Vec::new());
+                    self.vue_suivante(EtatTour::Contexte).await?;
+                    continue;
+                }
                 self.publier(EvenementTour::FinDeReponse {
                     note,
                     fin: sortie.fin.clone(),
@@ -1505,27 +1549,8 @@ impl Conduite {
                 self.changer(|d| d.note.clear());
             }
             // L'appel écrit dans la conversation, avant tout effet ; la réflexion est finie.
-            let mut appelant = Map::new();
-            appelant.insert("role".into(), json!("assistant"));
-            appelant.insert("content".into(), json!(sortie.texte));
-            if !sortie.raisonnement.is_empty() {
-                appelant.insert("reasoning_content".into(), json!(sortie.raisonnement));
-                if let Some(secondes) = self.reflexion {
-                    appelant.insert("reasoning_seconds".into(), json!(secondes));
-                }
-            }
             // Un outil non offert n'est pas gardé comme un appel : sa réponse reste, sans appel.
-            let gardes = demande.appels();
-            if !gardes.is_empty() {
-                appelant.insert("tool_calls".into(), json!(gardes));
-            }
-            self.messages.push(Value::Object(appelant));
-            self.reflexion = None;
-            self.appele = true;
-            self.changer(|d| {
-                d.texte.clear();
-                d.raisonnement.clear();
-            });
+            self.garder_la_reponse(&sortie, demande.appels());
             self.ecrire(EtatTour::Outil, None, true).await?;
             self.publier(EvenementTour::Appel {
                 demande: demande.json(),
@@ -1651,6 +1676,29 @@ impl Conduite {
                 }
             }
         }
+    }
+
+    /// Une réponse du modèle que d'autres suivront dans ce tour, et ses appels, ajoutés à la conversation.
+    fn garder_la_reponse(&mut self, sortie: &passage::Sortie, appels: Vec<Value>) {
+        let mut message = Map::new();
+        message.insert("role".into(), json!("assistant"));
+        message.insert("content".into(), json!(sortie.texte));
+        if !sortie.raisonnement.is_empty() {
+            message.insert("reasoning_content".into(), json!(sortie.raisonnement));
+            if let Some(secondes) = self.reflexion {
+                message.insert("reasoning_seconds".into(), json!(secondes));
+            }
+        }
+        if !appels.is_empty() {
+            message.insert("tool_calls".into(), json!(appels));
+        }
+        self.messages.push(Value::Object(message));
+        self.reflexion = None;
+        self.appele = true;
+        self.changer(|d| {
+            d.texte.clear();
+            d.raisonnement.clear();
+        });
     }
 
     /// Les lectures d'images que ce message peut avoir faites au plus, celles déjà faites comprises
@@ -2416,6 +2464,7 @@ impl Boucle {
             annulation: Annulation::new(),
             reponses: envoi,
             etat: std::sync::Mutex::new((etat, donnees.clone())),
+            close: AtomicBool::new(false),
             etape: std::sync::Mutex::new(None),
         });
         let carnet = Carnet::repris(&donnees.etapes, &messages);

@@ -6,6 +6,7 @@
 //! retirer, et partent avec le message suivant.
 
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 use tokio::sync::Mutex as MutexAsync;
@@ -13,7 +14,6 @@ use tokio::sync::Mutex as MutexAsync;
 use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant, remettre_les_copies};
 use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
-use moodix_core::Probleme;
 use moodix_store::arrivees::{self, Arrivee};
 
 /// Ce que donne un message envoyé : une réponse qui commence, ou un message mis en attente (une réponse tourne déjà
@@ -54,9 +54,9 @@ pub(super) fn a_deposer(nouveau: &Nouveau) -> Value {
 }
 
 /// La demande d'une réponse lancée depuis la boîte : celle du message `arrivee`, sans révision tenue.
-fn nouveau_de(arrivee: &Arrivee) -> Result<Nouveau, Probleme> {
+fn nouveau_de(arrivee: &Arrivee) -> Nouveau {
     let n = &arrivee.nouveau;
-    Ok(Nouveau {
+    Nouveau {
         conversation: arrivee.conversation.clone(),
         projet: n.get("projet").and_then(Value::as_str).unwrap_or("inbox").to_string(),
         message: n.get("message").cloned().unwrap_or(Value::Null),
@@ -71,7 +71,7 @@ fn nouveau_de(arrivee: &Arrivee) -> Result<Nouveau, Probleme> {
             .unwrap_or_default()
             .to_string(),
         regenerer: false,
-    })
+    }
 }
 
 impl Conduite {
@@ -96,6 +96,28 @@ impl Conduite {
         });
         self.ecrire(EtatTour::Contexte, None, true).await?;
         Ok(())
+    }
+
+    /// Un sous-agent a dit ses derniers mots. Vrai : sa boîte est fermée, il finit (ce qui lui est écrit ensuite est
+    /// refusé, jamais mis en attente pour personne). Faux : un message y attend, écrit pendant ces mots ; il lui
+    /// répond avant de finir. Sous le verrou des dépôts : aucun message ne passe entre les deux.
+    pub(super) async fn clore(&self) -> bool {
+        let _depots = self.vivants.lock().await;
+        if !self.vivant.annulation.est_annulee() {
+            let conversation = self.vivant.conversation.clone();
+            let attendent = self
+                .services
+                .base
+                .faire(move |connexion| arrivees::en_attente(connexion, &conversation))
+                .await;
+            match attendent {
+                Ok(attendent) if attendent.is_empty() => {}
+                Ok(_) => return false,
+                Err(probleme) => tracing::warn!("Boîte d'arrivée illisible : {probleme}"),
+            }
+        }
+        self.vivant.close.store(true, Ordering::SeqCst);
+        true
     }
 }
 
@@ -139,13 +161,7 @@ pub(super) async fn relancer(
     let Some(derniere) = pris.pop() else {
         return;
     };
-    let nouveau = match nouveau_de(&derniere) {
-        Ok(nouveau) => nouveau,
-        Err(probleme) => {
-            tracing::warn!("Message en attente illisible : {probleme}");
-            return;
-        }
-    };
+    let nouveau = nouveau_de(&derniere);
     let mut ids: Vec<i64> = pris.iter().map(|a| a.id).collect();
     ids.push(derniere.id);
     let boite = DeLaBoite { avant: pris, ids };
@@ -154,8 +170,11 @@ pub(super) async fn relancer(
     }
 }
 
-/// Remet en attente des messages pris pour une réponse qui n'a pas commencé.
+/// Remet en attente des messages pris mais jamais écrits dans leur conversation.
 pub(super) async fn remettre(services: &Services, ids: Vec<i64>) {
+    if ids.is_empty() {
+        return;
+    }
     let remis = services
         .base
         .faire(move |connexion| arrivees::rendre(connexion, &ids))

@@ -138,16 +138,18 @@ pub fn retirer(connexion: &Connection, conversation: &str, id: i64) -> Result<()
 /// Prend les messages qui attendent dans la boîte de `conversation` (au plus `combien`), dans l'ordre : ils sont
 /// marqués partis, et ne se modifient plus. Ils s'effacent une fois écrits dans la conversation (`effacer`).
 pub fn prendre(connexion: &Connection, conversation: &str, combien: usize) -> Result<Vec<Arrivee>, Probleme> {
-    let mut pris = en_attente(connexion, conversation)?;
+    let transaction = connexion.unchecked_transaction().sql()?;
+    let mut pris = en_attente(&transaction, conversation)?;
     pris.truncate(combien);
     for arrivee in &pris {
-        connexion
+        transaction
             .execute(
                 "UPDATE arrivees SET etat = 'livre' WHERE id = ?1 AND etat = 'attente'",
                 params![arrivee.id],
             )
             .sql()?;
     }
+    transaction.commit().sql()?;
     Ok(pris)
 }
 

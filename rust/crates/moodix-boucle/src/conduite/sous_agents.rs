@@ -38,6 +38,8 @@ pub struct Famille {
     pub reponses: Arc<Reponses>,
     /// Où passent ses demandes d'accord : la conversation principale les pose dans sa zone, avec son nom.
     pub accords: Option<mpsc::UnboundedSender<DemandeDAccord>>,
+    /// Les rapports qu'il avait finis quand un message de l'utilisateur est arrivé : son dernier les suit.
+    pub rapports: Arc<std::sync::Mutex<Vec<String>>>,
     /// Les messages qu'il écrit en route (`send_message`), et le tour principal qui les montre aussitôt.
     pub messages: Arc<std::sync::Mutex<Vec<String>>>,
     pub tour_parent: String,
@@ -207,10 +209,12 @@ impl Lanceur for LanceurDuTour {
                 nom: demande.description.clone(),
                 reponses: self.reponses.clone(),
                 accords: Some(self.accords.clone()),
+                rapports: Arc::default(),
                 messages: Arc::default(),
                 tour_parent: self.tour.clone(),
             };
             let messages = famille.messages.clone();
+            let rapports = famille.rapports.clone();
             *self.lance.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Some((conversation.clone(), messages.clone()));
             let commence = commencer_avec(
@@ -256,8 +260,12 @@ impl Lanceur for LanceurDuTour {
                 finie(&vivant).await;
             }
             let vue = vivant.vue();
+            let mut rapports = std::mem::take(&mut *rapports.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
             let fin = match vue["etat"].as_str() {
-                Some("fini") => Fin::Fini(vue["texte"].as_str().unwrap_or_default().trim().to_string()),
+                Some("fini") => {
+                    rapports.push(vue["texte"].as_str().unwrap_or_default().trim().to_string());
+                    Fin::Fini(std::mem::take(&mut rapports).join("\n\n"))
+                }
                 Some("interrompu") => Fin::Arrete,
                 _ => Fin::Echec(
                     vue["fin"]["erreur"]
@@ -267,10 +275,12 @@ impl Lanceur for LanceurDuTour {
                         .to_string(),
                 ),
             };
-            let ecrits = messages
+            let mut ecrits = messages
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
+            // Arrêté ou en échec après un premier rapport : ce rapport reste lu.
+            ecrits.extend(rapports);
             Ok(rendu(&conversation, &fin, &ecrits))
         })
     }

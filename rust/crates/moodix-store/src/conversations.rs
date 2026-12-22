@@ -411,6 +411,20 @@ pub fn enregistrer(
     entree: &Map<String, Value>,
     options: &Options,
 ) -> Result<Value, Probleme> {
+    let transaction = connexion.transaction().sql()?;
+    let resume = enregistrer_dans(&transaction, historique, entree, options)?;
+    transaction.commit().sql()?;
+    Ok(resume)
+}
+
+/// `enregistrer`, dans la transaction de l'appelant : ce qu'il écrit avec la conversation l'est avec elle, ou rien ne
+/// l'est.
+pub fn enregistrer_dans(
+    connexion: &Connection,
+    historique: &Path,
+    entree: &Map<String, Value>,
+    options: &Options,
+) -> Result<Value, Probleme> {
     let id = verifier_id(entree.get("id"))?;
     let consignes = consignes(entree.get("instructions"))?;
     let projet_demande = match entree.get("projectId") {
@@ -440,8 +454,7 @@ pub fn enregistrer(
     let normalises = normaliser(entree.get("messages"), &mut image)?;
     let mut titre = texte::titre_depuis(&normalises);
     let mut donne: Option<String> = None;
-    let transaction = connexion.transaction().sql()?;
-    let gardee = gardee(&transaction, &id)?;
+    let gardee = gardee(connexion, &id)?;
     // Une conversation à la corbeille et enregistrée de nouveau (un onglet qui l'avait encore) en sort : comme
     // l'ancien serveur, l'enregistrement est pris tel quel, sans révision à comparer.
     let vivante = gardee.as_ref().filter(|garde| !garde.corbeille);
@@ -483,7 +496,7 @@ pub fn enregistrer(
         (false, Some(demande)) => demande.clone(),
     };
     if projet_demande.is_some() && options.exiger_projet {
-        projets::exiger(&transaction, &projet)?;
+        projets::exiger(connexion, &projet)?;
     }
     let nouvelle = Gardee {
         titre: titre.clone(),
@@ -508,25 +521,25 @@ pub fn enregistrer(
     // Une conversation de la corbeille garde aussi la version que cet enregistrement raccourcit : l'onglet qui la
     // reprend ne l'avait peut-être pas relue.
     if let Some(garde) = gardee.as_ref() {
-        let precedents = messages_de(&transaction, &id)?;
+        let precedents = messages_de(connexion, &id)?;
         if retire_des_messages(&precedents, &normalises) {
             let avant = enregistrement(&id, garde, &precedents);
-            transaction
+            connexion
                 .execute(
                     "INSERT INTO versions_conversation (conversation, garde_le, json) VALUES (?1, ?2, ?3)",
                     params![id, instants::maintenant(), avant.to_string()],
                 )
                 .sql()?;
-            transaction
+            connexion
                 .execute(
                     "DELETE FROM versions_conversation WHERE conversation = ?1 AND id NOT IN (
                         SELECT id FROM versions_conversation WHERE conversation = ?1 ORDER BY id DESC LIMIT ?2)",
                     params![id, VERSIONS_GARDEES],
                 )
                 .sql()?;
-            let prises = nombre_de_prises(&transaction, &id)?;
+            let prises = nombre_de_prises(connexion, &id)?;
             noter(
-                &transaction,
+                connexion,
                 "version gardée",
                 entree! {
                     "id": id, "title": garde.titre, "messages": precedents.len(), "after": normalises.len(),
@@ -537,7 +550,7 @@ pub fn enregistrer(
         }
     }
     let derive = deriver(&titre, donne.is_some(), &normalises);
-    transaction
+    connexion
         .execute(
             "INSERT INTO conversations (id, projet, titre, titre_montre, titre_donne, cree_le, modifie_le, incomplete,
                 revision, consignes, premier, apercu, nombre_messages, echec, corbeille_le, corbeille_raison,
@@ -567,9 +580,8 @@ pub fn enregistrer(
             ],
         )
         .sql()?;
-    ecrire_messages(&transaction, &id, &normalises)?;
-    let resume = resume_de(&transaction, &id)?.ok_or_else(|| Probleme::interne("conversation écrite introuvable"))?;
-    transaction.commit().sql()?;
+    ecrire_messages(connexion, &id, &normalises)?;
+    let resume = resume_de(connexion, &id)?.ok_or_else(|| Probleme::interne("conversation écrite introuvable"))?;
     Ok(resume)
 }
 
