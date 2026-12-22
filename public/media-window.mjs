@@ -34,7 +34,8 @@ import { layoutCaption } from './layout-boxes.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { markdownToHtml } from './markdown.mjs';
 import { livePreview } from './live-preview.mjs';
-import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, lightTint, paintLight } from './media-light.mjs';
+import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, paintLight } from './media-light.mjs';
+import { avancer, vif } from './vivant/vif.mjs';
 import { details, essentials, fileWord, hasPrompt, recordSeconds } from './media-details.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
@@ -43,9 +44,8 @@ import { prepareTakeLight, showTakeLight } from './room.mjs';
 
 /** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
 const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
-/** (0.6.915) A prompt longer than this is folded in its panel (the maquette); the glow of a sound or an object there. */
-const LONG_PROMPT = 260,
-  IVORY_GLOW = 'rgba(238, 232, 222, 0.3)';
+/** (0.6.915) A prompt longer than this is folded in its panel (the maquette). */
+const LONG_PROMPT = 260;
 /** (0.6.912) The wave of a sound in its box (the maquette): 84 px from each side, from 200 to 540. */
 const WAVE_BOX = Object.freeze({ x: 84, y: 200, width: BOX.width - 168, height: 340 });
 /**
@@ -374,19 +374,6 @@ export function setupMediaWindow({
     infosShown = false;
     paintCast();
   };
-  /**
-   * (0.6.915) The colour of the take shown in its panel, its two glows (the maquette): its card light's, brought up to a
-   * bright colour of its hue (media-light.mjs, lightTint); ivory for a sound or an object. Read while nothing moves.
-   */
-  function panelTint(entry, media) {
-    const panel = $('media-panel'),
-      put = tint => panel.style?.setProperty?.('--panel-tint', tint);
-    panel.style?.setProperty?.('--glow-mask', glowMask(node));
-    if (media === 'audio' || media === 'object') return put(IVORY_GLOW);
-    if (cardLights.get(entry.key)) return put(lightTint(cardLights.get(entry.key)));
-    put('rgba(238, 232, 222, 0)');
-    idle(() => void cardLightOf(entry).then(pixels => shown?.key === entry.key && put(pixels ? lightTint(pixels) : IVORY_GLOW)));
-  }
   // ------------------------------------------------------------------ the scene (0.6.912)
   const calm = () => Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
     scene = setupScene({
@@ -954,7 +941,8 @@ export function setupMediaWindow({
       ['--frame-width', box.width],
       ['--frame-height', box.height],
     ])
-      frame.style?.setProperty?.(name, value + 'px');
+      // (Sur la zone aussi : « Refaire » en train de se faire prend la place de l'image, à côté du cadre.)
+      for (const element of [frame, $('media-zone')]) element.style?.setProperty?.(name, value + 'px');
     // (Its card, if it has its picture, lays it at the same place: the same take, read further.)
     const here = scene.here();
     if (here?.key === shown?.key && media !== 'object') layStill(here.still, media, width > 0 && height > 0 ? width / height : 0);
@@ -970,7 +958,6 @@ export function setupMediaWindow({
   function relight(key, pixels, video) {
     rememberLight(key, pixels);
     showTakeLight(key, video);
-    if (shown?.key === key) $('media-panel').style?.setProperty?.('--panel-tint', lightTint(pixels));
     const parts = scene.here(),
       canvas = parts?.key === key ? parts.light.querySelector?.('canvas') : null;
     if (canvas) paintLight(canvas, pixels, CARD_LIGHT.width, CARD_LIGHT.height);
@@ -1041,10 +1028,7 @@ export function setupMediaWindow({
     row.classList?.toggle('is-long', long);
     row.classList?.toggle('is-folded', long && !promptOpen);
     more.hidden = !long;
-    more.classList?.toggle('is-open', promptOpen);
-    const said = promptOpen ? 'Replier le prompt' : 'Lire tout le prompt';
-    more.title = said;
-    more.setAttribute('aria-label', said);
+    more.textContent = promptOpen ? 'Réduire' : 'Tout lire';
     more.setAttribute('aria-expanded', String(promptOpen));
   }
   // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: moodix.css); folded, the panel goes back to its top.
@@ -1079,6 +1063,7 @@ export function setupMediaWindow({
    */
   function head(output) {
     const numbered = Number.isInteger(output.take);
+    $('media-panel-title').textContent = numbered ? 'Prise ' + output.take : 'Une création';
     $('media-panel').setAttribute('aria-label', numbered ? `À propos de la prise ${output.take}` : 'À propos de cette prise');
     $('original-name').textContent = numbered ? 'Prise ' + output.take : 'Une création';
   }
@@ -1168,10 +1153,11 @@ export function setupMediaWindow({
   function makingChip() {
     const chip = node('button', 'media-chain-item is-making'),
       flux = node('span', 'media-chain-box is-flux'),
-      ring = progressRing(),
+      metal = metalOf(making.fraction),
+      ring = metal ? { set: fraction => avancer(metal, fraction) } : progressRing(),
       role = 'Refaite';
     chip.type = 'button';
-    flux.append(ring.element);
+    flux.append(metal ?? ring.element);
     ring.set(Math.max(0.04, making.fraction || 0));
     chip.append(flux, node('span', 'media-chain-number', ''), node('span', 'media-chain-role', role));
     chip.title = 'Voir la prise en cours · ' + role;
@@ -1370,7 +1356,6 @@ export function setupMediaWindow({
     // (0.6.912) The scene: the take and those beside it, turned to it; the light of the room; its actions.
     layScene(opening ? 0 : by, { instant: opening, zoom: !opening && zoom });
     roomLight(entry);
-    panelTint(entry, media);
     actionBar(record, index, media, version);
     // (Its media done: the original of an image put in, the viewer of an object drawn, a clip or a sound given.) Asked
     // first, before the takes beside it are read ahead.
@@ -2239,6 +2224,8 @@ export function setupMediaWindow({
     $('media-panel').classList?.toggle('is-cast', sheet);
     // (0.6.915) Its tabs: « Personnage » or « Lieu » only while the take is one.
     tab.hidden = !castOn;
+    $('media-tab-infos').hidden = !castOn;
+    $('media-panel-title').hidden = Boolean(castOn);
     if (castOn && tab.dataset.kind !== castOn) {
       tab.replaceChildren(icon(castOn === 'character' ? 'person' : 'place'), node('span', '', castOn === 'character' ? 'Personnage' : 'Lieu'));
       tab.dataset.kind = castOn;
@@ -2265,7 +2252,8 @@ export function setupMediaWindow({
   async function openCast(kind, record, index, { sheet = true } = {}) {
     const version = viewVersion;
     if (!castHost) {
-      castHost = node('div', 'media-cast');
+      // (`ancien` : la fiche garde son style d'avant dans le panneau refait.)
+      castHost = node('div', 'media-cast ancien');
       castHost.hidden = true;
       $('media-panel-body').before(castHost);
     }
@@ -2311,7 +2299,9 @@ export function setupMediaWindow({
    */
   // The take being made, seen as it comes, in the place of the one shown: what the generator has so far over the colours
   // of Flux, its step and how far it is. Its square of the fil goes to it, the square of the take shown comes back.
-  const live = { layer: null, picture: null, step: null };
+  const live = { layer: null, picture: null, step: null, metal: null };
+  /** Le métal d'une prise en train de se faire, à sa part faite ; rien là où la page ne sait pas dessiner (les essais). */
+  const metalOf = fraction => (globalThis.IntersectionObserver && globalThis.document?.createElement ? vif('metal', { p: fraction || 0 }) : null);
   function showLive(on) {
     if (on && making) {
       if (!live.layer) {
@@ -2320,6 +2310,10 @@ export function setupMediaWindow({
         live.step.setAttribute('role', 'status');
         live.layer.append(live.step);
         live.picture = livePreview(node, live.layer);
+      }
+      if (!live.metal) {
+        live.metal = metalOf(making.fraction);
+        if (live.metal) live.step.before(live.metal);
       }
       const zone = $('media-zone');
       if (live.layer.parentNode !== zone) zone.append(live.layer);
@@ -2344,6 +2338,7 @@ export function setupMediaWindow({
           if (preview) live.picture?.show(preview);
           if (!Number.isFinite(fraction)) return;
           making.fraction = fraction;
+          if (live.metal) avancer(live.metal, fraction);
           paintActions();
           givenRing?.set(Math.max(0.04, fraction));
         },
@@ -2355,6 +2350,9 @@ export function setupMediaWindow({
       making = null;
       showLive(false);
       live.picture?.clear();
+      // La suivante repart de zéro.
+      live.metal?.remove();
+      live.metal = null;
       // Its project and its conversation read again: the take made comes in the place of its bar.
       projects.delete(done.project);
       loose.delete(done.conversationId);

@@ -2510,7 +2510,6 @@ p.video-intention {
   margin-top: 0;
 }
 
-
 .components-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2713,7 +2712,6 @@ dialog,
   }
 }
 
-
 /* ============================================================ part 3: Moodix (was moodix.css) */
 
 /*
@@ -2859,7 +2857,6 @@ select:focus-visible {
   min-width: 0;
   width: auto;
 }
-
 
 /* Moodix AI: the « matrice d'attention » (moodix-design.md 1, Petit logo), four rows of four cells
    in the colours of the pipes, the diagonal lit; no ground. */
@@ -5647,7 +5644,6 @@ body {
   overflow: hidden;
 }
 
-
 .library-tile {
   position: relative;
   min-width: 0;
@@ -6107,7 +6103,6 @@ html[data-scene]:not([data-montre~='recentes']) .resume-item {
     translate: none;
   }
 }
-
 
 /* ------------------------------------------------------------------ derrière une fenêtre (1b, 0.6.911) */
 /* Derrière une fenêtre (les Paramètres, une question), la page et la barre s'éteignent : 28 %, sans flou ni recul (un
@@ -6622,7 +6617,6 @@ body:not([data-view='chat']) .resume {
     display: none;
   }
 }
-
 
 /* ------------------------------------------------------------------ the conversation (phase 2) */
 /* La conversation (captures 10 à 14) : une colonne de 760 px ; vos messages en bulle à droite ;
@@ -8171,7 +8165,6 @@ body:not([data-view='chat']) .resume {
   background: none;
   color: var(--text-2);
 }
-
 
 #studio-view .studio-block.is-preview .studio-screen {
   padding: 0;
@@ -9982,70 +9975,14 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 #original-dialog .media-mark[aria-pressed='true'] svg {
   fill: currentColor;
 }
-/* (0.6.915, « voir une prise », étape 5) Le panneau Infos (la maquette). Caché ; ouvert (Infos, la touche I,
-   Personnage, Lieu), 440 px à 20 px de la boîte partie à gauche, de sa hauteur, arrivé en glissant de 36 px et en
-   fondu (0,28 s). Du verre sans flou (sa décision du 14/12 : la règle de Scope et « pas de gros flou en direct ») :
-   22,22,21 à 84 %, liseré ivoire à 10 % par-dessus, coins de 3 px. Derrière le contenu, les couleurs de la prise en
-   deux lueurs (la même image tramée en masque que la lueur d'un son, --glow-mask ; --panel-tint, media-window.mjs) et
-   le grain de la pièce, immobile comme elle tant qu'une fenêtre est ouverte. */
-#original-dialog .media-panel {
-  position: absolute;
-  top: var(--box-top, 152px);
-  left: calc(var(--box-left, 366px) + var(--box-width, 1180px) + 20px - 230px);
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
-  width: 440px;
-  height: var(--box-height, 720px);
-  overflow: hidden;
-  visibility: hidden;
-  opacity: 0;
-  translate: 36px 0;
-  transition:
-    translate 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.22s ease,
-    visibility 0s linear 0.28s;
-  pointer-events: auto;
-  isolation: isolate;
-  border-radius: 3px;
-  background: rgba(22, 22, 21, 0.84);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
-}
-#original-dialog .media-panel::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
-  pointer-events: none;
-}
-#original-dialog .media-panel.is-open {
-  visibility: visible;
-  opacity: 1;
-  translate: 0 0;
-  transition:
-    translate 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    opacity 0.22s ease,
-    visibility 0s;
-}
+
 @media (prefers-reduced-motion: reduce) {
-  #original-dialog :is(.media-panel, .media-panel.is-open, .media-bar) {
+  #original-dialog .media-bar {
     transition: none;
   }
-  #original-dialog :is(.media-prompt-row.is-moving .media-prompt, .media-prompt-more svg, .media-more-toggle svg),
-  #original-dialog :is(.media-more-toggle.is-moving, .media-more-toggle.is-moving.is-open) + .media-rows {
-    transition: none;
-  }
+  
 }
-#original-dialog .media-panel svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-#original-dialog .media-panel-glow,
+
 .choice-glow {
   position: absolute;
   z-index: -1;
@@ -10057,22 +9994,10 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   pointer-events: none;
   transition: background-color 0.5s ease;
 }
-#original-dialog .media-panel-glow.is-top {
-  top: -230px;
-  left: -200px;
-  width: 760px;
-  height: 520px;
-}
-#original-dialog .media-panel-glow.is-bottom {
-  bottom: -200px;
-  left: 70px;
-  width: 620px;
-  height: 400px;
-  opacity: 0.7;
-}
+
 /* (0.6.919, son retour du 14/12) Le grain, moitié moins fort (il était « comme une bombe de peinture »), le même sur le
    fond de la carte (.take-card-light::after) : la tuile de la pièce, à la moitié de son opacité. */
-#original-dialog .media-panel-grain,
+
 .choice-grain,
 .take-card-light::after {
   position: absolute;
@@ -10083,600 +10008,9 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   mix-blend-mode: var(--grain-blend, overlay);
   pointer-events: none;
 }
-#original-dialog .media-panel-grain {
-  z-index: -1;
-}
-/* En haut, les onglets : « Infos », « Personnage » ou « Lieu » quand la prise en est un, le chevron qui ferme. */
-#original-dialog .media-panel-tabs {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  padding: 14px 14px 10px;
-}
-#original-dialog .media-tab {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  height: 34px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 12px 0 10px;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: #a9a6a0;
-  font: 400 13.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-#original-dialog .media-tab[hidden] {
-  display: none;
-}
-#original-dialog .media-tab:hover {
-  background: rgba(238, 232, 222, 0.06);
-  color: #eee8de;
-}
-#original-dialog .media-tab[aria-pressed='true'] {
-  background: rgba(238, 232, 222, 0.09);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-  color: #eee8de;
-}
-#original-dialog .media-tab svg {
-  width: 15px;
-  height: 15px;
-}
-#original-dialog .media-panel-close {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  min-height: 0;
-  margin: 0 0 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: #a9a6a0;
-  cursor: pointer;
-}
-#original-dialog .media-panel-close:hover {
-  background: rgba(238, 232, 222, 0.07);
-  color: #eee8de;
-}
-#original-dialog .media-panel-close svg {
-  width: 18px;
-  height: 18px;
-}
-/* Ce qui dépasse défile à l'intérieur, une barre fine et sombre ; jamais de côté. (0.6.919) Sa place gardée des deux
-   côtés : la barre qui vient (« Plus de détails » ouvert) ne rétrécit plus rien ; 10 px de marge et 8 de gouttière font
-   les 18 px d'avant. Ce qui s'ouvre dedans se déroule à sa hauteur (interpolate-size). */
-#original-dialog .media-panel-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 16px;
-  min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
-  padding: 4px 10px 18px;
-  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
-  scrollbar-gutter: stable both-edges;
-  scrollbar-width: thin;
-  interpolate-size: allow-keywords;
-}
-#original-dialog .media-panel-body[hidden] {
-  display: none;
-}
-/* Le prompt dans un creux (14 px), Copier en haut à droite ; long, replié à 132 px qui s'effacent, un bouton carré de
-   28 px le déplie (son chevron se retourne). (0.6.919, son retour du 14/12) Le bouton dans le creux, sous le texte (il
-   était à cheval sur son bas, trop bas) ; pressé, le prompt se déroule ou se replie à sa hauteur en 0,3 s, ce qui
-   s'efface glissant avec lui (le masque, 60 px de plus que le texte, descend sous son bord) ; changé de prise, tout de
-   suite. */
-#original-dialog .media-prompt-row {
-  position: relative;
-  flex: none;
-  padding: 12px 40px 12px 14px;
-  border-radius: 2px;
-  background: rgba(8, 8, 7, 0.62);
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.06),
-    inset 0 2px 8px rgba(0, 0, 0, 0.45);
-}
-#original-dialog .media-prompt-row[hidden] {
-  display: none;
-}
-#original-dialog .media-prompt {
-  margin: 0;
-  color: #eee8de;
-  font: 400 14px/1.55 var(--font-ui);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-#original-dialog .media-prompt-row.is-long {
-  padding-bottom: 44px;
-}
-#original-dialog .media-prompt-row.is-long .media-prompt {
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 60px), transparent);
-  mask-image: linear-gradient(#000 calc(100% - 60px), transparent);
-  -webkit-mask-size: 100% calc(100% + 60px);
-  mask-size: 100% calc(100% + 60px);
-  -webkit-mask-position: 0 0;
-  mask-position: 0 0;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-#original-dialog .media-prompt-row.is-folded .media-prompt {
-  height: 132px;
-  -webkit-mask-position: 0 100%;
-  mask-position: 0 100%;
-}
-#original-dialog .media-prompt-row.is-moving .media-prompt {
-  transition:
-    height 0.3s cubic-bezier(0.2, 0.7, 0.2, 1),
-    -webkit-mask-position 0.3s cubic-bezier(0.2, 0.7, 0.2, 1),
-    mask-position 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-#original-dialog .media-copy {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: #a9a6a0;
-  cursor: pointer;
-}
-#original-dialog .media-copy:hover {
-  background: rgba(238, 232, 222, 0.07);
-  color: #eee8de;
-}
-#original-dialog .media-copy svg {
-  width: 15px;
-  height: 15px;
-}
-#original-dialog .media-prompt-more {
-  position: absolute;
-  bottom: 8px;
-  left: 50%;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: #2a2927;
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.18);
-  color: #eee8de;
-  translate: -50% 0;
-  cursor: pointer;
-}
-#original-dialog .media-prompt-more[hidden] {
-  display: none;
-}
-#original-dialog .media-prompt-more:hover {
-  background: #33322f;
-}
-#original-dialog .media-prompt-more svg {
-  width: 16px;
-  height: 16px;
-  transition: rotate 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-#original-dialog .media-prompt-more.is-open svg {
-  rotate: 180deg;
-}
-/* Les tuiles, deux par ligne : le nom en petites capitales mono grises (10,5 px, la taille des étiquettes : jamais
-   sous 12 px hors d'elles), la valeur ivoire de 14 px dessous sur une ligne (entière dans sa bulle), nombres et dates
-   en mono ; le format avec sa petite silhouette. */
-#original-dialog .media-tiles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-}
-#original-dialog .media-tile {
-  min-width: 0;
-  padding: 10px 12px;
-  border-radius: 2px;
-  background: rgba(238, 232, 222, 0.045);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.06);
-}
-#original-dialog .media-tile-name {
-  margin: 0 0 5px;
-  color: #8a8781;
-  font: 400 var(--size-label) / 1.2 var(--font-mono);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-}
-#original-dialog .media-tile-value {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  margin: 0;
-  color: #eee8de;
-  font: 400 14px/1.3 var(--font-ui);
-  white-space: nowrap;
-}
-#original-dialog .media-tile-value.is-mono {
-  font: 400 12.5px/1.3 var(--font-mono);
-}
-#original-dialog .media-tile-value > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#original-dialog .media-tile-shape {
-  display: block;
-  flex: none;
-  box-sizing: border-box;
-  border: 1.5px solid #eee8de;
-  border-radius: 2px;
-}
-/* La filiation en chaîne d'images : ce d'où elle vient (vignettes de 52 px, l'une sous l'autre), « Cette prise » (60 px,
-   le petit trait ivoire dessous), ce qu'elle a donné ; des chevrons gris entre eux. Numéro en mono, rôle en gris. */
-#original-dialog .media-chain {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 14px 8px 12px;
-  border-radius: 2px;
-  background: rgba(238, 232, 222, 0.03);
-  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.06);
-}
-#original-dialog .media-chain-column {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-#original-dialog :is(.media-chain-column, .media-chain-arrow)[hidden] {
-  display: none;
-}
-#original-dialog .media-chain-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  width: 96px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: #eee8de;
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-}
-#original-dialog .media-chain-item:is(:disabled, .is-here, .is-alone, .is-making) {
-  cursor: default;
-}
-#original-dialog :is(.media-chain-picture, .media-chain-box) {
-  display: block;
-  box-sizing: border-box;
-  width: 52px;
-  height: 52px;
-  border-radius: 2px;
-  background: #1d1d1c;
-  object-fit: cover;
-  opacity: 0.75;
-  transition: opacity 0.18s ease;
-}
-#original-dialog .media-chain-picture[hidden] {
-  display: none;
-}
-#original-dialog .media-chain-picture.is-object {
-  object-fit: contain;
-}
-#original-dialog .media-chain-box {
-  display: grid;
-  place-items: center;
-  color: #8a8781;
-}
-#original-dialog .media-chain-box svg {
-  width: 18px;
-  height: 18px;
-}
-#original-dialog .media-chain-item:hover:not(:disabled, .is-here, .is-alone) :is(.media-chain-picture, .media-chain-box) {
-  opacity: 1;
-}
-#original-dialog .media-chain-item.is-here :is(.media-chain-picture, .media-chain-box) {
-  width: 60px;
-  height: 60px;
-  opacity: 1;
-  box-shadow: 0 2px 0 #ece6dd;
-}
-#original-dialog .media-chain-number {
-  margin-top: 3px;
-  color: #eee8de;
-  font: 400 12px/1 var(--font-mono);
-}
-#original-dialog .media-chain-number:empty {
-  display: none;
-}
-#original-dialog .media-chain-role {
-  color: #8a8781;
-  font: 400 12px/1.3 var(--font-ui);
-}
-#original-dialog .media-chain-arrow {
-  display: flex;
-  margin-top: -30px;
-  color: #5f5d58;
-}
-#original-dialog .media-chain-arrow svg {
-  width: 16px;
-  height: 16px;
-}
-/* (0.6.613) La prise en cours (Animer, Refaire) : le dégradé de Flux et le petit rond qui se remplit à sa place. */
-#original-dialog .media-chain-box.is-flux {
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(
-    120deg,
-    rgb(95, 154, 74),
-    rgb(200, 166, 64),
-    rgb(74, 95, 208),
-    rgb(154, 74, 192),
-    rgb(95, 154, 74)
-  );
-  background-size: 300% 300%;
-  opacity: 1;
-  animation: media-flux 3.2s linear infinite;
-}
-:root[data-motion='fige'] #original-dialog .media-chain-box.is-flux {
-  animation-play-state: paused;
-}
-#original-dialog .media-chain-box.is-flux .media-ring {
-  width: 16px;
-  height: 16px;
-}
-#original-dialog .media-chain-box.is-flux .media-ring circle {
-  stroke-width: 1.6;
-}
-#original-dialog .media-chain-box.is-flux .media-ring-back {
-  stroke: rgba(12, 11, 14, 0.35);
-}
-/* « Plus de détails ⌄ », replié : d'abord où elle a été faite (un clic ouvre la conversation), puis les réglages
-   lisibles, le nom à gauche, la valeur à droite. */
-#original-dialog .media-more-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  height: 40px;
-  min-height: 0;
-  margin: 0;
-  padding: 0 4px;
-  border: 0;
-  border-top: 1px solid rgba(238, 232, 222, 0.07);
-  background: none;
-  color: #a9a6a0;
-  font: 400 13.5px/1 var(--font-ui);
-  cursor: pointer;
-}
-#original-dialog .media-more-toggle[hidden] {
-  display: none;
-}
-#original-dialog .media-more-toggle:hover {
-  color: #eee8de;
-}
-#original-dialog .media-more-toggle svg {
-  width: 16px;
-  height: 16px;
-  transition: rotate 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
-}
-#original-dialog .media-more-toggle.is-open svg {
-  rotate: 180deg;
-}
-#original-dialog .media-rows {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px 12px;
-  margin: 0;
-  padding: 4px 4px 0;
-}
-/* (0.6.919, son retour du 14/12) Replié, sans hauteur et hors d'atteinte ; il se déroule à sa hauteur et se replie en
-   0,28 s (interpolate-size, sur le corps du panneau), son chevron se retournant. */
-#original-dialog .media-more-toggle + .media-rows {
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  padding-top: 0;
-}
-#original-dialog .media-more-toggle.is-open + .media-rows {
-  height: auto;
-  visibility: visible;
-  padding-top: 4px;
-}
-/* (0.6.920) Pressed only (is-moving) : une autre prise le trouve replié tout de suite. */
-#original-dialog .media-more-toggle.is-moving + .media-rows {
-  transition:
-    height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    padding-top 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    visibility 0s linear 0.28s;
-}
-#original-dialog .media-more-toggle.is-moving.is-open + .media-rows {
-  transition:
-    height 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    padding-top 0.28s cubic-bezier(0.2, 0.7, 0.2, 1),
-    visibility 0s;
-}
-#original-dialog .media-rows > dt {
-  margin: 0;
-  color: #a9a6a0;
-  font: 400 13px/1.4 var(--font-ui);
-  white-space: nowrap;
-}
-#original-dialog .media-rows > dd {
-  min-width: 0;
-  margin: 0;
-  color: #eee8de;
-  font: 400 13px/1.4 var(--font-ui);
-  text-align: right;
-}
-#original-dialog .media-rows > dd.media-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#original-dialog .media-rows .is-mono {
-  font: 400 12.5px/1.4 var(--font-mono);
-}
-#original-dialog .media-rows > dd.has-copy {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-}
-#original-dialog .media-rows > dd.has-copy > .media-value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#original-dialog .media-line-copy {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  min-height: 0;
-  margin: -4px 0;
-  padding: 0;
-  border: 0;
-  border-radius: 2px;
-  background: none;
-  color: #a9a6a0;
-  cursor: pointer;
-}
-#original-dialog .media-line-copy:hover {
-  color: #eee8de;
-}
-#original-dialog .media-line-copy svg {
-  width: 14px;
-  height: 14px;
-}
-#original-dialog .media-line-link {
-  max-width: 100%;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 0;
-  background: none;
-  color: #eee8de;
-  font: inherit;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-#original-dialog .media-line-link:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-#original-dialog .media-rows > dd.media-lines {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
-}
-#original-dialog .media-rows > dd.media-lines > span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#original-dialog .media-rows > dt.media-text-label {
-  grid-column: 1 / -1;
-  padding-top: 4px;
-}
-#original-dialog .media-rows > dd.media-text {
-  grid-column: 1 / -1;
-  color: #d6d2cc;
-  font: 400 13px/1.55 var(--font-ui);
-  text-align: left;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-/* (0.6.920, son retour du 14/12) L'analyse du modèle, lue comme il l'a écrite (markdown.mjs), dans une boîte à elle : le
-   creux du prompt, 240 px au plus, ce qui dépasse défile dedans (la même barre fine). */
-#original-dialog .media-rows > dd.media-analysis {
-  max-height: 240px;
-  overflow-y: auto;
-  padding: 10px 12px;
-  border-radius: 2px;
-  background: rgba(8, 8, 7, 0.62);
-  box-shadow:
-    inset 0 0 0 1px rgba(238, 232, 222, 0.06),
-    inset 0 2px 8px rgba(0, 0, 0, 0.45);
-  white-space: normal;
-  scrollbar-color: rgba(238, 232, 222, 0.14) transparent;
-  scrollbar-width: thin;
-}
-#original-dialog .media-analysis > :first-child {
-  margin-top: 0;
-}
-#original-dialog .media-analysis > :last-child {
-  margin-bottom: 0;
-}
-#original-dialog .media-analysis :is(p, ul, ol, pre, blockquote, table) {
-  margin: 0 0 8px;
-}
-#original-dialog .media-analysis :is(h1, h2, h3, h4, h5, h6) {
-  margin: 12px 0 6px;
-  color: #eee8de;
-  font: 600 13px/1.4 var(--font-ui);
-}
-#original-dialog .media-analysis :is(ul, ol) {
-  padding-left: 18px;
-}
-#original-dialog .media-analysis li + li {
-  margin-top: 2px;
-}
-#original-dialog .media-analysis :is(strong, b) {
-  color: #eee8de;
-  font-weight: 600;
-}
-#original-dialog .media-analysis :is(code, pre) {
-  font: 400 12px/1.5 var(--font-mono);
-}
-#original-dialog .media-analysis pre {
-  overflow-x: auto;
-  white-space: pre;
-}
-#original-dialog .media-analysis table {
-  border-collapse: collapse;
-}
-#original-dialog .media-analysis :is(th, td) {
-  padding: 2px 8px 2px 0;
-  text-align: left;
-}
-#original-dialog .media-error {
-  margin: 0;
-  color: var(--alert, #e7b76a);
-  font: 400 13px/1.5 var(--font-ui);
-  overflow-wrap: anywhere;
-}
-#original-dialog .media-error:empty {
-  display: none;
-}
+
 @media (prefers-reduced-motion: reduce) {
-  #original-dialog .media-fil-take.is-making,
-  #original-dialog .media-chain-box.is-flux {
+  #original-dialog .media-fil-take.is-making {
     animation: none;
   }
 }
@@ -12497,7 +11831,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 #settings #llm-fields .llm-editor-actions {
   margin-top: 6px;
 }
-
 
 /* Its player: none of the browser's controls. The round ▶ in the middle of the picture; at its
    foot, a fine line of progress in the accent, the time in mono (« 02.00 / 06.04 »), the sound.
@@ -23757,7 +23090,6 @@ html body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat
   margin-bottom: 12px;
 }
 
-
 /* ------------------------------------------------------------------ Paramètres › Modèles (0.6.680-0.6.683) */
 /* (Maquette du 05/12, planches « Modèles », « Krea 2 », « LTX », « Localiser mes modèles », « Ajouter un modèle ».)
    Le tableau des usages : une ligne par chose que Moodix sait faire, PAR DÉFAUT (une pastille pleine) et AUSSI (des
@@ -25832,7 +25164,6 @@ body:is([data-view='studio'], [data-view='library'], [data-take])[data-chat='ope
   box-shadow: inset 0 1px 0 var(--scope-edge);
 }
 
-
 /* Le pied du prompt : sans boîte dans la boîte ; Créer, l'ivoire plein. */
 #atelier .studio-tries {
   border-color: transparent;
@@ -26862,41 +26193,6 @@ body:not([data-view='studio'], [data-view='library'], [data-take]) #top #top-age
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-/* La prise en cours, vue dans la fenêtre des prises à la place de celle d'où elle vient. */
-#original-dialog .media-live {
-  position: absolute;
-  z-index: 6;
-  inset: 0;
-  overflow: hidden;
-  background: linear-gradient(120deg, rgb(48, 77, 37), rgb(100, 83, 32), rgb(37, 48, 104), rgb(77, 37, 96), rgb(48, 77, 37));
-  background-size: 300% 300%;
-  animation: media-flux 9s linear infinite;
-}
-#original-dialog .media-live[hidden] {
-  display: none;
-}
-#original-dialog .media-live > .live-preview {
-  z-index: 0;
-  object-fit: contain;
-}
-#original-dialog .media-live.has-preview > .live-preview {
-  opacity: 1;
-}
-#original-dialog .media-live-step {
-  position: absolute;
-  z-index: 1;
-  bottom: 18px;
-  left: 50%;
-  margin: 0;
-  padding: 8px 14px;
-  background: rgba(12, 12, 11, 0.78);
-  color: var(--ink);
-  font: 400 13px/1.2 var(--font-mono);
-  transform: translateX(-50%);
-}
-:root[data-motion='fige'] #original-dialog .media-live {
-  animation-play-state: paused;
 }
 
 /* ------------------------------------------------------------------ l'agent (20/12, maquette « Moodix 2 ») */

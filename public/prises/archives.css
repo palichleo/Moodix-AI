@@ -327,7 +327,7 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
     align-items: center;
     justify-content: center;
     gap: 4px;
-    padding: 0 90px 0 216px;
+    padding: 0 24px;
     background: var(--noir);
     border-top: 1px solid var(--fil);
     white-space: nowrap;
@@ -364,7 +364,6 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
 
   @media (max-width: 900px) {
     .library-filters { width: 186px; }
-    .library-bar { padding-left: 0; }
     .library-act > span { display: none; }
   }
 }

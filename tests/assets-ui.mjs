@@ -979,14 +979,14 @@ test('(0.6.611) the prompt: (0.6.915) longer than 260 characters, folded; short,
   const more = $('media-prompt-more'),
     row = $('media-prompt-row'),
     blob = () => new Blob(['x'], { type: 'image/png' });
-  // A long prompt (the maquette: more than 260 characters): folded, its square button astride the foot of its hollow.
+  // A long prompt (the maquette: more than 260 characters): folded, « Tout lire » under it.
   await ui.viewOutput(take('long', 'The clip starts on the supplied vertical view. '.repeat(6)), 0, blob());
   assert.deepEqual([more.hidden, row.marks.has('is-folded')], [false, true]);
-  assert.deepEqual([more.attributes['aria-expanded'], more.title], ['false', 'Lire tout le prompt']);
+  assert.deepEqual([more.attributes['aria-expanded'], more.textContent], ['false', 'Tout lire']);
   // (0.6.919) Pressed, it unrolls at its height (is-moving); another take comes folded at once.
   more.onclick();
-  assert.deepEqual([row.marks.has('is-folded'), more.marks.has('is-open'), row.marks.has('is-moving')], [false, true, true]);
-  assert.deepEqual([more.attributes['aria-expanded'], more.title], ['true', 'Replier le prompt']);
+  assert.deepEqual([row.marks.has('is-folded'), row.marks.has('is-moving')], [false, true]);
+  assert.deepEqual([more.attributes['aria-expanded'], more.textContent], ['true', 'Réduire']);
   // Left open, another take comes folded.
   await ui.viewOutput(take('again', 'Another long one. '.repeat(30)), 0, blob());
   assert.deepEqual([more.attributes['aria-expanded'], row.marks.has('is-folded'), row.marks.has('is-moving')], ['false', true, false]);

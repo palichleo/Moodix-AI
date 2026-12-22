@@ -28,9 +28,8 @@
   grid-template-columns: 1fr auto 1fr;
   width: auto;
   height: 64px;
-  /* La boule de Moodix AI reste à sa place, en bas à droite : la bande lui laisse la sienne (autant à gauche, pour que les
-     actions restent au milieu). */
-  padding: 0 90px;
+  /* La boule de Moodix AI monte au-dessus de la bande (chat/petit.mjs) : les boutons de bout vont à son bord. */
+  padding: 0 24px;
   border-top: 1px solid var(--fil);
   background: var(--noir);
   translate: none;
@@ -58,6 +57,11 @@
 }
 #original-dialog.media-window :is(.media-action-mark, .media-edge, .media-edge .media-action-mark) {
   color: var(--gris-2);
+}
+/* Indisponible : grisé, sa raison dans la bulle. (Les couleurs d'au-dessus passaient devant l'ancien gris.) */
+#original-dialog.media-window :is(.media-action, .media-edge).is-off,
+#original-dialog.media-window :is(.media-action, .media-edge).is-off .media-action-mark {
+  color: rgba(238, 232, 222, 0.3);
 }
 /* Le mot d'un bouton de bout sort vers l'intérieur de la bande. */
 #original-dialog.media-window .media-bar-start .media-edge-word {
@@ -87,7 +91,7 @@
     gap: 14px;
   }
   #original-dialog.media-window .media-bar {
-    padding: 0 84px;
+    padding: 0 16px;
   }
   #original-dialog.media-window .media-avis {
     gap: 2px;

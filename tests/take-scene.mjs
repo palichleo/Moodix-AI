@@ -14,13 +14,13 @@ test('(0.6.912) the box keeps the place of the maquette, never larger, smaller w
     opinion: { top: 888 },
   });
   // The four sizes of the window: in height the box takes what the fil, the bar and the opinion leave; in width, it and
-  // the panel beside it (440 px) hold with 16 px at the edges.
+  // the panel beside it (368 px) hold with 16 px at the edges.
   const box = (width, height) => {
     const seen = windowLayout(width, height - 52);
     return [seen.box.width, seen.box.height];
   };
   assert.deepEqual(box(1280, 720), [688, 420]);
-  assert.deepEqual(box(1440, 900), [948, 578]);
+  assert.deepEqual(box(1440, 900), [983, 600]);
   assert.deepEqual(box(1920, 1080), [1180, 720]);
   assert.deepEqual(box(2560, 1440), [1180, 720]);
   for (const [width, height] of [
@@ -31,8 +31,8 @@ test('(0.6.912) the box keeps the place of the maquette, never larger, smaller w
   ]) {
     const seen = windowLayout(width, height - 52);
     // The box and the panel open beside it, inside the window; the bar and the opinion under the box, inside it.
-    assert.ok(seen.box.left - 230 >= 16 - 1, `${width} : ${seen.box.left}`);
-    assert.ok(seen.box.left - 230 + seen.box.width + 20 + 440 <= width - 16 + 1, String(width));
+    assert.ok(seen.box.left - 194 >= 16 - 1, `${width} : ${seen.box.left}`);
+    assert.ok(seen.box.left - 194 + seen.box.width + 20 + 368 <= width - 16 + 1, String(width));
     assert.ok(seen.opinion.top + 34 <= height - 52, String(height));
     assert.ok(seen.fil.top + 40 <= seen.box.top - 28, String(height));
   }

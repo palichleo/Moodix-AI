@@ -1,0 +1,504 @@
+/*
+ * Le panneau « Infos » d'une prise ouverte et « Refaire » en train de se faire (maquette « toute l'interface » du 22/12).
+ * Le panneau est à droite de la prise, de sa hauteur : le prompt nu, « Tout lire » et « Copier », des lignes, « Plus de
+ * détails », puis la famille en vignettes. Ce qu'il dit : media-details.mjs ; ce qu'il contient : media-window.mjs.
+ */
+#original-dialog.media-window .media-panel {
+  position: absolute;
+  top: var(--box-top, 152px);
+  /* 20 px après la prise, qui est partie à gauche de 194 px : la moitié du panneau et de l'écart (take-scene.mjs, SHIFT). */
+  left: calc(var(--box-left, 366px) + var(--box-width, 1180px) + 20px - 194px);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 368px;
+  height: var(--box-height, 720px);
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: var(--panneau);
+  box-shadow: inset 0 0 0 1px var(--bord);
+  visibility: hidden;
+  opacity: 0;
+  translate: 36px 0;
+  pointer-events: auto;
+  interpolate-size: allow-keywords;
+  transition:
+    translate var(--d-petit) var(--arrive),
+    opacity 0.22s ease,
+    visibility 0s linear var(--d-petit);
+}
+#original-dialog.media-window .media-panel.is-open {
+  visibility: visible;
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    translate var(--d-petit) var(--arrive),
+    opacity 0.22s ease,
+    visibility 0s;
+}
+#original-dialog.media-window .media-panel [hidden] {
+  display: none;
+}
+
+/* La tête : « Prise n », ou « Infos · Personnage » quand la prise en est un ; la croix. */
+#original-dialog.media-window .media-panel-tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 22px;
+  height: 56px;
+  padding: 0 12px 0 20px;
+}
+#original-dialog.media-window .media-panel-title {
+  font-size: var(--t-lu);
+  font-weight: 500;
+}
+#original-dialog.media-window .media-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+}
+#original-dialog.media-window .media-tab:hover,
+#original-dialog.media-window .media-tab[aria-pressed='true'] {
+  color: var(--ivoire);
+}
+#original-dialog.media-window .media-tab[aria-pressed='true'] {
+  font-weight: 500;
+}
+#original-dialog.media-window .media-tab[aria-pressed='true']::after {
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  height: 1.5px;
+  background: var(--ivoire);
+  content: '';
+}
+#original-dialog.media-window .media-panel :is(svg, svg *) {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#original-dialog.media-window .media-panel svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+#original-dialog.media-window .media-panel-close {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  color: var(--gris-2);
+}
+#original-dialog.media-window .media-panel-close svg {
+  width: 18px;
+  height: 18px;
+}
+#original-dialog.media-window .media-panel-close:hover {
+  color: var(--ivoire);
+  background: var(--survol);
+}
+
+#original-dialog.media-window .media-panel-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 18px;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 20px 20px;
+  scrollbar-width: none;
+}
+#original-dialog.media-window .media-panel-body > * {
+  flex: none;
+}
+
+/* Le prompt. Plus de 260 signes : replié à 104 px, la fin qui s'efface. */
+#original-dialog.media-window .media-prompt-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+#original-dialog.media-window .media-prompt {
+  align-self: stretch;
+  color: var(--texte);
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#original-dialog.media-window .media-prompt-row.is-long .media-prompt {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 54px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 54px), transparent);
+  -webkit-mask-size: 100% calc(100% + 54px);
+  mask-size: 100% calc(100% + 54px);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+#original-dialog.media-window .media-prompt-row.is-folded .media-prompt {
+  height: 104px;
+  -webkit-mask-position: 0 100%;
+  mask-position: 0 100%;
+}
+#original-dialog.media-window .media-prompt-row.is-moving .media-prompt {
+  transition:
+    height var(--d-petit) var(--arrive),
+    -webkit-mask-position var(--d-petit) var(--arrive),
+    mask-position var(--d-petit) var(--arrive);
+}
+#original-dialog.media-window .media-prompt-acts {
+  display: flex;
+  gap: 18px;
+}
+#original-dialog.media-window :is(.media-prompt-more, .media-copy) {
+  height: 26px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+#original-dialog.media-window :is(.media-prompt-more, .media-copy):hover {
+  color: var(--ivoire);
+}
+
+/* Les lignes : le nom à gauche, ce qu'il vaut à droite, un filet entre deux. */
+#original-dialog.media-window .media-facts {
+  display: flex;
+  flex-direction: column;
+}
+#original-dialog.media-window .media-tile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  border-top: 1px solid var(--fil);
+}
+#original-dialog.media-window .media-tile-name {
+  flex: 1 0 auto;
+  color: var(--gris-1);
+}
+#original-dialog.media-window .media-tile-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 9px;
+  min-width: 0;
+  margin: 0;
+}
+#original-dialog.media-window .media-tile-value > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog.media-window .media-tile-shape {
+  flex: none;
+  box-sizing: border-box;
+  border: 1.25px solid var(--gris-1);
+}
+#original-dialog.media-window .media-more-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 42px;
+  border-top: 1px solid var(--fil);
+  border-radius: 0;
+  color: var(--gris-1);
+}
+#original-dialog.media-window .media-more-toggle:hover {
+  color: var(--ivoire);
+}
+#original-dialog.media-window .media-more-toggle svg {
+  transition: rotate var(--d-petit) var(--arrive);
+}
+#original-dialog.media-window .media-more-toggle.is-open svg {
+  rotate: 180deg;
+}
+#original-dialog.media-window .media-rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  margin: 0;
+}
+#original-dialog.media-window .media-more-toggle + .media-rows {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+#original-dialog.media-window .media-more-toggle.is-open + .media-rows {
+  height: auto;
+  visibility: visible;
+}
+#original-dialog.media-window .media-more-toggle.is-moving + .media-rows {
+  transition:
+    height var(--d-petit) var(--arrive),
+    visibility 0s linear var(--d-petit);
+}
+#original-dialog.media-window .media-more-toggle.is-moving.is-open + .media-rows {
+  transition:
+    height var(--d-petit) var(--arrive),
+    visibility 0s;
+}
+#original-dialog.media-window .media-rows > :is(dt, dd) {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--fil);
+  line-height: 22px;
+}
+#original-dialog.media-window .media-rows > dt {
+  padding-right: 12px;
+  color: var(--gris-1);
+  white-space: nowrap;
+}
+#original-dialog.media-window .media-rows > dd {
+  text-align: right;
+}
+#original-dialog.media-window .media-rows > dd.media-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog.media-window .media-line-link {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog.media-window .media-line-link:hover {
+  text-decoration: underline;
+}
+#original-dialog.media-window .media-rows > dd.has-copy {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+#original-dialog.media-window .has-copy > .media-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog.media-window .media-line-copy {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin: -3px -6px -3px 0;
+  color: var(--gris-2);
+}
+#original-dialog.media-window .media-line-copy:hover {
+  color: var(--ivoire);
+}
+#original-dialog.media-window .media-line-copy svg {
+  width: 14px;
+  height: 14px;
+}
+#original-dialog.media-window .media-rows > dd.media-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+#original-dialog.media-window .media-lines > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#original-dialog.media-window .media-rows > dt.media-text-label {
+  grid-column: 1 / -1;
+  padding-bottom: 0;
+}
+#original-dialog.media-window .media-rows > dd.media-text {
+  grid-column: 1 / -1;
+  padding-top: 4px;
+  border-top: 0;
+  color: var(--texte);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* L'analyse d'un modèle : lue comme écrite, dans son bloc qui défile. */
+#original-dialog.media-window .media-rows > dd.media-analysis {
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-bloc);
+  background: var(--creux);
+  white-space: normal;
+  scrollbar-width: thin;
+}
+#original-dialog.media-window .media-analysis :is(p, ul, ol, pre, blockquote, table) {
+  margin: 0 0 8px;
+}
+#original-dialog.media-window .media-analysis > :last-child {
+  margin-bottom: 0;
+}
+#original-dialog.media-window .media-analysis :is(h1, h2, h3, h4, h5, h6, strong, b) {
+  font-weight: 600;
+}
+#original-dialog.media-window .media-analysis :is(ul, ol) {
+  list-style: revert;
+  padding-left: 18px;
+}
+#original-dialog.media-window .media-analysis :is(code, pre) {
+  font: 400 var(--t-mono) / 1.5 var(--mono);
+}
+#original-dialog.media-window .media-analysis pre {
+  overflow-x: auto;
+  white-space: pre;
+}
+#original-dialog.media-window .media-analysis :is(th, td) {
+  padding: 2px 8px 2px 0;
+  text-align: left;
+}
+
+/* La famille : d'où elle vient, elle, ce qu'elle a donné. Des vignettes reliées par un trait. */
+#original-dialog.media-window .media-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 12px;
+  padding-top: 4px;
+}
+#original-dialog.media-window .media-chain-column {
+  display: contents;
+}
+#original-dialog.media-window .media-chain-column[hidden] {
+  display: none;
+}
+#original-dialog.media-window .media-chain-arrow {
+  flex: 0 0 14px;
+  height: 1px;
+  margin: 30px 6px 0 -8px;
+  background: rgba(238, 232, 222, 0.26);
+}
+#original-dialog.media-window .media-chain-arrow svg,
+#original-dialog.media-window .media-chain-number {
+  display: none;
+}
+#original-dialog.media-window .media-chain-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  width: 72px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 1.3;
+  text-align: left;
+}
+#original-dialog.media-window :is(.media-chain-picture, .media-chain-box) {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: var(--r-petit);
+  background: var(--creux);
+  color: var(--gris-2);
+  object-fit: cover;
+}
+#original-dialog.media-window .media-chain-picture.is-object {
+  object-fit: contain;
+}
+#original-dialog.media-window .media-chain-item.is-here {
+  color: var(--ivoire);
+}
+/* Le trait d'ivoire sous « Cette prise ». */
+#original-dialog.media-window .is-here > :is(.media-chain-picture, .media-chain-box) {
+  box-shadow:
+    0 1px 0 var(--panneau),
+    0 3px 0 var(--ivoire);
+}
+#original-dialog.media-window button.media-chain-item:not(:disabled):hover {
+  color: var(--ivoire);
+}
+#original-dialog.media-window .media-chain-item:is(:disabled, .is-here, .is-alone, .is-making) {
+  cursor: default;
+}
+#original-dialog.media-window .media-chain-item.is-making {
+  cursor: pointer;
+}
+#original-dialog.media-window .media-chain-item:disabled > .media-chain-picture {
+  opacity: 0.5;
+}
+#original-dialog.media-window .media-chain-box.is-flux {
+  position: relative;
+  overflow: hidden;
+}
+
+#original-dialog.media-window .media-error {
+  color: var(--ivoire);
+  font-size: var(--t-petit);
+  overflow-wrap: anywhere;
+}
+#original-dialog.media-window .media-error:empty {
+  display: none;
+}
+
+/* « Refaire » en train de se faire : ce que la prise a déjà, le métal qui s'ouvre, l'étape en bas. */
+#original-dialog.media-window .media-live {
+  position: absolute;
+  top: var(--frame-top, 28px);
+  left: var(--frame-left, 28px);
+  width: var(--frame-width, calc(100% - 56px));
+  height: var(--frame-height, calc(100% - 56px));
+  z-index: 6;
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  background: var(--encre);
+}
+#original-dialog.media-window .media-live[hidden] {
+  display: none;
+}
+#original-dialog.media-window .media-live > .live-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  opacity: 0;
+  filter: blur(8px);
+  transition: opacity var(--d-moyen);
+}
+#original-dialog.media-window .media-live.has-preview > .live-preview {
+  opacity: 1;
+}
+#original-dialog.media-window .media-live-step {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  z-index: 1;
+  margin: 0;
+  padding: 5px 11px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font: 400 var(--t-mono) / 1.5 var(--mono);
+  white-space: nowrap;
+  translate: -50% 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #original-dialog.media-window :is(.media-panel, .media-panel.is-open, .media-bar),
+  #original-dialog.media-window :is(.media-prompt-row.is-moving .media-prompt, .media-more-toggle svg),
+  #original-dialog.media-window :is(.media-more-toggle.is-moving, .media-more-toggle.is-moving.is-open) + .media-rows,
+  #original-dialog.media-window .media-live > .live-preview {
+    transition: none;
+  }
+}

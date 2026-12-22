@@ -3229,7 +3229,7 @@ try {
           const wrong = [], bar = document.getElementById('media-take-actions'), at = bar.getBoundingClientRect(),
             buttons = [...bar.querySelectorAll('[data-action]')],
             names = buttons.map(button => button.dataset.action + ':' + button.textContent.trim()).join(' ');
-          if (names !== 'remake:Refaire turn:Changer d’angle upscale:Upscale animate:Animer person:Personnage place:Lieu')
+          if (names !== 'turn:Changer d’angle upscale:Upscale animate:Animer person:Personnage place:Lieu remake:Refaire')
             wrong.push('la barre : ' + names);
           buttons.forEach((button, index) => {
             const box = button.getBoundingClientRect();
@@ -5277,8 +5277,7 @@ try {
         body = panel?.querySelector('.media-panel-body');
       if (!panel || !body) return null;
       const box = panel.getBoundingClientRect(), out = [];
-      // (0.6.915) Its two glows and its grain go past it on purpose: the panel cuts them (overflow: hidden).
-      for (const element of panel.querySelectorAll('*:not(.media-panel-glow, .media-panel-grain)')) {
+      for (const element of panel.querySelectorAll('*')) {
         const rect = element.getBoundingClientRect();
         if (rect.width && (rect.right > box.right + 0.5 || rect.left < box.left - 0.5))
           out.push((element.getAttribute('class') || element.tagName) + ' ' + Math.round(rect.right - box.right));
@@ -5333,18 +5332,18 @@ try {
     /**
      * What is wrong in the places read by `geometry` for a page of `width` × `height`, the panel open (0.6.912,
      * take-scene.mjs): the box of 1180 × 720 at the scale the room under the bar of 40 px leaves it (the fil, the bar
-     * and the opinion around it; the panel of 440 px beside it), gone 230 px to the left; the panel at 20 px of it, of
+     * and the opinion around it; the panel of 368 px beside it), gone 194 px to the left; the panel at 20 px of it, of
      * its height; the bar under it, of its width; no take beside it.
      */
     const misplaced = (read, width, height) => {
-      const scale = Math.max(0.35, Math.min(1, (height - 40 - 248) / 720, (width - 492) / 1180)),
+      const scale = Math.max(0.35, Math.min(1, (height - 40 - 248) / 720, (width - 420) / 1180)),
         near = (value, wanted) => Math.abs(value - wanted) <= 1.5,
         wanted = [];
       if (!read.scene || !read.panel) return ['pas de fenêtre'];
       if (!near(read.scene.width, 1180 * scale) || !near(read.scene.height, 720 * scale))
         wanted.push(`la boîte mesure ${read.scene.width} × ${read.scene.height}`);
-      if (!near(read.scene.left, (width - 1180 * scale) / 2 - 230)) wanted.push('la boîte n’est pas allée à gauche');
-      if (!near(read.panel.width, 440) || !near(read.panel.height, read.scene.height) || !near(read.panel.top, read.scene.top))
+      if (!near(read.scene.left, (width - 1180 * scale) / 2 - 194)) wanted.push('la boîte n’est pas allée à gauche');
+      if (!near(read.panel.width, 368) || !near(read.panel.height, read.scene.height) || !near(read.panel.top, read.scene.top))
         wanted.push(`le panneau mesure ${read.panel.width} × ${read.panel.height}, pas la hauteur de la boîte`);
       if (!near(read.panel.left - read.scene.right, 20)) wanted.push('pas 20 px entre la boîte et le panneau');
       // (Maquette « l-prise ») A band across the whole foot of the page, under the box and the panel.
@@ -5352,17 +5351,18 @@ try {
         wanted.push(`la bande des actions n’est pas au pied de la page : ${JSON.stringify(read.bar)}`);
       if (read.sides) wanted.push('une prise voisine se voit, le panneau ouvert');
       if (read.scrolled !== 0) wanted.push('la fenêtre a défilé de ' + -read.scrolled + ' px');
-      // (0.6.914) Each action in the bar, 40 px high; (maquette « l-prise ») Refaire and Télécharger at its right, the
-      // room of Moodix AI left after them, the middle in the middle; the star and the opinions at its left.
+      // (0.6.914) Each action in the bar, 40 px high; (maquette « l-prise ») Refaire and Télécharger at its right, to
+      // its end (Moodix AI rises above the bar), the middle in the middle; the star and the opinions at its left. In the
+      // keys as they are seen: Refaire after the actions of the middle.
       for (const action of read.actions ?? []) {
         if (action.left < read.bar.left - 0.5 || action.right > read.bar.right + 0.5)
           wanted.push(`« ${action.name} » sort de la barre des actions`);
         if (!near(action.height, 40)) wanted.push(`« ${action.name} » mesure ${action.height} px de haut`);
       }
-      const again = read.actions?.[0];
-      if (!again?.edge || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas au bord gauche');
+      const again = read.actions?.at(-1);
+      if (!again?.edge || again.name !== 'Refaire') wanted.push('« Refaire » n’est pas le dernier des actions, à droite');
       else if (!read.download || again.right > read.download.left + 0.5) wanted.push('« Refaire » n’est pas avant « Télécharger »');
-      if (!read.download || !near(read.bar.right - 90, read.download.right)) wanted.push('« Télécharger » n’est pas au bout de la bande');
+      if (!read.download || !near(read.bar.right - 24, read.download.right)) wanted.push('« Télécharger » n’est pas au bout de la bande');
       if (!read.middle || !near(read.middle.left + read.middle.width / 2, read.bar.left + read.bar.width / 2))
         wanted.push('le milieu de la barre n’est pas au milieu');
       if (!read.foot || !near(read.foot.left, 24) || read.foot.top < read.bar.top - 0.5 || read.foot.top + read.foot.height > read.bar.bottom + 0.5)
@@ -5397,7 +5397,7 @@ try {
           document.querySelector('.take-card.is-here .take-card-infos').getAttribute('aria-pressed') === 'true'`),
       { within: 3000 },
     );
-    // (0.6.612) The bar under it: each action its icon and its name, (0.6.914) Refaire at its left edge; this take, made
+    // (0.6.612) The bar under it: each action its icon and its name, (maquette « l-prise ») Refaire at its right; this take, made
     // before the record of its settings, says why it cannot be made again (greyed, still reached by the keys).
     await run('Fenêtre d’une prise : la barre des actions, chacune son nom', async () => true, async () => {
       const read = JSON.parse(
@@ -5410,13 +5410,13 @@ try {
         names = read.map(item => item.name).join(' · '),
         wanted = [];
       const rows = [
-        'Refaire · Prolonger · Changer d’angle · Interpoler · Upscale',
-        'Refaire · Changer d’angle · Upscale · Animer · Personnage · Lieu',
+        'Prolonger · Changer d’angle · Interpoler · Upscale · Refaire',
+        'Changer d’angle · Upscale · Animer · Personnage · Lieu · Refaire',
       ];
       if (!rows.includes(names)) wanted.push('les actions : ' + names);
       if (read.some(item => !item.icon || !item.title.startsWith(item.name) || item.disabled))
         wanted.push('une action sans icône, sans son nom dans sa bulle, ou hors d’atteinte du clavier');
-      const again = read[0];
+      const again = read.at(-1);
       if (again?.greyed !== 'true' || !again.title.endsWith('ses réglages n’ont pas tous été gardés.'))
         wanted.push('« Refaire » d’une prise sans ses réglages : ' + JSON.stringify(again));
       for (const what of wanted) problems.push([step, 'état', what]);
@@ -5596,7 +5596,7 @@ try {
     await writeFile(join(data, 'output', 'son', 'verification-son.wav'), toneWav());
     // The newest first. `frame`: the size of the take in its box of 1180 × 720 (0.6.912, boxFit; an object: 560 × 560),
     // at the scale of the window at 1440 × 900; `actions`: its bar.
-    const image = ['Refaire', 'Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu'];
+    const image = ['Changer d’angle', 'Upscale', 'Animer', 'Personnage', 'Lieu', 'Refaire'];
     const kinds = [
       {
         name: 'image carrée',
@@ -5618,11 +5618,11 @@ try {
       ...(existsSync(join(data, 'output', 'video', 'verification-tall.webm'))
         ? [{ name: 'vidéo 9:16', mediaType: 'video', size: [432, 768], fps: 12,
             output: file('verification-tall.webm', 'video'), frame: [374, 664],
-            actions: ['Refaire', 'Prolonger', 'Changer d’angle', 'Interpoler', 'Upscale'], prompt: true }]
+            actions: ['Prolonger', 'Changer d’angle', 'Interpoler', 'Upscale', 'Refaire'], prompt: true }]
         : []),
       ...(existsSync(join(data, 'output', 'objet', 'verification-cube.glb'))
         ? [{ name: 'objet 3D', mediaType: 'object', output: file('verification-cube.glb', 'objet'), frame: [560, 560],
-            actions: ['Refaire', 'Recentrer la vue', 'Tourner tout seul'], prompt: false }]
+            actions: ['Recentrer la vue', 'Tourner tout seul', 'Refaire'], prompt: false }]
         : []),
       {
         name: 'son',
@@ -5779,9 +5779,9 @@ try {
           if (read.take !== String(kind.take)) wanted.push('la prise montrée : ' + read.take);
           if (JSON.stringify(read.places) !== JSON.stringify(first.places))
             wanted.push('la fenêtre a bougé : ' + JSON.stringify([first.places, read.places]));
-          // (The scale of the box at 1440 × 900: the window and the panel of 440 px in its width.)
+          // (The scale of the box at 1440 × 900: the window and the panel of 368 px in its width.)
           const off = (value, wanted) => Math.abs(value - wanted) > 1.5,
-            scale = Math.min(1, (900 - 52 - 248) / 720, (1440 - 492) / 1180);
+            scale = Math.min(1, (900 - 40 - 248) / 720, (1440 - 420) / 1180);
           if (kind.frame && (off(read.frame[2], kind.frame[0] * scale) || off(read.frame[3], kind.frame[1] * scale)))
             wanted.push(`la prise mesure ${read.frame[2]} × ${read.frame[3]}, pas ${kind.frame.map(side => Math.round(side * scale)).join(' × ')}`);
           if (read.actions.join(' · ') !== kind.actions.join(' · '))

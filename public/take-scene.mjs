@@ -17,7 +17,7 @@ export const BOX = Object.freeze({ width: 1180, height: 720 });
 /** The space around the take in its box. */
 export const INSET = 28;
 /** The panel at the right of the box once open, and the space between them: the box goes left by half of both. */
-export const PANEL = Object.freeze({ width: 440, gap: 20 });
+export const PANEL = Object.freeze({ width: 368, gap: 20 });
 export const SHIFT = (PANEL.width + PANEL.gap) / 2;
 /**
  * What is laid around the box, from the top of the room under the bar: the fil of the takes (40 px), 28 px, the box,
@@ -32,7 +32,7 @@ const LEAST = 0.35;
  * Where everything is for a room of `width` × `height` (the window of Moodix under its bar), in pixels of that room.
  * The box keeps its ratio and its place; it is never larger than in the maquette, and smaller when the room is: in
  * height, what remains once the fil, the bar and the opinion have theirs; in width, the box and the panel beside it
- * (the panel keeps its 440 px), with 16 px at each edge. The neighbours are cut by the edges of the window. The texts
+ * (the panel keeps its 368 px), with 16 px at each edge. The neighbours are cut by the edges of the window. The texts
  * and buttons around the box keep their size; they follow it. Rounded to whole pixels.
  */
 export function windowLayout(width, height) {
