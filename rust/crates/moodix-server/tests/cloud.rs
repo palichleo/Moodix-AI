@@ -65,7 +65,7 @@ const ACCORD: &str = r#"{ "adult": true, "understood": true, "cap": 10 }"#;
 
 #[tokio::test]
 async fn la_page_cloud_sans_compte_puis_runware_connecte_et_ses_reglages() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(dossier.path()).await;
     let (statut, resume) = demander(&lance, "GET /api/cloud", None).await;
     assert_eq!(statut, 200);
@@ -233,7 +233,7 @@ async fn la_page_cloud_sans_compte_puis_runware_connecte_et_ses_reglages() {
 
 #[tokio::test]
 async fn les_reglages_des_comptes_et_le_registre_survivent_au_redemarrage() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(dossier.path()).await;
     demander(
         &lance,

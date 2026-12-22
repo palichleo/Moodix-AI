@@ -115,7 +115,7 @@ async fn arreter(lance: Lance) {
 
 #[tokio::test]
 async fn un_son_apporte_est_garde_liste_servi_avec_son_onde() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_dans(dossier.path()).await;
     let vide = demander(&lance, "GET /api/montage-sounds/inbox", &[], b"").await;
     assert_eq!((vide.statut, vide.json()), (200, serde_json::json!({ "sounds": [] })));
@@ -220,7 +220,7 @@ fn prise(id: &str, genre: &str, dossier: &str, nom: &str) -> Value {
 
 #[tokio::test]
 async fn le_film_d_une_prise_et_l_onde_d_un_son_des_archives() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_dans(dossier.path()).await;
     let Some(ffmpeg) = moodix_media::ffmpeg::Ffmpeg::trouver(&dossier.path().join("nulle-part")).await else {
         eprintln!("pas de FFmpeg sur cette machine : le film d'une prise n'est pas essayé");
@@ -424,7 +424,7 @@ async fn json_de(lance: &Lance, ligne: &str, corps: Value) -> Reponse {
 /// avec le FFmpeg de cette machine (sans lui, l'essai le dit et vérifie seulement les refus).
 #[tokio::test]
 async fn les_fichiers_d_une_bobine_et_ses_exports() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_dans(dossier.path()).await;
     let bobine_id = "00000900-0000-4000-8000-000000000000";
     // Les refus d'abord : ils ne demandent pas FFmpeg.
@@ -637,7 +637,7 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
 /// Un projet qui part : les sons apportés pour ses bobines les suivent dans « Sans projet ».
 #[tokio::test]
 async fn les_sons_d_un_projet_qui_part_suivent_ses_bobines() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_dans(dossier.path()).await;
     let cree = json_de(
         &lance,

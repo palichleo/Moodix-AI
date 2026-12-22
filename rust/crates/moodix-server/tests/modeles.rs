@@ -72,7 +72,7 @@ fn gguf(dossier: &Path, nom: &str) -> String {
 
 #[tokio::test]
 async fn choisir_un_llm_garde_les_reglages_du_moteur_et_survit_au_redemarrage() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
     let lance = lancer_sur(&donnees, &modeles).await;
     let modele = gguf(&modeles.join("Portable LLM"), "text.gguf");
@@ -127,7 +127,7 @@ async fn choisir_un_llm_garde_les_reglages_du_moteur_et_survit_au_redemarrage() 
 
 #[tokio::test]
 async fn retirer_un_llm_laisse_l_autre_choix_et_vide_celui_qui_tourne() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
     let lance = lancer_sur(&donnees, &modeles).await;
     let a = gguf(&modeles.join("A"), "main.gguf");
@@ -178,7 +178,7 @@ async fn retirer_un_llm_laisse_l_autre_choix_et_vide_celui_qui_tourne() {
 
 #[tokio::test]
 async fn les_telechargements_et_le_jeton_sans_jamais_rendre_le_jeton() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(&dossier.path().join("data"), &dossier.path().join("models")).await;
     let (statut, vu) = demander(&lance, "GET /api/downloads", None).await;
     assert_eq!(statut, 200);
@@ -226,7 +226,7 @@ async fn les_telechargements_et_le_jeton_sans_jamais_rendre_le_jeton() {
 /// (lib/model-license-list.mjs sur runner/workflows et runner/downloads.json, sans workflow de l'utilisateur).
 #[tokio::test]
 async fn les_licences_sont_celles_de_l_ancien_code() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(&dossier.path().join("data"), &dossier.path().join("models")).await;
     let (statut, licences) = demander(&lance, "GET /api/model-licenses", None).await;
     assert_eq!(statut, 200);

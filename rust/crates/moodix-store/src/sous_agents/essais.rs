@@ -10,9 +10,10 @@ const PARENT: &str = "11111111-2222-4333-8444-555555555555";
 const ENFANT: &str = "22222222-2222-4333-8444-555555555555";
 
 struct Lieu {
-    _dossier: tempfile::TempDir,
     historique: PathBuf,
     base: Base,
+    // Effacés après tout le reste : la base doit être fermée (Windows refuse sinon).
+    _dossier: tempfile::TempDir,
 }
 
 fn lieu() -> Lieu {

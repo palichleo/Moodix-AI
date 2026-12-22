@@ -27,7 +27,7 @@ fn generer(proposition: &Value) -> Generer {
 #[tokio::test]
 async fn la_limite_de_generations_d_un_message_compte_le_cloud() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = commun::banc_dans(&dossier.path().join("ici"));
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();

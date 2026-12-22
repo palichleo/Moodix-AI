@@ -115,7 +115,7 @@ async fn s_arrete(lance: Lance, delai: Duration) -> bool {
 
 #[tokio::test]
 async fn un_seul_flux_le_conduit_et_le_perdre_l_arrete() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
     let cle = lance.etat.jeton.clone();
@@ -152,7 +152,7 @@ async fn un_seul_flux_le_conduit_et_le_perdre_l_arrete() {
 
 #[tokio::test]
 async fn les_battements_tiennent_le_flux_et_une_courte_coupure_laisse_se_reconnecter() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
     let cle = lance.etat.jeton.clone();
@@ -173,7 +173,7 @@ async fn les_battements_tiennent_le_flux_et_une_courte_coupure_laisse_se_reconne
 
 #[tokio::test]
 async fn la_fenetre_qui_plante_n_arrete_pas_une_creation_et_rouverte_retrouve_le_serveur() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
     let cle = lance.etat.jeton.clone();
@@ -202,7 +202,7 @@ async fn la_fenetre_qui_plante_n_arrete_pas_une_creation_et_rouverte_retrouve_le
 
 #[tokio::test]
 async fn lance_pour_une_fenetre_qui_ne_vient_pas_il_s_arrete() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let controle = ReglesControle {
         pour_une_fenetre: true,
@@ -220,7 +220,7 @@ async fn lance_pour_une_fenetre_qui_ne_vient_pas_il_s_arrete() {
 #[tokio::test]
 async fn l_arret_dit_stopped_et_la_relance_dit_restarting() {
     for relance in [false, true] {
-        let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
         page(public.path());
         let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
         let cle = lance.etat.jeton.clone();
@@ -244,7 +244,7 @@ async fn l_arret_dit_stopped_et_la_relance_dit_restarting() {
 
 #[tokio::test]
 async fn la_relance_seulement_si_les_fichiers_ont_change_ou_redemarrer() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let relances = Arc::new(Mutex::new(Vec::new()));
     let lance = lancer_avec(donnees.path(), public.path(), regles(&relances)).await;

@@ -85,7 +85,7 @@ fn couper(etape: Etape, dossier: &std::path::Path, base: &str) {
 
 async fn apres_coupure(etape: Etape) {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let base = faux.base.clone();
     let chemin = dossier.path().to_owned();
     tokio::task::spawn_blocking(move || couper(etape, &chemin, &base))

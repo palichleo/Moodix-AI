@@ -131,8 +131,8 @@ async fn faux_service() -> (String, Arc<Mutex<Vec<String>>>) {
 
 #[tokio::test]
 async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
-    let donnees = tempfile::tempdir().unwrap();
-    let public = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
+    let public = moodix_essais::dossier().unwrap();
     std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
     let lance = lancer(Options {
         port: 0,
@@ -362,8 +362,8 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
 /// avec elle, sont coupées (`suivre_les_cles` → `Distant::cle_changee`) ; l'utilisateur les rallume lui-même.
 #[tokio::test]
 async fn la_cle_openrouter_changee_coupe_les_creations_cloud() {
-    let donnees = tempfile::tempdir().unwrap();
-    let public = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
+    let public = moodix_essais::dossier().unwrap();
     std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
     let lance = lancer(Options {
         port: 0,

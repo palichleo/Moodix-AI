@@ -158,19 +158,19 @@ impl Modeles for FauxModeles {
 }
 
 struct Monde {
-    _dossier: tempfile::TempDir,
+    _dossier: moodix_essais::Dossier,
     modele: Arc<FauxModele>,
     boucle: Boucle,
     services: Arc<Services>,
 }
 
-fn monde_sur(dossier: tempfile::TempDir, reponses: Vec<Ecrite>) -> Monde {
+fn monde_sur(dossier: moodix_essais::Dossier, reponses: Vec<Ecrite>) -> Monde {
     monde_avec(dossier, reponses, Vec::new(), Arc::new(SansCreations))
 }
 
 /// Un monde dont le modèle se voit offrir ces workflows, et dont les créations sont celles données.
 fn monde_avec(
-    dossier: tempfile::TempDir,
+    dossier: moodix_essais::Dossier,
     reponses: Vec<Ecrite>,
     workflows: Vec<Value>,
     creations: Arc<dyn Creations>,
@@ -204,7 +204,7 @@ fn monde_avec(
 }
 
 fn monde(reponses: Vec<Ecrite>) -> Monde {
-    monde_sur(tempfile::tempdir().unwrap(), reponses)
+    monde_sur(moodix_essais::dossier().unwrap(), reponses)
 }
 
 fn texte(mots: &str) -> Value {
@@ -927,7 +927,7 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     let creations = Arc::new(FaussesCreations::default());
     let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
     let monde = monde_avec(
-        tempfile::tempdir().unwrap(),
+        moodix_essais::dossier().unwrap(),
         vec![
             Ecrite::Morceaux(vec![
                 dit(json!({"reasoning_content": "Un phare au crépuscule.\nJe prépare l'image."})).json(),

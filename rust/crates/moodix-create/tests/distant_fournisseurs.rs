@@ -118,7 +118,7 @@ async fn openrouter_le_catalogue_relu_dit_ce_que_chaque_modele_prend_et_son_prix
 #[tokio::test]
 async fn openrouter_une_video_envoyee_suivie_recuperee_la_cle_ne_va_que_chez_openrouter() {
     let faux = faux_cloud::openrouter(2).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let modeles = openrouter::catalogue(&faux.base, &[]).await;
     let seedance = de(&modeles, "bytedance/seedance-2.0-mini").unwrap();
     let mut requete = demande("a fox", Some(5.0), &[(Role::StartImage, 1)]);
@@ -294,7 +294,7 @@ async fn openrouter_refus_credit_panne_et_tache_ratee_dits_en_francais() {
     else {
         panic!("un travail")
     };
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let Suivi::Rate(rate) = openrouter::suivre("sk-or-test", &faux.base, &id, "", dossier.path(), &Annulation::new())
         .await
         .unwrap()
@@ -347,7 +347,7 @@ async fn openrouter_l_adresse_regionale_et_le_prix_des_images() {
 #[tokio::test]
 async fn runware_catalogue_public_modes_du_schema_prix_tache_suivie_fichier_sans_la_cle() {
     let faux = faux_cloud::runware(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let modeles = runware::catalogue(
         &faux.base_catalogue,
         &["bytedance:seedance@2.0-mini".into(), "bytedance:seedream@5.5".into()],
@@ -477,7 +477,7 @@ async fn runware_catalogue_public_modes_du_schema_prix_tache_suivie_fichier_sans
 #[tokio::test]
 async fn runware_une_tache_refusee_dans_errors_est_ratee_et_dite() {
     let faux = faux_cloud::runware(0).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let modeles = runware::catalogue(&faux.base_catalogue, &["bytedance:seedance@2.0-mini".into()]).await;
     let seedance = de(&modeles, "bytedance:seedance@2.0-mini").unwrap();
     let tache = runware::corps(seedance, &demande("REJECT", Some(5.0), &[]), &Vec::new(), "t-1");

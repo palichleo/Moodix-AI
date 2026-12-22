@@ -78,7 +78,7 @@ async fn en_cours(banc: &Banc) -> Vec<en_cours::EnCours> {
 
 #[tokio::test]
 async fn une_image_faite_est_rangee_meme_la_page_fermee() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     let proposee = proposer_une_image(&banc, 42).await;
     assert_eq!(proposee["tool"], "create_image");
@@ -119,7 +119,7 @@ async fn une_image_faite_est_rangee_meme_la_page_fermee() {
 
 #[tokio::test]
 async fn deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
     let proposee = proposer_une_image(&banc, 7).await;
@@ -151,7 +151,7 @@ async fn deux_acceptations_de_la_meme_proposition_n_en_lancent_qu_une() {
 /// l'application peut encore s'arrêter.
 #[tokio::test]
 async fn une_acceptation_lachee_par_la_page_va_au_bout_et_rend_la_carte() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(300);
     let proposee = proposer_une_image(&banc, 11).await;
@@ -175,7 +175,7 @@ async fn une_acceptation_lachee_par_la_page_va_au_bout_et_rend_la_carte() {
 /// rendue quand même, la création n'est plus « releasing » pour toujours, et l'application peut s'arrêter.
 #[tokio::test]
 async fn reprendre_la_carte_lache_par_la_page_va_au_bout() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
     *banc.moteur.liberation.lock().unwrap() = (Duration::ZERO, true);
@@ -208,7 +208,7 @@ async fn reprendre_la_carte_lache_par_la_page_va_au_bout() {
 
 #[tokio::test]
 async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
     let proposee = proposer_une_image(&banc, 3).await;
@@ -249,7 +249,7 @@ async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
 
 #[tokio::test]
 async fn la_prise_est_rangee_meme_si_sa_conversation_est_partie() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
     let proposee = proposer_une_image(&banc, 5).await;
@@ -273,7 +273,7 @@ async fn la_prise_est_rangee_meme_si_sa_conversation_est_partie() {
 
 #[tokio::test]
 async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let id_de_la_prise;
     {
         let banc = banc_dans(dossier.path());
@@ -287,7 +287,7 @@ async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
         tokio::time::sleep(Duration::from_millis(20)).await;
         // Le serveur est tué : rien d'autre ne se fait (ni rangement, ni arrêt).
         assert_eq!(en_cours(&banc).await.len(), 1);
-        std::mem::forget(banc);
+        drop(banc);
     }
     let relance = banc_dans(dossier.path());
     let reprise = relance.createur.reprendre_au_lancement().await.unwrap();
@@ -320,7 +320,7 @@ async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
 
 #[tokio::test]
 async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     {
         let banc = banc_dans(dossier.path());
         *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
@@ -329,7 +329,7 @@ async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
         while banc.moteur.recus().is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
-        std::mem::forget(banc);
+        drop(banc);
     }
     let relance = banc_dans(dossier.path());
     let reprise = relance.createur.reprendre_au_lancement().await.unwrap();
@@ -346,7 +346,7 @@ async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
 
 #[tokio::test]
 async fn animer_en_720p_garde_la_taille_choisie_en_passant_en_qualite_finale() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     let proposee = banc
         .createur
@@ -383,7 +383,7 @@ async fn animer_en_720p_garde_la_taille_choisie_en_passant_en_qualite_finale() {
 
 #[tokio::test]
 async fn un_choix_de_l_utilisateur_n_est_jamais_change_en_silence() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     let proposee = proposer_une_image(&banc, 1234).await;
     // La taille changée sur la carte : la création la garde, la graine aussi.
@@ -424,7 +424,7 @@ async fn un_choix_de_l_utilisateur_n_est_jamais_change_en_silence() {
 
 #[tokio::test]
 async fn une_serie_propose_ses_images_une_a_une() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     let premiere = banc
         .createur
@@ -455,7 +455,7 @@ async fn une_serie_propose_ses_images_une_a_une() {
 #[tokio::test]
 async fn le_studio_liste_les_modeles_prets_de_chaque_verbe() {
     use moodix_create::monde::Monde;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     let monde = commun::monde_de(&banc);
     let workflows = monde.workflows().await.unwrap();
@@ -488,7 +488,7 @@ async fn prises_de(banc: &Banc) -> Vec<serde_json::Map<String, Value>> {
 /// la prise est rangée, comme elle le serait au lancement suivant.
 #[tokio::test]
 async fn une_prise_ecrite_avant_un_echec_du_moteur_est_rangee() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisEchoue;
     let proposee = proposer_une_image(&banc, 21).await;
@@ -504,7 +504,7 @@ async fn une_prise_ecrite_avant_un_echec_du_moteur_est_rangee() {
 /// rien : ni prise, ni reste.
 #[tokio::test]
 async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisSeTait;
     let proposee = proposer_une_image(&banc, 22).await;
@@ -532,7 +532,7 @@ async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
 /// ce retour l'attend (`await this.returning`), au lieu de lui reprendre la carte pendant qu'il se charge.
 #[tokio::test]
 async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::from_millis(300)));
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
     let premiere = banc
@@ -577,7 +577,7 @@ async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
 /// it is apart, all of it on its cards »).
 #[tokio::test]
 async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
     // Partagé, ou dans le doute : comme avant.
@@ -623,7 +623,7 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
 /// modèle de chat reste tenue pendant toute la création (les réponses suivantes attendent), puis elle est rendue.
 #[tokio::test]
 async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu_a_sa_fin() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
     *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(300);
@@ -671,7 +671,7 @@ async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu
 /// de chat n'est jamais déchargé (« cancelling while global approval is saved never unloads the language model »).
 #[tokio::test]
 async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
     let proposee = proposer_une_image(&banc, 31).await;
@@ -703,7 +703,7 @@ async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
 /// (0.6.314) Arrêtée pendant que le moteur se dit prêt : dite arrêtée, pas échouée dans les mots du moteur.
 #[tokio::test]
 async fn arretee_pendant_la_verification_du_moteur_est_dite_arretee() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(200);
     let proposee = proposer_une_image(&banc, 41).await;
@@ -729,7 +729,7 @@ async fn arretee_pendant_la_verification_du_moteur_est_dite_arretee() {
 /// proposition » (0.6.558) attend « Générer » quels que soient les réglages.
 #[tokio::test]
 async fn relancer_une_image_de_serie_ratee_la_fait_seule_et_modifier_attend_generer() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
     let premiere = banc
@@ -789,7 +789,7 @@ async fn relancer_une_image_de_serie_ratee_la_fait_seule_et_modifier_attend_gene
 /// (0.6.403) La conversation effacée : ce qui y a été fait ne se relance plus depuis une page restée ouverte.
 #[tokio::test]
 async fn une_creation_d_une_conversation_effacee_ne_se_relance_plus() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
     let proposee = proposer_une_image(&banc, 42).await;
@@ -812,7 +812,7 @@ async fn une_creation_d_une_conversation_effacee_ne_se_relance_plus() {
 /// prend jamais l'autorisation des images.
 #[tokio::test]
 async fn un_son_et_une_video_demandent_chacun_leur_confirmation() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     let son_en_tout_autoriser = banc
         .createur
@@ -881,7 +881,7 @@ async fn un_son_et_une_video_demandent_chacun_leur_confirmation() {
 /// (0.6.538) « Arrêter » arrête le moteur aussitôt, et la série de l'image en cours : la suivante ne se propose plus.
 #[tokio::test]
 async fn arreter_une_image_arrete_sa_serie() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
     let premiere = banc
@@ -911,7 +911,7 @@ async fn arreter_une_image_arrete_sa_serie() {
 
 #[tokio::test]
 async fn refaire_une_prise_partie_d_une_image_jointe_reprend_son_original() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
     // Une image jointe au message, gardée en original dans le dossier de la conversation ; une autre, la copie seule.
     let piece = format!("original-{}.png", "ab".repeat(32));

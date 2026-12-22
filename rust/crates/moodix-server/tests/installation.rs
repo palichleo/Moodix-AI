@@ -86,7 +86,7 @@ fn cle(lance: &Lance) -> String {
 
 #[tokio::test]
 async fn un_programme_de_travail_ne_se_met_pas_a_jour() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);
@@ -106,7 +106,7 @@ async fn un_programme_de_travail_ne_se_met_pas_a_jour() {
 
 #[tokio::test]
 async fn la_session_gardee_se_relit_puis_s_efface() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let id = "123e4567-e89b-42d3-a456-426614174000";
     let fichier = format!("original-{}.png", "a".repeat(64));

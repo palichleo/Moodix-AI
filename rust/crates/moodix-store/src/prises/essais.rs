@@ -30,9 +30,10 @@ fn creation(id: &str, conversation: &str, noms: &[&str], date: &str) -> Value {
 }
 
 struct Lieu {
-    dossier: tempfile::TempDir,
     base: Base,
     session: Session,
+    // Effacés après tout le reste : la base doit être fermée (Windows refuse sinon).
+    dossier: tempfile::TempDir,
 }
 
 impl Lieu {

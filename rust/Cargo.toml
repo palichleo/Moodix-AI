@@ -25,6 +25,7 @@ moodix-boucle = { path = "crates/moodix-boucle" }
 moodix-outils = { path = "crates/moodix-outils" }
 moodix-setup = { path = "crates/moodix-setup" }
 moodix-app = { path = "crates/moodix-app" }
+moodix-essais = { path = "crates/moodix-essais" }
 
 # La bibliothèque des modèles (étape 3) : les familles et les workflows typés, leurs clés dans leur ordre.
 indexmap = { version = "2", features = ["serde"] }

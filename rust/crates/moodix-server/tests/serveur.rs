@@ -102,7 +102,7 @@ fn cle(lance: &Lance) -> String {
 
 #[tokio::test]
 async fn la_page_est_servie_avec_les_en_tetes_d_avant() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let index = demander(&lance, "GET /", &[], "").await;
@@ -129,7 +129,7 @@ async fn la_page_est_servie_avec_les_en_tetes_d_avant() {
 
 #[tokio::test]
 async fn la_protection_refuse_ce_qu_elle_refusait() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let port = lance.adresse.port();
@@ -161,7 +161,7 @@ async fn la_protection_refuse_ce_qu_elle_refusait() {
 
 #[tokio::test]
 async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let bref = demander(&lance, "GET /api/bootstrap?brief=1", &[], "").await.json();
@@ -314,7 +314,7 @@ async fn statut_et_debut(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], c
 
 #[tokio::test]
 async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);
@@ -389,7 +389,7 @@ async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
 
 #[tokio::test]
 async fn une_seule_instance_par_dossier_de_donnees() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let instance: Value =
@@ -422,7 +422,7 @@ async fn une_seule_instance_par_dossier_de_donnees() {
 
 #[tokio::test]
 async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let mut flux = TcpStream::connect(lance.adresse).await.unwrap();
@@ -468,7 +468,7 @@ async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
 
 #[tokio::test]
 async fn shutdown_arrete_le_serveur_et_verifie_l_instance() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);

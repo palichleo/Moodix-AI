@@ -84,8 +84,8 @@ async fn lire(lance: &Lance, chemin: &str) -> Reponse {
     demander(lance, &format!("GET {chemin}"), &[], b"").await
 }
 
-async fn lancer_sur(donnees: &Path) -> (Lance, tempfile::TempDir) {
-    let public = tempfile::tempdir().unwrap();
+async fn lancer_sur(donnees: &Path) -> (Lance, moodix_essais::Dossier) {
+    let public = moodix_essais::dossier().unwrap();
     std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
     let dossiers = Dossiers::depuis(donnees.to_path_buf(), None, public.path().to_path_buf());
     (
@@ -123,7 +123,7 @@ fn creation(id: &str, conversation: &str, nom: &str, date: &str) -> Value {
 
 #[tokio::test]
 async fn une_conversation_ses_pieces_jointes_et_ses_prises_par_le_serveur() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _page) = lancer_sur(donnees.path()).await;
 
     // Une image jointe, gardée avant que le message parte.
@@ -399,7 +399,7 @@ fn fabriquer(donnees: &Path, conversations: usize, par_conversation: usize) {
 
 #[tokio::test]
 async fn la_bibliotheque_et_la_liste_repondent_vite_a_dix_mille_prises() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     fabriquer(donnees.path(), 1000, 10);
     let image = donnees.path().join("output").join("image");
     std::fs::create_dir_all(&image).unwrap();

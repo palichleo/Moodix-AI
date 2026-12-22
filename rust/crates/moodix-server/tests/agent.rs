@@ -68,8 +68,8 @@ async fn lire(lance: &Lance, chemin: &str) -> Reponse {
     demander(lance, &format!("GET {chemin}"), &[], b"").await
 }
 
-async fn lancer_sur(donnees: &Path) -> (Lance, tempfile::TempDir) {
-    let public = tempfile::tempdir().unwrap();
+async fn lancer_sur(donnees: &Path) -> (Lance, moodix_essais::Dossier) {
+    let public = moodix_essais::dossier().unwrap();
     std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
     let dossiers = Dossiers::depuis(donnees.to_path_buf(), None, public.path().to_path_buf());
     (
@@ -95,8 +95,8 @@ async fn arreter(lance: Lance) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
-    let donnees = tempfile::tempdir().unwrap();
-    let dossier = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     let projet = poster(&lance, "/api/projects/save", json!({"name": "Phare"}))
         .await
@@ -165,7 +165,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn le_niveau_d_un_fournisseur_se_garde_meme_deconnecte_et_un_accord_retenu_s_oublie() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     // Le réglage `agent` déjà écrit garde ses autres clés.
     moodix_store::reglages::ecrire(
@@ -243,7 +243,7 @@ async fn le_niveau_d_un_fournisseur_se_garde_meme_deconnecte_et_un_accord_retenu
 
 #[tokio::test(flavor = "multi_thread")]
 async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     let route = "/api/tours/aaaaaaaa-0000-4000-8000-000000000010/reponse";
     for faux in [
@@ -261,7 +261,7 @@ async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     // Par défaut : la Création et l'Agent allumés.
     let vue = lire(&lance, "/api/agent").await.json();
@@ -304,7 +304,7 @@ async fn creation_et_agent_s_allument_seuls_et_l_une_des_deux_reste_toujours() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn un_modele_distant_s_annonce_une_fois_par_dossier_et_par_service() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     let annonce = |service: &str, dossier: Value| json!({"service": service, "path": dossier});
     let vue = poster(
@@ -353,7 +353,7 @@ async fn un_modele_distant_s_annonce_une_fois_par_dossier_et_par_service() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn les_messages_en_attente_se_lisent_et_un_message_parti_ne_se_modifie_ni_ne_se_retire() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     let conversation = "aaaaaaaa-0000-4000-8000-000000000011";
     let liste = lire(&lance, &format!("/api/arrivees?conversation={conversation}")).await;
@@ -388,7 +388,7 @@ async fn les_messages_en_attente_se_lisent_et_un_message_parti_ne_se_modifie_ni_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn l_icone_d_un_site_lu_est_rendue_si_elle_est_gardee_et_rien_d_autre() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let icones = donnees.path().join("tmp").join("icones");
     std::fs::create_dir_all(&icones).unwrap();
     std::fs::write(icones.join("docs.rs"), b"\x89PNG\r\n\x1a\nicone").unwrap();
@@ -413,7 +413,7 @@ async fn l_icone_d_un_site_lu_est_rendue_si_elle_est_gardee_et_rien_d_autre() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn la_cle_d_exa_se_garde_dans_le_coffre_se_dit_gardee_et_ne_se_rend_jamais() {
-    let donnees = tempfile::tempdir().unwrap();
+    let donnees = moodix_essais::dossier().unwrap();
     let (lance, _public) = lancer_sur(donnees.path()).await;
     assert_eq!(lire(&lance, "/api/web/exa").await.json(), json!({"hasKey": false}));
     let cle = "exa-cle-secrete-42";

@@ -16,9 +16,10 @@ fn fichier(nom: &str) -> Vec<u8> {
 }
 
 struct Lieu {
-    _dossier: tempfile::TempDir,
     donnees: PathBuf,
     base: Base,
+    // Effacés après tout le reste : la base doit être fermée (Windows refuse sinon).
+    _dossier: tempfile::TempDir,
 }
 
 fn lieu() -> Lieu {

@@ -70,10 +70,6 @@ fn main() {
             un_autre_llm_choisi_l_ancien_quitte_la_carte().boxed()
         }),
     ];
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
     let mut echecs = Vec::new();
     let mut joues = 0;
     for (nom, essai) in essais {
@@ -81,7 +77,16 @@ fn main() {
             continue;
         }
         joues += 1;
-        let resultat = std::panic::catch_unwind(|| runtime.block_on(essai()));
+        // Chaque essai sur son fil et son exécuteur, comme `#[tokio::test]` : ce que le serveur laisse tourner est
+        // coupé avec eux, et son dossier effacé ensuite.
+        let resultat = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(essai())
+        })
+        .join();
         println!("essai {nom} ... {}", if resultat.is_ok() { "ok" } else { "ÉCHEC" });
         if resultat.is_err() {
             echecs.push(nom);
@@ -106,13 +111,16 @@ struct Lieu {
     donnees: PathBuf,
     modeles: PathBuf,
     page: PathBuf,
+    /// La racine, effacée avec le lieu.
+    _garde: moodix_essais::Dossier,
 }
 
 impl Lieu {
     fn new(nom: &str) -> Lieu {
         let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("moteurs");
         std::fs::create_dir_all(&base).unwrap();
-        let racine = tempfile::Builder::new().prefix(nom).tempdir_in(&base).unwrap().keep();
+        let garde = tempfile::Builder::new().prefix(nom).tempdir_in(&base).unwrap();
+        let racine = garde.path().to_path_buf();
         let (donnees, modeles, page) = (racine.join("donnees"), racine.join("modeles"), racine.join("public"));
         for dossier in [&donnees, &modeles, &page, &racine.join("runner")] {
             std::fs::create_dir_all(dossier).unwrap();
@@ -132,6 +140,7 @@ impl Lieu {
             donnees,
             modeles,
             page,
+            _garde: garde.into(),
         }
     }
 

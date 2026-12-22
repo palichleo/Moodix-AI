@@ -258,8 +258,8 @@ impl Modeles for ModelesAgent {
 }
 
 struct Monde {
-    dossier: tempfile::TempDir,
-    workspace: tempfile::TempDir,
+    dossier: moodix_essais::Dossier,
+    workspace: moodix_essais::Dossier,
     modele: Arc<FauxModele>,
     boucle: Boucle,
     services: Arc<Services>,
@@ -289,8 +289,8 @@ fn monde_complet(
     } else {
         Arc::new(moodix_models::familles::lire(&livre("runner/families")).unwrap())
     };
-    let dossier = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
+    let workspace = moodix_essais::dossier().unwrap();
     let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
     let modele = Arc::new(FauxModele::default());
     *modele.reponses.lock().unwrap() = reponses;
@@ -509,7 +509,7 @@ async fn les_appels_d_une_reponse_sont_faits_dans_l_ordre_et_leurs_resultats_ren
 
 #[tokio::test(flavor = "multi_thread")]
 async fn refuser_une_commande_et_une_ecriture_ne_lance_ni_n_ecrit_rien_et_le_modele_lit_pourquoi() {
-    let ailleurs = tempfile::tempdir().unwrap();
+    let ailleurs = moodix_essais::dossier().unwrap();
     let dehors = ailleurs.path().join("dehors.txt");
     let monde = monde(vec![
         vec![
@@ -967,7 +967,7 @@ fn issues(messages: &[Value]) -> Vec<(String, Value, Value)> {
 /// absent et une commande qui rend 3 ont échoué, une commande trop longue a dépassé son délai.
 #[tokio::test(flavor = "multi_thread")]
 async fn chaque_etape_garde_comment_elle_a_fini() {
-    let ailleurs = tempfile::tempdir().unwrap();
+    let ailleurs = moodix_essais::dossier().unwrap();
     let dehors = ailleurs.path().join("un.txt");
     let monde = monde(vec![
         vec![
@@ -1248,7 +1248,7 @@ async fn le_serveur_arrete_pendant_l_attente_la_commande_n_est_jamais_lancee() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_dans_le_projet() {
-    let ailleurs = tempfile::tempdir().unwrap();
+    let ailleurs = moodix_essais::dossier().unwrap();
     let premier = ailleurs.path().join("un.txt");
     let second = ailleurs.path().join("deux.txt");
     let monde = monde(vec![
@@ -1287,7 +1287,7 @@ async fn tout_autoriser_ne_demande_rien() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn en_toujours_demander_lire_hors_du_workspace_se_demande_mais_jamais_dedans() {
-    let ailleurs = tempfile::tempdir().unwrap();
+    let ailleurs = moodix_essais::dossier().unwrap();
     std::fs::write(ailleurs.path().join("loin.txt"), "loin\n").unwrap();
     let loin = ailleurs.path().join("loin.txt").to_string_lossy().into_owned();
     let monde = monde(vec![
@@ -1900,8 +1900,8 @@ async fn agent_eteint_ni_la_vue_ni_la_conversation_ne_changent() {
 
 /// Un monde dont le modèle a une petite fenêtre : sa conversation s'allège vite.
 fn monde_a_fenetre(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool) -> Monde {
-    let dossier = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
+    let workspace = moodix_essais::dossier().unwrap();
     let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
     let modele = Arc::new(FauxModele::default());
     *modele.reponses.lock().unwrap() = reponses;
@@ -3132,7 +3132,7 @@ async fn un_sous_agent_explore_ne_peut_pas_ecrire_et_rien_n_est_demande() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_son_nom() {
-    let ailleurs = tempfile::tempdir().unwrap();
+    let ailleurs = moodix_essais::dossier().unwrap();
     std::fs::write(ailleurs.path().join("loin.txt"), "loin\n").unwrap();
     let loin = ailleurs.path().join("loin.txt").to_string_lossy().into_owned();
     let monde = monde(vec![

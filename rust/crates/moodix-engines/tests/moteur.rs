@@ -104,13 +104,16 @@ struct Lieu {
     dossier: PathBuf,
     moteur: PathBuf,
     modele: PathBuf,
+    /// Le dossier, effacé avec le lieu (ceux des builds le sont avec leur racine).
+    _garde: Option<tempfile::TempDir>,
 }
 
 impl Lieu {
     fn new(nom: &str, reglage: Value) -> Lieu {
         let racine = Path::new(env!("CARGO_TARGET_TMPDIR")).join("moteur");
         std::fs::create_dir_all(&racine).unwrap();
-        let dossier = tempfile::Builder::new().prefix(nom).tempdir_in(&racine).unwrap().keep();
+        let garde = tempfile::Builder::new().prefix(nom).tempdir_in(&racine).unwrap();
+        let dossier = garde.path().to_path_buf();
         let moteur = dossier.join(if cfg!(windows) {
             "llama-server.exe"
         } else {
@@ -129,6 +132,7 @@ impl Lieu {
             dossier,
             moteur,
             modele,
+            _garde: Some(garde),
         }
     }
 
@@ -793,10 +797,10 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
 
 /// Les builds que Moodix installe (`engines/llama.cpp/b<numéro>-<genre>`), chacun avec le faux llama-server et son
 /// faux llama-tokenize, réglés par `reglage`.
-fn builds(nom: &str, liste: &[(&str, Value)]) -> (PathBuf, Vec<Lieu>) {
+fn builds(nom: &str, liste: &[(&str, Value)]) -> (tempfile::TempDir, Vec<Lieu>) {
     let racine = Path::new(env!("CARGO_TARGET_TMPDIR")).join("moteur");
     std::fs::create_dir_all(&racine).unwrap();
-    let racine = tempfile::Builder::new().prefix(nom).tempdir_in(&racine).unwrap().keep();
+    let racine = tempfile::Builder::new().prefix(nom).tempdir_in(&racine).unwrap();
     let ici = std::env::current_exe().unwrap();
     let exe = |nom: &str| {
         if cfg!(windows) {
@@ -808,7 +812,7 @@ fn builds(nom: &str, liste: &[(&str, Value)]) -> (PathBuf, Vec<Lieu>) {
     let lieux = liste
         .iter()
         .map(|(build, reglage)| {
-            let dossier = racine.join(build);
+            let dossier = racine.path().join(build);
             std::fs::create_dir_all(&dossier).unwrap();
             for programme in ["llama-server", "llama-tokenize"] {
                 let chemin = dossier.join(exe(programme));
@@ -819,12 +823,13 @@ fn builds(nom: &str, liste: &[(&str, Value)]) -> (PathBuf, Vec<Lieu>) {
             let mut reglage = reglage.clone();
             reglage["journal"] = json!(dossier.join("lancements.jsonl"));
             std::fs::write(dossier.join("llama-server.json"), reglage.to_string()).unwrap();
-            let modele = racine.join("modele.gguf");
+            let modele = racine.path().join("modele.gguf");
             std::fs::write(&modele, b"GGUF\x03\0\0\0").unwrap();
             Lieu {
                 moteur: dossier.join(exe("llama-server")),
                 dossier,
                 modele,
+                _garde: None,
             }
         })
         .collect();
@@ -868,7 +873,7 @@ async fn le_chat_choisit_un_build_qui_lit_le_modele() {
             ("b200-cuda-13.5", json!({})),
         ],
     );
-    let moteur = moteur_du_chat(&racine);
+    let moteur = moteur_du_chat(racine.path());
     let mut lancement = lieux[0].lancement();
     lancement.couches_gpu = 999;
     moteur.demarrer(lancement.clone()).await.unwrap();
@@ -888,7 +893,7 @@ async fn le_chat_choisit_un_build_qui_lit_le_modele() {
 /// raison est dite ; choisi sur le processeur, il est lancé.
 async fn un_build_sans_carte_n_est_pas_lance() {
     let (racine, lieux) = builds("sans-carte", &[("b200-cuda-13.5", json!({ "appareils": [] }))]);
-    let moteur = moteur_du_chat(&racine);
+    let moteur = moteur_du_chat(racine.path());
     let mut lancement = lieux[0].lancement();
     lancement.couches_gpu = 999;
     let refus = moteur.demarrer(lancement.clone()).await.unwrap_err();

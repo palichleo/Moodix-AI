@@ -67,7 +67,7 @@ const MOSS: &str = "3d6f1a8c-2b7e-4f59-9c41-8e0a5d2b7c36";
 
 #[tokio::test]
 async fn la_table_les_defauts_et_les_mots() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let (donnees, modeles) = (dossier.path().join("data"), dossier.path().join("models"));
     let lance = lancer_sur(&donnees, &modeles).await;
     let (statut, table) = demander(&lance, "GET /api/capabilities", None).await;

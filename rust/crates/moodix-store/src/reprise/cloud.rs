@@ -128,14 +128,14 @@ mod essais {
     use super::*;
     use crate::{Base, reglages};
 
-    fn reprendre_ces(fichiers: &[(&str, &str)]) -> (Base, super::super::Rapport, tempfile::TempDir) {
+    fn reprendre_ces(fichiers: &[(&str, &str)]) -> (tempfile::TempDir, Base, super::super::Rapport) {
         reprendre_dans(fichiers, &moodix_core::coffre::CoffreEnMemoire::default())
     }
 
     fn reprendre_dans(
         fichiers: &[(&str, &str)],
         coffre: &dyn moodix_core::coffre::Coffre,
-    ) -> (Base, super::super::Rapport, tempfile::TempDir) {
+    ) -> (tempfile::TempDir, Base, super::super::Rapport) {
         let dossier = tempfile::tempdir().unwrap();
         let data = dossier.path().join("ancien").join("data");
         std::fs::create_dir_all(&data).unwrap();
@@ -144,7 +144,9 @@ mod essais {
         }
         let cible = Dossiers::depuis(dossier.path().join("nouveau"), None, PathBuf::new());
         let faite = super::super::reprendre(&dossier.path().join("ancien"), &cible, coffre).unwrap();
-        (Base::ouvrir(&faite.base).unwrap(), faite.rapport, dossier)
+        let base = Base::ouvrir(&faite.base).unwrap();
+        // Le dossier en tête : il est lâché après la base (Windows refuse de l’effacer sinon).
+        (dossier, base, faite.rapport)
     }
 
     fn lignes(base: &Base) -> Vec<Value> {
@@ -169,7 +171,7 @@ mod essais {
         ] });
         let reglages_cloud = json!({ "version": 1, "accounts": { "runware": { "creations": true, "cap": 25, "accord": { "at": "2026-12-01T00:00:00.000Z", "cap": 10 } } }, "via": { "cloud:x": "runware" } });
         let coffre = moodix_core::coffre::CoffreEnMemoire::default();
-        let (base, rapport, _dossier) = reprendre_dans(
+        let (_dossier, base, rapport) = reprendre_dans(
             &[
                 ("cloud-spending.json", &registre.to_string()),
                 ("cloud-settings.json", &reglages_cloud.to_string()),
@@ -207,7 +209,7 @@ mod essais {
             r#"{ "version": 1, "entries": [ { "id": "a", "esti"#,
             r#"{ "version": 1, "entries": { "a": { "estimate": 9 } } }"#,
         ] {
-            let (base, rapport, _dossier) = reprendre_ces(&[("cloud-spending.json", illisible)]);
+            let (_dossier, base, rapport) = reprendre_ces(&[("cloud-spending.json", illisible)]);
             assert!(lignes(&base).is_empty());
             assert_eq!(rapport.ecartes(PARTIE), 1);
             let de_cote = reglages::lire_dans(&base.tenir(), Cle::CloudRegistreDeCote)
@@ -218,7 +220,7 @@ mod essais {
         // Une marque d'avant pas encore vue reste ; illisible, elle attend aussi.
         let marque =
             r#"{ "file": "cloud-spending.bad-2026-12-06T12-00-00-000Z.json", "at": "2026-12-06T12:00:00.000Z" }"#;
-        let (base, _, _dossier) = reprendre_ces(&[("cloud-spending.set-aside.json", marque)]);
+        let (_dossier, base, _) = reprendre_ces(&[("cloud-spending.set-aside.json", marque)]);
         let de_cote = reglages::lire_dans(&base.tenir(), Cle::CloudRegistreDeCote)
             .unwrap()
             .unwrap();
@@ -226,7 +228,7 @@ mod essais {
             de_cote["file"],
             json!("cloud-spending.bad-2026-12-06T12-00-00-000Z.json")
         );
-        let (base, _, _dossier) = reprendre_ces(&[("cloud-spending.set-aside.json", "abîmé")]);
+        let (_dossier, base, _) = reprendre_ces(&[("cloud-spending.set-aside.json", "abîmé")]);
         let de_cote = reglages::lire_dans(&base.tenir(), Cle::CloudRegistreDeCote)
             .unwrap()
             .unwrap();

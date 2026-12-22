@@ -28,7 +28,7 @@ fn presque(a: f64, b: f64) -> bool {
 
 #[tokio::test]
 async fn aucun_compte_rien_de_cloud_et_zero_pour_le_mois() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(None, None));
     let resume = monde.resume().await;
     assert_eq!(resume["month"], json!({ "usd": 0, "label": "0,00 $" }));
@@ -68,7 +68,7 @@ async fn aucun_compte_rien_de_cloud_et_zero_pour_le_mois() {
 #[tokio::test]
 async fn une_creation_cloud_prix_accord_a_chaque_fois_envoi_suivi_prise_et_fiche_depense() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     // L'interrupteur, éteint par défaut ; la première fois, l'accord du compte est exigé.
@@ -251,7 +251,7 @@ async fn une_creation_cloud_prix_accord_a_chaque_fois_envoi_suivi_prise_et_fiche
 #[tokio::test]
 async fn le_plafond_arrete_avant_la_proposition_comme_avant_l_envoi() {
     let faux = faux_cloud::openrouter(0).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -303,7 +303,7 @@ async fn le_plafond_arrete_avant_la_proposition_comme_avant_l_envoi() {
 #[tokio::test]
 async fn le_garde_fou_avant_le_prix_une_duree_dite_un_refus_du_service_non_compte() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -377,7 +377,7 @@ async fn le_garde_fou_avant_le_prix_une_duree_dite_un_refus_du_service_non_compt
 #[tokio::test]
 async fn runware_une_cle_collee_pour_creer_rangee_au_coffre_jamais_renvoyee() {
     let faux = faux_cloud::runware(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(None, Some(&faux)));
     assert_eq!(
         monde
@@ -457,7 +457,7 @@ async fn runware_une_cle_collee_pour_creer_rangee_au_coffre_jamais_renvoyee() {
 #[tokio::test]
 async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_la_compte() {
     let faux = faux_cloud::openrouter(100_000).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -500,7 +500,7 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
 #[tokio::test]
 async fn deux_generer_simultanes_avec_le_meme_accord_un_seul_envoi() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -533,7 +533,7 @@ async fn deux_generer_simultanes_avec_le_meme_accord_un_seul_envoi() {
 #[tokio::test]
 async fn une_creation_faite_dont_le_fichier_ne_se_recupere_plus_est_comptee_et_dite() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -570,7 +570,7 @@ async fn une_creation_faite_dont_le_fichier_ne_se_recupere_plus_est_comptee_et_d
     );
     // Runware : le fichier de la vidéo faite répond 404.
     let runware = faux_cloud::runware(0).await;
-    let ailleurs = tempfile::tempdir().unwrap();
+    let ailleurs = moodix_essais::dossier().unwrap();
     let autre = commun_cloud::monde(ailleurs.path(), adresses(None, Some(&runware)));
     autre
         .distant
@@ -603,7 +603,7 @@ async fn une_creation_faite_dont_le_fichier_ne_se_recupere_plus_est_comptee_et_d
 #[tokio::test]
 async fn un_fichier_d_un_autre_genre_n_est_jamais_range_une_coupure_apres_l_envoi_a_pu_partir() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -651,7 +651,7 @@ async fn un_fichier_d_un_autre_genre_n_est_jamais_range_une_coupure_apres_l_envo
 #[tokio::test]
 async fn le_catalogue_relu_entre_la_proposition_et_le_clic_rien_ne_part_a_un_autre_prix() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde_avec(dossier.path(), adresses(Some(&faux), None), |options| {
         options.catalogue_garde = std::time::Duration::ZERO;
     });
@@ -698,7 +698,7 @@ async fn le_catalogue_relu_entre_la_proposition_et_le_clic_rien_ne_part_a_un_aut
 #[tokio::test]
 async fn revue_une_proposition_cloud_change_par_son_prompt_avec_un_nouvel_accord() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -737,7 +737,7 @@ async fn revue_une_proposition_cloud_change_par_son_prompt_avec_un_nouvel_accord
 async fn deux_comptes_la_proposition_ne_dit_que_le_compte_qui_cree() {
     let openrouter = faux_cloud::openrouter(1).await;
     let runware = faux_cloud::runware(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&openrouter), Some(&runware)));
     monde.cle_openrouter();
     monde
@@ -797,7 +797,7 @@ async fn deux_comptes_la_proposition_ne_dit_que_le_compte_qui_cree() {
 #[tokio::test]
 async fn le_studio_dit_les_modeles_cloud_ajoutes_leurs_cases_et_leurs_prix() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -839,7 +839,7 @@ async fn le_studio_dit_les_modeles_cloud_ajoutes_leurs_cases_et_leurs_prix() {
 async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_service_dits_et_comptes() {
     // Le suivi au-delà de sa limite (45 minutes, ici quelques millisecondes) : dit, compté, jamais renvoyé.
     let faux = faux_cloud::openrouter(1_000_000).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde_avec(dossier.path(), adresses(Some(&faux), None), |options| {
         options.limite_suivi = std::time::Duration::from_millis(60);
     });
@@ -917,7 +917,7 @@ async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_se
 #[tokio::test]
 async fn la_cle_retiree_ou_les_creations_coupees_apres_la_proposition_rien_ne_part() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -973,7 +973,7 @@ async fn la_cle_retiree_ou_les_creations_coupees_apres_la_proposition_rien_ne_pa
 #[tokio::test]
 async fn un_generer_lache_par_la_page_va_au_bout() {
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -996,7 +996,7 @@ async fn un_generer_lache_par_la_page_va_au_bout() {
 /// au lieu de « déjà cherchée » jusqu'au prochain lancement.
 #[tokio::test]
 async fn retrouver_lache_par_la_page_se_redemande() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(None, None));
     let id = "aaaaaaaa-0000-4000-8000-000000000001";
     let mut cherche = Box::pin(monde.distant.retrouver(id));
@@ -1014,7 +1014,7 @@ async fn retrouver_lache_par_la_page_se_redemande() {
 #[tokio::test]
 async fn un_arret_vise_une_seule_creation_cloud() {
     let faux = faux_cloud::openrouter(200).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde
@@ -1061,7 +1061,7 @@ async fn un_arret_vise_une_seule_creation_cloud() {
 async fn une_creation_cloud_attend_la_fin_d_une_reponse_du_chat() {
     use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
     let faux = faux_cloud::openrouter(1).await;
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let monde = monde(dossier.path(), adresses(Some(&faux), None));
     monde.cle_openrouter();
     monde

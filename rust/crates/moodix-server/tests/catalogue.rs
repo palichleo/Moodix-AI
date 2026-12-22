@@ -72,13 +72,13 @@ fn copier(de: &Path, vers: &Path) {
 }
 
 struct Essai {
-    racine: tempfile::TempDir,
+    racine: moodix_essais::Dossier,
     lance: Lance,
 }
 
 impl Essai {
     async fn nouveau() -> Essai {
-        let racine = tempfile::tempdir().unwrap();
+        let racine = moodix_essais::dossier().unwrap();
         let depot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
         copier(&depot.join("runner/families"), &racine.path().join("runner/families"));
         copier(&depot.join("runner/workflows"), &racine.path().join("runner/workflows"));

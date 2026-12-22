@@ -316,8 +316,8 @@ impl Modeles for EnLigne {
 /// Un tour entier chez `service` ; ce que le service a vu.
 async fn un_tour_chez(service: Service) -> Arc<Mutex<Vu>> {
     let (adresse, vu) = faux_service(service).await;
-    let dossier = tempfile::tempdir().unwrap();
-    let workspace = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
+    let workspace = moodix_essais::dossier().unwrap();
     std::fs::write(workspace.path().join("notes.txt"), "bonjour\n").unwrap();
     std::fs::write(workspace.path().join("vue.png"), b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
     let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();

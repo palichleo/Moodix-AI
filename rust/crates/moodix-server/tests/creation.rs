@@ -68,7 +68,7 @@ async fn arreter(lance: Lance) {
 #[cfg(debug_assertions)]
 #[tokio::test]
 async fn le_controle_du_studio_voit_les_modeles_livres_sans_les_installer() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(dossier.path()).await;
     let (statut, studio) = demander(&lance, "POST /api/essai/studio", Some(json!({}))).await;
     assert_eq!(statut, 200);
@@ -87,7 +87,7 @@ async fn le_controle_du_studio_voit_les_modeles_livres_sans_les_installer() {
 
 #[tokio::test]
 async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(dossier.path()).await;
     let modeles = dossier.path().join("models");
 
@@ -185,7 +185,7 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
 #[tokio::test]
 async fn une_creation_ratee_se_relance_par_son_appel_apres_un_redemarrage() {
     const CONVERSATION: &str = "11111111-2222-4333-8444-555555555555";
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_sur(dossier.path()).await;
     let messages = json!([
         { "role": "user", "content": "Un phare dans la nuit" },
@@ -223,7 +223,7 @@ async fn relancer(lance: Lance, dossier: &Path) -> Lance {
 
 #[tokio::test]
 async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
-    let dossier = tempfile::tempdir().unwrap();
+    let dossier = moodix_essais::dossier().unwrap();
     let mut lance = lancer_sur(dossier.path()).await;
     let modele = dossier.path().join("un.gguf").display().to_string();
     let config = json!({ "enginePath": "", "modelPath": modele, "projectorPath": "", "contextSize": 32768,

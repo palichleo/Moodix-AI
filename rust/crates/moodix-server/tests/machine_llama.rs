@@ -102,7 +102,7 @@ fn cle(lance: &Lance) -> String {
 
 #[tokio::test]
 async fn l_ordinateur_ses_mesures_et_ses_composants() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);
@@ -139,7 +139,7 @@ async fn l_ordinateur_ses_mesures_et_ses_composants() {
 
 #[tokio::test]
 async fn les_liens_et_les_dossiers_refuses() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);
@@ -201,7 +201,7 @@ async fn les_liens_et_les_dossiers_refuses() {
 
 #[tokio::test]
 async fn llama_cpp_et_le_llm_conseille() {
-    let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
     let cle = cle(&lance);

@@ -103,14 +103,14 @@ fn page(dossier: &Path) {
 }
 
 struct Essai {
-    donnees: tempfile::TempDir,
-    public: tempfile::TempDir,
+    donnees: moodix_essais::Dossier,
+    public: moodix_essais::Dossier,
     lance: Option<Lance>,
 }
 
 impl Essai {
     async fn nouveau() -> Essai {
-        let (donnees, public) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
         page(public.path());
         let mut essai = Essai {
             donnees,

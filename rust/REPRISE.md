@@ -141,6 +141,9 @@ cargo deny check                                                                
 
 - Linux : `sh rust/outils/linux.sh` (Docker). Cela prend 5 à 10 Gio sur le disque de Docker pendant l'essai.
 - Dans les essais, jamais le vrai coffre de clés : `MOODIX_COFFRE=memoire`.
+- Un essai asynchrone prend son dossier avec `moodix_essais::dossier()`, pas `tempfile::tempdir()` : ce qui tourne encore
+  à la fin tient la base, et Windows garderait le dossier sans rien dire. Dans un banc sans tâches, le `TempDir` se range
+  en dernier champ, après la base. Un dossier resté s'écrit à l'écran (« dossier d'essai resté »).
 
 ## Les pièges déjà payés
 

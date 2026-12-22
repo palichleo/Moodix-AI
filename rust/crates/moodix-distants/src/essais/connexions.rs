@@ -24,10 +24,11 @@ use crate::openrouter::{ConnexionOpenRouter, ROUTEUR_GRATUIT, refus_de_l_echange
 use crate::{Demande, Fournisseur};
 
 struct Lieu {
-    _dossier: tempfile::TempDir,
     base: Base,
     coffre: Arc<dyn Coffre>,
     connexions: Arc<Connexions>,
+    // Effacés après tout le reste : la base doit être fermée (Windows refuse sinon).
+    _dossier: tempfile::TempDir,
 }
 
 fn lieu() -> Lieu {
