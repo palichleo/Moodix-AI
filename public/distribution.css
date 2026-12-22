@@ -342,7 +342,6 @@
   box-shadow: 0 0 0 1.5px var(--text-1);
   cursor: default;
 }
-/* Dans la fenêtre d'une image, celle qu'elle montre en grand : entourée d'ivoire ; un clic montre les autres. */
 .cast-sheet-thumb-remove {
   position: absolute;
   top: -5px;

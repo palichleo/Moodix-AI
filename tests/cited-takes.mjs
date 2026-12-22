@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { citedIn, forgetCitedTakes, MOST, setupCitedTakes } from '../public/cited-takes.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
 const takes = text => citedIn(text).map(item => (item.kind === 'take' ? item.number : '#ref' + item.number));
 
@@ -110,13 +111,13 @@ const run = (id, take, extra = {}) => ({
   ...extra,
 });
 
-test('under a reply, the takes it names small, at their format; a click opens one; read once, not at each piece', async () => {
+test('under a reply, the takes it names small, at their format; a click opens one; read once, not at each piece', async t => {
+  poserPage(t);
   let loads = 0,
     runs = [run('a', 12), run('b', 14, { mediaType: 'video', outputs: [{ take: 14, originalUrl: '/media/b' }] }), run('c', 3, { mediaType: 'audio' })];
   const opened = [],
     cited = setupCitedTakes({
       node: (...args) => new Element(...args),
-      icon: name => new Element('svg', 'icon-' + name),
       load: async () => (loads++, runs),
       project: () => 'p1',
       references: () => [{ reference: 4, name: 'phare.png', previewUrl: '/ref/4', id: 'r4' }],
@@ -131,7 +132,7 @@ test('under a reply, the takes it names small, at their format; a click opens on
   const strip = view.body.next;
   assert.equal(strip.className, 'message-cited');
   assert.equal(strip.attributes['aria-label'], 'Prises citées dans cette réponse');
-  assert.deepEqual(strip.children.map(item => item.children.at(-1).textContent), ['PRISE 12']);
+  assert.deepEqual(strip.children.map(item => item.children.at(-1).textContent), ['Prise 12']);
   const [first] = strip.children;
   assert.equal(first.children[0].children[0].src, '/thumb/a');
   assert.equal(first.style['--ratio'], (768 / 1344).toFixed(4));
@@ -142,13 +143,14 @@ test('under a reply, the takes it names small, at their format; a click opens on
   // It names more: a clip, a sound, a reference, a take the project does not have.
   cited.show(view, 'La prise 12, la prise 14, la prise 3, #ref4 et la prise 99.');
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(strip.children.map(item => item.children.at(-1).textContent), ['PRISE 12', 'PRISE 14', 'PRISE 3', '#REF4']);
+  assert.deepEqual(strip.children.map(item => item.children.at(-1).textContent), ['Prise 12', 'Prise 14', 'Prise 3', '#ref4']);
   assert.equal(loads, 2, 'read again once for the number it did not know');
   const [, clip, sound, reference] = strip.children;
   assert.equal(clip.children[0].children[0].tag, 'video');
   assert.equal(clip.children[0].children[0].src, '/media/b#t=0.1');
   assert.equal(clip.style['--ratio'], (16 / 9).toFixed(4));
   assert.match(sound.className, /is-sound/);
+  assert.equal(sound.children[0].children[0].children[0].getAttribute('href'), '#k-son');
   assert.equal(reference.tag, 'figure');
   assert.equal(reference.children[0].children[0].src, '/ref/4');
   // A take opened, ‹ › through those of this reply.
@@ -168,7 +170,6 @@ test('a take made since the project was read is found by reading it again', asyn
   let runs = [run('a', 12)];
   const cited = setupCitedTakes({
     node: (...args) => new Element(...args),
-    icon: name => new Element('svg', name),
     load: async () => runs,
     project: () => 'p1',
     references: () => [],
@@ -181,7 +182,7 @@ test('a take made since the project was read is found by reading it again', asyn
   const after = { body: new Element('div') };
   cited.show(after, 'Voici la prise 13.');
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(after.body.next.children.map(item => item.children.at(-1).textContent), ['PRISE 13']);
+  assert.deepEqual(after.body.next.children.map(item => item.children.at(-1).textContent), ['Prise 13']);
 });
 
 test('a conversation of another project opened while the first project is being read: its takes are read for it', async () => {
@@ -189,7 +190,6 @@ test('a conversation of another project opened while the first project is being 
   const reads = [],
     cited = setupCitedTakes({
       node: (...args) => new Element(...args),
-      icon: name => new Element('svg', name),
       // Each read answers when the test says so.
       load: () => new Promise(resolve => reads.push({ project: here, resolve })),
       project: () => here,
@@ -216,7 +216,7 @@ test('a conversation of another project opened while the first project is being 
   assert.equal(labels(first), undefined);
   reads[1].resolve([run('b', 12), run('c', 7)]);
   await tick();
-  assert.deepEqual(labels(second), ['PRISE 12', 'PRISE 7']);
+  assert.deepEqual(labels(second), ['Prise 12', 'Prise 7']);
   assert.equal(second.body.next.children[0].children[0].children[0].src, '/thumb/b');
   // Back to the first project at once: its numbers are asked again, not held back as asked in vain.
   here = 'p1';
@@ -232,7 +232,6 @@ test('forgotten (a conversation opened again), a take deleted since is no longer
     loads = 0;
   const cited = setupCitedTakes({
       node: (...args) => new Element(...args),
-      icon: name => new Element('svg', name),
       load: async () => (loads++, runs),
       project: () => 'p1',
       references: () => [],
@@ -243,13 +242,13 @@ test('forgotten (a conversation opened again), a take deleted since is no longer
   const before = { body: new Element('div') };
   cited.show(before, 'Les prises 12 et 13.');
   await tick();
-  assert.deepEqual(labels(before), ['PRISE 12', 'PRISE 13']);
+  assert.deepEqual(labels(before), ['Prise 12', 'Prise 13']);
   // Take 13 deleted in the Pellicule; without forgetting, it is still drawn from what was read.
   runs = [run('a', 12)];
   const stale = { body: new Element('div') };
   cited.show(stale, 'Les prises 12 et 13.');
   await tick();
-  assert.deepEqual(labels(stale), ['PRISE 12', 'PRISE 13']);
+  assert.deepEqual(labels(stale), ['Prise 12', 'Prise 13']);
   assert.equal(loads, 1);
   // The conversation opened again: read again, the take gone is not shown.
   cited.forget();
@@ -258,7 +257,7 @@ test('forgotten (a conversation opened again), a take deleted since is no longer
   assert.equal(labels(after), undefined);
   await tick();
   assert.equal(loads, 2);
-  assert.deepEqual(labels(after), ['PRISE 12']);
+  assert.deepEqual(labels(after), ['Prise 12']);
   // A take deleted while the conversation stays open (the Sortie of the Studio says so to every set
   // of the page): the next reply reads the project again.
   runs = [];
@@ -279,7 +278,6 @@ test('(0.6.528) an object in 3D named by a reply: its picture, never its GLB; sa
     }),
     cited = setupCitedTakes({
       node: (...args) => new Element(...args),
-      icon: name => new Element('svg', name),
       load: async () => [object],
       project: () => 'p3',
       references: () => [],

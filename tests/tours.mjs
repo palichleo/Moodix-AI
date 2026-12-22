@@ -12,27 +12,31 @@ function fauxFil() {
       return () => ecoutes.delete(nom);
     },
     dire: evenement => ecoutes.get('tour')?.({ id: 't1', conversationId: 'c1', ...evenement }),
+    /** Des événements se sont perdus. */
+    trou: () => ecoutes.get('trou')?.({}),
   };
 }
 
-/** Les lignes « Le modèle se charge » encore là : une par `modelLoading` montrée et pas arrêtée. */
-function page() {
-  const lignes = new Set();
+/** Les lignes « Le modèle se charge » encore là, une par `modelLoading` montrée et pas arrêtée ; ce qui est dit à la trace. */
+function page(plus = {}) {
+  const lignes = new Set(),
+    dits = [],
+    trace = new Proxy({}, { get: (_, nom) => (...quoi) => void dits.push([nom, ...quoi]) });
   const modelLoading = () => {
     const ligne = {};
     return { show: () => lignes.add(ligne), stop: () => lignes.delete(ligne), fail() {} };
   };
-  const vue = () => ({ body: { replaceChildren() {} }, note: {}, reasoning: {}, thoughts: {}, article: {} });
+  const vue = () => ({ trace, body: { replaceChildren() {} }, note: {}, article: {} });
   const ui = new Proxy(
-    { modelLoading, assistantMessage: vue, shownHere: () => true, node: () => ({}), citedTakes: { show() {} } },
+    { modelLoading, assistantMessage: vue, shownHere: () => true, node: () => ({}), citedTakes: { show() {} }, contextMeter: { observe() {} }, ...plus },
     { get: (moi, nom) => moi[nom] ?? (() => undefined) },
   );
-  return { lignes, modelLoading, ui, vue };
+  return { lignes, modelLoading, ui, vue, dits };
 }
 
 async function tour(evenements, { signal = new AbortController().signal } = {}) {
   const fil = fauxFil(),
-    { lignes, modelLoading, ui, vue } = page(),
+    { lignes, modelLoading, ui, vue, dits } = page(),
     demandes = [],
     poses = [],
     api = async (route, body) => {
@@ -62,7 +66,7 @@ async function tour(evenements, { signal = new AbortController().signal } = {}) 
     vues.push(lignes.size);
   }
   await fini;
-  return { vues, reste: lignes.size, demandes, poses };
+  return { vues, reste: lignes.size, demandes, poses, dits };
 }
 
 const apres = { quoi: 'attend-modele', apres: true },
@@ -105,6 +109,38 @@ test('« En attente » laisse place à la réponse dès que le modèle répond, 
     attente = ({ poses }) => poses.filter(change => 'waitingForModel' in change).map(change => change.waitingForModel);
   assert.deepEqual(attente(await tour([contexte, fin])), []);
   assert.deepEqual(attente(await tour([contexte, modele, fin])), [false]);
+});
+
+test('la trace reçoit les étapes, le temps et les vitesses du serveur, et chaque pensée une seule fois', async () => {
+  const etape = { genre: 'commande', ms: 0, resume: 'npm test', appel: 'a1' },
+    morceau = (delta, plus = {}) => ({ quoi: 'morceau', morceau: { choices: [{ delta }], ...plus } }),
+    { dits } = await tour([
+      { quoi: 'etat', etat: 'modele', tour: { etapes: [], etape: null, ms: 40 } },
+      morceau({ reasoning_content: 'Un phare.' }, { prompt_progress: { processed: 3, total: 9 } }),
+      morceau({ content: 'Voici.' }, { timings: { predicted_per_second: 58 } }),
+      { quoi: 'appel', demande: {} },
+      { quoi: 'etat', etat: 'outil', tour: { etapes: [{ genre: 'pense' }], etape, ms: 900 } },
+      { quoi: 'sortie', appel: 'a1', texte: 'ok 1' },
+      { quoi: 'suite', note: '' },
+      { quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {}, etapes: [etape], bilan: { ms: 1200 } } },
+    ]),
+    de = (...noms) => dits.filter(([nom]) => noms.includes(nom));
+  assert.deepEqual(de('montrer'), [['montrer', [], null, 40], ['montrer', [{ genre: 'pense' }], etape, 900]]);
+  assert.deepEqual(de('vitesses'), [['vitesses', undefined, { processed: 3, total: 9 }], ['vitesses', { predicted_per_second: 58 }, undefined]]);
+  assert.deepEqual(de('pense', 'reponse', 'sortie'), [['pense'], ['reponse'], ['sortie', 'a1', 'ok 1']]);
+  // Son texte entier va à sa ligne quand elle finit, jamais deux fois.
+  assert.deepEqual(de('penseeFinie'), [['penseeFinie', 'Un phare.']]);
+  assert.deepEqual(de('finir', 'bilan'), [['finir', [etape]], ['bilan', { ms: 1200 }], ['finir']]);
+});
+
+test('quelle que soit sa fin, plus rien ne vit sur la ligne de la réponse', async () => {
+  for (const suite of [
+    [{ quoi: 'etat', etat: 'echec', tour: { etat: 'echec', fin: { erreur: 'non' } } }],
+    [{ quoi: 'etat', etat: 'interrompu', tour: { etat: 'interrompu' } }],
+  ]) {
+    const { dits } = await tour([{ quoi: 'morceau', morceau: { choices: [{ delta: { reasoning_content: 'Un mot.' } }] } }, ...suite]);
+    assert.deepEqual(dits.slice(-2), [['penseeFinie', 'Un mot.'], ['finir']]);
+  }
 });
 
 /** Un tour repris (la page rechargée) : ce que la page a demandé au serveur, et ce que `relire` a reçu. */
@@ -192,6 +228,60 @@ test('un tour repris continue dans la réponse où ce qu’il a déjà fait est 
   fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
   await fini;
   assert.deepEqual(parents, ['derniere']);
+});
+
+test('un tour fini pendant que des événements manquaient : sa réponse entière et ses étapes, pas ce qu’on en avait lu', async () => {
+  const fil = fauxFil(),
+    textes = [],
+    poses = [],
+    { modelLoading, ui, vue, dits } = page({ renderText: (_, texte) => textes.push(texte) }),
+    fait = { id: 't1', etat: 'fini', texte: 'Le titre est lisible.', raisonnement: '', etapes: [{ genre: 'lit' }], bilan: { ms: 900 }, fin: {} };
+  const fini = tourParLeServeur({
+    api: async () => ({ json: async () => fait }),
+    fil,
+    ui,
+    signal: new AbortController().signal,
+    talkId: 'c1',
+    view: vue(),
+    history: [],
+    content: 'Le titre ?',
+    loading: modelLoading(),
+    started: 0,
+    poser: change => poses.push(change),
+  });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: 'Le titre' } }] } });
+  fil.trou();
+  await fini;
+  assert.equal(textes.at(-1), 'Le titre est lisible.');
+  assert.equal(poses.findLast(pose => 'complete' in pose).complete, true);
+  assert.deepEqual(dits.filter(([nom]) => ['finir', 'bilan'].includes(nom)).slice(0, 2), [['finir', [{ genre: 'lit' }]], ['bilan', { ms: 900 }]]);
+});
+
+test('un tour repris dessine ses mots par paquets, sans en perdre, et dit que le modèle se charge', async () => {
+  const fil = fauxFil(),
+    textes = [],
+    { lignes, ui } = page({ renderText: (_, texte) => textes.push(texte) }),
+    fini = reprendreLeTour({
+      api: async () => ({ json: async () => ({ etat: 'contexte' }) }),
+      fil,
+      ui,
+      conversationId: 'c1',
+      tour: { id: 't1', etat: 'contexte' },
+      debut() {},
+      fin() {},
+      relire: async () => {},
+    });
+  fil.dire({ quoi: 'attend-modele' });
+  assert.equal(lignes.size, 1);
+  fil.dire({ quoi: 'etat', etat: 'modele', tour: {} });
+  assert.equal(lignes.size, 0);
+  for (let rang = 0; rang < 500; rang++) fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: 'mot ' } }] } });
+  assert.ok(textes.length < 100, String(textes.length));
+  fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
+  await fini;
+  assert.equal(textes.at(-1), 'mot '.repeat(500));
+  assert.equal(lignes.size, 0);
 });
 
 test('un tour fini ou un serveur muet ne se reprend pas', async () => {

@@ -6,105 +6,85 @@ import { runInNewContext } from 'node:vm';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as chatVideos from '../public/chat-videos.mjs';
 import * as transcript from '../public/transcript.mjs';
-import { reflection, thoughtTime } from '../public/reflection.mjs';
-import { etapesDuTour, frise, penseesDuTour } from '../public/frise.mjs';
-import { bilanDuTour, cote } from '../public/bilan.mjs';
-import { blocDeCommande, commandesRelues } from '../public/commandes.mjs';
-import { estUnSousAgent } from '../public/sous-agents.mjs';
+import { noeud } from '../public/composants/noeud.mjs';
+import { estUnSousAgent } from '../public/chat/sous-agents.mjs';
+import { tourGarde } from '../public/chat/trace/appels.mjs';
+import { traceDeReponse } from '../public/chat/trace/trace.mjs';
+import { attendre, poserPage } from './fixtures/page.mjs';
 const call = {
   id: 'call_1',
   type: 'function',
   function: { name: 'create_image', arguments: '{"prompt":"cat"}' },
 };
+const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
 
-test('restoring repeated model call IDs associates each generation with its following result', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    restored = [];
-  const element = () => ({ textContent: '', hidden: false, replaceChildren() {} }),
+/**
+ * A conversation read back as the page draws it (app.js, renderTranscript), its replies made by the page itself.
+ * `runs` : each take put back, with where; `failures` : each card of a creation that failed.
+ */
+function readBack(t, messages, options = {}, outils = {}) {
+  const { $ } = poserPage(t),
+    runs = [],
+    failures = [],
     context = {
       ...sessionCopies,
       ...chatVideos,
       ...transcript,
-      etapesDuTour,
-      penseesDuTour,
-      bilanDuTour,
-      blocDeCommande,
-      commandesRelues,
+      $,
+      noeud,
+      traceDeReponse,
+      tourGarde,
       estUnSousAgent,
-      turnActions() {},
-      state: { conversationId: 'selected' },
-      generationUI: { restore: (_body, _conversation, run) => restored.push(run) },
-      assistantMessage: () => ({ body: element(), reasoning: element(), thoughts: element(), note: element(), steps: { finir() {} }, side: { montrer() {} } }),
-      renderText() {},
-      // A call without its result is told in a line of its own.
-      node: () => element(),
-    };
+      outilsDeTrace: () => ({ dire() {}, ...outils }),
+      node: (tag, className, text) => Object.assign(document.createElement(tag), { className: className ?? '', textContent: text ?? '' }),
+      state: { conversationId: 'saved' },
+      savedUser: message => ({ text: message.content, images: [], videos: [] }),
+      userMessage() {},
+      renderText: (element, text) => (element.textContent = text),
+      lostCloud() {},
+      mediaOfCall: made => made.function.name.replace('create_', ''),
+      showFilm() {},
+      citedTakes: { show() {} },
+      generationUI: {
+        restore: (container, _conversation, run) => runs.push({ container, run }),
+        failure: (container, request, message) => failures.push([request, message]),
+      },
+    },
+    piece = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));
+  runInNewContext(
+    piece('function assistantMessage(', '/** The creations of the project of the conversation open') +
+      piece('function renderTranscript(', '/**\n * (0.6.746, relecture 2, D-2)'.replaceAll('\n', source.includes('\r\n') ? '\r\n' : '\n')) +
+      ';this.draw=renderTranscript;',
+    context,
+  );
+  const views = context.draw(messages, false, options);
+  return { views, runs, failures, replies: $('messages').children };
+}
+/** What a reply shows, in its order: its words, and the line of what it does. */
+const shown = reply =>
+  reply.children
+    .filter(child => !child.hidden && child.textContent && (child.classList.contains('message-body') || child.classList.contains('etape')))
+    .map(child => child.textContent);
+/** The lines of its trace, opened. */
+function lines(reply) {
+  const [head, trace] = reply.children;
+  if (trace.hidden) head.click();
+  return trace.children.map(line => ['verbe', 'objet', 'bout'].map(part => line.querySelector('.ligne-' + part).textContent).join(' · '));
+}
+
+test('restoring repeated model call IDs associates each generation with its following result', t => {
   const messages = [
     { role: 'assistant', content: '', tool_calls: [call] },
     { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ run_id: 'first' }) },
     { role: 'assistant', content: '', tool_calls: [call] },
     { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ run_id: 'second' }) },
   ];
-  runInNewContext(
-    source.slice(source.indexOf('function renderTranscript('), source.indexOf('async function restoreUpdate(')) +
-      ';this.draw=renderTranscript;',
-    context,
-  );
-  context.draw(messages);
-  assert.deepEqual(restored, ['first', 'second']);
-  restored.length = 0;
-  context.draw([messages[0], messages[2], messages[3]]);
-  assert.deepEqual(restored, ['second']);
+  assert.deepEqual(readBack(t, messages).runs.map(made => made.run), ['first', 'second']);
+  assert.deepEqual(readBack(t, [messages[0], messages[2], messages[3]]).runs.map(made => made.run), ['second']);
 });
 
-test('restored generations share a response until the next real user message', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    roots = [],
-    restored = [];
-  const node = (tag = '', className = '', textContent = '') => ({
-    tag,
-    className,
-    textContent,
-    children: [],
-    append(...items) {
-      this.children.push(...items);
-    },
-    replaceChildren(...items) {
-      this.children = items;
-      this.textContent = '';
-    },
-    setAttribute() {},
-  });
-  const context = {
-    ...sessionCopies,
-    ...chatVideos,
-    ...transcript,
-    reflection,
-    thoughtTime,
-    etapesDuTour,
-    penseesDuTour,
-    frise,
-    bilanDuTour,
-    cote,
-    blocDeCommande,
-    commandesRelues,
-    estUnSousAgent,
-    scrollToBottom() {},
-    turnActions() {},
-    state: { conversationId: 'saved' },
-    node,
-    icon: () => node('svg'),
-    moodixMark: () => [],
-    $: () => ({ append: root => roots.push(root) }),
-    savedUser: message => ({ text: message.content, images: [] }),
-    userMessage() {},
-    renderText(container, text) {
-      container.textContent = text;
-    },
-    citedTakes: { show() {} },
-    generationUI: { restore: (container, _, run) => restored.push({ container, run }) },
-  };
-  const messages = [
+test('restored generations share a response until the next real user message', t => {
+  const { replies, runs } = readBack(t, [
     { role: 'user', content: 'Two pictures' },
     ...[1, 2].flatMap(index => [
       { role: 'assistant', content: index === 1 ? 'Plan before generation' : '', tool_calls: [call] },
@@ -126,28 +106,17 @@ test('restored generations share a response until the next real user message', a
         images: [{ status: 'success', run_id: 'run4' }, { status: 'success', run_id: 'run5' }, { status: 'error' }],
       }),
     },
-  ];
-  const assistant = source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')),
-    render = source.slice(
-      source.indexOf('function renderTranscript('),
-      source.indexOf('async function restoreUpdate('),
-    );
-  runInNewContext(assistant + render + ';this.draw=renderTranscript;', context);
-  context.draw(messages);
-  assert.equal(roots.length, 3);
-  assert.equal(restored[0].container, restored[1].container);
-  assert.notEqual(restored[1].container, restored[2].container);
-  assert.deepEqual(
-    restored.map(item => item.run),
-    ['run1', 'run2', 'run3', 'run4', 'run5'],
-  );
-  assert.equal(roots[0].children.find(item => item.className === 'message-body').textContent, 'Plan before generation');
+  ]);
+  assert.equal(replies.length, 3);
+  assert.equal(runs[0].container, runs[1].container);
+  assert.notEqual(runs[1].container, runs[2].container);
+  assert.deepEqual(runs.map(made => made.run), ['run1', 'run2', 'run3', 'run4', 'run5']);
+  assert.deepEqual(shown(replies[0]), ['Plan before generation', 'Done']);
 });
 
 // (0.6.551) Brought on screen only where it steals nothing.
 test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    text = source.replace(/\r\n/g, '\n'),
+  const text = source.replace(/\r\n/g, '\n'),
     helpers = text.slice(text.indexOf('const setInStudio = '), text.indexOf('async function proposeInStudio('));
   const settings = { open: false },
     document = { activeElement: null },
@@ -196,8 +165,7 @@ test('(0.6.551) in the Chat a proposal is set in the Studio', async () => {
 });
 
 test('(21/12) a picture sent says its number in the project, never its place in the message', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    node = (tag, className = '', textContent = '') => ({
+  const node = (tag, className = '', textContent = '') => ({
       tag,
       className,
       textContent,
@@ -217,70 +185,10 @@ test('(21/12) a picture sent says its number in the project, never its place in 
   );
 });
 
-test('(21/12) a conversation read back keeps the block of each command its agent ran, under the words that ran it', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    roots = [],
-    echecs = [];
-  const node = (tag = '', className = '', textContent = '') => ({
-    tag,
-    className,
-    textContent,
-    children: [],
-    attributes: {},
-    style: {},
-    append(...items) {
-      for (const item of items) {
-        const at = this.children.indexOf(item);
-        if (at >= 0) this.children.splice(at, 1);
-        this.children.push(item);
-        if (typeof item === 'object') item.parent = this;
-      }
-    },
-    remove() {
-      this.parent?.children.splice(this.parent.children.indexOf(this), 1);
-    },
-    replaceChildren(...items) {
-      this.children = items;
-      this.textContent = '';
-    },
-    setAttribute(name, value) {
-      this.attributes[name] = String(value);
-    },
-    removeAttribute(name) {
-      delete this.attributes[name];
-    },
-  });
-  const context = {
-    ...sessionCopies,
-    ...chatVideos,
-    ...transcript,
-    reflection,
-    thoughtTime,
-    etapesDuTour,
-    penseesDuTour,
-    frise,
-    bilanDuTour,
-    cote,
-    blocDeCommande,
-    commandesRelues,
-    estUnSousAgent,
-    scrollToBottom() {},
-    turnActions() {},
-    state: { conversationId: 'saved' },
-    node,
-    icon: name => node('svg', 'i-' + name),
-    moodixMark: () => [],
-    $: () => ({ append: root => roots.push(root) }),
-    savedUser: message => ({ text: message.content, images: [] }),
-    userMessage() {},
-    renderText(container, text) {
-      container.textContent = text;
-    },
-    citedTakes: { show() {} },
-    generationUI: { restore() {}, failure: (container, request, message) => (echecs.push([request, message]), {}) },
-  };
-  const shell = (id, command) => ({ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command }) } });
-  const messages = [
+const shell = (id, command) => ({ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command }) } });
+
+test('(21/12) a conversation read back keeps in its trace each step its agent ran, with what it did; its words stay alone in the thread', t => {
+  const { replies, failures } = readBack(t, [
     { role: 'user', content: 'Où sont mes images ?' },
     { role: 'assistant', content: 'Je cherche.', tool_calls: [shell('a', 'find . -name "*.png"')] },
     { role: 'tool', tool_call_id: 'a', content: './a.png' },
@@ -294,42 +202,57 @@ test('(21/12) a conversation read back keeps the block of each command its agent
       tool_calls: [{ id: 'd', type: 'function', function: { name: 'create_video', arguments: '{}' } }],
       etapes: [
         { genre: 'commande', ms: 3200, resume: 'find . -name "*.png"' },
+        { genre: 'commande', ms: 0, resume: 'rm a.png', issue: 'refuse' },
         { genre: 'commande', ms: 400, resume: 'ls' },
       ],
+      bilan: { ms: 9000 },
     },
     { role: 'tool', tool_call_id: 'd', content: JSON.stringify({ status: 'error', message: 'La mémoire a manqué.' }) },
-  ];
-  const assistant = source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')),
-    render = source.slice(source.indexOf('function renderTranscript('), source.indexOf('async function restoreUpdate('));
-  runInNewContext(assistant + render + ';this.draw=renderTranscript;', context);
-  context.draw(messages);
-  assert.equal(roots.length, 1);
-  const shown = roots[0].children.map(child =>
-    child.className === 'command-block' ? `bloc ${child.children[1].textContent} ${child.children[0].children[2].textContent}` : child.className === 'message-body' ? `mots ${child.textContent}` : null,
-  );
-  // In order: its words, the block of the command they ran, the next words… The command refused has no block.
-  assert.deepEqual(shown.filter(Boolean), ['mots Je cherche.', 'bloc find . -name "*.png" 3 s', 'mots Encore une.', 'bloc ls < 1 s', 'mots Fini.']);
+  ]);
+  assert.equal(replies.length, 1);
+  const [reply] = replies;
+  assert.deepEqual(shown(reply), ['Je cherche.', 'Encore une.', 'Fini.'], 'folded: its words');
+  assert.equal(reply.querySelector('.tete-duree').textContent, '9 s');
+  assert.deepEqual(lines(reply), ['Lancé · find . -name "*.png" · 3 s', 'Lancer · rm a.png · Refusé', 'Lancé · ls · < 1 s']);
+  // Each opens on what it did; the one refused does not.
+  const [found, refused, listed] = reply.children[1].children;
+  found.querySelector('button').click();
+  listed.querySelector('button').click();
+  assert.deepEqual([found, listed].map(line => line.querySelector('.puits').textContent), ['$ find . -name "*.png"./a.png', '$ lsa.png']);
+  assert.equal(refused.querySelector('button').disabled, true);
   // Sa création ratée : sa carte, ce qui a raté, et l'appel que « Relancer » redemandera.
-  assert.deepEqual(JSON.parse(JSON.stringify(echecs)), [[{ callId: 'd', mediaType: 'video' }, 'La mémoire a manqué.']]);
-  // Read back while its turn goes on (the page reloaded): the turn goes on in that very answer, one block a command.
-  roots.length = 0;
-  const views = context.draw([...messages.slice(0, 2), { role: 'assistant', content: 'Encore.', tool_calls: [shell('b', 'npm test'), shell('c', 'ls')] }]),
-    steps = [...views.values()].at(-1).steps,
-    blocks = () =>
-      roots[0].children
-        .filter(child => child.className === 'command-block')
-        .map(child => [child.children[0].children[1].textContent, child.children[1].textContent, 'data-current' in child.attributes]);
-  const found = { genre: 'commande', ms: 3200, resume: 'find . -name "*.png"' };
-  steps.montrer([found], { genre: 'commande', ms: 500, resume: 'npm test' });
-  assert.equal(roots.length, 1);
-  assert.deepEqual(blocks(), [['Lance', 'find . -name "*.png"', false], ['Lance', 'npm test', true]], 'the next command has not started');
-  steps.montrer([found, { genre: 'commande', ms: 900, resume: 'npm test' }], { genre: 'commande', ms: 0, resume: 'ls' });
-  assert.deepEqual(blocks().map(block => block[1]), ['find . -name "*.png"', 'npm test', 'ls']);
+  assert.deepEqual(JSON.parse(JSON.stringify(failures)), [[{ callId: 'd', mediaType: 'video' }, 'La mémoire a manqué.']]);
+});
+
+test('(21/12) read back while its turn goes on (the page reloaded), the turn goes on in that very answer', async t => {
+  const { views, replies } = readBack(
+      t,
+      [
+        { role: 'user', content: 'Où sont mes images ?' },
+        { role: 'assistant', content: 'Encore.', tool_calls: [shell('b', 'npm test'), shell('c', 'ls')] },
+        { role: 'tool', tool_call_id: 'b', content: 'ok 1' },
+      ],
+      { live: true },
+      { lire: async id => ({ id, genre: 'commande', nom: 'shell', arguments: JSON.stringify({ command: 'ls' }), resultat: 'a.png' }) },
+    ),
+    { trace } = [...views.values()].at(-1),
+    test = { genre: 'commande', ms: 900, resume: 'npm test', appel: 'b' },
+    list = { genre: 'commande', ms: 0, resume: 'ls', appel: 'c' };
+  trace.montrer([test], list, 900);
+  assert.deepEqual(shown(replies[0]), ['Encore.', 'Lancels< 1 s'], 'what it does now, in the thread, once');
+  // Its call has no result yet: it is under way, not stopped.
+  assert.deepEqual(lines(replies[0]), ['Lancé · npm test · 1 s', 'Lance · ls · < 1 s']);
+  assert.deepEqual(shown(replies[0]), ['Encore.'], 'its trace open: said there only');
+  // Over: what it gave is read at the server, not from the conversation read on the way.
+  trace.montrer([test, { ...list, ms: 400 }], null, 1300);
+  await attendre();
+  assert.deepEqual(lines(replies[0]), ['Lancé · npm test · 1 s', 'Lancé · ls · < 1 s']);
+  assert.equal(replies[0].children[1].children[1].querySelector('.puits').textContent, '$ lsa.png');
+  assert.equal(replies.length, 1);
 });
 
 test('« Relancer » a failed creation: at once, or asked in the window of confirmation when Moodix started again since; only « Modifier la proposition » opens the Studio', async () => {
-  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    from = source.indexOf('async function againTake('),
+  const from = source.indexOf('async function againTake('),
     body = source.slice(from, source.indexOf('\n}', from) + 2);
   for (const [edit, reproposed, expected] of [
     [false, false, 'at once'],

@@ -14,6 +14,12 @@ import { thinkingLevel } from './model-choice.mjs';
 import { saidMark } from './take-tile.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
+/** Le modèle est chargé : il répond, ou le tour en est plus loin. */
+const MODELE_LA = ['modele', 'outil', 'effet', 'attente', ...FINIS];
+/** Une création finie, le modèle du chat revient sur la carte : ses prises sont déjà là. */
+const PRISES_PRETES = 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.';
+/** Les mots du modèle se dessinent au plus une fois par ce temps (ms) : mettre en forme un long texte coûte. */
+const ENTRE_DEUX_DESSINS = 55;
 
 /** Le tour attend l'accord de l'utilisateur pour un outil d'agent (une commande, une écriture hors du Workspace). */
 const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
@@ -43,7 +49,23 @@ function suivreLAccord(ui, { id, talkId, etat, tour }) {
   ui.accord({ tourId: id, talkId, demande: attendLaZone({ ...tour, etat }) ? tour.attente : null });
 }
 
-/** Le plan de travail du modèle (plan.mjs) suit chaque état du tour : montré pendant la réponse, retiré à sa fin. */
+/** Les étapes du tour sur sa ligne et dans sa trace (chat/trace/trace.mjs), telles que cet état les dit. */
+function dessinerLesEtapes(view, etat, tour) {
+  if (!FINIS.includes(etat)) return view.trace.montrer(tour?.etapes, etapeDite({ ...tour, etat }), tour?.ms);
+  view.trace.finir(tour?.etapes);
+  view.trace.bilan(tour?.bilan);
+}
+/**
+ * Ce qu'un morceau du modèle dit à sa trace : ses vitesses, où il en est de sa lecture ; sa réflexion qui commence, puis
+ * ses mots, sans attendre l'état suivant.
+ */
+function dessinerLeMorceau(view, chunk, delta) {
+  if (chunk.timings || chunk.prompt_progress) view.trace.vitesses(chunk.timings, chunk.prompt_progress);
+  if (delta.reasoning_content) view.trace.pense();
+  if (delta.content) view.trace.reponse();
+}
+
+/** Le plan de travail du modèle (chat/plan.mjs) suit chaque état du tour : montré pendant la réponse, retiré à sa fin. */
 function suivreLePlan(ui, { id, talkId, etat, tour }) {
   ui.plan?.({ tourId: id, talkId, taches: FINIS.includes(etat) ? null : tour?.taches });
 }
@@ -100,12 +122,11 @@ export async function tourParLeServeur(t) {
     dernierePrise = null,
     // « Le modèle se charge » après une création : une seule ligne, quel que soit le nombre de fois où le serveur le dit.
     retour = null;
-  // Le texte de chaque réflexion du tour, dans l'ordre : la liste des étapes le donne en entier (frise.mjs).
-  const pensees = [];
-  let pensee = false;
+  // Le texte entier de chaque réflexion du tour va à sa ligne de la trace, une fois chacune.
+  let gardee = '';
   const penseeFinie = () => {
-    if (reasoning && !pensee) pensees.push(reasoning);
-    pensee = Boolean(reasoning);
+    if (reasoning && reasoning !== gardee) view.trace.penseeFinie(reasoning);
+    gardee = reasoning;
   };
   const modeleRevenu = () => {
     retour?.stop();
@@ -114,14 +135,7 @@ export async function tourParLeServeur(t) {
   const vus = [];
   const poser = () => t.poser({ output, reasoning, complete, usedTool, view });
   function render() {
-    ui.markThinking(view, Boolean(view.waiting) && !output);
-    if (view.thought) view.thought.show(reasoning, Boolean(output));
-    else {
-      view.reasoning.hidden = !reasoning;
-      view.thoughts.textContent = reasoning;
-    }
-    // Toute la réflexion du tour jusqu'ici, pour la liste des étapes (frise.mjs).
-    view.steps?.pensees?.(reasoning && !pensees.includes(reasoning) ? [...pensees, reasoning] : [...pensees]);
+    view.trace.pensee(reasoning);
     if (output) ui.renderText(view.body, output);
     else view.body.replaceChildren();
     if (ui.shownHere(talkId)) ui.citedTakes.show(view, output);
@@ -133,16 +147,13 @@ export async function tourParLeServeur(t) {
   let fini;
   const termine = new Promise(resolve => (fini = resolve));
   let traiter = evenement => vus.push(evenement);
-  // Les étapes du tour (frise.mjs), telles que chaque état les dit : celles qui sont finies et celle en cours. Montrées
-  // dès qu'elles arrivent, sans attendre leur tour dans la file : une question ou une création y retient les
-  // événements suivants jusqu'à sa réponse, et c'est pendant ce temps-là que la frise doit dire « il attend ».
+  // Les étapes du tour, telles que chaque état les dit, et ce qu'une commande écrit : montrés dès qu'ils arrivent, sans
+  // attendre leur tour dans la file. Une question ou une création y retient les événements suivants jusqu'à sa réponse,
+  // et c'est pendant ce temps-là que la frise doit dire « il attend ».
   const etapesDites = evenement => {
+    if (evenement.quoi === 'sortie') return view.trace.sortie(evenement.appel, evenement.texte);
     if (evenement.quoi !== 'etat') return;
-    if (FINIS.includes(evenement.etat)) {
-      view.steps?.finir(evenement.tour?.etapes);
-      // Le temps du tour (bilan.mjs), au bout de la ligne de « MOODIX », à la place des vitesses.
-      view.side?.montrer(evenement.tour?.bilan);
-    } else view.steps?.montrer(evenement.tour?.etapes, etapeDite({ ...evenement.tour, etat: evenement.etat }));
+    dessinerLesEtapes(view, evenement.etat, evenement.tour);
     suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
     suivreLePlan(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
   };
@@ -161,6 +172,7 @@ export async function tourParLeServeur(t) {
   };
   // Des événements perdus (le fil coupé trop longtemps, le serveur relancé) : le tour relu. Fini entre-temps, sa fin
   // est prise ; sinon ses mots de maintenant, et le fil reprend.
+  let clos = false;
   const rattraper = async () => {
     if (!id) return;
     let vue;
@@ -169,12 +181,9 @@ export async function tourParLeServeur(t) {
     } catch {
       return;
     }
-    if (FINIS.includes(vue?.etat)) {
-      fini(vue);
-      return;
-    }
-    if (typeof vue?.texte !== 'string') return;
-    view.steps?.montrer(vue.etapes, etapeDite(vue));
+    // (Sa fin est arrivée par le fil pendant qu'on le relisait.)
+    if (clos || typeof vue?.texte !== 'string') return;
+    dessinerLesEtapes(view, vue.etat, vue);
     suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue });
     suivreLePlan(ui, { id, talkId, etat: vue.etat, tour: vue });
     output = vue.texte;
@@ -184,7 +193,9 @@ export async function tourParLeServeur(t) {
       output = output.slice(0, cut).trimEnd();
       leaked = true;
     }
+    complete = vue.etat === 'fini';
     render();
+    if (FINIS.includes(vue.etat)) fini(vue);
   };
   const arretTrou = fil.ecouter('trou', () => void rattraper());
   signal.addEventListener('abort', stop, { once: true });
@@ -193,7 +204,6 @@ export async function tourParLeServeur(t) {
     penseeFinie();
     view = ui.assistantMessage(view);
     output = reasoning = finishReason = '';
-    pensee = false;
     leaked = false;
     poser();
   };
@@ -202,21 +212,19 @@ export async function tourParLeServeur(t) {
       case 'attend-modele':
         // After a creation: its takes ready, the chat model comes back on the card (backAfterCreation).
         if (evenement.apres) {
-          retour ??= ui.modelLoading(view, 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.');
+          retour ??= ui.modelLoading(view, PRISES_PRETES);
           retour.show();
         } else t.loading.show();
         return;
       case 'etat': {
         const etat = evenement.etat;
-        if (['modele', 'outil', 'effet', 'attente', ...FINIS].includes(etat)) modeleRevenu();
+        if (MODELE_LA.includes(etat)) modeleRevenu();
         if (['modele', 'outil', 'effet', 'attente'].includes(etat)) {
           t.loading.stop();
           t.poser({ waitingForModel: false });
         }
         if (etat === 'modele') {
           view.body.replaceChildren();
-          view.waiting = true;
-          ui.markThinking(view, true);
         }
         if (FINIS.includes(etat)) fini(evenement.tour);
         return;
@@ -236,11 +244,7 @@ export async function tourParLeServeur(t) {
           }
         }
         reasoning += delta.reasoning_content || '';
-        // Les vitesses du modèle local, dans chaque morceau : au bout de la ligne de « MOODIX » (bilan.mjs).
-        if (chunk.timings) view.side?.vitesses(chunk.timings);
-        // Sa réflexion commence, puis ses mots : une pensée de plus sur la frise, sans attendre l'état suivant.
-        if (delta.reasoning_content) view.steps?.pense();
-        if (delta.content) view.steps?.reponse();
+        dessinerLeMorceau(view, chunk, delta);
         if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (performance.now() - lastRender > 55) render();
         return;
@@ -259,44 +263,31 @@ export async function tourParLeServeur(t) {
         return;
       case 'redemande':
         penseeFinie();
-        pensee = false;
         output = reasoning = finishReason = '';
         reasked = true;
-        view.reasoning.hidden = true;
-        view.thought?.hide();
         view.note.textContent = evenement.note;
         return;
       case 'silence':
         penseeFinie();
-        pensee = false;
         output = reasoning = '';
         view.silent = true;
         view.body.replaceChildren();
-        view.reasoning.hidden = true;
-        view.thought?.hide();
         complete = true;
         poser();
         return;
       case 'fin-de-reponse':
-        view.waiting = false;
-        ui.markThinking(view, false);
         render();
         complete = true;
-        // (Son temps se dit au bout de la ligne de « MOODIX », à la fin du tour : bilan.mjs.)
         if (evenement.fin === 'length' || reasked) view.note.textContent = evenement.note;
         poser();
         return;
       case 'appel': {
-        view.waiting = false;
-        ui.markThinking(view, false);
         render();
         if (reasked && view.note.textContent.startsWith('Réflexion trop longue')) view.note.textContent = '';
         usedTool = true;
-        view.thought?.end();
         motsDeLAppel = spokenText(output);
         if (!output) view.body.replaceChildren();
         penseeFinie();
-        pensee = false;
         output = reasoning = '';
         const request = evenement.demande;
         if (['remarks', 'choice', 'mark', 'film'].includes(request.kind)) view.generation = true;
@@ -321,7 +312,7 @@ export async function tourParLeServeur(t) {
         ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [] });
         return;
       case 'sous-agent':
-        // (21/12) Un sous-agent démarre : son bloc, là où la réponse en est (sous-agents.mjs).
+        // (21/12) Un sous-agent démarre : sa ligne, là où la réponse en est (chat/sous-agents.mjs).
         ui.sousAgent?.({ view, talkId, evenement });
         return;
       case 'message-du-sous-agent':
@@ -426,7 +417,7 @@ export async function tourParLeServeur(t) {
     const fin = lu?.fin ?? {};
     // Interrompu sans « Arrêter » ici : le serveur arrêté ou relancé pendant le tour (ou l'arrêt d'un autre onglet).
     if (lu?.etat === 'interrompu' && !signal.aborted) throw new Error('La connexion a été interrompue.');
-    if (lu?.etat === 'interrompu') throw Object.assign(new Error('Opération interrompue à votre demande.'), { name: 'AbortError' });
+    if (lu?.etat === 'interrompu') throw Object.assign(new Error('Interrompu.'), { name: 'AbortError' });
     if (lu?.etat === 'echec') {
       if (!fin.modeleAbsent) t.poser({ waitingForModel: false });
       throw new Error(fin.erreur || 'La connexion a été interrompue.');
@@ -442,6 +433,7 @@ export async function tourParLeServeur(t) {
     if (output || reasoning) render();
     throw error;
   } finally {
+    clos = true;
     signal.removeEventListener('abort', stop);
     modeleRevenu();
     verification?.abort();
@@ -449,9 +441,9 @@ export async function tourParLeServeur(t) {
     ui.plan?.({ tourId: id, taches: null });
     arret();
     arretTrou();
-    // Quelle que soit sa fin, plus rien ne bat sur la frise ; ses pensées ont leur texte entier.
+    // Quelle que soit sa fin, plus rien ne vit sur sa ligne ; ses pensées ont leur texte entier.
     penseeFinie();
-    view.steps?.finir(undefined, pensees);
+    view.trace.finir();
     poser();
   }
 }
@@ -503,15 +495,29 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     output = tour.texte ?? '',
     reasoning = tour.raisonnement ?? '';
   debut(id);
+  let gardee = '';
+  const penseeFinie = () => {
+    if (reasoning && reasoning !== gardee) view.trace.penseeFinie(reasoning);
+    gardee = reasoning;
+  };
+  let dessinee = 0,
+    charge = null;
   const render = () => {
-    if (view.thought) view.thought.show(reasoning, Boolean(output));
+    dessinee = performance.now();
+    view.trace.pensee(reasoning);
     if (output) ui.renderText(view.body, output);
     ui.scrollToBottom();
   };
+  const modeleAttendu = apres => (charge ??= ui.modelLoading(view, apres ? PRISES_PRETES : undefined)).show();
+  const modeleRevenu = () => {
+    charge?.stop();
+    charge = null;
+  };
   if (tour.note) view.note.textContent = tour.note;
-  view.steps?.montrer(tour.etapes, etapeDite(tour));
+  dessinerLesEtapes(view, tour.etat, tour);
   suivreLePlan(ui, { id, talkId: conversationId, etat: tour.etat, tour });
   render();
+  if (tour.etat === 'contexte' && ui.modeleSeCharge?.()) modeleAttendu();
   let verification = null,
     dernierePrise = null;
   const demander = async request => {
@@ -555,14 +561,15 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.id !== id) return;
     switch (evenement.quoi) {
+      case 'attend-modele':
+        modeleAttendu(evenement.apres);
+        return;
       case 'morceau': {
         const delta = evenement.morceau.choices?.[0]?.delta || {};
         output += delta.content || '';
         reasoning += delta.reasoning_content || '';
-        if (evenement.morceau.timings) view.side?.vitesses(evenement.morceau.timings);
-        if (delta.reasoning_content) view.steps?.pense();
-        if (delta.content) view.steps?.reponse();
-        render();
+        dessinerLeMorceau(view, evenement.morceau, delta);
+        if (performance.now() - dessinee > ENTRE_DEUX_DESSINS) render();
         return;
       }
       case 'texte':
@@ -572,8 +579,14 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
       case 'note':
         view.note.textContent = evenement.note;
         return;
+      case 'sortie':
+        view.trace.sortie(evenement.appel, evenement.texte);
+        return;
       case 'suite':
+        render();
+        modeleRevenu();
         view.note.textContent = evenement.note;
+        penseeFinie();
         view = ui.assistantMessage(view);
         output = reasoning = '';
         return;
@@ -587,7 +600,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         ui.messageDuSousAgent?.({ view, talkId: conversationId, evenement });
         return;
       case 'appel':
-        view.thought?.end();
+        render();
+        penseeFinie();
         output = reasoning = '';
         void demander(evenement.demande);
         return;
@@ -598,10 +612,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         void demander({ verifier: evenement.fiche });
         return;
       case 'etat':
-        if (FINIS.includes(evenement.etat)) {
-          view.steps?.finir(evenement.tour?.etapes);
-          view.side?.montrer(evenement.tour?.bilan);
-        } else view.steps?.montrer(evenement.tour?.etapes, etapeDite({ ...evenement.tour, etat: evenement.etat }));
+        if (MODELE_LA.includes(evenement.etat)) modeleRevenu();
+        render();
+        dessinerLesEtapes(view, evenement.etat, evenement.tour);
         suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         suivreLePlan(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         // The verdict given elsewhere: the check here withdraws.
@@ -643,12 +656,14 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   } finally {
     signal?.removeEventListener('abort', stop);
     quitter?.removeEventListener('abort', lacher);
+    modeleRevenu();
     verification?.abort();
     ui.accord({ tourId: id, demande: null });
     ui.plan?.({ tourId: id, taches: null });
     arret();
     arretTrou();
-    view.steps?.finir();
+    penseeFinie();
+    view.trace.finir();
     fin(id);
   }
   if (!quitte) await relire(conversationId, { arrete: Boolean(signal?.aborted) });

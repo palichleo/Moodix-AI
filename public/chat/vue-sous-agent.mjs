@@ -1,23 +1,18 @@
 /**
- * La vue d'un sous-agent (maquette MdSousAgentConv ; sous-agents-plan.md § 6.1 ; 21/12) : un clic sur son bloc l'ouvre
- * dans l'onglet de la conversation principale, jamais dans un onglet à lui. En haut, une barre fine « ← Conversation
- * principale › logo · nom » ; dessous, sa conversation : la consigne que Moodix AI lui a donnée (le message
- * « MOODIX → NOM », message-agent.mjs), ses réponses (sa réflexion, ses commandes), et son tour suivi en direct.
+ * La conversation d'un sous-agent : un clic sur sa ligne l'ouvre à la place de la conversation principale, dans le même
+ * onglet. En haut, une barre : « Le site vitrine / Accessibilité du titre » ; dessous, ce que Moodix lui a demandé, puis
+ * ses réponses, avec leur trace, et son tour suivi en direct.
  *
- * La saisie lui écrit (« Écrivez au sous-agent… ») : il travaille, le message attend dans sa boîte et part avant sa
- * réponse suivante (sa pastille « EN ATTENTE », arrivees.mjs) ; il a fini, le serveur refuse avec sa phrase, dite par la
- * page. Le menu du modèle est grisé (le même que la conversation principale), joindre une image aussi (texte seul).
- * « ← Conversation principale » et Échap ramènent exactement là où vous étiez : la conversation principale n'a pas
- * quitté la page, seulement l'écran, et sa position est rendue.
+ * La saisie lui écrit (« Écrivez au sous-agent… ») : il travaille, le message attend et part avant sa réponse suivante ;
+ * il a fini, le serveur refuse avec sa phrase. Le modèle et « Joindre » sont éteints avec leur raison. Le premier nom de
+ * la barre et Échap ramènent exactement là où vous étiez : la conversation principale n'a pas quitté la page.
  */
-import { wholeWhenCut } from './help-tips.mjs';
-import { MOODIX, messageDAgent } from './message-agent.mjs';
-import { texteDe } from './arrivees.mjs';
-import { etapesDuTour, penseesDuTour } from './frise.mjs';
-import { bilanDuTour } from './bilan.mjs';
-import { vueDuTourEnCours } from './tours.mjs';
-import { spokenText } from './transcript.mjs';
-import { blocDeCommande, commandesRelues } from './commandes.mjs';
+import { noeud } from '../composants/noeud.mjs';
+import { wholeWhenCut } from '../help-tips.mjs';
+import { spokenText } from '../transcript.mjs';
+import { texteDe } from './attente.mjs';
+import { tourGarde } from './trace/appels.mjs';
+import { vueDuTourEnCours } from '../tours.mjs';
 
 /** Le début du premier message d'un sous-agent, que Moodix ajoute à la consigne (moodix-outils, `sous_agent::DEBUT`). */
 export const DEBUT = 'You are a subagent spawned by another session.\n';
@@ -39,8 +34,9 @@ export const consigneDe = texte =>
   typeof texte === 'string' && texte.startsWith(DEBUT) ? texte.slice(DEBUT.length) : null;
 
 /**
- * La vue. `racine` : l'élément vide posé à côté de la conversation (`principal`) dans la zone qui défile (`zone`) ;
- * `panneau` : le panneau du chat (il sait que la vue est ouverte : ses chapitres et son plan se retirent).
+ * La vue. `racine` : l'élément vide posé à côté de la conversation (`principal`) dans la zone qui défile (`zone`) ; sa
+ * barre se pose au-dessus de cette zone ; `panneau` : le Chat (il sait que la vue est ouverte : ses chapitres et son plan
+ * se retirent) ; `titre()` : le nom de la conversation principale.
  * `ui` : ce que la page dessine (`reponse(hote, parent, nom)`, `utilisateur(texte, hote)`, `texte(cible, texte)`),
  * lit (`lire(id)`, `tourVivant(id)`), suit (`suivre({conversationId, tour, hote, nom, quitter, relire})`), et ce
  * qu'elle fait d'un message en attente (`enAttente(arrivee)`, `charger(id)`) ; `corps()` : ce qu'un envoi emporte en
@@ -53,8 +49,7 @@ export function vueSousAgent({
   principal,
   zone = null,
   panneau = null,
-  node,
-  icon = () => node('span'),
+  titre = () => '',
   api,
   ui = {},
   notice = () => {},
@@ -65,33 +60,16 @@ export function vueSousAgent({
   },
   quandChange = () => {},
 }) {
-  const barre = node('div', 'sous-agent-barre');
-  const retour = node('button', 'sous-agent-retour');
-  retour.type = 'button';
-  retour.setAttribute('aria-label', 'Revenir à la conversation principale');
-  const fleche = node('span', 'sous-agent-retour-fleche');
-  fleche.setAttribute('aria-hidden', 'true');
-  fleche.append(icon('vers'));
-  retour.append(fleche, node('span', 'sous-agent-retour-mot', 'Conversation principale'));
-  retour.onclick = () => fermer();
-  const chevron = node('span', 'sous-agent-barre-chevron');
-  chevron.setAttribute('aria-hidden', 'true');
-  chevron.append(icon('chevron'));
-  const titre = node('span', 'sous-agent-barre-titre');
-  const logo = node('span', 'sous-agent-barre-logo');
-  logo.setAttribute('aria-hidden', 'true');
-  logo.append(icon('sous-agent'));
-  const nomDit = node('span', 'sous-agent-barre-nom');
-  // Un nom long : coupé, entier dans sa bulle.
+  const conversation = noeud('span', { classe: 'coupe' }),
+    nomDit = noeud('span', { classe: 'coupe' }),
+    retour = noeud('button', { type: 'button', classe: 'doux', 'aria-label': 'Revenir à la conversation principale', onclick: () => fermer() }, conversation),
+    barre = noeud('div', { classe: 'neuf vue-barre', hidden: true }, retour, noeud('span', { classe: 'vue-barre-trait', texte: '/' }), nomDit),
+    fil = noeud('div', { classe: 'messages', id: 'fil-sous-agent', 'aria-label': 'Conversation du sous-agent' });
+  wholeWhenCut(conversation);
   wholeWhenCut(nomDit);
-  titre.append(logo, nomDit);
-  barre.append(retour, chevron, titre);
-  const fil = node('div', 'messages sous-agent-fil');
-  fil.id = 'fil-sous-agent';
-  fil.setAttribute('aria-label', 'Conversation du sous-agent');
-  racine.replaceChildren(barre, fil);
+  zone?.before(barre);
+  racine.replaceChildren(fil);
   racine.hidden = true;
-  racine.setAttribute('aria-label', 'Sous-agent');
 
   /** La fiche ouverte (sous-agents.mjs), sinon null. */
   let courante = null,
@@ -106,14 +84,18 @@ export function vueSousAgent({
     avant = null,
     joindreAvant;
 
-  const consigne = texte =>
-    messageDAgent({ node, icon, de: MOODIX, vers: { nom: courante?.nom ?? '' }, texte, rendre: ui.texte });
+  /** Ce que Moodix lui a demandé. */
+  function consigne(texte) {
+    const corps = noeud('div', { classe: 'texte' });
+    if (ui.texte) ui.texte(corps, texte);
+    else corps.textContent = texte;
+    return noeud('div', { classe: 'consigne' }, noeud('p', { classe: 'consigne-de', texte: 'Moodix lui a demandé' }), corps);
+  }
 
   /** Sa conversation relue : chaque message, comme la conversation principale les dessine. Rend les réponses par rang. */
   function transcrire(messages, nom) {
     const vues = new Map();
-    let reponse = null,
-      relire = commandesRelues([]);
+    let reponse = null;
     for (const [rang, message] of messages.entries()) {
       if (!message || message.internal || message.role === 'tool' || message.role === 'system') continue;
       if (message.role === 'user') {
@@ -126,24 +108,11 @@ export function vueSousAgent({
       }
       const vue = ui.reponse?.(fil, reponse, nom);
       if (!vue) continue;
-      if (!reponse) {
-        relire = commandesRelues(etapesDuTour(messages, rang));
-        vue.steps?.finir?.(etapesDuTour(messages, rang), penseesDuTour(messages, rang));
-        vue.side?.montrer?.(bilanDuTour(messages, rang));
-      }
+      if (!reponse) vue.trace?.relire(tourGarde(messages, rang));
       reponse = vue;
       vues.set(rang, vue);
       const texte = spokenText(message.content);
       if (texte) ui.texte?.(vue.body, texte);
-      // Les commandes qu'il a lancées, à leur place (commandes.mjs) : pas celles qui lui ont été refusées.
-      for (const appel of message.tool_calls ?? []) {
-        const dite = relire(appel, messages.find(autre => autre?.role === 'tool' && autre.tool_call_id === appel.id)?.content);
-        if (!dite) continue;
-        const bloc = blocDeCommande({ node, icon });
-        bloc.dire(dite);
-        vue.steps?.tenir?.('commande', bloc);
-        vue.placer?.(bloc.element);
-      }
     }
     return vues;
   }
@@ -217,8 +186,12 @@ export function vueSousAgent({
         arret.setAttribute('aria-label', ARRETER);
         arret.title = ARRETER;
       }
-      // Envoyer : à la place d'« Interrompre », comme dans la conversation principale (Entrée envoie toujours).
-      if (envoi) envoi.hidden = Boolean(tourSuivi);
+      // Envoyer : à la place d'« Interrompre », et à côté dès que vous écrivez, comme dans la conversation principale.
+      if (envoi) {
+        const ecrit = Boolean(prompt?.value.trim());
+        envoi.hidden = Boolean(tourSuivi) && !ecrit;
+        envoi.disabled = !ecrit;
+      }
       if (prompt && prompt.placeholder !== SAISIE) {
         avant = prompt.placeholder;
         prompt.placeholder = SAISIE;
@@ -248,7 +221,7 @@ export function vueSousAgent({
     quitter?.abort();
     quitter = null;
     tourSuivi = null;
-    racine.hidden = true;
+    racine.hidden = barre.hidden = true;
     principal.hidden = false;
     if (panneau?.dataset) delete panneau.dataset.vue;
     fil.replaceChildren();
@@ -271,8 +244,9 @@ export function vueSousAgent({
       quitter = new AbortController();
       tourSuivi = null;
       nomDit.textContent = fiche.nom;
+      conversation.textContent = titre();
       principal.hidden = true;
-      racine.hidden = false;
+      racine.hidden = barre.hidden = false;
       if (panneau?.dataset) panneau.dataset.vue = 'sous-agent';
       if (zone) zone.scrollTop = 0;
       peindre();

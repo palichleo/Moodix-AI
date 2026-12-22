@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { raisonDite, quiDemande, titreDe, titreEntier, toujoursDit, zoneDAccord } from '../public/accords.mjs';
 import { accordDit, annonceDistante, puceDite } from '../public/workspace.mjs';
-import { cibleDite, nomDeLEtape } from '../public/frise.mjs';
+import { objetDit } from '../public/chat/trace/etapes.mjs';
 import { etapeDite } from '../public/tours.mjs';
 import { callNote } from '../public/transcript.mjs';
 
@@ -331,16 +331,16 @@ test('la puce dit le dossier, et le menu chaque accord retenu', () => {
   assert.equal(accordDit({ genre: 'inconnu' }), '');
 });
 
-test('la frise dit les étapes de l’agent, et « votre accord » pendant l’attente d’un accord', () => {
-  assert.deepEqual(['cherche', 'ecrit', 'commande'].map(nomDeLEtape), ['Cherche', 'Écrit', 'Lance']);
-  const tour = { etat: 'attente', attente: COMMANDE, etape: { genre: 'attend', ms: 1200, resume: 'npm test' } };
-  assert.equal(cibleDite(etapeDite(tour)), 'votre accord · npm test');
-  // Une question sur des prises attend « votre réponse », comme avant.
-  assert.equal(cibleDite(etapeDite({ ...tour, attente: { kind: 'remarks' } })), 'votre réponse · npm test');
+test('la réponse dit qu’elle attend « votre accord » quand le tour en attend un, et seulement alors', () => {
+  const tour = { etat: 'attente', attente: COMMANDE, etape: { genre: 'attend', ms: 1200, resume: 'npm test' } },
+    dite = traits => objetDit(etapeDite(traits));
+  assert.equal(dite(tour), 'votre accord · npm test');
+  // Une question sur des prises attend « votre réponse ».
+  assert.equal(dite({ ...tour, attente: { kind: 'remarks' } }), 'votre réponse · npm test');
   assert.equal(etapeDite({ etat: 'modele', etape: null }), null);
   // Une réponse qui attend sa place n'attend rien de vous ; un sous-agent dont la demande vous est posée, si.
-  assert.equal(cibleDite(etapeDite({ etat: 'modele', etape: { genre: 'attend', ms: 9, resume: 'son tour' } })), 'son tour');
-  assert.equal(cibleDite(etapeDite({ etat: 'effet', etape: { genre: 'attend', ms: 9, resume: 'npm test', accord: true } })), 'votre accord · npm test');
+  assert.equal(dite({ etat: 'modele', etape: { genre: 'attend', ms: 9, resume: 'son tour' } }), 'son tour');
+  assert.equal(dite({ etat: 'effet', etape: { genre: 'attend', ms: 9, resume: 'npm test', accord: true } }), 'votre accord · npm test');
 });
 
 test('un appel de l’agent relu ne se dit pas « génération interrompue »', () => {

@@ -1,6 +1,6 @@
 import { takeContent } from './generation-runtime.mjs';
 import { INTERRUPTED, interrupted, seriesContent } from './image-series.mjs';
-import { STUDIO_LINE, closedCalls } from './transcript.mjs';
+import { STUDIO_LINE, closedCalls, isCreation } from './transcript.mjs';
 
 /**
  * A creation the server finishes without the page that asked for it (0.6.82): the page was reloaded,
@@ -19,8 +19,6 @@ import { STUDIO_LINE, closedCalls } from './transcript.mjs';
  * resumeTab); a new launch opens the welcome, as before.
  */
 
-// Every tool but the local readers is a generation verb, as the transcript reads them.
-const isGeneration = call => Boolean(call?.function?.name) && !call.function.name.startsWith('local_');
 // A fault of the page itself (a name or a property that is not there), not a request that failed:
 // the server not answering is said on the card, not as an error nobody expected.
 const pageFault = error =>
@@ -55,7 +53,7 @@ export function openCalls(messages = []) {
   const open = [];
   for (const [index, message] of messages.entries()) {
     if (message?.role !== 'assistant' || !Array.isArray(message.tool_calls)) continue;
-    const call = message.tool_calls.find(isGeneration);
+    const call = message.tool_calls.find(isCreation);
     if (typeof call?.id !== 'string' || !call.id) continue;
     let result = -1;
     for (let next = index + 1; messages[next]?.role === 'tool'; next++) if (messages[next].tool_call_id === call.id) result = next;

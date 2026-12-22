@@ -430,12 +430,12 @@ test('(21/12) Moodix AI answering in another conversation holds nothing here; in
     get('compose-state').textContent,
     Boolean(get('attach').disabled),
   ];
-  // In c1, as before: the message waits for its end, ■ cancels it.
+  // In c1: ■ cancels it while its model loads, then stops it (its own line, in the thread, says what it does).
   page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, 'Annuler le message en attente', 'En attente', true]);
+  assert.deepEqual(chat(), [true, true, false, 'Annuler le message en attente', '', true]);
   one.waitingForModel = false;
   page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, 'Interrompre la réponse', 'Réponse en cours…', true]);
+  assert.deepEqual(chat(), [true, true, false, 'Interrompre la réponse', '', true]);
   // In c2: free, nothing said of c1 (its tab says it), nothing of it to stop from here.
   state.conversationId = 'c2';
   page.updateControls();
@@ -457,7 +457,11 @@ test('(21/12) Moodix AI answering in another conversation holds nothing here; in
   // Its own turn too (the server takes both, each in its place): c2 held by it, c1 by its own.
   const two = page.beginTurn('c2');
   page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, 'Interrompre la réponse', 'Réponse en cours…', true]);
+  // What is written meanwhile may wait in the thread (at the server): « Envoyer » stays, beside ■.
+  assert.deepEqual([chat(), get('send').disabled], [[true, false, false, 'Interrompre la réponse', '', true], false]);
+  get('prompt').value = '';
+  page.updateControls();
+  assert.deepEqual(chat(), [true, true, false, 'Interrompre la réponse', '', true]);
   get('cancel').onclick();
   assert.deepEqual([one.controller.signal.aborted, two.controller.signal.aborted], [false, true]);
   // Both over: nothing runs any more.
@@ -485,10 +489,10 @@ test('(21/12) what still holds the box of another conversation: a creation of th
   assert.equal(said(), 'Génération en cours dans « Un phare » : attendez sa fin.');
   await page.sendMessage({ preventDefault() {} });
   assert.deepEqual(notices.map(text => text.replace(/ /g, ' ')), [said()]);
-  // In c1 itself: held as before (Réponse en cours…, ■).
+  // In c1 itself: held as before, ■ in place of « Envoyer ».
   state.conversationId = 'c1';
   page.updateControls();
-  assert.deepEqual(chat(), [true, true, false, 'Réponse en cours…']);
+  assert.deepEqual(chat(), [true, true, false, '']);
   Object.assign(state, { work: null, creating: false });
   page.syncGenerating();
   // A take of c1 made on the card (its answer's creation), c2 shown: held, named.

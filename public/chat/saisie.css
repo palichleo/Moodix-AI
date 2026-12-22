@@ -204,6 +204,10 @@
 .compose-state:empty {
   display: none;
 }
+/* Arrêter et Envoyer ensemble : l'un contre l'autre. */
+#cancel:not([hidden]) + #send {
+  margin-left: 0;
+}
 .compose-state.is-link {
   cursor: pointer;
 }

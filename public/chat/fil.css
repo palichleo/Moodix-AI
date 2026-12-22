@@ -1,0 +1,243 @@
+/* Le fil : vos messages à droite, en bulles noires ; les réponses de Moodix en texte nu, sous sa ligne (trace/trace.css). */
+#chat-panel {
+  /* La colonne des signes, celle des verbes. */
+  --signes: 32px;
+  --verbes: 78px;
+}
+.chat-area {
+  flex: 1 1 0;
+  min-height: 0;
+  /* Sous la dernière réponse, la place de ses gestes. */
+  padding-bottom: 50px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 18px, #000 calc(100% - 22px), transparent);
+}
+:is(.messages, .en-attente) {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  margin: 0 auto;
+}
+.messages {
+  padding-top: 18px;
+}
+:is(.messages, .en-attente, .vue-sous-agent)[hidden] {
+  display: none;
+}
+
+/* Votre message. */
+.message {
+  position: relative;
+  min-width: 0;
+}
+.message.user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  align-self: flex-end;
+  max-width: 600px;
+  margin-top: 10px;
+}
+.message.assistant + .message.user {
+  margin-top: 34px;
+}
+.message.user > .message-body {
+  max-width: 100%;
+  padding: 12px 18px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  font-size: var(--t-lu);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+/* Une prise ou une référence nommée dans un message. */
+:is(.take-chip, .ref-token) {
+  padding: 1px 6px;
+  border-radius: var(--r-code);
+  background: rgba(238, 232, 222, 0.09);
+}
+.take-chip {
+  font-weight: 500;
+}
+/* Il a été dicté. */
+.message-dictated {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 6px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+
+/* Ce qui est joint à votre message ; ce qu'une réponse nomme. */
+:is(.message-images, .message-cited, .message-videos) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+:is(.message-images, .message-videos) {
+  justify-content: flex-end;
+  padding-bottom: 10px;
+}
+.message-cited {
+  padding: 6px 0 10px var(--signes);
+}
+:is(.message-ref, .message-cited-item) {
+  position: relative;
+  width: 96px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: var(--r-bouton);
+  background: #060606;
+}
+.message-cited-item {
+  width: clamp(48px, 64px * var(--ratio, 1.5), 128px);
+}
+:is(.message-ref, .message-cited-item)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  pointer-events: none;
+}
+.message-cited-item:hover::after {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.34);
+}
+.message-cited-picture {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--gris-2);
+}
+:is(.message-ref, .message-cited-picture) > :is(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:is(.message-ref > figcaption, .message-cited-label) {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  max-width: 100%;
+  padding: 2px 6px;
+  overflow: hidden;
+  border-top-right-radius: var(--r-petit);
+  background: rgba(5, 5, 5, 0.74);
+  color: var(--ivoire);
+  font: 400 11px / 1.5 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.message-video {
+  width: 300px;
+}
+
+/* La réponse de Moodix : sa ligne, puis ses mots, nus. */
+.message.assistant {
+  display: flex;
+  flex-direction: column;
+}
+.message.assistant > :is(.message-body, .message-note, .generation-grid) {
+  margin-left: var(--signes);
+}
+.message.assistant > .message-body {
+  padding: 6px 0;
+}
+.message.assistant > :is(.message-body, .message-note, .generation-grid):empty {
+  display: none;
+}
+/* Ce qui lui est arrivé, ce qu'elle a laissé : en gris, plus petit. */
+:is(.message-note, .message-step, .message-waiting, .pending-message, .text-block, .note-du-fil) {
+  color: var(--gris-1);
+  font-size: var(--t-base);
+}
+.message-note {
+  padding: 6px 0;
+}
+.message-note.error {
+  color: var(--ivoire);
+}
+.message-waiting.is-failed,
+.note-du-fil {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.note-du-fil {
+  padding: 22px 0 6px var(--signes);
+}
+.note-du-fil.appelee {
+  animation: note-appelee 1.4s var(--arrive);
+}
+@keyframes note-appelee {
+  from {
+    color: #fff;
+  }
+}
+
+/* Modifier, Copier, Régénérer : sous le message qu'on survole. */
+.message-actions {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
+  display: flex;
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.message.assistant > .message-actions {
+  right: auto;
+  left: calc(var(--signes) - 9px);
+}
+.message:is(:hover, :focus-within) > .message-actions {
+  opacity: 1;
+}
+
+/* Un message qui attend son tour. */
+.en-attente {
+  align-items: flex-end;
+  padding-top: 12px;
+}
+.attend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 600px;
+  margin-top: 10px;
+  padding: 6px 8px 6px 16px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+}
+.attend-texte {
+  min-width: 0;
+  max-height: 104px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: none;
+  white-space: pre-wrap;
+}
+.attend-gestes {
+  display: flex;
+  flex: none;
+}
+
+/* Dans le petit chat. */
+body > #chat-panel {
+  --signes: 34px;
+  --verbes: 66px;
+  --goutte: 33px;
+}
+body > #chat-panel .chat-area {
+  padding-right: 18px;
+  padding-left: 18px;
+}
+body > #chat-panel .messages {
+  padding-top: 4px;
+}

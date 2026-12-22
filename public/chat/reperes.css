@@ -1,0 +1,83 @@
+/* De part et d'autre du fil, dans le Chat : un trait par échange à gauche (chapitres.mjs), le plan à droite (plan.mjs). */
+body:not([data-view='chat']) :is(.chat-chapters, .plan),
+#chat-panel[data-vue='sous-agent'] :is(.chat-chapters, .plan),
+:is(.chat-chapters, .plan)[hidden] {
+  display: none;
+}
+.chat-chapters {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 30px;
+  overflow: hidden;
+}
+.chat-chapters.is-scrolling {
+  justify-content: flex-start;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+/* Un trait se prend sur toute sa hauteur. */
+.chat-chapter {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 30px;
+  height: calc(2px + var(--chapter-gap, 8px));
+}
+.chat-chapter::before {
+  content: '';
+  width: 12px;
+  height: 2px;
+  background: rgba(238, 232, 222, 0.19);
+  transition:
+    width var(--d-couleur),
+    background-color var(--d-couleur);
+}
+/* Celui où l'on est est long et blanc ; celui qu'on vise prend sa forme, et l'autre se réduit. */
+.chat-chapter:is(.is-current, :hover, :focus-visible)::before {
+  width: 22px;
+  background: rgba(255, 255, 255, 0.86);
+}
+.chat-chapters:has(.chat-chapter:is(:hover, :focus-visible)) .chat-chapter.is-current:not(:hover, :focus-visible)::before {
+  width: 12px;
+  background: rgba(238, 232, 222, 0.19);
+}
+
+.plan {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.plan > li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  padding: 5px 0;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+}
+.plan > [data-etat='faite'] {
+  color: var(--gris-2);
+}
+.plan > [data-etat='en-cours'] {
+  color: var(--ivoire);
+  font-weight: 500;
+}
+.plan .signe {
+  margin-top: 5px;
+}
+.plan .signe.fait {
+  margin-top: 7px;
+}
+.plan-ici {
+  width: 7px;
+  height: 7px;
+  margin: 7px 1.5px 0;
+  border-radius: 50%;
+  background: var(--ivoire);
+}

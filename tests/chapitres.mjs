@@ -1,7 +1,7 @@
-/** Les chapitres d'une conversation (public/chapitres.mjs ; comportement fixé le 20/12). */
+/** Les chapitres d'une conversation (public/chat/chapitres.mjs ; comportement fixé le 20/12). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { chapitres, debutDit, dernierEntre, espacement } from '../public/chapitres.mjs';
+import { chapitres, debutDit, dernierEntre, espacement } from '../public/chat/chapitres.mjs';
 
 class Element {
   constructor(tag = '', className = '', text = '') {

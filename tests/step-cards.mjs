@@ -1,103 +1,85 @@
+/**
+ * Où va chaque chose d'une réponse de Moodix (public/app.js, assistantMessage) : sa ligne et sa trace, puis, pour chaque
+ * passage du tour, ses mots, sa note et ses créations ; ce qu'il fait en ce moment reste en dernier.
+ */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { noeud } from '../public/composants/noeud.mjs';
+import { traceDeReponse } from '../public/chat/trace/trace.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
-// Where the cards of a turn go when it has several steps (17/11: Moodix read a reference, then
-// wrote what it proposed and proposed the video; the card stood above the text that proposed it).
 const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
 
-class El {
-  constructor(tag, className = '', text = '') {
-    Object.assign(this, { tag, className, textContent: text, children: [], parent: null, attributes: {}, classes: new Set() });
-  }
-  append(...items) {
-    for (const item of items) {
-      item.remove();
-      item.parent = this;
-      this.children.push(item);
-    }
-  }
-  remove() {
-    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
-    this.parent = null;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-  get classList() {
-    return { add: name => this.classes.add(name) };
-  }
-  get all() {
-    return this.children.flatMap(child => [child, ...child.all]);
-  }
-  // The one selector the page asks for here.
-  querySelectorAll(selector) {
-    assert.equal(selector, '.generation-grid[data-takes]');
-    return this.all.filter(item => item.className === 'generation-grid' && 'data-takes' in item.attributes);
-  }
-}
-
-function page() {
-  const messages = new El('div'),
-    node = (tag, className, text) => new El(tag, className, text),
-    reflection = () => ({ element: node('div', 'reasoning'), label: node('span', 'reasoning-label'), content: node('div') }),
-    // The frise of the turn (frise.mjs): one line under the signature, for all its steps.
-    frise = () => ({ element: node('div', 'turn-steps'), carte: node('div', 'turn-card'), pli: node('button', 'turn-fold'), liste: node('ol', 'turn-list') }),
-    // The end of the line of « MOODIX » (bilan.mjs): the speeds of the model, then the time of the turn.
-    cote = () => ({ element: node('span', 'turn-side') });
-  const made = new Function(
-    'node',
-    'reflection',
-    'frise',
-    'cote',
-    'icon',
-    'moodixMark',
-    'scrollToBottom',
+function page(t, state = { conversationId: 'c1' }) {
+  const { $ } = poserPage(t),
+    lues = [];
+  const assistantMessage = new Function(
+    'noeud',
+    'traceDeReponse',
+    'outilsDeTrace',
     '$',
-    source.slice(source.indexOf('function assistantMessage('), source.indexOf('function userContent(')) +
-      '\nreturn { assistantMessage };',
-  )(node, reflection, frise, cote, () => node('svg'), () => [], () => {}, () => messages);
-  return { ...made, messages, node };
+    'state',
+    source.slice(source.indexOf('function assistantMessage('), source.indexOf('/** The creations of the project of the conversation open')) + '\nreturn assistantMessage;',
+  )(noeud, traceDeReponse, conversation => ({ dire() {}, lire: async appel => (lues.push([conversation, appel]), { nom: 'shell', arguments: '{"command":"ls"}', resultat: 'a.png' }) }), $, state);
+  return { assistantMessage, messages: $('messages'), ailleurs: $('mise-de-cote'), lues };
 }
-const names = article => article.children.map(child => child.className);
+const noms = article => article.children.map(enfant => enfant.className);
 
-test('the cards of a turn with one step are under its words', () => {
-  const { assistantMessage, messages } = page(),
-    view = assistantMessage();
-  // (21/12) Nothing under the line of « MOODIX » but the list of the steps; the card of the step under way at the end.
-  assert.deepEqual(names(view.article), ['message-header', 'turn-list', 'message-body', 'message-note', 'generation-grid', 'turn-card']);
-  // The line of « MOODIX »: the frise after it, then its end; no label of the reflection any more.
-  assert.deepEqual(names(view.article.children[0]), ['message-avatar', 'message-name', 'turn-fold', 'turn-side']);
-  assert.equal(messages.children[0], view.article);
+test('une réponse d’un seul passage : sa ligne, sa trace, ses mots, ses créations sous eux, puis ce qu’il fait', t => {
+  const { assistantMessage, messages, ailleurs } = page(t),
+    vue = assistantMessage();
+  assert.deepEqual(noms(vue.article), ['tete', 'trace', 'message-body', 'message-note', 'generation-grid ancien', 'etape']);
+  assert.equal(vue.article.getAttribute('aria-label'), 'Réponse du modèle');
+  assert.deepEqual([messages.children, vue.article.querySelector('.tete-nom').textContent], [[vue.article], 'Moodix']);
+  // Dans la page d'une conversation mise de côté ; un sous-agent répond à son nom.
+  const autre = assistantMessage(null, { host: ailleurs, nom: 'Grille' });
+  assert.deepEqual([ailleurs.children, autre.article.querySelector('.tete-nom').textContent], [[autre.article], 'Grille']);
 });
 
-test('a later step that proposes has its card under its own words', () => {
-  const { assistantMessage, node } = page(),
-    first = assistantMessage(),
-    second = assistantMessage(first);
-  // Nothing was made by the first step (it read a reference): its grid goes under the second's words.
-  assert.equal(second.generations, first.generations);
-  assert.equal(second.article, first.article);
-  assert.deepEqual(names(first.article), [
-    'message-header',
-    'turn-list',
-    'message-body',
-    'message-note',
-    'message-body',
-    'message-note',
-    'generation-grid',
-    'turn-card',
-  ]);
-  // The second step makes an image; the third writes about it and proposes a video: a grid of its
-  // own under its words, the image staying where it is.
-  second.generations.append(node('div', 'generation-card'));
-  const third = assistantMessage(second);
-  assert.notEqual(third.generations, second.generations);
-  const order = first.article.children;
-  assert.equal(order.at(-2), third.generations);
-  assert.equal(order.at(-1).className, 'turn-card', 'the card of the step under way stays at the bottom');
-  assert.equal(order.indexOf(second.generations), 6);
-  assert.equal(order.filter(child => child.className === 'generation-grid').length, 2);
-  assert.ok(order.indexOf(third.body) > order.indexOf(second.generations), 'the words that follow a card are under it');
+test('ce qu’une étape a fait se demande à SA conversation, même quand une autre est à l’écran', async t => {
+  const state = { conversationId: 'c1' },
+    { assistantMessage, ailleurs, lues } = page(t, state),
+    etapes = [{ genre: 'commande', ms: 900, resume: 'ls', appel: 'a1' }],
+    ouvrir = vue => {
+      vue.trace.finir(etapes);
+      vue.trace.tete.click();
+      vue.trace.bloc.children[0].querySelector('button').click();
+    };
+  const ici = assistantMessage(),
+    dehors = assistantMessage(null, { host: ailleurs, talkId: 'c2' });
+  state.conversationId = 'c3';
+  ouvrir(ici);
+  ouvrir(dehors);
+  state.vueSousAgent = { conversation: () => 's1' };
+  ouvrir(assistantMessage(null, { nom: 'Grille' }));
+  assert.deepEqual(lues, [['c1', 'a1'], ['c2', 'a1'], ['s1', 'a1']]);
 });
 
+test('(17/11) un passage qui propose a sa création sous ses propres mots, jamais au-dessus', t => {
+  const { assistantMessage, messages } = page(t),
+    premier = assistantMessage(),
+    deuxieme = assistantMessage(premier);
+  // Le premier n'a rien créé (il a lu une référence) : la place des créations passe sous les mots du deuxième.
+  assert.deepEqual([deuxieme.article, deuxieme.trace, deuxieme.generations], [premier.article, premier.trace, premier.generations]);
+  assert.deepEqual(noms(premier.article), ['tete', 'trace', 'message-body', 'message-note', 'message-body', 'message-note', 'generation-grid ancien', 'etape']);
+  // Le deuxième fait une image ; le troisième en parle et propose une vidéo : sa place à lui, l'image reste où elle est.
+  deuxieme.generations.append(noeud('div', { classe: 'generation-card' }));
+  const troisieme = assistantMessage(deuxieme),
+    ordre = premier.article.children;
+  assert.notEqual(troisieme.generations, deuxieme.generations);
+  assert.deepEqual(ordre.slice(-4), [troisieme.body, troisieme.note, troisieme.generations, premier.trace.seule]);
+  assert.ok(ordre.indexOf(troisieme.body) > ordre.indexOf(deuxieme.generations), 'les mots qui suivent une création sont dessous');
+  assert.equal(messages.children.length, 1);
+});
+
+test('la ligne d’un sous-agent se pose là où la réponse en est : sous les mots déjà écrits, au-dessus de la suite', t => {
+  const { assistantMessage } = page(t),
+    premier = assistantMessage(),
+    ligne = noeud('div', { classe: 'sous-agent' });
+  premier.placer(ligne);
+  const suite = assistantMessage(premier),
+    ordre = premier.article.children;
+  assert.ok(ordre.indexOf(premier.body) < ordre.indexOf(ligne) && ordre.indexOf(ligne) < ordre.indexOf(suite.body));
+  assert.equal(ordre.at(-1), premier.trace.seule);
+});

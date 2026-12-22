@@ -1,0 +1,257 @@
+/* Ce que fait Moodix : sa ligne en tête de la réponse, la trace qu'elle ouvre, l'étape qui se fait. */
+
+/* Son signe, son nom, la frise, le temps, les vitesses. Un clic ouvre la trace. */
+.tete {
+  display: grid;
+  grid-template-columns: var(--signes) auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  margin: 26px 0 8px;
+  color: var(--gris-1);
+}
+/* La goutte est plus grande que sa case : elle respire. Au repos, l'Éclipse. */
+.tete-signe {
+  position: relative;
+  width: 19px;
+  height: 19px;
+  color: var(--ivoire);
+}
+.tete-signe > .icone {
+  width: 19px;
+  height: 19px;
+  stroke: none;
+}
+.tete-signe > .vif {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: calc(var(--goutte) / -2) 0 0 calc(var(--goutte) / -2);
+  animation: goutte-nait 0.5s var(--arrive);
+}
+@keyframes goutte-nait {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+.tete-nom {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 300px;
+  padding-right: 14px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+}
+.tete-nom > .icone {
+  color: var(--gris-2);
+  transition:
+    transform 0.25s,
+    color var(--d-couleur);
+}
+.tete:hover .tete-nom > .icone {
+  color: var(--ivoire);
+}
+.tete[aria-expanded='true'] .tete-nom > .icone {
+  transform: rotate(180deg);
+}
+/* Rien à ouvrir encore. */
+.tete:disabled .tete-nom > .icone {
+  visibility: hidden;
+}
+
+/* La frise : un trait par étape. La souris les attrape sur toute la hauteur de la ligne. Trop nombreux pour elle, les
+   premiers sortent à gauche. */
+.frise {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  height: 18px;
+  overflow-x: clip;
+}
+:is(.frise, .tete-charge, .tete-vitesses, .tete-vitesses > span)[hidden] {
+  display: none;
+}
+.frise > * {
+  flex: 1 1 0;
+  min-width: 3px;
+  transition: flex-grow 0.5s ease;
+}
+.frise > .vif {
+  min-width: 30px;
+}
+.frise > span {
+  --trait: transparent;
+  height: 18px;
+  background: linear-gradient(var(--trait) 0 0) center / 100% 3px no-repeat;
+}
+.frise > [data-trait='pense'] {
+  --trait: rgba(238, 232, 222, 0.24);
+}
+.frise > [data-trait='agit'] {
+  --trait: rgba(238, 232, 222, 0.58);
+}
+.frise > [data-trait='cree'] {
+  --trait: var(--ivoire);
+}
+.frise > [data-trait='reste'] {
+  --trait: rgba(238, 232, 222, 0.05);
+}
+.frise > [data-trait='attend'] {
+  background-image: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.6) 0 2px, transparent 2px 5px);
+}
+.frise > [data-trait='rate'] {
+  background-image: linear-gradient(90deg, rgba(238, 232, 222, 0.6) 0 calc(50% - 2px), transparent 0 calc(50% + 2px), rgba(238, 232, 222, 0.6) 0);
+}
+
+/* Son modèle se charge : à la place de la frise. */
+.tete-charge {
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+}
+.tete-duree {
+  padding-left: 16px;
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+}
+.tete-duree:empty {
+  display: none;
+}
+/* Les vitesses : celle qui se fait est allumée. */
+.tete-vitesses {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-left: 18px;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+  white-space: nowrap;
+}
+.tete-vitesses > span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: color var(--d-petit);
+}
+.tete-vitesses > .en-cours {
+  color: var(--ivoire);
+}
+.tete-vitesses .icone {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.7;
+}
+.tete-vitesses b {
+  min-width: 2ch;
+  font-weight: 400;
+  text-align: right;
+}
+.tete-vitesses > span:first-child b {
+  min-width: 5ch;
+}
+.tete-vitesses > em {
+  margin-left: -5px;
+  font-style: normal;
+}
+
+/* La trace : une ligne par étape, sur son bloc noir. */
+.trace {
+  margin: 4px 0 12px var(--signes);
+  padding: 8px 14px 8px 10px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  animation: trace-s-ouvre var(--d-petit) var(--arrive);
+}
+.trace[hidden] {
+  display: none;
+}
+@keyframes trace-s-ouvre {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* Une ligne : son signe, ce qu'il fait, sur quoi, en combien de temps. */
+.ligne {
+  display: grid;
+  grid-template-columns: var(--signes) var(--verbes) minmax(0, 1fr) auto 26px;
+  align-items: center;
+  width: 100%;
+  min-height: 34px;
+  color: var(--gris-1);
+}
+.trace .ligne {
+  grid-template-columns: var(--signes) var(--verbes) minmax(0, 1fr) auto 22px;
+}
+.ligne:not(:disabled):hover {
+  color: var(--ivoire);
+}
+.ligne-signe {
+  display: flex;
+  justify-content: center;
+  width: 18px;
+  margin-left: -1px;
+  color: var(--gris-2);
+}
+.etape.vive .ligne-signe {
+  color: var(--ivoire);
+}
+.ligne-verbe {
+  color: var(--ivoire);
+  font-weight: 500;
+}
+.ligne-objet {
+  padding-right: 18px;
+}
+.ligne-bout {
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.etape.forte .ligne-bout {
+  color: var(--ivoire);
+}
+.etape.barree .ligne-objet {
+  text-decoration: line-through 1px;
+}
+.ligne-fleche {
+  display: flex;
+  justify-content: flex-end;
+  color: var(--gris-2);
+}
+.ligne:disabled .ligne-fleche {
+  visibility: hidden;
+}
+.ligne-fleche > .icone {
+  transition: transform var(--d-couleur);
+}
+.ligne[aria-expanded='true'] .ligne-fleche > .icone {
+  transform: rotate(180deg);
+}
+
+/* Dans le petit chat, moins de place : ni le temps ni l'unité ; au bout d'une ligne, le mot seul, coupé s'il le faut. */
+body > #chat-panel :is(.tete-duree, .tete-vitesses > em, .ligne-temps) {
+  display: none;
+}
+body > #chat-panel .tete {
+  margin-top: 20px;
+}
+body > #chat-panel .tete-nom {
+  max-width: 150px;
+}
+body > #chat-panel .tete-vitesses {
+  gap: 9px;
+  padding-left: 12px;
+}
+body > #chat-panel .ligne {
+  grid-template-columns: var(--signes) var(--verbes) minmax(24px, 1fr) minmax(0, auto) 20px;
+}
+body > #chat-panel .ligne-bout {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

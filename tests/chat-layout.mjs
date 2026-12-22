@@ -19,7 +19,8 @@ test('copy actions belong to quotes and fenced code, while ordinary prose and li
   const code = markdownToHtml('```js\nconst x = "<tag>";\n```');
   assert.match(code, /<div class="code-block copy-block"><div class="copy-content">/);
   assert.match(code, /<pre><code>const x = &quot;&lt;tag&gt;&quot;;<\/code><\/pre><\/div><button[^>]*data-copy-code/);
-  assert.match(quote, /class="sr-only">Copier/);
+  // One icon, its name said in its bubble and to a screen reader.
+  assert.match(quote, /aria-label="Copier la citation" title="Copier"><svg class="icone petite" aria-hidden="true"><use href="#k-copie"\/><\/svg><\/button>/);
 });
 
 test('quoted text retains paragraphs and line breaks without copying labels or Markdown formatting', () => {

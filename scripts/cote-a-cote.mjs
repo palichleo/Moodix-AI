@@ -12,6 +12,7 @@
  *   js(code)               évalue dans la page, attend une promesse, rend sa valeur
  *   clic(sélecteur)        presse un élément visible (`clicDroit`, `clicMilieu`) ; `survol(sélecteur)` y mène la souris ;
  *                          `tirer(sélecteur, vers)` le prend et le lâche sur un autre ; `touche('Escape')`
+ *   souris(x, y)           mène la souris à ce point de la fenêtre
  *   attendre(code, ms)     attend que `code` soit vrai
  *   poster(chemin, corps)  une demande au serveur d'essai, avec la clé de la page ('/api/…')
  *   dire(tour, conversation, evenement)   un événement de la boucle, sur le fil (`/api/essai/fil`)
@@ -251,6 +252,7 @@ async function ouvrirOnglet(cible) {
         adresse, js, attendre, pause, poster,
         dire: (tour, conversationId, evenement) => poster('/api/essai/fil', { tour, conversationId, evenement }),
         survol: async selecteur => souris('mouseMoved', await milieu(selecteur)),
+        souris: (x, y) => souris('mouseMoved', { x, y }),
         clic: selecteur => presser(selecteur, 'left'),
         clicDroit: selecteur => presser(selecteur, 'right'),
         clicMilieu: selecteur => presser(selecteur, 'middle'),

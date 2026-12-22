@@ -1,0 +1,159 @@
+/* Ce qu'on lit sous une ligne ouverte de la trace (puits.mjs). */
+.puits {
+  position: relative;
+  margin: 2px 0 10px var(--signes);
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.045);
+}
+
+/* Une réflexion, une page, une raison. */
+.prose {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 210px;
+  padding: 14px 18px;
+  color: var(--gris-1);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.prose > * {
+  flex: none;
+}
+.prose > .titre {
+  color: var(--ivoire);
+  font-weight: 500;
+}
+.prose :is(code, pre) {
+  font-family: var(--mono);
+  font-size: var(--t-mono);
+}
+.prose > pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.prose .lien {
+  color: var(--ivoire);
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+
+/* Une commande et ce qu'elle répond, un fichier, ce qui y change. */
+.journal {
+  max-height: 236px;
+  padding: 12px 16px;
+  color: var(--gris-1);
+  font: 400 var(--t-mono) / 1.65 var(--mono);
+}
+.journal > div {
+  min-height: 20px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.journal > :is(.fort, .plus) {
+  color: var(--ivoire);
+}
+.journal > .moins {
+  color: #77746d;
+  text-decoration: line-through;
+}
+
+/* Les sites d'une recherche : on passe de l'un à l'autre. */
+.sites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 12px 0;
+}
+.sites > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-petit);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.sites > button:hover {
+  color: var(--ivoire);
+}
+.sites > button[aria-pressed='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.site-signe {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  border-radius: var(--r-code);
+  background: rgba(238, 232, 222, 0.16);
+  font-size: 11px;
+  font-weight: 600;
+}
+.site-signe:has(img) {
+  background: none;
+}
+.site-signe > img {
+  width: 16px;
+  height: 16px;
+}
+
+/* Une image qu'il a regardée. */
+.image-lue {
+  padding: 12px;
+}
+.image-lue > img {
+  max-width: 100%;
+  max-height: 260px;
+  border-radius: var(--r-petit);
+}
+
+/* La conversation allégée : gardé, retiré, place libre. */
+.jauge {
+  gap: 14px;
+  max-height: none;
+}
+.jauge-trait {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 4px;
+}
+.jauge-trait > * {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  height: 4px;
+}
+.jauge-trait > .garde {
+  background: var(--ivoire);
+}
+.jauge-trait > .retire {
+  background: repeating-linear-gradient(90deg, rgba(238, 232, 222, 0.6) 0 2px, transparent 2px 5px);
+}
+.jauge-trait > .reste {
+  background: rgba(238, 232, 222, 0.09);
+}
+.jauge-mots {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  font-size: var(--t-petit);
+}
+.jauge .gardes {
+  color: var(--ivoire);
+}
+.jauge-listes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.jauge-listes > .retires {
+  color: var(--gris-2);
+  text-decoration: line-through;
+}

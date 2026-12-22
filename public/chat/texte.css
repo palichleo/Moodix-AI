@@ -1,0 +1,161 @@
+/* Le texte de Moodix, mis en forme (markdown.mjs) : paragraphes, titres, listes, tableaux, code, citations. */
+.markdown {
+  font-size: var(--t-lu);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+/* (Jamais « + * » : un élément ajouté n'importe où ferait recalculer toute la page.) */
+.markdown > * {
+  margin-top: 12px;
+}
+/* Les mots se lisent sur 708 px ; un tableau, un bloc de code prennent toute la largeur. */
+.markdown > :not(.markdown-table, .code-block) {
+  max-width: 708px;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  padding: 4px 0 0;
+  font-size: var(--t-lu);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.markdown > :is(h1, h2, h3, h4, h5, h6) + :is(p, ul, ol, blockquote, .code-block, .markdown-table) {
+  margin-top: 4px;
+}
+.markdown :is(h1, h2) {
+  font-size: var(--t-fort);
+}
+.markdown > :first-child {
+  margin-top: 0;
+  padding-top: 0;
+}
+.markdown :is(strong, b) {
+  font-weight: 600;
+}
+.markdown a {
+  text-decoration: underline 1px;
+  text-underline-offset: 3px;
+}
+.markdown :is(ul, ol) {
+  padding-left: 22px;
+  line-height: 1.7;
+}
+.markdown ul {
+  list-style: disc;
+}
+.markdown ol {
+  list-style: decimal;
+}
+.markdown li > * {
+  margin-top: 6px;
+}
+.markdown :is(li, blockquote > .copy-content) > :first-child {
+  margin-top: 0;
+}
+.markdown hr {
+  height: 1px;
+  margin: 18px 0;
+  border: 0;
+  background: var(--fil);
+}
+.markdown code {
+  padding: 2px 6px;
+  border-radius: var(--r-code);
+  background: rgba(238, 232, 222, 0.09);
+  font: 400 13px / 1.5 var(--mono);
+}
+
+.markdown-table {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.markdown table {
+  min-width: min(520px, 100%);
+  border-collapse: collapse;
+  font-size: var(--t-base);
+  text-align: left;
+}
+.markdown :is(th, td) {
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid rgba(238, 232, 222, 0.08);
+  vertical-align: top;
+}
+.markdown th {
+  border-bottom-color: rgba(238, 232, 222, 0.2);
+  color: var(--gris-1);
+  font-weight: 500;
+}
+
+/* Un bloc de code, une citation : se copient d'un clic. */
+.copy-block {
+  position: relative;
+}
+.markdown .copy-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  color: var(--gris-2);
+  transition: color var(--d-couleur);
+}
+.markdown .copy-button:hover {
+  color: var(--ivoire);
+}
+.code-block {
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+}
+.code-label {
+  display: block;
+  padding: 12px 48px 0 16px;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1.65 var(--mono);
+}
+.markdown pre {
+  margin: 0;
+  padding: 12px 16px;
+  overflow-x: auto;
+  font: 400 var(--t-mono) / 1.65 var(--mono);
+  scrollbar-width: none;
+}
+.code-label + pre {
+  padding-top: 4px;
+}
+/* Sans le nom du langage au-dessus, le code s'arrête avant « Copier ». */
+.code-block pre:first-child {
+  margin-right: 40px;
+}
+.markdown pre > code {
+  padding: 0;
+  background: none;
+  font: inherit;
+  overflow-wrap: normal;
+}
+.markdown blockquote {
+  margin-right: 0;
+  margin-left: 0;
+  padding: 2px 40px 2px 16px;
+  border-left: 1px solid rgba(238, 232, 222, 0.3);
+  color: var(--gris-1);
+}
+.markdown blockquote > .copy-content > * {
+  margin-top: 8px;
+}
+.markdown blockquote > .copy-button {
+  top: 0;
+  right: 0;
+  opacity: 0;
+  transition-property: color, opacity;
+}
+.markdown blockquote:is(:hover, :focus-within) > .copy-button {
+  opacity: 1;
+}
+body > #chat-panel .markdown {
+  font-size: var(--t-base);
+}
+body > #chat-panel .markdown :is(h1, h2) {
+  font-size: var(--t-lu);
+}

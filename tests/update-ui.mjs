@@ -158,6 +158,8 @@ test('download failure keeps configuration, file selection and composer controls
     leaveSettings: async () => {},
     // (0.6.802) The buttons of « Ordinateur et moteurs », greyed with their reason: not what is checked here.
     engineControls() {},
+    // No answer goes on: a message written now does not wait for it.
+    peutAttendre: () => false,
     compactSession: module.compactSession,
     state,
     $: get,

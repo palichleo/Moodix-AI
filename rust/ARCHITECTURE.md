@@ -342,11 +342,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   `{conversationId, message}` et `/retirer` `{conversationId}` ; parti : `arrivee-deja-partie` (409). Au lancement,
   un message pris mais jamais écrit redevient en attente ; une réponse qui ne commence pas, ou dont l'écriture échoue,
   l'y remet aussi. Pensée pour servir aussi aux sous-agents (`origine`).
-  La page (`public/arrivees.mjs`, maquette « Moodix 2 » écran 3) : écrit pendant que le serveur répond dans la
-  conversation montrée (texte seul, rien n'y étant proposé), le message part aussitôt et sa pastille « EN ATTENTE »
-  se pose au-dessus de la zone des accords (qui reste collée à la saisie) : son texte sur une ligne, Modifier (sur
-  place : Entrée garde, Échap annule) et Retirer. `livres` : la pastille s'en va, le message rejoint la conversation
-  au-dessus du bloc qui suit. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
+  La page (`public/chat/attente.mjs`, maquette du 22/12) : écrit pendant que le serveur répond dans la conversation
+  montrée (texte seul, rien n'y étant proposé), le message part aussitôt et attend au bout du fil, en bulle estompée :
+  Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, au-dessus de ce que
+  Moodix répond ensuite. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
   (`suivreLaSuite`, `followServerTurn`). Contrôle d'interface : `messageEnAttente` (réponse imitée).
 - Les sous-agents (21/12, sous-agents-plan.md, option A ; `moodix-outils/src/sous_agent.rs`,
   `moodix-boucle/src/conduite/sous_agents.rs`, base au format 5) : l'Agent allumé, la conversation principale reçoit
@@ -378,13 +377,11 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   page dessine son bloc et suit son tour par sa conversation ; `GET /api/sous-agents?conversation=` rend
   `{sousAgents: [{conversationId, appel, tour}]}` pour une page rechargée. La réponse principale arrêtée, l'appel
   de chaque sous-agent lancé reçoit son résultat : son rapport s'il avait fini, sinon « arrêté » (jamais rien).
-  La page (21/12, maquettes « Moodix 2 » MdSousAgents, MdSousAgentMsg, MdSousAgentConv) : `public/sous-agents.mjs`
-  (un bloc par appel `task` dans la réponse : logo, nom coupé avec sa bulle, état — travaille, son tour, accord jaune,
-  fini blanc, arrêté blanc nom gris, échec et interrompu rouges —, suivi par le tour de sa conversation ; redessiné à la
-  relecture depuis les résultats et `/api/sous-agents`), `public/message-agent.mjs` (« EXPÉDITEUR → DESTINATAIRE »,
-  dans les deux sens), `public/vue-sous-agent.mjs` (sa conversation dans l'onglet de la principale : barre « ←
-  Conversation principale », sa tâche, ses réponses, sa saisie qui dépose dans sa boîte ; Échap revient à l'endroit
-  quitté). Essais : `tests/sous-agents.mjs`.
+  La page (maquette du 22/12) : `public/chat/sous-agents.mjs` (une ligne par appel `task` : son signe, son nom, ce
+  qu'il fait, suivi par le tour de sa conversation ; dans le fil tant que la réponse avance, puis dans la trace ;
+  redessinée à la relecture depuis les résultats et `/api/sous-agents`) et `public/chat/vue-sous-agent.mjs` (sa
+  conversation à la place de la principale, sous une barre « le titre / son nom » ; sa saisie dépose dans sa boîte ;
+  Échap revient à l'endroit quitté). Essais : `tests/sous-agents.mjs`.
 - Lire une page du web (21/12, recherche-web-plan.md, étape 1) : l'outil `webfetch` (`moodix-outils/src/web/`, texte
   d'OpenCode) passe par `moodix_net::toile`, le seul client qui joint un site choisi par le modèle : http(s) sans
   identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
@@ -394,8 +391,14 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   « Toujours autoriser » retient le site (`accords`, genre `site`, format 7). L'étape « Lit » garde la page lue
   (`moodix-store/src/web.rs` : adresse, site, titre, début du texte, erreur) ; l'icône du site est gardée par l'outil
   (`tmp/icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :
-  `public/web.mjs` (un bloc par suite de pages lues, maquette MdRecherche). Essais : `moodix-net/tests/toile.rs`,
-  `moodix-outils/tests/web.rs`, `tests/web.mjs`, l'étape « pages du web » du contrôle d'interface.
+  `public/chat/trace/web.mjs` (les sites d'une recherche et le texte d'une page, dans le puits de leur ligne). Essais :
+  `moodix-net/tests/toile.rs`, `moodix-outils/tests/web.rs`, `tests/trace-contenu.mjs`, l'étape « pages du web » du
+  contrôle d'interface.
+- La trace d'une réponse (maquette du 22/12, `public/chat/trace/`) : `trace.mjs` tient la ligne de MOODIX (`tete.mjs` :
+  sa goutte, `frise.mjs`, la durée, les mots par seconde), les lignes de ses étapes (`etapes.mjs` : ce que chacune dit ;
+  `ligne.mjs` : son dessin) et ce qu'elles ouvrent (`contenu.mjs`, `puits.mjs`, `appels.mjs`, `web.mjs`). Repliée, une
+  seule ligne : l'étape en cours ; un clic sur la ligne de MOODIX l'ouvre. Relue, elle vient des `etapes` gardées avec
+  les messages du tour. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,

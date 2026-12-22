@@ -7,7 +7,7 @@ const copyButton = kind =>
   kind +
   ' aria-label="Copier ' +
   (kind === 'code' ? 'le bloc de code' : 'la citation') +
-  '" title="Copier"><svg aria-hidden="true"><use href="#i-copy"/></svg><span class="sr-only">Copier</span></button>';
+  '" title="Copier"><svg class="icone petite" aria-hidden="true"><use href="#k-copie"/></svg></button>';
 
 function safeLink(destination) {
   const match = destination.trim().match(/^<?([^\s<>]+)>?(?:\s+["'][^\n]*["'])?$/);

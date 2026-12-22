@@ -2058,9 +2058,9 @@ try {
    * (21/12, les onglets en haut, étape 2) Many tabs at the sizes of the screens (the page reloaded: last of all).
    */
   /**
-   * (21/12, maquette « Moodix 2 », écran 3) Written while Moodix AI answers here, a message waits above the box (« EN
-   * ATTENTE », its text on one line, Modifier, Retirer), above the zone of approvals; changed in place, withdrawn, then
-   * gone with the next answer of the model, into the conversation above what Moodix writes next. The model is imitated.
+   * (22/12) Ce que vous écrivez pendant que Moodix répond attend au bout du fil, dans sa bulle grise : Modifier le
+   * reprend dans la saisie, Retirer l'enlève. Il part avec la réponse suivante du modèle, dans la conversation au-dessus
+   * de ce que Moodix écrit ensuite ; « Interrompre » le rend à la saisie. Le modèle est imité.
    */
   async function messageEnAttente() {
     // (The tools of the Studio are answered by the steps that lay it out meanwhile: not the requests of this turn.)
@@ -2083,9 +2083,12 @@ try {
     const ecrire = texte =>
       js(`(() => { const p = document.getElementById('prompt'); p.value = ${JSON.stringify(texte)}; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const entree = () => js(`document.getElementById('chat-form').requestSubmit()`);
+    const attendent = nombre => until(() => js(`document.querySelectorAll('#en-attente .attend').length === ${nombre}`), 5000);
+    const geste = nom => js(`document.querySelector('#en-attente .attend button[aria-label^="${nom}"]').click()`);
     await run(
-      'message en attente : écrit pendant la réponse, sa pastille au-dessus de la saisie',
+      'message en attente : écrit pendant la réponse, Envoyer à côté d’Interrompre, sa bulle au bout du fil',
       async () => {
+        await click('#chat-open');
         await newTalkIn('Default project');
         await wait(400);
         await newTalkCame();
@@ -2093,29 +2096,29 @@ try {
         if (!(await click('#send'))) return false;
         await until(() => js(`document.documentElement.dataset.generating === 'true'`), 5000);
         await ecrire("Ajoute aussi l'AVIF si c'est simple");
-        await entree();
-        await wait(300);
+        // Des mots dans la saisie pendant une réponse : Envoyer revient, à côté d'Interrompre.
+        if (!(await until(() => js(`['send', 'cancel'].every(id => document.getElementById(id).checkVisibility())`), 2000))) return false;
+        if (!(await click('#send'))) return false;
+        await attendent(1);
         await ecrire('Et un bateau.');
         await entree();
         return true;
       },
       async () => {
         const wrong = await js(`(() => {
-          const zone = document.getElementById('arrivees'), lignes = [...zone.querySelectorAll('.arrivee')],
-            ask = document.getElementById('agent-ask'), form = document.getElementById('chat-form');
-          const premiere = lignes[0], texte = premiere?.querySelector('.arrivee-texte'), faux = [];
+          const fil = document.getElementById('messages'), zone = document.getElementById('en-attente'), bulles = [...zone.querySelectorAll('.attend')],
+            premiere = bulles[0], boite = element => element.getBoundingClientRect(), vue = boite(document.getElementById('chat-area')), faux = [];
           const voir = (nom, vrai) => vrai || faux.push(nom);
-          voir('montrée', !zone.hidden && lignes.length === 2);
-          voir('étiquette', premiere?.querySelector('.arrivee-etiquette')?.textContent === 'EN ATTENTE');
-          // Not cut here: no bubble saying it again (wholeWhenCut).
-          voir('texte', texte?.textContent === "Ajoute aussi l'AVIF si c'est simple" && !texte.dataset.tip);
-          voir('une ligne coupée', texte && getComputedStyle(texte).textOverflow === 'ellipsis' && getComputedStyle(texte).whiteSpace === 'nowrap');
-          voir('pointillés', premiere && getComputedStyle(premiere).borderTopStyle === 'dashed');
-          // Icons alone: their name in their bubble (help-tips.mjs takes the title).
-          voir('boutons', [...(premiere?.querySelectorAll('button') ?? [])].map(b => b.getAttribute('aria-label') + '|' + (b.dataset.tip || b.title)).join() === 'Modifier|Modifier,Retirer|Retirer');
-          // Above the zone of approvals, which stays against the box; the box emptied; nothing scrolls.
-          voir('au-dessus des accords', zone.nextElementSibling === ask && ask.nextElementSibling === form);
-          voir('au-dessus de la saisie', zone.getBoundingClientRect().bottom <= form.getBoundingClientRect().top + 1);
+          voir('montrées (' + bulles.length + ')', !zone.hidden && bulles.length === 2);
+          if (bulles.length !== 2) return faux;
+          voir('dans l’ordre', bulles.map(bulle => bulle.querySelector('.attend-texte').textContent).join('|') === "Ajoute aussi l'AVIF si c'est simple|Et un bateau.");
+          voir('leur signe', bulles.every(bulle => bulle.querySelector('[role="img"]')?.getAttribute('aria-label') === 'À venir'));
+          // Icons alone: their name in their bubble, the whole gesture for a screen reader.
+          voir('boutons', [...premiere.querySelectorAll('button')].map(b => b.getAttribute('aria-label') + '|' + (b.dataset.tip || b.title)).join() ===
+            'Modifier le message en attente|Modifier,Retirer le message en attente|Retirer');
+          voir('sous la réponse qui se fait', boite(premiere).top >= boite(fil.lastElementChild).bottom - 1);
+          voir('à droite, comme vos messages', Math.abs(boite(premiere).right - boite(fil.querySelector('.message.user')).right) <= 1);
+          voir('à l’écran', boite(premiere).top >= vue.top && boite(bulles[1]).bottom <= vue.bottom);
           voir('saisie vidée', document.getElementById('prompt').value === '');
           voir('rien ne défile', document.documentElement.scrollHeight <= innerHeight);
           return faux;
@@ -2128,20 +2131,19 @@ try {
     // What was still wrong when the step gave up (its checks are asked again until it holds).
     if (!results.at(-1)?.[1] && faux.length) problems.push(['message en attente', 'détail', faux.join(', ')]);
     await run(
-      'message en attente : modifié sur place, puis l’autre retiré',
+      'message en attente : Modifier le reprend dans la saisie, Retirer l’enlève',
       async () => {
-        await js(`document.querySelector('#arrivees .arrivee .arrivee-modifier').click()`);
-        await wait(200);
-        await js(`(() => { const champ = document.querySelector('#arrivees .arrivee-champ'); champ.value = "Ajoute aussi l'AVIF."; champ.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
-        await wait(400);
-        await js(`document.querySelectorAll('#arrivees .arrivee')[1]?.querySelector('.arrivee-retirer').click()`);
+        await geste('Modifier');
+        const repris = () =>
+          js(`document.getElementById('prompt').value === "Ajoute aussi l'AVIF si c'est simple" && document.activeElement?.id === 'prompt'`);
+        if (!(await until(repris, 4000)) || !(await attendent(1))) return false;
+        await ecrire("Ajoute aussi l'AVIF.");
+        await entree();
+        if (!(await attendent(2))) return false;
+        await geste('Retirer');
         return true;
       },
-      () =>
-        js(`(() => {
-          const lignes = [...document.querySelectorAll('#arrivees .arrivee')];
-          return lignes.length === 1 && lignes[0].querySelector('.arrivee-texte')?.textContent === "Ajoute aussi l'AVIF.";
-        })()`),
+      () => js(`[...document.querySelectorAll('#en-attente .attend-texte')].map(texte => texte.textContent).join('|') === "Ajoute aussi l'AVIF."`),
       { within: 5000 },
     );
     await run(
@@ -2152,13 +2154,11 @@ try {
       },
       () =>
         js(`(() => {
-          const zone = document.getElementById('arrivees'),
-            messages = [...document.querySelectorAll('#messages > article.message')],
-            dits = messages.map(m => (m.classList.contains('user') ? 'vous:' : 'moodix:') + m.textContent.replace(/\\s+/g, ' ').trim().slice(0, 40));
-          const vous = messages.filter(m => m.classList.contains('user')).map(m => m.textContent.replace(/\\s+/g, ' ').trim());
+          const messages = [...document.querySelectorAll('#messages > article.message')],
+            vous = messages.filter(m => m.classList.contains('user')).map(m => m.textContent.replace(/\\s+/g, ' ').trim());
           const dernierVous = messages.findLastIndex(m => m.classList.contains('user')),
             dernierMoodix = messages.findLastIndex(m => !m.classList.contains('user'));
-          return zone.hidden && document.documentElement.dataset.generating !== 'true' &&
+          return document.getElementById('en-attente').hidden && document.documentElement.dataset.generating !== 'true' &&
             vous.some(t => t.includes('Dessine un phare.')) && vous.some(t => t.includes("Ajoute aussi l'AVIF.")) &&
             !vous.some(t => t.includes('Et un bateau.')) && dernierVous < dernierMoodix &&
             messages[dernierMoodix].textContent.includes('Voici le phare, avec la mer.');
@@ -2174,12 +2174,12 @@ try {
         await until(() => js(`document.documentElement.dataset.generating === 'true'`), 5000);
         await ecrire('Avec un palmier.');
         await entree();
-        await until(() => js(`document.querySelectorAll('#arrivees .arrivee').length === 1`), 5000);
+        await attendent(1);
         await ecrire('Et du');
         return click('#cancel');
       },
       () =>
-        js(`(() => document.getElementById('arrivees').hidden && document.documentElement.dataset.generating !== 'true' &&
+        js(`(() => document.getElementById('en-attente').hidden && document.documentElement.dataset.generating !== 'true' &&
           document.getElementById('prompt').value === 'Dessine une île.\\n\\nAvec un palmier.\\n\\nEt du')()`),
       { within: 8000 },
     );
@@ -2190,13 +2190,15 @@ try {
   }
 
   /**
-   * (21/12, maquettes MdSousAgents, MdSousAgentMsg, MdSousAgentConv) Les sous-agents dans la conversation principale, à
-   * 1280 × 720 : la réponse de Moodix AI (imitée, retenue) en lance un ; son bloc (logo, nom, état) passe d'« attend son
-   * tour » à « travaille » puis à « fini », comme son propre tour le dit sur le fil ; son message en route s'affiche
-   * aussitôt (« NOM → MOODIX ») ; un clic ouvre sa vue (la barre, sa consigne, sa réponse, la saisie qui lui écrit, le
-   * modèle grisé avec sa raison) ; Échap ramène à la conversation principale, là où elle était. Rien ne fait défiler la
-   * page. Les tours sont imités, sa conversation écrite au serveur ; la page est la vraie.
+   * (22/12) Les sous-agents dans la conversation principale, à 1280 × 720 : la réponse de Moodix (imitée, retenue) en
+   * lance un ; sa ligne (son signe, son nom, ce qu'il fait, son temps) passe d'« À venir » à « En cours » puis à « Fait »,
+   * comme son propre tour le dit sur le fil ; ce qu'il écrit à Moodix se lit aussitôt dessous ; un clic entre dans sa
+   * conversation (la barre, sa consigne, sa réponse, la saisie qui lui écrit, le modèle grisé avec sa raison) ; Échap
+   * ramène là où vous étiez ; la réponse finie, sa ligne n'est plus que dans la trace. Les tours sont imités, sa
+   * conversation écrite au serveur ; la page est la vraie.
    */
+  /** Le passage de l'accueil à la conversation est fini : la saisie est à sa place, en bas. */
+  const saisiePosee = () => until(() => js(`document.getElementById('chat-form').getAnimations().length === 0`), 3000);
   async function sousAgents() {
     const disposee = laidOut;
     laidOut = false;
@@ -2239,30 +2241,29 @@ try {
     const detail = nom => {
       if (!results.at(-1)?.[1] && faux.length) problems.push([nom, 'détail', faux.join(', ')]);
     };
-    // Le bloc dans la réponse de Moodix AI, à l'état `etat` et sa bulle ; `plus` : ce que cet état montre en plus.
-    const bloc = (etat, bulle, plus) => `(() => {
+    // Sa ligne, dans la réponse (`ou` : le fil, ou la trace) : son signe, son nom, ce qu'il fait, le bout (une forme) et sa bulle.
+    const ligne = ({ ou = 'fil', signe, objet = '', bout, bulle = '' }) => `(() => {
       const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
-      const blocs = [...document.querySelectorAll('#messages .sous-agent')], bloc = blocs[0];
-      voir('un seul bloc (' + blocs.length + ')', blocs.length === 1);
-      if (!bloc) return faux;
-      const nom = bloc.querySelector('.sous-agent-nom'), signe = bloc.querySelector('.sous-agent-etat'),
-        avant = getComputedStyle(signe, '::before'), couleur = getComputedStyle(nom).color,
-        article = bloc.closest('#messages > article.message');
-      voir('dans la réponse de Moodix AI', article?.classList.contains('assistant') && bloc.parentElement.matches('.sous-agents[role="group"]'));
-      const boite = bloc.getBoundingClientRect(), zone = document.getElementById('chat-area').getBoundingClientRect();
-      voir('pas à l’écran (' + [boite.left, boite.top, boite.width, boite.height].map(Math.round).join(',') + ')', boite.width > 0 && boite.height > 0 && boite.top >= zone.top && boite.bottom <= zone.bottom);
-      voir('son logo', Boolean(bloc.querySelector('.sous-agent-logo svg')));
-      // Pas coupé ici : pas de bulle qui le redit (wholeWhenCut).
-      voir('son nom (' + nom?.textContent + ')', nom?.textContent === ${JSON.stringify(NOM)} && !nom.dataset.tip);
-      voir('son nom pour le lecteur', bloc.getAttribute('aria-label') === ${JSON.stringify('Ouvrir le sous-agent ' + NOM)});
-      voir('état ' + bloc.dataset.etat + ' au lieu de ${etat}', bloc.dataset.etat === ${JSON.stringify(etat)});
-      voir('bulle « ' + bloc.dataset.tip + ' » au lieu de « ${bulle} »', bloc.dataset.tip === ${JSON.stringify(bulle)} && signe.getAttribute('aria-label') === ${JSON.stringify(bulle)});
-      ${plus}
+      const lignes = [...document.querySelectorAll('#messages .sous-agent')], ligne = lignes[0]?.querySelector('button.ligne');
+      voir('une seule ligne (' + lignes.length + ')', lignes.length === 1);
+      if (!ligne) return faux;
+      const dit = classe => ligne.querySelector(classe)?.textContent ?? '', boite = ligne.getBoundingClientRect(),
+        zone = document.getElementById('chat-area').getBoundingClientRect(), fin = ligne.querySelector('.ligne-bout');
+      voir('dans la réponse de Moodix', ligne.closest('#messages > article.message')?.classList.contains('assistant'));
+      voir('dans ${ou === 'trace' ? 'la trace' : 'le fil'}', Boolean(ligne.closest('.trace')) === ${ou === 'trace'});
+      voir('à l’écran (' + [boite.left, boite.top, boite.width, boite.height].map(Math.round).join(',') + ')', boite.width > 0 && boite.height > 0 && boite.top >= zone.top && boite.bottom <= zone.bottom);
+      const signe = ligne.querySelector('.ligne-signe [role="img"]')?.getAttribute('aria-label');
+      voir('signe « ' + signe + ' » au lieu de « ${signe} »', signe === ${JSON.stringify(signe)});
+      voir('son nom (' + dit('.ligne-verbe') + ')', dit('.ligne-verbe') === ${JSON.stringify(NOM)});
+      voir('ce qu’il fait (' + dit('.ligne-objet') + ')', dit('.ligne-objet') === ${JSON.stringify(objet)});
+      voir('au bout (' + dit('.ligne-bout') + ')', ${bout}.test(dit('.ligne-bout')));
+      voir('sa bulle (' + fin.dataset.tip + ')', (fin.dataset.tip ?? '') === ${JSON.stringify(bulle)});
+      voir('son nom pour le lecteur (' + ligne.getAttribute('aria-label') + ')', ligne.getAttribute('aria-label') === [${JSON.stringify('Ouvrir le sous-agent ' + NOM)}, ${JSON.stringify(objet)}, ${JSON.stringify(bulle)} || dit('.ligne-bout')].filter(Boolean).join(', '));
       voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
       return faux;
     })()`;
     await run(
-      'sous-agents : son bloc dans la réponse de Moodix AI, en attente de son tour',
+      'sous-agents : sa ligne dans la réponse de Moodix, en attente de son tour',
       async () => {
         // (Dans le Chat : les étapes d'avant laissent le Studio à l'écran.)
         vueAvant = await js(`document.body.dataset.view`);
@@ -2279,6 +2280,7 @@ try {
         if (!(await until(async () => simulated.retenir === null && tours.size > 0, 8000))) return false;
         const [id, { conversationId }] = [...tours.entries()].at(-1);
         principal = { id, conversationId };
+        await saisiePosee();
         await development('history/save', {
           id: enfant,
           messages: [
@@ -2289,93 +2291,64 @@ try {
           projectId: 'inbox',
         });
         await dire(id, conversationId, { quoi: 'sous-agent', appel, conversation: enfant, nom: NOM, genre: 'explore' });
-        // (Son tour n'est suivi qu'une fois son bloc posé.)
+        // (Son tour n'est suivi qu'une fois sa ligne posée.)
         if (!(await until(() => js(`Boolean(document.querySelector('#messages .sous-agent'))`), 5000))) return false;
         await etatEnfant('contexte', { etape: { genre: 'attend', resume: 'son tour' } });
         return true;
       },
-      () =>
-        voir(
-          bloc(
-            'son-tour',
-            'En attente de son tour',
-            `voir('quelque chose à droite', avant.display === 'none');
-            voir('nom et logo pas en gris clair (' + couleur + ')', couleur === 'rgb(143, 139, 132)' && getComputedStyle(bloc.querySelector('.sous-agent-logo')).color === 'rgb(143, 139, 132)');`,
-          ),
-        ),
+      () => voir(ligne({ signe: 'À venir', bout: '/^À venir$/', bulle: 'En attente de son tour' })),
       { within: 8000 },
     );
     detail('sous-agents : en attente de son tour');
     await run(
-      'sous-agents : il travaille, un cercle qui tourne',
-      () => etatEnfant('modele', { etape: { genre: 'pense', resume: '' } }).then(() => true),
-      () =>
-        voir(
-          bloc(
-            'travaille',
-            'Travaille',
-            `voir('pas de cercle qui tourne (' + avant.animationName + ')', avant.animationName === 'un-tour' && avant.display !== 'none');
-            voir('nom pas en blanc (' + couleur + ')', couleur === 'rgb(236, 235, 232)');`,
-          ),
-        ),
+      'sous-agents : il travaille, ce qu’il fait et son temps qui avance',
+      () => etatEnfant('outil', { ms: 4000, etape: { genre: 'cherche', resume: '**/*export*' } }).then(() => true),
+      () => voir(ligne({ signe: 'En cours', objet: 'Cherche **/*export*', bout: '/^([5-9]|[1-9][0-9]) s$/' })),
       { within: 5000 },
     );
     detail('sous-agents : il travaille');
     await run(
-      'sous-agents : son message à Moodix AI aussitôt, « NOM → MOODIX »',
+      'sous-agents : ce qu’il écrit à Moodix se lit aussitôt, sous sa ligne',
       () => dire(principal.id, principal.conversationId, { quoi: 'message-du-sous-agent', qui: NOM, conversation: enfant, texte: 'Un export est cassé, je regarde pourquoi.' }).then(() => true),
       () =>
         voir(`(() => {
           const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
-          const messages = [...document.querySelectorAll('#messages .message-agent')], message = messages[0],
-            groupe = document.querySelector('#messages .sous-agents');
+          const messages = [...document.querySelectorAll('#messages .sous-agent-message')], message = messages[0];
           voir('un seul message (' + messages.length + ')', messages.length === 1);
-          if (!message || !groupe) return faux;
-          const noms = [...message.querySelectorAll('.message-agent-tete .message-agent-nom')].map(nom => nom.textContent),
-            tete = message.querySelector('.message-agent-tete');
-          voir('dans la même réponse, sous les blocs', message.closest('article.message') === groupe.closest('article.message') && Boolean(groupe.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING));
-          voir('« ' + noms.join(' → ') + ' »', noms.join('→') === ${JSON.stringify(NOM + '→Moodix')});
-          voir('pas en capitales', getComputedStyle(tete).textTransform === 'uppercase');
-          voir('signes (logo, flèche, anneau)', Boolean(tete.querySelector('.message-agent-logo svg') && tete.querySelector('.message-agent-fleche svg') && tete.querySelector('.message-agent-moodix')));
-          voir('nom pour le lecteur (' + message.getAttribute('aria-label') + ')', message.getAttribute('role') === 'note' && message.getAttribute('aria-label') === ${JSON.stringify(NOM.toUpperCase() + ' à MOODIX')});
-          voir('son texte', message.querySelector('.message-agent-texte')?.textContent.trim() === 'Un export est cassé, je regarde pourquoi.');
-          voir('pas à l’écran', message.getBoundingClientRect().height > 0);
+          if (!message) return faux;
+          voir('sous sa ligne', message.previousElementSibling?.matches('.sous-agent'));
+          voir('de qui (' + message.querySelector('.sous-agent-de')?.textContent + ')', message.querySelector('.sous-agent-de')?.textContent === ${JSON.stringify(NOM + ', à Moodix')});
+          voir('nom pour le lecteur (' + message.getAttribute('aria-label') + ')', message.getAttribute('role') === 'note' && message.getAttribute('aria-label') === ${JSON.stringify(NOM + ', à Moodix')});
+          voir('son texte', message.querySelector('.texte')?.textContent.trim() === 'Un export est cassé, je regarde pourquoi.');
+          voir('à l’écran', message.checkVisibility() && message.getBoundingClientRect().height > 0);
           voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
           return faux;
         })()`),
       { within: 5000 },
     );
-    detail('sous-agents : son message « NOM → MOODIX »');
+    detail('sous-agents : ce qu’il écrit à Moodix');
     await run(
-      'sous-agents : fini, la pastille blanche, le nom en gris',
-      () => etatEnfant('fini', { fin: { rendu: false, modeleAbsent: false, complet: true } }).then(() => true),
-      () =>
-        voir(
-          bloc(
-            'fini',
-            'Terminé',
-            `voir('pas de pastille blanche (' + avant.backgroundColor + ', ' + avant.animationName + ')', avant.backgroundColor === 'rgb(236, 235, 232)' && avant.animationName === 'none');
-            voir('nom pas en gris (' + couleur + ')', couleur === 'rgb(169, 166, 160)');`,
-          ),
-        ),
+      'sous-agents : fini, les premiers mots de son rapport et le temps qu’il a pris',
+      () => etatEnfant('fini', { texte: 'Deux exports trouvés.', bilan: { ms: 12_000 }, fin: { rendu: false, modeleAbsent: false, complet: true } }).then(() => true),
+      () => voir(ligne({ signe: 'Fait', objet: 'Deux exports trouvés.', bout: '/^12 s$/' })),
       { within: 5000 },
     );
     detail('sous-agents : fini');
     // Où en était la conversation principale avant la vue (rendue au retour).
     let avant = null;
     await run(
-      'sous-agents : un clic ouvre sa vue, la barre, sa consigne, la saisie qui lui écrit, le modèle grisé',
+      'sous-agents : un clic entre dans sa conversation, sous une barre qui dit d’où l’on vient ; la saisie lui écrit, le modèle est grisé',
       async () => {
-        await js(`document.querySelector('#messages .sous-agent')?.scrollIntoView({ block: 'center' })`);
+        await js(`document.querySelector('#messages .sous-agent')?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
         await wait(200);
         avant = await js(`(() => { const zone = document.getElementById('chat-area'); return { haut: zone.scrollTop, bas: zone.scrollHeight - zone.clientHeight - zone.scrollTop <= 2 }; })()`);
-        if (await tap('#messages .sous-agent')) return true;
+        if (await tap('#messages .sous-agent > .ligne')) return true;
         // Pas cliquable : ce qui est à sa place, dit.
         problems.push([step, 'détail', await js(`(() => {
-          const bloc = document.querySelector('#messages .sous-agent'), box = bloc?.getBoundingClientRect();
-          if (!box) return 'pas de bloc';
+          const ligne = document.querySelector('#messages .sous-agent > .ligne'), box = ligne?.getBoundingClientRect();
+          if (!box) return 'pas de ligne';
           const dessus = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-          return 'bloc pas cliquable (' + [box.left, box.top, box.width, box.height].map(Math.round).join(',') + '), dessus : ' +
+          return 'ligne pas cliquable (' + [box.left, box.top, box.width, box.height].map(Math.round).join(',') + '), dessus : ' +
             (dessus ? dessus.tagName + '#' + dessus.id + '.' + String(dessus.className) : 'rien');
         })()`)]);
         return false;
@@ -2384,17 +2357,17 @@ try {
         voir(`(() => {
           const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
           const vue = document.getElementById('vue-sous-agent'), zone = document.getElementById('chat-area'),
-            barre = vue.querySelector('.sous-agent-barre'), retour = barre?.querySelector('.sous-agent-retour'),
+            barre = document.querySelector('.vue-barre'), retour = barre?.querySelector('button'),
             fil = document.getElementById('fil-sous-agent'), prompt = document.getElementById('prompt'),
-            modele = document.getElementById('model-choice'), joindre = document.getElementById('attach');
+            modele = document.getElementById('model-choice'), joindre = document.getElementById('attach'), titre = 'Vérifie les exports.';
           voir('vue cachée', !vue.hidden && vue.getClientRects().length > 0);
           voir('conversation principale encore là', document.getElementById('messages').hidden);
           voir('panneau pas en vue de sous-agent', document.getElementById('chat-panel').dataset.vue === 'sous-agent');
-          voir('barre « ← Conversation principale »', retour?.textContent.trim() === 'Conversation principale' && retour.getAttribute('aria-label') === 'Revenir à la conversation principale' && Boolean(retour.querySelector('.sous-agent-retour-fleche svg')));
-          voir('son nom dans la barre', barre?.querySelector('.sous-agent-barre-nom')?.textContent === ${JSON.stringify(NOM)});
-          voir('barre pas en haut', barre && Math.abs(barre.getBoundingClientRect().top - zone.getBoundingClientRect().top) <= 1);
-          const consigne = fil?.querySelector(':scope > .message-agent');
-          voir('sa consigne « MOODIX → NOM » (' + consigne?.getAttribute('aria-label') + ')', consigne?.getAttribute('aria-label') === ${JSON.stringify('MOODIX à ' + NOM.toUpperCase())} && consigne.querySelector('.message-agent-texte')?.textContent.trim() === 'Trouve les exports.');
+          voir('barre « ' + barre?.textContent + ' »', Boolean(barre?.checkVisibility()) && barre.textContent === titre + '/' + ${JSON.stringify(NOM)});
+          voir('retour', retour?.textContent === titre && retour.getAttribute('aria-label') === 'Revenir à la conversation principale');
+          voir('barre pas au-dessus du fil', Boolean(barre) && Math.abs(barre.getBoundingClientRect().bottom - zone.getBoundingClientRect().top) <= 1);
+          const consigne = fil?.firstElementChild;
+          voir('sa consigne (' + consigne?.textContent + ')', consigne?.querySelector('.consigne-de')?.textContent === 'Moodix lui a demandé' && consigne.querySelector('.texte')?.textContent.trim() === 'Trouve les exports.');
           const reponse = fil?.querySelector('article.message.assistant');
           voir('sa réponse', reponse?.getAttribute('aria-label') === ${JSON.stringify('Réponse du sous-agent ' + NOM)} && reponse.textContent.includes('Deux exports trouvés.'));
           voir('saisie « ' + prompt.placeholder + ' »', prompt.placeholder === 'Écrivez au sous-agent…');
@@ -2407,7 +2380,7 @@ try {
         })()`),
       { within: 6000 },
     );
-    detail('sous-agents : sa vue');
+    detail('sous-agents : sa conversation');
     await run(
       'sous-agents : Échap ramène à la conversation principale, là où elle était',
       async () => {
@@ -2422,10 +2395,10 @@ try {
           const avant = ${JSON.stringify(avant ?? {})}, zone = document.getElementById('chat-area'),
             prompt = document.getElementById('prompt'), modele = document.getElementById('model-choice'),
             joindre = document.getElementById('attach');
-          voir('vue encore ouverte', document.getElementById('vue-sous-agent').hidden);
+          voir('vue encore ouverte', document.getElementById('vue-sous-agent').hidden && !document.querySelector('.vue-barre').checkVisibility());
           voir('conversation principale cachée', !document.getElementById('messages').hidden);
           voir('panneau encore en vue de sous-agent', !document.getElementById('chat-panel').dataset.vue);
-          voir('son bloc parti', Boolean(document.querySelector('#messages .sous-agent[data-etat="fini"]')));
+          voir('sa ligne partie', Boolean(document.querySelector('#messages .sous-agent [aria-label="Fait"]')));
           voir('pas à sa place (' + zone.scrollTop + ' au lieu de ' + avant.haut + ')', avant.bas ? zone.scrollHeight - zone.clientHeight - zone.scrollTop <= 2 : Math.abs(zone.scrollTop - avant.haut) <= 1);
           voir('saisie encore au sous-agent', prompt.placeholder !== 'Écrivez au sous-agent…');
           voir('bulle du modèle encore celle du sous-agent', modele.dataset.tip !== 'Le même modèle que la conversation principale');
@@ -2439,18 +2412,21 @@ try {
     );
     detail('sous-agents : Échap');
     await run(
-      'sous-agents : la réponse principale reprend et finit',
+      'sous-agents : la réponse principale finit : il n’est plus que dans sa trace',
       async () => {
         ouvrir();
-        return true;
+        const finie = await until(
+          () =>
+            js(`document.documentElement.dataset.generating !== 'true' && Boolean([...document.querySelectorAll('#messages > article.message.assistant')].at(-1)?.textContent.includes('Les deux exports sont trouvés.'))`),
+          8000,
+        );
+        if (!finie || (await js(`Boolean(document.querySelector('#messages :is(.sous-agent, .sous-agent-message)'))`))) return false;
+        return tap('#messages .message.assistant > .tete');
       },
-      () =>
-        js(`(() => {
-          const reponses = [...document.querySelectorAll('#messages > article.message.assistant')];
-          return document.documentElement.dataset.generating !== 'true' && Boolean(reponses.at(-1)?.textContent.includes('Les deux exports sont trouvés.'));
-        })()`),
-      { within: 8000 },
+      () => voir(ligne({ ou: 'trace', signe: 'Fait', objet: 'Deux exports trouvés.', bout: '/^12 s$/' })),
+      { within: 4000 },
     );
+    detail('sous-agents : dans la trace');
     simulated = null;
     await send('Fetch.disable');
     laidOut = disposee;
@@ -2462,23 +2438,21 @@ try {
   }
 
   /**
-   * (21/12, maquette de Léo « MdRecherche ») Chercher sur le web et lire une page, à 1280 × 720 : une recherche qui se
-   * fait, son bloc dans la réponse de Moodix AI (« Cherche », la requête, « Recherche par Exa » en bulle, la ligne de
-   * chargement), sans carte d'étape en plus ; ses résultats dans la rangée, puis une page qui se lit entre à gauche, à
-   * la même hauteur ; lue, son titre et son texte (le code en police fixe) ; fini, le bloc se replie sur « 3 sites ·
-   * requête ». Rien ne fait défiler la page, rien ne saute. Le tour est imité ; la page est la vraie.
+   * (22/12) Ce que Moodix fait pendant une réponse, à 1280 × 720 : une recherche sur le web, une page lue, des commandes.
+   * Fermée, la trace ne montre que l'étape qui se fait, d'une ligne ; un clic sur la ligne de Moodix l'ouvre : les sites
+   * trouvés, la page, la limite gratuite d'Exa, ce qui a raté, ce qui a été refusé ; finie, la réponse garde ses mots, un
+   * autre clic la referme. Rien ne fait défiler la page. Le tour est imité ; la page est la vraie.
    */
-  async function pagesDuWeb() {
+  async function traceDeLaReponse() {
     const disposee = laidOut;
     laidOut = false;
     const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     const PAGE = 'https://caniuse.com/avif',
-      AUTRE = 'https://learn.microsoft.com/microsoft-edge/webview2/';
+      REQUETE = 'webview2 avif encode canvas';
     let ouvrir,
       principal = null,
       vueAvant = null,
-      hauteur = 0,
       faux = [];
     simulated = {
       retenir: new Promise(resolve => (ouvrir = resolve)),
@@ -2502,8 +2476,15 @@ try {
           etat: 'modele',
           tour: { id: principal.id, conversationId: principal.conversationId, etat: 'modele', texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, etapes, etape },
         },
-      });
+      }).then(() => true);
     const pense = { genre: 'pense', ms: 800, resume: 'Je vérifie ce que le navigateur intégré sait de l’AVIF.' },
+      reflechit = { genre: 'pense', ms: 100, resume: '' },
+      resultats = [
+        { adresse: PAGE, site: 'caniuse.com', titre: 'AVIF image format' },
+        { adresse: 'https://web.dev/articles/avif', site: 'web.dev', titre: 'Des images AVIF' },
+        { adresse: 'https://learn.microsoft.com/microsoft-edge/webview2/', site: 'learn.microsoft.com', titre: 'WebView2' },
+      ],
+      cherche = finie => ({ genre: 'cherche', ms: 400, resume: REQUETE, recherche: { requete: REQUETE, resultats: finie ? resultats : [], finie, ...(finie ? { extrait: 'Le décodage AVIF.' } : {}) } }),
       lue = {
         genre: 'lit',
         ms: 900,
@@ -2523,30 +2504,26 @@ try {
     const detail = nom => {
       if (!results.at(-1)?.[1] && faux.length) problems.push([nom, 'détail', faux.join(', ')]);
     };
-    // Le bloc dans la réponse de Moodix AI ; `plus` : ce que cet état montre en plus.
-    const bloc = plus => `(() => {
+    // La réponse : sa ligne de tête, sa trace, l'étape qui se fait sous ses mots ; `plus` : ce que cet état montre.
+    const reponse = plus => `(() => {
       const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
-      const blocs = [...document.querySelectorAll('#messages .web-block')], bloc = blocs[0];
-      voir('un seul bloc (' + blocs.length + ')', blocs.length === 1);
-      if (!bloc) return faux;
-      const q = s => bloc.querySelector(s), vu = e => Boolean(e) && !e.hidden && e.getClientRects().length > 0;
-      voir('dans la réponse de Moodix AI', bloc.closest('#messages > article.message')?.classList.contains('assistant'));
-      const boite = bloc.getBoundingClientRect(), zone = document.getElementById('chat-area').getBoundingClientRect();
-      voir('pas à l’écran (' + [boite.top, boite.height].map(Math.round).join(',') + ')', boite.height > 0 && boite.top >= zone.top - 1 && boite.top < zone.bottom);
-      const sites = [...bloc.querySelectorAll('.web-site')].map(e => e.querySelector('.web-site-name')?.textContent ?? e.textContent);
+      const article = [...document.querySelectorAll('#messages > article.message.assistant')].at(-1), dedans = classe => article?.querySelector(':scope > ' + classe),
+        tete = dedans('.tete'), trace = dedans('.trace'), seule = dedans('.etape'), vu = element => Boolean(element?.checkVisibility()) && element.getBoundingClientRect().height > 0;
+      if (!tete || !trace || !seule) return ['pas de réponse'];
+      // Une ligne : son verbe, ce qu'elle vise, son bout. Celles de la trace, quand elle est ouverte.
+      const dite = ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent),
+        lignes = vu(trace) ? [...trace.children] : [], ouvertes = lignes.filter(ligne => vu(ligne.querySelector('.puits'))),
+        frise = [...tete.querySelector('.frise').children].map(trait => trait.dataset.trait).join(),
+        memes = (nom, lus, attendus) => voir(nom + ' ' + JSON.stringify(lus) + ' au lieu de ' + JSON.stringify(attendus), JSON.stringify(lus) === JSON.stringify(attendus));
       ${plus}
+      for (const mot of article.querySelectorAll('.ligne-verbe, .ligne-bout, .tete-duree'))
+        if (vu(mot)) voir('« ' + mot.textContent + ' » coupé', mot.scrollWidth <= mot.clientWidth + 1 && mot.getClientRects().length <= 1);
       voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
       return faux;
     })()`;
-    const REQUETE = 'webview2 avif encode canvas',
-      resultats = [
-        { adresse: PAGE, site: 'caniuse.com', titre: 'AVIF image format' },
-        { adresse: 'https://web.dev/articles/avif', site: 'web.dev', titre: 'AVIF' },
-        { adresse: AUTRE, site: 'learn.microsoft.com', titre: 'WebView2' },
-      ],
-      cherche = (finie, plus = {}) => ({ genre: 'cherche', ms: 400, resume: REQUETE, recherche: { requete: REQUETE, resultats: finie ? resultats : [], finie, ...plus } });
+    const ouvrirLaTrace = () => tap('#messages .message.assistant > .tete');
     await run(
-      'pages du web : une recherche qui se fait, son bloc dans la réponse, « Recherche par Exa » et la ligne de chargement',
+      'trace : une recherche sur le web qui se fait, d’une ligne ; la trace reste fermée',
       async () => {
         vueAvant = await js(`document.body.dataset.view`);
         if (vueAvant !== 'chat') {
@@ -2561,101 +2538,86 @@ try {
         if (!(await until(async () => simulated.retenir === null && tours.size > 0, 8000))) return false;
         const [id, { conversationId }] = [...tours.entries()].at(-1);
         principal = { id, conversationId };
-        await etat([pense], cherche(false));
-        return true;
+        await saisiePosee();
+        return etat([pense], cherche(false));
       },
       () =>
         voir(
-          bloc(`voir('pas en cours', bloc.hasAttribute('data-current'));
-          voir('« ' + q('.command-block-verb')?.textContent + ' » au lieu de « Cherche »', q('.command-block-verb')?.textContent === 'Cherche');
-          voir('vise « ' + q('.web-block-target')?.textContent + ' »', q('.web-block-target')?.textContent === ${JSON.stringify(REQUETE)});
-          voir('bulle « ' + q('.web-block-target')?.dataset.tip + ' »', q('.web-block-target')?.dataset.tip === ${JSON.stringify('Recherche par Exa · ' + REQUETE)});
-          voir('pastilles ' + JSON.stringify(sites), sites.length === 0);
-          voir('pas de ligne de chargement', vu(q('.web-page-load')));
-          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'Recherche par Exa…');
-          voir('pas de place pour le texte', vu(q('.web-page-text')) && q('.web-page-text').getBoundingClientRect().height >= 150);
-          voir('une carte d’étape en plus', ![...document.querySelectorAll('#messages .turn-card')].some(vu));`),
+          reponse(`voir('trace ouverte toute seule', lignes.length === 0 && tete.getAttribute('aria-expanded') === 'false' && !tete.disabled);
+          voir('l’étape qui se fait pas montrée', vu(seule) && seule.classList.contains('vive'));
+          memes('elle dit', dite(seule).slice(0, 2), ['Cherche', ${JSON.stringify(REQUETE)}]);
+          memes('frise', frise, 'pense,vif,reste');
+          voir('la goutte', Boolean(tete.querySelector('.tete-signe canvas')));`),
         ),
       { within: 6000 },
     );
-    detail('pages du web : une recherche qui se fait');
-    hauteur = await js(`document.querySelector('#messages .web-block')?.getBoundingClientRect().height ?? 0`);
+    detail('trace : une recherche qui se fait');
     await run(
-      'pages du web : ses résultats dans la rangée, puis une page qui se lit entre à gauche, rien ne saute',
-      () => etat([pense, cherche(true, { extrait: 'Le décodage AVIF.' })], { genre: 'lit', ms: 200, resume: PAGE, web: { adresse: PAGE, site: 'caniuse.com' } }).then(() => true),
+      'trace : un clic sur la ligne de Moodix l’ouvre ; les sites trouvés, puis la page qui se lit',
+      async () => {
+        await etat([pense, cherche(true)], { genre: 'lit', ms: 200, resume: PAGE, web: { adresse: PAGE, site: 'caniuse.com' } });
+        return ouvrirLaTrace();
+      },
       () =>
         voir(
-          bloc(`voir('pastilles ' + JSON.stringify(sites), JSON.stringify(sites) === '["caniuse.com","web.dev","learn.microsoft.com"]');
-          const [neuve, vieille] = bloc.querySelectorAll('.web-site');
-          voir('la dernière pas la plus claire', neuve?.dataset.age === '0' && vieille?.dataset.age === '1' && getComputedStyle(neuve).color !== getComputedStyle(vieille).color);
-          voir('pas de ligne de chargement', vu(q('.web-page-load')));
-          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === ${JSON.stringify(PAGE)});
-          voir('le bloc a sauté (' + Math.round(bloc.getBoundingClientRect().height) + ' au lieu de ${Math.round(hauteur)})', Math.abs(bloc.getBoundingClientRect().height - ${hauteur}) <= 1);`),
+          reponse(`voir('l’étape qui se fait dite deux fois', !vu(seule) && tete.getAttribute('aria-expanded') === 'true');
+          memes('lignes', lignes.map(ligne => dite(ligne).slice(0, 2)), [['Pensé', ${JSON.stringify(pense.resume)}], ['Cherché', ${JSON.stringify(REQUETE)}], ['Lit', 'caniuse.com']]);
+          memes('au bout', dite(lignes[1])[2], '3 sites · < 1 s');
+          voir('la recherche pas ouverte', ouvertes.length === 1 && ouvertes[0] === lignes[1]);
+          const sites = [...(lignes[1]?.querySelectorAll('.sites button') ?? [])], lu = () => lignes[1].querySelector('.puits .prose').textContent;
+          memes('sites', sites.map(site => site.lastChild.textContent), ['caniuse.com', 'web.dev', 'learn.microsoft.com']);
+          if (sites.length !== 3) return faux;
+          sites[0].click();
+          voir('le premier (' + lu() + ')', lu() === 'AVIF image formatLe décodage AVIF.' && sites[0].getAttribute('aria-pressed') === 'true');
+          sites[1].click();
+          voir('le deuxième (' + lu() + ')', lu() === 'Des images AVIF' && sites[1].getAttribute('aria-pressed') === 'true' && sites[0].getAttribute('aria-pressed') === 'false');`),
         ),
       { within: 4000 },
     );
-    detail('pages du web : les résultats puis une page');
+    detail('trace : les sites trouvés');
     await run(
-      'pages du web : lue, son titre et son texte, le code en police fixe, à la même hauteur',
-      () => etat([pense, cherche(true), lue], { genre: 'pense', ms: 100, resume: '' }).then(() => true),
+      'trace : la page lue s’ouvre d’un clic : son titre, son texte, son code en police fixe',
+      async () => {
+        await etat([pense, cherche(true), lue], reflechit);
+        if (!(await until(() => js(`[...document.querySelectorAll('#messages .trace .ligne-verbe')][2]?.textContent === 'Lu'`), 3000))) return false;
+        await js(`document.querySelector('#messages .trace > .etape:nth-child(3)').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await wait(150);
+        return tap('#messages .trace > .etape:nth-child(3) > .ligne');
+      },
       () =>
         voir(
-          bloc(`voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'AVIF image format');
-          voir('texte « ' + q('.web-page-text')?.textContent.slice(0, 40) + ' »', q('.web-page-text')?.textContent.includes('Le décodage AVIF'));
-          const code = q('.web-page-code');
-          voir('code pas en police fixe', Boolean(code) && /mono|consolas|courier/i.test(getComputedStyle(code).fontFamily));
-          voir('ligne de chargement encore là', !vu(q('.web-page-load')));
-          voir('le bloc a sauté (' + Math.round(bloc.getBoundingClientRect().height) + ' au lieu de ${Math.round(hauteur)})', Math.abs(bloc.getBoundingClientRect().height - ${hauteur}) <= 1);`),
+          reponse(`memes('sa ligne', dite(lignes[2]), ['Lu', 'AVIF image format · caniuse.com', '1 s']);
+          const puits = lignes[2]?.querySelector('.puits'), code = puits?.querySelector('pre');
+          voir('pas ouverte', vu(puits));
+          if (!puits) return faux;
+          voir('titre', puits.querySelector('.titre')?.textContent === 'AVIF image format');
+          voir('texte (' + puits.textContent.slice(0, 60) + ')', puits.textContent.includes('Le décodage AVIF est pris en charge par Edge'));
+          voir('code pas en police fixe', code?.textContent === 'canvas.toBlob(f, "image/avif")' && /mono|consolas|courier/i.test(getComputedStyle(code).fontFamily));`),
         ),
       { within: 4000 },
     );
-    detail('pages du web : lue');
+    detail('trace : la page lue');
     await run(
-      'pages du web : une recherche arrêtée par la limite gratuite d’Exa la dit en clair, le lien vers la clé, à la hauteur de son contenu',
+      'trace : une recherche arrêtée par la limite gratuite d’Exa dit où mettre sa clé',
       () =>
         etat(
-          [
-            pense,
-            cherche(true),
-            lue,
-            {
-              genre: 'cherche',
-              ms: 300,
-              resume: 'avif webp',
-              recherche: {
-                requete: 'avif webp',
-                resultats: [],
-                finie: true,
-                erreur: 'Web search rate limited: You’ve hit Exa’s free MCP rate limit. Create a free Exa account to get your own usage allowance.',
-              },
-            },
-          ],
-          { genre: 'pense', ms: 100, resume: '' },
-        ).then(() => true),
+          [pense, cherche(true), lue, { genre: 'cherche', ms: 300, resume: 'avif webp', recherche: { requete: 'avif webp', resultats: [], finie: true, erreur: 'Web search rate limited: the free limit of Exa is reached for now.' } }],
+          reflechit,
+        ),
       () =>
-        voir(`(() => {
-          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
-          const bloc = document.querySelectorAll('#messages .web-block')[1];
-          voir('pas de second bloc', Boolean(bloc));
-          if (!bloc) return faux;
-          const q = s => bloc.querySelector(s);
-          voir('titre « ' + q('.web-page-title')?.textContent + ' »', q('.web-page-title')?.textContent === 'Limite gratuite d’Exa atteinte');
-          const lien = q('.web-page-action .web-page-link');
-          voir('phrase « ' + q('.web-page-action')?.textContent + ' »', q('.web-page-action')?.textContent === 'Ajoutez une clé d’Exa gratuite dans Paramètres › Cloud.');
-          voir('pas de lien vers la clé', lien?.tagName === 'BUTTON' && lien.textContent === 'Paramètres › Cloud');
-          const erreur = q('.web-page-error');
-          voir('erreur exacte pas en petit', Boolean(erreur) && erreur.textContent.startsWith('Web search rate limited: ') && parseFloat(getComputedStyle(erreur).fontSize) < parseFloat(getComputedStyle(q('.web-page-action')).fontSize));
-          const texte = q('.web-page-text');
-          voir('le cadre garde sa hauteur fixe (' + Math.round(texte?.getBoundingClientRect().height ?? 0) + ')', Boolean(texte) && Math.abs(texte.getBoundingClientRect().height - texte.scrollHeight) <= 1 && texte.getBoundingClientRect().height < 190);
-          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
-          return faux;
-        })()`),
+        voir(
+          reponse(`memes('sa ligne', lignes[3] && dite(lignes[3]), ['Cherché', 'avif webp', 'Échec · < 1 s']);
+          const ratee = lignes[3], puits = ratee?.querySelector('.puits'), lien = puits?.querySelector('button');
+          voir('son signe', ratee?.querySelector('.ligne-signe [role="img"]')?.getAttribute('aria-label') === 'Raté');
+          voir('sa raison en bulle (' + ratee?.querySelector('.ligne-bout').dataset.tip + ')', ratee?.querySelector('.ligne-bout').dataset.tip === 'Limite gratuite d’Exa atteinte');
+          voir('phrase (' + puits?.textContent + ')', vu(puits) && puits.textContent === 'Exa n’accepte plus de recherche gratuite pour le moment. Une clé Exa lève cette limite : Paramètres, Cloud.');
+          voir('pas de lien vers la clé', lien?.textContent === 'Paramètres, Cloud');`),
+        ),
       { within: 4000 },
     );
-    detail('pages du web : la limite d’Exa');
-    // (21/12) Ce qui n'a pas marché se voit : le mot à la place du verbe, dans le bloc de la commande et dans la liste.
+    detail('trace : la limite d’Exa');
     await run(
-      'étapes de l’agent : une commande ratée dit « Échec · code 1 », une écriture refusée « Refusé », dans leur colonne',
+      'trace : une commande ratée dit « Échec », une trop longue « Délai dépassé », une écriture refusée « Refusé »',
       async () => {
         await etat(
           [
@@ -2663,65 +2625,54 @@ try {
             cherche(true),
             lue,
             { genre: 'commande', ms: 2000, resume: 'npm test', issue: 'echec', code: 1 },
-            { genre: 'commande', ms: 120000, resume: 'npm run build\nnpm run start\n  --tout', issue: 'delai' },
+            { genre: 'commande', ms: 120_000, resume: 'npm run build\nnpm run start\n  --tout', issue: 'delai' },
             { genre: 'ecrit', ms: 0, resume: 'C:/Windows/essai.txt', issue: 'refuse' },
           ],
-          { genre: 'pense', ms: 100, resume: '' },
+          reflechit,
         );
-        return js(`(() => { const pli = [...document.querySelectorAll('#messages .turn-fold')].at(-1); if (pli?.getAttribute('aria-expanded') !== 'true') pli?.click(); return Boolean(pli); })()`);
+        if (!(await until(() => js(`document.querySelectorAll('#messages .trace > .etape').length === 7`), 3000))) return false;
+        // (La dernière qui montre ce qu'elle fait s'est ouverte d'elle-même ; celle d'avant s'ouvre d'un clic.)
+        await js(`document.querySelector('#messages .trace > .etape:nth-child(4)').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await wait(150);
+        return tap('#messages .trace > .etape:nth-child(4) > .ligne');
       },
       () =>
-        voir(`(() => {
-          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
-          const blocs = [...document.querySelectorAll('#messages .command-block:not(.web-block)')].map(bloc => [bloc.querySelector('.command-block-verb')?.textContent, bloc.querySelector('.command-block-time')?.textContent]);
-          voir('blocs ' + JSON.stringify(blocs), JSON.stringify(blocs) === JSON.stringify([['Échec', 'code 1 · 2 s'], ['Échec', 'délai dépassé · 2 min 00']]));
-          const rangs = [...document.querySelectorAll('#messages .turn-list:not([hidden]) .turn-row')].slice(3, 6);
-          const dits = rangs.map(rang => [rang.querySelector('.turn-row-name')?.textContent, rang.querySelector('.turn-row-words')?.textContent]);
-          voir('liste ' + JSON.stringify(dits), JSON.stringify(dits) === JSON.stringify([['Échec', 'code 1 · npm test'], ['Échec', 'délai dépassé · npm run build\\nnpm run start\\n  --tout'], ['Refusé', 'C:/Windows/essai.txt']]));
-          // Une commande sur trois lignes : trois lignes dans son bloc ; dans la liste, une seule, puis trois ouverte.
-          const lignes = [...document.querySelectorAll('#messages .command-block-line')].at(-1);
-          voir('ses lignes perdues dans le bloc (' + lignes?.clientHeight + ')', lignes?.clientHeight >= 60);
-          const mots = rangs[1]?.querySelector('button.turn-row-words'), hauteur = () => Math.round(mots.getBoundingClientRect().height);
-          voir('ne s’ouvre pas dans la liste', Boolean(mots));
-          if (mots) {
-            const fermee = hauteur();
-            mots.click();
-            const ouverte = hauteur();
-            mots.click();
-            voir('liste ' + fermee + ' px fermée, ' + ouverte + ' px ouverte', fermee <= 24 && ouverte >= 60);
-          }
-          for (const partie of [...document.querySelectorAll('#messages .turn-row-name, #messages .command-block-verb, #messages .command-block-time')])
-            voir('« ' + partie.textContent + ' » coupé', partie.scrollWidth <= partie.clientWidth + 1 && partie.getClientRects().length <= 1);
-          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
-          return faux;
-        })()`),
+        voir(
+          reponse(`memes('lignes', lignes.slice(3, 6).map(dite), [['Lancé', 'npm test', 'Échec · 2 s'], ['Lancé', 'npm run build …', 'Délai dépassé · 2 min 00'], ['Écrire', 'C:/Windows/essai.txt', 'Refusé']]);
+          if (lignes.length !== 7) return faux;
+          memes('signes', lignes.slice(3, 6).map(ligne => ligne.querySelector('.ligne-signe [role="img"]')?.getAttribute('aria-label')), ['Raté', 'Raté', 'Refusé']);
+          voir('son code en bulle', lignes[3].querySelector('.ligne-bout').dataset.tip === 'code 1');
+          memes('ouverte d’un clic', [...lignes[3].querySelectorAll('.journal > div')].map(ligne => ligne.textContent), ['$ npm test']);
+          memes('la commande entière, d’elle-même', [...lignes[4].querySelectorAll('.journal > div')].map(ligne => ligne.textContent), ['$ npm run build', '  npm run start', '    --tout']);
+          voir('une étape refusée s’ouvre', lignes[5].querySelector('.ligne').disabled);
+          memes('frise', frise, 'pense,agit,agit,rate,rate,rate,vif,reste');`),
+        ),
       { within: 4000 },
     );
-    detail('étapes de l’agent : leur issue');
-    await js(`(() => { const pli = [...document.querySelectorAll('#messages .turn-fold')].at(-1); if (pli?.getAttribute('aria-expanded') === 'true') pli.click(); return true; })()`);
+    detail('trace : ce qui a raté');
     await run(
-      'pages du web : la réponse finit, le bloc se replie sur « 3 sites · requête », sans ligne de chargement',
+      'trace : la réponse finie garde ses mots ; un clic referme la trace',
       async () => {
         ouvrir();
-        return true;
+        const finie = await until(
+          () => js(`document.documentElement.dataset.generating !== 'true' && Boolean([...document.querySelectorAll('#messages > article.message.assistant')].at(-1)?.textContent.includes('WebView2 décode'))`),
+          8000,
+        );
+        if (!finie) return false;
+        await js(`document.querySelector('#messages .message.assistant > .tete').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+        await wait(150);
+        return ouvrirLaTrace();
       },
       () =>
-        voir(`(() => {
-          const faux = [], voir = (nom, vrai) => vrai || faux.push(nom);
-          const reponses = [...document.querySelectorAll('#messages > article.message.assistant')];
-          voir('pas finie', document.documentElement.dataset.generating !== 'true' && Boolean(reponses.at(-1)?.textContent.includes('WebView2 décode')));
-          const bloc = document.querySelector('#messages .web-block');
-          voir('plus de bloc', Boolean(bloc));
-          if (!bloc) return faux;
-          voir('encore en cours', !bloc.hasAttribute('data-current'));
-          voir('pas replié', bloc.querySelector('.web-block-body')?.hidden === true);
-          voir('vise « ' + bloc.querySelector('.web-block-target')?.textContent + ' »', bloc.querySelector('.web-block-target')?.textContent === ${JSON.stringify('3 sites · ' + REQUETE)});
-          voir('la page défile', document.documentElement.scrollHeight <= innerHeight);
-          return faux;
-        })()`),
-      { within: 8000 },
+        voir(
+          reponse(`voir('trace encore ouverte', lignes.length === 0 && tete.getAttribute('aria-expanded') === 'false');
+          voir('une étape encore en cours', !vu(seule) && !/vif|reste/.test(frise));
+          voir('au repos, l’Éclipse', Boolean(tete.querySelector('.tete-signe > svg')) && !tete.querySelector('.tete-signe canvas'));
+          voir('ses mots', dedans('.message-body')?.textContent.trim() === 'WebView2 décode l’AVIF.');`),
+        ),
+      { within: 4000 },
     );
-    detail('pages du web : fini');
+    detail('trace : la réponse finie');
     simulated = null;
     await send('Fetch.disable');
     laidOut = disposee;
@@ -7268,7 +7219,7 @@ try {
       () =>
         inRooms([
           box,
-          ['La bulle', '#messages .message.user .message-body', ['key', 'flat', 'edgeless']],
+          ['La bulle', '#messages .message.user .message-body', ['noir', 'flat', 'edgeless']],
           ['Une carte de prise', '#messages .generation-card.is-receipt', ['bare', 'flat', 'line']],
           ['Le niveau de réflexion', '#chat-form #effort-choice-text', ['second']],
         ]),
@@ -7307,7 +7258,7 @@ try {
           folder.hidden = false; cancel.hidden = false; send.hidden = true; delete state.dataset.tip;
           state.textContent = '';
           const alone = wide(), high = Math.round(box('chat-form').height), said = [];
-          for (const text of ['Réponse en cours…', 'Proposition dans le Studio · un message la refuse', 'Génération en cours dans « Une conversation au nom assez long pour déborder de la saisie »']) {
+          for (const text of ['Génération en cours ailleurs', 'Proposition dans le Studio · un message la refuse', 'Génération en cours dans « Une conversation au nom assez long pour déborder de la saisie »']) {
             state.textContent = text;
             delete state.dataset.tip;
             state.dispatchEvent(new PointerEvent('pointerover'));
@@ -8206,7 +8157,8 @@ try {
           (words(element) ? ' « ' + words(element) + ' »' : ''),
         seen = element => element.getClientRects().length > 0 &&
           element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !element.closest('.conv-edge, .sr-only'),
-        tipped = element => Boolean(element.closest('[data-tip], [title], [data-help]'));
+        // (Un texte coupé reçoit sa bulle quand la souris passe dessus, help-tips.mjs : elle y passe.)
+        tipped = element => { element.dispatchEvent(new Event('pointerover')); return Boolean(element.closest('[data-tip], [title], [data-help]')); };
       if (box.left < -0.5 || box.top < -0.5 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
         found.push('la fenêtre sort de la page');
       // Ce qui se voit d'un élément : son rectangle, rogné par ce qui le coupe jusqu'à la fenêtre. « scrolled » : rogné
@@ -8246,7 +8198,7 @@ try {
           }
         }
         if (high > 1 && element.clientHeight > 0 && ['hidden', 'clip'].includes(s.overflowY) && !picture &&
-          !element.matches('textarea, .reasoning-window, .reasoning') && !tipped(element))
+          !element.matches('textarea') && !tipped(element))
           found.push(named(element) + ' coupé en hauteur sans bulle (' + high + ' px)');
       }
       // 3. Rien posé sur autre chose : les textes, les boutons, les images et les icônes, deux à deux, où qu'ils soient
@@ -8304,7 +8256,8 @@ try {
       // long answer is drawn by markdown.mjs.
       () =>
         js(`(async () => {
-          const compris = await import('/compris.mjs'), { markdownToHtml } = await import('/markdown.mjs'), { vif } = await import('/vivant/vif.mjs');
+          const compris = await import('/compris.mjs'), { markdownToHtml } = await import('/markdown.mjs'), { vif } = await import('/vivant/vif.mjs'),
+            { traceDeReponse } = await import('/chat/trace/trace.mjs');
           const node = (tag, name, text) => { const made = document.createElement(tag); if (name) made.className = name; if (text !== undefined) made.textContent = text; return made; };
           const icon = name => { const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
             svg.setAttribute('aria-hidden', 'true'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg; };
@@ -8332,24 +8285,21 @@ try {
           const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); };
           const bottom = () => { area.scrollTop = area.scrollHeight; };
           const write = text => { prompt.value = text; prompt.dispatchEvent(new Event('input', { bubbles: true })); };
-          // An answer of Moodix AI: « MOODIX · RÉFLEXION · 12:34 », the time of the turn at the end of that line (their longest).
-          const reply = (thought = '12:34', took = '12:34') => {
+          // An answer of Moodix, drawn by trace.mjs: its line at its longest (its steps, its time, both speeds).
+          const LONG = 'Le phare tourne toutes les cinq secondes : je garde ce rythme pour le faisceau dans la brume, et la mer reste agitée.';
+          const reply = ({ ms = 754_000, bilan = { ms, lus: 1760, ecrits: 58 } } = {}) => {
             clear();
-            const article = node('article', 'message assistant held-try'), header = node('div', 'message-header'), avatar = node('span', 'message-avatar'),
-              label = node('button', 'reasoning-label'), body = node('div', 'message-body'), grid = node('div', 'generation-grid'), thoughts = node('div', 'reasoning');
-            avatar.innerHTML = document.querySelector('#messages .message.assistant .message-avatar')?.innerHTML ?? '';
-            label.type = 'button';
-            label.setAttribute('aria-label', 'Réflexion du modèle');
-            label.append(node('span', 'reasoning-dot', '·'), node('span', 'reasoning-word', 'Réflexion'), node('span', 'reasoning-time', thought));
-            header.append(avatar, node('span', 'message-name', 'Moodix'));
-            if (thought) header.append(label);
-            const side = node('span', 'turn-side');
-            side.append(node('span', 'turn-side-time', took));
-            header.append(side);
-            thoughts.hidden = true;
-            article.append(header, thoughts, body, grid);
+            const article = node('article', 'message assistant held-try'), body = node('div', 'message-body'), grid = node('div', 'generation-grid ancien'),
+              trace = traceDeReponse({ nom: 'Moodix', outils: { lire: async () => null, dire: () => {}, quandChange: () => {} } });
+            trace.relire({ bilan, pensees: [LONG], etapes: [
+              { genre: 'pense', ms: 41_000, resume: LONG.slice(0, 80) },
+              { genre: 'cherche', ms: 1200, resume: 'phare brume faisceau', recherche: { requete: 'phare brume faisceau', finie: true, resultats: [
+                { adresse: 'https://fr.wikipedia.org/wiki/Phare', site: 'fr.wikipedia.org', titre: 'Phare' }] } },
+              { genre: 'commande', ms: 120_000, resume: 'node scripts/faire-la-brume.mjs --entree phare.png --sortie phare-brume.png', issue: 'delai' },
+              { genre: 'ecrit', ms: 0, resume: 'C:/Projets/Le phare/notes/reperes-de-lumiere.md', issue: 'refuse' }] });
+            article.append(trace.tete, trace.bloc, trace.seule, body, grid);
             messages.append(article);
-            return { article, body, grid };
+            return { article, body, grid, trace };
           };
           const SETTINGS = [
             { key: 'workflow', name: 'Modèle', text: 'Krea 2', choices: [{ value: 'a', text: 'Krea 2' }, { value: 'b', text: 'MOSS Image' }] },
@@ -8371,7 +8321,7 @@ try {
             '\`\`\`', 'lighthouse at night, rough sea, light beam sweeping the mist, tight framing on the rock, fine film grain', '\`\`\`', '',
             'Un lien : https://exemple.invalid/un-tres-long-chemin/sans-espace/qui-ne-se-coupe-pas-facilement/du-tout.html'].join('\\n');
           const answered = () => {
-            const { article, body } = reply('2:12', '2:12'), user = node('article', 'message user held-try');
+            const { article, body } = reply(), user = node('article', 'message user held-try');
             user.append(node('div', 'message-body', ASKED));
             article.before(user);
             body.classList.add('markdown');
@@ -8386,6 +8336,7 @@ try {
               'la conversation, en bas': () => clear(),
               'un long message, une longue réponse': () => { answered().scrollIntoView({ block: 'start' }); return true; },
               'la fin d’une longue réponse': () => void answered(),
+              'la trace ouverte': () => { const { body, trace } = reply(); body.textContent = LONG; trace.tete.click(); },
               '« Compris », à valider': () => void block('waiting'),
               '« Compris », une question': () => void block('question', { question: 'En 16:9 comme la prise 186, ou en carré ?' }),
               '« Compris », en cours': () => void block('running'),
@@ -8394,14 +8345,14 @@ try {
               '« Compris », fini': () => void block('done'),
               'un film posé': () => {
                 const made = compris.setupCompris({ node, icon, words: 'Un film de 1:30 en 1:1, neuf plans lents autour du phare, la musique douce.', auto: { hidden: true } });
-                reply('3 S', '41.2 s').grid.append(made.element);
+                reply({ ms: 41_000 }).grid.append(made.element);
                 made.update({ state: 'done' });
                 made.element.after(compris.doneLine({ node, icon, text: '9 prises créées · 2 textes écrits' }));
               },
-              'des remarques sur trois prises': () => void reply('').grid.append(compris.setupRemarks({ node, items: [184, 185, 186].map((take, index) => ({
+              'des remarques sur trois prises': () => void reply({ bilan: null }).grid.append(compris.setupRemarks({ node, items: [184, 185, 186].map((take, index) => ({
                 take, thumb: picture, media: 'image',
                 understood: ['Plus sombre, la mer agitée.', 'Garder telle quelle.', 'Resserrer le cadrage sur le rocher, sans toucher au ciel.'][index] })) }).element),
-              'un choix entre deux prises': () => void reply('').grid.append(compris.setupChoice({ node, question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?',
+              'un choix entre deux prises': () => void reply({ bilan: null }).grid.append(compris.setupChoice({ node, question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?',
                 takes: [185, 186].map(take => ({ take, thumb: picture, media: 'image' })) }).element),
               'une longue saisie': () => { clear(); write(ASKED + ' ' + ASKED); },
               // The dictation in the input, its strip in the place of « + », written as dictation.mjs writes it
@@ -8426,7 +8377,7 @@ try {
           box = () => js(`(() => { const at = document.getElementById('chat-panel').getBoundingClientRect(); return [at.left, at.top, at.width, at.height].map(Math.round); })()`),
           opening = await box(),
           page = await js(`[innerWidth, innerHeight]`);
-        if (names.length < 19) wrong.push('les états de la fenêtre n’ont pas été écrits');
+        if (names.length < 20) wrong.push('les états de la fenêtre n’ont pas été écrits');
         // (22/12) Sa taille, 404 × 560, et plus petite, comme une petite page la laisse (chat/boule.mjs).
         if (opening[2] !== 404 || opening[3] !== 560) wrong.push('ouverte à ' + opening.join(', '));
         const sizes = [['à l’ouverture', opening[2], opening[3]], ['dans une petite page', 320, 300]];
@@ -9812,7 +9763,9 @@ try {
     await run('Dictée : le micro du chat, à gauche de la flèche', () => click('#chat-open'), () =>
       js(`(() => {
         const mic = document.getElementById('dictate'), send = document.getElementById('send');
-        if (document.body.dataset.view !== 'chat' || mic?.nextElementSibling !== send) return false;
+        // (« Interrompre » est entre les deux, caché tant que rien ne répond.)
+        const entre = [...(mic?.parentElement.children ?? [])].slice([...(mic?.parentElement.children ?? [])].indexOf(mic) + 1);
+        if (document.body.dataset.view !== 'chat' || entre.find(element => element.getClientRects().length) !== send) return false;
         const a = mic.getBoundingClientRect(), b = send.getBoundingClientRect();
         return Math.round(a.width) === 36 && Math.round(a.height) === 36 && ${beside('a', 'b')} && mic.getAttribute('aria-disabled') === 'true' && (mic.dataset.tip || mic.title) === ${said(UNAVAILABLE)};
       })()`), { within: 2000 });
@@ -13285,12 +13238,12 @@ try {
   await studioRetours();
   // (0.6.874) His captures of 12/12: the way back of the bobine to an empty Studio, and the two empty screens alike.
   await emptyScreens();
-  // (21/12) A message written while Moodix AI answers waits, is changed, withdrawn, then leaves.
+  // A message written while Moodix answers waits at the end of the thread, is taken back, withdrawn, then leaves.
   await messageEnAttente();
-  // (21/12) A sub-agent launched by Moodix AI: its block, its states, its message, its view, Échap.
+  // A sub-agent launched by Moodix: its line, its states, what it writes, its conversation, Échap, the trace.
   await sousAgents();
-  // (21/12) Pages of the web read by the agent: their block, its row of sites, the page being read, folded at the end.
-  await pagesDuWeb();
+  // What Moodix does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
+  await traceDeLaReponse();
   await send('Fetch.disable');
   laidOut = false;
   // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there

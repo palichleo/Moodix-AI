@@ -41,3 +41,9 @@
 @import url('../chat/saisie.css') layer(lieux);
 @import url('../chat/accueil.css') layer(lieux);
 @import url('../chat/menus.css') layer(lieux);
+@import url('../chat/fil.css') layer(lieux);
+@import url('../chat/texte.css') layer(lieux);
+@import url('../chat/trace/trace.css') layer(lieux);
+@import url('../chat/trace/puits.css') layer(lieux);
+@import url('../chat/sous-agents.css') layer(lieux);
+@import url('../chat/reperes.css') layer(lieux);

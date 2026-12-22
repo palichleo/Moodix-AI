@@ -1,0 +1,242 @@
+/**
+ * Ce que Moodix fait pendant une réponse, et ce qu'il a fait : sa ligne de tête (tete.mjs) avec la frise ; la trace, qui ne
+ * s'ouvre qu'en cliquant cette ligne, une ligne par étape (ligne.mjs) ; et, trace fermée, l'étape qui se fait, d'une
+ * ligne, sous ses mots. Finie, la réponse ne montre que ses mots : tout le reste est dans la trace.
+ *
+ * Les étapes viennent du serveur. Entre deux états du tour, la page ouvre elle-même une pensée quand la réflexion du
+ * modèle commence, et la ferme quand ses mots commencent ; l'état suivant dit ce qu'il en est vraiment.
+ */
+import { noeud } from '../../composants/noeud.mjs';
+import { avecLeursAppels } from './appels.mjs';
+import { aSaLigne, avecDelegations, avecLeursTextes, avecSonChemin, etapeLue, regroupees, vousAttend } from './etapes.mjs';
+import { ligneDEtape, seLit, seMontre } from './ligne.mjs';
+import { teteDeReponse, vitessesLues } from './tete.mjs';
+
+/** Ce qu'une commande écrit est suivi par sa fin : au-delà, son début s'en va. */
+const SORTIE_MAX = 64_000;
+
+/**
+ * `outils` : `dossier()` (celui où Moodix travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
+ * `iconeDuSite(site)`, `ouvrirExa()`, `dire(erreur)`, `sousAgent(appel)` (ce qu'elle montre d'un sous-agent : sa ligne, ses
+ * messages) et `quandChange()`. `now` et `every` : l'horloge.
+ */
+export function traceDeReponse({
+  nom,
+  outils,
+  now = () => globalThis.performance?.now?.() ?? Date.now(),
+  every = (faire, ms) => {
+    const minuterie = globalThis.setInterval?.(faire, ms);
+    minuterie?.unref?.();
+    return () => globalThis.clearInterval?.(minuterie);
+  },
+}) {
+  const tete = teteDeReponse({ nom, ouvrir: () => basculer() }),
+    bloc = noeud('div', { classe: 'trace', hidden: true }),
+    // (Elle disparaît quand la trace s'ouvre : le clavier passe à la ligne qui la referme.)
+    seule = ligneDEtape({ outils, clic: () => (basculer(), tete.element.focus({ preventScroll: true })) });
+  seule.element.hidden = true;
+
+  let finies = [], // ce que le serveur a dit fini
+    locales = [], // les pensées que la page a fermées depuis
+    textes = [], // le texte entier des pensées finies
+    pensee = '', // celui de la pensée qui s'écrit
+    appels = [], // les appels gardés du tour, quand la page les a
+    delegations = [], // ses sous-agents : `{appel, apres}`
+    enCours = null, // l'étape qui se fait, `depuis` quand
+    vivant = false,
+    suivi = false, // le serveur a dit les étapes de ce tour
+    ouverte = false,
+    // Le temps de la réponse, sans celui où elle vous attend : `base` déjà passé (null : pas connu), `depuis` qu'il court.
+    base = null,
+    depuis = 0,
+    dites = null, // les dernières vitesses connues
+    sortieDite = -Infinity, // quand la sortie d'une commande a été dessinée
+    arreter = null;
+  // Les lignes de la trace, par genre et rang : une étape finie garde la ligne qu'elle avait en se faisant.
+  const lignes = new Map();
+
+  const attendue = () => vivant && vousAttend(enCours);
+  const temps = () => (base === null ? null : base + (vivant && !attendue() ? now() - depuis : 0));
+  /** Le temps passé jusqu'ici est compté ; il repart de maintenant. */
+  const compter = () => {
+    base = temps();
+    depuis = now();
+  };
+  const courante = () =>
+    enCours && { ...enCours, ms: Math.max(0, now() - enCours.depuis), vivante: true, ...(enCours.genre === 'pense' ? { texte: pensee } : {}) };
+  // (Ceux que l'étape en cours dit déjà n'y sont pas deux fois.)
+  const deleguees = () => delegations.filter(({ appel }) => !enCours?.appels?.includes(appel));
+  const faites = () => avecLeursAppels(avecLeursTextes([...avecDelegations(finies, deleguees()), ...locales], textes), appels);
+
+  function dessinerLaTrace(etapes) {
+    const rangs = {},
+      suite = [];
+    for (const etape of etapes) {
+      if (etape.genre === 'delegue') {
+        for (const appel of etape.appels ?? []) suite.push(...(outils.sousAgent?.(appel) ?? []));
+      } else if (aSaLigne(etape)) {
+        const cle = `${etape.genre} ${(rangs[etape.genre] = (rangs[etape.genre] ?? 0) + 1)}`;
+        if (!lignes.has(cle)) lignes.set(cle, ligneDEtape({ outils }));
+        suite.push([lignes.get(cle), etape]);
+      }
+    }
+    // La dernière qui montre ce qu'elle fait reste ouverte jusqu'à ce que la suivante ait de quoi montrer, ou jusqu'à la fin.
+    const montree = vivant
+      ? suite.findLast(part => Array.isArray(part) && seMontre(part[1]) && seLit(part[1]))
+      : null;
+    suite.forEach((part, rang) => {
+      const element = Array.isArray(part) ? part[0].element : part;
+      if (bloc.children[rang] !== element) bloc.insertBefore(element, bloc.children[rang] ?? null);
+      if (Array.isArray(part)) part[0].dire({ ...part[1], montree: part === montree });
+    });
+    while (bloc.children.length > suite.length) bloc.lastElementChild.remove();
+  }
+
+  function dessiner() {
+    const dossier = outils.dossier?.() ?? '',
+      fait = avecSonChemin(courante(), dossier),
+      etapes = regroupees([...faites().map(etape => avecSonChemin(etape, dossier)), ...(fait ? [fait] : [])]),
+      ouvrable = etapes.some(etape => aSaLigne(etape) || etape.genre === 'delegue');
+    tete.frise.dire(etapes.filter(etape => etape.genre !== 'delegue' || etape.ms !== null), vivant);
+    tete.dire({ vivante: vivant && !attendue(), ouvrable, ouverte, ms: temps() });
+    bloc.hidden = !(ouverte && ouvrable);
+    if (!bloc.hidden) dessinerLaTrace(etapes);
+    // La ligne seule : pas en plus de la trace, ni d'une création ou de sous-agents, qui se montrent déjà.
+    const montre = vivant && !ouverte && fait && aSaLigne(fait) && fait.genre !== 'genere';
+    seule.element.hidden = !montre;
+    if (montre) seule.dire(fait);
+    if (vivant && !arreter) arreter = every(dessiner, 1000);
+    if (!vivant && arreter) arreter = void arreter();
+  }
+  function basculer() {
+    ouverte = !ouverte;
+    dessiner();
+    outils.quandChange?.();
+  }
+  /** Le bilan que le serveur fait d'un tour : son temps et ses vitesses moyennes, chacun quand il est connu. */
+  function prendreLeBilan(bilan) {
+    const connu = valeur => (Number.isFinite(valeur) && valeur > 0 ? valeur : null);
+    if (Number.isFinite(bilan?.ms) && bilan.ms >= 0) base = bilan.ms;
+    if (!connu(bilan?.lus) && !connu(bilan?.ecrits)) return;
+    dites = { lus: connu(bilan.lus), ecrits: connu(bilan.ecrits) };
+    direLesVitesses('');
+  }
+  /** Les vitesses telles qu'on les connaît ; `sens` : ce que fait le modèle maintenant (`lit`, `ecrit`), ou rien. */
+  const direLesVitesses = sens => dites && tete.vitesses({ ...dites, sens });
+
+  return {
+    /** Sa ligne, la trace, l'étape qui se fait : la page les pose. */
+    tete: tete.element,
+    bloc,
+    seule: seule.element,
+    /** La réponse commence ici, maintenant. */
+    commencer() {
+      vivant = true;
+      base = 0;
+      depuis = now();
+      dessiner();
+    },
+    /** Ce que le serveur dit du tour : ses étapes finies, celle qui se fait ou rien, et son temps (`ms`) quand il le dit. */
+    montrer(etapes, etape, ms) {
+      if (!Array.isArray(etapes)) return;
+      if (vivant) compter();
+      suivi = vivant = true;
+      finies = etapes;
+      locales = [];
+      // Un appel relu sans résultat est en route : c'est ici que se dira ce qu'il devient.
+      appels = appels.filter(appel => appel.resultat !== null);
+      const lue = etapeLue(etape);
+      enCours = lue && {
+        ...lue,
+        accord: etape.accord === true,
+        reponse: etape.reponse === true,
+        depuis: now() - (lue.ms ?? 0),
+        sortie: typeof etape.sortie === 'string' ? etape.sortie : lue.appel && enCours?.appel === lue.appel ? enCours.sortie : '',
+      };
+      if (Number.isFinite(ms)) base = ms;
+      depuis = now();
+      if (enCours && enCours.genre !== 'pense') direLesVitesses('');
+      dessiner();
+    },
+    /** La réflexion du modèle commence : une pensée se fait, jusqu'à ses mots ou jusqu'à l'état suivant. */
+    pense() {
+      if (!suivi || !vivant || enCours) return;
+      enCours = { genre: 'pense', resume: '', depuis: now() };
+      dessiner();
+    },
+    /** Ses mots commencent : la pensée est finie. */
+    reponse() {
+      if (enCours?.genre !== 'pense') return;
+      locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '', texte: pensee });
+      enCours = null;
+      dessiner();
+    },
+    /** Le texte de la pensée qui s'écrit, jusqu'ici. */
+    pensee(texte) {
+      if (texte === pensee) return;
+      pensee = texte;
+      if (enCours?.genre === 'pense') dessiner();
+    },
+    /** Une pensée a fini de s'écrire : son texte entier, pour sa ligne. */
+    penseeFinie(texte) {
+      textes = [...textes, texte];
+    },
+    /** Ce qu'une commande vient d'écrire. */
+    sortie(appel, texte) {
+      if (!enCours || enCours.appel !== appel) return;
+      enCours.sortie = ((enCours.sortie ?? '') + texte).slice(-SORTIE_MAX);
+      enCours.recus = (enCours.recus ?? 0) + texte.length;
+      // Une commande bavarde : la trace la suit sans se redessiner à chaque mot (elle l'est aussi chaque seconde).
+      if (!ouverte || now() - sortieDite < 55) return;
+      sortieDite = now();
+      dessiner();
+    },
+    /** Un sous-agent part maintenant. */
+    delegue(appel) {
+      if (delegations.some(deja => deja.appel === appel)) return;
+      delegations = [...delegations, { appel, apres: finies.length }];
+      dessiner();
+    },
+    /** Ce que dit un morceau du moteur : ses vitesses (`timings`), et où il en est de sa lecture (`prompt_progress`). */
+    vitesses(timings, avancee) {
+      if (!vivant) return;
+      const lit = avancee && avancee.processed < avancee.total,
+        lues = lit
+          ? { lus: (1000 * (avancee.processed - (avancee.cache ?? 0))) / avancee.time_ms, ecrits: null }
+          : vitessesLues(timings);
+      if (!lues) return;
+      // Une vitesse que ce morceau ne dit pas garde la dernière dite.
+      dites = { lus: lues.lus > 0 && Number.isFinite(lues.lus) ? lues.lus : (dites?.lus ?? null), ecrits: lues.ecrits ?? dites?.ecrits ?? null };
+      direLesVitesses(lit ? 'lit' : 'ecrit');
+    },
+    charge: tete.charge,
+    /** Un tour relu dans sa conversation : tout ce qu'elle en garde. */
+    relire(garde) {
+      finies = garde.etapes ?? [];
+      textes = garde.pensees ?? [];
+      appels = garde.appels ?? [];
+      delegations = garde.delegations ?? [];
+      prendreLeBilan(garde.bilan);
+      dessiner();
+    },
+    /** La réponse est finie, ou arrêtée : `etapes`, celles qu'elle a gardées quand le serveur les dit. */
+    finir(etapes) {
+      if (vivant) compter();
+      vivant = false;
+      if (Array.isArray(etapes)) {
+        finies = etapes;
+        locales = [];
+      } else if (enCours?.genre === 'pense') locales.push({ genre: 'pense', ms: Math.max(0, now() - enCours.depuis), resume: '', texte: pensee });
+      enCours = null;
+      direLesVitesses('');
+      dessiner();
+    },
+    /** Son bilan, à sa fin. */
+    bilan(bilan) {
+      prendreLeBilan(bilan);
+      dessiner();
+    },
+    /** La trace est ouverte (les essais). */
+    ouverte: () => ouverte,
+  };
+}

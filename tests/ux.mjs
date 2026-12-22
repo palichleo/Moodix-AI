@@ -78,15 +78,22 @@ test('settings Escape closes them at once, and what waited for the close goes on
   later.guard.requestClose(() => later.order.push('again'));
   assert.deepEqual(later.order.slice(3), ['again']);
 });
+/** The sign of a « Copier » button. */
+function drawing() {
+  const sign = element();
+  sign.getAttribute = name => sign.attributes[name] ?? null;
+  sign.setAttribute('href', '#k-copie');
+  return sign;
+}
 test('copying a quote uses its text and copying code excludes labels and fence markers', async () => {
   for (const code of [false, true]) {
     const root = element(),
-      label = { textContent: 'Copier' },
+      sign = drawing(),
       button = element(),
       writes = [],
       announcements = [];
     root.contains = target => target === button;
-    button.querySelector = () => label;
+    button.querySelector = () => sign;
     button.hasAttribute = () => code;
     button.closest = () => ({
       querySelector: () =>
@@ -97,17 +104,18 @@ test('copying a quote uses its text and copying code excludes labels and fence m
     setupCopy(root, { writeText: async text => writes.push(text), announce: text => announcements.push(text) });
     await root.listeners.click[0]({ target: { closest: () => button } });
     assert.deepEqual(writes, [code ? '<div>é & **literal**</div>' : 'Un prompt en texte simple.']);
-    assert.equal(label.textContent, 'Copié');
+    // Its sign a check, « Copié » in its bubble.
+    assert.deepEqual([sign.getAttribute('href'), button.dataset.tip], ['#k-coche', 'Copié']);
     assert.match(announcements[0], /copié/);
   }
 });
 test('clipboard failure never reports success and restores the button', async () => {
   const root = element(),
     button = element(),
-    label = { textContent: 'Copier' },
+    sign = drawing(),
     announcements = [];
   root.contains = () => true;
-  button.querySelector = () => label;
+  button.querySelector = () => sign;
   button.hasAttribute = () => true;
   button.closest = () => ({ querySelector: () => ({ textContent: 'code' }) });
   setupCopy(root, {
@@ -118,7 +126,7 @@ test('clipboard failure never reports success and restores the button', async ()
   });
   await root.listeners.click[0]({ target: { closest: () => button } });
   assert.equal(button.disabled, false);
-  assert.equal(label.textContent, 'Copier');
+  assert.deepEqual([sign.getAttribute('href'), button.dataset.tip], ['#k-copie', undefined]);
   assert.match(announcements[0], /indisponible/);
 });
 test('context gauge fills only with used tokens, regardless of response reservation', () => {

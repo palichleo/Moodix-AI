@@ -1,0 +1,254 @@
+/**
+ * Les étapes d'un tour de Moodix (il pense, lit, cherche, écrit, lance, crée, attend) : ce que le serveur en garde, et
+ * comment chacune se dit sur une ligne. Rien ici ne touche la page : `trace.mjs` dessine.
+ *
+ * Elles viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
+ * gardés quand la conversation est rouverte.
+ */
+import { tailles } from './jauge.mjs';
+import { estUnePage, estUneRecherche, raisonDite } from './web.mjs';
+
+/** Chaque genre : son icône (`k-…`), et son verbe pendant, après, et quand il n'a pas eu lieu. */
+const GENRES = {
+  pense: ['pense', 'Pense', 'Pensé', 'Penser'],
+  lit: ['lit', 'Lit', 'Lu', 'Lire'],
+  cherche: ['cherche', 'Cherche', 'Cherché', 'Chercher'],
+  ecrit: ['ecrit', 'Écrit', 'Écrit', 'Écrire'],
+  commande: ['lance', 'Lance', 'Lancé', 'Lancer'],
+  allege: ['allege', 'Allège', 'Allégé', 'Alléger'],
+  genere: ['cree', 'Crée', 'Créé', 'Créer'],
+  attend: ['', 'Attend', 'Attendu', 'Attendre'],
+  // Des sous-agents travaillent pour lui : ils ont leurs lignes, elle n'en a pas.
+  delegue: ['agents', 'Confie', 'Confié', 'Confier'],
+  // Un outil qui n'existe pas : le modèle l'a appelé, rien n'a été fait.
+  inconnu: ['lance', 'Appelle', 'Appelé', 'Appeler'],
+};
+const REGARDE = ['Regarde', 'Regardé', 'Regarder'];
+const IMAGE = /\.(?:png|jpe?g|webp|gif|bmp|avif)$/i;
+/** Le signe d'une étape qui n'a pas fait ce qu'elle devait, par son `issue` au serveur. */
+const SIGNES = { refuse: 'refuse', echec: 'rate', delai: 'rate', arrete: 'arrete' };
+/** Ce que Moodix attend quand ce n'est pas vous : seules ces attentes ont leur ligne, une fois finies. */
+const PAS_VOUS = ['son tour', 'la fin de la création'];
+
+export const estConnu = genre => Object.hasOwn(GENRES, genre ?? '');
+/** Un fichier image que le modèle regarde. */
+export const estUneImage = etape => etape?.genre === 'lit' && !etape.web && IMAGE.test(etape.resume ?? '');
+
+/** Une durée : « < 1 s », « 4 s », « 1 min 12 ». */
+export function dureeDite(ms) {
+  const secondes = Math.round((Number(ms) || 0) / 1000);
+  return secondes < 1 ? '< 1 s' : tempsDit(ms);
+}
+/** Le temps d'une réponse, qui part de zéro : « 0 s », « 27 s », « 1 min 48 ». */
+export function tempsDit(ms) {
+  const secondes = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  return secondes < 60 ? `${secondes} s` : `${Math.floor(secondes / 60)} min ${String(secondes % 60).padStart(2, '0')}`;
+}
+
+const objet = valeur => (valeur && typeof valeur === 'object' && !Array.isArray(valeur) ? valeur : null);
+const nombre = valeur => (Number.isInteger(valeur) && valeur >= 0 ? valeur : null);
+
+/** Une étape venue du serveur, avec ce qui a la bonne forme ; rien si elle n'en a pas. */
+export function etapeLue(etape) {
+  if (!estConnu(etape?.genre)) return null;
+  const lue = { genre: etape.genre, ms: Number.isFinite(etape.ms) && etape.ms >= 0 ? etape.ms : null, resume: typeof etape.resume === 'string' ? etape.resume : '' };
+  for (const nom of ['texte', 'appel']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
+  for (const nom of ['compact', 'web', 'recherche', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
+  if (SIGNES[etape.issue]) Object.assign(lue, { issue: etape.issue, code: etape.code });
+  // Une page ou une recherche ratée sans issue (une conversation d'avant) : son erreur le dit.
+  const erreur = etape.web?.erreur ?? etape.recherche?.erreur;
+  if (!lue.issue && typeof erreur === 'string' && erreur) lue.issue = /^the user did not allow/.test(erreur) ? 'refuse' : 'echec';
+  if (nombre(etape.plus) !== null && nombre(etape.moins) !== null) Object.assign(lue, { plus: etape.plus, moins: etape.moins });
+  if (Array.isArray(etape.appels)) lue.appels = etape.appels.filter(appel => typeof appel === 'string');
+  return lue;
+}
+
+/** Les paragraphes d'une réflexion : un par ligne du modèle, aucun de vide. */
+export const paragraphes = texte =>
+  String(texte ?? '')
+    .split(/\n+/)
+    .map(part => part.trim())
+    .filter(Boolean);
+/** Le résumé qu'une réflexion a au serveur : sa première ligne, tenue sur une ligne, 160 caractères au plus. */
+const resumeDePensee = texte => (paragraphes(texte)[0] ?? '').replace(/\s+/g, ' ').slice(0, 160);
+
+/**
+ * Les étapes d'une liste du serveur, chaque pensée avec son texte entier quand il est connu : celui, parmi `textes`
+ * (dans l'ordre du tour), qui commence par son résumé.
+ */
+export function avecLeursTextes(etapes, textes = []) {
+  const restants = textes.filter(texte => typeof texte === 'string' && texte.trim());
+  return (Array.isArray(etapes) ? etapes : [])
+    .map(etapeLue)
+    .filter(etape => etape && (etape.ms !== null || etape.genre === 'delegue'))
+    .map(etape => {
+      if (etape.genre !== 'pense' || !etape.resume) return etape;
+      const rang = restants.findIndex(texte => resumeDePensee(texte).startsWith(etape.resume));
+      return rang < 0 ? etape : { ...etape, texte: restants.splice(rang, 1)[0] };
+    });
+}
+
+/** Une page demandée, pas encore lue ; une recherche pas encore faite. */
+const pasFaite = etape =>
+  (estUnePage(etape) && !etape.web.titre && !etape.web.extrait && !etape.issue) || (estUneRecherche(etape) && etape.recherche.finie === false);
+const meme = (a, b) =>
+  a.genre === b.genre && (a.web ? a.web.adresse === b.web?.adresse : a.recherche?.requete === b.recherche?.requete);
+
+/**
+ * Les étapes telles que la frise les montre : des créations à la suite avec le même modèle n'en font qu'une, avec leur
+ * nombre ; une page demandée puis lue après votre accord n'est là qu'une fois.
+ */
+export function regroupees(etapes) {
+  const groupes = [];
+  for (const [rang, etape] of etapes.entries()) {
+    if (pasFaite(etape) && etapes.slice(rang + 1).some(suivante => meme(etape, suivante))) continue;
+    const avant = groupes.at(-1);
+    if (etape.genre === 'genere' && avant?.genre === 'genere' && avant.resume === etape.resume && !avant.issue && !etape.issue)
+      groupes[groupes.length - 1] = { ...avant, ms: avant.ms + etape.ms, nombre: avant.nombre + 1, ...(etape.vivante ? { vivante: true } : {}) };
+    else groupes.push({ ...etape, nombre: 1 });
+  }
+  return groupes;
+}
+/** Moodix attend-il votre accord, ou votre réponse ? */
+export const vousAttend = etape => etape?.genre === 'attend' && Boolean(etape.accord || etape.reponse);
+/** Une ligne dans la trace ? Votre accord et votre réponse n'en laissent pas : la frise dit le temps qu'ils ont pris. */
+export const aSaLigne = etape => etape.genre !== 'delegue' && (etape.genre !== 'attend' || PAS_VOUS.includes(etape.resume));
+
+const droit = chemin => chemin.replaceAll('\\', '/').replace(/\/+$/, '');
+/** Un chemin entier : `D:\…`, `\\serveur\…`, `/…`. */
+const ENTIER = /^(?:[a-z]:[\\/]|\\\\|\/)\S/i;
+/** Au-delà, un chemin d'ailleurs perd son milieu : on lit son disque et sa fin. */
+const CHEMIN_MAX = 44;
+/**
+ * Un fichier tel qu'il se lit : depuis le dossier où Moodix travaille quand il est dedans (`css/style.css`) ; ailleurs, son
+ * chemin, sans son milieu s'il est long (`C:\…\clients\tarifs.txt`). Son nom se voit toujours.
+ */
+export function cheminDit(chemin, dossier = '') {
+  if (!ENTIER.test(chemin)) return chemin;
+  const entier = droit(chemin),
+    racine = droit(dossier),
+    parts = entier.split('/');
+  if (racine && `${entier}/`.toLowerCase().startsWith(`${racine}/`.toLowerCase())) return entier.slice(racine.length + 1) || parts.at(-1);
+  // Un partage du réseau se nomme par sa machine et son dossier.
+  const tete = entier.startsWith('//') ? 4 : 1;
+  if (chemin.length <= CHEMIN_MAX || parts.length < tete + 3) return chemin;
+  return [...parts.slice(0, tete), '…', ...parts.slice(-2)].join(chemin.includes('\\') ? '\\' : '/');
+}
+/** Une étape sur un fichier, avec ce que sa ligne en montre (`vise`) quand ce n'est pas son chemin entier. */
+export function avecSonChemin(etape, dossier) {
+  if (!etape || !['lit', 'cherche', 'ecrit'].includes(etape.genre) || etape.web || etape.recherche) return etape;
+  const vise = cheminDit(etape.resume, dossier);
+  return vise === etape.resume ? etape : { ...etape, vise };
+}
+
+/** Une commande sur plusieurs lignes tient sur une : la première, suivie de « … ». */
+const surUneLigne = texte => {
+  const [premiere, ...reste] = String(texte).trim().split('\n');
+  return reste.length ? `${premiere.trimEnd()} …` : premiere;
+};
+
+/** Ce que l'étape vise, sur une ligne. */
+export function objetDit(etape) {
+  if (etape.genre === 'attend') return [etape.accord ? 'votre accord' : etape.reponse ? 'votre réponse' : '', surUneLigne(etape.resume)].filter(Boolean).join(' · ');
+  if (etape.genre === 'allege') return 'la conversation';
+  if (etape.genre === 'inconnu') return 'un outil qui n’existe pas';
+  // La pensée qui s'écrit montre son dernier paragraphe : on suit où il en est.
+  if (etape.genre === 'pense') return (etape.vivante ? paragraphes(etape.texte).at(-1) : '') || etape.resume || paragraphes(etape.texte)[0] || '';
+  if (estUnePage(etape)) return [etape.web.titre, etape.web.site].filter(Boolean).join(' · ');
+  if (estUneRecherche(etape)) return etape.recherche.requete;
+  return etape.nombre > 1 ? `${etape.nombre} × ${etape.resume}`.trim() : surUneLigne(etape.vise ?? etape.resume);
+}
+
+/** Combien de sites une recherche a trouvés : « 3 sites », « Aucun résultat ». */
+function trouves(recherche) {
+  const sites = new Set((recherche.resultats ?? []).map(trouve => trouve?.site).filter(Boolean)).size;
+  return sites ? `${sites} ${sites > 1 ? 'sites' : 'site'}` : recherche.finie === false ? '' : 'Aucun résultat';
+}
+/** Ce qui est écrit au bout de la ligne : son temps, et ce qu'il faut savoir avant. */
+function boutDit(etape) {
+  const temps = etape.ms === null ? '' : dureeDite(etape.ms),
+    avec = mot => [mot, temps].filter(Boolean).join(' · ');
+  if (etape.vivante) return temps;
+  if (etape.issue === 'refuse') return 'Refusé';
+  if (etape.issue === 'delai') return avec('Délai dépassé');
+  if (etape.issue === 'arrete') return avec('Arrêté');
+  if (etape.issue) return etape.genre === 'inconnu' ? 'Échec' : avec('Échec');
+  if (etape.genre === 'allege' && etape.compact) return tailles(etape.compact);
+  if (estUneRecherche(etape)) return avec(trouves(etape.recherche));
+  if (etape.genre === 'ecrit' && etape.plus + etape.moins > 0) return [etape.plus && `+${etape.plus}`, etape.moins && `−${etape.moins}`].filter(Boolean).join(' ');
+  return temps;
+}
+
+/**
+ * Une étape sur sa ligne : `icone` ou `signe` (comment elle a fini, qui est attendu), `verbe`, `objet`, `entier` (son
+ * chemin, quand `objet` ne le dit pas en entier), `bout`, `fort` (son bout se lit d'abord) et `barre` (ce qui n'a pas eu
+ * lieu).
+ */
+export function ligneDite(etape) {
+  const [icone, fais, fait, faire] = GENRES[etape.genre],
+    [regarde, regarde2, regarder] = estUneImage(etape) ? REGARDE : [fais, fait, faire],
+    signe = etape.genre === 'attend' ? (vousAttend(etape) ? 'a-vous' : 'a-venir') : (SIGNES[etape.issue] ?? '');
+  return {
+    icone: signe ? '' : etape.web || etape.recherche ? 'web' : icone,
+    signe,
+    verbe: etape.vivante ? regarde : etape.issue === 'refuse' ? regarder : regarde2,
+    objet: objetDit(etape),
+    entier: etape.vise ? etape.resume : '',
+    bout: boutDit(etape),
+    fort: Boolean(signe) && signe !== 'a-venir',
+    barre: etape.issue === 'refuse',
+  };
+}
+
+/** Pourquoi elle n'a pas fait ce qu'elle devait, en peu de mots : « code 1 », « Page introuvable (404) », ou rien. */
+export const motifDit = etape =>
+  etape.issue === 'echec' && Number.isInteger(etape.code)
+    ? `code ${etape.code}`
+    : etape.issue && etape.issue !== 'refuse'
+      ? raisonDite(etape.web?.erreur ?? etape.recherche?.erreur)
+      : '';
+
+/** Un trait de la frise : `pense` gris, `agit` blanc, `cree` ivoire, `attend` pointillé, `rate` coupé au milieu. */
+export const traitDe = etape =>
+  etape.issue ? 'rate' : etape.genre === 'pense' ? 'pense' : etape.genre === 'attend' ? 'attend' : etape.genre === 'genere' ? 'cree' : 'agit';
+/** La bulle d'un trait : « Lancé · npm test · Échec · 2 s · code 1 ». Une pensée ne dit que son temps : son texte est dans la trace. */
+export function bulle(etape) {
+  const { verbe, objet: vise, bout } = ligneDite(etape);
+  return [verbe, etape.genre === 'pense' ? '' : vise, bout, motifDit(etape)].filter(Boolean).join(' · ');
+}
+
+/** Les messages de Moodix du tour dont `depuis` est le premier, jusqu'au message suivant de l'utilisateur. */
+export function messagesDuTour(messages, depuis) {
+  const siens = [];
+  for (let rang = depuis; rang < messages.length; rang++) {
+    const message = messages[rang];
+    if (rang > depuis && message?.role === 'user' && !message.internal) break;
+    if (message?.role === 'assistant') siens.push(message);
+  }
+  return siens;
+}
+/** Les étapes gardées de ce tour, dans l'ordre. */
+export const etapesDuTour = (messages, depuis) =>
+  messagesDuTour(messages, depuis).flatMap(message => (Array.isArray(message.etapes) ? message.etapes : []));
+/** Ses sous-agents, dans l'ordre : `{appel, apres}`, l'appel qui a lancé chacun et combien d'étapes étaient faites. */
+export function delegationsDuTour(messages, depuis) {
+  let apres = 0;
+  return messagesDuTour(messages, depuis).flatMap(message => {
+    apres += Array.isArray(message.etapes) ? message.etapes.length : 0;
+    return (message.tool_calls ?? []).filter(appel => appel?.function?.name === 'task' && appel.id).map(appel => ({ appel: appel.id, apres }));
+  });
+}
+/** Les étapes avec celle des sous-agents, là où ils ont été lancés, quand le serveur ne l'a pas dite. */
+export function avecDelegations(etapes, delegations) {
+  if (!delegations.length || etapes.some(etape => etape?.genre === 'delegue')) return etapes;
+  const suite = [...etapes];
+  for (const { appel, apres } of [...delegations].reverse()) suite.splice(apres, 0, { genre: 'delegue', ms: null, resume: '', appels: [appel] });
+  return suite;
+}
+/** Ses réflexions gardées, dans l'ordre : le texte entier de ses pensées. */
+export const penseesDuTour = (messages, depuis) =>
+  messagesDuTour(messages, depuis)
+    .map(message => message.reasoning_content)
+    .filter(texte => typeof texte === 'string' && texte.trim());
+/** Son bilan (`{ms, lus, ecrits}`) : celui de son dernier message qui en a un. */
+export const bilanDuTour = (messages, depuis) => messagesDuTour(messages, depuis).findLast(message => message.bilan)?.bilan ?? null;

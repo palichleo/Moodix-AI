@@ -7,7 +7,7 @@ const camel = nom => nom.replace(/-(\w)/g, (_, lettre) => lettre.toUpperCase());
 
 class Element {
   constructor(balise) {
-    Object.assign(this, { balise: balise.toLowerCase(), traits: new Map(), children: [], parentElement: null, style: {}, gestes: {}, hidden: false, disabled: false, value: '', scrollTop: 0, scrollLeft: 0, scrollWidth: 0, clientWidth: 0, offsetWidth: 100, offsetLeft: 0 });
+    Object.assign(this, { balise: balise.toLowerCase(), traits: new Map(), children: [], parentElement: null, style: {}, gestes: {}, value: '', scrollTop: 0, scrollLeft: 0, scrollWidth: 0, scrollHeight: 0, clientWidth: 0, clientHeight: 0, offsetWidth: 100, offsetLeft: 0 });
     this.dataset = new Proxy({}, {
       get: (_, nom) => this.traits.get('data-' + chaine(nom).replace(/[A-Z]/g, l => '-' + l.toLowerCase())),
       set: (_, nom, valeur) => (this.setAttribute('data-' + nom.replace(/[A-Z]/g, l => '-' + l.toLowerCase()), valeur), true),
@@ -22,17 +22,24 @@ class Element {
       toggle: (nom, oui = !noms().includes(nom)) => (this.classList[oui ? 'add' : 'remove'](nom), oui),
     };
   }
+  // (Comme dans une page : l'attribut et la propriété disent la même chose.)
+  get hidden() { return this.traits.has('hidden'); }
+  set hidden(oui) { oui ? this.traits.set('hidden', '') : this.traits.delete('hidden'); }
+  get disabled() { return this.traits.has('disabled'); }
+  set disabled(oui) { oui ? this.traits.set('disabled', '') : this.traits.delete('disabled'); }
   get className() { return this.traits.get('class') ?? ''; }
   set className(valeur) { this.traits.set('class', valeur); }
   get id() { return this.traits.get('id') ?? ''; }
   set id(valeur) { this.traits.set('id', valeur); }
   get placeholder() { return this.traits.get('placeholder') ?? ''; }
+  set placeholder(valeur) { this.traits.set('placeholder', valeur); }
   setAttribute(nom, valeur) { this.traits.set(nom, chaine(valeur)); }
   getAttribute(nom) { return this.traits.get(nom) ?? null; }
   hasAttribute(nom) { return this.traits.has(nom); }
   removeAttribute(nom) { this.traits.delete(nom); }
   get childNodes() { return this.children; }
   get parentNode() { return this.parentElement; }
+  get lastElementChild() { return this.children.findLast(enfant => enfant instanceof Element) ?? null; }
   get isConnected() { return this === document.body || Boolean(this.parentElement?.isConnected); }
   get textContent() { return this.children.map(enfant => (typeof enfant === 'string' ? enfant : enfant.textContent)).join(''); }
   set textContent(texte) { this.replaceChildren(...(chaine(texte) ? [chaine(texte)] : [])); }
@@ -46,6 +53,17 @@ class Element {
     const suite = this.children.splice(0);
     this.append(...enfants);
     this.children.push(...suite);
+  }
+  insertBefore(enfant, avant) {
+    if (!avant) return this.append(enfant);
+    enfant.remove();
+    enfant.parentElement = this;
+    this.children.splice(this.children.indexOf(avant), 0, enfant);
+  }
+  before(...enfants) { for (const enfant of enfants) this.parentElement.insertBefore(enfant, this); }
+  replaceWith(autre) {
+    this.parentElement.insertBefore(autre, this);
+    this.remove();
   }
   replaceChildren(...enfants) {
     for (const enfant of this.children) if (enfant instanceof Element) enfant.parentElement = null;
@@ -117,7 +135,7 @@ function suit(element, suite) {
 
 /** Pose la page le temps de l'essai `t` ; rend `$` (un élément par son identifiant, fait au besoin) et `passer(ms)`, l'heure qui avance. */
 export function poserPage(t) {
-  const avant = { document: globalThis.document, window: globalThis.window },
+  const avant = { document: globalThis.document, window: globalThis.window, matchMedia: globalThis.matchMedia, IntersectionObserver: globalThis.IntersectionObserver },
     corps = new Element('body'),
     $ = id => {
       let element = corps.querySelector('#' + id);
@@ -137,6 +155,8 @@ export function poserPage(t) {
     querySelector: selecteur => corps.querySelector(selecteur),
     addEventListener() {}, removeEventListener() {},
   };
+  // Ce qui vit (vivant/vif.mjs) regarde s'il se voit : ici, jamais, rien ne se dessine.
+  Object.assign(globalThis, { matchMedia: () => ({ matches: true }), IntersectionObserver: class { observe() {} } });
   const { performance } = globalThis, heure = performance.now.bind(performance);
   let plus = 0;
   performance.now = () => heure() + plus;

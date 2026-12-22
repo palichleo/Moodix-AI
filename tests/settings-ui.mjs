@@ -173,16 +173,16 @@ async function settingsUI({
     // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
     setupExternalLinks() {},
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
-    // (20/12) The chapters of the conversation (chapitres.mjs): nothing of these tests.
+    // (20/12) The chapters of the conversation (chat/chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
-    // (20/12) The work plan of the model (plan.mjs): nothing of these tests.
-    panneauDuPlan: ({ node }) => ({ element: node('ol', 'chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
+    // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
+    panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // (20/12) The agent: its zone of approval and its Workspace chip (accords.mjs, workspace.mjs): nothing of these tests.
     zoneDAccord: () => ({ enCours: () => false, montrer() {}, retirer() {}, suivre() {} }),
-    // (21/12) The messages written during an answer, waiting (arrivees.mjs): nothing of these tests.
-    pastillesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
+    // (21/12) The messages written during an answer, waiting (chat/attente.mjs): nothing of these tests.
+    messagesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',
-    // (21/12) The sub-agents: their blocks and their view (sous-agents.mjs, vue-sous-agent.mjs): nothing of these tests.
+    // (21/12) The sub-agents: their lines and their view (chat/sous-agents.mjs, chat/vue-sous-agent.mjs): nothing of these tests.
     registreDesSousAgents: () => ({ brancher() {}, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
     vueSousAgent: () => ({ ouverte: () => false, suivre() {}, peindre() {}, touche: () => false, arreter: () => false }),
     estUnSousAgent: () => false,

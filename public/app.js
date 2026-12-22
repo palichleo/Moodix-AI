@@ -29,7 +29,7 @@ import { takeContent } from './generation-runtime.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { quoteText, setupCopy } from './copy.mjs';
-import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, creationFailed, lastExchange, mediaOfCall, settledNotes, spokenText } from './transcript.mjs';
+import { BOBINE_NOTE, STUDIO_LINE, STUDIO_NOTE, aboutTakes, callNote, closedCalls, conversationTitle, creationFailed, isCreation, lastExchange, mediaOfCall, settledNotes, spokenText } from './transcript.mjs';
 // (0.6.477, his decision N11 of 21/11) A creation made with boxes is told to the chat model by its caption and how
 // many boxes, never by the JSON MOSS Image read (public/layout-boxes.mjs).
 import { layoutCall, layoutSaid } from './layout-boxes.mjs';
@@ -45,7 +45,8 @@ import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
 import { DONE_MS, lookedWords, markTakes, pillView, takeMark } from './conversation-corner.mjs';
 import { petitChat } from './chat/petit.mjs';
-import { icone } from './composants/noeud.mjs';
+import { bouton, boutonIcone } from './composants/bouton.mjs';
+import { icone, noeud } from './composants/noeud.mjs';
 import { avancer, vif } from './vivant/vif.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
 import { doneLine, setupChoice, setupCompris, setupRemarks } from './compris.mjs';
@@ -60,9 +61,11 @@ import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mj
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { quiDemande, zoneDAccord } from './accords.mjs';
-import { estUnSousAgent, registreDesSousAgents } from './sous-agents.mjs';
-import { vueSousAgent } from './vue-sous-agent.mjs';
-import { pastillesEnAttente, texteDe as texteEnAttente } from './arrivees.mjs';
+import { estUnSousAgent, registreDesSousAgents } from './chat/sous-agents.mjs';
+import { vueSousAgent } from './chat/vue-sous-agent.mjs';
+import { messagesEnAttente, texteDe as texteEnAttente } from './chat/attente.mjs';
+import { traceDeReponse } from './chat/trace/trace.mjs';
+import { tourGarde } from './chat/trace/appels.mjs';
 import { setupWindowBar } from './fenetre/fenetre.mjs';
 import { setupTabs } from './fenetre/barre.mjs';
 import { setupWorkspace } from './workspace.mjs';
@@ -71,13 +74,8 @@ import { setupPromptExamples } from './prompt-examples.mjs';
 import { partir } from './chat/passage.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
-import { reflection } from './reflection.mjs';
-import { etapesDuTour, frise, penseesDuTour } from './frise.mjs';
-import { blocDeCommande, commandesRelues } from './commandes.mjs';
-import { blocDeCompaction } from './compaction.mjs';
-import { bilanDuTour, cote } from './bilan.mjs';
-import { chapitres } from './chapitres.mjs';
-import { panneauDuPlan } from './plan.mjs';
+import { chapitres } from './chat/chapitres.mjs';
+import { panneauDuPlan } from './chat/plan.mjs';
 import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
 import { outputActions } from './output-actions.mjs';
 import { put } from './take-tile.mjs';
@@ -188,57 +186,46 @@ function moodixMark() {
     `<circle class="eclipse-sphere" cx="16" cy="16" r="12.5" mask="url(#${id})"/>`;
   return [svg];
 }
-/** The mark of a reply moves while its model thinks: reasoning has come, the answer not yet. */
-function markThinking(view, thinking) {
-  view.article.querySelector('.message-avatar')?.classList.toggle('is-thinking', thinking);
-}
 /**
- * A message sent while the model loads (etats-maquette.md, 51): beside « MOODIX », « LE MODÈLE SE
- * CHARGE · 0:42 », the time gone by; under it, what happens. Failed, the same line says why in
- * amber, with « Réessayer ». `waiting`: what the line says meanwhile (0.6.99: after a creation, its
- * takes are there and Moodix AI comes back from the card to answer).
+ * Un message envoyé pendant que le modèle se charge : « Le modèle se charge · 0:42 · 35 % » sur la ligne de Moodix ;
+ * dessous, ce qui se passe. Raté : pourquoi, et « Réessayer ». `waiting` : ce que dit la phrase en attendant (après une
+ * création, Moodix revient sur la carte pour répondre).
  */
 function modelLoading(
   view,
   waiting = 'Votre message partira dès que Moodix AI sera prêt. Le premier chargement peut prendre quelques minutes.',
 ) {
-  const label = node('span', 'message-loading'),
-    line = node('p', 'message-waiting');
+  const line = noeud('p', { classe: 'message-waiting' });
   let timer = null,
     since = 0;
   const tick = () => {
+    // Où il en est, quand le moteur sait le dire ; ce qu'il dit d'un modèle qui sera lent ici, à la place de la phrase.
     const seconds = Math.floor((performance.now() - since) / 1000),
-      // (0.6.630) How far it is, when the engine can tell (the share of what it takes on the card that is
-      // there), and what it says of a model that will be slow on this computer, in place of the line.
       { progress, notice } = state.status ?? {};
-    label.textContent =
+    view.trace.charge(
       `Le modèle se charge · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` +
-      (Number.isInteger(progress) ? ` · ${progress} %` : '');
-    if (!line.classList.contains('is-failed')) line.textContent = notice || waiting;
+        (Number.isInteger(progress) ? ` · ${progress} %` : ''),
+    );
+    line.textContent = notice || waiting;
   };
   return {
     show() {
       if (timer) return;
       since = performance.now();
-      line.textContent = waiting;
       tick();
       timer = setInterval(tick, 1000);
-      view.article.querySelector('.message-header')?.append(label);
       view.body.replaceChildren(line);
     },
     stop() {
       clearInterval(timer);
       timer = null;
-      label.remove();
+      view.trace.charge('');
       line.remove();
     },
     fail(message, retry) {
-      const again = node('button', 'text-button message-retry', 'Réessayer');
-      again.type = 'button';
-      again.onclick = retry;
       line.className = 'message-waiting is-failed';
       line.setAttribute('role', 'alert');
-      line.replaceChildren(node('span', '', message), again);
+      line.replaceChildren(noeud('span', { texte: message }), bouton({ mot: 'Réessayer', action: retry }));
       view.body.replaceChildren(line);
     },
   };
@@ -326,7 +313,7 @@ async function api(route, body, options = {}) {
 }
 
 /**
- * (21/12) The icon of a site read by the agent (web.mjs), kept by the server once one of its pages was read: an
+ * (21/12) The icon of a site read by the agent (chat/trace/web.mjs), kept by the server once one of its pages was read: an
  * address of this page (blob:), the image never fetched from the site itself; nothing when there is none. Asked once
  * per site; a site without an icon is asked again only after a reload.
  */
@@ -1033,12 +1020,9 @@ async function loadConversation(id, { behind = false } = {}) {
  * of each message of Moodix by its place in `messages`.
  */
 function renderTranscript(messages, incomplete = false, { waiting = null, live = null } = {}) {
-  // Every tool other than the local readers is a generation verb, including names used by older versions.
-  const isGeneration = call => Boolean(call.function?.name) && !call.function.name.startsWith('local_');
-  const views = new Map();
-  let reply = null,
-    // The commands of the turn read back, in order: what each one's block says (commandes.mjs).
-    commandRead = commandesRelues([]);
+  const views = new Map(),
+    demande = messages.findLastIndex(message => message.role === 'user' && !message.internal);
+  let reply = null;
   for (const [index, message] of messages.entries()) {
     if (message.internal || message.role === 'tool') continue;
     if (message.role === 'user') {
@@ -1047,18 +1031,15 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
       userMessage(user.text, user.images, user.videos);
     } else {
       const view = assistantMessage(reply);
-      // The steps kept with the messages of its turn: its frise, as it was at its end. None for a turn of before.
-      if (!reply) view.steps.finir(etapesDuTour(messages, index), penseesDuTour(messages, index));
-      if (!reply) commandRead = commandesRelues(etapesDuTour(messages, index));
-      // What it took, kept with its last message: under its answer.
-      if (!reply) view.side.montrer(bilanDuTour(messages, index));
+      // Tout ce que la conversation garde de ce tour : sa ligne et sa trace, telles qu'elles étaient à sa fin.
+      if (!reply) view.trace.relire(tourGarde(messages, index));
       reply = view;
       views.set(index, view);
-      const made = Boolean(waiting?.has(message.tool_calls?.find(isGeneration)?.id));
+      const made = Boolean(waiting?.has(message.tool_calls?.find(isCreation)?.id));
       // A call the model wrote as text is not shown, as while a reply arrives; a call that left
       // no media is told in a line of its own words, not the result kept for the model.
       const text = spokenText(message.content),
-        creation = message.tool_calls?.find(isGeneration),
+        creation = message.tool_calls?.find(isCreation),
         failure = creation && !made ? creationFailed(creation, messages[index + 1]) : null;
       if (text) renderText(view.body, text);
       else if (made) view.body.replaceChildren();
@@ -1082,8 +1063,8 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
           creation.id,
           generationUI.failure(view.generations, { callId: creation.id, mediaType: mediaOfCall(creation) }, failure),
         );
-      if (message.tool_calls?.some(isGeneration)) {
-        const call = message.tool_calls.find(isGeneration),
+      if (creation) {
+        const call = creation,
           result = messages[index + 1];
         try {
           const data = result?.role === 'tool' && result.tool_call_id === call.id ? JSON.parse(result.content) : null;
@@ -1123,42 +1104,19 @@ function renderTranscript(messages, incomplete = false, { waiting = null, live =
             view.generations.append(node('p', 'proposal-cancelled', 'Proposition restée sans réponse.'));
         } catch {}
       }
-      // The commands it ran, under its words, as they were while it answered (commandes.mjs): not one it was refused.
-      for (const call of message.tool_calls ?? []) {
-        const told = commandRead(call, messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id)?.content);
-        if (!told) continue;
-        const block = blocDeCommande({ node, icon });
-        block.dire(told);
-        view.steps.tenir?.('commande', block);
-        view.placer(block.element);
-      }
-      // (21/12) Ses sous-agents, là où il les a lancés (sous-agents.mjs) : leur état dans le résultat de chaque appel,
+      // (21/12) Ses sous-agents, là où il les a lancés (chat/sous-agents.mjs) : leur état dans le résultat de chaque appel,
       // puis ce qu'ils ont écrit en route.
       const tasks = (message.tool_calls ?? []).filter(estUnSousAgent);
       if (tasks.length)
         state.sousAgents?.depuisLesAppels({
           view,
           talkId: state.conversationId,
-          vivante: Boolean(live),
+          vivante: Boolean(live) && index > demande,
           appels: tasks.map(call => ({
             appel: call,
             resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
           })),
         });
-      // (21/12) The context lightened in this answer (« Compact »), where it happened, as it was: from the steps kept
-      // with this message (compaction.mjs). Folded, as at its end.
-      for (const etape of Array.isArray(message.etapes) ? message.etapes : []) {
-        if (etape?.genre !== 'allege' || !etape.compact) continue;
-        const block = blocDeCompaction({ node, icon });
-        block.dire(etape.compact);
-        view.steps.tenir?.('allege', block);
-        view.placer(block.element);
-      }
-      if (view.thought) view.thought.restore(message.reasoning_content || '', message.reasoning_seconds);
-      else {
-        view.reasoning.hidden = !message.reasoning_content;
-        view.thoughts.textContent = message.reasoning_content || '';
-      }
       if (incomplete && index === messages.length - 1) view.note.textContent = 'Réponse partielle restaurée.';
     }
   }
@@ -1217,11 +1175,12 @@ async function offerDetached(id = state.conversationId) {
   const groups = detachedTakes(state.messages, runs);
   if (!groups.length) return;
   const count = groups.reduce((sum, group) => sum + group.detached, 0),
-    line = node('p', 'takes-detached'),
-    again = node('button', 'text-button message-retry', 'Les remettre');
-  again.type = 'button';
-  again.onclick = () => void putBack(id, groups, line);
-  line.append(node('span', '', `${takesWord(count)} de cette conversation ${count > 1 ? 'ne sont' : 'n’est'} plus dans le fil.`), again);
+    line = noeud(
+      'p',
+      { classe: 'note-du-fil' },
+      noeud('span', { texte: `${takesWord(count)} de cette conversation ${count > 1 ? 'ne sont' : 'n’est'} plus dans le fil.` }),
+      bouton({ mot: 'Les remettre', action: () => void putBack(id, groups, line) }),
+    );
   $('messages').append(line);
 }
 /** « Les remettre » (0.6.99): the takes of `groups` written back in their conversation, still the one shown. */
@@ -1580,11 +1539,13 @@ function updateControls() {
   const dictating = state.dictation?.busy('chat')
     ? (!state.sendHeld && state.dictation.sendTip?.('chat')) || DICTATING
     : '';
+  // Écrit pendant que Moodix répond ici : Envoyer paraît à côté d'Arrêter, et le message attend dans le fil.
+  const attendra = peutAttendre();
   $('send').disabled =
-    state.sendHeld || (!dictating && !$('prompt').value.trim() && !state.images.length && !state.videos.length);
+    !attendra && (state.sendHeld || (!dictating && !$('prompt').value.trim() && !state.images.length && !state.videos.length));
   const sendName = dictating && !state.sendHeld ? dictating : 'Envoyer le message';
   if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
-  $('send').hidden = !away && ((busy && !proposing) || toolBusy || queueHolds);
+  $('send').hidden = !attendra && !away && ((busy && !proposing) || toolBusy || queueHolds);
   if ((away || dictating) && $('send').dataset) $('send').dataset.tip = away || dictating;
   else if ($('send').dataset?.tip) delete $('send').dataset.tip;
   // Interrompre only while something runs: Moodix thinking or writing, a generation (16/11). A
@@ -1634,14 +1595,10 @@ function updateControls() {
       'Génération en cours…' + (queued ? ` · ${queued} en attente` : '')
     : state.preparing
       ? 'Préparation des images…'
-      : waiting
-        ? 'En attente'
-        : busy
-          ? 'Réponse en cours…'
-          : s.state === 'loading'
-            ? 'Le modèle se charge…'
-            : '';
-  $('compose-state').classList.toggle('is-waiting', $('compose-state').textContent === 'En attente');
+      : // (Moodix répond ici : sa ligne, dans le fil, dit ce qu'il fait et si son modèle se charge.)
+        !busy && s.state === 'loading'
+        ? 'Le modèle se charge…'
+        : '';
   // (0.6.474) Said of another conversation, the line leads there (awayWork), as the miniature does: a generation this
   // page did not begin has none. The card held, the words of the Studio (HELD_WORDS) beside « Libérer le GPU », which
   // had none. Whole in their bubble: the bar cuts them at its width.
@@ -3515,7 +3472,7 @@ function userMessage(text, images, videos = [], host = null) {
       const resource = assetsUI.resource(video.id);
       if (resource?.originalUrl) {
         // Played by the player of a take (take-player.mjs, 0.6.97), never the browser's.
-        const box = node('div', 'message-video'),
+        const box = node('div', 'message-video ancien'),
           player = node('video');
         player.preload = 'none';
         player.playsInline = true;
@@ -3574,42 +3531,23 @@ function turnActions() {
     lastExchange(state.messages) < 0
   )
     return;
-  const action = (label, glyph, title, onclick) => {
-    const control = node('button', 'message-action');
-    control.type = 'button';
-    control.title = title;
-    control.append(icon(glyph), node('span', '', label));
-    control.onclick = onclick;
-    const row = node('div', 'message-actions');
-    row.append(control);
-    return row;
-  };
-  // A button of one icon: its name in its bubble (and for screen readers).
-  const iconAction = (glyph, tip, onclick) => {
-    const control = node('button', 'message-action is-icon');
-    control.type = 'button';
-    control.setAttribute('aria-label', tip);
-    control.dataset.tip = tip;
-    control.append(icon(glyph));
-    control.onclick = () => onclick(control);
-    return control;
-  };
+  const geste = (icone, nom, action) => boutonIcone({ icone, nom, taille: 'petite', action }),
+    gestes = (...boutons) => noeud('div', { classe: 'message-actions' }, ...boutons);
   const sent = [...document.querySelectorAll('#messages .message.user')].at(-1),
     // The last message (0.6.99: the line said under the thread of takes no longer in it is none).
     reply = [...document.querySelectorAll('#messages > .message')].at(-1);
-  sent?.append(
-    action('Modifier', 'edit', 'Reprendre ce message dans la zone de texte ; sa réponse est retirée', () =>
-      takeBack(false),
-    ),
-  );
+  sent?.append(gestes(geste('ecrit', 'Modifier ce message : sa réponse est retirée', () => takeBack(false))));
   for (const answer of document.querySelectorAll('#messages > .message.assistant')) {
-    const row = node('div', 'message-actions'),
+    const row = gestes(),
       words = replyWords(answer);
-    if (words) row.append(iconAction('copy', 'Copier la réponse', control => void copyReply(control, words)));
+    if (words) {
+      const copie = geste('copie', 'Copier la réponse', () => void copyReply(copie, words));
+      row.append(copie);
+    }
     // Not under a reply whose takes are made and only the words of Moodix are to come (0.6.99: the chat
     // model not back after a creation): « Régénérer » would only make them again.
     if (answer === reply && !reply.querySelector('.message-waiting.is-failed') && reply.dataset?.regenerate !== 'no')
-      row.append(iconAction('update', 'Régénérer la réponse', () => takeBack(true)));
+      row.append(geste('refaire', 'Régénérer la réponse', () => takeBack(true)));
     if (row.children.length) answer.append(row);
   }
 }
@@ -3629,14 +3567,13 @@ async function copyReply(control, words) {
     return;
   }
   $('live-status').textContent = 'Réponse copiée.';
-  control.dataset.tip = 'Copié';
-  control.replaceChildren(icon('check'));
-  helpTips.refresh(control);
-  setTimeout(() => {
-    control.dataset.tip = 'Copier la réponse';
-    control.replaceChildren(icon('copy'));
+  const montrer = (dessin, dit) => {
+    control.replaceChildren(icone(dessin, 'petite'));
+    control.dataset.tip = dit;
     helpTips.refresh(control);
-  }, 1600);
+  };
+  montrer('coche', 'Copié');
+  setTimeout(() => montrer('copie', 'Copier la réponse'), 1600);
 }
 /** Takes back the last message the user wrote: to edit it, or to send it again as it is. */
 async function takeBack(resend) {
@@ -3689,53 +3626,44 @@ async function takeBack(resend) {
     state.resent = false;
   } else $('prompt').focus();
 }
-/** `host`: where a new message goes (the page of its conversation, on screen or set aside). */
-function assistantMessage(parent = null, host = null) {
-  const article = parent?.article || node('article', 'message assistant');
-  article.setAttribute('aria-label', 'Réponse du modèle');
-  let header = null;
+/** Le dossier où Moodix travaille : ses fichiers se nomment depuis lui. */
+const dossierDuProjet = () => state.agent?.workspace?.path ?? state.agent?.travaux ?? '';
+/** Ce que la trace d'une réponse de `conversation` demande à la page (chat/trace/trace.mjs). */
+const outilsDeTrace = conversation => ({
+  dossier: dossierDuProjet,
+  // Le contenu exact d'une étape, au serveur tant que la réponse se fait.
+  lire: async appel =>
+    (await api(`history/${encodeURIComponent(conversation)}/appels/${encodeURIComponent(appel)}`)).json(),
+  iconeDuSite: site => iconeDuSite(site),
+  ouvrirExa: () => openExaKey(),
+  dire: message => notice(message),
+  sousAgent: appel => state.sousAgents?.dansLaTrace(appel) ?? [],
+  // La trace s'ouvre là où l'on est : la ligne cliquée reste sous le pointeur, le fil ne retourne pas à sa fin.
+  quandChange: () => {
+    const area = $('chat-area');
+    state.stickToBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 2;
+  },
+});
+/**
+ * Une réponse de Moodix : sa ligne et sa trace, puis, pour chaque passage du tour, ses mots, sa note et ses créations ;
+ * l'étape qui se fait reste en dernier. `parent` : le passage d'avant dans le même tour ; `host` : la page de sa
+ * conversation `talkId` (sinon celle à l'écran), montrée ou mise de côté ; `nom` : un sous-agent répond au sien.
+ */
+function assistantMessage(parent = null, { host = null, nom = 'Moodix', talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
+  const article = parent?.article ?? noeud('article', { classe: 'message assistant', 'aria-label': 'Réponse du modèle' }),
+    trace = parent?.trace ?? traceDeReponse({ nom, outils: outilsDeTrace(talkId) }),
+    body = noeud('div', { classe: 'message-body' }),
+    note = noeud('div', { classe: 'message-note' }),
+    // The cards of a step go under its words (17/11: a video proposed after a reference was read stood above the text
+    // that proposed it). A later step of the turn takes the grid of the turn while it is empty, moved under its words;
+    // a grid of its own once that one holds a card.
+    generations = parent && !parent.generations.children?.length ? parent.generations : noeud('div', { classe: 'generation-grid ancien' });
   if (!parent) {
-    header = node('div', 'message-header');
-    const avatar = node('span', 'message-avatar');
-    avatar.setAttribute('aria-hidden', 'true');
-    avatar.append(...moodixMark());
-    header.append(avatar, node('span', 'message-name', 'Moodix'));
-    article.append(header);
+    article.append(trace.tete, trace.bloc, trace.seule);
+    (host ?? $('messages')).append(article);
   }
-  // The steps of its turn (frise.mjs), for the whole turn, on the line of the signature after a chevron, while it
-  // goes on as after (Léo, 21/12: nothing under that line, not even while it thinks); their list under it when
-  // unfolded, every reflection in it. The card of the step under way at the bottom of the answer; the block of a
-  // command where the answer is when it starts (commandes.mjs), which stays.
-  // (Unfolded, the thread stays where it is: the line clicked must not leave the pointer.)
-  // Where the answer is: at the end of its message, above the card of the step under way.
-  const placer = bloc =>
-    steps.carte.parentNode === article ? article.insertBefore(bloc, steps.carte) : article.append(bloc);
-  const steps = parent?.steps ?? frise({ node, icon, placer, icone: site => iconeDuSite(site), ouvrirExa: () => openExaKey() });
-  if (!parent) {
-    header.append(steps.pli);
-    article.append(steps.liste);
-  }
-  // Its reflection (reflection.mjs) is followed but no longer shown (Léo, 21/12: no « Réflexion » anywhere): its
-  // text is in the list of the steps.
-  const thought = reflection({ node, onChange: () => scrollToBottom() }),
-    reasoning = thought.element,
-    summary = thought.label,
-    thoughts = thought.content;
-  // At the end of that line, right of the frise (bilan.mjs): the speeds of the model while it answers, then the
-  // time the answer took.
-  const side = parent?.side ?? cote({ node, icon });
-  if (header) header.append(side.element);
-  const body = node('div', 'message-body');
-  const note = node('div', 'message-note');
-  // The cards of a step go under its words (17/11: a video proposed after a reference was read
-  // stood above the text that proposed it). A later step of the turn takes the grid of the turn
-  // while it is empty, moved under its words; a grid of its own once that one holds a card.
-  const kept = parent && !parent.generations.children?.length ? parent.generations : null,
-    generations = kept || node('div', 'generation-grid');
-  kept?.remove?.();
-  article.append(body, note, generations, steps.carte);
-  if (!parent) (host ?? $('messages')).append(article);
-  return { article, reasoning, summary, thoughts, thought, steps, side, body, note, generations, placer };
+  trace.seule.before(body, note, generations);
+  return { article, trace, body, note, generations, placer: bloc => trace.seule.before(bloc) };
 }
 
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
@@ -4216,7 +4144,7 @@ async function runOutputAction(record, index, action) {
     // (0.6.464) Made, the card alone held after it: its take says so (madeHeld), not the engine's words here.
     view.note.textContent = result.denied ? 'Action annulée.' : result.failed && !madeHeld(result.error) ? result.error || '' : '';
   } catch (error) {
-    view.note.textContent = signal.aborted ? 'Opération interrompue à votre demande.' : error.message;
+    view.note.textContent = signal.aborted ? 'Interrompu.' : error.message;
     if (!signal.aborted) {
       view.note.classList.add('error');
       notice(error.message);
@@ -4288,7 +4216,10 @@ function unsentNote({ called = false } = {}) {
     waiting = Boolean(state.conversationId) && last?.role === 'user' && !last.internal && state.messages.at(-1)?.role !== 'user';
   if (waiting)
     thread.append(
-      node('p', 'unsent-note' + (called ? ' is-called' : ''), 'Votre dernier message attend dans la zone de saisie : il n’est pas encore parti.'),
+      noeud('p', {
+        classe: 'note-du-fil pas-parti' + (called ? ' appelee' : ''),
+        texte: 'Votre dernier message attend dans la saisie : il n’est pas encore parti.',
+      }),
     );
   $('welcome').hidden = state.messages.length > 0 || waiting;
   return waiting;
@@ -4296,7 +4227,7 @@ function unsentNote({ called = false } = {}) {
 /** That line out of the thread (the message sent at last); the thread. */
 function dropUnsentNote() {
   const thread = $('messages');
-  for (const line of [...(thread.children ?? [])].filter(child => child.classList?.contains?.('unsent-note'))) line.remove();
+  for (const line of [...(thread.children ?? [])].filter(child => child.classList?.contains?.('pas-parti'))) line.remove();
   return thread;
 }
 
@@ -4471,7 +4402,9 @@ function endTurn(id, tour = turnOf(id)) {
   if (!tour) return;
   tour.finir();
   // Un tour plus récent de la même conversation reste.
-  if (state.turns?.get(id) === tour) state.turns.delete(id);
+  if (state.turns?.get(id) !== tour) return;
+  state.turns.delete(id);
+  state.sousAgents?.principale(id, { vivante: false });
 }
 /** (21/12) Le tour en cours dans la conversation `id`, sinon null. */
 function turnOf(id) {
@@ -4713,7 +4646,7 @@ function remettreDansLaSaisie(talkId, { text = '', images = [], videos = [] }, i
 }
 /**
  * (21/12) La réponse de `talkId` interrompue par vous : les messages qui attendaient reviennent dans la saisie
- * (arrivees.mjs, `rendre`). Après une erreur, un redémarrage ou la page fermée, ils attendent au serveur.
+ * (chat/attente.mjs, `rendre`). Après une erreur, un redémarrage ou la page fermée, ils attendent au serveur.
  */
 async function rendreLesMessages(talkId, ici) {
   const rendus = ((await state.arrivees?.rendre(talkId)) ?? []).map(message => savedUser(message));
@@ -5048,9 +4981,7 @@ async function sendMessage(event) {
   const started = performance.now(),
     loading = modelLoading(view);
   try {
-    // Moodix waits: its Éclipse breathes; the model loading, its line says so (etats-maquette.md, 51).
-    view.body.replaceChildren();
-    markThinking(view, true);
+    view.trace.commencer();
     // (21/12) Au serveur désormais, où l'était state.serverTurns : il écrit la conversation.
     tour.atServer = true;
     // (20/12) Un modèle distant avec l'agent : ce qu'il lit part chez son service, dit une fois par dossier et service.
@@ -5077,7 +5008,7 @@ async function sendMessage(event) {
       loading,
       poser: changed => {
         if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
-        // « En attente · Annuler » gives way to « Réponse en cours… » once the model answers, not at the next key.
+        // « Annuler le message en attente » gives way to « Interrompre la réponse » once the model answers.
         // (21/12) Celui de son tour : la boîte de sa conversation le dit, pas celle d'une autre.
         if ('waitingForModel' in changed && tour.waitingForModel !== changed.waitingForModel) {
           tour.waitingForModel = changed.waitingForModel;
@@ -5100,7 +5031,7 @@ async function sendMessage(event) {
       talk().messages = archiveMessages(history);
       talk().archiveSnapshot = { messages: [...talk().messages], incomplete: false };
     } else if (output || reasoning || usedTool) {
-      view.note.textContent = canceled ? 'Opération interrompue à votre demande.' : error.message;
+      view.note.textContent = canceled ? 'Interrompu.' : error.message;
       if (!canceled) view.note.classList.add('error');
     } else if (shownHere(talkId)) {
       userView.remove();
@@ -5124,9 +5055,6 @@ async function sendMessage(event) {
     tour.atServer = false;
     const nothing = complete && !output && !reasoning && !usedTool;
     await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos });
-    // The turn is over, answered, failed or stopped: the mark is at rest, its thought timed.
-    view.thought?.end();
-    markThinking(view, false);
     // A creation stopped: kept once the server has handed the card back (generationOver, 0.6.84).
     if (usedTool) await generationOver(talkId);
     // The conversation this turn was in: another may be opened before its name is asked.
@@ -5331,7 +5259,7 @@ const toursUI = {
     else state.agentAsk?.retirer(tourId);
     state.corner?.say();
   },
-  // (20/12) Le plan de travail du modèle, en haut à droite de la zone de lecture (plan.mjs) : celui de la réponse
+  // (20/12) Le plan de travail du modèle, en haut à droite de la zone de lecture (chat/plan.mjs) : celui de la réponse
   // `tourId` pendant qu'elle se fait, retiré à sa fin (`taches` vide).
   plan: ({ tourId, talkId, taches }) =>
     taches?.length ? state.plan?.montrer({ tourId, talkId, taches }) : state.plan?.retirer(tourId),
@@ -5348,7 +5276,7 @@ const toursUI = {
       if (view?.article?.parentNode === host) view.article.before(article);
     }
   },
-  // (21/12) Un sous-agent démarre dans la réponse : son bloc, là où elle en est (sous-agents.mjs).
+  // (21/12) Un sous-agent démarre dans la réponse : sa ligne, là où elle en est (chat/sous-agents.mjs).
   sousAgent: ({ view, talkId, evenement }) => {
     state.sousAgents?.annonce({ view, talkId, evenement });
     if (shownHere(talkId)) scrollToBottom();
@@ -5426,9 +5354,9 @@ const toursUI = {
   },
   // (21/12) Un nouveau bloc va dans la page de sa conversation `talkId` (montrée ou mise de côté) ; la suite d'un bloc,
   // après lui.
-  assistantMessage: (parent, talkId) => assistantMessage(parent, parent ? null : messagesOf(talkId)),
+  assistantMessage: (parent, talkId) => assistantMessage(parent, parent ? {} : { host: messagesOf(talkId), talkId }),
+  modeleSeCharge: () => state.status?.state === 'loading',
   renderText: (target, text) => renderText(target, text),
-  markThinking: (view, thinking) => markThinking(view, thinking),
   scrollToBottom: () => scrollToBottom(),
   shownHere: id => shownHere(id),
   notice: message => notice(message),
@@ -5526,7 +5454,7 @@ async function followServerTurn(id, tour, views = null) {
         const views = rerender(conversationId);
         // Stopped here: said under what Moodix had written, as on the page that sent it.
         const said = views && [...views.values()].at(-1);
-        if (arrete && !unsent && said) said.note.textContent = 'Opération interrompue à votre demande.';
+        if (arrete && !unsent && said) said.note.textContent = 'Interrompu.';
       },
     });
   } catch (error) {
@@ -5538,18 +5466,12 @@ async function followServerTurn(id, tour, views = null) {
  * back in the box left out, as when it is opened), and a film laid meanwhile keeps its result.
  */
 async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, view, text, images, videos }) {
-  // (21/12) How it ended goes at the end of the answer, under the block of a command it ran (commandes.mjs).
-  const atTheEnd = item => {
-    if (!view.placer) return view.body.append(item);
-    const words = node('div', 'message-body');
-    words.append(item);
-    view.placer(words);
-  };
+  // Sa fin se dit au bout de la réponse, sous ce qu'elle a montré.
   if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent) {
     view.body.replaceChildren();
-    atTheEnd(node('div', 'text-block', complete ? 'Aucune réponse finale reçue.' : 'Opération interrompue.'));
+    view.placer(noeud('p', { classe: 'message-note', texte: complete ? 'Aucune réponse finale reçue.' : 'Interrompu.' }));
   }
-  if (view.placer && view.note?.textContent) view.placer(view.note);
+  if (view.note.textContent) view.placer(view.note);
   if (!state.saveHistory) return;
   let kept;
   try {
@@ -5663,7 +5585,7 @@ async function runInStudio(proposal, { signal, onProgress, conversationId = stat
   // The conversation the Studio asked it in: written there wherever the user is meanwhile (0.6.81).
   const talkId = conversationId;
   if (shownHere(talkId)) $('welcome').hidden = true;
-  const view = assistantMessage(null, messagesOf(talkId));
+  const view = assistantMessage(null, { host: messagesOf(talkId), talkId });
   view.body.replaceChildren();
   view.generation = true;
   const generation = generationUI.mount(view.generations, proposal, { compact: true });
@@ -6140,7 +6062,6 @@ function castOfTake(record) {
 // The takes a reply names (« la prise 12 », « #ref4 »), small under its words; a click opens one.
 const citedTakes = setupCitedTakes({
   node,
-  icon,
   load: () => projectTakes(),
   project: () => state.projectId || 'inbox',
   references: () => projectReferences(),
@@ -7049,13 +6970,16 @@ const contextMeter = setupContextMeter({
   },
   getConversation: () => state.conversationId,
 });
-// (20/12) The chapters of the conversation (chapitres.mjs): one stroke per exchange at the left of the reading area,
-// the one at its top long and amber; a click brings its exchange there. It follows the conversation by itself.
+// À gauche du fil, un trait par échange ; à droite, le plan que Moodix s'est donné, pendant sa réponse.
 $('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
-// (20/12) The work plan of the model (plan.mjs): at the top right of the reading area while the answer it plans runs.
-state.plan = panneauDuPlan({ node, zone: $('chat-area'), messages: $('messages'), montree: talkId => shownHere(talkId) });
+state.plan = panneauDuPlan({
+  zone: $('chat-area'),
+  messages: $('messages'),
+  montree: talkId => shownHere(talkId),
+  attend: talkId => shownHere(talkId) && asksYou(),
+});
 $('chat-panel').append(state.plan.element);
-setupCopy($('messages'), {
+setupCopy($('chat-area'), {
   announce: message => {
     $('live-status').textContent = message;
     if (message.startsWith('Copie indisponible')) notice(message);
@@ -7330,33 +7254,29 @@ state.agentAsk = zoneDAccord({
       quiDemande(demande) === state.vueSousAgent.nom()),
   notice,
 });
-// (21/12, maquette « Moodix 2 », écran 3) Les messages écrits pendant une réponse, en attente au serveur
-// (arrivees.mjs) : au-dessus de la zone des accords, qui reste collée à la saisie. (21/12) La vue d'un sous-agent
-// ouverte : les siens seulement.
-state.arrivees = pastillesEnAttente({
-  racine: $('arrivees'),
-  node,
-  icone: icon,
+// Les messages écrits pendant une réponse, au bout du fil ; la conversation d'un sous-agent ouverte, les siens seulement.
+state.arrivees = messagesEnAttente({
+  racine: $('en-attente'),
   api,
   montree: talkId => (state.vueSousAgent?.ouverte() ? talkId === state.vueSousAgent.conversation() : shownHere(talkId)),
+  reprendre: (message, talkId) => remettreDansLaSaisie(talkId, savedUser(message), true),
+  saisir: () => $('prompt').focus(),
   notice,
+  quandChange: () => scrollToBottom(),
 });
-// (21/12, maquettes MdSousAgents, MdSousAgentConv) Les sous-agents : leurs blocs dans la réponse de Moodix AI
-// (sous-agents.mjs), et la vue de l'un d'eux dans l'onglet de la conversation principale (vue-sous-agent.mjs).
+// Les sous-agents : leurs lignes dans la réponse de Moodix, et la conversation de l'un d'eux à la place de la principale.
 state.sousAgents = registreDesSousAgents({
-  node,
-  icon,
   api,
   ouvrir: fiche => state.vueSousAgent.ouvrir(fiche),
   rendre: (target, text) => renderText(target, text),
+  dossier: dossierDuProjet,
 });
 state.vueSousAgent = vueSousAgent({
   racine: $('vue-sous-agent'),
   principal: $('messages'),
   zone: $('chat-area'),
   panneau: $('chat-panel'),
-  node,
-  icon,
+  titre: () => titleOf(state.conversationId) || UNTITLED,
   api,
   notice,
   saisie: {
@@ -7392,14 +7312,10 @@ state.vueSousAgent = vueSousAgent({
     corps: () => ({ project: state.projectId || 'inbox', thinking: thinkingLevel(state.thinking) }),
   },
 });
-/** (21/12) Une réponse d'un sous-agent dans sa vue : le bloc de Moodix AI, à son nom. */
+/** Une réponse d'un sous-agent dans sa conversation : comme celles de Moodix, à son nom. */
 function reponseDuSousAgent(host, parent, name) {
-  const view = assistantMessage(parent, parent ? null : host);
-  if (!parent) {
-    view.article.setAttribute('aria-label', `Réponse du sous-agent ${name}`);
-    const said = view.article.querySelector('.message-name');
-    if (said) said.textContent = name;
-  }
+  const view = assistantMessage(parent, { host, nom: name });
+  view.article.setAttribute('aria-label', `Réponse du sous-agent ${name}`);
   return view;
 }
 /**
@@ -7959,8 +7875,7 @@ function keepChatAtBottom() {
   const keep = new ResizeObserver(() => {
     if (state.stickToBottom && area.clientHeight) pinChat(area);
   });
-  keep.observe(area);
-  keep.observe($('messages'));
+  for (const element of [area, $('messages'), $('vue-sous-agent')]) keep.observe(element);
 }
 keepChatAtBottom();
 window.addEventListener('beforeunload', event => {
@@ -8153,6 +8068,7 @@ function sayInput() {
   // (0.6.811) The words of what is on the screen now; under its veil, the words of the page.
   windowWords = windowed ? lookedWords(lookedShown ? looked : null, state.view) : null;
   invited = asksYou();
+  state.plan?.suivre();
   // (La conversation d'un sous-agent à l'écran : la saisie dit que c'est à lui qu'on écrit.)
   if (!state.vueSousAgent?.ouverte()) prompt.placeholder = invited ? 'Ou dites-lui autre chose…' : (windowWords ?? chatPlaceholder);
   // The picture of what is looked at, stuck to the microphone of the input (moodix.css). (0.6.811) In the page Chat

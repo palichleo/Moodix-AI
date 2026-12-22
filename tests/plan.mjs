@@ -1,39 +1,8 @@
-/** Le plan de travail de Moodix AI (public/plan.mjs ; maquette « Moodix 2 », MdAgent, 20/12). */
+/** Le plan de travail de Moodix, à droite du fil (public/chat/plan.mjs). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { panneauDuPlan, placeDuPlan, tachesLues } from '../public/plan.mjs';
-
-class Element {
-  constructor(tag = '', className = '', text = '') {
-    Object.assign(this, { tag, className, textContent: text, children: [], attributes: {}, dataset: {}, style: {}, hidden: false });
-    Object.assign(this, { rect: { top: 0, right: 0, width: 0, height: 0 }, clientHeight: 0 });
-  }
-  get classList() {
-    const self = this;
-    return {
-      contains: name => self.className.split(/\s+/).includes(name),
-      toggle(name, on) {
-        const names = new Set(self.className.split(/\s+/).filter(Boolean));
-        if (on ?? !names.has(name)) names.add(name);
-        else names.delete(name);
-        self.className = [...names].join(' ');
-      },
-    };
-  }
-  append(...items) {
-    this.children.push(...items);
-  }
-  replaceChildren(...items) {
-    this.children = items;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = String(value);
-  }
-  getBoundingClientRect() {
-    return this.rect;
-  }
-}
-const node = (...args) => new Element(...args);
+import { lignesDuPlan, panneauDuPlan, placeDuPlan, tachesLues } from '../public/chat/plan.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
 const PLAN = [
   { texte: 'Trouver l’export actuel', etat: 'faite' },
@@ -41,140 +10,112 @@ const PLAN = [
   { texte: 'Proposer le choix dans Archives', etat: 'a-faire' },
 ];
 
-/** La zone de lecture de la maquette (1440 px moins rien à gauche), la conversation de 760 px au milieu. */
-function monter({ montree = () => true, largeur = 1440 } = {}) {
-  const zone = node('main', 'chat-area'),
-    messages = node('div', 'messages');
-  zone.rect = { top: 56, right: largeur, width: largeur, height: 844 };
+/** La zone de lecture de la maquette (1440 × 844), le fil de 728 px au milieu. */
+function monter(t, { montree = () => true, attend = () => false, largeur = 1440 } = {}) {
+  const { $ } = poserPage(t),
+    zone = $('chat-area'),
+    messages = $('messages'),
+    gauche = (largeur - 728) / 2;
+  zone.getBoundingClientRect = () => ({ top: 40, right: largeur, width: largeur, height: 844 });
   zone.clientHeight = 844;
-  const gauche = (largeur - 760) / 2;
-  messages.rect = { top: 56, right: gauche + 760, width: 760, height: 0 };
-  const panneau = panneauDuPlan({ node, zone, messages, montree, view: {} });
-  return { panneau, zone, messages };
+  messages.getBoundingClientRect = () => ({ top: 40, right: gauche + 728, width: 728, height: 0 });
+  const plan = panneauDuPlan({ zone, messages, montree, attend, view: {} });
+  return { plan, element: plan.element, lignes: () => plan.element.children.map(ligne => [ligne.dataset.etat, ligne.children[1].textContent]) };
 }
 
-/** Ce que chaque ligne montre : son état et son texte. */
-const lignes = panneau =>
-  panneau.element.children.map(ligne => [ligne.dataset.etat, ligne.children.find(c => c.className === 'chat-plan-text').textContent]);
-
 test('seules les étapes qui ont leur forme sont lues', () => {
-  assert.deepEqual(
-    tachesLues([
-      ...PLAN,
-      { texte: '  ', etat: 'a-faire' },
-      { texte: 'Annulée', etat: 'cancelled' },
-      { etat: 'faite' },
-      'texte seul',
-      null,
-    ]),
-    PLAN,
-  );
-  assert.deepEqual(tachesLues(undefined), []);
-  assert.deepEqual(tachesLues({ texte: 'a', etat: 'faite' }), []);
+  assert.deepEqual(tachesLues([...PLAN, { texte: '  ', etat: 'a-faire' }, { texte: 'Annulée', etat: 'cancelled' }, { etat: 'faite' }, 'texte seul', null]), PLAN);
+  assert.deepEqual([tachesLues(undefined), tachesLues({ texte: 'a', etat: 'faite' })], [[], []]);
 });
 
-test('le cadre va en haut à droite de la zone, sans passer sur la conversation', () => {
-  // La maquette : 28 px du bord droit et du haut, 220 px de large.
-  assert.deepEqual(placeDuPlan({ top: 56, right: 1440, width: 1440 }, { right: 1100 }), { left: 1192, top: 84, width: 220 });
-  // Moins de place : plus étroit, jusqu'à 160 px ; en deçà, laissé de côté.
-  assert.deepEqual(placeDuPlan({ top: 0, right: 1000, width: 1000 }, { right: 780 }), { left: 796, top: 28, width: 176 });
+test('long, ses étapes déjà faites tiennent en une ligne ; court, chacune garde la sienne', () => {
+  const de = (faites, reste) => [...Array.from({ length: faites }, (_, rang) => ({ texte: `Fait ${rang}`, etat: 'faite' })), ...Array.from({ length: reste }, (_, rang) => ({ texte: `Reste ${rang}`, etat: 'a-faire' }))];
+  assert.equal(lignesDuPlan(de(4, 2)).length, 6);
+  assert.deepEqual(lignesDuPlan(de(4, 3)).map(ligne => ligne.texte), ['4 étapes faites', 'Reste 0', 'Reste 1', 'Reste 2']);
+  assert.equal(lignesDuPlan(de(1, 8)).length, 9, 'une seule faite : rien à résumer');
+  assert.deepEqual(lignesDuPlan(de(8, 0)), [{ texte: '8 étapes faites', etat: 'faite' }]);
+});
+
+test('il va en haut à droite de la zone, sans passer sur la conversation ; sans la place, il se retire', () => {
+  assert.deepEqual(placeDuPlan({ top: 40, right: 1440, width: 1440 }, { right: 1084 }), { left: 1174, top: 70, width: 238 });
+  // Moins de place : plus étroit, jusqu'à 160 px.
+  assert.deepEqual(placeDuPlan({ top: 0, right: 1000, width: 1000 }, { right: 780 }), { left: 796, top: 30, width: 176 });
   assert.equal(placeDuPlan({ top: 0, right: 960, width: 960 }, { right: 780 }), null);
   assert.equal(placeDuPlan({ top: 0, right: 0, width: 0 }, { right: 0 }), null);
 });
 
-test('le plan d’une réponse se montre, suit ses étapes, et s’en va à sa fin', () => {
-  const { panneau } = monter();
-  assert.equal(panneau.element.hidden, true);
-  assert.equal(panneau.element.attributes['aria-label'], 'Plan');
-  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
-  assert.equal(panneau.element.hidden, false);
-  assert.deepEqual(lignes(panneau), [
-    ['faite', 'Trouver l’export actuel'],
-    ['en-cours', 'Ajouter le format WebP'],
-    ['a-faire', 'Proposer le choix dans Archives'],
+test('le plan d’une réponse se montre, suit ses étapes, et s’en va à sa fin', t => {
+  const { plan, element, lignes } = monter(t);
+  assert.deepEqual([element.hidden, element.getAttribute('aria-label')], [true, 'Plan']);
+  plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
+  assert.equal(element.hidden, false);
+  assert.deepEqual(lignes(), [['faite', 'Trouver l’export actuel'], ['en-cours', 'Ajouter le format WebP'], ['a-faire', 'Proposer le choix dans Archives']]);
+  // Chaque étape dit son état au lecteur d'écran, et laquelle se fait.
+  assert.deepEqual(element.children.map(ligne => [ligne.getAttribute('aria-label'), ligne.getAttribute('aria-current')]), [
+    ['Faite : Trouver l’export actuel', null],
+    ['En cours : Ajouter le format WebP', 'step'],
+    ['À faire : Proposer le choix dans Archives', null],
   ]);
-  // L'étape en cours est dite au lecteur d'écran ; chaque étape dit son état avant son texte.
-  assert.equal(panneau.element.children[1].attributes['aria-current'], 'step');
-  assert.equal(panneau.element.children[0].children[1].textContent, 'Faite : ');
-  assert.deepEqual(
-    { left: panneau.element.style.left, top: panneau.element.style.top, width: panneau.element.style.width },
-    { left: '1192px', top: '84px', width: '220px' },
-  );
-  assert.equal(panneau.element.style.maxHeight, '788px');
-  // Une étape cochée : la liste entière est redessinée.
-  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN.map(t => ({ ...t, etat: 'faite' })) });
-  assert.deepEqual(
-    lignes(panneau).map(([etat]) => etat),
-    ['faite', 'faite', 'faite'],
-  );
-  // La fin d'une autre réponse ne le retire pas ; la sienne, si.
-  panneau.retirer('t0');
-  assert.equal(panneau.element.hidden, false);
-  panneau.retirer('t1');
-  assert.equal(panneau.element.hidden, true);
-  assert.deepEqual(panneau.element.children, []);
+  assert.deepEqual(['left', 'top', 'width', 'maxHeight'].map(cote => element.style[cote]), ['1174px', '70px', '238px', '784px']);
+  plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN.map(tache => ({ ...tache, etat: 'faite' })) });
+  assert.deepEqual(lignes().map(([etat]) => etat), ['faite', 'faite', 'faite']);
+  // La fin d'une autre réponse ne le retire pas ; la sienne, si. Une liste vidée par le modèle aussi.
+  plan.retirer('t0');
+  assert.equal(element.hidden, false);
+  plan.retirer('t1');
+  assert.deepEqual([element.hidden, element.children.length], [true, 0]);
+  plan.montrer({ tourId: 't2', talkId: 'c1', taches: PLAN });
+  plan.montrer({ tourId: 't2', talkId: 'c1', taches: [] });
+  assert.equal(element.hidden, true);
 });
 
-test('une liste vidée par le modèle retire le plan', () => {
-  const { panneau } = monter();
-  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
-  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: [] });
-  assert.equal(panneau.element.hidden, true);
+test('Moodix vous attend : l’étape en cours le dit par son signe, et reprend le sien ensuite', t => {
+  let attend = false;
+  const { plan, element } = monter(t, { attend: () => attend }),
+    signes = () => element.children.map(ligne => ligne.children[0].className);
+  plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
+  assert.deepEqual(signes(), ['neuf signe fait', 'plan-ici', 'neuf signe a-venir']);
+  attend = true;
+  plan.suivre();
+  assert.deepEqual(signes(), ['neuf signe fait', 'neuf signe a-vous', 'neuf signe a-venir']);
+  attend = false;
+  plan.suivre();
+  assert.equal(signes()[1], 'plan-ici');
 });
 
-test('(21/12) deux conversations répondent chacune avec son plan : seul celui de la conversation à l’écran est dessiné', () => {
+test('(21/12) deux conversations répondent chacune avec son plan : seul celui de la conversation à l’écran est dessiné', t => {
   let ecran = 'c1';
-  const { panneau } = monter({ montree: talkId => talkId === ecran });
-  const AUTRE = [{ texte: 'Lancer les essais', etat: 'en-cours' }];
-  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
+  const { plan, element, lignes } = monter(t, { montree: talkId => talkId === ecran }),
+    AUTRE = [{ texte: 'Lancer les essais', etat: 'en-cours' }];
+  plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
   // Le plan de l'autre conversation arrive, puis avance : le cadre à l'écran n'est pas redessiné.
-  const dessinees = panneau.element.children;
-  panneau.montrer({ tourId: 't2', talkId: 'c2', taches: AUTRE });
-  panneau.montrer({ tourId: 't2', talkId: 'c2', taches: [{ ...AUTRE[0], etat: 'faite' }] });
-  assert.equal(panneau.element.children, dessinees);
-  assert.equal(lignes(panneau).length, 3);
-  assert.deepEqual(
-    panneau.plans().map(plan => plan.tourId),
-    ['t1', 't2'],
-  );
-  // L'autre conversation à l'écran : son plan à elle, où il en est.
+  const dessinees = [...element.children];
+  plan.montrer({ tourId: 't2', talkId: 'c2', taches: AUTRE });
+  plan.montrer({ tourId: 't2', talkId: 'c2', taches: [{ ...AUTRE[0], etat: 'faite' }] });
+  assert.ok(element.children.every((ligne, rang) => ligne === dessinees[rang]));
+  assert.deepEqual(plan.plans().map(un => un.tourId), ['t1', 't2']);
   ecran = 'c2';
-  panneau.suivre();
-  assert.equal(panneau.element.hidden, false);
-  assert.deepEqual(lignes(panneau), [['faite', 'Lancer les essais']]);
-  // Une conversation sans plan : rien.
+  plan.suivre();
+  assert.deepEqual(lignes(), [['faite', 'Lancer les essais']]);
+  // Une conversation sans plan : rien. La fin d'une réponse laisse le plan de l'autre.
   ecran = 'c3';
-  panneau.suivre();
-  assert.equal(panneau.element.hidden, true);
-  // La fin d'une réponse laisse le plan de l'autre.
-  panneau.retirer('t2');
+  plan.suivre();
+  assert.equal(element.hidden, true);
+  plan.retirer('t2');
   ecran = 'c2';
-  panneau.suivre();
-  assert.equal(panneau.element.hidden, true);
+  plan.suivre();
+  assert.equal(element.hidden, true);
   ecran = 'c1';
-  panneau.suivre();
-  assert.equal(panneau.element.hidden, false);
-  assert.equal(lignes(panneau).length, 3);
+  plan.suivre();
+  assert.equal(lignes().length, 3);
   // Retirer sans réponse : tous s'en vont.
-  panneau.montrer({ tourId: 't3', talkId: 'c2', taches: AUTRE });
-  panneau.retirer();
-  assert.deepEqual(panneau.plans(), []);
-  assert.equal(panneau.element.hidden, true);
+  plan.montrer({ tourId: 't3', talkId: 'c2', taches: AUTRE });
+  plan.retirer();
+  assert.deepEqual([plan.plans(), element.hidden], [[], true]);
 });
 
-test('le plan suit la conversation à l’écran, et se met de côté quand la place manque', () => {
-  let ecran = 'c1';
-  const { panneau } = monter({ montree: talkId => talkId === ecran });
-  panneau.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
-  assert.equal(panneau.element.hidden, false);
-  ecran = 'c2';
-  panneau.suivre();
-  assert.equal(panneau.element.hidden, true);
-  ecran = 'c1';
-  panneau.suivre();
-  assert.equal(panneau.element.hidden, false);
-  // Une fenêtre étroite : la conversation prend la place, le cadre est mis de côté.
-  const etroit = monter({ largeur: 900 }).panneau;
-  etroit.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
-  assert.ok(etroit.element.classList.contains('is-cramped'));
+test('une fenêtre étroite : la conversation prend la place, le plan se retire', t => {
+  const { plan, element } = monter(t, { largeur: 1000 });
+  plan.montrer({ tourId: 't1', talkId: 'c1', taches: PLAN });
+  assert.equal(element.hidden, true);
 });

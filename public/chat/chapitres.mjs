@@ -1,13 +1,11 @@
 /**
- * Les chapitres d'une conversation (maquette « Moodix 2 », MdCreation, MdModele, V3Travail ; comportement fixé le
- * 20/12) : à gauche de la zone de lecture, une colonne de petits traits, un par échange (chaque message de
- * l'utilisateur, dans l'ordre). Corrigé par Léo le 21/12 : le trait long et blanc (sobre, pas de couleur) est celui du
- * dernier échange entré dans la zone de lecture (le plus bas des messages de l'utilisateur visibles ou déjà passés) ;
- * il suit le défilement. Au survol, un trait s'allonge comme lui et lui se réduit (moodix.css). Un clic sur un trait
- * amène son échange en haut de la zone, et le trait cliqué reste le choisi jusqu'à ce que vous fassiez défiler ;
- * chaque trait est un bouton, au clavier aussi, avec en bulle le début du message. La colonne ne paraît qu'à partir de deux échanges et jamais plus haute que la
- * zone : ses traits se resserrent, puis elle défile dans son bloc. Pas de colonne dans le petit chat du Studio et des
- * Archives (moodix.css), ni quand la conversation n'a pas la place de la laisser à sa gauche.
+ * Les chapitres d'une conversation : à gauche de la zone de lecture, une colonne de petits traits, un par échange
+ * (chaque message de l'utilisateur, dans l'ordre). Le trait long et blanc est celui du dernier échange entré dans la
+ * zone : il suit le défilement. Un clic sur un trait amène son échange en haut de la zone, et ce trait reste le choisi
+ * jusqu'à ce que vous fassiez défiler. Chacun est un bouton, au clavier aussi, avec en bulle le début du message.
+ *
+ * La colonne paraît à partir de deux échanges, jamais plus haute que la zone : ses traits se resserrent, puis elle
+ * défile. Pas de colonne dans le petit chat (reperes.css), ni sans la place de la laisser à gauche de la conversation.
  */
 
 /** Le début d'un message, en bulle : 80 caractères au plus, sur une ligne. */

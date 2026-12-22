@@ -2,13 +2,13 @@
 
 const VIGNETTE = '/assets/matiere/metal.webp';
 /** Une conversation gardée ; rend son identifiant. */
-async function conversation(a, titre, messages) {
+export async function conversation(a, titre, messages) {
   const id = crypto.randomUUID();
   await a.poster('/api/history/save', { id, messages, incomplete: false, projectId: 'inbox' });
   await a.poster('/api/history/rename', { id, title: titre });
   return id;
 }
-const recharger = async a => {
+export const recharger = async a => {
   await a.js(`location.reload()`);
   await a.pause(1200);
   await a.attendre(`document.querySelector('#chat-panel') && !document.documentElement.dataset.viewMove`, 12_000);

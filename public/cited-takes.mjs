@@ -5,6 +5,7 @@
  * them), a reference among those of the project; a click on a take opens it as in the Pellicule.
  * A number the project does not have shows nothing.
  */
+import { icone } from './composants/noeud.mjs';
 import { stillClip } from './take-player.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { OBJECT_KIND, objectPicture } from './objects.mjs';
@@ -105,7 +106,7 @@ export function citedIn(text) {
  * `references()` those of the project by their number, `viewOutput(record, index, blob, around)`
  * opens a take. `show(view, text)` draws, under `view.body`, what `text` names.
  */
-export function setupCitedTakes({ node, icon, load, project, references, viewOutput }) {
+export function setupCitedTakes({ node, load, project, references, viewOutput }) {
   let known = { project: null, takes: new Map() },
     loading = null;
   // Numbers asked for in vain, with when: not asked again at each piece of a reply being written.
@@ -142,7 +143,7 @@ export function setupCitedTakes({ node, icon, load, project, references, viewOut
   }
   function tile(item, records) {
     const kind = item.kind,
-      label = kind === 'take' ? 'PRISE ' + item.number : '#REF' + item.number;
+      label = kind === 'take' ? 'Prise ' + item.number : '#ref' + item.number;
     if (kind === 'ref') {
       const reference = item.found,
         figure = node('figure', 'message-cited-item is-ref'),
@@ -152,7 +153,7 @@ export function setupCitedTakes({ node, icon, load, project, references, viewOut
         const picture = node('img');
         Object.assign(picture, { src: reference.previewUrl, alt: '', loading: 'lazy', decoding: 'async' });
         frame.append(picture);
-      } else frame.append(node('span', 'message-cited-blank', reference.kind === 'video' ? '▶' : '·'));
+      } else frame.append(icone(reference.kind === 'video' ? 'anime' : 'cree'));
       figure.append(frame, node('figcaption', 'message-cited-label', label));
       return figure;
     }
@@ -160,7 +161,7 @@ export function setupCitedTakes({ node, icon, load, project, references, viewOut
       output = record.outputs[at] ?? {},
       media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
       open = node('button', 'message-cited-item'),
-      // The picture in its filet; « PRISE 12 » under it, as in the Sortie.
+      // The picture, « Prise 12 » in its corner.
       frame = node('span', 'message-cited-picture');
     open.type = 'button';
     const what = { image: 'Image', video: 'Vidéo', audio: 'Son', object: OBJECT_KIND }[media],
@@ -175,7 +176,7 @@ export function setupCitedTakes({ node, icon, load, project, references, viewOut
     open.style?.setProperty?.('--ratio', ratio.toFixed(4));
     if (media === 'audio') {
       open.classList.add('is-sound');
-      frame.append(icon('wave'));
+      frame.append(icone('son'));
     } else if (media === 'object') {
       // (0.6.528) An object in 3D: its picture, never its GLB.
       const picture = node('img');

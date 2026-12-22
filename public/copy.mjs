@@ -16,18 +16,18 @@ export function setupCopy(root, { writeText = text => navigator.clipboard.writeT
       ? button.closest('.code-block').querySelector('code').textContent
       : quoteText(button.closest('blockquote').querySelector('.copy-content')).trim();
     if (!text) return;
-    // Its tip (help-tips.mjs turns titles into tips): « Copié » a moment, then its own again.
-    const label = button.querySelector('span'),
-      original = label.textContent,
+    // Its sign a check and its tip « Copié » a moment (help-tips.mjs turns titles into tips), then its own again.
+    const sign = button.querySelector('use'),
+      drawing = sign.getAttribute('href'),
       tip = button.dataset.tip ?? button.title;
     button.disabled = true;
     try {
       await writeText(text);
-      label.textContent = 'Copié';
+      sign.setAttribute('href', '#k-coche');
       button.dataset.tip = 'Copié';
       announce('Texte copié.');
       setTimeout(() => {
-        label.textContent = original;
+        sign.setAttribute('href', drawing);
         button.dataset.tip = tip;
         button.disabled = false;
       }, 1600);
