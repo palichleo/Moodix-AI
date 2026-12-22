@@ -196,7 +196,8 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 /* Les pages refaites portent leurs propres marges ; les autres gardent celles d'avant, autour d'elles. */
 #settings:not(.is-searching)[data-tab='interface'] #settings-form .settings-body,
-#settings:not(.is-searching)[data-tab='application'] #settings-form .settings-body {
+#settings:not(.is-searching)[data-tab='application'] #settings-form .settings-body,
+#settings:not(.is-searching)[data-tab='ai'][data-page=''] #settings-form .settings-body {
   padding: 0;
 }
 #settings #settings-form .settings-held,

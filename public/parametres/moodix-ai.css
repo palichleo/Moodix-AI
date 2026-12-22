@@ -1,0 +1,934 @@
+/* La page « Moodix AI » des Paramètres : « Vos LLM », les Autorisations, la dictée, les consignes. */
+/* Le titre et son « ? » sur une ligne, le reste dessous. */
+#settings .settings-page.reg-ai:not(.ancien) .settings-block {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 6px;
+}
+#settings .settings-page.reg-ai:not(.ancien) .settings-block > * {
+  grid-column: 1 / -1;
+}
+#settings .settings-page.reg-ai:not(.ancien) .settings-block > h3 {
+  grid-column: 1;
+  grid-row: 1;
+}
+#settings .settings-page.reg-ai:not(.ancien) .settings-block > .help-tip {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: start;
+}
+
+/* --------------------------------------------------------------------------------------------------- « Vos LLM » */
+/* Le choisi en tête sur toute la largeur, la recherche, puis les autres en deux colonnes. */
+#settings .reg-ai .llm-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 12px;
+  padding: 0 6px;
+}
+#settings .reg-ai .llm-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+#settings .reg-ai .llm-row[hidden] {
+  display: none;
+}
+#settings .reg-ai .llm-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: var(--r-bouton);
+  color: var(--ivoire);
+  text-align: left;
+  transition: background-color var(--d-couleur);
+}
+#settings .reg-ai .llm-pick:hover:not(:disabled) {
+  background: var(--survol);
+}
+#settings .reg-ai .llm-pick:disabled {
+  opacity: 0.55;
+}
+#settings .reg-ai .llm-radio,
+#settings .reg-ai .llm-badge {
+  display: none;
+}
+#settings .reg-ai .is-cloud .llm-badge,
+#settings .reg-ai .llm-badge.is-cloud {
+  display: inline;
+}
+#settings .reg-ai .llm-head {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#settings .reg-ai .llm-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .reg-ai .llm-badge {
+  color: var(--gris-2);
+  font: 400 11px / 1 var(--mono);
+}
+#settings .reg-ai .llm-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 62%;
+  overflow: hidden;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .reg-ai .llm-row.is-refused .llm-path {
+  color: var(--ivoire);
+  white-space: normal;
+}
+#settings .reg-ai .llm-row.is-found .llm-pick {
+  background: var(--choisi);
+}
+/* « Réglages » d'une ligne : à la place de ce qu'elle dit d'elle, au survol et au clavier. Rien ne saute. */
+#settings .reg-ai .llm-list .llm-settings {
+  position: absolute;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-bouton);
+  color: var(--gris-1);
+  opacity: 0;
+}
+#settings .reg-ai .llm-list .llm-settings:hover {
+  background: var(--survol);
+  color: var(--ivoire);
+}
+#settings .reg-ai .llm-list .llm-settings svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+#settings .reg-ai .llm-list .llm-row:is(:hover, :focus-within) .llm-settings {
+  opacity: 1;
+}
+#settings .reg-ai .llm-row:not(.is-head):is(:hover, :focus-within) .llm-path {
+  visibility: hidden;
+}
+/* La ligne en tête : le point, deux lignes, « Réglages » et « Arrêter » à droite. */
+#settings .reg-ai .llm-row.is-head {
+  grid-column: 1 / -1;
+  gap: 8px;
+  margin: 0 -6px;
+  padding: 0 14px 0 6px;
+  border-bottom: 1px solid var(--fil);
+}
+#settings .reg-ai .is-head .llm-pick {
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 14px;
+  height: 66px;
+  align-content: center;
+  row-gap: 2px;
+  line-height: 1.35;
+}
+#settings .reg-ai .is-head .llm-pick:hover {
+  background: none;
+}
+#settings .reg-ai .is-head .llm-radio {
+  display: block;
+  grid-row: 1 / -1;
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ivoire);
+}
+#settings .reg-ai .is-head .llm-head {
+  grid-column: 2;
+  font-weight: 500;
+}
+#settings .reg-ai .is-head .llm-path {
+  grid-column: 2;
+  max-width: none;
+  color: var(--gris-1);
+}
+#settings .reg-ai .llm-list .is-head .llm-settings {
+  position: static;
+  order: 1;
+  opacity: 1;
+}
+#settings .reg-ai .is-head .llm-line-stop {
+  order: 2;
+  flex: none;
+}
+#settings .reg-ai .llm-search {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  margin: 2px 0;
+  padding: 0 12px;
+  color: var(--gris-2);
+}
+#settings .reg-ai .llm-search svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+#settings .reg-ai .llm-search input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ivoire);
+  font: inherit;
+}
+#settings .reg-ai .llm-search:focus-within {
+  box-shadow: inset 0 -1px 0 var(--bord-champ-ecrit);
+}
+#settings .reg-ai .llm-more,
+#settings .reg-ai .llm-none,
+#settings .reg-ai .llm-empty {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 12px 18px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  text-align: left;
+}
+#settings .reg-ai .llm-more {
+  border-top: 1px solid var(--fil);
+}
+#settings .reg-ai .llm-more:hover {
+  color: var(--ivoire);
+}
+#settings .reg-ai .llm-empty {
+  grid-column: 1 / -1;
+}
+#settings .reg-ai .llm-status {
+  margin: 0;
+  padding: 10px 18px;
+  color: var(--gris-1);
+  white-space: pre-line;
+}
+
+/* ----------------------------------------------------------------------------------------------- les consignes */
+#settings .reg-ai .instructions-card textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 96px;
+  margin: 0;
+  padding: 14px 18px;
+  border: 0;
+  outline: none;
+  background: none;
+  color: var(--ivoire);
+  font: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+#settings .reg-ai .instructions-card:focus-within {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+
+/* les Autorisations et la ligne de la dictée (venues de moodix.css) */
+/* The strip of the listening: in the place of the choices of the bar of the chat (joindre, modèle, réflexion) while
+   it listens; in the corner of the prompt of the Studio, at the left of its buttons, over the fade of the last lines
+   (at level 1); in the field of the Bobine, in the place of its words. */
+/* Paramètres › Moodix AI › Dictée (D12, D13): the rows, segments and list are those of the settings; the trial of the
+   microphone (its level in ten segments) and the width of its list are its own. The words to write well, as the box of
+   the Consignes globales, on two lines. */
+/* La dictée, une ligne : son modèle, ce que disent ses réglages, Essayer, Réglages. */
+#settings .dictation-row .settings-row-name small {
+  font-size: 13px;
+}
+#settings .dictation-row .dictation-try {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .dictation-row .dictation-meter {
+  margin-right: 4px;
+}
+#settings .dictation-row .secondary {
+  min-height: 0;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+#settings #autorisations {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 14px 16px 16px;
+  border-radius: max(var(--scope-r), calc(12px * var(--autorisations-arrondi)));
+  background: #121115;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
+  color: #eee8de;
+  font-family: var(--font-ui);
+}
+#settings #autorisations button {
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+#settings #autorisations button:focus-visible,
+.autorisations-option:focus-visible {
+  outline: 2px solid #eee8de;
+  outline-offset: 2px;
+}
+#settings #autorisations :is(button, .autorisations-pastille):focus:not(:focus-visible) {
+  outline: none;
+}
+/* Les deux cartes : les onglets (elles choisissent ce qu'on règle, pas ce qui est actif). Leur taille ne change jamais. */
+#settings .autorisations-onglets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+#settings #autorisations .autorisations-carte {
+  height: 152px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  border-radius: max(var(--scope-r), calc(11px * var(--autorisations-arrondi)));
+  background: #0a090c;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
+  transition: box-shadow 0.3s;
+}
+#settings #autorisations .autorisations-carte.is-choisie {
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.34),
+    0 0 24px rgba(238, 232, 222, 0.06);
+}
+#settings .autorisations-video {
+  position: relative;
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 112px;
+  overflow: hidden;
+  opacity: 0.4;
+  transition: opacity 0.3s;
+}
+#settings .autorisations-carte.is-choisie .autorisations-video {
+  opacity: 1;
+}
+/* L'autre carte : sa vidéo coupée (pas en pause), sur son image complète. */
+#settings .autorisations-carte:not(.is-choisie) .autorisations-video * {
+  animation: none !important;
+}
+#settings .autorisations-mosaique {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(36, minmax(0, 1fr));
+}
+#settings .autorisations-mosaique > span {
+  display: block;
+  height: 11.2px;
+  animation: autorisations-pixel 5.2s steps(3) infinite;
+}
+#settings .autorisations-balayage {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.28) 0 1px, transparent 1px 3px);
+}
+#settings .autorisations-video.is-agent {
+  display: flex;
+  background: #0e0d12;
+}
+#settings .autorisations-arbre {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  width: 74px;
+  padding: 12px 0 0 10px;
+  background: rgba(238, 232, 222, 0.04);
+}
+#settings .autorisations-arbre > span {
+  display: flex;
+  gap: 3px;
+  transform-origin: left;
+  animation: autorisations-ligne 6s steps(3) infinite;
+}
+#settings .autorisations-arbre > span > span {
+  height: 5px;
+}
+#settings .autorisations-arbre > span > span:first-child {
+  width: 5px;
+}
+#settings .autorisations-arbre > span > span:last-child {
+  background: rgba(238, 232, 222, 0.32);
+}
+#settings .autorisations-code {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0 0 12px;
+}
+#settings .autorisations-code > span {
+  display: flex;
+  gap: 4px;
+  height: 6px;
+  transform-origin: left;
+  animation: autorisations-ligne 6s steps(4) infinite;
+}
+#settings .autorisations-code > span > span {
+  height: 6px;
+}
+#settings .autorisations-construit {
+  position: absolute;
+  left: 74px;
+  right: 0;
+  bottom: 0;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  background: rgba(0, 0, 0, 0.45);
+  transform-origin: left;
+  animation: autorisations-ligne 6s steps(3) infinite;
+  animation-delay: 3.4s;
+}
+#settings .autorisations-construit > span:first-child {
+  width: 6px;
+  height: 6px;
+  background: #8fc99a;
+}
+#settings .autorisations-construit > span:last-child {
+  width: 60px;
+  height: 5px;
+  background: rgba(143, 201, 154, 0.6);
+}
+#settings .autorisations-carte-nom {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  height: 40px;
+  padding: 0 14px;
+  color: #8c8882;
+  font-size: 14px;
+  transition: color 0.3s;
+}
+#settings .autorisations-carte.is-choisie .autorisations-carte-nom {
+  color: #eee8de;
+}
+#settings .autorisations-carte-icone,
+#settings .autorisations-carte-icone svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+/* Une capacité désactivée (l'option cachée du clic droit) : sa carte grisée, rien d'autre ne le dit. */
+#settings .autorisations-carte.is-eteinte .autorisations-video {
+  filter: grayscale(1);
+  opacity: 0.16;
+}
+#settings .autorisations-carte.is-eteinte .autorisations-carte-nom {
+  color: #5f5c57;
+}
+/* Les pastilles, une par fournisseur : chacune à la taille de ce qu'elle tient, à la ligne d'elle-même. */
+#settings .autorisations-pastilles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#settings .autorisations-pastille {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  height: 40px;
+  padding: 4px 4px 4px 13px;
+  border-radius: max(var(--scope-r), calc(10px * var(--autorisations-arrondi)));
+  background: rgba(238, 232, 222, 0.045);
+}
+#settings .autorisations-nom {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+#settings .autorisations-nom-texte {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* (La maquette dit 10,5 px : jamais un texte sous 12 px dans Moodix.) */
+#settings .autorisations-adresse {
+  flex: none;
+  color: #85817b;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+#settings .autorisations-fixe {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px 0 8px;
+  color: #a39f99;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#settings #autorisations .autorisations-choix {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 9px 0 8px;
+  border-radius: max(var(--scope-r), calc(7px * var(--autorisations-arrondi)));
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  color: #eee8de;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+#settings #autorisations .autorisations-choix.is-ouvert {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.3);
+}
+#settings #autorisations .autorisations-choix.is-tout,
+.autorisations-option.is-tout {
+  color: #e6b873;
+}
+:is(#settings .autorisations-picto, #settings .autorisations-cadenas),
+:is(#settings .autorisations-picto, #settings .autorisations-cadenas) svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+#settings .autorisations-chevron,
+#settings .autorisations-chevron svg {
+  display: block;
+  width: 9px;
+  height: 9px;
+  color: #a39f99;
+}
+/* Le menu ouvert (le système de menus de la page : il ne sort jamais de la fenêtre), sous la pastille. */
+.glass-menu.autorisations-menu {
+  gap: 0;
+  max-width: calc(100vw - 16px);
+  padding: 4px;
+  border: 0;
+  border-radius: max(var(--scope-r), calc(11px * var(--autorisations-arrondi, 1)));
+  background: #1e1d22;
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.12),
+    0 18px 40px rgba(0, 0, 0, 0.6);
+  color: #eee8de;
+  font-family: var(--font-ui);
+}
+.autorisations-option {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 48px;
+  margin: 0;
+  padding: 0 14px 0 10px;
+  border: 0;
+  border-radius: max(var(--scope-r), calc(8px * var(--autorisations-arrondi, 1)));
+  background: transparent;
+  color: #eee8de;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.autorisations-option:hover {
+  background: rgba(238, 232, 222, 0.06);
+}
+.autorisations-option.is-choisie {
+  background: rgba(238, 232, 222, 0.08);
+}
+.autorisations-option[aria-disabled='true'] {
+  color: #6f6b66;
+  cursor: default;
+}
+.autorisations-option-picto,
+.autorisations-option-picto svg {
+  display: block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+.autorisations-option-mots {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  white-space: nowrap;
+}
+.autorisations-option-nom {
+  font-size: 13.5px;
+}
+/* (La maquette dit 11,5 px : jamais un texte sous 12 px dans Moodix.) */
+.autorisations-option-aide {
+  color: #8c8882;
+  font-size: 12px;
+}
+/* Les vidéos ne tournent que l'onglet Moodix AI montré ; moins d'animations demandé : aucune, image complète. */
+#settings:not([data-tab='ai']) #autorisations *,
+#settings:not([open]) #autorisations * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+#settings #autorisations *,
+  .autorisations-option {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* La roue des réglages de la dictée, au bout de sa ligne. */
+#settings .reg-ai .dictation-try .llm-settings {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-bouton);
+  color: var(--gris-1);
+}
+#settings .reg-ai .dictation-try .llm-settings:hover {
+  background: var(--survol);
+  color: var(--ivoire);
+}
+#settings .reg-ai .dictation-try .llm-settings svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+#settings .reg-ai .dictation-row {
+  min-height: 58px;
+}
+
+/* la page d’un LLM : les crans de la mémoire et le calcul (venus de moodix.css) */
+#custom-layers-field {
+  margin-top: 7px;
+}
+.token-title output {
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.field-group .token-range {
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 0;
+  border: 0;
+  height: 5px;
+  min-height: 5px;
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.token-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 3px solid var(--surface);
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.token-range::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: 3px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.token-range:disabled {
+  cursor: not-allowed;
+}
+.compute-field {
+  margin-top: 0;
+}
+.token-range::-webkit-slider-runnable-track {
+  height: 5px;
+  border-radius: 99px;
+  background: transparent;
+}
+.token-range::-webkit-slider-thumb {
+  margin-top: -5.5px;
+}
+.token-range::-moz-range-track {
+  height: 5px;
+  background: transparent;
+}
+.token-range::-moz-range-progress {
+  background: transparent;
+}
+.field-group .token-range {
+  box-shadow: none;
+  background: linear-gradient(to right, var(--accent) var(--range-progress, 0%), var(--line) var(--range-progress, 0%));
+}
+.token-range:focus-visible {
+  outline-offset: 7px;
+}
+/* Engine: the two token sliders side by side, their value on the label's line. */
+#settings .token-title {
+  justify-content: space-between;
+}
+/* Moteur et calcul in lines (capture 41): the name at the left, its setting at the right. */
+#settings :is(.token-field, .compute-field) {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 52px;
+  margin: 0;
+}
+#settings :is(.token-field, .compute-field) > label,
+#settings .token-title label {
+  margin: 0;
+  color: var(--text-1);
+  font: 400 15px/1.3 var(--font-ui);
+}
+#settings .token-settings {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+#settings .token-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+}
+#settings .token-title output {
+  color: var(--text-3);
+  font: 400 12px/1 var(--font-mono);
+}
+/* Les crans : la même largeur pour les deux curseurs, un rail de 2 px, des crans de 6 px allumés jusqu'à la valeur, une
+   poignée de 14 px, les nombres dessous. */
+.notch-scale {
+  position: relative;
+  flex: none;
+  width: 348px;
+  height: 34px;
+}
+.notch-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.notch-rail {
+  position: absolute;
+  top: 7px;
+  height: 2px;
+  background: rgba(238, 232, 222, 0.18);
+}
+.notch-rail.is-lit {
+  background: var(--accent);
+}
+.notch {
+  position: absolute;
+  top: 5px;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  background: rgba(238, 232, 222, 0.32);
+}
+.notch.is-lit {
+  background: var(--accent);
+}
+.notch-label {
+  position: absolute;
+  top: 22px;
+  color: var(--text-3);
+  font: 400 var(--size-label)/1 var(--font-mono);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.notch-label.is-chosen {
+  color: var(--text-1);
+}
+#settings .notch-scale .token-range {
+  position: absolute;
+  top: 1px;
+  left: var(--notch-left, 0);
+  width: var(--notch-width, 100%);
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#settings .notch-scale .token-range::-webkit-slider-runnable-track {
+  height: 14px;
+  border: 0;
+  background: transparent;
+}
+#settings .notch-scale .token-range::-moz-range-track {
+  height: 14px;
+  border: 0;
+  background: transparent;
+}
+#settings .notch-scale .token-range::-moz-range-progress {
+  background: transparent;
+}
+#settings .notch-scale .token-range::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: 0;
+  border: 0;
+  background: var(--text-1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+  -webkit-appearance: none;
+  appearance: none;
+}
+#settings .notch-scale .token-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+#settings .notch-scale .token-range:focus-visible {
+  outline: none;
+}
+#settings .notch-scale .token-range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* Calcul: the small group of choices at the right, the number of layers before it when chosen. */
+#settings .compute-name {
+  color: var(--text-1);
+  font: 400 15px/1.3 var(--font-ui);
+}
+#settings .compute-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#settings #custom-layers-field input {
+  width: 84px;
+  font-family: var(--font-mono);
+  text-align: right;
+}
+#settings .llm-compute .compute-field {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------------------------------------- la page d'un LLM */
+#settings .reg-ai .settings-page-head .llm-badge {
+  display: none;
+}
+#settings .reg-ai .settings-page-head .llm-badge.is-cloud {
+  display: inline;
+}
+#settings .reg-ai .settings-fieldset,
+#settings .reg-ai .llm-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#settings .reg-ai .settings-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+}
+#settings .reg-ai .llm-fields > [data-settings-item] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+#settings .reg-ai .llm-fields .config-error {
+  margin: 0;
+}
+#settings .reg-ai .llm-memory .token-settings {
+  display: block;
+  margin: 0;
+  padding: 0;
+}
+#settings .reg-ai .llm-memory .token-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 348px;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 9px 18px;
+}
+#settings .reg-ai .llm-memory .token-field + .token-field {
+  border-top: 1px solid var(--fil);
+}
+#settings .reg-ai .llm-memory .token-title {
+  display: block;
+  margin: 0;
+  color: var(--ivoire);
+  font-weight: 500;
+}
+#settings .reg-ai .llm-memory .token-title output {
+  display: block;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  font-weight: 400;
+}
+#settings .reg-ai .llm-compute .compute-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#settings .reg-ai .llm-compute #gpu-layers {
+  width: 72px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--fil);
+  border-radius: var(--r-bouton);
+  background: none;
+  color: var(--ivoire);
+  font: 400 var(--t-mono) var(--mono);
+}

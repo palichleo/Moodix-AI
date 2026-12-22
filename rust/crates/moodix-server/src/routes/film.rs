@@ -78,6 +78,41 @@ pub async fn ecrire(etat: &Etat, film: AEcrire) -> Result<Ecrit, Probleme> {
     Ok(ecrit)
 }
 
+/// Une conversation vient de trouver son nom (`avant`, `renommee`) : le film qu'elle a écrit portait l'ancien, la demande
+/// telle quelle ; sa bobine prend le nouveau. Pas celle que l'utilisateur a nommée depuis.
+pub async fn renommer(etat: &Etat, avant: &Value, renommee: &Value) {
+    let nom = nom_de(renommee["title"].as_str().unwrap_or_default());
+    let messages = avant["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let bobines_ecrites = messages
+        .iter()
+        .filter(|message| message["role"] == "tool")
+        .filter_map(|message| moodix_agent::json::lire(message["content"].as_str()?))
+        .filter(|resultat| resultat["status"] == "film_sent")
+        .map(|resultat| resultat["bobine"].clone());
+    for ecrite in bobines_ecrites {
+        let (Some(projet), Some(id)) = (ecrite["project"].as_str(), ecrite["id"].as_str()) else {
+            continue;
+        };
+        let ancien = nom_de(avant["title"].as_str().unwrap_or_default());
+        let sienne = bobines::lire(&etat.base, projet, id).await;
+        if ecrite["name"] != ancien || !sienne.is_ok_and(|bobine| bobine["name"] == ancien) {
+            continue;
+        }
+        match bobines::renommer(&etat.base, projet, id, &json!(nom)).await {
+            Ok(bobine) => super::bobines::dire(etat, projet, &bobine),
+            Err(probleme) => tracing::warn!("bobine du film non renommée : {probleme}"),
+        }
+    }
+}
+
+/// Le nom d'une bobine d'après le titre de sa conversation.
+fn nom_de(titre: &str) -> String {
+    match debut(titre.trim(), 80).trim() {
+        "" => "Film".to_string(),
+        nom => nom.to_string(),
+    }
+}
+
 impl EnTrain<'_> {
     async fn ecrire(&mut self) -> Result<(), Probleme> {
         let consignes = reglages::lire(&self.etat.base, Cle::Consignes)
@@ -273,10 +308,7 @@ impl EnTrain<'_> {
             .ok()
             .and_then(|lue| lue.get("title").and_then(Value::as_str).map(str::to_string))
             .unwrap_or_default();
-        let nom = match debut(titre.trim(), 80).trim() {
-            "" => "Film".to_string(),
-            nom => nom.to_string(),
-        };
+        let nom = nom_de(&titre);
         let id = uuid::Uuid::new_v4().to_string();
         Ok(Value::Object(modele::nouvelle(
             &nom,
@@ -284,5 +316,61 @@ impl EnTrain<'_> {
             &id,
             &instants::maintenant(),
         )?))
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::serveur::{ChoixCoffre, Options, lancer};
+    use moodix_core::chemins::Dossiers;
+
+    /// Le film d'une conversation prend son nom quand elle le trouve ; pas celui que l'utilisateur a nommé.
+    #[tokio::test]
+    async fn la_bobine_d_un_film_suit_le_nom_de_sa_conversation() {
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+        std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let lance = lancer(Options {
+            port: 0,
+            dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+            coffre: ChoixCoffre::Memoire,
+            controle: Default::default(),
+        })
+        .await
+        .unwrap();
+        let etat = &lance.etat;
+        let demande = "Fais un film de quinze secondes sur un gardien de phare.";
+        let mut resultats = Vec::new();
+        for nom in [demande, "Mon phare"] {
+            let id = uuid::Uuid::new_v4().to_string();
+            let vide = modele::nouvelle(nom, "16:9", &id, &instants::maintenant()).unwrap();
+            bobines::enregistrer(&etat.base, "inbox", &Value::Object(vide), false)
+                .await
+                .unwrap();
+            let bobine = json!({ "projet": "inbox", "id": id, "name": demande });
+            let garde = moodix_boucle::film::confie(demande, &bobine, false).to_string();
+            resultats.push(json!({ "role": "tool", "content": garde }));
+        }
+        let avant = json!({ "title": demande, "messages": resultats });
+        let mut suite = etat.fil.suivre(None);
+        renommer(etat, &avant, &json!({ "title": "Le gardien" })).await;
+        // Les pages ouvertes apprennent le nom : la révision, elle, ne change pas.
+        let dite = loop {
+            if let moodix_core::evenements::Recu::Evenement(evenement) = suite.prochain().await
+                && evenement.genre == moodix_core::evenements::Genre::Bobine
+            {
+                break evenement.donnees.clone();
+            }
+        };
+        assert_eq!(dite["name"], "Le gardien");
+        let mut noms = Vec::new();
+        for resultat in &resultats {
+            let garde = moodix_agent::json::lire(resultat["content"].as_str().unwrap()).unwrap();
+            let id = garde["bobine"]["id"].as_str().unwrap().to_string();
+            noms.push(bobines::lire(&etat.base, "inbox", &id).await.unwrap()["name"].clone());
+        }
+        assert_eq!(noms, ["Le gardien", "Mon phare"]);
+        lance.etat.arret.annuler();
+        lance.fini.await.unwrap();
     }
 }

@@ -290,7 +290,11 @@ pub(in crate::routes) async fn reproposer(
     };
     let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, demande).await;
     if entiere {
-        return Ok(refaite);
+        let guides = crate::routes::maquette::de(etat).dossier_des_guides();
+        let guidee = etat
+            .createur
+            .rendre_le_guide(&id_de(&refaite), &demande["guide"], &guides);
+        return Ok(guidee.unwrap_or(refaite));
     }
     oublier_la_proposition(etat, &refaite);
     Err(Probleme::new(Code::AppelExpire))

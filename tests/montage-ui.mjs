@@ -1575,9 +1575,6 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   assert.deepEqual([f.plans()[0].className, f.names()[0], find(f.plans()[0], 'en-cours')[0].vu.fraction], ['montage-piece is-todo is-making', 'En cours', 0.4]);
   assert.deepEqual([f.element(0).state, f.ui.series()], ['En cours', { stage: 'running', done: 0, total: 1 }]);
   assert.deepEqual([picture.src, picture.hidden, caption.textContent, frame.dataset.busy], ['/preview/a.jpg', false, 'En cours', 'true']);
-  // (0.6.159, capture 87) No text over what is being made: it covered the frame, under « EN COURS ».
-  const [words] = find(frame, 'montage-frame-words');
-  assert.deepEqual([words.hidden, words.textContent], [true, '']);
   // Nothing else is changed meanwhile: not exported, not another bobine, not another format, no text. (0.6.604,
   // l'atelier, étape 4) No « Exporter » any more.
   assert.deepEqual([f.get('bobine-titre')[0].disabled, f.get('montage-format')[0].disabled], [true, true]);
@@ -1738,12 +1735,11 @@ test('a photo laid above a video cuts it there: its end is greyed until the new 
   const [frame] = f.get('montage-frame'),
     [blank, picture, video, caption] = frame.children;
   f.ui.seek(4);
-  assert.deepEqual([picture.src, picture.hidden, video.hidden, caption.textContent, frame.dataset.todo], ['/media/3', false, true, 'À créer', 'true']);
+  assert.deepEqual([picture.src, picture.hidden, video.hidden, blank.hidden, blank.children[0].textContent, frame.dataset.todo], ['/media/3', false, true, false, 'À créer', 'true']);
   assert.deepEqual(f.popLabels(), ['Retirer l’image de début', 'Retirer, et rendre sa fin à la vidéo']);
   f.button('Retirer l’image de début').onclick();
   f.ui.seek(4);
-  // (0.6.910, Léo le 14/12 : « ce texte, il devrait être au milieu ») Without a picture, « À créer » is in the middle of
-  // the empty screen, above its format; over a picture (just above) it stays at its top left.
+  // (0.6.910, Léo le 14/12 : « ce texte, il devrait être au milieu ») (22/12, maquette) Over its picture too, blurred.
   assert.deepEqual([blank.hidden, picture.hidden, caption.textContent, blank.children[0].textContent], [false, true, '', 'À créer']);
   // (0.6.149) Without its photo it is a clip of its own, from its text: it does not go on from the video.
   f.write(0, 'Il plonge.');
@@ -2805,27 +2801,6 @@ test('the end of a video under the pointer shows, in light dots, the suite pulli
   assert.deepEqual([grips()[0].onpointerenter, image.onpointerenter], [undefined, undefined]);
 });
 
-test('the preview says what happens in a take to create at rest, and leaves the place of its end photo only when it has one (0.6.159)', async () => {
-  // (His photo of 20/11: an upright film, the whole text in a column of a few words, over « EN COURS ».)
-  const f = await setup({ extra: photos(), create: async () => null }).open();
-  lay(f);
-  f.write(0, 'Il lève les yeux.');
-  f.write(1, 'Il regarde la mer.');
-  const frame = () => f.get('montage-frame')[0],
-    words = () => find(frame(), 'montage-frame-words')[0];
-  // The head on the first (its end photo): its text, the place of the photo left.
-  f.ui.seek(1);
-  assert.deepEqual([words().hidden, words().textContent, frame().dataset.end, frame().dataset.tall], [false, 'Il lève les yeux.', 'true', 'false']);
-  // Without an end photo: the whole width is its text's.
-  f.ui.select(f.ui.state().montage.plans[1].id);
-  f.pop().children.find(control => control.attributes['aria-label'] === 'Retirer l’image de fin').onclick();
-  f.ui.seek(6);
-  assert.deepEqual([words().textContent, frame().dataset.end], ['Il regarde la mer.', 'false']);
-  // An upright film: said to the frame, its text goes above the photo.
-  Object.assign(f.get('montage-format')[0], { value: '9:16' }).onchange();
-  assert.equal(frame().dataset.tall, 'true');
-});
-
 test('a suite without its text that its video stops says so in its line (0.6.159)', async () => {
   // (Met while taking the captures of 0.6.155: the second clip shown 4 s of its 6,71 s; its suite, without
   // a text, was left out of « Créer » and its line said nothing.)
@@ -3603,7 +3578,7 @@ test('une prise posée par le serveur pendant qu’on change la bobine : les deu
   assert.deepEqual([f.todos().length, f.ui.state().montage.updatedAt], [0, again.updatedAt]);
 });
 
-test('une prise de la bobine qui se fait : le métal sur la scène, de l’image dont elle part à celle qui vient, sa fin en bas', async () => {
+test('une prise de la bobine qui se fait : le métal sur la scène, de l’image dont elle part à celle qui vient', async () => {
   const asked = [];
   let answer = null;
   const f = await setup({
@@ -3620,7 +3595,7 @@ test('une prise de la bobine qui se fait : le métal sur la scène, de l’image
   const [frame] = f.get('montage-frame'),
     vue = () => find(frame, 'en-cours')[0]?.vu;
   assert.equal(vue().depart, '/media/3');
-  assert.deepEqual([find(frame, 'montage-frame-end')[0].hidden, f.said('montage-caption')], [false, ['En cours']]);
+  assert.deepEqual(f.said('montage-caption'), ['En cours']);
   asked[0].onProgress('Étape 3 sur 8', 0.4, '/preview/a.jpg');
   assert.deepEqual([vue().fraction, vue().apercu], [0.4, '/preview/a.jpg']);
   // Faite : le métal s'en va avec elle.
@@ -3629,37 +3604,6 @@ test('une prise de la bobine qui se fait : le métal sur la scène, de l’image
   await settle();
   await settle();
   assert.equal(find(f.root, 'en-cours').length, 0);
-});
-
-test('the text of a take to create in the preview: cut, the end of its last line fades out (0.6.169)', async () => {
-  // (His photo 2 of 21/11: cut at three lines, it ended on « j... » and showed half of a fourth.)
-  const f = await setup({ extra: photos() }).open();
-  lay(f);
-  // (The first take without its end photo: its text has the whole width of the frame.)
-  laid(f)[0].onclick();
-  f.button('Retirer l’image de fin').onclick();
-  const [frame] = f.get('montage-frame'),
-    [words] = find(frame, 'montage-frame-words'),
-    [text] = find(words, 'montage-frame-text'),
-    // (Ten seconds on 1000 pixels: the first take from 0 to 5, the second from 5 to 7.)
-    look = x => {
-      f.press(f.get('montage-ruler')[0], x);
-      f.pointer.up();
-    };
-  // Three lines of 21 px shown; a long text takes three of them on the whole width, five beside an end photo.
-  Object.defineProperty(text, 'clientHeight', { value: 63 });
-  Object.defineProperty(text, 'scrollHeight', { get: () => (text.textContent.length < 40 ? 42 : frame.dataset.end === 'true' ? 105 : 63) });
-  f.write(0, 'From a low position behind a fractured basalt slab, an old fisherman crosses the wet planks.');
-  f.write(1, 'Ease the camera sideways just enough to reveal the boat drifting from the pier, the mist lifting.');
-  look(100);
-  assert.deepEqual([words.hidden, text.textContent.slice(0, 6), frame.dataset.end, words.dataset.more], [false, 'From a', 'false', 'false']);
-  // Beside its end photo, it goes on: it says so (moodix.css fades its end), measured once that place is kept.
-  look(600);
-  assert.deepEqual([text.textContent.slice(0, 6), frame.dataset.end, words.dataset.more], ['Ease t', 'true', 'true']);
-  // Shorter, measured again: it does not.
-  f.write(1, 'Il lève les yeux.');
-  look(600);
-  assert.deepEqual([text.textContent, words.dataset.more], ['Il lève les yeux.', 'false']);
 });
 
 test('the takes a change moves slide from where they were to their place; a take that comes appears softly (0.6.169)', async () => {
@@ -4681,7 +4625,7 @@ test('(0.6.457, Bobine Pro, B01) the row under the screen: the time, the loop an
       ['À la fin (Fin)', false, ['icon-end']],
     ],
   );
-  assert.deepEqual([f.get('montage-play')[0].title, f.get('montage-play')[0].children[0].className], ['Lecture (Espace)', 'icon-play']);
+  assert.deepEqual([f.get('montage-play')[0].title, signe(f.get('montage-play')[0].children[0])], ['Lecture (Espace)', 'k-play']);
   // Two takes of 5 and 3 s: its cuts at 0, 5 and 8. From 6.5 s, the take before begins at 5, then the start.
   const step = label => f.button(label).onclick(),
     head = () => f.ui.state().head;
@@ -4717,7 +4661,7 @@ test('(0.6.457, Bobine Pro, B02) read, the button is a pause; the loop reads the
   loop.onclick();
   assert.deepEqual([loop.attributes['aria-pressed'], loop.attributes['aria-label'], loop.title], ['true', 'Boucle : la bobine reprend au début', 'Boucle : la bobine reprend au début']);
   play.onclick();
-  assert.deepEqual([play.title, play.attributes['aria-label'], play.children[0].className], ['Pause (Espace)', 'Mettre en pause', 'icon-pause']);
+  assert.deepEqual([play.title, play.attributes['aria-label'], signe(play.children[0])], ['Pause (Espace)', 'Mettre en pause', 'k-pause']);
   await f.later({ ms: 7000 });
   // Past its end (8 s): read again from its start, without stopping.
   await f.later({ ms: 1500 });
@@ -4736,7 +4680,7 @@ test('(0.6.457, Bobine Pro, B02) read, the button is a pause; the loop reads the
   loop.onclick();
   assert.equal(loop.attributes['aria-pressed'], 'false');
   await f.later({ ms: 9000 });
-  assert.deepEqual([f.ui.state().playing, f.ui.state().head, play.title, play.children[0].className], [false, 8, 'Lecture (Espace)', 'icon-play']);
+  assert.deepEqual([f.ui.state().playing, f.ui.state().head, play.title, signe(play.children[0])], [false, 8, 'Lecture (Espace)', 'k-play']);
 });
 
 test('(0.6.821) shown whole, the bobine has its line of progress: the time gone by, the line that goes there, its length', async () => {
@@ -4851,14 +4795,14 @@ test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn ag
     assert.equal(f.get('montage-screen')[0], section, 'the same preview, on the whole screen still');
     assert.notEqual(f.get('montage-timeline')[0], timeline, 'the rest drawn again');
     const { width, height } = f.ui.state().montage;
-    assert.deepEqual([frame.style.aspectRatio, frame.style['--ratio'], frame.dataset.tall, f.ui.state().playing], [`${width} / ${height}`, String(width / height), 'true', true]);
+    assert.deepEqual([frame.style.aspectRatio, frame.style['--ratio'], f.ui.state().playing], [`${width} / ${height}`, String(width / height), true]);
     assert.deepEqual(
       [format.value, { ...format.children.find(option => option.value === '9:16').dataset }],
       ['9:16', { face: '9:16', note: `${width} × ${height}` }],
     );
     // Ctrl + Z: its format back, the same preview.
     f.pageKey('z', { ctrlKey: true });
-    assert.deepEqual([f.ui.state().montage.format, f.get('montage-screen')[0], frame.dataset.tall, format.value], ['16:9', section, 'false', '16:9']);
+    assert.deepEqual([f.ui.state().montage.format, f.get('montage-screen')[0], format.value], ['16:9', section, '16:9']);
     // The creations of the project read again (a take made meanwhile): the same preview, the film read still.
     f.ui.refreshed();
     await settle();
@@ -4873,24 +4817,15 @@ test('(0.6.463) on the whole screen, the preview stays as the bobine is drawn ag
   }
 });
 
-test('(0.6.463) the screen says « À créer » on one line: what follows it apart, that a narrow picture leaves out; the size of the format apart too, for a narrow row', async () => {
-  const f = await setup({ stored: [suiteOf(6)], extra: [made(7, 120)] }).open();
-  await settle();
-  await settle();
-  f.button('Prise suivante').onclick();
-  const [caption] = f.get('montage-caption');
-  assert.deepEqual([caption.textContent, caption.own, find(caption, 'montage-caption-more').map(more => more.textContent)], ['À créer · suite de la prise 7', 'À créer', [' · suite de la prise 7']]);
-});
-
 test('(0.6.457, Bobine Pro, B01-B03) the screen names only a take to create, or one not in the project any more; a take laid shows its picture alone', async () => {
   const f = await setup({ stored: [suiteOf(6)], extra: [made(7, 120)] }).open();
   await settle();
   await settle();
   const caption = () => f.said('montage-caption')[0];
   assert.deepEqual([f.ui.state().head, caption()], [0, '']);
-  // Its suite, under the head: « À CRÉER · SUITE DE LA PRISE 7 » (moodix.css writes it in capitals).
+  // Its suite, under the head: « À créer », in the middle of the frame.
   f.button('Prise suivante').onclick();
-  assert.deepEqual([f.ui.state().head, caption()], [5, 'À créer · suite de la prise 7']);
+  assert.deepEqual([f.ui.state().head, caption(), f.said('montage-blank-word')], [5, '', ['À créer']]);
 });
 
 // (0.6.458, Bobine Pro, lot 3, B01) The takes of the project.

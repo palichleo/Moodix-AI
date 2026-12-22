@@ -29,7 +29,7 @@ export const ACTIONS = [
     label: 'Prolonger',
     // (0.6.612) The phrases of the window of a take (planche Vidéo), the same everywhere.
     tip: 'Prolonger : créer la suite de cette vidéo',
-    icon: 'act-extend',
+    icon: 'prol',
     media: ['video'],
     missing: () => 'Aucun modèle ne sait prolonger une vidéo.',
   },
@@ -38,7 +38,7 @@ export const ACTIONS = [
     verb: 'refilm_video',
     label: 'Changer d’angle',
     tip: 'Changer d’angle : la même scène, vue d’un autre angle',
-    icon: 'camera',
+    icon: 'angle',
     media: ['video'],
     missing: () => 'Aucun modèle ne sait changer l’angle d’une vidéo.',
   },
@@ -47,7 +47,7 @@ export const ACTIONS = [
     id: 'edit',
     label: 'Modifier',
     tip: 'Modifier : repartir de cette image',
-    icon: 'edit',
+    icon: 'ecrit',
     media: ['image'],
     rail: true,
   },
@@ -58,18 +58,9 @@ export const ACTIONS = [
     id: 'reangle',
     label: 'Changer d’angle',
     tip: 'Changer d’angle : la même image, vue d’un autre angle',
-    icon: 'camera',
+    icon: 'angle',
     media: ['image'],
     rail: true,
-  },
-  {
-    id: 'interpolate',
-    verb: 'interpolate',
-    label: 'Interpoler',
-    tip: 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
-    icon: 'act-interpolate',
-    media: ['video'],
-    missing: () => 'Aucun modèle d’interpolation actif.',
   },
   {
     id: 'upscale',
@@ -78,16 +69,25 @@ export const ACTIONS = [
     label: 'Upscale',
     // (0.6.868, maquette « lecteur V7 ») « Upscale » in the column of the player too (« Agrandir » before).
     tip: 'Upscale : agrandir et affiner les détails',
-    icon: 'act-upscale',
+    icon: 'upsc',
     media: ['image', 'video'],
     missing: media => `Aucun modèle ne sait agrandir ${media === 'video' ? 'une vidéo' : 'une image'}.`,
+  },
+  {
+    id: 'interpolate',
+    verb: 'interpolate',
+    label: 'Interpoler',
+    tip: 'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
+    icon: 'fluid',
+    media: ['video'],
+    missing: () => 'Aucun modèle d’interpolation actif.',
   },
   {
     id: 'animate',
     verb: 'animate',
     label: 'Animer',
     tip: 'Animer : une vidéo qui part de cette prise',
-    icon: 'act-animate',
+    icon: 'animer',
     media: ['image'],
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
@@ -99,7 +99,7 @@ export const ACTIONS = [
     label: 'En objet 3D',
     name: 'Objet 3D',
     tip: 'En objet 3D : un objet à tourner, fait de cette image',
-    icon: 'cube',
+    icon: 'objet',
     media: ['image'],
     rail: true,
     missing: () => 'Aucun modèle ne fait d’objet 3D ici.',
@@ -110,7 +110,7 @@ export const ACTIONS = [
     id: 'person',
     label: 'En faire un personnage',
     tip: 'En faire un personnage : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
-    icon: 'person',
+    icon: 'perso',
     media: ['image'],
     card: true,
   },
@@ -118,7 +118,7 @@ export const ACTIONS = [
     id: 'place',
     label: 'En faire un lieu',
     tip: 'En faire un lieu : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
-    icon: 'place',
+    icon: 'lieu',
     media: ['image'],
     card: true,
   },
@@ -187,7 +187,7 @@ export function outputActions({
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
       use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
     svg.setAttribute('aria-hidden', 'true');
-    use.setAttribute('href', `#i-${name}`);
+    use.setAttribute('href', `#k-${name}`);
     svg.append(use);
     return svg;
   }

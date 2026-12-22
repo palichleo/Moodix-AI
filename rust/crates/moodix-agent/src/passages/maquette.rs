@@ -399,11 +399,16 @@ impl<M: Moteur> Maquette<M> {
         Ok(self.scenes.join(cle).join("scene.f32"))
     }
 
+    /// Le dossier des guides dessinés, à côté des pièces de la maquette.
+    pub fn dossier_des_guides(&self) -> PathBuf {
+        self.entree.join("guides")
+    }
+
     /// Les images que la page a dessinées (`lire_images`), écrites en vidéo pour le moteur.
     pub async fn guide(&self, corps: &[u8], arret: Option<&Annulation>) -> Result<Guide, Probleme> {
         let lues = lire_images(corps)?;
         let nom = uuid::Uuid::new_v4().to_string();
-        let guides = self.entree.join("guides");
+        let guides = self.dossier_des_guides();
         let dossier = guides.join(&nom);
         let chemin = guides.join(format!("{nom}.mp4"));
         tokio::fs::create_dir_all(&dossier).await.map_err(ecriture)?;
@@ -451,7 +456,7 @@ impl<M: Moteur> Maquette<M> {
     }
 
     async fn elaguer_guides(&self, garde: &Path) {
-        let dossier = self.entree.join("guides");
+        let dossier = self.dossier_des_guides();
         let avant = SystemTime::now().checked_sub(Duration::from_secs(GUIDE_HEURES * 3600));
         let Ok(mut lus) = tokio::fs::read_dir(&dossier).await else {
             return;

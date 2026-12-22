@@ -39,6 +39,7 @@
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
+@import url('../parametres/moodix-ai.css') layer(lieux);
 @import url('../chat/chat.css') layer(lieux);
 @import url('../chat/petit.css') layer(lieux);
 @import url('../chat/saisie.css') layer(lieux);

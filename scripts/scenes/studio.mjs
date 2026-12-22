@@ -46,11 +46,6 @@ export async function studio(a, { mode = 'Vidéo', famille = '', prompt = PROMPT
   await a.pause(700);
 }
 
-/** La bobine repliée, comme dans la maquette pour une image, un son, un objet. */
-const replier = async a => {
-  await a.js(`document.querySelector('.bord-haut').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
-  await a.pause(700);
-};
 /** La prise `numero` sur la scène, comme si on l'y glissait. */
 const montrer = async (a, numero) => {
   await a.js(`(async () => {
@@ -108,7 +103,6 @@ const scenes = {
   },
   'l-image': async a => {
     await studio(a, { mode: 'Image' });
-    await replier(a);
     await montrer(a, 12);
   },
   'l-lora': async a => {
@@ -174,7 +168,6 @@ const scenes = {
   },
   'l-son': async a => {
     await studio(a, { mode: 'Son' });
-    await replier(a);
     await montrer(a, 6);
   },
   'dictee-dans-le-studio': async a => {
@@ -186,7 +179,6 @@ const scenes = {
   },
   'l-objet': async a => {
     await studio(a, { mode: 'Objet 3D', prompt: '' });
-    await replier(a);
     await montrer(a, 9);
   },
 };

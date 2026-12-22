@@ -6,9 +6,10 @@ export const OUTPUT_LIMITS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768
 const format = value => `${new Intl.NumberFormat('fr-FR').format(value)} tokens`;
 // One scale for both (parametres-maquette.md, captures 41 and 42): 1 K · 2 K · … · 1 M, a column
 // of 40 px each; the round handle of 14 px.
-const COLUMN = 40,
+// Une échelle de même largeur pour les deux curseurs (maquette) : ses crans à intervalles égaux.
+const SCALE = 348,
+  EDGE = 29,
   THUMB = 14;
-const columnOf = tokens => Math.log2(tokens / 1024);
 const short = tokens => {
   const [amount, unit] = tokens >= 1048576 ? [tokens / 1048576, 'M'] : [tokens / 1024, 'K'];
   return (Number.isInteger(amount) ? String(amount) : amount.toFixed(1).replace('.', ',')) + '\u202f' + unit;
@@ -26,9 +27,8 @@ export function contextsUpTo(contextMax) {
  * its steps on theirs.
  */
 function drawScale(control, marks, choices, selected) {
-  const first = columnOf(choices[0]),
-    step = choices.length > 1 ? ((columnOf(choices.at(-1)) - first) * COLUMN) / (choices.length - 1) : 0,
-    start = first * COLUMN + COLUMN / 2,
+  const step = choices.length > 1 ? (SCALE - 2 * EDGE) / (choices.length - 1) : 0,
+    start = EDGE,
     at = index => start + index * step;
   control.style.setProperty('--notch-left', start - THUMB / 2 + 'px');
   control.style.setProperty('--notch-width', (choices.length - 1) * step + THUMB + 'px');

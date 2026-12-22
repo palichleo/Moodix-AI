@@ -108,3 +108,24 @@ test('les tailles choisies sont gardées ; double-clic replie et rend ; un cran 
   assert.equal(racine.dataset.bobine, 'ouverte');
   assert.equal(racine.style['--bobine'], '256px');
 });
+
+test('la bobine : ouverte pour une vidéo, repliée pour le reste au départ ; chacun retrouve la hauteur qu’on lui a donnée', t => {
+  const page = poserPage(t),
+    racine = document.createElement('div'),
+    gardees = new Map(),
+    garde = { getItem: cle => gardees.get(cle) ?? null, setItem: (cle, valeur) => gardees.set(cle, valeur) },
+    monter = () => bordsDuStudio({ racine, prises: document.createElement('div'), bobine: document.createElement('div'), garde });
+  page.corps.append(racine);
+  racine.style.setProperty = (nom, valeur) => (racine.style[nom] = valeur);
+  Object.assign(racine, { clientWidth: 1440, clientHeight: 860 });
+  let bords = monter();
+  const hauteurs = () => [true, false].map(video => (bords.pour(video), bords.vue().bobine));
+  assert.deepEqual(hauteurs(), [BOBINE.depart, BOBINE.pliee]);
+  // Ouverte à la main pour une image : gardée pour elle, celle d'une vidéo ne bouge pas.
+  bords.plier(false);
+  bords.pour(true);
+  bords.plier(true);
+  assert.deepEqual(hauteurs(), [BOBINE.pliee, BOBINE.depart]);
+  bords = monter();
+  assert.deepEqual(hauteurs(), [BOBINE.pliee, BOBINE.depart]);
+});

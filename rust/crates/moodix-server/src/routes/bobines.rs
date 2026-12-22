@@ -165,11 +165,11 @@ async fn retirer_membre(State(etat): State<Etat>, entetes: HeaderMap, corps: Bod
 }
 
 /// Une bobine écrite, par la page ou par le serveur : les pages qui la montrent la relisent (sa révision : `updatedAt`),
-/// et la file montre ses plans tels qu'elle les dit maintenant.
+/// et la file montre ses plans tels qu'elle les dit maintenant. Son nom avec elle : renommée, sa révision ne change pas.
 pub(crate) fn dire(etat: &Etat, projet: &str, bobine: &Value) {
     etat.fil.publier(
         moodix_core::evenements::Genre::Bobine,
-        json!({ "projet": projet_de(projet), "id": bobine["id"], "revision": bobine["updatedAt"] }),
+        json!({ "projet": projet_de(projet), "id": bobine["id"], "revision": bobine["updatedAt"], "name": bobine["name"] }),
     );
     let etat = etat.clone();
     tokio::spawn(async move { super::file::redire(&etat).await });

@@ -1115,3 +1115,68 @@ async fn refaire_une_prise_partie_d_une_image_jointe_reprend_son_original() {
         .unwrap_err();
     assert_eq!(refus.texte(), "La référence demandée par le modèle est introuvable.");
 }
+
+/// Une vidéo guidée laissée à la file, puis proposée de nouveau (Moodix relancé, « Modifier ») : elle reprend le guide déjà
+/// dessiné et son mouvement. Un nom qui n'est pas celui d'un guide n'ouvre aucun autre fichier.
+#[tokio::test]
+async fn une_video_guidee_proposee_de_nouveau_reprend_son_guide() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let image = proposer_une_image(&banc, 5).await;
+    banc.createur.accepter(accepter(&image, "")).await.unwrap();
+    let image = attendre(&banc).await["record"]["id"].clone();
+    let demander = || async {
+        let video = appel(
+            "create_video",
+            json!({ "prompt": "Une rue", "workflow": workflow_de("ltx25"), "start_image": { "output": image },
+                "maquette": true, "seed": 7 }),
+        );
+        banc.createur.proposer(&[video], a_la_main()).await.unwrap()
+    };
+    let premiere = demander().await;
+    let lu = |cle: &str| u32::try_from(premiere["plan"]["parameters"][cle].as_u64().unwrap()).unwrap();
+    let guides = dossier.path().join("guides");
+    std::fs::create_dir_all(&guides).unwrap();
+    let nom = "11111111-2222-4333-8444-555555555555.mp4";
+    std::fs::write(guides.join(nom), b"le guide").unwrap();
+    std::fs::write(dossier.path().join("ailleurs.mp4"), b"autre chose").unwrap();
+    let camera = json!({ "start": 0, "end": 45 });
+    let id = premiere["requestId"].as_str().unwrap();
+    banc.createur
+        .donner_le_guide(
+            id,
+            &guides.join(nom),
+            lu("width"),
+            lu("height"),
+            lu("frames"),
+            Some(camera.clone()),
+        )
+        .unwrap();
+    let jeton = premiere["approvalToken"].as_str().unwrap();
+    let gardee = banc
+        .createur
+        .laisser_a_la_file(id, jeton, CONVERSATION)
+        .unwrap()
+        .demande["guide"]
+        .clone();
+    assert_eq!(gardee, json!({ "nom": nom, "camera": camera }));
+
+    let seconde = demander().await;
+    let id = seconde["requestId"].as_str().unwrap();
+    for faux in [
+        "../ailleurs.mp4",
+        "ailleurs.mp4",
+        "99999999-2222-4333-8444-555555555555.mp4",
+    ] {
+        assert!(
+            banc.createur
+                .rendre_le_guide(id, &json!({ "nom": faux }), &guides)
+                .is_none(),
+            "{faux}"
+        );
+    }
+    let vue = banc.createur.rendre_le_guide(id, &gardee, &guides).unwrap();
+    assert_eq!((&vue["guide"], &vue["guide_camera"]), (&json!(true), &camera));
+    banc.createur.accepter(accepter(&vue, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+}

@@ -11098,7 +11098,17 @@ try {
   // (0.6.600, Studio et Bobine réunis) The bobine under the Studio: its Prises at the right, its screen in the place of
   // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
   // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
-  await run('Studio : la bobine sous le Studio', () => click('#studio-open'), () =>
+  // (22/12, maquette) Pour une image la bobine est repliée au départ : un double-clic sur son bord l'ouvre, et elle le reste.
+  const ouvrirLaBobine = () =>
+    js(`(async () => { const page = document.getElementById('atelier');
+      if (page?.dataset.bobine === 'pliee') page.querySelector('.bord-haut')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise(suite => requestAnimationFrame(() => requestAnimationFrame(suite)));
+      return page?.dataset.bobine === 'ouverte'; })()`);
+  await run('Studio : la bobine sous le Studio, repliée au départ pour une image, ouverte d’un double-clic', async () => {
+    await click('#studio-open');
+    await until(() => js(`Boolean(document.querySelector('#bobine-view .bobine-desk'))`), 3000);
+    return (await js(`document.getElementById('atelier').dataset.bobine`)) === 'pliee' && ouvrirLaBobine();
+  }, () =>
     js(`(() => { const desk = document.querySelector('#bobine-view .bobine-desk'); if (document.body.dataset.view !== 'studio' || !desk) return false; const blocks = [...desk.querySelectorAll(':scope > .studio-block')], line = desk.querySelector('.montage-timeline')?.getBoundingClientRect(), panel = document.querySelector('#studio-view .studio-block.is-input')?.getBoundingClientRect(); return blocks.length === 3 && Boolean(panel) && panel.bottom <= line.top + 1 && blocks.filter(block => block.getClientRects().length).length >= 2 && blocks.every(block => { if (!block.getClientRects().length) return block.matches('.montage-screen'); const box = block.getBoundingClientRect(); return box.width > 100 && box.height > 100 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1; }) && desk.querySelectorAll('.montage-track').length === 2 && desk.dataset.audio === '1' && desk.querySelector('.montage-track').dataset.track === 'plans' && desk.querySelector('.montage-track[data-track="plans"] > .montage-track-name')?.getAttribute('aria-label') === 'Le film' && [...desk.querySelectorAll('.montage-track')].every(track => track.getBoundingClientRect().bottom <= line.bottom + 1) && Boolean(document.querySelector('#window-bar .onglet.ouvert')) && document.getElementById('studio-open').getAttribute('aria-current') === 'page' && !document.getElementById('bobine-open') && document.documentElement.scrollHeight <= innerHeight + 1; })()`), { within: 2500 });
   // (0.6.517) A file of the computer dropped on the track « Audio »: a picture refused by a sentence; a file sent to
   // the server, said in the fil meanwhile, then refused by a sentence too (its 64 bytes are no sound, and this copy
@@ -12176,8 +12186,18 @@ try {
       return ${aiPage('')} && rows.length >= 1 && rows.every(row => ['LOCAL', 'CLOUD'].includes(row.querySelector('.llm-badge')?.textContent) &&
         row.querySelectorAll('.llm-badge, .llm-tag').length === 1 && row.querySelector('.llm-path')?.textContent &&
         row.querySelector('button.llm-settings[aria-label^="Réglages de "]')) &&
-        document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && document.getElementById('llm-pages').hidden;
+        document.querySelector('label[for="global-instructions"]')?.textContent === 'Consignes globales' && !document.getElementById('llm-pages') &&
+        // Le choisi en tête, sur toute la largeur.
+        rows.every(row => !row.classList.contains('is-chosen') || (row === rows[0] && row.classList.contains('is-head')));
     })()`), { within: 2500 });
+  await run('Moodix AI : « Chercher un LLM » ne montre que ce qui répond, et le dit quand rien ne répond', () =>
+    js(`(() => { const field = document.getElementById('llm-search'); field.value = 'aucun modèle de ce nom';
+      field.dispatchEvent(new Event('input')); return true; })()`), async () => {
+    const vide = await js(`!document.getElementById('llm-none').hidden &&
+      [...document.querySelectorAll('#llm-list > .llm-row:not(.is-head)')].every(row => row.hidden)`);
+    await js(`(() => { const field = document.getElementById('llm-search'); field.value = ''; field.dispatchEvent(new Event('input')); return true; })()`);
+    return vide && (await js(`document.getElementById('llm-none').hidden`));
+  }, { within: 2000 });
   // (21/12) Les Autorisations (maquette « Autorisations », validée par Léo le 21/12) : à la place de la carte
   // « Capacités », deux cartes-onglets (Création, Agent) et une pastille par fournisseur connecté ; le menu d'une
   // pastille (le système de menus de la page), l'option cachée du clic droit, sept fournisseurs sur plusieurs lignes,
@@ -12301,7 +12321,7 @@ try {
   }, { within: 2000 });
   await run('Moodix AI : les connexions de l’essai retirées, vos LLM locaux seuls', () => connexions('retirer'), () =>
     js(`${pastilles}.length === 1`), { within: 4000 });
-  await run('Moodix AI : « Arrêter » sur la ligne du LLM local choisi seulement, à gauche de ses réglages', async () => {}, () =>
+  await run('Moodix AI : « Arrêter » sur la ligne du LLM local choisi seulement, à droite de ses réglages', async () => {}, () =>
     js(`(() => {
       const rows = [...document.querySelectorAll('#llm-list > .llm-row')];
       return rows.every(row => {
@@ -12309,7 +12329,7 @@ try {
           chosen = row.classList.contains('is-chosen') && row.dataset.line.startsWith('local:');
         if (!chosen) return !stop;
         const at = stop.getBoundingClientRect(), settings = row.querySelector('.llm-settings').getBoundingClientRect();
-        return stop.getAttribute('aria-disabled') === 'true' && at.right <= settings.left && at.width > 0;
+        return stop.getAttribute('aria-disabled') === 'true' && settings.right <= at.left && at.width > 0;
       }) && rows.some(row => row.querySelector('.llm-line-stop'));
     })()`), { within: 2500 });
   await run('Moodix AI : la page d’un LLM, sa mémoire et son calcul', () => tap('#llm-list > .llm-row button.llm-settings'), () =>

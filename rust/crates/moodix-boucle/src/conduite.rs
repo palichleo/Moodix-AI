@@ -1733,13 +1733,18 @@ impl Conduite {
                         .to_string();
                     let rang = self.messages.len() - 1;
                     let dit = self.messages[rang]["content"].as_str().unwrap_or_default().to_string();
+                    // Pour la bobine ouverte : la page y pose ses plans, rien de neuf n'est écrit.
+                    let ici = self.donnees().demande.film && json.get("here") != Some(&Value::Bool(true));
+                    if ici {
+                        // Il se fait sous les yeux de l'utilisateur : rien ne l'envoie dans la Bobine.
+                        if propre {
+                            self.messages[rang]["content"] = json!("");
+                        }
+                        return self.ecrire_le_film(&id, &demande_du_film).await;
+                    }
                     if propre || texte_dit(&dit).is_empty() {
                         self.messages[rang]["content"] =
                             json!(if propre { notes::FILM_DIT } else { notes::BOBINE_DIT });
-                    }
-                    // Pour la bobine ouverte : la page y pose ses plans, rien de neuf n'est écrit.
-                    if self.donnees().demande.film && json.get("here") != Some(&Value::Bool(true)) {
-                        return self.ecrire_le_film(&id, &demande_du_film).await;
                     }
                     let garde = notes::film_propose(&demande_du_film);
                     self.resultat(&id, garde.clone());

@@ -982,10 +982,12 @@ impl Creations for FaussesCreations {
 
 /// Un film que la page laisse écrire au serveur : ce que la conversation en garde, l'état du tour et son erreur.
 async fn un_film(creations: FaussesCreations) -> (Value, Value) {
-    un_film_demande(creations, "Fais un film de trente secondes dans une rue.").await
+    let (fini, garde, _) = un_film_demande(creations, "Fais un film de trente secondes dans une rue.").await;
+    (fini, garde)
 }
 
-async fn un_film_demande(creations: FaussesCreations, mots: &str) -> (Value, Value) {
+/// … et les mots de Moodix au-dessus de lui.
+async fn un_film_demande(creations: FaussesCreations, mots: &str) -> (Value, Value, Value) {
     let attend = creations.attend;
     let monde = monde_avec(
         moodix_essais::dossier().unwrap(),
@@ -1021,7 +1023,7 @@ async fn un_film_demande(creations: FaussesCreations, mots: &str) -> (Value, Val
         .find(|m| m["role"] == "tool")
         .map(|m| serde_json::from_str(m["content"].as_str().unwrap()).unwrap())
         .unwrap_or(Value::Null);
-    (fini, garde)
+    (fini, garde, gardes[1]["content"].clone())
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1681,10 +1683,12 @@ async fn un_film_pour_la_bobine_ouverte_revient_a_la_page() {
         plans: 2,
         ..FaussesCreations::default()
     };
-    let (_, neuve) = un_film(creations()).await;
+    let (_, neuve, dit) = un_film_demande(creations(), "Fais un film de trente secondes dans une rue.").await;
     assert_eq!(neuve["status"], "film_sent", "{neuve}");
-    let (fini, ouverte) = un_film_demande(creations(), "Ajoute deux plans à ma bobine.").await;
+    assert_eq!(dit, "", "il se fait sous les yeux : rien n'envoie dans la Bobine");
+    let (fini, ouverte, dit) = un_film_demande(creations(), "Ajoute deux plans à ma bobine.").await;
     assert_eq!(fini["etat"], "fini");
+    assert!(dit.as_str().unwrap().contains("dans la Bobine"), "{dit}");
     assert!(
         ouverte.get("bobine").is_none() && ouverte["status"] != "film_sent",
         "{ouverte}"

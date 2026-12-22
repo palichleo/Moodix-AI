@@ -512,20 +512,25 @@
 }
 .scene .montage-frame > .montage-frame-light {
   z-index: 0;
+  object-fit: cover;
 }
 .scene .montage-frame > :is(img, video) {
   z-index: 1;
 }
-.scene .montage-frame > [hidden],
-.scene .montage-frame-words[hidden] {
+.scene .montage-frame > [hidden] {
   display: none;
 }
-.scene .montage-frame[data-todo='true'] > :is(img, video) {
-  opacity: 0.4;
+/* Un plan à créer : l'image dont il part couvre le cadre, très floue. */
+.scene .montage-frame[data-todo='true']:not([data-busy='true']) > :is(img, video) {
+  object-fit: cover;
+  opacity: 0.36;
+  filter: blur(44px);
+  transform: scale(1.18);
 }
 .scene .montage-blank {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: grid;
   place-content: center;
   color: var(--gris-1);
@@ -551,39 +556,8 @@
   pointer-events: none;
 }
 .scene .montage-caption:empty,
-.scene .montage-caption:not(:empty) ~ .montage-frame-tag {
+.scene :is(.montage-caption:not(:empty), .montage-blank:not([hidden])) ~ .montage-frame-tag {
   display: none;
-}
-.scene .montage-frame-words {
-  position: absolute;
-  right: 24px;
-  bottom: 24px;
-  left: 24px;
-  z-index: 4;
-  max-height: 4.5em;
-  overflow: hidden;
-  font-size: var(--t-base);
-  text-align: center;
-  text-shadow: 0 1px 4px #000;
-}
-.scene .montage-frame-end {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  z-index: 4;
-  width: 96px;
-  height: 56px;
-  background: center / cover #0a0a09;
-}
-.scene .montage-frame-end-label {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  padding: 3px 5px;
-  background: var(--etiquette);
-  font-size: 11px;
-  line-height: 1;
 }
 .scene .montage-transport {
   position: relative;

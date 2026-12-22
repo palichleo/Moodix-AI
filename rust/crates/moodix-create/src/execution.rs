@@ -1376,7 +1376,39 @@ impl Createur {
         if let Some(refaite) = &p.refaite_de {
             demande["refaite"] = json!(refaite);
         }
+        // Le guide que la page a dessiné : son seul nom, dans le dossier des guides, et le mouvement qu'il joue.
+        if let Some(Maquette::Guidee(guide)) = &p.maquette
+            && let Some(nom) = Path::new(&guide.chemin).file_name()
+        {
+            demande["guide"] = json!({ "nom": nom.to_string_lossy(), "camera": guide.camera });
+        }
         Ok(demande)
+    }
+
+    /// Une vidéo guidée proposée de nouveau (la file après un redémarrage, « Modifier ») reprend le guide déjà dessiné, tant
+    /// qu'il est encore dans `dossier` et que la vidéo a gardé sa taille et sa longueur. Rend sa vue ; rien sinon : la page
+    /// en dessine un autre.
+    pub fn rendre_le_guide(&self, id: &str, guide: &Value, dossier: &Path) -> Option<Value> {
+        let nom = guide.get("nom")?.as_str()?;
+        // Un nom, jamais un chemin : ce qui revient de la conversation ne désigne aucun autre fichier.
+        let racine = nom.strip_suffix(".mp4")?;
+        uuid::Uuid::parse_str(racine).ok()?;
+        let chemin = dossier.join(nom);
+        if !chemin.is_file() {
+            return None;
+        }
+        {
+            let mut etat = self.etat();
+            let p = etat.proposition(id)?;
+            if p.maquette != Some(Maquette::Demandee) {
+                return None;
+            }
+            p.maquette = Some(Maquette::Guidee(proposition::Guide {
+                chemin: chemin.to_string_lossy().into_owned(),
+                camera: guide.get("camera").filter(|c| c.is_object()).cloned(),
+            }));
+        }
+        self.montree(id).map(|(_, vue)| vue)
     }
 
     /// Celle d'une création à la main déjà partie, par son appel ; rien pour une autre, ou d'avant ce lancement.

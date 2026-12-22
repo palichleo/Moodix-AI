@@ -913,7 +913,7 @@ test('(0.6.209) la même pièce a le même mot partout, et chaque réglage un no
     { settingName } = await import('../public/setting-names.mjs');
   assert.deepEqual(
     ['start_image', 'end_image', 'reference', 'source', 'prolong', 'follow', 'character'].map(cle => PIECE_WORDS[cle]),
-    ['Début', 'Fin', 'Sujet', 'À modifier', 'À prolonger', 'À suivre', 'Personnage'],
+    ['Début', 'Fin', 'Sujet', 'Image à modifier', 'À prolonger', 'À suivre', 'Personnage'],
   );
   assert.equal(PIECES.character.name, 'Personnage');
   assert.deepEqual(

@@ -1957,11 +1957,11 @@ test('les entrées suivent le modèle : chacune a son cadre ou son mot à l’é
     // MOSS Image ne prend aucune image : aucune entrée, aucun « + ».
     assert.deepEqual([shown(), body.find('studio-add'), body.find('studio-plateau')], [[], [], []]);
     model('k');
-    assert.deepEqual(shown(), [['source-0', 'À modifier', false]]);
+    assert.deepEqual(shown(), [['source-0', 'Image à modifier', false]]);
     ask(0);
     assert.deepEqual([picker.clicks, picker.accept], [1, 'image/png,image/jpeg,image/webp']);
     await give('visage.png');
-    assert.deepEqual(shown(), [['source-0', 'À modifier', true]]);
+    assert.deepEqual(shown(), [['source-0', 'Image à modifier', true]]);
 
     page.mode('video');
     // Des sujets seulement : ni Début ni Fin, même éteints.
@@ -4053,7 +4053,7 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
     // (0.6.820, Léo on 05/12: « on n'a aucune indication sur ce qu'ils font ») Icons alone there: each says what it
     // does in its bubble, the words of the same action in the Chat; greyed, why under them.
     const reangle = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
-      edit = 'Modifier : repartir de cette image\nAucun modèle ne part d’une image ici.',
+      edit = 'Modifier : repartir de cette image\nAucun modèle ne sait modifier une image.',
       words = [
         'Changer d’angle : la même image, vue d’un autre angle',
         'Upscale : agrandir et affiner les détails',
@@ -4099,8 +4099,8 @@ test('(0.6.255) the actions of the take stand at the right of the media (0.6.868
       [
         ['Prolonger', false],
         ['Changer d’angle', false],
-        ['Interpoler', true],
         ['Upscale', false],
+        ['Interpoler', true],
       ],
     );
     // Continued: its actions go (as they went from the bar before 0.6.255).
@@ -6470,7 +6470,7 @@ test('a click on an empty case opens the files of the computer, on a piece given
     assert.equal(picker.accept, 'image/png,image/jpeg,image/webp');
     assert.equal(body.find('studio-input-block').length, 1, 'nothing opens under the inputs');
     // (0.6.201, capture 99) The image to modify alone on the plateau, its word under it; its row named whole.
-    assert.deepEqual(body.find('studio-piece-word').map(word => word.textContent), ['À modifier']);
+    assert.deepEqual(body.find('studio-piece-word').map(word => word.textContent), ['Image à modifier']);
     assert.deepEqual(body.find('studio-pieces').map(row => row.attributes['aria-label']), ['Image à modifier']);
     // The file chosen fills the case. (0.6.204, capture 99) A click on it opens its small window, no longer the
     // files at once: its name, what it is, and at its foot « Changer… » and « Retirer ». Nothing to set with it.

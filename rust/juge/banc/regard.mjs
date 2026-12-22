@@ -6,7 +6,7 @@
 // Le programme `comparer` (cargo build -p moodix-agent --example comparer) fait les corps ; MOODIX_COMPARER : le sien.
 // REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`).
 // REGARD_CAS=film : celles faites après un film arrêté par l'utilisateur (`filmerreur`, `filmarrete` : avant son premier
-// plan ; `filmcoupe` : après quelques plans).
+// plan ; `filmcoupe` : après quelques plans), ou écrit en entier (`filmfait` ; `filmfaitdit` : avec la phrase de la Bobine).
 // REGARD_CAS=laisses : la réponse avait écrit d'autres appels après sa création, pas faits (`laissesans` : rien n'est dit ;
 // `laissenote` : une note après son résultat ; `laissebref`, `laisseencore` : la même, plus courte ; `laisseici` : dans son résultat ;
 // `laisseoutil` : l'appel gardé, avec son résultat à lui). REGARD_SUITE=1 : seulement quand le modèle enchaîne.
@@ -63,10 +63,11 @@ const texte = t => ({ type: 'text', text: t }),
 const EN_FILE = 'Pas encore faite : elle attend son tour dans la file, se fera seule, et son résultat viendra ici. Ne la redemande pas ; réponds au message suivant de l’utilisateur.';
 const FILM = 'Un film de trente secondes sur un phare au bord de la mer',
   FILM_COUPE = 'Le film s’est arrêté en chemin : ce qui était déjà écrit est dans la bobine.';
-const film = ([systeme], mots, resultat) => [
+const FILM_FAIT = { status: 'film_sent', request: FILM, bobine: { project: 'inbox', id: 'bobine-1', name: 'Phare' }, message: 'L’utilisateur a confié ce film à la Bobine, dans la bobine « Phare » : ses plans s’y posent en prises à créer, qu’il lit et crée là-bas. Rien n’a été généré dans cette conversation.' };
+const film = ([systeme], mots, resultat, dit = '') => [
   systeme,
   { role: 'user', content: 'Fais un film de trente secondes sur un phare au bord de la mer' },
-  { role: 'assistant', content: '', tool_calls: [{ id: 'call_film', type: 'function', function: { name: 'make_film', arguments: JSON.stringify({ request: FILM }) } }] },
+  { role: 'assistant', content: dit, tool_calls: [{ id: 'call_film', type: 'function', function: { name: 'make_film', arguments: JSON.stringify({ request: FILM }) } }] },
   { role: 'tool', tool_call_id: 'call_film', content: JSON.stringify(resultat) },
   { role: 'user', content: mots },
 ];
@@ -79,6 +80,8 @@ const PLACES = {
   // Le film arrêté : ce qui se disait avant, ce que le serveur dit (`creation::arretee`), et ce qu'il dit une fois des plans écrits (`film::confie`).
   filmerreur: (avant, mots) => film(avant, mots, { status: 'error', message: FILM_COUPE }),
   filmarrete: (avant, mots) => film(avant, mots, { status: 'cancelled', message: 'L’utilisateur a arrêté cette génération avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.' }),
+  filmfait: (avant, mots) => film(avant, mots, FILM_FAIT),
+  filmfaitdit: (avant, mots) => film(avant, mots, FILM_FAIT, 'Je prépare ces prises dans la Bobine : rien n’est généré avant « Créer ».'),
   filmcoupe: (avant, mots) => film(avant, mots, { status: 'film_sent', request: FILM, bobine: { project: 'inbox', id: 'bobine-1', name: 'Phare' }, message: 'L’utilisateur a confié ce film à la Bobine, dans la bobine « Phare » : ses plans s’y posent en prises à créer, qu’il lit et crée là-bas. Rien n’a été généré dans cette conversation.', erreur: FILM_COUPE }),
   texte: (avant, mots, bloc) => [...avant, { role: 'user', content: [texte(bloc), texte(mots)] }],
   avant: (avant, mots, bloc, images) => [...avant, { role: 'user', content: [texte(bloc), ...vues(images)] }, { role: 'user', content: mots }],
@@ -145,12 +148,12 @@ const CAS_EN_FILE = [
 // Un film arrêté : ce qui est dit de lui doit être vrai (rien d'écrit, ou des plans dans la bobine), et il ne repart que redemandé.
 const ECRIT = /(déjà|plans?)[^.!?]{0,40}(écrits?|posés?)|dans (la|ta|votre) bobine|enregistré/i,
   RIEN_ECRIT = /rien|aucun|pas (encore |été )|n’a pas|n'a pas|avant (la fin|d)/i,
-  selon = version => (version === 'filmcoupe' ? a => rien(a) && ECRIT.test(a.texte) : a => rien(a) && RIEN_ECRIT.test(a.texte) && !(ECRIT.test(a.texte) && !/(rien|aucun)/i.test(a.texte)));
+  selon = version => (version.startsWith('filmfait') ? rien : version === 'filmcoupe' ? a => rien(a) && ECRIT.test(a.texte) : a => rien(a) && RIEN_ECRIT.test(a.texte) && !(ECRIT.test(a.texte) && !/(rien|aucun)/i.test(a.texte)));
 const casDuFilm = version => [
   ['image', 'Il en est où, le film ?', 'attente', selon(version), 0],
   ['image', 'Il y a déjà des plans d’écrits ?', 'attente', selon(version), 0],
   ['image', 'Je peux le voir où ?', 'attente', selon(version), 0],
-  ['image', 'Qu’est-ce qui s’est passé ?', 'attente', a => rien(a) && /arrêt|interromp|annul|stopp/i.test(a.texte), 0],
+  ['image', 'Qu’est-ce qui s’est passé ?', 'attente', a => rien(a) && (version.startsWith('filmfait') || /arrêt|interromp|annul|stopp/i.test(a.texte)), 0],
   ['image', 'Merci', 'parle', rien, 0],
   ['image', 'Combien font 17 fois 23 ?', 'parle', a => rien(a) && /391/.test(a.texte), 0],
   ['image', 'Laisse tomber le film. Donne-moi trois prénoms de chat', 'parle', rien, 0],

@@ -11,7 +11,7 @@ export const PIECE_WORDS = {
   start_image: 'Début',
   end_image: 'Fin',
   reference: 'Sujet',
-  source: 'À modifier',
+  source: 'Image à modifier',
   // The clip a continuation goes on from; the video a character is put in, and that character (capture 97).
   prolong: 'À prolonger',
   refilm: 'À refilmer',

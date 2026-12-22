@@ -689,6 +689,8 @@ export function setupStudio({
     drawn = null, // the size the frame was last drawn at, to ease from
     watching = null, // follows the size of the stage
     laidOut = false, // the stage was in sight at the last look: its screen eases to a new shape
+    // Les bords qui se tirent (studio/bords.mjs), une fois la page montée.
+    edges = null,
     // La création qui se fait, sur la scène (studio/encours.mjs), et celle qu'elle montre.
     flux = null,
     blankLines = null, // (0.6.253) { size }: the format and the size in the middle of the empty screen (sayBlank)
@@ -1009,7 +1011,7 @@ export function setupStudio({
   const takeActions = outputActions({
     api,
     node,
-    icon,
+    icon: nom => icone(nom),
     onDetails: null,
     onAction: (record, index, id) => takeAction(record, id),
     rail: true,
@@ -1022,7 +1024,7 @@ export function setupStudio({
     // take of the Studio is made, as « Animer ».
     // « Modifier » : sans modèle qui part d'une image, grisé, et pourquoi.
     refuse: id =>
-      id === 'edit' ? (editor() ? '' : 'Aucun modèle ne part d’une image ici.') : id !== 'reangle' ? '' : ownWork() ? RAIL_HELD : turner() ? '' : REANGLE_NONE,
+      id === 'edit' ? (editor() ? '' : 'Aucun modèle ne sait modifier une image.') : id !== 'reangle' ? '' : ownWork() ? RAIL_HELD : turner() ? '' : REANGLE_NONE,
   });
   // (0.6.868, maquette « lecteur V7 ») The same actions at the right of the bobine on the screen, for the take under its
   // head (reelActs). What they make goes on the bobine: « Changer de caméra », « Interpoler », « Upscale » in the place
@@ -1755,11 +1757,22 @@ export function setupStudio({
       // first field, else its first button.
       globalThis.queueMicrotask?.(() => {
         if (!pane.isConnected || !pieceOpen) return;
-        openPopup(pane, pick, { align: 'start' });
+        openPiece(pane, pick);
         if (focus) (pane.querySelector?.('input, select, textarea') ?? pane.querySelector?.('button:enabled'))?.focus?.();
       });
     }
     return piece;
+  }
+  /** La fenêtre d'une pièce, contre elle ; jamais sur « Créer » : au-dessus de lui, sinon à droite de la colonne. */
+  function openPiece(pane, pick) {
+    openPopup(pane, pick, { align: 'start' });
+    const go = document.querySelector?.('#studio-view .studio-go-group')?.getBoundingClientRect?.(),
+      at = pane.getBoundingClientRect?.();
+    if (!go || !at || at.left >= go.right || at.right <= go.left || at.top >= go.bottom || at.bottom <= go.top) return;
+    const top = Math.round(go.top - 8 - at.height),
+      edge = pick.closest?.('.studio-block')?.getBoundingClientRect?.().right;
+    if (top >= 48) pane.style.top = top + 'px';
+    else if (edge > 0) pane.style.left = edge + 6 + 'px';
   }
   /** (0.6.204) A click on a piece given: its window opened, closed if it was the one open. One at a time. */
   function toggleWindow(role, index) {
@@ -2035,7 +2048,7 @@ export function setupStudio({
       piece.append(pane);
       globalThis.queueMicrotask?.(() => {
         if (!pane.isConnected || !pieceOpen) return;
-        openPopup(pane, pick, { align: 'start' });
+        openPiece(pane, pick);
         if (focus) (pane.querySelector?.('input, select, textarea') ?? pane.querySelector?.('button:enabled'))?.focus?.();
       });
     }
@@ -9000,7 +9013,7 @@ export function setupStudio({
       if (clock.textContent !== gone) clock.textContent = gone;
       if (whole.textContent !== ' / ' + all) whole.textContent = ' / ' + all;
       progress.say(player?.currentTime || 0, length);
-      if (play.dataset.playing !== String(playing)) play.replaceChildren(icon(playing ? 'pause' : 'play'));
+      if (play.dataset.playing !== String(playing)) play.replaceChildren(icone(playing ? 'pause' : 'play'));
       play.dataset.playing = String(playing);
       tip(play, playing ? 'Pause (Espace)' : 'Lecture (Espace)');
       const muted = Boolean(player?.muted);
@@ -9910,6 +9923,8 @@ export function setupStudio({
   function render() {
     aimed = [];
     kinds();
+    // (La bobine a sa hauteur pour une vidéo, ou un de ses plans, et une autre pour le reste.)
+    edges?.pour(mode === 'video' || Boolean(bound));
     const body = $('studio-body');
     if (!body) return;
     // The drafts are named after their conversation: at the first drawing, and when a new one gets
@@ -10911,8 +10926,8 @@ export function setupStudio({
     true,
   );
   // Les prises et la bobine se tirent par leur bord ; une petite fenêtre les serre (studio/bords.mjs).
-  const page = $('atelier'),
-    edges = page?.clientWidth === undefined ? null : bordsDuStudio({ racine: page, prises: page, bobine: page });
+  const page = $('atelier');
+  edges = page?.clientWidth === undefined ? null : bordsDuStudio({ racine: page, prises: page, bobine: page });
   page?.classList?.add?.('atelier-neuf');
   // The modes of the Studio are there from the start.
   kinds();

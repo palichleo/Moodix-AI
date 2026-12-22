@@ -1130,10 +1130,16 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
     if etat.arret.est_annulee() {
         return Ok(json(StatusCode::OK, &json!({ "later": true })));
     }
-    let renommee = etat
+    let dossier = etat.dossiers.historique.clone();
+    let (avant, renommee) = etat
         .base
-        .faire(move |connexion| moodix_store::conversations::renommer(connexion, &id, Some(&json!(nom)), true))
+        .faire(move |connexion| {
+            let avant = moodix_store::conversations::lire(connexion, &dossier, id.as_str().unwrap_or_default())?;
+            let renommee = moodix_store::conversations::renommer(connexion, &id, Some(&json!(nom)), true)?;
+            Ok((avant, renommee))
+        })
         .await?;
+    super::film::renommer(&etat, &avant, &renommee).await;
     Ok(json(
         StatusCode::OK,
         &json!({ "conversation": crate::routes::donnees::vue_historique(&etat, renommee) }),

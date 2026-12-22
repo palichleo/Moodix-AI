@@ -635,7 +635,6 @@ export function setupMontage({
     frame.style.setProperty?.('--ratio', String(size.width / size.height));
     // (The same, as a number the page eases: the width and the height of the frame go together, moodix.css.)
     frame.style.setProperty?.('--reel-ratio', String(size.width / size.height));
-    frame.dataset.tall = String(size.height > size.width);
     fitStage(size);
   }
   /** (0.6.868) Room kept at the top of the stage, or not, for a frame of the shape of `size` (playerRoom). */
@@ -1554,7 +1553,7 @@ export function setupMontage({
     if (!busy) lightFrom((seen?.source && pictureOf(recordOf(seen.source))) || null);
     // (0.6.875) And its own frame, by the same take; nothing under a take being made (its own picture comes).
     lightScreen(!busy && seen?.source ? recordOf(seen.source) : null);
-    blank.hidden = !empty;
+    blank.hidden = busy || !(empty || todo);
     // (0.6.200) « En cours » without its figure: the button of « Créer » says how far it is. (0.6.457, B02-B03) A take
     // laid shows its picture alone, its number is on the timeline; one that is not in the project any more says so.
     const said = !at
@@ -1562,7 +1561,7 @@ export function setupMontage({
       : busy
         ? 'En cours'
         : todo
-          ? 'À créer' + (link.kind === 'suite' || link.kind === 'last' ? ' · suite de la ' + (takeLabel(before?.source) || 'prise à créer').toLowerCase() : '')
+          ? 'À créer'
           : outputOf(at.plan.source)
             ? ''
             : 'Prise introuvable';
@@ -1578,41 +1577,14 @@ export function setupMontage({
     sayActs(at);
     live.line?.cuts(cutsOf(), total());
     // (Une bobine vide dit « À créer », comme le Studio vide ; un trou entre deux prises ne dit rien.)
-    const word = said.split(' · ')[0] || (montage.plans.length ? '' : 'À créer'),
-      inBlank = empty && !busy,
+    // (Un plan à créer le dit au milieu, sur son image de départ, floue.)
+    const word = said || (montage.plans.length ? '' : 'À créer'),
+      inBlank = (empty || todo) && !busy,
       over = inBlank ? '' : said;
     if (media.blankWord && media.blankWord.textContent !== (inBlank ? word : '')) media.blankWord.textContent = inBlank ? word : '';
-    if (media.caption.textContent !== over) {
-      // (0.6.463) What follows « À créer » in a span of its own, that a narrow picture leaves out (moodix.css): at
-      // 1280 × 720, in a square film, « 86 » went alone on a second line. The card of « À créer » says it all.
-      const [first, ...rest] = over.split(' · ');
-      media.caption.textContent = first;
-      if (rest.length) media.caption.append(node('span', 'montage-caption-more', ' · ' + rest.join(' · ')));
-    }
-    // What happens in it, and the photo it arrives on. (0.6.159, capture 87) Not while it is made: the
-    // preview shows what the engine draws, « EN COURS · 46 % », nothing else. Its text, three lines at
-    // most, leaves the place of its end photo only when there is one (moodix.css). (0.6.169) Longer, its
-    // last line fades out, as the other texts of the page do: cut, a fourth line showed half under it.
-    const words = todo && !busy ? at.plan.todo.prompt.trim() : '';
-    if (media.text.textContent !== words) {
-      media.text.textContent = words;
-      media.measured = false;
-    }
-    media.words.hidden = !words;
-    const end = todo && at.plan.photos?.end ? recordOf(at.plan.photos.end) : null;
-    media.end.hidden = !end;
-    put(frame.dataset, 'end', String(Boolean(end)));
-    if (end) {
-      put(media.end.style, 'backgroundImage', `url("${pictureOf(end)}")`);
-      const label = 'Fin · ' + mono(at.start + (at.plan.to - at.plan.from));
-      if (media.end.children[0].textContent !== label) media.end.children[0].textContent = label;
-    }
-    // (Measured once the place of the end photo is kept, which narrows it; again at each look but those of
-    // the film being read, the frame having perhaps changed size.)
-    if (words && (!media.measured || !tick) && media.text.clientHeight > 0) {
-      put(media.words.dataset, 'more', String(media.text.scrollHeight > media.text.clientHeight + 1));
-      media.measured = true;
-    }
+    if (media.caption.textContent !== over) media.caption.textContent = over;
+    // (L'image où il arrive, pour le métal quand rien d'autre ne le commence.)
+    const end = busy && at.plan.photos?.end ? recordOf(at.plan.photos.end) : null;
     if (url && seen.kind === 'image') {
       if (picture.dataset.url !== url) Object.assign(picture, { src: url }).dataset.url = url;
       media.video.pause?.();
@@ -1794,7 +1766,7 @@ export function setupMontage({
       live.play.setAttribute('aria-label', playing ? 'Mettre en pause' : 'Lire la bobine');
       // (0.6.457, B02) The pause while it is read, no longer the square of « Arrêter »; its word on hover.
       live.play.title = playing ? 'Pause (Espace)' : 'Lecture (Espace)';
-      if (live.play.dataset.playing !== String(Boolean(playing))) live.play.replaceChildren(icon(playing ? 'pause' : 'play'));
+      if (live.play.dataset.playing !== String(Boolean(playing))) live.play.replaceChildren(icone(playing ? 'pause' : 'play'));
       live.play.dataset.playing = String(Boolean(playing));
       for (const step of live.steps ?? []) step.disabled = !montage.plans.length;
     }
@@ -2866,9 +2838,6 @@ export function setupMontage({
       warm = node('img'),
       picture = node('img'),
       caption = node('span', 'montage-caption'),
-      words = node('p', 'montage-frame-words'),
-      text = node('span', 'montage-frame-text'),
-      end = node('span', 'montage-frame-end'),
       // (0.6.457, Bobine Pro, B01-B02) Its own row under the screen: the time at the left; in the middle « Au début »,
       // « Prise précédente », the reading, « Prise suivante », « À la fin »; at the right the loop, the sound, the format
       // and the full screen. Icons alone, their words on hover.
@@ -2914,8 +2883,6 @@ export function setupMontage({
     frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
     frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
     frame.style.setProperty?.('--reel-ratio', String(montage.width / montage.height));
-    // (0.6.159) An upright film: the text of a take to create goes above its end photo, not beside it.
-    frame.dataset.tall = String(montage.height > montage.width);
     // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au
     // milieu ») The empty screen of the Studio: the format and the size of the film in the middle, « 2:3 · 896 × 1344 »
     // (show). (0.6.893) No Éclipse any more, under a take to create either.
@@ -2924,14 +2891,10 @@ export function setupMontage({
     for (const player of [video, spare]) Object.assign(player, { playsInline: true, preload: 'auto', hidden: true });
     Object.assign(picture, { alt: '', hidden: true });
     Object.assign(warm, { alt: '', hidden: true });
-    end.append(node('span', 'montage-frame-end-label', ''));
-    end.hidden = true;
-    words.hidden = true;
-    words.append(text);
     // (The player of the next clip after what is said over the frame: the page puts it under, moodix.css.)
     glow.setAttribute?.('aria-hidden', 'true');
     // (The light last in the frame, drawn under the rest by the sheet: what the frame holds keeps its place.)
-    frame.append(blank, picture, video, caption, words, end, spare, progress.element, glow);
+    frame.append(blank, picture, video, caption, spare, progress.element, glow);
     // (0.6.600, PlanVideo) The bobine and the number of the take under the head at its top left (0.6.926: its
     // pictogram, the number). (0.6.895) Nothing at its top right any more (« Voir l’image 183 »): a type clicked at the
     // left gives the screen of the page back (studio.mjs, leaveBobine).
@@ -3010,7 +2973,7 @@ export function setupMontage({
     stop();
     media?.flux?.arreter();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
-    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankWord, caption, words, text, end, frame, sounds: new Map(), flux: null, measured: false, tag, stage, acts, acted: null };
+    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankWord, caption, frame, sounds: new Map(), flux: null, tag, stage, acts, acted: null };
     Object.assign(live, {
       clock: time,
       whole,

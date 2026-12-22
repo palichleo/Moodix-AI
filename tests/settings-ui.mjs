@@ -1705,7 +1705,8 @@ test('« Arrêter » is on the line of the local LLM chosen only, at the left of
     ui.state.status = { logs: [], ...status };
     ui.applyModelLibrary({ models: [one, two], detected: [], errors: [] });
     ui.updateControls();
-    return ui.$('llm-list').children.map(row => row.children.map(part => part.className));
+    // La recherche est entre la ligne en tête et les autres : seules les lignes de modèles comptent ici.
+    return ui.$('llm-list').children.filter(row => /\bllm-row\b/.test(row.className)).map(row => row.children.map(part => part.className));
   };
   const stop = () => ui.$('llm-list').children[0].children[1];
   assert.deepEqual(draw({ state: 'ready' }), [

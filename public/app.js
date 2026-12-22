@@ -56,7 +56,7 @@ import { generationPlace, namedCards } from './graphics-cards.mjs';
 import { setupTokenControls, setupComputeControls } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
-import { computeNames, linesThatHold, listPage, localLine } from './llm-lines.mjs';
+import { computeNames, localLine } from './llm-lines.mjs';
 import { setupLlmAdd } from './llm-add.mjs';
 import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { quiDemande } from './chat/demandes/accords.mjs';
@@ -2076,7 +2076,6 @@ function applyModelLibrary(library) {
       ? 'Ouvrir le dossier des LLM : ' + home
       : 'Le dossier des LLM n’existe pas encore : il se crée au premier LLM que Moodix télécharge.';
   }
-  state.llmFollowChosen = true;
   renderLLMList();
 }
 /**
@@ -2086,6 +2085,9 @@ function applyModelLibrary(library) {
  * longer than its room goes by pages (« 1 / 2 », two arrows, Page précédente / suivante at the keyboard): it never
  * scrolls.
  */
+/** La recherche de « Vos LLM » : sa ligne quitte la page quand la liste se vide, elle est donc tenue ici. */
+const llmSearchRow = $('llm-search-row'),
+  llmSearchField = $('llm-search');
 /** What the lines of « Vos LLM » are drawn from: drawn anew when it changes (updateControls). */
 function llmListKey() {
   return [$('detected-model').disabled, $('detected-model').value, (state.detectedModels || []).length].join('|');
@@ -2149,44 +2151,60 @@ function renderLLMList() {
   paintAccountWay();
   if (!lines.length) {
     list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));
-    if ($('llm-pages')) $('llm-pages').hidden = true;
+    if ($('llm-more')) $('llm-more').hidden = true;
+    if ($('llm-none')) $('llm-none').hidden = true;
     return;
   }
-  // The page of the line lit, when the list is drawn anew; (0.6.790) of the line just added, marked a moment.
-  const per = Math.max(1, state.llmPerPage || lines.length),
+  // Le modèle choisi en tête, la recherche, puis les autres. (0.6.790) La ligne juste ajoutée est montrée et marquée.
+  const lit = lines.find(line => /(^| )is-chosen( |$)/.test(line.className)),
+    others = lines.filter(line => line !== lit),
+    search = llmSearchRow,
     found = state.llmFound && Date.now() < state.llmFound.until ? state.llmFound.key : '',
-    foundAt = found ? lines.findIndex(line => line.dataset?.line === found) : -1;
-  if (foundAt >= 0) {
-    lines[foundAt].classList.add('is-found');
-    state.llmFollowChosen = false;
-    state.llmListPage = Math.floor(foundAt / per);
-  } else if (state.llmFollowChosen) {
-    const at = lines.findIndex(line => line.classList?.contains?.('is-chosen'));
-    state.llmListPage = at > 0 ? Math.floor(at / per) : 0;
+    added = found ? lines.find(line => line.dataset?.line === found) : null;
+  lit?.classList.add('is-head');
+  if (added) {
+    added.classList.add('is-found');
+    if (others.indexOf(added) >= LLM_SHOWN) state.llmShowAll = true;
+    llmSearchField.value = '';
   }
-  const { page, pages, from, to } = listPage(lines.length, per, state.llmListPage || 0);
-  state.llmListPage = page;
-  // (0.6.732) Drawn anew with the focus in it (back from the page of a LLM, a fit to the room): the focus stays on the
-  // control of the same name; (0.6.790) on the round of the same line (a round clicked, its line drawn anew).
+  // (0.6.732) Drawn anew with the focus in it: the focus stays on the control of the same name; (0.6.790) on the round
+  // of the same line (a round clicked, its line drawn anew).
   const active = document.activeElement,
     inside = Boolean(active && list.contains?.(active)),
     held = inside ? active.getAttribute?.('aria-label') : null,
     heldLine = inside && !held ? active.closest?.('[data-line]')?.dataset.line : null;
-  list.replaceChildren(...lines.slice(from, to));
+  list.replaceChildren(...(lit ? [lit] : []), ...(search && others.length ? [search] : []), ...others);
+  state.llmOthers = others;
+  filterLLMList();
   if (held) [...list.querySelectorAll('[aria-label]')].find(item => item.getAttribute('aria-label') === held)?.focus();
   else if (heldLine) roundOfLine(heldLine)?.focus({ preventScroll: true });
   // (0.6.790) The line just added takes the focus once, as soon as its round can (greyed while the page works).
-  if (foundAt >= 0 && state.llmFound.focus && !roundOfLine(found)?.disabled) {
+  if (added && state.llmFound.focus && !roundOfLine(found)?.disabled) {
     roundOfLine(found)?.focus({ preventScroll: true });
+    added.scrollIntoView?.({ block: 'nearest' });
     state.llmFound.focus = false;
   }
-  if ($('llm-pages')) {
-    $('llm-pages').hidden = pages < 2;
-    $('llm-page-count').textContent = `${page + 1} / ${pages}`;
-    $('llm-page-prev').disabled = page === 0;
-    $('llm-page-next').disabled = page === pages - 1;
+}
+/** Combien de modèles la liste montre avant « Voir les N autres ». */
+const LLM_SHOWN = 8;
+/** La recherche et « Voir les N autres » : les lignes sont cachées ou montrées, sans redessiner la liste. */
+function filterLLMList() {
+  const plain = text => String(text || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase(),
+    sought = plain(llmSearchField?.value).trim(),
+    others = state.llmOthers || [];
+  let shown = 0;
+  others.forEach((line, at) => {
+    line.hidden = sought ? !plain(line.textContent).includes(sought) : !state.llmShowAll && at >= LLM_SHOWN;
+    if (!line.hidden) shown++;
+  });
+  const more = $('llm-more'),
+    rest = others.length - LLM_SHOWN;
+  if (more) {
+    more.hidden = Boolean(sought) || rest <= 0;
+    more.textContent = state.llmShowAll ? 'Voir moins' : rest > 1 ? `Voir les ${rest} autres` : 'Voir le dernier';
+    more.setAttribute('aria-expanded', String(Boolean(state.llmShowAll)));
   }
-  scheduleLLMFit();
+  if ($('llm-none')) $('llm-none').hidden = !sought || shown > 0;
 }
 /** The round of the line `key` of « Vos LLM » (`local:<id>`, `chatgpt`, `service:<id>`), when its page shows it. */
 const roundOfLine = key =>
@@ -2223,69 +2241,6 @@ function showLLMLine(key) {
     state.llmFound = null;
     for (const line of $('llm-list').querySelectorAll?.('.is-found') ?? []) line.classList.remove('is-found');
   }, 1600);
-}
-/** Another page of « Vos LLM » (`step`: -1 or 1). */
-function turnLLMPage(step) {
-  const per = Math.max(1, state.llmPerPage || (state.llmLines || []).length),
-    { page, pages } = listPage((state.llmLines || []).length, per, (state.llmListPage || 0) + step);
-  if (pages < 2 || page === state.llmListPage) return false;
-  state.llmFollowChosen = false;
-  state.llmListPage = page;
-  renderLLMList();
-  return true;
-}
-/**
- * How many lines of « Vos LLM » hold in the room the page leaves them (the window, its other groups): measured once
- * drawn, the list drawn again only when that number changes. Nothing to measure in a page not shown.
- */
-let llmFitting = 0;
-function scheduleLLMFit() {
-  if (llmFitting || typeof requestAnimationFrame !== 'function') return;
-  llmFitting = requestAnimationFrame(() => {
-    llmFitting = 0;
-    fitLLMList();
-    tenirLesPastilles();
-  });
-}
-/**
- * (21/12) Les pastilles des Autorisations : à leur hauteur tant que la page a la place ; quand elle ne l'a plus (beaucoup
- * de fournisseurs, une petite fenêtre) et que « Vos LLM » est déjà à ce qu'il peut, elles défilent dans leur bloc, une
- * ligne au moins visible : la page, elle, ne défile jamais. Relâchées avant que « Vos LLM » mesure sa place.
- */
-function relacherLesPastilles() {
-  const pastilles = document.querySelector?.('#autorisations .autorisations-pastilles');
-  if (pastilles?.style) Object.assign(pastilles.style, { maxHeight: '', overflowY: '' });
-  return pastilles;
-}
-function tenirLesPastilles() {
-  const pastilles = relacherLesPastilles(),
-    body = $('settings-body');
-  if (!pastilles || !$('settings').open || !body || !pastilles.getClientRects?.().length) return;
-  const trop = body.scrollHeight - body.clientHeight;
-  if (trop <= 0) return;
-  // Des lignes entières (40 px et 8 d'écart) : jamais une pastille coupée à mi-hauteur.
-  const lignes = Math.max(1, Math.floor((pastilles.offsetHeight - trop + 8) / 48));
-  Object.assign(pastilles.style, { maxHeight: lignes * 48 - 8 + 'px', overflowY: 'auto' });
-}
-function fitLLMList() {
-  relacherLesPastilles();
-  const list = $('llm-list'),
-    body = $('settings-body'),
-    page = list?.closest?.('[data-settings-page]') || $('settings-panel-ai'),
-    lines = state.llmLines || [];
-  if (!$('settings').open || !body?.getBoundingClientRect || !page?.getClientRects?.().length || !lines.length) return;
-  // In layout pixels (offsetHeight): the window may still be scaled by its opening.
-  const style = getComputedStyle(body),
-    inner = body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
-    pager = $('llm-pages'),
-    pagerHeight = pager && !pager.hidden ? pager.offsetHeight : 0,
-    row = list.firstElementChild?.offsetHeight || 47,
-    slack = inner - page.offsetHeight,
-    room = list.offsetHeight + pagerHeight + slack;
-  const per = linesThatHold(lines.length, room, row, pagerHeight || 40);
-  if (per === state.llmPerPage) return;
-  state.llmPerPage = per;
-  renderLLMList();
 }
 /** A line of « Vos LLM » chosen: the LLM of the chat, kept at once (true once it is the one chosen). */
 function chooseLLM(id) {
@@ -4811,8 +4766,6 @@ const settingsPages = setupSettingsPages({
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
     if (panel === 'cloud') state.cloudUI?.shown(page);
-    // (0.6.656) « Vos LLM » shown: as many lines as its room holds.
-    if (panel === 'ai' && !page) scheduleLLMFit();
     // (0.6.790) The page of a server at an address left (another page, another tab): a new one not added is given
     // up, one of the list is saved as it is written. Nothing stays open out of sight.
     if (panel === 'ai' && page !== 'adresse' && state.remoteUI?.editing?.()) state.remoteUI.leave();
@@ -5737,7 +5690,6 @@ state.remoteUI = setupRemoteModels({
     state.cloudUI?.changed?.();
     // (21/12) Les Autorisations : une pastille par fournisseur connecté.
     state.autorisations?.peindre();
-    scheduleLLMFit();
     // The editor of a server at an address added, given up or left: back where it was opened from.
     if (settingsPages?.page?.('ai') === 'adresse' && !state.remoteUI?.editing?.()) addressLeft();
     // (0.6.791) The page of an account of Moodix AI follows: its fiche drawn again, or left once it is connected.
@@ -5886,7 +5838,6 @@ state.cloudUI = setupCloudSettings({
     if (summary) {
       state.cloudSummary = summary;
       state.autorisations?.peindre();
-      scheduleLLMFit();
     }
     // The accounts that create changed (their switch, a key): Modèles reads its table and their catalogues again.
     const creating = (summary?.accounts ?? [])
@@ -6060,18 +6011,12 @@ $('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() 
 $('detected-model').onchange = chooseDetectedModel;
 $('add-llm').onclick = addLLM;
 $('remove-llm').onclick = removeLLM;
-// (0.6.656) « Vos LLM » by pages: the two arrows, and Page précédente / suivante in the list.
-$('llm-page-prev').onclick = () => turnLLMPage(-1);
-$('llm-page-next').onclick = () => turnLLMPage(1);
-$('llm-list').addEventListener('keydown', event => {
-  const step = event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0;
-  if (step && turnLLMPage(step)) {
-    event.preventDefault();
-    $('llm-list').querySelector('button')?.focus();
-  }
-});
+$('llm-search').oninput = filterLLMList;
+$('llm-more').onclick = () => {
+  state.llmShowAll = !state.llmShowAll;
+  filterLLMList();
+};
 globalThis.addEventListener?.('resize', () => {
-  scheduleLLMFit();
   // (0.6.731) « Vos comptes » of Paramètres › Cloud, in pages as « Vos LLM ».
   state.cloudUI?.fit?.();
 });
@@ -6450,7 +6395,6 @@ function agentChanged(vue) {
   // Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (moodix.css).
   document.body.toggleAttribute('data-agent-only', vue.agent === true && vue.creation === false);
   state.autorisations?.peindre();
-  scheduleLLMFit();
 }
 async function changeAgent(body) {
   try {

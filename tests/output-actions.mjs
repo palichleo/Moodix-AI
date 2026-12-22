@@ -41,13 +41,13 @@ test('the same actions on a take everywhere: icons only, their name and help und
     sound = { id: 'sound', mediaType: 'audio' };
   const videoRow = actions(video, 0),
     imageRow = actions(image, 0);
-  // Video: Ouvrir · Prolonger · Changer d’angle (0.6.240) · Interpoler · Upscale (0.6.612) · Afficher dans le Studio.
+  // Video: Ouvrir · Prolonger · Changer d’angle (0.6.240) · Upscale (0.6.612) · Interpoler · Afficher dans le Studio.
   assert.deepEqual(videoRow.children.map(label), [
     'Ouvrir',
     'Prolonger',
     'Changer d’angle',
-    'Interpoler',
     'Upscale',
+    'Interpoler',
     'Afficher dans le Studio',
   ]);
   // Image: Ouvrir · Upscale · Animer · (0.6.843, « Pas assez mis en valeur ») En faire un personnage · En faire un lieu
@@ -81,8 +81,8 @@ test('the same actions on a take everywhere: icons only, their name and help und
     'Ouvrir : l’original, ses paramètres, Télécharger',
     'Prolonger : créer la suite de cette vidéo',
     'Changer d’angle : la même scène, vue d’un autre angle',
-    'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
     'Upscale : agrandir et affiner les détails',
+    'Interpoler : un mouvement plus fluide, avec deux fois plus d’images',
     'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
   ]);
   assert.equal(imageRow.children[5].title, 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas');
@@ -91,7 +91,7 @@ test('the same actions on a take everywhere: icons only, their name and help und
     'disabled until the server answers',
   );
   await new Promise(setImmediate);
-  const [details, extend, refilm, interpolate, upscale, studio] = videoRow.children;
+  const [details, extend, refilm, upscale, interpolate, studio] = videoRow.children;
   // (0.6.240) « Changer d’angle »: lit when a model can film a video again, and it tells its own name.
   assert.deepEqual([refilm.disabled, refilm.title], [false, 'Changer d’angle : la même scène, vue d’un autre angle']);
   assert.equal(upscale.disabled, false);
@@ -141,8 +141,8 @@ test('(0.6.198) a greyed action says why in the words of the application: « mod
   assert.deepEqual(reasons(video), [
     ['Prolonger', 'Aucun modèle ne sait prolonger une vidéo.'],
     ['Changer d’angle', 'Aucun modèle ne sait changer l’angle d’une vidéo.'],
-    ['Interpoler', 'Aucun modèle d’interpolation actif.'],
     ['Upscale', 'Aucun modèle ne sait agrandir une vidéo.'],
+    ['Interpoler', 'Aucun modèle d’interpolation actif.'],
   ]);
   assert.deepEqual(reasons(image), [
     ['Upscale', 'Aucun modèle ne sait agrandir une image.'],

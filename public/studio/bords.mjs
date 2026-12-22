@@ -91,14 +91,20 @@ const CLE = 'moodix.studio.bords';
 /**
  * Les deux bords du Studio, posés dans `racine` : elle porte `--prises` et `--bobine` (en px), `data-prises` ('une',
  * 'deux' ou 'fermees') et `data-bobine` ('pliee' ou 'ouverte'). `change()` : appelé quand une taille a changé.
+ * La bobine a deux hauteurs, chacune gardée : ouverte au départ pour une vidéo, repliée pour une image, un son, un objet
+ * (`pour(video)`).
  */
 export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.localStorage, change = () => {} }) {
-  let choisi = { prises: PRISES.max, bobine: BOBINE.depart, avant: BOBINE.depart };
+  const choisi = { prises: PRISES.max, bobine: BOBINE.depart, avant: BOBINE.depart },
+    autre = { bobine: BOBINE.pliee, avant: BOBINE.depart };
+  let video = true;
   try {
     const lu = JSON.parse(garde?.getItem(CLE) ?? 'null');
     if (Number.isFinite(lu?.prises)) choisi.prises = largeurDesPrises(lu.prises);
-    if (Number.isFinite(lu?.bobine)) choisi.bobine = hauteurDeBobine(lu.bobine);
-    if (Number.isFinite(lu?.avant)) choisi.avant = Math.max(BOBINE.min, hauteurDeBobine(lu.avant));
+    for (const [ici, la] of [[choisi, lu], [autre, lu?.autres]]) {
+      if (Number.isFinite(la?.bobine)) ici.bobine = hauteurDeBobine(la.bobine);
+      if (Number.isFinite(la?.avant)) ici.avant = Math.max(BOBINE.min, hauteurDeBobine(la.avant));
+    }
   } catch {
     // Illisible : les tailles de départ.
   }
@@ -118,8 +124,10 @@ export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.local
     change(vue);
   }
   const garder = () => {
+      const { prises: largeur, ...ici } = choisi,
+        [filme, autres] = video ? [ici, autre] : [autre, ici];
       try {
-        garde?.setItem(CLE, JSON.stringify(choisi));
+        garde?.setItem(CLE, JSON.stringify({ prises: largeur, ...filme, autres }));
       } catch {
         // Stockage refusé : gardées le temps de la page.
       }
@@ -146,9 +154,18 @@ export function bordsDuStudio({ racine, prises, bobine, garde = globalThis.local
     poser();
     garder();
   }
+  /** Ce qu'on crée : une vidéo (ou un plan de la bobine), ou autre chose. Chacun retrouve sa hauteur. */
+  function pour(filme) {
+    if (filme === video) return;
+    video = filme;
+    const { bobine: haute, avant } = choisi;
+    Object.assign(choisi, autre);
+    Object.assign(autre, { bobine: haute, avant });
+    poser();
+  }
   prises.append(droite);
   bobine.append(bas);
   poser();
   if (typeof ResizeObserver === 'function') new ResizeObserver(poser).observe(racine);
-  return { poser, plier, pliee: () => vue.bobine === BOBINE.pliee, vue: () => ({ ...vue }) };
+  return { poser, plier, pour, pliee: () => vue.bobine === BOBINE.pliee, vue: () => ({ ...vue }) };
 }
