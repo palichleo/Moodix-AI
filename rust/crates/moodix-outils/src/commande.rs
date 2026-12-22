@@ -165,6 +165,7 @@ impl Lancer {
                     && self.interprete.se_lit()
                     && ne_fait_que_lire(&saisie.command, powershell, &dossier),
                 supprime: peut_effacer(&saisie.command, powershell),
+                ecrit: None,
             })
             .await?;
         let mut commande = Commande::new(self.interprete.programme())

@@ -126,10 +126,12 @@ export async function jusquALaFin(api, travail, { request, talkId, signal, dire,
   };
 }
 /** Où elle en est, pour son cadre (vivant/avancee.mjs) : tant qu'elle se charge, elle ne compte pas. */
-export function avanceeDe({ fraction = null, phase, previewUrl = '', progress = '', elapsed = null }) {
+export function avanceeDe({ fraction = null, phase, state = '', previewUrl = '', progress = '', elapsed = null }) {
   const compte = Number.isFinite(fraction) && phase !== 'chargement';
   return {
     fraction: compte ? fraction : null,
+    // Ce qu'un arrêt garde : la création elle-même, pas la carte rendue ni le modèle de chat relancé.
+    part: compte && state !== 'releasing' && state !== 'restarting' ? fraction : null,
     mot: compte ? '' : phase === 'creation' || phase === 'fin' ? 'En cours' : 'Chargement',
     apercu: previewUrl ?? '',
     texte: progress,

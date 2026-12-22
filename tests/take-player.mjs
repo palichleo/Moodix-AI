@@ -5,12 +5,14 @@ import {
   IDLE_MS,
   STEP,
   clipPlayer,
+  figures,
   playerTime,
   screenProgress,
   setupTakePlayer,
   stillClip,
   watchIdle,
 } from '../public/take-player.mjs';
+import { mono } from '../public/montage-model.mjs';
 
 // The player of a take opened (16/11, capture 33): none of the browser's controls.
 class Element {
@@ -250,13 +252,13 @@ test('a card reads its clip once played: its length from its record meanwhile, a
   const player = clipPlayer({ node, video, length: 24.708 }),
     [, bar] = player.element.children,
     [seek, time] = bar.children;
-  assert.equal(time.textContent, '00.00 / 24.70', 'its record says its length');
+  assert.equal(time.textContent, '00.00 / 24.71', 'its record says its length');
   // Its middle chosen before it was read: read now, there once it is.
   seek.value = '500';
   seek.oninput();
   assert.equal(loads, 1);
   assert.equal(video.preload, 'metadata');
-  assert.equal(time.textContent, '12.35 / 24.70');
+  assert.equal(time.textContent, '12.35 / 24.71');
   seek.onchange();
   Object.assign(video, { duration: 24.7, readyState: 1 });
   video.fire('loadedmetadata');
@@ -265,7 +267,7 @@ test('a card reads its clip once played: its length from its record meanwhile, a
   // The file gone (the card out of sight), the record's length again.
   Object.assign(video, { duration: NaN, currentTime: 0 });
   video.fire('emptied');
-  assert.equal(time.textContent, '00.00 / 24.70');
+  assert.equal(time.textContent, '00.00 / 24.71');
 });
 
 test('(0.6.821) the line of a screen shown whole: the time gone by, the line to click or to pull, the length', () => {
@@ -382,4 +384,8 @@ test('no video of the page shows the browser’s controls; the sounds alone keep
     }
   }
   assert.deepEqual(given, [], 'a video plays with the player of a take (take-player.mjs), never the browser’s');
+});
+
+test('(22/12) une durée s’arrondit comme au Studio : le Chat ne dit pas 13.12 quand le Studio dit 13.13', () => {
+  for (const secondes of [13.125, 11.978, 6.04, 0.999, 59.999]) assert.equal(figures(secondes), secondes >= 59.995 ? '1:00' : mono(secondes), String(secondes));
 });

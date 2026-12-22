@@ -10,6 +10,7 @@ fn commande(texte: &str, lieu: Lieu) -> Demande {
         lieu,
         lecture_seule: false,
         supprime: false,
+        ecrit: None,
     }
 }
 
@@ -30,6 +31,7 @@ fn ecriture(lieu: Lieu) -> Demande {
         lieu,
         lecture_seule: false,
         supprime: false,
+        ecrit: None,
     }
 }
 
@@ -42,6 +44,7 @@ fn lecture(lieu: Lieu) -> Demande {
         lieu,
         lecture_seule: true,
         supprime: false,
+        ecrit: None,
     }
 }
 
@@ -177,6 +180,25 @@ fn une_commande_qui_peut_effacer_le_dit() {
     };
     assert_eq!(vue(true)["supprime"], true);
     assert!(vue(false).get("supprime").is_none());
+}
+
+#[test]
+fn une_ecriture_montre_ce_qu_elle_ecrira() {
+    let demande = Demande {
+        ecrit: Some(Box::new(moodix_outils::ecrit::Ecrit::entier("un\ndeux"))),
+        ..ecriture(Lieu::Dehors)
+    };
+    let Decision::Demander(question) = decider(Niveau::Workspace, &demande, &[]) else {
+        panic!("demandée");
+    };
+    assert_eq!(
+        question.json("q", "write")["ecrit"],
+        json!({ "texte": "un\ndeux", "reste": 0 })
+    );
+    let Decision::Demander(question) = decider(Niveau::Workspace, &commande("rm a", Lieu::Dedans), &[]) else {
+        panic!("demandée");
+    };
+    assert!(question.json("q", "shell").get("ecrit").is_none());
 }
 
 #[test]
@@ -453,6 +475,7 @@ fn page_web(adresse: &str) -> Demande {
         lieu: Lieu::Dehors,
         lecture_seule: true,
         supprime: false,
+        ecrit: None,
     }
 }
 
@@ -534,6 +557,7 @@ fn une_recherche_ne_se_demande_qu_a_toujours_demander_et_s_y_retient() {
         lieu: Lieu::Dehors,
         lecture_seule: true,
         supprime: false,
+        ecrit: None,
     };
     let demandee = |niveau| matches!(decider(niveau, &recherche, &[]), Decision::Demander(_));
     assert_eq!(NIVEAUX.map(demandee), [true, false, false]);

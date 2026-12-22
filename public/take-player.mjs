@@ -14,9 +14,10 @@
  * Page ↑ ↓ a tenth, Début and Fin, and Espace plays or pauses; the sound; « Voir en grand ».
  */
 export const figures = value => {
-  const seconds = Math.max(0, Number(value) || 0);
+  // Au centième le plus proche, comme `mono` (montage-model.mjs) et le Studio : une durée se dit partout pareil.
+  const seconds = Math.max(0, Math.round((Number(value) || 0) * 100) / 100);
   if (seconds >= 60) return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
-  return (Math.floor(seconds * 100) / 100).toFixed(2).padStart(5, '0');
+  return seconds.toFixed(2).padStart(5, '0');
 };
 /** « 02.00 / 06.04 »: where the take is, and how long it lasts. */
 export const playerTime = (current, total) => figures(current) + ' / ' + figures(total);

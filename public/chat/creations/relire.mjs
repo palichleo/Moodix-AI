@@ -44,7 +44,9 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
       void faire();
     });
   }
-  const montrer = (place, cadre, talkId, id, prises) =>
+  const montrer = (place, cadre, talkId, id, prises) => {
+    // Dite avant d’être lue : la réponse qui la nomme ne la redit pas en vignette.
+    cadre.element.dataset.prise = id;
     quandVu(cadre, async () => {
       const connue = (await prises).find(prise => prise.id === id);
       if (connue) return poser(place, cadre, connue);
@@ -54,6 +56,7 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
         poserLEchec(cadre, absente(erreur.message), [], 'arrete');
       }
     });
+  };
 
   /**
    * Dessine sous les mots de `view` ce que `appel` a donné ; faux : il n'y avait rien à montrer. `vivante` : sa réponse la fait

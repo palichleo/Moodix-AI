@@ -7,6 +7,7 @@ use std::time::Duration;
 use moodix_agent::creation as mots;
 use moodix_core::evenements::Genre;
 use moodix_core::{Code, Probleme};
+use moodix_create::travail::part_faite;
 use moodix_store::a_reprendre::Reprise;
 use moodix_store::file_creations::{self, EtatDeLigne, Ligne};
 use moodix_store::refaire::Resultat;
@@ -141,7 +142,7 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
             if matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
                 break Some(vue);
             }
-            part = vue["fraction"].as_f64();
+            part = part_faite(&vue).or(part);
             drop(etat);
             tokio::time::sleep(PAS).await;
         };

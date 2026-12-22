@@ -37,6 +37,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use moodix_outils::ecrit::Ecrit;
 use moodix_outils::{Demande, Genre, Lieu, workspace};
 use moodix_store::accords::Retenu;
 
@@ -151,6 +152,8 @@ pub struct Question {
     pub retenu_par_autoriser: Option<Retenu>,
     /// Une commande qui peut effacer des fichiers.
     pub supprime: bool,
+    /// Ce qu’une écriture mettra dans le fichier.
+    pub ecrit: Option<Box<Ecrit>>,
 }
 
 impl Question {
@@ -190,6 +193,9 @@ impl Question {
         if self.supprime {
             json["supprime"] = json!(true);
         }
+        if let Some(Ecrit { texte, reste }) = self.ecrit.as_deref() {
+            json["ecrit"] = json!({ "texte": texte, "reste": reste });
+        }
         json
     }
 }
@@ -215,6 +221,7 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         toujours: (!unique).then(|| retenu.clone()),
         retenu_par_autoriser: unique.then_some(retenu),
         supprime: demande.supprime,
+        ecrit: demande.ecrit.clone(),
     })
 }
 
@@ -242,6 +249,7 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
         toujours: dossier.map(|dossier| limite(dossier.to_string_lossy().into_owned())),
         retenu_par_autoriser: None,
         supprime: demande.supprime,
+        ecrit: demande.ecrit.clone(),
     })
 }
 

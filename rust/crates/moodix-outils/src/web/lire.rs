@@ -115,6 +115,7 @@ impl LirePage {
                 lieu: Lieu::Dehors,
                 lecture_seule: true,
                 supprime: false,
+                ecrit: None,
             })
             .await?;
         let format = Format::depuis(saisie.format.as_deref());

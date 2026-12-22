@@ -46,7 +46,7 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
       signal,
       finie,
       dire(ou) {
-        part = ou.fraction ?? part;
+        part = ou.part ?? part;
         metal.dire(ou);
         dire(ou);
       },

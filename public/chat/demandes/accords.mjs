@@ -42,6 +42,13 @@ export function objetDe(demande) {
   return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/), mono: demande.genre !== 'recherche' };
 }
 
+/** Ce qui sera écrit, d'après le serveur (`write` : le contenu ; `edit` : « - » ôtées, « + » ajoutées) ; rien sinon. */
+export function ecritDe({ ecrit, outil }) {
+  if (!ecrit) return null;
+  const vide = outil === 'edit' ? '(aucune ligne visible ne change)' : '(rien : le fichier sera vide)';
+  return { lignes: ecrit.texte ? ecrit.texte.split('\n') : [vide], reste: Number(ecrit.reste) || 0 };
+}
+
 /** Pourquoi il le demande. */
 function raisonDite(demande) {
   if (demande.kind === 'continuer') return `Moodix a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
@@ -125,7 +132,7 @@ export function demandesDAccord({ file, repondre, choisirUnDossier = null, notic
       qui = quiDemande(demande);
     const bloc = blocDeDemande({
       nom: [qui, titreDe(demande)].filter(Boolean).join(' : '),
-      ...(continuer ? { titre: titreDe(demande) } : objetDe(demande)),
+      ...(continuer ? { titre: titreDe(demande) } : { ...objetDe(demande), ecrit: ecritDe(demande) }),
       phrase: phraseDe(demande),
       marque: qui && !continuer ? (ICONES[demande.genre] ?? 'ecrit') : '',
       boutons: [

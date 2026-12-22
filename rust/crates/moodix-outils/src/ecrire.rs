@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre};
+use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::{self, Lignes};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
@@ -64,6 +65,7 @@ impl Ecrire {
                 lieu: self.workspace.lieu_d_ecriture(absolu),
                 lecture_seule: false,
                 supprime: false,
+                ecrit: Some(Box::new(Ecrit::entier(&saisie.content))),
             })
             .await?;
         // Le temps de l'accord, le fichier a pu changer.

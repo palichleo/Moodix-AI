@@ -31,6 +31,7 @@ pub mod commande;
 pub mod consignes;
 pub mod dossiers;
 pub mod ecrire;
+pub mod ecrit;
 pub mod empreintes;
 pub mod image;
 mod lances;

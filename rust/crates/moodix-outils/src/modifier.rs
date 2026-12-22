@@ -13,6 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
+use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::Lignes;
 use crate::lire::lire_texte;
@@ -64,7 +65,7 @@ impl Modifier {
         }
         let empreintes = &self.workspace.empreintes;
         let chemin = self.workspace.resoudre(&saisie.path)?;
-        let demande = |absolu: &Path| Demande {
+        let demande = |absolu: &Path, ecrit: Ecrit| Demande {
             outil: self.spec.nom.clone(),
             genre: Genre::Ecriture,
             detail: saisie.path.clone(),
@@ -72,11 +73,15 @@ impl Modifier {
             lieu: self.workspace.lieu_d_ecriture(absolu),
             lecture_seule: false,
             supprime: false,
+            ecrit: Some(Box::new(ecrit)),
         };
         // Un serveur du réseau n'est joint qu'une fois l'écriture accordée.
         let accorde = chemin.lieu == Lieu::Reseau;
         if accorde {
-            contexte.obtenir(demande(&chemin.absolu)).await?;
+            // Le fichier n’est pas encore lu : le passage demandé et ce qui le remplacera, tels que le modèle les dit.
+            let ancien = &saisie.old_string;
+            let ecrit = Ecrit::changement(ancien, std::slice::from_ref(&(0..ancien.len())), &saisie.new_string);
+            contexte.obtenir(demande(&chemin.absolu, ecrit)).await?;
         }
         // Hors du Workspace, personne n'a accordé la lecture d'un fichier que la conversation n'a pas lu : un échec n'y
         // montre ni ses lignes ni les noms voisins, que le texte donne après une ligne vide.
@@ -131,7 +136,8 @@ impl Modifier {
         }
         // Demandée une fois le passage trouvé (un passage manqué ne dérange personne), dans le Workspace aussi.
         if !accorde {
-            contexte.obtenir(demande(&absolu)).await?;
+            let ecrit = Ecrit::changement(&vue, &trouvees, &remplace);
+            contexte.obtenir(demande(&absolu, ecrit)).await?;
         }
         let ecrit = if crlf {
             resultat.replace('\n', "\r\n")

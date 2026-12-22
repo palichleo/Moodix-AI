@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use futures_util::future::BoxFuture;
 use moodix_core::Annulation;
 
+use crate::ecrit::Ecrit;
 use crate::outil::Echec;
 use crate::workspace::Lieu;
 
@@ -59,6 +60,8 @@ pub struct Demande {
     pub lecture_seule: bool,
     /// Une commande qui peut effacer des fichiers (`commande::peut_effacer`) : la demande le dit. Dans le doute, faux.
     pub supprime: bool,
+    /// Ce qu’une écriture mettra dans le fichier, montré avec la demande ; rien pour un autre genre.
+    pub ecrit: Option<Box<Ecrit>>,
 }
 
 /// À qui un outil demande son accord. Vrai : accordé.

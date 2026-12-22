@@ -1034,7 +1034,7 @@ export function setupStudio({
   const reelActions = outputActions({
     api,
     node,
-    icon,
+    icon: nom => icone(nom),
     onDetails: null,
     onAction: (record, index, id) => {
       const plan = reelAim?.record === record.id ? reelAim.plan : null;

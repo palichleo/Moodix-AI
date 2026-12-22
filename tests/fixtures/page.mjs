@@ -38,6 +38,10 @@ class Element {
   hasAttribute(nom) { return this.traits.has(nom); }
   removeAttribute(nom) { this.traits.delete(nom); }
   get childNodes() { return this.children; }
+  get previousElementSibling() {
+    const freres = this.parentElement?.children ?? [];
+    return freres.slice(0, freres.indexOf(this)).findLast(enfant => enfant instanceof Element) ?? null;
+  }
   get parentNode() { return this.parentElement; }
   get lastElementChild() { return this.children.findLast(enfant => enfant instanceof Element) ?? null; }
   get isConnected() { return this === document.body || Boolean(this.parentElement?.isConnected); }

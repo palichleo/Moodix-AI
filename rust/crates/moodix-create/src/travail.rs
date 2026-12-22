@@ -58,6 +58,17 @@ impl EtatTravail {
     }
 }
 
+/// La part à retenir d'une création qu'on arrête, lue de `status` : celle de la création elle-même. Le chargement, la
+/// carte rendue et le modèle de chat relancé ne comptent pas.
+pub fn part_faite(vue: &Value) -> Option<f64> {
+    let apres = [EtatTravail::Rendu.nom(), EtatTravail::Relance.nom()]
+        .iter()
+        .any(|etat| vue["state"] == *etat);
+    vue["fraction"]
+        .as_f64()
+        .filter(|_| !apres && vue["phase"] != Phase::Chargement.nom())
+}
+
 /// L'image que le moteur a jusqu'ici, et son numéro.
 #[derive(Debug, Clone)]
 pub struct Apercu {
@@ -192,5 +203,24 @@ impl Travail {
             dit.insert("proposal".into(), vue.clone());
         }
         Value::Object(dit)
+    }
+}
+
+#[cfg(test)]
+mod essais_de_la_part {
+    use super::*;
+
+    #[test]
+    fn la_part_retenue_est_celle_de_la_creation_pas_de_l_arret_ni_de_la_relance() {
+        let vue = |state: &str, phase: &str| json!({ "state": state, "phase": phase, "fraction": 0.97 });
+        assert_eq!(part_faite(&vue("generating", "creation")), Some(0.97));
+        for (state, phase) in [
+            ("unloading", "chargement"),
+            ("generating", "chargement"),
+            ("releasing", "fin"),
+            ("restarting", "fin"),
+        ] {
+            assert_eq!(part_faite(&vue(state, phase)), None, "{state} {phase}");
+        }
     }
 }

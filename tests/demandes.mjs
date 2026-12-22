@@ -446,3 +446,20 @@ test('le clavier dans la demande qui s’en va : la page le sait, pour le poser 
   demandes.accord({ tourId: 't1' });
   assert.deepEqual(dits, [['Autoriser cette commande ?', false], [null, true]]);
 });
+
+test('(22/12) la demande d’écriture montre ce qui sera écrit, sous le chemin : trois lignes, puis toutes', t => {
+  const { racine, accords } = monter(t);
+  const contenu = Array.from({ length: 15 }, (_, rang) => `ligne ${rang + 1}`);
+  const demande = { kind: 'accord', id: 'e1', genre: 'ecriture', outil: 'write', detail: 'notes.txt', ecrit: { texte: contenu.join('\n'), reste: 0 } };
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande });
+  const ecrit = () => [...racine.querySelector('.demande-ecrit').children].map(ligne => ligne.textContent);
+  assert.deepEqual(lignes(racine), ['notes.txt']);
+  assert.deepEqual(ecrit(), contenu.slice(0, 3));
+  const encore = racine.querySelector('.demande-encore');
+  assert.equal(encore.textContent, 'Encore 12 lignes');
+  encore.click();
+  assert.deepEqual(ecrit(), contenu);
+  // Ce que le serveur n'a pas envoyé est compté, puis dit.
+  accords.montrer({ tourId: 't1', talkId: 'c1', demande: { ...demande, id: 'e2', ecrit: { texte: '- ancien\n+ neuf', reste: 7 } } });
+  assert.deepEqual(ecrit(), ['- ancien', '+ neuf', '(7 lignes de plus, non montrées ici)']);
+});

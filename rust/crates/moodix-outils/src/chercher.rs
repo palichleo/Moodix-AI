@@ -74,6 +74,7 @@ async fn accord_de_lecture(
             lieu,
             lecture_seule: true,
             supprime: false,
+            ecrit: None,
         })
         .await
 }

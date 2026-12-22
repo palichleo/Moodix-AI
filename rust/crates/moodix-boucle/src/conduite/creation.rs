@@ -21,6 +21,7 @@ use crate::tour::{Attente, Effet, EtatTour};
 use moodix_agent::creation as mots;
 use moodix_agent::serie;
 use moodix_core::{Code, Probleme};
+use moodix_create::travail::part_faite;
 use moodix_store::a_reprendre::Reprise;
 use moodix_store::etapes::Genre;
 
@@ -1111,7 +1112,7 @@ impl Conduite {
                         return Ok(vue);
                     }
                     if arretee.is_none() {
-                        self.part = vue.get("fraction").and_then(Value::as_f64);
+                        self.part = part_faite(&vue).or(self.part);
                     }
                 }
                 Some(_) | None => {

@@ -93,6 +93,8 @@ export function prisesDuFil({ api, ouvrir, menu = () => {}, poserLesGestes }) {
       dit = layoutCaption(record.prompt ?? '');
     cadre.former(formeDe(record, index));
     cadre.etat('faite');
+    // Ce que sa réponse montre en grand, elle ne le redit pas en vignette (cited-takes.mjs).
+    if (!citee) cadre.element.dataset.prise = record.id;
     cadre.element.setAttribute('aria-label', [nom, NOMS[media]].filter((mot, rang, tous) => tous.indexOf(mot) === rang).join(' · '));
     cadre.nommer({ nom, modele: citee ? '' : (record.workflowName ?? ''), dessin: media });
     poserLesGestes(cadre.gestes, record, index, { studio: Boolean(citee) });

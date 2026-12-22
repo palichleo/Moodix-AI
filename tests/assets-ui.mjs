@@ -909,7 +909,7 @@ test('(0.6.611) a clip: its length, at its format; (0.6.913) its reading at the 
     bar.children[1].children.map(item => [item.className, item.textContent]),
     [
       ['take-player-passed', '00.00'],
-      ['take-player-length', ' / 24.70 S'],
+      ['take-player-length', ' / 24.71 S'],
     ],
   );
   assert.equal(bar.children.at(-1).attributes['aria-label'], 'Plein écran');

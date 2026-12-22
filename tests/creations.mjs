@@ -396,6 +396,24 @@ test('arrêtée en route : « Image arrêtée à 42 %. », avec « Refaire » et
   assert.ok(ligne(view).querySelectorAll('button').every(bouton => !bouton.disabled));
 });
 
+test('(22/12) arrêtée : la part dite est celle de la création, pas celle de la carte rendue ni du chat relancé', async t => {
+  const avance = horloge(t),
+    { s, reponse, tour, attendue } = monter(t),
+    view = reponse(),
+    arret = new AbortController();
+  s.travail = enCours();
+  s.routes['tours/t1/reponse'] = () => enCours();
+  const fin = tour(view, demande(), { signal: arret.signal });
+  leBouton(attendue(), 'Créer').click();
+  await avance();
+  s.travail = enCours({ state: 'restarting', phase: 'fin', fraction: 0.97 });
+  await avance(1000);
+  await avance(1000);
+  arret.abort();
+  assert.deepEqual(await fin, { stopped: true });
+  assert.equal(phrase(view), 'Image arrêtée à 42\u00a0%.');
+});
+
 /** Une création qui échoue avec `erreur`, et la proposition plus petite du serveur quand il en a une. */
 async function ratee(t, erreur, refaire = null) {
   const monte = monter(t),

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use moodix_agent::film::plans::{self, Demande, Depart};
 use moodix_core::{Code, Probleme};
 use moodix_create::execution::Acceptation;
+use moodix_create::travail::part_faite;
 use moodix_store::file_creations::{self, DEPARTS_COUPES, EtatDeLigne, Ligne};
 use moodix_store::{bobines, instants};
 use serde_json::{Value, json};
@@ -561,7 +562,9 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
             break Value::Null;
         };
         if !matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
-            part = vue["fraction"].clone();
+            if let Some(faite) = part_faite(&vue) {
+                part = moodix_core::json::nombre(faite);
+            }
         } else {
             if vue["state"] == "cancelled" {
                 vue["part"] = part;

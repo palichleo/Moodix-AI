@@ -281,3 +281,26 @@ test('(0.6.528) an object in 3D named by a reply: its picture, never its GLB; sa
   assert.equal(tile.getAttribute('aria-label'), 'Prise 21 · Objet 3D');
   forgetCitedTakes();
 });
+
+test('une réponse ne répète pas en vignettes les prises qu’elle a faites elle-même (22/12) ; au message suivant, elles se citent', async t => {
+  const runs = [run('a', 12), run('b', 13)],
+    { cited, reply } = page(t, { load: async () => runs });
+  const faite = reply(),
+    cadre = document.createElement('div');
+  cadre.dataset.prise = 'a';
+  faite.message.append(cadre);
+  const view = reply();
+  faite.message.className = view.message.className = 'message assistant';
+  cited.show(view, 'Voici les prises 12 et 13.');
+  await tick();
+  assert.deepEqual(labels(view), ['Prise 13']);
+  // Après votre message, la réponse suivante n'a rien fait : elle montre ce qu'elle nomme.
+  const vous = document.createElement('div');
+  vous.className = 'message user';
+  view.message.parentElement.append(vous);
+  const suite = reply();
+  suite.message.className = 'message assistant';
+  cited.show(suite, 'La prise 12 vous plaît-elle ?');
+  await tick();
+  assert.deepEqual(labels(suite), ['Prise 12']);
+});

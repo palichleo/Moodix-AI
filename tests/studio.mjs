@@ -899,7 +899,7 @@ async function studioPage(tools, routes = {}, options = {}) {
       };
     },
     node: (tag, className, text) => new Element(tag, className, text),
-    icon: glyph => Object.assign(new Element('svg'), { glyph }),
+    icon: glyph => (options.dessine?.(glyph), Object.assign(new Element('svg'), { glyph })),
     notice: text => notices.push(text),
     // Each file dropped becomes a reference of the project, with its own preview.
     assets: {
@@ -12981,6 +12981,44 @@ test('Son : « Bruitages » et « Musique », une touche par sorte ; le bouton d
     page.body.find('modele-sorte')[1].onclick();
     assert.deepEqual(touches(), [['Bruitages', 'false'], ['Musique', 'true']]);
     assert.equal(page.body.find('modele-bouton')[0].attributes['aria-label'], 'Modèle : ACE-Step 1.5 XL');
+  } finally {
+    page.restore();
+  }
+});
+
+test('les gestes sur le lecteur de la bobine portent leur dessin, ceux du jeu « k- » (22/12 : quatre carrés vides)', async () => {
+  const video = { id: 'v', name: 'Clip', verb: 'create_video', roles: {}, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true },
+    take = { id: 'v9', conversationId: 'c1', mediaType: 'video', workflowId: 'v', workflowName: 'Clip', prompt: 'La mer', parameters: { frames: 121, fps: 24 }, outputs: [{ take: 1, originalUrl: '/media/v9' }] },
+    stored = {
+      schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 768, height: 448, fps: 24, sounds: [],
+      plans: [{ id: 'a', kind: 'video', source: { conversationId: 'c1', runId: 'v9', output: 0 }, from: 0, to: 5, frame: 'fit', volume: 1 }],
+      createdAt: '2026-11-20T03:00:00.000Z', updatedAt: '2026-11-20T03:00:00.000Z',
+    };
+  const routes = new Proxy({}, {
+    get: (_, route) =>
+      route === 'tools/actions'
+        ? () => ({ upscale: ['video'], extend_video: ['video'], refilm_video: ['video'], interpolate: ['video'] })
+        : /^montages\/[^/]+\/m1$/.test(String(route))
+          ? () => stored
+          : /^montages\/[^/]+$/.test(String(route))
+            ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+            : undefined,
+  });
+  // Le dessin de l'application (jeu « i- ») : il n'a aucun de ceux des gestes d'une prise.
+  const demandes = [];
+  const page = await studioPage({ create_video: [video] }, routes, {
+    runs: [take],
+    video: ltxBobine(),
+    dessine: nom => demandes.push(nom),
+  });
+  try {
+    const desk = page.studio.bobine().desk();
+    await until(() => desk.find('montage-piece').length === 1);
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
+    await until(() => page.body.find('output-action').length > 0);
+    await settle();
+    assert.ok(page.body.find('output-action').length > 0, 'aucun geste');
+    assert.deepEqual(demandes.filter(nom => ['prol', 'angle', 'upsc', 'fluid'].includes(nom)), []);
   } finally {
     page.restore();
   }

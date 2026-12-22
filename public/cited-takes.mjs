@@ -188,8 +188,17 @@ export function setupCitedTakes({ poserLaPrise, load, project, references, viewO
     }
     draw(view, text, found);
   }
-  function draw(view, text, found) {
+  /** Les prises que cette réponse montre déjà : celles des cadres faits depuis votre dernier message. */
+  function montrees(view) {
+    const ids = new Set();
+    for (let message = view.body.closest?.('.message'); message && !message.matches('.user'); message = message.previousElementSibling)
+      for (const cadre of message.querySelectorAll('[data-prise]')) ids.add(cadre.dataset.prise);
+    return ids;
+  }
+  function draw(view, text, trouvees) {
     view.citedText = text;
+    const faites = montrees(view),
+      found = trouvees.filter(item => !faites.has(item.found.record?.id));
     const key = found.map(item => item.kind + item.number + ':' + (item.found.record?.id ?? item.found.id ?? '')).join('|');
     // The same pictures: nothing drawn again (a reply being written calls this at each piece).
     if (view.cited && view.citedKey === key) return;

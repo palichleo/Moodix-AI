@@ -10,31 +10,43 @@ import { signe } from '../../composants/signe.mjs';
 const LIGNES = 3;
 
 /**
- * `nom` : toute la demande en une phrase, lue à voix haute. `verbe` et `lignes` : ce qu'il veut faire, sur quoi (`mono` :
- * tel quel, en police fixe) ; ou `titre`, une phrase seule. `phrase` : en gris, dessous. `corps` : ce qu'elle montre
- * encore. `boutons` : ceux de composants/bouton.mjs, dans l'ordre. `marque` : une icône à la place du signe `etat`.
- * `seule` : rien de Moodix au-dessus d'elle.
+ * Des lignes telles quelles, repliées au-delà de `LIGNES` : `{objet, suite}`, la zone et son « Encore N lignes » (faux :
+ * rien à déplier). `reste` : les lignes que le serveur n'a pas envoyées, dites après les autres.
  */
-export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, titre = '', phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
-  const compte = noeud('span', { classe: 'demande-compte', hidden: true }),
-    objet = noeud('div', { classe: mono ? 'demande-objet mono' : 'demande-objet', tabindex: '-1' }),
-    gestes = boutons.map(un => bouton(un)),
+function repliable(classe, lignes, reste = 0) {
+  const objet = noeud('div', { classe, tabindex: '-1' }),
     // Une seule ligne cachée prendrait la place de la dire.
-    coupee = lignes.length > LIGNES + 1;
+    coupee = lignes.length > LIGNES + 1,
+    enPlus = reste ? [`(${reste} ligne${reste > 1 ? 's' : ''} de plus, non montrée${reste > 1 ? 's' : ''} ici)`] : [];
   const montrer = dites => objet.replaceChildren(...dites.map(texte => noeud('div', { texte })));
-  montrer(coupee ? lignes.slice(0, LIGNES) : lignes);
+  montrer(coupee ? lignes.slice(0, LIGNES) : [...lignes, ...enPlus]);
   const suite =
     coupee &&
     noeud('button', {
       classe: 'demande-encore',
       type: 'button',
-      texte: `Encore ${lignes.length - LIGNES} lignes`,
+      texte: `Encore ${lignes.length - LIGNES + reste} lignes`,
       onclick: () => {
-        montrer(lignes);
+        montrer([...lignes, ...enPlus]);
         suite.remove();
         objet.focus({ preventScroll: true });
       },
     });
+  return { objet, suite };
+}
+
+/**
+ * `nom` : toute la demande en une phrase, lue à voix haute. `verbe` et `lignes` : ce qu'il veut faire, sur quoi (`mono` :
+ * tel quel, en police fixe) ; ou `titre`, une phrase seule. `ecrit` : `{lignes, reste}`, ce qui sera écrit, sous le
+ * chemin. `phrase` : en gris, dessous. `corps` : ce qu'elle montre
+ * encore. `boutons` : ceux de composants/bouton.mjs, dans l'ordre. `marque` : une icône à la place du signe `etat`.
+ * `seule` : rien de Moodix au-dessus d'elle.
+ */
+export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, titre = '', ecrit = null, phrase = '', corps = null, boutons = [], etat = 'a-vous', marque = '', seule = false }) {
+  const compte = noeud('span', { classe: 'demande-compte', hidden: true }),
+    { objet, suite } = repliable(mono ? 'demande-objet mono' : 'demande-objet', lignes),
+    contenu = ecrit && repliable('demande-objet mono demande-ecrit', ecrit.lignes, ecrit.reste),
+    gestes = boutons.map(un => bouton(un));
   const element = noeud(
     'section',
     { classe: seule ? 'demande seule' : 'demande', role: 'group', tabindex: '-1', 'aria-label': nom },
@@ -49,6 +61,8 @@ export function blocDeDemande({ nom, verbe = '', lignes = [], mono = false, titr
         'div',
         { classe: 'demande-suite' },
         suite,
+        contenu && contenu.objet,
+        contenu && contenu.suite,
         phrase && noeud('p', { classe: 'demande-phrase', texte: phrase }),
         corps,
         gestes.length > 0 && noeud('div', { classe: 'demande-gestes' }, ...gestes),

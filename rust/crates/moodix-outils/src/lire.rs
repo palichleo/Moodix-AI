@@ -243,6 +243,7 @@ impl Lire {
                     lieu: chemin.lieu,
                     lecture_seule: true,
                     supprime: false,
+                    ecrit: None,
                 })
                 .await?;
         }
