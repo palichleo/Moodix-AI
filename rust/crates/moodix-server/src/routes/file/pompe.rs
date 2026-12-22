@@ -49,13 +49,10 @@ async fn reprendre(etat: &Etat) -> Result<(), Probleme> {
         let raison = Probleme::new(Code::FileInterrompue).texte();
         if trop {
             chat::echouee(etat, &ligne, &raison).await;
+            traces::echouee(etat, &ligne, &raison).await;
         }
-        let du_chat = chat::de(&ligne).is_some();
         etat.base
             .faire(move |connexion| {
-                if !du_chat {
-                    moodix_store::traces::oublier_l_appel(connexion, &appel)?;
-                }
                 if trop {
                     file_creations::echouer(connexion, &ligne.id, &raison)
                 } else {
@@ -159,8 +156,12 @@ async fn libre(etat: &Etat, ligne: &Ligne) -> bool {
         && !une_reponse_d_abord(etat, "").await
 }
 
-/// L'appel sous lequel cette création se range : connu dès la file pour celles du Chat et pour une proposition déjà
-/// montrée ; pour une autre, à son départ.
+/// L'identifiant d'un appel lancé à la main.
+pub(super) fn appel_neuf() -> String {
+    format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24])
+}
+
+/// L'appel sous lequel cette création se range : connu dès la file, sauf pour un plan de film, qui l'a à son départ.
 pub(in crate::routes) fn appel_de(ligne: &Ligne) -> Option<String> {
     if let Some(confiee) = chat::de(ligne) {
         return Some(chat::id_d_appel(&confiee));
@@ -168,6 +169,7 @@ pub(in crate::routes) fn appel_de(ligne: &Ligne) -> Option<String> {
     ligne
         .demande
         .pointer("/proposition/callId")
+        .or_else(|| ligne.demande.get("callId"))
         .and_then(Value::as_str)
         .map(str::to_string)
         .or_else(|| ligne.appel.clone())
@@ -246,7 +248,12 @@ pub(super) async fn proposer(
 
 /// Une proposition déjà montrée, mise dans la file telle quelle : la même tant qu'elle est là ; Moodix relancé, refaite
 /// de son appel, avec ce que l'utilisateur y avait changé.
-async fn reproposer(etat: &Etat, conversation: &str, demande: &Value, montree: &Value) -> Result<Value, Probleme> {
+pub(in crate::routes) async fn reproposer(
+    etat: &Etat,
+    conversation: &str,
+    demande: &Value,
+    montree: &Value,
+) -> Result<Value, Probleme> {
     if etat.createur.connait(&id_de(montree)) {
         return Ok(montree.clone());
     }
@@ -364,7 +371,7 @@ enum Issue {
 async fn creer(etat: &Etat, ligne: Ligne, reessayer: bool) -> bool {
     let appel = match appel_de(&ligne) {
         Some(appel) if ligne.plan.is_none() => appel,
-        _ => format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
+        _ => appel_neuf(),
     };
     let (demande, depart) = match demande_de(etat, &ligne).await {
         Ok(Some(demande)) => demande,
@@ -399,13 +406,13 @@ async fn creer(etat: &Etat, ligne: Ligne, reessayer: bool) -> bool {
         }
         Issue::Refusee(probleme) if reessayer => {
             tracing::debug!("création reprise, pas encore : {probleme}");
-            ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
+            ecrire(etat, &ligne.id, Suite::Attend { essais }).await;
             tokio::time::sleep(PAS * 4).await;
             false
         }
         Issue::Refusee(probleme) => echouer(etat, &ligne, &probleme).await,
         Issue::PasMaintenant => {
-            ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
+            ecrire(etat, &ligne.id, Suite::Attend { essais }).await;
             tokio::time::sleep(PAS * 4).await;
             false
         }
@@ -576,8 +583,8 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
     }
     // Moodix se ferme : arrêtée avec lui, elle repartira à son prochain lancement.
     if ferme {
-        let (appel, essais) = (appel.to_string(), ligne.essais);
-        return ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
+        let essais = ligne.essais;
+        return ecrire(etat, &ligne.id, Suite::Attend { essais }).await;
     }
     if fin["state"] == "cancelled" {
         return ecrire(etat, &ligne.id, Suite::Finie).await;
@@ -677,9 +684,8 @@ async fn finir(etat: &Etat, ligne: &Ligne, fiche: &Value) -> Result<(), Probleme
 enum Suite {
     /// Faite, arrêtée, ou plus rien à faire (son plan est fait, ou parti avec sa bobine).
     Finie,
-    /// À refaire du début : son départ n'a rien laissé, sa trace non plus.
+    /// À refaire du début : son départ n'a rien laissé.
     Attend {
-        appel: String,
         essais: i64,
     },
     Echouee(String),
@@ -691,10 +697,7 @@ async fn ecrire(etat: &Etat, id: &str, suite: Suite) -> bool {
     let ecrite = etat.base.faire(move |connexion| match suite {
         Suite::Finie => file_creations::finir(connexion, &id),
         Suite::Echouee(raison) => file_creations::echouer(connexion, &id, &raison),
-        Suite::Attend { appel, essais } => {
-            moodix_store::traces::oublier_l_appel(connexion, &appel)?;
-            file_creations::attendre(connexion, &id, essais)
-        }
+        Suite::Attend { essais } => file_creations::attendre(connexion, &id, essais),
     });
     if let Err(probleme) = ecrite.await {
         tracing::warn!("file des créations non écrite : {probleme}");
@@ -706,6 +709,7 @@ async fn ecrire(etat: &Etat, id: &str, suite: Suite) -> bool {
 
 async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
     chat::echouee(etat, ligne, &probleme.texte()).await;
+    traces::echouee(etat, ligne, &probleme.texte()).await;
     ecrire(etat, &ligne.id, Suite::Echouee(probleme.texte())).await
 }
 

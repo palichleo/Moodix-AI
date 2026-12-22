@@ -1,6 +1,7 @@
-//! La trace d'une création lancée à la main (format 10) : gardée au départ, écrite dans sa conversation à la fin (la
-//! ligne « Studio · Vidéo : … », l'appel et son résultat), réussie ou ratée. Moodix fermé entre-temps, elle s'écrit au
-//! lancement suivant.
+//! La trace d'une création lancée à la main (format 10) : ses trois messages (la ligne « Studio · Vidéo : … », l'appel et
+//! son résultat, « en attente ») prennent leur place dans la conversation dès qu'elle est demandée, puis son résultat se
+//! remplace. Une ligne de la table : une création dont la conversation n'a pas encore le dernier mot. Moodix fermé
+//! entre-temps, il s'écrit au lancement suivant.
 
 use std::path::Path;
 
@@ -62,7 +63,11 @@ impl Trace {
     }
 
     /// Les trois messages, comme la page les écrivait (`runInStudio`).
-    pub fn messages(&self, resultat: &str) -> [Value; 3] {
+    pub fn messages(&self, resultat: &Resultat) -> [Value; 3] {
+        let mut dernier = Map::new();
+        dernier.insert("role".into(), json!("tool"));
+        dernier.insert("tool_call_id".into(), json!(self.id_d_appel()));
+        resultat.poser(&mut dernier);
         let (place, note) = match self.lieu {
             Lieu::Studio => ("Studio", NOTE_STUDIO),
             Lieu::Bobine => ("Bobine", NOTE_BOBINE),
@@ -77,7 +82,7 @@ impl Trace {
         [
             json!({ "role": "user", "internal": true, "content": format!("{}\n\n{note}", debut(&ligne, 4000)) }),
             json!({ "role": "assistant", "content": "", "tool_calls": [self.appel] }),
-            json!({ "role": "tool", "tool_call_id": self.id_d_appel(), "content": resultat }),
+            Value::Object(dernier),
         ]
     }
 }
@@ -85,8 +90,11 @@ impl Trace {
 /// Ce qu'une trace est devenue.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Rangement {
-    /// Écrite : le résumé de la conversation.
-    Ecrite(Value),
+    /// Écrite : le résumé de la conversation. `ajoutee` : ses messages viennent d'y prendre leur place ; sinon son résultat
+    /// y a remplacé l'ancien.
+    Ecrite { resume: Value, ajoutee: bool },
+    /// Elle y était déjà telle quelle.
+    Deja,
     /// Une réponse est en cours dans cette conversation : elle finit d'abord.
     Attend,
     /// La conversation est à la corbeille ou effacée : rien n'y est écrit.
@@ -105,8 +113,18 @@ fn a_la_corbeille(connexion: &Connection, id: &str) -> Result<Option<bool>, Prob
         .sql()
 }
 
-/// Garde une trace à son départ ; rend celle-ci avec son identifiant.
+/// Garde une trace quand la création est demandée, ou à son départ ; rend celle-ci avec son identifiant. Une seule par appel.
 pub fn garder(connexion: &Connection, trace: &Trace) -> Result<Trace, Probleme> {
+    if let Some(gardee) = restantes(connexion)?
+        .into_iter()
+        .find(|t| t.id_d_appel() == trace.id_d_appel() && t.conversation == trace.conversation)
+    {
+        return Ok(Trace {
+            id: gardee.id,
+            existait: gardee.existait,
+            ..trace.clone()
+        });
+    }
     let existait = a_la_corbeille(connexion, &trace.conversation)?.is_some();
     connexion
         .execute(
@@ -164,13 +182,34 @@ fn resultat_de<'a>(messages: &'a mut [Value], appel: &str) -> Option<&'a mut Val
     })
 }
 
-/// Au lancement : une trace restée dont l'appel est déjà dans sa conversation vient du Chat.
+/// L'appel d'une création lancée à la main : il suit sa ligne « Studio » ou « Bobine ».
+pub fn a_la_main(messages: &[Value], appel: &str) -> bool {
+    let porte = |message: &Value| {
+        let appels = message.get("tool_calls").and_then(Value::as_array);
+        appels.is_some_and(|appels| {
+            appels
+                .iter()
+                .any(|a| a.get("id").and_then(Value::as_str) == Some(appel))
+        })
+    };
+    let Some(avant) = messages.iter().position(porte).and_then(|rang| rang.checked_sub(1)) else {
+        return false;
+    };
+    let ligne = messages[avant]
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    messages[avant].get("internal") == Some(&Value::Bool(true))
+        && [NOTE_STUDIO, NOTE_BOBINE].iter().any(|note| ligne.ends_with(note))
+}
+
+/// Au lancement : une trace restée dont l'appel est déjà dans sa conversation, sans sa ligne « Studio », vient du Chat.
 pub fn reconnaitre(connexion: &Connection, historique: &Path, trace: Trace) -> Trace {
     let mut messages = conversations::lire(connexion, historique, &trace.conversation)
         .ok()
         .and_then(|lue| lue.get("messages").and_then(Value::as_array).cloned())
         .unwrap_or_default();
-    let du_chat = resultat_de(&mut messages, trace.id_d_appel()).is_some();
+    let du_chat = resultat_de(&mut messages, trace.id_d_appel()).is_some() && !a_la_main(&messages, trace.id_d_appel());
     Trace { du_chat, ..trace }
 }
 
@@ -192,26 +231,37 @@ pub fn oublier(connexion: &Connection, id: i64) -> Result<(), Probleme> {
     Ok(())
 }
 
-/// Écrit la trace au bout de sa conversation, et l'oublie : ensemble, ou rien. Une conversation commencée par cette
-/// création naît là, avec les consignes de tous. Le message de l'utilisateur qui attendait dans la boîte reste le
-/// dernier.
+/// Ce qui s'écrit d'une création dans sa conversation.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ecriture {
+    /// Elle attend ou se fait : sa place est prise, sa trace reste.
+    Attente(Resultat),
+    /// Son dernier mot : sa trace part.
+    Fin(Resultat),
+    /// Retirée avant de se faire : ses messages s'en vont, sa trace aussi.
+    Retrait,
+}
+
+/// Écrit une création dans sa conversation, à sa place si elle l'a déjà, sinon au bout ; ensemble avec sa trace, ou rien.
+/// Une conversation commencée par cette création naît là, avec les consignes de tous, et part avec elle. Le message de
+/// l'utilisateur qui attendait dans la boîte reste le dernier.
 pub fn ranger(
     connexion: &mut Connection,
     historique: &Path,
     trace: &Trace,
-    resultat: &Resultat,
+    ecriture: &Ecriture,
     consignes: &str,
 ) -> Result<Rangement, Probleme> {
     let transaction = connexion.transaction().sql()?;
     if tours::ouvert_de(&transaction, &trace.conversation)?.is_some() {
         return Ok(Rangement::Attend);
     }
-    // Remplacée par un résultat plus récent du même appel (l'image suivante d'une série laissée à la file).
-    if trace.du_chat && !restantes(&transaction)?.iter().any(|t| t.id == trace.id) {
+    // Elle a déjà son dernier mot, ou un résultat plus récent du même appel l'a remplacée.
+    if !restantes(&transaction)?.iter().any(|t| t.id == trace.id) {
         return Ok(Rangement::Partie);
     }
     let la = a_la_corbeille(&transaction, &trace.conversation)?;
-    if la == Some(true) || (la.is_none() && trace.existait) {
+    if la == Some(true) || (la.is_none() && (trace.existait || *ecriture == Ecriture::Retrait)) {
         oublier(&transaction, trace.id)?;
         transaction.commit().sql()?;
         return Ok(Rangement::Partie);
@@ -248,18 +298,49 @@ pub fn ranger(
         entree.insert("projectId".into(), json!(projet));
         entree.insert("instructions".into(), json!(consignes));
     }
-    if trace.du_chat {
-        let Some(sien) = resultat_de(&mut messages, trace.id_d_appel()) else {
-            // Le message qui la demandait a été repris ou effacé depuis : sa prise reste dans les prises.
-            oublier(&transaction, trace.id)?;
-            transaction.commit().sql()?;
-            return Ok(Rangement::Partie);
-        };
-        if let Some(sien) = sien.as_object_mut() {
-            resultat.poser(sien);
+    let mut ajoutee = false;
+    match ecriture {
+        Ecriture::Retrait => sans_la_creation(&mut messages, trace.id_d_appel()),
+        Ecriture::Attente(resultat) | Ecriture::Fin(resultat) => {
+            match resultat_de(&mut messages, trace.id_d_appel()).and_then(Value::as_object_mut) {
+                Some(sien) => {
+                    let avant = sien.clone();
+                    resultat.poser(sien);
+                    if *sien == avant && matches!(ecriture, Ecriture::Attente(_)) {
+                        return Ok(Rangement::Deja);
+                    }
+                }
+                None if trace.du_chat => {
+                    // Le message qui la demandait a été repris ou effacé depuis : sa prise reste dans les prises.
+                    oublier(&transaction, trace.id)?;
+                    transaction.commit().sql()?;
+                    return Ok(Rangement::Partie);
+                }
+                None => {
+                    ajoutee = true;
+                    messages.extend(trace.messages(resultat));
+                }
+            }
         }
+    }
+    if matches!(ecriture, Ecriture::Attente(_)) {
+        // Sa conversation existe désormais : effacée, elle ne reviendra pas.
+        transaction
+            .execute("UPDATE traces SET existait = 1 WHERE id = ?1", params![trace.id])
+            .sql()?;
     } else {
-        messages.extend(trace.messages(&resultat.contenu));
+        oublier(&transaction, trace.id)?;
+    }
+    if messages.is_empty() && en_attente.is_none() {
+        // Commencée par cette création : rien n'y reste.
+        transaction
+            .execute("DELETE FROM conversations WHERE id = ?1", params![trace.conversation])
+            .sql()?;
+        transaction.commit().sql()?;
+        return Ok(Rangement::Ecrite {
+            resume: Value::Null,
+            ajoutee,
+        });
     }
     entree.insert("incomplete".into(), json!(en_attente.is_some()));
     messages.extend(en_attente);
@@ -269,9 +350,23 @@ pub fn ranger(
         ..conversations::Options::default()
     };
     let resume = conversations::enregistrer_dans(&transaction, historique, &entree, &options)?;
-    oublier(&transaction, trace.id)?;
     transaction.commit().sql()?;
-    Ok(Rangement::Ecrite(resume))
+    Ok(Rangement::Ecrite { resume, ajoutee })
+}
+
+/// Les messages sans ceux d'une création à la main : sa ligne, son appel, son résultat.
+fn sans_la_creation(messages: &mut Vec<Value>, appel: &str) {
+    if !a_la_main(messages, appel) {
+        return;
+    }
+    let sien = |message: &Value| {
+        message.get("tool_call_id").and_then(Value::as_str) == Some(appel)
+            || message.pointer("/tool_calls/0/id").and_then(Value::as_str) == Some(appel)
+    };
+    if let Some(rang) = messages.iter().position(sien) {
+        messages.remove(rang - 1);
+    }
+    messages.retain(|message| !sien(message));
 }
 
 /// Les réglages à reprendre d'une création du Chat, changés sur une carte que l'utilisateur vient de quitter : gardés à
@@ -303,6 +398,7 @@ pub fn noter_la_reprise(
     let (faites, total) = (avant.faites, avant.faites + neuve.total);
     let reprise = Reprise {
         appel: avant.appel,
+        a_la_main: avant.a_la_main,
         ..neuve.dans(faites, total)
     };
     let Some(sien) = sien.as_object_mut() else {

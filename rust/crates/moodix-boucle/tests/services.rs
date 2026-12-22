@@ -283,6 +283,7 @@ impl Modeles for EnLigne {
                 workflows: Vec::new(),
                 familles: Arc::default(),
                 offertes: true,
+                sans_accord: false,
                 tours_max: 10,
                 table: None,
             })

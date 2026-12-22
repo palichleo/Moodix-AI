@@ -1,14 +1,17 @@
-//! La trace d'une création lancée à la main (`trace` de `POST /api/tools/execute`) : le serveur l'écrit dans sa
-//! conversation quand elle finit, réussie ou ratée, page fermée comprise. Arrêtée par l'utilisateur : rien.
+//! La trace d'une création lancée à la main (la file, ou `trace` de `POST /api/tools/execute`) : le serveur lui donne sa
+//! place dans sa conversation dès qu'elle est demandée, puis y met son résultat quand elle finit, réussie, ratée ou
+//! arrêtée, page fermée comprise. Retirée avant de se faire : rien n'en reste.
 
 use std::time::Duration;
 
 use moodix_agent::creation as mots;
 use moodix_core::evenements::Genre;
 use moodix_core::{Code, Probleme};
+use moodix_store::a_reprendre::Reprise;
+use moodix_store::file_creations::{self, EtatDeLigne, Ligne};
 use moodix_store::refaire::Resultat;
 use moodix_store::reglages::{self, Cle};
-use moodix_store::traces::{self, Lieu, Rangement, Trace};
+use moodix_store::traces::{self, Ecriture, Lieu, Rangement, Trace};
 use serde_json::{Map, Value, json};
 
 use super::a_reprendre;
@@ -47,7 +50,7 @@ pub async fn preparer(etat: &Etat, demandee: Option<&Value>, requete: &str) -> R
         let invalide = || Probleme::new(Code::ActionInvalide);
         let payante = etat.distant.proposition(requete).ok_or_else(invalide)?;
         let appel = payante.appel["id"].as_str().unwrap_or_default();
-        a_reprendre::du_chat(etat, &payante.conversation, appel)
+        let (_, a_la_main) = a_reprendre::gardee(etat, &payante.conversation, appel)
             .await?
             .ok_or_else(invalide)?;
         if let Some((conversation, vue)) = a_reprendre::montree(etat, requete) {
@@ -56,7 +59,7 @@ pub async fn preparer(etat: &Etat, demandee: Option<&Value>, requete: &str) -> R
         return Ok(Some(Depart {
             lieu: Lieu::Studio,
             cloud: Some(payante.appel),
-            du_chat: true,
+            du_chat: !a_la_main,
         }));
     }
     let lieu = lieu
@@ -110,7 +113,7 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
     .flatten()
     .find(|p| !p.is_empty())
     .unwrap_or_default();
-    let mut trace = Trace {
+    let trace = Trace {
         id: 0,
         conversation,
         projet: moodix_store::projets::INBOX.into(),
@@ -121,19 +124,14 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
         appel: mots::appel_dit(&appel),
         du_chat: depart.du_chat,
     };
-    if historique_garde(etat).await? {
-        let session = etat.session.clone();
-        trace = etat
-            .base
-            .faire(move |connexion| {
-                trace.projet = moodix_store::prises::projet_pour(connexion, &session, &trace.conversation)?;
-                traces::garder(connexion, &trace)
-            })
-            .await?;
-    }
+    let trace = garder(etat, trace).await?;
     let travail = dit("id");
     let faible = etat.faible();
     tokio::spawn(async move {
+        // Sa place d'abord, si la file ne la lui a pas déjà donnée.
+        ecrire(&faible, trace.clone(), Ecriture::Attente(en_attente())).await;
+        // Où elle en est, retenu pour la dire si l'utilisateur l'arrête.
+        let mut part = None;
         let fin = loop {
             let Some(etat) = Etat::depuis(&faible) else { return };
             // Remplacée par une autre avant d'être vue finie : ses prises disent si elle a réussi.
@@ -143,15 +141,124 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
             if matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
                 break Some(vue);
             }
+            part = vue["fraction"].as_f64();
             drop(etat);
             tokio::time::sleep(PAS).await;
         };
         let Some(etat) = Etat::depuis(&faible) else { return };
         let resultat = resultat_de(&etat, &trace, fin.as_ref()).await;
+        // Moodix se ferme : la file la refera, ou son lancement suivant dira ce qu'il en est.
+        if resultat.is_none() && (etat.arret.est_annulee() || etat.createur.ferme()) {
+            return;
+        }
+        let reprise = || {
+            etat.createur
+                .demande_faite(trace.id_d_appel())
+                .map(|d| Reprise::de_la_main(&d))
+        };
+        let ecriture = match resultat {
+            Some(mut resultat) => {
+                if resultat.garder {
+                    resultat.reprise = reprise();
+                }
+                Ecriture::Fin(resultat)
+            }
+            // Un plan de film arrêté se refait dans sa bobine : la conversation n'en garde rien.
+            None if trace.lieu == Lieu::Bobine => Ecriture::Retrait,
+            None => Ecriture::Fin(Resultat {
+                part,
+                reprise: reprise(),
+                garder: true,
+                ..mots::arretee().into()
+            }),
+        };
         drop(etat);
-        ecrire(&faible, trace, resultat).await;
+        ecrire(&faible, trace, ecriture).await;
     });
     Ok(())
+}
+
+/// Demandée, pas encore faite.
+fn en_attente() -> Resultat {
+    Resultat {
+        garder: true,
+        ..mots::en_file().into()
+    }
+}
+
+/// L'appel sous lequel une création à la main de la file a déjà sa place ; rien pour celles du Chat, qui ont la leur, et
+/// pour un plan de film, qui la prend à son départ.
+fn a_sa_place(ligne: &Ligne) -> Option<String> {
+    let a_la_main = ligne.plan.is_none()
+        && super::file::du_chat(ligne).is_none()
+        && ligne.conversation != moodix_store::prises::STUDIO_ID;
+    a_la_main.then(|| super::file::pompe::appel_de(ligne)).flatten()
+}
+
+/// Une création à la main entre dans la file (`appel` : le sien) : elle prend sa place dans sa conversation.
+pub(super) async fn annoncer(etat: &Etat, ligne: &Ligne, appel: &Value) {
+    if a_sa_place(ligne).is_none() {
+        return;
+    }
+    let trace = Trace {
+        id: 0,
+        conversation: ligne.conversation.clone(),
+        projet: ligne.projet.clone(),
+        lieu: ligne.lieu,
+        existait: false,
+        media: ligne.media.clone(),
+        prompt: ligne.prompt.clone(),
+        appel: mots::appel_dit(appel),
+        du_chat: false,
+    };
+    match garder(etat, trace).await {
+        Ok(trace) => {
+            let faible = etat.faible();
+            tokio::spawn(async move { ecrire(&faible, trace, Ecriture::Attente(en_attente())).await });
+        }
+        Err(probleme) => tracing::warn!("place d’une création non gardée : {probleme}"),
+    }
+}
+
+/// Retirée de la file avant de se faire : ses messages s'en vont.
+pub(super) async fn retirer(etat: &Etat, ligne: &Ligne) {
+    finir(etat, ligne, Ecriture::Retrait).await;
+}
+
+/// Elle n'a pas pu partir : la conversation le dit à sa place, et garde de quoi la reprendre.
+pub(super) async fn echouee(etat: &Etat, ligne: &Ligne, raison: &str) {
+    let resultat = Resultat {
+        reprise: Some(Reprise::de_la_main(&ligne.demande)),
+        ..mots::echouee_avant(raison).into()
+    };
+    finir(etat, ligne, Ecriture::Fin(resultat)).await;
+}
+
+async fn finir(etat: &Etat, ligne: &Ligne, ecriture: Ecriture) {
+    let Some(appel) = a_sa_place(ligne) else { return };
+    let restantes = etat.base.faire(|connexion| traces::restantes(connexion)).await;
+    let trace = match restantes {
+        Ok(restantes) => restantes.into_iter().find(|trace| trace.id_d_appel() == appel),
+        Err(probleme) => return tracing::warn!("place d’une création : {probleme}"),
+    };
+    if let Some(trace) = trace {
+        let faible = etat.faible();
+        tokio::spawn(async move { ecrire(&faible, trace, ecriture).await });
+    }
+}
+
+/// Garde la trace dans son projet ; telle quelle quand l'historique est éteint.
+async fn garder(etat: &Etat, mut trace: Trace) -> Result<Trace, Probleme> {
+    if !historique_garde(etat).await? {
+        return Ok(trace);
+    }
+    let session = etat.session.clone();
+    etat.base
+        .faire(move |connexion| {
+            trace.projet = moodix_store::prises::projet_pour(connexion, &session, &trace.conversation)?;
+            traces::garder(connexion, &trace)
+        })
+        .await
 }
 
 /// Le résultat d'une création du Chat laissée à la file, écrit à la place de « elle attend son tour ».
@@ -167,14 +274,17 @@ pub(super) async fn repondre_au_chat(etat: &Etat, trace: Trace, resultat: Result
         trace
     };
     let faible = etat.faible();
-    tokio::spawn(async move { ecrire(&faible, trace, Some(resultat)).await });
+    tokio::spawn(async move { ecrire(&faible, trace, Ecriture::Fin(resultat)).await });
     Ok(())
 }
 
-/// Au lancement, les prises du dernier lancement rangées : les traces qu'il n'a pas écrites.
+/// Au lancement, les prises du dernier lancement rangées et la file reprise : les traces qui n'ont pas leur dernier mot.
 pub async fn au_lancement(etat: &Etat) {
-    let restantes = match etat.base.faire(|connexion| traces::restantes(connexion)).await {
-        Ok(restantes) => restantes,
+    let lues = etat
+        .base
+        .faire(|connexion| Ok((traces::restantes(connexion)?, file_creations::toutes(connexion)?)));
+    let (restantes, lignes) = match lues.await {
+        Ok(lues) => lues,
         Err(probleme) => return tracing::warn!("traces des créations : {probleme}"),
     };
     if restantes.is_empty() {
@@ -191,8 +301,21 @@ pub async fn au_lancement(etat: &Etat) {
                 .await;
             let Ok(trace) = reconnue else { return };
             let resultat = resultat_de(&etat, &trace, None).await;
+            let faite = resultat.as_ref().is_some_and(|resultat| !resultat.garder);
+            let attend = |ligne: &Ligne| {
+                ligne.etat != EtatDeLigne::Echec && a_sa_place(ligne).as_deref() == Some(trace.id_d_appel())
+            };
+            let d_un_film = |ligne: &Ligne| ligne.plan.is_some() && ligne.conversation == trace.conversation;
+            let ecriture = match resultat {
+                Some(resultat) if faite => Ecriture::Fin(resultat),
+                // La file la refera : elle garde sa place ; un plan de film la reprend à son nouveau départ.
+                _ if lignes.iter().any(attend) => Ecriture::Attente(en_attente()),
+                _ if trace.lieu == Lieu::Bobine && lignes.iter().any(d_un_film) => Ecriture::Retrait,
+                Some(resultat) => Ecriture::Fin(resultat),
+                None => Ecriture::Retrait,
+            };
             drop(etat);
-            ecrire(&faible, trace, resultat).await;
+            ecrire(&faible, trace, ecriture).await;
         }
     });
 }
@@ -212,7 +335,7 @@ pub(super) fn travail_de(etat: &Etat, id: &str) -> Option<Value> {
         .find(|vue| vue["id"] == id)
 }
 
-/// Le résultat que la conversation garde ; rien pour une création arrêtée.
+/// Le résultat que la conversation garde (`garder` : rien n'a été fait) ; rien pour une création arrêtée.
 async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<Resultat> {
     let dit = |cle: &str| {
         fin.and_then(|vue| vue.get(cle))
@@ -253,34 +376,13 @@ async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<
     })
 }
 
-/// Écrit la trace, une réponse en cours dans sa conversation finie d'abord, et le dit à la page.
-async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, resultat: Option<Resultat>) {
+/// Écrit une création dans sa conversation, une réponse en cours finie d'abord, et le dit à la page.
+async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, ecriture: Ecriture) {
     let gardee = trace.id != 0;
-    let Some(resultat) = resultat else {
-        if gardee
-            && let Some(etat) = Etat::depuis(faible)
-            && let Err(probleme) = etat
-                .base
-                .faire(move |connexion| traces::oublier(connexion, trace.id))
-                .await
-        {
-            tracing::warn!("trace d’une création arrêtée : {probleme}");
-        }
-        return;
-    };
-    let mut remplace = Map::new();
-    remplace.insert("role".into(), json!("tool"));
-    remplace.insert("tool_call_id".into(), json!(trace.id_d_appel()));
-    resultat.poser(&mut remplace);
-    let (ajoutes, remplace) = if !trace.du_chat {
-        (json!(trace.messages(&resultat.contenu)), Value::Null)
-    } else {
-        (json!([]), Value::Object(remplace))
-    };
-    let resume = loop {
+    let (resume, ajoutee) = loop {
         let Some(etat) = Etat::depuis(faible) else { return };
         if !gardee {
-            break Value::Null;
+            break (Value::Null, !trace.du_chat && matches!(ecriture, Ecriture::Attente(_)));
         }
         let consignes = reglages::lire(&etat.base, Cle::Consignes)
             .await
@@ -288,15 +390,15 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
             .flatten()
             .and_then(|c| c.as_str().map(str::to_string))
             .unwrap_or_default();
-        let (dossier, celle_ci, dite) = (etat.dossiers.historique.clone(), trace.clone(), resultat.clone());
+        let (dossier, celle_ci, dite) = (etat.dossiers.historique.clone(), trace.clone(), ecriture.clone());
         let rangee = etat
             .base
             .faire(move |connexion| traces::ranger(connexion, &dossier, &celle_ci, &dite, &consignes))
             .await;
         match rangee {
-            Ok(Rangement::Ecrite(resume)) => break resume,
+            Ok(Rangement::Ecrite { resume, ajoutee }) => break (resume, ajoutee),
             Ok(Rangement::Attend) => {}
-            Ok(Rangement::Partie) => return,
+            Ok(Rangement::Partie | Rangement::Deja) => return,
             // Gardée : elle s'écrira au prochain lancement.
             Err(probleme) => return tracing::warn!("trace d’une création non écrite : {probleme}"),
         }
@@ -304,15 +406,26 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
         tokio::time::sleep(PAS).await;
     };
     let Some(etat) = Etat::depuis(faible) else { return };
-    etat.fil.publier(
-        Genre::Conversation,
-        json!({
-            "id": trace.conversation,
-            "revision": resume.get("revision"),
-            "title": resume.get("title"),
-            "echec": resume.get("echec"),
-            "ajoutes": ajoutes,
-            "remplace": remplace,
-        }),
-    );
+    let mut dit = json!({
+        "id": trace.conversation,
+        "revision": resume.get("revision"),
+        "title": resume.get("title"),
+        "echec": resume.get("echec"),
+        "ajoutes": [],
+        "remplace": Value::Null,
+    });
+    match &ecriture {
+        Ecriture::Attente(resultat) | Ecriture::Fin(resultat) if ajoutee => {
+            dit["ajoutes"] = json!(trace.messages(resultat));
+        }
+        Ecriture::Attente(resultat) | Ecriture::Fin(resultat) => {
+            let mut remplace = Map::new();
+            remplace.insert("role".into(), json!("tool"));
+            remplace.insert("tool_call_id".into(), json!(trace.id_d_appel()));
+            resultat.poser(&mut remplace);
+            dit["remplace"] = Value::Object(remplace);
+        }
+        Ecriture::Retrait => dit["retire"] = json!(trace.id_d_appel()),
+    }
+    etat.fil.publier(Genre::Conversation, dit);
 }

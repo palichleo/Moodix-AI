@@ -643,6 +643,52 @@ else {
     const finie = await fileFinie();
     verifier('… « Refaire » aussi', remise.statut === 202 && finie && (await prises(montree)) === 2, `${remise.statut} ${await prises(montree)}`);
   }
+  // Une création lancée à la main prend sa place dès qu'elle est demandée : un message écrit pendant qu'elle attend vient après
+  // elle, le serveur tué entre-temps. Retirée, il n'en reste rien ; arrêtée, elle le dit et se reprend.
+  {
+    const [devant, ici, seule] = [numero(60), numero(61), numero(62)];
+    const demander = async (conversation, prompt) => {
+      const { corps } = await api.lire('/api/tools/action', { name: 'create_image', arguments: { prompt: prompt + ', ' + DETAILS }, conversationId: conversation, project: 'inbox', studio: true });
+      return api.lire('/api/file', { requestId: corps?.requestId, approvalToken: corps?.approvalToken, trace: 'studio', conversationId: conversation, project: 'inbox' });
+    };
+    const placee = async (conversation, voulue) => {
+      for (let essai = 0; essai < 80 && (await place(conversation)) !== voulue; essai++) await pause(100);
+      return place(conversation);
+    };
+    await enFile(devant, 'LENT-JUGE A slow river');
+    await seCree();
+    await demander(ici, 'A tin robot');
+    await demander(seule, 'A tin whistle');
+    const attend = await placee(ici, 'user,appel,tool:queued');
+    const { corps: tour } = await api.tour(ici, 'Merci !');
+    await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+    const apres = await place(ici);
+    verifier('une création à la main prend sa place dès qu’elle est demandée, le message d’après vient après', attend === 'user,appel,tool:queued' && apres === 'user,appel,tool:queued,user,assistant', `${attend} → ${apres}`);
+    await placee(seule, 'user,appel,tool:queued');
+    const ligne = ((await file()).elements ?? []).find(e => e.conversationId === seule);
+    await api.lire('/api/file/retirer', { id: ligne?.id });
+    let partie = 200;
+    for (let essai = 0; essai < 50 && partie !== 404; essai++, await pause(100)) partie = (await api.lire(`/api/history/${seule}`)).statut;
+    verifier('… retirée avant de se faire : rien n’en reste', Boolean(ligne) && partie === 404, String(partie));
+    await tuer();
+    const vide = await fileFinie();
+    const finie = await placee(ici, 'user,appel,tool:success,user,assistant');
+    verifier('… le serveur tué entre-temps, son résultat vient à sa place, une fois', vide && finie === 'user,appel,tool:success,user,assistant' && (await prises(ici)) === 1, `${finie} ${await prises(ici)}`);
+
+    await api.lire('/api/start', {});
+    await pret();
+    await demander(seule, 'LENT-JUGE A tin drum');
+    await seCree();
+    await pause(1500);
+    await api.lire('/api/tools/cancel', { jobId: (await api.lire('/api/tools/job')).corps?.id });
+    const arretee = await placee(seule, 'user,appel,tool:cancelled');
+    const garde = (await api.lire(`/api/history/${seule}`)).corps?.messages?.[2];
+    const { corps: revenue } = await api.lire('/api/tools/again', { conversationId: seule, callId: garde?.tool_call_id, remplace: true });
+    const lancee = await api.lire('/api/file', { requestId: revenue?.requestId, approvalToken: revenue?.approvalToken, conversationId: seule, project: 'inbox' });
+    await fileFinie();
+    const reprise = await placee(seule, 'user,appel,tool:success');
+    verifier('… arrêtée en route, elle dit où elle en était et se reprend à sa place', arretee === 'user,appel,tool:cancelled' && garde.part > 0 && Boolean(garde.reprise) && lancee.statut === 202 && reprise === 'user,appel,tool:success' && (await prises(seule)) === 1, `${arretee} ${garde?.part} ${revenue?.error ?? ''} ${lancee.statut} ${reprise} ${await prises(seule)}`);
+  }
   // Une création du Chat refusée, puis une série arrêtée en route : reprises avec leurs réglages, sans le modèle, le serveur
   // tué entre-temps ; leur résultat prend la place de l'ancien.
   {
@@ -1005,7 +1051,7 @@ else {
 }
 
 // 28-31. Une création lancée à la main (`trace`), la page fermée : le serveur l'écrit lui-même dans sa conversation,
-// réussie, ratée, ou coupée par un arrêt du serveur ; arrêtée par l'utilisateur, il n'écrit rien.
+// à sa place dès son départ, puis son dernier mot : réussie, ratée, arrêtée, ou coupée par un arrêt du serveur.
 if (MODELES) {
   await api.lire('/api/start', {});
   await pret();
@@ -1016,7 +1062,8 @@ if (MODELES) {
   const ecrite = async conversation => {
     for (let essai = 0; essai < 150; essai++) {
       const lue = await api.lire(`/api/history/${conversation}`);
-      if (lue.statut === 200 && lue.corps.messages?.at(-1)?.role === 'tool') return lue.corps;
+      const dernier = lue.corps?.messages?.at(-1);
+      if (lue.statut === 200 && dernier?.role === 'tool' && !dernier.content.includes('"status":"queued"')) return lue.corps;
       await pause(200);
     }
     return null;
@@ -1038,8 +1085,8 @@ if (MODELES) {
   for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
   await api.lire('/api/tools/cancel', { jobId: travail?.id });
   await finDeCreation();
-  await pause(1500);
-  verifier('… arrêtée : rien n’est écrit', (await api.lire(`/api/history/${arretee}`)).statut === 404, '');
+  const lueArretee = await ecrite(arretee);
+  verifier('… arrêtée : elle le dit, et où elle en était', roles(lueArretee) === TROIS && (await resultat(arretee)).status === 'cancelled' && lueArretee.messages[2].part > 0 && !lueArretee.echec && (await prises(arretee)) === 0, `${roles(lueArretee)} ${(await resultat(arretee)).status} ${lueArretee?.messages?.[2]?.part}`);
   const coupee = numero(13);
   await pret();
   await lancer(coupee, 'LENT-JUGE A blue bicycle');

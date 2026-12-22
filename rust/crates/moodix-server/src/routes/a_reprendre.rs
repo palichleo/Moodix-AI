@@ -38,9 +38,9 @@ async fn messages_de(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Prob
         .await
 }
 
-/// Ce que la conversation garde d'une création que le Chat lui a demandée, quand cet appel est le sien et qu'aucune
-/// réponse ne l'attend encore ; rien pour une création faite à la main.
-pub(super) async fn du_chat(etat: &Etat, conversation: &str, appel: &str) -> Result<Option<Reprise>, Probleme> {
+/// Ce que la conversation garde de cette création, quand cet appel est le sien et qu'aucune réponse ne l'attend encore ; et
+/// si l'utilisateur l'avait lancée à la main (le Chat sinon).
+pub(super) async fn gardee(etat: &Etat, conversation: &str, appel: &str) -> Result<Option<(Reprise, bool)>, Probleme> {
     let messages = messages_de(etat, conversation).await?;
     if appel.is_empty() || appel_dans(&messages, appel).is_none() {
         return Ok(None);
@@ -53,9 +53,8 @@ pub(super) async fn du_chat(etat: &Etat, conversation: &str, appel: &str) -> Res
     if ouvert.is_some_and(|tour| dit(&tour.json["attente"], "appel") == appel) {
         return Err(Probleme::new(Code::AppelExpire));
     }
-    Ok(Some(
-        resultat_dans(&messages, appel).map(Reprise::lire).unwrap_or_default(),
-    ))
+    let reprise = resultat_dans(&messages, appel).map(Reprise::lire).unwrap_or_default();
+    Ok(Some((reprise, traces::a_la_main(&messages, appel))))
 }
 
 /// L'appel proposé tel que le Chat le propose, sous son identifiant à lui, d'après les messages qui le précèdent.
@@ -153,6 +152,9 @@ pub(super) async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> 
     {
         return Err(Probleme::new(Code::GenerationDejaEnCours));
     }
+    if traces::a_la_main(&messages, appel) {
+        return a_la_main(etat, conversation, &garde, reprise).await;
+    }
     let (a_refaire, une_par_prompt) = appel_a_refaire(&garde, &reprise)?;
     let proposee = proposer(etat, conversation, &messages, a_refaire, true).await?;
     if dit(&proposee, "requestId").is_empty() {
@@ -178,6 +180,22 @@ pub(super) async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> 
     Ok(refaite)
 }
 
+/// Celle que l'utilisateur avait lancée à la main, refaite comme la file la referait.
+async fn a_la_main(etat: &Etat, conversation: &str, garde: &Value, reprise: Reprise) -> Result<Value, Probleme> {
+    let appel = dit(garde, "id");
+    let mut demande = reprise.a_la_main.unwrap_or_else(|| {
+        let fonction = &garde["function"];
+        let arguments = moodix_agent::json::lire(dit(fonction, "arguments")).unwrap_or(Value::Null);
+        json!({ "name": fonction["name"], "arguments": arguments })
+    });
+    demande["modifs"] = json!(reprise.modifs);
+    let mut refaite = super::file::pompe::reproposer(etat, conversation, &demande, &json!({ "callId": appel })).await?;
+    etat.createur.retenir(dit(&refaite, "requestId"));
+    refaite["autoAllow"] = json!(false);
+    refaite["remplace"] = json!(appel);
+    Ok(refaite)
+}
+
 /// La carte revenue que l'utilisateur quitte ou lance (`proposee`) : ce qu'il vient d'y changer reste avec sa création.
 pub(super) async fn garder(etat: &Etat, conversation: &str, proposee: &Value) {
     let appel = proposee
@@ -185,7 +203,7 @@ pub(super) async fn garder(etat: &Etat, conversation: &str, proposee: &Value) {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    if !matches!(du_chat(etat, conversation, &appel).await, Ok(Some(_))) {
+    if !matches!(gardee(etat, conversation, &appel).await, Ok(Some(_))) {
         return;
     }
     let neuve = Reprise::de(proposee, false);

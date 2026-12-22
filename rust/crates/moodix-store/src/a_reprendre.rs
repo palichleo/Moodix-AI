@@ -19,6 +19,8 @@ const POIDS_MAX: usize = 200_000;
 pub struct Reprise {
     /// Ce qui se propose, quand ce n'est pas l'appel du modèle lui-même (le remplacement d'un personnage).
     pub appel: Option<Value>,
+    /// Lancée à la main (le Studio, un bouton d'une prise) : ce que l'utilisateur avait demandé, tel que la file le garde.
+    pub a_la_main: Option<Value>,
     /// Ce que l'utilisateur avait changé sur sa carte, dans l'ordre.
     pub modifs: Vec<Value>,
     /// D'une série : combien sont faites, sur combien.
@@ -64,10 +66,10 @@ impl Reprise {
         }
         modifs.retain(|modif| modif.as_object().is_some_and(|m| !m.is_empty()));
         Reprise {
-            appel: None,
             modifs,
             faites,
             total,
+            ..Reprise::default()
         }
     }
 
@@ -77,6 +79,7 @@ impl Reprise {
         let nombre = |cle: &str| garde.get(cle).and_then(Value::as_u64).unwrap_or(0) as usize;
         Reprise {
             appel: garde.get("appel").cloned(),
+            a_la_main: garde.get("aLaMain").cloned(),
             modifs: garde
                 .get("modifs")
                 .and_then(Value::as_array)
@@ -105,6 +108,9 @@ impl Reprise {
         if let Some(appel) = &self.appel {
             dite.insert("appel".into(), appel.clone());
         }
+        if let Some(demande) = &self.a_la_main {
+            dite.insert("aLaMain".into(), demande.clone());
+        }
         if !self.modifs.is_empty() {
             dite.insert("modifs".into(), json!(self.modifs));
         }
@@ -113,6 +119,17 @@ impl Reprise {
             dite.insert("total".into(), json!(self.total));
         }
         Value::Object(dite)
+    }
+
+    /// Celle d'une création à la main, d'après ce que la file en garde.
+    pub fn de_la_main(demande: &Value) -> Reprise {
+        let mut demandee = demande.as_object().cloned().unwrap_or_default();
+        demandee.shift_remove("proposition");
+        let modifs = demandee.shift_remove("modifs").unwrap_or(Value::Null);
+        Reprise {
+            a_la_main: Some(Value::Object(demandee)),
+            ..Reprise::de(&json!({ "modifs": modifs }), false)
+        }
     }
 
     /// Celles qui manquent.
@@ -134,6 +151,16 @@ pub(crate) fn garde(message: &Map<String, Value>) -> Option<Value> {
         sure.insert(
             "appel".into(),
             json!({ "name": dit("name").filter(|nom| longueur(nom) <= 64)?, "arguments": dit("arguments")? }),
+        );
+    }
+    if let Some(demande) = reprise.get("aLaMain") {
+        sure.insert(
+            "aLaMain".into(),
+            demande
+                .as_object()
+                .filter(|d| d.get("name").is_some_and(Value::is_string))?
+                .clone()
+                .into(),
         );
     }
     if let Some(modifs) = reprise.get("modifs") {

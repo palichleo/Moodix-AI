@@ -284,6 +284,8 @@ pub struct Contexte<'a> {
     pub catalogue: Catalogue<'a>,
     /// Les créations offertes au modèle (`generation.config.enabled`).
     pub creations_offertes: bool,
+    /// Elles partent sans rien demander (« Tout autoriser »).
+    pub sans_accord: bool,
     /// Les outils déjà donnés dans ce tour, et le plus permis (`runtime.turns`, `maxIterations`).
     pub tours: i64,
     pub tours_max: i64,
@@ -484,6 +486,9 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
                 Some(&disponibles),
                 capable,
             );
+        }
+        if contexte.sans_accord && !capable {
+            crate::catalogue::sans_accord(&mut faites.outils);
         }
         let video = faites
             .outils

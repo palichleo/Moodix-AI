@@ -223,6 +223,7 @@ impl Modeles for ModelesAgent {
                 workflows: self.workflows.clone(),
                 familles: self.familles.clone(),
                 offertes: true,
+                sans_accord: false,
                 tours_max: 10,
                 table: None,
             })

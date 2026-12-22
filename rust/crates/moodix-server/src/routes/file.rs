@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json as reponse};
-use crate::routes::a_reprendre;
+use crate::routes::{a_reprendre, traces};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -189,10 +189,14 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         let jeton = texte(&recue, "approvalToken");
         let appel = etat.createur.montree(&id).and_then(|(sa_conversation, vue)| {
             let appel = vue.pointer("/call/id")?.as_str()?.to_string();
-            (sa_conversation == conversation).then_some(appel)
+            (sa_conversation == conversation).then(|| (appel, vue["call"].clone()))
         });
-        if let Some(appel) = appel
-            && a_reprendre::du_chat(&etat, &conversation, &appel).await?.is_some()
+        let call = appel.as_ref().map(|(_, call)| call.clone()).unwrap_or(Value::Null);
+        if let Some((appel, _)) = appel
+            && matches!(
+                a_reprendre::gardee(&etat, &conversation, &appel).await?,
+                Some((_, false))
+            )
         {
             let ligne = chat::reprendre(&etat, (&id, &jeton), (conversation, projet)).await?;
             dire(&etat).await;
@@ -211,7 +215,7 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
             demande,
             ..ligne_neuve(conversation, projet, lieu)
         };
-        let rangee = ranger(&etat, ligne).await;
+        let rangee = ranger(&etat, ligne, &call).await;
         if rangee.is_err() {
             etat.createur.reprendre_a_la_file(&id);
         }
@@ -226,8 +230,11 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
             demande.insert(cle.into(), valeur.clone());
         }
     }
+    // Son appel est à elle dès maintenant : sa place dans la conversation, et celle de sa prise.
+    let appel = pompe::appel_neuf();
+    demande.insert("callId".into(), json!(appel));
     let demande = Value::Object(demande);
-    let proposee = pompe::proposer(&etat, &conversation, &demande, None).await?;
+    let proposee = pompe::proposer(&etat, &conversation, &demande, Some(&appel)).await?;
     pompe::oublier_la_proposition(&etat, &proposee);
     if proposee.get("missing").is_some_and(|m| !m.is_null()) {
         return Ok(reponse(
@@ -242,7 +249,7 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
         demande,
         ..ligne_neuve(conversation, projet, lieu)
     };
-    ranger(&etat, ligne).await
+    ranger(&etat, ligne, &proposee["call"]).await
 }
 
 fn ligne_neuve(conversation: String, projet: String, lieu: Lieu) -> Ligne {
@@ -264,12 +271,23 @@ fn ligne_neuve(conversation: String, projet: String, lieu: Lieu) -> Ligne {
     }
 }
 
-/// Met cette création au bout de la file ; la réponse la dit.
-async fn ranger(etat: &Etat, ligne: Ligne) -> Resultat {
+/// Met cette création au bout de la file, et à sa place dans sa conversation (`appel` : le sien) ; la réponse la dit. Son
+/// échec, resté dans la file, part : elle le remplace.
+async fn ranger(etat: &Etat, ligne: Ligne, appel: &Value) -> Resultat {
     let id = ligne.id.clone();
+    let gardee = ligne.clone();
     etat.base
-        .faire(move |connexion| file_creations::ajouter(connexion, vec![ligne]))
+        .faire(move |connexion| {
+            let sien = pompe::appel_de(&gardee);
+            for ancienne in file_creations::toutes(connexion)? {
+                if ancienne.etat == EtatDeLigne::Echec && sien.is_some() && pompe::appel_de(&ancienne) == sien {
+                    file_creations::retirer(connexion, &ancienne.id)?;
+                }
+            }
+            file_creations::ajouter(connexion, vec![gardee])
+        })
         .await?;
+    traces::annoncer(etat, &ligne, appel).await;
     dire(etat).await;
     dite(etat, &id).await
 }
@@ -366,6 +384,15 @@ async fn oublier(etat: &Etat, ligne: &Ligne) {
         pompe::oublier_la_proposition(etat, proposee);
     }
     chat::retiree(etat, ligne).await;
+    // Un échec est déjà dit.
+    if ligne.etat != EtatDeLigne::Echec {
+        traces::retirer(etat, ligne).await;
+    }
+}
+
+/// Ce que le Chat a confié avec cette ligne ; rien pour une création lancée à la main.
+pub(super) fn du_chat(ligne: &Ligne) -> Option<moodix_boucle::creations::Confiee> {
+    chat::de(ligne)
 }
 
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {

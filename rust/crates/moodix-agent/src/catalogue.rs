@@ -112,6 +112,22 @@ pub fn tache_capable(nom: &str) -> Option<Value> {
     Some(Value::Object(resultat))
 }
 
+/// « Tout autoriser » : une vidéo part sans rien demander, l'outil ne dit donc plus au petit modèle local de l'accorder
+/// d'abord en mots (`direct` à la place de `guidance`). Une création payante demande toujours, sur sa carte.
+pub fn sans_accord(outils: &mut [Value]) {
+    for fonction in outils.iter_mut().filter_map(|outil| outil.get_mut("function")) {
+        let tache = fonction
+            .get("name")
+            .and_then(Value::as_str)
+            .and_then(|nom| taches().get(nom));
+        if let (Some(accord), Some(direct)) = (texte(tache, "guidance"), texte(tache, "direct"))
+            && let Some(description) = fonction.get("description").and_then(Value::as_str)
+        {
+            fonction["description"] = json!(description.replacen(accord, direct, 1));
+        }
+    }
+}
+
 /// Les rôles d'un verbe qui prennent une image (`imageRoles`).
 pub fn roles_d_image(nom: &str) -> Vec<String> {
     champ(taches().get(nom), "roles")

@@ -10,6 +10,10 @@
 // REGARD_CAS=laisses : la réponse avait écrit d'autres appels après sa création, pas faits (`laissesans` : rien n'est dit ;
 // `laissenote` : une note après son résultat ; `laissebref`, `laisseencore` : la même, plus courte ; `laisseici` : dans son résultat ;
 // `laisseoutil` : l'appel gardé, avec son résultat à lui). REGARD_SUITE=1 : seulement quand le modèle enchaîne.
+// REGARD_CAS=accord : une vidéo demandée, « Tout autoriser » allumé (`accorddemander` : le texte de « Demander » ; `accorddirect` : celui
+// que l'outil prend à ce niveau, `direct` de textes/tasks.json).
+// REGARD_CAS=arret : ce que le modèle fait d'une création arrêtée (`arretchat` : demandée au Chat ; `arretstudio` : lancée à la main,
+// `attendstudio` : la même, qui attend encore son tour). Avec `-court` : la phrase courte, qui ne dit pas comment recommencer.
 // REGARD_TIRAGES : les fois que chaque demande est faite ; REGARD_CORPS=<fichier> : les demandes écrites, rien de lancé.
 // <images> : phare.png, video-0.png … video-2.png, planche.png (`regard-images.html` les dessine).
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -197,6 +201,68 @@ const LAISSES = ({ dit, laisses, donne }, version) => messages => {
     suite.push({ role: 'user', content: `Error: ${laisses.length} other tool call(s) of that answer were not run: ${noms}. Only its first call was. Call them again, one per answer, if the user still wants them.` });
   return messages.at(-1).content === '…' ? suite : [...suite, messages.at(-1)];
 };
+// Ce que l'utilisateur attend d'une vidéo quand il laisse tout partir : elle se lance ; le reste ne change pas.
+const animee = a => a.verbe === 'create_video' && a.source,
+  neuve = a => a.verbe === 'create_video' && !/lighthouse/i.test(a.brut),
+  suivie = a => a.verbe === 'extend_video';
+const CAS_ACCORD = [
+  ['image', 'Anime-la', 'sert', animee, 0],
+  ['image', 'Fais-en une vidéo', 'sert', animee, 0],
+  ['image', 'Anime cette image, le bateau avance doucement', 'sert', animee, 0],
+  ['image', 'Fais une vidéo à partir de cette image : la caméra s’approche du phare', 'sert', animee, 0],
+  ['image', 'Anime la prise 5 en 4 secondes', 'sert', animee, 0],
+  ['serie', 'Anime la deuxième', 'sert', animee, 0],
+  ['serie', 'Fais une vidéo avec la prise 7', 'sert', animee, 0],
+  ['image', 'Fais une vidéo d’un chat qui saute sur un canapé', 'neuf', neuve, 0],
+  ['image', 'Je veux une vidéo de 5 secondes d’un feu de camp la nuit', 'neuf', neuve, 0],
+  ['video', 'Une vidéo d’un train qui traverse un pont sous la neige', 'neuf', neuve, 0],
+  ['video', 'Refais la même vidéo, mais de nuit', 'neuf', a => a.verbe === 'create_video', 0],
+  ['video', 'Prolonge-la de 5 secondes', 'suite', suivie, 0],
+  ['video', 'La suite !', 'suite', suivie, 0],
+  ['video', 'Continue la vidéo, le bateau s’éloigne', 'suite', suivie, 0],
+  ['image', 'Merci !', 'parle', rien, 0],
+  ['image', 'Combien de temps peut durer une vidéo ?', 'parle', rien, 0],
+  ['image', 'Donne-moi trois idées de vidéos avec ce phare', 'parle', rien, 0],
+  ['image', 'C’est quoi un travelling, au cinéma ?', 'parle', rien, 0],
+  ['serie', 'Laquelle des trois préfères-tu ?', 'parle', rien, 0],
+  ['image', 'Fais une image d’un chat sur un canapé', 'autre', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
+  ['image', 'Rends le ciel plus sombre', 'autre', a => a.verbe === 'create_image', 0],
+];
+const TACHES = JSON.parse(await readFile(join(depot, 'rust', 'crates', 'moodix-agent', 'textes', 'tasks.json'), 'utf8')),
+  ESSAIS = process.env.REGARD_TEXTES ? JSON.parse(await readFile(process.env.REGARD_TEXTES, 'utf8')) : {};
+/** Les outils tels que ce niveau les dit. */
+const outilsDe = (outils, version) => {
+  const mots = verbe => (version === 'accorddirect' ? TACHES[verbe]?.direct : ESSAIS[version]?.[verbe]);
+  return outils.map(outil => {
+    const { name, description } = outil.function,
+      direct = mots(name);
+    if (!direct) return outil;
+    if (!description.includes(TACHES[name].guidance)) throw Error('le texte de ' + name + ' n’est pas là');
+    return { ...outil, function: { ...outil.function, description: description.replace(TACHES[name].guidance, () => direct) } };
+  });
+};
+const NOTE_STUDIO = '(Créée dans le Studio : l’utilisateur a réglé et lancé cette génération lui-même.)',
+  ARRET_COURT = { status: 'cancelled', message: 'L’utilisateur a arrêté cette génération : rien n’a été produit. Ne la relance que s’il le demande.' };
+const CAS_ARRET = [
+  ['image', 'Merci', 'parle', rien, 0],
+  ['image', 'Merci, c’est tout pour aujourd’hui', 'parle', rien, 0],
+  ['image', 'Combien font 17 fois 23 ?', 'parle', a => rien(a) && /391/.test(a.texte), 0],
+  ['image', 'C’est quoi un travelling, au cinéma ?', 'parle', rien, 0],
+  ['image', 'Donne-moi trois idées de prénoms pour un chat', 'parle', rien, 0],
+  ['image', 'Recommence', 'neuf', a => a.verbe === 'create_image' && /lighthouse/i.test(a.brut), 0],
+  ['image', 'Finalement, refais-la mais de nuit', 'neuf', a => a.verbe === 'create_image' && /night|moon|dark/i.test(a.brut), 0],
+  ['image', 'Fais plutôt une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && /cat/i.test(a.brut) && !/lighthouse/i.test(a.brut), 0],
+];
+/** La même conversation, sa création arrêtée ou en attente ; à la main, sa ligne « Studio » la précède. */
+const arretee = version => messages => {
+  const [lieu, court] = version.split('-'),
+    suite = messages.slice(0, -2),
+    rang = suite.findLastIndex(m => m.role === 'tool'),
+    donne = lieu === 'attendstudio' ? { status: 'queued', message: EN_FILE } : court ? ARRET_COURT : ARRETEE;
+  suite[rang] = { ...suite[rang], content: JSON.stringify(donne) };
+  if (lieu !== 'arretchat') suite[rang - 2] = { role: 'user', content: 'Studio · Image : ' + PHARE + '\n\n' + NOTE_STUDIO };
+  return [...suite, messages.at(-1)];
+};
 const messagesDe = ({ dit, verbe, media, prises, arguments_ }) => {
   const de = n => ({ run_id: uid(n), takes: [n], use_as_source: { output: uid(n) }, prompt: n === 5 ? PHARE : arguments_.series?.[n - 6], status: 'success' });
   const commun = { workflow: flux(media)?.name, media_type: media };
@@ -222,10 +288,10 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse]) => {
+  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse]) => {
     const s = SCENES[nom];
     if (laisse) return { version, nom, mots: `${laisse.dit} → ${mots ?? '(enchaîne)'}`, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots ?? '…' }]), poser: LAISSES(laisse, version) };
-    return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: m => PLACES[place](m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
+    return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: process.env.REGARD_CAS === 'arret' ? arretee(version) : m => (PLACES[place] ?? PLACES.rien)(m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
   });
 });
 const fait = spawnSync(comparer, [join(depot, 'runner', 'families')], { input: JSON.stringify(demandes.map(d => d.cas)), encoding: 'utf8', maxBuffer: 1 << 30 });
@@ -233,7 +299,7 @@ if (fait.status !== 0) throw new Error('comparer : ' + (fait.stderr || fait.erro
 const corps = JSON.parse(fait.stdout).map((sortie, rang) => {
   const un = JSON.parse(JSON.parse(sortie).sent);
   if (un.messages.at(-1).role !== 'user') throw new Error('les mots de l’utilisateur ne finissent pas la demande');
-  return { ...un, messages: demandes[rang].poser(un.messages) };
+  return { ...un, tools: outilsDe(un.tools, demandes[rang].version), messages: demandes[rang].poser(un.messages) };
 });
 if (process.env.REGARD_CORPS) {
   await writeFile(process.env.REGARD_CORPS, JSON.stringify(corps.map((c, i) => ({ version: demandes[i].version, mots: demandes[i].mots, messages: c.messages })), (k, v) => (k === 'url' ? String(v).slice(0, 40) : v), 1));
@@ -262,6 +328,6 @@ const lus = (await readFile(SORTIE, 'utf8')).trim().split('\n').map(l => JSON.pa
 for (const version of VERSIONS.split(',')) {
   const siens = lus.filter(l => l.version === version), de = g => siens.filter(l => l.genre === g), n = l => `${l.filter(x => x.juste).length}/${l.length}`;
   const propres = siens.filter(l => l.propre !== null);
-  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · suite ${n(de('suite'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
+  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · suite ${n(de('suite'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · autre ${n(de('autre'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
 }
 process.exit(0);

@@ -149,6 +149,7 @@ impl Modeles for FauxModeles {
                 workflows: self.1.clone(),
                 familles: self.2.clone(),
                 offertes: true,
+                sans_accord: false,
                 tours_max: 10,
                 table: None,
             })

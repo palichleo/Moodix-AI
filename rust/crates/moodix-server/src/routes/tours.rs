@@ -640,6 +640,7 @@ pub(crate) async fn catalogue_du_chat(etat: &Etat) -> Result<CatalogueDuChat, Pr
     Ok(CatalogueDuChat {
         workflows,
         familles: etat.modeles.familles.clone(),
+        sans_accord: moodix_create::execution::part_seule(&etat.createur.reglages().await),
         offertes: creation && generation.get("enabled") != Some(&Value::Bool(false)),
         tours_max: generation.get("maxIterations").and_then(Value::as_i64).unwrap_or(10),
         table,

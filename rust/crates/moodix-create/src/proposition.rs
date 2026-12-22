@@ -553,8 +553,12 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
     }
     if proposition.maquette.is_some() {
         vue.insert("maquette".into(), json!(true));
-        if matches!(proposition.maquette, Some(Maquette::Guidee(_))) {
+        if let Some(Maquette::Guidee(guide)) = &proposition.maquette {
             vue.insert("guide".into(), json!(true));
+            // Le mouvement que ce guide joue, tel que la page l'a réglé : sous le nom que la fiche de la prise lui donne.
+            if let Some(camera) = &guide.camera {
+                vue.insert("guide_camera".into(), camera.clone());
+            }
         }
     }
     vue.insert("approvalToken".into(), json!(proposition.jeton));

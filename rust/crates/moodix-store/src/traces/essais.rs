@@ -46,7 +46,7 @@ impl Banc {
             &mut self.base.tenir(),
             &self.historique,
             trace,
-            &resultat.to_string().into(),
+            &Ecriture::Fin(resultat.to_string().into()),
             "Réponds court.",
         )
         .unwrap()
@@ -73,7 +73,7 @@ fn une_creation_ratee_commence_sa_conversation_avec_ses_trois_messages() {
     let banc = banc();
     let trace = banc.garder(Lieu::Studio, "video");
     assert_eq!(restantes(&banc.base.tenir()).unwrap(), std::slice::from_ref(&trace));
-    let Rangement::Ecrite(resume) = banc.ranger(&trace, RATEE) else {
+    let Rangement::Ecrite { resume, ajoutee: true } = banc.ranger(&trace, RATEE) else {
         panic!("la trace s'écrit")
     };
     assert_eq!(resume["echec"], "a", "la liste montre sa création ratée");
@@ -109,7 +109,7 @@ fn elle_s_ajoute_au_bout_avant_le_message_qui_attendait() {
     let trace = banc.garder(Lieu::Bobine, "audio");
     assert!(matches!(
         banc.ranger(&trace, r#"{"status":"success","run_id":"r"}"#),
-        Rangement::Ecrite(_)
+        Rangement::Ecrite { .. }
     ));
     let lue = banc.lue();
     let dits: Vec<&str> = lue["messages"]
@@ -153,7 +153,7 @@ fn celle_du_chat_laissee_a_la_file_met_son_resultat_a_sa_place() {
     let trace = banc.garder(Lieu::Studio, "video");
     let trace = reconnaitre(&banc.base.tenir(), &banc.historique, trace);
     assert!(trace.du_chat);
-    assert!(matches!(banc.ranger(&trace, faite), Rangement::Ecrite(_)));
+    assert!(matches!(banc.ranger(&trace, faite), Rangement::Ecrite { .. }));
     assert_eq!(banc.lue()["messages"], messages(faite), "rien d'autre ne bouge");
     // Un résultat dépassé par un plus récent ne s'écrit plus.
     assert_eq!(banc.ranger(&trace, RATEE), Rangement::Partie);
@@ -187,7 +187,7 @@ fn une_reponse_en_cours_finit_d_abord() {
     assert_eq!(banc.ranger(&trace, RATEE), Rangement::Attend);
     assert_eq!(banc.lue()["messages"].as_array().unwrap().len(), 1);
     tours::ecrire(&banc.base.tenir(), &tour("fini")).unwrap();
-    assert!(matches!(banc.ranger(&trace, RATEE), Rangement::Ecrite(_)));
+    assert!(matches!(banc.ranger(&trace, RATEE), Rangement::Ecrite { .. }));
 }
 
 #[test]
@@ -205,4 +205,105 @@ fn une_conversation_effacee_ne_revient_pas() {
         .unwrap();
     assert_eq!(banc.ranger(&trace, RATEE), Rangement::Partie);
     assert!(restantes(&banc.base.tenir()).unwrap().is_empty());
+}
+
+const EN_FILE: &str = r#"{"status":"queued"}"#;
+
+impl Banc {
+    fn ecrire(&self, trace: &Trace, ecriture: &Ecriture) -> Rangement {
+        ranger(&mut self.base.tenir(), &self.historique, trace, ecriture, "").unwrap()
+    }
+
+    fn contenus(&self) -> Vec<String> {
+        let lue = self.lue();
+        let messages = lue["messages"].as_array().unwrap().iter();
+        messages.map(|m| m["content"].as_str().unwrap().to_string()).collect()
+    }
+}
+
+/// Demandée avant un message, elle reste avant lui : sa place est prise tout de suite, son résultat s'y remplace.
+#[test]
+fn elle_prend_sa_place_des_qu_elle_est_demandee() {
+    let banc = banc();
+    banc.enregistrer(
+        json!([{ "role": "user", "content": "Bonjour" }, { "role": "assistant", "content": "Oui ?" }]),
+        false,
+    );
+    let trace = banc.garder(Lieu::Studio, "video");
+    let attente = Ecriture::Attente(EN_FILE.to_string().into());
+    assert!(matches!(
+        banc.ecrire(&trace, &attente),
+        Rangement::Ecrite { ajoutee: true, .. }
+    ));
+    assert_eq!(banc.ecrire(&trace, &attente), Rangement::Deja);
+    assert_eq!(
+        banc.garder(Lieu::Studio, "video").id,
+        trace.id,
+        "une seule trace par appel"
+    );
+    let mut messages = banc.lue()["messages"].as_array().unwrap().clone();
+    assert!(a_la_main(&messages, "a") && !a_la_main(&messages, "b"));
+    let gardee = restantes(&banc.base.tenir()).unwrap().remove(0);
+    let relue = reconnaitre(&banc.base.tenir(), &banc.historique, gardee);
+    assert!(!relue.du_chat, "lancée à la main, même relue");
+    messages.extend([
+        json!({ "role": "user", "content": "Merci !" }),
+        json!({ "role": "assistant", "content": "Avec plaisir." }),
+    ]);
+    banc.enregistrer(json!(messages), false);
+
+    let resultat = Resultat {
+        part: Some(0.42),
+        reprise: Some(Reprise::de_la_main(
+            &json!({ "name": "create_video", "arguments": {}, "modifs": [{ "seed": 4 }],
+            "proposition": { "callId": "a" } }),
+        )),
+        ..RATEE.to_string().into()
+    };
+    assert!(matches!(
+        banc.ecrire(&relue, &Ecriture::Fin(resultat)),
+        Rangement::Ecrite { ajoutee: false, .. }
+    ));
+    let dits = banc.contenus();
+    assert_eq!((dits[4].as_str(), dits[5].as_str(), dits.len()), (RATEE, "Merci !", 7));
+    let sien = &banc.lue()["messages"][4];
+    assert_eq!(sien["part"], 0.42);
+    assert_eq!(
+        sien["reprise"],
+        json!({ "aLaMain": { "name": "create_video", "arguments": {} }, "modifs": [{ "seed": 4 }] })
+    );
+    assert_eq!(
+        banc.ecrire(&relue, &attente),
+        Rangement::Partie,
+        "son dernier mot est dit"
+    );
+}
+
+/// Retirée avant de se faire, elle ne laisse rien ; une conversation qu'elle avait commencée part avec elle.
+#[test]
+fn retiree_elle_ne_laisse_rien() {
+    for avant in [json!([]), json!([{ "role": "user", "content": "Bonjour" }])] {
+        let banc = banc();
+        let commencee = avant.as_array().unwrap().is_empty();
+        if !commencee {
+            banc.enregistrer(avant.clone(), false);
+        }
+        let trace = banc.garder(Lieu::Bobine, "image");
+        banc.ecrire(&trace, &Ecriture::Attente(EN_FILE.to_string().into()));
+        assert!(matches!(
+            banc.ecrire(&trace, &Ecriture::Retrait),
+            Rangement::Ecrite { .. }
+        ));
+        assert!(restantes(&banc.base.tenir()).unwrap().is_empty());
+        if commencee {
+            assert!(conversations::lire(&banc.base.tenir(), &banc.historique, ID).is_err());
+        } else {
+            assert_eq!(banc.lue()["messages"], avant);
+        }
+    }
+    // Jamais écrite encore : rien n'y vient.
+    let banc = banc();
+    let trace = banc.garder(Lieu::Studio, "image");
+    assert_eq!(banc.ecrire(&trace, &Ecriture::Retrait), Rangement::Partie);
+    assert!(conversations::lire(&banc.base.tenir(), &banc.historique, ID).is_err());
 }

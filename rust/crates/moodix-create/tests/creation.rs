@@ -991,6 +991,7 @@ async fn refaire_une_video_guidee_garde_sa_camera() {
     std::fs::remove_file(&guide).unwrap();
     let refaite = banc.createur.refaire(CONVERSATION, &prise, 0).await.unwrap();
     assert_eq!((&refaite["maquette"], &refaite["guide"]), (&json!(true), &json!(true)));
+    assert_eq!(refaite["guide_camera"], camera, "sa carte montre le même mouvement");
     // Une autre longueur ne va plus avec ce guide : dit, jamais une vidéo qui oublie sa caméra.
     let refus = banc
         .createur

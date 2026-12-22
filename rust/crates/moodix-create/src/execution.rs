@@ -1361,6 +1361,31 @@ impl Createur {
         ))
     }
 
+    /// Ce que la file garde d'une création demandée à la main : de quoi la proposer de nouveau telle quelle.
+    fn demande_de(p: &Proposition) -> Result<Value, Probleme> {
+        let mut demande = json!({
+            "name": p.verbe(),
+            "arguments": Self::arguments_de(&p.appel)?,
+            "styles": p.styles,
+            "modifs": p.modifs,
+            "proposition": { "requestId": p.id, "approvalToken": p.jeton, "callId": p.id_d_appel() },
+        });
+        if let Some(versions) = &p.versions {
+            demande["versions"] = json!(versions);
+        }
+        if let Some(refaite) = &p.refaite_de {
+            demande["refaite"] = json!(refaite);
+        }
+        Ok(demande)
+    }
+
+    /// Celle d'une création à la main déjà partie, par son appel ; rien pour une autre, ou d'avant ce lancement.
+    pub fn demande_faite(&self, appel: &str) -> Option<Value> {
+        let etat = self.etat();
+        let faite = etat.faites.iter().rev().find(|p| p.id_d_appel() == Some(appel))?;
+        faite.a_la_main.then(|| Self::demande_de(faite).ok()).flatten()
+    }
+
     /// Une proposition déjà montrée, laissée à la file (`POST /api/file`) : elle n'expire plus. Rend de quoi la refaire
     /// si Moodix s'arrête avant son tour.
     pub fn laisser_a_la_file(&self, id: &str, jeton: &str, conversation: &str) -> Result<PourLaFile, Probleme> {
@@ -1379,19 +1404,7 @@ impl Createur {
                 return Err(Probleme::new(Code::ModeleAbsentIci).avec("nom", p.workflow.nom()));
             }
         }
-        let mut demande = json!({
-            "name": p.verbe(),
-            "arguments": Self::arguments_de(&p.appel)?,
-            "styles": p.styles,
-            "modifs": p.modifs,
-            "proposition": { "requestId": p.id, "approvalToken": p.jeton, "callId": p.id_d_appel() },
-        });
-        if let Some(versions) = &p.versions {
-            demande["versions"] = json!(versions);
-        }
-        if let Some(refaite) = &p.refaite_de {
-            demande["refaite"] = json!(refaite);
-        }
+        let demande = Self::demande_de(p)?;
         p.vie = Vie::DansLaFile;
         Ok(PourLaFile {
             demande,

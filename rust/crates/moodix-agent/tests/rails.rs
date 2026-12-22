@@ -148,6 +148,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
             familles: &familles,
         },
         creations_offertes: true,
+        sans_accord: false,
         tours: 0,
         tours_max: 5,
         lectures: 0,
@@ -160,6 +161,35 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         moodix_agent::json::ecrire(&recu),
         moodix_agent::json::ecrire(&reference["request"])
     );
+}
+
+/// « Tout autoriser » : l'outil d'une vidéo ne demande plus d'accord en mots ; rien d'autre ne change, et un outil qui n'en
+/// demandait pas reste tel quel.
+#[test]
+fn tout_autoriser_retire_l_accord_en_mots_d_une_video() {
+    use moodix_agent::textes::taches;
+    let outil = |nom: &str| {
+        let dit = format!(
+            "{} {}\nWorkflows:\n- Un modèle",
+            taches()[nom]["summary"].as_str().unwrap(),
+            taches()[nom]["guidance"].as_str().unwrap()
+        );
+        json!({ "type": "function", "function": { "name": nom, "description": dit, "parameters": {} } })
+    };
+    let demander = vec![outil("create_video"), outil("extend_video"), outil("create_image")];
+    let mut autoriser = demander.clone();
+    moodix_agent::catalogue::sans_accord(&mut autoriser);
+    for rang in 0..2 {
+        let (avant, apres) = (&demander[rang]["function"], &autoriser[rang]["function"]);
+        let dit = |f: &Value| f["description"].as_str().unwrap().to_string();
+        assert!(
+            dit(avant).contains("agree") && !dit(apres).contains("Before generating"),
+            "{apres}"
+        );
+        assert!(dit(apres).ends_with("\nWorkflows:\n- Un modèle"));
+        assert_eq!(avant["parameters"], apres["parameters"]);
+    }
+    assert_eq!(demander[2], autoriser[2]);
 }
 
 /// Une image jointe a son numéro de référence juste avant elle, quand il est connu ; sans lui, elle part comme avant,

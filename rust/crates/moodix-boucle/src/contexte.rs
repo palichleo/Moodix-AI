@@ -24,6 +24,8 @@ pub struct CatalogueDuChat {
     pub familles: Arc<Familles>,
     /// Les créations offertes au modèle (`generation.config.enabled`).
     pub offertes: bool,
+    /// Elles partent sans rien demander (« Tout autoriser »).
+    pub sans_accord: bool,
     /// Les outils permis dans un tour (`maxIterations`).
     pub tours_max: i64,
     /// La table des modèles quand l'utilisateur a choisi quelque chose (`director.adapt`) ; rien : outils tels quels.
@@ -354,6 +356,7 @@ pub async fn construire(
             familles: &catalogue.familles,
         },
         creations_offertes: catalogue.offertes,
+        sans_accord: catalogue.sans_accord,
         tours,
         tours_max: catalogue.tours_max,
         lectures,
