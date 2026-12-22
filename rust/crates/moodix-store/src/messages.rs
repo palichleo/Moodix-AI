@@ -34,6 +34,26 @@ pub const OUTILS: &[&str] = &[
     "mark_takes",
 ];
 
+/// Ceux d'entre eux qui font une prise, sous leurs noms d'aujourd'hui et d'avant.
+pub const CREATIONS: &[&str] = &[
+    "create_image",
+    "create_video",
+    "extend_video",
+    "replace_character",
+    "create_audio",
+    "upscale",
+    "interpolate",
+    "refilm_video",
+    "create_object",
+    "generate_image",
+    "generate_video",
+    "comfy_generate_image",
+    "comfy_generate_video",
+];
+
+/// Le début de la note d'un appel renvoyé au modèle avant toute création : rien n'a échoué.
+pub const APPEL_REFUSE: &str = "Appel refusé avant toute génération.";
+
 /// Les outils d'agent (`moodix-outils`) qu'une conversation enregistrée peut nommer aussi.
 pub const OUTILS_D_AGENT: &[&str] = &[
     "read",

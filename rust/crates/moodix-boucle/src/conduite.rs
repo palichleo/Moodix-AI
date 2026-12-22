@@ -1024,7 +1024,12 @@ impl Conduite {
         if let Some(resume) = ecrite.as_ref().filter(|_| !sous_agent) {
             self.services.fil.publier(
                 GenreEvenement::Conversation,
-                json!({"id": self.vivant.conversation, "revision": self.revision, "title": resume.get("title")}),
+                json!({
+                    "id": self.vivant.conversation,
+                    "revision": self.revision,
+                    "title": resume.get("title"),
+                    "echec": resume.get("echec"),
+                }),
             );
         }
         self.publier(EvenementTour::Etat {

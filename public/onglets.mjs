@@ -157,6 +157,24 @@ export function selonLesTours(etats = []) {
 /** L'onglet d'un tour : celui de sa conversation, ou de sa conversation principale quand le fil dit son `parent`. */
 export const ongletDuTour = evenement => evenement?.racine || evenement?.parent || evenement?.conversationId || null;
 
+/** Les échecs déjà vus, gardés au redémarrage : par conversation, l'appel de la création ratée (`echec` de la liste). */
+export const CLE_VUS = 'moodix.onglets.echecs-vus';
+export function lireVus(stockage = globalThis.localStorage) {
+  try {
+    const garde = JSON.parse(stockage?.getItem?.(CLE_VUS) ?? 'null');
+    return new Map(Object.entries(garde && typeof garde === 'object' ? garde : {}).filter(([, appel]) => typeof appel === 'string'));
+  } catch {
+    return new Map();
+  }
+}
+export function garderVus(vus, stockage = globalThis.localStorage) {
+  try {
+    stockage?.setItem?.(CLE_VUS, JSON.stringify(Object.fromEntries(vus)));
+  } catch {
+    // (Sans stockage : gardés pour cette page seulement.)
+  }
+}
+
 /** Ce qui est gardé au redémarrage. */
 export function garder(etat, stockage = globalThis.localStorage) {
   try {

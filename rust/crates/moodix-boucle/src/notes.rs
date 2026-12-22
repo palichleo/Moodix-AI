@@ -13,7 +13,7 @@ pub const OUTIL_PAS_LANCE: &str = "Je n’ai pas pu lancer cet outil : la géné
 /// Le même sans outil offert.
 pub const PLUS_DE_GENERATION: &str =
     "Je ne peux pas lancer d’autre génération dans ce message. Renvoyez votre demande pour que je réessaie.";
-/// La note d'un appel refusé, dite au modèle.
+/// La note d'un appel refusé, dite au modèle ; son début est `moodix_store::messages::APPEL_REFUSE` (un essai le tient).
 pub const NOTE_REFUS: &str =
     "Appel refusé avant toute génération. Corrige les arguments sans inventer d’identifiant, ou réponds sans outil.";
 /// Les notes de la fin d'une réponse.

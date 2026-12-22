@@ -1494,6 +1494,15 @@ async fn apres_une_creation_ratee(allume: bool) -> (Monde, Vec<String>, Vec<Stri
         .unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+    // La liste des conversations dit l'échec : l'onglet le montre, même quand aucune page n'était là.
+    let liste = monde
+        .services
+        .base
+        .faire(|c| moodix_store::conversations::liste(c))
+        .await
+        .unwrap();
+    assert_eq!(liste[0]["echec"], "call_0", "{liste:?}");
+    assert!(moodix_boucle::notes::NOTE_REFUS.starts_with(moodix_store::messages::APPEL_REFUSE));
     let (avant, apres) = (outils_offerts(&monde, 0), outils_offerts(&monde, 1));
     (monde, avant, apres)
 }

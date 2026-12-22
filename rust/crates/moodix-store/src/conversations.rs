@@ -137,7 +137,8 @@ fn fichier_ordinaire(chemin: &Path, max: usize) -> io::Result<bool> {
 }
 
 /// Ce que la liste dit d'une conversation (`summary`), d'après sa ligne.
-const COLONNES_RESUME: &str = "id, titre_montre, cree_le, modifie_le, incomplete, projet, premier, apercu, revision";
+const COLONNES_RESUME: &str =
+    "id, titre_montre, cree_le, modifie_le, incomplete, projet, premier, apercu, revision, echec";
 
 fn resume(ligne: &Row<'_>) -> rusqlite::Result<Value> {
     let apercu: Option<String> = ligne.get(7)?;
@@ -154,6 +155,7 @@ fn resume(ligne: &Row<'_>) -> rusqlite::Result<Value> {
         "firstPrompt": ligne.get::<_, String>(6)?,
         "preview": apercu,
         "revision": ligne.get::<_, i64>(8)?,
+        "echec": ligne.get::<_, Option<String>>(9)?,
     }))
 }
 
@@ -219,6 +221,42 @@ pub fn sources_apercu(messages: &[Value]) -> Vec<Value> {
     sources
 }
 
+/// L'appel de la dernière création d'une conversation quand elle a échoué sans rien produire. Arrêtée, refusée, ou
+/// suivie d'une création faite : rien. Un appel renvoyé au modèle avant de partir n'est pas une création.
+pub fn derniere_ratee(messages: &[Value]) -> Option<String> {
+    for (rang, message) in messages.iter().enumerate().rev() {
+        if message.get("role").and_then(Value::as_str) != Some("tool") {
+            continue;
+        }
+        let Some(id) = message.get("tool_call_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let nom = messages[..rang].iter().rev().find_map(|avant| {
+            avant
+                .get("tool_calls")
+                .and_then(Value::as_array)?
+                .iter()
+                .find(|appel| appel.get("id").and_then(Value::as_str) == Some(id))
+                .and_then(|appel| appel.pointer("/function/name"))
+                .and_then(Value::as_str)
+        });
+        if !nom.is_some_and(|nom| crate::messages::CREATIONS.contains(&nom)) {
+            continue;
+        }
+        let resultat = message
+            .get("content")
+            .and_then(Value::as_str)
+            .and_then(|contenu| moodix_core::json::lire(contenu.as_bytes()).ok())
+            .unwrap_or(Value::Null);
+        let dit = |cle: &str| resultat.get(cle).and_then(Value::as_str).unwrap_or_default();
+        if dit("note").starts_with(crate::messages::APPEL_REFUSE) {
+            continue;
+        }
+        return (dit("status") == "error" && resultat.get("run_id").is_none()).then(|| id.to_string());
+    }
+    None
+}
+
 /// Le premier message de l'utilisateur, pour la liste (`firstPrompt`), 360 unités au plus.
 fn premier_message(messages: &[Value], titre: &str) -> String {
     let premier = messages.iter().find(|message| {
@@ -244,6 +282,8 @@ pub struct Derive {
     pub titre_montre: String,
     pub premier: String,
     pub apercu: Option<String>,
+    /// L'appel de sa dernière création, si elle a raté (`derniere_ratee`).
+    pub echec: Option<String>,
 }
 
 pub fn deriver(titre: &str, donne: bool, messages: &[Value]) -> Derive {
@@ -254,6 +294,7 @@ pub fn deriver(titre: &str, donne: bool, messages: &[Value]) -> Derive {
         titre_montre,
         premier,
         apercu,
+        echec: derniere_ratee(messages),
     }
 }
 
@@ -499,14 +540,15 @@ pub fn enregistrer(
     transaction
         .execute(
             "INSERT INTO conversations (id, projet, titre, titre_montre, titre_donne, cree_le, modifie_le, incomplete,
-                revision, consignes, premier, apercu, nombre_messages, corbeille_le, corbeille_raison, corbeille_onglet)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, NULL, NULL, NULL)
+                revision, consignes, premier, apercu, nombre_messages, echec, corbeille_le, corbeille_raison,
+                corbeille_onglet)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, NULL, NULL, NULL)
              ON CONFLICT (id) DO UPDATE SET projet = excluded.projet, titre = excluded.titre,
                 titre_montre = excluded.titre_montre, titre_donne = excluded.titre_donne, cree_le = excluded.cree_le,
                 modifie_le = excluded.modifie_le, incomplete = excluded.incomplete, revision = excluded.revision,
                 consignes = excluded.consignes, premier = excluded.premier, apercu = excluded.apercu,
-                nombre_messages = excluded.nombre_messages, corbeille_le = NULL, corbeille_raison = NULL,
-                corbeille_onglet = NULL",
+                nombre_messages = excluded.nombre_messages, echec = excluded.echec, corbeille_le = NULL,
+                corbeille_raison = NULL, corbeille_onglet = NULL",
             params![
                 id,
                 nouvelle.projet,
@@ -521,6 +563,7 @@ pub fn enregistrer(
                 derive.premier,
                 derive.apercu,
                 normalises.len() as i64,
+                derive.echec,
             ],
         )
         .sql()?;

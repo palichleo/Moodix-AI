@@ -7,7 +7,7 @@
  * #conversation-title, que la page tient à jour ; il passe d'un onglet à l'autre. Les autres onglets disent le nom que
  * l'historique leur connaît.
  */
-import { aller, apres, deplacee, depart, fermer, garder, nouvelle, ongletDuTour, ouvert, projetRetire, relire, retiree, selonLesTours, sortie, suivre, voisin } from './onglets.mjs';
+import { aller, apres, deplacee, depart, fermer, garder, garderVus, lireVus, nouvelle, ongletDuTour, ouvert, projetRetire, relire, retiree, selonLesTours, sortie, suivre, voisin } from './onglets.mjs';
 import { projectLabel } from './project-navigation.mjs';
 
 export const NOUVELLE = 'Nouvelle conversation';
@@ -46,6 +46,8 @@ export function setupTabs({
   revenir = () => {},
   libre = () => true,
   vignette = () => '',
+  // La dernière création du serveur, finie comprise (`tools/job`) : son état ne dit plus rien d'elle une fois finie.
+  derniere = async () => null,
   stockage = globalThis.localStorage,
 }) {
   const zone = $('bar-tabs'),
@@ -80,6 +82,17 @@ export function setupTabs({
       activite.set(id, apres(de(id), champs, id === (state.conversationId || null)));
       dessiner();
     };
+  // La dernière création ratée d'une conversation, dite par le serveur avec elle (la liste, le fil) : ambre jusqu'à ce
+  // qu'on y aille, que la page ait été là ou non.
+  const vus = lireVus(stockage),
+    echecDe = id => (id && (state.historyItems || []).find(item => item.id === id)?.echec) || null,
+    echecNonVu = id => Boolean(echecDe(id)) && id !== (state.conversationId || null) && vus.get(id) !== echecDe(id);
+  function echecVu(id) {
+    const echec = echecDe(id);
+    if (!echec || vus.get(id) === echec) return;
+    vus.set(id, echec);
+    garderVus(vus, stockage);
+  }
   // Rien n'est gardé avant que la liste gardée ait été relue (au lancement, la page se dessine avant de la relire).
   // Les tours vus de chaque conversation principale : leur dernier état, par tour.
   const toursDe = new Map();
@@ -158,7 +171,7 @@ export function setupTabs({
   /** Ce qui sort à droite de l'onglet : le rond, la vignette de la dernière prise, le petit carré. */
   function sortir(onglet) {
     const boite = node('span', 'bar-tab-out'),
-      vue = sortie({ ...de(onglet.id), vignette: onglet.id ? vignette(onglet.id) : '' });
+      vue = sortie({ ...de(onglet.id), rate: Boolean(de(onglet.id).rate) || echecNonVu(onglet.id), vignette: onglet.id ? vignette(onglet.id) : '' });
     if (vue.vignette && !cassees.has(vue.vignette)) boite.append(imageDe(vue.vignette));
     if (vue.rond) boite.insertAdjacentHTML('beforeend', ROND);
     if (vue.carre) boite.append(node('i', 'bar-tab-dot' + (vue.carre === 'ambre' ? ' is-failed' : '')));
@@ -225,6 +238,7 @@ export function setupTabs({
       const cree = Boolean(id) && state.createdHere === id;
       // Vu : son petit carré s'en va.
       if (id && (de(id).nonVu || de(id).rate)) activite.set(id, { ...de(id), nonVu: false, rate: false });
+      echecVu(id);
       etat = suivre(etat, { id, projet: state.projectId || 'inbox', cree, vide: videAvant });
       videAvant = !id && !state.messages?.length;
       enregistrer();
@@ -253,11 +267,28 @@ export function setupTabs({
       const suivant = status?.toolJob ?? null,
         enCours = suivant && !ARRETEES.includes(suivant.state) ? suivant : null;
       if (job && (!enCours || enCours.conversationId !== job.conversationId)) {
-        noter(job.conversationId, { travaille: false, rate: suivant?.state === 'error' && suivant.conversationId === job.conversationId });
+        const finie = job;
+        noter(finie.conversationId, { travaille: false, rate: suivant?.state === 'error' && suivant.conversationId === finie.conversationId });
         relirePrises();
+        // Finie, elle n'est plus dans l'état du serveur : a-t-elle raté ? Arrêtée par l'utilisateur, ce n'est pas un échec.
+        void Promise.resolve()
+          .then(derniere)
+          .then(vue => {
+            if (vue?.id !== finie.id || vue.state !== 'error' || vue.record) return;
+            if (finie.conversationId !== (state.conversationId || null)) noter(finie.conversationId, { rate: true });
+          })
+          .catch(() => {});
       }
       if (enCours && (!job || job.conversationId !== enCours.conversationId)) noter(enCours.conversationId, { travaille: true });
       job = enCours;
+    },
+    /** Le fil : la conversation `id` écrite par le serveur, et l'appel de sa dernière création si elle a raté. */
+    echec(id, appel = null) {
+      const item = (state.historyItems || []).find(item => item.id === id);
+      if (!item || (item.echec ?? null) === appel) return;
+      item.echec = appel;
+      if (id === (state.conversationId || null)) echecVu(id);
+      dessiner();
     },
     /** Ce qui est écrit dans la saisie d'une nouvelle conversation : elle ne laisse plus sa place. */
     ecrit(texte) {

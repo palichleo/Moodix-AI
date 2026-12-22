@@ -89,6 +89,56 @@ fn l_ordre_est_celui_de_la_creation_meme_apres_un_nouvel_enregistrement() {
 }
 
 #[test]
+fn la_liste_dit_la_derniere_creation_ratee_jamais_une_arretee_ni_une_refaite() {
+    let lieu = lieu();
+    let appel = |id: &str, nom: &str| {
+        json!({"role": "assistant", "content": "", "tool_calls": [
+            {"id": id, "type": "function", "function": {"name": nom, "arguments": "{}"}}]})
+    };
+    let resultat =
+        |id: &str, contenu: Value| json!({"role": "tool", "tool_call_id": id, "content": contenu.to_string()});
+    let ratee = json!({"status": "error", "message": "La mémoire a manqué.", "note": "La génération a échoué."});
+    let mut messages = vec![
+        message("Un phare"),
+        appel("a", "create_image"),
+        resultat("a", ratee.clone()),
+    ];
+    let echec = |messages: &[Value]| {
+        enregistrer_simple(&lieu, json!({ "id": ID, "messages": messages })).unwrap();
+        liste(&lieu.base.tenir()).unwrap()[0]["echec"].clone()
+    };
+    assert_eq!(echec(&messages), "a");
+    // Les mots de Moodix AI après, une commande ratée, un appel renvoyé au modèle : toujours la création ratée.
+    messages.extend([
+        json!({"role": "assistant", "content": "La création a échoué."}),
+        appel("b", "shell"),
+        resultat("b", json!({"status": "error"})),
+        appel("c", "create_image"),
+        resultat(
+            "c",
+            json!({"status": "error", "message": "…", "note": crate::messages::APPEL_REFUSE}),
+        ),
+    ]);
+    assert_eq!(echec(&messages), "a");
+    // Relancée et arrêtée par l'utilisateur, ou faite : plus d'échec.
+    let mut arretee = messages.clone();
+    arretee.extend([
+        appel("d", "create_image"),
+        resultat("d", json!({"status": "cancelled"})),
+    ]);
+    assert_eq!(echec(&arretee), Value::Null);
+    let mut faite = messages.clone();
+    faite.extend([
+        appel("e", "create_video"),
+        resultat("e", json!({"status": "completed", "run_id": AUTRE})),
+    ]);
+    assert_eq!(echec(&faite), Value::Null);
+    for nom in crate::messages::CREATIONS {
+        assert!(crate::messages::OUTILS.contains(nom), "{nom}");
+    }
+}
+
+#[test]
 fn une_page_qui_ecrit_sur_une_copie_perimee_est_refusee() {
     let lieu = lieu();
     enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("a")] })).unwrap();

@@ -4196,7 +4196,7 @@ async function runOutputAction(record, index, action) {
       history.push({
         role: 'tool',
         tool_call_id: request.call.id,
-        content: JSON.stringify({ status: 'error', message: signal.aborted ? 'Génération arrêtée.' : error.message }),
+        content: JSON.stringify({ status: signal.aborted ? 'cancelled' : 'error', message: signal.aborted ? 'Génération arrêtée.' : error.message }),
       });
       throw error;
     }
@@ -5985,6 +5985,7 @@ tabsUI = setupTabs({
   revenir: () => backFromLibrary(),
   libre: () => !projectUI.held() && !state.loadingHistory && !state.studio?.settingUp?.(),
   vignette: id => projectUI.lastPicture(id),
+  derniere: async () => (await api('tools/job')).json(),
 });
 // (21/12, décision 10) In the window of Moodix: Ctrl+T a new tab, Ctrl+W closes the open one, Ctrl+Tab and
 // Ctrl+Maj+Tab the next and the one before. In a browser, its own keys stay its own (the middle click closes there too).
@@ -8678,8 +8679,9 @@ try {
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
   tabsUI.statut(initial.status);
-  state.fil.ecouter('conversation', ({ id, revision }) => {
+  state.fil.ecouter('conversation', ({ id, revision, echec }) => {
     if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
+    tabsUI.echec(id, echec);
     // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
     if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
   });
