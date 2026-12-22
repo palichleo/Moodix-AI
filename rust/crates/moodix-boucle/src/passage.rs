@@ -73,8 +73,13 @@ pub enum Demande {
     /// Le même appel une troisième fois de suite : il n'est pas fait, le modèle lit pourquoi (`message`).
     Repete { appel: Value, message: String },
     /// Des appels d'agent qui se suivent dans la réponse (`moodix-outils`), faits dans l'ordre par la conduite :
-    /// tels que la conversation les garde, et les arguments que le modèle a vraiment écrits, pour l'outil.
-    Agent { appels: Vec<Value>, ecrits: Vec<String> },
+    /// tels que la conversation les garde, et les arguments que le modèle a vraiment écrits, pour l'outil. `laisses` :
+    /// les noms des appels de la réponse qui ne sont pas faits (trop nombreux, ou après un autre outil), à dire au modèle.
+    Agent {
+        appels: Vec<Value>,
+        ecrits: Vec<String>,
+        laisses: Vec<String>,
+    },
 }
 
 impl Demande {
@@ -375,6 +380,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         return Err(Probleme::new(Code::BoucleErreurInattendue));
     };
     let mut appels: Vec<Appel> = Vec::new();
+    let mut en_trop = std::collections::BTreeMap::new();
     let mut illisible: Option<String> = None;
     while let Some(morceau) = flux.next().await {
         let valeur = match morceau {
@@ -390,7 +396,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         sortie.mesure.lire(&valeur);
         let choix = valeur.pointer("/choices/0");
         let delta = choix.and_then(|c| c.get("delta")).cloned().unwrap_or(Value::Null);
-        appels::recueillir(&mut appels, &delta)?;
+        appels::recueillir(&mut appels, &mut en_trop, &delta)?;
         if let Some(raison) = choix.and_then(|c| c.get("finish_reason")).and_then(Value::as_str) {
             sortie.fin = raison.to_string();
         }
@@ -433,7 +439,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     }
     // Des appels d'agent qui se suivent : tous, dans l'ordre (jusqu'au premier qui n'en est pas un).
     if let Some(boite) = agent
-        && let Some(demande) = appels_d_agent(boite, &appels, &noms_de_moodix)
+        && let Some(demande) = appels_d_agent(boite, &appels, en_trop.into_values(), &noms_de_moodix)
     {
         sortie.demande = Some(demande);
         return Ok(sortie);
@@ -527,8 +533,15 @@ pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u6
 
 /// Les appels d'agent en tête de la réponse, tels que la conversation les garde ; rien quand le premier appel n'en
 /// est pas un. Un nom d'un autre outil prend celui de l'outil visé ; des arguments qui ne sont pas du JSON sont
-/// gardés vides dans la conversation (l'outil rend au modèle l'erreur exacte sur ceux qu'il a écrits).
-fn appels_d_agent(boite: &Boite, appels: &[Appel], noms_de_moodix: &[String]) -> Option<Demande> {
+/// gardés vides dans la conversation (l'outil rend au modèle l'erreur exacte sur ceux qu'il a écrits). Un identifiant
+/// déjà pris dans la réponse, ou que l'historique refuse, est remplacé : un résultat répond à un seul appel.
+/// `en_trop` : les noms des appels au-delà du plafond.
+fn appels_d_agent(
+    boite: &Boite,
+    appels: &[Appel],
+    en_trop: impl Iterator<Item = String>,
+    noms_de_moodix: &[String],
+) -> Option<Demande> {
     let vise = |appel: &Appel| {
         if noms_de_moodix.contains(&appel.nom) {
             None
@@ -537,13 +550,14 @@ fn appels_d_agent(boite: &Boite, appels: &[Appel], noms_de_moodix: &[String]) ->
         }
     };
     vise(appels.first()?)?;
-    let (gardes, ecrits) = appels
+    let mut pris = std::collections::HashSet::new();
+    let (gardes, ecrits): (Vec<Value>, Vec<String>) = appels
         .iter()
         .map_while(|appel| {
             let outil = vise(appel)?;
             let lisibles = moodix_core::json::lire(appel.arguments.as_bytes()).is_ok()
                 && moodix_store::js::longueur(&appel.arguments) <= messages::ARGUMENTS_MAX;
-            let id = if moodix_store::texte::motifs::appel_id().is_match(&appel.id) {
+            let id = if moodix_store::texte::motifs::appel_id().is_match(&appel.id) && pris.insert(appel.id.clone()) {
                 appel.id.clone()
             } else {
                 appels::nouvel_id()
@@ -555,9 +569,17 @@ fn appels_d_agent(boite: &Boite, appels: &[Appel], noms_de_moodix: &[String]) ->
             };
             Some((garde.json(), appel.arguments.clone()))
         })
-        .take(messages::APPELS_MAX)
         .unzip();
-    Some(Demande::Agent { appels: gardes, ecrits })
+    let laisses = appels[gardes.len()..]
+        .iter()
+        .map(|appel| appel.nom.clone())
+        .chain(en_trop)
+        .collect();
+    Some(Demande::Agent {
+        appels: gardes,
+        ecrits,
+        laisses,
+    })
 }
 
 /// Les arguments d'un appel réparés d'après le schéma de son outil (`moodix_outils::arguments`, comme pour l'agent) :

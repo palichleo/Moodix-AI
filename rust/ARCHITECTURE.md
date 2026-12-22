@@ -399,8 +399,15 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - Éteinte, rien ne change : `Modeles::agent` ne donne aucune boîte, ce qui part au modèle est le même au caractère près.
 - Allumée (`moodix-boucle/src/agent.rs`, `conduite/agent.rs`, `moodix-server/src/routes/tours/outils_d_agent.rs`) : les
   outils de `moodix-outils` partent avec ceux de la création, leurs consignes (dossier, système, shell) à la suite du
-  message système, `parallel_tool_calls` permis. Des appels d'agent en tête d'une réponse sont faits dans l'ordre (8
-  au plus) ; un autre outil après eux attend la réponse suivante ; une création reste seule.
+  message système, `parallel_tool_calls` permis. Des appels d'agent en tête d'une réponse sont faits dans l'ordre (32
+  au plus, `messages::APPELS_MAX`) ; ceux de trop, un autre outil après eux et la suite ne sont pas faits : le modèle le
+  lit dans une note interne (`agent::pas_faits`). Une création reste seule.
+- En ligne aussi (22/12, `moodix-distants`) : `parallel_tool_calls: true` dans la demande fait demander plusieurs appels
+  à chaque service et les fait tous passer, chacun à son rang (`compatible::EtatDesAppels`, `EtatClaude`,
+  `EtatResponses`) ; sans lui (la création seule), un seul est demandé et passé. Avant, les autres étaient jetés sans un
+  mot : deux `task` d'une réponse ne faisaient partir qu'un sous-agent. Un service peut mettre tous ses appels au même
+  indice, ou les donner sans indice ni identifiant. Les résultats d'une réponse repartent à la suite, avant toute image
+  lue : Claude l'exige. Essais : `moodix-boucle/tests/services.rs` (les trois services, par un faux service HTTP).
 - Chaque appel est noté comme l'effet en cours (`Effet::Agent`), la conversation écrite, avant de partir : après un
   arrêt du serveur il n'est jamais refait, son appel reçoit « resté sans suite ». Son résultat est rendu tel que
   l'outil le donne, erreur exacte comprise ; une image lue part ensuite dans un message à part (`imageLue`), jamais

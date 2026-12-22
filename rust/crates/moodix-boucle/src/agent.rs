@@ -40,6 +40,33 @@ pub fn ajouter(charge: &mut Value, definitions: &mut Vec<Value>, boite: &Boite) 
     definitions.extend(outils);
 }
 
+/// Ce que le modèle lit des appels de sa réponse qui n'ont pas été faits (`noms`) : ceux au-delà du plafond, ceux
+/// écrits après une création ou un outil qui n'existe pas.
+pub fn pas_faits(noms: &[String]) -> String {
+    let mut comptes: Vec<(&str, usize)> = Vec::new();
+    for nom in noms {
+        let nom = if nom.is_empty() { "unnamed" } else { nom.as_str() };
+        match comptes.iter_mut().find(|(sien, _)| *sien == nom) {
+            Some((_, combien)) => *combien += 1,
+            None => comptes.push((nom, 1)),
+        }
+    }
+    let dits: Vec<String> = comptes
+        .into_iter()
+        .map(|(nom, combien)| match combien {
+            1 => nom.to_string(),
+            _ => format!("{nom} (x{combien})"),
+        })
+        .collect();
+    format!(
+        "Error: {} tool call(s) of your last answer were not run: {}. One answer runs its first agent tool calls, {} at \
+         most, and stops at the first other tool. Call them again in your next answer if you still need them.",
+        noms.len(),
+        dits.join(", "),
+        moodix_store::messages::APPELS_MAX,
+    )
+}
+
 /// L'outil d'agent que l'appel `nom` vise (son nom exact, sans tenir compte de la casse, ou un nom d'un autre
 /// outil) ; rien quand ce n'en est pas un.
 pub fn outil_vise(boite: &Boite, nom: &str) -> Option<String> {
@@ -343,6 +370,13 @@ mod essais {
         assert!(systeme.starts_with("Moodix.\n\nYou have two roles in Moodix: "));
         assert!(systeme.contains("\n\n# Environment\n"));
         assert_eq!(charge["messages"][1]["content"], "Bonjour");
+        // Des appels laissés : le modèle lit lesquels, une fois chacun.
+        let laisses = pas_faits(&["read".into(), "create_image".into(), "read".into(), String::new()]);
+        assert!(
+            laisses.starts_with(
+                "Error: 4 tool call(s) of your last answer were not run: read (x2), create_image, unnamed. "
+            )
+        );
         // Sans outil de création (désactivés, ou plus offerts), les siens seulement.
         let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
         let mut aucune = Vec::new();

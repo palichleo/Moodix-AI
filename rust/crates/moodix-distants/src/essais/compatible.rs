@@ -587,3 +587,149 @@ async fn les_modeles_listes_et_le_contexte_estime() {
     let image = compatible::estimer(&json!({ "messages": [{ "role": "user", "content": [{ "type": "image_url" }] }] }));
     assert_eq!(image.precision, Precision::TextOnly);
 }
+
+/// Les appels d'une réponse comme la boucle les assemble (nom et arguments bout à bout, l'identifiant dit), et sa fin.
+fn assembles(plusieurs: bool, morceaux: &[Value], fin: &str) -> (Vec<(String, String, String)>, Value) {
+    let mut etat = EtatDesAppels::new(plusieurs);
+    let mut appels: Vec<(String, String, String)> = Vec::new();
+    let mut raison = Value::Null;
+    let derniers = json!({ "choices": [{ "delta": {}, "finish_reason": fin }] });
+    let parties = morceaux
+        .iter()
+        .map(|parties| json!({ "choices": [{ "delta": { "tool_calls": parties } }] }));
+    for evenement in parties.chain([derniers]) {
+        let lu = evenement_normalise(evenement, "h", &mut etat);
+        raison = lu["choices"][0]["finish_reason"].clone();
+        for partie in lu["choices"][0]["delta"]["tool_calls"].as_array().into_iter().flatten() {
+            let rang = usize::try_from(partie["index"].as_u64().unwrap()).unwrap();
+            assert!(rang <= appels.len(), "les rangs se suivent");
+            if rang == appels.len() {
+                appels.push(Default::default());
+            }
+            let (id, nom, arguments) = &mut appels[rang];
+            if let Some(dit) = partie["id"].as_str() {
+                *id = dit.into();
+            }
+            nom.push_str(
+                partie
+                    .pointer("/function/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+            arguments.push_str(
+                partie
+                    .pointer("/function/arguments")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default(),
+            );
+        }
+    }
+    (appels, raison)
+}
+
+#[test]
+fn tous_les_appels_d_une_reponse_quelle_que_soit_la_facon_de_les_ecrire() {
+    let un = |mots: &str| json!({ "name": "read", "arguments": mots });
+    let deux = |mots: &str| json!({ "name": "glob", "arguments": mots });
+    let suite = |mots: &str| json!({ "arguments": mots });
+    let formes: Vec<(&str, Vec<Value>)> = vec![
+        (
+            "la forme d'OpenAI, arguments entremêlés",
+            vec![
+                json!([{ "index": 0, "id": "a", "function": un("") }]),
+                json!([{ "index": 1, "id": "b", "function": deux("") }]),
+                json!([{ "index": 0, "function": suite("{\"x\":") }, { "index": 1, "function": suite("{\"y\"") }]),
+                json!([{ "index": 1, "function": suite(":2}") }]),
+                json!([{ "index": 0, "function": suite("1}") }]),
+            ],
+        ),
+        (
+            "le même indice, deux identifiants",
+            vec![
+                json!([{ "index": 0, "id": "a", "function": un("{\"x\":") }]),
+                json!([{ "index": 0, "function": suite("1}") }]),
+                json!([{ "index": 0, "id": "b", "function": deux("{\"y\":") }]),
+                json!([{ "index": 0, "function": suite("2}") }]),
+            ],
+        ),
+        (
+            "le même indice, deux identifiants redits et entremêlés",
+            vec![
+                json!([{ "index": 0, "id": "a", "function": un("{\"x\":") }, { "index": 0, "id": "b", "function": deux("{\"y\":") }]),
+                json!([{ "index": 0, "id": "a", "function": suite("1}") }, { "index": 0, "id": "b", "function": suite("2}") }]),
+            ],
+        ),
+        (
+            "sans indice",
+            vec![
+                json!([{ "id": "a", "function": un("{\"x\":") }]),
+                json!([{ "function": suite("1}") }]),
+                json!([{ "id": "b", "function": deux("{\"y\":2}") }]),
+            ],
+        ),
+        (
+            "sans identifiant",
+            vec![
+                json!([{ "index": 0, "function": un("{\"x\":1}") }]),
+                json!([{ "index": 1, "function": deux("{\"y\":2}") }]),
+            ],
+        ),
+        (
+            "entiers dans un seul morceau",
+            vec![json!([
+                { "index": 0, "id": "a", "function": un("{\"x\":1}") },
+                { "index": 1, "id": "b", "function": deux("{\"y\":2}") },
+            ])],
+        ),
+        (
+            "entiers dans un seul morceau, ni indice ni identifiant",
+            vec![json!([{ "function": un("{\"x\":1}") }, { "function": deux("{\"y\":2}") }])],
+        ),
+        (
+            "entiers, un par morceau, au même indice et sans identifiant",
+            vec![
+                json!([{ "index": 0, "function": un("{\"x\":1}") }]),
+                json!([{ "index": 0, "function": deux("{\"y\":2}") }]),
+            ],
+        ),
+        (
+            "le même identifiant à deux indices",
+            vec![
+                json!([{ "index": 0, "id": "a", "function": un("{\"x\":1}") }]),
+                json!([{ "index": 1, "id": "a", "function": deux("{\"y\":2}") }]),
+            ],
+        ),
+        (
+            "un identifiant neuf à chaque morceau, l'indice juste",
+            vec![
+                json!([{ "index": 0, "id": "a", "function": un("") }]),
+                json!([{ "index": 0, "id": "a2", "function": suite("{\"x\":1}") }]),
+                json!([{ "index": 1, "id": "b", "function": deux("") }]),
+                json!([{ "index": 1, "id": "b2", "function": suite("{\"y\":2}") }]),
+            ],
+        ),
+    ];
+    for (forme, morceaux) in &formes {
+        for fin in ["tool_calls", "stop"] {
+            let (appels, raison) = assembles(true, morceaux, fin);
+            let dits: Vec<(&str, &str)> = appels
+                .iter()
+                .map(|(_, nom, dit)| (nom.as_str(), dit.as_str()))
+                .collect();
+            assert_eq!(dits, [("read", "{\"x\":1}"), ("glob", "{\"y\":2}")], "{forme}, {fin}");
+            assert!(appels.iter().all(|(id, ..)| !id.is_empty()), "{forme} : {appels:?}");
+            assert_eq!(raison, "tool_calls", "{forme}, {fin}");
+        }
+        // L'agent éteint : le premier appel seulement, entier.
+        let (appels, raison) = assembles(false, morceaux, "tool_calls");
+        assert_eq!(appels.len(), 1, "{forme}");
+        assert_eq!(
+            (appels[0].1.as_str(), appels[0].2.as_str()),
+            ("read", "{\"x\":1}"),
+            "{forme}"
+        );
+        assert_eq!(raison, "tool_calls");
+    }
+    // L'identifiant d'un appel reste le premier que le service a dit.
+    assert_eq!(assembles(true, &formes[9].1, "stop").0[1].0, "b");
+}

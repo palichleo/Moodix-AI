@@ -22,7 +22,7 @@ use tokio::task::AbortHandle;
 
 use super::connexions::hote_de;
 use super::flux::{self, Flux, Morceau};
-use super::js::{chaine, court, entier_sur, lire_json, texte_du_contenu, vrai, vrai_de};
+use super::js::{chaine, court, entier_sur, lire_json, plusieurs_appels, texte_du_contenu, vrai, vrai_de};
 use super::reseau::{self, LecteurSse, Lu, TRENTE_SECONDES};
 use super::retour::{self, Retour};
 use super::{Echec, ModeleOffert, Reponse};
@@ -261,7 +261,7 @@ pub fn requete_responses(corps: &Value, modele: &str, effort: &str, rapide: &str
             }]),
         );
         requete.insert("tool_choice".into(), json!("auto"));
-        requete.insert("parallel_tool_calls".into(), json!(false));
+        requete.insert("parallel_tool_calls".into(), json!(plusieurs_appels(corps)));
     }
     if !reflexion.is_empty() {
         requete.insert("reasoning".into(), Value::Object(reflexion));
@@ -290,25 +290,24 @@ pub fn requete_allegee(requete: &Value) -> Value {
 }
 
 /// Les événements d'un flux Responses faits morceaux de « chat completions » : les mots, le résumé de la réflexion,
-/// le premier appel d'un outil, la fin et son usage. Un échec est dit à l'utilisateur ; un flux coupé avant sa fin
-/// aussi.
-pub fn morceaux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
+/// les appels d'outil (`plusieurs` ; sinon le premier), la fin et son usage. Un échec est dit à l'utilisateur ; un flux
+/// coupé avant sa fin aussi.
+pub fn morceaux(lecteur: LecteurSse, plusieurs: bool, annulation: Annulation) -> Flux {
     struct Lecture {
         lecteur: LecteurSse,
         annulation: Annulation,
         en_attente: std::collections::VecDeque<Morceau>,
-        fini: bool,
-        appele: bool,
-        appel: Option<Value>,
+        etat: EtatResponses,
         termine: bool,
     }
     let lecture = Lecture {
         lecteur,
         annulation,
         en_attente: std::collections::VecDeque::new(),
-        fini: false,
-        appele: false,
-        appel: None,
+        etat: EtatResponses {
+            plusieurs,
+            ..EtatResponses::default()
+        },
         termine: false,
     };
     let coupe = |code: Code| Err(Echec::dit(Probleme::new(code)));
@@ -317,10 +316,7 @@ pub fn morceaux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
             if let Some(morceau) = lecture.en_attente.pop_front() {
                 return Some((Ok(morceau), lecture));
             }
-            if lecture.termine {
-                return None;
-            }
-            if lecture.fini {
+            if lecture.termine || lecture.etat.fini {
                 return None;
             }
             let lu = tokio::select! {
@@ -354,8 +350,8 @@ pub fn morceaux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
                 lecture.termine = true;
                 return Some((coupe(Code::ChatgptReponseIllisible), lecture));
             };
-            if let Err(echec) = traduire(&evenement, &mut lecture.appele, &mut lecture.appel, &mut lecture.fini)
-                .map(|morceaux| lecture.en_attente.extend(morceaux))
+            if let Err(echec) =
+                traduire(&evenement, &mut lecture.etat).map(|morceaux| lecture.en_attente.extend(morceaux))
             {
                 lecture.termine = true;
                 return Some((Err(echec), lecture));
@@ -364,13 +360,18 @@ pub fn morceaux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
     }))
 }
 
+/// Ce que la lecture d'un flux Responses a appris.
+#[derive(Default)]
+struct EtatResponses {
+    /// Tous les appels de la réponse passent (l'agent), sinon le premier.
+    plusieurs: bool,
+    /// L'élément de chaque appel commencé (`output_index`, ou son identifiant), à son rang.
+    appels: Vec<Value>,
+    fini: bool,
+}
+
 /// Un événement Responses en morceaux de « chat completions ».
-fn traduire(
-    evenement: &Value,
-    appele: &mut bool,
-    appel: &mut Option<Value>,
-    fini: &mut bool,
-) -> Result<Vec<Morceau>, Echec> {
+fn traduire(evenement: &Value, etat: &mut EtatResponses) -> Result<Vec<Morceau>, Echec> {
     let delta = evenement.get("delta").filter(|delta| vrai(delta));
     let mut dits = Vec::new();
     match evenement.get("type").and_then(Value::as_str) {
@@ -395,13 +396,16 @@ fn traduire(
         }
         Some("response.output_item.added") => {
             let element = evenement.get("item");
-            // Une création à la fois : un second appel dans la même réponse est laissé.
-            if element.and_then(|element| element.get("type")) != Some(&json!("function_call")) || *appele {
+            // L'agent éteint, une création à la fois : un second appel dans la même réponse est laissé.
+            if element.and_then(|element| element.get("type")) != Some(&json!("function_call"))
+                || !(etat.plusieurs || etat.appels.is_empty())
+            {
                 return Ok(dits);
             }
             let element = element.cloned().unwrap_or(Value::Null);
-            *appele = true;
-            *appel = Some(evenement.get("output_index").cloned().unwrap_or(Value::Null));
+            let rang = etat.appels.len();
+            let sien = evenement.get("output_index").or_else(|| element.get("id"));
+            etat.appels.push(sien.cloned().unwrap_or(Value::Null));
             let nom = match element.get("name") {
                 None | Some(Value::Null) => String::new(),
                 Some(nom) => chaine(nom),
@@ -412,7 +416,7 @@ fn traduire(
                 .map(str::to_string)
                 .unwrap_or(nom);
             let mut fait = Map::new();
-            fait.insert("index".into(), json!(0));
+            fait.insert("index".into(), json!(rang));
             if let Some(id) = element.get("call_id") {
                 fait.insert("id".into(), id.clone());
             }
@@ -425,20 +429,23 @@ fn traduire(
             dits.push(flux::dit(json!({ "tool_calls": [Value::Object(fait)] })));
         }
         Some("response.function_call_arguments.delta") => {
-            let sien = evenement.get("output_index").cloned().unwrap_or(Value::Null);
-            if appel.as_ref() == Some(&sien)
+            let sien = evenement
+                .get("output_index")
+                .or_else(|| evenement.get("item_id"))
+                .unwrap_or(&Value::Null);
+            if let Some(rang) = etat.appels.iter().rposition(|appel| appel == sien)
                 && let Some(delta) = delta
             {
                 dits.push(flux::dit(
-                    json!({ "tool_calls": [{ "index": 0, "function": { "arguments": delta } }] }),
+                    json!({ "tool_calls": [{ "index": rang, "function": { "arguments": delta } }] }),
                 ));
             }
         }
         Some(genre @ ("response.completed" | "response.incomplete")) => {
-            *fini = true;
+            etat.fini = true;
             let raison = if genre == "response.incomplete" {
                 "length"
-            } else if *appele {
+            } else if !etat.appels.is_empty() {
                 "tool_calls"
             } else {
                 "stop"
@@ -1350,7 +1357,11 @@ impl CompteChatGpt {
             Ok(reponse)
         };
         let reponse = reseau::borne(travail, annulation, None, &hote).await?;
-        let flux = morceaux(LecteurSse::new(reponse, Some(TRAME_MAX)), annulation.clone());
+        let flux = morceaux(
+            LecteurSse::new(reponse, Some(TRAME_MAX)),
+            plusieurs_appels(corps),
+            annulation.clone(),
+        );
         if vrai_de(corps, "stream") {
             Ok(Reponse::Flux(flux))
         } else {

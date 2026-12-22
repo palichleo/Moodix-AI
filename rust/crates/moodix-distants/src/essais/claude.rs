@@ -587,3 +587,60 @@ async fn les_modeles_de_la_cle_seulement_ceux_du_jour() {
             .starts_with("Associez d’abord votre clé")
     );
 }
+
+#[tokio::test]
+async fn l_agent_allume_tous_les_appels_de_la_reponse_chacun_a_son_rang() {
+    let faux = Faux::lancer(|_: &Recue| {
+        let appel = |bloc: u8, id: &str, nom: &str| json!({ "type": "content_block_start", "index": bloc, "content_block": { "type": "tool_use", "id": id, "name": nom, "input": {} } });
+        let mots = |bloc: u8, mots: &str| json!({ "type": "content_block_delta", "index": bloc, "delta": { "type": "input_json_delta", "partial_json": mots } });
+        sse(&[
+            appel(0, "toolu_perdu", "read"),
+            json!({ "type": "content_block_start", "index": 1, "content_block": { "type": "fallback" } }),
+            appel(2, "toolu_1", "read"),
+            appel(3, "toolu_2", "glob"),
+            mots(3, "{\"y\":"),
+            mots(2, "{\"x\":1}"),
+            mots(3, "2}"),
+            appel(4, "toolu_3", "todowrite"),
+            json!({ "type": "message_delta", "delta": { "stop_reason": "tool_use" } }),
+            json!({ "type": "message_stop" }),
+        ])
+    })
+    .await;
+    let corps = json!({
+        "messages": [{ "role": "user", "content": "x" }], "stream": true, "parallel_tool_calls": true,
+        "tools": [{ "type": "function", "function": { "name": "read" } }],
+    });
+    let reponse = acces(&faux, 0)
+        .repondre(&corps, CLE, &reglage(PAR_DEFAUT), false, &Annulation::new())
+        .await
+        .unwrap();
+    let (lus, fin) = morceaux(reponse).await;
+    assert!(fin.is_none());
+    let appels: Vec<Value> = lus
+        .iter()
+        .filter_map(|lu| lu.pointer("/choices/0/delta/tool_calls/0"))
+        .map(|appel| {
+            json!([
+                appel["index"],
+                appel["id"],
+                appel["function"]["name"],
+                appel["function"]["arguments"]
+            ])
+        })
+        .collect();
+    // Ceux du modèle qui répond, après le repli d'Anthropic ; sans argument : `{}`.
+    assert_eq!(
+        appels,
+        [
+            json!([0, "toolu_1", "read", "{\"x\":1}"]),
+            json!([1, "toolu_2", "glob", "{\"y\":2}"]),
+            json!([2, "toolu_3", "todowrite", "{}"]),
+        ]
+    );
+    // Plusieurs appels permis : rien ne les coupe dans la demande.
+    assert_eq!(
+        faux.recues.lock().unwrap()[0].json()["tool_choice"],
+        json!({ "type": "auto" })
+    );
+}

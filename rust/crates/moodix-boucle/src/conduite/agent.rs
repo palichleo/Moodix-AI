@@ -84,8 +84,14 @@ fn nom_de_l_appel(appel: &Value) -> &str {
 
 impl Conduite {
     /// Les appels d'agent, dans l'ordre ; `ecrits` : les arguments que le modèle a écrits pour chacun. Coupés en route :
-    /// chaque sous-agent lancé dit ce qu'il est devenu, pas seulement celui qui était attendu.
-    pub(super) async fn appels_d_agent(&mut self, appels: &[Value], ecrits: &[String]) -> Result<(), Arret> {
+    /// chaque sous-agent lancé dit ce qu'il est devenu, pas seulement celui qui était attendu. `laisses` : les appels de
+    /// la réponse qui ne se font pas, dits au modèle après les résultats des autres.
+    pub(super) async fn appels_d_agent(
+        &mut self,
+        appels: &[Value],
+        ecrits: &[String],
+        laisses: &[String],
+    ) -> Result<(), Arret> {
         let mut lances = HashMap::new();
         let fait = self.faire_les_appels(appels, ecrits, &mut lances).await;
         if let Err(arret) = &fait {
@@ -103,6 +109,10 @@ impl Conduite {
                     self.resultat_texte(id, rendu);
                 }
             }
+        }
+        if !laisses.is_empty() {
+            self.messages
+                .push(json!({"role": "user", "internal": true, "content": crate::agent::pas_faits(laisses)}));
         }
         fait
     }

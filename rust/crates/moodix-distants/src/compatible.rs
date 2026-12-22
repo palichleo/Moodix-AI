@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 
 use super::connexions::{AvecCle, hote_de};
 use super::flux::{Flux, Morceau};
-use super::js::{chaine, court, entier_sur, lire_json, vrai, vrai_de};
+use super::js::{chaine, court, entier_sur, lire_json, plusieurs_appels, vrai, vrai_de};
 use super::reseau::{self, LecteurSse, Lu, TRENTE_SECONDES};
 use super::{Compte, Echec, Precision, Reponse};
 
@@ -231,14 +231,131 @@ pub fn id_d_appel(id: &str) -> String {
     propre
 }
 
-/// Où en sont les appels d'outil d'une réponse, d'un morceau au suivant.
+/// Un appel d'une réponse, tel que le service l'a commencé. Sa place dans la liste est son rang.
+#[derive(Debug, Default)]
+struct AppelOuvert {
+    /// Son identifiant, tel que le service l'écrit.
+    id: Option<String>,
+    /// L'indice que le service lui donne.
+    indice: Option<i64>,
+    nomme: bool,
+    arguments: String,
+}
+
+/// Où en sont les appels d'outil d'une réponse, d'un morceau au suivant. `plusieurs` : tous passent, chacun avec son
+/// rang ; sinon le premier seulement.
 #[derive(Debug, Default)]
 pub struct EtatDesAppels {
-    premier: Option<String>,
-    indice: Option<i64>,
-    /// L'appel auquel la partie courante appartient : le premier (`true`) ou un autre.
-    courant_premier: Option<bool>,
-    appele: bool,
+    plusieurs: bool,
+    ouverts: Vec<AppelOuvert>,
+    /// Celui de la dernière partie lue.
+    courant: Option<usize>,
+}
+
+impl EtatDesAppels {
+    pub fn new(plusieurs: bool) -> Self {
+        EtatDesAppels {
+            plusieurs,
+            ..EtatDesAppels::default()
+        }
+    }
+
+    /// À quel appel une partie appartient, ouvert si c'est un nouveau. Son identifiant le dit d'abord, puis son
+    /// indice ; sans l'un ni l'autre, elle suit celle d'avant. Certains services mettent tous leurs appels au même
+    /// indice, ou sans identifiant : un nouveau nom ouvre un appel quand celui d'avant est entier, ou déjà lu dans
+    /// ce morceau (`lus`).
+    fn rang(&mut self, partie: &Value, lus: &[usize]) -> usize {
+        let id = partie.get("id").filter(|id| vrai(id)).map(chaine);
+        let indice = entier_sur(partie.get("index"));
+        let fonction = partie.get("function");
+        let nomme = fonction
+            .and_then(|fonction| fonction.get("name"))
+            .and_then(Value::as_str)
+            .is_some_and(|nom| !nom.is_empty());
+        let meme_indice = |sien: Option<i64>| indice.is_none() || sien.is_none() || sien == indice;
+        let connu = id
+            .as_ref()
+            .and_then(|id| {
+                self.ouverts
+                    .iter()
+                    .rposition(|appel| appel.id.as_ref() == Some(id) && meme_indice(appel.indice))
+            })
+            .or_else(|| match indice {
+                Some(_) => self.ouverts.iter().rposition(|appel| appel.indice == indice),
+                None if id.is_none() => self.courant,
+                None => None,
+            })
+            .filter(|rang| {
+                let appel = &self.ouverts[*rang];
+                match (&id, &appel.id) {
+                    (Some(id), Some(sien)) if id == sien => true,
+                    // Un autre identifiant : un autre appel, sauf une suite sans nom (un identifiant par morceau).
+                    (Some(_), Some(_)) => appel.nomme && !nomme,
+                    (Some(_), None) => !(appel.nomme && nomme),
+                    (None, _) => !(appel.nomme && nomme && (lus.contains(rang) || entier(&appel.arguments))),
+                }
+            });
+        let rang = connu.unwrap_or_else(|| {
+            self.ouverts.push(AppelOuvert::default());
+            self.ouverts.len() - 1
+        });
+        let appel = &mut self.ouverts[rang];
+        appel.id = appel.id.take().or(id);
+        appel.indice = appel.indice.or(indice);
+        appel.nomme |= nomme;
+        if let Some(arguments) = fonction
+            .and_then(|fonction| fonction.get("arguments"))
+            .and_then(Value::as_str)
+        {
+            appel.arguments.push_str(arguments);
+        }
+        self.courant = Some(rang);
+        rang
+    }
+
+    /// Les parties d'un morceau comme la boucle les lit : le rang de leur appel et son identifiant.
+    fn parties(&mut self, parties: Vec<Value>) -> Vec<Value> {
+        let mut lus = Vec::new();
+        let mut gardees = Vec::new();
+        for partie in parties {
+            let rang = self.rang(&partie, &lus);
+            lus.push(rang);
+            if rang > 0 && !self.plusieurs {
+                continue;
+            }
+            let mut gardee = match partie {
+                Value::Object(objet) => objet,
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Map::new(),
+            };
+            gardee.insert("index".into(), json!(rang));
+            if gardee.get("id").is_some_and(vrai)
+                && let Some(id) = &self.ouverts[rang].id
+            {
+                gardee.insert("id".into(), json!(id_d_appel(id)));
+            }
+            gardees.push(Value::Object(gardee));
+        }
+        gardees
+    }
+
+    /// Les appels venus sans identifiant en reçoivent un à la fin (l'historique garde un appel par lui).
+    fn identifiants_manquants(&mut self) -> Vec<Value> {
+        let passes = if self.plusieurs { self.ouverts.len() } else { 1 };
+        let mut donnes = Vec::new();
+        for (rang, appel) in self.ouverts.iter_mut().take(passes).enumerate() {
+            if appel.id.is_none() {
+                let id = format!("call_{}", &uuid::Uuid::new_v4().simple().to_string()[..24]);
+                appel.id = Some(id.clone());
+                donnes.push(json!({ "index": rang, "id": id }));
+            }
+        }
+        donnes
+    }
+}
+
+/// Des arguments écrits en entier : un objet JSON.
+fn entier(arguments: &str) -> bool {
+    lire_json(arguments).is_some_and(|lu| lu.is_object())
 }
 
 /// Le texte d'un contenu donné en liste (Mistral : sa réflexion dedans).
@@ -282,8 +399,8 @@ fn parties_du_contenu(parties: &[Value]) -> (String, String) {
 }
 
 /// Un événement d'un service tel que le chat le lit : la réflexion nommée `reasoning_content` quel que soit son nom
-/// là-bas, un contenu en liste fait texte, un seul appel d'outil (le premier, par son identifiant ou son indice ;
-/// les autres laissés), son identifiant fait de ceux que l'historique garde, une erreur dite à l'utilisateur.
+/// là-bas, un contenu en liste fait texte, les appels d'outil chacun à son rang (`EtatDesAppels`), leurs identifiants
+/// faits de ceux que l'historique garde, une erreur dite à l'utilisateur.
 pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppels) -> Value {
     if let Some(erreur) = evenement.get("error").filter(|erreur| vrai(erreur)) {
         let detail = detail_du_service(&json!({ "error": erreur }));
@@ -328,42 +445,7 @@ pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppel
     delta.shift_remove("reasoning");
     delta.shift_remove("reasoning_details");
     if let Some(Value::Array(appels)) = delta.get("tool_calls").cloned() {
-        let mut gardes = Vec::new();
-        for appel in appels {
-            // À quel appel cette partie appartient : un nouvel identifiant en ouvre un, un indice le dit, une
-            // partie sans l'un ni l'autre suit celle d'avant.
-            let id = appel.get("id").filter(|id| vrai(id)).map(chaine);
-            let indice = entier_sur(appel.get("index"));
-            if let Some(id) = &id {
-                etat.courant_premier = Some(etat.premier.as_ref().is_none_or(|premier| premier == id));
-            } else if let Some(indice) = indice {
-                etat.courant_premier = Some(indice == etat.indice.unwrap_or(indice));
-            }
-            if let Some(id) = &id
-                && etat.premier.is_none()
-            {
-                etat.premier = Some(id.clone());
-            }
-            if let Some(indice) = indice
-                && etat.indice.is_none()
-                && etat.courant_premier != Some(false)
-            {
-                etat.indice = Some(indice);
-            }
-            if etat.courant_premier == Some(false) {
-                continue;
-            }
-            etat.appele = true;
-            let mut garde = match appel {
-                Value::Object(objet) => objet,
-                Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Map::new(),
-            };
-            garde.insert("index".into(), json!(0));
-            if let Some(id) = &id {
-                garde.insert("id".into(), json!(id_d_appel(id)));
-            }
-            gardes.push(Value::Object(garde));
-        }
+        let gardes = etat.parties(appels);
         if gardes.is_empty() {
             delta.shift_remove("tool_calls");
         } else {
@@ -372,21 +454,21 @@ pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppel
     }
     // Un appel entier mais fini comme une réponse (« stop ») : lu comme l'appel qu'il est.
     let fin = choix.get("finish_reason").cloned().unwrap_or(Value::Null);
-    let raison = if fin == json!("stop") && etat.appele {
+    let raison = if fin == json!("stop") && !etat.ouverts.is_empty() {
         json!("tool_calls")
     } else {
         fin
     };
-    // Un appel venu sans identifiant en reçoit un à sa fin (l'historique garde un appel par lui).
-    if vrai(&raison) && etat.appele && etat.premier.is_none() {
-        let id = format!("call_{}", &uuid::Uuid::new_v4().simple().to_string()[..24]);
-        etat.premier = Some(id.clone());
-        let mut appels = match delta.get("tool_calls") {
-            Some(Value::Array(appels)) => appels.clone(),
-            Some(_) | None => Vec::new(),
-        };
-        appels.push(json!({ "index": 0, "id": id }));
-        delta.insert("tool_calls".into(), Value::Array(appels));
+    if vrai(&raison) {
+        let donnes = etat.identifiants_manquants();
+        if !donnes.is_empty() {
+            let mut appels = match delta.get("tool_calls") {
+                Some(Value::Array(appels)) => appels.clone(),
+                Some(_) | None => Vec::new(),
+            };
+            appels.extend(donnes);
+            delta.insert("tool_calls".into(), Value::Array(appels));
+        }
     }
     if let Value::Object(objet) = &mut choix {
         objet.insert("delta".into(), Value::Object(delta));
@@ -402,8 +484,8 @@ pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppel
 }
 
 /// Le flux d'un service fait celui que le chat lit, sa fin dite une fois. Un flux coupé avant sa fin est dit, avec
-/// le nom du service.
-pub fn flux_normalise(lecteur: LecteurSse, hote: String, annulation: Annulation) -> Flux {
+/// le nom du service. `plusieurs` : tous les appels d'outil d'une réponse passent, sinon le premier.
+pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annulation: Annulation) -> Flux {
     struct Lecture {
         lecteur: LecteurSse,
         hote: String,
@@ -417,7 +499,7 @@ pub fn flux_normalise(lecteur: LecteurSse, hote: String, annulation: Annulation)
         lecteur,
         hote,
         annulation,
-        etat: EtatDesAppels::default(),
+        etat: EtatDesAppels::new(plusieurs),
         fini_dit: false,
         termine: false,
         reste: None,
@@ -567,6 +649,7 @@ pub async fn demander(
     Ok(Reponse::Flux(flux_normalise(
         LecteurSse::new(reponse, None),
         hote,
+        plusieurs_appels(corps),
         annulation.clone(),
     )))
 }

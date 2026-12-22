@@ -1671,8 +1671,12 @@ impl Conduite {
                     // Son image faite, vérifiée, puis le remplacement : le tour finit là, sans un mot de plus.
                     return self.mettre_le_personnage(id, json).await;
                 }
-                Demande::Agent { appels, ecrits } => {
-                    self.appels_d_agent(&appels, &ecrits).await?;
+                Demande::Agent {
+                    appels,
+                    ecrits,
+                    laisses,
+                } => {
+                    self.appels_d_agent(&appels, &ecrits, &laisses).await?;
                     self.vue_suivante(EtatTour::Outil).await?;
                 }
             }

@@ -1,11 +1,13 @@
 //! Les appels d'outil d'une réponse, reçus par morceaux (`collectToolCalls`, `firstWholeCall`, `unreadAnswer` de
 //! lib/tool-runtime.mjs).
 
+use std::collections::BTreeMap;
+
 use serde_json::{Value, json};
 
 use moodix_agent::json::lire;
 use moodix_core::{Code, Probleme};
-use moodix_store::messages::ARGUMENTS_MAX;
+use moodix_store::messages::{APPELS_MAX, ARGUMENTS_MAX};
 
 /// Un appel en train d'arriver.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -22,18 +24,28 @@ impl Appel {
     }
 }
 
-/// Ajoute les morceaux d'appels d'un `delta` (`collectToolCalls`).
-pub fn recueillir(appels: &mut Vec<Appel>, delta: &Value) -> Result<(), Probleme> {
+/// Ajoute les morceaux d'appels d'un `delta` (`collectToolCalls`). Les appels au-delà de `APPELS_MAX` ne sont pas
+/// faits : seul leur nom est retenu, par rang (`en_trop`), pour le dire au modèle.
+pub fn recueillir(
+    appels: &mut Vec<Appel>,
+    en_trop: &mut BTreeMap<usize, String>,
+    delta: &Value,
+) -> Result<(), Probleme> {
     let Some(parties) = delta.get("tool_calls").and_then(Value::as_array) else {
         return Ok(());
     };
     for partie in parties {
         let rang = partie
             .get("index")
-            .and_then(Value::as_i64)
-            .filter(|rang| (0..=7).contains(rang))
+            .and_then(Value::as_u64)
+            .and_then(|rang| usize::try_from(rang).ok())
             .ok_or_else(|| Probleme::new(Code::BoucleAppelInvalide))?;
-        let rang = usize::try_from(rang).map_err(Probleme::interne)?;
+        let fonction = partie.get("function");
+        let nom = fonction.and_then(|f| f.get("name")).and_then(Value::as_str);
+        if rang >= APPELS_MAX {
+            en_trop.entry(rang).or_default().push_str(nom.unwrap_or_default());
+            continue;
+        }
         if appels.len() <= rang {
             appels.resize(rang + 1, Appel::default());
         }
@@ -41,8 +53,7 @@ pub fn recueillir(appels: &mut Vec<Appel>, delta: &Value) -> Result<(), Probleme
         if let Some(id) = partie.get("id").and_then(Value::as_str).filter(|id| !id.is_empty()) {
             appel.id = id.to_string();
         }
-        let fonction = partie.get("function");
-        if let Some(nom) = fonction.and_then(|f| f.get("name")).and_then(Value::as_str) {
+        if let Some(nom) = nom {
             appel.nom.push_str(nom);
         }
         if let Some(arguments) = fonction.and_then(|f| f.get("arguments")).and_then(Value::as_str) {
@@ -86,21 +97,32 @@ mod essais {
     #[test]
     fn les_morceaux_s_assemblent_et_le_premier_entier_se_lit() {
         let mut appels = Vec::new();
+        let mut en_trop = BTreeMap::new();
         recueillir(
             &mut appels,
+            &mut en_trop,
             &json!({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "create_", "arguments": "{\"pro"}}]}),
         )
         .expect("lu");
         assert_eq!(premier_entier(&appels), None);
         recueillir(
             &mut appels,
+            &mut en_trop,
             &json!({"tool_calls": [{"index": 0, "function": {"name": "image", "arguments": "mpt\":\"x\"}"}}]}),
         )
         .expect("lu");
         let premier = premier_entier(&appels).expect("entier");
         assert_eq!(premier.nom, "create_image");
         assert_eq!(premier.id, "c1");
-        assert!(recueillir(&mut appels, &json!({"tool_calls": [{"index": 8}]})).is_err());
+        assert!(recueillir(&mut appels, &mut en_trop, &json!({"tool_calls": [{"index": -1}]})).is_err());
+        assert!(recueillir(&mut appels, &mut en_trop, &json!({"tool_calls": [{}]})).is_err());
+        // Au-delà du plafond, la réponse continue : le nom de l'appel est retenu, pas l'appel.
+        for nom in ["re", "ad"] {
+            let delta = json!({"tool_calls": [{"index": APPELS_MAX, "function": {"name": nom, "arguments": "{}"}}]});
+            recueillir(&mut appels, &mut en_trop, &delta).expect("lu");
+        }
+        assert_eq!(appels.len(), 1);
+        assert_eq!(en_trop, BTreeMap::from([(APPELS_MAX, "read".to_string())]));
         assert!(reponse_illisible("Failed to parse input at pos 693: …"));
         assert!(!reponse_illisible("Failed to parse input at pos x"));
         assert_eq!(nouvel_id().len(), 29);

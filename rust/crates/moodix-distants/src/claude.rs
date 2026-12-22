@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 
 use super::compatible::BREF;
 use super::flux::{self, Flux, Morceau};
-use super::js::{chaine, court, lire_json, sans_blancs, texte_du_contenu, vrai, vrai_de};
+use super::js::{chaine, court, lire_json, plusieurs_appels, sans_blancs, texte_du_contenu, vrai, vrai_de};
 use super::reseau::{self, LecteurSse, Lu, TRENTE_SECONDES};
 use super::{Echec, ModeleOffert, Reponse};
 
@@ -195,10 +195,10 @@ pub struct Reglage {
 }
 
 /// La demande pour Claude : réflexion adaptative avec son résumé, la force choisie (la plus faible quand le chat ne
-/// demande pas de réflexion : une décision rapide), un appel d'outil à la fois, la consigne en cache, le repli
-/// d'Anthropic sur un refus. Pas de température : ces modèles la refusent. `breve` : quelques mots demandés à côté
-/// de la conversation ; rien d'écrit dans le cache pour une demande faite une fois. Rend aussi les `betas`, qui
-/// vont dans un en-tête.
+/// demande pas de réflexion : une décision rapide), un appel d'outil à la fois sauf pour l'agent, la consigne en
+/// cache, le repli d'Anthropic sur un refus. Pas de température : ces modèles la refusent. `breve` : quelques mots
+/// demandés à côté de la conversation ; rien d'écrit dans le cache pour une demande faite une fois. Rend aussi les
+/// `betas`, qui vont dans un en-tête.
 pub fn requete_claude(corps: &Value, reglage: &Reglage, breve: bool) -> (Value, Option<Vec<&'static str>>) {
     let messages = corps
         .get("messages")
@@ -274,10 +274,12 @@ pub fn requete_claude(corps: &Value, reglage: &Reglage, breve: bool) -> (Value, 
     requete.insert("output_config".into(), json!({ "effort": force }));
     if !outils.is_empty() {
         requete.insert("tools".into(), Value::Array(outils));
-        requete.insert(
-            "tool_choice".into(),
-            json!({ "type": "auto", "disable_parallel_tool_use": true }),
-        );
+        let choix = if plusieurs_appels(corps) {
+            json!({ "type": "auto" })
+        } else {
+            json!({ "type": "auto", "disable_parallel_tool_use": true })
+        };
+        requete.insert("tool_choice".into(), choix);
     }
     if !breve {
         requete.insert("cache_control".into(), json!({ "type": "ephemeral" }));
@@ -611,7 +613,11 @@ impl AccesClaude {
             .envoyer(faire, annulation)
             .await?
             .map_err(|refus| explique(&refus, &reglage.modele))?;
-        let flux = morceaux(LecteurSse::new(reponse, None), annulation.clone());
+        let flux = morceaux(
+            LecteurSse::new(reponse, None),
+            plusieurs_appels(corps),
+            annulation.clone(),
+        );
         if vrai_de(corps, "stream") {
             Ok(Reponse::Flux(flux))
         } else {
@@ -640,11 +646,22 @@ async fn dormir(pause: Duration, annulation: &Annulation) -> Result<(), Echec> {
     }
 }
 
+/// Un appel en cours d'écriture.
+struct AppelDeClaude {
+    /// L'indice de son bloc.
+    bloc: Value,
+    id: Value,
+    nom: Value,
+    arguments: String,
+}
+
 /// Ce que la lecture d'un flux Messages a appris.
 #[derive(Default)]
 struct EtatClaude {
-    /// L'appel en cours d'écriture : son bloc (indice), son identifiant, son nom, ses arguments jusqu'ici.
-    appel: Option<(Value, Value, Value, String)>,
+    /// Tous les appels de la réponse passent (l'agent), sinon le premier.
+    plusieurs: bool,
+    /// Les appels, dans l'ordre où Claude les écrit.
+    appels: Vec<AppelDeClaude>,
     arret: Option<Value>,
     details: Option<Value>,
     entree: i64,
@@ -676,13 +693,17 @@ impl EtatClaude {
                 match genre {
                     // Un autre modèle répond désormais : ce que le premier avait commencé d'un appel est laissé.
                     Some("fallback") => {
-                        self.appel = None;
+                        self.appels.clear();
                         None
                     }
-                    Some("tool_use") if self.appel.is_none() => {
+                    Some("tool_use") if self.plusieurs || self.appels.is_empty() => {
                         let lu = |cle: &str| bloc.and_then(|bloc| bloc.get(cle)).cloned().unwrap_or(Value::Null);
-                        let indice = evenement.get("index").cloned().unwrap_or(Value::Null);
-                        self.appel = Some((indice, lu("id"), lu("name"), String::new()));
+                        self.appels.push(AppelDeClaude {
+                            bloc: evenement.get("index").cloned().unwrap_or(Value::Null),
+                            id: lu("id"),
+                            nom: lu("name"),
+                            arguments: String::new(),
+                        });
                         None
                     }
                     Some("thinking") => {
@@ -708,11 +729,10 @@ impl EtatClaude {
                     }
                     Some("input_json_delta") => {
                         let indice = evenement.get("index").cloned().unwrap_or(Value::Null);
-                        if let Some((sien, _, _, arguments)) = &mut self.appel
-                            && *sien == indice
+                        if let Some(appel) = self.appels.iter_mut().rfind(|appel| appel.bloc == indice)
                             && let Some(morceau) = texte("partial_json")
                         {
-                            arguments.push_str(&chaine(&morceau));
+                            appel.arguments.push_str(&chaine(&morceau));
                         }
                         None
                     }
@@ -742,7 +762,7 @@ impl EtatClaude {
         }
     }
 
-    /// La fin du flux : un refus, une réponse coupée, ou l'appel entier, la raison de la fin et l'usage.
+    /// La fin du flux : un refus, une réponse coupée, ou les appels entiers, la raison de la fin et l'usage.
     fn fin(&mut self) -> Vec<Result<Morceau, Echec>> {
         if self.arret.as_ref() == Some(&json!("refusal")) {
             let motif = self
@@ -758,15 +778,16 @@ impl EtatClaude {
             return vec![Err(Echec::dit(Probleme::new(Code::ClaudeReponseInterrompue)))];
         }
         let mut morceaux = Vec::new();
-        // L'appel, entier (un appel sans argument : un objet vide, qui se lit comme tel).
-        if let Some((_, id, nom, arguments)) = self.appel.take() {
+        // Chaque appel, entier (un appel sans argument : un objet vide, qui se lit comme tel), à son rang.
+        for (rang, appel) in std::mem::take(&mut self.appels).into_iter().enumerate() {
+            let AppelDeClaude { id, nom, arguments, .. } = appel;
             let arguments = if arguments.is_empty() {
                 "{}".to_string()
             } else {
                 arguments
             };
             let mut fait = Map::new();
-            fait.insert("index".into(), json!(0));
+            fait.insert("index".into(), json!(rang));
             if !id.is_null() {
                 fait.insert("id".into(), id);
             }
@@ -802,10 +823,10 @@ impl EtatClaude {
 }
 
 /// Les événements d'un flux Messages faits morceaux de « chat completions » : les mots, le résumé de la réflexion,
-/// l'appel d'un outil, la fin et son usage. L'appel est donné entier à la fin : après un repli d'Anthropic au milieu
-/// de la réponse (un bloc `fallback`), l'appel que le premier modèle avait commencé est laissé. Un refus ou un échec
-/// est dit à l'utilisateur ; un flux coupé avant sa fin aussi.
-pub fn morceaux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
+/// les appels d'outil (`plusieurs` ; sinon le premier), la fin et son usage. Un appel est donné entier à la fin : après
+/// un repli d'Anthropic au milieu de la réponse (un bloc `fallback`), ceux que le premier modèle avait commencés sont
+/// laissés. Un refus ou un échec est dit à l'utilisateur ; un flux coupé avant sa fin aussi.
+pub fn morceaux(lecteur: LecteurSse, plusieurs: bool, annulation: Annulation) -> Flux {
     struct Lecture {
         lecteur: LecteurSse,
         annulation: Annulation,
@@ -816,7 +837,10 @@ pub fn morceaux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
     let lecture = Lecture {
         lecteur,
         annulation,
-        etat: EtatClaude::default(),
+        etat: EtatClaude {
+            plusieurs,
+            ..EtatClaude::default()
+        },
         en_attente: std::collections::VecDeque::new(),
         termine: false,
     };

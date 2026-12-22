@@ -72,8 +72,9 @@ pub const OUTILS_D_AGENT: &[&str] = &[
 /// la capacité qui l'a offert.
 pub const PLAN: &str = "todowrite";
 
-/// Les appels d'une même réponse, au plus : une création reste seule, des outils d'agent se suivent.
-pub const APPELS_MAX: usize = 8;
+/// Les appels d'une même réponse, au plus : une création reste seule, des outils d'agent se suivent. Au-delà, un appel
+/// n'est ni fait ni gardé, et le modèle le lit (`moodix-boucle`).
+pub const APPELS_MAX: usize = 32;
 
 /// La place des plus longs arguments d'un appel, en texte (lib/native-messages.mjs `MAX_CALL_ARGUMENTS`).
 pub const ARGUMENTS_MAX: usize = 96_000;

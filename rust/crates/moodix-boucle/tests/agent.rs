@@ -618,7 +618,18 @@ async fn un_autre_outil_apres_des_appels_d_agent_n_est_pas_fait_dans_cette_repon
         .collect();
     assert_eq!(appels, ["read"]);
     assert_eq!(gardes[2]["role"], "tool");
-    assert_eq!(gardes[3]["content"], "Le dossier est vide.");
+    // Le modèle lit que les autres n'ont pas été faits ; la page ne montre pas cette note.
+    let note = "Error: 2 tool call(s) of your last answer were not run: mark_takes, read. ";
+    assert!(
+        gardes[3]["content"].as_str().unwrap().starts_with(note),
+        "{}",
+        gardes[3]
+    );
+    assert_eq!(
+        (&gardes[3]["role"], &gardes[3]["internal"]),
+        (&json!("user"), &json!(true))
+    );
+    assert_eq!(gardes[4]["content"], "Le dossier est vide.");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1475,6 +1486,96 @@ impl Creations for CreationRatee {
 /// Un dossier livré avec Moodix, depuis la racine du dépôt.
 fn livre(dossier: &str) -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(dossier)
+}
+
+/// Les notes internes de la dernière demande au modèle, et ses résultats d'outil.
+fn lus_par_le_modele(monde: &Monde) -> (Vec<String>, Vec<String>) {
+    let recus = monde.modele.recus.lock().unwrap();
+    let messages = recus.last().unwrap()["messages"].as_array().unwrap();
+    let du_role = |role: &str| {
+        messages
+            .iter()
+            .filter(|m| m["role"] == role)
+            .map(|m| m["content"].as_str().unwrap_or_default().to_string())
+            .collect()
+    };
+    (du_role("user"), du_role("tool"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn trop_d_appels_dans_une_reponse_les_premiers_sont_faits_et_le_modele_lit_que_les_autres_ne_le_sont_pas() {
+    let plafond = moodix_store::messages::APPELS_MAX;
+    let motifs: Vec<(&str, Value)> = (0..plafond + 8)
+        .map(|n| ("glob", json!({"pattern": format!("fichier-{n}.txt")})))
+        .collect();
+    let monde = monde(vec![
+        vec![appels(&motifs), fin("tool_calls")],
+        vec![texte("Fait."), fin("stop")],
+        vec![texte("Encore là."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Cherche partout.").await;
+    assert_eq!(fini["fin"]["complet"], true, "{fini}");
+    let (utilisateur, resultats) = lus_par_le_modele(&monde);
+    assert_eq!(resultats.len(), plafond);
+    let note = "Error: 8 tool call(s) of your last answer were not run: glob (x8). ";
+    assert!(utilisateur.last().unwrap().starts_with(note), "{utilisateur:?}");
+    // La conversation gardée se relit, avec tous ses appels, et continue.
+    let gardes = messages(&monde).await;
+    assert_eq!(gardes[1]["tool_calls"].as_array().unwrap().len(), plafond);
+    assert_eq!(un_tour(&monde, "Et ensuite ?").await["fin"]["complet"], true);
+    assert_eq!(lus_par_le_modele(&monde).1.len(), plafond);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_apres_des_appels_d_agent_attend_et_le_modele_le_lit() {
+    let monde = monde_avec(
+        vec![
+            vec![
+                appels(&[
+                    ("glob", json!({"pattern": "*.txt"})),
+                    ("create_image", json!({"prompt": "A lighthouse."})),
+                    ("glob", json!({"pattern": "*.md"})),
+                ]),
+                fin("tool_calls"),
+            ],
+            vec![texte("Je la ferai seule."), fin("stop")],
+        ],
+        livres(),
+        Arc::new(SansCreations),
+        true,
+    );
+    un_tour(&monde, "Cherche, puis crée.").await;
+    let (utilisateur, resultats) = lus_par_le_modele(&monde);
+    assert_eq!(resultats.len(), 1);
+    let note = "Error: 2 tool call(s) of your last answer were not run: create_image, glob. ";
+    assert!(utilisateur.last().unwrap().starts_with(note), "{utilisateur:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deux_appels_au_meme_identifiant_ont_chacun_leur_resultat() {
+    let mut reponse = appels(&[
+        ("write", json!({"path": "a.txt", "content": "a\n"})),
+        ("read", json!({"path": "a.txt"})),
+    ]);
+    reponse["choices"][0]["delta"]["tool_calls"][1]["id"] = json!("call_0");
+    let monde = monde(vec![
+        vec![reponse, fin("tool_calls")],
+        vec![texte("Fait."), fin("stop")],
+    ]);
+    un_tour(&monde, "Écris puis relis.").await;
+    let gardes = messages(&monde).await;
+    let ids: Vec<&Value> = gardes[1]["tool_calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| &a["id"])
+        .collect();
+    assert_eq!(ids[0], "call_0");
+    assert_ne!(ids[0], ids[1]);
+    assert_eq!(
+        [&gardes[2]["tool_call_id"], &gardes[3]["tool_call_id"]],
+        [ids[0], ids[1]]
+    );
 }
 
 /// Les workflows livrés, tous prêts.

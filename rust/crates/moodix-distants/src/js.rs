@@ -47,6 +47,11 @@ pub fn vrai_de(objet: &Value, cle: &str) -> bool {
     objet.get(cle).is_some_and(vrai)
 }
 
+/// La demande permet-elle plusieurs appels d'outil par réponse (l'agent allumé) ? Sinon un seul est demandé et passé.
+pub fn plusieurs_appels(corps: &Value) -> bool {
+    corps.get("parallel_tool_calls") == Some(&Value::Bool(true))
+}
+
 /// `String(valeur)` pour ce qu'un service renvoie (texte, nombre, booléen) ; `null` et un objet comme JavaScript.
 pub fn chaine(valeur: &Value) -> String {
     match valeur {
