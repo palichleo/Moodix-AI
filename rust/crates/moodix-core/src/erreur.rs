@@ -1194,6 +1194,10 @@ codes! {
     InstallationDossierRefuse => "installation-dossier-refuse", 400;
     InstallationInterrompue => "installation-interrompue", 409;
     InstallationMoodixOuvert => "installation-moodix-ouvert", 409;
+    InstallationOccupee => "installation-occupee", 409;
+    InstallationFichierTenu => "installation-fichier-tenu", 500;
+    InstallationProgrammeDisparu => "installation-programme-disparu", 404;
+    InstallationSansWebview => "installation-sans-webview", 500;
     InstallationElement => "installation-element", 500;
     InstallationCreationMac => "installation-creation-mac", 200;
     InstallationCreationSansNvidia => "installation-creation-sans-nvidia", 200;

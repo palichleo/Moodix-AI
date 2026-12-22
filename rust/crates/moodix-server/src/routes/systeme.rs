@@ -176,7 +176,7 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
 
 /// Quelque chose tourne qu'une relance couperait : un travail de la file, une réponse du modèle de chat, un modèle
 /// qui se charge ou s'arrête.
-fn occupe(etat: &Etat) -> bool {
+pub(crate) fn occupe(etat: &Etat) -> bool {
     !etat.file.en_cours().is_empty()
         || etat.moteurs.chat.occupe()
         || matches!(

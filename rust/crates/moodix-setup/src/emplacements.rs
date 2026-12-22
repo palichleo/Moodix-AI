@@ -44,8 +44,8 @@ impl Emplacements {
     pub fn du_systeme() -> Option<Emplacements> {
         let donnees = chemins::dossier_donnees_par_defaut()?;
         let configuration = chemins::dossier_configuration()?;
-        Some(Emplacements {
-            programme: programme_installe(&configuration).or_else(programme_par_defaut)?,
+        let mut e = Emplacements {
+            programme: programme_par_defaut()?,
             modeles: donnees.join("models"),
             donnees,
             configuration,
@@ -55,7 +55,41 @@ impl Emplacements {
             icones: icones_du_systeme(),
             registre: cfg!(windows).then(|| CLE_DESINSTALLATION.to_string()),
             temporaire: std::env::temp_dir(),
-        })
+        };
+        e.retrouver();
+        Some(e)
+    }
+
+    /// Ce que cet ordinateur sait déjà : où Moodix est installé, où une installation a été coupée, où ses créations ont
+    /// été gardées.
+    fn retrouver(&mut self) {
+        let Some(installee) = installee(&self.configuration, &self.programme) else {
+            return crate::souvenirs::appliquer(self);
+        };
+        // Ses dossiers aussi : c'est là que Moodix ouvert se voit, et que ses créations sont.
+        self.programme = installee.programme;
+        self.donnees = installee.donnees;
+        self.modeles = installee.modeles;
+    }
+
+    /// Le disque du système n'a pas la place de Moodix et de quelques modèles, un autre l'a : tout y va, dans un seul
+    /// dossier « Moodix ». `places` : chaque disque fixe et sa place libre. Un choix déjà fait n'est jamais changé.
+    pub fn choisir_le_disque(&mut self, besoin: u64, places: &[(PathBuf, u64)]) {
+        let disque = |chemin: &Path| crate::installation::disque_de(chemin).to_uppercase();
+        let ici = disque(&self.donnees);
+        let Some((_, libre)) = places.iter().find(|(racine, _)| disque(racine) == ici) else {
+            return;
+        };
+        let voulu = besoin.saturating_add(PLACE_DES_MODELES);
+        if *libre >= voulu {
+            return;
+        }
+        if let Some((racine, autre)) = places.iter().max_by_key(|(_, libre)| *libre)
+            && *autre >= libre.saturating_mul(2)
+            && *autre >= besoin
+        {
+            self.choisir_programme(racine, Choisis::default());
+        }
     }
 
     /// Tout sous `racine` : programme, données, modèles, configuration, menu, Bureau, icônes, temporaires, et une
@@ -72,8 +106,8 @@ impl Emplacements {
             hex::encode(&Sha256::digest(racine.to_string_lossy().as_bytes())[..6])
         };
         let configuration = racine.join("Configuration");
-        Emplacements {
-            programme: programme_installe(&configuration).unwrap_or(programme),
+        let mut e = Emplacements {
+            programme,
             modeles: donnees.join("models"),
             donnees,
             configuration,
@@ -83,17 +117,23 @@ impl Emplacements {
             icones: (!cfg!(windows) && !cfg!(target_os = "macos")).then(|| racine.join("Icones")),
             registre: cfg!(windows).then(|| format!(r"Software\Moodix-Essais\{empreinte}\Uninstall\Moodix")),
             temporaire: racine.join("Temp"),
-        }
+        };
+        e.retrouver();
+        e
     }
 }
 
-/// Le programme déjà installé ailleurs qu'à l'endroit habituel : `dossiers.json` dit où, s'il y est encore.
-fn programme_installe(configuration: &Path) -> Option<PathBuf> {
-    let dit = crate::disposition::lire_json::<serde_json::Value>(&configuration.join("dossiers.json"))?;
-    let programme = PathBuf::from(dit["programme"].as_str()?);
-    crate::disposition::Disposition::depuis_dossier(&programme)
-        .installation()
-        .map(|_| programme)
+/// La place laissée aux modèles que l'utilisateur ajoutera : ils pèsent de 5 à 60 Go chacun.
+const PLACE_DES_MODELES: u64 = 60 << 30;
+
+/// Le Moodix déjà installé : là où `dossiers.json` le dit, sinon à l'endroit habituel.
+fn installee(configuration: &Path, habituel: &Path) -> Option<crate::disposition::Installation> {
+    let dit = crate::disposition::lire_json::<serde_json::Value>(&configuration.join("dossiers.json"))
+        .and_then(|dit| dit["programme"].as_str().map(PathBuf::from));
+    [dit.as_deref(), Some(habituel)]
+        .into_iter()
+        .flatten()
+        .find_map(|programme| crate::disposition::Disposition::depuis_dossier(programme).installation())
 }
 
 /// Le dossier des créations et celui des modèles, ajoutés au dossier choisi.
@@ -330,6 +370,31 @@ mod essais {
         assert_eq!(e.modeles, mien);
         e.choisir_modeles(&moodix);
         assert_eq!(e.modeles, moodix.join("Modeles"));
+    }
+
+    #[test]
+    fn un_disque_du_systeme_presque_plein_laisse_la_place_a_un_autre() {
+        const GO: u64 = 1 << 30;
+        let ici = tempfile::tempdir().unwrap();
+        let depart = Emplacements::rediriger(ici.path());
+        let sien = PathBuf::from(format!("{}\\", crate::installation::disque_de(ici.path())));
+        let autre = PathBuf::from(if sien.starts_with("Q:") { "R:\\" } else { "Q:\\" });
+        let propose = |libre: u64, ailleurs: u64| {
+            let mut e = depart.clone();
+            e.choisir_le_disque(10 * GO, &[(sien.clone(), libre * GO), (autre.clone(), ailleurs * GO)]);
+            e
+        };
+        // De la place chez lui : rien ne bouge, même si l'autre en a bien plus.
+        assert_eq!(propose(200, 4000), depart);
+        // L'autre n'est pas mieux, ou ne suffit pas.
+        assert_eq!(propose(30, 40), depart);
+        assert_eq!(propose(1, 9), depart);
+        if cfg!(windows) {
+            let e = propose(20, 900);
+            assert_eq!(e.programme, autre.join("Moodix"));
+            assert_eq!(e.donnees, autre.join("Moodix").join("Conversations"));
+            assert_eq!(e.modeles, autre.join("Moodix").join("Modeles"));
+        }
     }
 
     #[test]

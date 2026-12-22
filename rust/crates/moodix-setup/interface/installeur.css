@@ -1,0 +1,407 @@
+/*
+ * L'installeur. Les valeurs, les polices et les composants sont ceux de la page de Moodix (public/), servis tels quels ;
+ * ici, seulement les places. La fenêtre fait 860 × 560 (src/fenetre/milieu.rs) : tout y tient, rien ne défile, sauf une
+ * liste trop longue dans son bloc.
+ */
+@layer valeurs, base, composants, lieux;
+@import url('/style/polices.css');
+@import url('/style/valeurs.css') layer(valeurs);
+@import url('/style/base.css') layer(base);
+@import url('/composants/bouton.css') layer(composants);
+@import url('/composants/champ.css') layer(composants);
+@import url('/composants/interrupteur.css') layer(composants);
+@import url('/composants/panneau.css') layer(composants);
+@import url('/composants/menu.css') layer(composants);
+@import url('/composants/bulle.css') layer(composants);
+@import url('/composants/signe.css') layer(composants);
+@import url('/vivant/vif.css') layer(composants);
+
+@layer lieux {
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: #050505;
+    user-select: none;
+  }
+  #fenetre {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    box-shadow: inset 0 0 0 1px var(--fil);
+  }
+  /* (Le « all: revert » de la base rend aussi visible ce que « hidden » cache.) */
+  [hidden] {
+    display: none;
+  }
+  /* ---------- la barre : la version, et l'avancée quand on est ailleurs */
+  #barre {
+    display: flex;
+    flex: none;
+    align-items: center;
+    height: var(--barre);
+    padding: 0 6px 0 18px;
+    color: var(--gris-2);
+  }
+  #barre-boutons {
+    display: flex;
+    flex: none;
+    margin-left: auto;
+  }
+  #avance {
+    margin-left: 18px;
+    color: var(--gris-1);
+    font-size: var(--t-petit);
+    font-variant-numeric: tabular-nums;
+  }
+  #avance:hover {
+    color: var(--ivoire);
+  }
+  /* ---------- le lieu : l'éclipse, puis l'écran */
+  #lieu {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    min-height: 0;
+  }
+  #astre {
+    position: relative;
+    flex: none;
+    width: 236px;
+    height: 236px;
+    margin: 4px 0 2px;
+    transition: opacity var(--d-moyen);
+  }
+  #nombre {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font: 400 42px/1 var(--gloock);
+    transition: opacity var(--d-petit);
+  }
+  #nombre:empty {
+    opacity: 0;
+  }
+  #lieu[data-forme='bloc'] > #astre {
+    display: none;
+  }
+  #lieu.eteint > #astre {
+    opacity: 0.32;
+  }
+  #ecran {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+    min-height: 0;
+    animation: ecran-arrive var(--d-moyen) var(--arrive);
+  }
+  @keyframes ecran-arrive {
+    from {
+      opacity: 0;
+    }
+  }
+  .titre {
+    max-width: 700px;
+    font: 400 30px/1.25 var(--gloock);
+    text-align: center;
+    outline: none !important;
+  }
+  .titre.grand {
+    font-size: 40px;
+  }
+  .phrase {
+    max-width: 600px;
+    margin-top: 6px;
+    color: var(--gris-1);
+    font-size: var(--t-base);
+    text-align: center;
+    text-wrap: balance;
+  }
+  .phrase.dessous {
+    margin-top: 2px;
+    color: var(--gris-2);
+  }
+  .etape {
+    font-variant-numeric: tabular-nums;
+  }
+  .gestes {
+    display: flex;
+    flex: none;
+    gap: 10px;
+    margin-top: 22px;
+  }
+  .gestes .bouton.oui {
+    min-width: 150px;
+  }
+  /* Le bas de l'écran : ce qui se change, en petit. */
+  .bas {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: 100%;
+    margin-top: auto;
+    padding: 0 28px 18px;
+    color: var(--gris-2);
+    font-size: var(--t-petit);
+  }
+  .bas-ligne {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    max-width: 100%;
+    min-height: 34px;
+  }
+  .bas-ligne .mono {
+    color: var(--gris-1);
+  }
+  .bas .bouton {
+    height: 30px;
+    font-size: var(--t-petit);
+  }
+  .bas .bouton.doux::after {
+    bottom: 4px;
+  }
+  .coin {
+    position: absolute;
+    bottom: 18px;
+    left: 18px;
+  }
+  /* ---------- un bloc : une colonne de lignes, un réglage par ligne */
+  .bloc {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    width: 640px;
+    min-height: 0;
+    padding-top: 14px;
+  }
+  .bloc > .titre {
+    margin-bottom: 14px;
+    text-align: left;
+  }
+  .lignes {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow: auto;
+    background: var(--noir);
+    box-shadow: inset 0 0 0 1px var(--fil);
+  }
+  .lignes::-webkit-scrollbar {
+    display: none;
+  }
+  .ligne {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 47px;
+    padding: 4px 8px 4px 16px;
+  }
+  .ligne + .ligne {
+    border-top: 1px solid var(--fil);
+  }
+  .ligne > .mots {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.35;
+  }
+  .ligne > .mots > .dessous {
+    color: var(--gris-2);
+    font-size: var(--t-petit);
+  }
+  .ligne > .mots > .mono {
+    color: var(--gris-1);
+    line-height: 1.6;
+  }
+  .ligne > .interrupteur {
+    margin-right: 10px;
+  }
+  .ligne.eteinte {
+    opacity: 0.55;
+  }
+  button.ligne[aria-checked='true'] {
+    background: var(--choisi);
+  }
+  button.ligne:hover:not([aria-checked='true']) {
+    background: var(--survol);
+  }
+  .ligne > .signe {
+    margin-left: 2px;
+  }
+  .disque {
+    flex: none;
+    margin-top: 14px;
+    color: var(--gris-2);
+    font-size: var(--t-petit);
+  }
+  .disque > .piste {
+    display: flex;
+    height: 3px;
+    margin-bottom: 8px;
+    background: rgba(238, 232, 222, 0.1);
+  }
+  .disque > .piste > i {
+    background: rgba(238, 232, 222, 0.3);
+  }
+  .disque > .piste > i + i {
+    background: var(--ivoire);
+  }
+  .disque.manque {
+    color: var(--ivoire);
+  }
+  .pied {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    margin-top: auto;
+    padding: 14px 0 22px;
+  }
+  .pied > .bouton.doux:first-child {
+    margin-left: -10px;
+    margin-right: auto;
+  }
+  .intitule {
+    padding: 14px 0 8px;
+    color: var(--gris-1);
+    font-size: var(--t-petit);
+  }
+  /* ---------- ce qui n'a pas pu se faire, pendant que le reste continue */
+  .rates {
+    flex: 0 1 auto;
+    width: 640px;
+    margin-top: 16px;
+  }
+  /* (Deux lignes ou plus : l'éclipse se resserre, rien ne sort de la fenêtre.) */
+  #lieu:has(.rates) > #astre {
+    width: 150px;
+    height: 150px;
+  }
+  #lieu:has(.rates) .vif.eclipse {
+    width: 150px;
+    height: 150px;
+  }
+  #lieu:has(.rates) #nombre {
+    font-size: 27px;
+  }
+  /* ---------- le modèle en ligne */
+  .deux {
+    display: grid;
+    grid-template-columns: 168px 1fr;
+    gap: 22px;
+    min-height: 0;
+  }
+  .services {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .services > button {
+    height: 38px;
+    padding: 0 12px;
+    color: var(--gris-1);
+    font-size: var(--t-bouton);
+  }
+  .services > button:hover {
+    color: var(--ivoire);
+  }
+  .services > button[aria-checked='true'] {
+    background: var(--choisi);
+    color: var(--ivoire);
+  }
+  .service {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .service > .champs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .service .rangee {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 38px;
+  }
+  .doux-mot {
+    color: var(--gris-2);
+    font-size: var(--t-petit);
+  }
+  .dit-non {
+    color: var(--ivoire);
+    font-size: var(--t-petit);
+  }
+  /* ---------- par-dessus : le détail, la question en quittant */
+  .voile {
+    position: fixed;
+    inset: var(--barre) 0 0;
+    z-index: 10;
+    display: grid;
+    place-items: center;
+    background: rgba(5, 5, 5, 0.82);
+    animation: ecran-arrive var(--d-petit) var(--arrive);
+  }
+  .carton {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 520px;
+    padding: 30px 28px 26px;
+    background: var(--panneau);
+    box-shadow:
+      inset 0 0 0 1px var(--bord),
+      var(--ombre);
+  }
+  .carton.journal {
+    align-items: stretch;
+    width: 720px;
+    height: 430px;
+    padding: 0;
+  }
+  .journal > .tete {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 8px 18px;
+    border-bottom: 1px solid var(--fil);
+    font-weight: 500;
+  }
+  .journal > .fil {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 0;
+    padding: 14px 18px;
+    overflow: hidden;
+    color: var(--gris-2);
+    user-select: text;
+  }
+  .journal > .fil > p {
+    flex: none;
+    line-height: 1.75;
+  }
+  .journal > .fil > p:last-child {
+    color: var(--ivoire);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #ecran,
+    .voile {
+      animation-duration: 0.01s;
+    }
+  }
+}

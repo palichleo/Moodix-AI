@@ -91,6 +91,33 @@ pub fn ressemble_a_un_ancien(dossier: &Path) -> bool {
         .any(|nom| dossier.join(nom).is_dir())
 }
 
+/// L'ancien Moodix de cet ordinateur, trouvé tout seul : le raccourci « Moodix » du Bureau ou du menu vise le programme
+/// posé à la racine de son dossier. Rien si ce raccourci est celui d'un Moodix d'aujourd'hui, ou d'autre chose.
+pub fn trouver(raccourcis: &[PathBuf]) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        raccourcis
+            .iter()
+            .filter_map(|dossier| crate::integration::vise(&dossier.join("Moodix.lnk")))
+            .find_map(|programme| ancien_autour(&programme))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = raccourcis;
+        None
+    }
+}
+
+/// Le dossier de `programme`, si c'est celui d'un ancien Moodix (son serveur était en JavaScript) qui a servi.
+#[cfg_attr(
+    not(windows),
+    allow(dead_code, reason = "sans raccourci à suivre, rien à reconnaître")
+)]
+fn ancien_autour(programme: &Path) -> Option<PathBuf> {
+    let dossier = programme.parent()?;
+    (dossier.join("server.mjs").is_file() && ressemble_a_un_ancien(dossier)).then(|| dossier.to_path_buf())
+}
+
 /// Les modèles de l'ancien dossier, s'il en a (`models/` avec au moins un fichier) : ils peuvent y rester.
 pub fn modeles_de_l_ancien(dossier: &Path) -> Option<PathBuf> {
     let modeles = dossier.join("models");
@@ -138,6 +165,21 @@ pub fn reprendre(
 mod essais {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn un_ancien_moodix_se_reconnait_a_son_dossier() {
+        let ici = tempfile::tempdir().unwrap();
+        let dossier = ici.path().join("Moodix été");
+        std::fs::create_dir_all(dossier.join("history")).unwrap();
+        let programme = dossier.join("Moodix.exe");
+        assert_eq!(
+            ancien_autour(&programme),
+            None,
+            "celui d'aujourd'hui n'a pas de server.mjs"
+        );
+        std::fs::write(dossier.join("server.mjs"), b"").unwrap();
+        assert_eq!(ancien_autour(&programme), Some(dossier));
+    }
 
     #[test]
     fn le_rapport_se_lit_en_clair() {

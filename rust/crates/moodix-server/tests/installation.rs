@@ -98,6 +98,11 @@ async fn un_programme_de_travail_ne_se_met_pas_a_jour() {
     let installer = demander(&lance, "POST /api/updates/install", &entetes, r#"{"session":{}}"#).await;
     assert_eq!(installer.statut, 409);
     assert_eq!(installer.json()["code"], "mise-a-jour-non-installe");
+    // Rien ne se prépare : rien à redémarrer, rien à annuler.
+    let redemarrer = demander(&lance, "POST /api/updates/restart", &entetes, r#"{"session":{}}"#).await;
+    assert_eq!(redemarrer.statut, 409);
+    let annuler = demander(&lance, "POST /api/updates/cancel", &entetes, "{}").await;
+    assert_eq!(annuler.json(), json!({ "cancelled": false }));
     let bref = demander(&lance, "GET /api/bootstrap?brief=1", &[], "").await;
     assert_eq!(bref.json()["updating"], json!(false));
     assert_eq!(bref.json()["updateNonce"], json!(""));

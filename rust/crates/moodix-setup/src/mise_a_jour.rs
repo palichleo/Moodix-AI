@@ -10,8 +10,6 @@
 //!    rebasculée et relancée. Ce que la page lit : `update-status.json` des données, comme avant.
 
 use std::fs;
-use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -23,9 +21,11 @@ use serde::{Deserialize, Serialize};
 use crate::canal::{self, Canal, DernierVu, Offre, Telechargeable};
 use crate::disposition::{self, Actuelle, Disposition};
 use crate::installation;
+use crate::local::{bootstrap, repond};
 use crate::paquet;
 use crate::source::{self, SourcePaquet};
 use crate::sur;
+use crate::verrou;
 use crate::version::Version;
 
 pub const STATUT: &str = "update-status.json";
@@ -70,20 +70,41 @@ pub async fn chercher(
     Ok(offre)
 }
 
-/// Télécharge et extrait la nouvelle version à côté de celle en place. Rien n'est basculé.
+/// Ce que `preparer` fait en ce moment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pas {
+    Telechargement,
+    Installation,
+}
+
+/// Cette version est déjà là, entière et vérifiée : une mise à jour préparée, puis remise à plus tard.
+fn deja_prete(dossier: &Path, version: &str) -> bool {
+    disposition::lire_json::<paquet::Manifeste>(&dossier.join(paquet::MANIFESTE)).is_some_and(|manifeste| {
+        manifeste.version == version && paquet::fichiers_abimes(dossier, &manifeste, |_, _| {}).is_empty()
+    })
+}
+
+/// Télécharge et extrait la nouvelle version à côté de celle en place. Rien n'est basculé. `avancee(pas, fait, total)`,
+/// en octets. Coupée, elle reprend où elle en était.
 pub async fn preparer(
     disposition: &Disposition,
     version: &Version,
     paquet: &Telechargeable,
     annulation: &Annulation,
-    avancee: impl FnMut(u64, u64),
+    mut avancee: impl FnMut(Pas, u64, u64),
 ) -> Result<(), Probleme> {
     let nom = version.to_string();
+    if deja_prete(&disposition.version(&nom), &nom) {
+        return Ok(());
+    }
     let telechargement = disposition
         .versions()
         .join(".telechargements")
         .join(source::nom_du_paquet(&nom));
-    source::telecharger(paquet, &telechargement, annulation, avancee).await?;
+    source::telecharger(paquet, &telechargement, annulation, |fait, total| {
+        avancee(Pas::Telechargement, fait, total)
+    })
+    .await?;
     let dossier_version = disposition.version(&nom);
     let partie = paquet::avec_suffixe(&dossier_version, ".partie");
     let resultat = (|| -> Result<(), Probleme> {
@@ -98,7 +119,12 @@ pub async fn preparer(
         };
         sur::sans_lien_depuis(&disposition.racine, &cible).map_err(Probleme::interne)?;
         fs::create_dir_all(&cible).map_err(paquet::ecriture)?;
-        ouvert.extraire(&cible, &Default::default(), |_, _, _| {}, &|| annulation.est_annulee())?;
+        ouvert.extraire(
+            &cible,
+            &Default::default(),
+            |fait, total, _| avancee(Pas::Installation, fait, total),
+            &|| annulation.est_annulee(),
+        )?;
         if cible == partie {
             moodix_core::fichiers::renommer_avec_reessai(
                 &partie,
@@ -186,54 +212,20 @@ pub fn detacher(commande: &mut Command) {
     }
 }
 
-/// Le port répond-il ?
-fn repond(port: u16) -> bool {
-    TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(300)).is_ok()
-}
-
-/// `GET /api/bootstrap?brief=1` sur 127.0.0.1 (sans bibliothèque HTTP : le lanceur reste petit).
-fn bootstrap(port: u16) -> Option<serde_json::Value> {
-    let mut flux =
-        TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_secs(2)).ok()?;
-    flux.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    write!(
-        flux,
-        "GET /api/bootstrap?brief=1 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
-    )
-    .ok()?;
-    let mut reponse = Vec::new();
-    flux.take(4 << 20).read_to_end(&mut reponse).ok()?;
-    let texte = String::from_utf8_lossy(&reponse);
-    let (entetes, corps) = texte.split_once("\r\n\r\n")?;
-    if !entetes.starts_with("HTTP/1.1 200") {
-        return None;
-    }
-    let corps = if entetes.to_ascii_lowercase().contains("transfer-encoding: chunked") {
-        dechunker(corps)?
-    } else {
-        corps.to_string()
-    };
-    serde_json::from_str(&corps).ok()
-}
-
-fn dechunker(mut reste: &str) -> Option<String> {
-    let mut corps = String::new();
-    loop {
-        let (taille, apres) = reste.split_once("\r\n")?;
-        let taille = usize::from_str_radix(taille.split(';').next()?.trim(), 16).ok()?;
-        if taille == 0 {
-            return Some(corps);
-        }
-        corps.push_str(apres.get(..taille)?);
-        reste = apres.get(taille + 2..)?;
-    }
-}
-
 /// Attend que le serveur d'avant soit arrêté : plus rien sur le port, plus de `moodix.instance`.
 fn attendre_l_arret(plan: &Plan) -> bool {
     let fin = Instant::now() + Duration::from_secs(plan.delai.max(5));
+    // Un serveur qui plante en s'arrêtant laisse son fichier : son processus fini suffit alors.
+    let instance = plan.donnees.join("moodix.instance");
+    let parti = || match disposition::lire_json::<serde_json::Value>(&instance) {
+        Some(dite) => dite["pid"]
+            .as_u64()
+            .and_then(|pid| u32::try_from(pid).ok())
+            .is_some_and(|pid| !moodix_machine::processus::vivant(pid)),
+        None => !instance.exists(),
+    };
     while Instant::now() < fin {
-        if !repond(plan.port) && !plan.donnees.join("moodix.instance").exists() {
+        if !repond(plan.port) && parti() {
             return true;
         }
         thread::sleep(Duration::from_millis(200));
@@ -243,16 +235,16 @@ fn attendre_l_arret(plan: &Plan) -> bool {
 
 /// La base copiée avant la bascule : la nouvelle version peut changer son format (moodix-store garde aussi sa copie
 /// avant une migration), et la version d'avant ne lirait plus une base plus récente.
-fn sauvegarder_la_base(plan: &Plan) -> Result<Option<PathBuf>, Probleme> {
-    let base = plan.donnees.join("moodix.sqlite");
+pub fn sauvegarder_la_base(donnees: &Path, version: &str) -> Result<Option<PathBuf>, Probleme> {
+    let base = donnees.join("moodix.sqlite");
     if !base.is_file() {
         return Ok(None);
     }
-    let sauvegardes = plan.donnees.join("sauvegardes");
-    let dossier = sauvegardes.join(format!("avant-{}", plan.version));
+    let sauvegardes = donnees.join("sauvegardes");
+    let dossier = sauvegardes.join(format!("avant-{version}"));
     fs::create_dir_all(&dossier).map_err(paquet::ecriture)?;
     for nom in ["moodix.sqlite", "moodix.sqlite-wal"] {
-        let source = plan.donnees.join(nom);
+        let source = donnees.join(nom);
         if source.is_file() {
             fs::copy(&source, dossier.join(nom)).map_err(paquet::ecriture)?;
         }
@@ -360,15 +352,20 @@ pub fn appliquer(plan: &Plan) -> Statut {
             None,
         );
     }
-    let sauvegarde = match sauvegarder_la_base(plan) {
+    // Jamais en même temps que l'installeur, qui écrirait dans la même installation.
+    let _verrou = match verrou::ecrire_dans(&disposition.racine, Duration::from_secs(plan.delai.max(5))) {
+        Ok(verrou) => verrou,
+        Err(probleme) => return rouvrir(plan, &disposition, &probleme.texte()),
+    };
+    let sauvegarde = match sauvegarder_la_base(&plan.donnees, &plan.version) {
         Ok(sauvegarde) => sauvegarde,
-        Err(probleme) => return finir("error", probleme.texte(), None),
+        Err(probleme) => return rouvrir(plan, &disposition, &probleme.texte()),
     };
     if let Err(probleme) = disposition.basculer(&Actuelle {
         version: plan.version.clone(),
         precedente: Some(plan.precedente.clone()),
     }) {
-        return finir("error", probleme.texte(), None);
+        return rouvrir(plan, &disposition, &probleme.texte());
     }
     ecrire_statut(&plan.donnees, "restarting", &plan.version, "", None);
     match lancer_et_confirmer(plan, &disposition, &plan.version) {
@@ -388,6 +385,22 @@ pub fn appliquer(plan: &Plan) -> Statut {
             finir("done", String::new(), Some(enfant.id()))
         }
         Err(raison) => revenir(plan, &disposition, sauvegarde.as_deref(), &raison),
+    }
+}
+
+/// Rien n'a encore changé, mais la mise à jour ne peut pas se faire (le disque est plein, un installeur écrit) : Moodix,
+/// déjà fermé, se rouvre dans sa version. Cette version-là reste proposée.
+fn rouvrir(plan: &Plan, disposition: &Disposition, raison: &str) -> Statut {
+    let (state, error, pid) = match lancer_et_confirmer(plan, disposition, &plan.precedente) {
+        Ok(enfant) => ("rolled-back", raison.to_string(), Some(enfant.id())),
+        Err(autre) => ("error", format!("{raison} Moodix ne redémarre pas ({autre})."), None),
+    };
+    ecrire_statut(&plan.donnees, state, &plan.version, &error, pid);
+    Statut {
+        state: state.into(),
+        version: plan.version.clone(),
+        error,
+        pid,
     }
 }
 
@@ -441,19 +454,5 @@ fn revenir(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>, ra
             format!("La mise à jour a échoué ({raison}), et la version précédente ne redémarre pas ({autre})."),
             None,
         ),
-    }
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn un_corps_en_morceaux_se_relit() {
-        assert_eq!(
-            dechunker("5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n").as_deref(),
-            Some("hello world")
-        );
-        assert_eq!(dechunker("zz\r\n"), None);
     }
 }

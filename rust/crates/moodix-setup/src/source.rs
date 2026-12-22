@@ -7,6 +7,7 @@
 use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use moodix_core::{Annulation, Code, Probleme};
 
@@ -187,6 +188,30 @@ pub async fn lire_canal(adresse: &str, adresse_signature: &str, nom: &str) -> Re
     )
 }
 
+/// Une connexion coupée se redemande toute seule, de plus en plus tard, avant de déranger l'utilisateur ; ce qui est reçu
+/// est gardé.
+const REPRISES: [Duration; 4] = [
+    Duration::from_secs(1),
+    Duration::from_secs(3),
+    Duration::from_secs(8),
+    Duration::from_secs(20),
+];
+
+/// Refaire ? Après la `faites`-ième tentative, coupée par le réseau : attend, puis vrai. Faux : l'échec est à dire (autre
+/// chose qu'une coupure, trop de fois, ou un arrêt demandé).
+pub async fn se_reprend(probleme: &Probleme, faites: usize, annulation: &Annulation) -> bool {
+    if probleme.code != Code::TelechargementCoupe || annulation.est_annulee() {
+        return false;
+    }
+    let Some(attente) = REPRISES.get(faites) else {
+        return false;
+    };
+    tokio::select! {
+        () = tokio::time::sleep(*attente) => true,
+        () = annulation.annulee() => false,
+    }
+}
+
 /// Télécharge un paquet décrit par un manifeste vérifié : repris s'il a été coupé, vérifié par son empreinte.
 pub async fn telecharger(
     paquet: &Telechargeable,
@@ -207,13 +232,20 @@ pub async fn telecharger(
         sha256: Some(paquet.sha256.clone()),
         ..moodix_net::Demande::default()
     };
-    moodix_net::telecharger(
-        &demande,
-        |a| avancee(a.recus, a.total.unwrap_or(paquet.taille)),
-        annulation,
-    )
-    .await?;
-    Ok(())
+    let mut faites = 0;
+    loop {
+        let fait = moodix_net::telecharger(
+            &demande,
+            |a| avancee(a.recus, a.total.unwrap_or(paquet.taille)),
+            annulation,
+        )
+        .await;
+        match fait {
+            Ok(_) => return Ok(()),
+            Err(probleme) if se_reprend(&probleme, faites, annulation).await => faites += 1,
+            Err(probleme) => return Err(probleme),
+        }
+    }
 }
 
 fn paquet_deja_la(vers: &Path, paquet: &Telechargeable) -> bool {
@@ -224,4 +256,21 @@ fn paquet_deja_la(vers: &Path, paquet: &Telechargeable) -> bool {
 /// Le manifeste d'une source, sans rien extraire.
 pub fn manifeste(source: &SourcePaquet) -> Result<Manifeste, Probleme> {
     Ok(source.ouvrir()?.manifeste)
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[tokio::test]
+    async fn une_coupure_se_reprend_seule_jamais_un_refus() {
+        let libre = Annulation::new();
+        let coupe = Probleme::new(Code::TelechargementCoupe).avec("nom", "x");
+        assert!(se_reprend(&coupe, 0, &libre).await);
+        assert!(!se_reprend(&coupe, 4, &libre).await);
+        assert!(!se_reprend(&Probleme::new(Code::InstallationDisquePlein), 0, &libre).await);
+        let arretee = Annulation::new();
+        arretee.annuler();
+        assert!(!se_reprend(&coupe, 0, &arretee).await);
+    }
 }

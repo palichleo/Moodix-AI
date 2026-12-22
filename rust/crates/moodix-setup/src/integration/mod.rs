@@ -18,6 +18,8 @@ mod linux;
 mod mac;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub use windows::vise;
 
 /// Ce qu'il faut poser.
 pub struct APoser<'a> {

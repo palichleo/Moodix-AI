@@ -1,6 +1,6 @@
 //! Le manifeste d'un canal (`stable`) : la dernière version publiée et ses paquets, un par système, avec leur
-//! adresse, leur taille et leur empreinte. Publié chez GitHub Releases (`canal.json` et sa signature
-//! `canal.json.sig`, Ed25519) ; la clé publique est dans le programme (`cle-publique.txt`, rust/outils/CLES.md pour la
+//! adresse, leur taille et leur empreinte. Publié sur la branche `canal` du dépôt (`canal.json` et sa signature
+//! `canal.json.sig`, Ed25519), les paquets chez GitHub Releases ; la clé publique est dans le programme (`cle-publique.txt`, rust/outils/CLES.md pour la
 //! créer). Un manifeste mal signé, d'un autre canal, plus ancien qu'un manifeste déjà vu (`numero`), ou qui
 //! propose une version qui n'est pas plus récente, n'installe rien.
 
@@ -21,9 +21,10 @@ pub const TAILLE_MAX: usize = 256 * 1024;
 /// pour changer de clé sans couper les copies installées : la nouvelle est ajoutée une version avant de servir.
 const CLES: &str = include_str!("../cle-publique.txt");
 
-/// L'adresse du manifeste d'un canal, et celle de sa signature.
+/// L'adresse du manifeste d'un canal, et celle de sa signature : la branche `canal` du dépôt, qui ne tient que cela
+/// (`rust/outils/publier.mjs` l'écrit).
 pub fn adresses(canal: &str) -> (String, String) {
-    let base = format!("https://github.com/{DEPOT}/releases/download/canal-{canal}/canal.json");
+    let base = format!("https://raw.githubusercontent.com/{DEPOT}/canal/{canal}/canal.json");
     let signature = format!("{base}.sig");
     (base, signature)
 }
@@ -147,7 +148,12 @@ pub fn dernier_vu(fichier: &Path) -> DernierVu {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Offre {
     Rien,
-    Nouvelle { version: Version, paquet: Telechargeable },
+    Nouvelle {
+        version: Version,
+        paquet: Telechargeable,
+        /// Le jour de sa publication (`2026-12-22`) ; vide : pas dit.
+        publie: String,
+    },
 }
 
 /// Le manifeste face à ce qui est installé : refusé s'il est plus ancien que le dernier vu ; une version seulement
@@ -168,6 +174,7 @@ pub fn offre(canal: &Canal, installee: &Version, vu: &DernierVu) -> Result<Offre
         Some(paquet) => Offre::Nouvelle {
             version,
             paquet: paquet.clone(),
+            publie: canal.publie.clone(),
         },
         None => Offre::Rien,
     })

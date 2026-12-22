@@ -272,10 +272,14 @@ fn deja_juste(cible: &Path, fichier: &Fichier) -> bool {
         && empreinte(cible).is_ok_and(|(sha, _)| sha == fichier.sha256)
 }
 
-/// Une écriture refusée : le disque plein est dit comme tel.
+/// Une écriture refusée : le disque plein, et un fichier tenu par un autre (un antivirus, le plus souvent), sont dits
+/// comme tels.
 pub fn ecriture(erreur: io::Error) -> Probleme {
     if erreur.kind() == io::ErrorKind::StorageFull || matches!(erreur.raw_os_error(), Some(112 | 39 | 28)) {
         Probleme::new(Code::InstallationDisquePlein).cause(erreur)
+    } else if cfg!(windows) && matches!(erreur.raw_os_error(), Some(5 | 32 | 33 | 225 | 1224)) {
+        // Accès refusé, fichier ouvert ou verrouillé ailleurs, mis en quarantaine, lu par un autre.
+        Probleme::new(Code::InstallationFichierTenu).cause(erreur)
     } else {
         Probleme::new(Code::InstallationEcriture)
             .avec("raison", &erreur)

@@ -12,6 +12,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use moodix_core::{Code, Probleme};
 use serde::Serialize;
@@ -21,7 +22,10 @@ use crate::installation::{self, Choix};
 use crate::integration;
 use crate::paquet::{self, Manifeste};
 use crate::source::SourcePaquet;
+use crate::souvenirs;
+use crate::suite;
 use crate::sur;
+use crate::verrou;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Reparation {
@@ -52,6 +56,7 @@ pub fn reparer(
     source: Option<&SourcePaquet>,
     mut avancee: impl FnMut(u64, u64),
 ) -> Result<Reparation, Probleme> {
+    let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
     let (version, local, mut abimes) = verifier(disposition, &mut avancee)?;
     let dossier = disposition.version(&version);
     let mut paquet = match source.map(SourcePaquet::ouvrir).transpose()? {
@@ -111,6 +116,12 @@ fn reposer_le_systeme(disposition: &Disposition, installation: &Installation, ve
 pub fn emplacements_de(installation: &Installation) -> crate::emplacements::Emplacements {
     let integration = &installation.integration;
     let systeme = crate::emplacements::Emplacements::du_systeme();
+    // Une installation d'essai : tout est dans sa racine, rien dans le système.
+    let essai = installation
+        .configuration
+        .as_deref()
+        .and_then(Path::parent)
+        .map(crate::emplacements::Emplacements::rediriger);
     crate::emplacements::Emplacements {
         programme: installation.programme.clone(),
         donnees: installation.donnees.clone(),
@@ -128,13 +139,15 @@ pub fn emplacements_de(installation: &Installation) -> crate::emplacements::Empl
             .menu
             .as_deref()
             .and_then(Path::parent)
-            .map(Path::to_path_buf),
+            .map(Path::to_path_buf)
+            // Un raccourci qui n'a pas pu se poser se repose à sa place.
+            .or_else(|| essai.as_ref().or(systeme.as_ref()).and_then(|s| s.menu.clone())),
         bureau: integration
             .bureau
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf)
-            .or_else(|| systeme.as_ref().and_then(|s| s.bureau.clone())),
+            .or_else(|| essai.as_ref().or(systeme.as_ref()).and_then(|s| s.bureau.clone())),
         icones: integration
             .icone
             .as_deref()
@@ -230,6 +243,8 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
     if moodix_ouvert(&installation.donnees) {
         return Err(Probleme::new(Code::InstallationMoodixOuvert));
     }
+    let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
+    let configuration = emplacements_de(&installation).configuration;
     let mut fait = Desinstallation {
         restes: integration::retirer(&installation.integration, &installation.programme),
         ..Desinstallation::default()
@@ -280,6 +295,7 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         racine.join(disposition::ACTUELLE),
         racine.join(disposition::INSTALLATION),
         racine.join(disposition::JOURNAL),
+        racine.join(suite::SUITE),
         disposition.lanceur(),
         // Ce qu'une mise à jour ou une réparation a mis de côté en remplaçant un programme qui tournait.
         paquet::avec_suffixe(&disposition.lanceur(), ".ancien"),
@@ -300,6 +316,8 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
     } else if fs::remove_dir(racine).is_ok() {
         fait.retires.push(racine.clone());
     }
+    // Ce qui reste à l'utilisateur, pour qu'une réinstallation le retrouve toute seule.
+    souvenirs::garder(&configuration, &installation);
     Ok(fait)
 }
 
@@ -346,24 +364,36 @@ pub fn choix_de(installation: &Installation) -> Choix {
     }
 }
 
-/// Le suivi d'une mise à jour faite d'un paquet déjà là : quelques secondes, rien à dire ni à arrêter.
-struct SansSuivi;
+/// Le suivi d'une mise à jour faite d'un paquet déjà là : quelques secondes, une avancée à dire, rien à arrêter.
+struct SuiviSimple<F>(F);
 
-impl installation::Suivi for SansSuivi {
-    fn dire(&self, _: installation::Travail, _: installation::EtatTravail) {}
+impl<F: Fn(u64, u64) + Send + Sync> installation::Suivi for SuiviSimple<F> {
+    fn dire(&self, _: installation::Travail, etat: installation::EtatTravail) {
+        if let installation::EtatTravail::EnCours { fait, total, .. } = etat {
+            (self.0)(fait, total);
+        }
+    }
     fn arrete(&self) -> bool {
         false
     }
 }
 
-/// Pose la version de ce paquet par-dessus l'installation : ses dossiers, ses raccourcis et ses données gardés. La
-/// version d'avant reste, pour y revenir ; celles d'avant elle s'en vont.
-pub async fn mettre_a_jour(disposition: &Disposition, paquet: SourcePaquet) -> Result<String, Probleme> {
+/// Pose la version de ce paquet par-dessus l'installation : ses dossiers, ses raccourcis et ses données gardés, la base
+/// copiée d'abord (comme par une mise à jour lancée de Moodix). La version d'avant reste, pour y revenir ; celles
+/// d'avant elle s'en vont. `avancee(octets écrits, total)`.
+pub async fn mettre_a_jour(
+    disposition: &Disposition,
+    paquet: SourcePaquet,
+    avancee: impl Fn(u64, u64) + Send + Sync,
+) -> Result<String, Probleme> {
     let installation = disposition
         .installation()
         .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
+    let version = crate::source::manifeste(&paquet)?.version;
+    crate::mise_a_jour::sauvegarder_la_base(&installation.donnees, &version)?;
     let provenance = installation::Provenance::Locale(paquet);
-    let (_, version) = installation::installer_le_programme(&choix_de(&installation), &provenance, &SansSuivi).await?;
+    let (_, version) =
+        installation::installer_le_programme(&choix_de(&installation), &provenance, &SuiviSimple(avancee)).await?;
     installation::effacer_anciennes_versions(disposition);
     Ok(version.to_string())
 }

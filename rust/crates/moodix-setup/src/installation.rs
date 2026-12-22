@@ -11,6 +11,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use moodix_core::{Annulation, Code, Probleme};
 use serde::{Deserialize, Serialize};
@@ -21,7 +22,9 @@ use crate::emplacements::Emplacements;
 use crate::integration;
 use crate::paquet;
 use crate::source::{self, SourcePaquet};
+use crate::souvenirs;
 use crate::sur;
+use crate::verrou;
 use crate::version::Version;
 
 /// Ce que l'écran suit, ligne par ligne.
@@ -200,28 +203,44 @@ pub async fn installer_le_programme(
 ) -> Result<(Disposition, Version), Probleme> {
     let e = &choix.emplacements;
     let disposition = Disposition::depuis_dossier(&e.programme);
+    let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
     let chemin_journal = journal_de(&disposition);
+    oublier_l_ailleurs(choix, &disposition);
     let mut journal = match disposition::lire_json::<Journal>(&chemin_journal) {
         Some(journal) => journal,
-        None => Journal {
-            choix: choix.clone(),
-            version: String::new(),
-            installation_existante: disposition.racine.join(disposition::INSTALLATION).is_file(),
-            programme_cree: !existe(&e.programme),
-            donnees_creees: !existe(&e.donnees),
-            modeles_crees: !existe(&e.modeles),
-            version_creee: false,
-            outils_poses: false,
-            actuelle_avant: disposition.actuelle(),
-            bascule_faite: false,
-            integration: Integration::default(),
-            telecharge: None,
-        },
+        None => {
+            // Un dossier créé par une installation d'avant, puis gardé par sa désinstallation, reste à Moodix.
+            let gardes = souvenirs::gardes(&e.configuration);
+            let a_moodix = |dossier: &Path| {
+                gardes.as_ref().is_some_and(|g| {
+                    (g.donnees_creees && g.donnees == dossier) || (g.modeles_crees && g.modeles == dossier)
+                })
+            };
+            Journal {
+                choix: choix.clone(),
+                version: String::new(),
+                installation_existante: disposition.racine.join(disposition::INSTALLATION).is_file(),
+                programme_cree: !existe(&e.programme),
+                donnees_creees: !existe(&e.donnees) || a_moodix(&e.donnees),
+                modeles_crees: !existe(&e.modeles) || a_moodix(&e.modeles),
+                version_creee: false,
+                outils_poses: false,
+                actuelle_avant: disposition.actuelle(),
+                bascule_faite: false,
+                integration: Integration::default(),
+                telecharge: None,
+            }
+        }
     };
+    if !journal.installation_existante {
+        souvenirs::commence(&e.configuration, &e.programme);
+    }
     let resultat = installer_avec_journal(choix, provenance, suivi, &disposition, &mut journal).await;
     match resultat {
         Ok(version) => {
             let _ = fs::remove_file(&chemin_journal);
+            souvenirs::fini(&e.configuration);
+            souvenirs::reprises(&e.configuration);
             if let Some(telecharge) = &journal.telecharge {
                 let _ = fs::remove_file(telecharge);
             }
@@ -243,6 +262,24 @@ pub async fn installer_le_programme(
                 tracing::warn!("installation défaite, des restes : {restes:?}");
             }
             Err(probleme)
+        }
+    }
+}
+
+/// Une première installation coupée, puis recommencée avec d'autres dossiers : ce que la première avait posé part, les
+/// choix de maintenant commandent.
+fn oublier_l_ailleurs(choix: &Choix, disposition: &Disposition) {
+    let e = &choix.emplacements;
+    if let Some(ailleurs) = souvenirs::commencee(&e.configuration).filter(|programme| *programme != e.programme) {
+        annuler_interrompue(&ailleurs);
+    }
+    if let Some(journal) = disposition::lire_json::<Journal>(&journal_de(disposition))
+        && !journal.installation_existante
+        && journal.choix.emplacements != *e
+    {
+        let restes = defaire(disposition, &journal);
+        if !restes.is_empty() {
+            tracing::warn!("installation d'avant défaite, des restes : {restes:?}");
         }
     }
 }
@@ -483,6 +520,9 @@ pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
         }
     }
     let _ = fs::remove_file(journal_de(disposition));
+    if !journal.installation_existante {
+        souvenirs::fini(&e.configuration);
+    }
     if journal.programme_cree && !journal.installation_existante {
         let _ = fs::remove_dir(disposition.versions().join(".telechargements"));
         let _ = fs::remove_dir(disposition.versions());

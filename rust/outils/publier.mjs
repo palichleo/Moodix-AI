@@ -1,0 +1,129 @@
+// Publier une version de Moodix, en trois commandes (rust/outils/CLES.md) :
+//
+//   node rust/outils/publier.mjs cle              une seule fois : la clé qui signe les mises à jour
+//   node rust/outils/publier.mjs version          la version à publier, et la balise à envoyer
+//   node rust/outils/publier.mjs signer 0.7.165   une fois la version publiée chez GitHub : les copies installées la prennent
+//
+// La clé privée reste sur cet ordinateur (`~/.moodix/moodix-signature.cle`, ou `--cle <fichier>`) : jamais dans git, chez
+// GitHub ni dans un message. « signer » relit les fichiers publiés tels que tout le monde les télécharge, signe leur
+// description, et l'envoie seule sur la branche `canal`, que les copies installées lisent. Rien d'autre ne bouge : ni
+// `main`, ni les fichiers de travail. `--sans-envoi` prépare tout et n'envoie rien.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+
+const rust = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+  depot = resolve(rust, '..'),
+  BRANCHE = 'canal';
+const [quoi, ...suite] = process.argv.slice(2);
+const option = (nom, sinon) => (suite.includes(nom) ? suite.splice(suite.indexOf(nom), 2)[1] : sinon),
+  drapeau = nom => suite.includes(nom) && Boolean(suite.splice(suite.indexOf(nom), 1));
+const cle = resolve(option('--cle', join(homedir(), '.moodix', 'moodix-signature.cle'))),
+  // Les essais publient ailleurs : une autre adresse des fichiers, un autre dépôt.
+  adresse = option('--adresse', 'https://github.com/palichleo/Moodix-AI/releases/download'),
+  distant = option('--distant', 'origin'),
+  PUBLIQUE = option('--publique', join(rust, 'crates', 'moodix-setup', 'cle-publique.txt')),
+  sansEnvoi = drapeau('--sans-envoi');
+const travail = option('--depot', depot);
+const git = (args, options = {}) => execFileSync('git', args, { cwd: travail, encoding: 'utf8', ...options }).trim();
+
+/** L'outil de signature, compilé d'abord. Le profil livré : il ne connaît que les clés du dépôt. (`MOODIX_PUBLIER` : un
+    outil déjà compilé, pour les essais.) */
+function outil(...args) {
+  const essai = process.env.MOODIX_PUBLIER;
+  const fait = essai ? spawnSync(essai, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }) : spawnSync('cargo', ['run', '--quiet', '--locked', '--release', '-p', 'moodix-setup', '--no-default-features', '--bin', 'moodix-publier', '--', ...args], { cwd: rust, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  if (fait.status !== 0) throw new Error('L’outil de signature a refusé (sa raison est au-dessus).');
+  return fait.stdout.trim();
+}
+
+function creerLaCle() {
+  if (existsSync(cle)) throw new Error(`La clé existe déjà : ${cle}. Elle ne se refait pas.`);
+  mkdirSync(dirname(cle), { recursive: true });
+  const publique = outil('cle', '--vers', cle);
+  if (!/^[0-9a-f]{64}$/.test(publique)) throw new Error('La clé publique est illisible.');
+  const texte = readFileSync(PUBLIQUE, 'utf8'),
+    fin = texte.includes('\r\n') ? '\r\n' : '\n';
+  writeFileSync(PUBLIQUE, texte.trimEnd() + fin + publique + fin);
+  console.log(`
+La clé est créée : ${cle}
+1. Copiez ce fichier sur une clé USB que vous rangez, ou dans votre gestionnaire de mots de passe. Perdu, plus aucune
+   copie installée ne se mettrait à jour toute seule. Ne l'envoyez à personne.
+2. Sa moitié publique est ajoutée à rust/crates/moodix-setup/cle-publique.txt : elle est à enregistrer (git commit).
+   Les installeurs fabriqués ensuite la connaissent.`);
+}
+
+function prochaine() {
+  const base = readFileSync(join(rust, 'Cargo.toml'), 'utf8').match(/\nversion = "(\d+\.\d+)\.\d+-dev"/)?.[1],
+    depuis = Number(readFileSync(join(rust, 'outils', 'fabriquer.mjs'), 'utf8').match(/const DEPUIS = (\d+)/)?.[1]);
+  if (!base || !depuis) throw new Error('Version illisible (rust/Cargo.toml, fabriquer.mjs).');
+  return `${base}.${Number(git(['rev-list', '--count', 'HEAD'])) - depuis}`;
+}
+
+async function telecharger(de, vers) {
+  const reponse = await fetch(de);
+  if (!reponse.ok) throw new Error(`${de} répond ${reponse.status}. La version est-elle publiée (pas seulement en brouillon) ?`);
+  await pipeline(Readable.fromWeb(reponse.body), createWriteStream(vers));
+  return createHash('sha256').update(readFileSync(vers)).digest('hex');
+}
+
+/** Le manifeste en place sur la branche `canal`, ou rien. */
+function enPlace() {
+  const lu = spawnSync('git', ['fetch', '--quiet', distant, BRANCHE], { cwd: travail, encoding: 'utf8' });
+  if (lu.status !== 0) {
+    if (/couldn't find remote ref/i.test(lu.stderr)) return { commit: '', manifeste: null };
+    throw new Error(`Le dépôt ne répond pas : ${lu.stderr.trim()}`);
+  }
+  const commit = git(['rev-parse', 'FETCH_HEAD']);
+  return { commit, manifeste: JSON.parse(git(['show', `${commit}:stable/canal.json`])) };
+}
+
+const nombres = version => version.split('.').map(Number);
+const plusRecente = (a, b) => nombres(a).reduce((s, n, i) => s || n - nombres(b)[i], 0) > 0;
+
+async function signer(version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) throw new Error('La version à signer, par exemple : node rust/outils/publier.mjs signer 0.7.165');
+  if (!existsSync(cle)) throw new Error(`Pas de clé dans ${cle} : « node rust/outils/publier.mjs cle » la crée, une seule fois.`);
+  const { commit, manifeste } = enPlace();
+  if (manifeste && !plusRecente(version, manifeste.version)) throw new Error(`Les copies installées ont déjà la ${manifeste.version} : une mise à jour ne recule jamais.`);
+  const ici = mkdtempSync(join(tmpdir(), 'moodix-publier-'));
+  try {
+    const paquet = `moodix-${version}-windows-x86_64.zip`,
+      installeur = `Installer-Moodix-${version}-windows-x86_64.exe`,
+      dossier = `${adresse}/v${version}`;
+    for (const nom of [paquet, installeur]) console.log(`${nom} : ${await telecharger(`${dossier}/${nom}`, join(ici, nom))}`);
+    const sortie = join(ici, 'canal');
+    outil('canal', '--version', version, '--numero', String((manifeste?.numero ?? 0) + 1), '--paquet', join(ici, paquet), '--installeur', join(ici, installeur), '--adresse', dossier, '--cle', cle, '--vers', sortie);
+    // Relu avec les clés du dépôt, comme une copie installée : une clé oubliée se voit ici, pas chez les gens.
+    console.log(outil('verifier', join(sortie, 'canal.json')));
+    if (sansEnvoi) return console.log(`Rien n'est envoyé.\n${readFileSync(join(sortie, 'canal.json'), 'utf8')}`);
+    // Un enregistrement fait à part, sans toucher aux fichiers de travail ni à ce qui est préparé.
+    const env = { ...process.env, GIT_INDEX_FILE: join(ici, 'index') };
+    for (const nom of ['canal.json', 'canal.json.sig']) {
+      const objet = git(['hash-object', '-w', '--no-filters', join(sortie, nom)]);
+      git(['update-index', '--add', '--cacheinfo', `100644,${objet},stable/${nom}`], { env });
+    }
+    const arbre = git(['write-tree'], { env }),
+      neuf = git(['commit-tree', arbre, ...(commit ? ['-p', commit] : []), '-m', `Moodix ${version}`]);
+    git(['push', distant, `${neuf}:refs/heads/${BRANCHE}`], { stdio: ['ignore', 'pipe', 'inherit'] });
+    console.log(`Fait : les copies installées verront Moodix ${version} dans les cinq minutes.`);
+  } finally {
+    rmSync(ici, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+try {
+  if (quoi === 'cle') creerLaCle();
+  else if (quoi === 'version') {
+    const version = prochaine();
+    console.log(`Moodix ${version}\n\n  git tag v${version}\n  git push origin v${version}`);
+  } else if (quoi === 'signer') await signer(suite[0]);
+  else throw new Error('cle, version ou signer (rust/outils/CLES.md)');
+} catch (erreur) {
+  console.error(`✗ ${erreur.message}`);
+  process.exitCode = 1;
+}

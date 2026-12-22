@@ -118,3 +118,56 @@ fn la_place_s_additionne_par_disque() {
     choix.dictee = false;
     assert_eq!(place(&choix, 100, 5)[0].1, 100 + PLACE_LLAMA + PLACE_FFMPEG + 5);
 }
+
+/// Fermée une fois le programme posé, l'installation garde ce qui reste ; l'installeur rouvert finit cela seulement, et la
+/// note part avec la dernière chose faite.
+#[tokio::test]
+async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
+    let ici = tempfile::tempdir().unwrap();
+    let mut choix = choix(&ici.path().join("racine"));
+    let ancien = ici.path().join("ancien");
+    std::fs::create_dir_all(ancien.join("history")).unwrap();
+    choix.ancien = Some(ancien);
+    let paquet = faux_paquet(ici.path(), "0.7.0");
+    let parcours = Parcours::avec_coffre(
+        choix.clone(),
+        Provenance::Locale(SourcePaquet::Fichier(paquet)),
+        Box::new(|| {}),
+        ChoixCoffre::Memoire,
+    );
+    parcours.lancer();
+    // Le faux programme ne sait rien reprendre : la reprise rate, le reste est fait.
+    let vue = jusqu_a_la_fin(&parcours).await;
+    assert!(vue.programme);
+    parcours.suspendre(Duration::from_secs(5)).await;
+    let disposition = Disposition::depuis_dossier(&choix.emplacements.programme);
+    assert!(disposition.installation().is_some(), "rien n'a été retiré");
+    let suite = suite::lire(&disposition).expect("ce qui reste est noté");
+    assert_eq!(suite.restants, [Travail::Reprise]);
+    assert_eq!(suite.choix, choix);
+    // Rouvert, avec un modèle choisi et pas encore pris : lui seul se fait ici.
+    let fichier = ici.path().join("Modèles").join("essai.gguf");
+    gguf(&fichier);
+    let reste = Suite {
+        restants: Vec::new(),
+        modele: Some(ModeleVoulu::Fichier {
+            modele: fichier.clone(),
+            projecteur: None,
+        }),
+        ..suite
+    };
+    suite::ecrire(&disposition, &reste).unwrap();
+    let reste = suite::lire(&disposition).expect("un modèle à prendre est une suite");
+    let reprise = Parcours::reprendre(&disposition, reste, Box::new(|| {}), ChoixCoffre::Memoire).unwrap();
+    reprise.lancer();
+    jusqu_a_la_fin(&reprise).await;
+    let moodix = reprise.moodix().await.unwrap();
+    let config = reglages::lire(&moodix.base, Cle::Config).await.unwrap().unwrap();
+    assert_eq!(config["modelPath"], fichier.to_string_lossy().as_ref());
+    assert!(suite::lire(&disposition).is_none(), "plus rien ne reste");
+    drop(moodix);
+    // Arrêter une suite ne retire jamais Moodix.
+    reprise.annuler().await;
+    assert!(disposition.installation().is_some());
+    crate::entretien::desinstaller(&disposition, true, true).unwrap();
+}

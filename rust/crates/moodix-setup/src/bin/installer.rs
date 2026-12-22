@@ -86,7 +86,7 @@ fn terminal(options: Options) -> ExitCode {
         if options.reparer {
             let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
             if let Some((paquet, _)) = assistant::plus_recent(&options, &version) {
-                return match entretien::mettre_a_jour(&disposition, paquet).await {
+                return match entretien::mettre_a_jour(&disposition, paquet, |_, _| {}).await {
                     Ok(neuve) => {
                         eprintln!("✓ mis à jour : {version} → {neuve}");
                         ExitCode::SUCCESS

@@ -1,9 +1,13 @@
 //! L'installation et les mises à jour (étape 9, `moodix-setup`) : les mises à jour et la session gardée pour elles. Les formes lues par la page sont celles de l'ancien serveur.
 //!
 //! Un Moodix installé par l'installeur (`versions/<v>/moodix` sous une racine qui a `installation.json`) se met à
-//! jour : le manifeste signé du canal est lu au lancement, la nouvelle version est préparée à côté (jamais pendant
-//! un travail), puis le lanceur de la racine bascule, relance et revient en arrière si elle ne démarre pas. Un
-//! programme de travail (le dépôt) ne se met pas à jour : `/api/updates` dit `available: false`.
+//! jour : le manifeste signé du canal est lu au lancement, la nouvelle version est préparée à côté pendant que Moodix
+//! continue, puis, quand plus rien ne tourne, le lanceur de la racine bascule, relance et revient en arrière si elle ne
+//! démarre pas. Un programme de travail (le dépôt) ne se met pas à jour : `/api/updates` dit `available: false`.
+//!
+//! Ce que la page lit pendant ce temps (`GET /api/updates/install`), dans l'ordre : `preparing` (`step` :
+//! `download`, puis `install`, avec `received` et `total`), `waiting` (une création ou une réponse finit), `ready` (elle
+//! envoie ce qui est ouvert, `POST /api/updates/restart`), `restarting`. `cancel` jusque-là : ce qui est téléchargé reste.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
@@ -17,7 +21,7 @@ use axum::routing::{get as route_get, post as route_post};
 use moodix_core::{Annulation, Code, Drapeaux, Probleme};
 use moodix_setup::canal::{Offre, Telechargeable};
 use moodix_setup::disposition::Disposition;
-use moodix_setup::mise_a_jour::{self, Plan};
+use moodix_setup::mise_a_jour::{self, Pas, Plan};
 use moodix_setup::version::Version;
 use moodix_store::session_maj;
 use serde_json::{Value, json};
@@ -32,6 +36,8 @@ pub fn routes() -> Router<Etat> {
         .route("/api/updates", route_get(mises_a_jour))
         .route("/api/updates/install", route_get(installation_etat))
         .route("/api/updates/install", route_post(installer))
+        .route("/api/updates/restart", route_post(redemarrer))
+        .route("/api/updates/cancel", route_post(renoncer))
         .route("/api/updates/session", route_get(session))
         .route("/api/updates/session/clear", route_post(session_effacer))
 }
@@ -45,15 +51,31 @@ pub struct Installation {
     pub disposition: Option<Disposition>,
     canal: String,
     adresses: (String, String),
-    /// La dernière version proposée, et son paquet.
-    offre: Mutex<Option<(Version, Telechargeable)>>,
+    /// La dernière version proposée.
+    offre: Mutex<Option<Proposee>>,
     /// Ce que la dernière recherche a dit : la page ne dit jamais « À jour » d'une recherche qui a échoué.
     recherche: Mutex<Recherche>,
     /// `{ state, error }` tant que ce lancement prépare une mise à jour.
     etat: Mutex<Value>,
     /// Une mise à jour est en cours : la page ne reprend pas de session.
     applique: AtomicBool,
+    /// Ce qui arrête la mise à jour en cours, tant qu'elle peut l'être.
+    renonce: Mutex<Option<Annulation>>,
+    /// La page a envoyé ce qui est ouvert : le redémarrage n'attend plus qu'elle.
+    session_recue: tokio::sync::Notify,
 }
+
+/// Une version proposée : son paquet, et le jour de sa publication.
+#[derive(Debug, Clone)]
+struct Proposee {
+    version: Version,
+    paquet: Telechargeable,
+    publie: String,
+}
+
+/// Le temps laissé à la page pour envoyer ce qui est ouvert avant de redémarrer ; fermée ou bloquée, ce qu'elle avait au
+/// début de la mise à jour sert.
+const DERNIERE_SESSION: Duration = Duration::from_secs(8);
 
 /// Où en est la recherche des mises à jour de ce lancement.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,14 +117,23 @@ impl Installation {
             recherche: Mutex::new(recherche),
             etat: Mutex::new(json!({ "state": "idle", "error": "" })),
             applique: AtomicBool::new(false),
+            renonce: Mutex::new(None),
+            session_recue: tokio::sync::Notify::new(),
         }
     }
 
-    /// `{ available, version }` ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
+    fn dire(&self, etat: Value) {
+        *garde(&self.etat) = etat;
+    }
+
+    /// `{ available, version, date, size }` (`date` vide : pas dite ; `size` en octets) ; sans version proposée, `checked: false` tant que la recherche du lancement n'a pas
     /// répondu, et `error` (sa phrase) quand la dernière a échoué : la page dit alors « Vérification impossible ».
     fn vue(&self) -> Value {
-        if let Some((version, _)) = garde(&self.offre).as_ref() {
-            return json!({ "available": true, "version": version.to_string() });
+        if let Some(offre) = garde(&self.offre).as_ref() {
+            return json!({
+                "available": true, "version": offre.version.to_string(),
+                "date": offre.publie, "size": offre.paquet.taille,
+            });
         }
         match &*garde(&self.recherche) {
             Recherche::PasEncore => json!({ "available": false, "checked": false }),
@@ -116,8 +147,16 @@ impl Installation {
         let Some(disposition) = &self.disposition else { return };
         let lu = mise_a_jour::chercher(disposition, donnees, &self.canal, (&self.adresses.0, &self.adresses.1)).await;
         let recherche = match lu {
-            Ok(Offre::Nouvelle { version, paquet }) => {
-                *garde(&self.offre) = Some((version, paquet));
+            Ok(Offre::Nouvelle {
+                version,
+                paquet,
+                publie,
+            }) => {
+                *garde(&self.offre) = Some(Proposee {
+                    version,
+                    paquet,
+                    publie,
+                });
                 Recherche::Faite
             }
             Ok(Offre::Rien) => {
@@ -227,23 +266,16 @@ async fn session_effacer(State(etat): State<Etat>) -> Resultat {
     Ok(json(StatusCode::OK, &json!({ "cleared": true })))
 }
 
-/// « Installer » : jamais pendant un travail (la page redemande d'elle-même, `busy`), jamais en arrière.
+/// « Mettre à jour » : tout de suite, même pendant une création ; le redémarrage seul attend qu'elle finisse. Jamais en
+/// arrière, jamais deux fois à la fois.
 async fn installer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, LIMITE_INSTALLATION).await?;
     let Some(disposition) = etat.mises_a_jour.disposition.clone() else {
         return Err(Probleme::new(Code::MiseAJourNonInstalle).into());
     };
-    let Some((version, paquet)) = garde(&etat.mises_a_jour.offre).clone() else {
+    let Some(offre) = garde(&etat.mises_a_jour.offre).clone() else {
         return Err(Probleme::new(Code::MiseAJourAucune).into());
     };
-    if !etat.file.en_cours().is_empty() {
-        return Err(Probleme::new(Code::MiseAJourOccupe)
-            .drapeaux(Drapeaux {
-                occupe: true,
-                ..Drapeaux::default()
-            })
-            .into());
-    }
     let session = session_maj::normaliser(demande.get("session").unwrap_or(&Value::Null))?;
     if etat.mises_a_jour.applique.swap(true, Ordering::SeqCst) {
         return Err(Probleme::new(Code::MiseAJourOccupe)
@@ -253,41 +285,118 @@ async fn installer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) ->
             })
             .into());
     }
-    *garde(&etat.mises_a_jour.etat) = json!({ "state": "preparing", "error": "" });
+    let version = offre.version.to_string();
+    etat.mises_a_jour
+        .dire(json!({ "state": "preparing", "step": "download", "version": version,
+        "received": 0, "total": offre.paquet.taille, "error": "" }));
+    let annulation = Annulation::new();
+    *garde(&etat.mises_a_jour.renonce) = Some(annulation.clone());
     let pour = etat.clone();
     tokio::spawn(async move {
-        if let Err(probleme) = preparer_et_relancer(&pour, &disposition, &version, &paquet, session).await {
-            pour.mises_a_jour.applique.store(false, Ordering::SeqCst);
-            *garde(&pour.mises_a_jour.etat) = json!({ "state": "error", "error": probleme.texte() });
+        let fait = preparer_et_relancer(&pour, &disposition, &offre, session, &annulation).await;
+        let ici = &pour.mises_a_jour;
+        *garde(&ici.renonce) = None;
+        if let Err(probleme) = fait {
+            ici.applique.store(false, Ordering::SeqCst);
+            // Arrêtée par l'utilisateur : ce n'est pas un échec.
+            ici.dire(if annulation.est_annulee() {
+                json!({ "state": "idle", "error": "" })
+            } else {
+                json!({ "state": "error", "version": version, "error": probleme.texte() })
+            });
             session_maj::effacer(&pour.dossiers.donnees);
         }
     });
     Ok(json(StatusCode::ACCEPTED, &json!({ "state": "preparing" })))
 }
 
+/// La page, à `ready` : ce qui est ouvert maintenant (la conversation, le brouillon). Moodix redémarre aussitôt.
+async fn redemarrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::objet(&entetes, corps, LIMITE_INSTALLATION).await?;
+    if garde(&etat.mises_a_jour.etat)["state"] != "ready" {
+        return Err(Probleme::new(Code::MiseAJourAucune).into());
+    }
+    let session = session_maj::normaliser(demande.get("session").unwrap_or(&Value::Null))?;
+    garder_la_session(&etat, session, false).await?;
+    etat.mises_a_jour.session_recue.notify_one();
+    Ok(json(StatusCode::ACCEPTED, &json!({ "state": "restarting" })))
+}
+
+/// « Annuler », tant que Moodix ne redémarre pas. Ce qui est téléchargé reste, pour la fois suivante.
+async fn renoncer(State(etat): State<Etat>) -> Resultat {
+    let annulation = garde(&etat.mises_a_jour.renonce).take();
+    if let Some(annulation) = &annulation {
+        annulation.annuler();
+    }
+    Ok(json(StatusCode::OK, &json!({ "cancelled": annulation.is_some() })))
+}
+
+/// Une création, une réponse, un modèle qui s'ouvre, un moteur qui s'installe : un redémarrage les couperait.
+fn occupe(etat: &Etat) -> bool {
+    crate::routes::systeme::occupe(etat) || etat.llama.installation_en_cours()
+}
+
+/// Attend que plus rien ne tourne, puis ce que la page a d'ouvert. Ce qui commence entre-temps est attendu aussi.
+async fn attendre_le_moment(etat: &Etat, version: &str, annulation: &Annulation) -> Result<(), Probleme> {
+    let ici = &etat.mises_a_jour;
+    let arrete = || Probleme::new(Code::InstallationArretee);
+    loop {
+        while occupe(etat) {
+            ici.dire(json!({ "state": "waiting", "version": version, "error": "" }));
+            tokio::select! {
+                () = tokio::time::sleep(Duration::from_millis(500)) => {}
+                () = annulation.annulee() => return Err(arrete()),
+            }
+        }
+        ici.dire(json!({ "state": "ready", "version": version, "error": "" }));
+        tokio::select! {
+            () = ici.session_recue.notified() => {}
+            () = tokio::time::sleep(DERNIERE_SESSION) => {}
+            () = annulation.annulee() => return Err(arrete()),
+        }
+        if annulation.est_annulee() {
+            return Err(arrete());
+        }
+        if !occupe(etat) {
+            return Ok(());
+        }
+    }
+}
+
 async fn preparer_et_relancer(
     etat: &Etat,
     disposition: &Disposition,
-    version: &Version,
-    paquet: &Telechargeable,
+    offre: &Proposee,
     session: Value,
+    annulation: &Annulation,
 ) -> Result<(), Probleme> {
+    let version = &offre.version;
+    let nom = version.to_string();
     garder_la_session(etat, session, false).await?;
-    let annulation = Annulation::new();
-    let arret = etat.arret.clone();
     let suivre = {
-        let annulation = annulation.clone();
+        let (annulation, arret) = (annulation.clone(), etat.arret.clone());
         tokio::spawn(async move {
             arret.annulee().await;
             annulation.annuler();
         })
     };
-    let prete = mise_a_jour::preparer(disposition, version, paquet, &annulation, |_, _| {}).await;
+    let avancee = |pas, fait: u64, total: u64| {
+        let pas = match pas {
+            Pas::Telechargement => "download",
+            Pas::Installation => "install",
+        };
+        etat.mises_a_jour
+            .dire(json!({ "state": "preparing", "step": pas, "version": nom,
+            "received": fait, "total": total, "error": "" }));
+    };
+    let prete = match mise_a_jour::preparer(disposition, version, &offre.paquet, annulation, avancee).await {
+        Ok(()) => attendre_le_moment(etat, &nom, annulation).await,
+        Err(probleme) => Err(probleme),
+    };
     suivre.abort();
     prete?;
-    if !etat.file.en_cours().is_empty() {
-        return Err(Probleme::new(Code::MiseAJourOccupe));
-    }
+    // À partir d'ici, plus de retour : l'assistant attend l'arrêt de ce serveur.
+    *garde(&etat.mises_a_jour.renonce) = None;
     let precedente = disposition
         .actuelle()
         .map(|a| a.version)
@@ -308,7 +417,8 @@ async fn preparer_et_relancer(
             delai: delai(),
         },
     )?;
-    *garde(&etat.mises_a_jour.etat) = json!({ "state": "restarting", "error": "" });
+    etat.mises_a_jour
+        .dire(json!({ "state": "restarting", "version": nom, "error": "" }));
     // La fenêtre attend le serveur suivant sur le même port (« restarting »), sans rien relancer elle-même. La réponse
     // a le temps de partir ; puis l'arrêt propre, que l'assistant attend avant de basculer.
     etat.controle.annoncer_relance();
@@ -378,6 +488,8 @@ mod essais {
             recherche: Mutex::new(recherche),
             etat: Mutex::new(Value::Null),
             applique: AtomicBool::new(false),
+            renonce: Mutex::new(None),
+            session_recue: tokio::sync::Notify::new(),
         }
     }
 
@@ -395,16 +507,20 @@ mod essais {
         );
         // Une version déjà connue reste proposée, même après un échec.
         let connue = installee(Recherche::Echec(texte.into()));
-        *garde(&connue.offre) = Some((
-            Version::lire("0.7.9").unwrap(),
-            Telechargeable {
+        *garde(&connue.offre) = Some(Proposee {
+            version: Version::lire("0.7.9").unwrap(),
+            paquet: Telechargeable {
                 systeme: "windows".into(),
                 processeur: "x86_64".into(),
                 adresse: "https://exemple/p.zip".into(),
-                taille: 1,
+                taille: 84,
                 sha256: String::new(),
             },
-        ));
-        assert_eq!(connue.vue(), json!({ "available": true, "version": "0.7.9" }));
+            publie: "2026-12-22".into(),
+        });
+        assert_eq!(
+            connue.vue(),
+            json!({ "available": true, "version": "0.7.9", "date": "2026-12-22", "size": 84 })
+        );
     }
 }

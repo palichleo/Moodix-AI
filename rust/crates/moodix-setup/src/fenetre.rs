@@ -1,9 +1,9 @@
 //! La fenêtre de l'installeur : la page `interface/installeur.html` (le dessin) dans une vue web (wry : WebView2,
-//! WebKitGTK, WebKit), 900 × 600, sans barre du système. La page dit ce que l'utilisateur fait
+//! WebKitGTK, WebKit), sans barre du système, au milieu de l'écran (`milieu`). La page dit ce que l'utilisateur fait
 //! (`window.ipc.postMessage`, un `DeLaPage`) ; ce fichier fait le travail par la bibliothèque et lui répond
-//! (`installeur.recevoir(...)`). Le dessin peut changer sans toucher à la logique, et l'inverse.
+//! (`installeur.recevoir(...)`). Le dessin peut changer sans toucher à la logique, et l'inverse. `page` : ce que la vue
+//! demande, servi par le programme ; `soin` : mettre à jour, réparer, désinstaller, ouvrir.
 
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +11,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 mod milieu;
+mod page;
+mod soin;
 
 use moodix_core::Probleme;
 use moodix_machine::systeme::{self, Genre};
@@ -19,7 +21,7 @@ use serde_json::{Value, json};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
-use wry::http::{Request, Response};
+use wry::http::Request;
 use wry::{WebContext, WebView, WebViewBuilder};
 
 use crate::assistant::{self, Options};
@@ -28,12 +30,9 @@ use crate::emplacements::{Choisis, Emplacements};
 use crate::installation::{self, Travail};
 use crate::machine::{self, Bilan};
 use crate::parcours::{ModeleVoulu, Parcours};
-use crate::{entretien, integration, taille_en_mots};
-
-const PAGE: &str = include_str!("../interface/installeur.html");
-const INTER: &[u8] = include_bytes!("../interface/polices/inter-latin-wght-normal.woff2");
-const INTER_EXT: &[u8] = include_bytes!("../interface/polices/inter-latin-ext-wght-normal.woff2");
-const MONO: &[u8] = include_bytes!("../../../../public/fonts/JetBrainsMono-Variable.ttf");
+use crate::verrou::{self, Installeur};
+use crate::version::Version;
+use crate::{entretien, integration, souvenirs, suite, taille_en_mots};
 
 /// Ce que la page demande.
 #[derive(Debug, Deserialize)]
@@ -102,8 +101,12 @@ enum DeLaPage {
         modeles: bool,
     },
     Webkit,
-    /// Attendre que Moodix soit fermé, puis le dire.
-    AttendreFermeture,
+    /// Finir une installation coupée : ce qui reste.
+    Terminer,
+    /// Fermer en gardant tout : l'installeur rouvert reprendra.
+    Suspendre,
+    /// Ne plus attendre que Moodix se ferme.
+    Renoncer,
     /// L'ancien dossier n'est plus à reprendre (Retour).
     OublierAncien,
 }
@@ -150,6 +153,11 @@ type Conseil = (Value, Value);
 enum Message {
     Page(String),
     Envoyer(Value),
+    /// La fenêtre se montre : sa page est dessinée, ou tarde trop.
+    Montrer,
+    /// Un autre installeur vient d'être lancé : celui-ci revient devant.
+    Devant,
+    Quitter,
 }
 
 struct Etat {
@@ -159,6 +167,12 @@ struct Etat {
     choisis: Mutex<Choisis>,
     bilan: Mutex<Option<Bilan>>,
     ancien: Mutex<Option<(PathBuf, u64)>>,
+    /// Les dossiers d'avant la reprise d'un ancien Moodix, pour y revenir.
+    sans_ancien: Mutex<Option<(Emplacements, Choisis)>>,
+    /// Une mise à jour, une réparation ou une désinstallation demandée ; elle attend que Moodix se ferme ; elle écrit.
+    soin: AtomicBool,
+    attend: AtomicBool,
+    ecrit: AtomicBool,
     dictee: AtomicBool,
     parcours: Mutex<Option<Arc<Parcours>>>,
     proxy: EventLoopProxy<Message>,
@@ -182,8 +196,10 @@ impl Etat {
         let _ = self.proxy.send_event(Message::Envoyer(message));
     }
 
-    fn erreur(&self, probleme: &Probleme) {
-        self.envoyer(json!({ "type": "erreur", "texte": probleme.texte() }));
+    /// Un échec, avec ce qui se faisait : la page dit alors ce qui est gardé, et quoi faire.
+    fn erreur(&self, pendant: &str, probleme: &Probleme) {
+        tracing::warn!("{pendant} : {probleme}");
+        self.envoyer(json!({ "type": "erreur", "pendant": pendant, "texte": probleme.texte() }));
     }
 
     fn parcours(&self) -> Option<Arc<Parcours>> {
@@ -199,25 +215,14 @@ impl Etat {
             *dernier = Some(Instant::now());
         }
         if let Some(parcours) = self.parcours() {
-            self.envoyer(json!({ "type": "parcours", "vue": parcours.vue() }));
+            let mut vue = json!(parcours.vue());
+            if vue["fini"] == true {
+                // Un raccourci refusé par le système : l'écran de fin dit où est Moodix.
+                let installation = Disposition::depuis_dossier(&parcours.choix.emplacements.programme).installation();
+                vue["raccourci"] = json!(!cfg!(windows) || installation.is_some_and(|i| i.integration.menu.is_some()));
+            }
+            self.envoyer(json!({ "type": "parcours", "vue": vue }));
         }
-    }
-}
-
-fn reponse(octets: Cow<'static, [u8]>, genre: &str) -> Response<Cow<'static, [u8]>> {
-    Response::builder()
-        .header("Content-Type", genre)
-        .body(octets.clone())
-        .unwrap_or_else(|_| Response::new(octets))
-}
-
-/// La page et ses polices, servies par la fenêtre elle-même (rien du réseau).
-fn servir(requete: &Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
-    match requete.uri().path() {
-        "/polices/inter-latin.woff2" => reponse(Cow::Borrowed(INTER), "font/woff2"),
-        "/polices/inter-latin-ext.woff2" => reponse(Cow::Borrowed(INTER_EXT), "font/woff2"),
-        "/polices/jetbrains-mono.ttf" => reponse(Cow::Borrowed(MONO), "font/ttf"),
-        _ => reponse(Cow::Borrowed(PAGE.as_bytes()), "text/html; charset=utf-8"),
     }
 }
 
@@ -226,8 +231,24 @@ pub fn lancer(options: Options) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(texte) => {
             eprintln!("{texte}");
+            sans_fenetre();
             ExitCode::FAILURE
         }
+    }
+}
+
+/// La vue web n'a pas pu s'ouvrir : il manque WebView2 (un Windows 10 ancien). Dit par le système, avec sa page.
+fn sans_fenetre() {
+    #[cfg(windows)]
+    {
+        const WEBVIEW2: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+        #[cfg(debug_assertions)]
+        if voilee() {
+            return;
+        }
+        let texte = Probleme::new(moodix_core::Code::InstallationSansWebview).texte();
+        moodix_machine::ecran::annoncer("Moodix", &texte);
+        systeme::ouvrir_lien(WEBVIEW2);
     }
 }
 
@@ -237,9 +258,9 @@ fn construire(
     proxy: EventLoopProxy<Message>,
 ) -> Result<WebView, wry::Error> {
     let constructeur = WebViewBuilder::new_with_web_context(contexte)
-        .with_custom_protocol("moodix".into(), move |_, requete| servir(&requete))
+        .with_custom_protocol("moodix".into(), move |_, requete| page::servir(&requete))
         .with_url("moodix://localhost/")
-        .with_background_color((14, 14, 16, 255))
+        .with_background_color((5, 5, 5, 255))
         .with_devtools(cfg!(debug_assertions))
         .with_ipc_handler(move |requete: Request<String>| {
             let _ = proxy.send_event(Message::Page(requete.into_body()));
@@ -279,18 +300,24 @@ fn avec_icone(constructeur: WindowBuilder) -> WindowBuilder {
 
 fn ouvrir(options: Options) -> Result<(), String> {
     let emplacements = options.emplacements().map_err(|p| p.texte())?;
+    // Déjà ouvert : l'autre revient devant, celui-ci s'en va.
+    let Installeur::Seul(verrou) = verrou::un_seul_installeur(&emplacements.temporaire) else {
+        return Ok(());
+    };
     let boucle = EventLoopBuilder::<Message>::with_user_event().build();
+    let (constructeur, place) = milieu::au_milieu(WindowBuilder::new(), &boucle);
     let constructeur = avec_icone(
-        milieu::au_milieu(WindowBuilder::new(), &boucle)
+        constructeur
             .with_title("Installer Moodix")
             .with_resizable(false)
-            .with_decorations(false),
+            .with_decorations(false)
+            // Montrée une fois à sa place et dessinée, jamais avant.
+            .with_visible(false),
     );
     #[cfg(all(windows, debug_assertions))]
     let constructeur = if voilee() {
         use tao::platform::windows::WindowBuilderExtWindows;
         constructeur
-            .with_visible(false)
             .with_focused(false)
             .with_focusable(false)
             .with_skip_taskbar(true)
@@ -298,24 +325,35 @@ fn ouvrir(options: Options) -> Result<(), String> {
         constructeur
     };
     let fenetre = constructeur.build(&boucle).map_err(|e| e.to_string())?;
-    #[cfg(all(windows, debug_assertions))]
-    if voilee() {
-        use tao::platform::windows::WindowExtWindows;
-        if moodix_machine::ecran::voiler(fenetre.hwnd()) {
-            fenetre.set_visible(true);
-        }
+    if let Some(place) = &place {
+        milieu::verifier(&fenetre, place);
     }
+    #[cfg(all(windows, debug_assertions))]
+    let montrable = {
+        use tao::platform::windows::WindowExtWindows;
+        !voilee() || moodix_machine::ecran::voiler(fenetre.hwnd())
+    };
+    #[cfg(not(all(windows, debug_assertions)))]
+    let montrable = true;
     let proxy = boucle.create_proxy();
     // Ce que la vue garde va dans les fichiers de passage : sinon un dossier « ….exe.WebView2 » apparaît à côté de
     // l'installeur, sur le Bureau ou dans les téléchargements de l'utilisateur.
     let mut contexte = WebContext::new(Some(emplacements.temporaire.join("moodix-installeur")));
     let vue = construire(&fenetre, &mut contexte, proxy.clone()).map_err(|e| e.to_string())?;
+    if let Some(place) = place.filter(|place| place.reduite < 1.0) {
+        let _ = vue.zoom(place.reduite);
+    }
+    veiller(&proxy, emplacements.temporaire.clone());
     let execution = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())?;
     let etat = Arc::new(Etat {
         ancien: Mutex::new(None),
+        sans_ancien: Mutex::new(None),
+        soin: AtomicBool::new(false),
+        attend: AtomicBool::new(false),
+        ecrit: AtomicBool::new(false),
         options,
         emplacements: Mutex::new(emplacements),
         choisis: Mutex::new(Choisis::default()),
@@ -330,6 +368,8 @@ fn ouvrir(options: Options) -> Result<(), String> {
         saisie: Mutex::new(None),
     });
     boucle.run(move |evenement, _, controle| {
+        // Tenu jusqu'à la fin : un seul installeur ouvert.
+        let _ = &verrou;
         *controle = ControlFlow::Wait;
         #[allow(
             clippy::wildcard_enum_match_arm,
@@ -339,6 +379,17 @@ fn ouvrir(options: Options) -> Result<(), String> {
             Event::UserEvent(Message::Envoyer(valeur)) => {
                 let _ = vue.evaluate_script(&format!("window.installeur && installeur.recevoir({valeur})"));
             }
+            Event::UserEvent(Message::Montrer) => {
+                if montrable && !fenetre.is_visible() {
+                    fenetre.set_visible(true);
+                    devant(&fenetre);
+                }
+            }
+            Event::UserEvent(Message::Devant) => {
+                fenetre.set_minimized(false);
+                devant(&fenetre);
+            }
+            Event::UserEvent(Message::Quitter) => *controle = ControlFlow::Exit,
             Event::UserEvent(Message::Page(texte)) => match serde_json::from_str::<DeLaPage>(&texte) {
                 Ok(message) => recevoir(&etat, &fenetre, message, controle),
                 Err(erreur) => tracing::warn!("message de la page illisible : {erreur}"),
@@ -352,12 +403,38 @@ fn ouvrir(options: Options) -> Result<(), String> {
     })
 }
 
-/// Fermer la fenêtre pendant une installation l'annule : rien n'est laissé à moitié.
+/// Devant les autres, sauf voilée (les essais ne prennent jamais le clavier à l'utilisateur).
+fn devant(fenetre: &Window) {
+    #[cfg(all(windows, debug_assertions))]
+    if voilee() {
+        return;
+    }
+    fenetre.set_focus();
+}
+
+/// Montre la fenêtre même si sa page tarde, et la remet devant quand un second installeur est lancé.
+fn veiller(proxy: &EventLoopProxy<Message>, passage: PathBuf) {
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        let mut suite = Message::Montrer;
+        while proxy.send_event(suite).is_ok() {
+            while !verrou::redemande(&passage) {
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            suite = Message::Devant;
+        }
+    });
+}
+
+/// Fermer : tout de suite quand rien ne se fait. Pendant une installation, la page demande (la garder pour plus tard, ou
+/// la retirer) ; pendant qu'une mise à jour écrit, quelques secondes, la fenêtre reste.
 fn fermer(etat: &Arc<Etat>, controle: &mut ControlFlow) {
-    if let Some(parcours) = etat.parcours()
-        && !parcours.vue().fini
-    {
-        etat.execution.block_on(parcours.annuler());
+    if etat.ecrit.load(Ordering::SeqCst) {
+        return;
+    }
+    if etat.parcours().is_some_and(|parcours| !parcours.vue().fini) {
+        return etat.envoyer(json!({ "type": "quitter" }));
     }
     *controle = ControlFlow::Exit;
 }
@@ -365,6 +442,7 @@ fn fermer(etat: &Arc<Etat>, controle: &mut ControlFlow) {
 fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mut ControlFlow) {
     match message {
         DeLaPage::Pret => {
+            let _ = etat.proxy.send_event(Message::Montrer);
             // Hors du fil de la fenêtre : lire des dizaines de milliers de fichiers la gelait à l'ouverture.
             let pour = etat.clone();
             etat.execution.spawn_blocking(move || depart(&pour));
@@ -485,26 +563,33 @@ fn recevoir(etat: &Arc<Etat>, fenetre: &Window, message: DeLaPage, controle: &mu
                 });
             }
         }
-        DeLaPage::Ouvrir => {
-            let lanceur = Disposition::depuis_dossier(&garde(&etat.emplacements).programme).lanceur();
+        DeLaPage::Ouvrir => soin::ouvrir(etat),
+        DeLaPage::Terminer => terminer(etat),
+        DeLaPage::Suspendre => {
             if let Some(parcours) = etat.parcours() {
-                // La base relâchée avant que Moodix ne l'ouvre.
-                etat.execution.block_on(async { drop(parcours) });
-                *garde(&etat.parcours) = None;
+                let pour = etat.clone();
+                etat.execution.spawn(async move {
+                    parcours.suspendre(Duration::from_secs(15)).await;
+                    let _ = pour.proxy.send_event(Message::Quitter);
+                });
+            } else {
+                *controle = ControlFlow::Exit;
             }
-            let _ = std::process::Command::new(lanceur).spawn();
-            *controle = ControlFlow::Exit;
         }
+        DeLaPage::Renoncer => etat.attend.store(false, Ordering::SeqCst),
         DeLaPage::Console => systeme::ouvrir_lien("https://console.anthropic.com/settings/keys"),
-        DeLaPage::Reparer => reparer(etat),
-        DeLaPage::Desinstaller { donnees, modeles } => desinstaller(etat, donnees, modeles),
+        DeLaPage::Reparer => soin::reparer(etat),
+        DeLaPage::Desinstaller { donnees, modeles } => soin::desinstaller(etat, donnees, modeles),
         DeLaPage::Webkit => {
             let fenetre = integration::fenetre();
             etat.envoyer(json!({ "type": "webkit", "presente": fenetre.presente, "commande": fenetre.commande }));
         }
-        DeLaPage::AttendreFermeture => attendre_fermeture(etat),
         DeLaPage::OublierAncien => {
             *garde(&etat.ancien) = None;
+            if let Some((emplacements, choisis)) = garde(&etat.sans_ancien).take() {
+                *garde(&etat.emplacements) = emplacements;
+                *garde(&etat.choisis) = choisis;
+            }
             envoyer_emplacements(etat);
         }
     }
@@ -528,27 +613,46 @@ fn depart(etat: &Arc<Etat>) {
         (Some(_), true, false) => "desinstaller",
         (Some(_), false, false) => "entretien",
     };
-    let installation = disposition.installation();
+    let gardees = souvenirs::gardees(&emplacements.donnees);
+    if mode == "installer" && !interrompue && !gardees && !etat.options.dossiers_donnes() {
+        choisir_le_disque(etat);
+    }
+    let porte = crate::source::locale(&etat.options.installeur(), etat.options.paquet.as_deref())
+        .and_then(|locale| crate::source::manifeste(&locale).ok())
+        .map(|manifeste| manifeste.version);
     let nouvelle = installee
         .as_deref()
         .and_then(|posee| assistant::plus_recent(&etat.options, posee))
         .map(|(_, version)| version);
+    let ancienne = |porte: &String| {
+        let lues = installee.as_deref().and_then(Version::lire).zip(Version::lire(porte));
+        lues.is_some_and(|(installee, porte)| installee.plus_recente_que(&porte))
+    };
+    let installation = disposition.installation();
     let fenetre = integration::fenetre();
     etat.envoyer(json!({
         "type": "depart",
         "mode": mode,
-        "systeme": std::env::consts::OS,
         "installee": installee,
-        "aFinir": a_finir,
-        "ouvert": entretien::moodix_ouvert(&emplacements.donnees),
-        "bureau": emplacements.bureau.is_some(),
-        "webkit": { "presente": fenetre.presente, "commande": fenetre.commande },
+        "porte": porte,
         "nouvelle": nouvelle,
+        "plusAncien": porte.as_ref().is_some_and(ancienne),
+        "aFinir": a_finir,
+        "interrompue": interrompue,
+        "reste": suite::lire(&disposition).map(|s| s.restants),
+        "gardees": gardees,
+        "bureau": emplacements.bureau.is_some(),
+        "webkit": { "presente": fenetre.presente || cfg!(windows), "commande": fenetre.commande },
         "desinstaller": installation.map(|i| json!({
             "donnees": i.donnees, "modeles": i.modeles, "modelesAVous": !i.modeles_crees,
         })),
     }));
     envoyer_emplacements(etat);
+    if mode == "installer" && !interrompue && etat.options.ancien.is_none() {
+        let pour = etat.clone();
+        etat.execution
+            .spawn(async move { chercher_l_ancien(&pour, &emplacements).await });
+    }
     // Les tailles ensuite : elles demandent de lire tous les fichiers.
     if let Ok(avant) = entretien::avant_desinstaller(&disposition) {
         etat.envoyer(json!({
@@ -583,6 +687,39 @@ fn depart(etat: &Arc<Etat>) {
         *garde(&pour.bilan) = Some(bilan);
         envoyer_emplacements(&pour);
     });
+}
+
+/// Le disque proposé, quand celui du système est presque plein et qu'un autre a la place.
+fn choisir_le_disque(etat: &Etat) {
+    let mut e = garde(&etat.emplacements);
+    let choix = etat.options.choix(e.clone(), true);
+    let besoin = crate::parcours::place(&choix, crate::parcours::POIDS_PROGRAMME, 0)
+        .iter()
+        .map(|disque| disque.1)
+        .sum();
+    let places: Vec<(PathBuf, u64)> = moodix_machine::disques::fixes()
+        .into_iter()
+        .filter_map(|racine| Some((racine.clone(), machine::place_libre(&racine)?.0)))
+        .collect();
+    e.choisir_le_disque(besoin, &places);
+}
+
+/// L'ancien Moodix de cet ordinateur, trouvé par ses raccourcis : ce qu'il contient est montré, l'utilisateur garde le
+/// choix de ne pas le reprendre.
+async fn chercher_l_ancien(etat: &Arc<Etat>, emplacements: &Emplacements) {
+    let raccourcis: Vec<PathBuf> = [&emplacements.bureau, &emplacements.menu]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .collect();
+    let trouve = tokio::task::spawn_blocking(move || crate::reprise::trouver(&raccourcis)).await;
+    if let Ok(Some(ancien)) = trouve
+        && etat.parcours().is_none()
+        && garde(&etat.ancien).is_none()
+    {
+        apercu(etat, ancien).await;
+        envoyer_emplacements(etat);
+    }
 }
 
 /// Le sélecteur du système ; une compilation de mise au point lit la réponse dans le fichier que nomme
@@ -745,6 +882,7 @@ async fn apercu(etat: &Arc<Etat>, ancien: PathBuf) {
                 .collect();
             {
                 let mut e = garde(&etat.emplacements);
+                garde(&etat.sans_ancien).get_or_insert_with(|| (e.clone(), *garde(&etat.choisis)));
                 if let Some(siens) = crate::reprise::modeles_de_l_ancien(&ancien) {
                     e.modeles = siens;
                     garde(&etat.choisis).modeles = true;
@@ -784,33 +922,61 @@ fn installer(etat: &Arc<Etat>, bureau: bool, dictee: bool) {
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
         let creation = garde(&pour.bilan).as_ref().is_some_and(|b| b.creation.oui);
-        let mut choix = installation::interrompue(&emplacements.programme)
-            .map(|journal| journal.choix)
-            .unwrap_or_else(|| options.choix(emplacements, creation));
+        // Une installation coupée se reprend avec les choix montrés à l'écran, ceux d'alors tant qu'ils n'ont pas changé.
+        let mut choix = options.choix(emplacements, creation);
+        if let Some(journal) = installation::interrompue(&choix.emplacements.programme) {
+            choix.ancien = choix.ancien.or(journal.choix.ancien);
+        }
         choix.dictee = dictee && !options.sans_moteurs;
         let provenance = match assistant::provenance(&options).await {
             Ok(provenance) => provenance,
-            Err(probleme) => return pour.erreur(&probleme),
+            Err(probleme) => return pour.erreur("installer", &probleme),
         };
-        let avis = {
-            let pour = pour.clone();
-            Box::new(move || pour.envoyer_le_parcours(false)) as Box<dyn Fn() + Send + Sync>
-        };
-        let parcours = Parcours::new(choix, provenance, avis);
+        let parcours = Parcours::new(choix, provenance, avis_de(&pour));
         *garde(&pour.parcours) = Some(parcours.clone());
         parcours.lancer();
         if let Some((modele, conseil)) = garde(&pour.modele_en_attente).take() {
             parcours.choisir_modele(modele, conseil);
         }
-        // La dernière vue toujours dite, même entre deux envois rapprochés.
-        loop {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            let Some(parcours) = pour.parcours() else { return };
-            pour.envoyer_le_parcours(true);
-            if parcours.vue().fini {
-                return;
-            }
+        suivre_le_parcours(&pour).await;
+    });
+}
+
+fn avis_de(etat: &Arc<Etat>) -> Box<dyn Fn() + Send + Sync> {
+    let pour = etat.clone();
+    Box::new(move || pour.envoyer_le_parcours(false))
+}
+
+/// La dernière vue toujours dite, même entre deux envois rapprochés.
+async fn suivre_le_parcours(etat: &Etat) {
+    loop {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let Some(parcours) = etat.parcours() else { return };
+        etat.envoyer_le_parcours(true);
+        if parcours.vue().fini {
+            return;
         }
+    }
+}
+
+/// Ce qui restait d'une installation coupée : seulement cela, avec les choix d'alors.
+fn terminer(etat: &Arc<Etat>) {
+    if etat.parcours().is_some() {
+        return;
+    }
+    let disposition = Disposition::depuis_dossier(&garde(&etat.emplacements).programme);
+    let Some(suite) = suite::lire(&disposition) else {
+        return etat.envoyer(json!({ "type": "rien-ne-reste" }));
+    };
+    let coffre = moodix_core::coffre::ChoixCoffre::de_l_environnement();
+    let Some(parcours) = Parcours::reprendre(&disposition, suite, avis_de(etat), coffre) else {
+        return;
+    };
+    *garde(&etat.parcours) = Some(parcours.clone());
+    let pour = etat.clone();
+    etat.execution.spawn(async move {
+        parcours.lancer();
+        suivre_le_parcours(&pour).await;
     });
 }
 
@@ -829,7 +995,7 @@ fn choisir_fichier(etat: &Arc<Etat>, quoi: Fichier) {
             if let Some(parcours) = pour.parcours()
                 && let Err(probleme) = parcours.localiser_le_moteur(chemin).await
             {
-                pour.erreur(&probleme);
+                pour.erreur("moteur", &probleme);
             }
             pour.envoyer_le_parcours(true);
             return;
@@ -887,10 +1053,10 @@ fn avec_moodix(
         let Some(parcours) = parcours else { return };
         let moodix = match parcours.moodix().await {
             Ok(moodix) => moodix,
-            Err(probleme) => return pour.erreur(&probleme),
+            Err(probleme) => return pour.erreur("en-ligne", &probleme),
         };
         if let Err(probleme) = faire(moodix.clone(), pour.clone()).await {
-            pour.erreur(&probleme);
+            pour.erreur("en-ligne", &probleme);
         }
         envoyer_en_ligne(&pour, &moodix).await;
     });
@@ -951,101 +1117,5 @@ fn connecter(etat: &Arc<Etat>, service: Service) {
             }
             Ok(())
         })
-    });
-}
-
-/// Moodix encore ouvert : redit chaque seconde, jusqu'à sa fermeture.
-fn attendre_fermeture(etat: &Arc<Etat>) {
-    let pour = etat.clone();
-    etat.execution.spawn(async move {
-        let donnees = garde(&pour.emplacements).donnees.clone();
-        while entretien::moodix_ouvert(&donnees) {
-            tokio::time::sleep(Duration::from_secs(1)).await;
-        }
-        pour.envoyer(json!({ "type": "ferme" }));
-    });
-}
-
-/// Moodix tourne sur ces données au moment du clic : l'écran « Fermez Moodix pour continuer » le dit, et `action` se
-/// refera d'elle-même à sa fermeture (la page). Vrai s'il tourne.
-async fn moodix_ouvert(etat: &Arc<Etat>, action: &str) -> bool {
-    let donnees = garde(&etat.emplacements).donnees.clone();
-    let ouvert = tokio::task::spawn_blocking(move || entretien::moodix_ouvert(&donnees))
-        .await
-        .unwrap_or(false);
-    if ouvert {
-        etat.envoyer(json!({ "type": "ouvert", "action": action }));
-    }
-    ouvert
-}
-
-fn reparer(etat: &Arc<Etat>) {
-    let pour = etat.clone();
-    etat.execution.spawn(async move {
-        if moodix_ouvert(&pour, "reparer").await {
-            return;
-        }
-        let (disposition, temporaire) = {
-            let e = garde(&pour.emplacements);
-            (Disposition::depuis_dossier(&e.programme), e.temporaire.clone())
-        };
-        let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
-        // Une mise à jour coupée : finie par le paquet de sa version s'il est là, sinon défaite avant de réparer.
-        let a_finir = entretien::mise_a_jour_a_finir(&disposition);
-        let a_poser = assistant::plus_recent(&pour.options, &version)
-            .map(|(paquet, _)| paquet)
-            .or_else(|| {
-                let journal = a_finir.as_ref()?;
-                let locale = crate::source::locale(&pour.options.installeur(), pour.options.paquet.as_deref());
-                entretien::paquet_pour_finir(journal, locale)
-            });
-        if let Some(paquet) = a_poser {
-            match entretien::mettre_a_jour(&disposition, paquet).await {
-                Ok(version) => pour.envoyer(json!({ "type": "mis-a-jour", "version": version })),
-                Err(probleme) => pour.erreur(&probleme),
-            }
-            return;
-        }
-        if let Some(journal) = &a_finir {
-            let restes = entretien::abandonner_la_mise_a_jour(&disposition, journal);
-            if !restes.is_empty() {
-                tracing::warn!("mise à jour coupée défaite, des restes : {restes:?}");
-            }
-        }
-        let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
-        let locale = assistant::source_pour_reparer(&pour.options, &version, &temporaire).await;
-        let fait = tokio::task::spawn_blocking(move || {
-            let fait = entretien::reparer(&disposition, locale.as_ref(), |_, _| {});
-            assistant::oublier_le_telechargement(locale.as_ref(), &temporaire);
-            fait
-        })
-        .await
-        .map_err(Probleme::interne)
-        .and_then(|r| r);
-        match fait {
-            Ok(fait) => pour.envoyer(json!({ "type": "repare", "verifies": fait.verifies, "remis": fait.remis.len() })),
-            Err(probleme) => pour.erreur(&probleme),
-        }
-    });
-}
-
-fn desinstaller(etat: &Arc<Etat>, donnees: bool, modeles: bool) {
-    let pour = etat.clone();
-    etat.execution.spawn_blocking(move || {
-        let donnees_de_moodix = garde(&pour.emplacements).donnees.clone();
-        if entretien::moodix_ouvert(&donnees_de_moodix) {
-            pour.envoyer(json!({ "type": "ouvert", "action": "desinstaller" }));
-            return;
-        }
-        let disposition = Disposition::depuis_dossier(&garde(&pour.emplacements).programme);
-        match entretien::desinstaller(&disposition, donnees, modeles) {
-            Ok(fait) => {
-                if let Some(original) = &pour.options.depuis_copie {
-                    entretien::effacer_l_installeur(original);
-                }
-                pour.envoyer(json!({ "type": "desinstalle", "restes": fait.restes }));
-            }
-            Err(probleme) => pour.erreur(&probleme),
-        }
     });
 }

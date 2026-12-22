@@ -9,6 +9,9 @@
 //!   réparer, désinstaller, reprendre un ancien Moodix, les moteurs utiles à la machine, le système.
 //! - `mise_a_jour` : la nouvelle version installée à côté, la bascule, le retour à celle d'avant.
 //! - `source` : d'où vient le paquet (porté par l'installeur, posé à côté, ou téléchargé).
+//! - `suite`, `souvenirs` : ce qu'il reste à installer après une coupure, et où sont les créations gardées par une
+//!   désinstallation : un installeur rouvert le sait sans demander.
+//! - `ouvert`, `local` : Moodix ouvert, ce qu'il fait, le fermer proprement. `verrou` : une seule écriture à la fois.
 //!
 //! Les programmes : `installer-moodix` (la fenêtre, ou le terminal), `moodix-lanceur` (posé à la racine de
 //! l'installation), `moodix-publier` (la clé, le paquet, le manifeste signé).
@@ -22,16 +25,22 @@ pub mod entretien;
 #[cfg(feature = "fenetre")]
 pub mod fenetre;
 pub mod installation;
+pub mod local;
+
 pub mod integration;
 pub mod machine;
 pub mod mise_a_jour;
 pub mod moteurs;
 pub mod mots;
+pub mod ouvert;
 pub mod paquet;
 pub mod parcours;
 pub mod reprise;
 pub mod source;
+pub mod souvenirs;
+pub mod suite;
 pub mod sur;
+pub mod verrou;
 pub mod version;
 
 #[cfg(test)]

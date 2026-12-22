@@ -151,3 +151,48 @@ async fn coupee_elle_se_reprend_ou_s_annule() {
         }
     }
 }
+
+/// Coupée dans un dossier choisi par l'utilisateur : l'installeur rouvert la retrouve là, avec ses dossiers. Recommencée
+/// ailleurs, ce qu'elle avait posé part.
+#[tokio::test]
+async fn une_premiere_installation_coupee_se_retrouve_ou_se_defait() {
+    let ici = tempfile::tempdir().unwrap();
+    let racine = ici.path().join("racine");
+    let paquet = faux_paquet(ici.path(), "0.7.0");
+    let maison = ici.path().join("Un autre disque").join("Moodix");
+    let mut choix = choix(&racine);
+    choix
+        .emplacements
+        .choisir_programme(&maison, crate::emplacements::Choisis::default());
+    let couper = || async {
+        let suivi = Muet {
+            arret_a: Some(1),
+            ..Muet::new()
+        };
+        let coupee = installer_le_programme(&choix, &locale(&paquet), &suivi).await;
+        assert_eq!(coupee.unwrap_err().code, Code::InstallationArretee);
+    };
+    couper().await;
+    let retrouves = Emplacements::rediriger(&racine);
+    assert_eq!(retrouves, choix.emplacements);
+    // Reprise là où elle est.
+    installer_le_programme(&choix, &locale(&paquet), &Muet::new())
+        .await
+        .unwrap();
+    assert!(!choix.emplacements.configuration.join("en-cours.json").exists());
+    crate::entretien::desinstaller(&Disposition::depuis_dossier(&maison), true, true).unwrap();
+    assert!(!maison.exists());
+    // Coupée de nouveau, puis refaite ailleurs.
+    couper().await;
+    assert!(maison.exists());
+    let mut ailleurs = choix.clone();
+    ailleurs.emplacements.choisir_programme(
+        &ici.path().join("Ailleurs").join("Moodix"),
+        crate::emplacements::Choisis::default(),
+    );
+    installer_le_programme(&ailleurs, &locale(&paquet), &Muet::new())
+        .await
+        .unwrap();
+    assert!(!maison.exists(), "la première tentative n'a rien laissé");
+    nettoyer(&ailleurs);
+}

@@ -1,6 +1,7 @@
 //! Windows : les raccourcis (faits par le shell de Windows, WScript.Shell, les chemins passés par l'environnement,
 //! jamais écrits dans la commande), l'entrée de « Applications installées » sous HKEY_CURRENT_USER, WebView2.
 
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 
@@ -10,6 +11,33 @@ use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 
 use super::{APoser, Fenetre};
 use crate::disposition::Integration;
+
+/// Le dossier et le programme que vise un raccourci `.lnk` ; rien s'il ne se lit pas.
+pub fn vise(place: &Path) -> Option<std::path::PathBuf> {
+    const LIRE: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+[Console]::Write((New-Object -ComObject WScript.Shell).CreateShortcut($env:MOODIX_LNK).TargetPath)";
+    if !place.is_file() {
+        return None;
+    }
+    let sortie = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            LIRE,
+        ])
+        .env("MOODIX_LNK", place)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()?;
+    let vise = String::from_utf8(sortie.stdout).ok()?;
+    let vise = vise.trim();
+    (sortie.status.success() && !vise.is_empty()).then(|| vise.into())
+}
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const RACCOURCI: &str = "$l = (New-Object -ComObject WScript.Shell).CreateShortcut($env:MOODIX_LNK); \
 $l.TargetPath = $env:MOODIX_CIBLE; $l.WorkingDirectory = $env:MOODIX_DOSSIER; \
@@ -34,6 +62,8 @@ fn raccourci(place: &Path, cible: &Path) -> Result<(), Probleme> {
         .env("MOODIX_LNK", place)
         .env("MOODIX_CIBLE", cible)
         .env("MOODIX_DOSSIER", dossier)
+        // Sans elle, une fenêtre de terminal passe devant l'installeur.
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|erreur| Probleme::new(Code::RaccourciEchoue).avec("raison", &erreur))?;
     if !sortie.status.success() {
@@ -43,19 +73,27 @@ fn raccourci(place: &Path, cible: &Path) -> Result<(), Probleme> {
     Ok(())
 }
 
+/// Un raccourci refusé (un antivirus, PowerShell interdit par l'entreprise) n'empêche pas Moodix de s'installer : l'écran
+/// de fin le dit, et « Réparer » le repose.
 pub fn poser(a_poser: &APoser<'_>, faite: &mut Integration) -> Result<(), Probleme> {
     let cible = a_poser.disposition.lanceur();
+    let essayer = |dossier: &Path| {
+        let place = dossier.join("Moodix.lnk");
+        match raccourci(&place, &cible) {
+            Ok(()) => Some(place),
+            Err(probleme) => {
+                tracing::warn!("{} : {probleme}", place.display());
+                None
+            }
+        }
+    };
     if let Some(menu) = &a_poser.emplacements.menu {
-        let place = menu.join("Moodix.lnk");
-        raccourci(&place, &cible)?;
-        faite.menu = Some(place);
+        faite.menu = essayer(menu).or_else(|| faite.menu.take());
     }
     if a_poser.bureau
         && let Some(bureau) = &a_poser.emplacements.bureau
     {
-        let place = bureau.join("Moodix.lnk");
-        raccourci(&place, &cible)?;
-        faite.bureau = Some(place);
+        faite.bureau = essayer(bureau).or_else(|| faite.bureau.take());
     }
     if let Some(cle) = &a_poser.emplacements.registre {
         // La clé est notée avant d'être écrite : une écriture coupée est retirée avec le reste.

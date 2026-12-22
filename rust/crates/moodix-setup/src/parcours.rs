@@ -20,6 +20,7 @@ use crate::disposition::{self, Disposition};
 use crate::installation::{self, Choix, EtatTravail, Provenance, Suivi, Travail};
 use crate::moteurs::{self, Avancee};
 use crate::mots;
+use crate::suite::{self, Suite};
 
 /// Ce qu'un élément pèse dans la barre quand sa taille n'est pas encore connue (mesures du premier lancement).
 pub const POIDS_PROGRAMME: u64 = 300 << 20;
@@ -82,6 +83,8 @@ pub struct Vue {
     /// Le programme est installé : Moodix peut s'ouvrir.
     pub programme: bool,
     pub annulee: bool,
+    /// Le modèle de chat choisi, tel que la page l'a donné.
+    pub modele: Option<ModeleVoulu>,
 }
 
 struct Interne {
@@ -101,7 +104,8 @@ struct Interne {
 
 pub struct Parcours {
     pub choix: Choix,
-    provenance: Provenance,
+    /// D'où vient le programme ; rien quand il est déjà posé (la suite d'une installation coupée).
+    provenance: Option<Provenance>,
     /// Une installation était déjà là : l'annulation ne la retire pas.
     existante: bool,
     interne: Mutex<Interne>,
@@ -138,24 +142,32 @@ impl Parcours {
             Provenance::Locale(source) => crate::source::manifeste(source).map_or(POIDS_PROGRAMME, |m| m.taille()),
             Provenance::Canal(paquet) => paquet.taille.max(1),
         };
-        let mut elements = vec![ligne(Travail::Programme, poids_programme)];
+        let mut suivants = Vec::new();
         if choix.ancien.is_some() {
-            elements.push(ligne(Travail::Reprise, POIDS_REPRISE));
+            suivants.push(Travail::Reprise);
         }
         if choix.moteurs {
-            elements.push(ligne(Travail::Ffmpeg, POIDS_FFMPEG));
-            elements.push(ligne(Travail::MoteurChat, POIDS_LLAMA));
+            suivants.extend([Travail::Ffmpeg, Travail::MoteurChat]);
             if choix.dictee {
-                elements.push(ligne(Travail::Dictee, POIDS_DICTEE));
+                suivants.push(Travail::Dictee);
             }
             if choix.creation_possible {
-                let os = moodix_engines::python::environnement::Systeme::courant().os;
-                elements.push(ligne(
-                    Travail::Python,
-                    moodix_engines::python::environnement::octets_a_telecharger(os).max(1),
-                ));
+                suivants.push(Travail::Python);
             }
         }
+        let mut elements = vec![ligne(Travail::Programme, poids_programme)];
+        elements.extend(suivants.into_iter().map(|t| ligne(t, poids_de(t, None))));
+        Parcours::fait_de(choix, Some(provenance), existante, elements, avis, coffre)
+    }
+
+    fn fait_de(
+        choix: Choix,
+        provenance: Option<Provenance>,
+        existante: bool,
+        elements: Vec<Ligne>,
+        avis: Box<dyn Fn() + Send + Sync>,
+        coffre: moodix_core::coffre::ChoixCoffre,
+    ) -> Arc<Parcours> {
         Arc::new(Parcours {
             choix,
             provenance,
@@ -178,6 +190,68 @@ impl Parcours {
             conseil: Mutex::new(None),
             coffre,
         })
+    }
+
+    /// La suite d'une installation dont le programme est posé (`suite`) : seulement ce qui manque. Rien si elle n'est
+    /// plus là.
+    pub fn reprendre(
+        disposition: &Disposition,
+        suite: Suite,
+        avis: Box<dyn Fn() + Send + Sync>,
+        coffre: moodix_core::coffre::ChoixCoffre,
+    ) -> Option<Arc<Parcours>> {
+        let version = disposition.actuelle()?.version;
+        let mut elements = vec![Ligne {
+            etat: Etat::Pret,
+            ..ligne(Travail::Programme, POIDS_PROGRAMME)
+        }];
+        let restants = suite.restants.iter().filter(|t| **t != Travail::Programme);
+        elements.extend(restants.map(|t| ligne(*t, poids_de(*t, suite.conseil.as_ref()))));
+        // L'installation était déjà là : arrêter ici ne la retire jamais.
+        let parcours = Parcours::fait_de(suite.choix, None, true, elements, avis, coffre);
+        {
+            let mut interne = parcours.interne();
+            interne.disposition = Some(disposition.clone());
+            interne.version = Some(version);
+            interne.modele = suite.modele;
+            interne.modele_pris = interne.elements.iter().any(|l| l.element == Travail::ModeleChat);
+        }
+        *parcours.conseil.lock().unwrap_or_else(PoisonError::into_inner) = suite.conseil;
+        Some(parcours)
+    }
+
+    /// Ce qui reste, écrit dans l'installation à chaque pas : une coupure ne fait rien perdre.
+    fn garder_la_suite(&self) {
+        let (disposition, suite) = {
+            let interne = self.interne();
+            let Some(disposition) = interne.disposition.clone() else {
+                return;
+            };
+            if interne.annulee {
+                return;
+            }
+            // Un modèle en ligne est déjà associé, « Plus tard » ne demande rien : seul un fichier reste à prendre.
+            let a_prendre = !interne.modele_pris || modele_attendu(&interne);
+            let modele = interne
+                .modele
+                .clone()
+                .filter(|m| a_prendre && matches!(m, ModeleVoulu::Fichier { .. } | ModeleVoulu::Conseille { .. }));
+            let suite = Suite {
+                choix: self.choix.clone(),
+                restants: interne
+                    .elements
+                    .iter()
+                    .filter(|l| l.etat != Etat::Pret)
+                    .map(|l| l.element)
+                    .collect(),
+                modele,
+                conseil: self.conseil.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            };
+            (disposition, suite)
+        };
+        if let Err(probleme) = suite::ecrire(&disposition, &suite) {
+            tracing::warn!("suite de l'installation non notée : {probleme}");
+        }
     }
 
     fn interne(&self) -> std::sync::MutexGuard<'_, Interne> {
@@ -207,6 +281,7 @@ impl Parcours {
             fini,
             programme: interne.version.is_some(),
             annulee: interne.annulee,
+            modele: interne.modele.clone(),
         }
     }
 
@@ -271,16 +346,18 @@ impl Parcours {
     async fn tout(self: Arc<Self>) {
         let e = &self.choix.emplacements;
         self.noter(mots::DOSSIER.replace("{}", &e.programme.to_string_lossy()));
-        if !self.executer(Travail::Programme).await {
+        let pose = self.interne().version.is_some();
+        if !pose && !self.executer(Travail::Programme).await {
             self.finir_la_boucle().await;
             return;
         }
+        self.garder_la_suite();
         let suivants: Vec<Travail> = self
             .interne()
             .elements
             .iter()
+            .filter(|l| l.etat != Etat::Pret)
             .map(|l| l.element)
-            .filter(|t| *t != Travail::Programme)
             .collect();
         for element in suivants {
             if self.annulation.est_annulee() {
@@ -321,13 +398,10 @@ impl Parcours {
             interne.modele = Some(modele.clone());
             interne.modele_pris = false;
             if let (ModeleVoulu::Conseille { .. }, Some((_, version))) = (&modele, &conseil) {
-                let poids = moodix_models::conseil::fichiers_de(version)
-                    .iter()
-                    .map(|(_, source)| source["size"].as_u64().unwrap_or(0))
-                    .sum::<u64>()
-                    .max(1);
                 interne.elements.retain(|l| l.element != Travail::ModeleChat);
-                interne.elements.push(ligne(Travail::ModeleChat, poids));
+                interne
+                    .elements
+                    .push(ligne(Travail::ModeleChat, octets_du_conseil(version)));
             } else {
                 interne.elements.retain(|l| l.element != Travail::ModeleChat);
             }
@@ -339,6 +413,7 @@ impl Parcours {
                 false
             }
         };
+        self.garder_la_suite();
         if seul {
             let moi = self.clone();
             tokio::spawn(async move {
@@ -357,7 +432,10 @@ impl Parcours {
                     Err(probleme) => Err(probleme),
                 };
                 match fait {
-                    Ok(()) => self.noter(mots::MODELE_PRIS.replace("{}", &modele.to_string_lossy())),
+                    Ok(()) => {
+                        self.garder_la_suite();
+                        self.noter(mots::MODELE_PRIS.replace("{}", &modele.to_string_lossy()));
+                    }
                     Err(probleme) => self.noter(mots::ECHEC.replace("{}", &probleme.texte())),
                 }
             }
@@ -399,6 +477,7 @@ impl Parcours {
         self.moodix().await?.moteur_choisi(&chemin).await?;
         self.noter(mots::MOTEUR_CHOISI.replace("{}", &chemin.to_string_lossy()));
         self.poser(Travail::MoteurChat, Etat::Pret);
+        self.garder_la_suite();
         Ok(())
     }
 
@@ -406,11 +485,24 @@ impl Parcours {
     async fn executer(self: &Arc<Self>, element: Travail) -> bool {
         self.interne().en_cours += 1;
         self.poser(element, Etat::EnCours { fait: 0, total: 0 });
-        let fait = self.faire(element).await;
+        let mut faites = 0;
+        let fait = loop {
+            match self.faire(element).await {
+                // (Le programme a déjà ses reprises : `source::telecharger`.)
+                Err(probleme)
+                    if element != Travail::Programme
+                        && crate::source::se_reprend(&probleme, faites, &self.annulation).await =>
+                {
+                    faites += 1;
+                }
+                fait => break fait,
+            }
+        };
         self.interne().en_cours -= 1;
         match fait {
             Ok(()) => {
                 self.poser(element, Etat::Pret);
+                self.garder_la_suite();
                 true
             }
             Err(probleme) => {
@@ -460,9 +552,12 @@ impl Parcours {
         };
         match element {
             Travail::Programme => {
+                let Some(provenance) = &self.provenance else {
+                    return Ok(());
+                };
                 let suivi = SuiviDuProgramme { parcours: self.clone() };
                 let (disposition, version) =
-                    installation::installer_le_programme(&self.choix, &self.provenance, &suivi).await?;
+                    installation::installer_le_programme(&self.choix, provenance, &suivi).await?;
                 let mut interne = self.interne();
                 interne.disposition = Some(disposition);
                 interne.version = Some(version.to_string());
@@ -534,6 +629,19 @@ impl Parcours {
         }
     }
 
+    /// S'arrête là où elle en est : rien n'est retiré, l'installeur rouvert la reprend (le journal du programme, ou la
+    /// suite). Ce qui ne veut pas s'arrêter en `delai` ne retient pas la fenêtre.
+    pub async fn suspendre(self: &Arc<Self>, delai: std::time::Duration) {
+        self.annulation.annuler();
+        let fin = std::time::Instant::now() + delai;
+        while self.interne().en_cours > 0 && std::time::Instant::now() < fin {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        self.garder_la_suite();
+        // La base relâchée : rien ne reste ouvert.
+        drop(self.moodix.lock().await.take());
+    }
+
     /// Annule : tout s'arrête, puis ce qui a été posé est retiré (une installation d'avant reste). Rend ce qui n'a
     /// pas pu l'être.
     pub async fn annuler(self: &Arc<Self>) -> Vec<String> {
@@ -565,6 +673,39 @@ impl Parcours {
         (self.avis)();
         restes
     }
+}
+
+/// Un modèle qui se télécharge n'est pris qu'une fois son fichier là.
+fn modele_attendu(interne: &Interne) -> bool {
+    interne
+        .elements
+        .iter()
+        .any(|l| l.element == Travail::ModeleChat && l.etat != Etat::Pret)
+}
+
+/// Le poids d'un élément repris : ce qu'il télécharge.
+fn poids_de(element: Travail, conseil: Option<&(Value, Value)>) -> u64 {
+    match element {
+        Travail::Programme => POIDS_PROGRAMME,
+        Travail::Reprise => POIDS_REPRISE,
+        Travail::Ffmpeg => POIDS_FFMPEG,
+        Travail::MoteurChat => POIDS_LLAMA,
+        Travail::Dictee => POIDS_DICTEE,
+        Travail::Python => {
+            let os = moodix_engines::python::environnement::Systeme::courant().os;
+            moodix_engines::python::environnement::octets_a_telecharger(os).max(1)
+        }
+        Travail::ModeleChat => conseil.map_or(1, |(_, version)| octets_du_conseil(version)),
+    }
+}
+
+/// Ce que pèse un modèle conseillé, avec son projecteur.
+fn octets_du_conseil(version: &Value) -> u64 {
+    moodix_models::conseil::fichiers_de(version)
+        .iter()
+        .map(|(_, source)| source["size"].as_u64().unwrap_or(0))
+        .sum::<u64>()
+        .max(1)
 }
 
 fn ligne(element: Travail, poids: u64) -> Ligne {

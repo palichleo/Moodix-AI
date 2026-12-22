@@ -170,6 +170,13 @@ pub async fn preparer_python(
     )));
     let travail = tokio::spawn(environnement.assurer(false));
     let mut arrete = false;
+    // uv ne dit pas où il en est : la place prise sur le disque depuis le départ le dit pour lui. Elle ne recule jamais,
+    // et n'atteint pas la fin d'elle-même.
+    let total = moodix_engines::python::environnement::place_prise(
+        moodix_engines::python::environnement::Systeme::courant().os,
+    );
+    let libre = || moodix_core::disque::place(donnees).map_or(0, |place| place.libre);
+    let (depart, mut pris) = (libre(), 0u64);
     while !travail.is_finished() {
         if annulation.est_annulee() && !arrete {
             environnement.annuler().await;
@@ -177,7 +184,8 @@ pub async fn preparer_python(
         }
         let statut = environnement.statut();
         if statut.state == EtatPreparation::Installing {
-            avancee(0, 0, statut.progress);
+            pris = pris.max(depart.saturating_sub(libre())).min(total / 100 * 98);
+            avancee(pris, total, statut.progress);
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }

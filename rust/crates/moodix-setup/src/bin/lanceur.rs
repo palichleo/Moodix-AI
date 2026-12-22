@@ -1,6 +1,7 @@
 //! Le lanceur de Moodix, posé à la racine de l'installation (`Moodix.exe`, `moodix`, `Moodix.app/Contents/MacOS/
 //! Moodix`) : c'est lui que les raccourcis visent. Il lit `actuelle.json` et lance la version en place avec les
-//! mêmes arguments ; la version d'avant si celle-ci manque. `--appliquer-maj <plan>` : il applique une mise à jour
+//! mêmes arguments ; la version d'avant si celle-ci manque ; si plus aucune n'est là (un antivirus les a retirées),
+//! l'installeur posé à côté s'ouvre, pour réparer : un double clic ne reste jamais sans réponse. `--appliquer-maj <plan>` : il applique une mise à jour
 //! (moodix_setup::mise_a_jour), détaché du serveur qui l'a préparée.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
@@ -62,8 +63,9 @@ fn main() -> ExitCode {
     let Some(programme) = programme(&installation) else {
         noter(
             Some(&installation.racine),
-            "aucune version de Moodix à lancer : réparez-le avec son installeur",
+            "aucune version de Moodix à lancer : son installeur s'ouvre pour réparer",
         );
+        let _ = Command::new(installation.installeur()).arg("--entretien").spawn();
         return ExitCode::FAILURE;
     };
     let mut commande = Command::new(&programme);

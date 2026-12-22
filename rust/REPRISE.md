@@ -46,7 +46,7 @@ et un installeur à part existe. La page (`public/`, JavaScript) et le moteur d'
 | Fenêtre (Tauri) et serveur en un seul programme, sans Node | Fait sous Windows |
 | Deux cartes graphiques, une par moteur | Fait, essayé avec de fausses cartes seulement |
 | Installeur : installer, réparer, désinstaller, mises à jour signées | Fait sous Windows et Linux (sans fenêtre) |
-| Nouvel installeur selon la maquette (un seul parcours, modèle de chat choisi pendant l'installation) | Fait, essayé pour de vrai sous Windows |
+| Installeur aux couleurs de la nouvelle page : un bouton, ce qu'il peut savoir n'est plus demandé, repris après une coupure, Moodix ouvert fermé et rouvert tout seul | Fait, essayé pour de vrai sous Windows |
 | Page toujours à la taille de la fenêtre ; ancien parcours d'installation retiré de Moodix | Fait, vérifié sur une installation neuve ouverte par l'installeur |
 | Chat : un personnage mis dans une vidéo sans son image (Moodix la crée et la fait vérifier) | Fait, contre de faux moteurs |
 
@@ -63,8 +63,8 @@ carte qui travaille).
 - Sur `moodix-rust`, envoyer une balise `v0.7.N` déclenche la fabrication d’un brouillon GitHub pour Windows.
   Les sources restent dans Code. La publication du brouillon dans Releases est manuelle.
 - Les testeurs reçoivent l'installeur Windows et choisissent « Mettre à jour ». Aucun envoi sur GitHub sans demande.
-- Avant les mises à jour automatiques, le propriétaire crée la clé selon `rust/outils/CLES.md`.
-  Les premières copies devront recevoir une fois par installeur la version qui connaît la clé publique.
+- Avant les mises à jour automatiques, le propriétaire crée la clé (`node rust/outils/publier.mjs cle`,
+  `rust/outils/CLES.md`). Les premières copies devront recevoir une fois par installeur la version qui la connaît.
 - La signature du programme et les fenêtres Linux et macOS sont reportées. Revoir `DISTRIBUTION.md` dans deux semaines.
 - Deux vraies cartes graphiques à essayer vendredi. Les services de création payants attendront la fin des essais.
 - Restent aussi à essayer une carte AMD ou Intel et le fonctionnement sur un vrai Mac.
@@ -133,8 +133,11 @@ cargo deny check                                                                
 - Fabriquer l'installeur : `node rust/outils/fabriquer.mjs`, résultat dans `rust/target/paquet/` (avec
   `CARGO_TARGET_DIR`, dans son `paquet/`). Le dernier fabriqué est gardé
   hors git dans `claude_design/reecriture-rust/essai/`. Son dessin est dans `rust/crates/moodix-setup/interface/`, à part de
-  la logique (`pont-essai.js` affiche chaque écran sans rien installer).
-- Essayer l'installeur sans rien écrire chez soi : option `--racine-essai <dossier>`.
+  la logique ; il reprend tels quels les valeurs, les polices et les composants de `public/` (servis par
+  `src/fenetre/page.rs` : une pièce de plus y est à ajouter, un essai le rappelle).
+- Essayer l'installeur sans rien écrire chez soi : option `--racine-essai <dossier>`. Sans le montrer, avec ses images :
+  `node rust/outils/essai-installeur.mjs etats --programme <installer-moodix.exe> --captures <dossier>` (compilation de
+  mise au point) ; `parcours` installe, coupe, répare, met à jour et désinstalle pour de vrai.
 - À la racine, `node --test tests/*.mjs` pour la page et `MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs`
   pour le navigateur invisible. Le contrôle compile le serveur Rust de développement et isole les données.
 - Coupures du chat avec des moteurs fictifs, après compilation de `moodix` et de `moodix-juge-relais` en mode

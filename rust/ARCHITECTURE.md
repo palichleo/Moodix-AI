@@ -140,8 +140,10 @@ Ce qui change, décidé :
   celle de la version et des fichiers de la page. Le lanceur Node s'en sert encore jusqu'à l'étape 8.
 - `/api/bootstrap` sur une base neuve : les réglages par défaut d'aujourd'hui, `models: []`, `warning: ""`.
 - Les mises à jour (`/api/updates*`, mêmes formes) : un manifeste de canal signé (Ed25519, clé publique dans
-  `moodix-setup/cle-publique.txt`) lu chez GitHub Releases, plus `main` ; la version installée à côté puis basculée
-  par le lanceur, retour à la précédente si elle ne répond pas avec sa version et son jeton (`updateNonce`). Un
+  `moodix-setup/cle-publique.txt`) lu sur la branche `canal` du dépôt, plus `main` ; la version installée à côté pendant
+  que Moodix continue, le redémarrage quand plus rien ne tourne (`waiting`, puis `ready` : la page donne ce qui est
+  ouvert), la bascule par le lanceur, retour à la précédente si elle ne répond pas avec sa version et son jeton
+  (`updateNonce`), ou si rien n'a pu se faire. Un
   programme qui n'a pas été installé par l'installeur ne se met pas à jour (`available: false`).
 
 **La protection, portée telle quelle** (`moodix-server/src/securite.rs`, même ordre) : `Host` est
@@ -656,6 +658,11 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   lancé ni essayé sur Mac tant qu'aucun Mac (ou machine d'intégration Mac) n'est disponible.
 - L'installeur : `rust/outils/linux-installeur.sh` (Docker, sans fenêtre : fabriquer, installer, ouvrir,
   désinstaller) ; sous Windows, `installer-moodix --racine-essai <dossier>` redirige tout, registre compris.
+  `rust/outils/essai-installeur.mjs` conduit le vrai, voilé : chaque écran, un parcours entier, le temps d'ouverture.
+  `rust/outils/essai-publication.mjs` : de la clé (jetable) à la copie installée qui se met à jour.
+- Ce que l'installeur sait d'une fois sur l'autre : `installation-en-cours.json` (le programme, coupé), puis
+  `installation-suite.json` (ce qui reste à télécharger) dans l'installation ; `en-cours.json` (où une première
+  installation a commencé) et `gardes.json` (où sont les créations laissées par une désinstallation) dans la configuration.
 - Le juge (`rust/juge/`) pose les mêmes demandes à l'ancien et au nouveau serveur et compare les réponses.
 - La page servie par Rust : `moodix serve --port 0 --data-dir <vide> --public-dir public`, puis le contrôle
   d'interface (`MOODIX_CHECK_SERVEUR`, voir `scripts/check-ui.mjs`).

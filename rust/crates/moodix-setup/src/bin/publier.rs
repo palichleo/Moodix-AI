@@ -119,6 +119,38 @@ fn decrire(chemin: &std::path::Path, adresse: &str) -> Result<(Telechargeable, S
     ))
 }
 
+/// Le jour, en temps universel : `2026-12-22` (le calendrier grégorien, compté depuis le 1er mars de l'an 0).
+fn aujourd_hui() -> String {
+    let secondes = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    jour_de(secondes / 86_400)
+}
+
+fn jour_de(depuis_1970: u64) -> String {
+    let jours = depuis_1970 + 719_468;
+    let (ere, reste) = (jours / 146_097, jours % 146_097);
+    let annee = (reste - reste / 1_460 + reste / 36_524 - reste / 146_096) / 365;
+    let du_1er_mars = reste - (365 * annee + annee / 4 - annee / 100);
+    let mois = (5 * du_1er_mars + 2) / 153;
+    let jour = du_1er_mars - (153 * mois + 2) / 5 + 1;
+    let (mois, plus) = if mois < 10 { (mois + 3, 0) } else { (mois - 9, 1) };
+    format!("{:04}-{mois:02}-{jour:02}", annee + ere * 400 + plus)
+}
+
+#[cfg(test)]
+#[test]
+fn le_jour_se_dit_comme_dans_un_calendrier() {
+    for (jours, dit) in [
+        (0, "1970-01-01"),
+        (11_016, "2000-02-29"),
+        (20_809, "2026-12-22"),
+        (20_818, "2026-12-31"),
+    ] {
+        assert_eq!(jour_de(jours), dit);
+    }
+}
+
 fn executer(commande: Commande) -> Result<(), String> {
     match commande {
         Commande::Cle { vers } => {
@@ -207,7 +239,7 @@ fn executer(commande: Commande) -> Result<(), String> {
                 canal: nom,
                 numero,
                 version,
-                publie: String::new(),
+                publie: aujourd_hui(),
                 paquets: decrits,
                 installeurs: complets,
             };

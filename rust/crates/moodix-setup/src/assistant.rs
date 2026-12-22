@@ -137,6 +137,11 @@ impl Options {
         Ok(e)
     }
 
+    /// Les dossiers ont été donnés au lancement : rien n'est proposé à leur place.
+    pub fn dossiers_donnes(&self) -> bool {
+        self.racine_essai.is_some() || self.programme.is_some() || self.donnees.is_some() || self.modeles.is_some()
+    }
+
     /// L'installeur lui-même : celui qui tourne, ou l'original dont il est la copie de passage.
     pub fn installeur(&self) -> PathBuf {
         self.depuis_copie

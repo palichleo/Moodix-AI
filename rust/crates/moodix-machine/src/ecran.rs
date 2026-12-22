@@ -94,6 +94,19 @@ pub fn reposer_les_surfaces(fenetre: isize) {
     windows::surfaces(fenetre, true);
 }
 
+/// Ce qu'une fenêtre peut occuper sur l'écran qui tient ce point : l'écran sans la barre des tâches, en pixels. Un point
+/// hors de tout écran prend le plus proche. `None` : impossible à savoir.
+#[cfg(windows)]
+pub fn zone_de_travail(x: i32, y: i32) -> Option<Rectangle> {
+    windows::zone_de_travail(x, y)
+}
+
+/// Un message du système, sans aucune fenêtre de Moodix : ce qui empêche justement d'en ouvrir une se dit ainsi.
+#[cfg(windows)]
+pub fn annoncer(titre: &str, texte: &str) {
+    windows::annoncer(titre, texte);
+}
+
 /// La fenêtre (de ce programme) composée par le système mais jamais montrée : les essais la conduisent à sa vraie place
 /// sans que l'utilisateur la voie. Faux si le système refuse.
 #[cfg(windows)]
@@ -106,16 +119,17 @@ mod windows {
     use std::mem;
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
     use windows_sys::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
-        DeleteObject, GdiFlush, HBITMAP, HDC, SelectObject,
+        DeleteObject, GdiFlush, GetMonitorInfoW, HBITMAP, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+        SelectObject,
     };
     use windows_sys::Win32::Storage::Xps::PrintWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumChildWindows, GetClassNameW, GetParent, GetWindowRect, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
-        SetWindowPos,
+        EnumChildWindows, GetClassNameW, GetParent, GetWindowRect, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND,
+        MessageBoxW, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
     };
     use windows_sys::core::BOOL;
 
@@ -214,6 +228,34 @@ mod windows {
             }
         }
         1
+    }
+
+    pub fn zone_de_travail(x: i32, y: i32) -> Option<Rectangle> {
+        // SAFETY : une structure de nombres, dont zéro est une valeur permise.
+        let mut ecran: MONITORINFO = unsafe { mem::zeroed() };
+        ecran.cbSize = u32::try_from(mem::size_of::<MONITORINFO>()).ok()?;
+        // SAFETY : le point est donné par valeur ; `ecran` dit sa taille et vit le temps de l'appel.
+        let lu = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut ecran) };
+        (lu != 0).then_some(Rectangle {
+            gauche: ecran.rcWork.left,
+            haut: ecran.rcWork.top,
+            droite: ecran.rcWork.right,
+            bas: ecran.rcWork.bottom,
+        })
+    }
+
+    pub fn annoncer(titre: &str, texte: &str) {
+        let large = |mot: &str| mot.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (titre, texte) = (large(titre), large(texte));
+        // SAFETY : deux textes finis par zéro, vivants le temps de l'appel.
+        unsafe {
+            MessageBoxW(
+                ptr::null_mut(),
+                texte.as_ptr(),
+                titre.as_ptr(),
+                MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND,
+            )
+        };
     }
 
     pub fn voiler(fenetre: isize) -> bool {
