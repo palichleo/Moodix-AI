@@ -102,9 +102,9 @@ async fn avancer(faible: Weak<Interieur>) {
 
 /// Quelque chose attend dans la file, et elle n'est pas en pause.
 async fn a_faire(etat: &Etat) -> bool {
-    // Moodix va redémarrer pour une mise à jour : « Annuler » la réveille, sinon elle repart au retour.
+    // Moodix va redémarrer pour une mise à jour : elle repart au retour, sur « Annuler », ou si la page ne répond plus.
     if etat.mises_a_jour.annoncee() {
-        return false;
+        return true;
     }
     etat.base
         .faire(|connexion| {
@@ -754,7 +754,6 @@ mod essais {
         etat.a_creer.reveiller();
         tokio::time::sleep(PAS * 3).await;
         assert!(suivante(etat).await.unwrap().is_none());
-        assert!(!a_faire(etat).await, "rien ne la réveille pour rien");
         let gardees = etat
             .base
             .faire(|connexion| file_creations::toutes(connexion))
@@ -765,10 +764,9 @@ mod essais {
             (1, 0, EtatDeLigne::Attend)
         );
 
-        // « Annuler » : elle repart (ici sans moteur : elle ne va pas loin, mais elle est partie).
-        etat.mises_a_jour.annoncer(false);
-        assert!(a_faire(etat).await);
-        etat.a_creer.reveiller();
+        // La page figée ou fermée, personne ne redémarrera : elle repart d'elle-même, sans rien qui la réveille (ici sans
+        // moteur : elle ne va pas loin, mais elle est partie). La page revenue, la suivante attend de nouveau.
+        etat.mises_a_jour.oublier_la_page();
         let mut partie = false;
         for _ in 0..40 {
             tokio::time::sleep(PAS).await;
@@ -783,6 +781,9 @@ mod essais {
             }
         }
         assert!(partie, "elle attend encore");
+        assert!(!etat.mises_a_jour.annoncee());
+        etat.mises_a_jour.annoncer(true);
+        assert!(etat.mises_a_jour.annoncee());
         lance.etat.arret.annuler();
         lance.fini.await.unwrap();
     }

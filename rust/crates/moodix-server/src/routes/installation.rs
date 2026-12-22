@@ -11,7 +11,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::Body;
@@ -60,7 +60,13 @@ pub struct Installation {
     suivi: Mutex<Suivi>,
     /// Moodix redémarre pour la nouvelle version : la page ne reprend pas de session.
     applique: AtomicBool,
+    /// Quand la page a demandé pour la dernière fois où en est la mise à jour.
+    page_vue: Mutex<Instant>,
 }
+
+/// Sans nouvelles de la page pendant ce temps (figée, fermée), l'annonce ne retient plus la file des créations : c'est
+/// elle qui demande à redémarrer. Une fenêtre cachée depuis longtemps ne demande plus qu'une fois par minute.
+const SANS_PAGE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone)]
 struct Proposee {
@@ -171,17 +177,31 @@ impl Installation {
             recherche: Mutex::new(recherche),
             suivi: Mutex::new(Suivi::Rien),
             applique: AtomicBool::new(false),
+            page_vue: Mutex::new(Instant::now()),
         }
     }
 
-    /// Le redémarrage est annoncé : la file des créations ne lance plus rien.
+    /// Le redémarrage est annoncé : la file des créations ne lance plus rien. La page partie, elle repart ; revenue,
+    /// la page l'annonce de nouveau.
     pub fn annoncee(&self) -> bool {
-        garde(&self.suivi).annonce()
+        let suivi = garde(&self.suivi);
+        suivi.annonce() && (matches!(&*suivi, Suivi::Relance { .. }) || garde(&self.page_vue).elapsed() < SANS_PAGE)
+    }
+
+    fn page_la(&self) {
+        *garde(&self.page_vue) = Instant::now();
+    }
+
+    /// Comme si la page ne demandait plus rien depuis assez longtemps (l'essai de la file).
+    #[cfg(test)]
+    pub fn oublier_la_page(&self) {
+        *garde(&self.page_vue) = Instant::now().checked_sub(SANS_PAGE).unwrap();
     }
 
     /// Comme si le téléchargement venait de finir, ou d'être annulé (l'essai de la file, `file/pompe.rs`).
     #[cfg(test)]
     pub fn annoncer(&self, oui: bool) {
+        self.page_la();
         *garde(&self.suivi) = if oui {
             Suivi::Prete {
                 version: "9.9.9".into(),
@@ -265,6 +285,7 @@ async fn mises_a_jour(
 /// Où en est la mise à jour : celle de ce lancement, sinon celle d'avant (`update-status.json`). Prête,
 /// `waiting` et `for` disent ce qui doit finir d'abord ; plus rien : `ready`.
 async fn installation_etat(State(etat): State<Etat>) -> Resultat {
+    etat.mises_a_jour.page_la();
     let suivi = garde(&etat.mises_a_jour.suivi).clone();
     let mut courant = suivi.vue();
     if matches!(suivi, Suivi::Prete { .. })
@@ -401,6 +422,7 @@ async fn installer(State(etat): State<Etat>) -> Resultat {
         return Err(Probleme::new(Code::MiseAJourAucune).into());
     };
     let annulation = Annulation::new();
+    etat.mises_a_jour.page_la();
     {
         let mut suivi = garde(&etat.mises_a_jour.suivi);
         if !matches!(&*suivi, Suivi::Rien | Suivi::Echec { .. }) {
@@ -605,6 +627,7 @@ mod essais {
             recherche: Mutex::new(recherche),
             suivi: Mutex::new(Suivi::Rien),
             applique: AtomicBool::new(false),
+            page_vue: Mutex::new(Instant::now()),
         }
     }
 
