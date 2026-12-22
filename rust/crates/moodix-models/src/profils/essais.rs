@@ -101,6 +101,7 @@ fn lancement(carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64) -
         couches_gpu: couches,
         essai: 0,
         plusieurs: false,
+        dense: None,
     }
 }
 
@@ -298,4 +299,31 @@ fn les_faits_d_une_architecture() {
     );
     assert!(faits_architecture("llama").is_none());
     assert!(faits_architecture("").is_none());
+}
+
+/// Un modèle que Moodix ne compte pas : laissé à llama.cpp quand le chat le demande à un moteur qui sait ajuster,
+/// lancé tel que demandé sinon ; les couches que sa ligne dit.
+#[test]
+fn un_modele_dense_est_laisse_a_un_moteur_qui_sait_ajuster() {
+    let mut dense = lancement(Some(8.0 * GIO), 8192, 0.0, 999);
+    assert_eq!(placer(None, None, &[], &dense), Placement::vide());
+    dense.dense = Some(Dense {
+        ajuste: false,
+        blocs: Some(32),
+    });
+    assert_eq!(placer(None, None, &[], &dense), Placement::vide());
+    dense.dense = Some(Dense {
+        ajuste: true,
+        blocs: Some(32),
+    });
+    let laisse = placer(None, None, &[], &dense);
+    assert!(laisse.ajuste && laisse.args.is_empty() && laisse.contexte.is_none() && laisse.couches_gpu.is_none());
+    assert_eq!(
+        couches_mises("load_tensors: offloaded 20/33 layers to GPU"),
+        Some((20, 33))
+    );
+    assert_eq!(
+        couches_mises("load_tensors: CUDA0 model buffer size = 6778.24 MiB"),
+        None
+    );
 }

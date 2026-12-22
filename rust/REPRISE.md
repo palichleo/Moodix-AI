@@ -145,6 +145,10 @@ cargo deny check                                                                
 - Un essai asynchrone prend son dossier avec `moodix_essais::dossier()`, pas `tempfile::tempdir()` : ce qui tourne encore
   à la fin tient la base, et Windows garderait le dossier sans rien dire. Dans un banc sans tâches, le `TempDir` se range
   en dernier champ, après la base. Un dossier resté s'écrit à l'écran (« dossier d'essai resté »).
+- Un modèle de chat trop gros pour la carte s'ouvre (`moodix-engines/src/llama/`) : ceux que Moodix compte sont placés
+  d'après leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix. Ce qu'un moteur sait faire lui est
+  demandé (`sonde.rs` : `--help`, `llama-fit-params`), jamais déduit de sa version. La dictée et la voix
+  (`Lancement::chat` faux) comptent au contraire sur le refus de la carte.
 
 ## Les pièges déjà payés
 

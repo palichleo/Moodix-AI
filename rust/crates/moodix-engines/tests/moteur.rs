@@ -74,6 +74,15 @@ fn main() {
         ("deux_cartes_la_plus_libre_d_abord", || {
             deux_cartes_la_plus_libre_d_abord().boxed()
         }),
+        ("dense_trop_gros_laisse_a_llama_avec_la_marge", || {
+            dense_trop_gros_laisse_a_llama_avec_la_marge().boxed()
+        }),
+        ("dense_sur_deux_cartes_une_marge_par_carte", || {
+            dense_sur_deux_cartes_une_marge_par_carte().boxed()
+        }),
+        ("dense_ce_qui_reste_lance_comme_demande", || {
+            dense_ce_qui_reste_lance_comme_demande().boxed()
+        }),
     ];
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -146,6 +155,7 @@ impl Lieu {
             threads: None,
             threads_batch: None,
             cache_des_prompts: true,
+            chat: true,
         }
     }
 
@@ -710,7 +720,7 @@ async fn entier_apres(moteur: &Moteur) -> bool {
 
 /// Un modèle sans profil (qwen35), seul sur une carte d'un ordinateur de plusieurs : entier quand ses fichiers tiennent
 /// dans la mémoire libre de sa carte et que llama.cpp dit y avoir mis toutes ses couches ; sinon non. Sur un
-/// ordinateur d'une carte, sa carte n'est jamais lue.
+/// ordinateur d'une carte, rien n'est dit entier.
 async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     let lieu = Lieu::new("entier", json!({ "couches": 33 }));
     let lues = Arc::new(AtomicUsize::new(0));
@@ -747,13 +757,13 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     pret(&pleine).await;
     assert!(!entier_apres(&pleine).await);
     pleine.arreter().await;
-    // Un ordinateur d'une carte : rien n'est donné, la carte n'est pas lue, rien n'est dit entier.
+    // Un ordinateur d'une carte : rien n'est donné, la carte est lue pour la marge seule, rien n'est dit entier.
     let une = Arc::new(AtomicUsize::new(0));
     let seule = lieu.moteur_sur(carte_de_12_go(), None, une.clone());
     seule.demarrer(lancement).await.unwrap();
     pret(&seule).await;
     assert!(!entier_apres(&seule).await);
-    assert_eq!(une.load(Ordering::SeqCst), 0);
+    assert_eq!(une.load(Ordering::SeqCst), 1);
     seule.arreter().await;
     plus_rien(&lieu);
 }
@@ -991,5 +1001,247 @@ async fn deux_cartes_la_plus_libre_d_abord() {
         moteur.journal()
     );
     moteur.arreter().await;
+    plus_rien(&lieu);
+}
+
+/// Un modèle dense de 32 couches, d'après son en-tête seul (llama.cpp en compte 33, avec la sortie).
+fn dense(dossier: &Path) -> PathBuf {
+    fn mots(valeur: &str) -> Vec<u8> {
+        let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
+        octets.extend_from_slice(valeur.as_bytes());
+        octets
+    }
+    let mut octets = b"GGUF".to_vec();
+    octets.extend(3u32.to_le_bytes());
+    octets.extend(0u64.to_le_bytes());
+    octets.extend(2u64.to_le_bytes());
+    octets.extend(mots("general.architecture"));
+    octets.extend(8u32.to_le_bytes());
+    octets.extend(mots("llama"));
+    octets.extend(mots("llama.block_count"));
+    octets.extend(4u32.to_le_bytes());
+    octets.extend(32u32.to_le_bytes());
+    let chemin = dossier.join("dense.gguf");
+    std::fs::write(&chemin, octets).unwrap();
+    chemin
+}
+
+/// Une carte de `mio` Mio, dont 1 000 sont pris.
+fn carte_de(mio: f64) -> Option<EtatCarte> {
+    Some(EtatCarte {
+        totale: mio * 1024.0 * 1024.0,
+        libre: (mio - 1000.0) * 1024.0 * 1024.0,
+        prise: 1000.0 * 1024.0 * 1024.0,
+    })
+}
+
+const EN_PARTIE: &str = "Ce modèle est trop gros pour la carte graphique, il sera plus lent. Couches sur le \
+                         processeur : environ 13 sur 33. Un contexte plus petit lui laisserait plus de place.";
+
+impl Lieu {
+    /// Le faux `llama-fit-params` rangé à côté du moteur.
+    fn avec_fit_params(self) -> Lieu {
+        let nom = if cfg!(windows) {
+            "llama-fit-params.exe"
+        } else {
+            "llama-fit-params"
+        };
+        std::fs::hard_link(&self.moteur, self.dossier.join(nom)).unwrap();
+        self
+    }
+
+    /// Le modèle de chat : dense, toutes ses couches sur la carte.
+    fn lancement_dense(&self) -> Lancement {
+        Lancement {
+            modele: dense(&self.dossier).to_string_lossy().into_owned(),
+            couches_gpu: 999,
+            ..self.lancement()
+        }
+    }
+
+    /// Ce que chaque appel du faux `llama-fit-params` a reçu : `{ args, env }`.
+    fn ajustements(&self) -> Vec<Value> {
+        std::fs::read_to_string(self.dossier.join("ajustements.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .map(|ligne| serde_json::from_str(ligne).unwrap())
+            .collect()
+    }
+}
+
+fn arguments_de(lance: &Value) -> String {
+    let args: Vec<String> = serde_json::from_value(lance["args"].clone()).unwrap();
+    args.join(" ")
+}
+
+/// Démarré puis arrêté : ce que le faux a reçu, et ce qui est dit sous le modèle.
+async fn lancer_et_lire(lieu: &Lieu, moteur: &Arc<Moteur>, lancement: Lancement) -> (Value, String) {
+    moteur.demarrer(lancement).await.unwrap();
+    pret(moteur).await;
+    let avis = moteur.etat().notice;
+    moteur.arreter().await;
+    (lieu.lancements().pop().unwrap(), avis)
+}
+
+/// Sur une carte de 8, 12 ou 24 Go : les couches ne sont pas données, llama.cpp ajuste avec la marge de Moodix
+/// (512 Mio ou 5 % de la carte), et ce qu'il met sur le processeur est dit. Avec la vision, son calcul compte le
+/// projecteur ; le moteur, lui, reçoit la marge seule.
+async fn dense_trop_gros_laisse_a_llama_avec_la_marge() {
+    let lieu = Lieu::new("dense", json!({ "couches": 33, "ajustees": 20 })).avec_fit_params();
+    for (mio, marge) in [(8192.0, "512"), (12282.0, "614"), (24576.0, "1229")] {
+        let moteur = lieu.moteur_avec(carte_de(mio));
+        let (lance, avis) = lancer_et_lire(&lieu, &moteur, lieu.lancement_dense()).await;
+        assert!(!arguments_de(&lance).contains("--n-gpu-layers"), "{mio}");
+        assert!(arguments_de(&lance).contains("--ctx-size 8192"));
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "on");
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT_TARGET"], marge);
+        assert_eq!(avis, EN_PARTIE);
+        assert!(moteur.journal().iter().any(|ligne| ligne == EN_PARTIE));
+        let calcul = lieu.ajustements().pop().unwrap();
+        assert_eq!(calcul["env"]["LLAMA_ARG_FIT_TARGET"], marge);
+        assert!(arguments_de(&calcul).ends_with("-c 8192 --offline"));
+    }
+    let projecteur = lieu.dossier.join("projecteur.gguf");
+    std::fs::write(&projecteur, b"GGUF\x03\0\0\0").unwrap();
+    let mut vision = lieu.lancement_dense();
+    vision.projecteur = projecteur.to_string_lossy().into_owned();
+    let (lance, avis) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(12282.0)), vision).await;
+    assert_eq!(lance["env"]["LLAMA_ARG_FIT_TARGET"], "614");
+    assert!(!arguments_de(&lance).contains("--no-mmproj-offload"));
+    assert_eq!(avis, EN_PARTIE);
+    assert_eq!(lieu.ajustements().pop().unwrap()["env"]["LLAMA_ARG_FIT_TARGET"], "870");
+
+    // Tout sur la carte : rien n'est dit.
+    let large = Lieu::new("dense-entier", json!({ "couches": 33 })).avec_fit_params();
+    let (_, avis) = lancer_et_lire(&large, &large.moteur_avec(carte_de(24576.0)), large.lancement_dense()).await;
+    assert_eq!(avis, "");
+
+    // Sans `llama-fit-params` à côté : la ligne que llama.cpp écrit en chargeant le dit, quand il l'écrit.
+    let ancien = Lieu::new("dense-ligne", json!({ "couches": 33, "ajustees": 20 }));
+    let moteur = ancien.moteur_avec(carte_de(8192.0));
+    moteur.demarrer(ancien.lancement_dense()).await.unwrap();
+    pret(&moteur).await;
+    let fin = Instant::now() + Duration::from_secs(2);
+    while moteur.etat().notice.is_empty() && Instant::now() < fin {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(moteur.etat().notice, EN_PARTIE);
+    moteur.arreter().await;
+
+    // Une carte que personne n'a mesurée, ou aucune : llama.cpp ajuste avec sa propre marge.
+    let aucune = Peripheriques {
+        cpu: false,
+        cards: Vec::new(),
+        env: Vec::new(),
+        card: None,
+        several: false,
+    };
+    for peripheriques in [None, Some(aucune)] {
+        let moteur = lieu.moteur_sur(None, peripheriques, Arc::default());
+        let (lance, _) = lancer_et_lire(&lieu, &moteur, lieu.lancement_dense()).await;
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "on");
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT_TARGET"], Value::Null);
+    }
+    plus_rien(&lieu);
+}
+
+/// Deux cartes : la plus libre vue la première, une marge par carte dans cet ordre ; le projecteur compté sur la
+/// première.
+async fn dense_sur_deux_cartes_une_marge_par_carte() {
+    let lieu = Lieu::new("dense-deux", json!({ "couches": 33, "ajustees": 20 })).avec_fit_params();
+    let deux = Peripheriques {
+        cpu: false,
+        cards: vec![RTX4070.into(), RTX3090.into()],
+        env: Vec::new(),
+        card: None,
+        several: true,
+    };
+    let mut options = Options::systeme(lieu.dossier.join("model-cache"));
+    options.cartes = Some(Arc::new(move || {
+        let deux = deux.clone();
+        Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
+    }));
+    options.lire_carte = Arc::new(|carte: Option<String>| {
+        let grande = carte.as_deref() == Some(RTX3090);
+        Box::pin(async move { carte_de(if grande { 24576.0 } else { 12282.0 }) })
+    });
+    let moteur = Moteur::new(options);
+    let projecteur = lieu.dossier.join("projecteur.gguf");
+    std::fs::write(&projecteur, b"GGUF\x03\0\0\0").unwrap();
+    let mut lancement = lieu.lancement_dense();
+    lancement.projecteur = projecteur.to_string_lossy().into_owned();
+    let (lance, avis) = lancer_et_lire(&lieu, &moteur, lancement).await;
+    assert_eq!(lance["env"]["CUDA_VISIBLE_DEVICES"], format!("{RTX3090},{RTX4070}"));
+    assert_eq!(lance["env"]["LLAMA_ARG_FIT_TARGET"], "1229,614");
+    let calcul = lieu.ajustements().pop().unwrap();
+    assert_eq!(calcul["env"]["LLAMA_ARG_FIT_TARGET"], "1485,614");
+    assert_eq!(
+        calcul["env"]["CUDA_VISIBLE_DEVICES"],
+        lance["env"]["CUDA_VISIBLE_DEVICES"]
+    );
+    assert_eq!(avis, EN_PARTIE);
+    plus_rien(&lieu);
+}
+
+/// Lancés tels que demandés, sans ajustement ni marge : des couches choisies à la main, le processeur choisi, la
+/// dictée et la voix, un moteur sans `--fit`, un moteur qui ne dit pas son aide.
+async fn dense_ce_qui_reste_lance_comme_demande() {
+    let comme_demande = |lance: &Value, couches: &str| {
+        assert!(
+            arguments_de(lance).contains(&format!("--n-gpu-layers {couches} ")),
+            "{}",
+            arguments_de(lance)
+        );
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "off");
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT_TARGET"], Value::Null);
+    };
+    let lieu = Lieu::new("dense-tel", json!({ "couches": 33 })).avec_fit_params();
+    let lues = Arc::new(AtomicUsize::new(0));
+    let moteur = lieu.moteur_sur(carte_de(8192.0), None, lues.clone());
+    for couches in [20, 0] {
+        let mut a_la_main = lieu.lancement_dense();
+        a_la_main.couches_gpu = couches;
+        let (lance, avis) = lancer_et_lire(&lieu, &moteur, a_la_main).await;
+        comme_demande(&lance, &couches.to_string());
+        assert_eq!(avis, "");
+    }
+    // « Processeur » choisi dans le bloc des cartes.
+    let processeur = Peripheriques {
+        cpu: true,
+        cards: vec![RTX4070.into()],
+        env: Vec::new(),
+        card: None,
+        several: false,
+    };
+    let sur_le_processeur = lieu.moteur_sur(carte_de(8192.0), Some(processeur), lues.clone());
+    let (lance, avis) = lancer_et_lire(&lieu, &sur_le_processeur, lieu.lancement_dense()).await;
+    comme_demande(&lance, "0");
+    assert_eq!(avis, "");
+    // La dictée et la voix.
+    let mut autre = lieu.lancement_dense();
+    autre.chat = false;
+    autre.cache_des_prompts = false;
+    let (lance, avis) = lancer_et_lire(&lieu, &moteur, autre).await;
+    comme_demande(&lance, "999");
+    assert_eq!(lance["env"]["LLAMA_ARG_CACHE_RAM"], "0");
+    assert!(arguments_de(&lance).ends_with("--offline"), "{}", arguments_de(&lance));
+    assert_eq!(avis, "");
+    assert_eq!(lues.load(Ordering::SeqCst), 0);
+    assert!(lieu.ajustements().is_empty());
+
+    for (nom, aide) in [
+        (
+            "dense-sans-fit",
+            json!("-ngl,  --gpu-layers, --n-gpu-layers N   layers"),
+        ),
+        ("dense-muet", json!(false)),
+    ] {
+        let lieu = Lieu::new(nom, json!({ "couches": 33, "aide": aide })).avec_fit_params();
+        let (lance, avis) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(8192.0)), lieu.lancement_dense()).await;
+        comme_demande(&lance, "999");
+        assert_eq!(avis, "");
+        assert!(lieu.ajustements().is_empty());
+        plus_rien(&lieu);
+    }
     plus_rien(&lieu);
 }

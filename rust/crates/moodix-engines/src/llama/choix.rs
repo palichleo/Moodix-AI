@@ -15,12 +15,13 @@
 //! comme avant.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use moodix_core::{Code, Probleme};
 
 use super::environnement::Variables;
-use super::sonde::Ouverture;
+use super::sonde::{Aide, Ouverture};
 use crate::builds::{Build, Genres, builds_dans};
 
 /// Ce que les moteurs disent d'eux-mêmes (sonde.rs ; remplacé dans les essais).
@@ -34,6 +35,17 @@ pub trait Sondes: Send + Sync {
         variables: &'a Variables,
     ) -> BoxFuture<'a, Ouverture>;
     fn appareils<'a>(&'a self, moteur: &'a Path, variables: &'a Variables) -> BoxFuture<'a, Option<Vec<String>>>;
+    /// Les options qu'il connaît.
+    fn aide<'a>(&'a self, moteur: &'a Path, variables: &'a Variables) -> BoxFuture<'a, Option<Arc<Aide>>>;
+    /// Les couches qu'il mettra sur la carte (-1 : toutes).
+    fn couches_sur_la_carte<'a>(
+        &'a self,
+        moteur: &'a Path,
+        modele: &'a str,
+        contexte: u32,
+        remplacement: &'a str,
+        variables: &'a Variables,
+    ) -> BoxFuture<'a, Option<i64>>;
 }
 
 /// Les vrais moteurs.
@@ -52,6 +64,27 @@ impl Sondes for Systeme {
 
     fn appareils<'a>(&'a self, moteur: &'a Path, variables: &'a Variables) -> BoxFuture<'a, Option<Vec<String>>> {
         Box::pin(super::sonde::appareils(moteur, variables))
+    }
+
+    fn aide<'a>(&'a self, moteur: &'a Path, variables: &'a Variables) -> BoxFuture<'a, Option<Arc<Aide>>> {
+        Box::pin(super::sonde::aide(moteur, variables))
+    }
+
+    fn couches_sur_la_carte<'a>(
+        &'a self,
+        moteur: &'a Path,
+        modele: &'a str,
+        contexte: u32,
+        remplacement: &'a str,
+        variables: &'a Variables,
+    ) -> BoxFuture<'a, Option<i64>> {
+        Box::pin(super::sonde::couches_sur_la_carte(
+            moteur,
+            modele,
+            contexte,
+            remplacement,
+            variables,
+        ))
     }
 }
 

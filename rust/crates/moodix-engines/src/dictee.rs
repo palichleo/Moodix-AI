@@ -749,6 +749,7 @@ impl Dictee {
             threads_batch: Some(fils_de_lecture(processeurs())),
             // Chaque son est neuf : ce que llama.cpp garderait des dictées faites n'est jamais relu.
             cache_des_prompts: false,
+            chat: false,
         };
         let moteur = &self.options.moteur;
         let resultat = async {

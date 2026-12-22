@@ -42,6 +42,22 @@ impl Sondes for Faux {
         let vus = (self.voit)(moteur, variables);
         Box::pin(async move { vus })
     }
+
+    // Le choix d'un moteur ne demande ni son aide ni son placement.
+    fn aide<'a>(&'a self, _: &'a Path, _: &'a Variables) -> BoxFuture<'a, Option<Arc<Aide>>> {
+        Box::pin(async { None })
+    }
+
+    fn couches_sur_la_carte<'a>(
+        &'a self,
+        _: &'a Path,
+        _: &'a str,
+        _: u32,
+        _: &'a str,
+        _: &'a Variables,
+    ) -> BoxFuture<'a, Option<i64>> {
+        Box::pin(async { None })
+    }
 }
 
 /// Le PATH d'un moteur : son dossier.

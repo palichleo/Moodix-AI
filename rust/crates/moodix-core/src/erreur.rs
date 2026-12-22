@@ -761,6 +761,7 @@ codes! {
     MoteurSansCarte => "moteur-sans-carte", 400;
     MoteurSansCarteBibliotheques => "moteur-sans-carte-bibliotheques", 400;
     MoteurAutreBuild => "moteur-autre-build", 400;
+    MoteurEnPartieSurLeProcesseur => "moteur-en-partie-sur-le-processeur", 400;
     MoteurLeVotre => "moteur-le-votre", 400;
     MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;
     MoteurBibliothequesEnTelechargement => "moteur-bibliotheques-en-telechargement", 200;

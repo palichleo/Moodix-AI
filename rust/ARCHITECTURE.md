@@ -250,7 +250,7 @@ mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un
 prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
 
 Plusieurs cartes (Paramètres › Application › Cartes graphiques ; un ordinateur d'une carte ou sans se comporte comme
-avant, à l'octet, sans un appel de plus à nvidia-smi) :
+avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa marge) :
 - **Le modèle de chat reste sur sa carte** pendant une création faite sur une autre (`chat_a_part`), quand il y est
   entier (`Pose::entier`) : par le compte de Moodix (Inkling 2, Qwen4), ou, pour un modèle sans profil seul sur une
   carte, quand ses fichiers (chaque morceau et le projecteur) tiennent dans la mémoire libre de sa carte lue à son

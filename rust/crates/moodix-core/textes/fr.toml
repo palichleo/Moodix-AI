@@ -639,6 +639,7 @@
 "moteur-pas-sur-le-processeur" = "llama.cpp {choisi} {pourquoi}. Le modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › Application › Ordinateur et moteurs, ou choisissez « Processeur » pour le modèle de chat."
 "moteur-bibliotheques-en-telechargement" = "llama.cpp {choisi} n’a pas ses bibliothèques {genre} : Moodix les télécharge depuis sa page officielle…"
 "moteur-bibliotheques-telechargees" = "llama.cpp {choisi} n’avait pas ses bibliothèques {genre} : Moodix les a téléchargées depuis sa page officielle."
+"moteur-en-partie-sur-le-processeur" = "Ce modèle est trop gros pour la carte graphique, il sera plus lent. Couches sur le processeur : environ {processeur} sur {toutes}. Un contexte plus petit lui laisserait plus de place."
 "moteur-lancement-impossible" = "Impossible de lancer le moteur : {cause}"
 "moteur-chargement-trop-long" = "Le chargement dépasse cinq minutes. Vérifiez les journaux et la mémoire disponible."
 "moteur-memoire-manque" = "La mémoire manque pour charger ce modèle, même avec ses experts sur le processeur. Fermez d’autres programmes ou réduisez le contexte."

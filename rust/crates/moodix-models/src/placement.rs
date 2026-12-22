@@ -7,6 +7,11 @@ use serde_json::{Map, Value, json};
 pub const MIO: f64 = 1024.0 * 1024.0;
 pub const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
 
+/// La marge que Moodix laisse sur une carte d'une taille donnée : 512 Mio, ou 5 % d'une grande carte.
+pub fn marge_de_carte(totale: f64) -> f64 {
+    (512.0 * MIO).max(totale / 20.0)
+}
+
 /// La mémoire d'une carte ou de l'ordinateur, en octets : toute, et ce qui est libre.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Memoire {

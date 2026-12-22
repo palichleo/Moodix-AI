@@ -12,6 +12,9 @@
 //!   llama.cpp (« load_tensors: offloaded 20/33 layers to GPU ») ;
 //! - `lit` : faux, son `llama-tokenize` (le même programme sous ce nom) ne lit pas le modèle (« unknown model
 //!   architecture ») ; `appareils` : les cartes que `--list-devices` liste (une fausse carte sinon ; `[]` : aucune) ;
+//! - `aide` : ce qu'il répond à `--help` (celle d'un moteur qui a `--fit` sinon ; `false` : rien, il est muet) ;
+//!   `ajustees` : les couches qu'il met sur la carte quand il ajuste (toutes sinon), dites aussi par son
+//!   `llama-fit-params` (le même programme sous ce nom), qui note ses appels dans `ajustements.jsonl` ;
 //! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
 //!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
@@ -34,7 +37,7 @@ pub fn est_le_faux() -> bool {
     std::env::current_exe()
         .ok()
         .and_then(|chemin| chemin.file_stem().map(|nom| nom.to_string_lossy().into_owned()))
-        .is_some_and(|nom| nom == "llama-server" || nom == "llama-tokenize")
+        .is_some_and(|nom| ["llama-server", "llama-tokenize", "llama-fit-params"].contains(&nom.as_str()))
 }
 
 fn nom_du_programme() -> String {
@@ -53,7 +56,44 @@ fn reglage() -> (PathBuf, Value) {
 
 pub fn principal() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (_, reglage) = reglage();
+    let (dossier, reglage) = reglage();
+    let valeur = |nom: &str| {
+        args.iter()
+            .position(|arg| arg == nom)
+            .and_then(|rang| args.get(rang + 1))
+            .cloned()
+    };
+    let variables: serde_json::Map<String, Value> = [
+        "LLAMA_ARG_FIT",
+        "LLAMA_ARG_FIT_TARGET",
+        "LLAMA_ARG_CACHE_RAM",
+        "GGML_BACKEND_PATH",
+        "CUDA_VISIBLE_DEVICES",
+    ]
+    .iter()
+    .map(|nom| ((*nom).to_string(), std::env::var(nom).map_or(Value::Null, Value::from)))
+    .collect();
+    if nom_du_programme() == "llama-fit-params" {
+        noter(
+            &dossier.join("ajustements.jsonl"),
+            &json!({ "args": args, "env": variables }),
+        );
+        eprintln!("0.00.100.000 I llama_fit_params: printing fitted CLI arguments to stdout...");
+        let couches = reglage["ajustees"].as_i64().unwrap_or(-1);
+        println!("-c {} -ngl {couches}", valeur("-c").unwrap_or_default());
+        std::process::exit(0);
+    }
+    if args.first().map(String::as_str) == Some("--help") {
+        if reglage["aide"] == false {
+            std::process::exit(1);
+        }
+        let aide = "----- common params -----\n\n\
+                    -fit,  --fit [on|off]                   whether to adjust unset arguments to fit\n\
+                    -fitt, --fit-target MiB0,MiB1,MiB2,...\n\
+                    \x20                                       target margin per device for --fit";
+        println!("{}", reglage["aide"].as_str().unwrap_or(aide));
+        std::process::exit(0);
+    }
     if nom_du_programme() == "llama-tokenize" {
         if reglage["lit"] == false {
             eprintln!("llama_model_load: error loading model: unknown model architecture: 'faux_moe'");
@@ -86,34 +126,16 @@ pub fn principal() {
         eprintln!("built with rust");
         std::process::exit(0);
     }
-    let valeur = |nom: &str| {
-        args.iter()
-            .position(|arg| arg == nom)
-            .and_then(|rang| args.get(rang + 1))
-            .cloned()
-    };
     if !args.iter().any(|arg| arg == "--offline") || valeur("--host").as_deref() != Some("127.0.0.1") {
         std::process::exit(2);
     }
-    let variables: serde_json::Map<String, Value> = [
-        "LLAMA_ARG_FIT",
-        "LLAMA_ARG_CACHE_RAM",
-        "GGML_BACKEND_PATH",
-        "CUDA_VISIBLE_DEVICES",
-    ]
-    .iter()
-    .map(|nom| ((*nom).to_string(), std::env::var(nom).map_or(Value::Null, Value::from)))
-    .collect();
     let journal = reglage["journal"].as_str().map(PathBuf::from);
     let mut rang = 0;
     if let Some(journal) = &journal {
-        let ligne = json!({ "args": args, "env": variables, "pid": std::process::id() });
-        let mut fichier = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(journal)
-            .unwrap();
-        writeln!(fichier, "{ligne}").unwrap();
+        noter(
+            journal,
+            &json!({ "args": args, "env": variables, "pid": std::process::id() }),
+        );
         rang = std::fs::read_to_string(journal).unwrap().lines().count() as u64;
     }
     let port: u16 = valeur("--port").and_then(|port| port.parse().ok()).unwrap_or(0);
@@ -128,9 +150,14 @@ pub fn principal() {
         eprintln!("llama_model_load: error loading model: unable to allocate CUDA0 buffer");
         std::process::exit(1);
     }
-    let couches: i64 = valeur("--n-gpu-layers")
-        .and_then(|couches| couches.parse().ok())
-        .unwrap_or(0);
+    // Sans `--n-gpu-layers` et l'ajustement demandé : lui-même décide.
+    let couches: i64 = match valeur("--n-gpu-layers") {
+        Some(couches) => couches.parse().unwrap_or(0),
+        None if std::env::var("LLAMA_ARG_FIT").as_deref() == Ok("on") => {
+            reglage["ajustees"].as_i64().filter(|n| *n >= 0).unwrap_or(999)
+        }
+        None => 0,
+    };
     if reglage["refuseCarte"] == true && couches > 0 {
         eprintln!("0.01.002.003 E llama_model_load: error loading model: cudaMalloc failed: out of memory");
         std::process::exit(1);
@@ -178,6 +205,16 @@ pub fn principal() {
         let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         axum::serve(ecoute, routes).await.unwrap();
     });
+}
+
+/// Une ligne de plus dans un journal du faux.
+fn noter(journal: &std::path::Path, ligne: &Value) {
+    let mut fichier = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(journal)
+        .unwrap();
+    writeln!(fichier, "{ligne}").unwrap();
 }
 
 fn autorise(cle: &str, entetes: &HeaderMap) -> bool {

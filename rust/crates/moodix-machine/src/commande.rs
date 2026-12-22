@@ -29,6 +29,17 @@ pub async fn executer<S: AsRef<OsStr>>(
     variables: &[(String, String)],
     delai: Duration,
 ) -> Option<Reponse> {
+    executer_en_gardant(programme, arguments, variables, delai, GARDE).await
+}
+
+/// `executer` pour une réponse plus longue (l'aide de llama-server, 50 Ko) : `garde` octets gardés.
+pub async fn executer_en_gardant<S: AsRef<OsStr>>(
+    programme: impl AsRef<OsStr>,
+    arguments: &[S],
+    variables: &[(String, String)],
+    delai: Duration,
+    garde: usize,
+) -> Option<Reponse> {
     let mut commande = Commande::new(programme).arguments(arguments);
     for (nom, valeur) in variables {
         commande = commande.variable(nom, valeur);
@@ -47,7 +58,7 @@ pub async fn executer<S: AsRef<OsStr>>(
                     break;
                 }
                 let mut ecrit = ecrit.lock().await;
-                if ecrit.len() < GARDE {
+                if ecrit.len() < garde {
                     ecrit.extend_from_slice(&tampon[..n]);
                 }
             }

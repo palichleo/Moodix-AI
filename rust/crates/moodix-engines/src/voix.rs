@@ -756,6 +756,7 @@ impl Voix {
             threads: None,
             threads_batch: None,
             cache_des_prompts: false,
+            chat: false,
         };
         let moteur = &self.options.moteur;
         let resultat = async {

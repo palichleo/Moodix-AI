@@ -11,7 +11,7 @@
 
 use crate::contexte;
 use crate::gguf::Disposition;
-use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, milliers};
+use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, marge_de_carte, milliers};
 
 /// Le type d'un contexte gardé.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -214,7 +214,7 @@ pub fn octets_calcul(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64
 
 /// Le projecteur sur la carte : son fichier et le tampon où il voit une image, qui grandit avec lui (248 Mio mesurés
 /// pour un projecteur de 858 Mio, 813 pour un de 3 219 Mio).
-fn octets_projecteur(taille: f64) -> f64 {
+pub fn octets_projecteur(taille: f64) -> f64 {
     if taille > 0.0 {
         taille + (256.0 * MIO).max(taille / 4.0)
     } else {
@@ -343,7 +343,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
             ..Placement::default()
         };
     };
-    let marge = (512.0 * MIO).max(carte.totale / 20.0);
+    let marge = marge_de_carte(carte.totale);
     let budget = carte.libre - marge - MOTEUR;
     let part = match materiel.essai {
         0 => 1.0,

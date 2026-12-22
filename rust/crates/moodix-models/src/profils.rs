@@ -153,6 +153,18 @@ pub struct Lancement {
     pub essai: u32,
     /// Le modèle voit plusieurs cartes : llama.cpp le répartit lui-même.
     pub plusieurs: bool,
+    /// Rien : un modèle que Moodix compte, des couches choisies à la main, le processeur seul, la dictée, la voix.
+    pub dense: Option<Dense>,
+}
+
+/// Un modèle de chat que Moodix ne compte pas (un modèle dense, le plus souvent), laissé à « toutes les couches » :
+/// trop gros pour la carte, il doit s'ouvrir quand même.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Dense {
+    /// Son llama.cpp sait ajuster le placement à la carte (`--fit`).
+    pub ajuste: bool,
+    /// Ses couches (`block_count` de l'en-tête), quand il les dit.
+    pub blocs: Option<u32>,
 }
 
 /// La disposition d'après laquelle Moodix compte le placement d'un modèle : celle de son profil (Qwen4), ou, pour
@@ -177,7 +189,8 @@ pub fn placement(profil: Option<&Profil>, lancement: &Lancement) -> Placement {
 
 /// Le placement d'un modèle, du plus particulier au plus général : Inkling 2 a le sien ; un modèle que Moodix compte
 /// (`compte`, `disposition_comptee`) est placé d'après ses tenseurs, sur une carte ou sur `cartes` (la mémoire de
-/// chacune, dans l'ordre où llama.cpp les voit, quand le modèle en a plusieurs) ; les autres sont lancés comme avant.
+/// chacune, dans l'ordre où llama.cpp les voit, quand le modèle en a plusieurs) ; un modèle dense du chat
+/// (`Dense`) est laissé à l'ajustement de llama.cpp quand son moteur l'a ; les autres sont lancés tels que demandés.
 pub fn placer(
     profil: Option<&Profil>,
     compte: Option<&Disposition>,
@@ -197,7 +210,11 @@ pub fn placer(
         };
     }
     let Some(disposition) = compte else {
-        return Placement::vide();
+        // llama.cpp met sur le processeur ce qui ne tient pas sur la carte.
+        return Placement {
+            ajuste: lancement.dense.is_some_and(|dense| dense.ajuste),
+            ..Placement::vide()
+        };
     };
     let materiel = |carte: Option<f64>| Materiel {
         carte: carte.map(|totale| Memoire {
@@ -330,12 +347,16 @@ pub fn manque_de_memoire(journal: &[String]) -> bool {
 /// layers to GPU » (« llm_load_tensors: » avant), vrai quand il les y a toutes mises (et au moins une), faux quand
 /// il en manque ; rien pour une autre ligne.
 pub fn tout_sur_la_carte(ligne: &str) -> Option<bool> {
+    couches_mises(ligne).map(|(mises, toutes)| mises > 0 && mises == toutes)
+}
+
+/// Les couches que cette ligne dit mises sur la carte, et toutes celles du modèle.
+pub fn couches_mises(ligne: &str) -> Option<(u64, u64)> {
     static MOTIF: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?i)\boffloaded\s+(\d+)\s*/\s*(\d+)\s+layers\s+to\s+GPU").ok());
     let trouve = MOTIF.as_ref()?.captures(ligne)?;
     let nombre = |rang: usize| trouve.get(rang).and_then(|n| n.as_str().parse::<u64>().ok());
-    let (mises, toutes) = (nombre(1)?, nombre(2)?);
-    Some(mises > 0 && mises == toutes)
+    Some((nombre(1)?, nombre(2)?))
 }
 
 /// La version de llama.cpp qu'un `--version` dit : « version: 6912 (a1b2c3d) », ou « version: 1.1.0-dev (build

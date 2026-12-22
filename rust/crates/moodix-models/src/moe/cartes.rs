@@ -16,7 +16,7 @@ use super::{
     octets_contexte, octets_projecteur, parties, type_contexte,
 };
 use crate::gguf::Disposition;
-use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, milliers};
+use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, marge_de_carte, milliers};
 
 /// Ce que chaque couche prend sur sa carte, ses experts gardés à part.
 struct Poids {
@@ -71,7 +71,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]
     let totale: f64 = cartes.iter().map(|carte| carte.totale).sum();
     let contexte = f64::from(materiel.contexte);
     // Après un lancement qui a manqué de mémoire : une marge double, puis triple.
-    let marge = |carte: &Memoire| (512.0 * MIO).max(carte.totale / 20.0) * (1.0 + f64::from(materiel.essai.min(2)));
+    let marge = |carte: &Memoire| marge_de_carte(carte.totale) * (1.0 + f64::from(materiel.essai.min(2)));
     let mut jetons = contexte;
     let mut genre = type_contexte(&parties, jetons, totale, 0);
     loop {
