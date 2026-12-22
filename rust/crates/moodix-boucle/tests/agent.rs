@@ -45,6 +45,8 @@ const LIMITE: u32 = 12;
 struct FauxModele {
     /// Le projet par défaut : l'agent range chaque travail dans son dossier ; rien : un Workspace.
     travaux: Mutex<Option<Arc<moodix_outils::dossiers::Memoire>>>,
+    /// Le Workspace choisi depuis le départ de l'essai ; rien : celui du monde.
+    choisi: Mutex<Option<std::path::PathBuf>>,
     reponses: Mutex<Vec<Vec<Value>>>,
     recus: Mutex<Vec<Value>>,
     /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
@@ -195,6 +197,10 @@ impl Modeles for ModelesAgent {
         true
     }
 
+    fn contexte_max(&self) -> BoxFuture<'_, Option<u64>> {
+        async { Some(262_144) }.boxed()
+    }
+
     fn creation_tient_le_chat(&self) -> bool {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
     }
@@ -244,10 +250,11 @@ impl Modeles for ModelesAgent {
             }
             let memoire = self.modele.travaux.lock().unwrap().clone();
             let du_tour = memoire.map(|memoire| DuTour::ouvrir(&self.workspace, None, conversation, memoire).unwrap());
+            let choisi = self.modele.choisi.lock().unwrap().clone();
             let boite = outils_d_agent(Options {
                 workspace: match du_tour {
                     Some(_) => Workspace::par_travail(&self.workspace)?,
-                    None => Workspace::dossier(&self.workspace)?,
+                    None => Workspace::dossier(choisi.as_deref().unwrap_or(&self.workspace))?,
                 },
                 creation: true,
                 limites: Limites {
@@ -1266,15 +1273,20 @@ async fn le_serveur_arrete_pendant_l_attente_la_commande_n_est_jamais_lancee() {
 #[tokio::test(flavor = "multi_thread")]
 async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_dans_le_projet() {
     let ailleurs = moodix_essais::dossier().unwrap();
+    let encore_ailleurs = moodix_essais::dossier().unwrap();
     let premier = ailleurs.path().join("un.txt");
     let second = ailleurs.path().join("deux.txt");
+    let troisieme = encore_ailleurs.path().join("trois.txt");
     let monde = monde(vec![
         vec![
             appels(&[("write", json!({"path": premier.to_string_lossy(), "content": "1"}))]),
             fin("tool_calls"),
         ],
         vec![
-            appels(&[("write", json!({"path": second.to_string_lossy(), "content": "2"}))]),
+            appels(&[
+                ("write", json!({"path": second.to_string_lossy(), "content": "2"})),
+                ("write", json!({"path": troisieme.to_string_lossy(), "content": "3"})),
+            ]),
             fin("tool_calls"),
         ],
         vec![texte("Écrits."), fin("stop")],
@@ -1286,12 +1298,88 @@ async fn une_ecriture_hors_du_workspace_toujours_autorisee_ne_se_redemande_pas_d
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["genre"], "ecriture");
     assert_eq!(vue["attente"]["lieu"], "dehors");
+    assert_eq!(vue["attente"]["toujours"], "ecriture-dossier");
+    let dossier = vue["attente"]["dossier"].as_str().unwrap().to_string();
+    assert_eq!(Path::new(&dossier).file_name(), ailleurs.path().file_name());
     assert!(!premier.exists());
     repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
-    // La seconde écriture hors du Workspace part sans demande.
+    // La seconde écriture, dans le même dossier, part sans demande ; dans un autre dossier, elle se demande.
+    let (vue, id) = une_autre_demande(&monde, &tour, &id).await;
+    assert_eq!(vue["attente"]["detail"], troisieme.to_string_lossy().as_ref());
+    assert!(second.exists() && !troisieme.exists());
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(!troisieme.exists());
     assert_eq!(std::fs::read_to_string(&premier).unwrap(), "1");
     assert_eq!(std::fs::read_to_string(&second).unwrap(), "2");
+}
+
+/// La demande qui suit celle `avant`, dans le même tour.
+async fn une_autre_demande(monde: &Monde, tour: &str, avant: &str) -> (Value, String) {
+    let debut = std::time::Instant::now();
+    loop {
+        let vue = monde.boucle.lire(tour).await.unwrap();
+        if let Some(id) = vue["attente"]["id"].as_str().filter(|id| *id != avant) {
+            let id = id.to_string();
+            return (vue, id);
+        }
+        assert!(debut.elapsed() < Duration::from_secs(20), "pas d'autre demande : {vue}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// Le Workspace du projet, choisi pendant que la réponse travaille.
+fn choisir_le_workspace(monde: &Monde, dossier: &Path) {
+    *monde.modele.choisi.lock().unwrap() = Some(dossier.to_owned());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revoir_juge_la_demande_avec_le_workspace_choisi_entre_temps() {
+    let ailleurs = moodix_essais::dossier().unwrap();
+    let ecrire = |nom: &str| {
+        let chemin = ailleurs.path().join(nom);
+        vec![
+            appels(&[("write", json!({"path": chemin.to_string_lossy(), "content": nom}))]),
+            fin("tool_calls"),
+        ]
+    };
+    let monde = monde(vec![
+        ecrire("un.txt"),
+        ecrire("deux.txt"),
+        vec![texte("Écrits."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Écris.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    // Le nouveau Workspace ne contient pas le fichier : elle revient, l'ancienne demande n'attend plus.
+    let autre = moodix_essais::dossier().unwrap();
+    choisir_le_workspace(&monde, autre.path());
+    repondre(&monde, &tour, &id, Choix::Revoir).await.unwrap();
+    let (vue, seconde) = une_autre_demande(&monde, &tour, &id).await;
+    assert_eq!(vue["attente"]["raison"], "dehors");
+    assert!(repondre(&monde, &tour, &id, Choix::Autoriser).await.is_err());
+    // Il le contient, mais chaque écriture se demande à ce niveau : elle revient avec sa nouvelle raison.
+    regler(&monde, "toujours-demander").await;
+    choisir_le_workspace(&monde, ailleurs.path());
+    repondre(&monde, &tour, &seconde, Choix::Revoir).await.unwrap();
+    let (vue, troisieme) = une_autre_demande(&monde, &tour, &seconde).await;
+    assert_eq!(
+        (&vue["attente"]["raison"], &vue["attente"]["lieu"]),
+        (&json!("niveau"), &json!("dedans"))
+    );
+    assert_eq!(vue["attente"]["toujours"], "ecriture-dedans");
+    assert!(!ailleurs.path().join("un.txt").exists());
+    // Écrire dans le Workspace est libre : elle se fait sans rien demander, et la suivante aussi.
+    regler(&monde, "workspace").await;
+    repondre(&monde, &tour, &troisieme, Choix::Revoir).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    for nom in ["un.txt", "deux.txt"] {
+        assert_eq!(std::fs::read_to_string(ailleurs.path().join(nom)).unwrap(), nom);
+    }
+    let genres: Vec<&Value> = fini["etapes"].as_array().unwrap().iter().map(|e| &e["genre"]).collect();
+    assert_eq!(genres, ["attend", "ecrit", "ecrit"]);
 }
 
 /// Dans le projet par défaut, un modèle qui oublie de dire ce qu'est son dossier : Moodix le dit à la fin du tour, et la
@@ -1364,7 +1452,7 @@ async fn en_toujours_demander_lire_hors_du_workspace_se_demande_mais_jamais_deda
         (&json!("lecture"), &json!("dehors"), &json!("dehors"))
     );
     assert_eq!(vue["attente"]["detail"], loin);
-    assert_eq!(vue["attente"]["toujours"], "lecture-dehors");
+    assert_eq!(vue["attente"]["toujours"], "lecture-dossier");
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(
@@ -2186,7 +2274,15 @@ async fn rien_a_alleger_ou_un_second_refus_et_le_tour_s_arrete_en_le_disant() {
     let fini = un_tour_qui_finit(&monde, "Bonjour.").await;
     assert_eq!(fini["etat"], "echec", "{fini}");
     assert_eq!(fini["fin"]["erreur"], phrase);
+    // Le code dit à la page quoi proposer ; une fenêtre inconnue n'est pas dite.
+    assert_eq!(fini["fin"]["code"], "compaction-impossible");
+    assert!(fini["fin"].get("contexte").is_none());
+    assert_eq!(fini["fin"]["maximum"], 262_144);
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    // Connue, elle l'est.
+    let monde = monde_a_fenetre(vec![deborde()], Some(32_768), true);
+    let fini = un_tour_qui_finit(&monde, "Bonjour.").await;
+    assert_eq!(fini["fin"]["contexte"], 32_768);
     // Allégée puis refusée encore : le tour s'arrête au lieu de recommencer.
     let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
     let monde = monde_a_fenetre(vec![lire("a.txt"), lire("a.txt"), deborde(), deborde()], None, true);
@@ -2938,6 +3034,8 @@ async fn refuse_encore_apres_trois_essais_le_tour_s_arrete_et_le_dit() {
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 4);
     assert_eq!(monde.modele.trops.load(std::sync::atomic::Ordering::SeqCst), 4);
     assert!(fini["fin"]["erreur"].as_str().is_some_and(|e| !e.is_empty()), "{fini}");
+    assert_eq!(fini["fin"]["code"], "distant-limite-atteinte");
+    assert!(fini["fin"].get("contexte").is_none() && fini["fin"].get("maximum").is_none());
 }
 
 /// Chaque passage d'une réponse relit chaque message de l'utilisateur une seule fois, à sa place : le dernier est

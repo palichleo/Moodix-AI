@@ -18,6 +18,8 @@ export function accordDit(retenu) {
   if (retenu?.genre === 'commande') return retenu.commande;
   if (retenu?.genre === 'site') return retenu.commande ? `Pages de ${retenu.commande}` : '';
   if (retenu?.genre === 'recherche') return 'Chercher sur le web';
+  if (retenu?.genre === 'lecture-dossier') return `Lire dans ${retenu.commande}`;
+  if (retenu?.genre === 'ecriture-dossier') return `Écrire dans ${retenu.commande}`;
   return (
     {
       'lecture-dehors': 'Lire hors du dossier',

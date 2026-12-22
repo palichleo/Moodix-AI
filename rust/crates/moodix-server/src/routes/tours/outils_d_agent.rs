@@ -13,6 +13,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::commande::Interprete;
 use moodix_outils::image::Images;
 use moodix_outils::taille::taille_pour;
+use moodix_outils::workspace::maison;
 use moodix_outils::{Boite, Limites, Options, Workspace, dossiers, outils_d_agent};
 use moodix_store::projets::INBOX;
 use moodix_store::reglages::{self, Cle};
@@ -28,13 +29,6 @@ pub(crate) fn allumee(reglage: Option<&Value>) -> bool {
 /// La capacité Création est allumée : sauf `{"creation": false}` dans le réglage `agent` (allumée par défaut).
 pub(crate) fn creation_allumee(reglage: Option<&Value>) -> bool {
     reglage.and_then(|reglage| reglage.get("creation")) != Some(&Value::Bool(false))
-}
-
-/// Le dossier personnel de l'utilisateur.
-fn maison() -> Option<PathBuf> {
-    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
-        .map(PathBuf::from)
-        .filter(|dossier| dossier.is_dir())
 }
 
 /// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.

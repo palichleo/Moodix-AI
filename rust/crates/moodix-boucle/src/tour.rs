@@ -243,12 +243,21 @@ pub struct DemandeDuTour {
 }
 
 /// Comment un tour a fini, pour la page qui revient.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Fin {
     /// La phrase d'une erreur (rien : arrêté, ou fini).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erreur: Option<String>,
+    /// Le code de cette phrase (`fr.toml`) : la page y lit ce qu'elle peut proposer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// La conversation ne tient plus dans le contexte du modèle : ce contexte, et le plus grand que le modèle accepte, en
+    /// jetons ; rien de ce qui n'est pas su.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub contexte: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum: Option<u64>,
     /// Le message est revenu dans la boîte : rien n'a été reçu.
     #[serde(default)]
     pub rendu: bool,
@@ -258,6 +267,17 @@ pub struct Fin {
     /// Le tour a fini sur une réponse (son nom peut être demandé).
     #[serde(default)]
     pub complet: bool,
+}
+
+impl Fin {
+    /// La fin d'un tour sur cette erreur.
+    pub fn ratee(probleme: &moodix_core::Probleme) -> Fin {
+        Fin {
+            erreur: Some(probleme.texte()),
+            code: Some(probleme.code.cle().to_string()),
+            ..Fin::default()
+        }
+    }
 }
 
 /// Ce qu'une ligne de `tours` garde dans son JSON.

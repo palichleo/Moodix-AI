@@ -1,5 +1,6 @@
 //! L'agent vu de la page, hors d'un tour : `GET /api/agent?project=…` (la capacité allumée ou non, le Workspace du
-//! projet, les niveaux réglés de chaque fournisseur et les accords retenus pour le projet), `POST /api/agent/workspace`
+//! projet ou, sans lui dans le projet par défaut, le dossier d'où l'agent part (`travaux`), les niveaux réglés de chaque
+//! fournisseur et les accords retenus pour le projet), `POST /api/agent/workspace`
 //! (`{project, path}` : le dossier choisi, ou `null` pour tout l'ordinateur), `POST /api/agent/settings` (`{agent,
 //! creation}` : les deux capacités, au moins une allumée ; `{fournisseur, niveau}` : le niveau d'un fournisseur,
 //! `toujours-demander`, `workspace`, `tout-autoriser`), `POST
@@ -28,7 +29,7 @@ use moodix_store::reglages::{self, Cle};
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
-use crate::routes::tours::outils_d_agent::{allumee, creation_allumee};
+use crate::routes::tours::outils_d_agent::{allumee, creation_allumee, travaux};
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -55,6 +56,7 @@ fn projet_de(valeur: Option<&Value>) -> Result<String, Probleme> {
 /// Ce que la page montre de l'agent pour le projet `projet`.
 async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
+    let par_defaut = projet == projets::INBOX;
     let (dossier, retenus) = etat
         .base
         .faire(move |connexion| {
@@ -64,6 +66,8 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
             ))
         })
         .await?;
+    // Dans le projet par défaut sans Workspace, l'agent part du dossier de ses travaux.
+    let travaux = (par_defaut && dossier.is_none()).then(|| travaux(etat));
     let workspace = dossier.map(|dossier| {
         let chemin = Path::new(&dossier);
         let nom = chemin
@@ -72,7 +76,7 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
             .unwrap_or_else(|| dossier.clone());
         json!({ "path": dossier, "name": nom, "exists": chemin.is_dir() })
     });
-    Ok(json!({
+    let mut vue = json!({
         "agent": allumee(reglage.as_ref()),
         "creation": creation_allumee(reglage.as_ref()),
         "workspace": workspace,
@@ -90,7 +94,11 @@ async fn vue(etat: &Etat, projet: String) -> Result<Value, Probleme> {
             .filter(|avertis| avertis.is_array())
             .cloned()
             .unwrap_or_else(|| json!([])),
-    }))
+    });
+    if let (Some(travaux), Some(objet)) = (travaux, vue.as_object_mut()) {
+        objet.insert("travaux".into(), json!(travaux));
+    }
+    Ok(vue)
 }
 
 async fn lire(State(etat): State<Etat>, Query(question): Query<HashMap<String, String>>) -> Resultat {

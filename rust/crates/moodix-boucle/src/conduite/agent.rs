@@ -27,7 +27,7 @@ use tokio::task::JoinSet;
 
 use super::sous_agents::Lance;
 use super::{Arret, Conduite, Vivant};
-use crate::accords::{self, Decision, Niveau, Question};
+use crate::accords::{self, Choix, Decision, Niveau, Question};
 use crate::etapes::Ouverte;
 use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour};
@@ -649,7 +649,7 @@ impl Conduite {
             None => Ok(false),
             Some(Decision::Accorde) => Ok(true),
             Some(Decision::Demander(question)) => {
-                self.demander_l_accord(effet, demande, question, qui, posee, demandeur)
+                self.demander_l_accord(effet, demande, question, vue, qui, posee, demandeur)
                     .await
             }
         }
@@ -668,9 +668,36 @@ impl Conduite {
         }
     }
 
+    /// La demande telle que le Workspace choisi pendant le tour la situe : les outils gardent celui d'avant jusqu'au
+    /// message suivant. Le web n'est nulle part.
+    fn situee(&self, demande: &Demande) -> Demande {
+        use moodix_outils::Genre as Quoi;
+        let mut situee = demande.clone();
+        if let (Some(revu), Quoi::Lecture | Quoi::Ecriture | Quoi::Commande) = (&self.revu, demande.genre) {
+            situee.lieu = revu.lieu(&demande.chemin);
+        }
+        situee
+    }
+
+    /// Le Workspace que le projet a maintenant juge les demandes du tour, tel qu'un nouveau tour le recevrait. Illisible,
+    /// ou son dossier disparu : celui d'avant reste.
+    async fn revoir_le_workspace(&mut self) {
+        match self
+            .services
+            .modeles
+            .agent(&self.projet, &self.vivant.conversation)
+            .await
+        {
+            Ok(Some(boite)) => self.revu = Some(boite.workspace.clone()),
+            Ok(None) => {}
+            Err(probleme) => tracing::warn!("Workspace non relu : {probleme}"),
+        }
+    }
+
     /// La règle : le niveau du fournisseur qui répond, puis ce qui est retenu pour le projet. Rien : un réglage qui ne se
     /// lit pas, un refus.
     async fn regle(&self, demande: &Demande, vue: bool) -> Option<Decision> {
+        let demande = &self.situee(demande);
         // Le fournisseur du modèle qui répond (celui d'un sous-agent est le même : sa demande est décidée ici).
         let fournisseur = match self.services.modeles.actuel().await {
             Ok((_, vue)) => vue.fournisseur,
@@ -703,50 +730,65 @@ impl Conduite {
     }
 
     /// La demande posée à l'utilisateur, le tour en attente jusqu'à sa réponse. Arrêté : refusé (l'appel est ensuite
-    /// dit arrêté). Le sous-agent qui demandait arrêté : la demande s'efface.
+    /// dit arrêté). Le sous-agent qui demandait arrêté : la demande s'efface. « Revoir » : jugée de nouveau, elle est
+    /// accordée sans rien demander, ou reposée avec sa raison du moment.
+    #[expect(clippy::too_many_arguments, reason = "la demande, sa question, et qui les attend")]
     async fn demander_l_accord(
         &mut self,
         effet: &Effet,
         demande: &Demande,
-        question: Question,
+        mut question: Question,
+        vue: bool,
         qui: Option<&Demandeur>,
-        posee: Option<oneshot::Sender<()>>,
+        mut posee: Option<oneshot::Sender<()>>,
         demandeur: &mut oneshot::Sender<bool>,
     ) -> Result<bool, Arret> {
-        let id = uuid::Uuid::new_v4().to_string();
         // La demande d'un sous-agent n'interrompt pas ce que la conversation principale fait elle-même : son étape
         // revient ensuite. Celle de son propre outil s'efface : il n'a encore rien fait.
         let suspendue = self.vivant.etape_suspendue().filter(|_| qui.is_some());
         let appel = qui.map_or(effet.appel(), |demandeur| demandeur.appel.as_str());
         self.vivant.etape_attend_l_accord(&question.detail, Some(appel));
-        self.changer(|d| {
-            d.attente = Some(Attente::Accord {
-                appel: effet.appel().to_string(),
-                demande: {
-                    // Demandé par un sous-agent : son nom, que la zone dit devant la question.
-                    let mut json = question.json(&id, &demande.outil);
-                    if let (Some(qui), Some(objet)) = (qui, json.as_object_mut()) {
-                        objet.insert("qui".into(), json!(qui.nom));
-                    }
-                    json
-                },
+        let choisi = loop {
+            let id = uuid::Uuid::new_v4().to_string();
+            self.changer(|d| {
+                d.attente = Some(Attente::Accord {
+                    appel: effet.appel().to_string(),
+                    demande: {
+                        // Demandé par un sous-agent : son nom, que la zone dit devant la question.
+                        let mut json = question.json(&id, &demande.outil);
+                        if let (Some(qui), Some(objet)) = (qui, json.as_object_mut()) {
+                            objet.insert("qui".into(), json!(qui.nom));
+                        }
+                        json
+                    },
+                });
             });
-        });
-        self.ecrire(EtatTour::Attente, Some(effet), false).await?;
-        if let Some(posee) = posee {
-            let _ = posee.send(());
-        }
-        let choix = self.reponse_a(&id, Some(demandeur)).await;
+            self.ecrire(EtatTour::Attente, Some(effet), false).await?;
+            if let Some(posee) = posee.take() {
+                let _ = posee.send(());
+            }
+            match self.reponse_a(&id, Some(&mut *demandeur)).await {
+                Some(Choix::Revoir) => {
+                    self.revoir_le_workspace().await;
+                    match self.regle(demande, vue).await {
+                        Some(Decision::Accorde) => break Some((true, None)),
+                        Some(Decision::Demander(autre)) => question = autre,
+                        None => break Some((false, None)),
+                    }
+                }
+                Some(choix) => break Some(accords::repondre(&question, choix)),
+                None => break None,
+            }
+        };
         self.vivant.etape_finie(None);
         self.vivant.etape_reprise(suspendue);
         self.changer(|d| d.attente = None);
-        let Some(choix) = choix else {
+        let Some((accorde, retenu)) = choisi else {
             if !self.vivant.annulation.est_annulee() {
                 self.ecrire(EtatTour::Effet, Some(effet), false).await?;
             }
             return Ok(false);
         };
-        let (accorde, retenu) = accords::repondre(&question, choix);
         if let Some(retenu) = retenu {
             let projet = self.projet.clone();
             let ecrit = self

@@ -527,6 +527,22 @@ impl Modeles for ModelesDuServeur {
         self.etat().is_ok_and(|etat| etat.distants.modele.connexion().is_some())
     }
 
+    fn contexte_max(&self) -> BoxFuture<'_, Option<u64>> {
+        async move {
+            let etat = self.etat().ok()?;
+            if etat.distants.modele.connexion().is_some() {
+                return None;
+            }
+            let chemin = crate::routes::moteurs::config(&etat).await.ok()?.model_path;
+            // L'en-tête du fichier : hors du fil des demandes.
+            tokio::task::spawn_blocking(move || moodix_models::faits::faits(std::path::Path::new(&chemin)))
+                .await
+                .ok()?
+                .map(|faits| u64::from(faits.context_max))
+        }
+        .boxed()
+    }
+
     fn creation_tient_le_chat(&self) -> bool {
         self.etat().is_ok_and(|etat| {
             crate::routes::cartes::creation_tient_le_chat(

@@ -59,10 +59,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 11,
         sql: include_str!("../migrations/0011.sql"),
     },
+    Migration {
+        version: 12,
+        sql: include_str!("../migrations/0012.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 11;
+pub const DERNIER: i64 = 12;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -420,12 +424,15 @@ mod essais {
             // Les accords retenus sont gardés, et les nouveaux genres s'écrivent.
             crate::accords::retenir(connexion, "inbox", &crate::accords::Retenu::LectureDehors).unwrap();
             crate::accords::retenir(connexion, "inbox", &crate::accords::Retenu::EcritureDedans).unwrap();
+            let dossier = crate::accords::Retenu::EcritureDossier("F:\\Documents".into());
+            crate::accords::retenir(connexion, "inbox", &dossier).unwrap();
             assert_eq!(
                 crate::accords::liste(connexion, "inbox").unwrap(),
                 [
                     crate::accords::Retenu::EcritureDehors,
                     crate::accords::Retenu::LectureDehors,
-                    crate::accords::Retenu::EcritureDedans
+                    crate::accords::Retenu::EcritureDedans,
+                    dossier
                 ]
             );
             Ok(crate::reglages::lire_dans(connexion, crate::reglages::Cle::Agent)

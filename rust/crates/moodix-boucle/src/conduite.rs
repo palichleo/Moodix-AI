@@ -85,6 +85,10 @@ pub trait Modeles: Send + Sync {
     fn passages_max(&self) -> u32 {
         PASSAGES_MAX
     }
+    /// Le plus grand contexte que le modèle de chat local accepte, en jetons. Rien : un modèle distant, ou pas su.
+    fn contexte_max(&self) -> BoxFuture<'_, Option<u64>> {
+        Box::pin(async { None })
+    }
     /// Une création tient la carte du modèle de chat local (elle l'a déchargé, ou va le faire) : les réponses
     /// attendent sa fin (`conduite/pause.rs`). Faux pour un modèle distant ou tout entier sur une autre carte.
     fn creation_tient_le_chat(&self) -> bool {
@@ -481,6 +485,10 @@ struct Conduite {
     regardees: Vec<Value>,
     /// Ce qui a été créé depuis le message précédent, joint à celui-ci.
     regard: Option<regard::Regard>,
+    /// La conversation ne tient plus dans le contexte du modèle : ce contexte, et le plus grand qu'il accepte.
+    trop_petit: Option<(Option<u64>, Option<u64>)>,
+    /// Le Workspace choisi pendant le tour (`Choix::Revoir`), qui juge les demandes d'accord depuis.
+    revu: Option<Arc<moodix_outils::Workspace>>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
     /// La création qui se demande peut être laissée à la file (`Confiee`) : rien ne la suit dans ce tour.
@@ -816,6 +824,8 @@ async fn commencer_dedans(
         repris: false,
         silencieux: false,
         regard: None,
+        trop_petit: None,
+        revu: None,
         regardees: Vec::new(),
         apres_creation: false,
         confiable: false,
@@ -1178,40 +1188,36 @@ impl Conduite {
     /// Conduit le tour jusqu'à sa fin ; l'état où il finit.
     async fn conduire(mut self) -> EtatTour {
         let fin = self.boucle().await;
-        let (etat, fin) = match fin {
+        let (etat, fin) = self.fin_de(fin);
+        self.finir(etat, fin).await;
+        etat
+    }
+
+    /// L'état où un tour finit, et ce qui s'en dit.
+    fn fin_de(&self, fin: Result<(), Arret>) -> (EtatTour, Fin) {
+        match fin {
             Ok(()) => (
                 EtatTour::Fini,
                 Fin {
-                    erreur: None,
-                    rendu: false,
-                    modele_absent: false,
                     complet: true,
+                    ..Fin::default()
                 },
             ),
-            Err(Arret::Arrete) => (
-                EtatTour::Interrompu,
-                Fin {
-                    erreur: None,
-                    rendu: false,
-                    modele_absent: false,
-                    complet: false,
-                },
-            ),
+            Err(Arret::Arrete) => (EtatTour::Interrompu, Fin::default()),
             Err(Arret::Probleme {
                 probleme,
                 modele_absent,
-            }) => (
-                EtatTour::Echec,
-                Fin {
-                    erreur: Some(probleme.texte()),
-                    rendu: false,
+            }) => {
+                let trop_petit = self.trop_petit.filter(|_| probleme.code == Code::CompactionImpossible);
+                let fin = Fin {
                     modele_absent,
-                    complet: false,
-                },
-            ),
-        };
-        self.finir(etat, fin).await;
-        etat
+                    contexte: trop_petit.and_then(|(contexte, _)| contexte),
+                    maximum: trop_petit.and_then(|(_, maximum)| maximum),
+                    ..Fin::ratee(&probleme)
+                };
+                (EtatTour::Echec, fin)
+            }
+        }
     }
 
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
@@ -1268,12 +1274,7 @@ impl Conduite {
     /// La conversation n'a pas pu être écrite à la fin du tour : il finit quand même, en échec, sa raison dite. Sa
     /// ligne est écrite seule ; si même elle ne l'est pas, la page apprend la fin par le fil.
     async fn finir_sans_la_conversation(&mut self, probleme: Probleme) {
-        let fin = Fin {
-            erreur: Some(probleme.texte()),
-            rendu: false,
-            modele_absent: false,
-            complet: false,
-        };
+        let fin = Fin::ratee(&probleme);
         self.changer(|donnees| donnees.fin = Some(fin));
         // Les messages de la boîte que la conversation n'a pas pu garder y retournent.
         arrivees::remettre(&self.services, std::mem::take(&mut self.a_effacer)).await;
@@ -1513,6 +1514,7 @@ impl Conduite {
                             )
                             .await?
                     {
+                        self.trop_petit = Some((vue.fenetre, self.services.modeles.contexte_max().await));
                         return Err(Probleme::new(Code::CompactionImpossible).into());
                     }
                     self.force = true;
@@ -2520,8 +2522,10 @@ impl Boucle {
             (Reponse::Personnage { .. }, Some(attente)) => matches!(attente, Attente::Personnage { .. }),
             (Reponse::SurPrises(_), Some(attente)) => matches!(attente, Attente::SurPrises { .. }),
             // Un accord, à la demande montrée seulement : une page d'avant ne répond pas à une autre.
-            (Reponse::Accord { id, .. }, Some(attente)) => {
-                matches!(&attente, Attente::Accord { demande, .. } if demande["id"].as_str() == Some(id.as_str()))
+            (Reponse::Accord { id, choix }, Some(attente)) => {
+                // « Revoir » ne vaut que pour un accord : « Continuer ? » n'a rien à juger de nouveau.
+                matches!(&attente, Attente::Accord { demande, .. } if demande["id"].as_str() == Some(id.as_str())
+                    && (*choix != crate::accords::Choix::Revoir || demande["kind"] == "accord"))
             }
             (Reponse::Decision(_), Some(_)) => true,
             (_, None) => false,
@@ -2664,6 +2668,8 @@ impl Boucle {
             repris: true,
             silencieux: false,
             regard: None,
+            trop_petit: None,
+            revu: None,
             regardees: Vec::new(),
             apres_creation: false,
             confiable: false,
@@ -2765,10 +2771,8 @@ impl Boucle {
                     .finir(
                         EtatTour::Fini,
                         Fin {
-                            erreur: None,
-                            rendu: false,
-                            modele_absent: false,
                             complet: true,
+                            ..Fin::default()
                         },
                     )
                     .await;
@@ -2815,17 +2819,7 @@ impl Boucle {
             conduite.resultat(&appel, resultat);
         }
         conduite.changer(|d| d.attente = None);
-        conduite
-            .finir(
-                EtatTour::Interrompu,
-                Fin {
-                    erreur: None,
-                    rendu: false,
-                    modele_absent: false,
-                    complet: false,
-                },
-            )
-            .await;
+        conduite.finir(EtatTour::Interrompu, Fin::default()).await;
         Ok(())
     }
 }
@@ -2833,38 +2827,7 @@ impl Boucle {
 impl Conduite {
     /// La fin d'une conduite reprise.
     async fn finir_par(mut self, fin: Result<(), Arret>) {
-        let (etat, fin) = match fin {
-            Ok(()) => (
-                EtatTour::Fini,
-                Fin {
-                    erreur: None,
-                    rendu: false,
-                    modele_absent: false,
-                    complet: true,
-                },
-            ),
-            Err(Arret::Arrete) => (
-                EtatTour::Interrompu,
-                Fin {
-                    erreur: None,
-                    rendu: false,
-                    modele_absent: false,
-                    complet: false,
-                },
-            ),
-            Err(Arret::Probleme {
-                probleme,
-                modele_absent,
-            }) => (
-                EtatTour::Echec,
-                Fin {
-                    erreur: Some(probleme.texte()),
-                    rendu: false,
-                    modele_absent,
-                    complet: false,
-                },
-            ),
-        };
+        let (etat, fin) = self.fin_de(fin);
         self.finir(etat, fin).await;
     }
 

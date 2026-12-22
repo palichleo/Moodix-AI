@@ -1,6 +1,6 @@
 //! La règle des accords : ce qu'une demande d'un outil d'agent devient (accordée, ou posée à l'utilisateur),
-//! d'après le niveau du fournisseur qui répond et ce qui est retenu pour le projet. Une fonction pure : rien ici ne
-//! lit la base ni la page, et rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder quoi que ce soit.
+//! d'après le niveau du fournisseur qui répond et ce qui est retenu pour le projet. Rien ici ne lit la base ni la page
+//! (le disque dit seulement où un chemin mène vraiment), et rien de ce que le modèle écrit ou qu'un outil lit ne peut accorder quoi que ce soit.
 //!
 //! Les Autorisations (maquette validée par Léo le 21/12) : un niveau par fournisseur, c'est-à-dire par compte qui
 //! reçoit la demande (`Fournisseur`), réglé dans Paramètres › Moodix AI :
@@ -21,13 +21,16 @@
 //!
 //! Par défaut : « Dans le Workspace » pour vos LLM locaux et un serveur de la maison ou de cet ordinateur, « Toujours
 //! demander » pour un service sur Internet. « Toujours autoriser » retient pour le projet, quel que soit le
-//! fournisseur, ce que la demande dit (une commande exacte, lire ou écrire hors du Workspace, écrire dans le
-//! Workspace) ; sans Workspace, l'accord de lire ou d'écrire se demande une seule fois par projet (« Autoriser » est
+//! fournisseur, ce que la demande dit (une commande exacte, lire ou écrire dans le dossier de ce fichier hors du
+//! Workspace, écrire dans le Workspace) ; jamais un disque entier ni tout le dossier personnel : là, chaque demande se
+//! repose ; sans Workspace, l'accord de lire ou d'écrire se demande une seule fois par projet (« Autoriser » est
 //! retenu).
+
+use std::path::Path;
 
 use serde_json::{Value, json};
 
-use moodix_outils::{Demande, Genre, Lieu};
+use moodix_outils::{Demande, Genre, Lieu, workspace};
 use moodix_store::accords::Retenu;
 
 /// Ce que Moodix AI fait sans demander, pour un fournisseur.
@@ -140,7 +143,8 @@ pub struct Question {
 
 impl Question {
     /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
-    /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dehors`…), ou rien.
+    /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dossier`…), ou rien ; `dossier` : celui auquel
+    /// il se limiterait.
     pub fn json(&self, id: &str, outil: &str) -> Value {
         let mut json = json!({
             "kind": "accord",
@@ -166,6 +170,11 @@ impl Question {
         if let (Some(adresse), Some(objet)) = (&self.adresse, json.as_object_mut()) {
             objet.insert("adresse".into(), json!(adresse));
         }
+        if let (Some(Retenu::LectureDossier(dossier) | Retenu::EcritureDossier(dossier)), Some(objet)) =
+            (&self.toujours, json.as_object_mut())
+        {
+            objet.insert("dossier".into(), json!(dossier));
+        }
         json
     }
 }
@@ -190,6 +199,29 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         raison,
         toujours: (!unique).then(|| retenu.clone()),
         retenu_par_autoriser: unique.then_some(retenu),
+    })
+}
+
+/// Lire ou écrire hors du Workspace : accordé partout par une version d'avant (`partout`), ou dans un dossier qui
+/// contient ce fichier ; sinon la question, dont « Toujours » se limite au dossier du fichier.
+fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, retenus: &[Retenu]) -> Decision {
+    let accorde = retenus.iter().any(|retenu| {
+        retenu == partout
+            || matches!(retenu, Retenu::LectureDossier(dossier) | Retenu::EcritureDossier(dossier)
+                if *retenu == limite(dossier.clone()) && workspace::est_dans(&demande.chemin, Path::new(dossier)))
+    });
+    if accorde {
+        return Decision::Accorde;
+    }
+    let dossier = workspace::maison().and_then(|maison| workspace::dossier_a_autoriser(&demande.chemin, &maison));
+    Decision::Demander(Question {
+        genre: demande.genre,
+        lieu: demande.lieu,
+        detail: demande.detail.clone(),
+        adresse: None,
+        raison: Raison::Dehors,
+        toujours: dossier.map(|dossier| limite(dossier.to_string_lossy().into_owned())),
+        retenu_par_autoriser: None,
     })
 }
 
@@ -235,7 +267,7 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, _) if !toujours_demander => Decision::Accorde,
-        (Genre::Lecture, Lieu::Dehors) => demander(demande, Raison::Dehors, Retenu::LectureDehors, false, retenus),
+        (Genre::Lecture, Lieu::Dehors) => dehors(demande, &Retenu::LectureDehors, Retenu::LectureDossier, retenus),
         (Genre::Lecture, Lieu::SansWorkspace) => {
             demander(demande, Raison::SansWorkspace, Retenu::LecturePartout, true, retenus)
         }
@@ -256,7 +288,7 @@ pub fn decider_vu(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bo
         }
         (Genre::Ecriture, Lieu::Dedans) if !toujours_demander => Decision::Accorde,
         (Genre::Ecriture, Lieu::Dedans) => demander(demande, Raison::Niveau, Retenu::EcritureDedans, false, retenus),
-        (Genre::Ecriture, Lieu::Dehors) => demander(demande, Raison::Dehors, Retenu::EcritureDehors, false, retenus),
+        (Genre::Ecriture, Lieu::Dehors) => dehors(demande, &Retenu::EcritureDehors, Retenu::EcritureDossier, retenus),
         (Genre::Ecriture, Lieu::SansWorkspace) => {
             demander(demande, Raison::SansWorkspace, Retenu::EcriturePartout, true, retenus)
         }
@@ -269,25 +301,28 @@ pub enum Choix {
     Autoriser,
     Refuser,
     ToujoursAutoriser,
+    /// Le Workspace ou le niveau vient de changer : la demande est jugée de nouveau.
+    Revoir,
 }
 
 impl Choix {
-    /// Tel que la page le dit : `allow`, `deny`, `always`.
+    /// Tel que la page le dit : `allow`, `deny`, `always`, `revoir`.
     pub fn depuis(mot: &str) -> Option<Choix> {
         match mot {
             "allow" => Some(Choix::Autoriser),
             "deny" => Some(Choix::Refuser),
             "always" => Some(Choix::ToujoursAutoriser),
+            "revoir" => Some(Choix::Revoir),
             _ => None,
         }
     }
 }
 
 /// Ce que la réponse `choix` à `question` donne : accordé ou non, et ce qui est retenu pour le projet. « Toujours »
-/// sur une question qui n'en a pas vaut « Autoriser ».
+/// sur une question qui n'en a pas vaut « Autoriser ». « Revoir » n'accorde rien : la conduite juge de nouveau.
 pub fn repondre(question: &Question, choix: Choix) -> (bool, Option<Retenu>) {
     match choix {
-        Choix::Refuser => (false, None),
+        Choix::Refuser | Choix::Revoir => (false, None),
         Choix::Autoriser => (true, question.retenu_par_autoriser.clone()),
         Choix::ToujoursAutoriser => (
             true,

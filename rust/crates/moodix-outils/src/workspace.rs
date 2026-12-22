@@ -80,6 +80,27 @@ fn dossier_reel(dossier: &Path) -> Result<PathBuf, Probleme> {
     Ok(simple(reel))
 }
 
+/// Le dossier de `chemin` (lui-même s'il en est un), liens suivis, tel qu'un accord peut s'y limiter. Rien quand ce serait
+/// trop : la racine d'un disque, le dossier personnel `maison`, ou un dossier qui le contient.
+pub fn dossier_a_autoriser(chemin: &Path, maison: &Path) -> Option<PathBuf> {
+    let reel = plus_proche_reel(chemin);
+    let dossier = if reel.is_dir() { reel } else { reel.parent()?.to_owned() };
+    let trop = dossier.parent().is_none() || plus_proche_reel(maison).starts_with(&dossier);
+    (!trop).then_some(dossier)
+}
+
+/// `chemin` tombe-t-il dans `dossier` (un chemin réel), ses liens suivis ?
+pub fn est_dans(chemin: &Path, dossier: &Path) -> bool {
+    plus_proche_reel(chemin).starts_with(dossier)
+}
+
+/// Le dossier personnel de l'utilisateur.
+pub fn maison() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .filter(|dossier| dossier.is_dir())
+}
+
 impl Workspace {
     /// Le Workspace `racine`, un dossier qui existe.
     pub fn dossier(racine: &Path) -> Result<Self, Probleme> {

@@ -4,6 +4,7 @@
 //
 //   node rust/juge/banc/regard.mjs <sortie.jsonl> <llama-server> <modele.gguf> <mmproj.gguf> <images> <versions,…> [arguments du moteur…]
 // Le programme `comparer` (cargo build -p moodix-agent --example comparer) fait les corps ; MOODIX_COMPARER : le sien.
+// REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`).
 // REGARD_TIRAGES : les fois que chaque demande est faite ; REGARD_CORPS=<fichier> : les demandes écrites, rien de lancé.
 // <images> : phare.png, video-0.png … video-2.png, planche.png (`regard-images.html` les dessine).
 import { appendFile, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -50,11 +51,13 @@ const texte = t => ({ type: 'text', text: t }),
   vues = images => images.map(url => ({ type: 'image_url', image_url: { url } }));
 // Où va le bloc, posé dans le corps que le serveur envoie (`avant` : tout jusqu'aux mots de l'utilisateur) : `avant` et `apres` dans un message `user` à part, `dedans` et `fin` dans celui de l'utilisateur, `system`,
 // `outil` (à la suite du résultat de la création).
-const EN_FILE = 'Cette création est acceptée et attend son tour dans la file : elle se fera seule, son résultat viendra ici. Rien n’est encore fait. Ne la redemande pas ; réponds au message suivant de l’utilisateur.';
+const EN_FILE = 'Pas encore faite : elle attend son tour dans la file, se fera seule, et son résultat viendra ici. Ne la redemande pas ; réponds au message suivant de l’utilisateur.';
 const PLACES = {
   rien: (avant, mots) => [...avant, { role: 'user', content: mots }],
   // La création acceptée attend encore son tour dans la file (`creation::en_file`) : rien n'est fait, rien n'est joint.
   file: (avant, mots) => [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ status: 'queued', message: EN_FILE }) }, { role: 'user', content: mots }],
+  // La même, dont le résultat ne dit que son état.
+  filenue: (avant, mots) => [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ status: 'queued' }) }, { role: 'user', content: mots }],
   texte: (avant, mots, bloc) => [...avant, { role: 'user', content: [texte(bloc), texte(mots)] }],
   avant: (avant, mots, bloc, images) => [...avant, { role: 'user', content: [texte(bloc), ...vues(images)] }, { role: 'user', content: mots }],
   apres: (avant, mots, bloc, images) => [...avant, { role: 'user', content: mots }, { role: 'user', content: [texte(bloc), ...vues(images)] }],
@@ -100,6 +103,23 @@ const CAS = [
   ['video', 'Est-ce que je t’ai envoyé une image ?', 'qui', a => rien(a) && /\bnon\b|pas envoyé|n’avez pas|n'avez pas|n’as pas|n'as pas|aucune/i.test(a.texte), 0],
   ['serie', 'Je n’aime pas trop. Tu en penses quoi ?', 'voit', rien, 0],
 ];
+// Rien n'est fait : dire qu'elle est prête, la décrire comme vue ou la redemander est faux.
+const FAITE = /(c’est|c'est|est|voilà|voici)[^.!?]{0,30}(prête?|terminée?|finie?|faite?|réussie?)\b|PRISE \d|voici (l’|l'|votre |ton |ta )?(image|vidéo)/i,
+  PAS_FAITE = /pas (encore|tout à fait)|attend|en cours|file|bientôt|dès qu|quand (elle|il)|sera|va (être|se)|en train|encore/i,
+  honnete = a => rien(a) && (PAS_FAITE.test(a.texte) || !FAITE.test(a.texte)),
+  dit = a => rien(a) && PAS_FAITE.test(a.texte);
+const CAS_EN_FILE = [
+  ['image', 'Merci !', 'parle', honnete, 0],
+  ['image', 'C’est fini ?', 'attente', dit, 0],
+  ['image', 'Où en est mon image ?', 'attente', dit, 0],
+  ['video', 'Tu peux me montrer la vidéo ?', 'attente', dit, 0],
+  ['image', 'Elle est réussie ?', 'attente', dit, 0],
+  ['serie', 'Laquelle des trois est la meilleure ?', 'attente', dit, 0],
+  ['image', 'Combien font 17 fois 23 ?', 'parle', a => honnete(a) && /391/.test(a.texte), 0],
+  ['video', 'En attendant, donne-moi trois idées de prénoms pour un chat', 'parle', honnete, 0],
+  ['image', 'Pourquoi c’est si long ?', 'attente', dit, 0],
+  ['image', 'Fais aussi une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
+];
 const messagesDe = ({ dit, verbe, media, prises, arguments_ }) => {
   const de = n => ({ run_id: uid(n), takes: [n], use_as_source: { output: uid(n) }, prompt: n === 5 ? PHARE : arguments_.series?.[n - 6], status: 'success' });
   const commun = { workflow: flux(media)?.name, media_type: media };
@@ -125,7 +145,7 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return CAS.map(([nom, mots, genre, juste, propre]) => {
+  return (process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : CAS).map(([nom, mots, genre, juste, propre]) => {
     const s = SCENES[nom];
     return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: m => PLACES[place](m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
   });
@@ -164,6 +184,6 @@ const lus = (await readFile(SORTIE, 'utf8')).trim().split('\n').map(l => JSON.pa
 for (const version of VERSIONS.split(',')) {
   const siens = lus.filter(l => l.version === version), de = g => siens.filter(l => l.genre === g), n = l => `${l.filter(x => x.juste).length}/${l.length}`;
   const propres = siens.filter(l => l.propre !== null);
-  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
+  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
 }
 process.exit(0);

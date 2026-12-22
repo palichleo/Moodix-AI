@@ -63,8 +63,10 @@ pub fn arretee() -> String {
 pub fn en_file() -> String {
     moodix_core::json::ecrire(&json!({
         "status": "queued",
-        "message": "Cette création est acceptée et attend son tour dans la file : elle se fera seule, son résultat viendra \
-                    ici. Rien n’est encore fait. Ne la redemande pas ; réponds au message suivant de l’utilisateur."
+        // Mesuré sur deux modèles locaux (`rust/juge/banc/regard.mjs`) : dit d'abord, « pas encore faite » leur évite
+        // le plus souvent de la croire prête.
+        "message": "Pas encore faite : elle attend son tour dans la file, se fera seule, et son résultat viendra ici. Ne la \
+                    redemande pas ; réponds au message suivant de l’utilisateur."
     }))
 }
 

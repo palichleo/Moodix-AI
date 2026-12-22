@@ -133,7 +133,11 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
         lire(&lance, &format!("/api/agent?project={projet}")).await.json(),
         gardee
     );
-    assert_eq!(lire(&lance, "/api/agent").await.json()["workspace"], Value::Null);
+    let sans = lire(&lance, "/api/agent").await.json();
+    assert_eq!(sans["workspace"], Value::Null);
+    // Le projet par défaut sans Workspace : le dossier d'où l'agent part ; ailleurs, rien n'en est dit.
+    assert!(Path::new(sans["travaux"].as_str().unwrap()).ends_with("travaux"));
+    assert!(gardee.get("travaux").is_none());
     // Un dossier qui n'existe pas est refusé, et l'ancien reste.
     let absent = poster(
         &lance,
@@ -150,6 +154,7 @@ async fn le_workspace_d_un_projet_se_choisit_se_garde_et_se_retire() {
     // Retiré : tout l'ordinateur.
     let retire = poster(&lance, "/api/agent/workspace", json!({"project": projet, "path": null})).await;
     assert_eq!(retire.json()["workspace"], Value::Null);
+    assert!(retire.json().get("travaux").is_none());
     // Un projet inconnu, un chemin qui n'est pas un texte : refusés.
     let inconnu = poster(
         &lance,
@@ -288,6 +293,7 @@ async fn une_reponse_d_accord_mal_formee_est_refusee_avant_d_aller_au_tour() {
         json!({"accord": {"id": "q", "choix": "oui"}}),
         json!({"accord": {"id": "", "choix": "allow"}}),
         json!({"accord": {"choix": "always"}}),
+        json!({"accord": {"choix": "revoir"}}),
     ] {
         assert_eq!(poster(&lance, route, faux).await.statut, 400);
     }

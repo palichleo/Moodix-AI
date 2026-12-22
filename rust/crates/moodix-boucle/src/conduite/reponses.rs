@@ -156,7 +156,7 @@ impl Conduite {
                 true
             }
             None if !self.vivant.annulation.est_annulee() => false,
-            Some(Choix::Refuser) | None => return Err(Arret::Arrete),
+            Some(Choix::Refuser | Choix::Revoir) | None => return Err(Arret::Arrete),
         };
         let etat = if effet.is_some() {
             EtatTour::Effet

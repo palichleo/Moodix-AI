@@ -207,6 +207,10 @@ de la même carte (`Boucle::une_reponse_avance`) : un message n'attend que la cr
 conversation reçoit un message en l'attendant devient une ligne de la file (`routes/file/chat.rs`) ; son résultat prend
 dans la conversation la place de `queued`.
 
+Le format 12 (`migrations/0012.sql`, 22/12/2026) : un accord retenu peut se limiter à un dossier hors du Workspace
+(`lecture-dossier`, `ecriture-dossier`), son chemin réel gardé à la place de la commande. Ceux d'avant, valables partout,
+sont gardés et honorés.
+
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`moodix-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
 puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.

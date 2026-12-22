@@ -152,6 +152,58 @@ fn en_toujours_demander_une_commande_de_lecture_se_demande_et_se_retient_comme_u
     );
 }
 
+/// Le dossier de `notes.txt` dans ces essais, tel que le disque le nomme.
+fn ailleurs() -> String {
+    let dossier = std::path::absolute("/ailleurs").unwrap();
+    dossier.to_string_lossy().into_owned()
+}
+
+#[test]
+fn hors_du_workspace_toujours_autoriser_se_limite_au_dossier_du_fichier() {
+    let dossier = ailleurs();
+    let a = |chemin: &str, demande: Demande| Demande {
+        chemin: PathBuf::from(chemin),
+        ..demande
+    };
+    let Decision::Demander(question) = decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[]) else {
+        panic!("demandée");
+    };
+    let vue = question.json("q", "write");
+    assert_eq!(
+        (&vue["toujours"], &vue["dossier"]),
+        (&json!("ecriture-dossier"), &json!(dossier))
+    );
+    let retenus = [Retenu::EcritureDossier(dossier)];
+    let accorde = |demande: &Demande| decider(Niveau::Workspace, demande, &retenus) == Decision::Accorde;
+    // Ce dossier et ce qu'il contient ; pas un voisin au nom semblable, ni ce qui en sort.
+    assert!(accorde(&ecriture(Lieu::Dehors)));
+    assert!(accorde(&a("/ailleurs/plus/loin.txt", ecriture(Lieu::Dehors))));
+    assert!(!accorde(&a("/ailleurs-2/notes.txt", ecriture(Lieu::Dehors))));
+    assert!(!accorde(&a("/autre/notes.txt", ecriture(Lieu::Dehors))));
+    // Écrire n'accorde pas de lire, et rien n'en vaut sans Workspace.
+    assert!(matches!(
+        decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &retenus),
+        Decision::Demander(_)
+    ));
+    assert!(!accorde(&ecriture(Lieu::SansWorkspace)));
+    // La racine d'un disque, le dossier personnel ou celui qui le contient : pas de « toujours ».
+    let maison = moodix_outils::workspace::maison().expect("un dossier personnel");
+    for trop in [
+        PathBuf::from("/notes.txt"),
+        maison.join("notes.txt"),
+        maison.with_file_name("notes.txt"),
+    ] {
+        let demande = a(&trop.to_string_lossy(), ecriture(Lieu::Dehors));
+        let Decision::Demander(question) = decider(Niveau::Workspace, &demande, &[]) else {
+            panic!("demandée");
+        };
+        let vue = question.json("q", "write");
+        assert_eq!(vue["toujours"], Value::Null, "{trop:?}");
+        assert!(vue.get("dossier").is_none());
+        assert_eq!(repondre(&question, Choix::ToujoursAutoriser), (true, None));
+    }
+}
+
 #[test]
 fn hors_du_workspace_lire_et_ecrire_se_retiennent_chacun_pour_le_projet() {
     let Decision::Demander(question) = decider(Niveau::ToujoursDemander, &lecture(Lieu::Dehors), &[]) else {
@@ -159,19 +211,24 @@ fn hors_du_workspace_lire_et_ecrire_se_retiennent_chacun_pour_le_projet() {
     };
     assert_eq!(
         (question.raison, question.toujours.clone()),
-        (Raison::Dehors, Some(Retenu::LectureDehors))
+        (Raison::Dehors, Some(Retenu::LectureDossier(ailleurs())))
     );
     assert_eq!(question.json("q", "read")["genre"], "lecture");
-    assert_eq!(question.json("q", "read")["toujours"], "lecture-dehors");
+    assert_eq!(question.json("q", "read")["toujours"], "lecture-dossier");
     assert_eq!(question.detail, "../ailleurs/notes.txt");
     let Decision::Demander(question) = decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[]) else {
         panic!("demandée");
     };
-    assert_eq!(question.toujours, Some(Retenu::EcritureDehors));
+    assert_eq!(question.toujours, Some(Retenu::EcritureDossier(ailleurs())));
     assert_eq!(repondre(&question, Choix::Autoriser), (true, None));
     assert_eq!(
         repondre(&question, Choix::ToujoursAutoriser),
-        (true, Some(Retenu::EcritureDehors))
+        (true, Some(Retenu::EcritureDossier(ailleurs())))
+    );
+    // Accordé partout par une version d'avant : toujours honoré.
+    assert_eq!(
+        decider(Niveau::Workspace, &ecriture(Lieu::Dehors), &[Retenu::EcritureDehors]),
+        Decision::Accorde
     );
     // Lire retenu n'accorde pas d'écrire, ni l'inverse ; ni l'un ni l'autre ne vaut sans Workspace.
     let lire = [Retenu::LectureDehors];
@@ -283,6 +340,7 @@ fn la_page_dit_trois_reponses_et_rien_d_autre() {
     assert_eq!(Choix::depuis("allow"), Some(Choix::Autoriser));
     assert_eq!(Choix::depuis("deny"), Some(Choix::Refuser));
     assert_eq!(Choix::depuis("always"), Some(Choix::ToujoursAutoriser));
+    assert_eq!(Choix::depuis("revoir"), Some(Choix::Revoir));
     assert_eq!(Choix::depuis("yes"), None);
 }
 
