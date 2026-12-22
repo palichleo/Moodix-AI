@@ -1,7 +1,7 @@
 /** La grille : seules les rangées proches de l’écran sont dans la page ; la taille des vignettes, Ctrl + molette, le mois. */
 import { stripRatio } from '../reel-pictures.mjs';
 import { put, sizeTile } from '../take-tile.mjs';
-import { ROW, GAP, ROW_MIN, ROW_MAX, ROW_STEP, ZOOM_KEY, WHEEL_STEP, WHEEL_HOLD, rowOf, PILE_FOOT, FOLD_ROOM, WHEN_MS, AROUND, KEPT, WIDTH, HEIGHT, WAITING, monthOf, justify, layoutSheet } from './rangees.mjs';
+import { ROW, GAP, ROW_MIN, ROW_MAX, ROW_STEP, ZOOM_KEY, WHEEL_STEP, WHEEL_HOLD, rowOf, PILE_FOOT, FOLD_ROOM, WHEN_MS, AROUND, STEP, KEPT, WIDTH, HEIGHT, WAITING, monthOf, justify, layoutSheet } from './rangees.mjs';
 
 export function setupGrille(a) {
   // The creations shown, in their order (a pile folded: all its tries). (0.6.624) What the arrows of a take opened go
@@ -67,14 +67,14 @@ export function setupGrille(a) {
   }
   /**
    * The rows within two screens of the one shown in the page, and those of the tile that has the focus and of the take
-   * whose deletion is asked; the others out of it. Again only when less than a screen is left above or under the one
-   * shown (`force`: at once, the sheet laid out again).
+   * whose deletion is asked; the others out of it. Again as soon as the screen has moved by a quarter of its height (STEP ; `force`: at once,
+   * the sheet laid out again).
    */
   function paintWindow(force = false) {
     if (!a.loaded) return;
     const { top, height } = screenOf();
-    const above = a.band && (a.band.from <= 0 || top - height >= a.band.from),
-      under = a.band && (a.band.to >= a.sheet.height || top + 2 * height <= a.band.to);
+    const above = a.band && (a.band.from <= 0 || top - (AROUND - STEP) * height >= a.band.from),
+      under = a.band && (a.band.to >= a.sheet.height || top + (AROUND + 1 - STEP) * height <= a.band.to);
     if (!force && above && under) return;
     a.band = { from: top - AROUND * height, to: top + (AROUND + 1) * height };
     const pinned = [a.focused],

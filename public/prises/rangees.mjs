@@ -114,6 +114,9 @@ export const FOLD_ROOM = 170;
 export const WHEN_MS = 800;
 /** (0.6.598) How many screens of the sheet are in the page above and under the one shown. */
 export const AROUND = 2;
+/** Ce que l'écran parcourt, en hauteurs d'écran, avant que les rangées de la page le suivent : une ou deux à la fois. Un
+ * écran entier d'un coup coûtait 34 ms de styles (mille prises, mesuré). */
+export const STEP = 0.25;
 /** (0.6.598) The tiles kept out of the page, the last seen, for them not to be made again when they come back. */
 export const KEPT = 400;
 /** (0.6.598) The thumbnails the sheet makes at a time, from the files of the takes on screen. */
