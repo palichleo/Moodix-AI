@@ -13,11 +13,11 @@ const idle = { offers: {}, job: { state: 'idle' } };
 test('a line says the version its model uses; what is in its way decides the rest, the first thing first', () => {
   const versions = [
     { name: 'Distillé', format: 'INT8', used: false },
-    { name: 'Uncensored v1.1', format: 'FP8', used: true },
+    { name: 'Essai v1.1', format: 'FP8', used: true },
   ];
   // Ready: the version used, by its name and its format; a model with one version, the name it is given.
   const ready = lineOf(model({ id: 'a', versions }), [record('a')], idle);
-  assert.deepEqual([ready.state, ready.label, ready.note, ready.offer, ready.bytes], ['ready', ['Uncensored v1.1', 'FP8'], '', null, 0]);
+  assert.deepEqual([ready.state, ready.label, ready.note, ready.offer, ready.bytes], ['ready', ['Essai v1.1', 'FP8'], '', null, 0]);
   assert.deepEqual(ready.records.map(([entry, workflow]) => [entry.id, workflow.id]), [['a', 'a']]);
   assert.deepEqual(lineOf(model({ id: 'a', version: 'XL' }), [record('a')], idle).label, ['XL']);
   assert.deepEqual(lineOf(model({ id: 'a', versions: [{ name: 'Sans format', used: true }] }), [record('a')], idle).label, ['Sans format']);

@@ -4,7 +4,7 @@ Moodix is licensed under PolyForm Noncommercial 1.0.0 (see `LICENSE`). This file
 
 ## Code included in this repository
 
-Apart from those of `runner/trellis/` (below), no third-party source file is copied into this repository. Some network definitions are written after published architectures, whose licenses are reproduced here:
+Apart from those of `runner/trellis/` and `runner/trellis2/` (below), no third-party source file is copied into this repository; some texts given to the chat model are copied from OpenCode (below). Some network definitions are written after published architectures, whose licenses are reproduced here:
 
 - `runner/models/rrdbnet.py` follows the RRDBNet architecture of [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) — BSD 3-Clause License, Copyright (c) 2021, Xintao Wang. All rights reserved.
 - `runner/models/rife.py` follows the IFNet architecture of [Practical-RIFE](https://github.com/hzwer/Practical-RIFE) — MIT License, Copyright (c) 2021 hzwer.
@@ -32,6 +32,23 @@ Apart from those of `runner/trellis/` (below), no third-party source file is cop
 - `rust/crates/moodix-outils/src/web/chercher.rs` (searching the web, 21/12/2026) gives the model the description and the parameter of the `websearch` tool of [OpenCode](https://opencode.ai) 2.4.5 (`packages/core/src/tool/plugin/websearch.ts`), without « using the user's selected search integration », and the form of its results and its message when nothing is found — MIT License, Copyright (c) 2025 opencode. No code of OpenCode is copied.
 - `rust/crates/moodix-net/src/exa.rs` (searching the web through Exa without a key, 21/12/2026) follows the Exa client of [OpenCode](https://opencode.ai) 2.4.5 (`packages/core/src/plugin/websearch/exa.ts` and `mcp.ts`): the public MCP endpoint, the call of `web_search_exa` with 8 results, the reading of its results and of the response stream, its limits (25 s, 256 KiB) and its error messages — MIT License, Copyright (c) 2025 opencode. No code of OpenCode is copied.
 - `rust/crates/moodix-outils/src/sous_agent.rs` and `src/sous_agent/` (the sub-agents of the chat model, 21/12/2026) give the model the description of the `task` tool of [OpenCode](https://opencode.ai) (`task.txt` of OpenCode 1.19.6), the descriptions of its `general` and `explore` agents, the prompt of `explore` (`explore.txt`), the first line of a sub-agent and the form of its result (`<task id=… state=…><task_result>…`) — MIT License, Copyright (c) 2025 opencode. Changes: the sentence about background tasks removed (Moodix always waits for its sub-agents), the two agent types listed in the description of `subagent_type`, the tools called by their names in Moodix (`read`, `glob`, `grep`, `shell`, `task`), `explore` told about files and folders, not only code, and its shell only for commands that read. No code of OpenCode is copied.
+- The file tools of the chat model (`rust/crates/moodix-outils/`: reading, writing, editing, searching and running a command) take their names, their parameters and their wording after the built-in tools of [OpenCode](https://opencode.ai), as do the limits on the size of a result (`src/taille.rs`) and the way the passage to replace is found (`src/modifier/correspondances.rs`) — MIT License, Copyright (c) 2025 opencode. No code of OpenCode is copied.
+- `runner/models/gguf.py` reads the block quantisation of GGUF files after the layouts of [ggml](https://github.com/ggml-org/ggml), written again for PyTorch from their description — MIT License, Copyright (c) 2023-2024 The ggml authors.
+- `public/layout-boxes.mjs` builds the layout prompt of MOSS Image after the user guide and the prompt enhancer skill of [MOSS-Image](https://github.com/OpenMOSS/MOSS-Image) — Apache License 2.0, Copyright the OpenMOSS Team.
+
+### License of OpenCode
+
+The texts and behaviours taken from OpenCode, listed above, are under the MIT License:
+
+> MIT License
+>
+> Copyright (c) 2025 opencode
+>
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 No line of ComfyUI or of its custom nodes is copied: the Python engine was compared line by line with an installed ComfyUI and its nodes on 17 November 2026 (17 trivial lines alike out of 3,662, never two in a row).
 
@@ -39,13 +56,17 @@ Any future adaptation of MIT, BSD or Apache-2.0 code must be listed here with it
 
 ## Fonts included in this repository
 
-The interface uses three fonts served by the application itself (`public/fonts/`), so the page loads nothing from the web. Each is licensed under the [SIL Open Font License 1.1](https://openfontlicense.org), whose full text sits beside it. JetBrains Mono is the unmodified release of the [Google Fonts repository](https://github.com/google/fonts); Gloock and Jost (the interface « Salle obscure », 0.6.0) are their latin and latin-ext subsets in WOFF2 as published by [Fontsource](https://fontsource.org) (`@fontsource/gloock`, `@fontsource-variable/jost`), unmodified and renamed.
+The interface uses three fonts served by the application itself (`public/fonts/`), so the page loads nothing from the web. Each is licensed under the [SIL Open Font License 1.1](https://openfontlicense.org), whose full text sits beside it. JetBrains Mono is the unmodified release of the [Google Fonts repository](https://github.com/google/fonts); Gloock and Jost (the interface « Salle obscure », 0.6.0) are their latin and latin-ext subsets in WOFF2 as published by [Fontsource](https://fontsource.org) (`@fontsource/gloock`, `@fontsource-variable/jost`), unmodified and renamed. The window of Moodix carries copies of JetBrains Mono and Jost in `rust/crates/moodix-app/dist/fonts/`, with the same license texts.
 
 | Font           | File                                       | Copyright                                                                                      | License                           |
 | -------------- | ------------------------------------------ | ---------------------------------------------------------------------------------------------- | --------------------------------- |
 | JetBrains Mono | `public/fonts/JetBrainsMono-Variable.ttf`  | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | OFL-1.1 (`OFL-JetBrainsMono.txt`) |
 | Gloock         | `public/fonts/Gloock-latin.woff2`, `public/fonts/Gloock-latin-ext.woff2` | Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock) | OFL-1.1 (`OFL-Gloock.txt`) |
 | Jost           | `public/fonts/Jost-latin.woff2`, `public/fonts/Jost-latin-ext.woff2` | Copyright 2020 The Jost Project Authors (https://github.com/indestructible-type/Jost) | OFL-1.1 (`OFL-Jost.txt`) |
+
+## Images, icons and sounds included in this repository
+
+None of them comes from a third party: the textures and marks of the interface (`public/assets/`), its icons (`public/favicon.*`, `public/apple-touch-icon.png`, `public/icon-512.png`), those of the window (`rust/crates/moodix-app/icons/`, `dist/tramage-64.png`), the watermarks of the exports (`runner/video/watermark/`, `rust/crates/moodix-media/filigranes/`) and the screenshots of `docs/captures/` are Moodix's own. The small files under `rust/crates/moodix-store/essais/ancien/` are made for the tests by `essais/fabriquer.mjs`.
 
 ## Library included in this repository
 
@@ -55,19 +76,9 @@ The grey maquette of a video in the Studio (0.6.548, `public/maquette.mjs`) is d
 | -------- | ----------------------------------- | ------- | --------------------------------------------------------- | -------------------------- |
 | three.js | `public/vendor/three.module.min.js` | 0.170.0 | Copyright © 2010-2024 three.js authors (https://threejs.org) | MIT (`public/vendor/three.LICENSE`) |
 
-## Program included in this repository
+## The program of Moodix (`rust/`)
 
-`Moodix.exe`, at the root, is the window of Moodix for Windows: the sources of `desktop/` compiled by `desktop/release.mjs`, and nothing else. Compiled into it are the Rust libraries it is built with — [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0, Copyright (c) 2017 - Present Tauri Apps Contributors), its window and web view libraries (tao, wry, webview2-com) and what they depend on — and two of the fonts above: JetBrains Mono, for the line of its start screen, and Jost, for the small window it shows when it closes (their license texts are also in `desktop/dist/fonts/`).
-
-`desktop/CRATES.txt` lists every one of these libraries with its version and the license it declares; it is written again each time the program is made. Nearly all are under MIT, Apache-2.0, BSD, Zlib, Unicode-3.0 or the Unlicense. Five are under MPL-2.0 (cssparser, cssparser-macros, dtoa-short, selectors, option-ext): they are used unmodified, and their sources are on [crates.io](https://crates.io) at the versions listed. None is under a GPL license: the script refuses to make the program otherwise.
-
-One compiled part comes from Microsoft: the WebView2 loader (`WebView2LoaderStatic.lib`, brought by webview2-com-sys), from the Microsoft.Web.WebView2 SDK — Copyright (C) Microsoft Corporation. All rights reserved. Its license is a three-clause BSD-style one (redistribution in source and binary forms with the notice, the conditions and the disclaimer kept; the name of Microsoft Corporation not used to endorse derived products), to read in full at https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40/License.
-
-The page itself is shown by the WebView2 runtime of Microsoft Edge, which is part of Windows and is not included.
-
-### The program of Moodix in Rust (`rust/`, in progress)
-
-The new program, `moodix` (the window and the server in one program, `rust/crates/moodix` and `rust/crates/moodix-app`), is made by `rust/outils/livrer`, which writes beside it `BIBLIOTHEQUES.txt`: every Rust library compiled into it, with its version and the license it declares (the list for Windows x64 is kept in `rust/crates/moodix/BIBLIOTHEQUES.txt`). None is under a GPL license: the tool refuses to make the program otherwise, and `cargo deny` (`rust/deny.toml`) allows MPL-2.0 for these five libraries only, named one by one. They are used unmodified; under the Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/), their source code is available at:
+The program, `moodix` (the window and the server in one program, `rust/crates/moodix` and `rust/crates/moodix-app`), is made by `rust/outils/livrer`, which writes beside it `BIBLIOTHEQUES.txt`: every Rust library compiled into it, with its version and the license it declares (the list for Windows x64 is kept in `rust/crates/moodix/BIBLIOTHEQUES.txt`). None is under a GPL license: the tool refuses to make the program otherwise, and `cargo deny` (`rust/deny.toml`) allows MPL-2.0 for these five libraries only, named one by one. They are used unmodified; under the Mozilla Public License 2.0 (https://www.mozilla.org/MPL/2.0/), their source code is available at:
 
 | Library | Version | License | Source |
 |---|---|---|---|
@@ -77,15 +88,16 @@ The new program, `moodix` (the window and the server in one program, `rust/crate
 | dtoa-short | 0.3.5 | MPL-2.0 | https://crates.io/crates/dtoa-short/0.3.5 (https://github.com/upsuper/dtoa-short) |
 | option-ext | 0.2.0 | MPL-2.0 | https://crates.io/crates/option-ext/0.2.0 (https://github.com/soc/option-ext) |
 
-The window, the start screen and the small window of the closing use the same pages and fonts as `desktop/dist/` (copied in `rust/crates/moodix-app/dist/`, with the license texts of the fonts). On Linux the page is shown by WebKitGTK and on Mac by WKWebView, parts of the system that are not included.
+One compiled part comes from Microsoft: the WebView2 loader (`WebView2LoaderStatic.lib`, brought by webview2-com-sys), from the Microsoft.Web.WebView2 SDK — Copyright (C) Microsoft Corporation. All rights reserved. Its license is a three-clause BSD-style one (redistribution in source and binary forms with the notice, the conditions and the disclaimer kept; the name of Microsoft Corporation not used to endorse derived products), to read in full at https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.2903.40/License.
+
+The window is made with [Tauri](https://github.com/tauri-apps/tauri) (MIT or Apache-2.0, Copyright (c) 2017 - Present Tauri Apps Contributors); its pages and fonts are in `rust/crates/moodix-app/dist/`. On Windows the page is shown by the WebView2 runtime of Microsoft Edge, on Linux by WebKitGTK and on Mac by WKWebView: parts of the system that are not included.
 
 ## Components installed separately
 
-These are not distributed with the sources. Node.js is provided by the user. llama.cpp is provided by the user or downloaded by the application from the official releases of its project on GitHub (the build that fits the computer, with the CUDA runtime libraries published beside it for an NVIDIA card). The Python packages are downloaded by uv into `data/runtime/` when generation is enabled, at the versions locked in `runner/uv.lock`.
+These are not distributed with the sources. llama.cpp is provided by the user or downloaded by the application from the official releases of its project on GitHub (the build that fits the computer, with the CUDA runtime libraries published beside it for an NVIDIA card). The Python packages are downloaded by uv into `data/runtime/` when generation is enabled, at the versions locked in `runner/uv.lock`.
 
 | Component                        | Version              | License                                                                                                                          |
 | -------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Node.js                          | ≥ 22                 | MIT (plus bundled component licenses)                                                                                            |
 | llama.cpp (`llama-server`)       | official build or user-supplied | MIT; the CUDA runtime libraries published beside its CUDA builds are NVIDIA's, under NVIDIA's own license            |
 | uv                               | 0.13.7               | MIT or Apache-2.0                                                                                                                |
 | Python (python-build-standalone) | 3.13                 | PSF-2.0 (plus bundled component licenses)                                                                                        |
@@ -129,23 +141,6 @@ The Rust server writes the films of the Bobine, reads the wave and the pictures 
 These executables are the unmodified builds of those projects; their sources are those of FFmpeg 8.1 (https://ffmpeg.org/download.html) and of the libraries each build lists. Moodix passes them file names and numbers on their command line and reads what they write: the GPL of FFmpeg does not extend to Moodix through that use. A Moodix installer that ships FFmpeg itself, instead of downloading it, would have to give its license and offer its sources with it. This is the project's own reading, not legal advice.
 
 To unpack those archives the server is built with the Rust libraries `zip` (MIT), `lzma-rs` (MIT) and `tar` (MIT or Apache-2.0). The four watermark pictures of the exports (`rust/crates/moodix-media/filigranes/`) are Moodix's own, the same as `runner/video/watermark/`.
-
-### npm packages (Claude, optional)
-
-Claude is asked through Anthropic's official library. It is not distributed with the sources: the application installs it with npm into `node_modules/` the first time the user chooses Claude (Paramètres › Moodix AI), at the versions locked in `package-lock.json`, without running any install script.
-
-| Package                 | Version | License    |
-| ----------------------- | ------- | ---------- |
-| @anthropic-ai/sdk       | 1.4.0   | Apache-2.0 |
-| @opentelemetry/api      | 1.10.0  | Apache-2.0 |
-| standardwebhooks        | 1.1.1   | MIT        |
-| @stablelib/base64       | 1.0.1   | MIT        |
-| fast-sha256             | 1.3.0   | Unlicense  |
-| json-schema-to-ts       | 3.1.1   | MIT        |
-| ts-algebra              | 2.0.0   | MIT        |
-| @babel/runtime          | 7.29.14 | MIT        |
-
-None of them is under a GPL or AGPL license (checked on 17 November 2026).
 
 ### Remote chat models (optional)
 

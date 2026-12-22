@@ -844,7 +844,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   const versions = () =>
     [
       version('Distillé', 'ltx-distilled.safetensors', { source: 'provided' }),
-      version('Uncensored v1.1', 'ltx25_uncensored.safetensors', { parameters: { steps: 8 } }),
+      version('Essai v1.1', 'ltx25_essai.safetensors', { parameters: { steps: 8 } }),
       version('Cinema', 'cinema-Q8_0.gguf', { format: 'GGUF Q8', how: 'convert' }),
       version('Essai', 'essai-w4a8.safetensors', { format: 'W4A8', how: 'refused', reason: 'W4A8' }),
     ].map(item => ({ ...item, used: item.file === used }));
@@ -886,7 +886,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
     rows().map(row => [row.dataset.kind, ...words(row).filter(text => text !== '' )]),
     [
       ['used', 'Distillé', 'INT8', 'Utilisée'],
-      ['other', 'Uncensored v1.1', 'INT8 · 8 étapes', 'Utiliser'],
+      ['other', 'Essai v1.1', 'INT8 · 8 étapes', 'Utiliser'],
       ['convert', 'Cinema', 'GGUF Q8', 'Convertir'],
       ['refused', 'Essai', 'W4A8', 'Non lu'],
     ],
@@ -919,22 +919,22 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   assert.deepEqual(find(rows()[1], 'mx-actions')[0].children.map(item => item.textContent), ['Utiliser']);
   assert.equal(
     find(rows()[1], 'model-use')[0].title,
-    'Prendre Uncensored v1.1 : LTX 2.5 n’utilise qu’une version à la fois.',
+    'Prendre Essai v1.1 : LTX 2.5 n’utilise qu’une version à la fois.',
   );
   assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/offered'), []);
   // « Utiliser » keeps that version.
   await find(rows()[1], 'model-use')[0].onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'generation/models/version').map(call => call.body), [
-    { workflowId: 'ltx', path: 'D:\\models\\ltx25_uncensored.safetensors' },
+    { workflowId: 'ltx', path: 'D:\\models\\ltx25_essai.safetensors' },
   ]);
   assert.deepEqual(rows().slice(0, 2).map(row => [words(row)[0], row.dataset.kind]), [
     ['Distillé', 'other'],
-    ['Uncensored v1.1', 'used'],
+    ['Essai v1.1', 'used'],
   ]);
   // Back: the page of the model; back again: the table.
   f.$('model-page-back').onclick();
   assert.equal(f.$('model-page-title').textContent, 'LTX 2.5');
-  assert.deepEqual(words(find(find(f.body(), 'mx-group').at(-1), 'mx-line')[0]).slice(0, 2), ['Version', 'Uncensored v1.1 · INT8 · 8 étapes']);
+  assert.deepEqual(words(find(find(f.body(), 'mx-group').at(-1), 'mx-line')[0]).slice(0, 2), ['Version', 'Essai v1.1 · INT8 · 8 étapes']);
   f.$('model-page-back').onclick();
   assert.equal(f.pages.at(-1), '');
 });

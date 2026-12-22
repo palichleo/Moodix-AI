@@ -157,7 +157,7 @@ npm run check:ui
 node rust/outils/fabriquer.mjs
 ```
 
-The installer is written to `rust/target/paquet/`. The pre-commit hook checks the interface in a headless browser against an isolated Rust server and runs the installer tests. See [rust/REPRISE.md](rust/REPRISE.md) for the full check list.
+The installer is written to `rust/target/paquet/`. The pre-commit hook checks the interface in a headless browser against an isolated Rust server and runs the installer tests. [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md#12-compiler-et-essayer) (in French) has the full list of checks and what to know before changing the code.
 
 ## Troubleshooting
 

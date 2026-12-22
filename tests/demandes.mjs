@@ -82,7 +82,7 @@ test('« Toujours autoriser » dit ce qu’il retiendra', () => {
   assert.equal(toujoursDit({ ...DEHORS, toujours: null }), '');
   // Hors du Workspace, un dossier seulement ; sans dossier à nommer, rien à retenir.
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'ecriture-dossier', dossier: 'F:\\Documents' }), 'Toujours autoriser dans « Documents »');
-  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier', dossier: '/home/lea/notes/' }), 'Toujours autoriser dans « notes »');
+  assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier', dossier: '/home/moi/notes/' }), 'Toujours autoriser dans « notes »');
   assert.equal(toujoursDit({ ...DEHORS, toujours: 'lecture-dossier' }), '');
   assert.equal(toujoursDit({ ...DEHORS, raison: 'se-lance', toujours: 'ecriture-dossier', dossier: 'F:\\Projet\\.git\\config' }), 'Toujours autoriser ce fichier');
 });

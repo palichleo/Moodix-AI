@@ -729,3 +729,71 @@ routes et les phrases ne changent pas.
   `reviser`, `accepter`, `refuser`, `arreter`, `etat` (suivre), `relancer`, `refaire`, `suivante`, `finir_serie`,
   `reprendre_au_lancement`. Il ne dépend que de ses traits (`Monde` : la base, les fichiers, le moteur, la liste des
   workflows), que le serveur implémente et que les essais remplacent.
+
+## 12. Compiler et essayer
+
+Il faut un Rust stable récent (1.89 au moins) et, sous Windows, les outils C++ de Visual Studio. Node 22 sert aux essais
+et à la fabrication de l'installeur ; le programme s'en passe. Après un clone : `git config core.hooksPath .githooks`,
+sans quoi les contrôles d'avant enregistrement ne tournent pas.
+
+```
+cd rust
+cargo run -p moodix -- serve --port 8797 --data-dir <dossier d'essai> --public-dir ../public   # le serveur seul
+cargo run -p moodix                                                                          # avec sa fenêtre
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo deny check                                                                             # licences et failles
+cd ..
+node --test tests/*.mjs                              # la page
+MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, données à part
+```
+
+- Dans les essais, jamais le vrai coffre de clés : `MOODIX_COFFRE=memoire`.
+- L'installeur : `node rust/outils/fabriquer.mjs`, résultat dans `rust/target/paquet/` (avec `CARGO_TARGET_DIR`,
+  dans son `paquet/`). La version avance d'un cran par enregistrement : enregistrer avant de fabriquer. Son dessin est
+  dans `rust/crates/moodix-setup/interface/`, à part de la logique ; il reprend les valeurs, les polices et les
+  composants de `public/`, servis par `src/fenetre/page.rs` (une pièce de plus y est à ajouter, un essai le rappelle).
+- Essayer l'installeur sans rien écrire chez soi : `--racine-essai <dossier>`.
+- Essayer la fenêtre sans la montrer : compiler avec `--features pilotage`, `MOODIX_FENETRE_VOILEE=1` (l'installeur :
+  compilation de mise au point et `MOODIX_INSTALLEUR_VOILE=1`), et lancer sans console (`CreateNoWindow`).
+- Coupures du chat avec de faux moteurs : compiler `moodix` et `moodix-juge-relais` en mise au point, puis
+  `node rust/juge/coupures.mjs` depuis la racine.
+- Un essai asynchrone prend son dossier avec `moodix_essais::dossier()`, pas `tempfile::tempdir()` : ce qui tourne
+  encore à la fin tient la base, et Windows garderait le dossier sans rien dire.
+- Ne pas modifier la branche `main` pour la version Rust : les anciennes installations y cherchent leurs mises à jour.
+
+### Le modèle de chat sur la carte
+
+- Un modèle trop gros pour la carte s'ouvre (`moodix-engines/src/llama/`) : ceux que Moodix compte sont placés d'après
+  leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix ; à un manque de mémoire, un cran plus bas, deux
+  fois au plus (des couches choisies à la main sont suivies telles quelles). Ce qu'un moteur sait faire lui est demandé
+  (`sonde.rs`), jamais déduit de sa version. La dictée et la voix comptent au contraire sur le refus de la carte.
+- Les experts laissés au processeur sont copiés dans une mémoire vive réservée (`--load-mode none`) quand elle les tient
+  avec 4 Go de plus et que le moteur sait le faire. Avec elle, la carte garde aussi les plus demandés (`moe/cache.rs`),
+  à une ou plusieurs cartes ; jamais sans elle à plusieurs : la vitesse serait divisée par deux. Le contexte est gardé
+  en 16 bits, ou en 8 quand la carte tient ainsi une couche d'experts de plus ; jamais en 4. Il n'est réduit qu'en
+  dernier, et c'est dit.
+- Un modèle est ouvert depuis son fichier, jamais depuis une copie. Refusé pendant sa lecture, il est relancé une fois
+  avec les valeurs gênantes de son en-tête remplacées (`--override-kv`). Ce qu'est un GGUF se lit dans son en-tête
+  (`gguf/nature.rs`), pas dans son nom.
+- Sous Windows, une carte NVIDIA qui déborde ne le dit pas : elle ralentit. Une fois le modèle prêt, sa carte est relue ;
+  presque pleine, c'est dit, et le lancement suivant lui laisse une marge (`llama/constats.rs`).
+- La mémoire d'un modèle est comptée par son moteur (`llama-fit-params`, `besoin.rs`) ; nos formules ne servent que
+  s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`).
+- En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en
+  dernier. Jusqu'à 15 % des experts hors d'une carte seule, elle reste plus rapide que deux.
+
+### Les pièges déjà payés
+
+- Les textes envoyés aux modèles se recopient au caractère près : une description d'outil « améliorée » a déjà fait
+  baisser les bonnes réponses. Mesurer avec `rust/juge/banc/`, au moins huit tirages par cas.
+- Une demande lâchée par la page va au bout : sans la couche du § 3, fermer la page au mauvais moment laissait la carte
+  « occupée » pour toujours.
+- Écrire avant d'annoncer : un tour qui se dit fini avant d'être écrit peut perdre une réponse.
+- Le JSON venu de l'extérieur se lit par `moodix_core::json::lire` : la moitié d'un emoji coupé faisait refuser tout un
+  fichier.
+- Un essai qui échoue une fois sur dix a montré deux fois un vrai défaut : le comprendre avant de le dire fragile.
+- Ne pas juger une vitesse sur deux passages, surtout pendant une compilation.
+- Une création payante se note avant l'envoi et n'est jamais renvoyée toute seule.
+- Windows refuse parfois un renommage un court instant (antivirus) : les écritures réessaient.

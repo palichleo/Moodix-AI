@@ -3,7 +3,7 @@
  * essais seulement (rust/outils/essai-installeur.mjs) : l'installeur ne le porte pas. Chaque fonction part telle quelle
  * dans la page ; elle ne lit donc rien d'ici, sauf ce que `avec` y met.
  */
-const LIEUX = { type: 'emplacements', programme: 'C:\\Users\\Léo\\AppData\\Local\\Programs\\Moodix', donnees: 'C:\\Users\\Léo\\AppData\\Local\\Moodix', modeles: 'C:\\Users\\Léo\\AppData\\Local\\Moodix\\models', besoin: '9,1 Go', refuse: null, disque: { nom: 'C:', libre: '214 Go', total: '495 Go', pris: 0.57, moodix: 0.02, manque: null } };
+const LIEUX = { type: 'emplacements', programme: 'C:\\Users\\moi\\AppData\\Local\\Programs\\Moodix', donnees: 'C:\\Users\\moi\\AppData\\Local\\Moodix', modeles: 'C:\\Users\\moi\\AppData\\Local\\Moodix\\models', besoin: '9,1 Go', refuse: null, disque: { nom: 'C:', libre: '214 Go', total: '495 Go', pris: 0.57, moodix: 0.02, manque: null } };
 const DEPART = { type: 'depart', mode: 'installer', installee: null, porte: '0.7.164', nouvelle: null, plusAncien: false, aFinir: false, interrompue: false, reste: null, gardees: false, bureau: true, webkit: { presente: true }, desinstaller: null };
 const DEJA = { ...DEPART, mode: 'entretien', installee: '0.7.146', desinstaller: { donnees: 'F:\\Moodix\\Conversations', modeles: 'F:\\Moodix\\Modeles', modelesAVous: false, tailleDonnees: '12,4 Go', tailleModeles: '61,0 Go' } };
 const MACHINE = { type: 'machine', creation: { oui: true, detail: 'Carte NVIDIA de 12 Go' }, carte: '12 Go', conseils: [] };

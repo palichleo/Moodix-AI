@@ -273,14 +273,14 @@ mod essais {
 
     #[test]
     fn un_chemin_garde_est_trouve_en_utf8_comme_en_utf16_et_quelle_que_soit_la_casse() {
-        let mut octets = b"rien\0C:/Users/Leo/x".to_vec();
+        let mut octets = b"rien\0C:/Users/moi/x".to_vec();
         octets.extend("F:\\DEPOT\\a".encode_utf16().flat_map(u16::to_le_bytes));
         let mots = vec![
-            r"C:\Users\Leo".to_string(),
+            r"C:\Users\moi".to_string(),
             r"F:\Depot".to_string(),
             r"D:\ailleurs".to_string(),
         ];
-        assert_eq!(traces(&octets, &mots), [r"C:\Users\Leo", r"F:\Depot"]);
+        assert_eq!(traces(&octets, &mots), [r"C:\Users\moi", r"F:\Depot"]);
         assert!(
             traces(b"abc", &["ab".to_string()]).is_empty(),
             "trop court pour compter"

@@ -31,7 +31,7 @@ fn livre(pipeline: &str) -> Workflow {
 }
 
 const PROVIDED: &str = "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors";
-const OWN: &str = "ltx25_uncensored_v1.1-int8-convrot.safetensors";
+const OWN: &str = "ltx25_essai_v1.1-int8-convrot.safetensors";
 const OMNI: &str = "fasth3_omniref_8step_pruned_int8_convrot.safetensors";
 const FAST: &str = "fastvideo_fasth3_8step_v2_pruned_int8_convrot.safetensors";
 const FL2VA: &str = "minimax_h3_fl2va_pruned_int8_convrot.safetensors";
@@ -370,12 +370,8 @@ fn une_version_se_nomme_sans_son_modele_son_format_ni_sa_fabrication() {
     let nom = |famille: &str, fichier: &str| nom_de_version(fichier, familles.manifestes.get(famille));
     for (famille, fichier, attendu) in [
         ("ltx25", PROVIDED, "Distillé"),
-        ("ltx25", OWN, "Uncensored v1.1"),
-        (
-            "ltx25",
-            "ltx25_uncensored_v1.1-fp8_scaled.safetensors",
-            "Uncensored v1.1",
-        ),
+        ("ltx25", OWN, "Essai v1.1"),
+        ("ltx25", "ltx25_essai_v1.1-fp8_scaled.safetensors", "Essai v1.1"),
         ("minimax_h3", OMNI, "Omni"),
         ("minimax_h3", FAST, "Fastvideo fasth3 v2"),
         ("minimax_h3", FL2VA, "De base"),

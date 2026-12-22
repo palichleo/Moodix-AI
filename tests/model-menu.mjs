@@ -230,11 +230,11 @@ test('la quantification d’un LLM se lit dans le nom de son fichier', () => {
   assert.equal(quantOf('modele.gguf'), '');
   assert.equal(quantOf(''), '');
   // (20/12) Un modèle en plusieurs fichiers.
-  assert.equal(quantOf('F:\\LLMs\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00003.gguf'), 'Q3_K_XL');
+  assert.equal(quantOf('F:\\LLMs\\Qwen4-35B-A3B-essai-UD-Q3_K_XL-00001-of-00003.gguf'), 'Q3_K_XL');
 });
 
 test('(Léo le 20/12) le nom court d’un LLM : sans la quantification que le menu dit déjà à sa droite', () => {
-  assert.equal(shortName('Qwen4-35B-A3B-Abliterated-Q4_K_M', 'Q4_K_M'), 'Qwen4-35B-A3B-Abliterated');
+  assert.equal(shortName('Qwen4-35B-A3B-Essai-Q4_K_M', 'Q4_K_M'), 'Qwen4-35B-A3B-Essai');
   assert.equal(shortName('Swift-1.5-Qwen3.8-27B-GSQ-RCO-IQ3_XXS', 'IQ3_XXS'), 'Swift-1.5-Qwen3.8-27B-GSQ-RCO');
   assert.equal(shortName('qwen4-strata.q4', 'Q4'), 'qwen4-strata');
   // Rien à retirer : une autre quantification, aucune, ou le nom entier.
@@ -245,18 +245,18 @@ test('(Léo le 20/12) le nom court d’un LLM : sans la quantification que le me
 });
 
 test('(Léo le 20/12) des noms lisibles : le LLM sans sa quantification répétée, un modèle distant par son nom, jamais par son identifiant', async () => {
-  const locals = [{ id: 'q', name: 'Qwen4-35B-A3B-Abliterated-Q4_K_M', modelPath: 'F:\\LLMs\\Qwen4-35B-A3B-Abliterated-Q4_K_M.gguf' }, ...LOCALS.slice(1)];
+  const locals = [{ id: 'q', name: 'Qwen4-35B-A3B-Essai-Q4_K_M', modelPath: 'F:\\LLMs\\Qwen4-35B-A3B-Essai-Q4_K_M.gguf' }, ...LOCALS.slice(1)];
   // Un récent gardé par son identifiant (choisi quand la liste n'avait que des identifiants).
   const ui = monter({ locals, recents: [{ kind: 'remote', id: 'c-router', model: 'qwen/qwen3-coder:free', name: 'qwen/qwen3-coder:free', note: 'OpenRouter' }] });
   // La pastille : le nom court ; le nom entier dans sa bulle et pour qui l'entend.
-  assert.equal(ui.ids['model-choice-text'].textContent, 'Qwen4-35B-A3B-Abliterated');
-  assert.match(ui.ids['model-choice'].getAttribute('aria-label'), /^Modèle local : Qwen4-35B-A3B-Abliterated-Q4_K_M\./);
+  assert.equal(ui.ids['model-choice-text'].textContent, 'Qwen4-35B-A3B-Essai');
+  assert.match(ui.ids['model-choice'].getAttribute('aria-label'), /^Modèle local : Qwen4-35B-A3B-Essai-Q4_K_M\./);
   ui.ids['model-choice'].onclick();
   await settled();
-  assert.deepEqual(ui.texts().slice(0, 5), ['Récents', 'Qwen4-35B-A3B-Abliterated · Q4_K_M', 'Qwen3 Coder · OpenRouter', 'Sur cet ordinateur', 'Qwen4-35B-A3B-Abliterated · Q4_K_M']);
+  assert.deepEqual(ui.texts().slice(0, 5), ['Récents', 'Qwen4-35B-A3B-Essai · Q4_K_M', 'Qwen3 Coder · OpenRouter', 'Sur cet ordinateur', 'Qwen4-35B-A3B-Essai · Q4_K_M']);
   // Le nom entier au survol.
-  assert.equal(ui.key('local:q').dataset.tip, 'Qwen4-35B-A3B-Abliterated-Q4_K_M · Q4_K_M');
-  assert.equal(ui.key('recent:local:q').dataset.tip, 'Qwen4-35B-A3B-Abliterated-Q4_K_M · Q4_K_M');
+  assert.equal(ui.key('local:q').dataset.tip, 'Qwen4-35B-A3B-Essai-Q4_K_M · Q4_K_M');
+  assert.equal(ui.key('recent:local:q').dataset.tip, 'Qwen4-35B-A3B-Essai-Q4_K_M · Q4_K_M');
   // Son service ouvert : le récent par son nom, en tête.
   ui.key('service:c-router').onclick();
   await settled();

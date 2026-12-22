@@ -276,12 +276,9 @@ mod essais {
     fn la_quantification_par_le_nom_puis_par_l_entete() {
         let sans = Map::new();
         let q = |nom: &str| quantification(Path::new(nom), &sans);
-        assert_eq!(q("Qwen4-35B-A3B-abliterated-UD-Q4_K_XL.gguf"), "UD-Q4_K_XL");
-        assert_eq!(
-            q("Qwen4-35B-A3B-abliterated-UD-IQ4_XS-00001-of-00002.gguf"),
-            "UD-IQ4_XS"
-        );
-        assert_eq!(q("DeepSeek-heretic.Q6_K.gguf"), "Q6_K");
+        assert_eq!(q("Qwen4-35B-A3B-essai-UD-Q4_K_XL.gguf"), "UD-Q4_K_XL");
+        assert_eq!(q("Qwen4-35B-A3B-essai-UD-IQ4_XS-00001-of-00002.gguf"), "UD-IQ4_XS");
+        assert_eq!(q("DeepSeek-essai.Q6_K.gguf"), "Q6_K");
         assert_eq!(q("mmproj-F16.gguf"), "F16");
         assert_eq!(q("modele-bf16.gguf"), "BF16");
         assert_eq!(q("modele-tq1_0.gguf"), "TQ1_0");

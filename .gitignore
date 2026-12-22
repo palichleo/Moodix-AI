@@ -31,6 +31,7 @@ experiment_keep_engine/
 
 # Working notes and assistant instructions: kept on this machine, out of the repository.
 doc/
+/notes/
 CLAUDE.md
 
 # The assistant's own folders on this machine (its worktrees, its settings).
