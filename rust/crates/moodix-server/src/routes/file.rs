@@ -199,11 +199,16 @@ async fn ajouter(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
             return dite(&etat, &ligne.id).await;
         }
         let montree = etat.createur.laisser_a_la_file(&id, &jeton, &conversation)?;
+        let mut demande = montree.demande;
+        // Un plan préparé à la main : sa prise ira à sa place dans la bobine.
+        if let Some(bobine) = recue.get("bobine") {
+            demande["bobine"] = bobine.clone();
+        }
         let ligne = Ligne {
             media: montree.media,
             modele: montree.modele,
             prompt: moodix_agent::creation::prompt_dit(&montree.prompt),
-            demande: montree.demande,
+            demande,
             ..ligne_neuve(conversation, projet, lieu)
         };
         let rangee = ranger(&etat, ligne).await;

@@ -21,6 +21,8 @@ pub enum EtatTour {
     Effet,
     /// Le tour attend l'utilisateur : une question sur des prises, une proposition, un accord.
     Attente,
+    /// Sa création, acceptée, attend son tour derrière une autre : personne n'a à répondre.
+    File,
     Fini,
     Interrompu,
     Echec,
@@ -35,6 +37,7 @@ impl EtatTour {
             EtatTour::Outil => "outil",
             EtatTour::Effet => "effet",
             EtatTour::Attente => "attente",
+            EtatTour::File => "file",
             EtatTour::Fini => "fini",
             EtatTour::Interrompu => "interrompu",
             EtatTour::Echec => "echec",
@@ -49,6 +52,7 @@ impl EtatTour {
             EtatTour::Outil,
             EtatTour::Effet,
             EtatTour::Attente,
+            EtatTour::File,
             EtatTour::Fini,
             EtatTour::Interrompu,
             EtatTour::Echec,
@@ -66,8 +70,14 @@ impl EtatTour {
             | EtatTour::Modele
             | EtatTour::Outil
             | EtatTour::Effet
-            | EtatTour::Attente => false,
+            | EtatTour::Attente
+            | EtatTour::File => false,
         }
+    }
+
+    /// Une décision y est encore reçue, et rien ne s'écrit : l'utilisateur ou la file est attendu.
+    pub fn attend(self) -> bool {
+        matches!(self, EtatTour::Attente | EtatTour::File)
     }
 }
 

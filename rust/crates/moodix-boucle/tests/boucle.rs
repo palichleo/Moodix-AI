@@ -796,8 +796,25 @@ struct FaussesCreations {
     montre: bool,
     /// La création rate : la mémoire de la carte n'a pas suffi.
     sans_memoire: bool,
+    /// La création s'arrête seule (« Arrêter » de sa carte), pas la réponse.
+    arretee_seule: bool,
+    /// Elle a une place dans la file : son tour vient quand l'essai le dit.
+    file: Option<Arc<AtomicBool>>,
     /// Les propositions acceptées, et les séries dont la suivante est demandée.
     demandees: std::sync::Mutex<Vec<String>>,
+}
+
+struct FaussePlace(Arc<AtomicBool>);
+
+impl moodix_boucle::creations::PlaceEnFile for FaussePlace {
+    fn a_son_tour(&self) -> BoxFuture<'_, bool> {
+        let venu = self.0.load(Ordering::SeqCst);
+        async move { venu }.boxed()
+    }
+
+    fn dire(&self) -> BoxFuture<'_, ()> {
+        async {}.boxed()
+    }
 }
 
 impl Creations for FaussesCreations {
@@ -836,6 +853,9 @@ impl Creations for FaussesCreations {
         if !self.finie.load(Ordering::SeqCst) {
             return Some(json!({"id": TRAVAIL, "state": "running", "fraction": 0.42}));
         }
+        if self.arretee_seule {
+            return Some(json!({"id": TRAVAIL, "state": "cancelled"}));
+        }
         if self.sans_memoire {
             return Some(
                 json!({"id": TRAVAIL, "state": "error", "error": "La carte a manqué de mémoire.",
@@ -845,6 +865,16 @@ impl Creations for FaussesCreations {
         let fiche = json!({"id": PRISE, "conversationId": CONVERSATION, "workflowName": "Krea 2", "prompt": "Un phare.",
             "outputs": [{"take": 1}], "parameters": {}});
         Some(json!({"id": TRAVAIL, "state": "done", "record": fiche}))
+    }
+
+    fn prendre_place<'a>(
+        &'a self,
+        _: &'a Value,
+        _: &'a str,
+        _: &'a str,
+    ) -> BoxFuture<'a, Option<Box<dyn moodix_boucle::creations::PlaceEnFile>>> {
+        let place = self.file.clone().map(FaussePlace);
+        async move { place.map(|place| Box::new(place) as Box<dyn moodix_boucle::creations::PlaceEnFile>) }.boxed()
     }
 
     fn suivante<'a>(&'a self, serie: &'a str) -> BoxFuture<'a, Result<Value, Probleme>> {
@@ -951,6 +981,10 @@ impl Creations for FaussesCreations {
 
 /// Un film que la page laisse écrire au serveur : ce que la conversation en garde, l'état du tour et son erreur.
 async fn un_film(creations: FaussesCreations) -> (Value, Value) {
+    un_film_demande(creations, "Fais un film de trente secondes dans une rue.").await
+}
+
+async fn un_film_demande(creations: FaussesCreations, mots: &str) -> (Value, Value) {
     let attend = creations.attend;
     let monde = monde_avec(
         moodix_essais::dossier().unwrap(),
@@ -964,7 +998,7 @@ async fn un_film(creations: FaussesCreations) -> (Value, Value) {
         livres(),
         Arc::new(creations),
     );
-    let mut demande = nouveau("Fais un film de trente secondes dans une rue.");
+    let mut demande = nouveau(mots);
     demande.demande.film = true;
     let vue = monde.boucle.commencer(demande).await.unwrap();
     let id = vue["id"].as_str().unwrap().to_string();
@@ -1572,4 +1606,86 @@ async fn une_creation_restee_sans_reponse_garde_ses_reglages() {
         "{gardes:?}"
     );
     assert_eq!(gardes[2]["reprise"], json!({"modifs": [{"seed": 7}]}));
+}
+
+/// Acceptée, elle attend derrière une autre : le tour relu montre la création, et ne demande plus rien ; elle se refuse
+/// encore.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_acceptee_qui_attend_son_tour_ne_demande_plus_rien() {
+    for refusee in [false, true] {
+        let venu = Arc::new(AtomicBool::new(false));
+        let creations = Arc::new(FaussesCreations {
+            file: Some(venu.clone()),
+            ..FaussesCreations::default()
+        });
+        creations.finie.store(true, Ordering::SeqCst);
+        let (monde, id) = un_tour_qui_propose(creations).await;
+        let decision = |decision| monde.boucle.decider(&id, PROPOSITION.into(), decision);
+        let accord = Accord {
+            proposition: PROPOSITION.into(),
+            permission: Some("once".into()),
+            jeton: Some("jeton".into()),
+            ..Accord::default()
+        };
+        let suite = async {
+            let vue = attendre_l_etat(&monde.boucle, &id, "file").await;
+            assert_eq!(
+                (&vue["attente"], &vue["creation"]["requestId"], &vue["etape"]["genre"]),
+                (&Value::Null, &json!(PROPOSITION), &json!("attend"))
+            );
+            if refusee {
+                decision(Decision::Refuser { carte: true }).await.unwrap();
+            }
+            venu.store(true, Ordering::SeqCst);
+        };
+        let (lancee, ()) = tokio::join!(decision(Decision::Executer(Box::new(accord))), suite);
+        assert_eq!(lancee.is_err(), refusee);
+        let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+        assert_eq!(fini["creation"], Value::Null);
+        let (gardes, _) = messages(&monde).await;
+        let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(resultat["status"], if refusee { "denied" } else { "success" });
+    }
+}
+
+/// Arrêtée seule, sans la réponse : un arrêt, que le modèle n'explique pas, et qui garde de quoi revenir.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_arretee_seule_n_est_pas_un_echec() {
+    let creations = Arc::new(FaussesCreations {
+        arretee_seule: true,
+        ..FaussesCreations::default()
+    });
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+    generer(&monde, &id, PROPOSITION).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    creations.finie.store(true, Ordering::SeqCst);
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (&resultat["status"], &gardes[2]["part"], &gardes[2]["reprise"]),
+        (&json!("cancelled"), &json!(0.42), &json!({}))
+    );
+    assert_eq!(
+        monde.modele.recus.lock().unwrap().len(),
+        1,
+        "le modèle n'a rien à en dire"
+    );
+}
+
+/// « Ma bobine » : la page pose les plans sur celle qui est ouverte, le serveur n'en écrit pas une neuve.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_film_pour_la_bobine_ouverte_revient_a_la_page() {
+    let creations = || FaussesCreations {
+        plans: 2,
+        ..FaussesCreations::default()
+    };
+    let (_, neuve) = un_film(creations()).await;
+    assert_eq!(neuve["status"], "film_sent", "{neuve}");
+    let (fini, ouverte) = un_film_demande(creations(), "Ajoute deux plans à ma bobine.").await;
+    assert_eq!(fini["etat"], "fini");
+    assert!(
+        ouverte.get("bobine").is_none() && ouverte["status"] != "film_sent",
+        "{ouverte}"
+    );
 }

@@ -85,7 +85,7 @@ impl Conduite {
         attente: Option<Attente>,
         effet: Option<Effet>,
     ) -> Option<Pas> {
-        if etat == EtatTour::Attente {
+        if etat.attend() {
             match attente {
                 Some(Attente::Personnage { fiche, .. }) => return Some(Pas::Verifier(fiche)),
                 Some(Attente::Creation { .. }) => {

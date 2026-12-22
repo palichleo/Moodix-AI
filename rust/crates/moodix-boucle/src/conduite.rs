@@ -392,7 +392,7 @@ impl Vivant {
 
     /// Donne la réponse de l'utilisateur ; rendue si le tour n'attendait rien.
     pub fn repondre(&self, reponse: Reponse) -> Result<(), Reponse> {
-        if self.etat() != EtatTour::Attente {
+        if !self.etat().attend() {
             return Err(reponse);
         }
         self.reponses.try_send(reponse).map_err(|erreur| match erreur {
@@ -1737,7 +1737,8 @@ impl Conduite {
                         self.messages[rang]["content"] =
                             json!(if propre { notes::FILM_DIT } else { notes::BOBINE_DIT });
                     }
-                    if self.donnees().demande.film {
+                    // Pour la bobine ouverte : la page y pose ses plans, rien de neuf n'est écrit.
+                    if self.donnees().demande.film && json.get("here") != Some(&Value::Bool(true)) {
                         return self.ecrire_le_film(&id, &demande_du_film).await;
                     }
                     let garde = notes::film_propose(&demande_du_film);
@@ -2413,11 +2414,11 @@ impl Boucle {
         let attend = |conversation: &str| {
             vivants
                 .iter()
-                .any(|v| v.parent.as_deref() == Some(conversation) && v.etat() == EtatTour::Attente)
+                .any(|v| v.parent.as_deref() == Some(conversation) && v.etat().attend())
         };
         vivants.iter().any(|v| {
             let etat = v.etat();
-            !etat.fini() && etat != EtatTour::Attente && v.conversation != sauf && !attend(&v.conversation)
+            !etat.fini() && !etat.attend() && v.conversation != sauf && !attend(&v.conversation)
         })
     }
 
@@ -2804,7 +2805,7 @@ impl Boucle {
                 .and_then(Value::as_u64)
                 .is_some_and(|rang| rang > 1)
         };
-        if etat == EtatTour::Attente
+        if etat.attend()
             && let Some(Attente::Creation { appel, demande }) = donnees.attente.clone()
             && !suite_de_serie(&demande)
         {

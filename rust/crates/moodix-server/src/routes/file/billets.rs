@@ -72,6 +72,8 @@ impl Billet {
             "workflowName": self.modele,
             "prompt": self.prompt,
             "origine": "chat",
+            // Sa réponse tourne encore : elle s'arrête ou se refuse là, pas dans la file.
+            "tour": true,
             "creeLe": self.cree_le,
         });
         if self.passe

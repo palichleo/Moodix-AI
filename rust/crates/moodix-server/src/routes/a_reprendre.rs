@@ -78,6 +78,7 @@ pub(super) async fn proposer(
                 messages: moodix_agent::transcription::messages_de_la_page(&messages[..rang], None, false, ""),
                 gardes,
                 meme_appel: true,
+                tel_quel: true,
                 a_la_main,
                 ..moodix_create::demande::Contexte::default()
             },

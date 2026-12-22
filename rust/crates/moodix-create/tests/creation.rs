@@ -475,6 +475,17 @@ async fn le_studio_liste_les_modeles_prets_de_chaque_verbe() {
     assert!(images.contains(&"Krea 2"), "{images:?}");
     let actions = catalogue.actions();
     assert_eq!(actions["upscale"], json!(["video", "image"]), "{actions}");
+    // « Modifier » une image : un modèle prêt en prend une, sinon personne.
+    let modifie = |workflows: &[Value]| {
+        moodix_agent::catalogue::Catalogue {
+            workflows,
+            familles: &familles,
+        }
+        .actions()["edit"]
+            .clone()
+    };
+    assert_eq!(modifie(&workflows), json!(["image"]));
+    assert_eq!(modifie(&[]), json!([]));
 }
 
 async fn prises_de(banc: &Banc) -> Vec<serde_json::Map<String, Value>> {

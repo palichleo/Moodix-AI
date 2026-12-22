@@ -602,7 +602,11 @@ impl Conduite {
                 reprise = faite;
             }
             if issue.refusee {
-                arret = format!("{la_prise} {rang} a été refusée : la série s’arrête là.");
+                arret = if issue.arretee {
+                    serie::arretee_dit(faites, total, video)
+                } else {
+                    format!("{la_prise} {rang} a été refusée : la série s’arrête là.")
+                };
                 break;
             }
             if issue.echouee && issue.fiche.is_some() {
@@ -674,6 +678,7 @@ impl Conduite {
             self.vivant.etape_de_l_appel(Genre::Attend, &nom, &appel);
         }
         self.changer(|d| {
+            d.creation = None;
             d.attente = Some(Attente::Creation {
                 appel: appel.clone(),
                 demande: demande.clone(),
@@ -825,11 +830,11 @@ impl Conduite {
                 Tour::Arrete => {
                     self.services.creations.refuser(&accord.proposition);
                     self.services.creations.refuser(&celle_ci);
-                    self.changer(|d| d.attente = None);
+                    self.changer(|d| (d.attente, d.creation) = (None, None));
                     return Err(Rate::Arretee);
                 }
                 Tour::Confiee => {
-                    self.changer(|d| d.attente = None);
+                    self.changer(|d| (d.attente, d.creation) = (None, None));
                     return Ok(Issue {
                         contenu: mots::en_file(),
                         confiee: true,
@@ -839,7 +844,7 @@ impl Conduite {
                 Tour::Refusee { carte } => {
                     self.services.creations.refuser(&accord.proposition);
                     self.services.creations.refuser(&celle_ci);
-                    self.changer(|d| d.attente = None);
+                    self.changer(|d| (d.attente, d.creation) = (None, None));
                     return Ok(Issue {
                         contenu: mots::refusee(carte),
                         refusee: true,
@@ -915,6 +920,15 @@ impl Conduite {
         self.changer(|d| d.creation = None);
         let fini = fini?;
         let Some(fiche) = fini.get("record").filter(|r| r.is_object()).cloned() else {
+            // Elle seule arrêtée, la réponse non : un arrêt, pas un échec que le modèle expliquerait.
+            if texte(&fini, "state") == "cancelled" {
+                return Ok(Issue {
+                    contenu: mots::arretee(),
+                    refusee: true,
+                    arretee: true,
+                    ..Issue::default()
+                });
+            }
             let erreur = texte(&fini, "error");
             return Ok(Issue {
                 contenu: mots::echouee(&erreur, self.agent.is_some()),
@@ -961,7 +975,9 @@ impl Conduite {
                 &moodix_core::textes::texte(Code::BoucleAttendCreation, &[]),
                 &id_d_appel(demande),
             );
-            self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+            // Déjà acceptée : la page la montre et la suit, sans rien redemander.
+            self.changer(|d| d.creation = Some(demande.clone()));
+            self.ecrire(EtatTour::File, None, false).await.map_err(Rate::Echec)?;
             while !place.a_son_tour().await {
                 tokio::select! {
                     () = tokio::time::sleep(PAS) => {}
