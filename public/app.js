@@ -729,25 +729,34 @@ function persistConversation(conversationId = state.conversationId) {
  * this page's, said simply; what is being written in the message box stays there. Not while a work of
  * this page goes on in it (said; read again once it is opened next), nor for one set aside (it leaves the
  * page: the copy of the disk is the newer one).
+ * (22/12) `dit: false` : le serveur l'a changée, pas un autre onglet ; relue sans un mot, sauf si rien d'elle n'est encore
+ * enregistré d'ici : son enregistrement refusé le dira.
  */
-async function readAgain(id) {
+async function readAgain(id, { dit = true } = {}) {
+  if (!dit && holderOf(id).historyDirty) return;
   // A work of this page goes on in it (the first save of a message refused): read again once it is over
-  // (endWork), what it wrote in the box kept.
-  if (state.generating || state.work?.conversationId === id) {
+  // (endWork), what it wrote in the box kept. (22/12) La réponse d'une autre conversation ne la retient pas.
+  if (workIn(id)) {
     (state.staleIds ??= new Set()).add(id);
     return;
   }
-  if (asideOf(id)) dropAside(id);
+  const aside = asideOf(id);
+  if (aside) {
+    keepDraft({ id, projectId: aside.projectId, ...aside.draft });
+    dropAside(id);
+  }
   if (!shownHere(id)) {
-    notice('Cette conversation a changé dans un autre onglet : ce que cet onglet y a fait n’a pas été enregistré. Rouvrez-la pour voir sa dernière version.');
+    if (dit) notice('Cette conversation a changé dans un autre onglet : ce que cet onglet y a fait n’a pas été enregistré. Rouvrez-la pour voir sa dernière version.');
     return;
   }
   try {
-    const known = state.revisions?.get(id),
+    // (22/12) Une réponse s'y écrit encore, demandée d'une autre fenêtre : elle est suivie ici aussi.
+    const live = await tourVivant(api, id),
+      known = state.revisions?.get(id),
       record = await (await api(`history/${encodeURIComponent(id)}`)).json();
-    if (!shownHere(id) || state.generating) return;
+    if (!shownHere(id) || answering(id)) return;
     // Not written there after all (a creation of another tab only went on in it): this page's copy stands.
-    if (Number.isInteger(known) && record.revision === known) return;
+    if (!live && Number.isInteger(known) && record.revision === known) return;
     (state.revisions ??= new Map()).set(id, record.revision);
     const messages = closedCalls(record.messages),
       last = messages.at(-1),
@@ -755,7 +764,7 @@ async function readAgain(id) {
     // Its last message unsent, as when it is opened: in the box when the box is empty (the line of the
     // thread says it waits there), or out of the thread when the box holds it already; else it stays in
     // the thread, the box keeping what this tab was writing.
-    if (record.incomplete && last?.role === 'user' && !last.internal) {
+    if (!live && record.incomplete && last?.role === 'user' && !last.internal) {
       const asked = savedUser(last);
       if (!written) {
         messages.pop();
@@ -769,17 +778,20 @@ async function readAgain(id) {
     state.messages = messages;
     state.archiveSnapshot = { messages: record.messages, incomplete: record.incomplete };
     state.historyDirty = false;
-    const views = rerender(id);
+    noterGardee(id, state.archiveSnapshot, state.conversationInstructions, state.projectId);
+    const views = rerender(id, { live });
+    if (live) void followServerTurn(id, live, views);
     setConversationTitle(record.title);
-    notice(
-      'Cette conversation a changé dans un autre onglet : elle a été rechargée.' +
-        (written ? ' Ce que vous écriviez est resté dans la zone de saisie.' : ''),
-    );
+    if (dit)
+      notice(
+        'Cette conversation a changé dans un autre onglet : elle a été rechargée.' +
+          (written ? ' Ce que vous écriviez est resté dans la zone de saisie.' : ''),
+      );
     // As when it is opened: the takes of this tab that the copy of the other no longer names, said with « Les remettre ».
     void suivreCelleQuiSeFait(id);
     void offerDetached(id);
   } catch (error) {
-    notice(error.message);
+    if (dit) notice(error.message);
   }
 }
 /** « Mettre à la corbeille » of the question of Paramètres › Application: every conversation. */
@@ -1020,8 +1032,8 @@ async function loadConversation(id, { behind = false } = {}) {
   }
 }
 
-/** Les appels dont la création se fait encore, ou attend votre réponse : leur cadre vient, rien ne les dit restés sans suite. */
-const quiSeFont = tour => [tour?.creation?.call?.id, tour?.attente?.call?.id, state.status?.toolJob?.callId].filter(Boolean);
+/** Les appels dont la création se fait encore dans cette réponse, ou attend votre accord : son tour montre leur cadre. */
+const quiSeFont = tour => [tour?.creation?.call?.id, tour?.attente?.call?.id].filter(Boolean);
 /**
  * Les messages d'une conversation, tels que la page les relit ; `live` : le tour que le serveur y conduit encore. Rend la vue
  * de chaque message de Moodix, par sa place dans `messages`.
@@ -1035,6 +1047,8 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
     // Lancée à la main (la ligne interne « Studio · … » juste avant) : elle ne continue pas la réponse d'au-dessus.
     const aLaMain = message.role === 'assistant' && lanceeALaMain(messages[index - 1]);
     if (aLaMain) reply = null;
+    // Le plan d'un film montré plus haut : il y est déjà.
+    if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
     if (message.internal || message.role === 'tool') continue;
     if (message.role === 'user') {
       reply = null;
@@ -1061,8 +1075,15 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
           : 'Aucune réponse finale reçue.';
       // The takes it names, small under its words.
       if (text) citedTakes.show(view, text);
-      if (creation && !enCours.includes(creation.id))
-        relireLaCreation({ view, text, appel: creation, resultat: messages[index + 1], ligne: messages[index - 1], vivante: Boolean(live) && index > demande });
+      if (creation)
+        relireLaCreation({
+          view,
+          text,
+          appel: creation,
+          resultat: messages[index + 1],
+          vivante: Boolean(live) && index > demande,
+          enCours: enCours.includes(creation.id),
+        });
       // Leur état dans le résultat de chaque appel, puis ce qu'ils ont écrit en route.
       if (tasks.length)
         state.sousAgents?.depuisLesAppels({
@@ -1083,13 +1104,14 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
 const lanceeALaMain = message => Boolean(message?.internal) && typeof message.content === 'string' && STUDIO_LINE.test(message.content);
 /**
  * Ce que `appel` a donné, sous les mots de sa réponse : un film, une création, ou ce que Moodix a demandé de vos prises.
- * `ligne` : le message d'avant, qui dit d'où vient une création faite à la main ; `vivante` : la réponse se fait encore.
+ * `vivante` : la réponse se fait encore ; `enCours` : cette création aussi, que son tour montre (d'une série, ici, les
+ * prises déjà faites).
  */
-function relireLaCreation({ view, text, appel, resultat, ligne, vivante }) {
+function relireLaCreation({ view, text, appel, resultat, vivante, enCours }) {
   const talkId = state.conversationId;
-  if (state.films.relire({ view, talkId, appel, resultat, vivante }) || state.films.aSaPrise(talkId, ligne)) return;
-  const montree = !aboutTakes(appel) && state.creations.relire({ view, talkId: state.conversationId, appel, resultat });
-  if (montree) return;
+  if (state.films.relire({ view, talkId, appel, resultat, vivante })) return;
+  const montree = !aboutTakes(appel) && state.creations.relire({ view, talkId, appel, resultat, vivante: enCours });
+  if (montree || enCours) return;
   let question = '';
   try {
     // (0.6.552) A question of Moodix AI answered by the next message: said in its message, as it was.
@@ -4306,8 +4328,11 @@ async function sendMessage(event) {
   passer();
   const started = performance.now(),
     loading = modelLoading(view);
-  // Ce qui a empêché toute réponse.
-  let blocage = null;
+  // Ce qui a empêché toute réponse ; la conversation changée ailleurs, à relire avant ; mis en attente derrière la réponse
+  // demandée d'une autre fenêtre.
+  let blocage = null,
+    stale = false,
+    enAttente = null;
   try {
     view.trace.commencer();
     // (21/12) Au serveur désormais, où l'était state.serverTurns : il écrit la conversation.
@@ -4322,6 +4347,7 @@ async function sendMessage(event) {
       talkId,
       view,
       history,
+      messages: state.saveHistory ? null : withoutCopies(history.slice(0, -1)),
       content,
       projectId: talk().projectId,
       screen,
@@ -4346,16 +4372,22 @@ async function sendMessage(event) {
       },
     });
   } catch (error) {
-    const canceled = signal.aborted,
-      // Its first save refused, another tab having written the conversation since (0.6.103): the message
-      // goes back to the box, the conversation is read again once the turn is over (endWork).
-      stale = Boolean(state.staleIds?.has(talkId));
+    const canceled = signal.aborted;
+    // Refused, another tab having written the conversation since (0.6.103): the message goes back to the box, the
+    // conversation is read again once the turn is over (worksOver).
+    if (error.stale) (state.staleIds ??= new Set()).add(talkId);
+    stale = Boolean(state.staleIds?.has(talkId));
+    enAttente = error.enAttente ?? null;
     // Rien reçu, et ce n'est pas vous qui l'avez arrêté : le message reste dans le fil, un bloc dit pourquoi et débloque.
-    if (!canceled && !stale && !(output || reasoning || usedTool)) blocage = error;
+    if (!canceled && !stale && !enAttente && !(output || reasoning || usedTool)) blocage = error;
     loading.stop();
     // (21/12) Interrompu : ce qui attendait revient dans la saisie, puis, avant, le message lui-même s'il n'est pas parti.
     if (canceled) await rendreLesMessages(talkId);
-    if (blocage) {
+    if (enAttente) {
+      userView.remove();
+      view.article.remove();
+      state.arrivees.ajouter(enAttente);
+    } else if (blocage) {
       view.article.remove();
       talk().messages = archiveMessages(history);
       talk().archiveSnapshot = { messages: [...talk().messages], incomplete: false };
@@ -4377,14 +4409,16 @@ async function sendMessage(event) {
       view.article.remove();
       remettreDansLaSaisie(talkId, { text, images, videos });
     }
-    if (!canceled && !blocage) notice(error.message || 'La connexion a été interrompue.');
+    if (!canceled && !blocage && !enAttente) notice(error.message || 'La connexion a été interrompue.');
   } finally {
     // The turn is over at the server: this page writes its conversation again.
     // (21/12) Plus au serveur, ici où sortait state.serverTurns : persistConversation écrit de nouveau. Il reste au
     // registre jusqu'à sa fin (plus bas) : sa conversation attend encore.
     tour.atServer = false;
     const nothing = complete && !output && !reasoning && !usedTool;
-    await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), view, text, images, videos });
+    if (!stale && !enAttente) await keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste: Boolean(blocage), parti: !tour.aPartir, content, view, text, images, videos });
+    // (Arrêtée au moment où sa création finissait, sa prise est là ; coupée avec Moodix, elle se refait.)
+    if (state.creations.aRedessiner(holderOf(talkId).messages ?? [])) redessiner(talkId);
     // The conversation this turn was in: another may be opened before its name is asked.
     const answered = talkId;
     // (21/12) Sa fin : hors du registre, `ended` tenu (un message envoyé sur sa proposition l'attendait).
@@ -4404,8 +4438,10 @@ async function sendMessage(event) {
     if (complete) void nameConversation(history, answered);
     // (21/12) Interrompue alors qu'elle finissait : ils reviennent aussi dans la saisie.
     if (signal.aborted) await rendreLesMessages(answered);
+    // (22/12) La réponse qu'il attend : la conversation relue, et elle suivie ici.
+    if (enAttente) void readAgain(answered, { dit: false });
     // (21/12) Des messages restés en attente : la réponse qu'ils lancent au serveur est suivie ici.
-    if (state.arrivees?.de(answered).length) void suivreLaSuite(answered);
+    else if (state.arrivees?.de(answered).length) void suivreLaSuite(answered);
   }
 }
 
@@ -4482,6 +4518,9 @@ function peutAttendre() {
 async function mettreEnAttente() {
   const talkId = state.conversationId,
     text = $('prompt').value.trim();
+  // Vidée tout de suite : « Entrée » une deuxième fois n'envoie rien de plus.
+  $('prompt').value = '';
+  updateControls();
   let lu;
   try {
     lu = await (
@@ -4495,10 +4534,9 @@ async function mettreEnAttente() {
       })
     ).json();
   } catch (error) {
+    remettreDansLaSaisie(talkId, { text });
     return notice(error.message);
   }
-  if ($('prompt').value.trim() === text) $('prompt').value = '';
-  updateControls();
   if (lu?.enAttente) state.arrivees.ajouter(lu.enAttente);
   // La réponse a fini entre-temps : ce message en commence une, suivie comme celles que des messages en attente
   // relancent.
@@ -4550,7 +4588,10 @@ const toursUI = {
   creation: ({ request, fromStudio, ...args }) =>
     state.creations.duTour({ ...args, request, fromStudio: fromStudio || Boolean(request.scene), purpose: request.purpose ?? '' }),
   suivre: args => state.creations.suivre(args),
-  creationsFinies: view => state.creations.finir(view),
+  creationsFinies: view => {
+    state.creations.finir(view);
+    state.films.finir(view);
+  },
   // Ce que le tour `tourId` demande, au bout du fil (chat/demandes/) ; `demande` vide : plus rien.
   accord: args => state.demandes.accord(args),
   // (20/12) Le plan de travail du modèle, en haut à droite de la zone de lecture (chat/plan.mjs) : celui de la réponse
@@ -4685,31 +4726,36 @@ async function followServerTurn(id, tour, views = null) {
         if (arrete && !unsent && said && !said.arretDit) said.note.textContent = 'Interrompu.';
       },
     });
+    // (22/12) Des messages écrits pendant elle : la réponse qu'ils lancent au serveur est suivie aussi, comme celle d'un message.
+    if (state.arrivees?.de(id).length) void suivreLaSuite(id);
   } catch (error) {
     notice(error.message);
   }
 }
 /**
  * The end of a turn the server led: its copy of the conversation becomes the page's (the message put
- * back in the box left out, as when it is opened).
+ * back in the box left out, as when it is opened). (22/12) `parti: false` : le serveur n'a pas reçu le message (`content`).
  */
-async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste, view, text, images, videos }) {
+async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste, parti, content, view, text, images, videos }) {
   // Sa fin se dit au bout de la réponse, sous ce qu'elle a montré.
   if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent) {
     view.body.replaceChildren();
     view.placer(noeud('p', { classe: 'message-note', texte: complete ? 'Aucune réponse finale reçue.' : 'Interrompu.' }));
   }
   if (view.note.textContent) view.placer(view.note);
-  if (!state.saveHistory) return;
   let kept;
   try {
     kept = await conversationGardee(api, talkId);
   } catch {
+    // (Il n'est que dans la page : gardé dès que le serveur répond.)
+    if (reste) await persistConversation(talkId);
     return;
   }
-  const messages = kept.messages,
-    last = messages.at(-1),
-    unsent = kept.incomplete && last?.role === 'user' && !last.internal,
+  const seul = message => message?.role === 'user' && !message.internal,
+    // Resté dans le fil sans être arrivé au serveur : il va au bout de ce que le serveur garde, au lieu d'en disparaître.
+    aGarder = Boolean(reste && !parti && !seul(kept.messages.at(-1))),
+    messages = aGarder ? [...kept.messages, { role: 'user', content }] : kept.messages,
+    unsent = (kept.incomplete || aGarder) && seul(messages.at(-1)),
     // (`reste` : sans réponse, il est dans le fil, pas dans la saisie ; gardé ainsi.)
     waits = unsent && !reste;
   (state.revisions ??= new Map()).set(talkId, kept.revision);
@@ -5565,40 +5611,64 @@ const workflowsUI = setupNativeWorkflows({
   onGoAccounts: why => openCloudLit('add', why),
 });
 workflowsReady = true;
+/** La conversation `id` dessinée de nouveau, telle que la page l'a ; mise de côté, à son retour. */
+function redessiner(id) {
+  const aside = asideOf(id);
+  if (aside) aside.redraw = true;
+  else if (state.conversationId === id) rerender(id);
+}
 /**
- * Le serveur a écrit une création dans la conversation `id` : `ajoutes`, celle qu'on a lancée à la main, à la fin ;
- * `remplace`, le résultat d'un appel qui attendait dans la file, ou refait. Redessinée quand son cadre n'est pas déjà là.
+ * Le serveur a écrit une création dans la conversation `id`, à sa révision `revision` : `ajoutes`, celle qu'on a lancée à la
+ * main, à la fin ; `remplace`, le résultat d'un appel qui attendait dans la file, ou refait ; `retire`, l'appel de celle qu'on a
+ * retirée de la file : ses messages s'en vont. Redessinée quand son cadre n'est pas déjà là.
  */
-function ecriteAuServeur(id, { ajoutes, remplace }) {
+async function ecriteAuServeur(id, { revision, ajoutes, remplace, retire }) {
   const talk = holderOf(id);
   if (talk !== state && talk !== asideOf(id)) return;
-  const appel = remplace?.tool_call_id ?? ajoutes.findLast(message => message.tool_call_id)?.tool_call_id,
+  const appel = retire ?? remplace?.tool_call_id ?? ajoutes.findLast(message => message.tool_call_id)?.tool_call_id,
     deja = (talk.messages ?? []).some(message => message.role === 'tool' && message.tool_call_id === appel);
   // (Lue entre-temps au serveur, elle l'a déjà.)
-  if (!remplace && deja) return;
-  const avec = messages => {
-    if (remplace) return messages.map(message => (message.role === 'tool' && message.tool_call_id === appel ? { ...message, ...remplace } : message));
-    // Le dernier message, revenu dans la saisie sans être parti, reste le dernier.
-    const seul = messages.at(-1)?.role === 'user' && !messages.at(-1).internal && messages.length > (talk.messages?.length ?? 0) ? messages.slice(-1) : [];
-    return [...messages.slice(0, messages.length - seul.length), ...ajoutes, ...seul];
-  };
-  const garde = talk.archiveSnapshot && { ...talk.archiveSnapshot, messages: avec(talk.archiveSnapshot.messages) };
+  if (ajoutes.length && deja) return;
+  const revisions = (state.revisions ??= new Map());
+  if (Number.isInteger(revision)) {
+    // Autre chose s'y est écrit que cette page n'a pas : elle garde la révision qu'elle a lue, et la relit (à la fin de la
+    // réponse qu'elle y suit, si celle-ci ne l'a pas déjà fait).
+    if (revisions.get(id) < revision - 1)
+      void Promise.resolve(turnOf(id)?.ended).then(() => revisions.get(id) < revision && readAgain(id, { dit: false }));
+    else revisions.set(id, revision);
+  }
+  const place = messages => messages.findIndex(message => message.tool_calls?.some(un => un.id === appel)),
+    ligne = ajoutes[0] ?? talk.messages?.[place(talk.messages) - 1],
+    avec = messages => {
+      if (remplace) return messages.map(message => (message.role === 'tool' && message.tool_call_id === appel ? { ...message, ...remplace } : message));
+      if (retire) {
+        const rang = place(messages);
+        return rang < 1 ? messages : messages.filter((message, index) => index !== rang - 1 && index !== rang && message.tool_call_id !== appel);
+      }
+      // Le dernier message, revenu dans la saisie sans être parti, reste le dernier.
+      const seul = messages.at(-1)?.role === 'user' && !messages.at(-1).internal && messages.length > (talk.messages?.length ?? 0) ? messages.slice(-1) : [];
+      return [...messages.slice(0, messages.length - seul.length), ...ajoutes, ...seul];
+    },
+    garde = talk.archiveSnapshot && { ...talk.archiveSnapshot, messages: avec(talk.archiveSnapshot.messages) };
   talk.messages = avec(talk.messages ?? []);
   if (garde) talk.archiveSnapshot = garde;
-  if (state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || state.films.aSaPrise(id, ajoutes[0]) || answering(id)) return;
-  if (talk === state) rerender(id);
-  else talk.redraw = true;
+  if (state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || state.films.aSaPrise(id, ligne)) return;
+  await turnOf(id)?.ended;
+  redessiner(id);
 }
-/** The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. */
-function rerender(id) {
+/**
+ * The conversation shown, drawn again from its messages (a result written meanwhile): its views by place. `live` : le tour que
+ * le serveur y conduit encore.
+ */
+function rerender(id, { live = null } = {}) {
   if (!shownHere(id)) return null;
   $('messages').replaceChildren();
   citedTakes.forget();
-  const views = renderTranscript(state.messages);
+  const views = renderTranscript(state.messages, false, { live });
   turnActions();
   // (Its message unsent said where the thread ends, 0.6.103.)
   unsentNote();
-  sansReponse(id);
+  if (!live) sansReponse(id);
   scrollToBottom();
   return views;
 }
@@ -7266,7 +7336,12 @@ try {
   // Refused with its key, the server started again: its new key taken (serverRestarted), the fil goes on.
   state.fil = setupFil({
     cle: () => state.token,
-    onTrou: () => void refreshStatus(),
+    onTrou: () => {
+      void refreshStatus();
+      // Ce qui s'est écrit pendant ce temps dans la conversation montrée ; une réponse suivie ici se relit elle-même.
+      const ici = state.conversationId;
+      if (ici && state.saveHistory && !answering(ici)) void readAgain(ici, { dit: false });
+    },
     onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
@@ -7276,13 +7351,21 @@ try {
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
   tabsUI.statut(initial.status);
-  state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace }) => {
-    if (Number.isInteger(revision)) (state.revisions ??= new Map()).set(id, revision);
+  state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace, retire }) => {
     tabsUI.echec(id, echec);
     if (title) nameHere(id, title);
-    if (ajoutes?.length || remplace) ecriteAuServeur(id, { ajoutes: ajoutes ?? [], remplace });
-    // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab).
-    if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
+    // (Ce qu'une réponse y écrit se lit à sa fin : d'ici là, cette page garde la révision qu'elle a lue.)
+    if (ajoutes?.length || remplace || retire) void ecriteAuServeur(id, { revision, ajoutes: ajoutes ?? [], remplace, retire });
+    // Written by the server, not by this page: the list learns of it (a reload comes back to it, rememberTab). (22/12) Partie
+    // avec la seule création qu'elle avait : elle quitte la liste, et son onglet si elle n'est pas à l'écran.
+    const partie = state.saveHistory && !Number.isInteger(revision);
+    if (partie && state.conversationId !== id) tabsUI.retiree(id);
+    if (partie === (state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
+  });
+  // Une réponse finie que cette page ne suivait pas (une autre fenêtre, ou finie avant qu'elle ne la suive).
+  state.fil.ecouter('tour', ({ quoi, etat, conversationId: id }) => {
+    if (quoi !== 'etat' || !['fini', 'interrompu', 'echec'].includes(etat) || answering(id)) return;
+    if (state.saveHistory && state.conversationId === id) void readAgain(id, { dit: false });
   });
   suivreLesAvis(state.fil);
   // Une création finie ailleurs : la boule le dit (fenetre/annonce.mjs).

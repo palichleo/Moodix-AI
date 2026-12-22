@@ -307,3 +307,32 @@ fn retiree_elle_ne_laisse_rien() {
     assert_eq!(banc.ecrire(&trace, &Ecriture::Retrait), Rangement::Partie);
     assert!(conversations::lire(&banc.base.tenir(), &banc.historique, ID).is_err());
 }
+
+/// « Modifier », puis « Refuser » : les réglages changés se gardent, et la conversation écrite se dit, sans quoi le message
+/// suivant d'une page serait refusé pour une révision qu'elle ne connaît pas.
+#[test]
+fn des_reglages_repris_disent_la_conversation_qu_ils_ecrivent() {
+    let banc = banc();
+    let appel = json!({ "id": "a", "type": "function",
+        "function": { "name": "create_image", "arguments": "{\"prompt\":\"Un phare\"}" } });
+    banc.enregistrer(
+        json!([
+            { "role": "user", "content": "Un phare" },
+            { "role": "assistant", "content": "", "tool_calls": [appel] },
+            { "role": "tool", "tool_call_id": "a", "content": r#"{"status":"denied"}"#, "reprise": {} },
+        ]),
+        false,
+    );
+    let avant = banc.lue()["revision"].as_i64().unwrap();
+    let noter = || {
+        let neuve = Reprise::de(&json!({ "modifs": [{ "seed": 4 }] }), false);
+        noter_la_reprise(&mut banc.base.tenir(), &banc.historique, ID, "a", neuve).unwrap()
+    };
+    let (resume, resultat) = noter().unwrap();
+    assert_eq!(resume["revision"], json!(avant + 1));
+    assert_eq!(resultat["reprise"], json!({ "modifs": [{ "seed": 4 }] }));
+    assert_eq!(resultat, banc.lue()["messages"][2]);
+    // Rien n'y change : rien ne s'écrit, rien ne se dit.
+    assert!(noter().is_none());
+    assert_eq!(banc.lue()["revision"], json!(avant + 1));
+}

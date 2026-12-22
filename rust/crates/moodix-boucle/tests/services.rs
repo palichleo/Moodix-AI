@@ -375,6 +375,7 @@ async fn un_tour_chez(service: Service) -> Arc<Mutex<Vu>> {
             consignes: None,
             revision: None,
             historique: true,
+            messages: None,
             consignes_globales: String::new(),
             regenerer: false,
         })

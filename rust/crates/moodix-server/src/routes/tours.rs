@@ -560,6 +560,7 @@ impl Modeles for ModelesDuServeur {
         self.etat().is_ok_and(|etat| {
             crate::routes::cartes::creation_tient_le_chat(
                 etat.file.en_cours().iter().any(|(genre, _)| *genre == Genre::Creation),
+                etat.distant.cree_maintenant(),
                 crate::routes::cartes::local(&etat),
                 crate::routes::cartes::chat_a_part(&etat),
             )
@@ -708,6 +709,11 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         consignes: entree.get("instructions").and_then(Value::as_str).map(str::to_string),
         revision: entree.get("revision").and_then(Value::as_i64),
         historique,
+        messages: entree
+            .get("messages")
+            .and_then(Value::as_array)
+            .filter(|_| !historique)
+            .cloned(),
         consignes_globales,
         regenerer,
     };

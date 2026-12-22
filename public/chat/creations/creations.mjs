@@ -8,19 +8,22 @@
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { madeHeld, overOf } from '../../creation-mots.mjs';
-import { ajouter, placeVide, placer, vider } from './cadres.mjs';
+import { ajouter, cadresDe, placeVide, placer, vider } from './cadres.mjs';
 import { demandeDuPersonnage, nombreDe, verbeDe } from './demande.mjs';
 import { quiDemande, sousLeCadre } from './demander.mjs';
 import { mener } from './mener.mjs';
 import { finDite, serieDite } from './mots.mjs';
+import { creationGardee } from './relecture.mjs';
 import { relecture } from './relire.mjs';
 import { motsDeLaSerie } from './serie.mjs';
 import { suitesDesCreations } from './suites.mjs';
-import { arreter, placeDe, travailDe } from './suivi.mjs';
+import { CONFIEE, arreter, placeDe, prisesDe, travailDe } from './suivi.mjs';
 
 const MEDIAS = { create_video: 'video', replace_character: 'video', extend_video: 'video', refilm_video: 'video', interpolate: 'video', create_audio: 'audio', create_object: 'object' };
-/** Laissée à la file en écrivant autre chose : le tour finit, elle se fait quand même. */
-const CONFIEE = Symbol('confiee');
+/** Une réponse que rien ne finit : une création suivie hors d'elle. */
+const SANS_FIN = new AbortController().signal,
+  /** Le temps qu'un tour met à finir après sa création, en millisecondes. */
+  FIN = 1500;
 
 /** Le cadre d'une demande : ce que le serveur en dit, sinon ce que l'appel en montre. */
 export function formeDeLaDemande(request) {
@@ -28,6 +31,21 @@ export function formeDeLaDemande(request) {
   return cadre ?? { media: request.mediaType ?? MEDIAS[verbeDe(request)] ?? 'image', largeur: resolution.width, hauteur: resolution.height };
 }
 const appelDe = request => request.call?.id ?? request.requestId;
+/** Comment ce tour a fini ; il finit à l'instant, ou ne le dira pas. */
+const saFin = quitter =>
+  new Promise(suite => {
+    const dire = () => suite(quitter.reason);
+    if (quitter.aborted) return dire();
+    quitter.addEventListener('abort', dire, { once: true });
+    setTimeout(dire, FIN);
+  });
+const lire = texte => {
+  try {
+    return JSON.parse(texte) ?? {};
+  } catch {
+    return {};
+  }
+};
 
 /**
  * `api` ; `demandes` : ce qui vous attend, au bout du fil (chat/demandes/) ; `poserLaPrise(cadre, record, index, options)`
@@ -53,8 +71,13 @@ export function creationsDuChat({
   quandBouge = () => {},
   notice = () => {},
 }) {
-  /** Les appels que cette page suit : leur résultat, écrit ensuite, est déjà à l'écran. `appel → de quoi ne plus la suivre`. */
+  /**
+   * Les appels que cette page suit : leur résultat, écrit ensuite, est déjà à l'écran. `appel → { oubli, total, finie, lacher }` :
+   * de quoi ne plus la suivre, celles de sa série, si elle est allée au bout ici, et ce qui la retire du fil sur-le-champ.
+   */
   const suivis = new Map(),
+    /** Celles qu'une réponse a laissées sans leur fin : `appel → { place, dite }`, `dite` : la page les a dites arrêtées. */
+    aRevoir = new Map(),
     commun = { api, poserLaPrise, titreDe },
     demander = quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }),
     { noter, rater } = suitesDesCreations({ api, notice, aLaMain }),
@@ -63,13 +86,29 @@ export function creationsDuChat({
   function preparer(place, cle, request) {
     return placer(place, cle, { forme: formeDeLaDemande(request), nombre: nombreDe(request), mots: motsDeLaSerie(request) });
   }
+  /** Suivie à partir de maintenant ; `oubli` : de quoi l'arrêter. (Relue avec sa conversation, son cadre d'avant n'est plus là.) */
+  function suivreIci(cle, oubli = null) {
+    suivis.get(cle)?.oubli?.abort();
+    const sien = { oubli, total: 1, finie: false };
+    suivis.set(cle, sien);
+    return sien;
+  }
+  /** Son cadre s'en va sans avoir dit sa fin : ce que le serveur en écrit se dessinera (`recu`, `aRedessiner`). */
+  function lacher(place, cle, sien) {
+    if (suivis.get(cle) === sien) suivis.delete(cle);
+    aRevoir.set(cle, { place, dite: false });
+    vider(place, cle);
+  }
+  /** La réponse qui la conduit est-elle finie ? `fin` : le signal qui le dit. */
+  const finiePar = fin => () => fin.aborted;
   /** La prise dont c'est le tour : la première, ou la suivante d'une série. */
   const celleDe = (cadres, { series }) => cadres[Math.min(cadres.length, series?.index ?? 1) - 1];
 
   /** La fin d'une création, dite là où elle s'est faite. Rend `{ record, stopped, failed, error }`. */
   function conclure({ view = {}, place, cle, cadre, request, talkId, fin }) {
     const { media } = formeDeLaDemande(request),
-      { index = 1, total = 1 } = request.series ?? {},
+      { series: { index = 1, total = 1 } = {}, deja = 0 } = request,
+      faites = deja + index - 1,
       sur = { appel: appelDe(request), talkId },
       { record = null, erreur = '' } = fin;
     if (record) {
@@ -81,7 +120,8 @@ export function creationsDuChat({
     if (fin.arretee) {
       vider(place, cle);
       view.arretDit = true;
-      noter(place, index > 1 ? serieDite(media, index - 1, total) : finDite(media, 'arrêté', { part: fin.part }), sur);
+      aRevoir.set(cle, { place, dite: true });
+      noter(place, faites ? serieDite(media, faites, deja + total) : finDite(media, 'arrêté', { part: fin.part }), sur);
       return { stopped: true };
     }
     rater(place, cadre ?? ajouter(place, formeDeLaDemande(request)), erreur, { ...sur, plus: fin.refaire });
@@ -94,21 +134,25 @@ export function creationsDuChat({
   async function lancer(request, talkId, signal) {
     const { requestId, approvalToken, cloud, remplace } = request,
       sienne = { requestId, approvalToken };
-    // Reprise, elle garde sa place dans la conversation ; lancée d'une prise, elle s'y ajoute.
+    // Reprise, elle garde sa place dans la conversation, après les prises qu'elle y a déjà ; lancée d'une prise, elle s'y ajoute.
+    if (remplace) request.deja = (await prisesDe(api, talkId, appelDe(request), signal))?.length ?? 0;
     if (cloud) return (await api('tools/execute', { ...sienne, permission: 'once', cloudAgreement: cloud.agreement, trace: remplace ? 'chat' : 'studio' })).json();
     await api('file', { ...sienne, ...(remplace ? {} : { trace: 'studio' }), conversationId: talkId, project: projetDe(talkId) });
-    return travailDe(api, request, talkId, signal);
+    return travailDe(api, request, talkId, signal, { enFile: true });
   }
   /** Dans `place`, sa demande dessous (`montrer`), puis elle. Elle continue quoi que fasse la conversation. */
   async function aLaMain({ place, request, talkId, montrer = true }) {
     const cle = appelDe(request),
-      { signal } = new AbortController();
+      retrait = new AbortController(),
+      { signal } = retrait;
     if (request.missing) {
       manque(place, request);
       return {};
     }
-    suivis.set(cle, null);
+    const sien = suivreIci(cle);
+    sien.lacher = () => retrait.abort();
     let cadres = preparer(place, cle, request),
+      une = request,
       fin;
     quandBouge();
     try {
@@ -116,24 +160,38 @@ export function creationsDuChat({
         const reponse = await demander({ ou: sousLeCadre(place), request, signal, redessiner: () => (cadres = preparer(place, cle, request)) });
         if (reponse === 'refuser') {
           vider(place, cle);
+          sien.finie = true;
           void api('tools/cancel', { requestId: request.requestId }).catch(() => {});
           return { refusee: true };
         }
       }
-      fin = await mener({
-        ...commun,
-        place,
-        cadre: cadres[0],
-        request,
-        talkId,
-        signal,
-        partir: () => lancer(request, talkId, signal),
-        arreter: travail => arreter(api, { travail, appel: cle }).catch(erreur => notice(erreur.message)),
-      });
+      const depuis = request.series?.index ?? 1;
+      for (let index = depuis; index < depuis + cadres.length; index++) {
+        if (index > depuis) une = { ...request, series: { ...request.series, index } };
+        fin = await mener({
+          ...commun,
+          place,
+          cadre: celleDe(cadres, une),
+          request: une,
+          talkId,
+          signal,
+          // Celles d'une série, la file les fait l'une après l'autre.
+          partir: () => (une === request ? lancer(request, talkId, signal) : travailDe(api, une, talkId, signal, { enFile: true })),
+          arreter: travail => arreter(api, { travail, appel: cle }).catch(erreur => notice(erreur.message)),
+        });
+        if (!fin.record) break;
+      }
     } catch (erreur) {
       fin = { erreur: erreur.message };
     }
-    const dite = conclure({ place, cle, cadre: cadres[0], request, talkId, fin });
+    sien.finie = true;
+    // Retirée de la file avant de se faire : le serveur n'en garde rien, le fil non plus.
+    if (fin.retiree || signal.aborted) {
+      lacher(place, cle, sien);
+      quandBouge();
+      return { refusee: true };
+    }
+    const dite = conclure({ place, cle, cadre: celleDe(cadres, une), request: une, talkId, fin });
     studio()?.invalidate?.();
     quandBouge();
     return dite;
@@ -159,15 +217,16 @@ export function creationsDuChat({
   }
   /**
    * Celle que le serveur fait déjà, ou qui attend dans la file, suivie jusqu'à sa fin dans `view`. `signal` : la page ne la
-   * montre plus. `seule` : hors d'une réponse, la croix de son cadre l'arrête. `auStudio` : faite là-bas, il la montre aussi.
+   * montre plus ; `quitter` : la réponse qui la conduit est finie. `seule` : hors d'une réponse, la croix de son cadre l'arrête ;
+   * `enFile` : elle y est entrée. `auStudio` : faite là-bas, il la montre aussi.
    */
-  async function suivre({ view, request, talkId, signal = new AbortController().signal, seule = false, auStudio = false }) {
+  async function suivre({ view, request, talkId, signal = SANS_FIN, quitter = SANS_FIN, seule = false, enFile = false, auStudio = false }) {
     view.generation = true;
     const place = view.generations,
       cle = appelDe(request),
       cadre = celleDe(preparer(place, cle, request), request),
-      relais = relaisDe(request, talkId, auStudio);
-    if (!suivis.has(cle)) suivis.set(cle, null);
+      relais = relaisDe(request, talkId, auStudio),
+      sien = suivis.get(cle)?.finie === false ? suivis.get(cle) : suivreIci(cle);
     let fin;
     try {
       fin = await mener({
@@ -177,30 +236,48 @@ export function creationsDuChat({
         request,
         talkId,
         signal,
+        finie: finiePar(quitter),
         dire: relais.avance,
-        partir: () => travailDe(api, request, talkId, signal),
+        partir: () => travailDe(api, request, talkId, signal, { enFile, finie: finiePar(quitter) }),
         arreter: seule ? travail => arreter(api, { travail, appel: cle }).catch(erreur => notice(erreur.message)) : null,
       });
     } catch (erreur) {
+      if (erreur === CONFIEE) {
+        void attendre({ view, appel: request.call, forme: formeDeLaDemande(request), nombre: nombreDe(request), talkId });
+        return {};
+      }
       fin = { erreur: erreur.message };
     }
+    // Quittée des yeux, la réponse finie sans elle, ou retirée de la file : c'est la conversation qui le dit.
     if (signal.aborted) {
       vider(place, cle);
       return { stopped: true };
     }
+    if (fin.retiree || (quitter.aborted && !fin.record)) {
+      lacher(place, cle, sien);
+      return { stopped: true };
+    }
+    // (Celles que la file fait l'une après l'autre : `attendre` le dit après la dernière.)
+    if (!sien.oubli) sien.finie = true;
     const dite = conclure({ view, place, cle, cadre, request, talkId, fin });
     relais.fini(dite);
     quandBouge();
-    return dite;
+    return { ...dite, serie: fin.serie };
   }
-  /** Laissée à la file : une prise après l'autre. */
-  async function attendre({ view, appel, forme, nombre, talkId }) {
-    const oubli = new AbortController();
-    suivis.set(appel.id, oubli);
-    for (let index = 1; index <= nombre; index++) {
-      const request = { call: appel, cadre: forme, ...(nombre > 1 ? { series: { index, total: nombre } } : {}) };
-      if (!(await suivre({ view, request, talkId, signal: oubli.signal, seule: true })).record) return;
+  /**
+   * Laissée à la file, ou lancée à la main : une prise après l'autre, à partir de `depuis`. Combien il y en aura se sait parfois en
+   * route seulement (« × 4 » choisi sur sa demande) : son travail le dit, et le résultat que le serveur écrit après chacune.
+   */
+  async function attendre({ view, appel, forme, nombre, talkId, depuis = 1 }) {
+    const sien = suivreIci(appel.id, new AbortController());
+    sien.total = nombre;
+    for (let index = depuis; index <= sien.total; index++) {
+      const request = { call: appel, cadre: forme, ...(sien.total > 1 ? { series: { index, total: sien.total } } : {}) },
+        { record, serie } = await suivre({ view, request, talkId, signal: sien.oubli.signal, seule: true, enFile: true });
+      if (!record) break;
+      sien.total = Math.max(sien.total, serie?.total ?? 1);
     }
+    sien.finie = true;
   }
 
   return {
@@ -212,39 +289,53 @@ export function creationsDuChat({
 
     /**
      * La création que le tour `tourId` propose : sa demande si le serveur l'attend, puis elle, jusqu'à sa fin. `signal` :
-     * arrêtée avec la réponse ; `quitter` : le tour est fini, et n'attend plus rien. Rend `{ record, denied, stopped, failed,
-     * error }`.
+     * arrêtée avec la réponse ; `quitter` : le tour est fini, et n'attend plus rien (sa raison : comment) ; `prise(request)` : `{
+     * acceptee, rangee }`, dès que le tour dit que le serveur la fait, ou qu'elle attend derrière une autre, d'où qu'on l'ait
+     * acceptée. Rend `{ record, denied, stopped, failed, error }`.
      */
-    async duTour({ view, request, tourId, talkId, signal, quitter = new AbortController().signal, fromStudio = false, words = '', purpose = '' }) {
+    async duTour({ view, request, tourId, talkId, signal, quitter = SANS_FIN, prise = () => ({ acceptee: SANS_FIN, rangee: SANS_FIN }), fromStudio = false, words = '', purpose = '' }) {
       view.generation = true;
       const place = view.generations,
         cle = appelDe(request),
         auStudio = fromStudio && Boolean(studio()?.accepts?.(verbeDe(request))),
-        repondre = corps => api(`tours/${tourId}/reponse`, { requestId: request.requestId, ...corps });
+        finie = finiePar(quitter),
+        repondre = (corps, options) => api(`tours/${tourId}/reponse`, { requestId: request.requestId, ...corps }, options);
+      const sien = suivreIci(cle);
       let cadres = preparer(place, cle, request),
         relais = null;
-      suivis.set(cle, null);
       quandBouge();
-      /** Un réglage a changé entre-temps : le tour l'attend de nouveau au lieu de la lancer. */
+      /** Le tour l'attend encore, ou de nouveau : un réglage a changé entre-temps, ou elle n'a pas pu partir. */
       async function redemandee() {
         const { attente } = await (await api(`tours/${tourId}`)).json();
         return attente?.requestId === request.requestId && attente.autoAllow !== true;
       }
-      async function accepter(permission) {
-        const { approvalToken, cloud } = request;
+      async function accepter(permission, rangee) {
+        const { approvalToken, cloud } = request,
+          envoi = new AbortController(),
+          laisser = () => envoi.abort();
+        rangee.addEventListener('abort', laisser, { once: true });
         try {
-          return await (await repondre({ decision: 'execute', permission, approvalToken, ...(cloud ? { cloudAgreement: cloud.agreement } : {}) })).json();
+          return await (
+            await repondre({ decision: 'execute', permission, approvalToken, ...(cloud ? { cloudAgreement: cloud.agreement } : {}) }, { signal: envoi.signal })
+          ).json();
         } catch (erreur) {
+          // Derrière une autre, le serveur ne répondrait qu'à son départ : elle se suit par la file, sans tenir cette demande
+          // ouverte. (Le navigateur n'en tient que six : la page ne pourrait plus rien dire au serveur.)
+          if (envoi.signal.aborted) return travailDe(api, request, talkId, signal, { enFile: true, redemandee, finie });
           if (await placeDe(api, cle, signal)) throw CONFIEE;
           throw erreur;
+        } finally {
+          rangee.removeEventListener('abort', laisser);
         }
       }
       async function uneFois() {
+        const { acceptee, rangee } = prise(request),
+          arret = AbortSignal.any([signal, quitter]);
         let permission = request.autoAllow === true ? '' : 'once';
         // Le remplacement d'un personnage : le Studio écrit d'abord son prompt.
         if (!permission && auStudio && request.scene) {
-          await revenir(talkId, signal);
-          await studio().propose(request, signal, { said: words, purpose });
+          await revenir(talkId, arret);
+          await studio().propose(request, arret, { said: words, purpose });
           permission = 'auto';
         } else if (permission) {
           const reponse = await demander({
@@ -259,12 +350,15 @@ export function creationsDuChat({
               retirer: () => demandes.retirer(`creation-${tourId}`),
             },
             request,
-            signal: AbortSignal.any([signal, quitter]),
+            signal: arret,
+            acceptee,
             redessiner: () => (cadres = preparer(place, cle, request)),
             dansLeStudio: auStudio ? retrait => revenir(talkId, retrait) : null,
             dit: words,
           });
           if (reponse === 'refuser') return { refusee: true };
+          // Acceptée d'une autre fenêtre : on la suit, sans répondre une seconde fois.
+          if (reponse === 'ailleurs') permission = '';
         }
         relais = relaisDe(request, talkId, auStudio);
         return mener({
@@ -274,9 +368,10 @@ export function creationsDuChat({
           request,
           talkId,
           signal,
+          finie,
           dire: relais.avance,
           // Partie seule : le serveur la lance de lui-même, la page ne lui répond rien.
-          partir: () => (permission ? accepter(permission) : travailDe(api, request, talkId, signal, { redemandee })),
+          partir: () => (permission ? accepter(permission, rangee) : travailDe(api, request, talkId, signal, { redemandee, finie })),
         });
       }
       for (;;) {
@@ -290,17 +385,29 @@ export function creationsDuChat({
           }
           // Vous avez écrit autre chose : refusée sans un mot, comme le serveur l'a fait.
           if (quitter.aborted && !signal.aborted && !relais) {
+            sien.finie = true;
             vider(place, cle);
             return {};
           }
-          if (erreur?.held && !signal.aborted) {
+          // Elle attend toujours votre réponse : rien n'est parti, sa demande revient, et dit pourquoi.
+          if (!signal.aborted && (erreur?.held || (relais && (await redemandee().catch(() => false))))) {
             relais = null;
-            Object.assign(request, { autoAllow: false, askedAgain: true });
+            Object.assign(request, { autoAllow: false, askedAgain: Boolean(erreur.held), refus: erreur.held ? '' : erreur.message });
             celleDe(cadres, request).etat('vide');
             cadres = preparer(place, cle, request);
             continue;
           }
           fin = signal.aborted ? { arretee: true } : { erreur: erreur.message };
+        }
+        sien.finie = true;
+        // Sortie de la file, ou perdue de vue : la fin du tour dit pourquoi ; sans raison, elle s'en va sans un mot.
+        if (fin.retiree || (fin.perdue && quitter.aborted)) {
+          fin = { erreur: (await saFin(quitter))?.erreur ?? '' };
+          if (!fin.erreur) {
+            lacher(place, cle, sien);
+            relais?.fini({ stopped: true });
+            return {};
+          }
         }
         if (fin.refusee) {
           vider(place, cle);
@@ -344,14 +451,15 @@ export function creationsDuChat({
       const place = view.generations,
         cle = appelDe(request),
         [cadre] = preparer(place, cle, request);
+      const sien = suivreIci(cle);
       let fin;
-      suivis.set(cle, null);
       quandBouge();
       try {
         fin = await mener({ ...commun, place, cadre, request, talkId, signal, partir, dire });
       } catch (erreur) {
         fin = { erreur: erreur.message };
       }
+      sien.finie = true;
       // Arrêtée là-bas : rien à en garder ici.
       return fin.arretee && !fin.record ? { stopped: true } : conclure({ place, cle, cadre, request, talkId, fin });
     },
@@ -376,18 +484,43 @@ export function creationsDuChat({
       }),
 
     /**
-     * Le serveur a écrit le résultat de l'appel `appel`. Vrai : l'écran le montre déjà, ou va le montrer. Faux : cette page
-     * ne la suit pas (ou plus : retirée de la file), la conversation est à redessiner.
+     * Le serveur a écrit le résultat de l'appel `appel` ; sans résultat, il l'a retiré de la conversation. Vrai : l'écran le montre
+     * déjà, ou va le montrer. Faux : cette page ne la suit pas (ou plus : retirée de la file ; refaite d'une autre fenêtre), la
+     * conversation est à redessiner.
      */
-    recu(appel, resultat) {
-      if (!suivis.has(appel)) return false;
-      const oubli = suivis.get(appel);
-      if (!oubli || !/"status":\s*"(?:denied|cancelled)"/.test(resultat?.content ?? '')) return true;
+    recu(appel, resultat = null) {
+      aRevoir.delete(appel);
+      const sien = suivis.get(appel);
+      if (!sien) return false;
+      if (!resultat && sien.lacher && !sien.finie) {
+        sien.lacher();
+        return true;
+      }
+      const { status, asked } = lire(resultat?.content);
+      if (Number.isInteger(asked)) sien.total = Math.max(sien.total, asked);
+      const plusIci = !resultat || (sien.oubli ? ['denied', 'cancelled'].includes(status) : sien.finie && status === 'queued');
+      if (!plusIci) return true;
       suivis.delete(appel);
-      oubli.abort();
+      sien.oubli?.abort();
       return false;
     },
-    /** La réponse est finie : les prises d'une série qui ne viendront pas laissent leur place. */
-    finir: view => vider(view.generations),
+    /** La réponse est finie : les prises d'une série qui ne viendront pas laissent leur place ; ce qui attend dans la file, non. */
+    finir: view => vider(view.generations, undefined, appel => Boolean(suivis.get(appel)?.oubli) && !suivis.get(appel).finie),
+    /**
+     * La réponse finie, sa conversation (`messages`) dit-elle d'une création autre chose que la page ? Arrêtée trop tard, elle est
+     * quand même faite ; perdue de vue (Moodix arrêté net), elle garde de quoi se refaire. Vrai : elle est à redessiner.
+     */
+    aRedessiner: messages =>
+      messages
+        .filter(message => message?.role === 'tool' && aRevoir.has(message.tool_call_id))
+        .map(message => {
+          const appel = message.tool_call_id,
+            { place, dite } = aRevoir.get(appel),
+            { etat, prises } = creationGardee({ id: appel }, message),
+            montrees = cadresDe(place, appel).filter(cadre => cadre.element.dataset.etat === 'faite').length;
+          aRevoir.delete(appel);
+          return prises.length > montrees || (!dite && Boolean(etat));
+        })
+        .includes(true),
   };
 }

@@ -69,12 +69,42 @@ function questionSurVosPrises({ api, ui }) {
       fin = null;
       if (said) await api(`tours/${id}/reponse`, { said });
     },
-    // (Le tour ne commence à l'attendre que juste après elle : un état d'avant ne la retire pas.)
+    // (Le tour ne commence à l'attendre que juste après elle : un état d'avant ne la retire pas ; sa fin, toujours.)
     suivre(etat) {
       if (etat === 'attente') attendue = true;
-      else if (attendue) retirer();
+      else if (attendue || FINIS.includes(etat)) retirer();
     },
     retirer,
+  };
+}
+
+const laMeme = (une, autre) => une?.call?.id === autre?.call?.id && (une?.series?.index ?? 1) === (autre?.series?.index ?? 1);
+/**
+ * La création que le tour propose, d'où qu'on y réponde : une autre fenêtre l'accepte, un message écrit la refuse.
+ * `suivre(etat, tour)` : chaque état du tour, dès qu'il arrive ; `prise(request)` : ce qui dit que le serveur la fait
+ * (`acceptee`), ou qu'elle attend derrière une autre (`rangee`) ; `quitter` : le tour est fini, sa raison dit comment (`fin`).
+ */
+function laCreationDuTour() {
+  const quitter = new AbortController();
+  let demandee = null,
+    dernier = null;
+  function lire() {
+    if (!demandee || !['effet', 'file'].includes(dernier?.etat) || !laMeme(dernier.creation, demandee.request)) return;
+    demandee.acceptee.abort();
+    if (dernier.etat === 'file') demandee.rangee.abort();
+  }
+  return {
+    quitter,
+    prise(request) {
+      demandee = { request, acceptee: new AbortController(), rangee: new AbortController() };
+      lire();
+      return { acceptee: demandee.acceptee.signal, rangee: demandee.rangee.signal };
+    },
+    suivre(etat, tour) {
+      if (FINIS.includes(etat)) return quitter.abort(tour?.fin ?? {});
+      dernier = { etat, creation: tour?.creation };
+      lire();
+    },
   };
 }
 
@@ -124,7 +154,8 @@ async function copiesDe(history, { api, conversationId, signal }) {
 
 /**
  * Le tour d'un message, de la demande à sa fin. `t` : ce que sendMessage tient (`view`, ses notes, le signal de
- * l'arrêt…) ; `poser(changement)` change ses variables (`output`, `reasoning`, `complete`, `usedTool`, `view`,
+ * l'arrêt…) ; `t.messages` : ceux d'avant, quand l'historique est éteint et que le serveur ne les a pas ;
+ * `poser(changement)` change ses variables (`output`, `reasoning`, `complete`, `usedTool`, `view`,
  * `waitingForModel`) avant que son `catch` et son `finally` ne les lisent. Rend la conversation telle que le serveur
  * l'a gardée ; une erreur est levée comme l'ancienne boucle la levait.
  */
@@ -148,7 +179,8 @@ export async function tourParLeServeur(t) {
     // « Le modèle se charge » après une création : une seule ligne, quel que soit le nombre de fois où le serveur le dit.
     retour = null,
     demandee;
-  const question = questionSurVosPrises({ api, ui });
+  const question = questionSurVosPrises({ api, ui }),
+    creation = laCreationDuTour();
   // Le texte entier de chaque réflexion du tour va à sa ligne de la trace, une fois chacune.
   let gardee = '';
   const penseeFinie = () => {
@@ -170,26 +202,20 @@ export async function tourParLeServeur(t) {
     lastRender = performance.now();
     poser();
   }
-  // Le tour fini : une demande qui attendait encore s'en va ; une création laissée à la file se fait sans lui.
-  const quitter = new AbortController();
   // Ce qui arrive avant que le tour ne soit connu (sa réponse) est gardé, puis lu dans l'ordre.
   let fini;
-  const termine = new Promise(resolve => {
-    fini = lu => {
-      resolve(lu);
-      quitter.abort();
-    };
-  });
+  const termine = new Promise(resolve => (fini = resolve));
   let traiter = evenement => vus.push(evenement);
   // Les étapes du tour, telles que chaque état les dit, et ce qu'une commande écrit : montrés dès qu'ils arrivent, sans
   // attendre leur tour dans la file. Une question ou une création y retient les événements suivants jusqu'à sa réponse,
-  // et c'est pendant ce temps-là que la frise doit dire « il attend ».
+  // et c'est pendant ce temps-là que la frise doit dire « il attend », ou que le tour finit sans cette réponse.
   const etapesDites = evenement => {
     if (evenement.quoi === 'sortie') return view.trace.sortie(evenement.appel, evenement.texte);
     if (evenement.quoi !== 'etat') return;
     dessinerLesEtapes(view, evenement.etat, evenement.tour);
     suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
     question.suivre(evenement.etat);
+    creation.suivre(evenement.etat, evenement.tour);
     suivreLePlan(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
   };
   const arret = fil.ecouter('tour', evenement => {
@@ -221,6 +247,7 @@ export async function tourParLeServeur(t) {
     dessinerLesEtapes(view, vue.etat, vue);
     suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue });
     question.suivre(vue.etat);
+    creation.suivre(vue.etat, vue);
     suivreLePlan(ui, { id, talkId, etat: vue.etat, tour: vue });
     output = vue.texte;
     reasoning = vue.raisonnement ?? '';
@@ -372,17 +399,18 @@ export async function tourParLeServeur(t) {
         return;
       case 'proposition': {
         demandee = quelle(evenement.demande);
-        const faite = ui.creation({
+        const faite = await ui.creation({
           view,
           request: evenement.demande,
           tourId: id,
           talkId,
           signal,
-          quitter: quitter.signal,
+          quitter: creation.quitter.signal,
+          prise: creation.prise,
           fromStudio: t.fromStudio,
           words: motsDeLAppel,
         });
-        dernierePrise = (await Promise.race([faite, termine]))?.record ?? dernierePrise;
+        dernierePrise = faite?.record ?? dernierePrise;
         poser();
         return;
       }
@@ -437,6 +465,7 @@ export async function tourParLeServeur(t) {
         conversationId: talkId,
         project: t.projectId || 'inbox',
         message: { role: 'user', content: t.content },
+        ...(t.messages ? { messages: t.messages } : {}),
         copies,
         ...(t.screen ? { screen: t.screen } : {}),
         ...(t.lookedBefore ? { lookedBefore: t.lookedBefore } : {}),
@@ -447,6 +476,8 @@ export async function tourParLeServeur(t) {
         ...(t.regenerer ? { regenerer: true } : {}),
       })
     ).json();
+    // Une réponse s'y faisait déjà, demandée d'une autre fenêtre : le message attend au serveur, comme écrit pendant elle.
+    if (tour.enAttente) throw Object.assign(new Error('Moodix répond déjà dans cette conversation.'), { enAttente: tour.enAttente });
     id = tour.id;
     t.recu?.();
     traiter = enchainer;
@@ -478,7 +509,7 @@ export async function tourParLeServeur(t) {
     throw error;
   } finally {
     clos = true;
-    quitter.abort();
+    creation.quitter.abort({});
     ui.creationsFinies(view);
     signal.removeEventListener('abort', stop);
     modeleRevenu();
@@ -565,11 +596,11 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   suivreLePlan(ui, { id, talkId: conversationId, etat: tour.etat, tour });
   render();
   if (tour.etat === 'contexte' && ui.modeleSeCharge?.()) modeleAttendu();
-  const quitterLeTour = new AbortController();
   let verification = null,
     demandee,
     finie = tour;
-  const question = questionSurVosPrises({ api, ui });
+  const question = questionSurVosPrises({ api, ui }),
+    creation = laCreationDuTour();
   const demander = async request => {
     demandee = quelle(request);
     // Un accord qui attend (la page rechargée, le serveur relancé).
@@ -586,7 +617,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         ui,
         id,
         talkId: conversationId,
-        signal: quitterLeTour.signal,
+        signal: creation.quitter.signal,
         fromStudio: false,
         record: fiche,
       });
@@ -600,7 +631,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         tourId: id,
         talkId: conversationId,
         signal: signal ?? new AbortController().signal,
-        quitter: quitterLeTour.signal,
+        quitter: creation.quitter.signal,
+        prise: creation.prise,
         fromStudio: false,
       });
       return;
@@ -681,6 +713,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         dessinerLesEtapes(view, evenement.etat, evenement.tour);
         suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         question.suivre(evenement.etat);
+        creation.suivre(evenement.etat, evenement.tour);
         suivreLePlan(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         // The verdict given elsewhere: the check here withdraws.
         if (evenement.etat !== 'attente') {
@@ -700,6 +733,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
       .then(vue => {
         if (clos || !vue?.etat) return;
         finie = vue;
+        creation.suivre(vue.etat, vue);
         if (FINIS.includes(vue.etat)) return finir();
         if (MODELE_LA.includes(vue.etat)) modeleRevenu();
         // (Ce que la page a déjà et qui en dit plus vient d'arriver par le fil : gardé.)
@@ -732,12 +766,12 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   if (tour.etat === 'attente') void demander(tour.attente);
   // Une création se fait, ou attend son tour (`file`) : sa carte, suivie jusqu'à sa fin, sans rien redemander ; le ■
   // l'arrête avec la réponse.
-  else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId, signal });
+  else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId, signal, quitter: creation.quitter.signal });
   try {
     await termine;
   } finally {
     clos = true;
-    quitterLeTour.abort();
+    creation.quitter.abort({});
     ui.creationsFinies(view);
     signal?.removeEventListener('abort', stop);
     quitter?.removeEventListener('abort', lacher);

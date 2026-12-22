@@ -247,6 +247,7 @@ fn nouveau(mots: &str) -> Nouveau {
         consignes: None,
         revision: None,
         historique: true,
+        messages: None,
         consignes_globales: String::new(),
         regenerer: false,
     }
@@ -799,6 +800,11 @@ struct FaussesCreations {
     sans_memoire: bool,
     /// La création s'arrête seule (« Arrêter » de sa carte), pas la réponse.
     arretee_seule: bool,
+    /// L'arrêt de la réponse arrive trop tard : sa prise est déjà faite.
+    trop_tard: bool,
+    arretee: AtomicBool,
+    /// Pourquoi le créateur ne la lance pas, la première fois.
+    refus: std::sync::Mutex<Option<Probleme>>,
     /// Elle a une place dans la file : son tour vient quand l'essai le dit.
     file: Option<Arc<AtomicBool>>,
     /// Les propositions acceptées, et les séries dont la suivante est demandée.
@@ -827,6 +833,9 @@ impl Creations for FaussesCreations {
 
     fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
         self.demandees.lock().unwrap().push(accord.proposition);
+        if let Some(refus) = self.refus.lock().unwrap().take() {
+            return async { Err(refus) }.boxed();
+        }
         self.acceptee.store(true, Ordering::SeqCst);
         async { Ok(json!({"id": TRAVAIL, "state": "running"})) }.boxed()
     }
@@ -844,6 +853,7 @@ impl Creations for FaussesCreations {
     fn retenir(&self, _: &str) {}
 
     fn arreter(&self, _: &str) {
+        self.arretee.store(!self.trop_tard, Ordering::SeqCst);
         self.finie.store(true, Ordering::SeqCst);
     }
 
@@ -854,7 +864,7 @@ impl Creations for FaussesCreations {
         if !self.finie.load(Ordering::SeqCst) {
             return Some(json!({"id": TRAVAIL, "state": "running", "fraction": 0.42}));
         }
-        if self.arretee_seule {
+        if self.arretee_seule || self.arretee.load(Ordering::SeqCst) {
             return Some(json!({"id": TRAVAIL, "state": "cancelled"}));
         }
         if self.sans_memoire {
@@ -1585,6 +1595,127 @@ async fn une_creation_arretee_garde_ou_elle_en_etait() {
         (&gardes[2]["part"], &gardes[2]["reprise"]),
         (&json!(0.42), &json!({})),
         "{gardes:?}"
+    );
+}
+
+/// Arrêtée quand sa prise était déjà faite (la carte se libérait) : la conversation garde la prise, et la réponse s'arrête.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_arretee_trop_tard_garde_sa_prise() {
+    let creations = Arc::new(FaussesCreations {
+        trop_tard: true,
+        ..FaussesCreations::default()
+    });
+    let (monde, id) = un_tour_qui_propose(creations).await;
+    generer(&monde, &id, PROPOSITION).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    monde.boucle.arreter(&id).await.unwrap();
+    attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    let (gardes, _) = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (&resultat["status"], &resultat["run_id"]),
+        (&json!("success"), &json!(PRISE)),
+        "{gardes:?}"
+    );
+    assert!(gardes[2].get("part").is_none() && gardes[2].get("reprise").is_none());
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1, "la réponse s'arrête là");
+}
+
+/// Payante, elle ne part pas pendant qu'autre chose tourne : rien n'est perdu, elle attend toujours l'utilisateur, et le
+/// tour le dit déjà quand sa page apprend pourquoi.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_payante_qui_ne_peut_pas_partir_attend_encore() {
+    let creations = Arc::new(FaussesCreations::default());
+    *creations.refus.lock().unwrap() = Some(Probleme::new(Code::CloudCreationEnCours));
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+    let accord = Accord {
+        proposition: PROPOSITION.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..Accord::default()
+    };
+    let refus = monde
+        .boucle
+        .decider(&id, PROPOSITION.into(), Decision::Executer(Box::new(accord)))
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, Code::CloudCreationEnCours);
+    let vue = monde.boucle.lire(&id).await.unwrap();
+    assert_eq!(
+        (&vue["etat"], &vue["attente"]["requestId"], &vue["creation"]),
+        (&json!("attente"), &json!(PROPOSITION), &Value::Null)
+    );
+    creations.finie.store(true, Ordering::SeqCst);
+    generer(&monde, &id, PROPOSITION).await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    assert!(gardes[2]["content"].as_str().unwrap().contains(PRISE), "{gardes:?}");
+}
+
+/// Historique éteint : rien ne s'écrit, et le modèle relit quand même la conversation, que la page la redonne avec son
+/// message ou qu'il ait attendu dans la boîte.
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_historique_le_modele_relit_la_conversation() {
+    let signal = Arc::new(tokio::sync::Notify::new());
+    let monde = monde(vec![
+        Ecrite::Morceaux(vec![texte("Bonjour Zoé."), fin("stop")]),
+        Ecrite::Apres(signal.clone(), vec![texte("Zoé."), fin("stop")]),
+        Ecrite::Morceaux(vec![texte("Toujours Zoé."), fin("stop")]),
+    ]);
+    let sans = |mots: &str, messages: Option<Vec<Value>>| Nouveau {
+        historique: false,
+        messages,
+        consignes: Some("Tutoie-moi.".into()),
+        ..nouveau(mots)
+    };
+    let vue = monde.boucle.commencer(sans("Je m'appelle Zoé.", None)).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    // La page la relit au serveur, qui ne l'a qu'en mémoire.
+    let gardee = monde.boucle.gardee(CONVERSATION).await.unwrap();
+    let tenus = gardee["messages"].as_array().cloned();
+    assert_eq!(tenus.as_ref().map(Vec::len), Some(2));
+    let ecrite = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::conversations::resume_de(connexion, CONVERSATION))
+        .await
+        .unwrap();
+    assert!(ecrite.is_none(), "rien n'est écrit");
+
+    let vue = monde
+        .boucle
+        .commencer(sans("Comment je m'appelle ?", tenus))
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "modele").await;
+    let attend = monde.boucle.commencer(sans("Et encore ?", None)).await.unwrap();
+    assert!(attend.get("enAttente").is_some(), "{attend}");
+    signal.notify_one();
+    for _ in 0..3000 {
+        if monde.modele.recus.lock().unwrap().len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let lus = |rang: usize| -> Vec<Value> {
+        let messages = recus[rang]["messages"].as_array().cloned().unwrap_or_default();
+        assert!(
+            messages[0]["content"].to_string().contains("Tutoie-moi."),
+            "{messages:?}"
+        );
+        messages[1..].iter().map(|message| message["content"].clone()).collect()
+    };
+    assert_eq!(lus(1), ["Je m'appelle Zoé.", "Bonjour Zoé.", "Comment je m'appelle ?"]);
+    assert_eq!(
+        lus(2),
+        [
+            "Je m'appelle Zoé.",
+            "Bonjour Zoé.",
+            "Comment je m'appelle ?",
+            "Zoé.",
+            "Et encore ?"
+        ]
     );
 }
 

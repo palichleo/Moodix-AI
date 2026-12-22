@@ -287,9 +287,9 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   (`llama/retenues.rs`). Le Studio qui s'ouvre le laisse alors (`/api/studio/release`), et son redémarrage ne vide
   pas la carte de la génération (`demarrer_le_chat`).
 - **Les réponses pendant une création** (21/12) : `POST /api/tours` ne refuse plus (`boucle-generation-gpu` reste à
-  `/api/chat`). `Modeles::creation_tient_le_chat` (`cartes::creation_tient_le_chat` : une création, un modèle local,
-  pas à part) : vrai, la réponse attend sa fin au début et avant chaque passage, en le disant, puis attend le modèle
-  rendu (`modele_rendu`, comme après sa propre création). La création, elle, prend `ModeleChat` avant de décharger
+  `/api/chat`). `Modeles::creation_tient_le_chat` (`cartes::creation_tient_le_chat` : une création d'ici, pas une
+  payante, un modèle local, pas à part) : vrai, la réponse attend sa fin au début et avant chaque passage, en le
+  disant, puis attend le modèle rendu (`modele_rendu`, comme après sa propre création). La création, elle, prend `ModeleChat` avant de décharger
   le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Une seconde création
   demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
@@ -418,6 +418,9 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   page comme avant (`fillCopies`, son canevas) : le modèle lit les mêmes octets qu'avant. `GET /api/tours?conversation=`
   rend le tour qui tourne dans une conversation (une page qui l'ouvre le suit). `POST /api/tours/{id}/reponse`
   `{said}` : la réponse d'un bloc « Compris ».
+- Historique éteint (22/12), une conversation n'est écrite nulle part : la page donne ses `messages` avec chaque
+  demande, et le dernier tour tient la sienne en mémoire (`Vivant::gardee`), que lisent `GET /api/history/{id}` et un
+  message qui attendait dans la boîte.
 - Le fil dit `tour` (`{id, conversationId, quoi, …}` : `etat` avec la vue du tour, `morceau` (chaque morceau du modèle,
   tel que `/api/chat` le relayait), `attend-modele`, `texte`, `note`, `suite` (un nouveau bloc de la réponse),
   `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`), `conversation` (`{id, revision,
@@ -426,6 +429,8 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   (`serverTurns`). Écrite quand même ailleurs entre-temps (un autre onglet), le tour la récrit à sa révision du moment ;
   ce qu'il remplace reste dans les versions gardées quand des messages en partent. Un tour finit toujours : sa fin
   impossible à écrire, il finit en échec, sa raison dite sur le fil et dans sa ligne.
+- Une page garde la révision qu'elle a lue (22/12), jamais celle d'un événement dont elle n'a pas pris les messages : ce
+  qu'une autre fenêtre a écrit est relu à la fin de sa réponse, et ne s'écrase pas.
 - `/api/chat` reste : un passage seul (une demande au modèle et ce que son appel demande), pour le juge et l'ancienne
   page ; la page de ce serveur ne s'en sert plus.
 - Historique désactivé : le tour garde la conversation en mémoire le temps du tour ; rien n'est écrit, rien n'est

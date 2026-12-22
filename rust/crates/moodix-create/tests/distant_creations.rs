@@ -286,7 +286,10 @@ async fn le_plafond_arrete_avant_la_proposition_comme_avant_l_envoi() {
         .unwrap();
     assert!(monde.video(json!({})).await.is_ok());
     monde.generer(&proposition).await.unwrap();
+    // Jusqu'à sa fin, une autre création attend la sienne ; la carte de cet ordinateur, elle, est libre.
+    assert!(monde.distant.cree_maintenant());
     assert_eq!(monde.fini().await["state"], json!("done"));
+    assert!(!monde.distant.cree_maintenant());
     // Un plafond absent de la demande ne retire jamais le plafond.
     assert_eq!(
         monde

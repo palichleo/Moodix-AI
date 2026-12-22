@@ -735,6 +735,14 @@ impl Distant {
             .map(|travail| travail.vue(maintenant))
     }
 
+    /// Une création cloud se fait : elle occupe le créateur, jamais la carte de cet ordinateur.
+    pub fn cree_maintenant(&self) -> bool {
+        tenir(&self.etat)
+            .travail
+            .as_ref()
+            .is_some_and(|travail| !travail.etat.fini())
+    }
+
     /// Une proposition cloud refusée (« Annuler », une carte laissée) : elle part. Faux si ce n'en est pas une.
     pub fn refuser(&self, requete: &str) -> bool {
         tenir(&self.etat).propositions.remove(requete).is_some()

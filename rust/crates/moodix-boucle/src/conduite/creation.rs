@@ -891,12 +891,9 @@ impl Conduite {
                     // Le créateur ne l'a pas lancée : rien n'a été généré.
                     self.vivant.etape_oubliee();
                     self.changer(|d| d.creation = None);
-                    let retenue = probleme.drapeaux.retenue;
-                    if let Some(retour) = retour {
-                        let _ = retour.send(Err(probleme.clone()));
-                    }
-                    if retenue {
-                        // Un réglage changé depuis : elle attend « Générer », comme la page la redemande.
+                    // Un réglage changé depuis, ou, payante, elle ne part pas pendant qu'autre chose tourne : elle attend
+                    // de nouveau l'utilisateur, à qui la page la redemande.
+                    if probleme.drapeaux.retenue || probleme.code == Code::CloudCreationEnCours {
                         demande["autoAllow"] = json!(false);
                         self.changer(|d| {
                             d.attente = Some(Attente::Creation {
@@ -906,8 +903,15 @@ impl Conduite {
                         });
                         attendue = true;
                         self.vivant.etape_de_l_appel(Genre::Attend, &nom, &appel);
-                        self.ecrire(EtatTour::Attente, None, false).await.map_err(Rate::Echec)?;
+                        let ecrit = self.ecrire(EtatTour::Attente, None, false).await;
+                        if let Some(retour) = retour {
+                            let _ = retour.send(Err(probleme));
+                        }
+                        ecrit.map_err(Rate::Echec)?;
                         continue;
+                    }
+                    if let Some(retour) = retour {
+                        let _ = retour.send(Err(probleme.clone()));
                     }
                     return Err(Rate::Echec(probleme));
                 }
@@ -1097,7 +1101,8 @@ impl Conduite {
                 Some(vue) if texte(&vue, "id") == id => {
                     let etat = texte(&vue, "state");
                     if matches!(etat.as_str(), "done" | "error" | "cancelled") {
-                        if arretee.is_some() {
+                        // Arrêtée trop tard, sa prise est faite : elle se dit comme telle, et le tour s'arrête ensuite.
+                        if arretee.is_some() && !vue.get("record").is_some_and(Value::is_object) {
                             return Err(Rate::Arretee);
                         }
                         if etat != "cancelled" {

@@ -394,7 +394,9 @@ test('écrire à un sous-agent : il travaille, le message attend ; il a fini, la
   });
   assert.equal(await v.vue.envoyer('rien'), false);
   v.vue.ouvrir({ conversationId: 'c1', nom: 'Grille', principale: 'p' });
-  assert.equal(await v.vue.envoyer('  Ajoute AVIF.  '), true);
+  // « Entrée » deux fois de suite n'en envoie qu'un.
+  assert.deepEqual(await Promise.all([v.vue.envoyer('  Ajoute AVIF.  '), v.vue.envoyer('Ajoute AVIF.')]), [true, true]);
+  assert.equal(envoyes.length, 1);
   assert.deepEqual(envoyes[0], ['tours', { project: 'inbox', conversationId: 'c1', message: { role: 'user', content: 'Ajoute AVIF.' }, instructions: '' }]);
   assert.deepEqual([v.saisie.vides, v.enAttente.map(arrivee => arrivee.id)], [['Ajoute AVIF.'], ['m1']]);
   fini = true;

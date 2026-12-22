@@ -247,6 +247,7 @@ impl Lanceur for LanceurDuTour {
                 consignes: Some(String::new()),
                 revision: None,
                 historique: self.historique,
+                messages: None,
                 consignes_globales: String::new(),
                 regenerer: false,
             };

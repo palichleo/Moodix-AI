@@ -14,24 +14,26 @@ export function sousLeCadre(place) {
 
 /**
  * `api` ; `studio()`, `ouvrirLeStudio()`, `lancerSeul()`, `notice()` : creations.mjs. Rend `demander({ ou, request, signal,
- * redessiner, dansLeStudio })` → `creer` ou `refuser`. `ou` : `{ poser(bloc), changer(bloc), retirer() }` ; `redessiner()` :
- * son cadre, après un réglage ; `dansLeStudio()` : le Studio à l'écran la montre aussi, préremplie. Arrêtée avec la
- * réponse (`signal`), elle s'en va.
+ * redessiner, dansLeStudio, acceptee })` → `creer`, `refuser`, ou `ailleurs` quand une autre page l'a acceptée (`acceptee`).
+ * `ou` : `{ poser(bloc), changer(bloc), retirer() }` ; `redessiner()` : son cadre, après un réglage ; `dansLeStudio()` : le
+ * Studio à l'écran la montre aussi, préremplie. Arrêtée avec la réponse (`signal`), elle s'en va.
  */
 export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) {
-  return function demander({ ou, request, signal, redessiner, dansLeStudio = null, dit = '' }) {
+  return function demander({ ou, request, signal, acceptee = null, redessiner, dansLeStudio = null, dit = '' }) {
     const retrait = new AbortController();
     let bloc = null,
       // De quoi la retirer du Studio, où elle se montre aussi.
       auStudio = null;
     return new Promise((suite, arret) => {
       if (signal.aborted) return arret(signal.reason);
+      if (acceptee?.aborted) return suite('ailleurs');
       const finir = reponse => {
         if (retrait.signal.aborted) return;
         ou.retirer();
         retrait.abort();
         suite(reponse);
       };
+      acceptee?.addEventListener('abort', () => finir('ailleurs'), { once: true, signal: retrait.signal });
       signal.addEventListener(
         'abort',
         () => {

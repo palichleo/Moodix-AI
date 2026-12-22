@@ -65,6 +65,7 @@ fn nouveau_de(arrivee: &Arrivee) -> Nouveau {
         consignes: n.get("consignes").and_then(Value::as_str).map(str::to_string),
         revision: None,
         historique: n.get("historique") != Some(&Value::Bool(false)),
+        messages: None,
         consignes_globales: n
             .get("consignes_globales")
             .and_then(Value::as_str)

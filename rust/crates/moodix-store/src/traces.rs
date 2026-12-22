@@ -370,19 +370,20 @@ fn sans_la_creation(messages: &mut Vec<Value>, appel: &str) {
 }
 
 /// Les réglages à reprendre d'une création du Chat, changés sur une carte que l'utilisateur vient de quitter : gardés à
-/// côté de son résultat. Rien pour un appel que la conversation n'a pas, ou pendant une réponse.
+/// côté de son résultat. Rien pour un appel que la conversation n'a pas, pendant une réponse, ou quand rien n'y change ;
+/// sinon, le résumé de la conversation écrite, et ce résultat.
 pub fn noter_la_reprise(
     connexion: &mut Connection,
     historique: &Path,
     conversation: &str,
     appel: &str,
     neuve: Reprise,
-) -> Result<(), Probleme> {
+) -> Result<Option<(Value, Value)>, Probleme> {
     let transaction = connexion.transaction().sql()?;
     if tours::ouvert_de(&transaction, conversation)?.is_some()
         || a_la_corbeille(&transaction, conversation)? != Some(false)
     {
-        return Ok(());
+        return Ok(None);
     }
     let lue = conversations::lire(&transaction, historique, conversation)?;
     let mut messages = lue
@@ -391,7 +392,7 @@ pub fn noter_la_reprise(
         .cloned()
         .unwrap_or_default();
     let Some(sien) = resultat_de(&mut messages, appel) else {
-        return Ok(());
+        return Ok(None);
     };
     // Sa carte ne parlait que de ce qui manquait.
     let avant = Reprise::lire(sien);
@@ -401,10 +402,14 @@ pub fn noter_la_reprise(
         a_la_main: avant.a_la_main,
         ..neuve.dans(faites, total)
     };
-    let Some(sien) = sien.as_object_mut() else {
-        return Ok(());
+    if sien.get(a_reprendre::CHAMP) == Some(&reprise.json()) {
+        return Ok(None);
+    }
+    let Some(objet) = sien.as_object_mut() else {
+        return Ok(None);
     };
-    sien.insert(a_reprendre::CHAMP.into(), reprise.json());
+    objet.insert(a_reprendre::CHAMP.into(), reprise.json());
+    let resultat = sien.clone();
     let mut entree = Map::new();
     entree.insert("id".into(), json!(conversation));
     for cle in ["instructions", "incomplete"] {
@@ -417,8 +422,9 @@ pub fn noter_la_reprise(
         onglet: "serveur".into(),
         ..conversations::Options::default()
     };
-    conversations::enregistrer_dans(&transaction, historique, &entree, &options)?;
-    transaction.commit().sql()
+    let resume = conversations::enregistrer_dans(&transaction, historique, &entree, &options)?;
+    transaction.commit().sql()?;
+    Ok(Some((resume, resultat)))
 }
 
 #[cfg(test)]

@@ -191,7 +191,7 @@ impl Place {
         if moi.passe {
             return true;
         }
-        if etat.createur.active() || billets.iter().any(|b| b.passe) || (rang > 0 && !moi.suite) {
+        if super::pompe::une_creation_se_fait(&etat) || billets.iter().any(|b| b.passe) || (rang > 0 && !moi.suite) {
             return false;
         }
         let (cree_le, suite, conversation) = (moi.cree_le.clone(), moi.suite, moi.conversation.clone());

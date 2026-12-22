@@ -4,6 +4,7 @@ import { ajouter, placer } from './cadres.mjs';
 import { poserLEchec } from './echec.mjs';
 import { finDite, serieDite } from './mots.mjs';
 import { creationGardee } from './relecture.mjs';
+import { placeDe } from './suivi.mjs';
 import { suivreLaVue } from './vue.mjs';
 
 /** Ce qui se dit d'une prise que la conversation nomme et qui n'est plus là. */
@@ -11,7 +12,7 @@ const absente = erreur => (/^Cette prise /.test(erreur) ? erreur : `Original ind
 
 /**
  * `api` ; `poserLaPrise` (prise.mjs) ; `noter(place, phrase, sur)`, `rater(place, cadre, erreur, sur)` (creations.mjs) ;
- * `attendre({ view, appel, forme, nombre, talkId })` : elle attend dans la file, on l'y suit ; `perdues()` : `Map(appel →
+ * `attendre({ view, appel, forme, nombre, talkId, depuis })` : elle attend dans la file, on l'y suit ; `perdues()` : `Map(appel →
  * phrase)`, les créations payantes perdues de vue quand Moodix s'est arrêté.
  */
 export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues = async () => new Map() }) {
@@ -54,10 +55,13 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
       }
     });
 
-  /** Dessine sous les mots de `view` ce que `appel` a donné ; faux : il n'y avait rien à montrer. */
-  return function relire({ view, talkId, appel, resultat }) {
+  /**
+   * Dessine sous les mots de `view` ce que `appel` a donné ; faux : il n'y avait rien à montrer. `vivante` : sa réponse la fait
+   * encore, et montrera la suite : seulement les prises déjà faites.
+   */
+  return function relire({ view, talkId, appel, resultat, vivante = false }) {
     const place = view.generations,
-      { etat, forme, prises, personnage, nombre, erreur, refaire, part } = creationGardee(appel, resultat),
+      { etat, forme, prises, personnage, nombre, enRoute, erreur, refaire, part } = creationGardee(appel, resultat),
       sur = { appel: appel.id, talkId };
     // L'image du personnage, faite d'abord ; elle se montre aussi quand il a été refusé.
     if (personnage) montrer(place, ajouter(place), talkId, personnage, prisesDe(talkId));
@@ -65,9 +69,13 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
       const lues = prisesDe(talkId);
       placer(place, appel.id, { forme, nombre: prises.length }).forEach((cadre, rang) => montrer(place, cadre, talkId, prises[rang], lues));
     }
+    if (vivante) return Boolean(prises.length || personnage);
     if (etat === 'partie') {
+      const arretee = () => noter(place, serieDite(forme.media, prises.length, nombre), sur);
       if (erreur) rater(place, ajouter(place, forme), erreur, { ...sur, plus: refaire });
-      else noter(place, serieDite(forme.media, prises.length, nombre), sur);
+      // La suivante est peut-être dans la file : alors elle n'est pas arrêtée, on l'y suit.
+      else if (enRoute) void placeDe(api, appel.id).then(la => (la ? attendre({ view, appel, forme, nombre, talkId, depuis: prises.length + 1 }) : arretee()));
+      else arretee();
     } else if (etat === 'ratee') {
       const dite = rater(place, ajouter(place, forme), erreur, { ...sur, plus: refaire });
       void perdues().then(dites => dites.has(appel.id) && dite.redire(dites.get(appel.id)));

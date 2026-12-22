@@ -78,8 +78,9 @@ export function vueSousAgent({
     // Ce qui arrête de suivre cette vue (fermée, ou un autre sous-agent ouvert) ; le tour suivi.
     quitter = null,
     tourSuivi = null,
-    // Le tour que vous avez arrêté d'ici.
+    // Le tour que vous avez arrêté d'ici ; les mots que la saisie lui envoie à l'instant.
     arrete = null,
+    enRoute = '',
     // Ce que la saisie avait avant la vue : ses mots, la bulle de « Joindre ».
     avant = null,
     joindreAvant;
@@ -283,6 +284,9 @@ export function vueSousAgent({
       if (!courante || !String(texte ?? '').trim()) return false;
       const fiche = courante,
         mots = String(texte).trim();
+      // « Entrée » deux fois : ils partent déjà.
+      if (enRoute === mots) return true;
+      enRoute = mots;
       let lu;
       try {
         lu = await (
@@ -296,6 +300,8 @@ export function vueSousAgent({
       } catch (error) {
         notice(error?.status === 409 ? error.message || FINI : (error?.message ?? String(error)));
         return true;
+      } finally {
+        enRoute = '';
       }
       saisie.vider?.(mots);
       if (lu?.enAttente) ui.enAttente?.(lu.enAttente);

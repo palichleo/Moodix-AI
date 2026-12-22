@@ -26,10 +26,12 @@ const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf
  * `runs` : each take put back, with the answer it is in; `failures` : each creation that failed, and why.
  * (What each call kept is read by the real chat/creations/relecture.mjs; its drawing: tests/creations.mjs.)
  */
-function readBack(t, messages, options = {}, outils = {}) {
+function readBack(t, messages, options = {}, outils = {}, { films = { relire: () => false, aSaPrise: () => false }, status = {} } = {}) {
   const { $ } = poserPage(t),
     runs = [],
     failures = [],
+    // Chaque création relue, et si sa réponse la fait encore.
+    relues = [],
     context = {
       ...sessionCopies,
       ...chatVideos,
@@ -44,17 +46,18 @@ function readBack(t, messages, options = {}, outils = {}) {
       placeVide,
       state: {
         conversationId: 'saved',
-        status: {},
+        status,
         creations: {
-          relire({ view, appel, resultat }) {
+          relire({ view, appel, resultat, vivante }) {
+            relues.push([appel.id, vivante]);
             const { etat, prises, erreur, forme } = creationGardee(appel, resultat);
             for (const run of prises) runs.push({ article: view.article, run });
             if (etat === 'ratee') failures.push([{ callId: appel.id, mediaType: forme.media }, erreur]);
             return Boolean(etat);
           },
         },
-        // (Aucun film ici : film-du-chat.mjs.)
-        films: { relire: () => false, aSaPrise: () => false },
+        // (Aucun film ici, sauf donné : film-du-chat.mjs.)
+        films,
       },
       savedUser: message => ({ text: message.content, images: [], videos: [] }),
       userMessage() {},
@@ -71,7 +74,7 @@ function readBack(t, messages, options = {}, outils = {}) {
     context,
   );
   const views = context.draw(messages, false, options);
-  return { views, runs, failures, replies: $('messages').children };
+  return { views, runs, failures, relues, replies: $('messages').children };
 }
 /** What a reply shows, in its order: its words, and the line of what it does. */
 const shown = reply =>
@@ -125,6 +128,41 @@ test('restored generations share a response until the next real user message', t
   assert.notEqual(runs[1].article, runs[2].article);
   assert.deepEqual(runs.map(made => made.run), ['run1', 'run2', 'run3', 'run4', 'run5']);
   assert.deepEqual(shown(replies[0]), ['Plan before generation', 'Done']);
+});
+
+test('(22/12) les plans d’un film, que le serveur écrit aussi dans la conversation, n’y laissent aucun bloc vide', t => {
+  const plan = id => [
+      { role: 'user', internal: true, content: `Bobine · Vidéo : ${id}` },
+      { role: 'assistant', content: '', tool_calls: [{ ...call, id, function: { name: 'create_video', arguments: '{"prompt":"x"}' } }] },
+      { role: 'tool', tool_call_id: id, content: JSON.stringify({ status: 'success', run_id: id }) },
+    ],
+    films = { relire: ({ appel }) => appel.function.name === 'make_film', aSaPrise: (talkId, ligne) => /^Bobine/.test(ligne?.content ?? '') },
+    film = { ...call, function: { name: 'make_film', arguments: '{}' } },
+    messages = [
+      { role: 'user', content: 'Un film' },
+      { role: 'assistant', content: '', tool_calls: [film] },
+      { role: 'tool', tool_call_id: call.id, content: '{}' },
+      ...plan('p1'),
+      ...plan('p2'),
+      { role: 'user', content: 'Merci' },
+      { role: 'assistant', content: 'De rien.' },
+    ];
+  const { replies } = readBack(t, messages, {}, {}, { films });
+  assert.equal(replies.length, 2);
+  assert.deepEqual(shown(replies[1]), ['De rien.']);
+});
+
+test('(22/12) la création que sa réponse fait encore est laissée à son tour ; lancée à la main, elle se relit, même en train de se faire', t => {
+  const messages = [
+      { role: 'user', internal: true, content: 'Studio · Image : Un phare' },
+      { role: 'assistant', content: '', tool_calls: [call] },
+      { role: 'tool', tool_call_id: call.id, content: JSON.stringify({ status: 'queued' }) },
+    ],
+    relues = (options, status) => readBack(t, messages, options, {}, { status }).relues;
+  assert.deepEqual(relues({ live: { creation: { call } } }), [[call.id, true]]);
+  assert.deepEqual(relues({ live: { attente: { call } } }), [[call.id, true]]);
+  // Quittée puis rouverte pendant qu'elle se faisait, la conversation la sautait : son cadre et sa prise manquaient.
+  assert.deepEqual(relues({}, { toolJob: { callId: call.id } }), [[call.id, false]]);
 });
 
 // (0.6.551) Brought on screen only where it steals nothing.

@@ -406,26 +406,34 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
         tokio::time::sleep(PAS).await;
     };
     let Some(etat) = Etat::depuis(faible) else { return };
-    let mut dit = json!({
-        "id": trace.conversation,
-        "revision": resume.get("revision"),
-        "title": resume.get("title"),
-        "echec": resume.get("echec"),
-        "ajoutes": [],
-        "remplace": Value::Null,
-    });
-    match &ecriture {
+    let (change, valeur) = match &ecriture {
         Ecriture::Attente(resultat) | Ecriture::Fin(resultat) if ajoutee => {
-            dit["ajoutes"] = json!(trace.messages(resultat));
+            ("ajoutes", json!(trace.messages(resultat)))
         }
         Ecriture::Attente(resultat) | Ecriture::Fin(resultat) => {
             let mut remplace = Map::new();
             remplace.insert("role".into(), json!("tool"));
             remplace.insert("tool_call_id".into(), json!(trace.id_d_appel()));
             resultat.poser(&mut remplace);
-            dit["remplace"] = Value::Object(remplace);
+            ("remplace", Value::Object(remplace))
         }
-        Ecriture::Retrait => dit["retire"] = json!(trace.id_d_appel()),
-    }
+        Ecriture::Retrait => ("retire", json!(trace.id_d_appel())),
+    };
+    publier(&etat, &trace.conversation, &resume, change, valeur);
+}
+
+/// Une conversation que le serveur vient d'écrire, dite aux pages : son résumé, et ce qui y change (`ajoutes`, `remplace`
+/// ou `retire`). Une écriture qui ne se dit pas leur ferait refuser le message suivant : leur révision ne serait plus la
+/// sienne.
+pub(super) fn publier(etat: &Etat, conversation: &str, resume: &Value, change: &str, valeur: Value) {
+    let mut dit = json!({
+        "id": conversation,
+        "revision": resume.get("revision"),
+        "title": resume.get("title"),
+        "echec": resume.get("echec"),
+        "ajoutes": [],
+        "remplace": Value::Null,
+    });
+    dit[change] = valeur;
     etat.fil.publier(Genre::Conversation, dit);
 }

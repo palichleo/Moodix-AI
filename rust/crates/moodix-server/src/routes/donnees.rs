@@ -518,6 +518,12 @@ async fn historique(State(etat): State<Etat>) -> Resultat {
 }
 
 async fn conversation(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
+    // Historique éteint : ce que sa dernière réponse en tient, pour la page qui la suit.
+    if !historique_garde(&etat).await?
+        && let Some(gardee) = etat.boucle().gardee(&id).await
+    {
+        return ok(&gardee);
+    }
     exiger_historique(&etat).await?;
     let historique = etat.dossiers.historique.clone();
     let fiche = etat

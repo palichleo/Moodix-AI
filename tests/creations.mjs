@@ -58,13 +58,20 @@ const travail = (plus = {}) => ({ id: 'job1', callId: 'appel1', state: 'done', r
 const enCours = (plus = {}) => travail({ state: 'generating', phase: 'creation', fraction: 0.42, record: null, ...plus });
 const resultat = (un, contenu, plus = {}) => ({ role: 'tool', tool_call_id: un.id, content: JSON.stringify(contenu), ...plus });
 
-/** Un faux serveur : ce qu'il répond, et tout ce qui lui est demandé. */
+/** Un faux serveur : ce qu'il répond, tout ce qui lui est demandé, et les demandes que la page a lâchées. */
 function serveur() {
-  const dit = { travail: null, file: [], prises: [], routes: {}, envoyes: [] };
-  dit.api = async (adresse, corps) => {
+  const dit = { travail: null, file: [], prises: [], routes: {}, envoyes: [], lachees: [] };
+  dit.api = async (adresse, corps, { signal } = {}) => {
     dit.envoyes.push([adresse, corps]);
+    const lachee = new Promise((_, rejeter) =>
+      signal?.addEventListener('abort', () => {
+        dit.lachees.push(adresse);
+        rejeter(signal.reason);
+      }),
+    );
+    lachee.catch(() => {});
     let reponse;
-    if (Object.hasOwn(dit.routes, adresse)) reponse = await dit.routes[adresse](corps);
+    if (Object.hasOwn(dit.routes, adresse)) reponse = await Promise.race([dit.routes[adresse](corps), lachee]);
     else if (adresse === 'tools/job') reponse = dit.travail;
     else if (adresse === 'file') reponse = corps ? {} : { elements: dit.file };
     else if (adresse === 'tools/actions' || adresse === 'tools/cancel' || adresse === 'file/retirer') reponse = {};
@@ -553,12 +560,289 @@ test('acceptée mais laissée à la file : le tour rend la main tout de suite, e
   assert.deepEqual([cadres(view), etats(view)], [[cadre], ['vide']]);
   assert.equal(creations.suit('appel1'), true);
   s.travail = travail();
+  s.file = [];
   await passer(1000);
   assert.deepEqual([cadres(view), etats(view)], [[cadre], ['faite']]);
 });
 
 /** Ce que « Modifier » ou « Animer » d'une prise proposent ensuite. */
 const proposee = plus => demande({ requestId: 'r9', approvalToken: 'j9', call: appel('action9'), cadre: { media: 'video', largeur: 768, hauteur: 512 }, ...plus });
+
+test('(22/12) acceptée d’une autre fenêtre : sa demande s’en va, et son cadre la suit sans répondre une seconde fois', async t => {
+  const passer = horloge(t),
+    { s, reponse, tour, attendue } = monter(t),
+    view = reponse(),
+    acceptee = new AbortController(),
+    fin = tour(view, demande(), { prise: () => ({ acceptee: acceptee.signal, rangee: new AbortController().signal }) });
+  assert.ok(attendue());
+  s.travail = enCours();
+  acceptee.abort();
+  await passer();
+  assert.deepEqual([attendue(), etats(view)], [null, ['encours']]);
+  s.travail = travail();
+  await passer(600);
+  assert.equal((await fin).record.id, 'p1');
+  assert.deepEqual(s.partis('tours/t1/reponse'), []);
+});
+
+test('(22/12) acceptée derrière une autre : la page ne garde pas sa demande ouverte jusqu’à son départ, la file la lui montre', async t => {
+  // Le navigateur ne tient que six demandes à la fois : cinq créations en attente, et la page ne disait plus rien au serveur.
+  const passer = horloge(t),
+    { s, reponse, tour, attendue } = monter(t),
+    view = reponse(),
+    rangee = new AbortController();
+  s.routes['tours/t1/reponse'] = () => new Promise(() => {});
+  const fin = tour(view, demande(), { prise: () => ({ acceptee: new AbortController().signal, rangee: rangee.signal }) });
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  leBouton(attendue(), 'Créer').click();
+  await passer();
+  assert.deepEqual(s.lachees, []);
+  rangee.abort();
+  await passer();
+  assert.deepEqual([s.lachees, attendue(), cadres(view).length], [['tours/t1/reponse'], null, 1]);
+  s.travail = travail();
+  s.file = [];
+  await passer(1000);
+  assert.equal((await fin).record.id, 'p1');
+});
+
+test('(22/12) une payante qui ne peut pas partir tout de suite : sa demande revient avec la raison, et repart d’un clic', async t => {
+  const { s, reponse, tour, attendue } = monter(t),
+    view = reponse(),
+    raison = 'Une création est déjà en cours : une à la fois.';
+  let essais = 0;
+  s.routes['tours/t1'] = () => ({ attente: { requestId: 'r1', autoAllow: false } });
+  s.routes['tours/t1/reponse'] = () => {
+    if (essais++) return travail();
+    throw new Error(raison);
+  };
+  const fin = tour(view, payante());
+  leBouton(attendue(), 'Créer · 0,42 $').click();
+  await souffle();
+  assert.ok(attendue().querySelector('.demande-phrase').textContent.startsWith(raison));
+  assert.deepEqual(etats(view), ['vide']);
+  leBouton(attendue(), 'Créer · 0,42 $').click();
+  assert.equal((await fin).record.id, 'p1');
+  assert.equal(s.partis('tours/t1/reponse').length, 2);
+});
+
+test('(22/12) la réponse finie, ce qui attend encore dans la file garde son cadre', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire, creations } = monter(t),
+    view = reponse();
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  relire(view, appel(), resultat(appel(), { status: 'queued' }));
+  await passer();
+  creations.finir(view);
+  assert.equal(cadres(view).length, 1);
+  s.travail = travail();
+  s.file = [];
+  await passer(1000);
+  assert.deepEqual(etats(view), ['faite']);
+});
+
+test('(22/12) la conversation rouverte pendant qu’une création s’y fait : son nouveau cadre la suit, l’ancien ne regarde plus', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire, creations } = monter(t),
+    [avant, apres] = [reponse(), reponse()],
+    attend = resultat(appel(), { status: 'queued' });
+  s.travail = enCours();
+  relire(avant, appel(), attend);
+  await passer();
+  relire(apres, appel(), attend);
+  await passer(600);
+  const regards = s.lus('tools/job');
+  await passer(600);
+  assert.equal(s.lus('tools/job') - regards, 1, 'un seul regard à la fois');
+  s.travail = travail();
+  await passer(600);
+  assert.deepEqual([etats(avant), etats(apres)], [[], ['faite']]);
+  assert.equal(creations.recu('appel1', resultat(appel(), { status: 'success', run_id: 'p1' })), true);
+});
+
+test('(22/12) lancée d’une prise, retirée de la file avant de se faire : son cadre s’en va tout de suite', async t => {
+  const passer = horloge(t),
+    { s, reponse, creations } = monter(t),
+    view = reponse(),
+    fin = creations.dUnePrise({ view, talkId: 'c1', forme: { media: 'image' }, proposer: async () => demande() });
+  await passer();
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  leBouton(view.message, 'Créer').click();
+  await passer();
+  assert.equal(cadres(view).length, 1);
+  // Le serveur l'a retirée de la conversation : l'événement ne porte pas de résultat.
+  s.file = [];
+  assert.equal(creations.recu('appel1'), true);
+  await passer();
+  assert.deepEqual([cadres(view), await fin], [[], { refusee: true }]);
+});
+
+test('(22/12) sortie de la file sans prise ni échec : son cadre part, et ce que le serveur en écrit ensuite se dessine', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire, creations } = monter(t),
+    view = reponse();
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  relire(view, appel(), resultat(appel(), { status: 'queued' }));
+  await passer();
+  s.file = [];
+  for (let regard = 0; regard < 3; regard++) await passer(1000);
+  assert.deepEqual(cadres(view), []);
+  assert.equal(creations.recu('appel1', resultat(appel(), { status: 'error', message: 'Non.' })), false);
+});
+
+test('(22/12) Moodix redémarre pendant qu’elle se fait : la file la refait, et le même cadre la montre', async t => {
+  const passer = horloge(t),
+    { s, reponse, creations } = monter(t),
+    view = reponse(),
+    fin = creations.dUnePrise({ view, talkId: 'c1', forme: { media: 'image' }, proposer: async () => demande() });
+  await passer();
+  s.travail = enCours();
+  leBouton(view.message, 'Créer').click();
+  await passer();
+  // Relancé : plus de travail, elle attend de nouveau ; puis elle se refait sous un autre travail.
+  s.travail = null;
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  await passer(600);
+  await passer(1000);
+  assert.deepEqual([cadres(view).length, phrase(view)], [1, '']);
+  s.travail = enCours({ id: 'job2', fraction: 0.1 });
+  await passer(1000);
+  assert.equal(cadres(view)[0].querySelector('.pourcentage').textContent, '10\u00a0%');
+  s.travail = travail({ id: 'job2' });
+  await passer(600);
+  assert.equal((await fin).record.id, 'p1');
+  assert.deepEqual(etats(view), ['faite']);
+});
+
+test('(22/12) « × 4 » choisi sur sa demande, puis laissée à la file : chaque image vient, d’après ce que le serveur en dit', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire, creations } = monter(t),
+    view = reponse(),
+    quatre = index => image(index, { proposal: { series: { index, total: 4 } } });
+  s.travail = quatre(1);
+  // L'appel n'en demandait qu'une.
+  relire(view, appel(), resultat(appel(), { status: 'queued' }));
+  await passer();
+  assert.equal(etats(view)[0], 'faite');
+  for (const index of [2, 3, 4]) {
+    creations.recu('appel1', resultat(appel(), { status: 'partial', asked: 4, images: [] }));
+    s.travail = quatre(index);
+    await passer(1000);
+  }
+  assert.deepEqual(etats(view), ['faite', 'faite', 'faite', 'faite']);
+});
+
+test('(22/12) relue au milieu d’une série : ce qui est fait, puis la suivante qui attend dans la file ; sinon elle est arrêtée', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire } = monter(t),
+    entre = resultat(appel(), {
+      status: 'partial',
+      asked: 3,
+      images: [{ status: 'success', run_id: 'p1' }, { status: 'success', run_id: 'p2' }],
+      message: 'La série a été interrompue avant sa fin : 2 images sur 3 sont faites.',
+    });
+  s.prises = [prise('p1', 1), prise('p2', 2)];
+  const arretee = reponse();
+  relire(arretee, appel(), entre);
+  await passer();
+  assert.equal(phrase(arretee), 'Série arrêtée après 2 images sur 3.');
+
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  const suivie = reponse();
+  relire(suivie, appel(), entre);
+  await passer();
+  voir(suivie.message);
+  await passer();
+  assert.deepEqual([etats(suivie).slice(0, 2), cadres(suivie).length, phrase(suivie)], [['faite', 'faite'], 3, '']);
+  s.travail = image(3);
+  s.file = [];
+  await passer(1000);
+  assert.deepEqual(etats(suivie), ['faite', 'faite', 'faite']);
+});
+
+test('(22/12) « Refaire » une création arrêtée : son cadre montre celle qui se refait, pas la fin de la première', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire } = monter(t),
+    view = reponse();
+  // Le dernier travail du serveur est encore celui qu'on a arrêté : le même appel, le même rang.
+  s.travail = travail({ state: 'cancelled', record: null });
+  relire(view, appel(), resultat(appel(), { status: 'cancelled' }));
+  s.routes['tools/again'] = () => demande({ requestId: 'r2', remplace: 'appel1' });
+  leBouton(ligne(view), 'Refaire').click();
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'attend' }];
+  await passer();
+  const montres = () => view.message.querySelectorAll('.creation').map(cadre => cadre.dataset.etat);
+  assert.deepEqual([montres().length, phrase(view)], [1, '']);
+  s.travail = enCours({ id: 'job2' });
+  await passer(1000);
+  assert.deepEqual(montres(), ['encours']);
+  s.travail = travail({ id: 'job2' });
+  s.file = [];
+  await passer(600);
+  assert.deepEqual([montres(), phrase(view)], [['faite'], '']);
+});
+
+test('(22/12) « Refaire » une série coupée après deux images sur quatre : les deux qui manquent viennent, et rien d’autre', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire } = monter(t),
+    view = reponse(),
+    refaite = index => travail({ id: `refaite${index}`, proposal: { series: { index } }, record: prise(`p${index + 2}`, index + 2) });
+  s.prises = [prise('p1', 1), prise('p2', 2)].map((une, rang) => ({ ...une, callId: 'appel1', createdAt: `0${rang}` }));
+  s.travail = image(3, { state: 'cancelled', record: null });
+  relire(view, appel(), resultat(appel(), { status: 'partial', asked: 4, images: s.prises.map(({ id }) => ({ status: 'success', run_id: id })), message: 'La série a été arrêtée par l’utilisateur après 2 images sur 4.' }));
+  await passer();
+  voir(view.message);
+  await passer();
+  s.routes['tools/again'] = () => demande({ requestId: 'r2', remplace: 'appel1', series: { id: 'S', index: 1, total: 2 } });
+  leBouton(ligne(view), 'Refaire').click();
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'encours' }];
+  await passer();
+  const refaits = () => view.message.querySelectorAll('.creation').map(cadre => cadre.getAttribute('aria-label') ?? '');
+  assert.equal(refaits().length, 4);
+  for (const index of [1, 2]) {
+    s.travail = refaite(index);
+    if (index === 2) s.file = [];
+    s.prises = [...s.prises, { ...prise(`p${index + 2}`, index + 2), callId: 'appel1', createdAt: `1${index}` }];
+    await passer(1000);
+  }
+  assert.deepEqual(refaits(), [1, 2, 3, 4].map(numero => `Prise ${numero} · Image`));
+});
+
+test('(22/12) arrêtée trop tard, sa prise est faite : la page sait qu’elle est à redessiner', async t => {
+  const { s, reponse, tour, attendue, creations } = monter(t),
+    view = reponse(),
+    arret = new AbortController(),
+    faite = [resultat(appel(), { status: 'success', run_id: 'p1' })];
+  s.routes['tours/t1/reponse'] = () => (s.travail = enCours());
+  const fin = tour(view, demande(), { signal: arret.signal });
+  leBouton(attendue(), 'Créer').click();
+  await souffle();
+  arret.abort();
+  assert.deepEqual(await fin, { stopped: true });
+  assert.equal(creations.aRedessiner([resultat(appel(), { status: 'cancelled' })]), false, 'elle l’a déjà dit');
+  await tour(reponse(), demande({ autoAllow: true }), { signal: arret.signal });
+  assert.equal(creations.aRedessiner([resultat(appel('autre'), { status: 'success', run_id: 'p9' })]), false);
+  assert.equal(creations.aRedessiner(faite), true);
+  assert.equal(creations.aRedessiner(faite), false, 'une fois');
+});
+
+test('(22/12) Moodix s’arrête net pendant la création d’une réponse : son cadre part, et la conversation dit comment la refaire', async t => {
+  const passer = horloge(t),
+    { s, reponse, tour, attendue, creations } = monter(t),
+    view = reponse(),
+    quitter = new AbortController();
+  s.routes['tours/t1/reponse'] = () => (s.travail = enCours());
+  const fin = tour(view, demande(), { quitter: quitter.signal });
+  leBouton(attendue(), 'Créer').click();
+  await passer();
+  assert.deepEqual(etats(view), ['encours']);
+  // Relancé : plus de travail, rien dans la file ; le tour est interrompu.
+  s.travail = null;
+  quitter.abort({});
+  for (let regard = 0; regard < 4; regard++) await passer(600);
+  assert.deepEqual([await fin, cadres(view)], [{}, []]);
+  assert.equal(creations.aRedessiner([resultat(appel(), { status: 'cancelled', unanswered: true })]), true);
+});
 
 test('lancée d’une prise : son mot pendant la préparation, et sa croix l’arrête sans rien laisser', async t => {
   const { reponse, creations, notes } = monter(t),

@@ -47,10 +47,10 @@ export function placer(place, cle, { forme, nombre = 1, mots = [] }) {
   });
   return cadres;
 }
-/** Les cadres qui n'ont rien donné s'en vont : ceux de `cle`, ou de toute la place. */
-export function vider(place, cle) {
+/** Les cadres qui n'ont rien donné s'en vont : ceux de `cle`, ou de toute la place, `sauf` ceux qui attendent encore. */
+export function vider(place, cle, sauf = () => false) {
   for (const [une, cadres] of rangees.get(place) ?? [])
-    if (cle === undefined || une === cle)
+    if (cle === undefined ? !sauf(une) : une === cle)
       for (const cadre of [...cadres])
         if (['vide', 'encours'].includes(cadre.element.dataset.etat)) {
           cadres.splice(cadres.indexOf(cadre), 1);

@@ -166,6 +166,23 @@ test('ses plans arrivent un à un ; leur nombre ne se dit qu’au dernier ; puis
   assert.deepEqual(attendus, [['c1', true]]);
 });
 
+test('(22/12) sa fin s’est perdue en route : la réponse finie, ses plans se demandent quand même, une seule fois', async t => {
+  const { s, reponse, ecrirePlan, films, film, attendue, attendus, finir } = monter(t),
+    view = reponse();
+  ecrirePlan(view, 1);
+  s.vue = vueDe(['a-creer', 'a-creer']);
+  films.finir(reponse());
+  await souffle();
+  assert.equal(attendue(), null, 'une autre réponse ne le finit pas');
+  films.finir(view);
+  await souffle();
+  assert.deepEqual([lignes(film()).length, attendue().querySelector('.demande-titre').textContent], [2, 'Créer les 2 plans']);
+  await finir(view);
+  films.finir(view);
+  await souffle();
+  assert.deepEqual(attendus.filter(([, oui]) => !oui), []);
+});
+
 test('un seul plan : « Créer le plan »', async t => {
   const { s, reponse, ecrirePlan, finir, film, attendue } = monter(t),
     view = reponse();

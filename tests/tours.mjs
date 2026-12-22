@@ -346,6 +346,122 @@ test('une question répondue ailleurs, ou dont le tour s’arrête, se retire sa
   }
 });
 
+/** Une demande que personne ne répond ici : `signaux` prend ce que la page en apprend ; elle finit avec le tour. */
+const creationSansReponse = signaux => ({ request, quitter, prise }) => {
+  Object.assign(signaux, prise(request), { quitter });
+  return new Promise(rendre => quitter.addEventListener('abort', () => rendre({}), { once: true }));
+};
+const PHARE = { requestId: 'r1', call: { id: 'a1' } },
+  PROPOSITION = { quoi: 'proposition', demande: PHARE };
+/** `promesse`, ou « bloqué » si elle ne vient pas. */
+const vite = promesse => Promise.race([promesse, new Promise(dire => setTimeout(() => dire('bloqué'), 500))]);
+
+test('(22/12) un message écrit pendant « Créer » : le tour finit sans la réponse, et la page aussi', async () => {
+  // La fin du tour attendait derrière la demande, et la demande attendait la fin du tour : « Arrêter » sans fin.
+  const signaux = {},
+    rendu = await vite(
+      tour([PROPOSITION, dansLEtat('attente'), { quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: { erreur: 'refusée' } } }], {
+        creation: creationSansReponse(signaux),
+      }),
+    );
+  assert.notEqual(rendu, 'bloqué');
+  assert.equal(signaux.quitter.reason.erreur, 'refusée', 'elle sait comment il a fini');
+  assert.deepEqual([signaux.acceptee.aborted, signaux.rangee.aborted], [false, false]);
+});
+
+test('(22/12) acceptée d’une autre fenêtre, une création se sait acceptée ici, et rangée quand elle attend derrière une autre', async () => {
+  const dite = async (...etats) => {
+    const signaux = {},
+      suivis = etats.map(([etat, creation]) => ({ quoi: 'etat', etat, tour: { etat, creation } }));
+    // Lue avant que le tour ne le dise, ou après (une autre demande la retenait).
+    await vite(tour([PROPOSITION, dansLEtat('attente'), ...suivis, fin], { creation: creationSansReponse(signaux) }));
+    return [signaux.acceptee.aborted, signaux.rangee.aborted];
+  };
+  assert.deepEqual(await dite(['effet', PHARE]), [true, false]);
+  assert.deepEqual(await dite(['file', PHARE]), [true, true]);
+  assert.deepEqual(await dite(['effet', { call: { id: 'une autre' } }]), [false, false]);
+});
+
+test('(22/12) une question que le tour n’attend plus se retire à sa fin, même quand son attente était passée avant qu’elle ne se pose', async () => {
+  // Les deux arrivent d'un seul coup : l'attente se lit avant que la question ne soit posée.
+  const fil = fauxFil(),
+    { modelLoading, ui, vue } = page({
+      askTakes: ({ signal }) => new Promise(dire => signal.addEventListener('abort', () => dire(null), { once: true })),
+    }),
+    laisser = () => new Promise(resolve => setTimeout(resolve, 5)),
+    fini = tourParLeServeur({
+      api: async () => ({ json: async () => ({ id: 't1' }) }),
+      fil,
+      ui,
+      signal: new AbortController().signal,
+      talkId: 'c1',
+      view: vue(),
+      history: [],
+      content: 'Laquelle ?',
+      loading: modelLoading(),
+      started: 0,
+      poser() {},
+    });
+  await laisser();
+  fil.dire(QUESTION);
+  fil.dire(dansLEtat('attente'));
+  await laisser();
+  fil.dire(fin);
+  assert.notEqual(await vite(fini), 'bloqué');
+});
+
+test('(22/12) une réponse demandée d’une autre fenêtre s’y fait déjà : le message attend, la page ne la prend pas pour la sienne', async () => {
+  const fil = fauxFil(),
+    { modelLoading, ui, vue } = page(),
+    creations = [],
+    arrivee = { id: 7, conversationId: 'c1' };
+  ui.creation = () => creations.push('demandée');
+  const fini = tourParLeServeur({
+    api: async () => ({ json: async () => ({ enAttente: arrivee }) }),
+    fil,
+    ui,
+    signal: new AbortController().signal,
+    talkId: 'c1',
+    view: vue(),
+    history: [],
+    content: 'Et la nuit ?',
+    loading: modelLoading(),
+    started: 0,
+    poser() {},
+  });
+  await assert.rejects(fini, erreur => erreur.enAttente === arrivee);
+  fil.dire(PROPOSITION);
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(creations, []);
+});
+
+test('(22/12) sans historique, le message part avec la conversation que la page est seule à avoir', async () => {
+  const messages = [{ role: 'user', content: 'Je m’appelle Zoé.' }, { role: 'assistant', content: 'Bonjour Zoé.' }];
+  for (const [donnes, attendus] of [[{ messages }, messages], [{}, undefined]]) {
+    const demandes = [],
+      fil = fauxFil(),
+      { modelLoading, ui, vue } = page(),
+      fini = tourParLeServeur({
+        api: async (route, body) => (demandes.push(body), { json: async () => ({ id: 't1' }) }),
+        fil,
+        ui,
+        signal: new AbortController().signal,
+        talkId: 'c1',
+        view: vue(),
+        history: [],
+        content: 'Comment je m’appelle ?',
+        loading: modelLoading(),
+        started: 0,
+        poser() {},
+        ...donnes,
+      });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    fil.dire(fin);
+    await fini;
+    assert.deepEqual(demandes[0].messages, attendus);
+  }
+});
+
 test('un tour repris à qui des événements ont manqué : ses mots entiers, ses étapes, et la question posée entre-temps', async () => {
   const fil = fauxFil(),
     textes = [],

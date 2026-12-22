@@ -28,10 +28,11 @@ export function titreDe(request) {
     titre = nombre > 1 ? verbe.plusieurs(nombre) : verbe.une;
   return request.cloud ? `${titre} pour ${request.cloud.priceLabel}` : titre;
 }
-/** Ce qu'il faut savoir avant de répondre : la question de Moodix, ce qu'il a adapté, ce que le compte paie. */
-function phraseDe({ question, notes = [], cloud, askedAgain }) {
+/** Ce qu'il faut savoir avant de répondre : pourquoi elle n'a pas pu partir, la question de Moodix, ce qu'il a adapté, ce que le compte paie. */
+function phraseDe({ question, notes = [], cloud, askedAgain, refus }) {
   return [
     askedAgain && 'Un réglage a changé depuis : vérifiez avant de créer.',
+    refus,
     question,
     ...notes,
     cloud && `Débité sur votre compte ${cloud.accountName}.`,

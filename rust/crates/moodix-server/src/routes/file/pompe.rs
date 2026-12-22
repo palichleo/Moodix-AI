@@ -141,13 +141,19 @@ async fn suivante(etat: &Etat) -> Result<Option<Ligne>, Probleme> {
 pub(super) async fn une_reponse_d_abord(etat: &Etat, sauf: &str) -> bool {
     crate::routes::cartes::creation_tient_le_chat(
         true,
+        false,
         crate::routes::cartes::local(etat),
         crate::routes::cartes::chat_a_part(etat),
     ) && etat.boucle().une_reponse_avance(sauf).await
 }
 
+/// Une création se fait, ici ou, payante, chez son service : une seule à la fois.
+pub(super) fn une_creation_se_fait(etat: &Etat) -> bool {
+    etat.createur.active() || etat.distant.cree_maintenant()
+}
+
 async fn libre(etat: &Etat, ligne: &Ligne) -> bool {
-    !etat.createur.active()
+    !une_creation_se_fait(etat)
         && !etat
             .a_creer
             .billets()

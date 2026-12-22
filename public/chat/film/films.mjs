@@ -100,6 +100,10 @@ export function filmsDuChat({
     plan: ({ view, talkId, tourId, evenement }) => filmDe({ view, talkId, tourId, appel: evenement.appel }).plan(evenement),
     /** Le film est écrit (`film-ecrit`) ; `arrete` : arrêté par vous. */
     ecrit: ({ view, talkId, tourId, evenement, arrete }) => filmDe({ view, talkId, tourId, appel: evenement.appel }).ecrit(evenement, { arrete }),
+    /** La réponse `view` est finie : plus rien ne s'y écrit. */
+    finir(view) {
+      for (const { film } of films.values()) if (view.article.contains(film.element)) void film.finir();
+    },
     /** Un film à poser sur la bobine ouverte du Studio (événement `film`) ; `garde` : le message que la conversation en garde. */
     poser: ({ view, talkId, tourId, demande, garde }) => filmDe({ view, talkId, tourId, appel: garde.tool_call_id }).poser(demande.request),
     /** Relu dans sa conversation ; faux : cet appel n'est pas celui d'un film. `vivante` : la réponse se fait encore. */

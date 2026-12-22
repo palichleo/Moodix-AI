@@ -12,8 +12,10 @@ const lire = texte => {
     return {};
   }
 };
-/** Une série que personne n'a fait échouer : arrêtée par vous, ou Moodix fermé entre deux prises (`moodix-agent`, serie.rs). */
-const ARRET = /arrêtée par l’utilisateur|interrompue avant sa fin/;
+/** Une série que personne n'a fait échouer : arrêtée par vous, ou coupée entre deux prises (`moodix-agent`, serie.rs). */
+const ARRET = /arrêtée par l’utilisateur|interrompue avant sa fin/,
+  /** … ou dont la suivante attend encore : c'est ce que le serveur écrit après chacune. */
+  EN_ROUTE = /interrompue avant sa fin/;
 /** Combien de prises un appel demande. */
 const demandees = appel => {
   const { series } = argumentsDe(appel);
@@ -21,11 +23,13 @@ const demandees = appel => {
 };
 
 /**
- * `appel` et le message `resultat` qui y répond. Rend `{ etat, forme, prises, personnage, nombre, erreur, refaire, part
- * }` :
+ * `appel` et le message `resultat` qui y répond. Rend `{ etat, forme, prises, personnage, nombre, enRoute, erreur, refaire,
+ * part }` :
  * - `etat` : `faite`, `partie` (une série arrêtée en route), `ratee`, `refusee`, `arretee`, `sans-reponse`, `attend`
  *   (dans la file), ou '' quand il n'y a rien à montrer d'elle ;
- * - `prises` : leurs identifiants, dans l'ordre ; `personnage` : celui de l'image faite d'abord pour lui.
+ * - `prises` : leurs identifiants, dans l'ordre ; `personnage` : celui de l'image faite d'abord pour lui ;
+ * - `nombre` : celles d'une série, d'après son résultat (on a pu le choisir sur sa demande), sinon son appel ; `enRoute` :
+ *   partielle, elle se fait peut-être encore.
  */
 export function creationGardee(appel, resultat) {
   const sien = resultat?.role === 'tool' && resultat.tool_call_id === appel.id ? resultat : null,
@@ -36,7 +40,8 @@ export function creationGardee(appel, resultat) {
       forme: { media: dit.media_type && dit.media_type !== 'image' ? dit.media_type : (mediaOfCall(appel) ?? 'image'), largeur, hauteur },
       prises: [],
       personnage: typeof dit.character_image?.output === 'string' ? dit.character_image.output : '',
-      nombre: demandees(appel),
+      nombre: Math.max(dit.asked ?? 1, sien?.reprise?.total ?? 1, demandees(appel)),
+      enRoute: false,
       erreur: '',
       refaire: sien?.refaire ?? null,
       part: sien?.part ?? 0,
@@ -46,7 +51,7 @@ export function creationGardee(appel, resultat) {
   if (garde.prises.length) {
     if (dit.status !== 'partial') return { ...garde, etat: 'faite' };
     const ratee = dit.images.find(image => image?.status === 'error' && !image.run_id)?.message;
-    return { ...garde, etat: 'partie', erreur: String(ratee || (ARRET.test(dit.message) ? '' : (dit.message ?? ''))) };
+    return { ...garde, etat: 'partie', enRoute: !ratee && EN_ROUTE.test(dit.message), erreur: String(ratee || (ARRET.test(dit.message) ? '' : (dit.message ?? ''))) };
   }
   const erreur = sien ? creationFailed(appel, sien) : null;
   if (erreur !== null) return { ...garde, etat: 'ratee', erreur };

@@ -376,6 +376,7 @@ fn nouveau(mots: &str) -> Nouveau {
         consignes: None,
         revision: None,
         historique: true,
+        messages: None,
         consignes_globales: String::new(),
         regenerer: false,
     }
@@ -4364,6 +4365,7 @@ async fn un_appel_se_relit_pendant_le_tour_puis_dans_la_conversation() {
         .boucle
         .commencer(Nouveau {
             historique: false,
+            messages: None,
             ..nouveau("Cherche.")
         })
         .await

@@ -207,13 +207,17 @@ pub(super) async fn garder(etat: &Etat, conversation: &str, proposee: &Value) {
         return;
     }
     let neuve = Reprise::de(proposee, false);
-    let (historique, conversation) = (etat.dossiers.historique.clone(), conversation.to_string());
+    let (historique, id) = (etat.dossiers.historique.clone(), conversation.to_string());
     let notee = etat
         .base
-        .faire(move |connexion| traces::noter_la_reprise(connexion, &historique, &conversation, &appel, neuve))
+        .faire(move |connexion| traces::noter_la_reprise(connexion, &historique, &id, &appel, neuve))
         .await;
-    if let Err(probleme) = notee {
-        tracing::warn!("réglages d’une création non gardés : {probleme}");
+    match notee {
+        Ok(Some((resume, resultat))) => {
+            super::traces::publier(etat, conversation, &resume, "remplace", resultat);
+        }
+        Ok(None) => {}
+        Err(probleme) => tracing::warn!("réglages d’une création non gardés : {probleme}"),
     }
 }
 

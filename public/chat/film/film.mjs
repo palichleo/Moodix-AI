@@ -241,6 +241,16 @@ export function filmDuChat({ cle, talkId, appel, page }) {
     else peindre();
   }
 
+  /** Écrit, ou coupé en chemin : ses plans partent seuls, ou se demandent. `arrete` : par vous, rien ne se demande. */
+  async function finirDEcrire({ enFile: partis = false, retenu = '' } = {}, { arrete = false } = {}) {
+    acheve = true;
+    note.textContent = retenu;
+    await suivi?.lire();
+    ecrit = false;
+    if (!partis && !arrete && plans('a-creer').length) demander();
+    else peindre();
+  }
+
   suivreLaVue(element, oui => {
     vu = oui;
     surveiller();
@@ -261,15 +271,9 @@ export function filmDuChat({ cle, talkId, appel, page }) {
       vue = { ...vue, plans: [...vue.plans, { ...plan, rang, etat: 'a-creer' }], secondes: vue.secondes + (plan.secondes ?? 0) };
       peindre();
     },
-    /** Écrit, ou coupé en chemin : ses plans partent seuls, ou se demandent. `arrete` : par vous, rien ne se demande. */
-    async ecrit({ enFile: partis, retenu = '' }, { arrete = false } = {}) {
-      acheve = true;
-      note.textContent = retenu;
-      await suivi?.lire();
-      ecrit = false;
-      if (!partis && !arrete && plans('a-creer').length) demander();
-      else peindre();
-    },
+    ecrit: finirDEcrire,
+    /** Sa réponse est finie sans que cette page ait su qu'il était écrit (des événements perdus). */
+    finir: () => ecrit && !acheve && finirDEcrire(),
     /** Demandé du petit chat du Studio : écrit sur sa bobine ouverte. */
     poser(sien) {
       texte = sien;

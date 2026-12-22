@@ -137,6 +137,9 @@ pub struct Nouveau {
     pub revision: Option<i64>,
     /// L'historique est gardé (`preferences.saveHistory`).
     pub historique: bool,
+    /// Éteint, la conversation n'est que dans la page, qui la donne avec chaque message ; rien quand elle ne le fait pas
+    /// (un message qui attendait dans la boîte) : ce que la dernière réponse en gardait.
+    pub messages: Option<Vec<Value>>,
     /// Les consignes de tous (`globalInstructions`), pour une conversation sans message.
     pub consignes_globales: String,
     /// « Régénérer » : le dernier échange retiré, le même message renvoyé.
@@ -198,6 +201,8 @@ pub struct Vivant {
     debut: Option<Instant>,
     /// Ses appels d'outil et ce que le modèle en a lu, pour qui les relit pendant qu'il tourne.
     appels: std::sync::Mutex<crate::relire::Appels>,
+    /// Sans historique, la conversation telle qu'il l'aurait écrite : la page la lit à sa fin, elle n'est nulle part ailleurs.
+    gardee: std::sync::Mutex<Option<Value>>,
 }
 
 /// Le temps qu'un réglage changé sur une carte attend que le tour prenne celui d'avant.
@@ -225,6 +230,14 @@ impl Vivant {
     /// Ses appels d'outil.
     fn appels(&self) -> std::sync::MutexGuard<'_, crate::relire::Appels> {
         self.appels.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// La conversation qu'il tient en mémoire, l'historique éteint.
+    fn gardee(&self) -> Option<Value> {
+        self.gardee
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// L'étape en cours, comme la page la lit ; rien entre deux étapes.
@@ -582,7 +595,7 @@ async fn commencer_dedans(
         );
     }
     let mut gardes = vivants.lock().await;
-    gardes.retain(|vivant| !vivant.etat().fini());
+    let mut en_memoire = oublier_les_finis(&mut gardes, &nouveau.conversation);
     // Un message sur une conversation dont la proposition attend « Générer » : elle est refusée, son tour finit,
     // et le message part (la page le faisait par « Refuser » du Studio) ; acceptée, et qui attend son tour dans la
     // file, elle y garde sa place et se fera seule. L'image d'un personnage qui attend d'être
@@ -639,7 +652,7 @@ async fn commencer_dedans(
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         gardes = vivants.lock().await;
-        gardes.retain(|vivant| !vivant.etat().fini());
+        en_memoire = oublier_les_finis(&mut gardes, &nouveau.conversation).or(en_memoire);
     }
     let en_cours = gardes.iter().find(|vivant| vivant.conversation == nouveau.conversation);
     if let Some(en_cours) = en_cours {
@@ -727,7 +740,10 @@ async fn commencer_dedans(
                 lue.get("instructions").and_then(Value::as_str).map(str::to_string),
             )
         }
-        None => (Vec::new(), None, None),
+        None => {
+            let messages = nouveau.messages.clone().or(en_memoire).filter(|_| !historique);
+            (transcription::appels_fermes(&messages.unwrap_or_default()), None, None)
+        }
     };
     let message = if nouveau.regenerer {
         let Some(rang) = messages
@@ -743,7 +759,8 @@ async fn commencer_dedans(
         nouveau.message.clone()
     };
     let consignes = consignes.or_else(|| {
-        if messages.is_empty() {
+        // (Sans historique, seule la page les tient : elle les redonne à chaque message.)
+        if messages.is_empty() || !historique {
             Some(
                 nouveau
                     .consignes
@@ -814,6 +831,7 @@ async fn commencer_dedans(
         etape: std::sync::Mutex::new(None),
         debut: Some(Instant::now()),
         appels: std::sync::Mutex::default(),
+        gardee: std::sync::Mutex::default(),
     });
     let mut conduite = Conduite {
         services: services.clone(),
@@ -875,6 +893,16 @@ async fn commencer_dedans(
         arrivees::relancer(services, vivants, suivis, conversation, etat, arret).await;
     });
     Ok(Commence::Tour(vivant))
+}
+
+/// Les tours finis s'en vont. Rend les messages que celui de `conversation` tenait, l'historique éteint.
+fn oublier_les_finis(vivants: &mut Vec<Arc<Vivant>>, conversation: &str) -> Option<Vec<Value>> {
+    let gardee = vivants
+        .iter()
+        .find(|vivant| vivant.conversation == conversation && vivant.etat().fini())
+        .and_then(|vivant| vivant.gardee());
+    vivants.retain(|vivant| !vivant.etat().fini());
+    gardee?.get("messages")?.as_array().cloned()
 }
 
 /// Les copies réduites données par la page, posées sur les images qui n'en ont pas.
@@ -1093,7 +1121,7 @@ impl Conduite {
                 .map_err(Probleme::interne)?,
             json: serde_json::to_value(&donnees).map_err(Probleme::interne)?,
         };
-        let a_ecrire = (conversation && self.historique).then(|| {
+        let gardee = conversation.then(|| {
             let mut entree = Map::new();
             entree.insert("id".into(), json!(self.vivant.conversation));
             entree.insert("messages".into(), Value::Array(a_garder(&self.messages)));
@@ -1111,6 +1139,14 @@ impl Conduite {
             }
             entree
         });
+        if let (false, Some(entree)) = (self.historique, &gardee) {
+            *self
+                .vivant
+                .gardee
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Value::Object(entree.clone()));
+        }
+        let a_ecrire = gardee.filter(|_| self.historique);
         let dossier = self.services.historique_dossier.clone();
         // Les messages de la boîte que cette écriture met dans la conversation : ils partent de la boîte avec elle.
         let effaces = if conversation {
@@ -2431,6 +2467,12 @@ impl Boucle {
         self.vivants.lock().await.iter().find(|v| v.id == id).cloned()
     }
 
+    /// Une conversation dont l'historique est éteint, telle que sa réponse la tient, jusqu'à la suivante.
+    pub async fn gardee(&self, conversation: &str) -> Option<Value> {
+        let vivants = self.vivants.lock().await;
+        vivants.iter().find(|v| v.conversation == conversation)?.gardee()
+    }
+
     /// Un appel d'outil d'une conversation, relu : `{nom, arguments, resultat}`. Le dernier tour d'abord, à jour dès que
     /// l'appel finit ; puis la conversation gardée, quand l'historique l'est (`historique`).
     pub async fn appel(&self, conversation: &str, appel: &str, historique: bool) -> Result<Value, Probleme> {
@@ -2728,6 +2770,7 @@ impl Boucle {
             etape: std::sync::Mutex::new(None),
             debut: None,
             appels: std::sync::Mutex::default(),
+            gardee: std::sync::Mutex::default(),
         });
         let carnet = Carnet::repris(&donnees.etapes, &messages);
         let mut conduite = Conduite {

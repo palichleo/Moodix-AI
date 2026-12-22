@@ -9,6 +9,10 @@ const PAS = 600,
 const DEPART_MAX = 120_000;
 const FINIS = ['done', 'error', 'cancelled'];
 export const PAS_PARTIE = 'La création n’a pas pu partir.';
+/** Sortie de la file sans s'être faite, et sans échec : quelqu'un l'a retirée. */
+export const RETIREE = Symbol('retirée');
+/** Laissée à la file en écrivant autre chose : le tour finit, elle se fait quand même. */
+export const CONFIEE = Symbol('confiée');
 
 /** Un moment, sauf si `signal` arrête tout. */
 export const pause = (ms, signal) =>
@@ -25,52 +29,67 @@ export const pause = (ms, signal) =>
     signal?.addEventListener('abort', couper, { once: true });
   });
 
-/** Ce que cette adresse répond ; `null` quand le serveur ne répond pas : au prochain regard. */
+/** Ce que cette adresse répond ; `undefined` quand le serveur ne répond pas : au prochain regard. */
 const lu = async (api, adresse, signal) => {
   try {
     return await (await api(adresse, undefined, { signal })).json();
   } catch (erreur) {
     if (signal?.aborted) throw signal.reason;
-    return null;
+    return undefined;
   }
 };
 const travailEnCours = (api, signal) => lu(api, 'tools/job', signal);
-/** Ce travail est-il celui de cette demande ? Les images d'une série ont le même appel, chacune son rang. */
-const est = (travail, { call, series }) =>
-  Boolean(travail?.id) && travail.callId === call?.id && (travail.proposal?.series?.index ?? 1) === (series?.index ?? 1);
+/** Ce travail est-il de l'appel de cette demande ? Les images d'une série ont le même, chacune son rang (`auRang`). */
+const est = (travail, { call }) => Boolean(travail?.id) && travail.callId === call?.id;
+const auRang = (travail, { series }) => (travail.proposal?.series?.index ?? 1) === (series?.index ?? 1);
 
-/** La place de cet appel dans la file : `{ id, etat, jobId, erreur }`, ou `null`. */
+/** La place de cet appel dans la file : `{ id, etat, jobId, erreur }`, `null` s'il n'y est pas, `undefined` : pas su. */
 export async function placeDe(api, appel, signal) {
-  const { elements = [] } = (await lu(api, 'file', signal)) ?? {};
-  return elements.find(element => element.callId === appel) ?? null;
+  const file = await lu(api, 'file', signal);
+  return file && ((file.elements ?? []).find(element => element.callId === appel) ?? null);
 }
-/** Les prises d'un appel, gardées par sa conversation, dans l'ordre où elles ont été faites. */
-export async function prisesDe(api, conversation, appel, signal) {
-  const { runs = [] } = (await lu(api, `gallery/${encodeURIComponent(conversation)}?images=0`, signal)) ?? {};
-  return runs.filter(prise => prise.callId === appel).sort((une, autre) => String(une.createdAt).localeCompare(String(autre.createdAt)));
+/** Les prises d'un appel, gardées par sa conversation, dans l'ordre où elles ont été faites ; `undefined` : pas su. */
+export async function prisesDe(api, talkId, appel, signal) {
+  const gardees = await lu(api, `gallery/${encodeURIComponent(talkId)}?images=0`, signal);
+  return gardees && (gardees.runs ?? []).filter(prise => prise.callId === appel).sort((une, autre) => String(une.createdAt).localeCompare(String(autre.createdAt)));
 }
-const saPrise = async (api, talkId, { call, series }, signal) =>
-  (await prisesDe(api, talkId, call?.id, signal))[(series?.index ?? 1) - 1] ?? null;
+/** Celle de cette demande ; refaite, elle vient après celles que son appel avait `deja`. */
+async function saPrise(api, talkId, { call, series, deja = 0 }, signal) {
+  const prises = await prisesDe(api, talkId, call?.id, signal);
+  return prises && (prises[deja + (series?.index ?? 1) - 1] ?? null);
+}
 
 /**
- * Le travail de `request` dans la conversation `talkId`, une fois parti. Dans la file, elle attend aussi longtemps qu'il
- * le faut. `redemandee()` : le serveur la redemande au lieu de la lancer. `null` : elle n'est jamais partie.
+ * Le travail de `request` dans la conversation `talkId`, une fois parti. Dans la file (`enFile` : elle y est déjà), elle
+ * attend aussi longtemps qu'il le faut ; `RETIREE` : elle en est sortie sans se faire. `redemandee()` : le serveur la redemande
+ * au lieu de la lancer. `finie()` : la réponse qui la conduit est finie ; `CONFIEE` : elle l'a laissée à la file. `null` : elle
+ * n'est jamais partie.
  */
-export async function travailDe(api, request, talkId, signal, { redemandee = async () => false } = {}) {
+export async function travailDe(api, request, talkId, signal, { redemandee = async () => false, enFile = false, finie = () => false } = {}) {
   let seule = 0,
-    enFile = false;
+    absente = 0;
   while (seule < DEPART_MAX) {
     const travail = await travailEnCours(api, signal);
-    if (est(travail, request)) return travail;
-    const place = await placeDe(api, request.call?.id, signal);
+    if (est(travail, request) && !FINIS.includes(travail.state)) return travail;
+    const finit = finie(),
+      place = await placeDe(api, request.call?.id, signal);
     if (place?.etat === 'echec') throw new Error(place.erreur || PAS_PARTIE);
-    if (!place) {
-      // Partie et finie entre deux regards : sa prise le dit.
-      const record = enFile ? await saPrise(api, talkId, request, signal) : null;
-      if (record) return { id: '', state: 'done', record };
+    // Un travail fini est le sien quand rien n'attend plus dans la file ; sinon, c'est celui d'avant, qu'elle refait.
+    if (place === null && est(travail, request) && auRang(travail, request)) return travail;
+    if (place && finit) return CONFIEE;
+    // Partie et finie entre deux regards : sa prise le dit. (La suivante de sa série se fait peut-être déjà.)
+    const ailleurs = place === null || est(travail, request),
+      record = ailleurs && (enFile || finit) ? await saPrise(api, talkId, request, signal) : null;
+    if (record) return { id: '', state: 'done', record };
+    if (place === null) {
       if (await redemandee()) throw Object.assign(new Error(PAS_PARTIE), { held: true });
+      // (Deux regards : du tour à la file, elle change de main.)
+      if (record === null && ++absente > 1) {
+        if (enFile) return RETIREE;
+        if (finit) return null;
+      }
       seule += DEPART;
-    }
+    } else absente = 0;
     enFile ||= Boolean(place);
     await pause(place ? ATTENTE : DEPART, signal);
   }
@@ -79,21 +98,25 @@ export async function travailDe(api, request, talkId, signal, { redemandee = asy
 
 /**
  * Suit `travail` ; `dire({ fraction, mot, apercu, texte, temps })` à chaque pas. Rend `{ record, erreur, refaire,
- * arretee }` : sa prise, pourquoi elle a échoué, ce que le serveur propose à la place, arrêtée par vous.
+ * arretee }` : sa prise, pourquoi elle a échoué, ce que le serveur propose à la place, arrêtée par vous. `finie()` : la
+ * réponse qui la conduit est finie.
  */
-export async function jusquALaFin(api, travail, { request, talkId, signal, dire }) {
-  const { id } = travail;
+export async function jusquALaFin(api, travail, { request, talkId, signal, dire, finie = () => false }) {
   while (!FINIS.includes(travail.state)) {
     dire(avanceeDe(travail));
     await pause(PAS, signal);
     const vu = await travailEnCours(api, signal);
-    if (!vu) continue;
-    // Finie entre deux regards, une autre a pris sa place : sa prise le dit.
-    if (vu.id !== id) {
-      const record = await saPrise(api, talkId, request, signal);
-      return { record, erreur: record ? '' : 'La création suivie n’est plus là.' };
+    if (vu === undefined) continue;
+    if (vu?.id === travail.id) {
+      travail = vu;
+      continue;
     }
-    travail = vu;
+    // Une autre a pris sa place, ou Moodix a redémarré : sa prise dit si elle est faite ; sinon, la file la refait.
+    const record = await saPrise(api, talkId, request, signal);
+    if (record) return { record, erreur: '' };
+    const suite = await travailDe(api, request, talkId, signal, { enFile: true, finie });
+    if (!suite || typeof suite === 'symbol') return { record: null, erreur: 'La création suivie n’est plus là.', perdue: true };
+    travail = suite;
   }
   return {
     record: travail.record ?? null,
