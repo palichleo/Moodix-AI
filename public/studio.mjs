@@ -3843,63 +3843,6 @@ export function setupStudio({
     if (Number.isInteger(nextTake) && nextTake > 0) return nextTake;
     return 1 + Math.max(0, ...runs.flatMap(record => (record.outputs ?? []).map(output => output.take ?? 0)));
   }
-  /** (0.6.603) « 0:05 » of a length in seconds. */
-  const clockOf = seconds => {
-    const whole = Math.round(Number(seconds) || 0);
-    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
-  };
-  /**
-   * (0.6.603) The settings of the proposal in hand (proposalSettings): « LTX 2.5 » (the models of its kind ready or
-   * not, those not here greyed with why), « 16:9 » (the formats its model makes; none when it keeps the one of its
-   * picture or clip), « 0:05 » (the lengths it makes, for a video).
-   */
-  function proposalSettings() {
-    const workflow = current();
-    if (!workflow) return [];
-    const draft = drafts[mode],
-      list = [
-        {
-          key: 'model',
-          name: 'Modèle',
-          text: workflow.name,
-          choices: offered().map(item => ({ value: item.id, text: item.name, off: item.unavailable || '' })),
-        },
-      ];
-    if (mode === 'video' || mode === 'image') {
-      const held = shapeHeld(workflow),
-        formats = held ? [] : sizing(workflow).formats.map(format => format.id);
-      if (draft.format && formats.length)
-        list.push({
-          key: 'format',
-          name: 'Format',
-          text: draft.format,
-          choices: formats.map(id => ({ value: id, text: id })),
-        });
-    }
-    const lengths = mode === 'video' ? (workflow.lengths?.seconds ?? []) : [],
-      length = Number(draft[extending ? 'extension' : 'length']);
-    if (lengths.length && Number.isFinite(length) && length > 0)
-      list.push({
-        key: 'length',
-        name: 'Durée',
-        text: clockOf(length),
-        choices: lengths.map(value => ({ value, text: clockOf(value) })),
-      });
-    return list;
-  }
-  /** (0.6.603) A choice of the block « Compris », as the panel sets it (choose, chooseFormat, the length). */
-  function setProposalSetting(key, value) {
-    if (!answering()) return false;
-    const workflow = current();
-    if (key === 'model' && offered().some(item => item.id === value && !item.unavailable)) choose(value);
-    else if (key === 'format' && workflow) chooseFormat(workflow, value);
-    else if (key === 'length' && mode === 'video' && Number.isFinite(Number(value))) {
-      drafts.video[extending ? 'extension' : 'length'] = Number(value);
-      render();
-    } else return false;
-    onChange();
-    return true;
-  }
   /** (0.6.602) What a proposal of Moodix AI would make, in a few words: « une image », « une vidéo de 0:05 ». */
   function proposedWords() {
     const kind = proposal?.mode ?? mode,
@@ -11047,28 +10990,6 @@ export function setupStudio({
     invalidate,
     workflowsSaved,
     checkCharacter,
-    /**
-     * The size of the image of a character for a video of `size` (its format, about as many
-     * points as the image workflow makes by itself), or null when that workflow sets its own.
-     */
-    imageSize: size => {
-      const workflow = offered('create_image').find(item => !item.unavailable);
-      const format = size?.width > 0 && size?.height > 0 ? formatOf(size.width, size.height) : null;
-      if (!workflow?.direct || !workflow.limits || !format) return null;
-      const pixels = (workflow.size?.width ?? 1024) * (workflow.size?.height ?? 1024);
-      const { nearest } = sizeChoices(workflow, format.id, pixels);
-      return nearest ? { width: nearest.width, height: nearest.height } : null;
-    },
-    /**
-     * The LoRAs of the user the Studio has for conversation `id` in mode `target` (0.6.88): those it
-     * shows when its settings are that conversation's, else those it kept when it left it; null when
-     * it has none for it. A creation made at once while that Studio is not on screen takes them.
-     */
-    stylesFor: (id, target = 'image') => {
-      const own = id && id === draftsKey ? drafts : leftDrafts.get(id)?.drafts,
-        styles = own?.[target]?.styles;
-      return Array.isArray(styles) ? styles.filter(style => style?.name).map(({ name, strength }) => ({ name, strength })) : null;
-    },
     /** Whether a proposal of Moodix AI waits for « Générer », or a character for its check. */
     proposing: () => Boolean(proposal || checking),
     /**
@@ -11121,21 +11042,12 @@ export function setupStudio({
         take = record?.outputs?.[0]?.take;
       return Number.isInteger(take) ? { take, media: mediaOf(record) } : null;
     },
-    /** (0.6.602) What the user looks at: the last take clicked here, or the take of the bobine set in the panel. */
-    looking: () => regarded,
     /**
      * (0.6.811) Is what was looked at here (`look`, as onLooked gave it) on the screen now: its take there (neither the
      * bobine, nor a creation being made, nor another take), or the take of the bobine still set in the panel.
      */
     showsLook: look =>
       Boolean(look) && (look.todo ? bound?.id === look.id : screenOn === 'media' && onStage()?.id === look.id),
-    /**
-     * (0.6.603, l'atelier, étape 3) The settings of a proposal of Moodix AI waiting here, for the block « Compris » of
-     * the conversation (compris.mjs): its model, its format, its length; each with its choices. [] without proposal.
-     */
-    proposalSettings: () => (answering() ? proposalSettings() : []),
-    /** (0.6.603) A choice made in the block « Compris »: set here as by the panel; nothing else is asked. */
-    setProposalSetting: (key, value) => setProposalSetting(key, value),
     /**
      * (0.6.602) What the Studio does, for the pill of the conversation (conversation-corner.mjs, pillView): a creation
      * under way (its step, how far), Moodix AI writing the takes of the bobine, a proposal or a question waiting, a
@@ -11174,9 +11086,5 @@ export function setupStudio({
     takeMenu: (record, anchor, focus, hooks) => takeMenu(record, anchor, focus, hooks),
     /** (0.6.148) The Bobine, a page of its own (public/montage.mjs): its takes are made by the Studio. */
     bobine: () => montage,
-    /** (0.6.148) A take of the bobine is being made: the bobine shows it, no miniature is needed. */
-    // (0.6.192) Or follows one again after a reload (`place`, 0.6.181): the Bobine says it on its take, and
-    // the miniature came over the timeline to say it a second time.
-    bobineWorking: () => Boolean(working?.montage || working?.place),
   };
 }

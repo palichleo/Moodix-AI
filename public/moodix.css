@@ -1670,46 +1670,6 @@ select:focus-visible {
   margin: 0;
 }
 
-/* The duration in the middle of the line can be dragged one frame-count step at a time. */
-#studio-view .studio-duration {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 24px;
-  min-height: 0;
-  padding: 0 8px;
-  border: 1px solid #2c2c2b;
-  background: #0c0c0b;
-  color: var(--text-2);
-}
-#studio-view .studio-duration[aria-disabled='false'] {
-  cursor: ew-resize;
-  touch-action: none;
-  user-select: none;
-}
-#studio-view .studio-duration[aria-disabled='false']:is(:hover, :focus-visible) {
-  border-color: #eceef2;
-}
-
-/* (0.6.250) Under the bar of the size a clip is filmed again at: what that size costs on this computer, in the
-   colour of a warning when it is long (the amber of the zone « possible »). */
-#studio-view .studio-refilm-said {
-  margin: 0 0 8px;
-  color: var(--text-3);
-  font: 400 12px/1.4 var(--font-ui);
-}
-#studio-view .studio-refilm-said[data-warn='true'] {
-  color: rgb(246, 195, 67);
-}
-
-/* The kind of sound, in the settings. */
-.studio-kinds {
-  display: grid;
-  gap: 6px;
-}
-
 @keyframes studio-go-wait {
   from {
     transform: translateX(-10%);
@@ -1717,14 +1677,6 @@ select:focus-visible {
   to {
     transform: translateX(240%);
   }
-}
-
-/* The output: a row of results, newest last for a timeline. */
-
-.studio-empty {
-  margin: 0;
-  font-size: var(--size-2);
-  color: var(--muted);
 }
 
 /* ------------------------------------------------------------------ grain of old film, on the Studio */
@@ -2355,42 +2307,6 @@ html[data-fenetre='cadre']::after {
   }
 }
 
-/* (0.6.621) The line above the sheet (maquette D1): the projects shown, as they were typed, cut by « … » past 460 px
-   (whole under the pointer); the number of takes in mono capitals. Nothing else on it. */
-/* (0.6.830, « tu me le mets en haut à droite, un petit slider ») The height of the rows of the sheet: a small cursor
-   at the right end of the line, without a word (its name in its bubble): a fine ivory line, a round ivory handle.
-   Its right end over that of the takes (the sheet keeps 8 px for its bar, the line does not). */
-/* (0.6.621) The month of the first row in sight, beside the handle of the bar while the sheet scrolls: mono 11 px on a
-   little glass, at the height library.mjs gives it; it comes at once and fades 0.8 s after the sheet stops. Over the
-   page, it never takes room in it nor the pointer. */
-/* (Léo le 20/12 : « qu'on puisse replier la petite barre des filtres […] par défaut, elle soit repliée ») Its small
-   button at the right of « FILTRES » (library.mjs, setupFiltersFold), a funnel, lit when the column is unfolded.
-   (21/12 : « on a encore une bande noire à gauche, alors que […] elle devrait pas du tout être là ») Folded, no column:
-   the button alone, on the page, before the line of the sheet, which takes the whole width; a dot on it says that a
-   filter is on. */
-/* (0.6.830, capture 30) One outline when it is typed in: that of the whole rounded field. The ring every field of
-   the page draws for itself (`input:focus-visible`, 3 px out) made a rectangle inside it. */
-/* (Its bar stands between the numbers and the hairline, its room always kept: nothing moves when it comes.) */
-/* AVIS: three drawings side by side, lit or put out; their names under the pointer and for a screen reader. (0.6.936,
-   Léo le 15/12 : « on a l'impression que favoris, like et dislike sont tout le temps sélectionnés ») No ground of their
-   own any more: as the other lines, grey without any, ivory on the ground of a line chosen, the drawing full. */
-/* FORMAT: three columns, the shape of each format before its name. */
-/* A low window: the same panel, closer. */
-/* A take « Je n'aime pas » shown with others (AVIS: Favoris and Je n'aime pas): paler. */
-#bobine-view .library-tile.is-disliked {
-  opacity: 0.4;
-}
-/* (0.6.622, maquette D1) The tile of a take, the same for every kind: its filet ivory at 16 %, at 42 % under the pointer,
-   corners of 8; nothing written on its picture but its number (top left, always there), its star and « Je n'aime pas »
-   (top right, under the pointer; the star stays on a favorite) and its kind (bottom left, over a light dark gradient).
-   Each take in its format: upright ones narrow, square ones square, wide ones wide. */
-/* (0.6.936) Each tile a stacking context of its own (z-index: 0): its number, its shadows, its foot and its marks are
-   laid over its picture inside it, and not among those of the hundreds of tiles of the sheet: drawn twice faster (200 →
-   110 ms for 3 s of the pointer over the sheet), its layers put together faster too. */
-#bobine-view .library-tile {
-  position: relative;
-  z-index: 0;
-}
 #bobine-view .library-tile::after {
   content: '';
   position: absolute;
@@ -2403,22 +2319,7 @@ html[data-fenetre='cadre']::after {
 #bobine-view .library-tile:hover::after {
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.42);
 }
-#bobine-view .library-pick {
-  width: 100%;
-  height: 100%;
-  aspect-ratio: auto;
-  overflow: hidden;
-  border: 0;
-  background: #141413;
-  outline: none;
-}
-#bobine-view .library-pick:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-#bobine-view .library-tile:hover .library-pick > :is(img, video) {
-  transform: none;
-}
+
 #bobine-view .library-tile svg {
   fill: none;
   stroke: currentColor;
@@ -2426,34 +2327,7 @@ html[data-fenetre='cadre']::after {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-/* Its number at its top left, always. (0.6.923, maquette « les boutons d'une prise », style « Trait ») No label under
-   it: the number alone in mono ivory, read on a white picture as on a black one by its shadow and by the shadow of the
-   corner (`.library-shade`); before it, the full pictogram of its kind (a clip, an object, a character, a place). */
-#bobine-view .library-number {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 2;
-  box-sizing: border-box;
-  height: 22px;
-  padding: 0 2px;
-  display: flex;
-  align-items: center;
-  background: none;
-  color: #eee8de;
-  font: 500 11.5px/1 var(--font-mono);
-  letter-spacing: 0.05em;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
-}
-#bobine-view .library-kind {
-  flex: none;
-  margin-right: 6px;
-  display: grid;
-  grid-template: 13px / 13px;
-}
-#bobine-view .library-kind[hidden] {
-  display: none;
-}
+
 #bobine-view .library-kind svg {
   grid-area: 1 / 1;
   width: 13px;
@@ -2477,13 +2351,7 @@ html[data-fenetre='cadre']::after {
     rgba(6, 6, 5, 0.03) 82%,
     transparent;
 }
-#bobine-view .library-shade {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: radial-gradient(ellipse 100% 100% at 0 0, var(--corner-shade)) 0 0 / 130px 78px no-repeat;
-  pointer-events: none;
-}
+
 #bobine-view .library-shade::after {
   content: '';
   position: absolute;
@@ -2507,73 +2375,7 @@ html[data-fenetre='cadre']::after {
 #bobine-view .library-tile:is(.is-sound, .is-bobine, .is-pile, .is-marked) .library-shade::after {
   opacity: 0.72;
 }
-#bobine-view .library-number[hidden] {
-  display: none;
-}
 
-#bobine-view .library-number-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* Its foot: « ▣ 3 » of a pile and the label of a sound at its left; what does not fit beside them takes a line above
-   them. As high as the room of its number: its middle is its middle. (0.6.923) What is at its left stands at 8 px from
-   the edges of the tile, on whatever tile. */
-#bobine-view .library-foot {
-  grid-row: 3;
-  z-index: 2;
-  box-sizing: border-box;
-  min-width: 0;
-  min-height: 32px;
-  padding: 2px 2px 2px 6px;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 4px;
-  pointer-events: none;
-}
-/* (0.6.924, maquette « les boutons d'une prise », style « Trait ») « J'aime », « Je n'aime pas » and the star in its
-   bottom right corner, 3 px from its edges, the star in the corner itself; in a column, going up, on a tile under
-   200 px wide (`is-column`). No box: each drawing alone, ivory, with its shadow, over the shadow of the foot
-   (`.library-shade`); a zone of 26 × 26; full once given. (0.6.936) Each keeps its place of 26 px, folded or not
-   (below): `--fold`, how many of the marks after it are folded at rest. */
-/* (0.6.936) Nothing of them out of their corner: a mark slid away at rest stays inside it, even while a tile goes from a
-   row to a column (it slid out of the tile, the grid of the Studio measured itself again and again). */
-#bobine-view .library-marks {
-  position: absolute;
-  right: 3px;
-  bottom: 3px;
-  display: flex;
-  overflow: hidden;
-  pointer-events: auto;
-}
-#bobine-view .library-tile.is-column .library-marks {
-  flex-direction: column;
-}
-#bobine-view .library-marks > button {
-  --trait-x: 8px;
-  --trait-y: 3px;
-  --fold: 0;
-  position: relative;
-  flex: none;
-  width: 26px;
-  height: 26px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  place-items: center;
-  border: 0;
-  background: none;
-  color: #eee8de;
-  transition:
-    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.24s cubic-bezier(0.16, 1, 0.3, 1);
-}
-#bobine-view .library-marks > button:has(~ button:not([aria-pressed='true'])) {
-  --fold: 1;
-}
 #bobine-view
   .library-marks
   > button:has(+ button:not([aria-pressed='true']) + button:not([aria-pressed='true'])) {
@@ -2589,10 +2391,7 @@ html[data-fenetre='cadre']::after {
 #bobine-view .library-marks [aria-pressed='true'] svg {
   fill: currentColor;
 }
-#bobine-view .library-marks > button:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: -2px;
-}
+
 /* At rest, only the marks given, close in the corner; under the pointer, or the keyboard in the tile (not after a click:
    a mark given with the mouse, the pointer gone, the others fold), the others unfold, in 0.24 s. The star, in the
    corner, never moves. A screen without a pointer shows them all. (0.6.936) They unfold by sliding out of the corner
@@ -2621,11 +2420,11 @@ html[data-fenetre='cadre']::after {
     opacity: 0;
   }
   @starting-style {
-    :is(#library-view, #bobine-view) .library-marks > button:not([aria-pressed='true']) {
+    #library-view .library-marks > button:not([aria-pressed='true']) {
       opacity: 0;
       transform: translateX(calc(var(--fold) * 26px));
     }
-    :is(#library-view, #bobine-view) .library-tile.is-column .library-marks > button:not([aria-pressed='true']) {
+    #library-view .library-tile.is-column .library-marks > button:not([aria-pressed='true']) {
       transform: translateY(calc(var(--fold) * 26px));
     }
   }
@@ -2634,116 +2433,14 @@ html[data-fenetre='cadre']::after {
 #bobine-view .library-tile:is(:hover, :has(:focus-visible)) .library-shade::after {
   opacity: 1;
 }
-/* A sound: a square dark tile, its wave in ivory between its name and its foot (its levels read by the server, flat
-   until then), its name small and grey under its number; (0.6.830) the wave and its length at the left of its foot;
-   a small one of the Studio (`is-small`, montage.mjs) leaves its name and its length to its fiche. */
-#bobine-view .library-sound {
-  grid-row: 2;
-  z-index: 1;
-  min-height: 0;
-  padding: 2px 14px 4px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  pointer-events: none;
-}
-#bobine-view .library-sound-name {
-  flex: none;
-  margin: 0 -4px;
-  overflow: hidden;
-  color: #aaa7af;
-  font: 400 12.5px/1.3 var(--font-ui);
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-#bobine-view .library-wave {
-  flex: 1 1 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-#bobine-view .library-wave > i {
-  flex: none;
-  width: 2px;
-  height: max(2px, calc(var(--level, 0) * 100%));
-  background: rgba(238, 232, 222, 0.7);
-}
-/* At 8 px from the left and the bottom of the tile (its foot holds it 6 px from its left, 2 px from its bottom); cut by
-   « … » before the buttons of the tile: 96 px kept for them in a row, 46 in a column (`is-column`, take-tile.mjs),
-   counted here in the foot, 8 px narrower than the tile. */
-#bobine-view .library-type {
-  flex: 0 1 auto;
-  align-self: flex-end;
-  min-width: 0;
-  max-width: calc(100% - 88px);
-  margin: 0 0 6px 2px;
-  pointer-events: none;
-}
-#bobine-view .library-tile.is-column .library-type {
-  max-width: calc(100% - 38px);
-}
-#bobine-view .library-tile.is-small .library-sound-name,
-#bobine-view .library-tile.is-small .library-type-words,
-#bobine-view .library-tile.is-small .library-wave > i:nth-child(even) {
-  display: none;
-}
-/* What is left of a row the sheet nearly never makes (`is-slim`, under 50 px wide or 60 px high): its number alone. */
-#bobine-view .library-tile.is-slim :is(.library-foot, .library-sound) {
-  display: none;
-}
-#bobine-view .library-tile.is-slim .library-number {
-  max-width: calc(100% - 12px);
-}
+
 @media (prefers-reduced-motion: reduce) {
   #bobine-view .library-tile::after,
-#bobine-view .library-shade::after,
-#bobine-view .library-marks > button {
+#bobine-view .library-shade::after {
     transition: none;
   }
 }
-/* (0.6.923) Drawn as the label of a sound (no box: its words at 8 px from the left and the bottom of the tile, as
-   it), a button all the same: under the pointer or the keyboard, the short ivory line under it. */
-/* Its tries unfolded: under them, row by row, a fine ivory line 11 px under the row; under the last one « Replier les
-   3 essais » at the right end of the line (at its left on a short one), over it. */
-/* (0.6.623, maquette D4) The choice of several takes. The box above the sheet (empty, half, full); its number a button
-   (« Choisir la prise 147 »); as soon as one is chosen, every number becomes a box: a small square before it. A take
-   chosen: its box full, the tick in dark ink, an ivory filet of 2 px. */
-/* (0.6.928, Léo le 14/12) The same in the Prises of the Studio: a take is chosen there by its number too. */
-#bobine-view .library-number {
-  --trait-x: 2px;
-  --trait-y: 1px;
-  min-height: 0;
-  margin: 0;
-  border: 0;
-  cursor: pointer;
-}
-#bobine-view .library-number:focus-visible {
-  outline: 2px solid #eee8de;
-  outline-offset: 2px;
-}
-/* (0.6.925, maquette « les boutons d'une prise », étape 3) That a take is chosen by its number is seen: under the pointer
-   or the keyboard its case comes before it (its width from 0 to 11 px, 6 px from the number, in 0.22 s) and the short
-   ivory line is drawn under it; as soon as one take is chosen, every number shows its case, empty; a take chosen, its
-   case ticked, the line under its number, an ivory filet of 2 px inside the tile, over its picture. */
-#bobine-view .library-box {
-  flex: none;
-  display: flex;
-  width: 0;
-  margin-right: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition:
-    width 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-    margin 0.22s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.15s ease;
-}
-#bobine-view .library-number:is(:hover, :focus-visible) .library-box {
-  width: 11px;
-  margin-right: 6px;
-  opacity: 1;
-}
+
 #bobine-view .library-box svg {
   flex: none;
   width: 11px;
@@ -3676,8 +3373,7 @@ body:not([data-view='studio']) > .library-bar.is-studio {
 
 /* (0.6.923) Moins d'animations : il est là d'un coup, sans se tirer. */
 @media (prefers-reduced-motion: reduce) {
-  #original-dialog .take-card-infos::after,
-#bobine-view .library-box {
+  #original-dialog .take-card-infos::after {
     transition: none;
   }
 }
@@ -9205,7 +8901,7 @@ button.glass-select::after {
 @scope (body, .ancien) to (.neuf) {
   :where(:scope)
     *:not(x-rien):not(
-      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio, .studio-loupe),
+      :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring'], .llm-radio),
       :is(.room, .room-dither, .grain-preview, [class*='globe'], [class*='orbit'], [class*='-ring']) *,
       #autorisations,
       #autorisations *,

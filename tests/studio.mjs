@@ -5906,9 +5906,6 @@ test('the character Moodix AI made is checked: OK keeps it, « Autre image » ha
   const studio = await studioPage({ create_image: [krea] }, {}, { runs });
   const { body, revealed, restore } = studio;
   try {
-    // The image of a character for a video of 1280 x 720: its format, about as many points.
-    assert.deepEqual(studio.studio.imageSize({ width: 1280, height: 720 }), { width: 1344, height: 768 });
-    assert.equal(studio.studio.imageSize(null), null);
     let check = studio.studio.checkCharacter(runs[0], new AbortController().signal);
     await settle();
     assert.equal(body.dataset.mode, 'image');
@@ -9997,12 +9994,8 @@ test('a take to create of the bobine is made as a take of the Studio is, which f
       said = () => desk.find('montage-piece').map(piece => [piece.className, piece.children[0].textContent]);
     // (The Studio is the page shown, the bobine with it: it tells it when the takes of the project are read again.)
     globalThis.document.body.dataset = { view: 'studio' };
-    assert.equal(studio.studio.bobineWorking(), false);
     assert.equal(studio.studio.followAgain({ ...request, bobine: place }), true);
     assert.deepEqual(said(), [['montage-piece is-todo is-making', 'En cours']]);
-    // (0.6.192) The Bobine says it on its take: the miniature stays hidden there (app.js syncMiniature), as for
-    // a take the Bobine asked itself. It came over the timeline after a reload.
-    assert.equal(studio.studio.bobineWorking(), true);
     studio.studio.follow('Étape 4 sur 8', 0.5, null, { ms: 48000, running: true });
     assert.deepEqual(said(), [['montage-piece is-todo is-making', 'En cours']]);
     const made = { ...clip, createdAt: '2026-11-20T03:05:00.000Z', bobine: place };
@@ -12740,7 +12733,9 @@ test('a proposal only fills the Studio: an image added, another model: what is o
     // Nothing is held: the model, the cases, « Ajouter ».
     assert.equal(body.find('studio-model-pick')[0].disabled, false);
     assert.equal(body.find('studio-slot')[0].className.includes('is-off'), false);
-    assert.equal(studio.setProposalSetting('model', 'w'), true);
+    const modele = body.find('studio-model-pick')[0];
+    modele.value = 'w';
+    modele.onchange();
     page.prompt().value = 'Un loup, pas un renard';
     page.prompt().oninput();
     const go = body.find('studio-go')[0].onclick();

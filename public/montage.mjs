@@ -32,7 +32,7 @@ import { deleteQuestion } from './take-delete.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
-import { closePopup, openPopup } from './glass-menu.mjs';
+import { closePopup } from './glass-menu.mjs';
 import { icone } from './composants/noeud.mjs';
 import { dessin } from './prises/dessins.mjs';
 import { menuChoix, ouvrirMenu } from './composants/menu.mjs';
