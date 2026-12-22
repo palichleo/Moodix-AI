@@ -1,0 +1,123 @@
+/* Les prises du projet, à droite de la scène : la file en tête, puis la planche-contact (planche.mjs, file.mjs). */
+.prises-studio {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-left: 1px solid var(--fil);
+  background: var(--noir);
+}
+.prises-studio > .studio-block-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.prises-tete {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 48px;
+  padding: 2px 9px 0 4px;
+}
+.prises-tete > .prises-sorte {
+  margin-right: auto;
+  padding: 0 9px;
+  gap: 8px;
+}
+.prises-studio .montage-search {
+  display: flex;
+  align-items: center;
+}
+.prises-studio .montage-search-words {
+  width: 0;
+  height: 30px;
+  opacity: 0;
+  font-size: var(--t-bouton);
+  transition:
+    width var(--d-petit) var(--arrive),
+    opacity var(--d-couleur);
+}
+.prises-studio .montage-search-words::-webkit-search-cancel-button {
+  display: none;
+}
+/* Le champ ouvert prend la place du filtre : il ne pousse rien. */
+.prises-studio .montage-search[data-open='true'] {
+  position: absolute;
+  inset: 8px 41px 6px 12px;
+  z-index: 2;
+  padding-left: 10px;
+  border-radius: var(--r-bouton);
+  background: #0b0b0a;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+}
+.prises-studio .montage-search[data-open='true']:focus-within {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.prises-studio .montage-search[data-open='true'] .montage-search-words {
+  flex: 1;
+  min-width: 0;
+  opacity: 1;
+}
+.prises-studio .planche {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 0 12px 84px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.prises-studio.neuf .library-pick > :is(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 1;
+}
+/* À cette taille, le numéro est posé sur l'image, sans cadre. */
+.prises-studio.neuf .library-number {
+  top: 3px;
+  left: 3px;
+  background: none;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 10px #000;
+}
+.prises-studio .library-tile.is-carried {
+  opacity: 0.4;
+}
+.prises-studio .library-tile.sur-la-scene::after {
+  box-shadow: inset 0 0 0 2px var(--ivoire);
+}
+.prises-studio .montage-cast-orphan {
+  position: absolute;
+  top: var(--tile-y);
+  left: var(--tile-x);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: var(--tile-w);
+  height: var(--tile-h);
+  border: 1px dashed rgba(238, 232, 222, 0.26);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.prises-studio .montage-cast-orphan > svg {
+  width: 14px;
+  height: 14px;
+}
+.montage-none {
+  padding: 8px 4px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+}
+/* Un son : son onde, et rien d'autre à lire qu'on ne voie déjà. */
+.prises-studio.neuf .library-sound {
+  inset: 24px 14px 12px;
+}
+.prises-studio.neuf :is(.library-sound-name, .library-type) {
+  display: none;
+}
+/* Une image se voit : son numéro suffit. */
+.prises-studio .library-kind[data-drawing='pl-image'] {
+  display: none;
+}

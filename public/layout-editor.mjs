@@ -364,7 +364,7 @@ export function setupLayoutEditor({
     const boxes = list(),
       count = boxes.length,
       full = count >= LAYOUT_LIMITS.boxes,
-      pane = node('div', 'glass-menu studio-piece-window studio-boxes-window' + (off ? ' is-greyed' : '')),
+      pane = node('div', 'neuf panneau studio-piece-window studio-boxes-window' + (off ? ' is-greyed' : '')),
       head = node('div', 'studio-boxes-head'),
       foot = node('div', 'studio-window-foot'),
       remove = press('studio-window-button', 'Retirer', takeBack);
@@ -510,7 +510,7 @@ export function setupLayoutEditor({
     if (!empty && record) eyeOver(over, record, editing || greyed);
     if (!editing && !greyed) return;
     const size = sizeOf(model),
-      root = node('div', 'studio-layout' + (editing ? ' is-drawing' : ' is-greyed') + (empty ? ' is-blank' : '')),
+      root = node('div', 'ancien studio-layout' + (editing ? ' is-drawing' : ' is-greyed') + (empty ? ' is-blank' : '')),
       canvas = node('div', 'studio-layout-canvas');
     root.style.setProperty?.('--layout-ratio', (size.width / size.height).toFixed(4));
     if (editing) {
@@ -539,7 +539,7 @@ export function setupLayoutEditor({
   function eyeOver(over, record, hidden) {
     const read = takeBoxes(record);
     if (!read) return;
-    const root = node('div', 'studio-layout is-eye'),
+    const root = node('div', 'ancien studio-layout is-eye'),
       canvas = node('div', 'studio-layout-canvas'),
       eye = takeEye({ node, icon, boxes: read.boxes });
     root.style.setProperty?.('--layout-ratio', (read.size.width / read.size.height).toFixed(4));
@@ -802,7 +802,7 @@ export function setupLayoutEditor({
       box = boxes[index],
       number = index + 1,
       lack = lacksOf(boxes, index),
-      pane = node('div', 'glass-menu studio-piece-window studio-box-window'),
+      pane = node('div', 'neuf panneau studio-piece-window studio-box-window'),
       head = node('div', 'studio-boxes-head'),
       kinds = node('div', 'studio-box-kinds'),
       foot = node('div', 'studio-window-foot studio-box-foot'),

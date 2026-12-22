@@ -36,7 +36,7 @@ export function raisonDe({ id, verbe, sinon }, media, dites) {
 }
 
 /** Un geste : son icône, son nom qui se déroule ; quand il n'en a pas la place (creations.css), sa bulle le dit. */
-function boutonDeGeste({ mot, icone }, action, classe = '') {
+export function boutonDeGeste({ mot, icone }, action, classe = '') {
   const element = bouton({ mot, icone, sorte: 'doux', classe: `creation-geste ${classe}`.trim(), action }),
     nom = element.lastElementChild,
     dire = () => {

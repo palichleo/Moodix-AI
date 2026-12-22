@@ -210,7 +210,7 @@ impl Lancer {
         let secondes = debut.elapsed().as_secs_f64();
         let resultat = match fin {
             Fin::Delai => format!(
-                "{sortie}{ecart}[Command timed out after {} s and was stopped. Pass a larger timeout (max {DELAI_MAX_MS} ms) if it needs more time.]",
+                "{sortie}{ecart}[Command timed out after {} s and was stopped. It may have done part of its work. Do not run it again blindly: first check the current state (read the files it writes, list the folder), then do only what is still missing. Pass a larger timeout (max {DELAI_MAX_MS} ms) if it needs more time.]",
                 delai.div_ceil(1000)
             ),
             Fin::Finie(Some(0)) if sortie.is_empty() => format!("(no output, exit code 0, {secondes:.1} s)"),

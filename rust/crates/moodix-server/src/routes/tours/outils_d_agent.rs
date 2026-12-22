@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::commande::Interprete;
+use moodix_outils::empreintes::Registre;
 use moodix_outils::image::Images;
 use moodix_outils::taille::taille_pour;
 use moodix_outils::workspace::maison;
@@ -51,6 +52,7 @@ pub(super) async fn boite(
     projet: &str,
     conversation: &str,
     memoire: &Arc<dossiers::Memoire>,
+    empreintes: &Registre,
 ) -> Result<Option<Boite>, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
     if !allumee(reglage.as_ref()) {
@@ -80,7 +82,8 @@ pub(super) async fn boite(
         .vision
         .then(|| Arc::new(ImagesDuServeur { etat: etat.faible() }) as Arc<dyn Images>);
     let boite = outils_d_agent(Options {
-        workspace,
+        // Un fichier que cette conversation a lu, changé depuis par un autre, se relit avant de s'écrire.
+        workspace: workspace.avec_empreintes(empreintes.de(conversation)),
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
             octets: taille_d_un_resultat(vue.fenetre, config.max_output_tokens),

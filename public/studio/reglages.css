@@ -1,0 +1,509 @@
+/* Les panneaux de la colonne : les réglages du modèle, et ce qui se règle avec une entrée. */
+.panneau.studio-settings-window {
+  display: flex;
+  flex-direction: column;
+  width: 384px;
+}
+.panneau.studio-settings-window[hidden],
+.panneau.studio-piece-window[hidden] {
+  display: none;
+}
+.studio-settings-window > .studio-rare {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 6px 6px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.studio-settings-window .studio-set-block + .studio-set-block {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--fil);
+}
+.studio-set-rule {
+  display: none;
+}
+
+/* ---------- une ligne : son nom, puis ce qui la règle */
+.studio-settings-window :is(.studio-bar-line, .studio-set-line, .studio-field),
+.studio-piece-window :is(.studio-bar-line, .studio-field) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: var(--t-bouton);
+}
+.studio-bar-label,
+.studio-label {
+  flex: 1;
+  min-width: 0;
+  color: var(--texte);
+}
+.is-idle > :is(.studio-label, .studio-bar-label),
+.is-idle .studio-bar-label {
+  color: var(--gris-2);
+}
+.studio-bar-track {
+  position: relative;
+  flex: 0 0 108px;
+}
+.studio-bar-notch {
+  display: none;
+}
+.studio-bar {
+  display: block;
+  width: 100%;
+  height: 20px;
+  appearance: none;
+  cursor: pointer;
+}
+.studio-bar::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(var(--gris-1), var(--gris-1)) 0 0 / calc(var(--fill, 0) * 100%) 100% no-repeat rgba(238, 232, 222, 0.28);
+}
+.studio-bar::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  appearance: none;
+  border-radius: var(--r-petit);
+  background: var(--ivoire);
+}
+.studio-bar:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.studio-bar:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+.studio-bar-value {
+  flex: 0 0 62px;
+  font: 400 var(--t-mono) / 1 var(--mono);
+  text-align: right;
+  white-space: nowrap;
+}
+.studio-settings-window input:is([type='number'], [type='text']),
+.studio-piece-window input:is([type='number'], [type='text']) {
+  flex: 0 0 128px;
+  width: 128px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  font: 400 13px / 36px var(--mono);
+  text-align: right;
+  appearance: textfield;
+  transition: box-shadow var(--d-couleur);
+}
+.studio-settings-window input::-webkit-inner-spin-button,
+.studio-piece-window input::-webkit-inner-spin-button {
+  display: none;
+}
+.studio-settings-window :is(input:is([type='number'], [type='text']), textarea):hover,
+.studio-piece-window :is(input:is([type='number'], [type='text']), textarea):hover {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-survol);
+}
+.studio-settings-window :is(input:is([type='number'], [type='text']), textarea):focus,
+.studio-piece-window :is(input:is([type='number'], [type='text']), textarea):focus {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.studio-settings-window input:disabled {
+  opacity: 0.45;
+}
+/* Un texte long, sous son nom. */
+.studio-settings-window .studio-field.is-wide {
+  display: block;
+  padding-block: 4px 8px;
+}
+.studio-settings-window .studio-field.is-wide > .studio-label {
+  display: block;
+  padding-bottom: 6px;
+}
+.studio-settings-window textarea {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  max-height: 180px;
+  padding: 9px 11px;
+  overflow: auto;
+  field-sizing: content;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  font-size: var(--t-petit);
+  line-height: 1.5;
+}
+/* Un interrupteur. */
+.studio-setting-switch,
+.studio-lora-switch {
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  appearance: none;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.12);
+  cursor: pointer;
+  transition: background var(--d-couleur);
+}
+.studio-setting-switch::after,
+.studio-lora-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: 1px;
+  background: #aba8a1;
+  transition: transform var(--d-couleur);
+}
+:is(.studio-setting-switch, .studio-lora-switch):checked {
+  background: var(--ivoire);
+}
+:is(.studio-setting-switch, .studio-lora-switch):checked::after {
+  background: var(--encre);
+  transform: translateX(14px);
+}
+:is(.studio-setting-switch, .studio-lora-switch):focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+/* Une liste du navigateur : le mot choisi, et son chevron. */
+:is(.studio-settings-window, .studio-piece-window) .glass-select {
+  position: relative;
+  max-width: 190px;
+  height: 34px;
+  padding: 0 24px 0 8px;
+  overflow: hidden;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.studio-settings-window, .studio-piece-window) .glass-select::after {
+  content: '';
+  position: absolute;
+  top: 13px;
+  right: 9px;
+  width: 5px;
+  height: 5px;
+  border-right: 1.5px solid var(--gris-2);
+  border-bottom: 1.5px solid var(--gris-2);
+  transform: rotate(45deg);
+}
+:is(.studio-settings-window, .studio-piece-window) .glass-select:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.studio-settings-window .glass-select-native,
+.studio-piece-window .glass-select-native {
+  display: none;
+}
+/* Un choix en quelques mots. */
+.studio-settings-window :is(.studio-crans, .studio-crans-wrap) {
+  display: flex;
+}
+.studio-settings-window .studio-cran {
+  height: 34px;
+  padding: 0 11px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+}
+.studio-settings-window .studio-cran:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.studio-settings-window .studio-cran[aria-checked='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+
+/* ---------- le seed : écrit à la main, tiré au dé, ou au hasard */
+.studio-seed {
+  gap: 2px;
+}
+.studio-seed input:placeholder-shown {
+  color: var(--gris-2);
+}
+:is(.studio-dice, .studio-seed-x, .studio-lora-drop, .studio-lora-lock) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-right: -6px;
+  color: var(--gris-2);
+  transition: color var(--d-couleur);
+}
+:is(.studio-dice, .studio-seed-x, .studio-lora-drop):hover:not(:disabled) {
+  color: var(--ivoire);
+}
+:is(.studio-lora-drop, .studio-lora-lock) > svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- les LoRA : trois au plus */
+.studio-lora-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+}
+.studio-lora-row > :is(.studio-lora-title, .glass-select, .studio-lora-pick) {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--texte);
+  font-size: var(--t-bouton);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-lora-row > .glass-select {
+  max-width: none;
+  padding-left: 0;
+}
+.studio-lora-row > .studio-bar-value {
+  flex-basis: 38px;
+}
+.studio-lora-row.is-off > :is(.studio-lora-title, .studio-bar-value) {
+  opacity: 0.5;
+}
+.studio-lora-plus {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.studio-lora-plus:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.studio-lora-note {
+  padding: 6px 10px 9px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+
+/* ---------- « Garder ces réglages », au pied */
+.studio-settings-window .studio-save {
+  flex: none;
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  border-top: 1px solid var(--fil);
+  border-radius: 0;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  transition: color var(--d-couleur);
+}
+.studio-settings-window .studio-save:is([data-state='changed'], :hover) {
+  color: var(--ivoire);
+}
+.studio-model-note {
+  padding: 4px 10px 8px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.studio-model-note b {
+  font-weight: 500;
+}
+
+/* ---------- ce qui se règle avec une entrée */
+.panneau.studio-piece-window {
+  width: 320px;
+  padding: 6px;
+}
+.studio-window-title {
+  padding: 8px 10px 4px;
+  font-weight: 500;
+}
+.studio-window-about {
+  padding: 0 10px 6px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.studio-window-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 38px;
+  margin-top: 6px;
+  padding: 6px 4px 0 10px;
+  border-top: 1px solid var(--fil);
+}
+.studio-window-said {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-window-button {
+  flex: none;
+  height: 34px;
+  padding: 0 9px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+}
+.studio-window-button:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.studio-window-button:disabled {
+  opacity: 0.45;
+}
+
+/* ---------- Upscale, Interpoler : le facteur et ce qu'il donne */
+.studio-finish-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 10px;
+  font-size: var(--t-bouton);
+}
+.studio-finish-chips {
+  display: flex;
+}
+.studio-finish-chip {
+  height: 34px;
+  padding: 0 11px;
+  color: var(--gris-2);
+  font: 400 13px/1 var(--mono);
+}
+.studio-finish-chip.is-on {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.studio-finish-chip.is-off {
+  color: var(--gris-1);
+  text-decoration: line-through;
+  opacity: 0.4;
+}
+.studio-finish-factor,
+.studio-finish-result {
+  font: 400 var(--t-mono) / 1.6 var(--mono);
+}
+.studio-finish-result,
+.studio-finish-note {
+  padding: 2px 10px 8px;
+  color: var(--gris-1);
+}
+.studio-finish-note {
+  font-size: var(--t-petit);
+}
+
+/* ---------- les boîtes de MOSS Image */
+.studio-boxes-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+}
+.studio-boxes-of,
+.studio-boxes-num {
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+.studio-boxes-num.is-chosen {
+  color: var(--ivoire);
+}
+.studio-boxes-tag {
+  margin-left: auto;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+.studio-boxes-said {
+  padding: 4px 10px 6px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.studio-boxes-lines {
+  max-height: 220px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.studio-boxes-line {
+  position: relative;
+}
+.studio-boxes-pick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 36px 0 10px;
+  font-size: var(--t-bouton);
+}
+.studio-boxes-pick:hover {
+  background: rgba(238, 232, 222, 0.06);
+}
+.studio-boxes-excerpt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--gris-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.studio-boxes-line.is-missing .studio-boxes-excerpt {
+  color: var(--gris-2);
+}
+.studio-boxes-remove {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--gris-2);
+}
+.studio-boxes-remove:hover {
+  color: var(--ivoire);
+}
+.studio-boxes-remove > svg {
+  width: 13px;
+  height: 13px;
+}
+.studio-box-kinds {
+  display: flex;
+  padding: 4px;
+}
+.studio-box-kind {
+  flex: 1;
+  height: 34px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  text-align: center;
+}
+.studio-box-kind[aria-checked='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.studio-box-field {
+  display: block;
+  padding: 6px 10px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.studio-box-field :is(input, textarea) {
+  width: 100%;
+  margin-top: 6px;
+  padding: 9px 11px;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  color: var(--ivoire);
+}

@@ -1,0 +1,73 @@
+/*
+ * Le Studio : la colonne, la scène, les prises, et la bobine dessous sur toute la largeur. Les prises et la bobine se
+ * tirent par leur bord (bords.mjs), qui dit --prises et --bobine.
+ */
+#atelier.atelier-neuf {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) var(--bobine, 216px) / var(--studio-gauche) minmax(0, 1fr) var(--prises, 300px);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  transition: grid-template 0.32s var(--arrive);
+}
+#atelier.atelier-neuf[hidden] {
+  display: none;
+}
+#atelier.atelier-neuf:has(> .bord.tire) {
+  transition: none;
+}
+.atelier-neuf :is(#bobine-view, #studio-view, #bobine-body, #studio-body, .studio-desk) {
+  display: contents;
+}
+.atelier-neuf .colonne {
+  grid-area: 1 / 1;
+}
+.atelier-neuf .scene {
+  grid-area: 1 / 2;
+}
+.atelier-neuf .prises-studio {
+  grid-area: 1 / 3;
+}
+.atelier-neuf .bobine {
+  grid-area: 2 / 1 / 3 / -1;
+}
+.atelier-neuf[data-screen='reel'] #studio-view .scene,
+.atelier-neuf:not([data-screen='reel']) #bobine-view .scene {
+  display: none;
+}
+.atelier-neuf[data-prises='fermees'] .prises-studio {
+  display: none;
+}
+.atelier-neuf > .bord-haut {
+  top: auto;
+  bottom: calc(var(--bobine, 216px) - 6px);
+}
+.atelier-neuf > .bord-gauche {
+  right: calc(var(--prises, 300px) - 6px);
+  bottom: var(--bobine, 216px);
+  left: auto;
+}
+.atelier-neuf[data-prises='fermees'] > .bord-gauche {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #atelier.atelier-neuf {
+    transition: none;
+  }
+}
+/* Ce qui déborde défile dans son bloc, sans barre (comme « .defile »). */
+:is(
+    .prises-studio .planche,
+    .bobine-reel,
+    .bobine-menu-list,
+    .colonne .studio-inputs,
+    .colonne .studio-prompt-field > textarea,
+    .colonne .studio-prompt-field > .studio-prompt-shadow,
+    .studio-settings-window > .studio-rare,
+    .studio-boxes-lines
+  )::-webkit-scrollbar {
+  display: none;
+}

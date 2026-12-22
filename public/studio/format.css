@@ -1,0 +1,187 @@
+/* Le format et la taille : le bouton de la barre, puis le cadre qu'on tire par le coin (format.mjs). */
+.format-choix {
+  display: flex;
+  flex: none;
+  min-width: 0;
+}
+.format-bouton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 9px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+  transition: color var(--d-couleur), background-color var(--d-couleur);
+}
+.format-bouton:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.format-bouton[aria-expanded='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.format-bouton:disabled {
+  opacity: 0.55;
+}
+.format-marque,
+.format-liste i {
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.25px solid currentColor;
+  border-radius: 1px;
+}
+.format-mesure::before {
+  content: '· ';
+}
+.format-mesure:empty {
+  display: none;
+}
+
+.format-panneau.panneau {
+  width: 392px;
+  padding: 14px;
+}
+.format-champ {
+  position: relative;
+  width: 364px;
+  height: 232px;
+  touch-action: none;
+  cursor: nesw-resize;
+  user-select: none;
+}
+.format-champ.fixe {
+  cursor: default;
+}
+.format-champ svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.format-champ path {
+  fill: none;
+  stroke: rgba(238, 232, 222, 0.09);
+}
+.format-champ rect {
+  stroke: none;
+  fill: rgba(238, 232, 222, 0.38);
+}
+.format-champ rect.refuse {
+  fill: rgba(238, 232, 222, 0.13);
+}
+.format-champ .choisi path {
+  stroke: rgba(238, 232, 222, 0.36);
+}
+.format-champ .choisi rect:not(.refuse) {
+  fill: var(--ivoire);
+}
+.format-cadre {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition:
+    width 0.18s var(--arrive),
+    height 0.18s var(--arrive);
+}
+.format-cadre::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+.format-cadre img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.62;
+}
+.format-coin {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  margin: 0 0 -6.5px -6.5px;
+  border-radius: 2px;
+  background: var(--ivoire);
+  box-shadow: 0 0 0 3px var(--panneau);
+  pointer-events: none;
+  transition:
+    left 0.18s var(--arrive),
+    bottom 0.18s var(--arrive),
+    transform var(--d-couleur);
+}
+.format-champ:hover .format-coin {
+  transform: scale(1.2);
+}
+.format-champ.tire .format-cadre,
+.format-champ.tire .format-coin {
+  transition-duration: 0.08s;
+}
+.format-bulle {
+  position: absolute;
+  z-index: 1;
+  transform: translateX(-50%);
+  max-width: 340px;
+  padding: 5px 9px;
+  border-radius: var(--r-petit);
+  background: #272725;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: var(--ivoire);
+  font-size: var(--t-mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.format-mots {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 50px;
+}
+.format-mots b {
+  font-size: var(--t-fort);
+  font-weight: 500;
+}
+.format-mots .mono {
+  font-size: var(--t-petit);
+  white-space: nowrap;
+}
+.format-mots .format-surface {
+  flex: 1;
+  color: var(--gris-2);
+}
+.format-liste {
+  display: flex;
+  margin: 0 -14px -14px;
+  padding: 6px;
+  border-top: 1px solid var(--fil);
+}
+.format-liste button {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-rows: 28px auto;
+  place-items: center;
+  gap: 3px;
+  height: 56px;
+  padding: 3px 0 7px;
+  color: var(--gris-2);
+  font: 400 11px / 1.4 var(--mono);
+  transition: color var(--d-couleur), background-color var(--d-couleur);
+}
+.format-liste button:hover:not([aria-disabled='true']) {
+  color: var(--ivoire);
+}
+.format-liste button[aria-pressed='true'] {
+  background: var(--choisi);
+  color: var(--ivoire);
+}
+.format-liste button[aria-pressed='true'] i {
+  background: rgba(238, 232, 222, 0.22);
+}
+.format-liste button[aria-disabled='true'] {
+  opacity: 0.4;
+}

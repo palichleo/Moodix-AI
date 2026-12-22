@@ -33,7 +33,7 @@ const dossier = a =>
     avertis: [],
   });
 /** La dictée comme si son modèle était là ; le micro est celui, factice, du navigateur. */
-async function dictee(a) {
+export async function dictee(a) {
   await a.remplacer('/api/dictation/', {});
   await a.remplacer('/api/dictation', { installed: true, engine: { state: 'stopped' }, settings: { language: 'fr', place: 'cpu', words: '' }, card: { available: false }, maxSeconds: 120 });
 }

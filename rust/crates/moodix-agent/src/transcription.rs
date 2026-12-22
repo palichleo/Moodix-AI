@@ -79,6 +79,19 @@ pub fn notes_passees(messages: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Ce que lit le modèle d'un appel `nom` resté sans suite. Une commande ou une écriture coupée a pu agir : son résultat
+/// est inconnu, et le modèle regarde avant de la refaire. Le reste n'a rien produit.
+fn sans_suite(nom: &str) -> Value {
+    // Les noms d'autres outils que `moodix-outils` accepte pour une commande en font partie.
+    let agit = ["shell", "bash", "run", "exec", "write", "edit"];
+    if !agit.iter().any(|outil| nom.eq_ignore_ascii_case(outil)) {
+        return json!({"status": "cancelled", "unanswered": true, "message": consignes().sans_reponse});
+    }
+    json!({"status": "unknown", "unanswered": true, "message": format!(
+        "This {nom} call was cut off before its result came back: Moodix was closed, or the user stopped it. Its result is unknown: it may have run completely, partly or not at all. Do not repeat it blindly. First check the current state (read the files it touches, list the folder, look for what it should have produced), then do only what is still missing."
+    )})
+}
+
 /// Les messages avec chaque appel suivi de son résultat (`closedCalls`).
 pub fn appels_fermes(messages: &[Value]) -> Vec<Value> {
     let mut fermes = Vec::with_capacity(messages.len());
@@ -96,7 +109,12 @@ pub fn appels_fermes(messages: &[Value]) -> Vec<Value> {
         for appel in appels {
             let id = champ(Some(appel), "id");
             if !repondus.contains(&id) {
-                let contenu = json!({"status": "cancelled", "unanswered": true, "message": consignes().sans_reponse});
+                let contenu = sans_suite(
+                    appel
+                        .pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                );
                 let mut resultat = Map::new();
                 resultat.insert("role".into(), json!("tool"));
                 if let Some(id) = id {

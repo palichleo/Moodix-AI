@@ -1,0 +1,97 @@
+/* La tuile d'une prise, la même dans les Archives et dans le Studio (take-tile.mjs). Sa place : --tile-x, -y, -w, -h. */
+:is(.library-view, .prises-studio).neuf {
+  .library-sheet { position: relative; height: var(--sheet-height, 0); }
+  .library-sheet > .library-tile {
+    position: absolute;
+    left: var(--tile-x);
+    top: var(--tile-y);
+    width: var(--tile-w);
+    height: var(--tile-h);
+    overflow: hidden;
+    border-radius: var(--r-bloc);
+    background:
+      linear-gradient(135deg, var(--tint-1, transparent), var(--tint-2, transparent) 40%, var(--tint-3, transparent) 70%, var(--tint-4, transparent)),
+      #070707;
+  }
+  .library-tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1); pointer-events: none; }
+  .library-tile:hover::after, .library-tile:focus-within::after { box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.5); }
+  .library-tile.is-chosen::after { box-shadow: inset 0 0 0 2px var(--ivoire); }
+  .library-tile.is-disliked { opacity: 0.4; }
+  .library-pick { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
+  .library-pick:focus-visible { outline-offset: -3px; }
+  .library-pick > img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.15s; }
+  .library-pick > img.is-shown { opacity: 1; }
+  .library-shade {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(rgba(0, 0, 0, 0.5), transparent 44px);
+  }
+  .library-tile:hover .library-shade, .library-tile.is-marked .library-shade, .library-tile:focus-within .library-shade {
+    background: linear-gradient(rgba(0, 0, 0, 0.5), transparent 44px), linear-gradient(transparent calc(100% - 48px), rgba(0, 0, 0, 0.6));
+  }
+  .library-number {
+    position: absolute;
+    left: 6px;
+    top: 6px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: calc(100% - 12px);
+    height: 20px;
+    padding: 0 7px 0 6px;
+    border-radius: var(--r-petit);
+    background: rgba(9, 9, 8, 0.7);
+    font: 500 var(--t-mono) var(--mono);
+    color: var(--ivoire);
+  }
+  .library-number[hidden] { display: none; }
+  .library-number-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .library-kind { display: grid; flex: none; }
+  .library-kind .icone { grid-area: 1 / 1; width: 13px; height: 13px; }
+  .library-kind .icone:first-child:not(:only-child) { display: none; }
+  .library-box { display: none; flex: none; place-items: center; width: 14px; height: 14px; border-radius: var(--r-petit); box-shadow: inset 0 0 0 1.5px var(--gris-1); }
+  .library-box .icone { display: none; width: 11px; height: 11px; }
+  .library-tile:hover .library-box, .library-number:focus-visible .library-box, .library-sheet.is-choosing .library-box { display: grid; }
+  .library-tile.is-chosen .library-box { background: var(--ivoire); box-shadow: none; color: var(--encre); }
+  .library-tile.is-chosen .library-box .icone:last-child { display: block; }
+  .library-foot {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 4px;
+    pointer-events: none;
+  }
+  .library-foot > * { pointer-events: auto; }
+  .library-marks { display: flex; gap: 2px; margin-left: auto; }
+  .library-marks button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-petit); background: rgba(9, 9, 8, 0.7); opacity: 0; }
+  .library-marks .icone { width: 14px; height: 14px; }
+  .library-tile:hover .library-marks button, .library-marks button:focus-visible, .library-marks button[aria-pressed='true'] { opacity: 1; }
+  .library-marks button[aria-pressed='true'] .icone { fill: currentColor; }
+  .library-tile.is-column .library-marks { flex-direction: column; }
+  .library-tile.is-slim .library-foot, .library-tile.is-slim .library-sound { display: none; }
+  .library-pile, .library-type { display: flex; align-items: center; gap: 6px; height: 22px; padding: 0 7px; border-radius: var(--r-petit); background: rgba(9, 9, 8, 0.7); font: 400 var(--t-mono) var(--mono); min-width: 0; }
+  .library-pile[hidden], .library-edge[hidden] { display: none; }
+  .library-pile .icone, .library-type .icone { width: 13px; height: 13px; }
+  .library-type.is-reel {
+    position: absolute;
+    left: 6px;
+    top: 12px;
+    max-width: calc(100% - 12px);
+    font: 500 var(--t-petit) var(--jost);
+    pointer-events: none;
+  }
+  .library-reel-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Un son : son onde sur la tuile. */
+  .library-sound { position: absolute; inset: 30px 10px 30px; display: flex; flex-direction: column; justify-content: center; gap: 6px; pointer-events: none; }
+  .library-sound-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-petit); color: var(--gris-2); text-align: center; }
+  .library-wave { flex: 1; min-height: 0; max-height: 110px; display: flex; align-items: center; justify-content: space-between; }
+  .library-wave i { width: 2px; height: calc(4% + var(--level, 0) * 96%); background: var(--ivoire); opacity: 0.8; }
+  .library-tile.is-small .library-wave i:nth-child(2n) { display: none; }
+}

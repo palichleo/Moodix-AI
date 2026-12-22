@@ -338,8 +338,9 @@ test('a list is dressed wherever it is drawn, and the check of the interface loo
   assert.match(dressed.border, /^1px solid /);
   // It weighs nothing (`:where`): the screens that dress their lists keep the last word.
   assert.ok(css.includes('#settings button.glass-select {'));
-  // In the Studio a list is a field as the others (the Montage is one of its desks).
-  assert.match(css, /\.studio-desk select,\n\.studio-desk button\.glass-select,\n/);
+  // Dans les panneaux du Studio, une liste a l'habit de l'interface neuve.
+  const studio = (await readFile(new URL('../public/studio/reglages.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  assert.match(studio, /:is\(\.studio-settings-window, \.studio-piece-window\) \.glass-select \{/);
   // Every screen the check of the interface goes through is looked at, after each of its steps: a
   // `<select>` in sight, or a button of a list that looks as a button nobody dressed.
   const check = (await readFile(new URL('../scripts/check-ui.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');

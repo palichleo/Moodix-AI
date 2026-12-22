@@ -44,8 +44,9 @@ const MODULES = {
   workflowsUI: ['native-workflow-ui.mjs'],
   assetsUI: ['assets-ui.mjs'],
   studioUI: ['studio.mjs'],
-  // Les créations du Chat et ce que Moodix demande, gardés dans l'état de la page.
+  // Les créations du Chat, ses films et ce que Moodix demande, gardés dans l'état de la page.
   'state.creations': ['chat/creations/creations.mjs'],
+  'state.films': ['chat/film/films.mjs'],
   'state.demandes': ['chat/demandes/demandes.mjs'],
   projectUI: ['project-navigation.mjs'],
   contextMeter: ['context-meter.mjs'],

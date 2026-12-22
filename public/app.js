@@ -21,8 +21,10 @@ import { setupComputerLive } from './computer-live.mjs';
 import { setupInterfaceSettings } from './parametres/interface.mjs';
 import { setupHelpTips } from './help-tips.mjs';
 import { HELD_WORDS } from './creation-mots.mjs';
-import { setupMiniature } from './work-miniature.mjs';
+import { blocDeLaFile, fileDesCreations } from './studio/file.mjs';
+import { parLaFile } from './studio/lancer.mjs';
 import { retourALOnglet } from './fenetre/retour.mjs';
+import { annonceDesCreations } from './fenetre/annonce.mjs';
 import { detachedTakes, leavingQuestion, reattached, takesWord } from './detached-takes.mjs';
 // When a conversation went to the bin of the history, as the fil says its dates (0.6.103).
 import { shortDate } from './project-navigation.mjs';
@@ -47,11 +49,9 @@ import { bouton, boutonIcone } from './composants/bouton.mjs';
 import { icone, noeud } from './composants/noeud.mjs';
 import { avancer, vif } from './vivant/vif.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
-import { doneLine, setupCompris } from './compris.mjs';
 import { setupDictationSettings } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { generationPlace, namedCards } from './graphics-cards.mjs';
-import { filmOf, filmReceipt, filmSent, filmUnplaced } from './film-card.mjs';
 import { setupTokenControls, setupComputeControls } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
@@ -76,11 +76,12 @@ import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
-import { filmSummary, saysGo, saysYes } from './studio-explain.mjs';
+import { saysGo, saysYes } from './studio-explain.mjs';
 import { placeVide } from './chat/creations/cadres.mjs';
 import { creationsDuChat } from './chat/creations/creations.mjs';
 import { gestesDesPrises } from './chat/creations/gestes.mjs';
 import { formeDe, petiteImage, prisesDuFil } from './chat/creations/prise.mjs';
+import { filmsDuChat } from './chat/film/films.mjs';
 import { accepterLePrix } from './prix.mjs';
 import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
@@ -298,6 +299,7 @@ async function api(route, body, options = {}) {
     const data = await response.json().catch(() => ({}));
     throw Object.assign(new Error(data.error || `La requête a échoué (${response.status}).`), {
       status: response.status,
+      code: data.code ?? '',
       // Busy for a moment: worth asking again (fenetre/mise-a-jour.mjs).
       busy: data.busy === true,
       // A save on a copy older than the disk's (0.6.103): the conversation is read again.
@@ -509,8 +511,6 @@ function setConversationTitle(title, { unnamed = false } = {}) {
   if (unnamed && !untitled($('conversation-title').textContent)) return;
   $('conversation-title').textContent = title;
   renderHistory();
-  // (0.6.510) The card of a film names its new bobine after the conversation.
-  tuneFilms();
 }
 
 /**
@@ -784,8 +784,6 @@ async function putInBin(target) {
     await historyWrite;
     await api(target ? 'history/delete' : 'history/clear', { confirm: true, ...(target ? { id: target.id } : {}) });
     forgetCopies(target?.id ?? null);
-    // (0.6.466) What its queue of the Studio had to make goes with it.
-    state.studio?.forgetQueue?.(target?.id ?? null);
     state.historyItems = target ? state.historyItems.filter(item => item.id !== target.id) : [];
     // (21/12) Its tab closes (the page's: a new conversation in its place, as the page).
     tabsUI.retiree(target?.id ?? null);
@@ -1037,7 +1035,8 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
           : 'Aucune réponse finale reçue.';
       // The takes it names, small under its words.
       if (text) citedTakes.show(view, text);
-      if (creation && !enCours.includes(creation.id)) relireLaCreation({ view, text, appel: creation, resultat: messages[index + 1] });
+      if (creation && !enCours.includes(creation.id))
+        relireLaCreation({ view, text, appel: creation, resultat: messages[index + 1], ligne: messages[index - 1], vivante: Boolean(live) && index > demande });
       // Leur état dans le résultat de chaque appel, puis ce qu'ils ont écrit en route.
       if (tasks.length)
         state.sousAgents?.depuisLesAppels({
@@ -1054,9 +1053,13 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
   }
   return views;
 }
-/** Ce que `appel` a donné, sous les mots de sa réponse : une création, un film, ou ce que Moodix a demandé de vos prises. */
-function relireLaCreation({ view, text, appel, resultat }) {
-  if (showFilm(view, resultat)) return;
+/**
+ * Ce que `appel` a donné, sous les mots de sa réponse : un film, une création, ou ce que Moodix a demandé de vos prises.
+ * `ligne` : le message d'avant, qui dit d'où vient une création faite à la main ; `vivante` : la réponse se fait encore.
+ */
+function relireLaCreation({ view, text, appel, resultat, ligne, vivante }) {
+  const talkId = state.conversationId;
+  if (state.films.relire({ view, talkId, appel, resultat, vivante }) || state.films.aSaPrise(talkId, ligne)) return;
   const montree = !aboutTakes(appel) && state.creations.relire({ view, talkId: state.conversationId, appel, resultat });
   if (montree) return;
   let question = '';
@@ -1094,7 +1097,9 @@ async function suivreCelleQuiSeFait(id) {
     demandes = (file?.elements ?? [])
       .filter(({ conversationId, callId, etat, bobine }) => conversationId === id && callId && etat !== 'echec' && !bobine)
       .map(({ callId, media }) => ({ call: { id: callId }, cadre: { media } }));
-  if (travail?.callId && travail.conversationId === id && !['done', 'error', 'cancelled'].includes(travail.state)) {
+  // (Le plan d'un film que cette conversation montre s'y suit déjà.)
+  const duFilm = state.films.tient(id, travail?.proposal?.bobine?.id);
+  if (travail?.callId && travail.conversationId === id && !duFilm && !['done', 'error', 'cancelled'].includes(travail.state)) {
     const rang = demandes.findIndex(({ call }) => call.id === travail.callId),
       sienne = { ...travail.proposal, call: travail.proposal?.call ?? { id: travail.callId } };
     if (rang < 0) demandes.unshift(sienne);
@@ -1300,8 +1305,6 @@ function updateControls() {
   if (state.placeAsked) goAsked();
   // (0.6.602) The pill of the conversation says what goes on now.
   state.corner?.say();
-  // (0.6.510) The cards of the films say what they wait for now.
-  tuneFilms();
   const toolBusy = !!s.toolJob;
   // A generation runs (the model's answer or a take): the room stops its grain, so that the page
   // takes nothing from the GPU while it works (moodix.css, part 4).
@@ -1377,20 +1380,16 @@ function updateControls() {
   if ($('settings').open) showEngines();
   engineControls({ running });
   // (22/12) La saisie est libre tant que Moodix ne répond pas dans cette conversation : une création qui se fait, ici ou
-  // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour. La file du Studio, que la page conduit
-  // encore, la garde jusqu'à sa fin.
+  // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour.
   const busy = busyHere(),
     waiting = Boolean(turnOf(state.conversationId)?.waitingForModel),
     // A proposal waits in the Studio: a new message declines it.
-    proposing = Boolean(state.studio?.proposing?.()) && !proposalAway(),
-    queueHolds = Boolean(state.studio?.queueHolds?.()),
-    queued = state.studio?.queued?.() || 0;
+    proposing = Boolean(state.studio?.proposing?.()) && !proposalAway();
   // Whether a message would not leave now, whatever it says (0.6.90): « Régénérer » asks nothing then
   // (takeBack), its question would let the conversation set aside go for a message that stays.
   state.sendHeld = Boolean(
     state.projectWorking ||
       held ||
-      queueHolds ||
       !state.connected ||
       s.state === 'stopping' ||
       // (21/12) Le modèle occupé par les réponses de cette page n'attend pas : le serveur les reçoit, chacune à sa
@@ -1413,20 +1412,16 @@ function updateControls() {
     !attendra && (state.sendHeld || (!dictating && !$('prompt').value.trim() && !state.images.length && !state.videos.length));
   const sendName = dictating && !state.sendHeld ? dictating : 'Envoyer le message';
   if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
-  $('send').hidden = !attendra && ((busy && !proposing) || queueHolds);
+  $('send').hidden = !attendra && busy && !proposing;
   const sendWhy = dictating || (held && HELD_WORDS);
   if (sendWhy && $('send').dataset) $('send').dataset.tip = sendWhy;
   else if ($('send').dataset?.tip) delete $('send').dataset.tip;
   // Interrompre only while Moodix answers here (16/11). A proposal waiting for the user runs nothing: a new message
   // declines it. (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
-  $('cancel').hidden = proposing || (!busy && !queueHolds);
+  $('cancel').hidden = proposing || !busy;
   const cancelLabel = waiting
     ? 'Annuler le message en attente'
-    : !queueHolds
-      ? 'Interrompre la réponse'
-      : queued
-        ? 'Arrêter la génération : la file du Studio se met en pause'
-        : 'Arrêter la génération';
+    : 'Interrompre la réponse';
   $('cancel').setAttribute('aria-label', cancelLabel);
   $('cancel').title = cancelLabel;
   // The model and its reflection, chosen in the bar of the chat (model-choice.mjs): never while it answers.
@@ -1480,20 +1475,18 @@ function updateControls() {
     $('detected-model').disabled ||
     !state.detectedModels?.some(item => item.id === state.llmPageId && item.id !== 'current');
   if (state.llmListKey && state.llmListKey !== llmListKey()) renderLLMList();
-  // While a work goes on (0.6.81): the Paramètres say what they lock, and the window of the queue of the Studio follows
-  // (syncMiniature).
+  // While a work goes on (0.6.81): the Paramètres say what they lock.
   const working = Boolean(state.work || state.generating || toolBusy);
   if ($('settings-held')) $('settings-held').hidden = !working || held;
-  // (The creations' UI is made after the page's first run, the miniature with it.)
-  if (state.miniature) {
+  // (The creations' UI is made after the page's first run.)
+  if (state.studio) {
     // A work the Studio held, over: left meanwhile, the Studio follows the page (it says it itself
     // at each end; asked again here, it changes nothing).
-    state.studio?.letGo?.();
+    state.studio.letGo?.();
     // The take of the Chat the Studio follows, over or no longer shown (0.6.96): it says it at once.
-    state.studio?.watch?.();
+    state.studio.watch?.();
     // What greys « Générer » changed (a work began or ended): the Studio says it at once (0.6.86).
-    state.studio?.busyChanged?.();
-    syncMiniature();
+    state.studio.busyChanged?.();
   }
   // (Cartes graphiques) The LLM in use changed place (a service chosen, back here, « Où il tourne »): the block follows.
   // Never locked by a work under way (the prompt of 11/12, §9).
@@ -1543,52 +1536,6 @@ function holdGenerationSettings(busy, reason) {
       delete line.dataset.idleTip;
     }
   }
-}
-
-/**
- * Where the window of the queue of the Studio shows (0.6.478, work-miniature.mjs): (21/12, décision 14) only while
- * the queue « Générer ensuite » has something, at the left of the ball; what Moodix AI does in another conversation,
- * its tab says (its ring, its square), never this window.
- */
-function syncMiniature() {
-  const mini = state.miniature;
-  if (!mini) return;
-  const settings = $('settings'),
-    open = Boolean(settings?.open),
-    // (0.6.478, variante A) What waits in the queue of the Studio; in the Studio, the list alone, under its settings
-    // (studio.mjs, queueView: no « Reprendre » there, its button says it).
-    parts = state.studio?.queueView?.({ inStudio: state.view === 'studio' && !open }) ?? [];
-  mini.queue?.(parts);
-  if (!parts.length) return mini.place(null);
-  // (0.6.200) On the page of the Bobine, as its pill (open in its corner, it covered the end of the timeline);
-  // its chevron opens it there, the choice kept for the other pages left as it was.
-  // (0.6.800) In the Paramètres, as its pill at the bottom of their left column, over the update of Moodix (their
-  // foot went with « Enregistrer »).
-  if (open) return mini.place(settings.querySelector?.('.settings-work') ?? 'corner');
-  // (0.6.478) In the Chat, where its window would cover the end of the input (1168 px), its pill rises over it. The
-  // name of the conversation on screen is not said in its list. (0.6.600) In the Studio, a pill too, as on the page of
-  // the Bobine before: open in its corner, it covered the end of the bobine (the settings it lay under are gone).
-  const raise = state.view === 'chat' ? raisedOver($('chat-form')) : 0;
-  mini.place('corner', {
-    pill: (state.view === 'studio' && !open) || raise > 0,
-    home: state.view === 'chat' || state.view === 'studio' ? state.conversationId : null,
-    raise,
-  });
-}
-/**
- * (0.6.478) How high from the foot of the page the pill of the miniature rises over the input of the chat, when its
- * window would cover its end (1168 × 788: its send button, under it); 0 when they do not cross.
- */
-function raisedOver(form) {
-  const box = form?.getBoundingClientRect?.(),
-    page = document.documentElement;
-  if (!box?.width || !page?.clientWidth) return 0;
-  // (0.6.505) Over what lies above the input of a new conversation too, its welcome: risen over the input alone,
-  // opened, it covered the end of that title (1168 × 788).
-  const shown = [$('welcome')].map(item => !item?.hidden && item?.getBoundingClientRect?.()),
-    top = Math.min(box.top, ...shown.filter(above => above?.height > 0).map(above => above.top));
-  // Its left edge: 232 px wide, 16 px from the right of the page (moodix.css, .work-mini), with 8 px of air.
-  return box.right > page.clientWidth - 16 - 232 - 8 ? Math.ceil(page.clientHeight - top + 12) : 0;
 }
 
 /** (0.6.650) The amount spent this month on the cloud, at the right of its tab (cloud-spending.mjs). */
@@ -3403,7 +3350,7 @@ function assistantMessage(parent = null, { host = null, nom = 'Moodix', talkId =
   return { article, trace, body, note, generations, placer: bloc => trace.seule.before(bloc) };
 }
 
-/** Sous les mots de `view`, ce qui se dessine encore avec les éléments d'avant : un film, un fichier qui manque. */
+/** Sous les mots de `view`, ce qui se dessine encore avec les éléments d'avant : un fichier qui manque. */
 function placeDAvant(view) {
   if (!view.avant) view.generations.after((view.avant = node('div', 'generation-grid ancien')));
   return view.avant;
@@ -3429,134 +3376,18 @@ function mayLead(talkId) {
   );
   return !(typed && String(field.value ?? field.textContent ?? '').trim());
 }
-// (0.6.510, maquette « du Chat à la Bobine » du 28/11) A film asked in the Chat is handed over to the Bobine: its
-// receipt (public/film-card.mjs), drawn from the result of its call, which the conversation keeps; « Film · non
-// posé » until it is laid (0.6.553: the card « Proposition · Film » before). Those on the page, to say again what
-// they wait for and where their bobine is at.
-const filmsShown = new Set();
-const projectNamed = id =>
-  !id || id === 'inbox' ? 'Default project' : (state.projects || []).find(entry => entry.id === id)?.name || 'Default project';
-/** The name of the new bobine of a film: the name of its conversation (his answer of 28/11). */
-const filmName = talkId => titleOf(talkId) || 'Film';
-/** What the cards of the films say again, without a request: their names, what they wait for (updateControls). */
-function tuneFilms() {
-  for (const shown of filmsShown)
-    if (shown.card.isConnected === false) filmsShown.delete(shown);
-    else shown.tune?.();
-}
-/** The receipts read their bobine again: the Chat is back on screen, a take of the Bobine was made. */
-function refreshFilms() {
-  for (const shown of filmsShown) if (shown.card.isConnected !== false) void shown.refresh?.();
-}
-/**
- * The result of a call changed by its card (sent to the Bobine, cancelled) is kept: now, unless a reply of this
- * conversation is being written, which keeps the same messages at its end.
- */
-async function keepFilm(talkId) {
-  const talk = holderOf(talkId);
-  // (21/12) Sa réponse (son tour), ou une création de la page en elle.
-  if (answering(talkId) || (state.creating && (state.work?.conversationId ?? state.conversationId) === talkId)) return;
-  if (!talk.messages?.length) return;
-  talk.archiveSnapshot = { messages: [...talk.messages], incomplete: false };
+/** Le résultat d'un appel changé par la page (un film écrit au Studio), gardé dans sa conversation une fois sa réponse finie. */
+async function garderLeResultat(talkId, appel, contenu) {
+  await turnOf(talkId)?.ended;
+  const talk = holderOf(talkId),
+    sien = message => message.role === 'tool' && message.tool_call_id === appel,
+    change = messages => messages.map(message => (sien(message) ? { ...message, content: JSON.stringify(contenu) } : message));
+  if (!talk.messages?.some(sien)) return;
+  talk.messages = change(talk.messages);
+  talk.archiveSnapshot = talk.archiveSnapshot
+    ? { ...talk.archiveSnapshot, messages: change(talk.archiveSnapshot.messages) }
+    : { messages: [...talk.messages], incomplete: false };
   await persistConversation(talkId);
-}
-/**
- * A film of the Chat laid in a new bobine of the project of the conversation, named after it, where Moodix AI lays
- * the film (public/montage.mjs, film); the result of the call keeps it, and the page goes to the Bobine. While the
- * Bobine creates a take it cannot open another bobine: the page stays here, the receipt says what waits.
- * (0.6.553) At once in the turn (no card any more), or by « Poser dans la Bobine » of a receipt. `show`: false when
- * the Bobine is not to come on screen (mayLead). (0.6.710) No summary over a field of the Bobine any more: the
- * conversation says it.
- */
-async function sendFilm(message, talkId, { show = true } = {}) {
-  const data = filmOf(message.content);
-  if (data?.status !== 'film_proposed') return;
-  if (state.updating || state.closingApp || state.loadingHistory)
-    throw new Error('Moodix est occupé : réessayez dans un instant.');
-  const project = holderOf(talkId).projectId || 'inbox',
-    held = state.studio.heldProject();
-  if (held && held !== project)
-    throw new Error('Une création est en cours dans un autre projet : montez ce film après elle.');
-  // (0.6.558, relecture B1) The Bobine lays it in the project shown: another one opened during the answer, it is not
-  // laid there (its bobine came in P2, named after this conversation of P1). It stays « non posé » in its
-  // conversation, its receipt offering it again there.
-  if ((state.projectId || 'inbox') !== project) return;
-  const reel = state.studio.bobine(),
-    waits = reel.filmWait().kind === 'bobine',
-    bobine = await reel.film({ request: data.request, name: filmName(talkId) });
-  message.content = JSON.stringify(filmSent(data.request, bobine));
-  await keepFilm(talkId);
-  if (!waits && show) showBobine();
-}
-/** « Ouvrir la bobine » of a receipt: its bobine in the Bobine, as a card of the Archives opens one (openBobine). */
-async function openFilm({ bobine, request }) {
-  if (state.updating || state.closingApp || state.loadingHistory) return;
-  const held = state.studio.heldProject();
-  if (held && held !== bobine.project)
-    return notice(
-      'Une création est en cours dans un autre projet : cette bobine s’ouvrira après elle, d’un nouveau clic.',
-    );
-  if ((state.projectId || 'inbox') !== bobine.project) await newConversation(bobine.project);
-  if ((state.projectId || 'inbox') !== bobine.project) return;
-  state.studio.bobine().filmAgain({ id: bobine.id, request });
-  showBobine();
-}
-/** Where the film of a receipt is at when its bobine is still empty; '' once it has takes, or nothing to say. */
-function filmQueued(bobine) {
-  const reel = state.studio.bobine();
-  if (reel.state().arranging?.bobine === bobine.id) return 'Moodix AI pose les plans';
-  if (!reel.filmQueued(bobine.id)) return '';
-  return reel.filmWait().kind ? 'Après la création en cours' : 'À ouvrir pour poser les plans';
-}
-/**
- * The card or the receipt of the film the result `message` of a call keeps, under the words of `view`; nothing for
- * any other result. Whether one was drawn.
- */
-function showFilm(view, message, talkId = state.conversationId) {
-  if (!filmOf(message?.content)) return false;
-  const host = placeDAvant(view);
-  let shown = null;
-  const drop = () => {
-    if (!shown) return;
-    filmsShown.delete(shown);
-    shown.card.remove();
-    shown = null;
-  };
-  const draw = () => {
-    drop();
-    const data = filmOf(message.content);
-    if (!data) return;
-    shown =
-      data.status === 'film_sent'
-        ? filmReceipt({
-            host,
-            node,
-            data,
-            projectName: projectNamed,
-            read: async bobine => (await api(`montages/${encodeURIComponent(bobine.project)}/${bobine.id}`)).json(),
-            making: bobine => {
-              const at = state.studio.bobine().state();
-              // (Said again at each take of its series made: the receipt reads its bobine again then.)
-              const going = at.montage?.id === bobine.id && (at.making || at.filling);
-              return going ? 'prise ' + (at.filling?.done ?? 0) : '';
-            },
-            queued: filmQueued,
-            open: () => void openFilm(data),
-          })
-        : // (0.6.553) Not laid: its receipt « Film · non posé », « Poser dans la Bobine » (no card any more).
-          filmUnplaced({
-            host,
-            node,
-            data,
-            send: async () => {
-              await sendFilm(message, talkId);
-              draw();
-            },
-          });
-    filmsShown.add(shown);
-  };
-  draw();
-  return true;
 }
 
 // What the request was for, in the sentence of a missing file (53).
@@ -4269,6 +4100,7 @@ function dictatedAway(id, words) {
           conversationId: id,
           project: holderOf(id).projectId || item.projectId || 'inbox',
           message: { role: 'user', content: words },
+          film: true,
           thinking: thinkingLevel(state.thinking),
         })
       ).json();
@@ -4330,13 +4162,7 @@ async function sendMessage(event) {
   // (21/12) Écrit pendant que Moodix AI répond ici : le message attend au serveur (« EN ATTENTE ») et part avant sa
   // prochaine réponse, même en plein travail. Le texte seul : une image ou une vidéo attend la fin de la réponse.
   if (answer === null && peutAttendre()) return void mettreEnAttente();
-  if (answer === null ? $('send').disabled : state.sendHeld) {
-    // (0.6.466, B3) Written while a creation is made here (a take, the queue of the Studio): the message waits, and
-    // Entrée says why. It said nothing.
-    const written = answer || $('prompt').value.trim() || state.images.length || state.videos.length;
-    if (written && state.studio?.queueHolds?.()) notice(state.studio.queueReason?.() || 'Le chat attend la fin de la génération en cours.');
-    return;
-  }
+  if (answer === null ? $('send').disabled : state.sendHeld) return;
   // (21/12) Moodix AI répond ici, ou une création de la page tourne (busyHere) : la réponse d'une autre conversation
   // ne la retient pas.
   if (busyHere()) {
@@ -4634,7 +4460,6 @@ function peutAttendre() {
       // (21/12) Le registre des tours, à la place de state.serverTurns : son tour au serveur.
       turnOf(ici)?.atServer &&
       !state.studio?.proposing?.() &&
-      !state.studio?.queueHolds?.() &&
       $('prompt').value.trim() &&
       !state.images.length &&
       !state.videos.length,
@@ -4652,6 +4477,7 @@ async function mettreEnAttente() {
         conversationId: talkId,
         project: holderOf(talkId).projectId || state.projectId || 'inbox',
         message: { role: 'user', content: text },
+        ...(state.view === 'studio' ? {} : { film: true }),
         thinking: thinkingLevel(state.thinking),
         instructions: state.conversationInstructions ?? '',
       })
@@ -4781,36 +4607,11 @@ const toursUI = {
   get contextMeter() {
     return contextMeter;
   },
-  /** A film handed over to the Bobine, as sendMessage laid it (its card, its bobine); its result kept afterwards. */
-  async film({ view, request, kept, talkId }) {
-    const fromStudio = state.view === 'studio';
-    if (state.corner?.film && ((fromStudio && state.view === 'studio') || (request.here && (await toBobine(talkId))))) {
-      try {
-        state.corner.film({ view, request: request.request, kept, talkId });
-      } catch (error) {
-        notice(error.message);
-      }
-      scrollToBottom();
-      garderLeFilm(talkId, kept);
-      return;
-    }
-    try {
-      await sendFilm(kept, talkId, { show: mayLead(talkId) });
-    } catch (error) {
-      notice(error.message);
-    }
-    showFilm(view, kept, talkId);
-    scrollToBottom();
-    garderLeFilm(talkId, kept);
-  },
+  // Un film : chaque plan dès que le serveur l'a écrit, puis sa demande ; demandé du Studio, il va sur la bobine ouverte.
+  planDuFilm: args => state.films.plan(args),
+  filmEcrit: args => state.films.ecrit(args),
+  film: args => state.films.poser(args),
 };
-/**
- * (21/12) Le film posé pendant la réponse de la conversation `talkId`, gardé pour sa fin (keptByServer) : un par
- * conversation, plusieurs répondant à la fois (state.filmsGardes, son id → ce que le film a rendu).
- */
-function garderLeFilm(talkId, kept) {
-  (state.filmsGardes ??= new Map()).set(talkId, kept);
-}
 /**
  * The turn `tour` of conversation `id` the server leads without this page (the page reloaded, another tab):
  * followed, stopped by « Interrompre » as on the page that sent it, then read again.
@@ -4878,7 +4679,7 @@ async function followServerTurn(id, tour, views = null) {
 }
 /**
  * The end of a turn the server led: its copy of the conversation becomes the page's (the message put
- * back in the box left out, as when it is opened), and a film laid meanwhile keeps its result.
+ * back in the box left out, as when it is opened).
  */
 async function keptByServer(talkId, { output, reasoning, usedTool, nothing, complete, reste, view, text, images, videos }) {
   // Sa fin se dit au bout de la réponse, sous ce qu'elle a montré.
@@ -4900,14 +4701,9 @@ async function keptByServer(talkId, { output, reasoning, usedTool, nothing, comp
     // (`reste` : sans réponse, il est dans le fil, pas dans la saisie ; gardé ainsi.)
     waits = unsent && !reste;
   (state.revisions ??= new Map()).set(talkId, kept.revision);
-  // (21/12) Celui de sa conversation seulement : celui d'une autre qui répond encore reste pour sa fin.
-  const film = state.filmsGardes?.get(talkId) ?? null;
-  state.filmsGardes?.delete(talkId);
-  const sent = film && filmOf(film.content)?.status === 'film_sent';
-  if (sent) for (const message of messages) if (message.role === 'tool' && message.tool_call_id === film.tool_call_id) message.content = film.content;
   holderOf(talkId).messages = waits ? messages.slice(0, -1) : messages;
   holderOf(talkId).archiveSnapshot = { messages: [...messages], incomplete: kept.incomplete && !(unsent && reste) };
-  if (sent || (unsent && reste)) await persistConversation(talkId);
+  if (unsent && reste) await persistConversation(talkId);
   if (output || reasoning || usedTool || nothing) {
     const joined = videos.length && !images.length ? 'Une vidéo à explorer' : 'Une image à explorer';
     nameHere(talkId, conversationTitle(text).slice(0, 120) || joined);
@@ -4981,6 +4777,13 @@ async function runInStudio(proposal, { signal, onProgress, conversationId: talkI
     contextMeter.schedule();
   }
 }
+
+// Chaque création de la page passe par la file du serveur, qui la fait à son tour, page fermée ou non, et l'écrit dans sa
+// conversation. Une création payante part tout de suite, à son prix.
+state.file = fileDesCreations({ api });
+const parFile = parLaFile({ api, file: state.file }),
+  fileBlock = blocDeLaFile({ file: state.file, titreDe: id => titleOf(id), rater: error => notice(error.message) });
+const creerParLaFile = (proposal, options) => (proposal?.cloud ? runInStudio(proposal, options) : parFile.run(proposal, options));
 
 const tokenControls = setupTokenControls($);
 const computeControls = setupComputeControls($);
@@ -5126,8 +4929,7 @@ const settingsAutosave = setupSettingsAutosave({
 });
 // Fond, éclairage, grain (the Interface tab): applied at once, and kept at once.
 const interfaceUI = setupInterfaceSettings({ $, node, api, onChange: () => void settingsAutosave.schedule('room') });
-// Closed during a work (0.6.81): the miniature leaves the settings for its corner at once.
-$('settings').addEventListener('close', () => state.miniature && syncMiniature());
+
 // (0.6.663) Closed: the computer is no longer measured.
 $('settings').addEventListener('close', () => computerLive.close());
 // (21/12, les onglets en haut) The tabs of the bar of the window: made just after the navigation of the projects.
@@ -5574,7 +5376,7 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
         await api('tools/revise', { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits }, { signal })
       ).json();
     if (following) studioUI.followRequest(proposal);
-    const result = await runInStudio(proposal, { signal, conversationId: talkId, onProgress });
+    const result = await creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress });
     if (following) {
       following = false;
       await studioUI.settled(result);
@@ -5703,7 +5505,7 @@ const studioUI = setupStudio({
   // The Sortie of the Studio shows the creations of the whole project.
   project: () => state.projectId || 'inbox',
   ensureConversation: async () => (state.conversationId ||= state.createdHere = crypto.randomUUID()),
-  run: runInStudio,
+  run: creerParLaFile,
   // (0.6.602) Over the Studio, the small window stays open: the Studio is seen beside it.
   reveal: () =>
     state.view === 'studio' && document.body.dataset.chat === 'open'
@@ -5731,49 +5533,13 @@ const studioUI = setupStudio({
   making: () => turnOf(state.conversationId)?.take ?? null,
   // (0.6.253) « Générer » greyed and pressed: its bubble at once.
   sayTip: element => helpTips.show(element),
-  // (0.6.478) Drawn again: the window at the bottom right says its queue, and lies under its settings.
-  onQueue: () => syncMiniature(),
-  // (22/12) Moodix va redémarrer pour une mise à jour : la suivante de la file attend son retour.
-  retenue: () => Boolean(state.miseAJour?.annoncee()),
-  // (0.6.466) Its queue, kept in this tab with its identity (studio-queue.mjs): found again by this tab reloaded only.
-  queueStorage: (() => {
-    try {
-      return sessionStorage;
-    } catch {
-      return null;
-    }
-  })(),
-  tab: TAB,
+  // La file des créations du serveur, commune au Chat, au Studio et aux bobines, et son bloc en tête des Prises.
+  file: state.file,
+  unknown: () => parFile.inconnue(),
+  queueBlock: () => fileBlock,
 });
 state.studio = studioUI;
-const miniature = setupMiniature({
-  node,
-  icon,
-  mark: () => moodixMark()[0],
-  // (0.6.478) Its list of the queue of the Studio, from any page: a line taken out, « Reprendre », « Vider la file »,
-  // « Libérer le GPU »; the name of its conversation and a request that failed lead to the Studio of that conversation
-  // (the failed one with its settings given back there).
-  onRemove: id => state.studio?.queueRemove?.(id),
-  onResume: id => state.studio?.queueResume?.(id),
-  onClear: id => state.studio?.queueClear?.(id),
-  onRecover: () => void recoverGPU().then(() => state.studio?.render?.()),
-  onOpenQueue: id => toQueueStudio(id),
-  onTakeBack: (entry, id) => toQueueStudio(id, () => state.studio?.queueTakeBack?.(entry)),
-});
-document.body?.append?.(miniature.element);
-state.miniature = miniature;
-// (0.6.478) Its place in the Studio (under the settings) and over the input of the chat follow the size of the page.
-window.addEventListener?.('resize', () => syncMiniature());
-/** (0.6.478) The Studio of the conversation of a queue, then `then` there (a request that failed given back). */
-function toQueueStudio(id, then = () => {}) {
-  if (!id) return;
-  requestSettingsClose(async () => {
-    if (!shownHere(id)) await loadConversation(id);
-    if (!shownHere(id)) return;
-    showStudio();
-    then();
-  });
-}
+state.file.ecouter(() => state.studio.fileChanged());
 const workflowsUI = setupNativeWorkflows({
   api,
   state,
@@ -5818,7 +5584,7 @@ function ecriteAuServeur(id, { ajoutes, remplace }) {
   const garde = talk.archiveSnapshot && { ...talk.archiveSnapshot, messages: avec(talk.archiveSnapshot.messages) };
   talk.messages = avec(talk.messages ?? []);
   if (garde) talk.archiveSnapshot = garde;
-  if (state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || answering(id)) return;
+  if (state.creations.recu(appel, remplace ?? ajoutes.at(-1)) || state.films.aSaPrise(id, ajoutes[0]) || answering(id)) return;
   if (talk === state) rerender(id);
   else talk.redraw = true;
 }
@@ -6363,9 +6129,9 @@ state.miseAJour = setupMiseAJour({
     $('settings-open').setAttribute('aria-label', nom);
     $('settings-open').title = nom;
   },
-  // Ce que la page fait et que le serveur ne voit pas encore. Une file du Studio que l'annonce retient n'en est pas.
+  // Ce que la page fait et que le serveur ne voit pas encore. Ce qui attend dans sa file n'en est pas : il le garde.
   occupeIci: () =>
-    state.creating || (state.work && !(state.work.kind === 'studio' && state.studio?.fileTenue?.()))
+    state.creating || (state.work && state.work.kind !== 'studio') || state.studio?.finit?.()
       ? 'creation'
       : state.generating
         ? 'reponse'
@@ -6387,8 +6153,6 @@ state.miseAJour = setupMiseAJour({
   session: () => compactSession(sessionOfPage()),
   rendre: rendreLaSession,
   recharger: rechargerApres,
-  // La file du Studio repart d'elle-même : sur « Annuler », ou au retour (studio-queue.mjs).
-  annoncee: oui => oui || state.studio?.repartir?.(),
   dire: mots => ($('live-status').textContent = mots),
 });
 /** La session telle qu'elle est à l'instant, donnée au serveur qui vient de prendre la suite. */
@@ -6399,9 +6163,8 @@ function rendreLaSession(token, session, restarted = false) {
     body: JSON.stringify({ session, restarted }),
   });
 }
-/** La page suivante vient à la place de celle-ci : ce qui attendait dans la file du Studio y repart tout seul. */
+/** La page suivante vient à la place de celle-ci. */
 function rechargerApres() {
-  state.studio?.fileSuivra?.();
   state.updateReload = true;
   location.reload();
 }
@@ -6478,8 +6241,6 @@ $('cancel').onclick = () => {
   const shownTurn = turnOf(state.conversationId)?.controller;
   if (shownTurn) shownTurn.abort();
   else if (state.controller) state.controller.abort();
-  // (0.6.466) Between two requests of the queue of the Studio, no take on the server: the Studio stops it (all pause).
-  else if (!state.status.toolJob && state.studio?.queueHolds?.()) state.studio.stopQueue();
   else if (state.status.toolJob) api('tools/cancel', { jobId: state.status.toolJob.id }).catch(error => notice(error.message));
 };
 // The model and its reflection in the bar of the chat (17/11): the reflection of the local model,
@@ -6538,7 +6299,7 @@ state.demandes = demandesDuChat({
   montree: (talkId, demande) =>
     state.vueSousAgent?.ouverte()
       ? shownHere(talkId) && (demande.kind === 'continuer' || quiDemande(demande) === state.vueSousAgent.nom())
-      : demande.kind === 'carte' || shownHere(talkId),
+      : demande.kind === 'carte' || (shownHere(talkId) && demande.film?.isConnected !== false),
   prisesDe: async talkId => {
     const numeros = new Map();
     for (const { mediaType, prompt, outputs } of await projectTakes(talkId))
@@ -6571,6 +6332,32 @@ state.creations = creationsDuChat({
   perdues: creationsPerdues,
   // Each take being made, as it goes: the Studio of its conversation follows one of its Chat (0.6.96).
   quandAvance: chatTake,
+  quandBouge: () => scrollToBottom(),
+  notice,
+});
+// Les films du Chat (chat/film/) : ils s'y écrivent, s'y créent et s'y lisent ; dans le Studio, c'est la même bobine.
+state.films = filmsDuChat({
+  api,
+  demandes: state.demandes,
+  voir: (record, index) => assetsUI.viewOutput(record, index),
+  studio: {
+    bobine: () => state.studio.bobine(),
+    projet: () => state.projectId || 'inbox',
+    amener: toBobine,
+    montrer: showBobine,
+    travaille: () => state.corner?.say(),
+    ouvrir: ({ projet, id }) => void closeChat().then(() => openBobine(projet, id)),
+    montre: bobine => state.view === 'studio' && state.studio?.bobine().state().montage?.id === bobine?.id,
+    empeche() {
+      if (state.updating || state.closingApp || state.loadingHistory) return 'Moodix est occupé : réessayez dans un instant.';
+      const tenu = state.studio.heldProject();
+      return tenu && tenu !== (state.projectId || 'inbox') ? 'Une création est en cours dans un autre projet : écrivez ce film après elle.' : '';
+    },
+  },
+  garder: garderLeResultat,
+  titreDe: titleOf,
+  misDeCote: id => Boolean(asideOf(id)),
+  quandAttend: (talkId, oui) => tabsUI?.bloquee(talkId, oui),
   quandBouge: () => scrollToBottom(),
   notice,
 });
@@ -6778,11 +6565,12 @@ function showLibrary({ project, signal = false } = {}) {
   });
 }
 /**
- * (0.6.945) The bobine open brought on screen for takes asked in the Chat, when nothing is taken from the user
- * (mayLead): true once it is there, read. Else its film goes to a bobine of its own, as any of the Chat.
+ * (0.6.945) The bobine open brought on screen for takes asked for it, when nothing is taken from the user (mayLead), or by
+ * his click (`clic`): true once it is there, read; at once when the Studio shows it already.
  */
-async function toBobine(talkId) {
-  if (!mayLead(talkId)) return false;
+async function toBobine(talkId, { clic = false } = {}) {
+  if (state.view === 'studio' && state.studio.bobine().state().montage) return true;
+  if (!clic && !mayLead(talkId)) return false;
   showBobine();
   for (let waited = 0; waited < 6000; waited += 50) {
     if (state.view === 'studio' && state.studio.bobine().state().montage) return true;
@@ -6974,8 +6762,6 @@ function showChat() {
       delete document.body.dataset.chat;
       projectUI.render();
       updateControls();
-      // (0.6.510) The receipts of the films say where their bobine is at now.
-      refreshFilms();
       // Back on its last lines at once: the chat grows back from the last answer, not from its top.
       state.stickToBottom = true;
       const area = $('chat-area');
@@ -7072,7 +6858,6 @@ globalThis.moodixCreations = () => {
   return Boolean(
     (job && !job.blocked && !['done', 'error', 'cancelled'].includes(job.state)) ||
       ['studio', 'follow'].includes(state.work?.kind) ||
-      state.studio?.queueHolds?.() ||
       state.studio?.bobine?.()?.creating?.(),
   );
 };
@@ -7209,8 +6994,6 @@ window.addEventListener('beforeunload', event => {
     // (0.6.82). Moodix writing, a card waiting for the user, a series still to make would be lost.
     // Without the history, nothing is found again: asked for those too.
     (state.work && (!['studio', 'follow'].includes(state.work.kind) || !state.saveHistory)) ||
-    // (0.6.466, B1) The requests of the queue of the Studio: kept by a reload (paused), lost with the tab.
-    state.studio?.queueWaits?.() > 0 ||
     state.savingHistory ||
     state.historyDirty ||
     $('prompt').value.trim() ||
@@ -7474,73 +7257,7 @@ async function setCreationLocale(niveau) {
   }
   state.autorisations?.peindre?.();
 }
-/**
- * (0.6.710, Léo le 05/12 : « ça n'a rien à faire dans le studio », planches ConvPastille, ConvEtapes) A film or a suite
- * asked in the small window of the Studio: laid on the bobine open by the passage the field of the fil had until
- * 0.6.643 (montage.mjs, arrange : /api/montages/arrange), in a block « Compris » of the conversation: the request, its
- * ring and « Arrêter » while Moodix AI writes the takes (the pill says « Écrit les prises »); then what it laid,
- * folded, and « 9 prises créées » under it. Nothing is generated: « Créer » waits in the Studio. The result of the
- * call says where the takes are (filmSent), and its receipt shows it in the page Chat.
- */
-const WORKING = { loading: 'Le modèle se charge…', waiting: 'Attend la fin en cours' };
-function filmHere({ view, request, kept, talkId }) {
-  const reel = state.studio.bobine(),
-    bobine = reel.state().montage,
-    block = setupCompris({
-      node,
-      icon,
-      words: request,
-      auto: { hidden: true },
-      onStop: () => reel.stopArranging(),
-    }),
-    step = said => block.update({ state: 'running', fraction: null, step: said });
-  kept.content = JSON.stringify(
-    filmSent(request, { project: state.projectId || 'inbox', id: bobine.id, name: bobine.name }),
-  );
-  placeDAvant(view).append(block.element);
-  step('Écrit les prises');
-  const after = line => {
-    block.element.after(line);
-    scrollToBottom();
-  };
-  void reel
-    .arrange(request, {
-      onStatus: status => {
-        step(WORKING[status] ?? 'Écrit les prises');
-        sayPill();
-      },
-    })
-    .then(outcome => {
-      // (Its receipt too, for the page Chat, once its bobine is kept: the small window shows the block in its place.)
-      if (outcome.bobine) showFilm(view, kept, talkId);
-      if (outcome.stopped) return block.update({ state: 'stopped' });
-      if (outcome.problem || !(outcome.count || outcome.filled)) {
-        const why = outcome.problem || firstWords(outcome.say) || 'Moodix AI n’a rien posé.';
-        block.update({ state: 'failed', why });
-        return after(doneLine({ node, icon: null, text: why, failed: true }));
-      }
-      const made = [
-        outcome.count ? `${outcome.count} ${outcome.count > 1 ? 'prises créées' : 'prise créée'}` : '',
-        outcome.filled ? `${outcome.filled} ${outcome.filled > 1 ? 'textes écrits' : 'texte écrit'}` : '',
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      block.update({ state: 'done', words: filmSummary({ say: outcome.say, count: outcome.count }) });
-      const line = doneLine({ node, icon, text: made });
-      // (What was adjusted as it was laid, in its bubble.)
-      if (outcome.notes?.length) line.title = outcome.notes.join('\n');
-      after(line);
-      done = { text: made, at: Date.now() };
-      sayPill();
-      setTimeout(sayPill, DONE_MS + 30);
-    })
-    .finally(() => sayPill());
-  sayPill();
-}
-/** The first sentence of `text`, for a line. */
-const firstWords = text => String(text ?? '').trim().split(/(?<=[.!?…])\s/)[0] ?? '';
 state.corner = {
-  film: filmHere,
   made: madeNow,
   looked: lookedNow,
   removed: lookedGone,
@@ -7577,6 +7294,8 @@ try {
     onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
+  void state.file.suivre(state.fil);
+  state.fil.ecouter('bobine', ecrite => void state.studio?.bobine?.().changedThere?.(ecrite));
   // (21/12) The tabs: what Moodix AI does in each conversation, and its newest take (fenetre/barre.mjs).
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
@@ -7590,8 +7309,23 @@ try {
     if (!(state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
   });
   suivreLesAvis(state.fil);
+  // Une création finie ailleurs : la boule le dit (fenetre/annonce.mjs).
+  annonceDesCreations({
+    hote: $('top'),
+    boule: petit.boule,
+    api,
+    fil: state.fil,
+    projetDe: id => holderOf(id).projectId || state.projectId || 'inbox',
+    lieu: () => ({ vue: state.view, projet: state.projectId || 'inbox', chat: document.body.dataset.chat === 'open', prise: Boolean(document.body.dataset.take) }),
+    // (Les Paramètres ouverts se ferment d'abord : la prise s'ouvrirait dessous.)
+    ouvrir: (record, index) => {
+      const voir = () => assetsUI.viewOutput(record, index);
+      return $('settings').open ? requestSettingsClose(voir) : voir();
+    },
+  }).etat(initial.status);
   // (21/12) Les blocs des sous-agents suivent leurs tours, et la demande d'accord posée à leur nom.
   state.sousAgents.brancher(state.fil);
+  state.films.suivre(state.fil);
   state.version = initial.version || '';
   tabLine();
   void state.miseAJour.chercher();
@@ -7621,10 +7355,9 @@ try {
   // onglet, elle revenait à ses dernières lignes, et une nouvelle conversation perdait ce qui y était écrit.
   if (!(await retour.reprendre()) && !state.reprise && !tabsUI.reprendre()) welcomeInLastProject();
   // (22/12) Après une mise à jour ou « Redémarrer » : la vue, la place dans le fil, le Studio (sessionOfPage). Puis une
-  // mise à jour que cette page, rechargée, avait commencée ; et la file du Studio, une fois le Studio lu.
+  // mise à jour que cette page, rechargée, avait commencée.
   await reprendreLEndroit(state.endroit);
   void state.miseAJour.reprendre();
-  void screensDone.then(() => state.studio?.repartir?.());
   if (initial.warning) notice(initial.warning);
   contextMeter.schedule();
   updateControls();

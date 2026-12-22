@@ -1,0 +1,58 @@
+/* Une création qui se fait (encours.mjs) : le métal, l'image qui vient dessous, son pourcentage en bas au centre. */
+.en-cours {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--noir);
+  pointer-events: none;
+}
+.en-cours > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.en-cours > img[hidden] {
+  display: none;
+}
+/* Au-dessus de « Créer ensuite » : où elle en est, et de quoi l'arrêter. */
+.colonne .studio-avance {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 0 0 8px;
+}
+.colonne .studio-avance-rail {
+  flex: 1;
+  min-width: 0;
+  height: 3px;
+  background: var(--bord-champ-survol);
+}
+.colonne .studio-avance-fait {
+  display: block;
+  overflow: hidden;
+  height: 3px;
+  transition: width var(--d-couleur);
+}
+.colonne .studio-avance-mot {
+  flex: none;
+  max-width: 62%;
+  overflow: hidden;
+  color: var(--ivoire);
+  font: 400 var(--t-mono) / 1.4 var(--mono);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Son étape et son temps sont dits à cette ligne (sa bulle) : au-dessus de la scène, pour un lecteur d'écran seulement. */
+.scene:not(:has(.studio-screen-head > .is-alert)) .studio-progress:has(.studio-elapsed) {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}

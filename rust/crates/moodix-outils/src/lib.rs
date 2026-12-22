@@ -9,6 +9,7 @@
 //! - `arguments` : les arguments d'un appel lus et réparés d'après le schéma de l'outil.
 //! - `consignes` : ce que le modèle apprend de l'agent dans ses consignes (le dossier, le système, le shell).
 //! - `dossiers` : où l'agent range ce qu'il fabrique dans le projet par défaut, un dossier par travail.
+//! - `empreintes` : ce que chaque conversation a lu des fichiers ; une écriture sur un fichier changé depuis est refusée.
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
@@ -30,6 +31,7 @@ pub mod commande;
 pub mod consignes;
 pub mod dossiers;
 pub mod ecrire;
+pub mod empreintes;
 pub mod image;
 pub mod lignes;
 pub mod lire;

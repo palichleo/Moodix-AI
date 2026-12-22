@@ -159,18 +159,6 @@ export function summaryOf({ said = '', request = {}, purpose = '' } = {}) {
 }
 
 /**
- * (0.6.553, the mock-up of 1/12, f1) The summary of a film of the Chat over the field of the Bobine: the words of
- * Moodix AI in the Chat for its call (`said`: its first sentence), else the first sentence of what
- * the Bobine's Moodix AI said as it laid it (`say`), else the number of its plans.
- */
-export function filmSummary({ said = '', call = null, say = '', count = 0 } = {}) {
-  const { words, spoken } = summaryOf({ said, request: { call } });
-  if (spoken) return words;
-  const own = firstSentence(say);
-  return typeset(own || `Un film en ${count} plan${count > 1 ? 's' : ''}.`);
-}
-
-/**
  * The line at the top of the screen for a proposal (0.6.540; 16/12): who says it and its summary, on two lines at
  * most, in the middle of the screen where what it makes will come: nothing moves when a proposal comes or goes. Cut, its words are whole in its bubble; nothing unfolds,
  * nothing fades.

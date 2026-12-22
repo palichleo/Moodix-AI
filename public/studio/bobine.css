@@ -1,0 +1,820 @@
+/*
+ * La bobine : une ligne de titre, une règle, le film, deux pistes de son. Tirée sous 104 px, elle se replie en sa seule
+ * ligne de titre. Tout part de « .bobine ».
+ */
+.bobine {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  border-top: 1px solid var(--fil);
+  outline: none;
+  background: var(--noir);
+}
+.bobine > .studio-block-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* ---------- la ligne de titre */
+.bobine-barre {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px 0 6px;
+}
+.bobine-titre {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.bobine-titre:hover:not(:disabled) {
+  background: var(--survol);
+}
+.bobine-titre[aria-expanded='true'] {
+  background: var(--choisi);
+}
+.bobine-titre > .icone {
+  color: var(--gris-1);
+}
+.bobine-nom {
+  overflow: hidden;
+  max-width: 260px;
+  text-overflow: ellipsis;
+}
+.bobine-duree {
+  flex: none;
+  padding-left: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-mono);
+}
+.bobine-vide {
+  flex: 1;
+}
+.bobine-mini {
+  display: none;
+  gap: 2px;
+  width: 420px;
+  min-width: 60px;
+  height: 16px;
+  margin-left: 18px;
+  opacity: 0.85;
+}
+.bobine-mini:hover {
+  opacity: 1;
+}
+.bobine-mini > span {
+  min-width: 3px;
+  border-radius: 1px;
+  background: center / auto 100% repeat-x #0a0a09;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+.bobine-creer.bouton {
+  height: 30px;
+  color: var(--ivoire);
+}
+.bobine-zoom {
+  display: flex;
+  align-items: center;
+}
+.bobine-zoom .bouton-icone:disabled {
+  opacity: 0.35;
+}
+.bobine-zoom-rule {
+  width: 1px;
+  height: 14px;
+  margin: 0 8px;
+  background: rgba(238, 232, 222, 0.14);
+}
+.bobine-zoom-button.bouton-icone {
+  width: 28px;
+}
+.bobine-zoom-range {
+  width: 130px;
+  height: 20px;
+  appearance: none;
+  cursor: pointer;
+}
+.bobine-zoom-range::-webkit-slider-runnable-track {
+  height: 2px;
+  background: rgba(238, 232, 222, 0.28);
+}
+.bobine-zoom-range::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  appearance: none;
+  border-radius: 2px;
+  background: var(--ivoire);
+}
+.bobine-zoom-range:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+/* Repliée : la place de la boule reste libre. */
+[data-bobine='pliee'] .bobine-barre {
+  padding-right: 92px;
+}
+[data-bobine='pliee'] .bobine-mini {
+  display: flex;
+}
+[data-bobine='pliee'] .bobine :is(.bobine-reel, .bobine-zoom > :not(.bobine-zoom-rule:last-child)) {
+  display: none;
+}
+
+/* ---------- la règle et les pistes */
+.bobine-reel {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  border-top: 1px solid rgba(238, 232, 222, 0.05);
+}
+/* Elle ne défile que de près : entière, rien ne dépasse. */
+.bobine-reel[data-zoomed='true'] {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bobine-reel-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: calc(100% * var(--zoom, 1));
+  height: 100%;
+  padding-bottom: 4px;
+}
+.bobine-rule-row {
+  flex: none;
+  height: 24px;
+  padding-left: 48px;
+}
+.montage-ruler {
+  position: relative;
+  height: 100%;
+  color: var(--gris-2);
+  font: 400 11px/15px var(--mono);
+  cursor: pointer;
+  touch-action: none;
+}
+.montage-tick {
+  position: absolute;
+  bottom: 3px;
+  width: 1px;
+  height: 4px;
+  background: rgba(238, 232, 222, 0.2);
+  white-space: nowrap;
+}
+.montage-tick.is-long {
+  height: 7px;
+}
+.montage-tick.is-label {
+  top: 1px;
+  bottom: auto;
+  width: auto;
+  height: 20px;
+  padding-left: 5px;
+  border-left: 1px solid rgba(238, 232, 222, 0.34);
+  background: none;
+}
+.montage-lanes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 0;
+  padding-top: 6px;
+}
+.montage-track {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: 48px minmax(0, 1fr);
+  min-height: 0;
+  max-height: 34px;
+}
+.montage-track[data-track='plans'] {
+  flex: 2.7 1 0;
+  max-height: none;
+}
+.montage-track-name {
+  position: sticky;
+  left: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  color: var(--gris-2);
+}
+.bobine-reel[data-zoomed='true'] .montage-track-name {
+  background: #0b0b0a;
+}
+.montage-lane {
+  position: relative;
+  min-width: 0;
+}
+
+/* ---------- un plan */
+.montage-piece {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: #0a0a09 left center / auto 100% repeat-x;
+  color: var(--texte);
+  cursor: grab;
+  touch-action: none;
+}
+.montage-piece::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
+  pointer-events: none;
+}
+.montage-piece:is(:hover, [data-linked='true'])::after {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.42);
+}
+.montage-piece[aria-pressed='true']::after {
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+.montage-piece-frames {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  overflow: hidden;
+}
+.montage-piece-frame {
+  flex: none;
+  width: 62px;
+  height: 100%;
+  background: center / cover no-repeat;
+}
+.montage-piece-wave {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  left: 6px;
+  height: 14px;
+  background: rgba(238, 232, 222, 0.5);
+  mask: var(--wave, none) center / 100% 100% no-repeat;
+}
+.montage-piece:not(.is-sound) > .montage-piece-wave,
+.montage-piece-wave:not([data-state='sound']) {
+  display: none;
+}
+.montage-piece > .montage-piece-name {
+  display: none;
+}
+.montage-piece > .montage-piece-length {
+  position: absolute;
+  right: 12px;
+  bottom: 5px;
+  z-index: 5;
+  color: #fff;
+  font: 400 var(--t-mono) / 1.4 var(--mono);
+  opacity: 0;
+  text-shadow:
+    0 1px 3px #000,
+    0 0 8px #000;
+  transition: opacity 0.15s;
+  pointer-events: none;
+}
+.montage-piece:is(:hover, [aria-pressed='true'], :focus-visible) > .montage-piece-length {
+  opacity: 1;
+}
+/* À créer : son texte, dans des tirets. */
+.montage-piece.is-todo {
+  background-color: #0c0c0b;
+}
+.montage-piece.is-todo::after {
+  border: 1px dashed rgba(238, 232, 222, 0.26);
+  box-shadow: none;
+}
+.montage-piece.is-todo[aria-pressed='true']::after {
+  border: 0;
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+.montage-piece-kind {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  left: 12px;
+  z-index: 2;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: var(--t-bouton);
+  line-height: 1.35;
+  text-align: left;
+  text-shadow: 0 1px 4px #000;
+  transform: translateY(-50%);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.montage-piece-kind:empty,
+.montage-piece-model {
+  display: none;
+}
+/* Sous le métal, son pourcentage dit déjà qu'il se fait ; « En cours » reste pour un lecteur d'écran. */
+.montage-piece.is-making:has(> .en-cours) > .montage-piece-name {
+  opacity: 0;
+}
+/* Ce qu'il fait, quand ce n'est pas son texte : « En attente », « Sera remplacé », « Échec ». */
+.montage-piece:is(.is-failed, .is-making, .is-waiting, .is-replacing) > .montage-piece-name {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  z-index: 4;
+  display: block;
+  padding: 0 7px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font: 400 11px/21px var(--mono);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+.montage-piece-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  height: 2px;
+  background: rgba(238, 232, 222, 0.16);
+}
+.montage-piece-bar-done {
+  display: block;
+  height: 100%;
+  background: var(--ivoire);
+}
+.montage-piece-subjects {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+}
+.montage-piece-subject {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-petit);
+  background: center / cover #1a1a18;
+}
+.montage-piece-subject[data-left='true'] {
+  opacity: 0.4;
+}
+.bobine-part {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  padding: 4px 6px;
+  border-left: 1px dashed rgba(238, 232, 222, 0.26);
+  color: var(--gris-2);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.bobine-part-time {
+  display: none;
+}
+/* Ses bords, quand il est choisi. */
+.montage-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 8px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.montage-grip.is-start {
+  left: 0;
+}
+.montage-grip.is-end {
+  right: 0;
+}
+.montage-piece[aria-pressed='true'] > .montage-grip {
+  width: 6px;
+  background: var(--ivoire);
+}
+.montage-piece[aria-pressed='true'] > .montage-grip::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 2.5px;
+  width: 1px;
+  height: 14px;
+  margin-top: -7px;
+  background: var(--encre);
+}
+
+/* ---------- un son */
+.montage-piece.is-sound {
+  background: rgba(238, 232, 222, 0.05);
+}
+.montage-piece.is-sound:not([aria-pressed='true'])::after {
+  box-shadow: none;
+}
+.montage-piece.is-sound:hover {
+  background: rgba(238, 232, 222, 0.09);
+}
+.montage-piece.is-sound > .montage-piece-wave {
+  top: 4px;
+  height: auto;
+}
+.montage-piece-wave[data-muted='true'] {
+  opacity: 0.35;
+}
+.montage-piece.is-sound > .montage-piece-kind {
+  -webkit-line-clamp: 1;
+  font-size: var(--t-petit);
+}
+
+/* ---------- l'image d'où part un plan, celle où il arrive */
+.montage-piece-photo {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(72px, 40%);
+  background: center / cover no-repeat;
+  opacity: 0.8;
+}
+.montage-piece-photo.is-start {
+  left: 0;
+  mask-image: linear-gradient(90deg, #000 55%, transparent);
+}
+.montage-piece-photo.is-end {
+  right: 0;
+  mask-image: linear-gradient(270deg, #000 55%, transparent);
+}
+.montage-piece-photo[data-left='true'] {
+  opacity: 0.25;
+}
+.montage-piece[data-start='true'] > .montage-piece-kind {
+  left: calc(min(72px, 40%) - 21px);
+}
+.montage-piece[data-end='true'] > .montage-piece-kind {
+  right: calc(min(72px, 40%) - 21px);
+}
+/* Une image portée au-dessus : le côté qu'elle prendrait. */
+.montage-piece[data-over]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  width: 50%;
+  background: rgba(238, 232, 222, 0.14);
+}
+.montage-piece[data-over='end']::before {
+  right: 0;
+}
+
+/* ---------- ajouter, dessiner, lâcher */
+.bobine-add-plan {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 40px;
+  border: 1px dashed rgba(238, 232, 222, 0.26);
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+}
+.bobine-add-plan:is(:hover, [data-over='true']) {
+  border-color: rgba(238, 232, 222, 0.65);
+  color: var(--ivoire);
+}
+.bobine-add-plan > svg {
+  width: 16px;
+  height: 16px;
+}
+:is(.bobine-ghost, .bobine-drop, .bobine-edge-hint) {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px dashed rgba(238, 232, 222, 0.5);
+  border-radius: var(--r-bloc);
+  color: var(--gris-1);
+  font: 400 var(--t-mono) / 1 var(--mono);
+  pointer-events: none;
+}
+:is(.bobine-ghost, .bobine-drop, .bobine-edge-hint)[hidden] {
+  display: none;
+}
+.bobine-ghost {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.bobine-ghost svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---------- la tête de lecture */
+.montage-over {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 48px;
+  z-index: 7;
+  pointer-events: none;
+}
+.montage-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--ivoire);
+}
+.montage-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 11px;
+  height: 12px;
+  background: var(--ivoire);
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+
+/* ---------- les réglages d'un plan, au-dessus de lui */
+.montage-pop-layer {
+  position: absolute;
+  inset: 0 0 0 48px;
+  z-index: 9;
+  pointer-events: none;
+}
+.montage-pop {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  display: flex;
+  align-items: center;
+  padding: 0 5px;
+  border-radius: var(--r-bloc);
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    0 10px 30px rgba(0, 0, 0, 0.6);
+  transform: translateX(-50%);
+  pointer-events: auto;
+}
+.montage-pop-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--gris-1);
+}
+.montage-pop-button:hover {
+  color: var(--ivoire);
+}
+.montage-pop-button[aria-disabled='true'] {
+  opacity: 0.4;
+}
+.montage-pop-button > svg {
+  width: 16px;
+  height: 16px;
+}
+.montage-pop-rule {
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--bord);
+}
+.montage-pop-volume {
+  width: 96px;
+  margin-left: 6px;
+}
+.montage-pop-figure {
+  width: 50px;
+  font: 400 var(--t-mono) / 1 var(--mono);
+  text-align: right;
+}
+
+/* ---------- le menu des bobines, au-dessus d'elle */
+.panneau.bobine-menu {
+  position: fixed;
+  top: auto;
+  right: auto;
+  display: flex;
+  flex-direction: column;
+  width: 372px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.bobine-menu-list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.bobine-menu-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px 0 10px;
+  border-radius: var(--r-petit);
+}
+.bobine-menu-row:is(:hover, :focus-within) {
+  background: var(--survol);
+}
+.bobine-menu-row.is-open {
+  background: var(--choisi);
+}
+.bobine-menu-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 44px;
+  font-size: var(--t-bouton);
+}
+.bobine-menu-strip {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 44px;
+  height: 28px;
+  overflow: hidden;
+  background: #0a0a09;
+}
+.bobine-menu-strip .reel-pictures {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.bobine-menu-strip img {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  object-fit: cover;
+}
+.bobine-menu-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bobine-menu-length {
+  padding-right: 8px;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+.bobine-menu-tools {
+  display: none;
+}
+.bobine-menu-row:is(:hover, :focus-within) > .bobine-menu-tools {
+  display: flex;
+}
+.bobine-menu-row:is(:hover, :focus-within) .bobine-menu-length {
+  display: none;
+}
+.bobine-menu-tool {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  color: var(--gris-2);
+}
+.bobine-menu-tool:hover {
+  color: var(--ivoire);
+}
+.bobine-menu-tool > svg {
+  width: 14px;
+  height: 14px;
+}
+.bobine-menu-row > .bobine-name {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  margin: 0 6px 0 12px;
+  padding: 0 9px;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+  font-size: var(--t-bouton);
+}
+.bobine-ask {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--t-bouton);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bobine-ask-no,
+.bobine-ask-go {
+  flex: none;
+  height: 34px;
+  padding: 0 9px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+}
+.bobine-ask-go,
+:is(.bobine-ask-no, .bobine-ask-go):hover {
+  color: var(--ivoire);
+}
+.bobine-menu-foot {
+  flex: none;
+  border-top: 1px solid var(--fil);
+}
+.bobine-menu-new {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 0;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.bobine-menu-new:hover {
+  color: var(--ivoire);
+}
+.bobine-menu-new-box > svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+
+/* ---------- pendant qu'on porte une image : où elle peut aller, par-dessus la règle */
+.montage-track[data-track='photos'] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 8;
+  height: 26px;
+  background: #0b0b0a;
+}
+.montage-track[data-track='photos'] > .montage-lane {
+  grid-column: 2;
+}
+.montage-photo {
+  position: absolute;
+  top: 1px;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  background: center / cover #0a0a09;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  color: var(--gris-1);
+}
+.montage-photo.is-slot {
+  display: grid;
+  place-items: center;
+  border: 1px dashed rgba(238, 232, 222, 0.4);
+  box-shadow: none;
+}
+.montage-photo > svg {
+  width: 13px;
+  height: 13px;
+}
+.montage-photo-side {
+  display: none;
+}
+.montage-photo[data-over='true'] {
+  border-color: var(--ivoire);
+  color: var(--ivoire);
+}
+.montage-photo[data-left='true'] {
+  opacity: 0.4;
+}
+/* Tirer le repère ou un plan ne sélectionne rien ; un champ de la bobine se sélectionne. */
+.bobine.montage-timeline {
+  user-select: none;
+}
+.bobine.montage-timeline :is(input, textarea) {
+  user-select: text;
+}
+/* Ce que la souris a pressé et que la bobine a redessiné garde le clavier sans son cerne (montage.mjs, refocus). */
+.bobine [data-handed]:focus-visible {
+  outline: none;
+}

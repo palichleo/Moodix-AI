@@ -11,6 +11,7 @@ use std::sync::Arc;
 use moodix_core::{Code, Probleme};
 
 use crate::dossiers::Rangement;
+use crate::empreintes::Empreintes;
 use crate::outil::Echec;
 
 /// Où tombe un chemin.
@@ -39,6 +40,8 @@ pub struct Workspace {
     depart: PathBuf,
     /// Le dossier de départ tient un dossier par travail (`dossiers`) : un fichier écrit sans le sien en reçoit un.
     rangement: Option<Arc<Rangement>>,
+    /// Ce que la conversation sait du contenu des fichiers (`empreintes`).
+    pub(crate) empreintes: Arc<Empreintes>,
 }
 
 /// Sous Windows, un chemin réel commence par `\\?\`, que ni le modèle ni une commande n'attendent.
@@ -50,7 +53,7 @@ fn simple(chemin: PathBuf) -> PathBuf {
 }
 
 /// Le chemin réel de `cible` : sa plus longue partie qui existe, liens suivis, puis le reste tel quel.
-fn plus_proche_reel(cible: &Path) -> PathBuf {
+pub(crate) fn plus_proche_reel(cible: &Path) -> PathBuf {
     let mut manquants = Vec::new();
     let mut courant = cible;
     loop {
@@ -109,6 +112,7 @@ impl Workspace {
             depart: racine.clone(),
             racine: Some(racine),
             rangement: None,
+            empreintes: Arc::default(),
         })
     }
 
@@ -118,6 +122,7 @@ impl Workspace {
             racine: None,
             depart: dossier_reel(depart)?,
             rangement: None,
+            empreintes: Arc::default(),
         })
     }
 
@@ -127,6 +132,12 @@ impl Workspace {
             rangement: Some(Arc::default()),
             ..Self::aucun(travaux)?
         })
+    }
+
+    /// Avec ce que la conversation a déjà lu et écrit dans ses tours d'avant (`empreintes::Registre`).
+    pub fn avec_empreintes(mut self, empreintes: Arc<Empreintes>) -> Self {
+        self.empreintes = empreintes;
+        self
     }
 
     /// Où écrire à `chemin`, dont voici le `contenu` : là, sauf un fichier sans dossier parmi les travaux.

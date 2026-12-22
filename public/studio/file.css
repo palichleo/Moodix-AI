@@ -1,0 +1,66 @@
+/* La file des créations, en tête des prises (file.mjs). */
+.file-studio {
+  flex: none;
+  margin: 0 12px 8px;
+  background: rgba(238, 232, 222, 0.04);
+  border-radius: var(--r-bloc);
+}
+.file-studio[hidden] {
+  display: none;
+}
+.file-tete {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 2px 0 10px;
+}
+.file-tete > span:first-child {
+  flex: 1;
+  min-width: 0;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+}
+.file-lignes {
+  max-height: 162px;
+  padding-bottom: 6px;
+}
+.file-ligne {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 32px;
+  padding: 0 2px 0 11px;
+  color: var(--texte);
+  font-size: var(--t-petit);
+}
+.file-ligne > .icone,
+.file-ligne > .signe {
+  flex: none;
+  color: var(--gris-2);
+}
+.file-ligne > .coupe {
+  flex: 1;
+  min-width: 0;
+}
+.file-ligne > .bouton-icone {
+  opacity: 0;
+}
+.file-ligne:is(:hover, :focus-within) > .bouton-icone {
+  opacity: 1;
+}
+.file-ligne > .bouton.doux {
+  height: 28px;
+  padding: 0 4px;
+  font-size: var(--t-petit);
+}
+.file-ligne > .bouton.doux::after {
+  right: 4px;
+  bottom: 3px;
+  left: 4px;
+}
+@media (hover: none) {
+  .file-ligne > .bouton-icone {
+    opacity: 1;
+  }
+}

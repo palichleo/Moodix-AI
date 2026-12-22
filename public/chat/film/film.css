@@ -1,0 +1,327 @@
+/*
+ * Un film dans le fil. Pendant qu'il s'écrit et se crée : le bloc noir, une ligne par plan. Fini : un cadre de création
+ * (creations.css), la bande de ses plans, ses gestes.
+ */
+/* (Vide, il garde sa place : c'est en se voyant qu'il se lit.) */
+.film {
+  padding: 8px 0 12px var(--signes);
+}
+/* Leur signe est dans sa colonne. */
+.film > :is(.demande, .film-ecriture) {
+  margin-left: calc(-1 * var(--signes));
+}
+.film > .message-note {
+  margin-top: 10px;
+}
+.film > .message-note + .message-note {
+  margin-top: 0;
+}
+.film-bloc {
+  max-width: 728px;
+  padding: 4px 18px 6px;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+  container: film / inline-size;
+}
+.film-tete {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 44px;
+}
+.film-nom {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+}
+.film-compte {
+  color: var(--gris-2);
+}
+.film-compte:empty {
+  display: none;
+}
+.film-total {
+  color: var(--gris-1);
+}
+/* Sa croix, dans la marge du bloc : rien ne bouge quand elle vient. */
+.bouton-icone.film-arret {
+  position: absolute;
+  right: -18px;
+  width: 26px;
+  padding-right: 2px;
+  opacity: 0;
+  place-items: center end;
+  transition:
+    opacity var(--d-couleur),
+    color var(--d-couleur);
+}
+.film-arret[hidden] {
+  display: none;
+}
+.film-bloc:is(:hover, :focus-within) .film-arret {
+  opacity: 1;
+}
+
+/* Un plan : son numéro, son cadre, ce qui s'y passe, sa durée. */
+.film-plan {
+  display: grid;
+  grid-template-columns: 14px 106px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--fil);
+}
+/* Il vient d'être écrit. */
+.film-plan.arrive {
+  animation: film-plan-arrive 0.36s var(--arrive);
+}
+@keyframes film-plan-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+.film-numero {
+  color: var(--gris-2);
+}
+.film-cadre {
+  position: relative;
+  display: grid;
+  height: 60px;
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.04);
+  place-items: center;
+}
+/* Le tour de l'image : posé dessus, il ne la rogne pas. */
+:is(.film-cadre, .film-part)::after {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  content: '';
+  pointer-events: none;
+}
+.film-voir {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  outline-offset: -3px;
+}
+.film-voir:not(:disabled) {
+  cursor: zoom-in;
+}
+:is(.film-voir, .film-part) > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+:is(.film-voir, .film-part) > img[hidden] {
+  display: none;
+}
+/* La prise qu'un plan à refaire remplacera. */
+.film-plan:is([data-etat='a-creer'], [data-etat='attend'], [data-etat='echec']) .film-voir > img {
+  opacity: 0.34;
+  filter: saturate(0.6);
+}
+.film-cadre > .signe {
+  z-index: 1;
+}
+.film-prompt {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.film-raison {
+  padding-top: 2px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.film-refaire > .bouton {
+  max-width: 100%;
+  height: auto;
+  min-height: 26px;
+  padding: 0;
+  white-space: normal;
+}
+.film-refaire > .bouton::after {
+  right: 0;
+  bottom: 3px;
+  left: 0;
+}
+:is(.film-raison, .film-refaire)[hidden] {
+  display: none;
+}
+.film-duree > span {
+  color: var(--gris-1);
+  font-size: 13px;
+  font-weight: 400;
+  white-space: pre;
+}
+.film-duree > .duree {
+  padding: 0;
+  color: var(--ivoire);
+  line-height: 1.5;
+}
+
+/* Le Studio l'écrit. */
+.film-ecriture {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+}
+.film-signe {
+  flex: none;
+  width: var(--signes);
+  padding-left: 3px;
+}
+
+/* Fini. Sa ligne est au pied du cadre, d'un bord à l'autre. */
+.film > .creation {
+  gap: 0;
+}
+.film .creation-image {
+  cursor: pointer;
+}
+.film .creation-nom {
+  pointer-events: auto;
+}
+.film .creation-nom > span:first-of-type {
+  overflow: hidden;
+  color: var(--ivoire);
+  font-weight: 500;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+}
+.film .creation-modele {
+  flex: none;
+}
+.film-ecran,
+.film-ecran > * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.film-ecran {
+  isolation: isolate;
+}
+.film-ecran[hidden] {
+  display: none;
+}
+.film-ecran > * {
+  background: #000;
+}
+.film-ecran > img:not([src]) {
+  visibility: hidden;
+}
+/* Un seul se voit ; l'autre vidéo est derrière lui, déjà peinte. */
+.film-ecran > .film-noir {
+  z-index: -1;
+}
+.film-ecran > .devant {
+  z-index: 1;
+}
+.film .take-player-bar {
+  right: 0;
+  left: 0;
+  padding: 0 13px 0 14px;
+}
+.film .take-player-sound {
+  margin-left: auto;
+}
+.film .take-player-time {
+  margin-left: 0;
+}
+.film .take-player-seek {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 10px;
+  padding-top: 8px;
+  opacity: 1;
+}
+/* Plus haute sous la main : elle s'attrape. */
+.film .creation-cadre:is(:hover, :focus-within) .take-player-seek {
+  height: 18px;
+  padding-top: 16px;
+}
+.film .take-player-seek::-webkit-slider-runnable-track {
+  background: linear-gradient(to right, var(--ivoire) var(--progress), rgba(238, 232, 222, 0.2) var(--progress));
+}
+.film .take-player-seek::-webkit-slider-thumb {
+  margin-top: -6px;
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+.film .creation-cadre:is(:hover, :focus-within) .take-player-seek::-webkit-slider-thumb {
+  opacity: 1;
+}
+.film-bande {
+  display: flex;
+  gap: 3px;
+  padding-top: 6px;
+}
+.film-part {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 52px;
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.04);
+  opacity: 0.72;
+  cursor: zoom-in;
+  transition: opacity var(--d-couleur);
+}
+.film-part:is(:hover, :focus-visible, .ici) {
+  opacity: 1;
+}
+/* Celui qu'on voit. */
+.film-part.ici {
+  box-shadow: 0 0 0 2px var(--ivoire);
+}
+
+/* Le petit chat. */
+@container film (width < 420px) {
+  .film-plan {
+    grid-template-columns: 12px 84px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .film-cadre {
+    height: 48px;
+  }
+}
+@container film (width < 280px) {
+  .film-plan {
+    grid-template-columns: 12px 56px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .film-cadre {
+    height: 32px;
+  }
+}
+body > #chat-panel .film-bloc {
+  padding-right: 14px;
+  padding-left: 14px;
+}
+body > #chat-panel .film-arret {
+  right: -16px;
+}
+/* (Il tient sur la ligne des deux autres : il garde son écart.) */
+body > #chat-panel .demande-gestes > .film-studio {
+  margin-left: 0;
+}

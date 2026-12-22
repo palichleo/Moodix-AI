@@ -1,6 +1,6 @@
 /**
  * LE menu d'une prise (« … » ou clic droit), le même partout : les lignes que le Studio donne ({ label, title, off,
- * danger, className, run }), dessinées par le composant « menu ».
+ * danger, className, run } ; null : un filet), dessinées par le composant « menu ».
  */
 import { ouvrirMenu } from '../composants/menu.mjs';
 import { eteindre } from '../composants/noeud.mjs';
@@ -10,7 +10,7 @@ const DESSINS = [
   [/personnage/i, 'perso'],
   [/lieu/i, 'lieu'],
   [/bobine/i, 'film'],
-  [/^Modifier|^Retoucher/, 'regl'],
+  [/^Modifier|^Retoucher/, 'ecrit'],
   [/angle|caméra/i, 'angle'],
   [/^Upscale|^Agrandir/, 'upsc'],
   [/^Animer/, 'anime'],
@@ -34,18 +34,22 @@ export function menuDUnePrise(ancre, entrees, { nom, retour = ancre, classe = ''
   retour?.focus?.({ preventScroll: true });
   const menu = ouvrirMenu(
     ancre,
-    entrees.map(entree => ({
-      mot: entree.label,
-      icone: dessinDe(entree.label),
-      eteint: entree.off ? entree.title : '',
-      action: entree.run,
-    })),
+    entrees.map(
+      entree =>
+        entree && {
+          mot: entree.label,
+          icone: dessinDe(entree.label),
+          eteint: entree.off ? entree.title : '',
+          action: entree.run,
+        },
+    ),
     { nom, aligne: 'start' },
   );
   if (!menu) return null;
   if (classe) menu.classList.add(classe);
+  const lignes = entrees.filter(Boolean);
   menu.querySelectorAll('button').forEach((ligne, at) => {
-    const entree = entrees[at];
+    const entree = lignes[at];
     if (entree.className) ligne.classList.add(entree.className);
     if (entree.danger) ligne.classList.add('is-danger');
     if (entree.off) eteindre(ligne, entree.title);

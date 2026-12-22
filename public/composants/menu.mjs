@@ -4,7 +4,7 @@
  *   ouvrirMenu(bouton, [{ mot: 'Renommer', icone: 'ecrit', action }, null, { mot: 'Supprimer', icone: 'corb', action }])
  *   menuChoix({ nom: 'Autorisations', choix: [{ id: 'demander', mot: 'Demander' }, …], choisi, change })
  *
- * Une ligne : `mot`, `icone`, `note` (en mono, à droite), `choisi` (true ou false : un choix), `eteint` (la raison) et
+ * Une ligne : `mot`, `icone`, `note` (en mono, à droite), `dit` (une précision, dessous), `bulle`, `choisi` (true ou false : un choix), `eteint` (la raison) et
  * `action` ; null : un filet ; { intitule } : le nom d'un groupe. Au clavier : flèches, Début, Fin, la première lettre,
  * Entrée, Échap.
  */
@@ -18,9 +18,10 @@ function ligne(une, menu) {
     'button',
     { type: 'button', role: une.choisi === undefined ? 'menuitem' : 'menuitemradio', 'aria-checked': une.choisi === undefined ? null : String(Boolean(une.choisi)), tabindex: -1 },
     une.icone && icone(une.icone),
-    noeud('span', { classe: 'menu-mot', texte: une.mot }),
+    noeud('span', { classe: 'menu-mot', texte: une.mot }, une.dit && noeud('span', { classe: 'menu-dit', texte: une.dit })),
     une.note && noeud('span', { classe: 'menu-note', texte: une.note }),
   );
+  if (une.bulle) element.dataset.tip = une.bulle;
   if (une.eteint) eteindre(element, une.eteint);
   element.onclick = () => {
     if (eteint(element)) return;

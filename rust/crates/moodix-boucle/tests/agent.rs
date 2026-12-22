@@ -715,6 +715,8 @@ async fn un_appel_en_cours_quand_le_serveur_s_arrete_n_est_jamais_refait() {
     let gardes = messages(&monde).await;
     let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
     assert_eq!(resultat["unanswered"], true);
+    // Peut-être écrit, peut-être pas : le modèle le lit ainsi, et regarde avant de refaire.
+    assert_eq!(resultat["status"], "unknown");
     let _ = &monde.dossier;
 }
 
@@ -1148,6 +1150,10 @@ async fn une_commande_arretee_avec_le_tour_le_dit() {
             ("commande".into(), json!("arrete"), Value::Null)
         ]
     );
+    // Ce qu'elle a fait avant l'arrêt est fait : au message suivant, le modèle lit que le résultat est inconnu.
+    let gardes = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(resultat["status"], "unknown", "{resultat}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

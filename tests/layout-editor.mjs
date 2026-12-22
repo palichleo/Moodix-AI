@@ -273,7 +273,7 @@ test('(B20) « Boîtes » put on the plateau from « Ajouter », its window open
     ['Boîtes · 0', 'Boîtes · 0', 'dialog', 'true'],
   );
   assert.deepEqual([remove.attributes['aria-label'], remove.title], ['Retirer les boîtes', 'Retirer']);
-  assert.equal(pane.className, 'glass-menu studio-piece-window studio-boxes-window');
+  assert.equal(pane.className, 'neuf panneau studio-piece-window studio-boxes-window');
   assert.deepEqual([pane.attributes.role, pane.attributes['aria-label']], ['dialog', 'Boîtes']);
   const [head, hint, foot] = pane.children;
   assert.deepEqual(head.children.map(part => part.textContent), ['Boîtes', '0 / 12', 'Expérimental', '?']);
@@ -285,7 +285,7 @@ test('(B20) « Boîtes » put on the plateau from « Ajouter », its window open
   assert.deepEqual(shown.blank.map(line => line.textContent), [LAYOUT_BLANK.title, LAYOUT_BLANK.text]);
   assert.deepEqual(shown.blank.map(line => line.className), ['studio-blank-title', 'studio-blank-text']);
   const [root] = shown.over.children;
-  assert.equal(root.className, 'studio-layout is-drawing is-blank');
+  assert.equal(root.className, 'ancien studio-layout is-drawing is-blank');
   assert.equal(root.style['--layout-ratio'], '1.0000');
   assert.equal(typeof canvas().onpointerdown, 'function');
   // Once there: « déjà posées », greyed with why.
@@ -513,13 +513,13 @@ test('under a model that does not read them, the boxes are kept, greyed, and sai
   // Its window folded on why; the frame shows them greyed, not to be drawn in.
   pick.onclick();
   const pane = page.shown.piece.find('studio-boxes-window')[0];
-  assert.equal(pane.className, 'glass-menu studio-piece-window studio-boxes-window is-greyed');
+  assert.equal(pane.className, 'neuf panneau studio-piece-window studio-boxes-window is-greyed');
   assert.deepEqual(pane.find('studio-boxes-said').map(line => line.textContent), [
     'Krea 2 ne lit pas les boîtes : ces 2 boîtes ne partiront pas. Elles restent prêtes pour MOSS Image : ' +
       'choisissez-le dans Modèle pour les envoyer.',
   ]);
   const [root] = page.shown.over.children;
-  assert.equal(root.className, 'studio-layout is-greyed is-blank');
+  assert.equal(root.className, 'ancien studio-layout is-greyed is-blank');
   assert.equal(page.canvas().onpointerdown, undefined);
   assert.deepEqual(
     page.boxesShown().map(box => box.className),
@@ -536,7 +536,7 @@ test('what was said at the hand goes once the frame is not drawn in: never over 
   // Krea 2 chosen in Modèle: the boxes greyed, nothing said over them; MOSS Image again, nothing either.
   page.state.model = KREA;
   page.draw();
-  assert.equal(page.canvas().parent.className, 'studio-layout is-greyed is-blank');
+  assert.equal(page.canvas().parent.className, 'ancien studio-layout is-greyed is-blank');
   assert.deepEqual(page.canvas().find('studio-layout-said'), []);
   page.state.model = MOSS;
   page.draw();

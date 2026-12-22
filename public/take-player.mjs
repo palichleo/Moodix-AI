@@ -454,7 +454,7 @@ export function playerLine({ node, what = 'la prise', seek, home = null }) {
 // it, and what its corners take at its top. (0.6.870, his word of 12/12: « ça doit vraiment toucher les bords, peu
 // importe la résolution ») None any more: the frame goes to the edges of its stage, and « PRISE 65 », « Revenir à la
 // bobine » and the actions are drawn over it.
-export const PLAYER = { side: 0, edge: 0, top: 0, reach: 0 };
+export const PLAYER = { side: 18, edge: 20, top: 0, reach: 0 };
 /**
  * The largest frame of `ratio` (none: the whole room) the stage `box` ({ width, height }) holds within the margins of
  * the player: { width, height, top }, `top` true when room is kept at its top (the frame would have gone under what is

@@ -128,6 +128,10 @@ async fn une_commande_rend_sa_sortie_et_son_code_et_s_arrete_au_bout_de_son_dela
     let debut = Instant::now();
     let lente = lancer(&b, json!({"command":"sleep 60","timeout":500})).await.unwrap();
     assert!(lente.contains("timed out after 1 s and was stopped"), "{lente}");
+    assert!(
+        lente.contains("Do not run it again blindly: first check the current state"),
+        "{lente}"
+    );
     assert!(debut.elapsed().as_secs() < 20);
 }
 

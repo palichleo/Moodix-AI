@@ -1,25 +1,3 @@
-import { takeFlux } from './take-flux.mjs';
-
-/** Le Studio, sa colonne Prises et la miniature suivent les mêmes étapes, dans leur propre cadre. */
-export function liveTake(node, frame, { start, makeFlux = takeFlux, makePreview = livePreview, win } = {}) {
-  const flux = makeFlux?.(frame, { node, win });
-  const image = makePreview?.(node, frame, { onLoad: picture => flux?.source(picture) });
-  if (start) flux?.source(start);
-  else flux?.neutral();
-  return {
-    frame,
-    update({ fraction, preview }) {
-      if (Number.isFinite(fraction)) flux?.progress(fraction);
-      if (preview) image?.show(preview);
-    },
-    visible: shown => flux?.visible(shown),
-    stop() {
-      flux?.stop();
-      image?.clear();
-    },
-  };
-}
-
 /**
  * What the generator has so far, shown in the frame of a creation in progress: the picture goes
  * under the moving background (which `has-preview` dims for it). No grain over it: the grain is

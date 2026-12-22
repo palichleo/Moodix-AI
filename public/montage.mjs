@@ -23,18 +23,21 @@ import { FORMATS } from './formats.mjs';
 import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { missingThumbnail, thumbnailOf } from './thumbnails.mjs';
-import { liveTake } from './live-preview.mjs';
+import { creationEnCours, imageDeDepart } from './studio/encours.mjs';
 import { completeStrip, filmStrip, posterOf } from './reel-pictures.mjs';
 import { SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
-import { castKind, put, rowsInPage, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
+import { castKind, put, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
 import { deleteQuestion } from './take-delete.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
-import { createShapePicker } from './polar-shape.mjs';
-import { fluxStart, takeFlux } from './take-flux.mjs';
+import { icone } from './composants/noeud.mjs';
+import { dessin } from './prises/dessins.mjs';
+import { menuChoix, ouvrirMenu } from './composants/menu.mjs';
+import { cadreDuFormat } from './studio/format.mjs';
+import { aLEcran, formatDeTuile, poserLesPrises } from './studio/planche.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
@@ -219,6 +222,14 @@ export function setupMontage({
   // (0.6.600) The menu of a take of the Prises, against its tile: `takeMenu(record, tile, pick)` (the actions of the
   // Studio).
   takeMenu = null,
+  // Le bloc de la file, en tête des prises (studio/file.mjs) ; rouvrir la bobine repliée (studio/bords.mjs).
+  queueBlock = null,
+  // Le film laissé à la file du serveur : `partir(projet, id)` y met tous les plans à créer, `attend(plan)` dit si celui-ci y
+  // attend, `rate(plan)` pourquoi il n'a pas pu se faire.
+  film = null,
+  // Ce qui dessine une prise qui se fait (studio/encours.mjs).
+  enCours = creationEnCours,
+  unfold = () => {},
   // (0.6.920) The menu of a character or of a place without an image, against its tile: `castMenu(member, tile)`.
   castMenu = null,
   // (0.6.928) « Supprimer » of the takes chosen: `removeAll(records)` (the Studio's deletion, which resolves with those
@@ -239,9 +250,6 @@ export function setupMontage({
   // (0.6.600, lot 4) The take to create chosen on the timeline, for the panel of creation of the page: `onElement(id)`,
   // again when it changed, `onElement(null)` once it is gone.
   onElement = () => {},
-  // (0.6.909) An empty place of an image (start, end) of a take to create, clicked on the track: `onPhoto({ id, side })`.
-  // Its image is asked in the panel of creation, in Image, and laid there once made (photoSlot, layPhoto).
-  onPhoto = () => {},
   // (0.6.600) A take of the Prises carried (or let go: null), for the cases of the panel of creation (the Studio's).
   carryInto = null,
   // (0.6.169) What the hand carries from « Prises », as in the Studio: `dragImage(tile, dataTransfer,
@@ -343,8 +351,6 @@ export function setupMontage({
     // (0.6.458, Bobine Pro, B01) What is looked for in « Prises » (null: the field is closed). Kept while the page lives,
     // as the filter is.
     sought = null,
-    // (0.6.600, AtelierTri) « Tout ⌄ » unfolds Tout · Images · Vidéos · Sons · 3D under the head of the Prises.
-    sorting = false,
     // (0.6.600, lot 5) The model of sound last chosen for a sound to create: the next one is made with it.
     lastSound = null,
     // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
@@ -596,13 +602,10 @@ export function setupMontage({
   // own fields).
   const handSized = new Set();
   // (0.6.867, maquette « Polar V2 ») The format and the resolution of the bobine under its screen, in one button and its
-  // quarter of a circle (public/polar-shape.mjs), as in the Studio: made once, put again in each bar drawn.
+  // quarter of a circle (public/studio/format.mjs), as in the Studio: made once, put again in each bar drawn.
   let reelPicker = null;
   const pickerOf = () =>
-    (reelPicker ??= createShapePicker({
-      node,
-      openPopup,
-      closePopup,
+    (reelPicker ??= cadreDuFormat({
       onPick: (format, size, { live }) => {
         // (0.6.868) While the point is held, the frame of the screen follows it (it eases, moodix.css); let go, the
         // bobine takes the size.
@@ -611,7 +614,7 @@ export function setupMontage({
       },
       onFormat: format => formatTo(format),
     }));
-  /** (0.6.867) What the polar picker of the bobine shows: its eight formats, the sizes of each (sizeLines), its own. */
+  /** (0.6.867) What the button of the format of the bobine shows: its eight formats, the sizes of each (sizeLines), its own. */
   function reelModel() {
     if (!montage) return null;
     return {
@@ -1006,6 +1009,7 @@ export function setupMontage({
         asked = {
           project: place,
           montage: sent,
+          ...(stored && sent.updatedAt ? { revision: sent.updatedAt } : {}),
           ...(held.length ? { held } : {}),
           ...(shown ? { archive: true } : {}),
         },
@@ -1023,6 +1027,8 @@ export function setupMontage({
       // the bobine in the Archives now, its point says what changed since.
       if (status.startsWith('Non gardée')) status = '';
     } catch (error) {
+      // Le serveur y a posé une prise depuis : elle est reprise ici, puis le changement de la page est gardé.
+      if (error.code === 'bobine-changee-depuis' && readFor === place && (await rejoin(place, sent.id))) return keep();
       // (0.6.296) Its project left meanwhile: said, since nothing of this page will try again for it.
       if (readFor !== place) return void notice(`« ${sent.name} » n’a pas pu être gardée dans son projet : ${error.message}`);
       status = 'Non gardée : ' + error.message;
@@ -1037,6 +1043,27 @@ export function setupMontage({
       }
     }
     say();
+  }
+  /**
+   * La bobine telle que le serveur l'a : les prises qu'il a faites prennent ici la place de leur plan à créer, le reste est
+   * ce que la page en montre. Rend `false` quand elle ne se lit pas.
+   */
+  async function rejoin(place, id) {
+    let theirs = null;
+    try {
+      theirs = placed(await (await api(`montages/${encodeURIComponent(place)}/${id}`)).json());
+    } catch {
+      return false;
+    }
+    if (readFor !== place || montage?.id !== id) return false;
+    const made = new Map(theirs.plans.filter(plan => plan.source).map(plan => [plan.id, plan]));
+    montage = {
+      ...montage,
+      updatedAt: theirs.updatedAt,
+      plans: montage.plans.map(plan => (isTodo(plan) && made.has(plan.id) ? { ...made.get(plan.id), at: plan.at } : plan)),
+    };
+    pending = true;
+    return true;
   }
   /** (0.6.160) Another bobine comes on the page: what the one before could not keep is not kept in its name. */
   function unkept() {
@@ -1465,26 +1492,19 @@ export function setupMontage({
     spare.pause?.();
     spare.hidden = true;
   }
-  /**
-   * (0.6.169) A take being made, in the preview: the Flux of the Studio (take-flux.mjs), from the picture
-   * it starts on, then from what the engine shows of it; its end photo stays at the bottom right.
-   */
+  /** Une prise de la bobine qui se fait, sur la scène : le métal, de l'image dont elle part à celle qui vient. */
   function fluxOf(frame, from) {
     if (!making || !frame) {
-      media?.flux?.stop();
-      if (media) media.flux = media.fluxFrom = null;
+      media?.flux?.arreter();
+      if (media) media.flux = null;
       return;
     }
-    if (!media.flux) {
-      media.flux = takeFlux(frame, { node, win: page });
-      media.fluxFrom = null;
-      if (!from) media.flux.neutral();
+    if (media.flux?.of !== making.id) {
+      media.flux?.arreter();
+      media.flux = Object.assign(enCours({ depart: from ?? '' }), { of: making.id });
     }
-    if (from && from !== media.fluxFrom) {
-      media.fluxFrom = from;
-      media.flux.source(from);
-    }
-    if (Number.isFinite(making.fraction)) media.flux.progress(making.fraction);
+    media.flux.poser(frame);
+    media.flux.dire({ fraction: making.fraction, mot: making.label, apercu: making.preview });
   }
   /**
    * Puts in the preview what the film shows at `head`, the clip and the sounds at their place. `tick`: a
@@ -1526,10 +1546,8 @@ export function setupMontage({
     // « À créer » is said at the top of the frame. (0.6.910, Léo le 14/12 : « ce texte, il devrait être au milieu… sans
     // fond… en plus gros, et en dessous, tu mets format résolution ») On that empty screen it is said in the middle,
     // above the format, in its letters; at the top left only over a picture (a take to create that starts from one).
-    const empty = !url,
-      sized = empty ? `${montage.format} · ${montage.width} × ${montage.height}` : '';
+    const empty = !url;
     put(frame.dataset, 'empty', String(empty));
-    if (media.blankSize && media.blankSize.textContent !== sized) media.blankSize.textContent = sized;
     // (0.6.456) The room lit by what is under the head, read from its small picture; kept while a take is made.
     if (!busy) lightFrom((seen?.source && pictureOf(recordOf(seen.source))) || null);
     // (0.6.875) And its own frame, by the same take; nothing under a take being made (its own picture comes).
@@ -1553,11 +1571,12 @@ export function setupMontage({
       tagged = Number.isInteger(number) ? String(number) : '';
     if (media.tag && media.tag.dataset.said !== tagged) {
       media.tag.dataset.said = tagged;
-      media.tag.replaceChildren(icon('pl-bob'), ...(tagged ? [node('span', '', tagged)] : []));
+      media.tag.replaceChildren(icone('film', 'petite'), node('span', '', tagged ? 'Prise ' + tagged : montage.name));
     }
     sayActs(at);
     live.line?.cuts(cutsOf(), total());
-    const [word] = said.split(' · '),
+    // (Une bobine vide dit « À créer », comme le Studio vide ; un trou entre deux prises ne dit rien.)
+    const word = said.split(' · ')[0] || (montage.plans.length ? '' : 'À créer'),
       inBlank = empty && !busy,
       over = inBlank ? '' : said;
     if (media.blankWord && media.blankWord.textContent !== (inBlank ? word : '')) media.blankWord.textContent = inBlank ? word : '';
@@ -1625,7 +1644,7 @@ export function setupMontage({
       busy
         ? making.preview ||
             // (0.6.179) By the rule of every screen (fluxStart): where it starts from, else where it arrives.
-            fluxStart([
+            imageDeDepart([
               { role: 'start_image', preview: seen?.kind === 'image' ? url : seen?.last ? pictureOf(recordOf(before.source)) : null },
               { role: 'end_image', preview: end ? pictureOf(end) : null },
             ])
@@ -1784,32 +1803,69 @@ export function setupMontage({
   }
 
   // The band and its menu ----------------------------------------------------------------------------
-  /** (0.6.600, PlanVideo) The name of a track, its small icon before it: Images, Vidéo, Audio. */
+  /** Le début d'une piste : son icône, son nom dans sa bulle. */
   function trackName(name, glyph) {
-    const said = node('span', 'montage-track-name'),
-      mark = icon(glyph);
-    mark?.setAttribute?.('aria-hidden', 'true');
-    said.append(...(mark ? [mark] : []), node('span', 'montage-track-word', name));
+    const said = node('span', 'montage-track-name');
+    said.append(icone(glyph));
+    said.title = name;
+    said.setAttribute('role', 'img');
+    said.setAttribute('aria-label', name);
     return said;
   }
   /**
-   * (0.6.939, maquette « la barre du haut ») The name of the bobine on a band of 24 px at the left of the bobine, on all
-   * its height, read from the bottom up, its icon under it and a chevron over it: one button, « Changer de bobine »,
-   * that opens its menu. It left the bar of the top, where it followed the project and the conversation.
+   * La ligne de titre de la bobine : son nom, qui ouvre le menu des bobines, sa durée ; à droite, ce qui reste à créer,
+   * annuler et rétablir, le zoom, l'export. Repliée, elle montre ses plans en petit.
    */
-  function sideBand() {
-    const band = node('button', 'bobine-side'),
-      name = node('span', 'bobine-side-name');
-    band.type = 'button';
-    band.title = 'Changer de bobine';
+  function titleBar(zooms) {
+    const bar = node('div', 'bobine-barre'),
+      band = node('button', 'bobine-titre'),
+      name = node('span', 'bobine-nom'),
+      time = node('span', 'bobine-duree mono', mono(total()) + ' S'),
+      mini = node('button', 'bobine-mini'),
+      // (Ceux qui attendent dans la file ou qui se créent sont déjà demandés.)
+      left = todoPlans(montage).filter(({ id }) => !beingMade(id) && !film?.attend(id)).length,
+      made = montage.plans.some(plan => !isTodo(plan)),
+      making = busy() || exporting,
+      out = button('bouton-icone bobine-export', '', () =>
+        ouvrirMenu(out, [
+          { mot: 'Exporter le film', icone: 'film', action: () => void exportFilm(), eteint: exportHeld(true) },
+          { mot: 'Un fichier par prise', icone: 'dossier', action: () => void exportTakes(), eteint: exportHeld(false) },
+        ]), null, 'Exporter');
+    out.append(icone('tele'));
+    band.type = mini.type = 'button';
+    band.title = 'Les bobines du projet';
     band.setAttribute('aria-haspopup', 'dialog');
-    band.append(icon('chevron'), name, icon('reel'));
+    band.append(icone('film'), name, icone('chev', 'petite'));
     band.onclick = () => (sideMenu ? closeMenu({ refocus: true }) : openMenu(band));
+    mini.title = 'Ouvrir la bobine';
+    mini.setAttribute('aria-label', 'Ouvrir la bobine');
+    mini.onclick = () => unfold();
+    for (const plan of montage.plans) {
+      const piece = node('span', isTodo(plan) ? 'is-todo' : ''),
+        picture = pictureOf(recordOf(plan.source ?? plan.photos?.start));
+      piece.style.flex = String(plan.to - plan.from);
+      if (picture) piece.style.backgroundImage = 'url("' + picture + '")';
+      mini.append(piece);
+    }
     live.side = { band, name };
+    bar.append(band, time, mini, node('span', 'bobine-vide'));
+    if (left && !making) {
+      const all = button('bouton doux bobine-creer', left > 1 ? 'Créer les ' + left + ' plans' : 'Créer le plan', () => void createAll());
+      bar.append(all);
+    }
+    bar.append(zooms, out);
     side();
-    return band;
+    return bar;
   }
-  /** What the band says of the bobine open, and its menu open with it. */
+  /** Pourquoi la bobine ne s'exporte pas maintenant ; '' quand elle le peut. */
+  function exportHeld(whole) {
+    if (exporting) return 'Un export est en cours.';
+    if (busy()) return 'La bobine est en cours de création.';
+    if (!montage.plans.length) return 'La bobine est vide.';
+    if (whole && todoPlans(montage).length) return 'Il reste des plans à créer.';
+    return montage.plans.some(plan => !isTodo(plan)) ? '' : 'Aucune prise à exporter.';
+  }
+  /** What the title says of the bobine open, and its menu open with it. */
   function side() {
     const kept = live.side;
     if (kept && montage) {
@@ -1826,14 +1882,14 @@ export function setupMontage({
     return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
   };
   /**
-   * The menu of the bobines of the project: over the bobine, at its left, never over its timeline; 440 px, a line of 46 px
+   * The menu of the bobines of the project: over the bobine, at its left, never over its timeline; 372 px, a line of 44 px
    * for each (a strip of four of its pictures, its name, its length), the one open lit; under the pointer or the
    * keyboard a pencil and a bin in the place of its length. The pencil puts its name in a field, in its line; the bin
    * asks in its line, « Garder · Supprimer ». « Nouvelle bobine » is held at its foot; a long list scrolls over it.
    */
   let sideMenu = null;
   function openMenu(anchor) {
-    const box = node('div', 'bobine-menu'),
+    const box = node('div', 'neuf panneau bobine-menu'),
       rows = node('div', 'bobine-menu-list'),
       foot = node('div', 'bobine-menu-foot'),
       add = node('button', 'bobine-menu-new'),
@@ -2083,48 +2139,35 @@ export function setupMontage({
   function takes() {
     const { section, body } = block('is-settings', 'montage-takes'),
       all = runs() ?? [],
-      // (0.6.458, Bobine Pro, B01) At the right of its head: the search; (Léo, 22/12) then the Archives on this project
-      // alone, all its conversations.
+      // La loupe et son champ, puis les Archives de ce projet seul, toutes ses conversations.
       seek = seekField(),
-      archives = button('bobine-panel-tool montage-archives', '', () => openArchives(project()), 'grid', 'Archives du projet'),
-      // (0.6.600, AtelierTri) One button « Tout ⌄ », the kind shown and a chevron: it unfolds the five kinds under the
-      // head.
-      kind = FILTERS.find(([id]) => id === filter)?.[1] ?? 'Tout',
-      sort = button('bobine-panel-tool montage-sort' + (sorting ? ' is-open' : ''), kind, () => toggleSort(), 'tries-down'),
-      // (0.6.897, Léo le 13/12 : « retirer totalement le titre prise et le titre distribution ») Its head is its tools
-      // alone: no title, no number, no tabs (the Distribution is seen on the takes themselves, castMark).
-      headRow = node('div', 'bobine-panel-head'),
-      tools = node('span', 'bobine-panel-tools'),
-      // (0.6.896) The five kinds are laid over the takes, which they no longer push down (their anchor takes no room).
-      under = node('div', 'montage-filters-anchor'),
-      filters = node('div', 'montage-filters'),
-      grid = node('div', 'montage-grid');
-    tools.append(seek, archives, sort);
-    headRow.append(tools);
-    sort.setAttribute('aria-expanded', String(sorting));
-    sort.setAttribute('aria-label', 'Type de prise : ' + kind.toLowerCase());
+      archives = button('bouton-icone montage-archives', '', () => openArchives(project())),
+      kinds = menuChoix({
+        nom: 'Type de prise',
+        choix: FILTERS.map(([id, mot]) => ({ id, mot })),
+        choisi: filter,
+        aligne: 'start',
+        change: id => {
+          filter = id;
+          draw();
+        },
+      }),
+      head = node('div', 'prises-tete'),
+      // La file du serveur, en tête (studio/file.mjs).
+      queue = queueBlock?.() ?? null,
+      grid = node('div', 'montage-grid planche');
+    section.classList.add('neuf', 'prises-studio');
+    archives.append(icone('grille'));
+    archives.title = 'Archives du projet';
+    archives.setAttribute('aria-label', 'Archives du projet');
+    kinds.classList.add('prises-sorte');
+    head.append(kinds, seek, archives);
     // (0.6.906) Only its rows on the screen are in the page (pageTakes): the others are drawn as it scrolls to them.
     // A new grid is not measured yet.
     live.room = null;
     grid.addEventListener?.('scroll', pageTakes, { passive: true });
     section.setAttribute('aria-label', 'Prises du projet');
-    filters.setAttribute('role', 'group');
-    filters.setAttribute('aria-label', 'Type de prise');
-    filters.dataset.open = String(sorting);
-    filters.inert = !sorting;
-    // (Looked at, they stay: their time starts again.)
-    filters.onpointermove = () => sorting && sortSoon();
-    under.append(filters);
-    if (sorting) sortSoon();
-    for (const [id, label] of FILTERS) {
-      const pill = button('montage-filter', label, () => {
-        filter = id;
-        draw();
-      });
-      pill.setAttribute('aria-pressed', String(filter === id));
-      filters.append(pill);
-    }
-    Object.assign(live, { grid, sortTool: sort, filters });
+    Object.assign(live, { grid, panel: section });
     // (0.6.928) Échap while the Prises have the focus lets go of the takes chosen, as in the Archives.
     grid.addEventListener?.('keydown', event => {
       if (event.key !== 'Escape' || !choosing()) return;
@@ -2133,11 +2176,10 @@ export function setupMontage({
       letGoTakes();
     });
     fillTakes(all);
-    // (0.6.841) Once in the page, and at each change of its width: its tiles drawn for their size (sizeTakes).
-    // (0.6.906) And its rows measured: those the page holds follow (measureTakes).
+    // Une fois dans la page, et à chaque changement de sa largeur.
     takesSized?.disconnect();
     takesSized?.observe(grid);
-    body.append(headRow, under, grid);
+    body.append(...[head, queue, grid].filter(Boolean));
     // (0.6.928) The bar of the takes chosen, at the foot of the window (moodix.css, `.library-bar.is-studio`, shown in the
     // Studio only): in the body of the page, never in this panel, whose layers are its own (isolation: the timeline went
     // over it), nor in the desk, which keeps only its own blocks, nor under an ancestor that holds what is fixed.
@@ -2149,7 +2191,7 @@ export function setupMontage({
   // La Distribution -------------------------------------------------------------------------------------------------
   /** (0.6.897) L'image d'un personnage ou d'un lieu, parmi les prises : (0.6.923) son pictogramme devant son numéro (take-tile.mjs). */
   function castMark(kept, record) {
-    castKind(kept, castWord(castPanel?.memberOfTake?.(record) ?? null), { icon });
+    castKind(kept, castWord(castPanel?.memberOfTake?.(record) ?? null), { icon: dessin });
   }
   function paintCast() {
     for (const kept of live.tiles?.values?.() ?? []) if (kept.record) castMark(kept, kept.record);
@@ -2335,18 +2377,17 @@ export function setupMontage({
     live.sheet = {
       coming,
       items: [
-        ...(coming ? [{ draw: () => comingTile(comingTake() ?? coming) }] : []),
-        ...lone.map(member => ({ draw: () => orphanTile(member) })),
-        ...shown.map(record => ({ id: record.id, draw: () => tileOf(record) })),
+        ...(coming ? [{ ratio: comingRatio(coming), draw: () => comingTile(comingTake() ?? coming) }] : []),
+        ...lone.map(member => ({ ratio: 2.2, draw: () => orphanTile(member) })),
+        ...shown.map(record => ({ id: record.id, ratio: formatDeTuile(record), draw: () => tileOf(record) })),
       ],
       drawn: new Map(),
       none:
         shown.length || coming
           ? null
           : node('p', 'montage-none', !all.length ? 'Aucune prise dans ce projet.' : words ? `Aucune prise ne correspond à « ${words} ».` : 'Aucune prise de ce type.'),
-      // The room of the rows that are not in the page, above and under those that are.
-      above: node('div', 'montage-grid-room'),
-      under: node('div', 'montage-grid-room'),
+      // La feuille : aussi haute que toutes les prises, celles de l'écran posées dessus.
+      feuille: node('div', 'library-sheet'),
     };
     pageTakes();
     // (0.6.929) The bar of the choice says what is left of it (a search or a kind left some takes out).
@@ -2355,72 +2396,56 @@ export function setupMontage({
   // (0.6.906) How many tiles are drawn while the grid is not measured (it is not in the page yet).
   const FIRST_TAKES = 24;
   /**
-   * (0.6.906, Léo le 13/12 : « vas-y, virtualise ») The tiles of the rows on the screen, and of one screen above and
-   * under them, are in the page; the others are not drawn, their room kept empty (two thousand takes made two thousand
-   * tiles: the Studio opened in a second, a change of view took 750 ms). Called as the grid scrolls, is filled, is
-   * measured. The tile that has the keys and the one the hand carries are never taken out: out of their rows, they
-   * take no room (moodix.css, `is-away`).
+   * La planche : chaque prise à son format, dans une ou deux colonnes (studio/planche.mjs). (0.6.906, Léo le 13/12 :
+   * « vas-y, virtualise ») Celles de l'écran, et d'un écran au-dessus et au-dessous, sont dans la page. Appelée quand la
+   * grille défile, se remplit, change de largeur. Celle qui a le clavier et celle qu'on porte n'en sont jamais ôtées.
    */
   function pageTakes() {
-    const { grid, sheet, room } = live;
+    const { grid, sheet } = live;
     if (!grid || !sheet) return;
-    const { items, drawn, above, under } = sheet,
-      { from, to } = room
-        ? rowsInPage({ count: items.length, columns: room.columns, pitch: room.pitch, top: grid.scrollTop || 0, height: grid.clientHeight || 0 })
-        : { from: 0, to: Math.min(items.length, FIRST_TAKES) },
+    const { items, drawn, feuille } = sheet,
+      room = roomOf(),
+      ranks = room ? aLEcran(room, grid.scrollTop || 0, grid.clientHeight || 0) : items.slice(0, FIRST_TAKES).map((_, at) => at),
+      seen = new Set(ranks),
       active = page?.document?.activeElement;
     for (const [at, tile] of [...drawn]) {
-      if (at >= from && at < to) continue;
-      if ((active && tile.contains?.(active)) || tile.classList?.contains?.('is-carried')) {
-        tile.classList.add('is-away');
-        continue;
-      }
+      if (seen.has(at) || (active && tile.contains?.(active)) || tile.classList?.contains?.('is-carried')) continue;
       if (at === 0 && sheet.coming) stopComing();
       drawn.delete(at);
       if (items[at].id) live.tiles.delete(items[at].id);
     }
-    for (let at = from; at < to; at++) {
-      if (!drawn.has(at)) drawn.set(at, items[at].draw());
-      drawn.get(at).classList?.remove?.('is-away');
+    for (const at of ranks) if (!drawn.has(at)) drawn.set(at, items[at].draw());
+    if (room) {
+      feuille.style.setProperty?.('--sheet-height', room.haut + 'px');
+      for (const [at, tile] of drawn) {
+        const { x, y, large, haut } = room.places[at];
+        for (const [name, value] of [['x', x], ['y', y], ['w', large], ['h', haut]]) tile.style.setProperty?.('--tile-' + name, value + 'px');
+        const kept = items[at].id ? live.tiles.get(items[at].id) : null;
+        if (!kept) continue;
+        sizeTile(kept, large, haut);
+        if (kept.media === 'audio') kept.card.classList.toggle('is-small', large < SMALL);
+      }
     }
-    // (In their order, those kept out of their rows too: a tile that stays is never moved, it would lose the keys.)
-    const tiles = [...drawn].sort(([one], [other]) => one - other).map(([, tile]) => tile);
-    // (A gap of the grid follows each room: taken off its height.)
-    const pad = (element, count) => {
-      if (!room || count <= 0) return [];
-      element.style.height = Math.max(0, count * room.pitch - room.gap) + 'px';
-      return [element];
-    };
-    put(grid, [
-      ...pad(above, room ? from / room.columns : 0),
-      ...tiles,
-      ...pad(under, room ? Math.ceil(items.length / room.columns) - Math.ceil(to / room.columns) : 0),
-      ...(sheet.none ? [sheet.none] : []),
-    ]);
-    if (!room && to > from && (grid.isConnected ?? false)) return measureTakes();
-    sizeTakes();
+    // (In their order, those kept out of the screen too: a tile that stays is never moved, it would lose the keys.)
+    put(feuille, [...drawn].sort(([one], [other]) => one - other).map(([, tile]) => tile));
+    put(grid, [...(items.length ? [feuille] : []), ...(sheet.none ? [sheet.none] : [])]);
   }
-  /**
-   * (0.6.906) The rows of the grid as the page lays them: how many tiles each holds, how far one is from the next, the
-   * size of a tile (they all have the same). Read from the first tile in the page, once the grid is there and at each
-   * change of its width.
-   */
-  function measureTakes() {
+  /** Où va chaque prise, dans la largeur que la grille a ; null tant qu'elle n'est pas dans la page. */
+  function roomOf() {
     const { grid, sheet } = live,
-      first = sheet && [...sheet.drawn.values()].find(tile => !tile.classList?.contains?.('is-away')),
-      box = first?.getBoundingClientRect?.();
-    if (!(box?.height > 0)) return sizeTakes();
-    const style = page?.getComputedStyle?.(grid),
-      gap = Number.parseFloat(style?.rowGap) || 0,
-      columns = style?.gridTemplateColumns?.split(' ').filter(track => track.endsWith('px')).length || 1,
-      room = { columns, gap, pitch: box.height + gap, width: box.width, height: box.height },
-      was = live.room;
-    if (was && was.columns === columns && was.pitch === room.pitch && was.width === room.width) return sizeTakes();
-    live.room = room;
-    pageTakes();
+      style = grid.isConnected ? page?.getComputedStyle?.(grid) : null,
+      wide = (grid.clientWidth || 0) - (Number.parseFloat(style?.paddingLeft) || 0) - (Number.parseFloat(style?.paddingRight) || 0);
+    if (!(wide > 0)) return null;
+    if (live.room?.wide !== wide || live.room.sheet !== sheet)
+      live.room = { ...poserLesPrises(sheet.items.map(item => item.ratio), wide), wide, sheet };
+    return live.room;
   }
-  function stopComing() {
-    live.player?.stop();
+  /** Le format de la prise qui se crée. */
+  const comingRatio = coming => (coming.kind === 'audio' ? 2.2 : coming.kind === 'object' ? 1 : Math.min(2.6, Math.max(0.5, coming.ratio || 16 / 9)));
+  function stopComing(always = false) {
+    // (Redessinée, la même continue dans sa nouvelle vignette.)
+    if (!always && live.player && comingTake()?.of === live.player.of) return;
+    live.player?.arreter();
     live.player = null;
   }
   /**
@@ -2432,31 +2457,32 @@ export function setupMontage({
     // (0.6.841) The tile of a take (take-tile.mjs), without what is pressed: its picture so far and its number, (0.6.923)
     // the pictogram of its kind before it.
     const track = kind ?? 'video',
-      kept = takeTile({ node, icon, media: track, still: true, named: 'montage-take is-coming' }),
+      kept = takeTile({ node, icon: dessin, media: track, still: true, named: 'montage-take is-coming' }),
       { card: tile, pick } = kept;
     tile.dataset.kind = track;
     tile.setAttribute('role', 'img');
     tile.setAttribute('aria-label', (Number.isInteger(take) ? 'Prise ' + take : 'Prise') + ', en cours de création');
-    live.player = liveTake(node, pick, { start, win: page });
-    live.player.update(coming);
+    if (live.player?.of !== coming.of) {
+      live.player?.arreter();
+      live.player = Object.assign(enCours({ depart: start ?? '', petit: true }), { of: coming.of });
+    }
+    live.player.poser(pick);
+    live.player.dire(coming);
     kept.numberText.textContent = Number.isInteger(take) ? String(take) : '';
     kept.number.hidden = !Number.isInteger(take);
     tile.append(pick, kept.shade, kept.number);
     return tile;
   }
-  /**
-   * (0.6.841) The tiles of the Prises drawn for their size (take-tile.mjs, sizeTile), as in the Archives: (0.6.924)
-   * their marks in a column on a narrow one. They all have the size of the first in the grid.
-   */
-  function sizeTakes() {
-    const box = live.room;
-    for (const kept of live.tiles?.values() ?? []) {
-      if (box?.width > 0 && box.height > 0) sizeTile(kept, box.width, box.height);
-      if (kept.media === 'audio') kept.card.classList.toggle('is-small', box?.width < SMALL);
-    }
-  }
   const Observer = page?.ResizeObserver ?? null,
-    takesSized = Observer ? new Observer(() => measureTakes()) : null;
+    takesSized = Observer ? new Observer(() => pageTakes()) : null;
+  /** La prise montrée sur la scène : sa vignette entourée, sans redessiner la planche. */
+  let shownThere = null;
+  function sceneShows(id = null) {
+    if (id === shownThere) return;
+    live.tiles?.get(shownThere)?.card.classList.remove('sur-la-scene');
+    live.tiles?.get(id)?.card.classList.add('sur-la-scene');
+    shownThere = id;
+  }
   /**
    * (0.6.458, Bobine Pro, B01) « Chercher une prise »: the takes shown follow each letter, the rest of the page
    * untouched. Échap empties it, then closes it. (0.6.896, Léo le 13/12) In the head itself: its loupe, and its field
@@ -2467,7 +2493,7 @@ export function setupMontage({
   function seekField() {
     const box = node('span', 'montage-search'),
       open = sought !== null,
-      loupe = button('bobine-panel-tool montage-seek', '', toggleSeek, 'search', open ? 'Fermer la recherche' : 'Chercher une prise'),
+      loupe = button('bouton-icone montage-seek', '', toggleSeek, null, open ? 'Fermer la recherche' : 'Chercher une prise'),
       field = node('input', 'montage-search-words'),
       again = () => live.grid && fillTakes(runs() ?? []);
     box.dataset.open = String(open);
@@ -2491,6 +2517,7 @@ export function setupMontage({
       field.value = sought = '';
       again();
     };
+    loupe.append(icone('cherche'));
     box.append(field, loupe);
     Object.assign(live, { seek: field, seekTool: loupe, seekBox: box });
     return box;
@@ -2512,27 +2539,6 @@ export function setupMontage({
       if (live.grid) fillTakes(runs() ?? []);
     }
     (open ? field : loupe).focus?.({ preventScroll: true });
-  }
-  // (0.6.896, Léo le 13/12) How long the kinds stay over the takes once opened, untouched: they fold by themselves.
-  // (0.6.907) Five seconds: twelve were « trop long ».
-  const SORT_MS = 5000;
-  let sortTimer = null;
-  function sortSoon() {
-    if (sortTimer) timers.clear(sortTimer);
-    sortTimer = timers.set(() => toggleSort(false), SORT_MS);
-  }
-  /** « Tout ⌄ » pressed, or its time over: the kinds come over the takes, or fold (in place: they slide). */
-  function toggleSort(open = !sorting) {
-    sorting = open;
-    if (sortTimer) timers.clear(sortTimer);
-    sortTimer = null;
-    const { filters, sortTool } = live;
-    if (!filters || !sortTool) return redrawTakes();
-    filters.dataset.open = String(open);
-    filters.inert = !open;
-    sortTool.className = 'bobine-panel-tool montage-sort' + (open ? ' is-open' : '');
-    sortTool.setAttribute('aria-expanded', String(open));
-    if (open) sortSoon();
   }
   /** (0.6.458) « Prises » alone drawn again (its search, its grid or its list): the screen goes on as it was. */
   function redrawTakes() {
@@ -2565,7 +2571,7 @@ export function setupMontage({
       refused = track === 'object' ? OBJECT_REFUSED.bobine : '',
       kept = takeTile({
         node,
-        icon,
+        icon: dessin,
         media: sounds ? 'audio' : track,
         sound: sounds ? soundOf(record) : null,
         // (0.6.928, Léo le 14/12) Chosen by its number, as in the Archives (its case, the bar at the foot of the page).
@@ -2576,8 +2582,13 @@ export function setupMontage({
     tile.dataset.kind = track;
     tile.dataset.id = record.id;
     kept.record = record;
+    if (record.id === shownThere) tile.classList.add('sur-la-scene');
     live.tiles?.set(record.id, kept);
     castMark(kept, record);
+    if (sounds) {
+      kept.kind.hidden = false;
+      kept.kind.replaceChildren(dessin('pl-son'), dessin('pl-son'));
+    }
     // (Its click does what is expected of it, « on s'attend à ce qu'il s'ouvre en grand »: only the rest is said.) The
     // name of a sound, cut on its tile, whole here.
     const whole = sounds ? `${name} · ${soundOf(record).name}` : name;
@@ -2618,7 +2629,7 @@ export function setupMontage({
     kept.star.onclick = event => press(event, { favorite: marks().favorite !== true });
     opinionsOf(kept, {
       node,
-      icon,
+      icon: dessin,
       given: marks().opinion,
       press: (opinion, event) => press(event, { opinion: marks().opinion === opinion ? null : opinion }),
     });
@@ -2874,6 +2885,7 @@ export function setupMontage({
       time = node('span', 'montage-clock'),
       whole = node('span', 'montage-clock-total', ' / ' + mono(total())),
       format = node('select', 'montage-format');
+    section.classList.add('neuf', 'scene');
     section.setAttribute('aria-label', 'Aperçu de la bobine');
     // (0.6.463) It takes the keys when it is pressed, as the timeline: on the whole screen, the desk (outside it) no
     // longer has them, and a click on the picture left them to the page (the space bar, Origine and Fin did nothing).
@@ -2903,9 +2915,8 @@ export function setupMontage({
     // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au
     // milieu ») The empty screen of the Studio: the format and the size of the film in the middle, « 2:3 · 896 × 1344 »
     // (show). (0.6.893) No Éclipse any more, under a take to create either.
-    const blankWord = node('p', 'montage-blank-word'),
-      blankSize = node('p', 'montage-blank-size');
-    blank.append(blankWord, blankSize);
+    const blankWord = node('p', 'montage-blank-word');
+    blank.append(blankWord);
     for (const player of [video, spare]) Object.assign(player, { playsInline: true, preload: 'auto', hidden: true });
     Object.assign(picture, { alt: '', hidden: true });
     Object.assign(warm, { alt: '', hidden: true });
@@ -2928,7 +2939,7 @@ export function setupMontage({
     const acts = node('div', 'studio-bar-acts player-acts'),
       line = playerLine({ node, what: 'la bobine', seek: time => seek(time), home: () => section });
     stage.classList?.add?.('player-stage');
-    stage.append(tag, acts);
+    frame.append(tag, acts);
     // (0.6.841) A take of the Prises carried to the screen and dropped there: shown on it (showTake, what a click on
     // its tile did before: the click opens it in the window of a take now).
     stage.ondragover = event => {
@@ -2993,9 +3004,9 @@ export function setupMontage({
       live.watching.observe(stage);
     }
     stop();
-    media?.flux?.stop();
+    media?.flux?.arreter();
     for (const player of [...(media?.players ?? []), ...(media?.sounds.values() ?? [])]) untie(player);
-    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankWord, blankSize, caption, words, text, end, frame, sounds: new Map(), flux: null, fluxFrom: null, measured: false, tag, stage, acts, acted: null };
+    media = { light: glow, lit: null, video, spare, players: [video, spare], warm, picture, blank, blankWord, caption, words, text, end, frame, sounds: new Map(), flux: null, measured: false, tag, stage, acts, acted: null };
     Object.assign(live, {
       clock: time,
       whole,
@@ -3039,7 +3050,7 @@ export function setupMontage({
   function sizeLines() {
     const lines = montageSizeChoices(montage.format, sizeRefused),
       own = lines.some(line => line.width === montage.width && line.height === montage.height);
-    // (0.6.931) Out of the lists: the polar picker leaves it out of its scale, which does not move with it.
+    // (0.6.931) Out of the lists: the button of the format leaves it out of its scale, which does not move with it.
     if (!own) lines.push({ width: montage.width, height: montage.height, off: sizeRefused(montage), outside: true });
     return lines
       .sort((a, b) => a.width * a.height - b.width * b.height)
@@ -3314,9 +3325,9 @@ export function setupMontage({
       ? 'En cours' + (line && making?.id !== id && Number.isFinite(beingMade(id).fraction) ? ` · ${Math.round(beingMade(id).fraction * 100)} %` : '')
       : writing?.id === id
         ? 'Moodix AI écrit'
-        : inSeries() && filling.ids.slice(filling.done).includes(id)
+        : (inSeries() && filling.ids.slice(filling.done).includes(id)) || film?.attend(id)
           ? 'En attente'
-          : failed.has(id)
+          : failed.has(id) || film?.rate(id)
             ? 'Échec'
             : '';
   /** (0.6.155) Whether there is more of « À créer » under its bottom: it fades there (moodix.css). */
@@ -3522,9 +3533,14 @@ export function setupMontage({
     draw();
     return record;
   }
+  /** Le métal d'un plan qui se fait : où il en est. */
+  function sayPlan(id) {
+    const made = beingMade(id);
+    if (made && live.planOf === id) live.plan.dire({ fraction: made.fraction ?? null, mot: made.label, apercu: made.preview });
+  }
   /** How far the take being made is, where it is said without drawing again: the bar and the words of its take, its line. */
   function sayMaking(id) {
-    if (live.bar) live.bar.style.width = Math.round((beingMade(id)?.fraction ?? 0) * 100) + '%';
+    sayPlan(id);
     if (live.making) live.making.textContent = stateOf(id);
     const line = live.states?.get(id);
     if (line) {
@@ -3571,13 +3587,42 @@ export function setupMontage({
     line.title = bubble;
     if (!bubble) delete line.dataset.tip;
   }
+  /**
+   * Le serveur peut-il faire ce film seul, page fermée ou non ? Tous les plans à créer sont prêts, écrits, chacun d'un
+   * tenant. Sinon la page les demande un à un : un texte à écrire d'abord, une prise en plusieurs parts, un guide de caméra
+   * à dessiner.
+   */
+  function filmReady(ready) {
+    const todos = montage.plans.filter(isTodo);
+    return (
+      ready.length === todos.length &&
+      ready.every(({ id, parts }) => {
+        const { todo } = itemOf(id);
+        return parts === 1 && Boolean(todo.prompt.trim()) && !todo.studio?.extra?.guide;
+      })
+    );
+  }
+  /** Le film laissé à la file : la bobine gardée d'abord, le serveur la lit. */
+  async function sendFilm() {
+    pending = true;
+    await keep();
+    if (pending) return;
+    try {
+      await film.partir(readFor, montage.id);
+    } catch (error) {
+      notice(error.message);
+    }
+    draw();
+  }
   /** (0.6.148) « Créer n prises »: at once, in the order of the bobine, one after the other. */
   async function createAll() {
     if (busy() || !create) return;
     // (0.6.152) A take made in parts is in the series once by part: « Créer 3 prises ».
-    const ids = creatable().flatMap(item => Array.from({ length: item.parts }, () => item.id));
+    const ready = creatable(),
+      ids = ready.flatMap(item => Array.from({ length: item.parts }, () => item.id));
     if (!ids.length) return;
     for (const id of ids) failed.delete(id);
+    if (film && filmReady(ready)) return sendFilm();
     // (`most`: how long the series may become, its parts counted again as they are made, recount.)
     filling = { stage: 'running', ids, done: 0, pausing: false, stopping: false, most: ids.length * 2 };
     return run(filling);
@@ -4151,14 +4196,16 @@ export function setupMontage({
     if (!frames || !(width > 0)) return;
     const picture = pictureOf(record),
       strip = film?.frames ? film : null,
-      along = framesAlong({ width, side: FRAME, from: item.from, to: item.to, seconds: record ? takeSeconds(record) : 0, frames: strip?.frames ?? 0 });
+      side = Math.round(frames.getBoundingClientRect?.()?.height || FRAME),
+      along = framesAlong({ width, side, from: item.from, to: item.to, seconds: record ? takeSeconds(record) : 0, frames: strip?.frames ?? 0 });
     frames.replaceChildren(
       ...along.map(index => {
         const cell = node('span', 'montage-piece-frame');
+        cell.style.width = side + 'px';
         if (index >= 0) {
           cell.style.backgroundImage = `url("${strip.stripUrl}")`;
-          cell.style.backgroundSize = `${strip.frames * FRAME}px ${FRAME}px`;
-          cell.style.backgroundPosition = `${-index * FRAME}px 0`;
+          cell.style.backgroundSize = `${strip.frames * side}px ${side}px`;
+          cell.style.backgroundPosition = `${-index * side}px 0`;
         } else if (picture) cell.style.backgroundImage = `url("${picture}")`;
         return cell;
       }),
@@ -4281,7 +4328,11 @@ export function setupMontage({
     section.tabIndex = -1;
     // (0.6.904) Drawn again under a gesture: it keeps its cursor (hold).
     if (gesture) section.dataset.held = gesture;
-    live.bar = live.making = live.pop = live.drop = null;
+    live.making = live.pop = live.drop = null;
+    if (live.plan && !beingMade(live.planOf)) {
+      live.plan.arreter();
+      live.plan = live.planOf = null;
+    }
     // (0.6.169) Drawn again under a take carried: where it goes is shown again at the next move.
     landing = '';
     live.pieces = new Map();
@@ -4314,8 +4365,9 @@ export function setupMontage({
     };
     // (0.6.142) The photos the takes go by, above them. A start photo sits against the left edge of its
     // take and an end photo against its right edge, never beyond. A photo of the project is laid here
-    // by dragging it: where it lands says what it becomes (withPhoto).
-    {
+    // by dragging it: where it lands says what it becomes (withPhoto). Cette piste n'est là que pendant qu'on porte une
+    // image, par-dessus la règle : au repos, l'image d'un plan est dans le plan.
+    if (carried && trackOf(carried) === 'image') {
       const track = node('div', 'montage-track'),
         lane = node('div', 'montage-lane montage-photos');
       track.dataset.track = 'photos';
@@ -4355,13 +4407,7 @@ export function setupMontage({
             picture = pictureOf(record),
             pin = button('montage-photo is-' + side + (empty ? ' is-slot' : ''), '', () => {
               chosen = plan.id;
-              // (0.6.909, Léo le 13/12 : « quand on clique sur cette image-là, que ça nous mette dans l'onglet image »)
-              // An empty place its model takes: its image is asked in Image (onPhoto), its take chosen on the track
-              // without being set in Vidéo (as one the panel let go).
-              const asks = empty && !off;
-              if (asks) released = plan.id;
               update();
-              if (asks) onPhoto({ id: plan.id, side });
             }),
             // (0.6.475) Its model does not take it (MiniMax H3: neither, Wan 2.2: no end): its place stays, greyed,
             // why in its bubble in the words of its card (its « + » for an empty place; its piece for an image laid
@@ -4448,7 +4494,7 @@ export function setupMontage({
         aimed();
         seek(timeAt(event, lane));
       };
-      track.append(trackName('Images', 'image'), lane);
+      track.append(trackName('Images', 'cree'), lane);
       lanes.append(track);
     }
     // (0.6.516) One track « Audio », two rows while sounds are laid over one another; the desk says how many, the
@@ -4491,8 +4537,8 @@ export function setupMontage({
                 ? state || (item.replaces ? 'Sera remplacé' : suite ? '↳ Suite' : '')
                 : takeLabel(item.source) || 'Prise introuvable',
           look = soundTodo
-            ? ' is-sound is-todo is-sound-todo' + (made ? ' is-making' : '') + (failed.has(item.id) && !state.startsWith('En') ? ' is-failed' : '')
-            : id !== 'plans' ? ' is-sound' : todo ? ' is-todo' + (item.replaces ? ' is-replacing' : '') + (suite ? ' is-suite' : '') + (writing?.id === item.id ? ' is-writing' : '') + (made ? ' is-making' : '') + (failed.has(item.id) && !state.startsWith('En') ? ' is-failed' : '') : '',
+            ? ' is-sound is-todo is-sound-todo' + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '')
+            : id !== 'plans' ? ' is-sound' : todo ? ' is-todo' + (item.replaces ? ' is-replacing' : '') + (suite ? ' is-suite' : '') + (writing?.id === item.id ? ' is-writing' : '') + (made ? ' is-making' : '') + (state === 'Échec' ? ' is-failed' : state === 'En attente' ? ' is-waiting' : '') : '',
           piece = button('montage-piece' + look, '', event => {
             // (The click that ends a drag chooses nothing.)
             if (slid) return void (slid = false);
@@ -4563,6 +4609,42 @@ export function setupMontage({
             paintable({ item, record, frames, wave });
           }
           if (todo) {
+            // L'image d'où il part, à gauche, celle où il arrive, à droite. Une image qu'on y lâche prend le côté le plus proche.
+            for (const side of ['start', 'end']) {
+              const photo = item.photos?.[side] ? pictureOf(recordOf(item.photos[side])) : null;
+              if (!item.photos?.[side]) continue;
+              const picture = node('span', 'montage-piece-photo is-' + side);
+              if (photo) picture.style.backgroundImage = 'url("' + photo + '")';
+              if (untaken(item, side)) picture.dataset.left = 'true';
+              piece.append(picture);
+              piece.dataset[side] = 'true';
+            }
+            const sideOf = event => {
+              const box = piece.getBoundingClientRect?.();
+              return box?.width && event.clientX > box.left + box.width / 2 ? 'end' : 'start';
+            };
+            piece.ondragover = event => {
+              if (!carried || trackOf(carried) !== 'image') return;
+              event.preventDefault();
+              event.stopPropagation?.();
+              uncarry();
+              piece.dataset.over = sideOf(event);
+            };
+            piece.ondragleave = () => delete piece.dataset.over;
+            piece.ondrop = event => {
+              if (!carried || trackOf(carried) !== 'image') return;
+              event.preventDefault();
+              event.stopPropagation?.();
+              const dropped = carried,
+                side = sideOf(event),
+                off = untaken(item, side) || (side === 'start' && item.todo.suite ? 'Une suite part de la prise d’avant.' : '');
+              carried = null;
+              delete piece.dataset.over;
+              if (off) return refused(off);
+              const laid = withPhotoIn(montage, dropped, item.id, side);
+              if (laid.reason) return refused(laid.reason);
+              change(laid.montage, { select: laid.chosen });
+            };
             // (0.6.459, B01) Its model at the bottom right, in mono (modelOf; sayModels says it once the server answered);
             // its dashes lit while the head is on it (sayTime).
             // (0.6.461, Bobine Pro, B04) Its own model, as its card names it.
@@ -4608,12 +4690,15 @@ export function setupMontage({
             }
           }
           if (made) {
-            const bar = node('span', 'montage-piece-bar'),
-              done = node('span', 'montage-piece-bar-done');
-            done.style.width = Math.round((beingMade(item.id).fraction ?? 0) * 100) + '%';
-            bar.append(done);
-            piece.append(bar);
-            Object.assign(live, { bar: done, making: piece.children[0] });
+            // Elle se fait : le métal et son pourcentage sur le plan, le même d'un dessin à l'autre.
+            if (live.planOf !== item.id) {
+              live.plan?.arreter();
+              live.plan = enCours({ petit: true });
+              live.planOf = item.id;
+            }
+            live.plan.poser(piece);
+            live.making = piece.children[0];
+            sayPlan(item.id);
           }
         } else if (soundTodo) {
           // (0.6.600, lot 5) A sound to create: its text, its length; how far it is made.
@@ -4622,12 +4707,15 @@ export function setupMontage({
             node('span', 'montage-piece-length', mono(item.to - item.from) + ' s'),
           );
           if (made) {
-            const bar = node('span', 'montage-piece-bar'),
-              done = node('span', 'montage-piece-bar-done');
-            done.style.width = Math.round((beingMade(item.id).fraction ?? 0) * 100) + '%';
-            bar.append(done);
-            piece.append(bar);
-            Object.assign(live, { bar: done, making: piece.children[0] });
+            // Elle se fait : le métal et son pourcentage sur le plan, le même d'un dessin à l'autre.
+            if (live.planOf !== item.id) {
+              live.plan?.arreter();
+              live.plan = enCours({ petit: true });
+              live.planOf = item.id;
+            }
+            live.plan.poser(piece);
+            live.making = piece.children[0];
+            sayPlan(item.id);
           }
         } else {
           // (0.6.459, Bobine Pro, B01) A sound: its wave on all of it, in lilac, « PRISE 97 » and its length; its volume
@@ -4833,7 +4921,7 @@ export function setupMontage({
         if (id !== 'plans') lay(dropped, { at: Math.round(time * 10) / 10 });
         else lay(dropped, { at: Math.round(time * 100) / 100, near: box?.width ? (NEAR_PIXELS * whole) / box.width : 0 });
       };
-      track.append(trackName(name, id === 'plans' ? 'video' : 'wave'), lane, layer);
+      track.append(trackName(id === 'plans' ? 'Le film' : name, id === 'plans' ? 'anime' : id === 'audio-2' ? 'note' : 'son'), lane, layer);
       lanes.append(track);
     }
     // The head is laid over the lanes, at their scale. (0.6.459, Bobine Pro, B01) Over the ruler too: its point there, its
@@ -4849,21 +4937,26 @@ export function setupMontage({
       zooms = node('div', 'bobine-zoom');
     // (0.6.939, maquette « la barre du haut ») Annuler and Rétablir in the corner too, before the zoom, a line between
     // them (the arrow of « Annuler » turned round); Ctrl+Z and Ctrl+Maj+Z as before.
-    const undo = button('bobine-zoom-button bobine-undo', '', () => travel(true), 'undo', 'Annuler (Ctrl+Z)'),
-      redo = button('bobine-zoom-button bobine-undo is-again', '', () => travel(false), 'undo', 'Rétablir (Ctrl+Maj+Z)'),
+    const undo = button('bouton-icone bobine-undo', '', () => travel(true), null, 'Annuler (Ctrl+Z)'),
+      redo = button('bouton-icone bobine-undo', '', () => travel(false), null, 'Rétablir (Ctrl+Maj+Z)'),
       line = node('span', 'bobine-zoom-rule');
     line.setAttribute('aria-hidden', 'true');
     zooms.append(undo, redo, line);
     Object.assign(live, { undo, redo });
-    for (const [glyph, tip, wanted, off] of [
-      ['minus', 'Zoom arrière', () => zoom / ZOOM_STEP, zoom <= 1],
-      ['plus', 'Zoom avant (Ctrl + molette)', () => zoom * ZOOM_STEP, zoom >= ZOOM_MAX],
-      ['whole', 'Voir toute la bobine', () => 1, zoom <= 1],
-    ]) {
-      const control = button('bobine-zoom-button', '', () => zoomTo(wanted()), glyph, tip);
-      control.disabled = off;
-      zooms.append(control);
-    }
+    undo.append(icone('annule'));
+    redo.append(icone('retabl'));
+    // Le zoom : − et +, et une glissière entre les deux ; tout à gauche, toute la bobine.
+    const less = button('bouton-icone bobine-zoom-button', '', () => zoomTo(zoom / ZOOM_STEP), null, zoom <= 1 ? 'Toute la bobine est là' : 'Voir plus large'),
+      more = button('bouton-icone bobine-zoom-button', '', () => zoomTo(zoom * ZOOM_STEP), null, 'Voir de plus près (Ctrl + molette)'),
+      range = node('input', 'bobine-zoom-range');
+    less.append(icone('moins', 'petite'));
+    more.append(icone('plus', 'petite'));
+    less.disabled = zoom <= 1;
+    more.disabled = zoom >= ZOOM_MAX;
+    Object.assign(range, { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round((100 * Math.log(zoom)) / Math.log(ZOOM_MAX))) });
+    range.setAttribute('aria-label', 'Zoom de la bobine');
+    range.oninput = () => zoomTo(ZOOM_MAX ** (Number(range.value) / 100));
+    zooms.append(less, range, more, node('span', 'bobine-zoom-rule'));
     inner.style.setProperty?.('--zoom', String(zoom));
     reel.dataset.zoomed = String(zoom > 1);
     // (How far it is scrolled is given back once it is on the page: draw, update.)
@@ -4879,10 +4972,11 @@ export function setupMontage({
         reel.scrollLeft = scrolled = Math.max(0, (reel.scrollLeft ?? 0) + event.deltaY);
       }
     };
-    rule.append(zooms, ruler);
+    rule.append(ruler);
     inner.append(rule, lanes, over);
     reel.append(inner);
-    body.append(sideBand(), reel);
+    section.classList.add('neuf', 'bobine');
+    body.append(titleBar(zooms), reel);
     glide(lanes);
     Object.assign(live, { head: headLine, reel });
     return section;
@@ -5928,7 +6022,7 @@ export function setupMontage({
       if (montage) chooseSize(value);
     },
     /**
-     * (0.6.867, the polar picker) Every size the bobine may have in `format`, as its list of the resolution says them in
+     * (0.6.867, the button of the format) Every size the bobine may have in `format`, as its list of the resolution says them in
      * its own format (sizeLines): those the models of its takes to create do not make greyed with why.
      */
     reelSizes: format =>
@@ -5957,7 +6051,7 @@ export function setupMontage({
       change(next, { select: laid });
       return true;
     },
-    /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once in the polar picker. */
+    /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once in the button of the format. */
     setReelShape(format, value) {
       shapeTo(format, value);
     },
@@ -5974,17 +6068,29 @@ export function setupMontage({
       if (Boolean(previous) !== Boolean(next) || previous?.take !== next?.take ||
           previous?.kind !== next?.kind || previous?.start !== next?.start)
         return fillTakes(runs() ?? []);
-      if (next) live.player?.update(next);
+      if (next) live.player?.dire(next);
+    },
+    /** Le serveur a écrit cette bobine (`revision`) : une prise faite y est posée. La sienne : rien à relire. */
+    async changedThere({ projet, id, revision }) {
+      if (!montage || montage.id !== id || readFor !== projet || revision === montage.updatedAt || pending || saving) return;
+      const shown = montage;
+      if (!(await rejoin(projet, id)) || montage === shown) return;
+      pending = false;
+      draw();
+    },
+    /** La file a changé : un plan y attend, y est, ou n'a pas pu se faire. */
+    fileChanged() {
+      if (root && montage) update();
     },
     leave() {
       // (0.6.350) The timeline pressed is let go with the page (left by a key, or a view the application
       // changed): its first move read the page gone, and the two gestures after it made one step of « Annuler ».
       letGo?.();
       stop();
-      stopComing();
+      stopComing(true);
       // (0.6.169) Nothing goes on moving behind another page: the Flux of a take being made, a take opened late.
-      media?.flux?.stop();
-      if (media) media.flux = media.fluxFrom = null;
+      media?.flux?.arreter();
+      if (media) media.flux = null;
       if (opening) timers.clear(opening);
       opening = null;
       // (A creation in pause ends with the page; one running goes on, its take kept when made.)
@@ -6022,6 +6128,7 @@ export function setupMontage({
     undo: () => travel(true),
     redo: () => travel(false),
     lay,
+    sceneShows,
     zoomTo,
     createAll,
     askAgent,

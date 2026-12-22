@@ -133,8 +133,10 @@ async function settingsUI({
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
     // (0.6.474) The words of the card held, in the Chat as in the Studio.
     HELD_WORDS,
-    // The window of the queue of the Studio (work-miniature.mjs): nothing waits here, it shows nothing.
-    setupMiniature: () => ({ element: null, queue() {}, place() {} }),
+    // La file des créations du serveur (studio/file.mjs, studio/lancer.mjs) : rien n'y attend ici.
+    fileDesCreations: () => ({ ecouter: () => () => {}, suivre: async () => {}, elements: () => [], attendent: () => [], enCours: () => null }),
+    parLaFile: () => ({ run: async () => ({ record: null }), inconnue: () => null }),
+    blocDeLaFile: () => ({}),
     // (22/12) La boule et le petit chat (chat/petit.mjs), ce qui vit et les icônes : rien de ces essais.
     petitChat: () => ({ boule: $('agent-open'), dire() {}, titre() {}, poser() {}, ouvrir() {} }),
     icone: nom => ({ nom }),
@@ -152,12 +154,11 @@ async function settingsUI({
     DONE_MS: 1000,
     // (22/12) La mise à jour (fenetre/mise-a-jour.mjs) : ses propres essais, tests/mise-a-jour.mjs.
     setupMiseAJour: () => ({ chercher: async () => {}, ouverts() {}, reprendre: async () => {}, annoncee: () => false, redemarre() {}, installeeDite: async () => {}, revenue() {} }),
-    setupCompris: () => ({ element: $('compris'), update() {}, state: 'waiting' }),
     outputActions: () => () => null,
     // (0.6.906) What the microphone of the bar holds, put by the tiles' own piece (take-tile.mjs).
     put: (parent, elements) => parent.replaceChildren(...elements),
     setupAssets: () => ({ setBusy() {}, pause() {}, hasDraft: () => false }),
-    setupStudio: () => ({ open: async () => {}, render() {}, busy: () => false }),
+    setupStudio: () => ({ open: async () => {}, render() {}, busy: () => false, fileChanged() {}, letGo() {}, watch() {}, busyChanged() {} }),
     confirm,
     setupSettingsSearch: () => ({ reset() {}, refresh() {} }),
     setupHelpTips: () => ({ hide() {}, refresh() {} }),
@@ -198,6 +199,7 @@ async function settingsUI({
     prisesDuFil: () => () => {},
     gestesDesPrises: () => () => {},
     creationsDuChat: () => ({ suit: () => false, recu: () => false, finir() {} }),
+    filmsDuChat: () => ({ relire: () => false, aSaPrise: () => false, tient: () => false, suivre() {} }),
     retourALOnglet: () => ({ garder() {}, reprendre: async () => false }),
     setupLibrary: () => ({
       show: async () => {},
@@ -374,12 +376,10 @@ async function settingsUI({
   };
 }
 
-test('the button that stops says what it stops: the queue of the Studio, the answer of Moodix, a message that waits (0.6.180)', async () => {
+test('the button that stops says what it stops: the answer of Moodix, a message that waits (0.6.180)', async () => {
   // (Audit of 21/11, B4: « Interrompre la réponse » stopped a take of the Bobine too, where the Studio says « Arrêter la génération ».)
   // (22/12) A creation of the card is stopped by the cross of its frame, in the thread: this button stops the answer.
-  const ui = await settingsUI(),
-    studio = { queueHolds: false, queued: 0 };
-  Object.assign(ui.state, { studio: { queueHolds: () => studio.queueHolds, queued: () => studio.queued, proposing: () => false } });
+  const ui = await settingsUI();
   const says = () => ui.$('cancel').title;
   ui.state.generating = true;
   ui.updateControls();
@@ -387,14 +387,6 @@ test('the button that stops says what it stops: the queue of the Studio, the ans
   ui.state.status = { ...ui.state.status, toolJob: { id: 'j', state: 'running' } };
   ui.updateControls();
   assert.deepEqual([says(), ui.$('cancel').hidden], ['Interrompre la réponse', true]);
-  // The queue of the Studio, that this page conducts: that is what the button stops.
-  studio.queueHolds = true;
-  ui.updateControls();
-  assert.deepEqual([says(), ui.$('cancel').hidden], ['Arrêter la génération', false]);
-  studio.queued = 2;
-  ui.updateControls();
-  assert.equal(says(), 'Arrêter la génération : la file du Studio se met en pause');
-  Object.assign(studio, { queueHolds: false, queued: 0 });
   // (21/12) The model awaited by the turn of the conversation shown (the registry of turns), not by another one's.
   ui.state.conversationId = 'c1';
   ui.state.turns.set('c2', { waitingForModel: true });

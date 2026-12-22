@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre};
+use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::Lignes;
 use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
@@ -61,6 +62,10 @@ impl Modifier {
             ));
         }
         let (absolu, contenu) = lire_texte(&self.workspace, &saisie.path)?;
+        let empreintes = &self.workspace.empreintes;
+        if empreintes.a_change(&absolu, &contenu) {
+            return Err(a_relire(&self.workspace.afficher(&absolu)));
+        }
         let crlf = contenu.contains("\r\n");
         let vue = contenu.replace("\r\n", "\n");
         let cherche = saisie.old_string.replace("\r\n", "\n");
@@ -118,7 +123,13 @@ impl Modifier {
         } else {
             resultat.clone()
         };
+        // Le temps de l'accord, le fichier a pu changer : la modification est faite sur l'ancien, elle l'effacerait.
+        let _seul = seul_a_ecrire();
+        if lire_texte(&self.workspace, &saisie.path)?.1 != contenu {
+            return Err(a_relire(&self.workspace.afficher(&absolu)));
+        }
         fs::write(&absolu, ecrit).map_err(|erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path)))?;
+        empreintes.noter(&absolu, &resultat);
         // Le passage changé, numéroté comme à la lecture, épargne une relecture.
         let premiere = vue[..trouvees[0].start].split('\n').count();
         let apres: Vec<&str> = resultat.split('\n').collect();

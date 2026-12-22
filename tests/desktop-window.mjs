@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 // creation goes on. What the window does is only seen in the real window; here, what it is written to do.
 const read = async name => (await readFile(new URL('../' + name, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
 
-test('(0.6.588) what the page says a creation is: a take, the queue of the Studio, the Bobine; never an answer of the chat', async () => {
+test('(0.6.588) what the page says a creation is: a take, the Bobine; never an answer of the chat', async () => {
   const app = await read('public/app.js');
   const source = app.match(/\nglobalThis\.moodixCreations = (\(\) => \{\n[^]*?\n\});\n/)?.[1];
   const creating = state => runInNewContext(`(${source})`, { state })();
@@ -23,9 +23,7 @@ test('(0.6.588) what the page says a creation is: a take, the queue of the Studi
   // Its end: done, failed, or the card not confirmed free (nothing to wait for: closing gives it back).
   for (const state of ['done', 'error', 'cancelled']) assert.equal(creating(job({ state })), false);
   assert.equal(creating(job({ blocked: true })), false);
-  // The queue of the Studio, between two of its requests too; paused, it waits for the user.
-  assert.equal(creating({ studio: { queueHolds: () => true } }), true);
-  assert.equal(creating({ studio: { queueHolds: () => false, bobine: () => ({ creating: () => false }) } }), false);
+  assert.equal(creating({ studio: { bobine: () => ({ creating: () => false }) } }), false);
   // The Bobine.
-  assert.equal(creating({ studio: { queueHolds: () => false, bobine: () => ({ creating: () => true }) } }), true);
+  assert.equal(creating({ studio: { bobine: () => ({ creating: () => true }) } }), true);
 });

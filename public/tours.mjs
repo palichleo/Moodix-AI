@@ -406,14 +406,22 @@ export async function tourParLeServeur(t) {
       case 'avertir':
         ui.notice(evenement.message);
         return;
-      case 'film': {
-        const kept = evenement.garde;
+      case 'film-plan':
+        ui.planDuFilm({ view, talkId, tourId: id, evenement });
+        return;
+      case 'film-ecrit':
+        complete = evenement.complet;
+        poser();
+        // (Sa demande reste après la réponse : rien ne l'attend ici.)
+        void ui.filmEcrit({ view, talkId, tourId: id, evenement, arrete: signal.aborted });
+        return;
+      case 'film':
+        // Demandé du Studio : ses plans vont sur la bobine ouverte.
         if (typeof evenement.mots === 'string' && evenement.mots) ui.renderText(view.body, evenement.mots);
         complete = true;
         poser();
-        await ui.film({ view, request: evenement.demande, kept, talkId });
+        ui.film({ view, talkId, tourId: id, demande: evenement.demande, garde: evenement.garde });
         return;
-      }
       default:
     }
   }
@@ -431,7 +439,7 @@ export async function tourParLeServeur(t) {
         copies,
         ...(t.screen ? { screen: t.screen } : {}),
         ...(t.lookedBefore ? { lookedBefore: t.lookedBefore } : {}),
-        ...(t.fromStudio ? { inStudio: true, studio: t.studio ?? [] } : {}),
+        ...(t.fromStudio ? { inStudio: true, studio: t.studio ?? [] } : { film: true }),
         thinking: thinkingLevel(t.thinking),
         instructions: t.instructions ?? '',
         ...(Number.isInteger(t.revision) ? { revision: t.revision } : {}),
@@ -654,6 +662,15 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         return;
       case 'verifier-personnage':
         void demander({ verifier: evenement.fiche });
+        return;
+      case 'film-plan':
+        ui.planDuFilm({ view, talkId: conversationId, tourId: id, evenement });
+        return;
+      case 'film-ecrit':
+        void ui.filmEcrit({ view, talkId: conversationId, tourId: id, evenement, arrete: Boolean(signal?.aborted) });
+        return;
+      case 'film':
+        ui.film({ view, talkId: conversationId, tourId: id, demande: evenement.demande, garde: evenement.garde });
         return;
       case 'etat':
         if (MODELE_LA.includes(evenement.etat)) modeleRevenu();

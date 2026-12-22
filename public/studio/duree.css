@@ -1,0 +1,59 @@
+/* Une durée qu'on glisse (duree.mjs). Le trait dessous ne vient que pendant le geste. */
+.duree {
+  position: relative;
+  display: inline-block;
+  padding: 3px 0 2px;
+  border-bottom: 1px dashed rgba(238, 232, 222, 0.5);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: pre;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+}
+.duree[aria-disabled='true'] {
+  border-color: transparent;
+  color: var(--gris-2);
+  cursor: default;
+}
+.duree-trait {
+  position: absolute;
+  right: 50%;
+  bottom: -18px;
+  width: 104px;
+  height: 2px;
+  margin-right: -52px;
+  background: rgba(238, 232, 222, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s;
+}
+.duree-trait b {
+  display: block;
+  height: 100%;
+  background: var(--ivoire);
+}
+.duree.tire .duree-trait {
+  opacity: 1;
+}
+.duree.ecrite {
+  border-color: transparent;
+}
+.duree.ecrite > span {
+  visibility: hidden;
+}
+.duree > input {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 72px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  background: #0b0b0a;
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+  font: 500 13px / 30px var(--mono);
+  text-align: center;
+  cursor: text;
+}

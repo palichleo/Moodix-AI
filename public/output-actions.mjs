@@ -43,6 +43,15 @@ export const ACTIONS = [
     missing: () => 'Aucun modèle ne sait changer l’angle d’une vidéo.',
   },
   {
+    // (22/12/2026) Repartir de cette image : sur la scène du Studio seulement (`rail`), avec un modèle qui retouche.
+    id: 'edit',
+    label: 'Modifier',
+    tip: 'Modifier : repartir de cette image',
+    icon: 'edit',
+    media: ['image'],
+    rail: true,
+  },
+  {
     // (0.6.600, his choice 13 of 04/12) An image seen from elsewhere: under the screen of the Studio only (`rail`), the
     // page Image with Qwen Image Edit, the image to modify and the camera open. Greyed with why when no model turns the
     // view here (`refuse` of the Studio).
@@ -182,7 +191,14 @@ export function outputActions({
     svg.append(use);
     return svg;
   }
-  return function actions(record, index) {
+  /** Pourquoi une action ne se fait pas maintenant sur ce média, pour qui la montre ailleurs (le menu d'une prise). */
+  actions.why = (id, media) => {
+    const action = ACTIONS.find(item => item.id === id);
+    void load();
+    return held() || (known && !(known[action.verb] || []).includes(media) && !known.engine?.[action.verb]?.[media] ? action.missing(media) : '');
+  };
+  return actions;
+  function actions(record, index) {
     const media = ['video', 'audio', 'object'].includes(record.mediaType) ? record.mediaType : 'image',
       row = node('div', 'output-actions');
     row.setAttribute('role', 'group');
@@ -245,5 +261,5 @@ export function outputActions({
     if (buttons.length) row.addEventListener?.('pointerenter', refresh);
     refresh();
     return row;
-  };
+  }
 }

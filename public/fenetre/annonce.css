@@ -1,0 +1,124 @@
+/* L'annonce d'une création finie : une bulle sortie de la boule (annonce.mjs). Elle suit la boule, et se cache avec elle. */
+.annonce {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* Les Paramètres couvrent la page : la boule qui parle passe devant eux. */
+body[data-reglages] #top.annonce-la {
+  z-index: 41;
+}
+.annonce-bulle {
+  position: absolute;
+  top: calc((var(--boule) - 64px) / 2);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  height: 64px;
+  padding: 0 8px 0 10px;
+  border-radius: var(--r-fenetre);
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord),
+    var(--ombre);
+  pointer-events: auto;
+  animation: annonce-sort 0.5s var(--rebond);
+}
+.annonce-bulle[hidden] {
+  display: none;
+}
+.annonce-bulle[data-cote='gauche'] {
+  right: calc(100% + 12px);
+  transform-origin: 100% 50%;
+}
+.annonce-bulle[data-cote='droite'] {
+  left: calc(100% + 12px);
+  transform-origin: 0 50%;
+}
+/* La petite flèche vers la boule. */
+.annonce-bulle::after {
+  content: '';
+  position: absolute;
+  top: 27px;
+  right: -5px;
+  width: 10px;
+  height: 10px;
+  background: var(--panneau);
+  box-shadow: inset -1px 1px 0 var(--bord);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  transform: rotate(45deg);
+}
+.annonce-bulle[data-cote='droite']::after {
+  right: auto;
+  left: -5px;
+  transform: rotate(225deg);
+}
+.annonce-voir {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  height: 64px;
+  padding-right: 6px;
+  font-size: var(--t-bouton);
+  line-height: 1.35;
+  color: var(--gris-1);
+  text-align: left;
+  white-space: nowrap;
+}
+.annonce-voir:hover {
+  color: var(--ivoire);
+}
+.annonce-mots {
+  display: grid;
+}
+.annonce-mots b {
+  font-weight: 500;
+  color: var(--ivoire);
+}
+.annonce-image {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 68px;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+}
+.annonce-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@keyframes annonce-sort {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+/* À l'arrivée, deux ondes partent de la boule (les mêmes que « done », petit.css). Il vous attend : son anneau reste. */
+.boule.annonce:not([data-state='question'], [data-state='waiting'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--ivoire);
+  animation: boule-onde 1.2s var(--arrive) 2 both;
+}
+.boule.nonvu > .boule-point {
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .annonce-bulle {
+    animation: annonce-fondu var(--d-petit) linear;
+  }
+  .boule.annonce:not([data-state='question'], [data-state='waiting'])::after {
+    content: none;
+  }
+}
+@keyframes annonce-fondu {
+  from {
+    opacity: 0;
+  }
+}

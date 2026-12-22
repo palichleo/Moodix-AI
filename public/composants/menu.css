@@ -2,7 +2,7 @@
 .panneau.menu-lignes {
   width: max-content;
   min-width: 170px;
-  max-height: min(420px, calc(100vh - 16px));
+  max-height: min(560px, calc(100vh - 16px));
   padding: 6px;
   overflow: auto;
 }
@@ -26,6 +26,16 @@
 }
 .menu-lignes button > .menu-mot {
   flex: 1;
+}
+.menu-lignes .menu-dit {
+  display: block;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 1.35;
+}
+.menu-lignes button:has(.menu-dit) {
+  min-height: 52px;
+  padding-block: 8px;
 }
 .menu-lignes button > .menu-note {
   color: var(--gris-2);

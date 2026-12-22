@@ -59,6 +59,7 @@ pub fn boucle(etat: &Etat) -> Boucle {
     let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur {
         etat: etat.faible(),
         dossiers: Arc::default(),
+        empreintes: moodix_outils::empreintes::Registre::default(),
     });
     let creations: Arc<dyn Creations> = Arc::new(CreationsDuServeur { etat: etat.faible() });
     Boucle::new(Arc::new(Services {
@@ -422,6 +423,8 @@ struct ModelesDuServeur {
     etat: Weak<Interieur>,
     /// Ce que chaque conversation du projet par défaut a lu de ses dossiers de travail.
     dossiers: Arc<moodix_outils::dossiers::Memoire>,
+    /// Ce que chaque conversation et chaque sous-agent a lu des fichiers.
+    empreintes: moodix_outils::empreintes::Registre,
 }
 
 impl ModelesDuServeur {
@@ -612,7 +615,7 @@ impl Modeles for ModelesDuServeur {
         projet: &'a str,
         conversation: &'a str,
     ) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {
-        async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers).await }.boxed()
+        async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers, &self.empreintes).await }.boxed()
     }
 }
 

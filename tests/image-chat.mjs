@@ -53,12 +53,13 @@ function readBack(t, messages, options = {}, outils = {}) {
             return Boolean(etat);
           },
         },
+        // (Aucun film ici : film-du-chat.mjs.)
+        films: { relire: () => false, aSaPrise: () => false },
       },
       savedUser: message => ({ text: message.content, images: [], videos: [] }),
       userMessage() {},
       renderText: (element, text) => (element.textContent = text),
       lostCloud() {},
-      showFilm() {},
       citedTakes: { show() {} },
     },
     piece = (from, to) => source.slice(source.indexOf(from), source.indexOf(to));

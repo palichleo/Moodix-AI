@@ -451,11 +451,15 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   se fait seul. Un accord que la règle donne l'est aussitôt ; celui qui vous est demandé l'est au tour de son appel, une
   question à la fois. Arrêtée au milieu, une lecture finie garde son résultat.
 - Chaque appel est noté comme l'effet en cours (`Effet::Agent`), la conversation écrite, avant de partir : après un
-  arrêt du serveur il n'est jamais refait, son appel reçoit « resté sans suite ». Son résultat est rendu tel que
+  arrêt du serveur il n'est jamais refait, son appel reçoit « resté sans suite » ; pour une commande ou une écriture, le
+  modèle lit que le résultat est inconnu et qu'il vérifie avant de refaire (`transcription::sans_suite`). Son résultat est rendu tel que
   l'outil le donne, erreur exacte comprise ; une image lue part ensuite dans un message à part (`imageLue`), jamais
   gardé, comme une prise lue.
 - La taille des résultats suit la fenêtre du modèle choisi (un distant : 32 768). Sans Workspace : tout l'ordinateur,
   depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
+- Un fichier changé depuis que la conversation l'a lu ou écrit ne s'écrase pas (`moodix_outils::empreintes`) : `write` et
+  `edit` le refusent, le modèle relit puis refait. Le contenu est comparé, jamais la date, sans les fins de ligne ; chaque
+  conversation et chaque sous-agent a ses lectures, en mémoire seulement : Moodix relancé, rien n'est refusé.
 - Le projet par défaut sans Workspace (`moodix_outils::dossiers`, 22/12) : l'agent part de `<données>/travaux`, un dossier
   par travail, chacun avec un `AGENTS.md`. Ses consignes finissent par la liste de ces dossiers, faite par Moodix : le modèle
   voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`) ; un

@@ -182,8 +182,9 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
     // No « Ouvrir » in the Studio; « Agrandir », the word of its page there; their words said all the same.
     // (0.6.555) « Objet 3D » after them, in the column of the Studio only (capture 1f of objets-3d-30-11). (0.6.600)
     // « Changer d’angle » of an image first, under the screen of the Studio only too.
-    assert.deepEqual(row.children.map(label), ['Changer d’angle', 'Upscale', 'Animer', 'Objet 3D']);
+    assert.deepEqual(row.children.map(label), ['Modifier', 'Changer d’angle', 'Upscale', 'Animer', 'Objet 3D']);
     assert.deepEqual(row.children.map(button => button.attributes['aria-label']), [
+      'Modifier : repartir de cette image',
       'Changer d’angle : la même image, vue d’un autre angle',
       'Upscale : agrandir et affiner les détails',
       'Animer : une vidéo qui part de cette prise',
@@ -191,9 +192,9 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
     ]);
     // Nowhere else: the row of a take in the Chat, the window, the Archives.
     const elsewhere = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onAction() {} });
-    assert.ok(!elsewhere({ id: 'still' }, 0).children.some(button => /object|reangle/.test(button.className)));
+    assert.ok(!elsewhere({ id: 'still' }, 0).children.some(button => /object|reangle|edit/.test(button.className)));
     await new Promise(setImmediate);
-    const [reangle, upscale, animate] = row.children;
+    const [, reangle, upscale, animate] = row.children;
     // (0.6.600) No verb of the server for it: lit unless the Studio refuses it (`refuse`), its reason then.
     // (0.6.820, Léo on 05/12: « on n'a aucune indication sur ce qu'ils font ») Icons alone under the screen: each
     // says what it does in its bubble, as in the Chat; greyed, why under those words.
@@ -212,7 +213,7 @@ test('(0.6.255) under the screen of the Studio (rail): the short name of each ic
         rail: true,
         refuse: () => why,
       });
-    const [greyed] = refused({ id: 'still' }, 0).children;
+    const [, greyed] = refused({ id: 'still' }, 0).children;
     assert.deepEqual([label(greyed), greyed.disabled, greyed.title], ['Changer d’angle', true, tips.reangle + '\n' + why]);
     const none = 'Aucun modèle ne sait agrandir une image.';
     assert.deepEqual([upscale.disabled, upscale.title], [true, tips.upscale + '\n' + none]);

@@ -251,7 +251,11 @@ impl Lire {
             return lister(&absolu, &saisie, self.octets).map(Rendu::Texte);
         }
         match lire_fichier(&self.workspace, &saisie.path)? {
-            (_, Contenu::Texte(contenu)) => numeroter(&contenu, &saisie, self.octets).map(Rendu::Texte),
+            (absolu, Contenu::Texte(contenu)) => {
+                let montre = numeroter(&contenu, &saisie, self.octets)?;
+                self.workspace.empreintes.noter(&absolu, &contenu);
+                Ok(Rendu::Texte(montre))
+            }
             (absolu, Contenu::Image) => {
                 let Some(images) = &self.images else {
                     return Err(Echec(format!(

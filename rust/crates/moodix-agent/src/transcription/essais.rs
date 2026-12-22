@@ -33,3 +33,35 @@ fn apres_un_nouveau_message_les_deux_notes_d_echec_deviennent_passees() {
         assert!(!relu.contains(&dans_json(&consignes().echec_agent)), "{relu}");
     }
 }
+
+#[test]
+fn une_action_coupee_a_un_resultat_inconnu_et_une_creation_ou_une_lecture_n_a_rien_produit() {
+    let ferme = |nom: &str| -> Value {
+        let appel = json!({"id": "c1", "type": "function", "function": {"name": nom, "arguments": "{}"}});
+        let fermes = appels_fermes(&[json!({"role": "assistant", "content": "", "tool_calls": [appel]})]);
+        assert_eq!(fermes[1]["tool_call_id"], "c1");
+        serde_json::from_str(fermes[1]["content"].as_str().unwrap()).unwrap()
+    };
+    for nom in ["shell", "bash", "write", "edit"] {
+        let resultat = ferme(nom);
+        assert_eq!(
+            (&resultat["status"], &resultat["unanswered"]),
+            (&json!("unknown"), &json!(true)),
+            "{nom}"
+        );
+        let message = resultat["message"].as_str().unwrap();
+        assert!(
+            message.contains("Its result is unknown") && message.contains("First check the current state"),
+            "{message}"
+        );
+    }
+    for nom in ["create_image", "read", "task"] {
+        let resultat = ferme(nom);
+        assert_eq!(
+            (&resultat["status"], &resultat["unanswered"]),
+            (&json!("cancelled"), &json!(true)),
+            "{nom}"
+        );
+        assert_eq!(resultat["message"], json!(consignes().sans_reponse), "{nom}");
+    }
+}

@@ -9,6 +9,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre};
+use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::{self, Lignes};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::Workspace;
@@ -47,6 +48,10 @@ impl Ecrire {
         if absolu.is_dir() {
             return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
         }
+        let empreintes = &self.workspace.empreintes;
+        if empreintes.a_change_sur_le_disque(absolu) {
+            return Err(a_relire(&self.workspace.afficher(absolu)));
+        }
         // Toujours demandée : dans le Workspace aussi, le niveau « Toujours demander » vous la pose.
         contexte
             .obtenir(Demande {
@@ -59,6 +64,11 @@ impl Ecrire {
                 supprime: false,
             })
             .await?;
+        // Le temps de l'accord, le fichier a pu changer.
+        let _seul = seul_a_ecrire();
+        if empreintes.a_change_sur_le_disque(absolu) {
+            return Err(a_relire(&self.workspace.afficher(absolu)));
+        }
         let existait = absolu.exists();
         let avant = lignes::avant(absolu);
         let rate = |erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path));
@@ -66,6 +76,7 @@ impl Ecrire {
             fs::create_dir_all(parent).map_err(rate)?;
         }
         fs::write(absolu, &saisie.content).map_err(rate)?;
+        empreintes.noter(absolu, &saisie.content);
         let nombre = saisie.content.lines().count();
         Ok(Rendu::Ecriture {
             texte: format!(

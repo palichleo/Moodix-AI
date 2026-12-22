@@ -1,0 +1,827 @@
+/*
+ * La scène du Studio : la prise à son format, son nom dedans, ses actions à droite ; dessous, la barre du lecteur. Tout
+ * part de « .scene ». Derrière, la lueur de la dernière prise montrée (media-light.mjs, room.mjs).
+ */
+.scene {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  outline: none;
+}
+.scene > .studio-block-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.scene .studio-screen {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.scene .studio-stage {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.scene .studio-stage > * {
+  grid-area: 1 / 1;
+}
+.scene .studio-stage.is-target {
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+
+/* ---------- le cadre */
+.scene .studio-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: #060606;
+  transition:
+    width var(--d-moyen) var(--arrive),
+    height var(--d-moyen) var(--arrive);
+}
+.scene .studio-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  pointer-events: none;
+}
+.scene .studio-frame:is(.is-empty, .is-object, .has-start) {
+  background: none;
+}
+.scene :is(.studio-frame-fill, .studio-frame-label, .studio-readout) {
+  display: none;
+}
+.scene .studio-frame-light {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.scene .studio-frame-result {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.scene .studio-frame-result video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.scene img.studio-frame-result {
+  cursor: pointer;
+}
+.scene :is(.studio-frame-start, .studio-held-picture, .studio-object-picture, .live-preview) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.scene .studio-frame-start {
+  opacity: 0.4;
+}
+.scene .studio-held-picture {
+  opacity: 0.35;
+}
+.scene .studio-blank {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+  text-align: center;
+}
+.scene .studio-blank > svg {
+  width: 40px;
+  height: 40px;
+  opacity: 0.5;
+}
+/* Le nom de la prise, dans le cadre. */
+.scene .player-tag {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  font-size: var(--t-petit);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.scene .player-tag[hidden] {
+  display: none;
+}
+.scene .player-tag > span {
+  color: var(--gris-1);
+  font-weight: 400;
+}
+.scene .player-tag > svg {
+  width: 14px;
+  height: 14px;
+}
+/* Un son : ses barres. */
+.scene .studio-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 50px;
+}
+.scene .studio-bars > span {
+  flex: none;
+  width: 4px;
+  max-height: 44%;
+  background: var(--gris-1);
+  opacity: 0.6;
+}
+.scene .studio-bars > span.is-lit {
+  opacity: 1;
+}
+.scene .is-empty .studio-bars {
+  opacity: 0.35;
+}
+.scene .studio-frame-size {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 4;
+  padding: 6px 9px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+
+/* ---------- ce qu'on fait d'une prise : une colonne d'icônes, leurs noms au survol */
+.scene .studio-frame-over {
+  position: relative;
+  z-index: 4;
+  pointer-events: none;
+  transition:
+    width var(--d-moyen) var(--arrive),
+    height var(--d-moyen) var(--arrive);
+}
+.scene .studio-frame-over > * {
+  pointer-events: auto;
+}
+.scene .studio-bar-acts {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  z-index: 5;
+  transform: translateY(-50%);
+}
+.scene .output-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.scene .output-action {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  height: 36px;
+  padding: 0 9px;
+  background: rgba(8, 8, 7, 0.66);
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.scene .output-action > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.scene .output-action > span {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    max-width var(--d-petit) var(--arrive),
+    padding var(--d-petit) var(--arrive),
+    opacity var(--d-couleur);
+}
+.scene .output-actions:is(:hover, :focus-within) .output-action > span {
+  max-width: 210px;
+  padding-right: 10px;
+  opacity: 1;
+}
+.scene .output-action:is(:hover, .is-on):not(:disabled, [aria-disabled='true']) {
+  background: var(--ivoire);
+  color: var(--encre);
+}
+.scene .output-action:is(:disabled, [aria-disabled='true']) {
+  color: var(--gris-2);
+}
+.scene .output-actions.is-held {
+  opacity: 0.45;
+}
+
+/* ---------- ce que la scène dit : l'étape, ce que Moodix a compris, une erreur */
+.scene .studio-screen-top {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  left: 18px;
+  z-index: 6;
+  pointer-events: none;
+}
+.scene .studio-screen-head {
+  display: flex;
+  justify-content: center;
+}
+.scene .studio-progress {
+  padding: 1px 10px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.scene .studio-progress[hidden] {
+  display: none;
+}
+.scene .studio-elapsed {
+  margin-left: 8px;
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+.scene .studio-under {
+  position: absolute;
+  right: 18px;
+  bottom: 58px;
+  left: 18px;
+  z-index: 6;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.scene .studio-under > p {
+  max-width: 100%;
+  padding: 7px 14px;
+  overflow: hidden;
+  border-radius: var(--r-petit);
+  background: rgba(8, 8, 7, 0.86);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.scene .studio-held-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-content: center;
+  gap: 6px;
+  padding: 20px;
+  background: rgba(9, 9, 8, 0.62);
+  text-align: center;
+}
+.scene .studio-held-kicker {
+  font-weight: 500;
+}
+.scene .studio-held-text {
+  max-width: 460px;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.scene .studio-failed-chip {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  padding: 7px 10px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  font-size: var(--t-petit);
+  line-height: 1;
+}
+
+/* ---------- la barre du lecteur */
+.scene .player-line {
+  position: relative;
+  flex: none;
+  height: 0;
+  z-index: 5;
+}
+.scene .player-line::before {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: var(--progress, 0%);
+  height: 2px;
+  background: var(--ivoire);
+}
+.scene .player-line.is-still::before {
+  display: none;
+}
+.scene .player-line-seek {
+  position: absolute;
+  top: -8px;
+  left: 0;
+  width: 100%;
+  height: 16px;
+  opacity: 0;
+  cursor: pointer;
+}
+.scene .player-line-seek:disabled {
+  cursor: default;
+}
+.scene .player-line:has(:focus-visible)::before {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+.scene .player-line-cut {
+  position: absolute;
+  top: -4px;
+  width: 1px;
+  height: 7px;
+  background: var(--gris-2);
+}
+.scene .studio-screen-bar {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  height: 52px;
+  padding: 0 14px 0 20px;
+  border-top: 1px solid var(--fil);
+  background: var(--noir);
+}
+.scene .studio-transport {
+  display: contents;
+}
+.scene .studio-times {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  font: 400 13px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.scene .player-clock-total {
+  min-width: 80px;
+}
+.scene .studio-transport-keys {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+}
+.scene :is(.studio-step, .studio-tool, .studio-play) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  color: var(--gris-2);
+  transition: color var(--d-couleur);
+}
+.scene :is(.studio-step, .studio-tool, .studio-play) > svg {
+  width: 17px;
+  height: 17px;
+}
+.scene .studio-play {
+  width: 44px;
+  height: 38px;
+  color: var(--ivoire);
+}
+.scene :is(.studio-step, .studio-tool, .studio-play):hover:not(:disabled),
+.scene .studio-tool[aria-pressed='true'] {
+  color: var(--ivoire);
+}
+/* Rien à lire : la barre ne garde que le format et le plein écran. */
+.scene .studio-transport.is-still > * {
+  visibility: hidden;
+}
+.scene .studio-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.scene .studio-tools > select,
+.scene .studio-tools > .glass-select {
+  display: none;
+}
+.scene.scene:fullscreen {
+  background: #000;
+}
+.scene .screen-progress {
+  display: none;
+}
+.scene:fullscreen .screen-progress {
+  position: absolute;
+  right: 20px;
+  bottom: 14px;
+  left: 20px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font: 400 13px/1 var(--mono);
+}
+.scene:fullscreen .screen-progress > input {
+  flex: 1;
+}
+.scene:fullscreen :is(.studio-screen-bar, .player-line, .studio-bar-acts) {
+  display: none;
+}
+
+/* Le futur cadre, en pointillé, pendant qu'on choisit son format. */
+.scene .studio-frame-next {
+  z-index: 5;
+  border: 1px dashed rgba(238, 232, 222, 0.62);
+  border-radius: var(--r-bloc);
+  pointer-events: none;
+  transition:
+    width 0.18s var(--arrive),
+    height 0.18s var(--arrive);
+}
+.scene .studio-frame-next[hidden] {
+  display: none;
+}
+
+/* ---------- la bobine sur la scène */
+.scene .montage-stage {
+  position: relative;
+  display: grid;
+  flex: 1;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+.scene .montage-stage.is-target {
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+.scene .montage-frame {
+  position: relative;
+  width: min(100cqw - 36px, (100cqh - 40px) * var(--ratio, 1.7778));
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: #060606;
+  aspect-ratio: var(--ratio, 1.7778);
+}
+.scene .montage-frame[data-empty='true'] {
+  background: none;
+}
+.scene .montage-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  pointer-events: none;
+}
+.scene .montage-frame > :is(img, video, canvas) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.scene .montage-frame > .montage-frame-light {
+  z-index: 0;
+}
+.scene .montage-frame > :is(img, video) {
+  z-index: 1;
+}
+.scene .montage-frame > [hidden],
+.scene .montage-frame-words[hidden] {
+  display: none;
+}
+.scene .montage-frame[data-todo='true'] > :is(img, video) {
+  opacity: 0.4;
+}
+.scene .montage-blank {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  color: var(--gris-1);
+  font-size: var(--t-lu);
+  text-align: center;
+}
+.scene :is(.montage-frame-tag, .montage-caption) {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  font-size: var(--t-petit);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.scene .montage-caption:empty,
+.scene .montage-caption:not(:empty) ~ .montage-frame-tag {
+  display: none;
+}
+.scene .montage-frame-words {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  left: 24px;
+  z-index: 4;
+  max-height: 4.5em;
+  overflow: hidden;
+  font-size: var(--t-base);
+  text-align: center;
+  text-shadow: 0 1px 4px #000;
+}
+.scene .montage-frame-end {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 4;
+  width: 96px;
+  height: 56px;
+  background: center / cover #0a0a09;
+}
+.scene .montage-frame-end-label {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 3px 5px;
+  background: var(--etiquette);
+  font-size: 11px;
+  line-height: 1;
+}
+.scene .montage-transport {
+  position: relative;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  height: 52px;
+  padding: 0 14px 0 20px;
+  border-top: 1px solid var(--fil);
+  background: var(--noir);
+}
+.scene .montage-times {
+  display: flex;
+  align-items: center;
+  font: 400 13px/1 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: pre;
+}
+.scene .montage-clock-total {
+  margin-right: 14px;
+}
+.scene .montage-controls {
+  position: absolute;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translateX(-50%);
+}
+.scene .montage-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.scene .montage-tools > :is(select, .glass-select) {
+  display: none;
+}
+.scene :is(.montage-step, .montage-tool, .montage-play) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  color: var(--gris-2);
+  transition: color var(--d-couleur);
+}
+.scene :is(.montage-step, .montage-tool, .montage-play) > svg {
+  width: 17px;
+  height: 17px;
+}
+.scene .montage-play {
+  width: 44px;
+  height: 38px;
+  color: var(--ivoire);
+}
+.scene :is(.montage-step, .montage-tool, .montage-play):hover:not(:disabled),
+.scene .montage-tool[aria-pressed='true'] {
+  color: var(--ivoire);
+}
+.scene:fullscreen .montage-transport {
+  display: none;
+}
+
+/* (La position se tire sur la ligne de la barre : pas une seconde fois sur l'image.) */
+.scene .studio-seek {
+  display: none;
+}
+/* Une scène étroite (la plus petite fenêtre) : la barre de lecture se serre, rien ne se chevauche. La taille du format est
+   dans la bulle de son bouton. */
+.scene {
+  container: scene / inline-size;
+}
+@container scene (max-width: 660px) {
+  .scene :is(.studio-screen-bar, .montage-transport) {
+    padding: 0 14px;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+  .scene :is(.studio-transport-keys, .montage-controls) {
+    position: static;
+    gap: 0;
+    transform: none;
+  }
+  .scene :is(.studio-tools, .montage-tools) {
+    justify-content: flex-end;
+  }
+  .scene .format-mesure {
+    display: none;
+  }
+  .scene :is(.player-clock-total, .montage-clock-total) {
+    min-width: 0;
+    margin-right: 4px;
+  }
+  .scene :is(.studio-step, .studio-tool, .montage-step, .montage-tool) {
+    width: 28px;
+  }
+}
+/* En plein écran, la ligne de lecture s'efface quand la souris se repose (take-player.mjs). */
+.scene:fullscreen .screen-progress {
+  transition: opacity var(--d-moyen);
+}
+.scene:fullscreen[data-idle='true'] .screen-progress:not(:hover, :focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+/* ---------- la loupe d'une image agrandie : au-dessus de la page, l'image d'avant à gauche, elle à droite */
+.scene .studio-loupe {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 200px;
+  height: 200px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #0c0b0e;
+  box-shadow:
+    0 0 0 2px var(--ivoire),
+    0 14px 40px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.scene .studio-loupe-half {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.scene .studio-loupe-half.is-before {
+  clip-path: inset(0 50% 0 0);
+}
+.scene .studio-loupe-half.is-after {
+  clip-path: inset(0 0 0 50%);
+}
+.scene .studio-loupe-half > img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  max-height: none;
+  transform-origin: 0 0;
+}
+.scene .studio-loupe-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--ivoire);
+}
+
+/* ---------- ce que Moodix propose, en bas de la scène ; un modèle à télécharger, sa licence */
+.scene .studio-screen > .studio-explain {
+  position: absolute;
+  right: 24px;
+  bottom: 44px;
+  left: 24px;
+  z-index: 5;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.scene .studio-explain-text {
+  display: -webkit-box;
+  max-width: min(560px, 100%);
+  overflow: hidden;
+  border: 11px solid transparent;
+  border-width: 11px 18px;
+  background: rgba(8, 8, 7, 0.86);
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  line-height: 21px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  pointer-events: auto;
+}
+/* Qui le dit : pour un lecteur d'écran, la place le dit déjà. */
+.scene .studio-explain-who {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+.scene .studio-absent-line {
+  color: var(--ivoire);
+}
+.scene .studio-license-pane {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 32px;
+  overflow: hidden;
+  background: rgba(9, 9, 8, 0.9);
+}
+.scene .studio-license-pane > .license-block {
+  flex: 0 1 auto;
+  max-width: 560px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.scene .studio-license-pane .studio-decline {
+  height: 34px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.scene .studio-license-pane .studio-decline:hover {
+  color: var(--ivoire);
+}
+/* ---------- une prise qu'on agrandit ou qu'on interpole : une lueur descend sur elle */
+.scene .studio-finish-band {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.scene .studio-finish-band::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 28%;
+  background: linear-gradient(180deg, rgba(238, 232, 222, 0), rgba(238, 232, 222, 0.16) 55%, rgba(238, 232, 222, 0));
+  transform: translateY(-100%);
+  animation: studio-finish 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes studio-finish {
+  to {
+    transform: translateY(360%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene .studio-finish-band::before {
+    display: none;
+  }
+}

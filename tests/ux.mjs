@@ -243,15 +243,6 @@ test('no text of the interface is smaller than 12 px', async () => {
   const labels = [...sheet.matchAll(/[^{}]*\{[^{}]*var\(--size-label\)[^{}]*\}/g)].map(([rule]) => rule);
   assert.ok(labels.length > 10);
   for (const rule of labels) assert.match(rule, /letter-spacing: 0\.\d+em/, rule);
-  // A second, decided on 14/12 (maquette « l'éventail réparé »): the figures of the graph of the format and the
-  // resolution (its ratios, its Mpx), 10,5 px in mono, there only.
-  assert.match(sheet, /--size-graph: 10\.5px;/);
-  const graph = [...sheet.matchAll(/([^{}]*)\{[^{}]*var\(--size-graph\)[^{}]*\}/g)].map(([, selector]) => selector.trim());
-  assert.ok(graph.length > 0);
-  for (const selector of graph) assert.match(selector.replace(/\([^)]*\)/g, '()'), /^\.polar-graph [^,]*$/, selector);
-  // (21/11, decision 2 of the simple interface) The words that name a piece are no labels: 12 px, on the track IMAGES
-  // of the Bobine (« Début », « Fin »).
-  assert.match(sheet.match(/\n\.montage-photo-side \{[^}]*\}/)?.[0] ?? '', /\n {2}font: \d+ var\(--size-1\)\/1 /);
 });
 
 test('the context meter ignores stale counts; its details are in its tooltip', async () => {

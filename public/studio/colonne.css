@@ -1,0 +1,778 @@
+/*
+ * La colonne de gauche du Studio, 300 px : ce qu'on crée, le modèle, le prompt, « Créer », puis les entrées du modèle et
+ * la caméra. Tout part de « .colonne ».
+ */
+.colonne {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  border-right: 1px solid var(--fil);
+  background: var(--noir);
+}
+.colonne > .studio-block-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.colonne .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* (Les traits que l'ancien style dessine encore autour : ils partiront avec ses règles.) */
+.colonne:is(::before, ::after),
+.colonne > .studio-block-body:is(::before, ::after),
+.colonne .kind-tabs:is(::before, ::after),
+.colonne .studio-prompt-field:is(::before, ::after) {
+  content: none;
+}
+
+/* ---------- ce qu'on crée */
+.colonne .kind-tabs {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 8px 8px 0;
+}
+.colonne .kind-tab {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    flex-grow var(--d-petit) var(--arrive),
+    color var(--d-couleur),
+    background-color var(--d-couleur);
+}
+.colonne .kind-tab > span {
+  display: none;
+}
+.colonne .kind-tab:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.colonne .kind-tab[aria-selected='true'] {
+  flex-grow: 1.9;
+  background: rgba(238, 232, 222, 0.085);
+  color: var(--ivoire);
+}
+.colonne .kind-tab[aria-selected='true'] > span {
+  display: inline;
+}
+.colonne .kind-tab:disabled:not([aria-selected='true']) {
+  opacity: 0.45;
+}
+
+/* ---------- le modèle et ses réglages */
+.colonne .studio-create-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 10px 0 8px;
+}
+.colonne .studio-create-left {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.colonne .studio-model-pick {
+  display: none;
+}
+.modele-bouton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px;
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+}
+.modele-bouton > .icone {
+  color: var(--gris-1);
+  transition: transform var(--d-petit) var(--arrive);
+}
+.modele-bouton:hover:not([aria-disabled='true']) {
+  background: var(--survol);
+}
+.modele-bouton[aria-expanded='true'] {
+  background: var(--choisi);
+}
+.modele-bouton[aria-expanded='true'] > .icone {
+  transform: rotate(180deg);
+}
+.modele-bouton[aria-disabled='true'] > .icone {
+  opacity: 0.4;
+}
+.modele-bouton.absent > .coupe {
+  color: var(--gris-2);
+}
+.modele-note {
+  flex: none;
+  color: var(--gris-1);
+  font-size: var(--t-mono);
+}
+.colonne .studio-model-name {
+  overflow: hidden;
+  padding: 0 9px;
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  line-height: 34px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.colonne .studio-model-name:is(.is-absent, .is-unavailable) {
+  color: var(--gris-2);
+}
+/* Une icône seule de la colonne, d'où qu'elle vienne. */
+.colonne :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  color: var(--gris-2);
+  transition: color var(--d-couleur);
+}
+.colonne :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step) > svg {
+  width: 17px;
+  height: 17px;
+}
+.colonne
+  :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step):hover:not(
+    :disabled,
+    [aria-disabled='true']
+  ),
+.colonne :is(.studio-settings-pick.is-open, .studio-enrich-go.is-working, .dictation-mic.is-listening) {
+  color: var(--ivoire);
+}
+.colonne .studio-settings-pick.is-open {
+  background: var(--choisi);
+}
+.colonne :is(.studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step):is(:disabled, [aria-disabled='true']) {
+  opacity: 0.4;
+}
+
+/* ---------- le prompt : sans boîte, sur toute la place */
+.colonne .studio-proposal-note {
+  flex: none;
+  padding: 6px 18px 0;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.colonne .studio-prompt-field {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 118px;
+}
+.colonne .studio-prompt-field > textarea,
+.colonne .studio-prompt-field > .studio-prompt-shadow {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  padding: 8px 18px 0;
+  overflow: auto;
+  font-size: var(--t-base);
+  line-height: 1.6;
+  scrollbar-width: none;
+}
+.colonne .studio-prompt-field > textarea:disabled {
+  color: var(--gris-2);
+}
+.colonne.is-dropping,
+.colonne .is-dropping {
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+.colonne .studio-prompt-foot {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 2px;
+  min-height: 58px;
+  padding: 8px 14px 12px 10px;
+}
+.colonne .studio-enrich {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.colonne .studio-go-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+.colonne .studio-tries {
+  display: flex;
+  align-items: center;
+}
+.colonne .studio-tries-step {
+  width: 26px;
+}
+.colonne .studio-tries-step > svg {
+  width: 14px;
+  height: 14px;
+}
+.colonne .studio-tries-count {
+  width: 18px;
+  font: 400 13px/1 var(--mono);
+  text-align: center;
+}
+
+/* ---------- Créer */
+.colonne .studio-go-glass {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.colonne .studio-go {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 38px;
+  padding: 0 18px;
+  background: linear-gradient(#f4efe7, #e5dfd4);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 3px 14px rgba(0, 0, 0, 0.34);
+  color: var(--encre);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.colonne .studio-go:hover:not(:disabled, [aria-disabled='true']) {
+  background: #fff;
+}
+.colonne .studio-go:is(:disabled, [aria-disabled='true']) {
+  background: rgba(238, 232, 222, 0.42);
+  box-shadow: none;
+}
+.colonne .studio-go > .icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+}
+.colonne .studio-decline {
+  height: 38px;
+  padding: 0 10px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  font-weight: 500;
+  transition: color var(--d-couleur);
+}
+.colonne .studio-decline:hover {
+  color: var(--ivoire);
+}
+
+/* Une proposition de Moodix attend ce bouton : lui seul est de métal. */
+.colonne .is-asked > .studio-go:not(:disabled, [aria-disabled='true']) {
+  background: url('../assets/matiere/metal.webp') 30% 0 / 210px 100%;
+  box-shadow: 0 0 18px rgba(96, 74, 224, 0.4);
+  color: #fff;
+}
+
+/* ---------- ce que le modèle prend */
+.colonne .studio-inputs {
+  flex: none;
+  max-height: 46%;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.colonne .studio-plateau {
+  padding: 12px 0 10px;
+  border-top: 1px solid var(--fil);
+}
+.colonne .studio-frames {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+}
+.colonne .studio-piece {
+  position: relative;
+  min-width: 0;
+}
+.colonne .studio-slot-pick {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.colonne .studio-slot-pick > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.colonne :is(.studio-slot-badge, .studio-slot-at) {
+  display: none;
+}
+
+/* Un cadre qui porte son nom tant qu'il est vide : Début, Fin, Image à modifier, Vidéo. */
+.colonne .cadre-entree {
+  height: 42px;
+}
+.colonne .studio-frames > .cadre-entree {
+  flex: 0 0 72px;
+}
+.colonne .cadre-entree > .studio-slot {
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--r-bouton);
+}
+.colonne .cadre-entree.is-empty > .studio-slot {
+  border: 1px dashed rgba(238, 232, 222, 0.26);
+  transition: border-color var(--d-couleur);
+}
+.colonne .cadre-entree.is-empty:hover > .studio-slot:not(.is-off, .is-blocked) {
+  border-color: rgba(238, 232, 222, 0.65);
+}
+.colonne .cadre-entree.is-empty .studio-slot-pick > svg {
+  display: none;
+}
+.colonne .cadre-entree > .studio-piece-word {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    opacity var(--d-couleur),
+    color var(--d-couleur);
+}
+.colonne .cadre-entree.is-empty:hover > .studio-piece-word {
+  color: var(--ivoire);
+}
+.colonne .cadre-entree:not(.is-empty) > .studio-slot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--r-bouton);
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
+  pointer-events: none;
+}
+.colonne .cadre-entree:not(.is-empty) > .studio-piece-word {
+  background: rgba(9, 9, 8, 0.62);
+  color: var(--ivoire);
+  opacity: 0;
+}
+.colonne .cadre-entree:not(.is-empty):is(:hover, :focus-within, .is-open) > .studio-piece-word {
+  opacity: 1;
+}
+
+/* Un mot à ajouter (« + Réplique »), puis, donné, sa puce. */
+.colonne .studio-plateau-row:not(.studio-frames) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+}
+.colonne .studio-frames + .studio-plateau-row {
+  padding-top: 10px;
+}
+.colonne .studio-plateau-row:has(> .studio-pieces > .cadre-entree) {
+  padding-inline: 18px;
+}
+.colonne .studio-pieces {
+  display: contents;
+}
+.colonne .studio-plateau-row > .studio-pieces > .cadre-entree {
+  min-width: 96px;
+}
+.colonne .studio-plateau-row > .studio-pieces > .cadre-entree.is-empty > .studio-piece-word {
+  position: static;
+  height: 42px;
+  padding: 0 17px;
+}
+.colonne .studio-plateau-row > .studio-pieces > .cadre-entree > .studio-slot {
+  position: absolute;
+  inset: 0;
+}
+.colonne .mot-entree {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--r-bouton);
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+  transition: color var(--d-couleur);
+}
+.colonne .mot-entree:hover {
+  color: var(--ivoire);
+}
+.colonne .mot-entree > .studio-slot {
+  display: flex;
+  align-items: center;
+  height: 100%;
+}
+.colonne .mot-entree .studio-slot-pick {
+  display: grid;
+  place-items: center;
+  width: 14px;
+}
+.colonne .mot-entree .studio-slot-pick > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--gris-2);
+}
+/* (Le mot se presse aussi : le bouton couvre tout.) */
+.colonne .mot-entree .studio-slot-pick::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.colonne .mot-entree:not(.is-empty) {
+  padding: 0 28px 0 4px;
+  background: rgba(238, 232, 222, 0.08);
+  color: var(--ivoire);
+}
+.colonne .mot-entree:not(.is-empty) .studio-slot-pick {
+  width: 22px;
+  height: 22px;
+  overflow: hidden;
+  border-radius: 1px;
+}
+.colonne .studio-slot-remove {
+  position: absolute;
+  z-index: 2;
+  top: 3px;
+  right: 3px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  background: rgba(9, 9, 8, 0.8);
+  color: var(--ivoire);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.colonne .studio-slot-remove > svg {
+  width: 13px;
+  height: 13px;
+}
+.colonne .studio-piece:is(:hover, :focus-within) .studio-slot-remove {
+  opacity: 1;
+}
+.colonne .mot-entree .studio-slot-remove {
+  background: none;
+  color: var(--gris-2);
+  opacity: 1;
+}
+.colonne .mot-entree .studio-slot-remove:hover {
+  color: var(--ivoire);
+}
+.colonne .studio-piece:is(.is-off) {
+  opacity: 0.5;
+}
+.colonne .studio-slot.is-blocked {
+  opacity: 0.45;
+}
+.colonne .studio-slot.is-target {
+  box-shadow: inset 0 0 0 1.5px var(--ivoire);
+}
+.colonne .studio-slot.is-dragged {
+  opacity: 0.35;
+}
+
+/* La durée, entre Début et Fin. */
+.colonne .studio-span {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+}
+.colonne .studio-span > .studio-span-line {
+  flex: 1;
+  height: 1px;
+  background: rgba(238, 232, 222, 0.2);
+}
+.colonne .studio-span .duree-trait {
+  bottom: -19px;
+}
+.colonne .studio-off-line,
+.colonne .studio-cast-line {
+  padding: 8px 18px 0;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+.colonne .camera-ligne {
+  padding-right: 18px;
+}
+.colonne .camera-block-open {
+  padding-left: 18px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .colonne .kind-tab {
+    transition: none;
+  }
+}
+
+/* ---------- un son : sa durée */
+.colonne .studio-sound-length {
+  padding: 12px 18px 14px;
+  border-top: 1px solid var(--fil);
+}
+.colonne .studio-sound-length > .studio-bar-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  font-size: var(--t-bouton);
+}
+
+/* ---------- un objet : ses images à la place du prompt */
+.colonne .studio-prompt-field.is-object > .studio-inputs {
+  flex: 1;
+  max-height: none;
+}
+.colonne .is-object .studio-plateau {
+  padding: 14px 18px;
+  border: 0;
+}
+.colonne .is-object .studio-plateau-row.studio-plateau-row:has(> .studio-pieces) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 92px;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+}
+.colonne .is-object .studio-plateau-row > .studio-pieces > .cadre-entree {
+  height: auto;
+}
+.colonne .is-object .studio-plateau-row > .studio-pieces > .cadre-entree.is-empty > .studio-piece-word {
+  position: absolute;
+  height: auto;
+}
+
+/* ---------- pendant une création, et ce qui attend une réponse */
+.colonne .studio-go-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  background: var(--encre);
+  opacity: 0;
+  transform: scaleX(var(--progress, 0));
+  transform-origin: 0 50%;
+}
+.colonne .is-working .studio-go-bar {
+  opacity: 0.6;
+}
+.colonne .studio-go-percent {
+  margin-left: 9px;
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+.colonne .studio-go-percent:empty,
+.colonne .studio-go-rule {
+  display: none;
+}
+.colonne :is(.studio-stop, .studio-clear) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 32px;
+  height: 32px;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+.colonne :is(.studio-stop, .studio-clear):hover {
+  color: var(--ivoire);
+}
+.colonne :is(.studio-stop, .studio-clear) > svg {
+  width: 15px;
+  height: 15px;
+}
+.colonne .studio-stop.is-named {
+  padding: 0 8px;
+}
+.colonne .studio-check-question {
+  flex: 1 0 100%;
+  color: var(--texte);
+  font-size: var(--t-bouton);
+}
+.colonne .studio-engine-go {
+  position: relative;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  line-height: 38px;
+}
+/* La question de Moodix, et sa réponse. */
+.colonne .studio-ask {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 10px;
+  padding: 12px 14px 12px 18px;
+  border-top: 1px solid var(--fil);
+  font-size: var(--t-bouton);
+}
+.colonne .studio-ask-mark {
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 22px;
+  color: var(--gris-1);
+}
+.colonne .studio-ask-mark > svg {
+  width: 15px;
+  height: 15px;
+}
+.colonne .studio-ask-field {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  height: 38px;
+  padding-left: 11px;
+  border-radius: var(--r-bouton);
+  background: var(--creux);
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+}
+.colonne .studio-ask-field:focus-within {
+  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
+}
+.colonne .studio-ask-words {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.colonne .studio-ask-send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--ivoire);
+}
+.colonne .studio-ask-send:disabled {
+  opacity: 0.4;
+}
+.colonne .studio-ask-send > svg {
+  width: 16px;
+  height: 16px;
+}
+.colonne .studio-error {
+  flex: none;
+  padding: 6px 18px;
+  overflow: hidden;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- le lien d'un plan de la bobine */
+.colonne .studio-reel-link {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.colonne .studio-reel-link-go {
+  overflow: hidden;
+  max-width: 116px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.colonne .studio-reel-link button:hover:not(:disabled) {
+  color: var(--ivoire);
+}
+.colonne .studio-reel-link-free {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+}
+.colonne .studio-reel-link-free > svg {
+  width: 12px;
+  height: 12px;
+}
+.colonne .studio-reel-choice > .studio-tries-step {
+  font: 400 13px/1 var(--mono);
+}
+.colonne .studio-reel-choice > .is-on {
+  color: var(--ivoire);
+}
+
+/* ---------- ce qui est dit sous les entrées */
+.colonne :is(.studio-plateau-note, .studio-cast-said, .studio-cloud-line) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 10px 18px 0;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 1.45;
+}
+.colonne .studio-plateau-note > svg {
+  flex: none;
+  width: 14px;
+  height: 19px;
+  color: var(--gris-2);
+}
+.colonne .studio-plateau-note > span {
+  flex: 1;
+}
+.colonne .studio-plateau-note > button {
+  flex: none;
+  color: var(--ivoire);
+  font-weight: 500;
+}
+.colonne .studio-cast-said {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.colonne .studio-cast-said b {
+  font-weight: 500;
+}
+/* Un long prompt s'efface en bas tant qu'il en reste (studio.mjs, moreBelow). */
+.colonne .studio-prompt-field > textarea.is-more {
+  mask-image: linear-gradient(#000 calc(100% - 34px), transparent);
+}
+/* La dictée : sa bande entre le prompt et son pied, qui descend d'autant. */
+.colonne .studio-prompt-field > .dictee.dans-studio {
+  position: static;
+  flex: none;
+  order: 1;
+  padding: 0 14px 0 10px;
+}
+.colonne .studio-prompt-field > .studio-prompt-foot {
+  order: 2;
+}
