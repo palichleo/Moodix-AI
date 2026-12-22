@@ -8,7 +8,7 @@ import { signe } from '../composants/signe.mjs';
 
 const VIDE = { pause: false, max: 20, elements: [] };
 /** Chaque création de la file, d'où qu'elle vienne, montre l'icône de ce qu'elle fait. */
-const ICONES = { video: 'play', image: 'cree', audio: 'son', object: 'objet' };
+export const ICONES = { video: 'play', image: 'cree', audio: 'son', object: 'objet' };
 
 /**
  * `suivre(fil)` : le fil du serveur (fil.mjs) la redit à chaque changement. `ecouter(rappel)` : appelé avec la file quand

@@ -6046,7 +6046,8 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
       undefined,
       'Prise 9, objet 3D',
       'library-tile montage-take is-refused',
-      false,
+      // (22/12) Elle se tire : la scène du Studio la prend, la bobine non.
+      true,
     ],
   );
   // Its picture, never its GLB; « 3D » where an image has its sign and a clip its length. (0.6.600) The icon of its
@@ -6059,10 +6060,12 @@ test('(0.6.528) an object in 3D among « Prises »: its picture and « 3D », gr
   // A double click, Maj+Entrée, a drag: nothing laid; Entrée opens it at once as a click does (its click, no detail).
   tile.ondblclick();
   tile.onkeydown({ key: 'Enter', shiftKey: true, preventDefault() {} });
-  let prevented = false;
-  tile.ondragstart({ preventDefault: () => (prevented = true) });
+  let pris = false;
+  tile.ondragstart({ preventDefault() {} });
+  for (const lane of f.lanes()) lane.ondragover?.({ preventDefault: () => (pris = true), dataTransfer: { types: [] }, clientX: 10 });
+  tile.ondragend();
   const { plans, sounds } = f.ui.state().montage;
-  assert.deepEqual([f.plans().length, plans.length, sounds.length, prevented], [0, 0, 0, true]);
+  assert.deepEqual([f.plans().length, plans.length, sounds.length, pris], [0, 0, 0, false]);
   picture.onclick({ detail: 0 });
   assert.deepEqual(
     f.calls.filter(call => call.route === 'window').map(call => call.body),

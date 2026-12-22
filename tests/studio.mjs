@@ -12277,18 +12277,19 @@ test('(0.6.528) an object is never on the screen of the Studio nor in a case of 
     { body, notices, restore } = page;
   try {
     const slot = () => body.find('studio-slot')[0];
-    // Carried into a case of an image, or on the screen: (0.6.600) not carried at all from the Prises (an object goes
-    // on no track: refused there, why in its bubble); the case empty, the screen as it was.
-    let refused = 0;
+    // Carried into a case of an image, or on the screen without a model of its page (22/12: the screen takes it
+    // otherwise): refused with why; the case empty, the screen as it was.
     const carried = { preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {}, types: [] } },
       tile = priseOf(page, 'o');
-    assert.equal(tile.draggable, false);
-    tile.ondragstart({ ...carried, preventDefault: () => refused++ });
+    assert.equal(tile.draggable, true);
+    notices.length = 0;
+    tile.ondragstart(carried);
     slot().ondrop(carried);
+    tile.ondragstart(carried);
     body.find('studio-stage')[0].ondrop(carried);
     assert.deepEqual(
-      [refused, /is-filled/.test(slot().className), body.find('studio-frame-object').length],
-      [1, false, 0],
+      [notices.length, /is-filled/.test(slot().className), body.find('studio-frame-object').length],
+      [2, false, 0],
     );
     // « Afficher dans le Studio » from elsewhere: refused, nothing of the Studio changed.
     // (0.6.555) Its page Objet 3D shows it now; without a model of that page here, refused with why.
@@ -12967,6 +12968,24 @@ test('« Changer d’angle » avec un modèle qui garde la forme de l’image : 
     await page.studio.act(prise, 'reangle');
     await settle();
     assert.equal(page.body.find('studio-readout')[0]?.textContent, '9:16');
+  } finally {
+    page.restore();
+  }
+});
+
+test('Son : « Bruitages » et « Musique », une touche par sorte ; le bouton du modèle dit son nom seul', async () => {
+  const seconds = { key: 'seconds', type: 'number', min: 1, max: 30, default: 8 },
+    sfx = { id: 'x', name: 'Bruitages (MOSS-SoundEffect v2)', roles: {}, settings: [seconds] },
+    absent = { id: 'm', name: 'Musique (Autre)', roles: {}, settings: [seconds], unavailable: 'Il manque la carte.' },
+    ace = { id: 'a', name: 'Musique (ACE-Step 1.5 XL)', roles: {}, settings: [seconds] },
+    page = await studioPage({ create_audio: [sfx, absent, ace] }),
+    touches = () => page.body.find('modele-sorte').map(une => [une.textContent, une.attributes['aria-pressed']]);
+  try {
+    page.mode('audio');
+    assert.deepEqual(touches(), [['Bruitages', 'true'], ['Musique', 'false']]);
+    page.body.find('modele-sorte')[1].onclick();
+    assert.deepEqual(touches(), [['Bruitages', 'false'], ['Musique', 'true']]);
+    assert.equal(page.body.find('modele-bouton')[0].attributes['aria-label'], 'Modèle : ACE-Step 1.5 XL');
   } finally {
     page.restore();
   }

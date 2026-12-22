@@ -2691,12 +2691,12 @@ export function setupMontage({
     };
     tile.onpointerup = tile.onpointercancel = tile.onpointerleave = () => holding && timers.clear(holding);
     // (Its picture is what is carried: a button of its own in the tile, which is carried whole.)
-    tile.draggable = pick.draggable = !refused;
+    // (Un objet 3D ne va pas dans la bobine : seule la scène le prend.)
+    tile.draggable = pick.draggable = true;
     tile.ondragstart = event => {
-      if (refused) return void event.preventDefault?.();
       if (opening) timers.clear(opening);
       opening = null;
-      carried = record;
+      carried = refused ? null : record;
       event.dataTransfer?.setData?.('text/plain', name);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
       // (0.6.169) « Aussi intuitif que dans Studio »: carried small, at the size of a take of the track,

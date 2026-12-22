@@ -29,6 +29,32 @@ export function ceQuIlPrend(modele) {
   ]);
 }
 
+/** « Bruitages (MOSS-SoundEffect v2) » : sa sorte, puis son nom. Un nom sans parenthèses n'a pas de sorte. */
+export function sorteEtNom(entier = '') {
+  const [, sorte, nom] = /^([^()]+?) \((.+)\)$/.exec(entier) ?? [];
+  return sorte ? { sorte, nom } : { sorte: '', nom: entier };
+}
+/**
+ * « Bruitages », « Musique » : une touche par sorte de modèle ; null quand il n'y en a pas deux. `modeles` : [{ id, name }] ;
+ * `tenu` : pourquoi on ne peut pas changer. La touche d'une sorte prend son premier modèle présent.
+ */
+export function touchesDesSortes({ modeles, choisi, change, tenu = '' }) {
+  const sortes = Map.groupBy(modeles, ({ name }) => sorteEtNom(name).sorte);
+  sortes.delete('');
+  if (sortes.size < 2) return null;
+  return noeud(
+    'div',
+    { classe: 'modele-sortes', role: 'group', 'aria-label': 'Sorte de son' },
+    ...[...sortes].map(([sorte, siens]) => {
+      const ici = siens.some(({ id }) => id === choisi),
+        touche = noeud('button', { type: 'button', classe: 'modele-sorte', 'aria-pressed': String(ici), texte: sorte });
+      touche.onclick = () => !eteint(touche) && !ici && change((siens.find(un => !un.missing && !un.unavailable) ?? siens[0]).id);
+      if (tenu) eteindre(touche, tenu);
+      return touche;
+    }),
+  );
+}
+
 /**
  * Le bouton du modèle. `liste` : [{ id, nom, dit, note, eteint, bulle }] ; `choisi` : l'identifiant du modèle en main ;
  * `absent` : ses fichiers ne sont pas sur cet ordinateur ; `tenu` : pourquoi on ne peut pas en changer.

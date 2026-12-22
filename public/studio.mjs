@@ -46,7 +46,8 @@ import { bouleDe, camerasDe, capacites, nommer, poser } from './camera/geste.mjs
 import { plateau } from './camera/plateau.mjs';
 import { icone } from './composants/noeud.mjs';
 import { bordsDuStudio } from './studio/bords.mjs';
-import { boutonDuModele, ceQuIlPrend } from './studio/modele.mjs';
+import { ICONES as ICONES_DES_PRISES } from './studio/file.mjs';
+import { boutonDuModele, ceQuIlPrend, sorteEtNom, touchesDesSortes } from './studio/modele.mjs';
 import { dureeReglable, plusProche } from './studio/duree.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { setupMontage } from './montage.mjs';
@@ -3265,7 +3266,9 @@ export function setupStudio({
       step = Number(sound.step ?? 1),
       list = [];
     for (let value = low; value <= high + 1e-9; value += step) list.push(Math.round(value * 1000) / 1000);
-    const block = node('div', 'studio-inputs studio-sound-length');
+    const block = node('div', 'studio-inputs studio-sound-length'),
+      sortes = touchesDesSortes({ modeles: offered(), choisi: workflow.id, change: choose, tenu: locked() ? whyNot() || BUSY_HERE : '' });
+    if (sortes) block.append(sortes);
     block.append(
       barLine('Durée', {
         key: 'setting-seconds',
@@ -4064,6 +4067,8 @@ export function setupStudio({
     // (0.6.261) The column of the actions unfolded (112 px) where the stage has no room at its right (a frame in 16:9
     // at 1280 × 720 or 1440 × 900: cut by 41 px, « Agra », « Ani »): drawn over the frame by what lacks.
     over?.style.setProperty?.('--rail-shift', railShift(frame, size) + 'px');
+    // (Ce que Moodix propose se dit au bas du cadre, dedans : scene.css.)
+    frame.closest?.('.studio-screen')?.style.setProperty?.('--cadre', size.height + 'px');
     drawn = size;
     readout();
     futureFrame();
@@ -8786,8 +8791,8 @@ export function setupStudio({
       const face = boutonDuModele({
         liste: list.map((item, index) => ({
           id: item.id,
-          nom: item.name,
-          dit: ceQuIlPrend(item),
+          nom: sorteEtNom(item.name).nom,
+          dit: ceQuIlPrend(item) || sorteEtNom(item.name).sorte,
           note: item.cloud ? model.children[index].dataset.note : item.missing && !engineOnly(item.missing) ? missingSize(item) : '',
           eteint: item.missing ? '' : (item.unavailable ?? ''),
           bulle: item.missing ? model.children[index].title : '',
@@ -8895,7 +8900,8 @@ export function setupStudio({
       mot: working.label,
       apercu: working.preview ?? null,
       take: upcomingTake(),
-      ratio: look?.shape?.ratio,
+      // (Le même que sur la scène, avant que le serveur dise son cadre.)
+      ratio: shapeOf().ratio,
       fraction: working.fraction,
       start: workingStart(),
       kind: { audio: 'audio', object: 'object', image: 'image' }[look?.mode ?? mode] ?? 'video',
@@ -9600,7 +9606,7 @@ export function setupStudio({
     // longer on the picture. (0.6.926) « ▶ 65 »: the pictogram of its kind, its number, no word.
     const tag = node('span', 'player-tag' + (staged.coming ? ' is-coming' : ''));
     tag.hidden = staged.said === null;
-    if (!tag.hidden) tag.append(...(staged.kind ? [icon(staged.kind)] : []), node('span', '', (screenMode() === 'object' ? 'Objet ' : 'Prise ') + staged.said));
+    if (!tag.hidden) tag.append(...(staged.kind ? [icone(ICONES_DES_PRISES[screenMode()] ?? 'play', 'petite')] : []), node('span', '', 'Prise ' + staged.said));
     staged.frame.append(tag);
     top.append(head);
     preview.append(top, screen);

@@ -276,6 +276,7 @@
   display: none;
 }
 .montage-piece > .montage-piece-length {
+  text-transform: uppercase;
   position: absolute;
   right: 12px;
   bottom: 5px;

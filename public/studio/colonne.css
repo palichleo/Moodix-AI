@@ -228,6 +228,10 @@
   display: flex;
   align-items: center;
 }
+/* Une proposition de Moodix : « Refuser », « Créer », rien d'autre à régler sur cette ligne. */
+.colonne .is-proposal > .studio-tries {
+  display: none;
+}
 .colonne .studio-tries-step {
   width: 26px;
 }
@@ -541,6 +545,24 @@
 .colonne .studio-sound-length {
   padding: 12px 18px 14px;
   border-top: 1px solid var(--fil);
+}
+.colonne .modele-sortes {
+  display: flex;
+  gap: 2px;
+  margin: 0 -10px 4px;
+}
+.colonne .modele-sorte {
+  height: 32px;
+  padding: 0 14px;
+  color: var(--gris-2);
+  font-size: var(--t-bouton);
+}
+.colonne .modele-sorte:hover {
+  color: var(--ivoire);
+}
+.colonne .modele-sorte[aria-pressed='true'] {
+  background: rgba(238, 232, 222, 0.085);
+  color: var(--ivoire);
 }
 .colonne .studio-sound-length > .studio-bar-line {
   display: flex;

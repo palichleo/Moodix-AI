@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { poser } from './prises.mjs';
 import { dictee } from './chat.mjs';
+import { enCours as tourEnCours } from './fil.mjs';
 
 const PROMPT = {
   Vidéo: 'Plan fixe sur le phare, de nuit. Le faisceau tourne lentement, l’aurore ondule, la mer reste calme. Bruit du ressac au loin. Grain fin de pellicule, aucune coupe.',
@@ -45,6 +46,11 @@ export async function studio(a, { mode = 'Vidéo', famille = '', prompt = PROMPT
   await a.pause(700);
 }
 
+/** La bobine repliée, comme dans la maquette pour une image, un son, un objet. */
+const replier = async a => {
+  await a.js(`document.querySelector('.bord-haut').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+  await a.pause(700);
+};
 /** La prise `numero` sur la scène, comme si on l'y glissait. */
 const montrer = async (a, numero) => {
   await a.js(`(async () => {
@@ -102,6 +108,7 @@ const scenes = {
   },
   'l-image': async a => {
     await studio(a, { mode: 'Image' });
+    await replier(a);
     await montrer(a, 12);
   },
   'l-lora': async a => {
@@ -117,6 +124,28 @@ const scenes = {
     await studio(a);
     await a.clic('#bobine-view .montage-piece.is-todo');
     await a.pause(900);
+  },
+  // Moodix propose une vidéo depuis le Chat, ouverte dans le Studio : tout y est réglé, « Refuser » et « Créer » en couleur.
+  'l-propose': async a => {
+    await studio(a, { prompt: '' });
+    await a.clic('#chat-open');
+    await a.pause(600);
+    const modele = await a.js(`(async () => { const { token } = await (await fetch('/api/bootstrap?brief=1')).json();
+        const { tools } = await (await fetch('/api/studio', { headers: { Authorization: 'Bearer ' + token } })).json();
+        const { id, name } = tools.create_video.find(un => un.name === 'LTX 2.5'); return { id, name }; })()`),
+      dit = 'Un plan fixe de six secondes : le faisceau tourne, la mer reste calme.',
+      { vue, dire } = await tourEnCours(a, [{ role: 'user', content: 'Anime le phare : le faisceau tourne.' }], { ms: 5000, texte: dit, etapes: [{ genre: 'pense', ms: 4000, resume: '' }] }, { titre: 'Le phare, de nuit' }),
+      demande = {
+        requestId: 'demande-1', approvalToken: 'jeton-1', tool: 'create_video', mediaType: 'video', autoAllow: false,
+        workflowId: modele.id, workflowName: modele.name, call: { id: 'appel-1', type: 'function', function: { name: 'create_video', arguments: JSON.stringify({ prompt: PROMPT.Vidéo }) } },
+        plan: { prompt: PROMPT.Vidéo, parameters: { prompt: PROMPT.Vidéo, width: 1344, height: 768, frames: 121, fps: 24, seed: 7 }, editable: { prompt: true, parameters: [{ key: 'frames', type: 'integer', value: 121 }, { key: 'width', type: 'integer', value: 1344 }, { key: 'height', type: 'integer', value: 768 }], references: [] }, references: [] },
+        cadre: { media: 'video', largeur: 1344, hauteur: 768, secondes: 5.04 }, choix: [{ cle: 'modele', mot: modele.name, liste: [] }],
+      };
+    await dire({ quoi: 'proposition', demande });
+    await dire({ quoi: 'etat', etat: 'attente', tour: { ...vue, etat: 'attente', attente: demande, etape: { genre: 'attend', pour: 'cree', resume: modele.name, reponse: true, ms: 1000 } } });
+    await a.pause(1100);
+    await a.js(`[...document.querySelectorAll('.demande button')].find(un => un.textContent.trim() === 'Ouvrir dans le Studio').click()`);
+    await a.pause(1800);
   },
   'l-serre': async a => {
     await studio(a);
@@ -145,6 +174,7 @@ const scenes = {
   },
   'l-son': async a => {
     await studio(a, { mode: 'Son' });
+    await replier(a);
     await montrer(a, 6);
   },
   'dictee-dans-le-studio': async a => {
@@ -156,6 +186,7 @@ const scenes = {
   },
   'l-objet': async a => {
     await studio(a, { mode: 'Objet 3D', prompt: '' });
+    await replier(a);
     await montrer(a, 9);
   },
 };
