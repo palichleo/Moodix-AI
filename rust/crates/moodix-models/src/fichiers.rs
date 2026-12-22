@@ -21,7 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::gguf::lecteur::{Curseur, Faute, TABLEAU, TEXTE, largeur};
 
 /// Les types de blocs GGUF que le moteur déplie, par leur numéro dans le fichier.
-pub const GGUF_LUS: [(u32, &str); 11] = [
+pub const GGUF_LUS: [(u32, &str); 13] = [
     (0, "F32"),
     (1, "F16"),
     (30, "BF16"),
@@ -30,15 +30,15 @@ pub const GGUF_LUS: [(u32, &str); 11] = [
     (6, "Q5_0"),
     (7, "Q5_1"),
     (8, "Q8_0"),
+    (10, "Q2_K"),
+    (11, "Q3_K"),
     (12, "Q4_K"),
     (13, "Q5_K"),
     (14, "Q6_K"),
 ];
 /// Ceux qui existent et qu'il ne déplie pas : nommés dans un refus.
-pub const GGUF_NON_LUS: [(u32, &str); 15] = [
+pub const GGUF_NON_LUS: [(u32, &str); 13] = [
     (9, "Q8_1"),
-    (10, "Q2_K"),
-    (11, "Q3_K"),
     (15, "Q8_K"),
     (16, "IQ2_XXS"),
     (17, "IQ2_XS"),
@@ -63,6 +63,8 @@ fn bloc(genre: &str) -> Option<(u128, u128)> {
         "Q5_0" => (32, 22),
         "Q5_1" => (32, 24),
         "Q8_0" => (32, 34),
+        "Q2_K" => (256, 84),
+        "Q3_K" => (256, 110),
         "Q4_K" => (256, 144),
         "Q5_K" => (256, 176),
         "Q6_K" => (256, 210),

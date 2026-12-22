@@ -109,7 +109,6 @@ RESERVE_GIB = 1.5
 # (runner.pipelines.qwen_image_edit, RAM_RESERVE_GIB): it leaves the RAM as soon as it is there.
 # Without it, the default reserve of 12 GiB sends 8 GiB of the encoder through the mapping.
 GATHER_RESERVE_GIB = 4
-_CHECKED = set()
 
 
 def architecture():
@@ -196,18 +195,6 @@ def inputs(tokenizer, images, prompt, pictures=None):
     return dict(input_ids=tokens['input_ids'], attention_mask=tokens['attention_mask'], **found)
 
 
-def check_scales(store):
-    """The scale every layer of the file asks for its input must be 1: the file of Comfy-Org (an
-    « fp8 scaled » one, its tensor `scaled_fp8` says) gives one to its layers, which the pool does
-    not apply (it is 1 in that file)."""
-    if store.path in _CHECKED:
-        return
-    odd = [name for name in store.keys() if name.endswith('.scale_input') and store.get_tensor(name).item() != 1]
-    if odd:
-        raise ValueError('Encodeur Qwen2.5-VL : échelle d’entrée différente de 1 (' + odd[0] + ')')
-    _CHECKED.add(store.path)
-
-
 def encode(path, tokenizer_path, images, prompts, progress=None, reserve_gib=RESERVE_GIB):
     """[the conditioning of each prompt read with `images`, [1, tokens, 3584] in bfloat16 on the
     processor's side], the encoder opened once. `images`: PIL images, as given (they are seen
@@ -228,7 +215,6 @@ def encode(path, tokenizer_path, images, prompts, progress=None, reserve_gib=RES
     names = validate_layout(header(path), model)
     results = []
     with torch.inference_mode(), open_store(str(path), resident=False) as store:
-        check_scales(store)
         budget = room(reserve_gib)
         pool = WeightPool({'text': store}, budget)
         try:

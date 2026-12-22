@@ -21,6 +21,12 @@ def _identity(path):
     return (str(path), stat.st_size, stat.st_mtime_ns)
 
 
+def stored_as(key, listed):
+    """The name a weight of the encoder has in its file: transformers', or the one of the whole
+    Qwen3-VL (`model.language_model.`), which the files saved with its vision tower keep."""
+    return key if key in listed else key.replace('model.', 'model.language_model.', 1)
+
+
 def stream_weights(model, load, device):
     """For a card the model does not fit on: each module receives its own weights for the time of
     its forward and gives them back after it, so the card holds one layer at a time (and the
@@ -104,9 +110,9 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
             def load(key):
                 # The head writes with the table of the tokens: one tensor in the file.
                 key = 'model.embed_tokens.weight' if key == 'lm_head.weight' else key
-                if key not in listed:
+                if stored_as(key, listed) not in listed:
                     raise ValueError('Missing text weight: ' + key)
-                value = tensor(store, key)
+                value = tensor(store, stored_as(key, listed))
                 if tuple(value.shape) != tuple(expected[key].shape):
                     raise ValueError('Text shape mismatch: ' + key)
                 return value
@@ -119,7 +125,7 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
             else:
                 # A card it does not fit on (8 GiB and less): its layers pass through one at a time.
                 for key in expected:
-                    if key not in listed:
+                    if stored_as(key, listed) not in listed:
                         raise ValueError('Missing text weight: ' + key)
                 stream_weights(text_model.eval(), load, device)
             progress('text encoder loaded', whole=whole)

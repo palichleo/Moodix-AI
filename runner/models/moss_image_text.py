@@ -14,7 +14,6 @@ read, the rest passes through. The vision tower, the head and the draft layer of
 """
 
 import gc
-import json
 from collections import OrderedDict
 from pathlib import Path
 
@@ -75,12 +74,6 @@ def _identity(path):
     return (str(path), stat.st_size, stat.st_mtime_ns)
 
 
-def _note(store, listed, stem):
-    """What a quantised tensor says of itself beside its weight (`.comfy_quant`), {} without one."""
-    key = stem + '.comfy_quant'
-    return json.loads(store.get_tensor(key).numpy().tobytes()) if key in listed else {}
-
-
 def table(store, listed, key, device, dtype):
     """The table of the tokens as a layer that reads only the rows of a prompt (the table is 1 GiB
     in INT8 for 248 320 tokens). An INT8 table has one scale a row and, rotated (ConvRot), its
@@ -88,25 +81,15 @@ def table(store, listed, key, device, dtype):
     as a linear layer does."""
     import torch
 
-    from runner.convert import rotate
+    from runner.models.precision import Notes
 
-    stem = key.removesuffix('.weight')
-    note = _note(store, listed, stem)
-    if note and note.get('format') != 'int8_tensorwise':
-        raise ValueError('Unsupported token table quantization: ' + str(note.get('format')))
-    group = note.get('convrot_groupsize', 256) if note.get('convrot') else 0
-    scales = stem + '.weight_scale' if stem + '.weight_scale' in listed else None
+    notes = Notes(store, listed)
+    notes.rotation(key, store.get_tensor(key))  # what is not read is refused now
 
     class Tokens(torch.nn.Module):
         def forward(self, ids):
-            flat = ids.reshape(-1).cpu()
-            rows = store.get_tensor(key).index_select(0, flat).to(device=device, dtype=torch.float32)
-            if scales:
-                scale = store.get_tensor(scales)
-                rows = rows * (scale.index_select(0, flat) if scale.ndim else scale).to(device, torch.float32)
-            if group:
-                rows = rotate(rows, group)
-            return rows.to(dtype).reshape(*ids.shape, -1)
+            rows = notes.plain(key, device, dtype, rows=ids.reshape(-1).cpu())
+            return rows.reshape(*ids.shape, -1)
 
     return Tokens()
 
@@ -137,7 +120,7 @@ def load(store, pool, source='text', device='cuda', config=None):
             continue
         if PREFIX + name not in listed:
             raise ValueError('Missing text encoder weight: ' + name)
-        value = store.get_tensor(PREFIX + name)
+        value = pool.notes(source).kept(PREFIX + name, device)
         if tuple(value.shape) != tuple(parameter.shape):
             raise ValueError('Text encoder shape mismatch: ' + name)
         # In the precision of the file: the decays of the linear attention are stored in float32.

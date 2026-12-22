@@ -114,7 +114,7 @@ class TokenTableTests(unittest.TestCase):
         self.assertTrue(torch.allclose(rows[0], plain[ids[0]]))
         # A format whose rows cannot be read one at a time is said, not guessed.
         held = {key: weight, stem + '.comfy_quant': note(format='nvfp4')}
-        with self.assertRaisesRegex(ValueError, 'nvfp4'):
+        with self.assertRaisesRegex(ValueError, 'NVFP4'):
             moss_image_text.table(Held(held), set(held), key, 'cpu', torch.float32)
 
 

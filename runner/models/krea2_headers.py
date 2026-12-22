@@ -1,7 +1,9 @@
 """Krea 2 checkpoint checks: tensor signatures, INT8 scales and LoRA targets (was part of headers.py)."""
 
 from runner.models.headers import header
+from runner.models.krea2_text import stored_as
 from runner.models.lora_keys import validate_lora
+from runner.models.precision import scale_fits
 
 SIGNATURES = {
     'model': {
@@ -25,7 +27,8 @@ def validate_krea2_components(job):
     headers = {role: header(path) for role, path in job['components'].items() if role != 'tokenizer'}
     for role, signature in SIGNATURES.items():
         for key, shape in signature.items():
-            if headers[role].get(key, {}).get('shape') != shape:
+            held = stored_as(key, headers[role]) if role == 'textEncoder' else key
+            if headers[role].get(held, {}).get('shape') != shape:
                 raise ValueError('Incompatible ' + role + ' checkpoint: ' + key)
     for role in ('model', 'textEncoder'):
         entries = headers[role]
@@ -34,7 +37,7 @@ def validate_krea2_components(job):
                 continue
             if entry['dtype'] == 'I8' and key.endswith('.weight'):
                 scale = entries.get(key[:-7] + '.weight_scale', {})
-                if scale.get('shape') not in ([], [entry['shape'][0], 1]):
+                if not scale_fits(scale.get('shape', [None]), entry['shape'][0]):
                     raise ValueError('Missing/incompatible INT8 scale: ' + key)
     for item in job['loras']:
         validate_lora(header(item['path']), headers['model'])

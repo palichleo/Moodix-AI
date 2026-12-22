@@ -72,6 +72,7 @@ def generate(job, config, progress):
     from torch.nn import functional as F
 
     from runner.models import rrdbnet
+    from runner.models.precision import in_half
 
     start = time.perf_counter()
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -87,8 +88,10 @@ def generate(job, config, progress):
     video = job['mediaType'] == 'video'
 
     def upscale(pixels):
-        tensor = torch.from_numpy(pixels).to(device).permute(2, 0, 1)[None].to(dtype) / 255
-        result = rrdbnet.upscale(model, tensor, tile=tile)
+        tensor = torch.from_numpy(pixels).to(device).permute(2, 0, 1)[None]
+        result = in_half(
+            model, lambda: rrdbnet.upscale(model, tensor.to(next(model.parameters()).dtype) / 255, tile=tile)
+        )
         width, height = _target(pixels.shape[1], pixels.shape[0], model.scale, max_side, video=video)
         # (0.6.377) Its height too: a clip four times as high as it is wide, brought under a largest side just
         # below its double, keeps its width and loses a few rows. Its width alone was compared: the picture went

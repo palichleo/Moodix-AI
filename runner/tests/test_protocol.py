@@ -604,6 +604,23 @@ class ProtocolTests(unittest.TestCase):
             errors[2], dict(message='Il manque 3,2 Go de mémoire vidéo pour ce modèle.', code='GENERATION_FAILED')
         )
 
+    def test_the_ram_of_the_computer_that_lacks_is_told_as_such(self):
+        from runner.protocol import _said
+
+        told = [
+            MemoryError(),
+            RuntimeError(
+                '[enforce fail at alloc_cpu.cpp:117] data. DefaultCPUAllocator: not enough memory: '
+                'you tried to allocate 2147483648 bytes.'
+            ),
+            OSError('The paging file is too small for this operation to complete. (os error 1455)'),
+        ]
+        for error in told:
+            self.assertIn('mémoire vive de l’ordinateur est pleine', _said(error))
+        # The memory of the card is another one: the application tells it (« CUDA out of memory »).
+        card = RuntimeError('CUDA out of memory. Tried to allocate 2.00 GiB.')
+        self.assertEqual(_said(card), str(card))
+
     def test_a_reference_image_that_cannot_be_read_is_refused_in_the_words_of_the_engine(self):
         # (0.6.364) Cut short, not an image, or gone: what PIL says of it, with the path of the copy made for
         # the engine, was the message of the user.

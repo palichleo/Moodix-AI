@@ -109,14 +109,21 @@ class GgufTests(unittest.TestCase):
         self.assertTrue(torch.equal(reader.get_tensor('blocks.0.attn.to_q.bias'), torch.tensor([0.5, -1.0])))
 
     def test_a_quantisation_that_is_not_read_is_named_to_the_user(self):
-        # Q3_K (type 11): 110 bytes for 256 values.
-        path = self.write(_file([('blocks.0.weight', (256, 1), 11, b'\0' * 110), ('norm.weight', (1,), 0, b'\0' * 4)]))
+        # IQ4_XS (type 23): 136 bytes for 256 values.
+        path = self.write(_file([('blocks.0.weight', (256, 1), 23, b'\0' * 136), ('norm.weight', (1,), 0, b'\0' * 4)]))
         tensors, _, _ = gguf.header(path)
         self.assertEqual(tensors['blocks.0.weight']['shape'], [1, 256])
-        self.assertEqual(gguf.unread(tensors), ['Q3_K'])
+        self.assertEqual(gguf.unread(tensors), ['IQ4_XS'])
         said = gguf.refusal(gguf.unread(tensors))
-        self.assertIn('Q3_K', said)
+        self.assertIn('IQ4_XS', said)
         self.assertIn('Q8_0', said)
+
+    def test_a_file_cut_short_is_said_for_what_it_is(self):
+        blocks = base64.b64decode(FIXTURE['Q8_0']['bytes'])
+        content = _file([('a.weight', (32, 2), 8, blocks)])
+        for length in (len(content) - 40, 40):
+            with self.assertRaisesRegex(ValueError, 'est coupé'):
+                gguf.Reader(self.write(content[:length]))
 
     def test_another_file_is_not_taken_for_one(self):
         path = self.write(struct.pack('<Q', 2) + b'{}')

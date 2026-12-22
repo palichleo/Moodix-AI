@@ -430,9 +430,9 @@ def layout(shapes):
 
 def load(path, device, dtype=None):
     """The network of a BiRefNet safetensors file, in eval mode on `device` (half on a card, single otherwise)."""
-    from safetensors.torch import load_file
+    from runner.models.precision import read_file
 
-    weights = load_file(str(path))
+    weights = read_file(path)
     arguments = layout({key: tuple(value.shape) for key, value in weights.items()})
     with torch.device('meta'):
         model = BiRefNet(**arguments)
@@ -448,13 +448,15 @@ def matte(model, image, side=SIDE):
     """A PIL image → its mask, a PIL 'L' image of its size: 0 for the background, 255 for the object."""
     from PIL import Image
 
+    from runner.models.precision import in_half
+
     if side <= 0 or side % GRID:
         raise ValueError(f'BiRefNet reads a side that is a multiple of {GRID}, not {side}')
     parameter = next(model.parameters())
     picture = image.convert('RGB').resize((side, side), Image.Resampling.BILINEAR)
     x = torch.from_numpy(np.asarray(picture, dtype=np.float32) / 255).permute(2, 0, 1)
     x = (x - torch.tensor(MEAN)[:, None, None]) / torch.tensor(STD)[:, None, None]
-    x = x[None].to(parameter.device, parameter.dtype)
-    found = model(x)[0, 0].float().sigmoid()
+    x = x[None].to(parameter.device)
+    found = in_half(model, lambda: model(x.to(next(model.parameters()).dtype))[0, 0].float()).sigmoid()
     mask = (found * 255).round().clamp(0, 255).to(torch.uint8).cpu().numpy()
     return Image.fromarray(mask, 'L').resize(image.size, Image.Resampling.BILINEAR)

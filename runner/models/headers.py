@@ -40,6 +40,47 @@ def header_size(prefix):
     return size
 
 
+def cut(path, due, held):
+    """The refusal of a file that ends before what its header says: a download stopped, a disk full."""
+    said = lambda size: f'{size / 1024**3:.2f}'.replace('.', ',')  # noqa: E731
+    return ValueError(
+        f'Le fichier {Path(path).name} est coupé : il fait {said(held)} Go au lieu de {said(due)}. '
+        'Téléchargez-le à nouveau.'
+    )
+
+
+_WHOLE = {}
+
+
+def whole(path):
+    """Refuses a safetensors file cut short, from its header and its size alone (each file once, as long as it
+    does not change). Read by its loader, it was refused in English, or named a tensor that is not at fault;
+    asked before a creation, of every file it reads. Any other fault is left for the loader to say."""
+    path = Path(path)
+    stat = path.stat()
+    stamp = (stat.st_size, stat.st_mtime_ns)
+    if _WHOLE.get(str(path)) == stamp:
+        return
+    with path.open('rb') as source:
+        prefix = source.read(8)
+        size = struct.unpack('<Q', prefix)[0] if len(prefix) == 8 else 0
+        if not 2 <= size <= MAX_HEADER:
+            return
+        raw = source.read(size)
+    if len(raw) < size:
+        if raw[:1] == b'{':
+            raise cut(path, 8 + size, stat.st_size)
+        return
+    try:
+        value = json.loads(raw)
+        due = 8 + size + max(entry['data_offsets'][1] for key, entry in value.items() if key != '__metadata__')
+    except (ValueError, TypeError, KeyError, IndexError, AttributeError):
+        return
+    if type(due) is int and due > stat.st_size:
+        raise cut(path, due, stat.st_size)
+    _WHOLE[str(path)] = stamp
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:

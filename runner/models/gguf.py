@@ -13,6 +13,9 @@ and its `data_offsets`, counted from the start of the data.
 
 import math
 import struct
+from pathlib import Path
+
+from runner.models.headers import cut
 
 MAGIC = b'GGUF'
 ALIGNMENT = 32
@@ -30,12 +33,14 @@ TYPES = {
     6: ('Q5_0', 32, 22),
     7: ('Q5_1', 32, 24),
     8: ('Q8_0', 32, 34),
+    10: ('Q2_K', 256, 84),
+    11: ('Q3_K', 256, 110),
     12: ('Q4_K', 256, 144),
     13: ('Q5_K', 256, 176),
     14: ('Q6_K', 256, 210),
 }
 # Types that exist and are not read here, to name them in a refusal.
-UNREAD = {9: 'Q8_1', 10: 'Q2_K', 11: 'Q3_K', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S'}
+UNREAD = {9: 'Q8_1', 15: 'Q8_K', 16: 'IQ2_XXS', 17: 'IQ2_XS', 18: 'IQ3_XXS', 19: 'IQ1_S'}
 UNREAD |= {20: 'IQ4_NL', 21: 'IQ3_S', 22: 'IQ2_S', 23: 'IQ4_XS', 29: 'IQ1_M', 34: 'TQ1_0', 35: 'TQ2_0'}
 BLOCKS = {name: (values, size) for name, values, size in TYPES.values()}
 
@@ -154,6 +159,27 @@ def _scales_k4(packed):
     return scales.float(), minimums.float()
 
 
+def _pairs(packed):
+    """The 256 values of two bits of a Q2_K or Q3_K super-block, [blocks, 2, 4, 32]: two halves of
+    128, each four runs of 32 in the same 32 bytes, two bits a run, the low ones first."""
+    import torch
+
+    shifts = torch.tensor([0, 2, 4, 6], device=packed.device, dtype=torch.uint8)[None, None, :, None]
+    return (packed.reshape(-1, 2, 1, 32) >> shifts) & 3
+
+
+def _scales_k3(packed):
+    """The sixteen 6-bit scales of a Q3_K super-block, centred on zero, from its 12 bytes: the low
+    four bits in the nibbles of bytes 0-7 (the low nibbles, then the high ones), the two high
+    bits in bytes 8-11, two bits for each run of four scales."""
+    import torch
+
+    low = torch.cat([packed[:, :8] & 0xF, packed[:, :8] >> 4], dim=1)
+    shifts = torch.tensor([0, 2, 4, 6], device=packed.device, dtype=torch.uint8)[None, :, None]
+    high = (packed[:, None, 8:12] >> shifts) & 3
+    return (low | (high.reshape(-1, 16) << 4)).float() - 32
+
+
 def dense(raw, kind, shape):
     """A tensor of a GGUF file as plain 32-bit floats: `raw` its bytes (a 1-D uint8 tensor, on
     any device), `kind` its type by name, `shape` its shape as PyTorch orders it."""
@@ -190,6 +216,19 @@ def dense(raw, kind, shape):
             result = _halves(blocks[:, :2]) * (quants - 16)
         else:
             result = _halves(blocks[:, :2]) * quants + _halves(blocks[:, 2:4])
+    elif kind == 'Q2_K':
+        # Sixteen sub-blocks of 16 values: value = scale * sub-scale * quant - minimum * sub-minimum.
+        scales, minimums = (blocks[:, :16] & 0xF).float(), (blocks[:, :16] >> 4).float()
+        scale, minimum = _halves(blocks[:, 80:82]), _halves(blocks[:, 82:84])
+        quants = _pairs(blocks[:, 16:80]).reshape(-1, 16, 16).float()
+        result = (scale * scales)[:, :, None] * quants - (minimum * minimums)[:, :, None]
+    elif kind == 'Q3_K':
+        # The third bit of each value: a bit a run in each of 32 bytes, eight runs of 32 values;
+        # where it is not set, 4 is taken off.
+        runs = torch.arange(8, device=raw.device, dtype=torch.uint8)[None, :, None]
+        third = ((blocks[:, None, :32] >> runs) & 1).reshape(-1, 2, 4, 32)
+        quants = (_pairs(blocks[:, 32:96]) | (third << 2)).reshape(-1, 16, 16).float() - 4
+        result = (_halves(blocks[:, 108:110]) * _scales_k3(blocks[:, 96:108]))[:, :, None] * quants
     elif kind in ('Q4_K', 'Q5_K'):
         scale, minimum = _halves(blocks[:, :2]), _halves(blocks[:, 2:4])
         scales, minimums = _scales_k4(blocks[:, 4:16])
@@ -228,7 +267,15 @@ class Reader:
         import numpy
 
         self.path = path
-        self.tensors, self.metadata, self.start = header(path)
+        try:
+            self.tensors, self.metadata, self.start = header(path)
+        except struct.error:
+            name = Path(path).name
+            raise ValueError(f'Le fichier {name} est coupé avant ses poids. Téléchargez-le à nouveau.') from None
+        ends = [entry['data_offsets'][1] for entry in self.tensors.values()]
+        due, held = self.start + max((end for end in ends if end), default=0), Path(path).stat().st_size
+        if due > held:
+            raise cut(path, due, held)
         self.mapped = numpy.memmap(path, dtype=numpy.uint8, mode='r')
 
     def keys(self):

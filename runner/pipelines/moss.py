@@ -90,10 +90,10 @@ def load_vae(path):
     of the latents in a batch norm (`bn`) that diffusers' class holds under the same name."""
     from diffusers import AutoencoderKLFlux2
     from diffusers.loaders.single_file_utils import convert_ldm_vae_checkpoint
-    from safetensors import safe_open
 
-    with safe_open(str(path), framework='pt', device='cpu') as store:
-        held = {key: store.get_tensor(key) for key in store.keys()}
+    from runner.models.precision import read_file
+
+    held = read_file(path)
     vae = AutoencoderKLFlux2()
     plain = {}
     for key, value in held.items():

@@ -330,12 +330,12 @@ def load_vae(path):
     from accelerate import init_empty_weights
     from diffusers import AutoencoderKLQwenImage
     from diffusers.loaders.single_file_utils import convert_wan_vae_to_diffusers
-    from safetensors import safe_open
+
+    from runner.models.precision import read_file
 
     with init_empty_weights():
         vae = AutoencoderKLQwenImage()
-    with safe_open(str(path), framework='pt', device='cpu') as store:
-        state = convert_wan_vae_to_diffusers({key: store.get_tensor(key) for key in store.keys()})
+    state = convert_wan_vae_to_diffusers(read_file(path))
     vae.load_state_dict(state, strict=True, assign=True)
     vae.eval().to(dtype=torch.bfloat16)
     vae.enable_tiling()

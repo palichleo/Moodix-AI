@@ -34,6 +34,8 @@ from types import SimpleNamespace
 import torch
 import torch.nn.functional as F
 
+from runner.models.precision import beside
+
 HEADS = 24
 HEAD = 128
 LAYERS = 60
@@ -47,8 +49,6 @@ ROWS = 8192
 KERNELS = ('adaln', 'rms_rope_')
 # The tensor by which Comfy-Org's file of 2511 says its given images read timestep 0.
 ZERO = '__index_timestep_zero__'
-# What a file holds beside the model's own parameters: the notes and scales of its INT8 layers.
-BESIDE = ('.comfy_quant', '.weight_scale', '.scale_weight', '.scale_input')
 PREFIX = 'model.diffusion_model.'
 # The layers a picture reads once, not at every step (see `modulations`): the embedding of the
 # timesteps, the modulation of each block and that of the output.
@@ -90,7 +90,7 @@ def names(header):
     prefix = PREFIX if any(key.startswith(PREFIX) for key in header) else ''
     found = {}
     for key in header:
-        if key == '__metadata__' or key.removeprefix(prefix) == ZERO or key.endswith(BESIDE):
+        if key == '__metadata__' or key.removeprefix(prefix) == ZERO or beside(key):
             continue
         found[key.removeprefix(prefix)] = ('model', key, None)
     return found

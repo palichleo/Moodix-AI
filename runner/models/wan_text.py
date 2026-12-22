@@ -94,7 +94,8 @@ def streamed(model, found, pool):
     for index, block in enumerate(model.encoder.block):
         attention = block.layer[0].SelfAttention
         name = f'encoder.block.{index}.layer.0.SelfAttention.relative_attention_bias.weight'
-        table = pool.read(found[name]).to('cuda', dtype=torch.bfloat16)
+        source, key, _part = found[name]
+        table = pool.notes(source).plain(key, 'cuda', torch.bfloat16)
         attention.relative_attention_bias = torch.nn.Embedding.from_pretrained(table)
         dense = block.layer[1].DenseReluDense
         dense.forward = types.MethodType(_gated, dense)

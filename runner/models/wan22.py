@@ -28,7 +28,8 @@ model than Wan 2.2 image to video: each is refused where the other is asked for.
 
 import re
 
-from runner.models.wan_scail2 import _COMPANIONS, renamed
+from runner.models.precision import beside
+from runner.models.wan_scail2 import renamed
 
 DIM = 5120
 LAYERS = 40
@@ -146,7 +147,7 @@ def names(header):
     adapter of Fun Camera is no part of it: `load_adapter` reads it by its own names.)"""
     result = {}
     for key in header:
-        if key == '__metadata__' or key.endswith(_COMPANIONS) or key.startswith(ADAPTER):
+        if key == '__metadata__' or beside(key) or key.startswith(ADAPTER):
             continue
         name = renamed(key)
         if name is None:

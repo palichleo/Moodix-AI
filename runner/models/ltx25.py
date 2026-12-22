@@ -2,6 +2,8 @@
 
 import json
 
+from runner.models.precision import scale_fits
+
 
 def architectures(headers, roles=None):
     """The empty models of the roles asked for (all of them without `roles`): building one takes
@@ -163,7 +165,7 @@ def validate_layout(headers, roles=None):
                 raise ValueError('Incompatible LTX2.5 ' + role + ' shape: ' + key)
             if headers[source][original]['dtype'] == 'I8' and original.endswith('.weight'):
                 scale = headers[source].get(original.removesuffix('.weight') + '.weight_scale', {})
-                if scale.get('shape') not in ([], [rows, 1]):
+                if not scale_fits(scale.get('shape', [None]), rows):
                     raise ValueError('Missing/incompatible INT8 scale: ' + original)
     return models, names
 

@@ -3,6 +3,7 @@ import struct
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import torch
 from safetensors import safe_open
@@ -200,6 +201,42 @@ class ConvertTests(unittest.TestCase):
         self.assertFalse((self.folder / 'c.safetensors').exists())
         self.assertFalse((self.folder / 'c.safetensors.part').exists())
 
+    def test_an_fp8_file_that_notes_each_of_its_layers_is_converted(self):
+        # What Comfy-Org publishes now: 8-bit floats with a note beside each matrix, and the same said
+        # in the header. « Tensor written twice » before (20/12). A layer left as it is keeps both.
+        source, target = self.folder / 'model-fp8.safetensors', self.folder / 'model-int8.safetensors'
+        plain = torch.randn(4, 512)
+        said = torch.frombuffer(bytearray(b'{"format": "float8_e4m3fn"}'), dtype=torch.uint8)
+        layer = {'format': 'float8_e4m3fn'}
+        tensors = {
+            'a.weight': (plain * 40).to(torch.float8_e4m3fn),
+            'a.weight_scale': torch.tensor(1 / 40),
+            'a.comfy_quant': said,
+            'narrow.weight': torch.randn(4, 100).to(torch.float8_e4m3fn),
+            'narrow.comfy_quant': said,
+        }
+        with patch.dict(NAMES, {torch.uint8: 'U8'}):
+            said = json.dumps({'layers': dict(a=layer, narrow=layer)})
+            _safetensors(source, tensors, {'_quantization_metadata': said})
+        self.assertEqual(convert.convert(str(source), str(target), device='cpu', report=lambda _: None)['layers'], 1)
+        header, data = _read(target)
+        self.assertEqual(data['a.comfy_quant'], convert.NOTE)
+        self.assertEqual(data['narrow.comfy_quant'], b'{"format": "float8_e4m3fn"}')
+        self.assertEqual(json.loads(header['__metadata__']['_quantization_metadata'])['layers'], {'narrow': layer})
+        with safe_open(str(target), framework='pt') as store:
+            back = convert.rotate(store.get_tensor('a.weight').float() * store.get_tensor('a.weight_scale'))
+        self.assertLess(float((back - plain).norm() / plain.norm()), 0.04)
+
+    def test_a_gguf_file_of_plain_floats_is_written_as_the_engine_reads_it(self):
+        # The application sends every GGUF here first: one of 16-bit floats was refused, « aucune couche ».
+        source, target = self.folder / 'model-BF16.gguf', self.folder / 'model.safetensors'
+        weight = torch.randn(2, 256).to(torch.bfloat16)
+        raw = weight.view(torch.uint8).numpy().tobytes()
+        source.write_bytes(gguf_file([('a.weight', (256, 2), 30, raw)]))
+        self.assertEqual(convert.convert(str(source), str(target), device='cpu', report=lambda _: None)['layers'], 0)
+        with safe_open(str(target), framework='pt') as store:
+            self.assertTrue(torch.equal(store.get_tensor('a.weight'), weight))
+
     def test_the_command_converts_on_the_processor_when_it_is_asked(self):
         # (0.6.223) The application converts a file it downloaded without asking the card of
         # whatever holds it: `--device cpu`. Without it, the card where there is one, as before.
@@ -251,9 +288,9 @@ class ConvertTests(unittest.TestCase):
 
     def test_what_cannot_be_converted_is_said_in_the_users_words(self):
         # A quantisation that is not read.
-        source = self.folder / 'model-Q3_K_M.gguf'
-        source.write_bytes(gguf_file([('blocks.0.weight', (256, 1), 11, b'\0' * 110)]))
-        with self.assertRaisesRegex(ValueError, 'Q3_K'):
+        source = self.folder / 'model-IQ4_XS.gguf'
+        source.write_bytes(gguf_file([('blocks.0.weight', (256, 1), 23, b'\0' * 136)]))
+        with self.assertRaisesRegex(ValueError, 'IQ4_XS'):
             convert.convert(str(source), str(self.folder / 'a.safetensors'), device='cpu', report=lambda _: None)
         # Nothing quantised in the file: there is nothing to gain.
         plain = self.folder / 'model-bf16.safetensors'
@@ -261,7 +298,7 @@ class ConvertTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'aucune couche'):
             convert.convert(str(plain), str(self.folder / 'b.safetensors'), device='cpu', report=lambda _: None)
         left = sorted(path.name for path in self.folder.iterdir())
-        self.assertEqual(left, ['model-Q3_K_M.gguf', 'model-bf16.safetensors'])
+        self.assertEqual(left, ['model-IQ4_XS.gguf', 'model-bf16.safetensors'])
 
     @unittest.skipUnless(torch.cuda.is_available(), 'The kernel is a CUDA one.')
     def test_the_kernel_computes_a_converted_layer_as_the_plain_one(self):

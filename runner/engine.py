@@ -12,6 +12,7 @@ from runner import hardware, warm
 from runner.contracts import validate_config
 from runner.journal import Journal
 from runner.media import sweep
+from runner.models.headers import whole
 from runner.models.ladder import short
 from runner.registry import capabilities, family, pipeline, validate_job
 
@@ -64,6 +65,9 @@ def _preflight(job, config):
     # A card the driver lists and PyTorch cannot compute on is said now, not once the chat model
     # is unloaded.
     hardware.confirm(manifest['label'], manifest.get('hardware'))
+    for path in [*job['components'].values(), *(item['path'] for item in job['loras'])]:
+        if str(path).lower().endswith('.safetensors') and Path(path).is_file():
+            whole(path)
     module = pipeline(job['pipeline'])
     if hasattr(module, 'preflight'):
         module.preflight(job, config)

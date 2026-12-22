@@ -215,6 +215,8 @@ def generate(job, config, progress):
                     lambda side=side: seedvr2_vae.tiled(vae.decode, final, 8, side, 32) for side in DECODE_TILES
                 ]
                 decoded = smaller(decoders, torch)
+                if not bool(torch.isfinite(decoded.sum(dtype=torch.float32))):
+                    raise RuntimeError('L’agrandissement a donné des valeurs qui ne sont pas une image (SeedVR2).')
                 del final
                 decoded = ((decoded[:, :, :height, :width].float() + 1) / 2).clamp(0, 1)
                 reference = torch.from_numpy(np.asarray(resized)).to('cuda').permute(2, 0, 1)[None].float() / 255

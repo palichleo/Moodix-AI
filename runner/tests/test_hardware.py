@@ -110,9 +110,9 @@ class GivenCardTest(unittest.TestCase):
         )
         return library, asked
 
-    def opened(self, cards, environ):
+    def opened(self, cards, environ, own=lambda: None):
         library, asked = self.library(cards)
-        with patch.object(hardware, '_found', {}):
+        with patch.object(hardware, '_found', {}), patch.object(hardware, '_own_card', own):
             found = hardware._nvml(load=lambda name: library, environ=environ)
         return (None if found is None else found[1].value), asked
 
@@ -132,8 +132,18 @@ class GivenCardTest(unittest.TestCase):
         self.assertEqual(self.opened([self.UUID], {}), (100, [('index', 0)]))
         # The variable of the tests (the card hidden) changes nothing of it.
         self.assertEqual(self.opened([self.UUID], {'CUDA_VISIBLE_DEVICES': '-1'}), (100, [('index', 0)]))
-        # Two cards, none given: the driver is not asked which, as before.
+        # Two cards, none given, PyTorch not computing yet: the driver is not asked which, as before.
         self.assertEqual(self.opened([self.UUID, self.OTHER], {}), (None, []))
+
+    def test_among_several_and_none_given_the_one_pytorch_computes_on(self):
+        # (Its place in the order of CUDA, the fastest first, is not its place on the bus.)
+        properties = SimpleNamespace(uuid=self.OTHER.removeprefix('GPU-'))
+        cuda = SimpleNamespace(
+            is_initialized=lambda: True, current_device=lambda: 0, get_device_properties=lambda index: properties
+        )
+        with patch.dict('sys.modules', torch=SimpleNamespace(cuda=cuda)):
+            found = self.opened([self.UUID, self.OTHER], {}, hardware._own_card)
+            self.assertEqual(found, (101, [('uuid', self.OTHER.encode())]))
 
     def test_among_several_the_card_given(self):
         self.assertEqual(self.opened([self.UUID, self.OTHER], {'CUDA_VISIBLE_DEVICES': self.OTHER}), (101, [('uuid', self.OTHER.encode())]))
@@ -187,6 +197,28 @@ class FreeMemoryTest(unittest.TestCase):
         # A stand-in for PyTorch, in a test: the driver of this computer says nothing of it.
         stand_in = self.torch(22.5, total_gib=12, name='stand-in')
         self.assertEqual(gib(hardware.free_bytes(stand_in, self.driver(1.0))), 22.5)
+
+    def test_a_budget_of_windows_that_falls_while_the_card_is_free_is_not_believed(self):
+        # A 3090 beside 32 GiB of RAM: 22.8 GiB free at rest, then 13 said free whatever is held.
+        gib = lambda value: round(value / 1024**3, 1)  # noqa: E731
+        caught_up = []
+
+        def card(said, reserved, other=0.0):
+            torch = self.torch(said, total_gib=24)
+            torch.cuda.memory_reserved = lambda: int(reserved * 1024**3)
+            torch.cuda.synchronize = lambda: caught_up.append(1)
+            return gib(hardware.free_bytes(torch, self.driver(23.5 - reserved - other, total_gib=24)))
+
+        with patch.object(hardware, '_found', {}):
+            # Nothing known of the card at rest yet: believed, as before.
+            self.assertEqual(card(13, 1), 13)
+            self.assertEqual(card(22.8, 0), 22.8)
+            self.assertEqual(card(13, 1), 21.8)
+            self.assertEqual(len(caught_up), 1)
+            # Still what the other programs leave, and what this process leaves.
+            self.assertEqual(card(13, 1, other=8), 14.5)
+            self.assertEqual(card(5, 18), 5)
+            self.assertEqual(card(0, 22.7), 0)
 
     def test_every_pipeline_asks_the_same_place(self):
         root = Path(hardware.__file__).parent

@@ -15,6 +15,8 @@ def validate_shapes(headers):
     )
     from transformers import Qwen3Config, Qwen3ForCausalLM
 
+    from runner.models.krea2_text import stored_as
+
     with init_empty_weights():
         models = {
             'model': Krea2Transformer2DModel(),
@@ -35,10 +37,11 @@ def validate_shapes(headers):
             ),
             'vae': AutoencoderKLQwenImage(),
         }
-    for role, model in models.items():
+    for role, held in headers.items():
+        model = models[role]
         state = {
             key: torch.empty(entry['shape'], device='meta')
-            for key, entry in headers[role].items()
+            for key, entry in held.items()
             if key != '__metadata__'
         }
         if role == 'model':
@@ -48,8 +51,9 @@ def validate_shapes(headers):
         for key, parameter in model.named_parameters():
             if role == 'textEncoder' and key == 'lm_head.weight':
                 continue
-            if key not in state or state[key].numel() != parameter.numel():
+            stored = state.get(stored_as(key, state) if role == 'textEncoder' else key)
+            if stored is None or stored.numel() != parameter.numel():
                 raise ValueError('Incompatible ' + role + ' tensor: ' + key)
             # Krea2 stores modulation tensors flattened; its converter deliberately retains that shape.
-            if role != 'model' and state[key].shape != parameter.shape:
+            if role != 'model' and stored.shape != parameter.shape:
                 raise ValueError('Incompatible ' + role + ' shape: ' + key)

@@ -25,12 +25,12 @@ CONFIG = dict(
 def load(path, config=None):
     """The image encoder on the GPU in half precision."""
     import torch
-    from safetensors.torch import load_file
+    from runner.models.precision import read_file
     from transformers import CLIPVisionConfig, CLIPVisionModel
 
     model = CLIPVisionModel(CLIPVisionConfig(**(config or CONFIG)))
     wanted = model.state_dict()
-    stored = load_file(path)
+    stored = read_file(path)
     if not any(key.startswith('vision_model.') for key in wanted):
         # transformers names the tower's tensors without the prefix the file gives them.
         stored = {key.removeprefix('vision_model.'): value for key, value in stored.items()}

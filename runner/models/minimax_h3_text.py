@@ -3,14 +3,15 @@
 The language model is streamed layer by layer from the single file. NVFP4
 (ModelOpt AWQ) linears are dequantized on the GPU per use with
 comfy_kitchen.dequantize_nvfp4 (Apache-2.0); int8 ConvRot files use the int8
-kernel. The vision tower stays bfloat16. The diffusers MiniMax-H3 blocks build
-the token presentation; `prompt_embeds` replaces their conditioner call.
+kernel; plain and 8-bit floats are read as they are (runner.models.precision).
+The vision tower stays bfloat16. The diffusers MiniMax-H3 blocks build the token
+presentation; `prompt_embeds` replaces their conditioner call.
 """
-
-import json
 
 import torch
 import torch.nn.functional as F
+
+from runner.models.precision import Notes
 
 EXTRA_TOKENS = {
     '<d>': 151669,
@@ -120,6 +121,7 @@ class _TextPool:
         self.store = store
         self.kernels = comfy_kitchen
         self.keys = set(store.keys())
+        self.notes = Notes(store, self.keys)
 
     def tensor(self, key):
         return self.store.get_tensor(key).to('cuda', non_blocking=True)
@@ -133,28 +135,30 @@ class QuantLinear(torch.nn.Module):
         super().__init__()
         self.pool = pool
         self.stem = stem
-        quant = json.loads(pool.store.get_tensor(stem + '.comfy_quant').numpy().tobytes())
-        self.format = quant.get('format')
-        self.rotation = quant.get('convrot_groupsize', 256) if quant.get('convrot') else 0
-        if self.format not in ('nvfp4', 'int8_tensorwise'):
-            raise ValueError('Unsupported conditioner quantization: ' + str(self.format))
+        self.four_bits = pool.notes.note(stem).get('format') == 'nvfp4'
+        weight = None if self.four_bits else pool.store.get_tensor(stem + '.weight')
+        self.rotation = 0 if self.four_bits else pool.notes.rotation(stem + '.weight', weight)
+        self.integers = weight is not None and weight.dtype == torch.int8
 
     def forward(self, value):
         pool, stem = self.pool, self.stem
-        weight = pool.tensor(stem + '.weight')
-        scale = pool.tensor(stem + '.weight_scale')
         bias = pool.optional(stem + '.bias')
         smooth = pool.optional(stem + '.pre_quant_scale')
         if smooth is not None:
             # ModelOpt AWQ smoothing folded out of the weight, applied to the input.
             value = value * smooth.to(value.dtype)
-        if self.format == 'nvfp4':
+        if not (self.four_bits or self.integers):
+            dense = pool.notes.plain(stem + '.weight', 'cuda', value.dtype, work=value.dtype)
+            return F.linear(value, dense, None if bias is None else bias.to(value.dtype))
+        weight = pool.tensor(stem + '.weight')
+        if self.four_bits:
+            scale = pool.tensor(stem + '.weight_scale')
             dense = pool.kernels.dequantize_nvfp4(weight, pool.tensor(stem + '.weight_scale_2'), scale, value.dtype)
             return F.linear(value, dense, None if bias is None else bias.to(value.dtype))
         return torch.ops.comfy_kitchen.int8_linear(
             value,
             weight,
-            scale,
+            pool.notes.scale(stem).to('cuda', non_blocking=True),
             bias,
             pool.kernels.DTYPE_TO_CODE[value.dtype],
             bool(self.rotation),
@@ -163,20 +167,17 @@ class QuantLinear(torch.nn.Module):
 
 
 class QuantEmbedding(torch.nn.Module):
-    """int8 vocabulary with one scale per row; only the looked-up rows are read."""
+    """The vocabulary, in whatever precision the file has it; only the looked-up rows are read."""
 
-    def __init__(self, store, stem):
+    def __init__(self, notes, stem):
         super().__init__()
-        self.store = store
-        self.stem = stem
+        self.notes = notes
+        self.key = stem + '.weight'
 
     def forward(self, ids):
         flat = ids.reshape(-1).cpu()
-        table = self.store.get_slice(self.stem + '.weight')
-        scales = self.store.get_slice(self.stem + '.weight_scale')
-        rows = torch.stack([table[int(i) : int(i) + 1][0] for i in flat]).to(ids.device, torch.bfloat16)
-        scale = torch.cat([scales[int(i) : int(i) + 1] for i in flat]).to(ids.device, torch.bfloat16)
-        return (rows * scale.reshape(-1, 1)).reshape(*ids.shape, -1)
+        rows = self.notes.plain(self.key, ids.device, torch.bfloat16, rows=flat, work=torch.bfloat16)
+        return rows.reshape(*ids.shape, -1)
 
 
 def load(path):
@@ -215,15 +216,16 @@ def _built(store):
         if isinstance(module, torch.nn.Linear):
             model.language_model.set_submodule(name, QuantLinear(pool, 'model.' + name))
             # What the layer reads when it runs, in that order (QuantLinear.forward).
-            for suffix in ('.weight', '.weight_scale', '.bias', '.pre_quant_scale', '.weight_scale_2'):
+            for suffix in ('.weight', '.weight_scale', '.scale_weight', '.bias', '.pre_quant_scale', '.weight_scale_2'):
                 if 'model.' + name + suffix in keys:
                     order.append('model.' + name + suffix)
-    model.language_model.embed_tokens = QuantEmbedding(store, 'model.embed_tokens')
+    model.language_model.embed_tokens = QuantEmbedding(pool.notes, 'model.embed_tokens')
     for name, _ in list(model.named_parameters()):
         key = 'model.' + name[len('language_model.') :] if name.startswith('language_model.') else name
         if key not in keys:
             raise ValueError('Missing conditioner tensor ' + key)
-        set_module_tensor_to_device(model, name, 'cuda', value=store.get_tensor(key), dtype=torch.bfloat16)
+        value = pool.notes.plain(key, 'cuda', torch.bfloat16)
+        set_module_tensor_to_device(model, name, 'cuda', value=value, dtype=torch.bfloat16)
     for name, buffer in list(model.named_buffers()):
         if buffer.device.type == 'meta':
             raise ValueError('Uninitialized conditioner buffer ' + name)

@@ -10,7 +10,7 @@ layer, and a whole step of LTX 2.5 in 1.25 s from the official INT8 file against
 nothing at each step: it is the product that differs.
 
 SOURCE is a safetensors file (8-bit floats, « fp8 scaled » or not) or a GGUF file (Q8_0, Q4_K...
-see runner.models.gguf). What is rewritten is what the source itself stores quantised: its
+or plain floats: see runner.models.gguf). What is rewritten is what the source itself stores quantised: its
 matrices whose rows are a multiple of 256 wide. Each is turned back into plain weights, rotated
 (ConvRot: each group of 256 columns through a Hadamard rotation, which spreads the large weights
 of a row before they are rounded; the kernel rotates what the layer reads the same way), rounded
@@ -43,6 +43,9 @@ SCALES = ('.weight_scale', '.scale_weight')
 # such a one. Neither belongs in an INT8 file, and the engine has no layer that would read them.
 INPUT_SCALE = '.scale_input'
 MARK = 'scaled_fp8'
+# The note a file may hold beside a matrix, in 8-bit floats as in integers: what the files of ComfyUI
+# published since the summer of 2025 say of each of their layers.
+BESIDE_NOTE = '.comfy_quant'
 PLAIN = ('F32', 'F16', 'BF16')
 
 
@@ -114,7 +117,15 @@ class _Safetensors:
             for key, entry in self.tensors.items()
             if key.rpartition('.')[2] == MARK and not math.prod(entry['shape'])
         }
-        self.metadata.pop('_quantization_metadata', None)
+        # What the header says of the layers (runner.models.precision): kept for those that are not
+        # rewritten. The note beside a matrix that is goes with the integers it said nothing of.
+        try:
+            self.declared = dict(json.loads(self.metadata.pop('_quantization_metadata', '{}')).get('layers') or {})
+        except (ValueError, TypeError, AttributeError):
+            self.declared = {}
+        self.notes = {
+            key.removesuffix(BESIDE_NOTE) + '.weight': key for key in self.tensors if key.endswith(BESIDE_NOTE)
+        }
 
     def names(self):
         return sorted(self.tensors, key=lambda key: self.tensors[key]['data_offsets'][0])
@@ -155,6 +166,8 @@ class _Gguf:
 
     scales = {}
     inputs = {}
+    notes = {}
+    declared = {}
     marks = frozenset()
 
     def __init__(self, path):
@@ -221,6 +234,7 @@ def convert(source_path, target_path, device=None, report=print):
                 )
             folded.add(scale)
         folded |= set(source.marks)
+        folded |= {source.notes[key] for key in source.names() if matrix(key) and key in source.notes}
         for key in source.names():
             if key in folded:
                 continue
@@ -245,9 +259,15 @@ def convert(source_path, target_path, device=None, report=print):
             for name, dtype, part_shape, size in parts:
                 plan.append((name, dtype, part_shape, offset, size, key, how))
                 offset += size
-        if not layers:
+        # (A GGUF of plain floats has none either: written again as it is, the engine reads it.)
+        if not layers and not isinstance(source, _Gguf):
             raise ValueError('Ce fichier ne contient aucune couche quantifiée à convertir.')
         metadata = dict(source.metadata, converted_from=os.path.basename(source_path), converted_to='int8 convrot 256')
+        left = {stem: said for stem, said in source.declared.items() if not (
+            stem + '.weight' in source.tensors and matrix(stem + '.weight')
+        )}
+        if left:
+            metadata['_quantization_metadata'] = json.dumps({'format_version': '1.0', 'layers': left})
         header = {'__metadata__': metadata}
         for name, dtype, shape, start, size, _, _ in plan:
             if name in header:

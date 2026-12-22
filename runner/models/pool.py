@@ -3,14 +3,15 @@
 Shared by every family (it was born with LTX 2.5). A `WeightPool` reads the weights of a model
 from its files (RAM-resident stores, see runner.models.residency) and keeps a fixed share of
 them on the GPU; `load_streamed` turns the linear layers of a model into layers that take their
-weights from the pool each time they run, in the format the file stores them in (the note each
-quantised layer carries, `.comfy_quant`): INT8 through comfy-kitchen's kernel, 8-bit floats
-scaled back, plain weights as they are.
+weights from the pool each time they run, in the format the file stores them in
+(runner.models.precision): INT8 through comfy-kitchen's kernel, 8-bit floats scaled back, plain
+weights as they are.
 """
 
-import json
 import math
 import time
+
+from runner.models import precision
 
 GiB = 1024**3
 
@@ -105,8 +106,9 @@ class WeightPool:
         self.adapted = {}
         # Each LoRA file's pairs for the layers of the model, read once (see lora_layers).
         self.lora_cache = {}
-        # The keys of each store, listed once (see keys).
+        # The keys of each store, listed once (see keys), and what it says of its precisions.
         self.listed = {}
+        self.noted = {}
         self.merged = {}
         self.merged_bytes = 0
         # What a LoRA adds to a layer's bias beside its pair (`diff_b` tensors), by layer, on
@@ -163,6 +165,13 @@ class WeightPool:
             listed = self.listed[source] = set(self.stores[source].keys())
         return listed
 
+    def notes(self, source):
+        """What a store says of the precision of its weights (runner.models.precision), read once."""
+        found = self.noted.get(source)
+        if found is None:
+            found = self.noted[source] = precision.Notes(self.stores[source], self.keys(source))
+        return found
+
     def parts(self, location):
         """What a layer reads from its file: its weight, with its scale and bias when it has them,
         and the file keys they come from."""
@@ -173,6 +182,8 @@ class WeightPool:
             candidate = key.removesuffix('.weight') + suffix
             if candidate in listed:
                 value = store.get_tensor(candidate)
+                if label == 'scale' and (value.ndim < 2 or value.numel() == 1):
+                    value = precision.by_row(value)
                 if part is not None and value.ndim:
                     value = value.chunk(3, dim=0)[part]
                 values[label] = value
@@ -625,13 +636,9 @@ def load_streamed(model, names, pool):
             super().__init__()
             self.location = location
             pool.order.append(location)
-            self.out_features, self.in_features = pool.read(location).shape
-            store = pool.stores[location[0]]
-            key = location[1].removesuffix('.weight') + '.comfy_quant'
-            quant = json.loads(store.get_tensor(key).numpy().tobytes()) if key in pool.keys(location[0]) else {}
-            self.rotation = quant.get('convrot_groupsize', 256) if quant.get('convrot') else 0
-            if self.rotation and self.in_features % self.rotation:
-                raise ValueError('Invalid ConvRot group size')
+            weight = pool.read(location)
+            self.rotation = pool.notes(location[0]).rotation(location[1], weight)
+            self.out_features, self.in_features = weight.shape
             self.adapters = []
             if location[0] == 'model':
                 stem = location[1].removesuffix('.weight').removeprefix('model.diffusion_model.')
@@ -734,11 +741,9 @@ def load_streamed(model, names, pool):
 
         def forward(self, ids):
             # Upload only the selected rows of the 2 GiB vocabulary table.
-            rows = (
-                pool.read(self.location)
-                .index_select(0, ids.reshape(-1).cpu())
-                .to(device=ids.device, dtype=torch.bfloat16)
-            )
+            source, key, part = self.location
+            chosen = ids.reshape(-1).cpu()
+            rows = pool.notes(source).plain(key, ids.device, torch.bfloat16, rows=chosen, part=part)
             return rows.reshape(*ids.shape, -1) * self.scale
 
     for name, module in list(model.named_modules()):
@@ -751,7 +756,8 @@ def load_streamed(model, names, pool):
             if parameter.device.type == 'meta':
                 raise ValueError('Missing native tensor ' + name)
             continue
-        value = pool.read(names[name]).to('cuda', dtype=torch.bfloat16)
+        source, key, part = names[name]
+        value = pool.notes(source).plain(key, 'cuda', torch.bfloat16, part=part)
         set_module_tensor_to_device(model, name, 'cuda', value=value, dtype=torch.bfloat16)
     # Parameters were cast above; keep generated RoPE/filter buffers at their native precision.
     return model.eval().to(device='cuda')

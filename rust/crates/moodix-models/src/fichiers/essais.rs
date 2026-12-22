@@ -381,13 +381,26 @@ fn un_gguf_dit_les_blocs_de_la_plupart_de_ses_octets_et_ceux_que_le_moteur_ne_de
         .lire(&gguf(
             3,
             &[],
-            &[("a", vec![4096], 11), ("b", vec![256], 12), ("c", vec![8], 99)],
+            &[("a", vec![4096], 11), ("b", vec![256], 10), ("c", vec![8], 99)],
         ))
         .unwrap();
+    // Q2_K et Q3_K se lisent depuis le 22/12 : un « Q3_K_M » mêle Q3, Q4, Q5 et Q6.
     assert_eq!(
-        [&trois["format"], &trois["unread"]],
-        [&json!("GGUF Q3"), &json!(["Q3_K", "type 99"])]
+        [
+            &trois["format"],
+            &trois["kinds"][0],
+            &trois["kinds"][1],
+            &trois["unread"]
+        ],
+        [
+            &json!("GGUF Q3"),
+            &json!(["Q3_K", 16 * 110]),
+            &json!(["Q2_K", 84]),
+            &json!(["type 99"])
+        ]
     );
+    let quatre_xs = dossier.lire(&gguf(3, &[], &[("a", vec![4096], 23)])).unwrap();
+    assert_eq!(quatre_xs["unread"], json!(["IQ4_XS"]));
     assert_eq!(dossier.lire(&gguf(3, &[], &[])).unwrap()["format"], "GGUF");
     let mut grande = u32(0);
     grande.extend(u64(5_000_000));
@@ -429,7 +442,7 @@ fn les_types_des_blocs_sont_ceux_du_moteur() {
             ligne.ends_with("),").then_some((numero.parse().ok()?, nom.to_string()))
         })
         .collect();
-    assert!(lus.len() >= 11);
+    assert!(lus.len() >= 13);
     let mut attendus: Vec<(u32, String)> = GGUF_LUS.iter().map(|(n, nom)| (*n, (*nom).to_string())).collect();
     let mut lus_tries = lus.clone();
     attendus.sort();

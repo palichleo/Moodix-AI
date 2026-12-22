@@ -260,9 +260,9 @@ def folded(state):
 
 
 def load(path, device='cuda', dtype=torch.bfloat16):
-    from safetensors.torch import load_file
+    from runner.models.precision import read_file
 
-    state = folded({key: value.float() for key, value in load_file(path).items()})
+    state = folded({key: value.float() for key, value in read_file(path).items()})
     with torch.device('meta'):
         model = VAE()
     missing, unexpected = model.load_state_dict(state, strict=False, assign=True)

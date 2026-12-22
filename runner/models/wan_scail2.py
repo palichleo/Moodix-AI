@@ -26,6 +26,7 @@ gives each parameter of the diffusers model its tensor.
 import re
 
 from runner.models import attention8
+from runner.models.precision import beside
 
 DIM = 5120
 LAYERS = 40
@@ -75,8 +76,6 @@ _BLOCK = {
     'ffn.0': 'ffn.net.0.proj',
     'ffn.2': 'ffn.net.2',
 }
-# What a quantised weight stores beside itself, read with it by the pool.
-_COMPANIONS = ('.weight_scale', '.scale_weight', '.comfy_quant')
 
 
 def architecture():
@@ -112,7 +111,7 @@ def extend(model, mask_channels=MASK_CHANNELS):
 
 def renamed(key):
     """The diffusers name of a tensor of the file, or None for what a weight stores beside itself."""
-    if key.endswith(_COMPANIONS):
+    if beside(key):
         return None
     if key == 'head.modulation':
         return 'scale_shift_table'
@@ -131,7 +130,7 @@ def names(header):
     """{diffusers name: ('model', key of the file, None)} for every tensor of the model."""
     result = {}
     for key in header:
-        if key == '__metadata__' or key.endswith(_COMPANIONS):
+        if key == '__metadata__' or beside(key):
             continue
         name = renamed(key)
         if name is None:

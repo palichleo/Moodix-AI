@@ -98,11 +98,25 @@ class _Memory(ctypes.Structure):
     _fields_ = [('total', ctypes.c_ulonglong), ('free', ctypes.c_ulonglong), ('used', ctypes.c_ulonglong)]
 
 
+def _own_card():
+    """('uuid', 'GPU-...') of the card PyTorch computes on, once it does; None before, or when it
+    cannot say. For several cards of which the application gave none."""
+    torch = sys.modules.get('torch')
+    try:
+        if torch is None or not torch.cuda.is_initialized():
+            return None
+        return ('uuid', 'GPU-' + str(torch.cuda.get_device_properties(torch.cuda.current_device()).uuid))
+    except (AttributeError, RuntimeError):
+        return None
+
+
 def _handle(library, count, card):
     """The handle of the card this engine computes on, or None: the only one of the computer, or
     (Cartes graphiques) the one the application gave it among several, found by its UUID or its
-    place on the bus. Several cards and none given: which one PyTorch computes on is not asked."""
+    place on the bus. Several cards and none given: the one PyTorch says it computes on."""
     handle = ctypes.c_void_p()
+    if card is None and count > 1:
+        card = _own_card()
     if card is None:
         found = count == 1 and library.nvmlDeviceGetHandleByIndex_v2(0, ctypes.byref(handle)) == 0
     elif card[0] == 'uuid':
@@ -143,6 +157,38 @@ def device_memory():
     return memory.free, memory.total
 
 
+# Below this, PyTorch holds nothing on the card: what it then lacks is the share Windows keeps.
+AT_REST = 64 * 1024**2
+# How far PyTorch's figure may fall under what it should be before it is not believed.
+ASTRAY = 1024**3
+
+
+def _uncapped(torch, free, total, counted, device):
+    """What is free, the driver's `counted` in hand, when PyTorch's own figure may be a wrong one.
+
+    On Windows, that figure is a budget the system sets, and it falls once memory was taken: to
+    13 GiB on a card of 24 with 32 GiB of RAM, whatever is free, and to 5 once 8 GiB of RAM are
+    locked (it follows the shared memory, half the RAM). The memory is there all the same: 18 GiB
+    were taken past it. Believed, it left a 3090 half of a model it holds whole, copied again at
+    every step (20/12). What PyTorch says at rest, nothing taken, is right: the share it lacks
+    then, and what it holds now, are all that may be missing later."""
+    held = getattr(torch.cuda, 'memory_reserved', lambda: None)()
+    if held is None:
+        return min(free, counted)
+    if held <= AT_REST:
+        # (The least seen: another program may hold a part of what is missing.)
+        _found['lacking'] = min(total - free, _found.get('lacking', total))
+    if 'lacking' not in _found:
+        return min(free, counted)
+    due = total - _found['lacking'] - held
+    if free >= due - ASTRAY:
+        return min(free, counted)
+    # (The driver counts what was just taken or given back once the card has caught up.)
+    torch.cuda.synchronize()
+    again = device()
+    return max(0, min(due, again[0] if again else counted))
+
+
 def free_bytes(torch, device=device_memory):
     """The video memory that is free now, in bytes: the least of what PyTorch says and of what
     the driver counts.
@@ -153,14 +199,14 @@ def free_bytes(torch, device=device_memory):
     overflow in the shared memory, and an image took 474 s instead of 30, without an error
     (17/11). The driver counts every program. Every pipeline asks here, and here only.
     (A PyTorch that is not the real one, in a test, is believed as it is; so is one whose
-    card is not the one the driver counted.)"""
+    card is not the one the driver counted.) PyTorch's figure itself may be wrong: see _uncapped."""
     free, total = torch.cuda.mem_get_info()
     if getattr(torch, '__name__', None) != 'torch':
         return free
     counted = device()
     if not counted or abs(counted[1] - total) > 0.05 * total:
         return free
-    return min(free, counted[0])
+    return _uncapped(torch, free, total, counted[0], device)
 
 
 def cards():

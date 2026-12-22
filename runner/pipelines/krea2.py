@@ -120,7 +120,6 @@ def finished(latents, velocity, sigma):
 def _generate(args, plan, files, job, config, progress_callback, cleanup):
     import torch
     import torch.nn.functional as F
-    from safetensors import safe_open
     from accelerate import init_empty_weights
     from accelerate.utils import set_module_tensor_to_device
     from diffusers import Krea2Transformer2DModel, AutoencoderKLQwenImage, Krea2Pipeline
@@ -163,22 +162,18 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
         gc.collect()
         torch.cuda.empty_cache()
 
-    listed = {}
+    notes = {}
 
     def tensor(store, key):
         """A weight on the GPU in the working precision. The stored bytes travel first:
         converting on the CPU would waste bandwidth and cores."""
-        if store not in listed:
-            listed[store] = set(store.keys())
-        keys = listed[store]
-        value = store.get_tensor(key).to(device=device).to(dtype=dtype)
-        scale = key[:-7] + '.weight_scale' if key.endswith('.weight') else None
-        if scale in keys:
-            value = value * store.get_tensor(scale).to(device=device, dtype=dtype)
-        return value
+        if store not in notes:
+            notes[store] = Notes(store)
+        return notes[store].plain(key, device, dtype, work=dtype)
 
     from runner.models.krea2_text import encode_prompt
     from runner.models.pool import WeightPool, load_streamed, room
+    from runner.models.precision import Notes, read_file
     from runner.models.residency import open_store
 
     ram_reserve = int(RAM_RESERVE_GIB * 1024**3)
@@ -187,9 +182,8 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
         progress('loading VAE')
         with init_empty_weights():
             vae = AutoencoderKLQwenImage()
-        with safe_open(str(files['vae']), framework='pt', device='cpu') as store:
-            state = convert_wan_vae_to_diffusers({k: store.get_tensor(k) for k in store.keys()})
-            vae.load_state_dict(state, strict=True, assign=True)
+        state = convert_wan_vae_to_diffusers(read_file(files['vae']))
+        vae.load_state_dict(state, strict=True, assign=True)
         del state
         vae.eval().to(dtype=dtype)
         vae.enable_tiling()

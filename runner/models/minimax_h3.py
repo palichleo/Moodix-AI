@@ -644,8 +644,8 @@ def load(header, pool, int8_attention=False, sparse=None, adapter=None):
 
     def tensor(name, dtype=None):
         role, key, _part = mapping.get(name, ('model', name, None))
-        value = pool.stores[role].get_tensor(key)
-        return value.to('cuda', dtype=dtype or value.dtype)
+        value = pool.notes(role).kept(key, 'cuda')
+        return value.to(dtype or value.dtype)
 
     def plain_linear(prefix, dtype=None):
         weight = tensor(prefix + '.weight', dtype)

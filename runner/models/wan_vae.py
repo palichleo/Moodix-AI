@@ -59,11 +59,11 @@ def load(path, dtype=None):
     """The VAE on the GPU, in the precision of its file unless another is asked."""
     import torch
     from diffusers import AutoencoderKLWan
-    from safetensors.torch import load_file
+    from runner.models.precision import read_file
 
     model = AutoencoderKLWan()
     wanted = model.state_dict()
-    stored = {renamed(key): value for key, value in load_file(path).items()}
+    stored = {renamed(key): value for key, value in read_file(path).items()}
     missing = sorted(wanted.keys() - stored.keys())
     if missing:
         raise ValueError('Not a Wan 2.1 VAE: missing ' + missing[0])

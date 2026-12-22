@@ -189,16 +189,30 @@ def _serve(config, source, destination):
             release()
 
 
+# What PyTorch and Windows say when the RAM of the computer, or its paging file, has no room left.
+RAM_SHORT = ('DefaultCPUAllocator: not enough memory', "DefaultCPUAllocator: can't allocate memory", '(os error 1455)')
+RAM_SHORT += ('[WinError 1455]', '[WinError 8]')
+
+
 def _said(exc):
     """What a failure is told as. (0.6.363) A KeyError says its key alone, between quotes: a model file that
     lacks a tensor the engine reads was told « 'model.diffusion_model.blocks.0.weight' », nothing else. Every
-    other message is left as it is: many are written for the user, in French, and need no name before them."""
+    other message is left as it is: many are written for the user, in French, and need no name before them.
+
+    What the RAM of the computer refuses is said as such: « [enforce fail at alloc_cpu.cpp:121] … not enough
+    memory: you tried to allocate 2147483648 bytes » does not say which memory, nor what to do."""
+    text = str(exc)
+    if isinstance(exc, MemoryError) or any(mark in text for mark in RAM_SHORT):
+        return (
+            'La mémoire vive de l’ordinateur est pleine : fermez des programmes, ou choisissez une version plus '
+            'légère de ce modèle.'
+        )
     if isinstance(exc, KeyError) and len(exc.args) == 1:
         return (
             f'Élément introuvable : {exc.args[0]}. '
             'Le fichier du modèle est peut-être incomplet, ou d’une autre version.'
         )
-    return str(exc)
+    return text
 
 
 def _code(exc):

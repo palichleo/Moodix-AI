@@ -14,8 +14,10 @@ through its mapping as before.
 `open_store(path)` returns a `safe_open`-compatible store backed by an arena.
 """
 
+import ctypes
 import json
 import os
+import sys
 import threading
 from collections import OrderedDict
 
@@ -112,6 +114,25 @@ def _fill(path, view, spans, readers=None):
         raise failures[0]
 
 
+def forget_refusal(torch, load=ctypes.CDLL, platform=sys.platform):
+    """What CUDA keeps of a lock it refused, taken off its hands. Returns whether it could be asked.
+
+    The answer of the call is not all of it: the refusal also stays as the last error of the thread, and the
+    next copy or product PyTorch launches, that has nothing to do with it, reads it there and fails for it
+    (« CUDA error: out of memory » on a card with 10 GiB free, 20/12; the creation was made again from its
+    start). PyTorch gives no access to that call: its own library of CUDA, open already, is asked."""
+    try:
+        major = str(torch.version.cuda).partition('.')[0]
+        if platform == 'win32':
+            name = os.path.join(os.path.dirname(torch.__file__), 'lib', f'cudart64_{major}.dll')
+        else:
+            name = f'libcudart.so.{major}'
+        load(name).cudaGetLastError()
+        return True
+    except (OSError, AttributeError, TypeError):
+        return False
+
+
 class Arena:
     def __init__(self, path, stamp, header, base, data, pinned):
         self.path, self.stamp, self.header, self.base = path, stamp, header, base
@@ -143,7 +164,8 @@ class Arena:
         if self.pinned:
             # Copies from this arena may still be in flight.
             torch.cuda.synchronize()
-            torch.cuda.cudart().cudaHostUnregister(self.data.data_ptr())
+            if torch.cuda.cudart().cudaHostUnregister(self.data.data_ptr()) != 0:
+                forget_refusal(torch)
             self.pinned = False
         self.data = None
 
@@ -426,7 +448,10 @@ class Residency:
                 length = max((cut for cut in cuts if cut <= room), default=0)
                 if length < MIN_PINNED:
                     return 0
-            return length if torch.cuda.cudart().cudaHostRegister(data.data_ptr(), length, 0) == 0 else 0
+            if torch.cuda.cudart().cudaHostRegister(data.data_ptr(), length, 0) == 0:
+                return length
+            forget_refusal(torch)
+            return 0
         except Exception:
             return 0
 

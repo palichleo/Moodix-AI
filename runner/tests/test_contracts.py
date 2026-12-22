@@ -100,6 +100,23 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     header(path)
 
+    def test_a_file_cut_short_is_told_in_the_users_words_before_its_loader_reads_it(self):
+        from runner.models.headers import whole
+
+        raw = b'{"x":{"dtype":"F32","shape":[4],"data_offsets":[0,16]}}'
+        content = struct.pack('<Q', len(raw)) + raw + bytes(16)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'model.safetensors'
+            for length in (len(content) - 1, 30):
+                path.write_bytes(content[:length])
+                with self.assertRaisesRegex(ValueError, 'model.safetensors est coupé'):
+                    whole(path)
+            # Whole again, then of another kind: nothing to say here.
+            path.write_bytes(content)
+            whole(path)
+            path.write_bytes(b'GGUF' + bytes(40))
+            whole(path)
+
     def test_an_empty_tensor_is_accepted_wherever_the_header_lists_it(self):
         # (0.6.369) The mark of a « scaled » fp8 file is a tensor of no value, at the place where the next one
         # begins. Written by another tool with its names sorted, it comes after that one in the header.

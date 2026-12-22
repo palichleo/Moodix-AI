@@ -169,13 +169,16 @@ def video_vae(path, part):
     from diffusers import AutoencoderKLMiniMaxH3
     from safetensors import safe_open
 
+    from runner.models.precision import Notes, beside
+
     fused = part == 'decoder'
     with safe_open(path, framework='pt') as store:
         meta = json.loads(store.metadata()['minimax_h3_video_vae'])
-        mapping = video_names(store.keys(), fused=fused)
+        notes = Notes(store)
+        mapping = video_names([key for key in store.keys() if not beside(key)], fused=fused)
         prefixes = ('encoder.', 'quant_conv.') if part == 'encoder' else ('decoder.', 'post_quant_conv.')
         tensors = {
-            name: transform(store.get_tensor(key), how)
+            name: transform(notes.stored(key, 'cuda'), how)
             for name, (key, how) in mapping.items()
             if name.startswith(prefixes)
         }
