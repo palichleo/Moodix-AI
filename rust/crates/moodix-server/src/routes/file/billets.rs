@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use moodix_boucle::creations::PlaceEnFile;
+use moodix_boucle::creations::{Confiee, PlaceEnFile};
 use moodix_store::file_creations::{self, EtatDeLigne};
 use moodix_store::instants;
 use serde_json::{Value, json};
@@ -132,6 +132,25 @@ impl PlaceEnFile for Place {
         self.passer().boxed()
     }
 
+    fn confier(&self, confiee: Confiee) -> BoxFuture<'_, bool> {
+        async move {
+            let Some(etat) = Etat::depuis(&self.etat) else {
+                return false;
+            };
+            let _depart = etat.a_creer.depart.lock().await;
+            let Some(billet) = etat.a_creer.billets().into_iter().find(|b| b.id == self.id && !b.passe) else {
+                return false;
+            };
+            if let Err(probleme) = super::chat::recevoir(&etat, billet, confiee).await {
+                tracing::warn!("création du Chat non confiée à la file : {probleme}");
+                return false;
+            }
+            etat.a_creer.tenir().retain(|b| b.id != self.id);
+            true
+        }
+        .boxed()
+    }
+
     fn dire(&self) -> BoxFuture<'_, ()> {
         async move {
             if let Some(etat) = Etat::depuis(&self.etat) {
@@ -160,7 +179,7 @@ impl Place {
         if etat.createur.active() || billets.iter().any(|b| b.passe) || (rang > 0 && !moi.suite) {
             return false;
         }
-        let (cree_le, suite) = (moi.cree_le.clone(), moi.suite);
+        let (cree_le, suite, conversation) = (moi.cree_le.clone(), moi.suite, moi.conversation.clone());
         let retenue = etat
             .base
             .faire(move |connexion| {
@@ -173,7 +192,7 @@ impl Place {
             })
             .await
             .unwrap_or(false);
-        if retenue {
+        if retenue || super::pompe::une_reponse_d_abord(&etat, &conversation).await {
             return false;
         }
         if let Some(billet) = etat.a_creer.tenir().iter_mut().find(|b| b.id == self.id) {

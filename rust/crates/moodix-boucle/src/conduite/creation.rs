@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::{Arret, Conduite, Reponse};
-use crate::creations::{Accord, Contexte, PlaceEnFile};
+use crate::creations::{Accord, Confiee, Contexte, PlaceEnFile};
 use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_agent::creation as mots;
@@ -38,6 +38,8 @@ enum Tour {
     Refusee {
         carte: bool,
     },
+    /// La file la fera seule.
+    Confiee,
 }
 /// Les secondes qu'une proposition reprise après une relance attend que les workflows soient prêts.
 const REFAIRE_MAX: u32 = 60;
@@ -62,6 +64,9 @@ pub enum Decision {
     Executer(Box<Accord>),
     /// Refusée (`deny`), ou « Annuler » de sa carte (`cancel`).
     Refuser { carte: bool },
+    /// Un message arrive dans sa conversation : acceptée, elle garde sa place dans la file, son tour finit ; pas encore
+    /// acceptée, elle est refusée.
+    Laisser,
 }
 
 /// Une décision de la page et sa réponse (l'état de la création qui part, comme `/api/tools/execute`).
@@ -78,6 +83,8 @@ pub(super) struct Issue {
     pub contenu: String,
     pub fiche: Option<Value>,
     pub refusee: bool,
+    /// Laissée à la file : elle se fera seule, et son résultat prendra la place de celui-ci.
+    pub confiee: bool,
     pub echouee: bool,
     pub erreur: String,
     /// Une série arrêtée avant sa dernière image (`stopped`).
@@ -336,6 +343,7 @@ impl Conduite {
             };
             mots::avec_question(&dans, &question)
         };
+        self.confiable = true;
         let premiere = self.une_creation(&demande, gardee, Seule::Reglages).await;
         let mut issue = match premiere {
             Ok(issue) => issue,
@@ -349,6 +357,11 @@ impl Conduite {
                 return Err(self.rate(&appel, rate));
             }
         };
+        if issue.confiee {
+            self.repondre_a(&appel, issue.contenu);
+            self.ecrire(EtatTour::Outil, None, true).await?;
+            return Ok(Apres::Fin);
+        }
         if let Some(serie) = &serie {
             if issue.fiche.is_some() && !issue.refusee && !issue.echouee {
                 issue = match self.suite_de_serie(&demande, serie, issue, gardee, &mettre).await {
@@ -611,6 +624,26 @@ impl Conduite {
                 }
                 () = delai => None,
             };
+            // Une image suivante d'une série, la série commencée : le message attend sa fin.
+            if let Some(Decidee {
+                decision: Decision::Laisser,
+                retour,
+                ..
+            }) = decidee
+            {
+                if rang_en_serie(&demande) > 1 {
+                    let _ = retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
+                    continue;
+                }
+                self.services.creations.refuser(&texte(&demande, "requestId"));
+                self.changer(|d| d.attente = None);
+                self.accord_attendu(&mut attendue);
+                return Ok(Issue {
+                    contenu: mots::refusee(false),
+                    refusee: true,
+                    ..Issue::default()
+                });
+            }
             let (accord, retour) = match decidee {
                 None => {
                     // Personne n'a décidé : partie seule, comme les réglages le permettent (une étape de
@@ -653,6 +686,10 @@ impl Conduite {
                     });
                 }
                 Some(Decidee {
+                    decision: Decision::Laisser,
+                    ..
+                }) => continue,
+                Some(Decidee {
                     decision: Decision::Executer(mut accord),
                     retour,
                     ..
@@ -677,14 +714,24 @@ impl Conduite {
             attendre_la_page = false;
             self.accord_attendu(&mut attendue);
             // Une autre création tient la carte, ou attend depuis plus longtemps : celle-ci prend son tour après elle.
-            let place = match self.a_son_tour(&demande).await? {
+            let place = match self.a_son_tour(&demande, &accord, gardee).await? {
                 Tour::Venu(place) => place,
                 Tour::Arrete => {
+                    self.services.creations.refuser(&accord.proposition);
                     self.services.creations.refuser(&celle_ci);
                     self.changer(|d| d.attente = None);
                     return Err(Rate::Arretee);
                 }
+                Tour::Confiee => {
+                    self.changer(|d| d.attente = None);
+                    return Ok(Issue {
+                        contenu: mots::en_file(),
+                        confiee: true,
+                        ..Issue::default()
+                    });
+                }
                 Tour::Refusee { carte } => {
+                    self.services.creations.refuser(&accord.proposition);
                     self.services.creations.refuser(&celle_ci);
                     self.changer(|d| d.attente = None);
                     return Ok(Issue {
@@ -790,7 +837,7 @@ impl Conduite {
     }
 
     /// Le tour de cette création dans la file, attendu en le disant.
-    async fn a_son_tour(&mut self, demande: &Value) -> Result<Tour, Rate> {
+    async fn a_son_tour(&mut self, demande: &Value, accord: &Accord, gardee: bool) -> Result<Tour, Rate> {
         let creations = self.services.creations.clone();
         let Some(place) = creations
             .prendre_place(demande, &self.vivant.conversation, &self.projet)
@@ -799,6 +846,7 @@ impl Conduite {
             return Ok(Tour::Venu(None));
         };
         if !place.a_son_tour().await {
+            creations.garder_pour_la_file(&accord.proposition);
             place.dire().await;
             let annulation = self.vivant.annulation.clone();
             self.vivant.etape_commence(
@@ -816,6 +864,28 @@ impl Conduite {
                     Some(reponse) = self.reponses.recv() => {
                         // Refusée pendant qu'elle attend ; « Générer » une seconde fois ne change rien.
                         let Reponse::Decision(decidee) = reponse else { continue };
+                        if matches!(decidee.decision, Decision::Laisser) {
+                            // Un message arrive : la file la fera sans ce tour. L'image suivante d'une série commencée
+                            // garde son tour, le message attend ; un personnage à remplacer, fait en plusieurs étapes,
+                            // est annulé comme à sa vérification.
+                            if !self.confiable {
+                                self.vivant.etape_finie(None);
+                                return Ok(Tour::Refusee { carte: false });
+                            }
+                            let confiee = Confiee {
+                                demande: demande.clone(),
+                                accord: accord.clone(),
+                                studio: self.dans_le_studio(demande),
+                                gardee,
+                                contenus: Vec::new(),
+                            };
+                            if rang_en_serie(demande) <= 1 && place.confier(confiee).await {
+                                self.vivant.etape_finie(None);
+                                return Ok(Tour::Confiee);
+                            }
+                            let _ = decidee.retour.send(Err(Probleme::new(Code::BoucleTourSansAttente)));
+                            continue;
+                        }
                         let celle_ci = decidee.proposition == texte(demande, "requestId");
                         if let (true, Decision::Refuser { carte }) = (celle_ci, &decidee.decision) {
                             let carte = *carte;
@@ -927,6 +997,11 @@ impl Conduite {
             tokio::time::sleep(PAS).await;
         }
     }
+}
+
+/// Le rang de l'image dans sa série ; 0 hors d'une série.
+fn rang_en_serie(demande: &Value) -> u64 {
+    demande.pointer("/series/index").and_then(Value::as_u64).unwrap_or(0)
 }
 
 /// La création faite, la carte seule tenue après elle (`madeHeld`).

@@ -11,6 +11,7 @@ use moodix_store::file_creations::{self, DEPARTS_COUPES, EtatDeLigne, Ligne};
 use moodix_store::{bobines, instants};
 use serde_json::{Value, json};
 
+use super::chat;
 use crate::etat::{Etat, Interieur};
 use crate::routes::{tours, traces};
 
@@ -34,16 +35,27 @@ async fn reprendre(etat: &Etat) -> Result<(), Probleme> {
             continue;
         };
         if let Some(fiche) = prise_de(etat, &ligne, &appel).await {
-            finir(etat, &ligne, &fiche).await?;
+            if chat::de(&ligne).is_some() {
+                ranger_du_chat(etat, &ligne, &Value::Null, Some(&fiche)).await?;
+            } else {
+                finir(etat, &ligne, &fiche).await?;
+            }
             continue;
         }
         let trop = ligne.essais >= DEPARTS_COUPES;
         tracing::info!("création de la file coupée par l’arrêt de Moodix : {}", ligne.id);
+        let raison = Probleme::new(Code::FileInterrompue).texte();
+        if trop {
+            chat::echouee(etat, &ligne, &raison).await;
+        }
+        let du_chat = chat::de(&ligne).is_some();
         etat.base
             .faire(move |connexion| {
-                moodix_store::traces::oublier_l_appel(connexion, &appel)?;
+                if !du_chat {
+                    moodix_store::traces::oublier_l_appel(connexion, &appel)?;
+                }
                 if trop {
-                    file_creations::echouer(connexion, &ligne.id, &Probleme::new(Code::FileInterrompue).texte())
+                    file_creations::echouer(connexion, &ligne.id, &raison)
                 } else {
                     file_creations::attendre(connexion, &ligne.id, ligne.essais)
                 }
@@ -112,16 +124,30 @@ async fn suivante(etat: &Etat) -> Result<Option<Ligne>, Probleme> {
                 .find(|l| l.etat == EtatDeLigne::Attend))
         })
         .await?;
-    Ok(premiere.filter(|ligne| libre(etat, ligne)))
+    Ok(match premiere {
+        Some(ligne) if libre(etat, &ligne).await => Some(ligne),
+        _ => None,
+    })
 }
 
-fn libre(etat: &Etat, ligne: &Ligne) -> bool {
+/// Une réponse du Chat a besoin de la carte de la création : elle passe d'abord. Un message n'attend jamais que la
+/// création déjà commencée.
+pub(super) async fn une_reponse_d_abord(etat: &Etat, sauf: &str) -> bool {
+    crate::routes::cartes::creation_tient_le_chat(
+        true,
+        crate::routes::cartes::local(etat),
+        crate::routes::cartes::chat_a_part(etat),
+    ) && etat.boucle().une_reponse_avance(sauf).await
+}
+
+async fn libre(etat: &Etat, ligne: &Ligne) -> bool {
     !etat.createur.active()
         && !etat
             .a_creer
             .billets()
             .iter()
             .any(|billet| billet.passe || billet.cree_le < ligne.cree_le)
+        && !une_reponse_d_abord(etat, "").await
 }
 
 /// Propose une création telle que la file la garde, sans la lancer. `appel` : l'identifiant sous lequel elle se rangera.
@@ -265,7 +291,10 @@ enum Issue {
 
 /// Fait une création de la file, de son départ à sa fin ; faux quand elle n'a pas pu partir et attend encore.
 async fn creer(etat: &Etat, ligne: Ligne, reessayer: bool) -> bool {
-    let appel = format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]);
+    let appel = match chat::de(&ligne) {
+        Some(confiee) => chat::id_d_appel(&confiee),
+        None => format!("action{}", &uuid::Uuid::new_v4().simple().to_string()[..24]),
+    };
     let (demande, depart) = match demande_de(etat, &ligne).await {
         Ok(Some(demande)) => demande,
         Ok(None) => return ecrire(etat, &ligne.id, Suite::Finie).await,
@@ -277,7 +306,7 @@ async fn creer(etat: &Etat, ligne: Ligne, reessayer: bool) -> bool {
     };
     let partie = {
         let _depart = etat.a_creer.depart.lock().await;
-        if etat.arret.est_annulee() || !libre(etat, &ligne) {
+        if etat.arret.est_annulee() || !libre(etat, &ligne).await {
             return false;
         }
         let (id, appel) = (ligne.id.clone(), appel.clone());
@@ -336,6 +365,9 @@ async fn demande_de(etat: &Etat, ligne: &Ligne) -> Result<Option<(Value, Option<
 }
 
 async fn lancer(etat: &Etat, ligne: &Ligne, demande: &Value, appel: &str) -> Issue {
+    if let Some(confiee) = chat::de(ligne) {
+        return lancer_du_chat(etat, ligne, confiee).await;
+    }
     let proposee = match proposer(etat, &ligne.conversation, demande, Some(appel)).await {
         Ok(proposee) => proposee,
         Err(probleme) if probleme.code == Code::ApplicationFermeture => return Issue::PasMaintenant,
@@ -373,6 +405,60 @@ async fn lancer(etat: &Etat, ligne: &Ligne, demande: &Value, appel: &str) -> Iss
     }
 }
 
+/// Lance une création que le Chat a laissée à la file, avec l'accord déjà donné. La carte prise, sa proposition reste.
+async fn lancer_du_chat(etat: &Etat, ligne: &Ligne, confiee: moodix_boucle::creations::Confiee) -> Issue {
+    let confiee = match chat::proposer(etat, ligne, confiee).await {
+        Ok(confiee) => confiee,
+        Err(probleme) if probleme.code == Code::ApplicationFermeture => return Issue::PasMaintenant,
+        Err(probleme) => return Issue::Refusee(probleme),
+    };
+    let accord = confiee.accord;
+    let acceptee = etat
+        .createur
+        .accepter(Acceptation {
+            id: accord.proposition.clone(),
+            permission: accord.permission,
+            jeton: accord.jeton,
+            studio: accord.studio,
+            onglet: accord.onglet,
+            bobine: accord.bobine,
+        })
+        .await;
+    match acceptee {
+        Ok(vue) => Issue::Partie(vue),
+        Err(probleme) if matches!(probleme.code, Code::OperationGpuEnCours | Code::ApplicationFermeture) => {
+            Issue::PasMaintenant
+        }
+        Err(probleme) => {
+            let _ = etat.createur.arreter(Some(&accord.proposition), None);
+            Issue::Refusee(probleme)
+        }
+    }
+}
+
+/// La création du Chat est finie : son résultat va dans la conversation, puis sa ligne part ou attend l'image suivante de
+/// sa série.
+async fn ranger_du_chat(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option<&Value>) -> Result<(), Probleme> {
+    let encore = chat::finir(etat, ligne, fin, fiche).await?;
+    let id = ligne.id.clone();
+    let raison = match super::dit(fin, "error") {
+        vide if vide.is_empty() => Probleme::new(Code::CreationInterrompue).texte(),
+        raison => raison,
+    };
+    let finie = fiche.is_some() || fin["state"] == "cancelled";
+    etat.base
+        .faire(move |connexion| {
+            if encore {
+                file_creations::attendre(connexion, &id, 0)
+            } else if finie {
+                file_creations::finir(connexion, &id)
+            } else {
+                file_creations::echouer(connexion, &id, &raison)
+            }
+        })
+        .await
+}
+
 /// Suit la création jusqu'à sa fin, puis range sa ligne ; toujours vrai : la suivante peut partir.
 async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool {
     let fin = loop {
@@ -389,6 +475,15 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
         Some(fiche) => Some(fiche),
         None => fin.get("record").filter(|fiche| fiche.is_object()).cloned(),
     };
+    let ferme = etat.arret.est_annulee() || etat.createur.ferme();
+    if chat::de(ligne).is_some() && (faite.is_some() || !ferme) {
+        if let Err(probleme) = ranger_du_chat(etat, ligne, &fin, faite.as_ref()).await {
+            tracing::warn!("création du Chat non rangée : {probleme}");
+            return echouer(etat, ligne, &probleme).await;
+        }
+        super::dire(etat).await;
+        return true;
+    }
     if let Some(fiche) = faite {
         if let Err(probleme) = finir(etat, ligne, &fiche).await {
             tracing::warn!("prise de la file non posée : {probleme}");
@@ -398,7 +493,7 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
         return true;
     }
     // Moodix se ferme : arrêtée avec lui, elle repartira à son prochain lancement.
-    if etat.arret.est_annulee() || etat.createur.ferme() {
+    if ferme {
         let (appel, essais) = (appel.to_string(), ligne.essais);
         return ecrire(etat, &ligne.id, Suite::Attend { appel, essais }).await;
     }
@@ -412,12 +507,16 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
     ecrire(etat, &ligne.id, Suite::Echouee(raison)).await
 }
 
+/// Sa prise rangée, si elle l'est : une série du Chat en a déjà une par image faite.
 async fn prise_de(etat: &Etat, ligne: &Ligne, appel: &str) -> Option<Value> {
-    etat.createur
+    let faites = chat::de(ligne).map_or(0, |confiee| confiee.contenus.len());
+    let mut prises = etat
+        .createur
         .prises_de_l_appel_rangees(&ligne.conversation, appel)
-        .await
-        .pop()
-        .map(Value::Object)
+        .await;
+    (prises.len() > faites)
+        .then(|| prises.pop().map(Value::Object))
+        .flatten()
 }
 
 /// La création est faite : la prise d'un plan prend sa place dans sa bobine, et la ligne part. Un plan fait en plusieurs
@@ -503,5 +602,6 @@ async fn ecrire(etat: &Etat, id: &str, suite: Suite) -> bool {
 }
 
 async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
+    chat::echouee(etat, ligne, &probleme.texte()).await;
     ecrire(etat, &ligne.id, Suite::Echouee(probleme.texte())).await
 }

@@ -202,7 +202,14 @@ Le format 11 (`migrations/0011.sql`, 22/12/2026) : `file_creations` et `file_pau
 prend une place. `routes/file/pompe.rs` les fait partir l'une après l'autre. Le départ est écrit AVANT de partir, avec
 l'appel sous lequel la prise sera rangée : au lancement, cet appel retrouve la prise faite, sinon la création repart ;
 coupée deux fois (`DEPARTS_COUPES`), elle est dite `echec`. Une création du Chat y tient un billet en mémoire
-(`routes/file/billets.rs`), son tour l'attend. Jamais de création cloud.
+(`routes/file/billets.rs`), son tour l'attend. Jamais de création cloud. Rien ne part tant qu'une réponse du Chat a besoin
+de la même carte (`Boucle::une_reponse_avance`) : un message n'attend que la création déjà commencée. Celle dont la
+conversation reçoit un message en l'attendant devient une ligne de la file (`routes/file/chat.rs`) ; son résultat prend
+dans la conversation la place de `queued`.
+
+Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`moodix-models/src/conversion.rs`,
+`routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
+puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour l'effacer.
 
 Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage
 de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine

@@ -5,6 +5,7 @@
 //! garde jusqu'à la réponse du moteur. Arrêtée, cette réponse ne part qu'une fois le moteur mort (`moteur`) : le
 //! travail suivant ne commence donc jamais avant que la carte soit rendue.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -615,20 +616,48 @@ impl MoteurPython {
     /// Les images d'une maquette écrites en vidéo (runner/video/guide.py) par le Python du moteur, dans une commande
     /// à part, sur le processeur ; l'environnement pris tel qu'il est (jamais préparé pour elle).
     pub async fn encoder_guide(&self, images: &Path, sortie: &Path, annulation: Annulation) -> Result<(), Probleme> {
-        let python = match self.reglages().python.clone() {
-            Some(python) => python,
-            None if self.0.environnement.existe().unwrap_or(false) => self.0.environnement.interprete(),
-            None => return Err(Probleme::new(Code::MaquetteSansMoteur)),
+        let arguments = [images.as_os_str(), sortie.as_os_str()];
+        self.a_part("runner.video.guide", &arguments, Code::MaquetteSansMoteur, annulation)
+            .await
+    }
+
+    /// Un modèle que le moteur ne lit pas, réécrit en INT8 dans `sortie` (runner/convert.py) : dans une commande à part,
+    /// sur le processeur, la carte laissée à qui la tient.
+    pub async fn convertir(&self, source: &Path, sortie: &Path, annulation: Annulation) -> Result<(), Probleme> {
+        let arguments = [
+            source.as_os_str(),
+            sortie.as_os_str(),
+            "--device".as_ref(),
+            "cpu".as_ref(),
+        ];
+        self.a_part("runner.convert", &arguments, Code::ConversionSansMoteur, annulation)
+            .await
+    }
+
+    /// Un Python est là pour une commande à part.
+    pub fn a_un_python(&self) -> bool {
+        self.interprete().is_some()
+    }
+
+    fn interprete(&self) -> Option<PathBuf> {
+        self.reglages().python.clone().or_else(|| {
+            self.0
+                .environnement
+                .existe()
+                .unwrap_or(false)
+                .then(|| self.0.environnement.interprete())
+        })
+    }
+
+    async fn a_part(&self, module: &str, dits: &[&OsStr], sans: Code, annulation: Annulation) -> Result<(), Probleme> {
+        let Some(python) = self.interprete() else {
+            return Err(Probleme::new(sans));
         };
+        let mut arguments: Vec<OsString> = vec!["-s".into(), "-m".into(), module.into()];
+        arguments.extend(dits.iter().map(|dit| dit.to_os_string()));
         super::environnement::executer(super::environnement::Appel {
             programme: python,
-            arguments: vec![
-                "-s".into(),
-                "-m".into(),
-                "runner.video.guide".into(),
-                images.as_os_str().to_owned(),
-                sortie.as_os_str().to_owned(),
-            ],
+            arguments,
             dossier: self.0.options.racine.clone(),
             variables: variables(self.0.environnement.dossier()),
             annulation,

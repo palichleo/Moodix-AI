@@ -93,3 +93,25 @@ fn un_echec_reste_dit_puis_se_relance_au_bout() {
     assert!(relancer(&c, "a").unwrap() && !relancer(&c, "b").unwrap());
     assert_eq!(ids(&c), [("b".to_string(), "attend"), ("a".to_string(), "attend")]);
 }
+
+#[test]
+fn celle_du_chat_garde_sa_place_meme_quand_la_file_est_pleine() {
+    let (base, _dossier) = base();
+    let mut c = base.tenir();
+    let pleine: Vec<Ligne> = (0..PLACES)
+        .map(|n| Ligne {
+            cree_le: format!("2026-12-22T10:00:{n:02}.000Z"),
+            ..une(&format!("s{n}"), None)
+        })
+        .collect();
+    ajouter(&mut c, pleine).unwrap();
+    let du_chat = Ligne {
+        cree_le: "2026-12-22T10:00:01.500Z".into(),
+        ..une("chat", None)
+    };
+    recevoir(&c, &du_chat).unwrap();
+    let rang = ids(&c).iter().position(|(id, _)| id == "chat");
+    assert_eq!(rang, Some(2), "après les deux demandées avant elle");
+    redemander(&c, "chat", &json!({ "chat": 2 })).unwrap();
+    assert_eq!(toutes(&c).unwrap()[2].demande, json!({ "chat": 2 }));
+}

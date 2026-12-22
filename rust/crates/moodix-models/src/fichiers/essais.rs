@@ -363,6 +363,22 @@ fn un_gguf_dit_les_blocs_de_la_plupart_de_ses_octets_et_ceux_que_le_moteur_ne_de
             "tensors": 3, "unread": []
         })
     );
+    // Ce que sa conversion écrira : une matrice en INT8 (son échelle et sa note à côté), un autre tenseur en blocs en 16
+    // bits, le reste tel quel.
+    let matrice = dossier.ecrire(&gguf(
+        3,
+        &[],
+        &[
+            ("m.weight", vec![512, 64], 8),
+            ("etroite.weight", vec![32, 64], 8),
+            ("m.bias", vec![10], 1),
+        ],
+    ));
+    assert_eq!(
+        octets_convertis(&matrice),
+        Some((512 * 64 + 64 * 4 + 72) + 32 * 64 * 2 + 20)
+    );
+    assert_eq!(octets_convertis(&dossier.ecrire(b"autre chose")), None);
     let quatre = dossier
         .lire(&gguf(2, &[], &[("a", vec![300], 12), ("b", vec![16], 0)]))
         .unwrap();

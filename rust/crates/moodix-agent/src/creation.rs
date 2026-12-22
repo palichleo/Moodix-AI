@@ -59,6 +59,15 @@ pub fn arretee() -> String {
     moodix_core::json::ecrire(&json!({"status": "cancelled", "message": ARRETEE}))
 }
 
+/// Acceptée, elle attend dans la file pendant que la conversation continue ; son résultat prendra cette place.
+pub fn en_file() -> String {
+    moodix_core::json::ecrire(&json!({
+        "status": "queued",
+        "message": "Cette création est acceptée et attend son tour dans la file : elle se fera seule, son résultat viendra \
+                    ici. Rien n’est encore fait. Ne la redemande pas ; réponds au message suivant de l’utilisateur."
+    }))
+}
+
 /// Une génération qui n'a rien produit (`follow`, sans prise). `agent` : la capacité Agent allumée, dont les outils
 /// restent offerts après l'échec ; la note le dit au modèle au lieu de lui dire qu'il n'a plus aucun outil.
 pub fn echouee(erreur: &str, agent: bool) -> String {

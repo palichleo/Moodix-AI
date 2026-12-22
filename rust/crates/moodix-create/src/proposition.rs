@@ -46,6 +46,8 @@ impl Depart {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Vie {
     Proposee,
+    /// Acceptée, elle attend son tour dans la file : elle n'expire pas.
+    DansLaFile,
     /// Sa carte propose de télécharger le modèle choisi (`offering`) : elle attend 24 h.
     AttendUnTelechargement(String),
 }
@@ -170,6 +172,7 @@ impl Proposition {
         let duree = match self.vie {
             Vie::Proposee => DUREE_ACCORD,
             Vie::AttendUnTelechargement(_) => DUREE_OFFRE,
+            Vie::DansLaFile => return true,
         };
         maintenant.duration_since(self.creee) <= duree
     }
@@ -541,7 +544,7 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
     vue.insert("approvalToken".into(), json!(proposition.jeton));
     let duree = match proposition.vie {
         Vie::Proposee => DUREE_ACCORD,
-        Vie::AttendUnTelechargement(_) => DUREE_OFFRE,
+        Vie::AttendUnTelechargement(_) | Vie::DansLaFile => DUREE_OFFRE,
     };
     vue.insert("expiresIn".into(), json!(duree.as_millis() as u64));
     let mut plan = Map::new();

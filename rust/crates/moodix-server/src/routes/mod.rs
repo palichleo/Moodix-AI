@@ -7,6 +7,7 @@ pub mod capacites;
 pub mod cartes;
 pub mod catalogue;
 mod cloud;
+pub mod conversion;
 mod copies;
 pub mod creation;
 pub mod distants;
@@ -55,6 +56,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(capacites::routes())
         .merge(moteurs::routes())
         .merge(catalogue::routes())
+        .merge(conversion::routes())
         .merge(creation::routes())
         .merge(file::routes())
         .merge(maquette::routes())

@@ -60,8 +60,9 @@ fn accepter(proposee: &Value, onglet: &str) -> Acceptation {
     }
 }
 
+/// Sa fin, attendue une minute : ce n'est qu'un garde-fou contre un essai figé, pas une mesure.
 async fn attendre(banc: &Banc) -> Value {
-    for _ in 0..400 {
+    for _ in 0..6000 {
         if let Some(etat) = banc.createur.etat_dit(false)
             && matches!(etat["state"].as_str(), Some("done" | "error" | "cancelled"))
         {

@@ -709,6 +709,12 @@ codes! {
     VersionAucune => "version-aucune", 400;
     VersionAbsente => "version-absente", 404;
     VersionGguf => "version-gguf", 409;
+    ConversionEnCours => "conversion-en-cours", 409;
+    ConversionInutile => "conversion-inutile", 409;
+    ConversionDejaFaite => "conversion-deja-faite", 409;
+    ConversionPlace => "conversion-place", 507;
+    ConversionSansMoteur => "conversion-sans-moteur", 409;
+    ConversionRatee => "conversion-ratee", 500;
     VersionIllisible => "version-illisible", 400;
     VersionInvalide => "version-invalide", 400;
     ModeleNonFourni => "modele-non-fourni", 404;

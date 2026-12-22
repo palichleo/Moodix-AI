@@ -239,6 +239,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         file,
         zips: moodix_media::zip::Archives::default(),
         bobines,
+        conversions: routes::conversion::construire(&dossiers.donnees, &moteur_python, fil.clone()),
         moteur_python,
         fil,
         controle,
@@ -291,6 +292,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::exports::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
+    etat.conversions.nettoyer();
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
@@ -425,6 +427,9 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     // Un téléchargement s'arrête : ce qui est arrivé reste pour la fois suivante.
     etat.modeles.telechargements.arreter();
     etat.modeles.telechargements.attendre().await;
+    // Une conversion ne reprend pas : elle ne laisse rien.
+    etat.conversions.arreter();
+    etat.conversions.attendre().await;
     etat.llama.fermer().await;
     let arret = Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false);
     let place = tokio::time::timeout(FIN_DU_TRAVAIL, etat.file.prendre(arret, Politique::Attendre)).await;

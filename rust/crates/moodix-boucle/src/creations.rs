@@ -3,6 +3,7 @@
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::film::{AEcrire, Ecrit};
@@ -22,7 +23,7 @@ pub struct Contexte {
 }
 
 /// Ce que la page ou le tour décide d'une proposition (`/api/tools/execute`).
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Accord {
     pub proposition: String,
     /// `once`, `always`, `auto`.
@@ -44,12 +45,29 @@ pub struct Reglages {
     pub tours_max: i64,
 }
 
+/// Une création du Chat acceptée, confiée à la file avec tout ce qu'il faut pour la faire sans son tour.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Confiee {
+    pub demande: Value,
+    pub accord: Accord,
+    /// Demandée dans le Studio, et gardée à son écran : son résultat le dit au modèle.
+    pub studio: bool,
+    pub gardee: bool,
+    /// Les résultats des images déjà faites de sa série.
+    #[serde(default)]
+    pub contenus: Vec<String>,
+}
+
 /// La place d'une création dans la file, rendue quand elle est lâchée.
 pub trait PlaceEnFile: Send + Sync {
     /// Rien d'autre ne se crée et rien de demandé avant elle n'attend : elle peut partir.
     fn a_son_tour(&self) -> BoxFuture<'_, bool>;
     /// Les pages relisent la file.
     fn dire(&self) -> BoxFuture<'_, ()>;
+    /// La file la fera seule, à cette place : son tour finit sans l'attendre. Faux : il garde sa place.
+    fn confier(&self, _confiee: Confiee) -> BoxFuture<'_, bool> {
+        async { false }.boxed()
+    }
 }
 
 /// Les créations du serveur.
@@ -64,6 +82,8 @@ pub trait Creations: Send + Sync {
     fn connue(&self, proposition: &str) -> bool;
     /// Une proposition gardée pour « Générer » quoi que disent les réglages (`hold`).
     fn retenir(&self, proposition: &str);
+    /// Une proposition acceptée qui attend son tour dans la file : elle n'expire pas.
+    fn garder_pour_la_file(&self, _proposition: &str) {}
     /// La création en cours arrêtée pour de bon.
     fn arreter(&self, travail: &str);
     /// La création en cours ou la dernière, telle que `/api/tools/job` la rend (sa fiche brute).

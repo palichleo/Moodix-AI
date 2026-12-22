@@ -18,7 +18,7 @@ use crate::Media;
 use crate::createur::Createur;
 use crate::demande::{Contexte, appel_neuf};
 use crate::durees::{Durees, Horloge};
-use crate::proposition::{self, Depart, Maquette, Proposition};
+use crate::proposition::{self, Depart, Maquette, Proposition, Vie};
 use crate::reglages::{Niveau, ReglagesGeneration};
 use crate::travail::{Apercu, EtatTravail, Travail};
 
@@ -1300,6 +1300,19 @@ impl Createur {
             p.depart = Depart::Retenue;
         }
         false
+    }
+
+    /// Acceptée, elle attend son tour dans la file : elle n'expire plus.
+    pub fn garder_pour_la_file(&self, id: &str) {
+        if let Some(p) = self.etat().proposition(id) {
+            p.vie = Vie::DansLaFile;
+        }
+    }
+
+    /// Encore là, à lancer telle quelle.
+    pub fn connait(&self, id: &str) -> bool {
+        let maintenant = Instant::now();
+        self.etat().proposition(id).is_some_and(|p| p.vivante(maintenant))
     }
 
     /// Arrête une création ou refuse une proposition (`cancel`) : `requestId` seul refuse la proposition ; sinon la

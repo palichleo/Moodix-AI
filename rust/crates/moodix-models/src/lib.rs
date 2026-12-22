@@ -27,6 +27,7 @@ pub mod arbre;
 pub mod bibliotheque;
 pub mod conseil;
 pub mod contexte;
+pub mod conversion;
 pub mod copies;
 pub mod dossiers;
 pub mod faits;

@@ -444,6 +444,38 @@ pub fn decrire(chemin: &Path, formes: bool) -> Result<Value, Refus> {
     Ok(Value::Object(objet))
 }
 
+/// Ce qu'écrit la conversion d'un GGUF (`runner/convert.py`), en octets, compté dans son en-tête comme elle le fait : ses
+/// matrices quantifiées en entiers de 8 bits, avec leur échelle et leur note, ses autres tenseurs en blocs en 16 bits,
+/// le reste tel quel. Rien pour un fichier qui n'est pas un GGUF lisible.
+pub fn octets_convertis(chemin: &Path) -> Option<u64> {
+    const GROUPE: u64 = 256;
+    const NOTE: u64 = 72;
+    let mut fichier = File::open(chemin).ok()?;
+    let mut magie = [0u8; 4];
+    if lire_tout(&mut fichier, &mut magie).ok()? < 4 || &magie != b"GGUF" {
+        return None;
+    }
+    let tenseurs = tenseurs_vers_liste(&gguf(&mut fichier).ok()?);
+    let octets = tenseurs.iter().map(|(nom, tenseur)| {
+        let forme: Vec<u64> = tenseur
+            .forme
+            .as_array()
+            .map(|tailles| tailles.iter().filter_map(Value::as_u64).collect())
+            .unwrap_or_default();
+        let valeurs = forme.iter().fold(1u64, |total, taille| total.saturating_mul(*taille));
+        if matches!(tenseur.genre.as_str(), "F32" | "F16" | "BF16") {
+            tenseur.octets
+        } else if let ([lignes, colonnes], true) = (forme.as_slice(), nom.ends_with(".weight"))
+            && colonnes % GROUPE == 0
+        {
+            valeurs.saturating_add(lignes.saturating_mul(4)).saturating_add(NOTE)
+        } else {
+            valeurs.saturating_mul(2)
+        }
+    });
+    Some(octets.fold(0u64, u64::saturating_add))
+}
+
 /// Les `longueur` premières unités UTF-16 d'un texte (comme `slice` de JavaScript), sans couper un caractère.
 fn tronquer_utf16(texte: &str, longueur: usize) -> String {
     let mut compte = 0;

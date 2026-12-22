@@ -160,6 +160,12 @@ impl Creations for CreationsDuServeur {
         }
     }
 
+    fn garder_pour_la_file(&self, proposition: &str) {
+        if let Ok(etat) = self.etat() {
+            etat.createur.garder_pour_la_file(proposition);
+        }
+    }
+
     fn arreter(&self, travail: &str) {
         let Ok(etat) = self.etat() else { return };
         if etat.distant.arreter(None, Some(travail)) {

@@ -36,6 +36,7 @@ impl Banc {
             prompt: "Un phare".into(),
             appel: json!({ "id": "a", "type": "function",
                 "function": { "name": "create_video", "arguments": "{\"prompt\":\"Un phare\"}" } }),
+            du_chat: false,
         };
         garder(&self.base.tenir(), &trace).unwrap()
     }
@@ -131,6 +132,41 @@ fn elle_s_ajoute_au_bout_avant_le_message_qui_attendait() {
     );
     assert_eq!(lue["incomplete"], true);
     assert_eq!(lue["echec"], Value::Null);
+}
+
+#[test]
+fn celle_du_chat_laissee_a_la_file_met_son_resultat_a_sa_place() {
+    let banc = banc();
+    let messages = |contenu: &str| {
+        json!([
+            { "role": "user", "content": "Un phare" },
+            { "role": "assistant", "content": "", "tool_calls": [{ "id": "a", "type": "function",
+                "function": { "name": "create_video", "arguments": "{}" } }] },
+            { "role": "tool", "tool_call_id": "a", "content": contenu },
+            { "role": "user", "content": "Et la météo ?" },
+            { "role": "assistant", "content": "Je ne sais pas." },
+        ])
+    };
+    banc.enregistrer(messages(r#"{"status":"queued"}"#), false);
+    let faite = r#"{"status":"success","run_id":"r"}"#;
+    // Moodix relancé : la trace est reconnue à son appel, déjà dans la conversation.
+    let trace = banc.garder(Lieu::Studio, "video");
+    let trace = reconnaitre(&banc.base.tenir(), &banc.historique, trace);
+    assert!(trace.du_chat);
+    assert!(matches!(banc.ranger(&trace, faite), Rangement::Ecrite(_)));
+    assert_eq!(banc.lue()["messages"], messages(faite), "rien d'autre ne bouge");
+    // Un résultat dépassé par un plus récent ne s'écrit plus.
+    assert_eq!(banc.ranger(&trace, RATEE), Rangement::Partie);
+    assert_eq!(banc.lue()["messages"], messages(faite));
+    // Le message repris depuis : rien ne s'ajoute.
+    let trace = Trace {
+        du_chat: true,
+        ..banc.garder(Lieu::Studio, "video")
+    };
+    banc.enregistrer(json!([{ "role": "user", "content": "Autre chose" }]), false);
+    assert_eq!(banc.ranger(&trace, faite), Rangement::Partie);
+    assert_eq!(banc.lue()["messages"].as_array().unwrap().len(), 1);
+    assert!(restantes(&banc.base.tenir()).unwrap().is_empty());
 }
 
 #[test]

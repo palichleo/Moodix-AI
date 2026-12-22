@@ -49,6 +49,9 @@ pub struct Trace {
     /// Le prompt tel qu'il se dit (un prompt de boîtes : sa légende).
     pub prompt: String,
     pub appel: Value,
+    /// Demandée par un message du Chat, qui l'a laissée à la file : son appel est déjà dans la conversation, son résultat
+    /// y prend sa place.
+    pub du_chat: bool,
 }
 
 impl Trace {
@@ -144,10 +147,29 @@ pub fn restantes(connexion: &Connection) -> Result<Vec<Trace>, Probleme> {
                 media: ligne.get(5)?,
                 prompt: ligne.get(6)?,
                 appel: moodix_core::json::lire(appel.as_bytes()).unwrap_or(Value::Null),
+                du_chat: false,
             })
         })
         .sql()?;
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
+}
+
+/// Le résultat que la conversation a déjà pour cet appel : celui d'une création du Chat laissée à la file.
+fn resultat_de<'a>(messages: &'a mut [Value], appel: &str) -> Option<&'a mut Value> {
+    messages.iter_mut().rev().find(|message| {
+        message.get("role").and_then(Value::as_str) == Some("tool")
+            && message.get("tool_call_id").and_then(Value::as_str) == Some(appel)
+    })
+}
+
+/// Au lancement : une trace restée dont l'appel est déjà dans sa conversation vient du Chat.
+pub fn reconnaitre(connexion: &Connection, historique: &Path, trace: Trace) -> Trace {
+    let mut messages = conversations::lire(connexion, historique, &trace.conversation)
+        .ok()
+        .and_then(|lue| lue.get("messages").and_then(Value::as_array).cloned())
+        .unwrap_or_default();
+    let du_chat = resultat_de(&mut messages, trace.id_d_appel()).is_some();
+    Trace { du_chat, ..trace }
 }
 
 /// Les traces d'un départ coupé par un arrêt de Moodix : la file refait cette création, sa ligne viendra alors.
@@ -181,6 +203,10 @@ pub fn ranger(
     let transaction = connexion.transaction().sql()?;
     if tours::ouvert_de(&transaction, &trace.conversation)?.is_some() {
         return Ok(Rangement::Attend);
+    }
+    // Remplacée par un résultat plus récent du même appel (l'image suivante d'une série laissée à la file).
+    if trace.du_chat && !restantes(&transaction)?.iter().any(|t| t.id == trace.id) {
+        return Ok(Rangement::Partie);
     }
     let la = a_la_corbeille(&transaction, &trace.conversation)?;
     if la == Some(true) || (la.is_none() && trace.existait) {
@@ -220,7 +246,17 @@ pub fn ranger(
         entree.insert("projectId".into(), json!(projet));
         entree.insert("instructions".into(), json!(consignes));
     }
-    messages.extend(trace.messages(resultat));
+    if trace.du_chat {
+        let Some(sien) = resultat_de(&mut messages, trace.id_d_appel()) else {
+            // Le message qui la demandait a été repris ou effacé depuis : sa prise reste dans les prises.
+            oublier(&transaction, trace.id)?;
+            transaction.commit().sql()?;
+            return Ok(Rangement::Partie);
+        };
+        sien["content"] = json!(resultat);
+    } else {
+        messages.extend(trace.messages(resultat));
+    }
     entree.insert("incomplete".into(), json!(en_attente.is_some()));
     messages.extend(en_attente);
     entree.insert("messages".into(), Value::Array(messages));

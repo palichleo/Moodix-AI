@@ -211,6 +211,7 @@ async fn une_creation_du_studio_coupee_laisse_sa_trace_au_lancement_suivant() {
                     prompt: "A lighthouse".into(),
                     appel: json!({ "id": "a", "type": "function",
                         "function": { "name": "create_image", "arguments": "{\"prompt\":\"A lighthouse\"}" } }),
+                    du_chat: false,
                 },
             )
         })

@@ -27,6 +27,8 @@ pub enum Genre {
     Creations,
     /// Une bobine écrite, par la page ou par le serveur : son projet, son identifiant, sa révision.
     Bobine,
+    /// La conversion d'un modèle : où elle en est.
+    Conversion,
 }
 
 impl Genre {
@@ -40,6 +42,7 @@ impl Genre {
             Genre::Prise => "prise",
             Genre::Creations => "creations",
             Genre::Bobine => "bobine",
+            Genre::Conversion => "conversion",
         }
     }
 }

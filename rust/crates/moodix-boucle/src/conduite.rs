@@ -180,6 +180,8 @@ pub struct Vivant {
     etat: std::sync::Mutex<(EtatTour, Donnees)>,
     /// Un sous-agent qui a dit ses derniers mots : on ne lui écrit plus (`clore`).
     close: AtomicBool,
+    /// Un sous-agent : la conversation qui l'a lancé.
+    parent: Option<String>,
     /// L'étape en cours (il pense, lit, attend, génère) : dite à la page avec la vue du tour.
     etape: std::sync::Mutex<Option<Ouverte>>,
 }
@@ -399,6 +401,8 @@ struct Conduite {
     regardees: Vec<Value>,
     /// Une création faite dans ce tour : le modèle de chat revient de la carte avant ses mots suivants.
     apres_creation: bool,
+    /// La création qui se demande peut être laissée à la file (`Confiee`) : rien ne la suit dans ce tour.
+    confiable: bool,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
     /// Les réponses demandées au modèle pour ce message, comptées pour toute la famille du tour (`PASSAGES_MAX`).
@@ -481,7 +485,8 @@ async fn commencer_dedans(
     let mut gardes = vivants.lock().await;
     gardes.retain(|vivant| !vivant.etat().fini());
     // Un message sur une conversation dont la proposition attend « Générer » : elle est refusée, son tour finit,
-    // et le message part (la page le faisait par « Refuser » du Studio). L'image d'un personnage qui attend d'être
+    // et le message part (la page le faisait par « Refuser » du Studio) ; acceptée, et qui attend son tour dans la
+    // file, elle y garde sa place et se fera seule. L'image d'un personnage qui attend d'être
     // vérifiée : le remplacement est annulé (`decline` du Studio).
     let en_attente = gardes
         .iter()
@@ -495,20 +500,22 @@ async fn commencer_dedans(
         .cloned();
     if let Some(ancien) = en_attente {
         drop(gardes);
+        let mut retour_de_la_creation = None;
         let reponse = match ancien.attente() {
             Some(Attente::Personnage { .. }) => Reponse::Personnage {
                 verdict: Verdict::Annuler,
                 prompt: String::new(),
             },
             Some(Attente::Creation { demande, .. }) => {
-                let (retour, _recu) = tokio::sync::oneshot::channel();
+                let (retour, recu) = tokio::sync::oneshot::channel();
+                retour_de_la_creation = Some(recu);
                 Reponse::Decision(Box::new(creation::Decidee {
                     proposition: demande
                         .get("requestId")
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_string(),
-                    decision: creation::Decision::Refuser { carte: false },
+                    decision: creation::Decision::Laisser,
                     retour,
                 }))
             }
@@ -523,7 +530,11 @@ async fn commencer_dedans(
         };
         let _ = ancien.repondre(reponse);
         for _ in 0..200 {
-            if ancien.etat().fini() {
+            // Elle garde son tour (une série commencée, une étape d'un personnage) : le message attend dans la boîte.
+            let reste = retour_de_la_creation
+                .as_mut()
+                .is_some_and(|recu| matches!(recu.try_recv(), Ok(Err(_))));
+            if reste || ancien.etat().fini() {
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
@@ -693,6 +704,7 @@ async fn commencer_dedans(
         reponses: envoi,
         etat: std::sync::Mutex::new((EtatTour::Recu, donnees)),
         close: AtomicBool::new(false),
+        parent: famille.as_ref().map(|famille| famille.parent.clone()),
         etape: std::sync::Mutex::new(None),
     });
     let mut conduite = Conduite {
@@ -714,6 +726,7 @@ async fn commencer_dedans(
         silencieux: false,
         regardees: Vec::new(),
         apres_creation: false,
+        confiable: false,
         agent: None,
         // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
         reponses_du_tour: famille
@@ -2269,6 +2282,21 @@ impl Boucle {
         })
     }
 
+    /// Une réponse, autre que celle de `sauf`, a encore à écrire : aucune création de la file ne commence avant sa fin.
+    /// Celle qui attend l'utilisateur, ou son tour dans la file (elle-même ou un de ses sous-agents), ne retient rien.
+    pub async fn une_reponse_avance(&self, sauf: &str) -> bool {
+        let vivants = self.vivants.lock().await;
+        let attend = |conversation: &str| {
+            vivants
+                .iter()
+                .any(|v| v.parent.as_deref() == Some(conversation) && v.etat() == EtatTour::Attente)
+        };
+        vivants.iter().any(|v| {
+            let etat = v.etat();
+            !etat.fini() && etat != EtatTour::Attente && v.conversation != sauf && !attend(&v.conversation)
+        })
+    }
+
     async fn vivant(&self, id: &str) -> Option<Arc<Vivant>> {
         self.vivants.lock().await.iter().find(|v| v.id == id).cloned()
     }
@@ -2461,6 +2489,7 @@ impl Boucle {
             reponses: envoi,
             etat: std::sync::Mutex::new((etat, donnees.clone())),
             close: AtomicBool::new(false),
+            parent: None,
             etape: std::sync::Mutex::new(None),
         });
         let carnet = Carnet::repris(&donnees.etapes, &messages);
@@ -2487,6 +2516,7 @@ impl Boucle {
             silencieux: false,
             regardees: Vec::new(),
             apres_creation: false,
+            confiable: false,
             agent: None,
             reponses_du_tour: Arc::new(reponses::Reponses::new(self.services.modeles.passages_max())),
             suivi: self.suivis.lire(&ligne.conversation),

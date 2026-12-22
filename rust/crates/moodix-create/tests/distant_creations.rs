@@ -869,8 +869,16 @@ async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_se
         )
         .await
         .unwrap();
+    let avant = faux.recues().len();
     monde.generer(&image).await.unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    // Arrêtée une fois l'envoi arrivé chez le service, jamais avant.
+    for _ in 0..6000 {
+        let recues = faux.recues();
+        if recues[avant..].iter().any(|recue| recue.methode == "POST") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
     let debut = std::time::Instant::now();
     assert!(monde.distant.arreter(None, None));
     let travail = monde.fini().await;

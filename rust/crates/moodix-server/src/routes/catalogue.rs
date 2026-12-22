@@ -192,7 +192,7 @@ impl CatalogueServeur {
         Catalogue::preparer(lu, arguments, self.registre.as_ref(), options, &self.familles).map(|(_, travail)| travail)
     }
 
-    fn livre(&self, id: &str) -> Option<Workflow> {
+    pub(super) fn livre(&self, id: &str) -> Option<Workflow> {
         self.catalogue.livre(id, &self.familles).ok().flatten()
     }
 }
@@ -203,7 +203,7 @@ pub async fn reglages_de_la_generation(etat: &Etat) -> Result<Map<String, Value>
     Ok(config(rafraichir(etat).await?.as_ref()))
 }
 
-async fn rafraichir(etat: &Etat) -> Result<Option<Value>, Probleme> {
+pub(super) async fn rafraichir(etat: &Etat) -> Result<Option<Value>, Probleme> {
     let generation = reglages::lire(&etat.base, Cle::Generation).await?;
     etat.catalogue
         .dossiers
@@ -533,7 +533,7 @@ fn libre(etat: &Etat) -> Result<(), Probleme> {
     Ok(())
 }
 
-async fn hors_du_fil<T: Send + 'static>(
+pub(super) async fn hors_du_fil<T: Send + 'static>(
     travail: impl FnOnce() -> Result<T, Probleme> + Send + 'static,
 ) -> Result<T, Probleme> {
     tokio::task::spawn_blocking(travail).await.map_err(Probleme::interne)?

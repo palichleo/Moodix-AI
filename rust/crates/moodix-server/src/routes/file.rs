@@ -3,6 +3,7 @@
 //! l'une après l'autre, `file/billets.rs` y donne sa place à une création du Chat.
 
 pub mod billets;
+mod chat;
 pub mod pompe;
 
 use axum::Router;
@@ -74,7 +75,7 @@ pub async fn vue(etat: &Etat) -> Result<Value, Probleme> {
             "media": ligne.media,
             "workflowName": ligne.modele,
             "prompt": prompt,
-            "origine": ligne.lieu.nom(),
+            "origine": if chat::de(ligne).is_some() { "chat" } else { ligne.lieu.nom() },
             "creeLe": ligne.cree_le,
         });
         if ligne.etat == EtatDeLigne::EnCours
@@ -283,13 +284,15 @@ async fn pause(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Res
 
 async fn retirer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let id = texte(&corps::objet(&entetes, corps, corps::LIMITE).await?, "id");
-    if !etat
+    let retiree = etat
         .base
-        .faire(move |connexion| file_creations::retirer(connexion, &id))
+        .faire(move |connexion| {
+            let ligne = file_creations::toutes(connexion)?.into_iter().find(|l| l.id == id);
+            Ok(ligne.filter(|_| matches!(file_creations::retirer(connexion, &id), Ok(true))))
+        })
         .await?
-    {
-        return Err(Probleme::new(Code::FileIntrouvable).into());
-    }
+        .ok_or_else(|| Probleme::new(Code::FileIntrouvable))?;
+    chat::retiree(&etat, &retiree).await;
     rendre(&etat).await
 }
 
@@ -306,7 +309,18 @@ async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
 }
 
 async fn vider(State(etat): State<Etat>) -> Resultat {
-    etat.base.faire(|connexion| file_creations::vider(connexion)).await?;
+    let parties = etat
+        .base
+        .faire(|connexion| {
+            let mut parties = file_creations::toutes(connexion)?;
+            file_creations::vider(connexion)?;
+            parties.retain(|l| l.etat != EtatDeLigne::EnCours);
+            Ok(parties)
+        })
+        .await?;
+    for ligne in &parties {
+        chat::retiree(&etat, ligne).await;
+    }
     rendre(&etat).await
 }
 

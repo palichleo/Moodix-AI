@@ -93,6 +93,7 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
         media: dit("media"),
         prompt: mots::prompt_dit(&prompt),
         appel: mots::appel_dit(&appel),
+        du_chat: false,
     };
     if historique_garde(etat).await? {
         let session = etat.session.clone();
@@ -127,6 +128,23 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
     Ok(())
 }
 
+/// Le résultat d'une création du Chat laissée à la file, écrit à la place de « elle attend son tour ».
+pub(super) async fn repondre_au_chat(etat: &Etat, trace: Trace, resultat: String) -> Result<(), Probleme> {
+    let trace = if historique_garde(etat).await? {
+        etat.base
+            .faire(move |connexion| {
+                traces::oublier_l_appel(connexion, trace.id_d_appel())?;
+                traces::garder(connexion, &trace)
+            })
+            .await?
+    } else {
+        trace
+    };
+    let faible = etat.faible();
+    tokio::spawn(async move { ecrire(&faible, trace, Some(resultat)).await });
+    Ok(())
+}
+
 /// Au lancement, les prises du dernier lancement rangées : les traces qu'il n'a pas écrites.
 pub async fn au_lancement(etat: &Etat) {
     let restantes = match etat.base.faire(|connexion| traces::restantes(connexion)).await {
@@ -140,6 +158,12 @@ pub async fn au_lancement(etat: &Etat) {
     tokio::spawn(async move {
         for trace in restantes {
             let Some(etat) = Etat::depuis(&faible) else { return };
+            let historique = etat.dossiers.historique.clone();
+            let reconnue = etat
+                .base
+                .faire(move |connexion| Ok(traces::reconnaitre(connexion, &historique, trace)))
+                .await;
+            let Ok(trace) = reconnue else { return };
             let resultat = resultat_de(&etat, &trace, None).await;
             drop(etat);
             ecrire(&faible, trace, resultat).await;
@@ -169,17 +193,26 @@ async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<
             .and_then(Value::as_str)
             .unwrap_or_default()
     };
-    let rangee = etat
+    let mut rangees = etat
         .createur
         .prises_de_l_appel_rangees(&trace.conversation, trace.id_d_appel())
-        .await
+        .await;
+    let verbe = trace.appel.pointer("/function/name").and_then(Value::as_str);
+    if trace.du_chat && rangees.len() > 1 {
+        // Une série du Chat : toutes ses images.
+        let contenus: Vec<String> = rangees
+            .into_iter()
+            .map(|fiche| mots::contenu_de_prise(&Value::Object(fiche), verbe, false, ""))
+            .collect();
+        return Some(moodix_agent::serie::contenu_de_serie(&contenus, contenus.len(), ""));
+    }
+    let rangee = rangees
         .pop()
         .map(Value::Object)
         .or_else(|| fin.and_then(|vue| vue.get("record")).filter(|r| r.is_object()).cloned());
     if let Some(fiche) = rangee {
-        let verbe = trace.appel.pointer("/function/name").and_then(Value::as_str);
         let erreur = if dit("state") == "error" { dit("error") } else { "" };
-        return Some(mots::contenu_de_prise(&fiche, verbe, true, erreur));
+        return Some(mots::contenu_de_prise(&fiche, verbe, !trace.du_chat, erreur));
     }
     if dit("state") == "cancelled" {
         return None;
@@ -205,7 +238,12 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
         }
         return;
     };
-    let ajoutes = trace.messages(&resultat);
+    let remplace = json!({ "role": "tool", "tool_call_id": trace.id_d_appel(), "content": resultat });
+    let (ajoutes, remplace) = if !trace.du_chat {
+        (json!(trace.messages(&resultat)), Value::Null)
+    } else {
+        (json!([]), remplace)
+    };
     let resume = loop {
         let Some(etat) = Etat::depuis(faible) else { return };
         if !gardee {
@@ -241,6 +279,7 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
             "title": resume.get("title"),
             "echec": resume.get("echec"),
             "ajoutes": ajoutes,
+            "remplace": remplace,
         }),
     );
 }

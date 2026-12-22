@@ -26,8 +26,9 @@ use moodix_core::{Code, Probleme};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use crate::conversion::{Piece, cible};
 use crate::familles::Familles;
-use crate::fichiers::{composant_des_versions, correspond, decrire, familles_de, prise};
+use crate::fichiers::{composant_des_versions, correspond, decrire, familles_de, octets_convertis, prise};
 use crate::registre::{AEnregistrer, Registre};
 use crate::workflows::catalogue::Versions as VersionsDuCatalogue;
 use crate::workflows::regles::verifier;
@@ -237,6 +238,8 @@ struct Fait {
     parametres: Option<Map<String, Value>>,
     second: bool,
     comment: String,
+    /// À convertir : ce que sa conversion écrira.
+    convertis: Option<u64>,
 }
 
 /// Le choix d'une version, tel qu'un workflow est fait avec (`withVersion`).
@@ -498,6 +501,7 @@ impl VersionsDesModeles {
                     .map(str::to_string),
                 parametres,
                 second: est_second(recette, &decrit, chemin),
+                convertis: (comment == "convert").then(|| octets_convertis(chemin)).flatten(),
                 comment,
                 dit,
             })
@@ -586,14 +590,14 @@ impl VersionsDesModeles {
             .unwrap_or_default()
             .to_string();
         let mut versions: Vec<Map<String, Value>> = Vec::new();
-        let mut seconds: HashMap<String, PathBuf> = HashMap::new();
+        let mut seconds: HashMap<String, Vec<(PathBuf, Fait)>> = HashMap::new();
         for (chemin, source) in self.fichiers(&modele, &etat) {
             let Some(fait) = self.fait(&chemin, &modele) else {
                 continue;
             };
             if fait.second {
-                if let Some(recette) = &fait.recette {
-                    seconds.insert(recette.clone(), chemin);
+                if let Some(recette) = fait.recette.clone() {
+                    seconds.entry(recette).or_default().push((chemin, fait));
                 }
                 continue;
             }
@@ -605,6 +609,13 @@ impl VersionsDesModeles {
                 json!(nom_de_version(&chemin.to_string_lossy(), Some(modele.manifeste))),
             );
             version.extend(fait.dit.clone());
+            if let Some(octets) = fait.convertis {
+                version.insert("convertBytes".into(), json!(octets));
+                let faite = cible(&chemin);
+                if faite.exists() {
+                    version.insert("converted".into(), json!(faite.to_string_lossy()));
+                }
+            }
             let source = if nom_de(&chemin).to_lowercase() == fourni.to_lowercase() {
                 "provided"
             } else {
@@ -621,7 +632,23 @@ impl VersionsDesModeles {
                     .find(|x| x.get("id").and_then(Value::as_str) == Some(r))
                     .and_then(|x| x.get("companion"))
             });
-            if let (Some(second), Some(chemin)) = (second, recette.and_then(|r| seconds.get(&r))) {
+            // Le second fichier de même sorte que le premier d'abord : lu tel quel ou à convertir, puis le même format.
+            let proche = |fait: &Fait| {
+                (
+                    version.get("how").and_then(Value::as_str) == Some(fait.comment.as_str()),
+                    version.get("format") == fait.dit.get("format"),
+                )
+            };
+            let trouve = recette
+                .and_then(|r| seconds.get(&r))
+                .and_then(|siens| siens.iter().max_by_key(|(_, fait)| proche(fait)));
+            if let (Some(second), Some((chemin, fait))) = (second, trouve) {
+                let a_convertir = version.get("convertBytes").and_then(Value::as_u64);
+                if let (Some(premier), Some(octets)) = (a_convertir, fait.convertis)
+                    && !cible(chemin).exists()
+                {
+                    version.insert("convertBytes".into(), json!(premier.saturating_add(octets)));
+                }
                 version.insert(
                     "companion".into(),
                     json!({ "role": second.get("role"), "path": chemin.to_string_lossy(), "file": nom_de(chemin) }),
@@ -702,6 +729,35 @@ impl VersionsDesModeles {
                     version.get("reason").and_then(Value::as_str).unwrap_or("undefined"),
                 )),
         }
+    }
+
+    /// Ce qu'il faut convertir pour que la version à `chemin` serve : son fichier, et le second de sa recette.
+    pub fn a_convertir(&self, livre: &Workflow, chemin: &Path) -> Result<Vec<Piece>, Probleme> {
+        let (Some(modele), Some(liste)) = (self.modele(livre.pipeline()), self.liste(livre, None)) else {
+            return Err(Probleme::new(Code::VersionAucune).avec("nom", livre.nom()));
+        };
+        let texte = |valeur: Option<&Value>| valeur.and_then(Value::as_str).map(PathBuf::from);
+        let version = liste_de(liste.get("versions"))
+            .iter()
+            .find(|v| texte(v.get("path")).is_some_and(|sien| meme(&sien, chemin)))
+            .ok_or_else(|| Probleme::new(Code::VersionAbsente))?;
+        if version.get("how").and_then(Value::as_str) == Some("refused") {
+            return self.choisir(livre, chemin).map(|_| Vec::new());
+        }
+        let piece = |de: PathBuf| {
+            let octets = self.fait(&de, &modele)?.convertis?;
+            Some(Piece {
+                vers: cible(&de),
+                de,
+                octets,
+            })
+        };
+        let premiere = texte(version.get("path")).and_then(piece);
+        // Le second déjà converti sert tel quel ; le premier déjà converti se dit à qui le redemande.
+        let second = texte(version.get("companion").and_then(|c| c.get("path")))
+            .and_then(piece)
+            .filter(|piece| !piece.vers.exists());
+        Ok(premiere.into_iter().chain(second).collect())
     }
 
     fn enregistrer(&self, chemin: &str, sorte: &str, famille: &str) -> Result<String, Probleme> {
@@ -830,11 +886,15 @@ impl VersionsDesModeles {
     /// Le second fichier d'une recette parmi les fichiers du modèle (`#beside`).
     fn a_cote(&self, modele: &Modele<'_>, recette: &str) -> Option<PathBuf> {
         let etat = self.etat();
-        self.fichiers(modele, &etat).into_iter().find_map(|(chemin, _)| {
-            self.fait(&chemin, modele)
-                .filter(|f| f.second && f.recette.as_deref() == Some(recette))
-                .map(|_| chemin)
-        })
+        let mut seconds: Vec<(PathBuf, Fait)> = self
+            .fichiers(modele, &etat)
+            .into_iter()
+            .filter_map(|(chemin, _)| self.fait(&chemin, modele).map(|fait| (chemin, fait)))
+            .filter(|(_, fait)| fait.second && fait.recette.as_deref() == Some(recette))
+            .collect();
+        // Un fichier que le moteur lit, avant un GGUF à convertir.
+        seconds.sort_by_key(|(_, fait)| fait.comment != "direct");
+        seconds.into_iter().next().map(|(chemin, _)| chemin)
     }
 
     /// Un workflow tel qu'il est fait avec le fichier qu'il lit vraiment, quand ce n'est pas celui qu'il nomme

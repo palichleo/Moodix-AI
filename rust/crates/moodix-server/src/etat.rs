@@ -51,6 +51,8 @@ pub struct Interieur {
     pub arret: Annulation,
     /// Les modèles : familles, bibliothèque, téléchargements.
     pub modeles: Arc<crate::routes::modeles::Modeles>,
+    /// La conversion des modèles que le moteur ne lit pas tels quels.
+    pub conversions: moodix_models::conversion::Conversions,
     /// La machine : l'ordinateur en direct (moodix-machine).
     pub machine: crate::routes::machine::Machine,
     /// Les builds de llama.cpp (moodix-models).

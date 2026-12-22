@@ -92,10 +92,10 @@ fn ligne(rangee: &Row<'_>) -> rusqlite::Result<Ligne> {
     })
 }
 
-/// Toute la file, dans l'ordre.
+/// Toute la file, dans l'ordre où elle a été demandée.
 pub fn toutes(connexion: &Connection) -> Result<Vec<Ligne>, Probleme> {
     let mut requete = connexion
-        .prepare(&format!("SELECT {COLONNES} FROM file_creations ORDER BY rang"))
+        .prepare(&format!("SELECT {COLONNES} FROM file_creations ORDER BY cree_le, rang"))
         .sql()?;
     let lignes = requete.query_map([], ligne).sql()?;
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
@@ -109,6 +109,29 @@ fn places(lignes: &[Ligne]) -> usize {
         .filter(|l| l.etat != EtatDeLigne::Echec)
         .filter(|l| l.plan.as_ref().is_none_or(|(bobine, _)| films.insert(bobine.clone())))
         .count()
+}
+
+fn inserer(connexion: &Connection, nouvelle: &Ligne) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "INSERT INTO file_creations (id, conversation, projet, lieu, etat, media, modele, prompt, demande, bobine, \
+             plan, cree_le) VALUES (?1, ?2, ?3, ?4, 'attend', ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                nouvelle.id,
+                nouvelle.conversation,
+                nouvelle.projet,
+                nouvelle.lieu.nom(),
+                nouvelle.media,
+                nouvelle.modele,
+                nouvelle.prompt,
+                nouvelle.demande.to_string(),
+                nouvelle.plan.as_ref().map(|(bobine, _)| bobine),
+                nouvelle.plan.as_ref().map(|(_, plan)| plan),
+                nouvelle.cree_le,
+            ],
+        )
+        .sql()?;
+    Ok(())
 }
 
 /// Ajoute des créations au bout de la file, toutes ou aucune ; rend celles ajoutées. Un plan qui y est déjà n'y va pas
@@ -133,25 +156,7 @@ pub fn ajouter(connexion: &mut Connection, nouvelles: Vec<Ligne>) -> Result<Vec<
                 )
                 .sql()?;
         }
-        transaction
-            .execute(
-                "INSERT INTO file_creations (id, conversation, projet, lieu, etat, media, modele, prompt, demande, bobine, \
-                 plan, cree_le) VALUES (?1, ?2, ?3, ?4, 'attend', ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                params![
-                    nouvelle.id,
-                    nouvelle.conversation,
-                    nouvelle.projet,
-                    nouvelle.lieu.nom(),
-                    nouvelle.media,
-                    nouvelle.modele,
-                    nouvelle.prompt,
-                    nouvelle.demande.to_string(),
-                    nouvelle.plan.as_ref().map(|(bobine, _)| bobine),
-                    nouvelle.plan.as_ref().map(|(_, plan)| plan),
-                    nouvelle.cree_le,
-                ],
-            )
-            .sql()?;
+        inserer(&transaction, &nouvelle)?;
         ajoutees.push(nouvelle);
     }
     if !ajoutees.is_empty() && places(&toutes(&transaction)?) > PLACES {
@@ -159,6 +164,22 @@ pub fn ajouter(connexion: &mut Connection, nouvelles: Vec<Ligne>) -> Result<Vec<
     }
     transaction.commit().sql()?;
     Ok(ajoutees)
+}
+
+/// Une création du Chat, acceptée, qui attendait déjà son tour : elle garde sa place, que la file soit pleine ou non.
+pub fn recevoir(connexion: &Connection, ligne: &Ligne) -> Result<(), Probleme> {
+    inserer(connexion, ligne)
+}
+
+/// Ce qui est demandé, écrit de nouveau (l'image suivante d'une série, une proposition refaite).
+pub fn redemander(connexion: &Connection, id: &str, demande: &Value) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "UPDATE file_creations SET demande = ?2 WHERE id = ?1",
+            params![id, demande.to_string()],
+        )
+        .sql()?;
+    Ok(())
 }
 
 /// La création part sous cet appel : faux si elle n'attend plus (retirée, déjà partie) ou si la file est en pause.
@@ -228,7 +249,8 @@ pub fn retirer(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
 pub fn relancer(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
     let relancees = connexion
         .execute(
-            "UPDATE file_creations SET etat = 'attend', appel = NULL, erreur = NULL, essais = 0, cree_le = ?2, \
+            "UPDATE file_creations SET etat = 'attend', appel = NULL, erreur = NULL, essais = 0, \
+             cree_le = max(?2, (SELECT max(cree_le) FROM file_creations)), \
              rang = (SELECT max(rang) + 1 FROM file_creations) WHERE id = ?1 AND etat = 'echec'",
             params![id, instants::maintenant()],
         )

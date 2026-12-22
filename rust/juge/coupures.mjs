@@ -554,6 +554,72 @@ else {
     await fileFinie();
     verifier('une création du Chat refusée pendant qu’elle attend son tour : rien n’est créé, l’autre finit', vue.includes('chat:attend') && refus.corps?.denied === true && fin.etat === 'fini' && (await prises(duChat)) === 0 && (await prises(duStudio)) === 1 && (await etats()) === '', `${vue} ${JSON.stringify(refus.corps)} ${fin.etat} ${await prises(duChat)} ${await prises(duStudio)}`);
   }
+  // Un message n'attend que la création déjà commencée : celles de la file passent après sa réponse, et celle du Chat qui
+  // attendait son tour garde sa place ; son résultat vient à la place de « elle attend son tour ».
+  const laissee = async (conversation, prompt, serie) => {
+    const { corps: tour } = await api.tour(conversation, (serie ? 'Trois variantes. ' : 'Une image. ') + image(prompt, serie));
+    const { attente } = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
+    await enFile(numero(50), 'LENT-JUGE A stone bridge');
+    await seCree();
+    void api.lire(`/api/tours/${tour.id}/reponse`, { decision: 'execute', requestId: attente.requestId, approvalToken: attente.approvalToken, permission: 'once' }).catch(() => {});
+    for (let essai = 0; essai < 40 && !(await file()).elements?.some(e => e.origine === 'chat'); essai++) await pause(100);
+    const { corps: suivant } = await api.tour(conversation, 'Autre chose.');
+    await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 20000);
+    return suivant;
+  };
+  const place = async conversation => {
+    const messages = (await api.lire(`/api/history/${conversation}`)).corps?.messages ?? [];
+    return messages.map(m => (m.role === 'tool' ? 'tool:' + JSON.parse(m.content).status : m.tool_calls ? 'appel' : m.role)).join();
+  };
+  {
+    const [un, deux, parle] = [numero(51), numero(52), numero(53)];
+    await enFile(un, 'LENT-JUGE A copper kettle');
+    await enFile(deux, 'LENT-JUGE A copper bell');
+    await seCree();
+    const { corps: tour } = await api.tour(parle, 'Bonjour pendant la file.');
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 60000);
+    const reste = await etats(), faites = [await prises(un), await prises(deux)].join();
+    verifier('un message pendant la file n’attend que la création commencée', fin.etat === 'fini' && faites === '1,0', `${fin.etat} ${faites} ${reste}`);
+    verifier('… et la file reprend après sa réponse', (await fileFinie()) && (await prises(deux)) === 1);
+  }
+  {
+    const chat = numero(54);
+    const suivant = await laissee(chat, 'A glass bridge');
+    const attendent = ((await file()).elements ?? []).map(e => `${e.origine}:${e.etat}`).join();
+    const fin = await api.attendre(suivant.id, ['fini', 'echec', 'interrompu'], 60000);
+    const pendant = await place(chat);
+    const vide = await fileFinie();
+    for (let essai = 0; essai < 50 && !(await place(chat)).includes('success'); essai++) await pause(100);
+    verifier('un message laisse à la file la création qui attendait son tour', attendent.includes('chat:attend') && fin.etat === 'fini' && pendant === 'user,appel,tool:queued,user,assistant', `${attendent} ${fin.etat} ${pendant}`);
+    verifier('… elle se fait une fois, son résultat à sa place', vide && (await prises(chat)) === 1 && (await place(chat)) === 'user,appel,tool:success,user,assistant', `${await prises(chat)} ${await place(chat)}`);
+  }
+  {
+    const chat = numero(55);
+    const suivant = await laissee(chat, 'A wooden bridge', ['A second wooden bridge', 'A third wooden bridge'].map(p => p + ', ' + DETAILS));
+    const fin = await api.attendre(suivant.id, ['fini', 'echec', 'interrompu'], 60000);
+    const vide = await fileFinie(120000);
+    for (let essai = 0; essai < 50 && (await resultat(chat)).status !== 'success'; essai++) await pause(100);
+    const dit = await resultat(chat);
+    verifier('… une série aussi, toutes ses images', fin.etat === 'fini' && vide && dit.status === 'success' && dit.images?.length === 3 && (await prises(chat)) === 3, `${fin.etat} ${dit.status} ${dit.images?.length} ${await prises(chat)} ${await etats()}`);
+  }
+  {
+    const chat = numero(56);
+    await laissee(chat, 'A rope bridge');
+    await tuer();
+    await pret();
+    const vide = await fileFinie(120000);
+    for (let essai = 0; essai < 50 && !(await place(chat)).includes('success'); essai++) await pause(100);
+    verifier('… le serveur tué entre-temps : elle repart seule, une fois', vide && (await prises(chat)) === 1 && (await place(chat)).startsWith('user,appel,tool:success'), `${await prises(chat)} ${await place(chat)} ${JSON.stringify((await file()).elements).slice(0, 300)}`);
+  }
+  {
+    const chat = numero(57);
+    await laissee(chat, 'A sunken bridge');
+    const ligne = ((await file()).elements ?? []).find(e => e.origine === 'chat');
+    await api.lire('/api/file/retirer', { id: ligne?.id });
+    await fileFinie();
+    for (let essai = 0; essai < 100 && !(await place(chat)).includes('denied'); essai++) await pause(100);
+    verifier('… retirée de la file : rien n’est créé, la conversation le sait', Boolean(ligne) && (await prises(chat)) === 0 && (await place(chat)).startsWith('user,appel,tool:denied'), `${await prises(chat)} ${await place(chat)}`);
+  }
   // 38-43. Un film écrit par le serveur (`film: true`) : ses plans se posent un à un dans une bobine ; coupé, mal écrit,
   // le serveur tué : ceux déjà écrits restent, et c'est dit ; ses créations partent dans la file en une seule demande.
   {

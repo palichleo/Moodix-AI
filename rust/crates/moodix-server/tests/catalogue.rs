@@ -284,3 +284,35 @@ async fn tout_l_etat_de_la_generation_et_ce_qui_le_change() {
     assert_eq!(montres.statut, 200);
     assert_eq!(montres.corps["hiddenWorkflows"], 0);
 }
+
+#[tokio::test]
+async fn convertir_une_version_se_refuse_en_disant_pourquoi() {
+    let essai = Essai::nouveau().await;
+    let lire = demander(&essai.lance, "GET /api/generation/conversion", b"").await;
+    assert_eq!((lire.statut, &lire.corps["state"]), (200, &json!("idle")));
+    // Rien à arrêter : l'arrêt le dit sans erreur.
+    let arret = essai.post("/api/generation/conversion/cancel", json!({})).await;
+    assert_eq!((arret.statut, &arret.corps["state"]), (200, &json!("idle")));
+    let sans_chemin = essai
+        .post("/api/generation/conversion", json!({ "workflowId": RESTAURATION }))
+        .await;
+    assert_eq!(sans_chemin.corps["code"], "version-invalide", "{}", sans_chemin.corps);
+    let inconnu = essai
+        .post(
+            "/api/generation/conversion",
+            json!({ "workflowId": "inconnu", "path": "C:\\modele.gguf" }),
+        )
+        .await;
+    assert_eq!(inconnu.corps["code"], "modele-non-fourni", "{}", inconnu.corps);
+    // Un chemin que Moodix n'a pas trouvé pour ce modèle : jamais lu, jamais écrit à côté.
+    let ailleurs = essai.racine.path().join("ailleurs.gguf");
+    fs::write(&ailleurs, b"GGUF").unwrap();
+    let ailleurs = essai
+        .post(
+            "/api/generation/conversion",
+            json!({ "workflowId": RESTAURATION, "path": ailleurs }),
+        )
+        .await;
+    assert!((400..500).contains(&ailleurs.statut), "{}", ailleurs.corps);
+    assert_eq!(fs::read_dir(essai.racine.path()).unwrap().count(), 4, "rien d'écrit");
+}

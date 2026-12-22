@@ -82,6 +82,25 @@ fn poids(chemin: &Path, tenseurs: &[(&str, Vec<u64>)], genre: &str, titre: Optio
     fichier.set_len(octets.len() as u64 + place).unwrap();
 }
 
+/// Un GGUF en-tête seul, ses poids en Q8_0.
+fn poids_gguf(chemin: &Path, tenseurs: &[(&str, Vec<u64>)]) {
+    let mut octets = b"GGUF".to_vec();
+    octets.extend(3u32.to_le_bytes());
+    octets.extend((tenseurs.len() as u64).to_le_bytes());
+    octets.extend(0u64.to_le_bytes());
+    for (cle, forme) in tenseurs {
+        octets.extend((cle.len() as u64).to_le_bytes());
+        octets.extend(cle.as_bytes());
+        octets.extend((forme.len() as u32).to_le_bytes());
+        for taille in forme.iter().rev() {
+            octets.extend(taille.to_le_bytes());
+        }
+        octets.extend(8u32.to_le_bytes());
+        octets.extend(0u64.to_le_bytes());
+    }
+    fs::write(chemin, octets).unwrap();
+}
+
 struct DossierSeul(PathBuf);
 
 impl Lieux for DossierSeul {
@@ -250,6 +269,58 @@ fn un_modele_calcule_de_deux_facons_le_dit_par_son_fichier_avec_son_second_fichi
     // Son second fichier parti : la version sans lui.
     fs::remove_file(m.modeles.join(REF2VA)).unwrap();
     assert!(m.versions.applique(&h3).composant("referenceModel").is_none());
+}
+
+#[test]
+fn un_gguf_se_convertit_avec_son_second_fichier_puis_les_deux_convertis_servent_ensemble() {
+    let m = monde();
+    let h3 = livre("minimax_h3");
+    let premier = m.modeles.join("MiniMax_H3_FL2VA-Q8_0.gguf");
+    let second = m.modeles.join("MiniMax_H3_Ref2VA-Q8_0.gguf");
+    poids_gguf(&premier, &minimax(false));
+    poids_gguf(&second, &minimax(false));
+    let liste = m.versions.liste(&h3, None).unwrap();
+    let version = &liste["versions"][0];
+    assert_eq!(version["how"], "convert", "{liste}");
+    assert_eq!(version["companion"]["path"], json!(second.to_string_lossy()));
+    let pieces = m.versions.a_convertir(&h3, &premier).unwrap();
+    assert_eq!(
+        pieces.iter().map(|piece| piece.de.clone()).collect::<Vec<_>>(),
+        [premier.clone(), second.clone()]
+    );
+    let octets: u64 = pieces.iter().map(|piece| piece.octets).sum();
+    assert_eq!(version["convertBytes"], json!(octets), "la page dit la place avant");
+    assert!(version.get("converted").is_none());
+    // Un fichier que Moodix n'a pas trouvé pour ce modèle ne se convertit pas.
+    let refus = m
+        .versions
+        .a_convertir(&h3, &m.modeles.join("ailleurs.gguf"))
+        .unwrap_err();
+    assert_eq!(refus.code, Code::VersionAbsente);
+
+    // Convertis : le GGUF le dit, et la version convertie prend le second converti, jamais le GGUF.
+    for piece in &pieces {
+        poids(&piece.vers, &minimax(false), "I8", None);
+    }
+    let liste = m.versions.liste(&h3, None).unwrap();
+    let versions = liste["versions"].as_array().unwrap();
+    let de = |chemin: &Path| {
+        let chemin = json!(chemin.to_string_lossy());
+        versions.iter().find(|v| v["path"] == chemin).unwrap()
+    };
+    assert_eq!(de(&premier)["converted"], json!(pieces[0].vers.to_string_lossy()));
+    assert_eq!(de(&pieces[0].vers)["how"], "direct");
+    assert_eq!(
+        de(&pieces[0].vers)["companion"]["path"],
+        json!(pieces[1].vers.to_string_lossy())
+    );
+    assert!(m.versions.a_convertir(&h3, &pieces[0].vers).unwrap().is_empty());
+    m.versions.utiliser(&h3, &pieces[0].vers).unwrap();
+    let fait = m.versions.applique(&h3);
+    assert_eq!(
+        fait.composant("referenceModel").unwrap()["file"],
+        json!(pieces[1].vers.file_name().unwrap().to_string_lossy())
+    );
 }
 
 #[test]

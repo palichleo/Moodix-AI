@@ -244,6 +244,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "model-cache",
     "moteur-constats.json",
     "reel-exports.json",
+    "conversion.json",
 ];
 
 #[cfg(test)]
