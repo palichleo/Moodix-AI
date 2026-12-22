@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from runner.protocol import serve
+from runner.said import ENGINE
 
 
 class ProtocolTests(unittest.TestCase):
@@ -502,7 +503,7 @@ class ProtocolTests(unittest.TestCase):
             answers.append(rows[1])
         self.assertEqual(answers[0]['result']['outputs'], [{'filename': 'take.mp4'}])
         # One that failed says what failed, not what was left on the card after it.
-        self.assertEqual(answers[1]['error'], dict(message='simulated OOM', code='GENERATION_FAILED'))
+        self.assertEqual(answers[1]['error'], dict(message=ENGINE, code='GENERATION_FAILED'))
         self.assertEqual(
             logged,
             [
@@ -593,19 +594,19 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(
             errors[0],
             dict(
-                message='Élément introuvable : model.diffusion_model.blocks.0.weight. '
-                'Le fichier du modèle est peut-être incomplet, ou d’une autre version.',
+                message='Il manque un élément au fichier du modèle : il est peut-être incomplet, ou d’une autre '
+                'version. Téléchargez-le à nouveau, ou choisissez-en un autre.',
                 code='INVALID_REQUEST',
             ),
         )
-        # What is written for the user stays as it is, with no name of an error before it.
-        self.assertEqual(errors[1], dict(message='Invalid job', code='INVALID_REQUEST'))
+        # In English, it is for the journal; what is written for the user stays as it is.
+        self.assertEqual(errors[1], dict(message=ENGINE, code='INVALID_REQUEST'))
         self.assertEqual(
             errors[2], dict(message='Il manque 3,2 Go de mémoire vidéo pour ce modèle.', code='GENERATION_FAILED')
         )
 
     def test_the_ram_of_the_computer_that_lacks_is_told_as_such(self):
-        from runner.protocol import _said
+        from runner.said import said
 
         told = [
             MemoryError(),
@@ -616,10 +617,10 @@ class ProtocolTests(unittest.TestCase):
             OSError('The paging file is too small for this operation to complete. (os error 1455)'),
         ]
         for error in told:
-            self.assertIn('mémoire vive de l’ordinateur est pleine', _said(error))
+            self.assertIn('mémoire vive de l’ordinateur est pleine', said(error))
         # The memory of the card is another one: the application tells it (« CUDA out of memory »).
         card = RuntimeError('CUDA out of memory. Tried to allocate 2.00 GiB.')
-        self.assertEqual(_said(card), str(card))
+        self.assertEqual(said(card), str(card))
 
     def test_a_reference_image_that_cannot_be_read_is_refused_in_the_words_of_the_engine(self):
         # (0.6.364) Cut short, not an image, or gone: what PIL says of it, with the path of the copy made for
@@ -666,7 +667,7 @@ class ProtocolTests(unittest.TestCase):
         ):
             serve({}, source, destination)
         rows = [json.loads(line) for line in destination.getvalue().splitlines()]
-        self.assertEqual(rows[1]['error']['message'], 'simulated OOM')
+        self.assertEqual(rows[1]['error']['message'], ENGINE)
         self.assertTrue(rows[2]['result']['released'])
         self.assertGreaterEqual(len(calls), 2)
 

@@ -9,6 +9,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
+from runner.models.precision import in_half
+
 
 def conv(in_channels, out_channels, stride=1):
     return nn.Sequential(nn.Conv2d(in_channels, out_channels, 3, stride, 1), nn.LeakyReLU(0.2, True))
@@ -114,4 +116,10 @@ def between(model, frame0, frame1, timestep):
     if pad_h or pad_w:
         frame0 = F.pad(frame0, (0, pad_w, 0, pad_h), mode='replicate')
         frame1 = F.pad(frame1, (0, pad_w, 0, pad_h), mode='replicate')
-    return model(frame0, frame1, timestep)[:, :, :height, :width].clamp_(0, 1)
+
+    def compute():
+        dtype = next(model.parameters()).dtype
+        return model(frame0.to(dtype), frame1.to(dtype), timestep)
+
+    # (Asked before the clamp: it makes a plain white of what went past the 16-bit floats.)
+    return in_half(model, compute)[:, :, :height, :width].clamp_(0, 1)

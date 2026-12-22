@@ -8,6 +8,7 @@ import re
 import subprocess
 import tempfile
 import time
+import tomllib
 import unittest
 from unittest import mock
 
@@ -19,7 +20,7 @@ from runner.video import refilm as rf
 
 ROOT = Path(__file__).resolve().parents[2]
 BOUNDS = family(rf.FAMILY)['refilm']
-LONG = 'Vidéo trop longue pour changer sa caméra : {} s au plus.'
+LONG = 'Vidéo trop longue pour changer son angle : {} s au plus.'
 
 
 def texture(seed, height, width):
@@ -104,26 +105,36 @@ class Folder(unittest.TestCase):
         self.addCleanup(rf._SEEN.clear)
 
 
+def _leaves(table):
+    """Every (key, text) of a TOML file, whatever table it is in."""
+    for key, value in table.items():
+        if isinstance(value, dict):
+            yield from _leaves(value)
+        else:
+            yield key, value
+
+
 class WordsTests(unittest.TestCase):
     def test_the_refusals_are_said_as_the_studio_and_the_server_say_them(self):
         studio = (ROOT / 'public' / 'camera-orbit.mjs').read_text(encoding='utf-8')
-        server = (ROOT / 'lib' / 'refilm.mjs').read_text(encoding='utf-8')
+        words = ROOT / 'rust' / 'crates' / 'moodix-core' / 'textes' / 'fr.toml'
+        server = tomllib.loads(words.read_text(encoding='utf-8'))
+        server = {key: text for key, text in _leaves(server) if key.startswith('refilm-')}
         for key in ('out', 'near'):
             with self.subTest(key=key):
                 self.assertIn(f"'{rf.SAID[key]}'", studio)
-        for key in ('small', 'short', 'invalid'):
+        for key, name in (('small', 'trop-petite'), ('short', 'trop-courte'), ('invalid', 'camera-invalide')):
             with self.subTest(key=key):
-                self.assertIn(f"'{rf.SAID[key]}'", server)
-        # (The words with a number: what is around it, as the template of the page writes it.)
-        def template(text, start):
-            found = re.search('`' + re.escape(start) + '[^`]*`', text)
-            return re.split(r'\$\{[^}]*\}', found.group(0)[1:-1])
+                self.assertEqual(rf.SAID[key], server['refilm-' + name])
+        # (The words with a number: what is around it, as the server writes it.)
+        def template(name):
+            return re.split(r'\{[^}]*\}', server['refilm-' + name])
 
         with mock.patch.object(rf, 'decimal', lambda value, digits=1: '\0'):
-            self.assertEqual(rf.long_said(5).split('\0'), template(server, 'Vidéo trop longue'))
-            self.assertEqual(rf.fps_said(8, BOUNDS).split('\0'), template(server, 'Cette vidéo est à'))
-            self.assertEqual(rf.size_said('\0', '\0').split('\0'), template(server, 'Taille : au plus'))
-            self.assertEqual(rf.shape_said(0.1).split('\0'), template(server, 'Taille : elle garde'))
+            self.assertEqual(rf.long_said(5).split('\0'), template('trop-long'))
+            self.assertEqual(rf.fps_said(8, BOUNDS).split('\0'), template('cadence'))
+            self.assertEqual(rf.size_said('\0', '\0').split('\0'), template('taille-max'))
+            self.assertEqual(rf.shape_said(0.1).split('\0'), template('forme'))
 
     def test_numbers_are_written_as_a_french_sentence_writes_them(self):
         for value, digits, said in (

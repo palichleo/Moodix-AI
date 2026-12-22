@@ -496,7 +496,9 @@ class FilmTests(Folder):
         self.assertEqual(told[-1], 'film assembled')
         # A request that says nothing of the film is refused, and the worker goes on.
         refused = next(row for row in rows if row.get('id') == 'n')
-        self.assertIn('Invalid film fields', refused['error']['message'])
+        self.assertIn('Le film n’a pas pu être assemblé', refused['error']['message'])
+        journal = Path(self.config['cacheRoot']).parent / 'runner-errors.log'
+        self.assertIn('Invalid film fields', journal.read_text(encoding='utf-8'))
         self.assertTrue(any(row.get('id') == 'z' for row in rows))
 
     def test_the_engine_takes_the_request_as_it_takes_a_creation(self):

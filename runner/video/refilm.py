@@ -59,14 +59,14 @@ WORK = 'moodix-refilm-'
 STALE_SECONDS = 3600
 
 # The words of the refusals, those of the Studio (public/camera-orbit.mjs, ORBIT_WARNS) and of the server
-# (lib/refilm.mjs, REFILM_SAID).
+# (rust/crates/moodix-core/textes/fr.toml, refilm-…).
 SAID = dict(
     out='Hors de ce que le modèle sait faire : il n’a pas appris cet angle.',
     near='Trop près de la caméra de la vidéo : à si peu d’écart, le modèle se comporte mal.',
-    small='Vidéo trop petite pour changer sa caméra : il lui faut 64 pixels de côté au moins.',
-    short='Vidéo trop courte pour changer sa caméra : il lui faut au moins 9 images.',
+    small='Vidéo trop petite pour changer son angle : il lui faut 64 pixels de côté au moins.',
+    short='Vidéo trop courte pour changer son angle : il lui faut au moins 9 images.',
     invalid='Caméra : angles ou distance invalides.',
-    changed='La vidéo à refilmer a changé depuis sa vérification : demandez de nouveau le changement de caméra.',
+    changed='La vidéo à refilmer a changé depuis sa vérification : demandez de nouveau le changement d’angle.',
 )
 
 
@@ -83,7 +83,7 @@ def decimal(value, digits=1):
 
 def long_said(seconds):
     """A clip longer than the model films (`seconds`: the most it does)."""
-    return f'Vidéo trop longue pour changer sa caméra : {decimal(seconds)} s au plus.'
+    return f'Vidéo trop longue pour changer son angle : {decimal(seconds)} s au plus.'
 
 
 def size_said(width, height):

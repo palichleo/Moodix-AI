@@ -269,6 +269,37 @@ class HalfTest(unittest.TestCase):
             self.assertEqual(seen[-1], kept)
 
 
+    def test_a_frame_between_two_others_is_not_whitened_by_what_16_bits_cannot_hold(self):
+        # RIFE brings its picture back between 0 and 1: past 65 504, an infinite value became a plain white there,
+        # and the guard, asked after it, would have seen nothing.
+        import torch
+
+        from runner.models import rife
+
+        class Loud(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.full((1,), 300.0))
+                self.seen = []
+
+            def forward(self, first, second, timestep):
+                self.seen.append(first.dtype)
+                return (first + second) * (self.weight * self.weight) / 65536 / 4
+
+        frame = torch.full((1, 3, 6, 10), 0.5, dtype=torch.float16)
+        model = Loud().half()
+        found = rife.between(model, frame, frame, 0.5)
+        self.assertEqual((model.seen, tuple(found.shape)), ([torch.float16, torch.float32], (1, 3, 6, 10)))
+        self.assertTrue(torch.allclose(found, torch.full_like(found, 300 * 300 / 65536 / 4)))
+        # The next frames go straight in 32 bits; a model that holds in 16 stays there.
+        rife.between(model, frame, frame, 0.5)
+        self.assertEqual(model.seen[2:], [torch.float32])
+        quiet = Loud().half()
+        quiet.weight.data.fill_(1)
+        rife.between(quiet, frame, frame, 0.5)
+        self.assertEqual(quiet.seen, [torch.float16])
+
+
 class BesideTest(unittest.TestCase):
     def test_what_an_fp8_scaled_file_holds_besides_is_no_weight_of_the_model(self):
         from runner.models import qwen_image, wan22, wan_scail2

@@ -73,10 +73,12 @@ def recipe(job):
     would change the model for nothing it can read. The factor is the one its file declares, else
     its sheet's; the passes are its sheet's, one without."""
     from runner.models.headers import header
+    from runner.said import about
 
     found = []
     for index, item in enumerate(job['loras']):
-        declared = downscale_factor(header(item['path']))
+        with about(item['path']):
+            declared = downscale_factor(header(item['path']))
         known = sheet(item['path'])
         factor = declared or (known or {}).get('factor')
         if factor:

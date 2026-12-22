@@ -30,8 +30,10 @@ import os
 import struct
 import sys
 import time
+import traceback
 
 from runner.models.headers import header_size
+from runner.said import said
 
 GROUP = 256
 NOTE = json.dumps({'format': 'int8_tensorwise', 'convrot': True, 'convrot_groupsize': GROUP}).encode()
@@ -339,8 +341,11 @@ def main(arguments=None):
         raise SystemExit('usage: python -s -m runner.convert SOURCE TARGET.safetensors [--device cpu]')
     try:
         convert(*arguments, device=device)
-    except ValueError as error:
-        raise SystemExit(str(error)) from None
+    except Exception as error:
+        # The application shows what goes to the error output: the user's words there, what failed beside.
+        traceback.print_exc(file=sys.stdout)
+        error.about = getattr(error, 'about', None) or arguments[0]
+        raise SystemExit(said(error, 'convert')) from None
 
 
 if __name__ == '__main__':

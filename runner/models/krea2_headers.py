@@ -4,6 +4,7 @@ from runner.models.headers import header
 from runner.models.krea2_text import stored_as
 from runner.models.lora_keys import validate_lora
 from runner.models.precision import scale_fits
+from runner.said import about
 
 SIGNATURES = {
     'model': {
@@ -38,7 +39,9 @@ def validate_krea2_components(job):
             if entry['dtype'] == 'I8' and key.endswith('.weight'):
                 scale = entries.get(key[:-7] + '.weight_scale', {})
                 if not scale_fits(scale.get('shape', [None]), entry['shape'][0]):
-                    raise ValueError('Missing/incompatible INT8 scale: ' + key)
+                    with about(job['components'][role]):
+                        raise ValueError('Missing/incompatible INT8 scale: ' + key)
     for item in job['loras']:
-        validate_lora(header(item['path']), headers['model'])
+        with about(item['path']):
+            validate_lora(header(item['path']), headers['model'])
     return headers

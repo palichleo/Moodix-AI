@@ -134,6 +134,7 @@ def preflight(job, config):
     from runner.models import conditioning, qwen_image, qwen_image_text
     from runner.models.headers import header
     from runner.models.lora_keys import validate_lora
+    from runner.said import about
 
     if not Path(job['components']['tokenizer']).is_dir():
         raise ValueError(
@@ -146,11 +147,14 @@ def preflight(job, config):
     stamps = [(role, conditioning.stamp(path)) for role, path in sorted(job['components'].items())]
     stamps += [('lora', conditioning.stamp(item['path'])) for item in loras]
     if repr(stamps) not in CHECKED:
-        model = header(job['components']['model'])
-        qwen_image.validate_layout(model)
-        qwen_image_text.validate_layout(header(job['components']['textEncoder']))
+        with about(job['components']['model']):
+            model = header(job['components']['model'])
+            qwen_image.validate_layout(model)
+        with about(job['components']['textEncoder']):
+            qwen_image_text.validate_layout(header(job['components']['textEncoder']))
         for item in loras:
-            validate_lora(header(item['path']), model)
+            with about(item['path']):
+                validate_lora(header(item['path']), model)
         CHECKED.add(repr(stamps))
 
 

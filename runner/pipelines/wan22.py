@@ -171,13 +171,15 @@ def lora_of(job, kind):
 def preflight(job, config):
     from runner.models import wan22, wan_scail2
     from runner.models.headers import header
+    from runner.said import about
 
     check(job, None)
     paths = job['components']
     for kind, component in COMPONENTS.items():
-        found = header(paths[component])
-        # (A file of Fun Camera for Wan 2.2, or the other way round, is said for what it is.)
-        wan22.validate_layout(found, camera=reads_camera(job))
+        with about(paths[component]):
+            found = header(paths[component])
+            # (A file of Fun Camera for Wan 2.2, or the other way round, is said for what it is.)
+            wan22.validate_layout(found, camera=reads_camera(job))
         said = wan22.expert(found, paths[component])
         if said and said != kind:
             # The two files have the same shape: swapped, the clip is drawn all the same, badly.
@@ -187,9 +189,10 @@ def preflight(job, config):
             )
         lora = lora_of(job, kind)
         if lora:
-            entries = header(lora['path'])
-            # A LoRA of another model (Wan 2.1's has layers this one lacks) is refused by name.
-            wan_scail2.validate_lora(entries, found)
+            with about(lora['path']):
+                entries = header(lora['path'])
+                # A LoRA of another model (Wan 2.1's has layers this one lacks) is refused by name.
+                wan_scail2.validate_lora(entries, found)
             said = wan22.expert(entries, lora['path'])
             if said and said != kind:
                 raise ValueError(

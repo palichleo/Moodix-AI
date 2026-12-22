@@ -203,12 +203,14 @@ def loras_of(job):
 def preflight(job, config):
     from runner.models import wan_scail2
     from runner.models.headers import header
+    from runner.said import about
 
     check(job, None)
     model = header(job['components']['model'])
     wan_scail2.validate_layout(model)
     for item in loras_of(job):
-        wan_scail2.validate_lora(header(item['path']), model)
+        with about(item['path']):
+            wan_scail2.validate_lora(header(item['path']), model)
     # A driving video that cannot be read or is too short is refused here, before the chat
     # model is unloaded.
     count = clip(job)[0]

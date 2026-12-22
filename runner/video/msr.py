@@ -22,6 +22,7 @@ def validate_loras(job, headers):
     other one is a style, whose pairs must belong to this model (runner.models.lora_keys)."""
     from runner.models.headers import header
     from runner.models.lora_keys import validate_lora
+    from runner.said import about
 
     files = [header(item['path']) for item in job['loras']]
     subjects = [entries for entries in files if is_msr(entries)]
@@ -29,11 +30,12 @@ def validate_loras(job, headers):
         raise ValueError('MSR references require their compatible learned-slot LoRA')
     if len(subjects) > 1:
         raise ValueError('This LTX2.5 executor supports one MSR LoRA at a time')
-    for entries in files:
-        if is_msr(entries):
-            validate_msr(entries, headers)
-        else:
-            validate_lora(entries, headers['model'])
+    for item, entries in zip(job['loras'], files):
+        with about(item['path']):
+            if is_msr(entries):
+                validate_msr(entries, headers)
+            else:
+                validate_lora(entries, headers['model'])
 
 
 def validate_msr(entries, headers):

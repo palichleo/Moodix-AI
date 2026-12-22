@@ -20,6 +20,7 @@ from runner.engine import (
     unload,
 )
 from runner.models.headers import unique_object
+from runner.said import said
 
 MAX_LINE = 1024 * 1024
 
@@ -68,7 +69,9 @@ def _serve(config, source, destination):
             text = encoded(response)
         except (TypeError, ValueError) as exc:
             _log_failure(config, method, exc)
-            failed = dict(message=f'Engine answer is not JSON: {exc}', code='GENERATION_FAILED')
+            failed = dict(
+                message=said(ValueError(f'Engine answer is not JSON: {exc}'), method), code='GENERATION_FAILED'
+            )
             text = encoded(dict(id=response.get('id'), error=failed))
         write(text)
 
@@ -87,6 +90,7 @@ def _serve(config, source, destination):
                 break
             request_id = None
             method = None
+            params = None
             response = None
             try:
                 if len(line) > MAX_LINE:
@@ -164,7 +168,7 @@ def _serve(config, source, destination):
             except Exception as exc:
                 _log_failure(config, method, exc)
                 # Do not retain an inference traceback (and its model tensors) during cleanup.
-                response = dict(id=request_id, error=dict(message=_said(exc), code=_code(exc)))
+                response = dict(id=request_id, error=dict(message=said(exc, method, params), code=_code(exc)))
             if method == 'generate':
                 try:
                     with redirect_stdout(sys.stderr):
@@ -187,32 +191,6 @@ def _serve(config, source, destination):
     finally:
         with redirect_stdout(sys.stderr):
             release()
-
-
-# What PyTorch and Windows say when the RAM of the computer, or its paging file, has no room left.
-RAM_SHORT = ('DefaultCPUAllocator: not enough memory', "DefaultCPUAllocator: can't allocate memory", '(os error 1455)')
-RAM_SHORT += ('[WinError 1455]', '[WinError 8]')
-
-
-def _said(exc):
-    """What a failure is told as. (0.6.363) A KeyError says its key alone, between quotes: a model file that
-    lacks a tensor the engine reads was told « 'model.diffusion_model.blocks.0.weight' », nothing else. Every
-    other message is left as it is: many are written for the user, in French, and need no name before them.
-
-    What the RAM of the computer refuses is said as such: « [enforce fail at alloc_cpu.cpp:121] … not enough
-    memory: you tried to allocate 2147483648 bytes » does not say which memory, nor what to do."""
-    text = str(exc)
-    if isinstance(exc, MemoryError) or any(mark in text for mark in RAM_SHORT):
-        return (
-            'La mémoire vive de l’ordinateur est pleine : fermez des programmes, ou choisissez une version plus '
-            'légère de ce modèle.'
-        )
-    if isinstance(exc, KeyError) and len(exc.args) == 1:
-        return (
-            f'Élément introuvable : {exc.args[0]}. '
-            'Le fichier du modèle est peut-être incomplet, ou d’une autre version.'
-        )
-    return text
 
 
 def _code(exc):

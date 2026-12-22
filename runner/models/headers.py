@@ -5,6 +5,8 @@ import math
 from pathlib import Path
 import struct
 
+from runner.said import about
+
 DTYPES = {
     'BOOL': 1,
     'U8': 1,
@@ -91,6 +93,11 @@ def unique_object(pairs):
 
 
 def header(path):
+    with about(path):
+        return _header(path)
+
+
+def _header(path):
     path = Path(path)
     file_size = path.stat().st_size
     with path.open('rb') as source:

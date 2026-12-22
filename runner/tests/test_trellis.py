@@ -509,7 +509,7 @@ class SeveralViewsTests(unittest.TestCase):
                              .read_text(encoding='utf-8'))
         views = [ref for ref in shipped['references'] if ref['role'] == 'source_image']
         self.assertEqual([ref['required'] for ref in views], [True, False, False, False])
-        tasks = json.loads((ROOT / 'lib' / 'tasks.json').read_text(encoding='utf-8'))
+        tasks = json.loads((ROOT / 'rust' / 'crates' / 'moodix-agent' / 'textes' / 'tasks.json').read_text(encoding='utf-8'))
         self.assertTrue(tasks['create_object']['roles']['source']['many'])
 
 

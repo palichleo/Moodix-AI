@@ -15,7 +15,7 @@ from unittest import mock
 import torch
 
 from runner.video import dialogue
-from test_ltx_seed import GiB, MODULES, Latents, Model, Pool, here
+from runner.tests.test_ltx_seed import GiB, MODULES, Latents, Model, Pool, here
 
 CHOICES = [9 + 8 * n for n in range(60)]
 

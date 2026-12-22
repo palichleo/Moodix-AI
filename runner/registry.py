@@ -15,6 +15,7 @@ import json
 import math
 from pathlib import Path
 import re
+import sys
 
 FAMILIES = Path(__file__).with_name('families')
 NAME = re.compile(r'^[a-z][a-z0-9_]{0,39}$')
@@ -55,11 +56,16 @@ def capabilities():
     """Readiness of each family: the packages importable in this environment, and the graphics
     card its manifest asks for (runner.hardware). Nothing is imported, no video memory is taken."""
     from runner import hardware
+    from runner.said import said
 
     result = {}
     for name, manifest in families().items():
         missing = [module for module in manifest.get('requires', []) if importlib.util.find_spec(module) is None]
-        reason = 'Missing packages: ' + ', '.join(missing) if missing else ''
+        reason = (
+            f'Il manque une bibliothèque au moteur de création ({", ".join(missing)}) : redémarrez Moodix.'
+            if missing
+            else ''
+        )
         # What the computer itself lacks is told apart: the application shows the family greyed
         # with this reason instead of leaving it out.
         lacking = '' if reason else hardware.unmet(manifest['label'], manifest.get('hardware'))
@@ -72,7 +78,8 @@ def capabilities():
             try:
                 reach = pipeline(name).reach
             except Exception as error:
-                result[name].update(ready=False, reason=f'{manifest["label"]}: {error}')
+                print(f'{name}: {error!r}', file=sys.stderr)
+                result[name].update(ready=False, reason=said(error, params=dict(pipeline=name)))
                 continue
             pixels = reach(hardware.card_gib())
             if pixels is not None:
