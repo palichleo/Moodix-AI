@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::contexte;
-use crate::gguf::{Entete, morceaux};
+use crate::gguf::{self, Entete, LIMITE_DISPOSITION, morceaux};
 use crate::profils;
 
 /// `general.file_type` de llama.cpp (`enum llama_ftype`), pour un fichier dont le nom n'en dit rien.
@@ -203,6 +203,8 @@ pub struct FaitsLlm {
     pub automatic: bool,
     /// Le plus grand contexte qu'on peut lui donner : celui que son en-tête dit, dans les bornes de tous les LLM.
     pub context_max: u32,
+    /// Il a une tête MTP, poids compris : il sait deviner les mots suivants.
+    pub mtp: bool,
 }
 
 static GARDES: LazyLock<Mutex<HashMap<String, FaitsLlm>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -245,6 +247,12 @@ pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Opti
                 .and_then(Value::as_str)
                 .unwrap_or_default(),
         ),
+        // L'en-tête entier n'est lu que pour un modèle qui l'annonce : certains le font sans ses poids.
+        mtp: metadonnees
+            .get(&format!("{architecture}.nextn_predict_layers"))
+            .and_then(Value::as_u64)
+            .is_some_and(|couches| couches > 0)
+            && gguf::disposition(chemin, LIMITE_DISPOSITION).is_some_and(|lue| gguf::mtp::present(&lue)),
         architecture,
         family: connue.as_ref().map(|faits| faits.nom.to_string()).unwrap_or_default(),
         min_build: connue.as_ref().and_then(|faits| faits.version_minimale),
@@ -315,7 +323,7 @@ mod essais {
             serde_json::to_value(&lus).unwrap(),
             json!({
                 "bytes": 150, "quant": "Q8_0", "size": "35 B (3 B actifs)", "architecture": "qwen4exp",
-                "family": "Qwen4", "minBuild": 12977, "automatic": true, "contextMax": 262_144
+                "family": "Qwen4", "minBuild": 12977, "automatic": true, "contextMax": 262_144, "mtp": false
             })
         );
         assert!(faits(&dossier.path().join("absent.gguf")).is_none());

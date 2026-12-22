@@ -451,6 +451,7 @@ codes! {
     ReglagesDesLlmInvalides => "reglages-des-llm-invalides", 400;
     LlmContexteHorsBornes => "llm-contexte-hors-bornes", 400;
     LlmSortieHorsBornes => "llm-sortie-hors-bornes", 400;
+    LlmReglageInconnu => "llm-reglage-inconnu", 400;
     LlmCouchesHorsBornes => "llm-couches-hors-bornes", 400;
     // Un contexte plus grand que celui que le modèle dit accepter ({max}).
     LlmHorsContexte => "llm-hors-contexte", 400;
@@ -773,6 +774,12 @@ codes! {
     MoteurTropGrosProcesseur => "moteur-trop-gros-processeur", 400;
     MoteurContexteReduit => "moteur-contexte-reduit", 400;
     MoteurSansGabarit => "moteur-sans-gabarit", 400;
+    MoteurCartePleine => "moteur-carte-pleine", 400;
+    MoteurCartePleineCouches => "moteur-carte-pleine-couches", 400;
+    MoteurMtpAbsent => "moteur-mtp-absent", 400;
+    MoteurMtpInconnu => "moteur-mtp-inconnu", 400;
+    MoteurMtpSansPlace => "moteur-mtp-sans-place", 400;
+    MoteurMtpRefuse => "moteur-mtp-refuse", 400;
     MoteurDit => "moteur-dit", 400;
     MoteurLeVotre => "moteur-le-votre", 400;
     MoteurPasSurLeProcesseur => "moteur-pas-sur-le-processeur", 400;

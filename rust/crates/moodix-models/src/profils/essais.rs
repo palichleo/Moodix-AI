@@ -103,6 +103,7 @@ fn lancement(carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64) -
         plusieurs: false,
         dense: None,
         savoir: Savoir::default(),
+        conversation: None,
     }
 }
 

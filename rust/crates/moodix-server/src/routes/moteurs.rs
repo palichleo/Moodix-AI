@@ -17,12 +17,14 @@ use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
 use moodix_core::{Code, Probleme};
 use moodix_engines::dictee::{self, Dictee};
 use moodix_engines::etat::EtatModele;
+use moodix_engines::llama::constats::Constats;
 use moodix_engines::llama::{Lancement, Moteur, Options};
 use moodix_engines::reglages::{self as reglages_llm, ConfigLlm};
 use moodix_engines::telechargement::Catalogue;
 use moodix_engines::voix::{self, Voix};
 use moodix_machine::cartes::Ligne;
 use moodix_models::llama::{Builds, VERSIONS};
+use moodix_models::reglages as reglages_du_llm;
 use moodix_store::reglages::{self, Cle};
 use moodix_store::{prises, projets};
 use serde_json::{Map, Value, json};
@@ -90,6 +92,8 @@ impl Moteurs {
             Arc::new(move || change.notify_one()) as Arc<dyn Fn() + Send + Sync>
         };
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
+        let constats = dossiers.donnees.join("moteur-constats.json");
+        let journaux = dossiers.journaux();
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
             let lire_carte = cartes.lecture_de_carte();
@@ -118,6 +122,9 @@ impl Moteurs {
                             as futures_util::future::BoxFuture<'static, _>
                     }) as moodix_engines::llama::Completer
                 }),
+                // Ce que le chat a montré se garde ; son journal aussi, sur le disque.
+                constats: Arc::new(Constats::new((ligne == Ligne::Llm && !voix).then(|| constats.clone()))),
+                journaux: (ligne == Ligne::Llm && !voix).then(|| journaux.clone()),
                 ..Options::systeme()
             })
         };
@@ -298,7 +305,7 @@ async fn configurer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -
     {
         return Err(Probleme::new(Code::MoteurArreterAvantConfig).into());
     }
-    let suivante = reglages_llm::normaliser(&Value::Object(corps))?;
+    let suivante = reglages_llm::normaliser_depuis(&Value::Object(corps), &config(&etat).await?)?;
     let _place = etat
         .file
         .prendre(
@@ -899,7 +906,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     let avant = config(&etat).await?;
     let mut suivante = match demande.get("config") {
         None => avant.clone(),
-        Some(donnee) => reglages_llm::normaliser(donnee)?,
+        Some(donnee) => reglages_llm::normaliser_depuis(donnee, &avant)?,
     };
     let generation = match demande.get("generation") {
         Some(envoyee) => {
@@ -932,7 +939,11 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         suivante = reglages_llm::normaliser(&Value::Object(fusion))?;
     }
     if !actif.is_empty() {
-        llms.insert(actif, moodix_models::bibliotheque::memoire_de(&suivante.en_json()));
+        let mut memoire = moodix_models::bibliotheque::memoire_de(&suivante.en_json());
+        for (cle, valeur) in suivante.options.explicites() {
+            memoire[cle] = valeur;
+        }
+        llms.insert(actif, memoire);
     }
     let change = suivante != avant;
     let chat = &etat.moteurs.chat;
@@ -1005,8 +1016,15 @@ fn valeurs_des_llm(donnees: Option<&Value>) -> Result<Map<String, Value>, Proble
         if !valide {
             return Err(Probleme::new(Code::IdentifiantModeleInvalide));
         }
-        let memoire = moodix_models::bibliotheque::valeurs_memoire(valeurs)?;
-        verifiees.insert(id.clone(), serde_json::to_value(memoire).map_err(Probleme::interne)?);
+        let memoire = moodix_models::bibliotheque::valeurs_memoire(valeurs, reglages_du_llm::Options::default())?;
+        let mut verifiee = json!(memoire);
+        // « Automatique » se dit ; un réglage que la page n'envoie pas garde sa valeur d'avant.
+        for (cle, valeur) in memoire.options.explicites() {
+            if valeurs.get(&cle).is_some_and(|donnee| !donnee.is_null()) {
+                verifiee[cle] = valeur;
+            }
+        }
+        verifiees.insert(id.clone(), verifiee);
     }
     Ok(verifiees)
 }

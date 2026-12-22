@@ -160,6 +160,10 @@ cargo deny check                                                                
   Ce qu'est un GGUF (modèle, projecteur, pièce d'un autre, classement) se lit dans son en-tête (`gguf/nature.rs`), pas
   dans son nom ; le projecteur d'un modèle est celui qui a sa largeur. Les copies d'avant (`model-cache`) ne sont
   effacées que sur un clic (`copies.rs`).
+- Sous Windows, une carte NVIDIA qui déborde n'échoue pas : elle ralentit sans rien dire. Une fois le modèle prêt, sa carte
+  est relue ; presque pleine, c'est dit, et ce réglage lui laisse une marge de plus au lancement suivant (deux au plus,
+  rendue quand la place revient). Ce que chaque réglage a montré (débordement, vitesses, mots devinés) est dans
+  `moteur-constats.json` (`llama/constats.rs`) ; le journal du moteur est aussi sur le disque (`journaux/moteur.log`).
 
 ## Les pièges déjà payés
 

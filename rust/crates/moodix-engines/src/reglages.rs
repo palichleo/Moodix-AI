@@ -3,6 +3,7 @@
 
 use moodix_core::{Code, Probleme};
 use moodix_models::contexte;
+use moodix_models::reglages::Options;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -15,6 +16,9 @@ pub struct ConfigLlm {
     pub context_size: u32,
     pub max_output_tokens: u32,
     pub gpu_layers: u32,
+    /// La mémoire de la conversation et les mots devinés de ce modèle.
+    #[serde(flatten)]
+    pub options: Options,
 }
 
 impl Default for ConfigLlm {
@@ -26,6 +30,7 @@ impl Default for ConfigLlm {
             context_size: contexte::MIN,
             max_output_tokens: 4096,
             gpu_layers: 999,
+            options: Options::default(),
         }
     }
 }
@@ -57,6 +62,11 @@ fn chemin(objet: &Map<String, Value>, cle: &'static str) -> Result<String, Probl
 
 /// Les réglages reçus, vérifiés (`normalizeConfig`) ; ce qui n'en est pas est laissé.
 pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
+    normaliser_depuis(entree, &ConfigLlm::default())
+}
+
+/// Les mêmes ; un réglage facultatif que la page n'envoie pas garde sa valeur d'`avant`, pour le même modèle.
+pub fn normaliser_depuis(entree: &Value, avant: &ConfigLlm) -> Result<ConfigLlm, Probleme> {
     let Value::Object(objet) = entree else {
         return Err(Probleme::new(Code::MoteurConfigurationInvalide));
     };
@@ -75,6 +85,13 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
     let couches = entier(objet.get("gpuLayers"))
         .filter(|couches| (0..=999).contains(couches))
         .ok_or_else(|| Probleme::new(Code::MoteurCouchesInvalides))?;
+    let siennes = if model_path == avant.model_path {
+        avant.options
+    } else {
+        Options::default()
+    };
+    let options =
+        Options::recevoir(objet, siennes).map_err(|cle| Probleme::new(Code::LlmReglageInconnu).avec("cle", cle))?;
     Ok(ConfigLlm {
         engine_path,
         model_path,
@@ -82,6 +99,7 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
         context_size: u32::try_from(contexte).map_err(Probleme::interne)?,
         max_output_tokens: u32::try_from(sortie).map_err(Probleme::interne)?,
         gpu_layers: u32::try_from(couches).map_err(Probleme::interne)?,
+        options,
     })
 }
 
@@ -110,6 +128,7 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
         max_output_tokens: nombre("maxOutputTokens", 128..=i64::from(context_size.min(32_768)))
             .unwrap_or(defaut.max_output_tokens.min(context_size)),
         gpu_layers: nombre("gpuLayers", 0..=999).unwrap_or(defaut.gpu_layers),
+        options: Options::relire(objet),
     }
 }
 

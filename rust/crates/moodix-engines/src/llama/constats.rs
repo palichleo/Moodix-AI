@@ -1,0 +1,192 @@
+//! Ce que chaque lancement a montré, gardé d'une fois à l'autre (`moteur-constats.json`, dans les données) : ses
+//! vitesses, ce que la tête MTP a deviné juste, et la place à laisser en plus sur une carte qui a débordé. Un
+//! lancement est reconnu à son modèle, son moteur, ses cartes et ses réglages : en changer un repart de rien.
+
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+
+use super::garde::Garde;
+
+/// Les réponses qui comptent dans une moyenne : les vieilles s'effacent peu à peu.
+const MOYENNE: f64 = 8.0;
+/// Une réponse plus courte, une lecture plus courte ne disent rien d'une vitesse.
+const JETONS_UTILES: f64 = 32.0;
+/// La place laissée en plus, au plus, en marges de carte (`placement::marge_de_carte`).
+const CRANS: u32 = 6;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Constat {
+    /// Jetons lus et écrits par seconde, en moyenne sur les dernières réponses ; 0 : pas encore mesuré.
+    pub lus_par_s: f64,
+    pub ecrits_par_s: f64,
+    pub reponses: u64,
+    /// Les jetons devinés d'avance, et ceux qui étaient justes.
+    pub proposes: u64,
+    pub acceptes: u64,
+    /// Les marges de carte à laisser libres en plus : elle a débordé tant de fois de suite.
+    pub crans: u32,
+}
+
+/// Une mesure que llama-server écrit dans son journal à la fin de chaque réponse.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mesure {
+    Lus { jetons: f64, par_s: f64 },
+    Ecrits { jetons: f64, par_s: f64 },
+    Devines { acceptes: u64, proposes: u64 },
+}
+
+/// La mesure que dit cette ligne : « prompt eval time = 247.97 ms / 49 tokens ( 5.06 ms per token, 197.60 tokens per
+/// second) », « eval time = … », « draft acceptance = 0.68 ( 162 accepted / 237 generated) ».
+pub fn mesure(ligne: &str) -> Option<Mesure> {
+    static VITESSE: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"(prompt )?eval time =\s*[\d.]+ ms /\s*(\d+) (?:tokens|runs)\s*\(.*?([\d.]+) tokens per second")
+            .ok()
+    });
+    static DEVINES: LazyLock<Option<Regex>> = LazyLock::new(|| {
+        Regex::new(r"draft acceptance(?: rate)? =\s*[\d.]+ \(\s*(\d+) accepted /\s*(\d+) generated").ok()
+    });
+    if let Some(lu) = VITESSE.as_ref()?.captures(ligne) {
+        let jetons = lu.get(2)?.as_str().parse().ok()?;
+        let par_s = lu.get(3)?.as_str().parse().ok()?;
+        return Some(if lu.get(1).is_some() {
+            Mesure::Lus { jetons, par_s }
+        } else {
+            Mesure::Ecrits { jetons, par_s }
+        });
+    }
+    let lu = DEVINES.as_ref()?.captures(ligne)?;
+    Some(Mesure::Devines {
+        acceptes: lu.get(1)?.as_str().parse().ok()?,
+        proposes: lu.get(2)?.as_str().parse().ok()?,
+    })
+}
+
+fn moyenne(avant: f64, neuve: f64) -> f64 {
+    if avant > 0.0 {
+        avant + (neuve - avant) / MOYENNE
+    } else {
+        neuve
+    }
+}
+
+/// Les constats de ce Moodix.
+pub type Constats = Garde<Constat>;
+
+impl Constats {
+    /// Note ce qu'une réponse a montré.
+    pub fn mesurer(&self, cle: &str, mesure: Mesure) {
+        self.changer(cle, |constat| match mesure {
+            Mesure::Lus { jetons, par_s } if jetons >= JETONS_UTILES && par_s > 0.0 => {
+                constat.lus_par_s = moyenne(constat.lus_par_s, par_s);
+            }
+            Mesure::Ecrits { jetons, par_s } if jetons >= JETONS_UTILES && par_s > 0.0 => {
+                constat.ecrits_par_s = moyenne(constat.ecrits_par_s, par_s);
+                constat.reponses += 1;
+            }
+            Mesure::Devines { acceptes, proposes } => {
+                constat.acceptes += acceptes;
+                constat.proposes += proposes;
+            }
+            Mesure::Lus { .. } | Mesure::Ecrits { .. } => {}
+        });
+    }
+
+    /// Le modèle est prêt : sa carte a débordé, et il faudra lui laisser une marge de plus ; ou elle a de la place à
+    /// revendre (`a_l_aise`), et une marge lui est rendue.
+    pub fn carte(&self, cle: &str, deborde: bool, a_l_aise: bool) {
+        self.changer(cle, |constat| {
+            if deborde {
+                constat.crans = (constat.crans + 1).min(CRANS);
+            } else if a_l_aise {
+                constat.crans = constat.crans.saturating_sub(1);
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_lignes_de_llama_server_se_lisent() {
+        for (ligne, attendue) in [
+            (
+                "slot print_timing: id  0 | task 0 | prompt eval time =     247.97 ms /    49 tokens (    5.06 ms per \
+                 token,   197.60 tokens per second)",
+                Some(Mesure::Lus {
+                    jetons: 49.0,
+                    par_s: 197.6,
+                }),
+            ),
+            (
+                "slot print_timing: id  0 | task 0 |        eval time =    4165.93 ms /   400 tokens (   10.44 ms per \
+                 token,    95.78 tokens per second)",
+                Some(Mesure::Ecrits {
+                    jetons: 400.0,
+                    par_s: 95.78,
+                }),
+            ),
+            (
+                "slot print_timing: id  0 | task 0 | draft acceptance = 0.68354 (  162 accepted /   237 generated), \
+                 mean len =  1.68",
+                Some(Mesure::Devines {
+                    acceptes: 162,
+                    proposes: 237,
+                }),
+            ),
+            ("       total time =    4413.90 ms /   449 tokens", None),
+            ("srv  update_slots: all slots are idle", None),
+        ] {
+            assert_eq!(mesure(ligne), attendue, "{ligne}");
+        }
+    }
+
+    #[test]
+    fn les_constats_se_gardent_et_se_moyennent() {
+        let dossier = tempfile::tempdir().unwrap();
+        let fichier = dossier.path().join("moteur-constats.json");
+        let constats = Constats::new(Some(fichier.clone()));
+        constats.mesurer(
+            "a",
+            Mesure::Ecrits {
+                jetons: 400.0,
+                par_s: 80.0,
+            },
+        );
+        constats.mesurer(
+            "a",
+            Mesure::Ecrits {
+                jetons: 5.0,
+                par_s: 3.0,
+            },
+        );
+        constats.mesurer(
+            "a",
+            Mesure::Ecrits {
+                jetons: 400.0,
+                par_s: 96.0,
+            },
+        );
+        constats.mesurer(
+            "a",
+            Mesure::Devines {
+                acceptes: 12,
+                proposes: 17,
+            },
+        );
+        constats.carte("a", true, false);
+        constats.carte("a", true, false);
+        let relu = Constats::new(Some(fichier.clone())).lire("a");
+        assert_eq!((relu.ecrits_par_s, relu.reponses), (82.0, 2));
+        assert_eq!((relu.acceptes, relu.proposes, relu.crans), (12, 17, 2));
+        constats.carte("a", false, false);
+        assert_eq!(constats.lire("a").crans, 2);
+        constats.carte("a", false, true);
+        assert_eq!(constats.lire("a").crans, 1);
+        assert_eq!(constats.lire("b"), Constat::default());
+    }
+}

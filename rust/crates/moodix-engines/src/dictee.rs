@@ -750,6 +750,7 @@ impl Dictee {
             // Chaque son est neuf : ce que llama.cpp garderait des dictées faites n'est jamais relu.
             cache_des_prompts: false,
             chat: false,
+            options: moodix_models::reglages::Options::default(),
         };
         let moteur = &self.options.moteur;
         let resultat = async {

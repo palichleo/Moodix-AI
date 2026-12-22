@@ -10,7 +10,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
-use crate::moe;
+use crate::moe::{self, TypeContexte};
 use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, Savoir};
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
@@ -158,6 +158,8 @@ pub struct Lancement {
     pub dense: Option<Dense>,
     /// Ce que son llama.cpp sait faire des experts d'un modèle que Moodix compte.
     pub savoir: Savoir,
+    /// Avec quoi garder la conversation, choisi par l'utilisateur.
+    pub conversation: Option<TypeContexte>,
 }
 
 /// Un modèle de chat que Moodix ne compte pas (un modèle dense, le plus souvent), laissé à « toutes les couches » :
@@ -201,6 +203,32 @@ pub fn placer(
     cartes: &[Memoire],
     lancement: &Lancement,
 ) -> Placement {
+    let mut placement = placer_seul(profil, compte, cartes, lancement);
+    // Un modèle que Moodix compte l'a déjà : sa mémoire dépend du type choisi.
+    if let Some(voulu) = lancement.conversation
+        && compte.is_none()
+    {
+        let mut gardes = Vec::new();
+        let mut args = placement.args.into_iter();
+        while let Some(argument) = args.next() {
+            if matches!(argument.as_str(), "--cache-type-k" | "--cache-type-v") {
+                args.next();
+            } else {
+                gardes.push(argument);
+            }
+        }
+        gardes.extend(moe::garde(voulu));
+        placement.args = gardes;
+    }
+    placement
+}
+
+fn placer_seul(
+    profil: Option<&Profil>,
+    compte: Option<&Disposition>,
+    cartes: &[Memoire],
+    lancement: &Lancement,
+) -> Placement {
     let plusieurs = lancement.plusieurs && lancement.couches_gpu > 0;
     if let Some(profil) = profil.filter(|profil| profil.architecture == Architecture::Inkling2) {
         let premier = if plusieurs {
@@ -235,6 +263,7 @@ pub fn placer(
         couches_gpu: lancement.couches_gpu,
         essai: lancement.essai,
         savoir: lancement.savoir,
+        conversation: lancement.conversation,
     };
     if !plusieurs {
         return moe::placer(disposition, &materiel(lancement.carte));

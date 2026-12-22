@@ -672,7 +672,7 @@ fn un_contexte_garde_sous_le_minimum_est_monte_a_la_lecture() {
 }
 
 #[test]
-fn une_liste_illisible_est_refusee_et_des_reglages_illisibles_sont_laisses_de_cote() {
+fn une_liste_illisible_est_refusee_et_des_reglages_abimes_gardent_le_reste() {
     let bibliotheque = Bibliotheque {
         dossier: PathBuf::from("/m"),
         autres: Vec::new(),
@@ -689,10 +689,15 @@ fn une_liste_illisible_est_refusee_et_des_reglages_illisibles_sont_laisses_de_co
     }
     let lue = bibliotheque
         .lire(Some(
-            &json!({ "version": 1, "models": [], "settings": { "x": {}, "c".repeat(64): { "contextSize": 1 } } }),
+            &json!({ "version": 1, "models": [], "settings": { "x": {}, "b".repeat(64): 3, "c".repeat(64): {
+                "contextSize": 65536, "maxOutputTokens": "beaucoup", "gpuLayers": 20, "mtp": "peut-être"
+            } } }),
         ))
         .unwrap();
-    assert!(lue.settings.is_empty());
+    assert_eq!(
+        json!(lue.settings),
+        json!({ "c".repeat(64): { "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 20 } })
+    );
     assert_eq!(bibliotheque.lire(None).unwrap(), Donnees::default());
 }
 

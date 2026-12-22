@@ -22,6 +22,7 @@ use crate::arbre;
 use crate::contexte;
 use crate::familles::Familles;
 use crate::gguf::nature::{Nature, fiche};
+use crate::reglages;
 
 mod projecteurs;
 
@@ -32,6 +33,8 @@ pub struct Memoire {
     pub context_size: u64,
     pub max_output_tokens: u64,
     pub gpu_layers: u64,
+    #[serde(flatten)]
+    pub options: reglages::Options,
 }
 
 /// Un LLM de la liste : `{ id, name, modelPath, projectorPath }`.
@@ -107,8 +110,9 @@ fn entier(valeur: Option<&Value>, min: u64, max: u64) -> Option<u64> {
     (nombre.fract() == 0.0 && nombre >= min as f64 && nombre <= max as f64).then_some(nombre as u64)
 }
 
-/// Les trois valeurs vérifiées comme config.json les vérifie (`memoryValues`) ; un refus dit pourquoi.
-pub fn valeurs_memoire(entree: &Value) -> Result<Memoire, Probleme> {
+/// Les valeurs vérifiées comme config.json les vérifie (`memoryValues`) ; un refus dit pourquoi. Un réglage facultatif
+/// que la page n'envoie pas garde sa valeur d'`avant`.
+pub fn valeurs_memoire(entree: &Value, avant: reglages::Options) -> Result<Memoire, Probleme> {
     let Value::Object(entree) = entree else {
         return Err(Probleme::new(Code::ReglagesLlmInvalides));
     };
@@ -128,23 +132,39 @@ pub fn valeurs_memoire(entree: &Value) -> Result<Memoire, Probleme> {
         context_size: contexte,
         max_output_tokens: sortie,
         gpu_layers: couches,
+        options: reglages::Options::recevoir(entree, avant)
+            .map_err(|cle| Probleme::new(Code::LlmReglageInconnu).avec("cle", cle))?,
     })
 }
 
-/// Des valeurs gardées, relues : un contexte d'avant le minimum d'aujourd'hui y est monté, le reste est gardé.
+/// Des valeurs gardées, relues : un contexte d'avant le minimum d'aujourd'hui y est monté, une valeur abîmée prend
+/// celle d'origine, les autres restent.
 fn valeurs_gardees(gardees: &Value) -> Option<Memoire> {
-    let mut relues = gardees.as_object()?.clone();
-    relues.insert("contextSize".into(), contexte::releve(gardees.get("contextSize")));
-    valeurs_memoire(&Value::Object(relues)).ok()
+    let gardees = gardees.as_object()?;
+    let (min, max) = (u64::from(contexte::MIN), u64::from(contexte::MAX));
+    let context_size = entier(Some(&contexte::releve(gardees.get("contextSize"))), min, max).unwrap_or(min);
+    let sortie_max = 32_768.min(context_size);
+    Some(Memoire {
+        context_size,
+        max_output_tokens: entier(gardees.get("maxOutputTokens"), 128, sortie_max).unwrap_or(4096.min(sortie_max)),
+        gpu_layers: entier(gardees.get("gpuLayers"), 0, 999).unwrap_or(999),
+        options: reglages::Options::relire(gardees),
+    })
 }
 
-/// Les trois valeurs de config.json, telles qu'elles sont (`memoryOf`), un contexte d'avant monté au minimum.
+/// Les valeurs de config.json, telles qu'elles sont (`memoryOf`), un contexte d'avant monté au minimum.
 pub fn memoire_de(config: &Value) -> Value {
-    json!({
+    let mut valeurs = json!({
         "contextSize": contexte::releve(config.get("contextSize")),
         "maxOutputTokens": config.get("maxOutputTokens").cloned().unwrap_or(Value::Null),
         "gpuLayers": config.get("gpuLayers").cloned().unwrap_or(Value::Null),
-    })
+    });
+    if let (Value::Object(valeurs), Some(config)) = (&mut valeurs, config.as_object())
+        && let Value::Object(options) = json!(reglages::Options::relire(config))
+    {
+        valeurs.extend(options);
+    }
+    valeurs
 }
 
 /// Un chemin écrit avec des guillemets autour (copié depuis l'Explorateur) : sans eux.
@@ -420,6 +440,10 @@ impl Bibliotheque {
         let mut suivante = config.as_object().cloned().unwrap_or_default();
         suivante.insert("modelPath".into(), json!(choisi.model_path));
         suivante.insert("projectorPath".into(), json!(choisi.projector_path));
+        // Ceux du LLM d'avant ne passent pas au suivant.
+        for cle in reglages::CLES {
+            suivante.shift_remove(cle);
+        }
         if let Value::Object(memoire) = Bibliotheque::memoire(donnees, &choisi.id, config) {
             suivante.extend(memoire);
         }
@@ -449,7 +473,12 @@ impl Bibliotheque {
             if !identifiant_valide(id) {
                 return Err(Probleme::new(Code::IdentifiantModeleInvalide));
             }
-            verifiees.push((id.clone(), valeurs_memoire(valeurs)?));
+            let avant = donnees
+                .settings
+                .get(id)
+                .map(|memoire| memoire.options)
+                .unwrap_or_default();
+            verifiees.push((id.clone(), valeurs_memoire(valeurs, avant)?));
         }
         let mut change = false;
         for (id, valeurs) in &verifiees {
@@ -457,7 +486,7 @@ impl Bibliotheque {
                 continue;
             }
             if donnees.initial.is_none() {
-                donnees.initial = Some(valeurs_memoire(&memoire_de(config))?);
+                donnees.initial = Some(valeurs_memoire(&memoire_de(config), reglages::Options::default())?);
             }
             donnees.settings.insert(id.clone(), *valeurs);
             change = true;

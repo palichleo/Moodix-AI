@@ -4,6 +4,8 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::moe::TypeContexte;
+
 pub const MIO: f64 = 1024.0 * 1024.0;
 pub const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
 
@@ -53,6 +55,8 @@ pub struct Materiel {
     /// 0, puis 1 et 2 après un lancement qui a manqué de mémoire.
     pub essai: u32,
     pub savoir: Savoir,
+    /// Avec quoi garder la conversation, choisi par l'utilisateur ; rien : ce qui tient le mieux.
+    pub conversation: Option<TypeContexte>,
 }
 
 /// Le placement d'un modèle.

@@ -242,6 +242,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "runner-input",
     "runner-errors.log",
     "model-cache",
+    "moteur-constats.json",
     "reel-exports.json",
 ];
 

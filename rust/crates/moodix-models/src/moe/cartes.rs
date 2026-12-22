@@ -67,7 +67,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]
     let trouve = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
         choisir_type(
             &parties,
-            materiel.essai,
+            materiel,
             |genre| essayer(&parties, materiel, cartes, devine, jetons, genre),
             |trouve| trouve.hors,
         )

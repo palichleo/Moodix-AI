@@ -19,6 +19,7 @@ use moodix_core::{Code, Probleme};
 pub enum TypeContexte {
     F16,
     Q8_0,
+    Q4_0,
 }
 
 impl TypeContexte {
@@ -27,6 +28,7 @@ impl TypeContexte {
         match self {
             TypeContexte::F16 => 2.0,
             TypeContexte::Q8_0 => 34.0 / 32.0,
+            TypeContexte::Q4_0 => 18.0 / 32.0,
         }
     }
 
@@ -34,6 +36,7 @@ impl TypeContexte {
         match self {
             TypeContexte::F16 => "f16",
             TypeContexte::Q8_0 => "q8_0",
+            TypeContexte::Q4_0 => "q4_0",
         }
     }
 
@@ -41,6 +44,7 @@ impl TypeContexte {
         match self {
             TypeContexte::F16 => "16 bits",
             TypeContexte::Q8_0 => "8 bits",
+            TypeContexte::Q4_0 => "4 bits",
         }
     }
 }
@@ -186,17 +190,22 @@ pub fn octets_contexte(parties: &Parties, jetons: f64, genre: TypeContexte) -> f
 /// Les tampons où llama.cpp calcule (par lots de 512 jetons) : 509 Mio à 8 K, 525 à 64 K, 580 à 262 K pour un
 /// modèle large de 2 048, et 491 de plus au-delà de 131 K quand le contexte n'est pas gardé en 16 bits.
 pub fn octets_calcul(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64 {
-    let large = if parties.largeur == 0.0 {
-        2048.0
-    } else {
-        parties.largeur
-    } / 2048.0;
     let au_dela = if genre != TypeContexte::F16 && jetons > 131_072.0 {
         512.0 * MIO
     } else {
         0.0
     };
-    arrondi(large * 507.0 * MIO + jetons * 293.0 + au_dela)
+    let largeur = if parties.largeur == 0.0 {
+        2048.0
+    } else {
+        parties.largeur
+    };
+    arrondi(tampons(largeur, jetons) + au_dela)
+}
+
+/// Les tampons d'un modèle de cette largeur, sa conversation gardée en 16 bits.
+pub fn tampons(largeur: f64, jetons: f64) -> f64 {
+    largeur / 2048.0 * 507.0 * MIO + jetons * 293.0
 }
 
 /// Le projecteur sur la carte : son fichier et le tampon où il voit une image, qui grandit avec lui (248 Mio mesurés
@@ -211,14 +220,17 @@ pub fn octets_projecteur(taille: f64) -> f64 {
 
 /// Le contexte gardé en 16 bits, ou en 8 quand il ne tient pas en 16, ou quand cela garde au moins une couche
 /// d'experts de plus sur la carte (`hors` : les octets d'experts qui n'y sont pas). Après un manque de mémoire, en 8
-/// d'abord : un nouvel essai ne prend jamais plus que le précédent.
+/// d'abord : un nouvel essai ne prend jamais plus que le précédent. Celui que l'utilisateur a choisi est suivi.
 fn choisir_type<T>(
     parties: &Parties,
-    essai: u32,
+    materiel: &Materiel,
     essayer: impl Fn(TypeContexte) -> Option<T>,
     hors: impl Fn(&T) -> f64,
 ) -> Option<T> {
-    if essai > 0 {
+    if let Some(voulu) = materiel.conversation {
+        return essayer(voulu);
+    }
+    if materiel.essai > 0 {
         return essayer(TypeContexte::Q8_0);
     }
     let couche = parties
@@ -304,10 +316,10 @@ fn cache_conversations(reste: f64) -> Vec<String> {
     vec!["--cache-ram".into(), format!("{mio:.0}")]
 }
 
-fn garde(genre: TypeContexte) -> Vec<String> {
+pub(crate) fn garde(genre: TypeContexte) -> Vec<String> {
     match genre {
         TypeContexte::F16 => Vec::new(),
-        TypeContexte::Q8_0 => vec![
+        TypeContexte::Q8_0 | TypeContexte::Q4_0 => vec![
             "--cache-type-k".into(),
             genre.nom().into(),
             "--cache-type-v".into(),
@@ -373,7 +385,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
     let plan = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
         choisir_type(
             &parties,
-            materiel.essai,
+            materiel,
             |genre| poser(&parties, materiel, budget, jetons, genre),
             |plan| plan.hors,
         )
@@ -399,11 +411,11 @@ fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
             + materiel.projecteur
             + octets_contexte(parties, contexte, genre)
     };
-    let genre = if hote(TypeContexte::F16) <= libre {
+    let genre = materiel.conversation.unwrap_or(if hote(TypeContexte::F16) <= libre {
         TypeContexte::F16
     } else {
         TypeContexte::Q8_0
-    };
+    });
     let hote = hote(genre);
     let seul = "Ce modèle sera lent sur cet ordinateur : il tourne sur le processeur seul";
     let mut args = lecture_a_la_demande(parties);

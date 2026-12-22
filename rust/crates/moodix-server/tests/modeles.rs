@@ -176,6 +176,42 @@ async fn retirer_un_llm_laisse_l_autre_choix_et_vide_celui_qui_tourne() {
     arreter(lance).await;
 }
 
+/// Les deux réglages facultatifs d'un LLM : gardés quand la page ne les redit pas, une valeur inconnue refusée,
+/// « Automatique » dit.
+#[tokio::test]
+async fn la_conversation_et_les_mots_devines_se_reglent_par_modele() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path(), &dossier.path().join("modeles")).await;
+    let modele = dossier.path().join("un.gguf").display().to_string();
+    let id = moodix_models::bibliotheque::identifiant(&modele, "");
+    let config = json!({ "enginePath": "", "modelPath": modele, "projectorPath": "", "contextSize": 32768,
+        "maxOutputTokens": 2048, "gpuLayers": 999 });
+    let mut attendus = Vec::new();
+    for (plus, statut_attendu, attendu) in [
+        (json!({ "kvCache": "q8", "mtp": "always" }), 200, ("q8", "always")),
+        (json!({}), 200, ("q8", "always")),
+        (json!({ "kvCache": "q3" }), 400, ("q8", "always")),
+        (json!({ "kvCache": "auto" }), 200, ("auto", "always")),
+        (json!({ "mtp": "auto" }), 200, ("auto", "auto")),
+    ] {
+        let mut valeurs = json!({ "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 999 });
+        valeurs
+            .as_object_mut()
+            .unwrap()
+            .extend(plus.as_object().unwrap().clone());
+        let corps = json!({ "config": config, "llms": { id.clone(): valeurs } });
+        let (statut, reponse) = demander(&lance, "POST /api/settings", Some(corps)).await;
+        assert_eq!(statut, statut_attendu, "{plus} {reponse}");
+        let (_, depart) = demander(&lance, "GET /api/bootstrap", None).await;
+        let lu = |cle: &str| depart["config"][cle].as_str().unwrap_or("auto").to_string();
+        attendus.push((lu("kvCache"), lu("mtp"), attendu));
+    }
+    for (conversation, mtp, attendu) in attendus {
+        assert_eq!((conversation.as_str(), mtp.as_str()), attendu);
+    }
+    arreter(lance).await;
+}
+
 /// Les copies de modèles des versions d'avant : dites, et effacées seulement quand la page les nomme.
 #[tokio::test]
 async fn les_anciennes_copies_ne_partent_que_demandees() {

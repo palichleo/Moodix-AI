@@ -68,6 +68,7 @@ fn materiel(contexte: u32, projecteur: f64) -> Materiel {
         couches_gpu: 999,
         essai: 0,
         savoir: Savoir::default(),
+        conversation: None,
     }
 }
 

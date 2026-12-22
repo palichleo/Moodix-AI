@@ -20,9 +20,11 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::carte::EtatCarte;
+use moodix_engines::llama::constats::Constats;
 use moodix_engines::llama::{Lancement, Moteur, Options};
 use moodix_machine::affectation::Peripheriques;
-use moodix_models::placement::{GIO, Memoire};
+use moodix_models::placement::{GIO, MIO, Memoire};
+use moodix_models::reglages::Mtp;
 use serde_json::{Value, json};
 
 /// Un essai : une fonction qui rend son futur.
@@ -53,6 +55,15 @@ fn main() {
         }),
         ("le_refus_dit_ce_qu_est_le_fichier", || {
             le_refus_dit_ce_qu_est_le_fichier().boxed()
+        }),
+        ("ce_que_le_modele_a_montre_est_garde", || {
+            ce_que_le_modele_a_montre_est_garde().boxed()
+        }),
+        ("une_carte_pleine_est_dite_et_garde_plus_de_place", || {
+            une_carte_pleine_est_dite_et_garde_plus_de_place().boxed()
+        }),
+        ("les_mots_devines_quand_ils_sont_choisis", || {
+            les_mots_devines_quand_ils_sont_choisis().boxed()
         }),
         ("hors_contexte", || hors_contexte().boxed()),
         ("memoire_insuffisante_puis_assez", || {
@@ -178,6 +189,7 @@ impl Lieu {
             threads_batch: None,
             cache_des_prompts: true,
             chat: true,
+            options: moodix_models::reglages::Options::default(),
         }
     }
 
@@ -224,8 +236,19 @@ impl Lieu {
             builds: None,
             sondes: Arc::new(moodix_engines::llama::choix::Systeme),
             completer: None,
+            constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
+            journaux: Some(self.dossier.join("journaux")),
         })
     }
+}
+
+/// Chaque carte est lue une fois avant le lancement, et une fois quand le modèle est prêt (déborde-t-elle ?).
+async fn lues_avant_et_apres(lues: &AtomicUsize, cartes: usize) {
+    let fin = Instant::now() + Duration::from_secs(3);
+    while lues.load(Ordering::SeqCst) < 2 * cartes && Instant::now() < fin {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(lues.load(Ordering::SeqCst), 2 * cartes);
 }
 
 async fn attendre_etat(moteur: &Moteur, voulu: impl Fn(EtatModele) -> bool, delai: Duration) -> EtatModele {
@@ -597,6 +620,193 @@ async fn le_refus_dit_ce_qu_est_le_fichier() {
     }
 }
 
+/// Le constat du dernier lancement de ce lieu (le seul : une clé par réglage).
+fn constats(lieu: &Lieu) -> Vec<Value> {
+    let lu = std::fs::read(lieu.dossier.join("moteur-constats.json")).unwrap_or_else(|_| b"{}".to_vec());
+    let lu: serde_json::Map<String, Value> = serde_json::from_slice(&lu).unwrap();
+    lu.into_iter().map(|(_, constat)| constat).collect()
+}
+
+/// Ses vitesses et ses mots devinés, que llama-server écrit après chaque réponse ; et son journal, sur le disque.
+async fn ce_que_le_modele_a_montre_est_garde() {
+    let lignes = [
+        "slot print_timing: id  0 | task 0 | prompt eval time =     754.82 ms /  1678 tokens (    0.45 ms per token,  \
+         2223.03 tokens per second)",
+        "slot print_timing: id  0 | task 0 |        eval time =    3361.10 ms /   400 tokens (    8.42 ms per token,   \
+         118.71 tokens per second)",
+        "slot print_timing: id  0 | task 0 | draft acceptance = 0.99000 (  198 accepted /   200 generated), mean len =  \
+         1.99",
+    ];
+    let lieu = Lieu::new("constats", json!({ "lignes": lignes }));
+    let moteur = lieu.moteur();
+    moteur.demarrer(lieu.lancement()).await.unwrap();
+    pret(&moteur).await;
+    let fin = Instant::now() + Duration::from_secs(3);
+    while constats(&lieu).first().is_none_or(|constat| constat["proposes"] == 0) && Instant::now() < fin {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    moteur.arreter().await;
+    let constats = constats(&lieu);
+    assert_eq!(constats.len(), 1);
+    assert_eq!(constats[0]["lusParS"], 2223.03);
+    assert_eq!(constats[0]["ecritsParS"], 118.71);
+    assert_eq!(
+        (&constats[0]["acceptes"], &constats[0]["proposes"]),
+        (&json!(198), &json!(200))
+    );
+    let journal = std::fs::read_to_string(lieu.dossier.join("journaux").join("moteur.log")).unwrap();
+    assert!(journal.contains("Chargement des fichiers locaux…") && journal.contains("118.71 tokens per second"));
+    plus_rien(&lieu);
+}
+
+/// Le modèle est prêt, et sa carte n'a plus de place : dit, et la fois suivante il lui en laisse plus. Des couches
+/// choisies à la main ne changent pas : l'utilisateur est prévenu.
+async fn une_carte_pleine_est_dite_et_garde_plus_de_place() {
+    let lieu = Lieu::new("pleine", json!({ "couches": 33 })).avec_fit_params();
+    let pleine = || {
+        Some(EtatCarte {
+            totale: 12282.0 * MIO,
+            libre: 60.0 * MIO,
+            prise: 12222.0 * MIO,
+        })
+    };
+    let avis_de = |moteur: Arc<Moteur>| async move {
+        let fin = Instant::now() + Duration::from_secs(3);
+        while !moteur.etat().notice.contains("pleine") && Instant::now() < fin {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let avis = moteur.etat().notice;
+        moteur.arreter().await;
+        avis
+    };
+    for marge in ["614", "1228"] {
+        let moteur = lieu.moteur_avec(pleine());
+        moteur.demarrer(lieu.lancement_dense()).await.unwrap();
+        pret(&moteur).await;
+        assert_eq!(
+            avis_de(moteur).await,
+            "La carte graphique est pleine : ce modèle répondra plus lentement. Moodix y laissera plus de place au \
+             prochain démarrage."
+        );
+        assert_eq!(lieu.lancements().pop().unwrap()["env"]["LLAMA_ARG_FIT_TARGET"], marge);
+    }
+    // De la place à revendre : une marge lui est rendue.
+    let moteur = lieu.moteur_avec(carte_de(12282.0));
+    moteur.demarrer(lieu.lancement_dense()).await.unwrap();
+    pret(&moteur).await;
+    let fin = Instant::now() + Duration::from_secs(3);
+    while constats(&lieu)[0]["crans"] != 1 && Instant::now() < fin {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(constats(&lieu)[0]["crans"], 1);
+    assert_eq!(moteur.etat().notice, "");
+    moteur.arreter().await;
+    let mut a_la_main = lieu.lancement_dense();
+    a_la_main.couches_gpu = 20;
+    for _ in 0..2 {
+        let moteur = lieu.moteur_avec(pleine());
+        moteur.demarrer(a_la_main.clone()).await.unwrap();
+        pret(&moteur).await;
+        assert_eq!(
+            avis_de(moteur).await,
+            "La carte graphique est pleine : ce modèle répondra plus lentement. Baissez son contexte ou ses couches GPU."
+        );
+        assert!(arguments_de(&lieu.lancements().pop().unwrap()).contains("--n-gpu-layers 20"));
+    }
+    plus_rien(&lieu);
+}
+
+/// « Deviner les mots suivants (MTP) : Toujours » : lancé avec, sa place comptée ; sans quand le modèle n'a pas de tête
+/// (un en-tête qui ment), que le moteur ne sait pas faire ou refuse, ou que la carte n'a pas la place. C'est dit.
+async fn les_mots_devines_quand_ils_sont_choisis() {
+    let modele = |tete: &str| {
+        entete(
+            &[
+                ("general.architecture", "qwen35"),
+                ("tokenizer.ggml.model", "gpt2"),
+                ("tokenizer.chat_template", "{{ messages }}"),
+            ],
+            &[
+                ("qwen35.block_count", 4),
+                ("qwen35.nextn_predict_layers", 1),
+                ("qwen35.embedding_length", 2048),
+                ("qwen35.attention.head_count", 8),
+            ],
+            &["token_embd.weight", tete],
+        )
+    };
+    let aide = |genres: &str| {
+        format!(
+            "----- common params -----\n\n\
+             -fit,  --fit [on|off]                   whether to adjust unset arguments to fit\n\
+             --spec-type {genres}\n\
+             \x20                                       comma-separated list of types of speculative decoding"
+        )
+    };
+    let tete = "blk.3.nextn.eh_proj.weight";
+    for (nom, reglage, tete, choix, attendu, avis) in [
+        (
+            "mtp",
+            json!({ "aide": aide("none,draft-simple,draft-mtp,ngram-mod") }),
+            tete,
+            Mtp::Always,
+            "--spec-type ngram-mod,draft-mtp --spec-draft-n-max 2",
+            "",
+        ),
+        (
+            "mtp-seule",
+            json!({ "aide": aide("none,draft-mtp") }),
+            tete,
+            Mtp::Always,
+            "--spec-type draft-mtp --spec-draft-n-max 2",
+            "",
+        ),
+        (
+            "mtp-auto",
+            json!({ "aide": aide("none,draft-mtp") }),
+            tete,
+            Mtp::Auto,
+            "",
+            "",
+        ),
+        (
+            "mtp-ment",
+            json!({ "aide": aide("none,draft-mtp") }),
+            "blk.2.attn_norm.weight",
+            Mtp::Always,
+            "",
+            "Ce modèle ne sait pas deviner les mots suivants (MTP) : il est lancé sans.",
+        ),
+        (
+            "mtp-inconnu",
+            json!({}),
+            tete,
+            Mtp::Always,
+            "",
+            "Ce llama.cpp ne sait pas deviner les mots suivants (MTP) : le modèle est lancé sans.",
+        ),
+        (
+            "mtp-refuse",
+            json!({ "aide": aide("none,draft-mtp"), "refuseMtp": true }),
+            tete,
+            Mtp::Always,
+            "",
+            "Ce modèle ne s’ouvre pas en devinant les mots suivants (MTP) : il est lancé sans.",
+        ),
+    ] {
+        let lieu = Lieu::new(nom, reglage);
+        std::fs::write(&lieu.modele, modele(tete)).unwrap();
+        let mut lancement = lieu.lancement();
+        (lancement.couches_gpu, lancement.options.mtp) = (999, choix);
+        let (lance, dit) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lancement).await;
+        let args = arguments_de(&lance);
+        assert_eq!(args.contains("--spec-type"), !attendu.is_empty(), "{nom}");
+        assert!(args.contains(attendu), "{nom} : {args}");
+        assert_eq!(dit, avis, "{nom}");
+        plus_rien(&lieu);
+    }
+}
+
 /// Un modèle qui dit accepter 64 K : demandé à 128 K, il est refusé avant tout lancement et son plafond est dit ;
 /// à 64 K, il démarre.
 async fn hors_contexte() {
@@ -847,7 +1057,7 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     pret(&moteur).await;
     assert!(entier_apres(&moteur).await, "{:?}", moteur.journal());
     assert_eq!(moteur.pose().unwrap().cartes, Some(vec![RTX4070.to_string()]));
-    assert_eq!(lues.load(Ordering::SeqCst), 1);
+    lues_avant_et_apres(&lues, 1).await;
     // Arrêté, la pose reste : une création la lit encore pour un redémarrage pendant elle.
     moteur.arreter().await;
     assert!(moteur.pose().unwrap().entier);
@@ -878,7 +1088,7 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     seule.demarrer(lancement).await.unwrap();
     pret(&seule).await;
     assert!(!entier_apres(&seule).await);
-    assert_eq!(une.load(Ordering::SeqCst), 1);
+    lues_avant_et_apres(&une, 1).await;
     seule.arreter().await;
     plus_rien(&lieu);
 }
@@ -988,10 +1198,8 @@ fn moteur_du_chat(racine: &Path) -> Arc<Moteur> {
             totale: 32.0 * GIO,
             libre: 24.0 * GIO,
         }),
-        avertir: None,
         builds: Some(racine.to_path_buf()),
-        sondes: Arc::new(moodix_engines::llama::choix::Systeme),
-        completer: None,
+        ..Options::systeme()
     })
 }
 
@@ -1127,10 +1335,7 @@ async fn deux_cartes_la_plus_libre_d_abord() {
             totale: 32.0 * GIO,
             libre: 24.0 * GIO,
         }),
-        avertir: None,
-        builds: None,
-        sondes: Arc::new(moodix_engines::llama::choix::Systeme),
-        completer: None,
+        ..Options::systeme()
     });
     let mut lancement = lieu.lancement();
     lancement.modele = modele.to_string_lossy().into_owned();
@@ -1154,7 +1359,7 @@ async fn deux_cartes_la_plus_libre_d_abord() {
         comptes[0] > comptes[1],
         "la plus grande carte prend le plus de couches : {split}"
     );
-    assert_eq!(lues.load(Ordering::SeqCst), 2, "chaque carte lue une fois");
+    lues_avant_et_apres(&lues, 2).await;
     assert!(
         moteur
             .journal()
@@ -1395,7 +1600,8 @@ async fn dense_ce_qui_reste_lance_comme_demande() {
     assert_eq!(lance["env"]["LLAMA_ARG_CACHE_RAM"], "0");
     assert!(arguments_de(&lance).ends_with("--offline"), "{}", arguments_de(&lance));
     assert_eq!(avis, "");
-    assert_eq!(lues.load(Ordering::SeqCst), 0);
+    // Seules les couches choisies à la main ont une carte à regarder, une fois le modèle prêt.
+    assert!(lues.load(Ordering::SeqCst) <= 1);
     assert!(lieu.ajustements().is_empty());
 
     for (nom, aide) in [

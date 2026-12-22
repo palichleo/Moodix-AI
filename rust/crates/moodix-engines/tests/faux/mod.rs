@@ -7,6 +7,8 @@
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
 //! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
 //!
+//! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants ;
+//! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ;
 //! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
 //! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
@@ -168,6 +170,13 @@ pub fn principal() {
     if reglage["refuseTelQuel"] == true && !args.iter().any(|arg| arg == "--override-kv") {
         eprintln!("llama_model_load: error loading model: missing tensor 'blk.3.nextn.eh_proj.weight'");
         std::process::exit(1);
+    }
+    if reglage["refuseMtp"] == true && args.iter().any(|arg| arg == "--spec-type") {
+        eprintln!("srv load_model: error loading model: failed to create MTP context");
+        std::process::exit(1);
+    }
+    for ligne in reglage["lignes"].as_array().into_iter().flatten() {
+        eprintln!("{}", ligne.as_str().unwrap_or_default());
     }
     if let Some(sortie) = reglage.get("sortie").filter(|sortie| sortie.is_object()) {
         eprintln!("{}", sortie["dit"].as_str().unwrap_or(""));

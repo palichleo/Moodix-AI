@@ -8,6 +8,7 @@
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
 //! - `arbre`, `familles` : les dossiers d'un dossier de modèles, les familles (lib/model-tree.mjs, lib/families.mjs).
 //! - `workflows` : les modes de création, leur vérification, leur travail et leur catalogue (lib/native-workflows.mjs).
+//! - `reglages` : la mémoire de la conversation et les mots devinés, réglés pour un LLM.
 //! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
 //! - `noms` : le nom de chaque réglage tel que la page le montre (public/setting-names.mjs).
 //! - `dossiers` : où chaque sorte de fichier est rangée (foldersOf de lib/generation-service.mjs).
@@ -38,6 +39,7 @@ pub mod noms;
 pub mod placement;
 pub mod profils;
 pub mod registre;
+pub mod reglages;
 pub mod sources;
 pub mod telechargements;
 pub mod versions;

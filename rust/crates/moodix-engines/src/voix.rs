@@ -757,6 +757,7 @@ impl Voix {
             threads_batch: None,
             cache_des_prompts: false,
             chat: false,
+            options: moodix_models::reglages::Options::default(),
         };
         let moteur = &self.options.moteur;
         let resultat = async {

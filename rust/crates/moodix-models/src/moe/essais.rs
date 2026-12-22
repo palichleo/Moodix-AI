@@ -241,6 +241,7 @@ fn les_parts_du_modele_et_sa_memoire_comme_llama_cpp_les_estime() {
         couches_gpu: 999,
         essai: 0,
         savoir: Savoir::default(),
+        conversation: None,
     };
     assert_eq!(
         placer(&dense, &materiel).en_json(),
@@ -266,6 +267,7 @@ fn place(
             couches_gpu: couches,
             essai: 0,
             savoir: Savoir::default(),
+            conversation: None,
         },
     )
 }
@@ -288,6 +290,7 @@ fn une_carte_et_son_cache_dans_une_memoire_vive_reservee() {
                 couches_gpu: 999,
                 essai: 0,
                 savoir: Savoir { cache, reserve: true },
+                conversation: None,
             };
             let plan = placer(&lue, &machine(true));
             let ou = format!("{totale} Mio, {libre} Go : {plan:?}");
@@ -334,6 +337,7 @@ fn la_memoire_vive_est_reservee_quand_elle_tient_les_experts() {
                 couches_gpu: 999,
                 essai: 0,
                 savoir: Savoir { cache: false, reserve },
+                conversation: None,
             };
             let (avant, plan) = (placer(&lue, &machine(false)), placer(&lue, &machine(true)));
             let ou = format!("{totale} Mio, {libre} Go : {plan:?}");
@@ -505,6 +509,7 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
                     couches_gpu: 999,
                     essai,
                     savoir: Savoir::default(),
+                    conversation: None,
                 };
                 let plan = placer(&lue, &materiel(0));
                 let ou = format!("{totale} Mio, {memoire} Go, {contexte}");
@@ -602,6 +607,7 @@ fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
                     couches_gpu: 999,
                     essai: 0,
                     savoir,
+                    conversation: None,
                 };
                 let plan = placer(&lue, &materiel);
                 let ou = format!("{totale} Mio, {contexte} : {plan:?}");
@@ -662,6 +668,7 @@ fn un_melange_d_experts_inconnu_de_la_table_est_compte() {
             couches_gpu: 999,
             essai: 0,
             savoir: Savoir::default(),
+            conversation: None,
         },
     );
     assert!(
