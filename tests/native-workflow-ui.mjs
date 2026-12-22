@@ -461,7 +461,8 @@ async function modelsPage(t, { workflows = [], lines = [], table, downloads = nu
   await f.ui.refresh();
   f.chip = (usageId, name) =>
     find(f.$('workflow-list'), 'mx-chip').find(
-      chip => chip.dataset.usage === usageId && words(chip).join(' ').includes(name),
+      chip =>
+        (chip.dataset.usage === usageId || (chip.dataset.usages ?? '').split(' ').includes(usageId)) && words(chip).join(' ').includes(name),
     );
   f.row = usageId => find(f.$('workflow-list'), 'mx-row').find(row => row.dataset.usage === usageId);
   f.body = () => f.$('model-page-body');
@@ -518,23 +519,29 @@ test('the table: a row a usage, its model by default and the others, each a chip
   const f = await modelsPage(t, { workflows, lines, table });
   const rows = find(f.$('workflow-list'), 'mx-row');
   assert.deepEqual(
-    rows.map(row => [row.dataset.usage, ...row.children.map(cell => words(cell).join(' '))]),
+    rows.map(row => [row.dataset.usage, ...row.children.filter(cell => cell.className !== 'mx-choices').map(cell => words(cell).join(' '))]),
     [
-      ['image', 'Créer une image', 'Krea 2', 'MOSS Image'],
-      ['image_edit', 'Retoucher une image', 'Qwen-Image-Edit', 'Krea 2'],
-      ['upscale', 'Agrandir', 'Real-ESRGAN · Images', 'Real-ESRGAN · Vidéos'],
-      ['camera', 'Changer d’angle', 'LTX 2.5', ''],
-      ['object', 'Objet 3D', '—', ''],
+      ['image', 'Créer une image', 'Krea 2'],
+      ['image_edit', 'Retoucher une image', 'Qwen-Image-Edit'],
+      ['upscale', 'Agrandir', 'Real-ESRGAN · Images'],
+      ['camera', 'Changer d’angle', 'LTX 2.5'],
+      ['object', 'Objet 3D', '—'],
     ],
   );
-  // The head of the table, its « ? » saying how the default changes; no word of the cloud without an account.
-  assert.deepEqual(words(find(f.$('workflow-list'), 'mx-head')[0]).slice(0, 4), [
-    'Ce que Moodix sait faire',
-    'Par défaut',
-    '?',
-    'Aussi',
-  ]);
-  assert.match(find(f.$('workflow-list'), 'mx-help')[0].title, /glissez un autre modèle ici, ou ouvrez sa page/);
+  // Two blocks, the « ? » of the first saying how the default changes; no word of the cloud without an account.
+  assert.deepEqual(find(f.$('workflow-list'), 'mx-group-title').map(item => words(item)[0]), ['Qui fait quoi', 'Vos modèles']);
+  assert.match(find(f.$('workflow-list'), 'mx-help')[0].title, /le chevron à côté de son nom, ou sa page/);
+  // The four kinds: « Image » first, the others hidden; « 3D » shows its row.
+  const shown = () => rows.filter(row => !row.hidden).map(row => row.dataset.usage);
+  assert.deepEqual(shown(), ['image', 'image_edit', 'upscale']);
+  find(f.$('workflow-list'), 'mx-kind')[3].onclick();
+  assert.deepEqual(shown(), ['object']);
+  find(f.$('workflow-list'), 'mx-kind')[0].onclick();
+  // « Vos modèles »: one line a model, with what it does.
+  assert.deepEqual(
+    find(f.$('workflow-list'), 'mx-model').map(item => [item.dataset.model, words(find(item, 'mx-does')[0]).join(' ')]).slice(0, 3),
+    [['krea', 'Créer une image, retoucher une image'], ['moss', 'Créer une image'], ['qwen', 'Retoucher une image']],
+  );
   assert.doesNotMatch(words(f.$('workflow-list')).join(' '), /[Cc]loud|en ligne/);
   // The default is full, said Moodix's; a model not offered to Moodix AI is greyed, and says why.
   assert.deepEqual([f.chip('image', 'Krea 2').dataset.default, f.chip('image', 'Krea 2').title], ['moodix', 'Par défaut · choix de Moodix']);
@@ -563,7 +570,7 @@ test('the table: a row a usage, its model by default and the others, each a chip
   assert.equal(f.chip('image_edit', 'Krea 2').focused, true);
 });
 
-test('a chip dropped on the cell PAR DÉFAUT makes it the default; one that cannot do it is refused, and why', async t => {
+test('the chevron of a row lists the models that do it; one chosen is the default, « Choix de Moodix » gives it back', async t => {
   const base = await setup(t);
   const table = {
     usages: [usage('image', 'Créer une image', 'krea', ['moss']), usage('image_edit', 'Retoucher une image', 'qwen', ['krea'])],
@@ -574,32 +581,23 @@ test('a chip dropped on the cell PAR DÉFAUT makes it the default; one that cann
     workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image'), made(base, 'moss', 'MOSS Image', 'moss', 'image'), made(base, 'qwen', 'Qwen-Image-Edit', 'qwen_image_edit', 'image')],
     lines: [{ name: 'Krea 2', workflows: [{ id: 'krea' }] }, { name: 'MOSS Image', workflows: [{ id: 'moss' }] }, { name: 'Qwen-Image-Edit', workflows: [{ id: 'qwen' }] }],
   });
-  const cell = usageId => find(f.row(usageId), 'mx-default')[0],
-    transfer = () => ({ data: {}, setData(type, value) { this.data[type] = value; }, getData(type) { return this.data[type]; } });
-  // MOSS Image dragged: « Retoucher une image » does not take it.
-  const moving = transfer();
-  f.chip('image', 'MOSS Image').ondragstart({ dataTransfer: moving });
-  let prevented = false;
-  cell('image_edit').ondragover({ preventDefault: () => (prevented = true), dataTransfer: moving });
-  assert.equal(prevented, false, 'refused: the cell does not take it');
-  await cell('image_edit').ondrop({ preventDefault() {}, dataTransfer: moving });
-  assert.equal(f.$('native-import-status').textContent, 'MOSS Image ne sait pas : retoucher une image.');
-  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default'), []);
-  // Dropped on its own row: the default of « Créer une image », chosen by the user.
-  const second = transfer();
-  f.chip('image', 'MOSS Image').ondragstart({ dataTransfer: second });
-  cell('image').ondragover({ preventDefault: () => (prevented = true), dataTransfer: second });
-  assert.equal(prevented, true);
-  await cell('image').ondrop({ preventDefault() {}, dataTransfer: second });
+  const choices = usageId => {
+    find(f.row(usageId), 'mx-choose')[0].onclick();
+    return find(f.row(usageId), 'mx-choice');
+  };
+  const listed = choices('image');
+  assert.deepEqual(listed.map(item => [words(item)[0], item.getAttribute('aria-checked')]), [['Krea 2', 'true'], ['MOSS Image', 'false']]);
+  await listed[1].onclick();
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').map(call => call.body), [{ usage: 'image', model: 'moss' }]);
-  assert.deepEqual([words(cell('image')).join(' '), f.chip('image', 'MOSS Image').dataset.default], ['MOSS Image', 'chosen']);
+  assert.deepEqual([words(find(f.row('image'), 'mx-default')[0]).join(' '), f.chip('image', 'MOSS Image').dataset.default], ['MOSS Image', 'chosen']);
   assert.match(f.chip('image', 'MOSS Image').title, /choisi par vous/);
-  assert.ok(f.chip('image', 'Krea 2'), 'Krea 2 is among the others now');
-  // Krea 2 dragged from « Créer une image » to « Retoucher une image », a usage it makes too.
-  const third = transfer();
-  f.chip('image', 'Krea 2').ondragstart({ dataTransfer: third });
-  await cell('image_edit').ondrop({ preventDefault() {}, dataTransfer: third });
-  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image_edit', model: 'krea' });
+  const again = choices('image'),
+    back = again.at(-1);
+  assert.equal(words(back)[0], 'Choix de Moodix');
+  await back.onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(f.calls.filter(call => call.route === 'capabilities/default').at(-1).body, { usage: 'image', model: null });
   assert.equal(f.ui.takeChanges(), true, 'the Studio reads its tools again: its first model changed');
 });
 
@@ -784,8 +782,15 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
   });
   f.lines = [{ name: 'LTX 2.5', workflows: [{ id: 'ltx', provided: 'ltx-distilled.safetensors', versions: versions() }] }];
   const answer = f.api;
+  let job = { state: 'idle' };
   f.api = async (route, body) => {
     if (route === 'generation/models/version') used = body.path.split('\\').at(-1);
+    if (route.startsWith('generation/conversion')) {
+      if (route.endsWith('/cancel')) job = { ...job, state: 'cancelled' };
+      else if (body) job = { state: 'running', workflowId: body.workflowId, path: body.path, written: 1, total: 4 };
+      f.calls.push({ route, body });
+      return new Response(JSON.stringify(job));
+    }
     if (route === 'generation' || route === 'generation/models/version')
       f.lines = [{ name: 'LTX 2.5', workflows: [{ id: 'ltx', provided: 'ltx-distilled.safetensors', versions: versions() }] }];
     return answer(route, body);
@@ -809,7 +814,7 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
     [
       ['used', 'Distillé', 'INT8', 'Utilisée'],
       ['other', 'Uncensored v1.1', 'INT8 · 8 étapes', 'Utiliser'],
-      ['convert', 'Cinema', 'GGUF Q8', 'À convertir'],
+      ['convert', 'Cinema', 'GGUF Q8', 'Convertir'],
       ['refused', 'Essai', 'W4A8', 'Non lu'],
     ],
   );
@@ -818,6 +823,22 @@ test('its versions in the place of its page: « Utiliser », its own « Proposé
     ['true', 'cinema-Q8_0.gguf : un GGUF se convertit avant de servir.'],
     ['true', 'essai-w4a8.safetensors : format W4A8, que ce modèle ne lit pas.'],
   ]);
+  // « Convertir » asks first (the room written, the original kept), then posts the file of this version.
+  const cine = () => rows()[2];
+  f.button(cine(), 'Convertir').onclick();
+  assert.match(words(cine()).join(' '), /à côté de l’original, qui reste/);
+  assert.deepEqual(f.calls.filter(call => call.route === 'generation/conversion' && call.body), [], 'nothing before the yes');
+  f.button(cine(), 'Annuler').onclick();
+  assert.deepEqual(words(cine()).filter(word => word === 'Annuler'), []);
+  f.button(cine(), 'Convertir').onclick();
+  await f.button(cine(), 'Convertir').onclick();
+  const sent = f.calls.filter(call => call.route === 'generation/conversion' && call.body);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].body.path, /cinema-Q8_0\.gguf$/);
+  // Under way: how far it is, and « Arrêter », which stops it.
+  assert.deepEqual(words(cine()).slice(-2), ['Conversion · 25 %', 'Arrêter']);
+  await f.button(cine(), 'Arrêter').onclick();
+  assert.deepEqual(words(cine()).slice(-1), ['Convertir']);
   // (0.6.782, retour du 05/12) A version it could make with has « Utiliser » alone: no switch « Proposé à Moodix AI »
   // on its row (0.6.508), no checkbox at all in the list of the versions, and nothing sent for it.
   assert.deepEqual(find(rows()[1], 'history-toggle'), []);
@@ -1062,9 +1083,8 @@ test('« Modèles cloud » without an account that creates: greyed with why, lea
   assert.deepEqual([f.accounts, f.whys], [2, [why, why]]);
   // A model to download is a chip of the table, set apart, its size on it (0.6.784): MOSS Image, 5 Go.
   const moss = f.chip('image', 'MOSS Image');
-  assert.deepEqual([moss.dataset.state, find(moss, 'mx-chip-size').map(item => item.textContent)], ['download', ['5,0 Go']]);
+  assert.deepEqual([moss.dataset.state, find(moss, 'mx-state').map(item => item.textContent)], ['download', ['À télécharger · 5,0 Go']]);
   assert.deepEqual(find(f.chip('image', 'Krea 2'), 'mx-chip-size'), []);
-  assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /À télécharger · sa taille/);
   moss.onclick();
   assert.equal(f.$('model-page-title').textContent, 'MOSS Image');
   // Shipped models the user removed: shown again from the foot of the table.
@@ -1132,7 +1152,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   assert.ok(reads > first, `la table redemandée (${first} puis ${reads})`);
   // On the table: its cloud, its name and its price; the legend says what the cloud is.
   const chip = f.chip('video', 'Seedance 2.0 Mini');
-  assert.deepEqual([chip.dataset.where, words(chip)], ['cloud', ['Seedance 2.0 Mini', '≈ 0,38 $ les 5 s']]);
+  assert.deepEqual([chip.dataset.where, words(chip)], ['cloud', ['Seedance 2.0 Mini', 'Créer une vidéo', '≈ 0,38 $ les 5 s']]);
   assert.match(chip.title, /^Cloud · ≈ 0,38 \$ les 5 s · OpenRouter ou Runware$/);
   assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /Cloud · payant, avec votre compte et votre accord à chaque création/);
   chip.onclick();
@@ -1176,7 +1196,7 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   const again = find(f.$('model-add-list'), 'mx-chip').find(item => item.dataset.model === 'cloud:veo');
   assert.equal(again?.focused, true);
   const added = f.chip('video', 'Veo 3.1 Lite');
-  assert.deepEqual([added?.dataset.where, words(added)], ['cloud', ['Veo 3.1 Lite', '≈ 0,20 $ les 4 s']]);
+  assert.deepEqual([added?.dataset.where, words(added)], ['cloud', ['Veo 3.1 Lite', 'Créer une vidéo', '≈ 0,20 $ les 4 s']]);
   // (0.6.784, la règle des sous-pages) Its page opened from « Modèles cloud » comes back there, to its chip, and
   // says so: never to the table, where one did not go through.
   again.focused = false;
@@ -1190,58 +1210,6 @@ test('a model of an account: its chip with its cloud and its price, its page wit
   await f.button(f.body(), 'Retirer de vos modèles').onclick();
   assert.deepEqual(f.calls.filter(call => call.route === 'cloud/models').at(-1).body, { model: 'cloud:seedance', added: false });
   assert.equal(f.pages.at(-1), '');
-});
-
-test('(0.6.786) « + n » that gathers a model of an account bears its cloud; one that gathers local models only does not', async t => {
-  const base = await setup(t);
-  const cloud = entry('cloud:seedance', 'Seedance 2.0 Mini', ['video', 'animate'], {
-      where: 'cloud',
-      media: 'video',
-      priceLabel: '≈ 0,38 $ les 5 s',
-      routes: [{ account: 'openrouter', label: '≈ 0,38 $ les 5 s' }],
-    }),
-    names = ['wan', 'pi', 'sky', 'hunyuan'],
-    local = names.map(id => entry(id, id.toUpperCase(), ['video', 'animate'], { media: 'video' })),
-    both = { verb: 'create_video' };
-  const f = await modelsPage(t, {
-    table: {
-      usages: [
-        // Three chips and « + n » fit a cell: of five, the two last are gathered; of four, the last.
-        usage('video', 'Créer une vidéo', 'ltx', ['wan', 'pi', 'sky', 'cloud:seedance', 'hunyuan'], both),
-        usage('animate', 'Animer une image', 'ltx', ['cloud:seedance', 'wan', 'pi', 'hunyuan'], both),
-      ],
-      models: [entry('ltx', 'LTX 2.5', ['video', 'animate'], { media: 'video' }), ...local, cloud],
-      cloud: { on: true },
-    },
-    workflows: [made(base, 'ltx', 'LTX 2.5', 'ltx25', 'video')],
-    lines: [{ name: 'LTX 2.5', workflows: [{ id: 'ltx' }] }],
-  });
-  // A cell as the page measures it: a hundred pixels a chip, forty for « + n », room for three chips and a half.
-  const element = Object.getPrototypeOf(f.$('workflow-list')),
-    wide = item => (String(item.className).includes('mx-more') ? 40 : 100);
-  Object.defineProperty(element, 'scrollWidth', {
-    get() {
-      return this.children.reduce((sum, item) => sum + wide(item), 0);
-    },
-  });
-  Object.defineProperty(element, 'clientWidth', { get: () => 350 });
-  globalThis.requestAnimationFrame = draw => draw();
-  t.after(() => delete globalThis.requestAnimationFrame);
-  await f.ui.refresh();
-  const more = id => find(f.row(id), 'mx-more')[0],
-    seen = item => [item.textContent, item.dataset.cloud, item.children.map(child => child.className)];
-  assert.deepEqual(
-    ['video', 'animate'].map(id => seen(more(id))),
-    [
-      ['+ 2', 'true', ['icon-cloud']],
-      ['+ 1', undefined, []],
-    ],
-  );
-  // Its bubble names what it gathers (« Cloud, HUNYUAN » before: the first words of the bubble of each chip).
-  assert.equal(more('video').title, 'Seedance 2.0 Mini, HUNYUAN');
-  assert.equal(more('video').getAttribute('aria-label'), '2 autres modèles : Seedance 2.0 Mini, HUNYUAN');
-  // (« 1 autres modèles » before.)
-  assert.equal(more('animate').getAttribute('aria-label'), '1 autre modèle : HUNYUAN');
 });
 
 test('an existing tokenizer is never replaced by a suggestion, and families without one show no tokenizer', async t => {
@@ -2269,8 +2237,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   // Its chip: to download, its size on it, in the cell PAR DÉFAUT (nothing is dropped there); the legend says it.
   let chip = f.chip('voice', 'ZONOS3 Mini');
   assert.deepEqual([chip.dataset.state, chip.dataset.model, find(chip, 'mx-chip-size').map(item => item.textContent), chip.title, chip.draggable], ['download', 'voice:zonos3-mini', ['1,9 Go'], 'À télécharger · 1,9 Go', undefined]);
-  assert.equal(chip.parent.dataset.fixed, 'true');
-  assert.match(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /À télécharger · sa taille/);
+  assert.deepEqual(find(f.row('voice'), 'mx-choose'), [], 'one model gives the voice: nothing to choose');
   // Its page: its download at the head, what it does, its files, their folder, its licence. Nothing of a creation.
   chip.onclick();
   assert.deepEqual([f.pages.at(-1), f.$('model-page-title').textContent, f.$('model-page-badge').textContent, f.$('model-page-does').textContent], ['modele', 'ZONOS3 Mini', 'LOCAL', 'Voix d’un personnage']);
@@ -2307,7 +2274,7 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   chip = f.chip('voice', 'ZONOS3 Mini');
   assert.deepEqual([chip.dataset.state, find(chip, 'mx-chip-size'), chip.title], ['ready', [], 'ZONOS3 Mini']);
   assert.deepEqual([find(f.body(), 'mx-get'), words(lineOf('role')).at(-1), lineOf('files').sub.title], [[], 'Prêt', undefined]);
-  assert.doesNotMatch(words(find(f.$('workflow-list'), 'mx-legend')[0]).join(' '), /À télécharger/);
+  assert.doesNotMatch(words(f.$('workflow-list')).join(' '), /À télécharger · 1,9/);
   // « Localiser »: the folder its files are in, chosen in the window of the system, kept at once (no « Enregistrer »).
   await under(f.body()).find(item => item.id === 'voice-folder-locate').onclick();
   assert.deepEqual(asked.slice(-2), [

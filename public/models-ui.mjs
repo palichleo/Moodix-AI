@@ -27,6 +27,7 @@ import {
   settingsSummary,
   stateOf,
 } from './models-table.mjs';
+import { closePopup, openPopup } from './glass-menu.mjs';
 import { partsOf } from './model-sections.mjs';
 import { progressShare, progressText, sizeText } from './models-page.mjs';
 import { restrictedOf } from './model-licenses.mjs';
@@ -37,6 +38,29 @@ const TOKENS = 'https://huggingface.co/settings/tokens';
 /** Every element under `root`, in the order of the page (its children, then theirs). */
 const descendants = root => [...(root?.children ?? [])].flatMap(child => [child, ...descendants(child)]);
 
+/** Les quatre genres de la page « Création », et ceux de chaque usage (un « Agrandir » sert aux images et aux vidéos). */
+const KINDS = [
+  ['image', 'Image', 'image'],
+  ['video', 'Vidéo', 'video'],
+  ['sound', 'Son', 'wave'],
+  ['object', '3D', 'cube'],
+];
+const KINDS_OF = Object.freeze({
+  image: 'image',
+  image_edit: 'image',
+  upscale: 'image video',
+  video: 'video',
+  animate: 'video',
+  extend: 'video',
+  replace: 'video',
+  camera: 'video',
+  interpolate: 'video',
+  music: 'sound',
+  sound: 'sound',
+  voice: 'sound',
+  object: 'object',
+});
+
 export function setupModelsUI(kit) {
   const { node, icon } = kit;
   let capabilities = null,
@@ -44,8 +68,8 @@ export function setupModelsUI(kit) {
     // The model whose page is open (its id), and whether its versions are shown in its place.
     opened = '',
     versions = false,
-    // A chip being dragged: its model.
-    dragged = '',
+    // Le genre montré par la page : Image, Vidéo, Son ou 3D.
+    kind = 'image',
     // (0.6.683) The accounts that create, and the catalogue of each (null: it could not be read).
     accounts = [],
     catalogs = {},
@@ -194,62 +218,68 @@ export function setupModelsUI(kit) {
     }
     control.title = chip.title;
     control.setAttribute('aria-label', `${chip.name} : ${chip.title === chip.name ? 'ouvrir sa page' : chip.title}`);
-    // Dragged on the cell PAR DÉFAUT of a row (its own, or another usage it makes).
-    control.draggable = true;
-    control.ondragstart = event => {
-      dragged = chip.id;
-      event.dataTransfer?.setData?.('text/plain', chip.id);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-      marks();
-    };
-    control.ondragend = () => {
-      dragged = '';
-      marks();
-    };
     return control;
   }
-  /** While a chip is dragged: each cell PAR DÉFAUT says whether it takes it, and why not. */
-  function marks() {
-    const cells = descendants(kit.el.table()).filter(item => String(item.className).split(' ').includes('mx-default'));
-    for (const cell of cells) {
-      // (The cell of the voice: one model, nothing to drop.)
-      if (cell.dataset.fixed) continue;
-      const refusal = dragged ? dropRefusal(capabilities, dragged, cell.dataset.usage, context()) : '';
-      if (dragged && refusal) {
-        cell.dataset.refused = 'true';
-        cell.title = refusal;
-      } else {
-        delete cell.dataset.refused;
-        cell.title = '';
+  /**
+   * Le chevron d'une ligne « Qui fait quoi » : la liste des modèles qui savent le faire. En choisir un le prend par
+   * défaut ; « Choix de Moodix » rend la main quand c'est vous qui l'aviez choisi.
+   */
+  function chooser(row, chips) {
+    const open = button('', () => toggle(), 'mx-choose'),
+      list = node('div', 'mx-choices');
+    open.append(icon('chevron'));
+    open.setAttribute('aria-haspopup', 'menu');
+    open.setAttribute('aria-expanded', 'false');
+    open.setAttribute('aria-label', `Changer le modèle par défaut : ${row.label}`);
+    open.title = 'Changer le modèle par défaut';
+    list.hidden = true;
+    list.setAttribute('role', 'menu');
+    const line = (mot, note, chosen, refusal, action) => {
+      const item = button('', () => {
+        if (refusal) return void kit.status(refusal, true);
+        toggle(false);
+        action();
+      }, 'mx-choice');
+      item.setAttribute('role', 'menuitemradio');
+      item.setAttribute('aria-checked', String(chosen));
+      item.append(node('span', '', mot), ...(note ? [node('span', 'mx-choice-note', note)] : []));
+      if (refusal) {
+        item.setAttribute('aria-disabled', 'true');
+        item.title = refusal;
       }
-      cell.dataset.dragging = String(Boolean(dragged));
+      return item;
+    };
+    for (const chip of chips) {
+      const note = chip.where === 'cloud' ? chip.price : chip.state === 'download' && chip.bytes > 0 ? sizeText(chip.bytes) : '',
+        refusal = chip.isDefault ? '' : dropRefusal(capabilities, chip.id, row.id, context());
+      list.append(line(chip.name, note, chip.isDefault, refusal, () => takeDefault(row.id, chip.id)));
     }
-  }
-  function dropCell(row) {
-    const cell = node('span', 'mx-default mx-chips');
-    cell.dataset.usage = row.id;
-    cell.ondragover = event => {
-      if (!dragged || dropRefusal(capabilities, dragged, row.id, context())) return;
+    if (usageOf(row.id)?.default?.explicit)
+      list.append(line('Choix de Moodix', '', false, '', () => takeDefault(row.id, null)));
+    function toggle(wanted = list.hidden) {
+      open.setAttribute('aria-expanded', String(wanted));
+      if (!wanted) return void closePopup(list);
+      openPopup(list, open, { align: 'end' });
+      (list.children.find?.(item => item.getAttribute('aria-checked') === 'true') ?? list.children[0])?.focus?.();
+    }
+    list.onkeydown = event => {
+      const items = [...list.children],
+        here = items.indexOf(event.target);
+      const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: items.length - 1 }[event.key];
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        toggle(false);
+        return void open.focus();
+      }
+      if (to === undefined) return;
       event.preventDefault();
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-      cell.dataset.over = 'true';
+      items[(to + items.length) % items.length]?.focus?.();
     };
-    cell.ondragleave = () => delete cell.dataset.over;
-    cell.ondrop = event => {
-      event.preventDefault();
-      delete cell.dataset.over;
-      const model = dragged || event.dataTransfer?.getData?.('text/plain');
-      dragged = '';
-      marks();
-      const refusal = model ? dropRefusal(capabilities, model, row.id, context()) : 'Ce modèle n’est plus là.';
-      if (refusal) return void kit.status(refusal, true);
-      // (0.6.781) Its own default chosen by the user, dropped on itself: nothing. Moodix's own choice dropped there
-      // is sent: the server removes a choice kept from before that says the same.
-      const now = usageOf(row.id)?.default;
-      if (now?.id === model && now.explicit) return;
-      return takeDefault(row.id, model);
-    };
-    return cell;
+    list.addEventListener?.('focusout', event => {
+      if (!list.contains(event.relatedTarget) && event.relatedTarget !== open) toggle(false);
+    });
+    return { open, list };
   }
   function renderTable() {
     const list = kit.el.table();
@@ -262,61 +292,148 @@ export function setupModelsUI(kit) {
     }
     const rows = rowsOf(capabilities, context()),
       card = node('div', 'mx-card mx-table'),
-      head = node('div', 'mx-head'),
       help = node('span', 'mx-help', '?'),
       cloud = rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.where === 'cloud'));
     help.tabIndex = 0;
     help.setAttribute('role', 'img');
     help.title =
       'Le modèle que Moodix prend quand vous ne précisez rien, dans le Studio comme dans le Chat. Pour en changer : ' +
-      'glissez un autre modèle ici, ou ouvrez sa page.';
+      'le chevron à côté de son nom, ou sa page.';
     help.setAttribute('aria-label', 'Aide : ' + help.title);
-    const named = node('span', 'mx-head-default', 'Par défaut');
-    named.append(help);
-    head.append(node('span', 'mx-head-does', 'Ce que Moodix sait faire'), named, node('span', '', 'Aussi'));
-    head.setAttribute('aria-hidden', 'true');
-    card.append(head);
     card.setAttribute('role', 'table');
     card.setAttribute('aria-label', 'Ce que Moodix sait faire, et ses modèles');
+    // « Vos modèles » : un modèle par ligne, avec tout ce qu'il sait faire.
+    const models = new Map(),
+      held = (chip, row, kinds) => {
+        const model = models.get(chip.id) ?? { chip, usages: [], does: [], kinds: new Set() };
+        model.usages.push(row.id);
+        model.does.push(row.label);
+        for (const one of kinds.split(' ')) model.kinds.add(one);
+        models.set(chip.id, model);
+      };
     for (const row of rows) {
       const line = node('div', 'mx-row'),
         name = node('span', 'mx-usage'),
-        also = node('span', 'mx-also mx-chips'),
-        first = dropCell(row);
+        first = node('span', 'mx-default mx-chips'),
+        kinds = KINDS_OF[row.id] ?? 'image';
+      first.dataset.usage = row.id;
       line.dataset.usage = row.id;
+      line.dataset.kinds = kinds;
       line.setAttribute('role', 'row');
       name.append(icon(row.icon), node('span', '', row.label));
       name.setAttribute('role', 'rowheader');
       first.setAttribute('role', 'cell');
-      also.setAttribute('role', 'cell');
       if (row.hand) name.title = 'Dans le Studio seulement : Moodix AI ne le fait pas.';
       if (row.only) {
         line.dataset.off = 'true';
         name.title = row.only;
       }
+      let choose = null;
       if (row.off) {
         line.dataset.off = 'true';
         name.title = row.off;
         first.append(node('span', 'mx-none', '—'));
       } else if (row.chips.default) first.append(chipControl(row.chips.default, row));
-      for (const chip of row.chips.also) also.append(chipControl(chip, row));
-      line.append(name, first, also);
+      const chips = [row.chips.default, ...row.chips.also].filter(Boolean);
+      for (const chip of chips) held(chip, row, kinds);
+      // (Sans défaut, ou avec plus d'un modèle : la liste pour choisir.)
+      if (!row.off && (row.chips.also.length || !row.chips.default) && chips.length) choose = chooser(row, chips);
+      if (choose) {
+        first.append(choose.open);
+        line.dataset.choice = 'true';
+      }
+      line.append(name, first);
+      if (choose) line.append(choose.list);
       card.append(line);
       // (0.6.785) The voice of a character, after what makes the sounds.
       if (row.id === 'sound' && voice) card.append(voiceRow());
     }
     if (voice && !rows.some(row => row.id === 'sound')) card.append(voiceRow());
-    const foot = node('div', 'mx-legend');
-    const local = node('span', 'mx-key');
-    local.append(node('i', 'mx-key-local'), node('span', '', 'Local · gratuit, sur votre carte'));
-    foot.append(local);
-    // (0.6.784) What a chip in dashes is, when the table holds one.
-    const toGet = rows.some(row => [row.chips.default, ...row.chips.also].some(chip => chip?.state === 'download'));
-    if (toGet || (voice && voiceState() === 'download')) {
-      const get = node('span', 'mx-key mx-key-get');
-      get.append(icon('download'), node('span', '', 'À télécharger · sa taille'));
-      foot.append(get);
+
+    const list_ = node('div', 'mx-card mx-models');
+    if (voice) {
+      const { model } = voice,
+        state = voiceState(),
+        id = VOICE + model.id;
+      models.set(id, {
+        chip: { id, name: model.name, where: 'local', state, bytes: model.left, title: state === 'unavailable' ? voice.reason : model.name },
+        usages: ['voice'],
+        does: [VOICE_USAGE],
+        kinds: new Set([KINDS_OF.voice]),
+      });
     }
+    for (const { chip, usages, does, kinds } of models.values()) {
+      const control = button('', () => openModel(chip.id, control), 'mx-chip mx-model'),
+        words = does.map((label, at) => (at ? label.charAt(0).toLocaleLowerCase('fr') + label.slice(1) : label)).join(', '),
+        state =
+          chip.where === 'cloud'
+            ? chip.price
+            : chip.state === 'download' && chip.bytes > 0
+              ? 'À télécharger · ' + sizeText(chip.bytes)
+              : chip.state === 'downloading'
+                ? 'Téléchargement en cours'
+                : '';
+      control.dataset.model = chip.id;
+      control.dataset.usage = usages[0];
+      control.dataset.usages = usages.join(' ');
+      control.dataset.kinds = [...kinds].join(' ');
+      control.dataset.state = chip.state;
+      control.dataset.name = chip.name;
+      if (chip.held) control.dataset.held = 'true';
+      if (chip.where === 'cloud') control.dataset.where = 'cloud';
+      control.title = chip.title;
+      control.setAttribute('aria-label', `${chip.name} : ouvrir sa page`);
+      control.append(
+        ...(chip.where === 'cloud' ? [icon('cloud')] : []),
+        node('span', 'mx-model-name', chip.name),
+        node('span', 'mx-does', words),
+        node('span', 'mx-state', state),
+        icon('chevron'),
+      );
+      list_.append(control);
+    }
+    const none = node('p', 'mx-none-kind', 'Aucun modèle de ce genre sur cet ordinateur.');
+
+    const tabs = node('div', 'mx-kinds choix');
+    tabs.setAttribute('role', 'radiogroup');
+    tabs.setAttribute('aria-label', 'Genre de création');
+    const apply = () => {
+      for (const tab of tabs.children) {
+        const on = tab.dataset.kind === kind;
+        tab.setAttribute('aria-checked', String(on));
+        tab.tabIndex = on ? 0 : -1;
+      }
+      for (const item of [...card.children, ...list_.children])
+        item.hidden = !(item.dataset.kinds ?? '').split(' ').includes(kind);
+      none.hidden = [...list_.children].some(item => !item.hidden);
+    };
+    for (const [id, label, glyph] of KINDS) {
+      const tab = button('', () => {
+        kind = id;
+        apply();
+      }, 'mx-kind');
+      tab.dataset.kind = id;
+      tab.setAttribute('role', 'radio');
+      tab.append(icon(glyph), node('span', '', label));
+      tabs.append(tab);
+    }
+    tabs.onkeydown = event => {
+      const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+      if (!by) return;
+      event.preventDefault();
+      const at = KINDS.findIndex(one => one[0] === kind);
+      kind = KINDS[(at + by + KINDS.length) % KINDS.length][0];
+      apply();
+      [...tabs.children].find(tab => tab.dataset.kind === kind)?.focus?.();
+    };
+
+    const who = node('section', 'mx-group mx-who'),
+      yours = node('section', 'mx-group mx-yours'),
+      head = node('h3', 'mx-group-title', 'Qui fait quoi');
+    head.append(help);
+    who.append(head, card);
+    yours.append(node('h3', 'mx-group-title', 'Vos modèles'), list_, none);
+    const foot = node('div', 'mx-legend');
     // (Decision of 05/12: a word of the cloud only when an account brings its models.)
     if (cloud) {
       const far = node('span', 'mx-key');
@@ -336,61 +453,9 @@ export function setupModelsUI(kit) {
       restore.dataset.nativeControl = 'true';
       foot.append(restore);
     }
-    list.replaceChildren(card, foot);
-    marks();
+    list.replaceChildren(tabs, who, yours, foot);
+    apply();
     kit.setBusy();
-    // Measured once laid out: a cell AUSSI too narrow for its chips (models of accounts) gathers the last in « + n ».
-    globalThis.requestAnimationFrame?.(() => {
-      for (const cell of descendants(card).filter(item => String(item.className).includes('mx-also'))) fit(cell);
-    });
-  }
-  /**
-   * The chips of a cell AUSSI that do not fit its width, gathered in « + n » at its end: a button that shows them in a
-   * list under it (Échap or a click elsewhere closes it). Nothing wraps, nothing scrolls.
-   */
-  function fit(cell) {
-    const chips = [...cell.children].filter(item => item.dataset?.model);
-    if (cell.scrollWidth <= cell.clientWidth + 1 || chips.length < 2) return;
-    const more = button('', () => toggle(), 'mx-chip mx-more'),
-      list = node('div', 'mx-more-list');
-    list.hidden = true;
-    list.setAttribute('role', 'group');
-    more.setAttribute('aria-expanded', 'false');
-    cell.append(more);
-    const hidden = [];
-    while (chips.length > 1 && cell.scrollWidth > cell.clientWidth + 1) {
-      const last = chips.pop();
-      hidden.unshift(last);
-      last.remove();
-      more.textContent = '+ ' + hidden.length;
-      // (0.6.786) A model of an account among them: its cloud on « + n », where its chip would have shown it (drawn
-      // before the cell is measured again: it holds it).
-      if (hidden.some(chip => chip.dataset.where === 'cloud')) {
-        more.dataset.cloud = 'true';
-        more.prepend(icon('cloud'));
-      }
-    }
-    list.append(...hidden);
-    // (0.6.786) Named by their names: the first words of a bubble are « Cloud » or « À télécharger » for some.
-    more.title = hidden.map(chip => chip.dataset.name || chip.textContent).join(', ');
-    const count = hidden.length > 1 ? hidden.length + ' autres modèles' : '1 autre modèle';
-    more.setAttribute('aria-label', `${count} : ${more.title}`);
-    cell.parentElement?.append(list);
-    function toggle(open = list.hidden) {
-      list.hidden = !open;
-      more.setAttribute('aria-expanded', String(open));
-      if (open) hidden[0]?.focus?.();
-    }
-    list.onkeydown = event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      toggle(false);
-      more.focus();
-    };
-    list.addEventListener?.('focusout', event => {
-      if (!list.contains(event.relatedTarget) && event.relatedTarget !== more) toggle(false);
-    });
   }
 
   // ------------------------------------------------------------------------------------- the page of a model
@@ -399,7 +464,7 @@ export function setupModelsUI(kit) {
     opened = id;
     versions = false;
     // (0.6.784) `page`: the sub-page it is opened from (« Modèles cloud »), where its « ‹ » comes back to.
-    back.from = from?.dataset ? { model: from.dataset.model, usage: from.dataset.usage, page } : null;
+    back.from = from?.dataset ? { model: from.dataset.model, usage: from.dataset.usage, list: String(from.className).includes('mx-model'), page } : null;
     kit.status('');
     renderModel();
     kit.show('modele');
@@ -418,7 +483,9 @@ export function setupModelsUI(kit) {
         holder = from?.page === 'ajouter' ? kit.el.add() : kit.el.table();
       kit.show(from?.page ?? '');
       const chips = from ? descendants(holder).filter(item => item.dataset?.model === from.model) : [],
-        chip = chips.find(item => item.dataset.usage === from?.usage) ?? chips[0];
+        chip =
+          chips.find(item => item.dataset.usage === from?.usage && String(item.className).includes('mx-model') === from?.list) ??
+          chips[0];
       chip?.focus?.();
     },
   };
@@ -895,7 +962,7 @@ export function setupModelsUI(kit) {
         use.className = 'mx-btn model-use';
         // (0.6.782) « Utiliser » alone: the switch « Proposé à Moodix AI » is the model's, in its page.
         actions.push(use);
-      } else if (part.kind === 'convert') actions.push(node('span', 'mx-badge', 'À convertir'));
+      } else if (part.kind === 'convert') actions.push(...convertControls(part));
       else if (part.kind === 'refused') actions.push(node('span', 'mx-badge', 'Non lu'));
       const row = line(part.label, part.note || (part.data ?? []).join(' · '), actions, {
         mono: !part.note,
@@ -999,6 +1066,94 @@ export function setupModelsUI(kit) {
     if (text) text.textContent = progressText(job, own ? 0 : kit.speed());
   }
 
+  // ------------------------------------------------------------------------------------- un GGUF à convertir
+  // Un GGUF ne sert pas tel quel : « Convertir », puis une confirmation qui dit la place écrite et que l'original
+  // reste, l'avancée avec « Arrêter », et la version convertie prend sa place dans la liste (« Utiliser »).
+  let conversion = null,
+    asking = '',
+    convertFollowed = false;
+  const sameFile = (job, part) => job?.workflowId === part.entry.id && job?.path === part.version.path;
+  function convertControls(part) {
+    const { version } = part,
+      job = sameFile(conversion, part) ? conversion : null;
+    if (!conversion) followConversion();
+    if (job?.state === 'running') {
+      const done = job.total ? Math.min(100, Math.floor((job.written / job.total) * 100)) : 0;
+      return [
+        node('span', 'mx-badge mx-converting', `Conversion · ${done} %`),
+        button('Arrêter', () => convertSend('generation/conversion/cancel', {}), 'mx-btn is-text'),
+      ];
+    }
+    if (version.converted) {
+      const done = node('span', 'mx-badge', 'Déjà convertie');
+      done.title = 'Sa version convertie est dans la liste : choisissez-la avec « Utiliser ».';
+      return [done];
+    }
+    if (asking === version.path) {
+      const size = version.convertBytes > 0 ? sizeText(version.convertBytes) : 'un nouveau fichier';
+      return [
+        node('span', 'mx-convert-ask', `Écrit ${size} à côté de l’original, qui reste.`),
+        button('Convertir', () => {
+          asking = '';
+          return convertSend('generation/conversion', { workflowId: part.entry.id, path: version.path });
+        }, 'mx-btn model-convert-go'),
+        button('Annuler', () => {
+          asking = '';
+          renderModel();
+        }, 'mx-btn is-text'),
+      ];
+    }
+    const other = conversion?.state === 'running',
+      start = button('Convertir', () => {
+        if (other) return void kit.status('Une conversion est déjà en cours.', true);
+        asking = version.path;
+        renderModel();
+      }, 'mx-btn model-convert');
+    if (other) {
+      start.setAttribute('aria-disabled', 'true');
+      start.title = 'Une conversion est déjà en cours.';
+    }
+    return [start];
+  }
+  async function convertSend(route, body) {
+    kit.status('');
+    try {
+      const answer = await (await kit.api(route, body)).json();
+      if (answer?.state) conversion = answer;
+      renderModel();
+      followConversion();
+    } catch (failure) {
+      kit.status(failure.message, true);
+      renderModel();
+    }
+  }
+  /** Suit la conversion en cours, chaque seconde ; à sa fin, la liste des versions se relit. */
+  function followConversion() {
+    if (convertFollowed) return;
+    convertFollowed = true;
+    const step = async () => {
+      let next = null;
+      try {
+        next = await (await kit.api('generation/conversion')).json();
+      } catch {
+        // Le pas suivant réessaie.
+      }
+      if (next?.state) {
+        const ended = conversion?.state === 'running' && next.state !== 'running';
+        const changed = JSON.stringify(next) !== JSON.stringify(conversion);
+        conversion = next;
+        if (ended) {
+          if (next.state === 'error') kit.status(next.error, true);
+          if (next.state === 'done') await kit.refresh?.();
+        }
+        if (changed && opened) renderModel();
+      }
+      if (conversion?.state === 'running') globalThis.setTimeout(step, 1000);
+      else convertFollowed = false;
+    };
+    void step();
+  }
+
   // ---------------------------------------------------------------------------------- the voice of a character
   /**
    * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, lib/voice.mjs) was nowhere in
@@ -1024,7 +1179,6 @@ export function setupModelsUI(kit) {
       row = node('div', 'mx-row'),
       name = node('span', 'mx-usage'),
       first = node('span', 'mx-default mx-chips'),
-      also = node('span', 'mx-also mx-chips'),
       chip = button('', () => openModel(VOICE + model.id, chip), 'mx-chip');
     row.dataset.usage = 'voice';
     row.setAttribute('role', 'row');
@@ -1032,9 +1186,7 @@ export function setupModelsUI(kit) {
     name.setAttribute('role', 'rowheader');
     name.title = VOICE_SAID;
     first.setAttribute('role', 'cell');
-    also.setAttribute('role', 'cell');
-    // (One model gives the voice: nothing is dropped on its cell.)
-    first.dataset.fixed = 'true';
+    row.dataset.kinds = KINDS_OF.voice;
     chip.dataset.model = VOICE + model.id;
     chip.dataset.usage = 'voice';
     chip.dataset.state = state;
@@ -1053,7 +1205,7 @@ export function setupModelsUI(kit) {
     chip.setAttribute('aria-label', `${model.name} : ${chip.title === model.name ? 'ouvrir sa page' : chip.title}`);
     if (state === 'unavailable') chip.dataset.held = 'true';
     first.append(chip);
-    row.append(name, first, also);
+    row.append(name, first);
     return row;
   }
   /** Sends a choice of the voice (its download, « Arrêter », its folder): its state comes back, drawn at once. */

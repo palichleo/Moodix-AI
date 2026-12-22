@@ -3537,11 +3537,11 @@ export function setupStudio({
     // (Left to the assistant, it has its switch: no mark of Moodix AI beside its name, 0.6.92.)
     name.append(node('span', 'studio-lora-label', lora.name));
     name.title = lora.description ? lora.name + ' · ' + lora.description : lora.name;
-    if (!free) value.title = 'Force fixée dans Paramètres › Modèles';
+    if (!free) value.title = 'Force fixée dans Paramètres › Création';
     lock.append(icon('lock'));
     lock.setAttribute('role', 'img');
     lock.setAttribute('aria-label', 'LoRA du modèle');
-    lock.title = 'LoRA du modèle : réglé dans Paramètres › Modèles';
+    lock.title = 'LoRA du modèle : réglé dans Paramètres › Création';
     row.append(name, track, value);
     if (lora.assistant) {
       const toggle = node('input', 'studio-lora-switch');
@@ -6021,7 +6021,7 @@ export function setupStudio({
           render();
           letGo();
           reject(
-            new Error('Le Studio n’a aucun modèle prêt pour cette création : vérifiez Paramètres › Modèles.'),
+            new Error('Le Studio n’a aucun modèle prêt pour cette création : vérifiez Paramètres › Création.'),
           );
           return;
         }
@@ -9356,8 +9356,8 @@ export function setupStudio({
     if (!workflow)
       return message(
         mode === 'audio'
-          ? 'Aucun modèle de son prêt : téléchargez les modèles de musique et de bruitages dans Paramètres › Modèles.'
-          : 'Aucun modèle prêt pour cette création : vérifiez Paramètres › Modèles.',
+          ? 'Aucun modèle de son prêt : téléchargez les modèles de musique et de bruitages dans Paramètres › Création.'
+          : 'Aucun modèle prêt pour cette création : vérifiez Paramètres › Création.',
       );
     // The first time a mode shows its model, the settings saved for it come back (not over a
     // proposal of Moodix AI, which sets its own).

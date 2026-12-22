@@ -1541,6 +1541,13 @@ test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the o
   await ui.settingsAutosave.flush();
   assert.deepEqual(ui.kept()[1], { llms: { [active.id]: mine } });
   assert.equal(ui.calls.some(call => call.route === 'models/select'), false);
+  // Changed, then put back before the first change was answered: what it is put back to is sent too.
+  assert.equal(ui.openLLMPage(other.id), true);
+  ui.state.llmDrafts[other.id] = { contextSize: 32768, maxOutputTokens: 2048, gpuLayers: 999 };
+  for (const listener of ui.$('context-size').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept()[2], { llms: { [other.id]: mine } });
+  assert.equal(ui.openLLMPage(active.id), true);
   // Refused (a creation began meanwhile): said, and its page shows what it keeps.
   ui.context.fetch = async () => Response.json({ error: 'Attendez la fin de l’opération en cours.' }, { status: 409 });
   ui.state.llmValues[active.id] = { contextSize: 16384, maxOutputTokens: 8192, gpuLayers: 0 };

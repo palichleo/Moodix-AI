@@ -1249,3 +1249,13 @@
   padding: 10px 12px;
   resize: none;
 }
+#settings .reg-ai .llm-advanced > summary {
+  padding: 12px 18px;
+  border-top: 1px solid var(--fil);
+  color: var(--gris-2);
+  cursor: pointer;
+}
+#settings .reg-ai .llm-advanced-choice > button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}

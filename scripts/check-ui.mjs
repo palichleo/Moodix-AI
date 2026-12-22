@@ -12484,6 +12484,22 @@ try {
       return true;
     })()`), () =>
     js(`${aiPage('')} && !document.querySelector('#llm-list > .llm-row[data-line^="service:"]')`), { within: 3000 });
+  // « Avancé » : deviner les mots suivants et la mémoire de la conversation, gardés pour ce LLM (ici aucune
+  // création ne tourne : pendant une création, toute sa page est verrouillée).
+  const advancedKept = () => js(`(async () => {
+    const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
+    const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
+    return Object.values(library.settings || {}).filter(kept => kept.mtp === 'never' && kept.kvCache === 'q8').length;
+  })()`);
+  const advancedPick = (mtp, kv) => js(`(() => { if (document.getElementById('config-fields').disabled) return false;
+    document.querySelector('.llm-advanced').open = true;
+    document.querySelector('#llm-mtp [data-value="${mtp}"]').click(); document.querySelector('#llm-kv [data-value="${kv}"]').click(); return true; })()`);
+  await run('Moodix AI : « Avancé », les deux réglages sont gardés', async () => {
+    await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
+    return advancedPick('never', 'q8');
+  }, async () => (await advancedKept()) === 1, { within: 4000 });
+  await run('Moodix AI : « Avancé », « Automatique » revient', () => advancedPick('auto', 'auto'), async () => (await advancedKept()) === 0, { within: 4000 });
+  await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
   await run('Moodix AI : le LLM de l’essai retiré', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');
     return js(`(() => {
@@ -12553,6 +12569,18 @@ try {
   const usageRows = `[...document.querySelectorAll('#workflow-list .mx-row')]`,
     chip = (usage, name) =>
       `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-chip')].find(item => [...item.childNodes].filter(part => !part.classList?.contains('mx-chip-size')).map(part => part.textContent).join('').trim() === ${JSON.stringify(name)})`,
+    // « Vos modèles » : un modèle par son nom ; les genres (Image, Vidéo, Son, 3D) filtrent les deux blocs.
+    listed = name => `#workflow-list .mx-model[data-name="${name}"]`,
+    ofKind = kind => js(`document.querySelector('#workflow-list .mx-kind[data-kind="${kind}"]').click(); true`),
+    choices = usage => `[...document.querySelectorAll('#workflow-list .mx-row[data-usage="${usage}"] .mx-choice')]`,
+    // Le modèle d'une liste du chevron, à la touche Entrée.
+    choose = async (usage, name) => {
+      await js(`document.querySelector('#workflow-list .mx-row[data-usage="${usage}"] .mx-choose').focus()`);
+      await press('Enter', 'Enter', 13, '\r');
+      if (!(await js(`(() => { const item = ${choices(usage)}.find(one => one.firstChild.textContent === '${name}'); item?.focus(); return Boolean(item) && document.activeElement === item; })()`))) return false;
+      await press('Enter', 'Enter', 13, '\r');
+      return true;
+    },
     modelPage = `document.getElementById('model-page')`,
     modelBody = `document.getElementById('model-page-body')`,
     fits = `(() => { const body = document.getElementById('settings-body'), side = document.querySelector('#settings .settings-side'),
@@ -12574,6 +12602,10 @@ try {
           'Changer d’angle|Musique|Bruitages|Voix d’un personnage|Objet 3D|Agrandir|Interpoler' &&
         rows.every(row => row.querySelector('.mx-default .mx-chip')) &&
         [...document.querySelectorAll('#workflow-list .mx-chip:not(.mx-more)')].every(item => item.tagName === 'BUTTON' && (item.title || item.dataset.tip) && item.dataset.state === 'download') &&
+        // Un genre à la fois : « Image » montre ses lignes et ses modèles seuls.
+        rows.filter(row => !row.hidden).map(row => row.dataset.usage).join('|') === 'image|image_edit|upscale' &&
+        [...document.querySelectorAll('#workflow-list .mx-model')].some(item => !item.hidden) &&
+        [...document.querySelectorAll('#workflow-list .mx-model')].every(item => item.hidden !== item.dataset.kinds.split(' ').includes('image')) &&
         ${chip('image', 'Krea 2')}?.dataset.default === 'moodix' && ${chip('image_edit', 'Qwen-Image-Edit')}?.dataset.default === 'moodix' &&
         (${chip('camera', 'LTX 2.5')}?.dataset.tip || '').startsWith('Changer d’angle (LTX 2.5)') &&
         // (0.6.784, retour du 05/12) No account that creates: « Modèles cloud » greyed, in sight, with why; no word
@@ -12582,13 +12614,13 @@ try {
           /Aucun compte qui crée/.test(cloud.dataset.tip || cloud.title) && parseFloat(getComputedStyle(cloud).opacity) < 0.6)(document.getElementById('models-cloud-open')) &&
         !panel.querySelector('[data-settings-open="ajouter"]') && !/Ajouter un modèle|Hugging Face|jeton/i.test(panel.innerText) &&
         !/cloud|en ligne/i.test(document.getElementById('workflow-list').innerText) &&
-        [...document.querySelectorAll('#workflow-list .mx-default .mx-chip')].every(item => / (Go|Mo)$/.test(item.querySelector('.mx-chip-size')?.textContent ?? '') && getComputedStyle(item).outlineStyle === 'dashed') &&
-        /À télécharger/.test(document.querySelector('#workflow-list .mx-legend').textContent) &&
-        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 36) && ${fits};
+        [...document.querySelectorAll('#workflow-list .mx-default .mx-chip')].every(item => / (Go|Mo)$/.test(item.querySelector('.mx-chip-size')?.textContent ?? '') && Boolean(item.querySelector('svg'))) &&
+        [...document.querySelectorAll('#workflow-list .mx-model')].every(item => /^À télécharger · /.test(item.querySelector('.mx-state').textContent)) &&
+        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 48) && ${fits};
     })()`), { within: 4000 });
   // A chip opens the page of its model, « ‹ Modèles » before its name, the focus on it; this one is to download: what it
   // lacks leads, then « Pour quoi » (« Prendre par défaut » at the click and at the keys), its settings, its files.
-  await run('Modèles : une pastille ouvre la page de son modèle', () => tap('#workflow-list .mx-row[data-usage="image_edit"] .mx-also .mx-chip'), () =>
+  await run('Modèles : un modèle de « Vos modèles » ouvre sa page', () => tap(listed('Krea 2')), () =>
     js(`(() => {
       const page = ${modelPage}, body = ${modelBody};
       return page && !page.hidden && document.getElementById('model-page-title').textContent === 'Krea 2' &&
@@ -12613,8 +12645,9 @@ try {
     js(`(() => {
       const chosen = ${chip('image_edit', 'Krea 2')};
       return ${modelPage}.hidden && Boolean(chosen?.closest('.mx-default')) && chosen.dataset.default === 'chosen' &&
-        /choisi par vous/.test(chosen.dataset.tip || chosen.title) && Boolean(${chip('image_edit', 'Qwen-Image-Edit')}?.closest('.mx-also')) &&
-        document.activeElement === chosen;
+        /choisi par vous/.test(chosen.dataset.tip || chosen.title) &&
+        ${choices('image_edit')}.some(item => item.firstChild.textContent === 'Qwen-Image-Edit' && item.getAttribute('aria-checked') === 'false') &&
+        document.activeElement === document.querySelector('${listed('Krea 2')}');
     })()`), { within: 2500 });
   // The default chosen holds after a reload, and it is the model the server takes (GET /api/capabilities).
   await run('Modèles : le défaut choisi tient après rechargement', async () => {
@@ -12632,41 +12665,23 @@ try {
         krea = table.models.find(model => model.name === 'Krea 2');
       return edit.default.explicit === true && edit.default.id === krea.id && krea.defaultFor.includes('image_edit');
     })()`), { within: 8000 });
-  // Dragged: MOSS Image on « Retoucher une image » is refused (it does not do it), and says why; on « Créer une image »
-  // it is the default there.
-  await run('Modèles : glisser une pastille sur PAR DÉFAUT', () =>
-    js(`(() => {
-      const moss = ${chip('image', 'MOSS Image')}, data = new DataTransfer(),
-        cell = usage => document.querySelector('#workflow-list .mx-row[data-usage="' + usage + '"] .mx-default');
-      moss.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      window.__refused = cell('image_edit').dataset.refused === 'true' && /ne sait pas/.test(cell('image_edit').dataset.tip || cell('image_edit').title);
-      moss.dispatchEvent(new DragEvent('dragend', { dataTransfer: data, bubbles: true }));
-      moss.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      cell('image').dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
-      cell('image').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
-      return true;
-    })()`), () =>
-    js(`window.__refused === true && Boolean(${chip('image', 'MOSS Image')}?.closest('.mx-default')) && ${chip('image', 'MOSS Image')}.dataset.default === 'chosen'`), { within: 2500 });
+  // Au chevron : MOSS Image n'est pas proposé pour « Retoucher une image » (il ne sait pas), et le devient le
+  // défaut de « Créer une image ».
+  await run('Modèles : le chevron change le modèle par défaut', () => choose('image', 'MOSS Image'), () =>
+    js(`!${choices('image_edit')}.some(item => item.firstChild.textContent === 'MOSS Image') &&
+      Boolean(${chip('image', 'MOSS Image')}?.closest('.mx-default')) && ${chip('image', 'MOSS Image')}.dataset.default === 'chosen'`), { within: 2500 });
   // (0.6.781, retour du 05/12) Moodix's own model put back as the default is no longer « choisi par vous »: Krea 2
-  // dragged back on « Créer une image » (MOSS Image was chosen there), then Qwen-Image-Edit taken again for « Retoucher
+  // taken again on « Créer une image » (MOSS Image was chosen there), then Qwen-Image-Edit taken again for « Retoucher
   // une image » from its page (Krea 2 was chosen there). The choice is removed: « choix de Moodix », no « Rendre à
   // Moodix », and the server keeps no default.
-  await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (glissé)', () =>
-    js(`(() => {
-      const krea = ${chip('image', 'Krea 2')}, data = new DataTransfer(),
-        cell = document.querySelector('#workflow-list .mx-row[data-usage="image"] .mx-default');
-      krea.dispatchEvent(new DragEvent('dragstart', { dataTransfer: data, bubbles: true }));
-      cell.dispatchEvent(new DragEvent('dragover', { dataTransfer: data, bubbles: true, cancelable: true }));
-      cell.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
-      return true;
-    })()`), () =>
+  await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (chevron)', () => choose('image', 'Krea 2'), () =>
     js(`(() => {
       const krea = ${chip('image', 'Krea 2')};
       return Boolean(krea?.closest('.mx-default')) && krea.dataset.default === 'moodix' &&
         /choix de Moodix/.test(krea.dataset.tip || krea.title) && !/choisi par vous/.test(krea.dataset.tip || krea.title);
     })()`), { within: 2500 });
   await run('Modèles : le choix de Moodix remis n’est pas « choisi par vous » (sa page)', async () => {
-    if (!(await tap('#workflow-list .mx-row[data-usage="image_edit"] .mx-also .mx-chip'))) return false;
+    if (!(await tap(listed('Qwen-Image-Edit')))) return false;
     if ((await until(() => js(`document.getElementById('model-page-title').textContent === 'Qwen-Image-Edit'`), 2500)) === false) return false;
     await js(`document.querySelector('#model-page-body .mx-purpose-line[data-usage="image_edit"] .mx-btn').focus()`);
     await press('Enter', 'Enter', 13, '\r');
@@ -12743,6 +12758,7 @@ try {
   await run('Modèles : le compte Hugging Face en trois étapes', async () => {
     await js(`document.getElementById('settings-tab-interface').click(); document.getElementById('settings-tab-workflows').click(); true`);
     await wait(200);
+    await ofKind('video');
     return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
   }, () =>
     js(`(() => {
@@ -12799,7 +12815,7 @@ try {
       await click('#model-page-back');
       await wait(250);
     }
-    return true;
+    return ofKind('sound');
   }, () =>
     js(`(() => {
       const rows = ${usageRows}, at = rows.findIndex(row => row.dataset.usage === 'voice'),
@@ -12807,8 +12823,8 @@ try {
       return rows.length === 13 && at > 0 && rows[at - 1].dataset.usage === 'sound' &&
         name.textContent.trim() === 'Voix d’un personnage' && /Distribution/.test(name.dataset.tip || name.title) &&
         chip?.dataset.state === 'download' && / Go$/.test(chip.querySelector('.mx-chip-size')?.textContent ?? '') &&
-        getComputedStyle(chip).outlineStyle === 'dashed' && /^À télécharger · /.test(chip.dataset.tip || chip.title) &&
-        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 36) && ${fits};
+        Boolean(chip.querySelector('svg')) && /^À télécharger · /.test(chip.dataset.tip || chip.title) &&
+        rows.every(row => Math.round(row.getBoundingClientRect().height) <= 48) && ${fits};
     })()`), { within: 3000 });
   await run('Modèles : la page du modèle de la voix', () => tap('#workflow-list .mx-row[data-usage="voice"] .mx-chip'), () =>
     js(`(() => {
@@ -12835,6 +12851,7 @@ try {
     await js(`document.getElementById('settings-tab-workflows').click(); true`);
     await wait(250);
     if (await js(`!${modelPage}.hidden`)) return true;
+    await ofKind('video');
     return tap('#workflow-list .mx-row[data-usage="video"] .mx-default .mx-chip');
   }, () => js(`!${modelPage}.hidden && document.getElementById('model-page-title').textContent === 'LTX 2.5'`), { within: 2500 });
   // « Modifier »: the settings of before (17/11: taller than the window, its body scrolls, its foot stays in sight),
@@ -12935,7 +12952,8 @@ try {
   await run('Modèles : les versions d’un modèle', async () => {
     await click('#model-page-back');
     await wait(200);
-    await tap('#workflow-list .mx-row[data-usage="extend"] .mx-also .mx-chip');
+    await ofKind('video');
+    await tap(listed('MiniMax H3'));
     await wait(200);
     return click('#model-versions-open');
   }, () =>

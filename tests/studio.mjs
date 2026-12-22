@@ -1617,7 +1617,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
       [lock] = net.find('studio-lora-lock');
     assert.deepEqual(
       [lock.attributes['aria-label'], lock.title, net.find('studio-bar-value')[0].title],
-      ['LoRA du modèle', 'LoRA du modèle : réglé dans Paramètres › Modèles', 'Force fixée dans Paramètres › Modèles'],
+      ['LoRA du modèle', 'LoRA du modèle : réglé dans Paramètres › Création', 'Force fixée dans Paramètres › Création'],
     );
     // A seed the model fixes: what to type instead of a wrong one.
     body.find('studio-more-pill')[0].onclick();
@@ -1654,11 +1654,11 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
     said.scrollWidth = 400;
     said.listeners.pointerover();
     assert.equal(said.dataset.tip, undefined);
-    // Son, without a model of sound: (0.6.474) where they are downloaded, Paramètres › Modèles, not a folder.
+    // Son, without a model of sound: (0.6.474) where they are downloaded, Paramètres › Création, not a folder.
     page.mode('audio');
     assert.equal(
       body.find('asset-empty')[0]?.textContent,
-      'Aucun modèle de son prêt : téléchargez les modèles de musique et de bruitages dans Paramètres › Modèles.',
+      'Aucun modèle de son prêt : téléchargez les modèles de musique et de bruitages dans Paramètres › Création.',
     );
   } finally {
     restore();
@@ -3076,7 +3076,7 @@ test('a ready model stays the one in hand; one not on this computer is chosen by
       ['krea', 'studio-model-pick is-absent'],
     );
     assert.equal(labelOf(body.find('studio-get')[0]), 'Télécharger · 17,7 Go');
-    // Another model downloads (from Paramètres › Modèles): « Télécharger » greyed, and why, until its end.
+    // Another model downloads (from Paramètres › Création): « Télécharger » greyed, and why, until its end.
     job = { state: 'running', workflowId: 'other', name: 'MiniMax H3 Omni', received: 1, total: 2 };
     page.studio.invalidate({ tools: true });
     await page.studio.prefetch();
@@ -3103,7 +3103,7 @@ test('while the generation engine starts, the Studio says so in the place of « 
   try {
     const { body } = page;
     const words = () => body.find('studio-engine-go').map(labelOf);
-    // (27/11: « Aucun modèle prêt : vérifiez Paramètres › Modèles » for ten seconds, on a computer that has them all.)
+    // (27/11: « Aucun modèle prêt : vérifiez Paramètres › Création » for ten seconds, on a computer that has them all.)
     assert.deepEqual(words(), ['Le moteur démarre…']);
     assert.equal(body.find('asset-empty').length, 0);
     assert.deepEqual(
@@ -3237,7 +3237,7 @@ test('the Studio is drawn whole once its engine is ready, even when a reading un
   }
 });
 
-test('the engine stopped or failed, no model ready: that is said, not « vérifiez Paramètres › Modèles » (0.6.480)', async () => {
+test('the engine stopped or failed, no model ready: that is said, not « vérifiez Paramètres › Création » (0.6.480)', async () => {
   let engine = { state: 'unavailable', error: 'Python est introuvable.' };
   const tools = {};
   const page = await studioPage(tools, {}, { engine: () => engine });
@@ -3454,7 +3454,7 @@ test('(0.6.479) an engine prepared by a download begun elsewhere: in « Téléch
     { engine: () => ({ state: 'installing' }) },
   );
   try {
-    // (Begun in Paramètres › Modèles: « Installation du moteur… », nothing to press, until it is found.)
+    // (Begun in Paramètres › Création: « Installation du moteur… », nothing to press, until it is found.)
     assert.ok(await untilSeen(() => page.body.find('studio-get').length === 1));
     assert.deepEqual(
       [page.body.find('studio-engine-go').length, labelOf(page.body.find('studio-get')[0])],

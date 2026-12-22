@@ -2023,8 +2023,14 @@ const memoryOf = values => ({
   contextSize: values?.contextSize,
   maxOutputTokens: values?.maxOutputTokens,
   gpuLayers: values?.gpuLayers,
+  // Les deux d'« Avancé », s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
+  ...(values?.kvCache ? { kvCache: values.kvCache } : {}),
+  ...(values?.mtp ? { mtp: values.mtp } : {}),
 });
-const sameMemory = (one, other) => JSON.stringify(memoryOf(one)) === JSON.stringify(memoryOf(other));
+const sameMemory = (one, other) => {
+  const whole = values => JSON.stringify({ kvCache: 'auto', mtp: 'auto', ...memoryOf(values) });
+  return whole(one) === whole(other);
+};
 /** The memory and the computing of a LLM as the page shows them: changed and not saved, else its own. */
 function llmValues(item) {
   const id = llmServerId(item);
@@ -2287,6 +2293,7 @@ function paintLLMPage() {
     // Its scale of context ends at what this model takes (its facts).
     tokenControls.setValues({ ...values, contextMax: facts?.contextMax });
     computeControls.setValues(values);
+    paintAdvanced(values, item);
   } catch {
     // Values the page cannot show (written by hand): those of the configuration.
     tokenControls.setValues(state.config);
@@ -2319,10 +2326,60 @@ function showPathEnds() {
   }
 }
 /** Its memory or its computing changed in the page: in hand for that LLM, until it is kept (keepLLMMemory). */
+/** « Avancé » de la page d'un LLM : deviner les mots suivants (MTP) et la mémoire de la conversation. */
+const ADVANCED = [
+  ['llm-mtp', 'mtp'],
+  ['llm-kv', 'kvCache'],
+];
+const advancedValues = () =>
+  Object.fromEntries(
+    ADVANCED.flatMap(([id, key]) => {
+      const chosen = [...($(id)?.children ?? [])].find(one => one.getAttribute('aria-checked') === 'true');
+      return chosen ? [[key, chosen.dataset.value]] : [];
+    }),
+  );
+function paintAdvanced(values, item) {
+  const id = llmServerId(item),
+    // (Sans tête pour deviner, « Toujours » est grisé, avec sa raison.)
+    able = Boolean((state.models || []).find(one => one.id === id)?.mtp ?? item?.mtp);
+  for (const [group, key] of ADVANCED) {
+    const chosen = values?.[key] ?? 'auto';
+    for (const one of $(group)?.children ?? []) {
+      one.setAttribute('aria-checked', String(one.dataset.value === chosen));
+      one.tabIndex = one.dataset.value === chosen ? 0 : -1;
+      if (key !== 'mtp' || one.dataset.value !== 'always') continue;
+      if (able) one.removeAttribute('aria-disabled');
+      else one.setAttribute('aria-disabled', 'true');
+      one.title = able
+        ? 'Devine à chaque fois. Un défaut connu du moteur peut l’arrêter après une réponse vide.'
+        : 'Ce modèle n’a pas de quoi deviner les mots suivants.';
+    }
+  }
+}
+for (const [group] of ADVANCED) {
+  const pick = one => {
+    if (!one || one.getAttribute('aria-disabled') === 'true') return;
+    for (const other of $(group).children) {
+      other.setAttribute('aria-checked', String(other === one));
+      other.tabIndex = other === one ? 0 : -1;
+    }
+    keepLLMMemory();
+  };
+  $(group)?.addEventListener?.('click', event => pick(event.target.closest?.('button')));
+  $(group)?.addEventListener?.('keydown', event => {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const all = [...$(group).children].filter(one => one.getAttribute('aria-disabled') !== 'true'),
+      next = all[(all.indexOf(event.target) + by + all.length) % all.length];
+    next?.focus?.();
+    pick(next);
+  });
+}
 function rememberLLMValues() {
   let values;
   try {
-    values = { ...tokenControls.values(), ...computeControls.values() };
+    values = { ...tokenControls.values(), ...computeControls.values(), ...advancedValues() };
   } catch (error) {
     // Said once the field is left (a number of layers that is none).
     return error;
@@ -2331,8 +2388,9 @@ function rememberLLMValues() {
     id = llmServerId(item);
   if (!id) return;
   state.llmDrafts ??= {};
-  if (sameMemory(values, state.llmValues?.[id] ?? memoryOf(state.config))) delete state.llmDrafts[id];
-  else state.llmDrafts[id] = values;
+  // (Un changement peut être encore en route : revenir à la valeur d'avant doit alors partir aussi.)
+  if (state.llmDrafts[id] || !sameMemory(values, state.llmValues?.[id] ?? memoryOf(state.config)))
+    state.llmDrafts[id] = values;
 }
 /**
  * (0.6.790) « Un fichier .gguf » (Ajouter un LLM): the window of the system at once, on the folder of the LLMs. The
