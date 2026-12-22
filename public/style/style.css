@@ -33,6 +33,7 @@
 @import url('../prises/vue.css') layer(lieux);
 @import url('../prises/infos.css') layer(lieux);
 @import url('../prises/lecteur.css') layer(lieux);
+@import url('../prises/personnage.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
 @import url('../chat/chat.css') layer(lieux);

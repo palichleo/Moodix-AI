@@ -2202,7 +2202,7 @@ export function setupMediaWindow({
     $('media-tab-infos').hidden = !castOn;
     $('media-panel-title').hidden = Boolean(castOn);
     if (castOn && tab.dataset.kind !== castOn) {
-      tab.replaceChildren(icon(castOn === 'character' ? 'person' : 'place'), node('span', '', castOn === 'character' ? 'Personnage' : 'Lieu'));
+      tab.replaceChildren(node('span', '', castOn === 'character' ? 'Personnage' : 'Lieu'));
       tab.dataset.kind = castOn;
     }
     tab.setAttribute('aria-pressed', String(sheet));

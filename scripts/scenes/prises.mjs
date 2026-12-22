@@ -163,6 +163,13 @@ export default {
     await ouvrir(a, 1);
     await a.touche('i');
   },
+  // La prise 1 faite personnage : sa fiche dans le panneau.
+  'l-perso': async a => {
+    await archives(a);
+    await ouvrir(a, 1);
+    await a.js(`document.querySelector('#media-take-actions [data-action="person"]').click()`);
+    await a.pause(2500);
+  },
   'l-pvideo': async a => {
     await archives(a);
     await ouvrir(a, 5);

@@ -311,7 +311,7 @@ test('(0.6.915) the tabs of the panel: Infos, and « Personnage » while the ima
   await tick();
   assert.deepEqual(
     [tab.hidden, tab.children.map(item => item.icon ?? item.textContent), tab.attributes['aria-pressed'], body.hidden],
-    [false, ['person', 'Personnage'], 'false', false],
+    [false, ['Personnage'], 'false', false],
   );
   assert.deepEqual(
     [bar().person.attributes['aria-pressed'], nameOf(bar().person), bar().place.attributes['aria-disabled'], bar().place.title],

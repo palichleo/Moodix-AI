@@ -343,14 +343,6 @@
   cursor: default;
 }
 /* Dans la fenêtre d'une image, celle qu'elle montre en grand : entourée d'ivoire ; un clic montre les autres. */
-.cast-sheet.is-hosted .cast-sheet-thumb.is-reference .cast-sheet-thumb-pick {
-  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.14);
-  cursor: pointer;
-}
-.cast-sheet.is-hosted .cast-sheet-thumb.is-shown .cast-sheet-thumb-pick {
-  box-shadow: 0 0 0 1.5px #eee8de;
-  cursor: default;
-}
 .cast-sheet-thumb-remove {
   position: absolute;
   top: -5px;
