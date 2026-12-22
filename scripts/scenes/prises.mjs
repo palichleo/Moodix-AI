@@ -91,12 +91,12 @@ async function poser(a, nombre = 0) {
   await mkdir(join(a.donnees, 'output', 'objet'), { recursive: true });
   await writeFile(join(a.donnees, 'output', 'video', 'p-video.webm'), await film(a));
   await writeFile(join(a.donnees, 'output', 'objet', 'lampe.glb'), cube());
-  // L'image d'un objet : le PNG du même nom.
+  // L'image d'un objet : le PNG du même nom, une seule vue (celle de la maquette en range seize, 4 × 4, pour la faire tourner).
   const objet = (await readFile(join(IMAGES, 'p-objet.webp'))).toString('base64');
   const png = await a.js(`(async () => {
     const i = new Image(); i.src = 'data:image/webp;base64,${objet}'; await i.decode();
-    const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height });
-    c.getContext('2d').drawImage(i, 0, 0);
+    const c = Object.assign(document.createElement('canvas'), { width: i.width / 4, height: i.height / 4 });
+    c.getContext('2d').drawImage(i, 0, 0, c.width, c.height, 0, 0, c.width, c.height);
     return c.toDataURL('image/png').split(',')[1];
   })()`);
   await writeFile(join(a.donnees, 'output', 'objet', 'lampe.png'), Buffer.from(png, 'base64'));
