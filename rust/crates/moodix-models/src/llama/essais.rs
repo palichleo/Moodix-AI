@@ -383,7 +383,18 @@ async fn un_build_qui_ne_voit_pas_la_carte_laisse_la_place_au_suivant() {
     let ancien = racine.path().join("b100-cpu");
     std::fs::create_dir_all(&ancien).unwrap();
     std::fs::write(ancien.join(PROGRAMME), b"ancien").unwrap();
+    // Deux autres, plus vieux : un modèle ne s'ouvre qu'avec le premier.
+    let [utile, inutile] = ["b90-cpu", "b80-cpu"].map(|nom| {
+        let dossier = racine.path().join(nom);
+        std::fs::create_dir_all(&dossier).unwrap();
+        std::fs::write(dossier.join(PROGRAMME), b"ancien").unwrap();
+        dossier
+    });
     let builds = Builds::new(racine.path().to_path_buf(), base, outils.clone());
+    builds.garder(vec![
+        utile.join(PROGRAMME).to_string_lossy().into_owned(),
+        "C:\\ailleurs\\x.exe".into(),
+    ]);
     let en_usage = ancien.join(PROGRAMME).to_string_lossy().into_owned();
     let installe = builds.installer(&en_usage).await.unwrap();
     assert_eq!((installe.id.as_str(), installe.tag.as_str()), ("vulkan", "b12110"));
@@ -402,6 +413,7 @@ async fn un_build_qui_ne_voit_pas_la_carte_laisse_la_place_au_suivant() {
     // Les bibliothèques CUDA allaient à côté du programme ; le build qui a échoué ne prend plus de place.
     assert!(!racine.path().join("b12110-cuda-13.4").exists());
     assert!(ancien.exists(), "le build en usage reste");
+    assert!(utile.exists() && !inutile.exists(), "celui d'un modèle aussi");
     assert!(
         std::fs::read_dir(racine.path().join("downloads"))
             .unwrap()

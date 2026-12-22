@@ -28,11 +28,26 @@ fn gtx1080() -> CarteLue {
     lue("GPU-1080", "GTX 1080 Ti", 11264.0, Some(6.1))
 }
 
+/// Un modèle de `besoin` octets : il tient sur les groupes de cartes qui les ont ensemble (0 : personne ne le sait).
 fn local(couches: f64, besoin: f64) -> Llm {
+    let cartes = [rtx3090(), rtx4070(), rtx4090(), gtx1080()];
+    let groupes = (1..1usize << cartes.len()).map(|masque| {
+        let dedans = cartes
+            .iter()
+            .enumerate()
+            .filter(move |(rang, _)| masque & (1 << rang) != 0);
+        dedans.map(|(_, carte)| carte).collect::<Vec<_>>()
+    });
+    let tient = |groupe: &Vec<&CarteLue>| groupe.iter().map(|carte| carte.memory).sum::<f64>() >= besoin;
     Llm {
         place: "local".into(),
         couches_gpu: couches,
-        besoin,
+        suffisants: (besoin > 0.0).then(|| {
+            groupes
+                .filter(tient)
+                .map(|groupe| groupe.iter().map(|carte| carte.id.clone()).collect())
+                .collect()
+        }),
     }
 }
 
@@ -145,6 +160,21 @@ fn automatique_deux_cartes_et_un_llm_local() {
         automatique(&contexte(&deux, local(0.0, 0.0), false)),
         p(&["GPU-3090"], &["cpu"], &["cpu"])
     );
+}
+
+/// Le moins de cartes qui suffisent : pas les trois quand deux tiennent le modèle, et pas celle des créations quand les
+/// autres y arrivent sans elle.
+#[test]
+fn automatique_trois_cartes_le_moins_qui_suffisent() {
+    let trois = [rtx4090(), rtx4070(), gtx1080()];
+    let llm = |besoin: f64| automatique(&contexte(&trois, local(999.0, besoin * GIB), false)).llm;
+    assert_eq!(llm(9.0), ["GPU-1080"]);
+    assert_eq!(llm(11.5), ["GPU-4070"]);
+    assert_eq!(llm(20.0), ["GPU-4070", "GPU-1080"]);
+    assert_eq!(llm(23.5), ["GPU-4090"]);
+    assert_eq!(llm(34.0), ["GPU-4090", "GPU-1080"]);
+    assert_eq!(llm(40.0), ["GPU-4090", "GPU-4070", "GPU-1080"]);
+    assert_eq!(llm(90.0), ["GPU-4090", "GPU-4070", "GPU-1080"]);
 }
 
 #[test]

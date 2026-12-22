@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use moodix_core::file::{EtatTravail, Genre, Lieu};
 use moodix_engines::etat::EtatModele;
+use moodix_engines::reglages::ConfigLlm;
 use moodix_machine::affectation::{Entrees, Peripheriques, Plan, Planificateur, a_part};
 use moodix_machine::cartes::{self, AUTO, CarteLue, Ligne, Llm};
 use moodix_store::reglages::{self, Cle};
@@ -116,6 +117,13 @@ impl Affectation {
         }
     }
 
+    /// Les groupes de cartes qui suffisent au modèle de chat réglé (`Moteur::cartes_qui_suffisent`), pour la page.
+    pub async fn suffisants(&self, config: ConfigLlm) -> Option<Vec<Vec<String>>> {
+        let etat = self.etat()?;
+        let planificateur = self.planificateur(&etat).await;
+        qui_suffisent(&etat, &planificateur, config).await
+    }
+
     /// Le compte de maintenant ; rien avant que l'état soit assemblé.
     pub async fn plan(&self) -> Option<(Arc<Planificateur>, Plan)> {
         let etat = self.etat()?;
@@ -128,14 +136,15 @@ impl Affectation {
             .unwrap_or(Value::Null);
         let config = super::moteurs::config(&etat).await.ok().unwrap_or_default();
         let local = etat.distants.modele.statut(false).is_none();
-        let modele = std::path::PathBuf::from(&config.model_path);
-        let besoin = tokio::task::spawn_blocking(move || moodix_models::faits::faits(&modele).map_or(0, |f| f.bytes))
-            .await
-            .unwrap_or(0);
+        let suffisants = if local {
+            qui_suffisent(&etat, &planificateur, config.clone()).await
+        } else {
+            None
+        };
         let llm = Llm {
             place: if local { "local" } else { "cloud" }.into(),
             couches_gpu: f64::from(config.gpu_layers),
-            besoin: besoin as f64,
+            suffisants,
         };
         // La table des usages n'est demandée que quand elle décide quelque chose : deux cartes ou plus, le LLM local
         // en Automatique.
@@ -292,6 +301,22 @@ fn planificateur(lues: &[CarteLue]) -> Arc<Planificateur> {
     // `CUDA_VISIBLE_DEVICES` mis par l'utilisateur : son choix reste, aucun moteur ne reçoit rien.
     let propre = std::env::var_os("CUDA_VISIBLE_DEVICES").is_some();
     Arc::new(Planificateur::new(cartes::cartes_nommees(lues), propre))
+}
+
+async fn qui_suffisent(etat: &Etat, planificateur: &Planificateur, config: ConfigLlm) -> Option<Vec<Vec<String>>> {
+    let presentes: Vec<(String, f64)> = planificateur
+        .cartes()
+        .iter()
+        .map(|carte| (carte.id.clone(), carte.memory))
+        .collect();
+    // Une seule carte n'a rien à choisir.
+    if presentes.len() < 2 || config.model_path.is_empty() {
+        return None;
+    }
+    let moteur = etat.moteurs.chat.clone();
+    tokio::task::spawn_blocking(move || moteur.cartes_qui_suffisent(&config, &presentes))
+        .await
+        .unwrap_or(None)
 }
 
 /// Le modèle de chat local tient tout entier sur d'autres cartes que celle du moteur des créations (`chatApart`).

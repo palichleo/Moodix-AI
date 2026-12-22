@@ -17,7 +17,9 @@ use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
 use moodix_core::{Code, Probleme};
 use moodix_engines::dictee::{self, Dictee};
 use moodix_engines::etat::EtatModele;
+use moodix_engines::llama::choix::Systeme;
 use moodix_engines::llama::constats::Constats;
+use moodix_engines::llama::retenues::Retenues;
 use moodix_engines::llama::{Lancement, Moteur, Options};
 use moodix_engines::reglages::{self as reglages_llm, ConfigLlm};
 use moodix_engines::telechargement::Catalogue;
@@ -93,6 +95,7 @@ impl Moteurs {
         };
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let constats = dossiers.donnees.join("moteur-constats.json");
+        let reponses = dossiers.donnees.join("moteur-reponses.json");
         let journaux = dossiers.journaux();
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
@@ -122,7 +125,12 @@ impl Moteurs {
                             as futures_util::future::BoxFuture<'static, _>
                     }) as moodix_engines::llama::Completer
                 }),
-                // Ce que le chat a montré se garde ; son journal aussi, sur le disque.
+                // Ce que ses moteurs ont déjà dit se garde : ils ne sont pas questionnés à chaque lancement.
+                sondes: Arc::new(Retenues::new(
+                    Arc::new(Systeme),
+                    (ligne == Ligne::Llm && !voix).then(|| reponses.clone()),
+                )),
+                // Ce que le chat a montré aussi, et son journal, sur le disque.
                 constats: Arc::new(Constats::new((ligne == Ligne::Llm && !voix).then(|| constats.clone()))),
                 journaux: (ligne == Ligne::Llm && !voix).then(|| journaux.clone()),
                 ..Options::systeme()

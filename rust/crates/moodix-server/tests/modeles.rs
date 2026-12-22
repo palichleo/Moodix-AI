@@ -106,7 +106,9 @@ async fn choisir_un_llm_garde_les_reglages_du_moteur_et_survit_au_redemarrage() 
     assert_eq!(vue["detected"][0]["id"], ajoute["profile"]["id"]);
     assert_eq!(
         vue.as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["models", "detected", "errors", "settings", "active", "facts", "folders"]
+        [
+            "models", "detected", "errors", "settings", "active", "facts", "cards", "folders"
+        ]
     );
     assert_eq!(
         vue["settings"][ajoute["profile"]["id"].as_str().unwrap()]["contextSize"],

@@ -241,6 +241,7 @@ fn les_parts_du_modele_et_sa_memoire_comme_llama_cpp_les_estime() {
         couches_gpu: 999,
         essai: 0,
         savoir: Savoir::default(),
+        mesures: Mesures::default(),
         conversation: None,
     };
     assert_eq!(
@@ -267,6 +268,7 @@ fn place(
             couches_gpu: couches,
             essai: 0,
             savoir: Savoir::default(),
+            mesures: Mesures::default(),
             conversation: None,
         },
     )
@@ -290,6 +292,7 @@ fn une_carte_et_son_cache_dans_une_memoire_vive_reservee() {
                 couches_gpu: 999,
                 essai: 0,
                 savoir: Savoir { cache, reserve: true },
+                mesures: Mesures::default(),
                 conversation: None,
             };
             let plan = placer(&lue, &machine(true));
@@ -337,6 +340,7 @@ fn la_memoire_vive_est_reservee_quand_elle_tient_les_experts() {
                 couches_gpu: 999,
                 essai: 0,
                 savoir: Savoir { cache: false, reserve },
+                mesures: Mesures::default(),
                 conversation: None,
             };
             let (avant, plan) = (placer(&lue, &machine(false)), placer(&lue, &machine(true)));
@@ -509,6 +513,7 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
                     couches_gpu: 999,
                     essai,
                     savoir: Savoir::default(),
+                    mesures: Mesures::default(),
                     conversation: None,
                 };
                 let plan = placer(&lue, &materiel(0));
@@ -607,6 +612,7 @@ fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
                     couches_gpu: 999,
                     essai: 0,
                     savoir,
+                    mesures: Mesures::default(),
                     conversation: None,
                 };
                 let plan = placer(&lue, &materiel);
@@ -657,7 +663,7 @@ fn un_melange_d_experts_inconnu_de_la_table_est_compte() {
         .collect();
     let moe = inconnue("moe.gguf", &sans_table);
     assert!(crate::profils::profil(&moe).is_none());
-    let compte = crate::profils::disposition_comptee(&moe, None).unwrap();
+    let compte = crate::profils::disposition_comptee(&moe).unwrap();
     let placement = placer(
         &compte,
         &Materiel {
@@ -668,6 +674,7 @@ fn un_melange_d_experts_inconnu_de_la_table_est_compte() {
             couches_gpu: 999,
             essai: 0,
             savoir: Savoir::default(),
+            mesures: Mesures::default(),
             conversation: None,
         },
     );
@@ -681,7 +688,7 @@ fn un_melange_d_experts_inconnu_de_la_table_est_compte() {
         .filter(|(nom, _)| !nom.contains("_exps."))
         .collect();
     let dense = inconnue("dense.gguf", &dense);
-    assert!(crate::profils::disposition_comptee(&dense, None).is_none());
+    assert!(crate::profils::disposition_comptee(&dense).is_none());
 }
 
 /// Une liste d'entiers de l'en-tête (une valeur par couche) est gardée dans la disposition ; les autres listes
@@ -704,4 +711,112 @@ fn les_listes_d_entiers_par_couche_sont_gardees() {
     );
     assert!(!lue.metadonnees.contains_key("tokenizer.ggml.tokens"));
     assert_eq!(lue.metadonnees["qwen4exp.block_count"], 41);
+}
+
+/// Un modèle qui repasse dans une boucle de couches : ses experts restent sur la carte les derniers, et chaque passage
+/// garde sa conversation. Partagé entre des cartes, il est laissé à llama.cpp.
+#[test]
+fn une_boucle_de_couches_garde_ses_experts_sur_la_carte() {
+    let dossier = tempfile::tempdir().unwrap();
+    let boucle = vec![
+        ("qwen4exp.loop.start", Meta::Nombre(3)),
+        ("qwen4exp.loop.end", Meta::Nombre(12)),
+        ("qwen4exp.loop.count", Meta::Nombre(3)),
+    ];
+    let sans = lire(&modele(dossier.path(), "sans.gguf", vec![])).unwrap();
+    let lue = lire(&modele(dossier.path(), "boucle.gguf", boucle)).unwrap();
+    // Les couches 3, 7 et 11 gardent des clés trois fois : 16 au lieu de 10.
+    let clefs = |lue: &Disposition| {
+        let parties = parties(lue).unwrap();
+        octets_contexte(&parties, 32768.0, TypeContexte::F16) - parties.etat
+    };
+    assert!((clefs(&lue) / clefs(&sans) - 16.0 / 10.0).abs() < 0.01);
+    let place = place(&lue, carte(16384.0, 15400.0), ram(16.0, 9.0), 32768, 0.0, 999);
+    assert!(!place.args.contains(&"--n-cpu-moe".to_string()), "{place:?}");
+    let motif = &place.args[place.args.iter().position(|arg| arg == "--override-tensor").unwrap() + 1];
+    let motif = regex::Regex::new(motif.strip_suffix("=CPU").unwrap()).unwrap();
+    let sortis = |couche: usize| motif.is_match(&format!("blk.{couche}.ffn_up_exps.weight"));
+    assert!((0..3).all(sortis) && !(3..12).any(sortis), "{motif}");
+    assert!(!motif.is_match("blk.0.ffn_gate_inp.weight"));
+    // Entre deux cartes : llama.cpp, puis sans experts sur elles, puis le processeur.
+    let deux = [carte(12282.0, 11000.0).unwrap(), carte(8192.0, 7000.0).unwrap()];
+    let essai = |essai: u32| {
+        let materiel = Materiel {
+            carte: None,
+            ram: ram(32.0, 24.0),
+            contexte: 32768,
+            projecteur: 0.0,
+            couches_gpu: 999,
+            essai,
+            savoir: Savoir::default(),
+            mesures: Mesures::default(),
+            conversation: None,
+        };
+        cartes::placer(&lue, &materiel, &deux)
+    };
+    assert!(essai(0).ajuste && !essai(0).args.contains(&"--tensor-split".to_string()));
+    assert!(!essai(1).ajuste && essai(1).args.contains(&"--cpu-moe".to_string()));
+    assert_eq!(essai(2).couches_gpu, Some(0));
+}
+
+/// Ce que le moteur a compté passe avant nos formules ; et la carte qui suffit à un mélange d'experts en garde presque
+/// tous.
+#[test]
+fn le_compte_du_moteur_passe_avant_les_formules() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "compte.gguf", vec![])).unwrap();
+    let estimee = estimer(&lue, 32768.0, TypeContexte::F16).unwrap();
+    let mut mesures = Mesures::default();
+    mesures.poser(
+        TypeContexte::F16,
+        Some(Mesure {
+            contexte: estimee.contexte + 6.0 * GIO,
+            ..estimee
+        }),
+    );
+    let demande = |mesures: Mesures| Materiel {
+        carte: carte(24576.0, 23500.0),
+        ram: ram(64.0, 48.0),
+        contexte: 32768,
+        projecteur: 0.0,
+        couches_gpu: 999,
+        essai: 0,
+        savoir: Savoir::default(),
+        mesures,
+        conversation: Some(TypeContexte::F16),
+    };
+    assert!(placer(&lue, &demande(Mesures::default())).entier);
+    assert!(!placer(&lue, &demande(mesures)).entier);
+}
+
+/// Une carte seule suffit quand elle laisse peu d'experts en mémoire vive ; sinon, plusieurs qui le tiennent entier.
+#[test]
+fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "seule.gguf", vec![])).unwrap();
+    let suffit = |cartes: &[u32], cache: bool| {
+        let totales: Vec<f64> = cartes.iter().map(|carte| f64::from(*carte) * GIO).collect();
+        let demande = crate::profils::Lancement {
+            carte: None,
+            carte_libre: None,
+            ram: ram(64.0, 48.0).unwrap(),
+            contexte: 32768,
+            projecteur: 0.0,
+            couches_gpu: 999,
+            essai: 0,
+            plusieurs: false,
+            dense: None,
+            savoir: Savoir { cache, reserve: cache },
+            mesures: Mesures::default(),
+            conversation: None,
+        };
+        crate::profils::suffisent(Some(&lue), &totales, &demande)
+    };
+    let la_plus_petite = |cache: bool| (8..48).find(|taille| suffit(&[*taille], cache)).unwrap();
+    // Un moteur sans cache d'experts ne va vite que s'il le tient entier.
+    let (presque, entier) = (la_plus_petite(true), la_plus_petite(false));
+    // Les experts pèsent 18 Go : 15 % en font presque 3.
+    assert!((1..=3).contains(&(entier - presque)), "{presque} {entier}");
+    assert!((presque..48).all(|taille| suffit(&[taille], true)));
+    assert!(suffit(&[16, 12], true) && !suffit(&[8, 8], true));
 }

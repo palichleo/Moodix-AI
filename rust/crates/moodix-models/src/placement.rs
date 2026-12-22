@@ -4,6 +4,7 @@
 
 use serde_json::{Map, Value, json};
 
+use crate::besoin::Mesures;
 use crate::moe::TypeContexte;
 
 pub const MIO: f64 = 1024.0 * 1024.0;
@@ -55,6 +56,8 @@ pub struct Materiel {
     /// 0, puis 1 et 2 après un lancement qui a manqué de mémoire.
     pub essai: u32,
     pub savoir: Savoir,
+    /// Ce que son moteur a compté.
+    pub mesures: Mesures,
     /// Avec quoi garder la conversation, choisi par l'utilisateur ; rien : ce qui tient le mieux.
     pub conversation: Option<TypeContexte>,
 }
@@ -76,6 +79,8 @@ pub struct Placement {
     pub couches_gpu: Option<i64>,
     /// Tout le modèle sur la carte.
     pub entier: bool,
+    /// La part des experts qui n'est pas sur la carte, quand la carte les prend elle-même dans une mémoire réservée.
+    pub hors: Option<f64>,
     /// Laissé au placement de llama.cpp lui-même (une carte que personne n'a mesurée).
     pub ajuste: bool,
 }

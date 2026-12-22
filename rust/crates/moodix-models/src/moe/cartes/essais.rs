@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use serde_json::{Map, json};
 
 use super::*;
+use crate::besoin::Mesures;
 use crate::placement::{GIO, MIO, Savoir};
 
 const MIO_U: u64 = 1024 * 1024;
@@ -68,6 +69,7 @@ fn materiel(contexte: u32, projecteur: f64) -> Materiel {
         couches_gpu: 999,
         essai: 0,
         savoir: Savoir::default(),
+        mesures: Mesures::default(),
         conversation: None,
     }
 }
@@ -224,6 +226,7 @@ fn les_experts_dans_une_memoire_vive_reservee() {
                 libre: libre * GIO,
             }),
             savoir: Savoir { cache: false, reserve },
+            mesures: Mesures::default(),
             essai,
             ..materiel(65536, 3.1 * GIO)
         };
@@ -249,6 +252,7 @@ fn les_experts_dans_une_memoire_vive_reservee() {
     // Tout tient sur les cartes : rien à réserver.
     let petit = Materiel {
         savoir: COMPLET,
+        mesures: Mesures::default(),
         ..materiel(8192, 0.0)
     };
     assert_eq!(
@@ -299,6 +303,7 @@ fn le_cache_d_experts_tient_sur_toute_machine() {
                             libre: libre * GIO,
                         }),
                         savoir: COMPLET,
+                        mesures: Mesures::default(),
                         essai,
                         ..materiel(contexte, 0.0)
                     };
@@ -376,6 +381,7 @@ fn le_cache_suit_la_memoire_vive_et_le_moteur() {
                 libre: libre * GIO,
             }),
             savoir,
+            mesures: Mesures::default(),
             ..materiel(65536, 3.1 * GIO)
         };
         placer(&gros(), &machine, &cartes)

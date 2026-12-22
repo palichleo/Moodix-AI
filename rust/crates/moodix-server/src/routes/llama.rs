@@ -175,6 +175,7 @@ async fn installer(State(etat): State<Etat>) -> Resultat {
         let _fin = Liberer(lui.clone());
         // La place tenue jusqu'à la fin : l'arrêt et la relance attendent l'installation.
         let _place = place;
+        lui.llama.builds.garder(lui.moteurs.chat.moteurs_utiles());
         // Le build en usage reste sur le disque quoi qu'il arrive : c'est celui où revenir.
         if let Ok(installe) = lui.llama.builds.installer(&en_usage).await
             && let Err(probleme) = mettre_en_service(&lui, &installe).await

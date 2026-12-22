@@ -22,7 +22,13 @@ const RTX3090 = { id: 'GPU-3090', name: 'RTX 3090', memory: 24576 * MIB, compute
   RTX4070 = { id: 'GPU-4070', name: 'RTX 4070 SUPER', memory: 12282 * MIB, computeCap: 8.9 },
   RTX4090 = { id: 'GPU-4090', name: 'RTX 4090', memory: 24564 * MIB, computeCap: 8.9 },
   GTX1080 = { id: 'GPU-1080', name: 'GTX 1080 Ti', memory: 11264 * MIB, computeCap: 6.1 };
-const local = (gpuLayers = 999, need = 0) => ({ place: 'local', gpuLayers, need });
+/** A LLM of `need` bytes: the groups of cards that hold them together are enough (0: nobody knows). */
+const local = (gpuLayers = 999, need = 0) => {
+  const known = [RTX3090, RTX4070, RTX4090, GTX1080],
+    groups = Array.from({ length: 2 ** known.length - 1 }, (_, mask) => known.filter((_, rank) => (mask + 1) & (1 << rank)));
+  const holds = group => group.reduce((sum, card) => sum + card.memory, 0) >= need;
+  return { place: 'local', gpuLayers, enough: need ? groups.filter(holds).map(group => group.map(card => card.id)) : null };
+};
 const onCpu = { place: 'cpu', card: { available: true } };
 const context = (gpus, llm = local(), dictation = onCpu) => ({ cards: namedCards(gpus), llm, dictation });
 /** A line as a sentence: each segment, [x] chosen, [a] taken in Automatique, [g] greyed; its sign. */
@@ -97,6 +103,19 @@ test('Automatique, two cards and a local LLM: the largest to the generation, the
     llm: ['cpu'],
     dictation: ['cpu'],
   });
+});
+
+test('Automatique, three cards: the fewest that are enough for the LLM, the card of the generation last', () => {
+  const llm = need => automatic(context([RTX4090, RTX4070, GTX1080], local(999, need * 1024 * MIB))).llm;
+  assert.deepEqual(llm(9), ['GPU-1080']);
+  assert.deepEqual(llm(11.5), ['GPU-4070']);
+  assert.deepEqual(llm(20), ['GPU-4070', 'GPU-1080']);
+  assert.deepEqual(llm(23.5), ['GPU-4090']);
+  assert.deepEqual(llm(34), ['GPU-4090', 'GPU-1080']);
+  assert.deepEqual(llm(40), ['GPU-4090', 'GPU-4070', 'GPU-1080']);
+  assert.deepEqual(llm(90), ['GPU-4090', 'GPU-4070', 'GPU-1080']);
+  // Reckoned for other cards than those shown: as when nobody knows.
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], { place: 'local', enough: [['GPU-parti']] })).llm, ['GPU-4070']);
 });
 
 test('Automatique with a LLM elsewhere, one card, an old card, no card, and the dictation as it runs today', () => {

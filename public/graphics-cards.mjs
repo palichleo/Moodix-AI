@@ -154,14 +154,14 @@ const largestFor = context => [...usableCards('generation', context)].sort((a, b
  * What Moodix takes by itself for each line, as card identifiers or `cpu` (none for the LLM that runs elsewhere):
  * - the generation: the largest card that can generate, alone, wherever the LLM runs (its engine does not split a
  *   model over several cards yet).
- * - the LLM in use runs here on a card (its « Où il tourne » not on the processor): the smallest card other than the
- *   generation's that holds it; one that holds it nowhere alone takes the card of the generation if that one holds
- *   it, else every card (llama.cpp spreads it over them). The size of the LLM (`need`, its files in bytes) is unknown:
- *   the smallest. Never a figure in gigabytes written here.
+ * - the LLM in use runs here on a card (its « Où il tourne » not on the processor): the fewest cards other than the
+ *   generation's that are enough for it, the smallest ones; else the fewest of them all; else every card (llama.cpp
+ *   spreads it over them). The server reckons which groups are enough (`enough`, `cards` of /api/models); unknown: the
+ *   smallest. Never a figure in gigabytes written here.
  * - the LLM in the cloud, behind a server at an address, or on the processor: no card stays kept for it.
  * - the generation in the cloud by default (generationPlace): no card is kept for it (a creation made here all the
  *   same takes the largest: `placement`); the LLM takes every card (Léo, 11/12: « il prend les 2, sauf s'il en a
- *   besoin que d'une »), or the largest alone when its files are known to fit on it.
+ *   besoin que d'une »), or the fewest that are enough, the largest ones.
  * - one card: it, for both.
  * - the dictation: where « Où » of its page puts it; on a card, one alone, the one the LLM does not keep it from: the
  *   LLM's own when it runs here on a card (the smallest of them when it has several), else the smallest.
@@ -204,18 +204,29 @@ function automaticLlm(context, generation) {
   if (!llmHere) llmTaken = [];
   else if (!llmOnCard) llmTaken = [CPU];
   else if (llmCards.length === 1) llmTaken = ids(llmCards);
-  else if (!generationHere) {
-    const need = Number(llm.need) || 0,
-      biggest = [...llmCards].sort((a, b) => b.memory - a.memory)[0];
-    llmTaken = need && need <= biggest.memory ? [biggest.id] : ids(llmCards);
-  } else {
-    const need = Number(llm.need) || 0,
-      holds = card => !need || card.memory >= need,
-      others = llmCards.filter(card => !generation.includes(card.id)).sort(bySize),
-      found = others.find(holds) ?? [...llmCards].sort(bySize).find(holds);
-    llmTaken = found ? [found.id] : ids(llmCards);
+  else {
+    const others = generationHere ? llmCards.filter(card => !generation.includes(card.id)) : [],
+      here = group => group.every(id => context.cards.some(card => card.id === id)),
+      // Reckoned for other cards than those shown: nothing is known.
+      enough = llm.enough?.length && !llm.enough.some(here) ? null : llm.enough;
+    llmTaken = fewestCards(enough, others, generationHere) ?? fewestCards(enough, llmCards, generationHere) ?? ids(llmCards);
   }
   return llmTaken;
+}
+
+/**
+ * The fewest of `cards` that are enough for the LLM (`enough`: the groups that are): one card answers faster than two.
+ * Between groups of as many cards, the smallest ones, or the largest when no generation is made here. Undefined: no
+ * group is known to be enough.
+ */
+function fewestCards(enough, cards, generationHere) {
+  if (!Array.isArray(enough)) return generationHere && cards.length ? [[...cards].sort(bySize)[0].id] : undefined;
+  const total = group => group.reduce((sum, card) => sum + card.memory, 0),
+    groups = enough
+      .map(group => cards.filter(card => group.includes(card.id)))
+      .filter((group, index) => group.length && group.length === enough[index].length);
+  groups.sort((a, b) => a.length - b.length || (total(a) - total(b)) * (generationHere ? 1 : -1));
+  return groups.length ? ids(groups[0]) : undefined;
 }
 
 /** The dictation in Automatique: on a card, the smallest of those of the LLM in effect (`llm`), else the smallest. */
@@ -312,7 +323,7 @@ function withMissing(context, choices) {
  * or more: with one, or none, it is on no line, and a choice « all » kept from before shows Automatique chosen, which
  * stands in for it (placement does the same: the server runs it as Automatique).
  *
- * `context`: { cards: namedCards(…), llm: { place: 'local' | 'cloud' | 'address', gpuLayers, need },
+ * `context`: { cards: namedCards(…), llm: { place: 'local' | 'cloud' | 'address', gpuLayers, enough },
  * dictation: { place: 'cpu' | 'gpu', card: { available, reason } }, generation: { place: generationPlace(…) } }.
  */
 export function blockModel(context, choices = gpuChoices()) {

@@ -21,6 +21,7 @@ use futures_util::future::BoxFuture;
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::carte::EtatCarte;
 use moodix_engines::llama::constats::Constats;
+use moodix_engines::llama::retenues::Retenues;
 use moodix_engines::llama::{Lancement, Moteur, Options};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
@@ -109,8 +110,11 @@ fn main() {
         ("dense_sans_fit_la_moitie_puis_le_processeur", || {
             dense_sans_fit_la_moitie_puis_le_processeur().boxed()
         }),
-        ("inkling_sa_facon_prudente_puis_le_processeur", || {
-            inkling_sa_facon_prudente_puis_le_processeur().boxed()
+        ("une_boucle_de_couches_jusqu_au_processeur", || {
+            une_boucle_de_couches_jusqu_au_processeur().boxed()
+        }),
+        ("dense_entier_d_apres_le_compte_de_son_moteur", || {
+            dense_entier_d_apres_le_compte_de_son_moteur().boxed()
         }),
         ("arret_entre_deux_relances", || arret_entre_deux_relances().boxed()),
         ("des_couches_choisies_a_la_main_ne_sont_pas_relancees", || {
@@ -1718,52 +1722,32 @@ async fn dense_sans_fit_la_moitie_puis_le_processeur() {
     plus_rien(&lieu);
 }
 
-/// Un en-tête d'Inkling 2 sans poids : 40 couches, la boucle de la 8e à la 32e.
-fn inkling(dossier: &Path) -> PathBuf {
-    fn mots(valeur: &str) -> Vec<u8> {
-        let mut octets = (valeur.len() as u64).to_le_bytes().to_vec();
-        octets.extend_from_slice(valeur.as_bytes());
-        octets
-    }
-    let nombres = [
-        ("inkling2_loop.block_count", 40u32),
-        ("inkling2_loop.loop.start", 8),
-        ("inkling2_loop.loop.end", 32),
-    ];
-    let mut octets = b"GGUF".to_vec();
-    octets.extend(3u32.to_le_bytes());
-    octets.extend(0u64.to_le_bytes());
-    octets.extend((nombres.len() as u64 + 1).to_le_bytes());
-    octets.extend(mots("general.architecture"));
-    octets.extend(8u32.to_le_bytes());
-    octets.extend(mots("inkling2_loop"));
-    for (cle, valeur) in nombres {
-        octets.extend(mots(cle));
-        octets.extend(4u32.to_le_bytes());
-        octets.extend(valeur.to_le_bytes());
-    }
-    let chemin = dossier.join("inkling.gguf");
-    std::fs::write(&chemin, octets).unwrap();
-    chemin
-}
-
-async fn inkling_sa_facon_prudente_puis_le_processeur() {
-    let lieu = Lieu::new("inkling", json!({ "memoire": 99, "version": "version: 13010 (faux)" }));
+/// Un modèle qui repasse dans une boucle de couches, sur des cartes que personne n'a mesurées : laissé à llama.cpp, puis
+/// sans ses experts sur elles, puis sur le processeur seul.
+async fn une_boucle_de_couches_jusqu_au_processeur() {
+    let lieu = Lieu::new("boucle", json!({ "memoire": 99 }));
+    let octets = entete(
+        &[
+            ("general.architecture", "faux_boucle"),
+            ("tokenizer.ggml.model", "gpt2"),
+            ("tokenizer.chat_template", "{{ messages }}"),
+        ],
+        &[
+            ("faux_boucle.block_count", 3),
+            ("faux_boucle.loop.start", 1),
+            ("faux_boucle.loop.end", 2),
+            ("faux_boucle.loop.count", 3),
+        ],
+        &[
+            "token_embd.weight",
+            "blk.0.ffn_up_exps.weight",
+            "blk.1.ffn_up_exps.weight",
+            "blk.2.ffn_up_exps.weight",
+        ],
+    );
+    std::fs::write(&lieu.modele, octets).unwrap();
     let mut lancement = lieu.lancement();
-    lancement.modele = inkling(&lieu.dossier).to_string_lossy().into_owned();
     lancement.couches_gpu = 999;
-    // Un contexte que 8 Go ne tiennent pas : sans poids, c'est lui qui l'empêche d'y tenir entier.
-    lancement.contexte = 262_144;
-    let prudent = "--no-op-offload";
-    // Sur 8 Go, son premier placement est déjà le prudent : le processeur seul ensuite.
-    let petite = lieu.moteur_avec(carte_de(8192.0));
-    let (lances, _) = jusqu_au_bout(&lieu, &petite, lancement.clone()).await;
-    assert_eq!(lances.len(), 2);
-    assert!(arguments_de(&lances[0]).contains(prudent));
-    assert!(arguments_de(&lances[1]).contains("--n-gpu-layers 0 "));
-    assert!(!arguments_de(&lances[1]).contains(prudent));
-    assert_eq!(petite.erreur(), MANQUE);
-    // Sur une carte non mesurée et plusieurs : llama.cpp, puis le prudent, puis le processeur.
     let deux = Peripheriques {
         cpu: false,
         cards: vec![RTX4070.into(), RTX3090.into()],
@@ -1775,8 +1759,48 @@ async fn inkling_sa_facon_prudente_puis_le_processeur() {
     let (lances, _) = jusqu_au_bout(&lieu, &plusieurs, lancement).await;
     assert_eq!(lances.len(), 3);
     assert!(!arguments_de(&lances[0]).contains("--n-gpu-layers"));
-    assert!(arguments_de(&lances[1]).contains(prudent));
+    assert!(arguments_de(&lances[1]).contains("--cpu-moe --no-op-offload"));
     assert!(arguments_de(&lances[2]).contains("--n-gpu-layers 0 "));
+    plus_rien(&lieu);
+}
+
+/// La mémoire d'un modèle, comptée par son moteur : il est dit entier sans la ligne « offloaded », sa conversation passe
+/// en 8 bits quand il tient ainsi, et rien n'est recompté au lancement suivant.
+async fn dense_entier_d_apres_le_compte_de_son_moteur() {
+    let mesure = json!({ "f16": ["CUDA0 7000 3500 300", "Host 900 0 40"], "q8_0": ["CUDA0 7000 1860 300"] });
+    let lieu = Lieu::new("dense-compte", json!({ "mesure": mesure })).avec_fit_params();
+    let mesures = || {
+        std::fs::read_to_string(lieu.dossier.join("mesures.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let sur = |mio: f64| {
+        let carte = carte_de(mio);
+        Moteur::new(Options {
+            cartes: Some(Arc::new(|| Box::pin(async { sur_la_4070() }) as BoxFuture<'static, _>)),
+            lire_carte: Arc::new(move |_| Box::pin(async move { carte })),
+            sondes: Arc::new(Retenues::new(
+                Arc::new(moodix_engines::llama::choix::Systeme),
+                Some(lieu.dossier.join("moteur-reponses.json")),
+            )),
+            ..Options::systeme()
+        })
+    };
+    let lancement = lieu.lancement_dense();
+    for (mio, huit, entier) in [(12282.0, true, true), (16384.0, false, true), (8192.0, true, false)] {
+        let moteur = sur(mio);
+        let (lance, _) = lancer_et_lire(&lieu, &moteur, lancement.clone()).await;
+        assert_eq!(arguments_de(&lance).contains("--cache-type-k q8_0"), huit, "{mio}");
+        assert_eq!(moteur.pose().unwrap().entier, entier, "{mio}");
+        assert_eq!(lance["env"]["LLAMA_ARG_FIT"], "on");
+        assert_eq!(mesures(), 2, "{mio}");
+    }
+    // Un autre contexte se recompte.
+    let mut large = lancement;
+    large.contexte *= 2;
+    lancer_et_lire(&lieu, &sur(12282.0), large).await;
+    assert_eq!(mesures(), 4);
     plus_rien(&lieu);
 }
 

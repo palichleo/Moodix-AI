@@ -499,6 +499,8 @@ pub struct Builds {
     verifie: tokio::sync::Mutex<Option<Verifie>>,
     /// Un build complété à la fois (`completer`).
     completion: tokio::sync::Mutex<()>,
+    /// Les moteurs dont un modèle a besoin (`garder`).
+    utiles: Mutex<Vec<String>>,
 }
 
 const PROGRAMME: &str = if cfg!(windows) {
@@ -519,6 +521,7 @@ impl Builds {
             annulation: Mutex::new(None),
             verifie: tokio::sync::Mutex::new(None),
             completion: tokio::sync::Mutex::new(()),
+            utiles: Mutex::default(),
         })
     }
 
@@ -1092,17 +1095,26 @@ impl Builds {
         Ok(())
     }
 
-    /// Les builds d'avant s'en vont, sauf le plus récent et celui que le moteur fait tourner (c'est celui où
-    /// revenir). Un dossier qui ne s'efface pas (un programme encore ouvert) reste pour la prochaine fois. Les
+    /// Les moteurs dont un modèle a besoin : une mise à jour ne les efface pas.
+    pub fn garder(&self, moteurs: Vec<String>) {
+        *self.utiles.lock().unwrap_or_else(PoisonError::into_inner) = moteurs;
+    }
+
+    /// Les builds d'avant s'en vont, sauf le plus récent, celui que le moteur fait tourner (c'est celui où revenir) et
+    /// ceux dont un modèle a besoin (`garder`). Un dossier qui ne s'efface pas (un programme encore ouvert) reste pour la
+    /// prochaine fois. Les
     /// téléchargements partent aussi.
     fn elaguer(&self, actuel: &str, en_usage: &str) {
+        let utiles = self.utiles.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let Ok(entrees) = std::fs::read_dir(&self.racine) else {
             return;
         };
         let utilise = self.dossier_en_usage(en_usage);
         let mut gardes: Vec<String> = vec![actuel.to_lowercase()];
-        if !utilise.is_empty() && !gardes.contains(&utilise) {
-            gardes.push(utilise);
+        for garde in std::iter::once(utilise).chain(utiles.iter().map(|moteur| self.dossier_en_usage(moteur))) {
+            if !garde.is_empty() && !gardes.contains(&garde) {
+                gardes.push(garde);
+            }
         }
         let mut builds: Vec<(String, std::time::SystemTime)> = Vec::new();
         for entree in entrees.flatten() {

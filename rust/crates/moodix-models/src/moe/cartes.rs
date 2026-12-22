@@ -55,11 +55,15 @@ fn remplir(poids: &[f64], places: &[f64], sortie: f64, visee: impl Fn(f64) -> f6
 
 /// Le placement sur `cartes` (au moins deux), dans l'ordre où llama.cpp les voit.
 pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]) -> Placement {
-    let Some(parties) = parties(disposition) else {
+    let Some(parties) = parties(disposition).map(|parties| parties.mesurees(materiel)) else {
         return Placement::vide();
     };
     if materiel.couches_gpu <= 0 || cartes.len() < 2 {
         return super::placer(disposition, materiel);
+    }
+    // Une boucle de couches ne se partage pas entre des cartes d'après ces comptes.
+    if !parties.ordre.is_empty() {
+        return super::a_l_aveugle(&parties, materiel, super::PLUSIEURS);
     }
     // Les couches que llama.cpp compte, celles qui devinent les jetons suivants comprises.
     let blocs = (entier(disposition, "block_count") as usize).max(parties.couches);
@@ -227,6 +231,7 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
         avis: Some(avis(materiel, trouve.jetons, -reste)),
         contexte: (trouve.jetons != f64::from(materiel.contexte)).then_some(trouve.jetons as u32),
         entier: trouve.sur_processeur == 0,
+        hors: reserve.then(|| trouve.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }
 }

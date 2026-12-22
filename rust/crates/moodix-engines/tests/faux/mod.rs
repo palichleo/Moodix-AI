@@ -7,6 +7,8 @@
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
 //! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
 //!
+//! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
+//!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
 //! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants ;
 //! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ;
 //! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
@@ -77,6 +79,20 @@ pub fn principal() {
     .iter()
     .map(|nom| ((*nom).to_string(), std::env::var(nom).map_or(Value::Null, Value::from)))
     .collect();
+    if nom_du_programme() == "llama-fit-params" && args.iter().any(|arg| arg == "--fit-print") {
+        let genre = valeur("--cache-type-k").unwrap_or_default();
+        noter(
+            &dossier.join("mesures.jsonl"),
+            &json!({ "args": args, "env": variables }),
+        );
+        let Some(lignes) = reglage["mesure"][&genre].as_array() else {
+            std::process::exit(1);
+        };
+        for ligne in lignes {
+            println!("{}", ligne.as_str().unwrap_or_default());
+        }
+        std::process::exit(0);
+    }
     if nom_du_programme() == "llama-fit-params" {
         let journal = dossier.join("ajustements.jsonl");
         noter(&journal, &json!({ "args": args, "env": variables }));

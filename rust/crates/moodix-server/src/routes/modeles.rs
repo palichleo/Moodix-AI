@@ -207,6 +207,12 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
         .iter()
         .map(|id| (id.clone(), Bibliotheque::memoire(&donnees, id, &config)))
         .collect();
+    // Les cartes qui suffisent au LLM en usage : la page montre d'après elles ce qu'« Automatique » prend.
+    let cartes = etat
+        .moteurs
+        .cartes
+        .suffisants(super::moteurs::config(&etat).await?)
+        .await;
     let maison = choisi.join("LLMs");
     Ok(json(
         StatusCode::OK,
@@ -217,6 +223,7 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
             "settings": reglages,
             "active": if modele.is_empty() { String::new() } else { actif },
             "facts": faits,
+            "cards": cartes,
             "folders": {
                 "home": maison.to_string_lossy(),
                 "there": maison.is_dir(),

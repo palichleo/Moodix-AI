@@ -51,6 +51,14 @@ impl<T: Clone + Default + PartialEq + Serialize + DeserializeOwned> Garde<T> {
             .unwrap_or_default()
     }
 
+    /// Tout ce qui est su, avec sa dernière fois.
+    pub fn toutes(&self) -> Vec<(u64, T)> {
+        self.verrou()
+            .values()
+            .map(|fiche| (fiche.vu, fiche.valeur.clone()))
+            .collect()
+    }
+
     /// Change ce qui est su de `cle`, et l'écrit. Un disque plein ne coûte rien d'autre : cela se réapprendra.
     pub fn changer(&self, cle: &str, changer: impl FnOnce(&mut T)) {
         let mut connus = self.verrou();

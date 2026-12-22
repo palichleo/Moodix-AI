@@ -666,7 +666,7 @@
 "moteur-mtp-sans-place" = "La carte graphique n’a pas la place de deviner les mots suivants (MTP) : le modèle est lancé sans."
 "moteur-mtp-refuse" = "Ce modèle ne s’ouvre pas en devinant les mots suivants (MTP) : il est lancé sans."
 "moteur-lancement-impossible" = "Impossible de lancer le moteur : {cause}"
-"moteur-chargement-trop-long" = "Le chargement dépasse cinq minutes. Vérifiez les journaux et la mémoire disponible."
+"moteur-chargement-trop-long" = "Le chargement n’avance plus depuis cinq minutes. Vérifiez les journaux et la mémoire disponible."
 "moteur-memoire-manque" = "La mémoire manque pour charger ce modèle, même avec une partie sur le processeur. Fermez d’autres programmes ou réduisez le contexte."
 "moteur-memoire-carte" = "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, ou réduisez le contexte."
 "moteur-memoire-carte-autre" = "La mémoire de la carte graphique manque pour charger ce modèle. Fermez les programmes qui l’utilisent, choisissez une autre carte dans Paramètres › Application, ou réduisez le contexte."

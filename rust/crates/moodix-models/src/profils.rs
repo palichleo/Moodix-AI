@@ -9,22 +9,13 @@ use moodix_core::{Code, Probleme};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
+use crate::besoin::Mesures;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe::{self, TypeContexte};
-use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, Savoir};
+use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, marge_de_carte};
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
 pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
-
-/// Les experts (les tenseurs `ffn_*_exps` d'un mélange d'experts) des couches listées gardés en mémoire vive, sur le
-/// processeur : ce qui ne tient pas sur la carte. Dits par leurs noms, comme `--override-tensor` les prend.
-pub fn experts_sur_processeur(couches: &[u32]) -> Vec<String> {
-    let liste: Vec<String> = couches.iter().map(u32::to_string).collect();
-    vec![
-        "--override-tensor".into(),
-        format!("blk\\.({})\\.ffn_.*_exps\\.=CPU", liste.join("|")),
-    ]
-}
 
 /// Les architectures que la table connaît.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,14 +74,6 @@ impl Architecture {
             Architecture::Qwen4 => json!({ "temperature": 1, "top_p": 0.95, "top_k": 20, "min_p": 0 }),
         }
     }
-
-    /// Son placement se compte d'après les tenseurs du fichier (moe.rs).
-    fn compte_les_tenseurs(self) -> bool {
-        match self {
-            Architecture::Inkling2 => false,
-            Architecture::Qwen4 => true,
-        }
-    }
 }
 
 /// Ce que la table dit d'une architecture, pour la page d'un LLM (`architectureFacts`).
@@ -110,13 +93,11 @@ pub fn faits_architecture(architecture: &str) -> Option<Faits> {
     })
 }
 
-/// Le profil d'un modèle : son architecture connue, son en-tête, et (Qwen4) sa disposition (rien quand ses
-/// tenseurs ne se lisent pas).
+/// Le profil d'un modèle : son architecture connue, son en-tête.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Profil {
     pub architecture: Architecture,
     pub entete: Entete,
-    pub disposition: Option<Disposition>,
 }
 
 /// L'en-tête du modèle à `chemin` (`modelHeader`, ses 2 premiers Mio).
@@ -128,16 +109,7 @@ pub fn entete(chemin: &Path) -> Option<Entete> {
 pub fn profil(chemin: &Path) -> Option<Profil> {
     let entete = entete(chemin)?;
     let architecture = Architecture::depuis(&entete.architecture)?;
-    let disposition = if architecture.compte_les_tenseurs() {
-        gguf::disposition(chemin, LIMITE_DISPOSITION)
-    } else {
-        None
-    };
-    Some(Profil {
-        architecture,
-        entete,
-        disposition,
-    })
+    Some(Profil { architecture, entete })
 }
 
 /// Ce que le lancement sait de la machine (`placementArgs`).
@@ -158,6 +130,8 @@ pub struct Lancement {
     pub dense: Option<Dense>,
     /// Ce que son llama.cpp sait faire des experts d'un modèle que Moodix compte.
     pub savoir: Savoir,
+    /// Ce que son moteur a compté.
+    pub mesures: Mesures,
     /// Avec quoi garder la conversation, choisi par l'utilisateur.
     pub conversation: Option<TypeContexte>,
 }
@@ -172,38 +146,18 @@ pub struct Dense {
     pub blocs: Option<u32>,
 }
 
-/// La disposition d'après laquelle Moodix compte le placement d'un modèle : celle de son profil (Qwen4), ou, pour
-/// une architecture que la table ne connaît pas, celle de tout mélange d'experts dont les tenseurs se lisent (ses
-/// tenseurs `ffn_*_exps`). Rien pour les autres (lancés comme avant) et pour Inkling 2 (placé à part).
-pub fn disposition_comptee(chemin: &Path, profil: Option<&Profil>) -> Option<Disposition> {
-    match profil {
-        Some(profil) => profil.disposition.clone(),
-        None => gguf::disposition(chemin, LIMITE_DISPOSITION).filter(|disposition| moe::parties(disposition).is_some()),
-    }
+/// La disposition d'après laquelle Moodix compte le placement d'un modèle : celle de tout mélange d'experts dont les
+/// tenseurs se lisent (`ffn_*_exps`). Rien pour les autres.
+pub fn disposition_comptee(chemin: &Path) -> Option<Disposition> {
+    gguf::disposition(chemin, LIMITE_DISPOSITION).filter(|disposition| moe::parties(disposition).is_some())
 }
 
-/// Les arguments de llama-server pour ce profil sur cette machine.
-pub fn placement(profil: Option<&Profil>, lancement: &Lancement) -> Placement {
-    placer(
-        profil,
-        profil.and_then(|profil| profil.disposition.as_ref()),
-        &[],
-        lancement,
-    )
-}
-
-/// Le placement d'un modèle, du plus particulier au plus général : Inkling 2 a le sien ; un modèle que Moodix compte
-/// (`compte`, `disposition_comptee`) est placé d'après ses tenseurs, sur une carte ou sur `cartes` (la mémoire de
-/// chacune, dans l'ordre où llama.cpp les voit, quand le modèle en a plusieurs) ; un modèle dense du chat
-/// (`Dense`) est laissé à l'ajustement de llama.cpp quand son moteur l'a ; les autres sont lancés tels que demandés.
+/// Le placement d'un modèle : celui que Moodix compte (`compte`, `disposition_comptee`) d'après ses tenseurs, sur une
+/// carte ou sur `cartes` (la mémoire de chacune, dans l'ordre où llama.cpp les voit, quand il en a plusieurs) ; un modèle
+/// dense du chat (`Dense`) laissé à l'ajustement de llama.cpp quand son moteur l'a ; les autres lancés tels que demandés.
 /// Après un manque de mémoire (`essai`), chacun descend d'un cran.
-pub fn placer(
-    profil: Option<&Profil>,
-    compte: Option<&Disposition>,
-    cartes: &[Memoire],
-    lancement: &Lancement,
-) -> Placement {
-    let mut placement = placer_seul(profil, compte, cartes, lancement);
+pub fn placer(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> Placement {
+    let mut placement = placer_seul(compte, cartes, lancement);
     // Un modèle que Moodix compte l'a déjà : sa mémoire dépend du type choisi.
     if let Some(voulu) = lancement.conversation
         && compte.is_none()
@@ -223,34 +177,12 @@ pub fn placer(
     placement
 }
 
-fn placer_seul(
-    profil: Option<&Profil>,
-    compte: Option<&Disposition>,
-    cartes: &[Memoire],
-    lancement: &Lancement,
-) -> Placement {
+fn placer_seul(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> Placement {
     let plusieurs = lancement.plusieurs && lancement.couches_gpu > 0;
-    if let Some(profil) = profil.filter(|profil| profil.architecture == Architecture::Inkling2) {
-        let premier = if plusieurs {
-            Placement {
-                ajuste: true,
-                dit: PLUSIEURS.into(),
-                ..Placement::vide()
-            }
-        } else {
-            inkling(&profil.entete, lancement)
-        };
-        // Après un manque de mémoire : sa façon prudente (si ce n'était pas déjà elle), puis le processeur seul.
-        return match lancement.essai {
-            0 => premier,
-            1 if premier != prudent() => prudent(),
-            _ => processeur_seul(),
-        };
-    }
     let Some(disposition) = compte else {
         return lancement
             .dense
-            .map_or_else(Placement::vide, |dense| placer_dense(dense, lancement));
+            .map_or_else(Placement::vide, |dense| placer_dense(dense, cartes, lancement));
     };
     let materiel = |carte: Option<f64>| Materiel {
         carte: carte.map(|totale| Memoire {
@@ -263,6 +195,7 @@ fn placer_seul(
         couches_gpu: lancement.couches_gpu,
         essai: lancement.essai,
         savoir: lancement.savoir,
+        mesures: lancement.mesures,
         conversation: lancement.conversation,
     };
     if !plusieurs {
@@ -275,15 +208,13 @@ fn placer_seul(
     let reste = moe::placer(disposition, &materiel(None));
     if reste.ajuste {
         Placement {
-            dit: PLUSIEURS.into(),
+            dit: moe::PLUSIEURS.into(),
             ..reste
         }
     } else {
         reste
     }
 }
-
-const PLUSIEURS: &str = "placement laissé à llama.cpp (plusieurs cartes graphiques)";
 
 fn processeur_seul() -> Placement {
     Placement {
@@ -295,15 +226,22 @@ fn processeur_seul() -> Placement {
 /// Un modèle dense du chat. Avec `--fit`, llama.cpp met sur le processeur ce qui ne tient pas ; après un manque de
 /// mémoire il reçoit une marge plus grande (moodix-engines), et le projecteur va sur le processeur au dernier essai.
 /// Sans : la moitié des couches, puis le processeur seul.
-fn placer_dense(dense: Dense, lancement: &Lancement) -> Placement {
+fn placer_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Placement {
     if dense.ajuste {
-        let mut args = Vec::new();
+        let (genre, entier) = garder_dense(dense, cartes, lancement);
+        let mut args = moe::garde(genre);
         if lancement.essai >= 2 && lancement.projecteur > 0.0 {
             args.push("--no-mmproj-offload".to_string());
         }
         return Placement {
             args,
+            dit: if genre == TypeContexte::F16 {
+                String::new()
+            } else {
+                format!("contexte en {}", genre.bits())
+            },
             ajuste: true,
+            entier,
             ..Placement::vide()
         };
     }
@@ -317,90 +255,101 @@ fn placer_dense(dense: Dense, lancement: &Lancement) -> Placement {
     }
 }
 
-/// La façon d'Inkling 2 qui tient le moins sur la carte : les experts sur le processeur, et llama.cpp qui ne les
-/// ramène pas sur la carte pour lire un prompt (6,9 Go là-bas) : --no-op-offload. Mesuré sur la carte de 12 Go seule.
-fn prudent() -> Placement {
-    Placement {
-        args: vec![
-            "--override-tensor".into(),
-            "\\.ffn_.*_exps\\.=CPU".into(),
-            "--no-op-offload".into(),
-        ],
-        dit: "tous les experts sur le processeur (réglage prudent, non mesuré sur une petite carte)".into(),
-        ..Placement::default()
+/// Avec quoi garder la conversation d'un modèle dense : en 16 bits, ou en 8 quand c'est ainsi qu'il tient entier sur ses
+/// cartes, ou qu'au moins une couche de plus y tient ; le choix de l'utilisateur d'abord. Vrai : il y tient entier.
+/// Sans les comptes de son moteur : en 16 bits, et rien n'est sûr.
+fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (TypeContexte, bool) {
+    let seule = lancement.carte.map(|totale| Memoire {
+        totale,
+        libre: lancement.carte_libre.unwrap_or(totale),
+    });
+    let cartes = if cartes.is_empty() { seule.as_slice() } else { cartes };
+    let tient = |genre: TypeContexte| -> Option<(bool, f64)> {
+        let mesure = lancement.mesures.de(genre)?;
+        let corps = mesure.poids + mesure.contexte;
+        // Ses couches et la sortie.
+        let toutes = f64::from(dense.blocs?) + 1.0;
+        let places: Vec<f64> = cartes
+            .iter()
+            .enumerate()
+            .map(|(rang, carte)| {
+                let projecteur = if rang == 0 {
+                    moe::octets_projecteur(lancement.projecteur)
+                } else {
+                    0.0
+                };
+                (carte.libre - marge_de_carte(carte.totale) - moe::MOTEUR - mesure.calcul - projecteur).max(0.0)
+            })
+            .collect();
+        // Entre des cartes, une couche ne se coupe pas.
+        let couches = match places[..] {
+            [place] => (place / corps * toutes).min(toutes),
+            _ => places
+                .iter()
+                .map(|place| (place / corps * toutes).floor())
+                .sum::<f64>()
+                .min(toutes),
+        };
+        Some((couches >= toutes, couches.floor()))
+    };
+    if let Some(voulu) = lancement.conversation {
+        return (
+            voulu,
+            lancement.essai == 0 && tient(voulu).is_some_and(|(entier, _)| entier),
+        );
+    }
+    let (Some(seize), Some(huit)) = (tient(TypeContexte::F16), tient(TypeContexte::Q8_0)) else {
+        return (TypeContexte::F16, false);
+    };
+    match lancement.essai {
+        0 if seize.0 => (TypeContexte::F16, true),
+        0 if huit.0 || huit.1 > seize.1 => (TypeContexte::Q8_0, huit.0),
+        0 => (TypeContexte::F16, false),
+        // Après un manque de mémoire, un nouvel essai ne prend jamais plus que le précédent.
+        _ => (TypeContexte::Q8_0, false),
     }
 }
 
-/// Inkling 2 : mesuré sur une RTX 4070 SUPER 12 Go avec Inkling 2 Mini UD-Q4_K_M, 16,6 Go
-/// (F:\Programmation\essai-inkling\RAPPORT.md) : les experts des couches passées une fois sur le processeur, ceux
-/// de la boucle sur la carte, 31 à 35 mots par seconde ; tous les experts sur le processeur, 11 à 15.
-fn inkling(entete: &Entete, lancement: &Lancement) -> Placement {
-    // Rien sur la carte : rien à placer.
-    if lancement.couches_gpu <= 0 {
-        return Placement::vide();
-    }
-    let entier = |cle: &str| {
-        entete
-            .metadonnees
-            .get(cle)
-            .filter(|valeur| valeur.is_u64() || valeur.is_i64())
-            .and_then(Value::as_i64)
-    };
-    let (blocs, debut, fin) = (
-        entier("inkling2_loop.block_count"),
-        entier("inkling2_loop.loop.start"),
-        entier("inkling2_loop.loop.end"),
-    );
-    let (Some(blocs), Some(debut), Some(fin)) = (blocs, debut, fin) else {
-        return prudent();
-    };
-    if debut < 1 || fin <= debut || fin > blocs || blocs > 512 {
-        return prudent();
-    }
-    // Une carte inconnue (pas de nvidia-smi, un autre fabricant) : la façon prudente.
-    let Some(carte) = lancement.carte.filter(|carte| *carte > 0.0) else {
-        return prudent();
-    };
-    let contexte = f64::from(lancement.contexte);
-    // Tout le modèle sur la carte quand elle le tient avec de la marge. Estimé, pas mesuré : le fichier, le
-    // contexte à 32 Kio par jeton (+ 240 Mio), le projecteur, et 2,5 Gio pour les tampons, CUDA et l'écran.
-    let place_contexte = contexte * 32.0 * 1024.0 + 240.0 * MIO;
-    if entete.taille as f64 + place_contexte + lancement.projecteur + 2.5 * GIO <= carte {
-        return Placement {
-            entier: true,
-            ..Placement::vide()
-        };
-    }
-    if carte < 11.5 * GIO {
-        return prudent();
-    }
-    let hors: Vec<u32> = (0..debut)
-        .chain(fin..blocs)
-        .filter_map(|couche| u32::try_from(couche).ok())
+/// Ce que l'écran et les autres programmes gardent d'une carte, compté large.
+const AUTRES: f64 = GIO;
+/// Les experts qu'une carte seule peut laisser en mémoire vive et rester plus rapide que plusieurs. Mesuré le 22/12 :
+/// avec 12 % hors de la carte, 122 mots par seconde sur une carte, 103 sur deux qui tenaient tout le modèle.
+const PART_SEULE: f64 = 0.15;
+
+/// Ces cartes suffisent-elles à ce modèle, vides ? `lancement` : ce qui lui est demandé ; ses cartes n'y comptent pas.
+/// Il y tient entier, ou ce qui en reste en mémoire vive ne le ralentit pas. Compté sur ce que les cartes ont en tout, et
+/// la moitié de la mémoire vive : la réponse ne change pas quand un programme s'ouvre.
+pub fn suffisent(compte: Option<&Disposition>, totales: &[f64], lancement: &Lancement) -> bool {
+    let mut cartes: Vec<Memoire> = totales
+        .iter()
+        .map(|&totale| Memoire {
+            totale,
+            libre: (totale - AUTRES).max(0.0),
+        })
         .collect();
-    // Mesuré : jusqu'à 32 K, la boucle sur la carte (pic de 11,0 à 11,5 Go ; 11,8 avec le projecteur).
-    if lancement.contexte <= 32768 {
-        return Placement {
-            args: experts_sur_processeur(&hors),
-            dit: format!("experts de {} couches sur le processeur", hors.len()),
-            ..Placement::default()
-        };
-    }
-    // Mesuré à 64 K avec le projecteur : la boucle gardée sur la carte, le contexte en 8 bits, pic de 11,65 à
-    // 11,80 Go, 27 à 39 mots par seconde.
-    if lancement.contexte <= 65536 {
-        let mut args = experts_sur_processeur(&hors);
-        args.extend(["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"].map(String::from));
-        return Placement {
-            args,
-            dit: format!(
-                "experts de {} couches sur le processeur, contexte en 8 bits",
-                hors.len()
-            ),
-            ..Placement::default()
-        };
-    }
-    prudent()
+    cartes.sort_by(|a, b| b.libre.total_cmp(&a.libre));
+    let Some(premiere) = cartes.first().copied() else {
+        return false;
+    };
+    let plusieurs = cartes.len() > 1;
+    let placement = placer(
+        compte,
+        if plusieurs { &cartes } else { &[] },
+        &Lancement {
+            carte: Some(premiere.totale),
+            carte_libre: Some(premiere.libre),
+            ram: Memoire {
+                totale: lancement.ram.totale,
+                libre: lancement.ram.totale / 2.0,
+            },
+            essai: 0,
+            plusieurs,
+            ..*lancement
+        },
+    );
+    placement.contexte.is_none()
+        && placement.couches_gpu != Some(0)
+        && (placement.entier || (!plusieurs && placement.hors.is_some_and(|hors| hors <= PART_SEULE)))
 }
 
 /// llama.cpp dit-il que la mémoire de la carte ou de l'ordinateur manque ?

@@ -275,10 +275,10 @@ prend sa place en `Attendre`), puis la dictée chargée sous son attente part, c
 Plusieurs cartes (Paramètres › Application › Cartes graphiques ; un ordinateur d'une carte ou sans se comporte comme
 avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa marge) :
 - **Le modèle de chat reste sur sa carte** pendant une création faite sur une autre (`chat_a_part`), quand il y est
-  entier (`Pose::entier`) : par le compte de Moodix (Inkling 2, Qwen4), ou, pour un modèle sans profil seul sur une
-  carte, quand ses fichiers (chaque morceau et le projecteur) tiennent dans la mémoire libre de sa carte lue à son
-  lancement, et que llama.cpp dit l'y avoir mis en entier (« offloaded N/N layers to GPU », lu au fil du journal pour
-  le programme qui tourne). Le Studio qui s'ouvre le laisse alors (`/api/studio/release`), et son redémarrage ne vide
+  entier (`Pose::entier`) : par le compte de Moodix, ou, pour un modèle ordinaire seul sur une carte, quand ses fichiers
+  (chaque morceau et le projecteur) tiennent dans la mémoire libre de sa carte lue à son lancement, et que son moteur
+  le dit : « offloaded N/N layers to GPU » s'il l'écrit encore, sinon le compte fait par ce moteur avant l'ouverture
+  (`llama/retenues.rs`). Le Studio qui s'ouvre le laisse alors (`/api/studio/release`), et son redémarrage ne vide
   pas la carte de la génération (`demarrer_le_chat`).
 - **Les réponses pendant une création** (21/12) : `POST /api/tours` ne refuse plus (`boucle-generation-gpu` reste à
   `/api/chat`). `Modeles::creation_tient_le_chat` (`cartes::creation_tient_le_chat` : une création, un modèle local,

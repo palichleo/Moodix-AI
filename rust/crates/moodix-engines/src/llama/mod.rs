@@ -18,21 +18,27 @@ pub mod choix;
 pub mod constats;
 pub mod environnement;
 pub mod garde;
+mod patience;
+pub mod retenues;
 pub mod sonde;
+mod suffisance;
 pub mod verifier;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use choix::AMesurer;
 use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
+use moodix_models::besoin::Mesures;
 use moodix_models::gguf::Disposition;
+use moodix_models::moe::TypeContexte;
 use moodix_models::moe::octets_projecteur;
 use moodix_models::placement::{MIO, Memoire, Savoir, marge_de_carte};
 use moodix_models::profils::{self, Architecture, Dense, Lancement as LancementProfil, Profil};
@@ -45,6 +51,7 @@ use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
 use constats::Constats;
 use environnement::Variables;
+use patience::{Patience, Signes};
 
 use crate::etat::{EtatModele, EtatModeleChat};
 use crate::texte::{debut, sans_couleurs};
@@ -52,8 +59,8 @@ use crate::texte::{debut, sans_couleurs};
 /// Les lignes du journal gardées pour la page.
 const LIGNES_GARDEES: usize = 70;
 const LIGNE_MAX: usize = 1500;
-/// Le chargement le plus long attendu.
-const CHARGEMENT_MAX: Duration = Duration::from_secs(300);
+/// Un chargement est regardé toutes ces secondes : avance-t-il encore (patience.rs) ?
+const REGARD: Duration = Duration::from_secs(10);
 /// Un arrêt demandé : le programme a ce temps pour finir de lui-même (Linux et Mac), puis il est tué.
 const ARRET_DOUX: Duration = Duration::from_secs(3);
 /// Les relances quand la mémoire manque (avec plus de modèle sur le processeur), et quand le port est pris.
@@ -223,6 +230,8 @@ pub struct Moteur {
     options: Options,
     interieur: Mutex<Interieur>,
     numeros: AtomicU64,
+    /// Les cartes qui suffisent à chaque réglage (suffisance.rs).
+    suffisants: Mutex<HashMap<String, Option<suffisance::Groupes>>>,
     client: Result<reqwest::Client, String>,
 }
 
@@ -263,6 +272,10 @@ struct Contexte {
     dense: Option<Dense>,
     /// Ce que son moteur sait faire des experts en mémoire vive.
     savoir: Savoir,
+    /// Ses couches (`block_count` de l'en-tête), quand il les dit.
+    blocs: Option<u32>,
+    /// Ce que son moteur a compté.
+    mesures: Mesures,
     /// Les mots suivants sont devinés : ce que son moteur sait faire de sa tête MTP ; rien : lancé sans.
     mtp: Option<TeteMtp>,
     /// Ce qui est dit de ce démarrage : un moteur choisi à la place de celui réglé, un réglage qui ne peut pas être
@@ -340,6 +353,7 @@ impl Moteur {
                 reponse: None,
             }),
             numeros: AtomicU64::new(1),
+            suffisants: Mutex::default(),
             client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
         })
     }
@@ -626,7 +640,7 @@ impl Moteur {
                     .and_then(|n| u32::try_from(n).ok())
             });
             let profil = profils::profil(&premier);
-            let compte = profils::disposition_comptee(&premier, profil.as_ref());
+            let compte = profils::disposition_comptee(&premier);
             Ok::<_, Probleme>((profil, compte, blocs))
         })
         .await
@@ -676,10 +690,7 @@ impl Moteur {
         if !trop_ancien.is_empty() {
             return Err(Probleme::new(Code::MoteurRefus).avec("raison", trop_ancien));
         }
-        let inkling = profil
-            .as_ref()
-            .is_some_and(|p| p.architecture == Architecture::Inkling2);
-        let a_ajuster = lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES && compte.is_none() && !inkling;
+        let a_ajuster = lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES && compte.is_none();
         // Ce que ce moteur sait faire, demandé à lui-même.
         let mtp_voulu = lancement.chat && lancement.options.mtp == Mtp::Always;
         let aide = if a_ajuster || mtp_voulu || (compte.is_some() && lancement.couches_gpu > 0) {
@@ -709,6 +720,45 @@ impl Moteur {
                 && lire_variable("LLAMA_ARG_LOAD_MODE").is_none()
                 && aide.connait_valeur("--load-mode", "none"),
         });
+        // Ce que le modèle demande à ses cartes, compté par son moteur ; sinon, nos formules.
+        let cartes = peripheriques.as_ref().filter(|p| !p.cpu).map_or(1, |p| p.cards.len());
+        let mesures = if lancement.chat && lancement.couches_gpu > 0 && cartes > 0 {
+            let mut variables = variables.clone();
+            environnement::poser(&mut variables, "LLAMA_ARG_FIT", "on");
+            let demande = |genre| AMesurer {
+                moteur: Path::new(&lancement.moteur),
+                modele: &modele,
+                contexte: lancement.contexte,
+                genre,
+                remplacement: &remplacement,
+                table: compte
+                    .as_ref()
+                    .is_some_and(|compte| compte.tenseurs.contains_key("per_layer_token_embd.weight")),
+                cartes,
+            };
+            let genres = lancement
+                .options
+                .kv_cache
+                .genre()
+                .map_or_else(|| vec![TypeContexte::F16, TypeContexte::Q8_0], |voulu| vec![voulu]);
+            let demandes: Vec<_> = genres.into_iter().map(demande).collect();
+            let dites = futures_util::future::join_all(
+                demandes
+                    .iter()
+                    .map(|demande| self.options.sondes.mesure(demande, &variables)),
+            );
+            let dites = tokio::select! {
+                dites = dites => dites,
+                () = arret.annulee() => return Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
+            };
+            let mut mesures = Mesures::default();
+            for (demande, dite) in demandes.iter().zip(dites) {
+                mesures.poser(demande.genre, dite);
+            }
+            mesures
+        } else {
+            Mesures::default()
+        };
         let cle = hex::encode(rand::random::<[u8; 24]>());
         {
             let mut interieur = self.verrou();
@@ -724,6 +774,8 @@ impl Moteur {
             compte,
             dense,
             savoir,
+            blocs,
+            mesures,
             mtp,
             avis_moteur,
             projecteur,
@@ -796,7 +848,6 @@ impl Moteur {
                 derniere.libre = (derniere.libre - prise).max(0.0);
             }
             profils::placer(
-                contexte.profil.as_ref(),
                 contexte.compte.as_ref(),
                 &cartes,
                 &LancementProfil {
@@ -810,6 +861,7 @@ impl Moteur {
                     plusieurs,
                     dense: contexte.dense,
                     savoir: contexte.savoir,
+                    mesures: contexte.mesures,
                     conversation: lancement.options.kv_cache.genre(),
                 },
             )
@@ -843,7 +895,19 @@ impl Moteur {
             .unwrap_or_default();
         let taille = placement.contexte.unwrap_or(lancement.contexte);
         let couches = placement.couches_gpu.unwrap_or(lancement.couches_gpu);
+        // Des couches choisies à la main : le modèle est entier quand elles y sont toutes et que sa carte les tient.
+        let mesure = contexte
+            .mesures
+            .de(lancement.options.kv_cache.genre().unwrap_or(TypeContexte::F16));
+        let entier_a_la_main = a_verifier
+            && !ajustable
+            && contexte.blocs.is_some_and(|blocs| couches > i64::from(blocs))
+            && mesure.zip(carte).is_some_and(|(mesure, carte)| {
+                mesure.total() + octets_projecteur(contexte.projecteur) + marge_de_carte(carte.totale) <= carte.libre
+            });
+        // Son moteur ne compte pas : la ligne de son journal le dit, quand il l'écrit encore.
         let entier_si_dit = a_verifier
+            && mesure.is_none()
             && couches > 0
             && carte.is_some_and(|carte| contexte.fichiers > 0.0 && contexte.fichiers <= carte.libre);
         let mut args = arguments(&Entrees {
@@ -871,9 +935,10 @@ impl Moteur {
             .profil
             .as_ref()
             .map(|profil| profil.architecture.nom().to_string())
-            .or_else(|| contexte.compte.as_ref().map(|compte| compte.architecture.clone()));
+            .or_else(|| contexte.compte.as_ref().map(|compte| compte.architecture.clone()))
+            .or_else(|| (!placement.dit.is_empty()).then(|| "Modèle".to_string()));
         if let Some(nom) = nom
-            && (!placement.args.is_empty() || (placement.ajuste && !placement.dit.is_empty()))
+            && !placement.dit.is_empty()
         {
             self.ecrire(&format!("{nom} : {}.", placement.dit));
         }
@@ -907,7 +972,11 @@ impl Moteur {
             }
         }
         // Ce que llama.cpp mettra sur le processeur, pour le dire : il ne l'écrit pas dans son journal ordinaire.
-        let prevues = match contexte.dense.and_then(|dense| dense.blocs).filter(|_| ajustable) {
+        let prevues = match contexte
+            .dense
+            .and_then(|dense| dense.blocs)
+            .filter(|_| ajustable && !placement.entier)
+        {
             Some(blocs) => {
                 let mut prevues = variables.clone();
                 // La tête MTP, qu'il ne compte pas non plus, va sur la dernière.
@@ -971,8 +1040,7 @@ impl Moteur {
                     demandees.as_deref(),
                 ),
                 cartes: demandees.clone(),
-                // Dit par le compte de Moodix seulement.
-                entier: couches > 0 && placement.entier,
+                entier: couches > 0 && (placement.entier || entier_a_la_main),
                 couches_gpu: couches,
             });
             interieur.avis.clone_from(&avis);
@@ -1013,7 +1081,7 @@ impl Moteur {
             let mut interieur = self.verrou();
             interieur.enfant = Some((id, tuer.clone()));
             interieur.entier_si_dit = entier_si_dit.then_some(id);
-            interieur.partie_si_dit = (ajustable && prevues.is_none()).then_some(id);
+            interieur.partie_si_dit = (ajustable && prevues.is_none() && !placement.entier).then_some(id);
         }
         self.ecrire(DIT_CHARGEMENT);
         let mut lecteurs = Vec::new();
@@ -1026,10 +1094,15 @@ impl Moteur {
         let moteur = self.clone();
         let (arret, vision) = (contexte.arret.clone(), !lancement.projecteur.is_empty());
         let pret = tuer.clone();
+        let (fichier, programme) = (contexte.modele.clone(), lancement.moteur.clone());
         let (chat, a_la_main) = (lancement.chat && couches > 0, contexte.a_la_main().is_some());
         tokio::spawn(async move {
-            if moteur.clone().attendre_pret(id, port, arret, pret, vision).await && chat {
-                moteur.regarder_la_carte(id, demandees, a_la_main).await;
+            if moteur.clone().attendre_pret(id, port, arret, pret, vision).await {
+                let constat = moteur.verrou().constat.clone();
+                moteur.options.constats.ouvert(&constat, &fichier, &programme);
+                if chat {
+                    moteur.regarder_la_carte(id, demandees, a_la_main).await;
+                }
             }
         });
         if let (Some(attendu), Some(carte)) = (placement.attendu.filter(|a| *a > 0.0), carte) {
@@ -1181,14 +1254,7 @@ impl Moteur {
     async fn suivre(self: Arc<Self>, mut contexte: Contexte, premier: Option<Lance>) {
         let compte = contexte.compte.is_some();
         // Peut descendre d'un cran : ce que Moodix compte, et un modèle de chat laissé à « toutes les couches ».
-        let lancement = &contexte.lancement;
-        let inkling = contexte
-            .profil
-            .as_ref()
-            .is_some_and(|p| p.architecture == Architecture::Inkling2);
-        let baissable = compte
-            || contexte.dense.is_some()
-            || (inkling && lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES);
+        let baissable = compte || contexte.dense.is_some();
         let a_la_main = contexte.a_la_main();
         let (mut essai, mut ports) = (0, 0);
         let mut courant = premier;
@@ -1223,6 +1289,12 @@ impl Moteur {
                     dites > 0 && profils::cause_dite(&recentes).is_some(),
                 )
             };
+            // Arrêté tout seul en s'ouvrant : ce qui était su de ce modèle avec ce moteur est à redemander.
+            if chargeait && !manque && !port_pris {
+                self.options
+                    .sondes
+                    .oublier(Path::new(&contexte.lancement.moteur), Path::new(&contexte.modele));
+            }
             // Rien à descendre quand rien n'était plus sur la carte.
             let relance_memoire = baissable && manque && sur_la_carte && essai < RELANCES_MEMOIRE;
             let correction = if refuse && !manque && !port_pris {
@@ -1310,7 +1382,27 @@ impl Moteur {
         self.avertir();
     }
 
-    /// Attend que le modèle réponde (`waitForReady`), cinq minutes au plus : vrai quand il répond.
+    /// Ce qu'un chargement fait bouger, tel qu'il est maintenant.
+    async fn signes(&self) -> Signes {
+        let carte = {
+            let interieur = self.verrou();
+            let cartes = interieur.pose.as_ref().and_then(|pose| pose.cartes.as_ref());
+            cartes.and_then(|cartes| cartes.first().cloned())
+        };
+        let carte = (self.options.lire_carte)(carte).await;
+        Signes {
+            lignes: self.verrou().ecrites,
+            vive: (self.options.lire_memoire)().libre,
+            carte: carte.map_or(0.0, |carte| carte.prise),
+        }
+    }
+
+    /// Les moteurs dont un modèle encore là se sert.
+    pub fn moteurs_utiles(&self) -> Vec<String> {
+        self.options.constats.moteurs_utiles()
+    }
+
+    /// Attend que le modèle réponde (`waitForReady`), tant que son chargement avance : vrai quand il répond.
     async fn attendre_pret(
         self: Arc<Self>,
         id: u64,
@@ -1319,7 +1411,8 @@ impl Moteur {
         tuer: Annulation,
         vision: bool,
     ) -> bool {
-        let limite = Instant::now() + CHARGEMENT_MAX;
+        let mut regard = Instant::now() + REGARD;
+        let mut patience: Option<Patience> = None;
         let adresse = format!("http://127.0.0.1:{port}/health");
         let le_meme = |moteur: &Moteur| moteur.verrou().enfant.as_ref().is_some_and(|(sien, _)| *sien == id);
         while !arret.est_annulee() && le_meme(&self) {
@@ -1359,7 +1452,17 @@ impl Moteur {
                 self.avertir();
                 return true;
             }
-            if Instant::now() > limite {
+            let maintenant = Instant::now();
+            let bloque = if maintenant < regard {
+                false
+            } else {
+                regard = maintenant + REGARD;
+                let signes = self.signes().await;
+                !patience
+                    .get_or_insert_with(|| Patience::new(maintenant, signes))
+                    .encore(maintenant, signes)
+            };
+            if bloque {
                 let mut interieur = self.verrou();
                 if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
                     return false;

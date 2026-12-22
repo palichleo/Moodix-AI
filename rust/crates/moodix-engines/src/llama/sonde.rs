@@ -15,6 +15,9 @@ use std::time::{Duration, SystemTime};
 
 use moodix_core::{Code, Probleme};
 
+use moodix_models::besoin::Mesure;
+
+use super::choix::AMesurer;
 use super::environnement::Variables;
 
 /// Ce que `llama-tokenize` a dit du modèle.
@@ -174,6 +177,36 @@ pub async fn couches_sur_la_carte(
         .split_whitespace();
     mots.find(|mot| *mot == "-ngl")?;
     mots.next()?.parse().ok()
+}
+
+/// La mémoire que ce modèle demande à ses cartes, tout entier, comptée par le `llama-fit-params` du moteur sans charger
+/// ses poids (30 s au plus) ; rien quand il n'est pas là, qu'il est trop ancien, ou qu'il refuse ce réglage.
+pub async fn mesure(demande: &AMesurer<'_>, variables: &Variables) -> Option<Mesure> {
+    let programme = a_cote(demande.moteur, "llama-fit-params")?;
+    let (contexte, genre) = (demande.contexte.to_string(), demande.genre.nom());
+    let mut arguments = vec![
+        "-m",
+        demande.modele,
+        "-c",
+        &contexte,
+        "-ngl",
+        "999",
+        "--offline",
+        "--fit-print",
+        "on",
+    ];
+    arguments.extend(["--cache-type-k", genre, "--cache-type-v", genre]);
+    if demande.table {
+        arguments.extend(["--lazy-mode", "on"]);
+    }
+    if !demande.remplacement.is_empty() {
+        arguments.extend(["--override-kv", demande.remplacement]);
+    }
+    let variables = en_texte(variables);
+    let reponse = moodix_machine::commande::executer(&programme, &arguments, &variables, Duration::from_secs(30))
+        .await
+        .filter(|reponse| reponse.code == Some(0))?;
+    Mesure::lire(&reponse.sortie)
 }
 
 /// Ce qui manque au moteur pour lire le modèle, d'après ce qu'il a écrit ; rien quand il n'en dit rien.

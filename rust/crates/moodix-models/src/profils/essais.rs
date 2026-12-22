@@ -65,10 +65,6 @@ fn inkling(avec_boucle: bool) -> Vec<(&'static str, Meta)> {
     paires
 }
 
-const TAILLE_INKLING: u64 = 16_610_544_608;
-const PROJECTEUR: f64 = 639_348_160.0;
-const CARTE_12: f64 = 12282.0 * MIO;
-
 #[test]
 fn l_entete_du_gguf_architecture_et_nombres() {
     let dossier = tempfile::tempdir().unwrap();
@@ -103,67 +99,9 @@ fn lancement(carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64) -
         plusieurs: false,
         dense: None,
         savoir: Savoir::default(),
+        mesures: Mesures::default(),
         conversation: None,
     }
-}
-
-#[test]
-fn inkling_les_experts_places_selon_la_carte_le_contexte_et_le_projecteur() {
-    let dossier = tempfile::tempdir().unwrap();
-    let chemin = dossier.path().join("inkling.gguf");
-    fs::write(&chemin, gguf(&inkling(true))).unwrap();
-    let mut trouve = profil(&chemin).unwrap();
-    trouve.entete.taille = TAILLE_INKLING;
-    let place = |carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64| {
-        placement(Some(&trouve), &lancement(carte, contexte, projecteur, couches)).args
-    };
-    let hors = experts_sur_processeur(&[0, 1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23]);
-    assert_eq!(place(Some(CARTE_12), 32768, PROJECTEUR, 999), hors);
-    assert_eq!(place(Some(CARTE_12), 8192, 0.0, 999), hors);
-    // Le motif écrit d'après la boucle prend les mêmes tenseurs que celui mesuré à la main.
-    let mesure = Regex::new(r"blk\.([0-5]|1[89]|2[0-3])\.ffn_.*_exps\.").unwrap();
-    let ecrit = Regex::new(hors[1].trim_end_matches("=CPU")).unwrap();
-    for couche in 0..24 {
-        for tenseur in [
-            "ffn_gate_up_exps.weight",
-            "ffn_down_exps.weight",
-            "ffn_down_exps.scale",
-            "attn_q.weight",
-        ] {
-            let nom = format!("blk.{couche}.{tenseur}");
-            assert_eq!(ecrit.is_match(&nom), mesure.is_match(&nom), "{nom}");
-        }
-    }
-    let mut a64 = hors.clone();
-    a64.extend(["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"].map(String::from));
-    assert_eq!(place(Some(CARTE_12), 65536, PROJECTEUR, 999), a64);
-    let prudent = ["--override-tensor", "\\.ffn_.*_exps\\.=CPU", "--no-op-offload"];
-    assert_eq!(place(Some(CARTE_12), 131_072, PROJECTEUR, 999), prudent);
-    assert_eq!(place(Some(8.0 * GIO), 32768, PROJECTEUR, 999), prudent);
-    assert_eq!(place(None, 32768, PROJECTEUR, 999), prudent);
-    assert!(place(Some(24.0 * GIO), 32768, PROJECTEUR, 999).is_empty());
-    assert_eq!(place(Some(24.0 * GIO), 262_144, PROJECTEUR, 999), prudent);
-    assert!(place(Some(CARTE_12), 32768, PROJECTEUR, 0).is_empty());
-    fs::write(&chemin, gguf(&inkling(false))).unwrap();
-    let sans_boucle = profil(&chemin).unwrap();
-    assert_eq!(
-        placement(Some(&sans_boucle), &lancement(Some(CARTE_12), 32768, 0.0, 999)).args,
-        prudent
-    );
-    assert!(
-        placement(None, &lancement(Some(CARTE_12), 32768, 0.0, 999))
-            .args
-            .is_empty()
-    );
-    // Plusieurs cartes : llama.cpp répartit Inkling lui-même, et le journal le dit.
-    let plusieurs = Lancement {
-        plusieurs: true,
-        ..lancement(Some(CARTE_12), 32768, 0.0, 999)
-    };
-    assert_eq!(
-        placement(Some(&trouve), &plusieurs).en_json(),
-        json!({ "args": [], "said": "placement laissé à llama.cpp (plusieurs cartes graphiques)", "fit": true })
-    );
 }
 
 #[test]
@@ -308,17 +246,17 @@ fn les_faits_d_une_architecture() {
 #[test]
 fn un_modele_dense_est_laisse_a_un_moteur_qui_sait_ajuster() {
     let mut dense = lancement(Some(8.0 * GIO), 8192, 0.0, 999);
-    assert_eq!(placer(None, None, &[], &dense), Placement::vide());
+    assert_eq!(placer(None, &[], &dense), Placement::vide());
     dense.dense = Some(Dense {
         ajuste: false,
         blocs: Some(32),
     });
-    assert_eq!(placer(None, None, &[], &dense), Placement::vide());
+    assert_eq!(placer(None, &[], &dense), Placement::vide());
     dense.dense = Some(Dense {
         ajuste: true,
         blocs: Some(32),
     });
-    let laisse = placer(None, None, &[], &dense);
+    let laisse = placer(None, &[], &dense);
     assert!(laisse.ajuste && laisse.args.is_empty() && laisse.contexte.is_none() && laisse.couches_gpu.is_none());
     assert_eq!(
         couches_mises("load_tensors: offloaded 20/33 layers to GPU"),
@@ -338,7 +276,7 @@ fn apres_un_manque_de_memoire_un_modele_dense_descend_d_un_cran() {
         let mut demande = lancement(Some(8.0 * GIO), 8192, 0.5 * GIO, 999);
         demande.dense = Some(Dense { ajuste, blocs });
         demande.essai = essai;
-        placer(None, None, &[], &demande)
+        placer(None, &[], &demande)
     };
     assert!(essai(true, Some(32), 1).ajuste && essai(true, Some(32), 1).args.is_empty());
     assert_eq!(essai(true, Some(32), 2).args, ["--no-mmproj-offload"]);
@@ -346,4 +284,64 @@ fn apres_un_manque_de_memoire_un_modele_dense_descend_d_un_cran() {
         assert_eq!(essai(false, Some(32), rang).couches_gpu, couches, "{rang}");
     }
     assert_eq!(essai(false, None, 1).couches_gpu, Some(0));
+}
+
+/// Un modèle dense de 32 couches : 7 Go de poids, une conversation de 3,5 Go en 16 bits.
+fn dense_compte(carte: f64) -> Lancement {
+    let mesure = |contexte: f64| {
+        Some(crate::besoin::Mesure {
+            poids: 7.0 * GIO,
+            contexte: contexte * GIO,
+            calcul: 0.3 * GIO,
+        })
+    };
+    let mut demande = lancement(Some(carte * GIO), 65536, 0.0, 999);
+    demande.dense = Some(Dense {
+        ajuste: true,
+        blocs: Some(32),
+    });
+    demande.mesures.poser(TypeContexte::F16, mesure(3.5));
+    demande.mesures.poser(TypeContexte::Q8_0, mesure(1.86));
+    demande
+}
+
+/// Sa conversation passe en 8 bits quand il tient ainsi entier sur la carte, ou qu'une couche de plus y tient ; jamais
+/// contre le choix de l'utilisateur.
+#[test]
+fn un_modele_dense_garde_sa_conversation_en_8_bits_quand_la_carte_y_gagne() {
+    let huit = ["--cache-type-k", "q8_0", "--cache-type-v", "q8_0"];
+    let grande = placer(None, &[], &dense_compte(16.0));
+    assert!(grande.entier && grande.args.is_empty() && grande.dit.is_empty());
+    let juste = placer(None, &[], &dense_compte(11.0));
+    assert!(juste.entier && juste.ajuste);
+    assert_eq!(juste.args, huit);
+    assert_eq!(juste.dit, "contexte en 8 bits");
+    let petite = placer(None, &[], &dense_compte(8.0));
+    assert!(!petite.entier && petite.ajuste);
+    assert_eq!(petite.args, huit);
+    let voulu = Lancement {
+        conversation: Some(TypeContexte::F16),
+        ..dense_compte(11.0)
+    };
+    let voulu = placer(None, &[], &voulu);
+    assert!(!voulu.entier && voulu.args.is_empty());
+    // Son moteur ne dit rien : comme avant, et rien n'est sûr.
+    let muet = Lancement {
+        mesures: Mesures::default(),
+        ..dense_compte(16.0)
+    };
+    assert!(!placer(None, &[], &muet).entier && placer(None, &[], &muet).args.is_empty());
+}
+
+/// Les cartes qui suffisent, sur ce que chacune a en tout : une seule quand elle tient le modèle, plusieurs sinon.
+#[test]
+fn les_cartes_qui_suffisent_a_un_modele_dense() {
+    let suffit = |cartes: &[f64]| {
+        let totales: Vec<f64> = cartes.iter().map(|carte| carte * GIO).collect();
+        suffisent(None, &totales, &dense_compte(0.0))
+    };
+    assert!(suffit(&[24.0]) && suffit(&[12.0]));
+    assert!(!suffit(&[8.0]));
+    assert!(suffit(&[8.0, 8.0]) && suffit(&[4.0, 6.0, 8.0]));
+    assert!(!suffit(&[4.0, 4.0]) && !suffit(&[]));
 }

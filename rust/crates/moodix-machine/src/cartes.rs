@@ -198,13 +198,14 @@ pub fn choix(valeur: &Value) -> Choix {
     resultat
 }
 
-/// Où tourne le LLM en usage, combien il prend sur sa carte, et la taille de ses fichiers.
+/// Où tourne le LLM en usage, combien de ses couches vont sur sa carte, et quelles cartes lui suffisent.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Llm {
     /// `local`, `cloud` ou `address`.
     pub place: String,
     pub couches_gpu: f64,
-    pub besoin: f64,
+    /// Les groupes de cartes qui le tiennent, par leurs identifiants ; rien : personne ne peut le dire.
+    pub suffisants: Option<Vec<Vec<String>>>,
 }
 
 impl Default for Llm {
@@ -212,7 +213,7 @@ impl Default for Llm {
         Llm {
             place: "local".into(),
             couches_gpu: 999.0,
-            besoin: 0.0,
+            suffisants: None,
         }
     }
 }
@@ -357,39 +358,50 @@ fn llm_automatique(contexte: &Contexte, generation: &[String]) -> Vec<String> {
     let llm_ici = llm.place == "local";
     let llm_sur_carte = llm_ici && llm.couches_gpu != 0.0 && !llm_cartes.is_empty();
     let generation_ici = !generation.is_empty();
-    let besoin = if llm.besoin.is_finite() { llm.besoin } else { 0.0 };
     if !llm_ici {
         Vec::new()
     } else if !llm_sur_carte {
         vec![PROCESSEUR.to_string()]
-    } else if llm_cartes.len() == 1 {
+    } else if llm_cartes.len() == 1 || (llm.suffisants.is_none() && !generation_ici) {
         ids(&llm_cartes)
-    } else if !generation_ici {
-        let mut grandes = llm_cartes.clone();
-        grandes.sort_by(|a, b| b.memory.total_cmp(&a.memory));
-        match grandes.first() {
-            Some(grande) if besoin > 0.0 && besoin <= grande.memory => vec![grande.id.clone()],
-            Some(_) | None => ids(&llm_cartes),
-        }
     } else {
-        let tient = |carte: &&Carte| besoin == 0.0 || carte.memory >= besoin;
-        let autres: Vec<&Carte> = par_taille(
-            &llm_cartes
-                .iter()
-                .copied()
-                .filter(|carte| !generation.contains(&carte.id))
-                .collect::<Vec<_>>(),
-        );
-        let trouvee = autres
+        // Sur d'autres cartes que celle des créations d'abord : le chat répond alors pendant qu'elles se font.
+        let autres: Vec<&Carte> = llm_cartes
             .iter()
             .copied()
-            .find(tient)
-            .or_else(|| par_taille(&llm_cartes).into_iter().find(tient));
-        match trouvee {
-            Some(carte) => vec![carte.id.clone()],
-            None => ids(&llm_cartes),
-        }
+            .filter(|carte| !generation.contains(&carte.id))
+            .collect();
+        let permis = if generation_ici {
+            vec![&autres, &llm_cartes]
+        } else {
+            vec![&llm_cartes]
+        };
+        permis
+            .into_iter()
+            .find_map(|cartes| le_moins_de_cartes(llm, cartes, generation_ici))
+            .unwrap_or_else(|| ids(&llm_cartes))
     }
+}
+
+/// Le plus petit groupe de `cartes` qui suffit au LLM : une seule carte va plus vite que deux. Entre des groupes du même
+/// nombre, les plus petites cartes (`petites`), ou les plus grandes. Rien : aucun ne suffit.
+fn le_moins_de_cartes(llm: &Llm, cartes: &[&Carte], petites: bool) -> Option<Vec<String>> {
+    let Some(suffisants) = &llm.suffisants else {
+        return par_taille(cartes).first().map(|carte| vec![carte.id.clone()]);
+    };
+    let memoire = |id: &String| cartes.iter().find(|carte| &carte.id == id).map(|carte| carte.memory);
+    let total = |groupe: &[String]| groupe.iter().map(memoire).sum::<Option<f64>>();
+    suffisants
+        .iter()
+        .filter_map(|groupe| Some((groupe, total(groupe)?)))
+        .min_by(|(un, a), (autre, b)| {
+            let taille = if petites { a.total_cmp(b) } else { b.total_cmp(a) };
+            un.len().cmp(&autre.len()).then(taille)
+        })
+        .map(|(groupe, _)| {
+            let dedans = |carte: &&&Carte| groupe.contains(&carte.id);
+            cartes.iter().filter(dedans).map(|carte| carte.id.clone()).collect()
+        })
 }
 
 /// La dictée en Automatique : où « Où » de sa page la met ; sur une carte, une seule, celle du LLM en vigueur

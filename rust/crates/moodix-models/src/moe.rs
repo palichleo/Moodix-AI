@@ -9,6 +9,7 @@
 //! (`--moe-cache-mib`), 62 à 75 ; le processeur seul, 18 à 20. Les estimations de mémoire (le contexte, les
 //! tampons) sont celles de llama.cpp pour cette architecture, retrouvées à 1 % près par le compte ci-dessous.
 
+use crate::besoin::{Mesure, Mesures};
 use crate::contexte;
 use crate::gguf::Disposition;
 use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, marge_de_carte, milliers};
@@ -40,7 +41,7 @@ impl TypeContexte {
         }
     }
 
-    fn bits(self) -> &'static str {
+    pub(crate) fn bits(self) -> &'static str {
         match self {
             TypeContexte::F16 => "16 bits",
             TypeContexte::Q8_0 => "8 bits",
@@ -50,7 +51,7 @@ impl TypeContexte {
 }
 
 /// Ce que le moteur prend sur la carte à côté du modèle ; mesuré de 100 à 210 Mio avec CUDA.
-const MOTEUR: f64 = 256.0 * MIO;
+pub(crate) const MOTEUR: f64 = 256.0 * MIO;
 /// Le plus petit contexte où ce placement descend avant de quitter la carte : celui de tous les LLM.
 const PLUS_PETIT_CONTEXTE: f64 = contexte::MIN as f64;
 
@@ -77,6 +78,40 @@ pub struct Parties {
     /// L'état des couches sans attention, quelle que soit la longueur de la conversation.
     pub etat: f64,
     pub largeur: f64,
+    /// Un modèle qui repasse dans une boucle de couches : l'ordre où les experts quittent la carte, ceux qui servent le
+    /// moins d'abord. Vide : aucune boucle, les premières couches d'abord.
+    pub ordre: Vec<usize>,
+    /// Ce que le moteur a compté, pour un contexte de `demande` jetons ; il passe avant les formules d'ici.
+    pub mesures: Mesures,
+    pub demande: f64,
+}
+
+impl Parties {
+    fn mesurees(mut self, materiel: &Materiel) -> Self {
+        let experts: f64 = self.experts.iter().sum();
+        if let Some(poids) = materiel.mesures.poids().filter(|poids| *poids > experts) {
+            self.sortie = (self.sortie + poids - experts - self.base).max(0.0);
+            self.base = poids - experts;
+        }
+        self.mesures = materiel.mesures;
+        self.demande = f64::from(materiel.contexte);
+        self
+    }
+
+    /// Les experts de chaque couche, dans l'ordre où ils quittent la carte.
+    fn sortants(&self) -> Vec<f64> {
+        if self.ordre.is_empty() {
+            return self.experts.clone();
+        }
+        self.ordre.iter().map(|couche| self.experts[*couche]).collect()
+    }
+}
+
+/// Les couches où le modèle repasse, et combien de fois (`…loop.start`, `…loop.end`, `…loop.count`).
+fn boucle(disposition: &Disposition, couches: usize) -> Option<(std::ops::Range<usize>, f64)> {
+    let lire = |cle: &str| entier(disposition, cle) as usize;
+    let (debut, fin, fois) = (lire("loop.start"), lire("loop.end"), entier(disposition, "loop.count"));
+    (fois > 1.0 && debut < fin && fin <= couches).then_some((debut..fin, fois))
 }
 
 fn entier(disposition: &Disposition, cle: &str) -> f64 {
@@ -118,6 +153,25 @@ fn tetes_de(disposition: &Disposition, rang: usize) -> f64 {
 
 /// Les parties d'un modèle d'après sa disposition ; rien quand elle ne les dit pas (pas de couches, pas d'experts).
 pub fn parties(disposition: &Disposition) -> Option<Parties> {
+    toutes_les_parties(disposition).filter(|parties| parties.experts.iter().sum::<f64>() > 0.0)
+}
+
+/// La mémoire de ce modèle entier sur ses cartes, quand son moteur ne la dit pas ; rien quand son fichier ne la dit pas
+/// non plus.
+pub fn estimer(disposition: &Disposition, jetons: f64, genre: TypeContexte) -> Option<Mesure> {
+    let parties = toutes_les_parties(disposition)?;
+    // Sans sortie à lui, un modèle met une seconde fois la table de ses jetons sur la carte.
+    let a_lui = disposition.tenseurs.keys().any(|nom| nom.starts_with("output."));
+    let sortie = if a_lui { 0.0 } else { parties.jetons };
+    Some(Mesure {
+        poids: parties.base + parties.experts.iter().sum::<f64>() + sortie,
+        contexte: octets_contexte(&parties, jetons, genre),
+        calcul: octets_calcul(&parties, jetons, genre),
+    })
+}
+
+/// Les mêmes, d'un modèle dense aussi.
+fn toutes_les_parties(disposition: &Disposition) -> Option<Parties> {
     let blocs = entier(disposition, "block_count");
     let couches = blocs - entier(disposition, "nextn_predict_layers");
     if disposition.tenseurs.is_empty() || !(1.0..=1024.0).contains(&couches) {
@@ -140,7 +194,9 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
             Some(rang) => {
                 base += octets;
                 fixes[rang as usize] += octets;
-                if nom.ends_with(".attn_k.weight") && tetes_de(disposition, rang as usize) > 0.0 {
+                if (nom.ends_with(".attn_k.weight") || nom.ends_with(".attn_qkv.weight"))
+                    && tetes_de(disposition, rang as usize) > 0.0
+                {
                     attention += 1.0;
                     attentions[rang as usize] = true;
                 }
@@ -151,17 +207,28 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
             }
         }
     }
-    if experts.iter().sum::<f64>() == 0.0 {
-        return None;
-    }
-    let cle = entier(disposition, "attention.key_length");
+    let largeur = entier(disposition, "embedding_length");
+    let cle = match entier(disposition, "attention.key_length") {
+        0.0 => largeur / entier(disposition, "attention.head_count").max(1.0),
+        cle => cle,
+    };
+    let boucle = boucle(disposition, nombre);
+    let dedans = |rang: &usize| boucle.as_ref().is_some_and(|(couches, _)| couches.contains(rang));
+    // Chaque passage dans une couche garde ses propres valeurs.
+    let fois = |rang: &usize| boucle.as_ref().filter(|_| dedans(rang)).map_or(1.0, |(_, fois)| *fois);
+    let ordre = if boucle.is_some() {
+        let (repassees, une_fois): (Vec<usize>, Vec<usize>) = (0..nombre).partition(dedans);
+        [une_fois, repassees].concat()
+    } else {
+        Vec::new()
+    };
     let valeur = match entier(disposition, "attention.value_length") {
         0.0 => cle,
         valeur => valeur,
     };
     let valeurs = (0..nombre)
         .filter(|rang| attentions[*rang])
-        .map(|rang| tetes_de(disposition, rang) * (cle + valeur) + cle)
+        .map(|rang| (tetes_de(disposition, rang) * (cle + valeur) + cle) * fois(&rang))
         .sum();
     Some(Parties {
         couches: nombre,
@@ -178,18 +245,27 @@ pub fn parties(disposition: &Disposition) -> Option<Parties> {
             * entier(disposition, "ssm.inner_size")
             * entier(disposition, "ssm.state_size")
             * 4.0,
-        largeur: entier(disposition, "embedding_length"),
+        largeur,
+        ordre,
+        mesures: Mesures::default(),
+        demande: 1.0,
     })
 }
 
 /// Les octets d'un contexte de `jetons` gardé en `genre`.
 pub fn octets_contexte(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64 {
+    if let Some(mesure) = parties.mesures.de(genre) {
+        return (mesure.contexte * jetons / parties.demande).max(parties.etat);
+    }
     arrondi(jetons * parties.valeurs * genre.octets()) + parties.etat
 }
 
 /// Les tampons où llama.cpp calcule (par lots de 512 jetons) : 509 Mio à 8 K, 525 à 64 K, 580 à 262 K pour un
 /// modèle large de 2 048, et 491 de plus au-delà de 131 K quand le contexte n'est pas gardé en 16 bits.
 pub fn octets_calcul(parties: &Parties, jetons: f64, genre: TypeContexte) -> f64 {
+    if let Some(mesure) = parties.mesures.de(genre) {
+        return mesure.calcul;
+    }
     let au_dela = if genre != TypeContexte::F16 && jetons > 131_072.0 {
         512.0 * MIO
     } else {
@@ -363,7 +439,7 @@ fn lecture_a_la_demande(parties: &Parties) -> Vec<String> {
 /// Le placement (`moePlacement`). `essai` : après un lancement qui a manqué de mémoire, la moitié de la place des
 /// experts sur la carte, puis aucune.
 pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
-    let Some(parties) = parties(disposition) else {
+    let Some(parties) = parties(disposition).map(|parties| parties.mesurees(materiel)) else {
         return Placement::vide();
     };
     if materiel.couches_gpu <= 0 {
@@ -374,12 +450,11 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
         .carte
         .filter(|carte| carte.totale > 0.0 && carte.libre.is_finite())
     else {
-        return Placement {
-            args: lecture_a_la_demande(&parties),
-            dit: "placement laissé à llama.cpp (mémoire de la carte inconnue)".into(),
-            ajuste: true,
-            ..Placement::default()
-        };
+        return a_l_aveugle(
+            &parties,
+            materiel,
+            "placement laissé à llama.cpp (mémoire de la carte inconnue)",
+        );
     };
     let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
     let plan = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
@@ -401,6 +476,33 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
 }
 
 /// Le processeur seul : tout en mémoire vive, sauf la table.
+/// Le placement que personne ne peut compter : laissé à llama.cpp ; après un manque de mémoire, sans les experts sur les
+/// cartes (ni leur retour pour lire un message : `--no-op-offload`), puis sans les cartes.
+fn a_l_aveugle(parties: &Parties, materiel: &Materiel, dit: &str) -> Placement {
+    let mut args = lecture_a_la_demande(parties);
+    match materiel.essai {
+        0 => Placement {
+            args,
+            dit: dit.into(),
+            ajuste: true,
+            ..Placement::default()
+        },
+        1 => {
+            args.extend(["--cpu-moe", "--no-op-offload"].map(String::from));
+            args.extend(garde(materiel.conversation.unwrap_or(TypeContexte::Q8_0)));
+            Placement {
+                args,
+                dit: format!("tous les experts sur le processeur{NOUVEL_ESSAI}"),
+                ..Placement::default()
+            }
+        }
+        _ => Placement {
+            couches_gpu: Some(0),
+            ..processeur_seul(parties, materiel)
+        },
+    }
+}
+
 fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
     let contexte = f64::from(materiel.contexte);
     let libre = vive(materiel, false);
@@ -442,7 +544,8 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre
     if fixe > budget {
         return None;
     }
-    let experts: f64 = parties.experts.iter().sum();
+    let sortants = parties.sortants();
+    let experts: f64 = sortants.iter().sum();
     let projecteur = octets_projecteur(materiel.projecteur);
     let vu = projecteur > 0.0 && materiel.essai < 2 && budget - fixe - projecteur >= projecteur;
     let place_projecteur = if vu { projecteur } else { 0.0 };
@@ -467,7 +570,7 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre
         return Some(plan(Voie::Carte, 0.0, 0.0));
     }
     if let Some(cache) = cache::permise(materiel, autre)
-        .and_then(|vive| cache::chercher(&cache::Couches::seules(&parties.experts), &[reste], vive))
+        .and_then(|vive| cache::chercher(&cache::Couches::seules(&sortants), &[reste], vive))
     {
         let voie = Voie::Cache {
             sur_processeur: cache.sur_processeur,
@@ -492,9 +595,9 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre
     // Les dernières couches sur la carte, autant qu'il en tient d'entières ; les premières sur le processeur.
     let mut sur_processeur = parties.couches;
     let mut pris = 0.0;
-    while sur_processeur > 0 && pris + parties.experts[sur_processeur - 1] <= reste {
+    while sur_processeur > 0 && pris + sortants[sur_processeur - 1] <= reste {
         sur_processeur -= 1;
-        pris += parties.experts[sur_processeur];
+        pris += sortants[sur_processeur];
     }
     Some(plan(Voie::Couches(sur_processeur), experts - pris, 0.0))
 }
@@ -538,10 +641,12 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
         contexte: (plan.jetons != f64::from(materiel.contexte)).then_some(plan.jetons as u32),
         // Tout sur la carte : rien de ses poids dans la mémoire vive qu'une création demanderait.
         entier: plan.voie == Voie::Carte,
+        hors: reserve.then(|| plan.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }
 }
 
+pub(crate) const PLUSIEURS: &str = "placement laissé à llama.cpp (plusieurs cartes graphiques)";
 const NOUVEL_ESSAI: &str = " (nouvel essai après un manque de mémoire)";
 
 /// Les arguments qui gardent les experts des `sur_processeur` premières couches en mémoire vive, les plus demandés dans
@@ -552,6 +657,11 @@ fn placer_les_experts(parties: &Parties, sur_processeur: usize, taille: f64, res
     }
     let (mut args, mut dit) = if sur_processeur >= parties.couches {
         (vec!["--cpu-moe".to_string()], "tous les experts".to_string())
+    } else if let Some(sortis) = parties.ordre.get(..sur_processeur) {
+        (
+            experts_sur_processeur(sortis),
+            format!("experts de {sur_processeur} couches sur {}", parties.couches),
+        )
     } else {
         (
             vec!["--n-cpu-moe".to_string(), sur_processeur.to_string()],
@@ -573,6 +683,15 @@ fn placer_les_experts(parties: &Parties, sur_processeur: usize, taille: f64, res
     }
     args.extend(reserver(reserve));
     (args, dit)
+}
+
+/// Les arguments qui gardent en mémoire vive les experts de ces couches, quand ce ne sont pas les premières.
+fn experts_sur_processeur(couches: &[usize]) -> Vec<String> {
+    let numeros = couches.iter().map(usize::to_string).collect::<Vec<_>>().join("|");
+    vec![
+        "--override-tensor".to_string(),
+        format!("blk\\.({numeros})\\.ffn_.*_exps\\.=CPU"),
+    ]
 }
 
 fn dire_le_contexte(materiel: &Materiel, jetons: f64, genre: TypeContexte) -> String {

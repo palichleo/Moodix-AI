@@ -15,6 +15,7 @@
 //! - `sources` : runner/downloads.json et les licences (lib/model-license-list.mjs).
 //! - `telechargements` : les fichiers des modèles livrés (lib/model-downloads.mjs).
 //! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
+//! - `besoin` : la mémoire qu'un modèle demande à ses cartes, comptée par son moteur.
 //! - `copies` : les copies de modèles des versions d'avant, que Moodix n'ouvre plus.
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
@@ -24,6 +25,7 @@
 //! Dépend de `moodix-core` et `moodix-machine`.
 
 pub mod arbre;
+pub mod besoin;
 pub mod bibliotheque;
 pub mod conseil;
 pub mod contexte;

@@ -2,6 +2,8 @@
 //! vitesses, ce que la tête MTP a deviné juste, et la place à laisser en plus sur une carte qui a débordé. Un
 //! lancement est reconnu à son modèle, son moteur, ses cartes et ses réglages : en changer un repart de rien.
 
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -19,6 +21,9 @@ const CRANS: u32 = 6;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Constat {
+    /// Le modèle et le moteur qui l'a ouvert.
+    pub modele: String,
+    pub moteur: String,
     /// Jetons lus et écrits par seconde, en moyenne sur les dernières réponses ; 0 : pas encore mesuré.
     pub lus_par_s: f64,
     pub ecrits_par_s: f64,
@@ -76,6 +81,30 @@ fn moyenne(avant: f64, neuve: f64) -> f64 {
 pub type Constats = Garde<Constat>;
 
 impl Constats {
+    /// Ce moteur a ouvert ce modèle.
+    pub fn ouvert(&self, cle: &str, modele: &str, moteur: &str) {
+        self.changer(cle, |constat| {
+            constat.modele = modele.to_string();
+            constat.moteur = moteur.to_string();
+        });
+    }
+
+    /// Les moteurs dont un modèle encore là se sert : pour chacun, le dernier qui l'a ouvert.
+    pub fn moteurs_utiles(&self) -> Vec<String> {
+        let mut derniers: BTreeMap<String, (u64, String)> = BTreeMap::new();
+        for (vu, constat) in self.toutes() {
+            let dernier = derniers.entry(constat.modele).or_default();
+            if !constat.moteur.is_empty() && vu >= dernier.0 {
+                *dernier = (vu, constat.moteur);
+            }
+        }
+        derniers
+            .into_iter()
+            .filter(|(modele, _)| Path::new(modele).is_file())
+            .map(|(_, (_, moteur))| moteur)
+            .collect()
+    }
+
     /// Note ce qu'une réponse a montré.
     pub fn mesurer(&self, cle: &str, mesure: Mesure) {
         self.changer(cle, |constat| match mesure {
@@ -188,5 +217,13 @@ mod essais {
         constats.carte("a", false, true);
         assert_eq!(constats.lire("a").crans, 1);
         assert_eq!(constats.lire("b"), Constat::default());
+        // Chaque modèle encore là garde le dernier moteur qui l'a ouvert.
+        let modele = dossier.path().join("a.gguf");
+        std::fs::write(&modele, b"GGUF").unwrap();
+        let modele = modele.to_string_lossy().into_owned();
+        constats.ouvert("a", &modele, "b100");
+        constats.ouvert("c", &modele, "b200");
+        constats.ouvert("d", "parti.gguf", "b50");
+        assert_eq!(constats.moteurs_utiles(), ["b200"]);
     }
 }

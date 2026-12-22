@@ -164,6 +164,13 @@ cargo deny check                                                                
   est relue ; presque pleine, c'est dit, et ce réglage lui laisse une marge de plus au lancement suivant (deux au plus,
   rendue quand la place revient). Ce que chaque réglage a montré (débordement, vitesses, mots devinés) est dans
   `moteur-constats.json` (`llama/constats.rs`) ; le journal du moteur est aussi sur le disque (`journaux/moteur.log`).
+- La mémoire d'un modèle est comptée par son moteur (`llama-fit-params --fit-print on`, `besoin.rs`), quelle que soit son
+  architecture ; nos formules (`moe.rs`) ne servent que s'il se tait. Aucun modèle n'a plus de placement à lui : une boucle de
+  couches se lit dans l'en-tête (`loop.*`). « Entier sur sa carte » vient de ce compte, plus de la ligne « offloaded N/M », que
+  les moteurs récents n'écrivent plus. Ce qu'un moteur a déjà dit est retenu (`moteur-reponses.json`, `llama/retenues.rs`).
+- Cartes en Automatique : le plus petit groupe qui suffit au modèle (`profils::suffisent`, `moodix-machine/cartes.rs`), une
+  carte seule plutôt que deux, celle des créations en dernier. Jusqu'à 15 % des experts hors d'une carte seule, elle reste
+  plus rapide que deux (Qwen 4, 22/12 : 122 contre 103 mots par seconde).
 
 ## Les pièges déjà payés
 

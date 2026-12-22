@@ -21,11 +21,26 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use moodix_core::{Code, Probleme};
+use moodix_models::besoin::Mesure;
 use moodix_models::gguf::Defaut;
+use moodix_models::moe::TypeContexte;
 
 use super::environnement::Variables;
 use super::sonde::{Aide, Ouverture};
 use crate::builds::{Build, Genres, builds_dans};
+
+/// La mémoire d'un modèle, à faire compter par un moteur.
+#[derive(Debug, Clone, Copy)]
+pub struct AMesurer<'a> {
+    pub moteur: &'a Path,
+    pub modele: &'a str,
+    pub contexte: u32,
+    pub genre: TypeContexte,
+    pub remplacement: &'a str,
+    /// Il a une table lue sur le disque à la demande.
+    pub table: bool,
+    pub cartes: usize,
+}
 
 /// Ce que les moteurs disent d'eux-mêmes (sonde.rs ; remplacé dans les essais).
 pub trait Sondes: Send + Sync {
@@ -49,6 +64,16 @@ pub trait Sondes: Send + Sync {
         remplacement: &'a str,
         variables: &'a Variables,
     ) -> BoxFuture<'a, Option<i64>>;
+    /// La mémoire que ce modèle demande à ses cartes, tout entier.
+    fn mesure<'a>(&'a self, _demande: &'a AMesurer<'a>, _variables: &'a Variables) -> BoxFuture<'a, Option<Mesure>> {
+        Box::pin(async { None })
+    }
+    /// La même, si elle est déjà sue : rien n'est lancé.
+    fn mesure_connue(&self, _demande: &AMesurer<'_>) -> Option<Mesure> {
+        None
+    }
+    /// Un vrai lancement a démenti ce qui était su de ce modèle.
+    fn oublier(&self, _moteur: &Path, _modele: &Path) {}
 }
 
 /// Les vrais moteurs.
@@ -88,6 +113,10 @@ impl Sondes for Systeme {
             remplacement,
             variables,
         ))
+    }
+
+    fn mesure<'a>(&'a self, demande: &'a AMesurer<'a>, variables: &'a Variables) -> BoxFuture<'a, Option<Mesure>> {
+        Box::pin(super::sonde::mesure(demande, variables))
     }
 }
 

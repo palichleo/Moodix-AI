@@ -2392,6 +2392,7 @@ function applyModelLibrary(library) {
   // (0.6.656) What each LLM holds of its own, what its file says, where the LLMs are searched.
   state.llmValues = library.settings || {};
   state.llmFacts = library.facts || {};
+  state.llmCards = library.cards ?? null;
   state.llmActiveId = library.active || '';
   state.llmFolders = library.folders || null;
   state.llmDrafts = {};
@@ -6432,14 +6433,14 @@ const graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void
 function paintGraphicsCards() {
   if (!$('settings')?.open) return;
   const remote = state.status?.remote,
-    active = (state.detectedModels || []).find(item => item.id === $('detected-model')?.value),
-    facts = active ? state.llmFacts?.[llmServerId(active)] : null;
+    active = (state.detectedModels || []).find(item => item.id === $('detected-model')?.value);
   graphicsUI.show({
     cards: namedCards(state.systemInfo?.gpus),
     llm: {
       place: remote ? (remote.leaves === false ? 'address' : 'cloud') : 'local',
       gpuLayers: Number.isInteger(state.config?.gpuLayers) ? state.config.gpuLayers : 999,
-      need: Number(facts?.bytes) || 0,
+      // The groups of cards enough for the LLM in use (/api/models).
+      enough: active && llmServerId(active) === state.llmActiveId ? state.llmCards : null,
     },
     dictation: dictationUI.where(),
     generation: { place: generationPlace(workflowsUI.capabilities?.()) },
