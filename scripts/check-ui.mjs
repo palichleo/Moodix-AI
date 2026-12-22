@@ -1279,7 +1279,13 @@ try {
         ...(Number.isInteger(now?.revision) ? { revision: now.revision } : {}),
       });
     };
-    const answered = () => new Promise(resolve => (tour.answer = resolve));
+    // (22/12) A stop asked before the turn listens is kept, as the server keeps it (its Annulation): lost, on a busy
+    // computer, this turn never ended and every step after it failed.
+    const answered = () =>
+      new Promise(resolve => {
+        tour.answer = resolve;
+        if (tour.stopped) resolve({ stop: true });
+      });
     const done = { rendu: false, modeleAbsent: false, complet: true };
     try {
       await save(true);
@@ -1429,6 +1435,7 @@ try {
       await answer('{"error":"Demande invalide."}', 400);
       return true;
     }
+    if (what === 'arreter') tours.get(id).stopped = true;
     tours.get(id).answer?.(what === 'arreter' ? { stop: true } : body);
     await answer('{}', what === 'reponse' && body.decision ? 202 : 200);
     return true;
@@ -1841,6 +1848,9 @@ try {
   /** (21/12) A new conversation in the project of the open tab: the « + » of the tabs (its empty tab, if it has one). */
   const newTalk = () => click('#tab-new');
   /** The « + » of a project, by the start of its name: a new conversation in it, in a new tab, the panel closed. */
+  /** (22/12) The new conversation is there: what is written before it comes stays with the one left. */
+  const newTalkCame = () =>
+    until(() => js(`!document.querySelector('#messages > article.message') && document.getElementById('welcome').hidden === false`), 8000);
   const newTalkIn = async name =>
     (await openPanel()) &&
     js(`(() => {
@@ -2076,6 +2086,7 @@ try {
       async () => {
         await newTalkIn('Default project');
         await wait(400);
+        await newTalkCame();
         await ecrire('Dessine un phare.');
         if (!(await click('#send'))) return false;
         await until(() => js(`document.documentElement.dataset.generating === 'true'`), 5000);
@@ -2259,6 +2270,7 @@ try {
         }
         await newTalkIn('Default project');
         await wait(400);
+        await newTalkCame();
         await js(`(() => { const p = document.getElementById('prompt'); p.value = 'Vérifie les exports.'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         if (!(await click('#send'))) return false;
         // La réponse imitée retenue (imitateTour) : la sienne est la dernière.
@@ -2541,6 +2553,7 @@ try {
         }
         await newTalkIn('Default project');
         await wait(400);
+        await newTalkCame();
         await js(`(() => { const p = document.getElementById('prompt'); p.value = 'WebView2 sait-il encoder en AVIF ?'; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
         if (!(await click('#send'))) return false;
         if (!(await until(async () => simulated.retenir === null && tours.size > 0, 8000))) return false;
