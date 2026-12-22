@@ -4039,11 +4039,10 @@ async function againTake(failed, { edit = false, figure = null, container }) {
     const which = failed.requestId ? { requestId: failed.requestId } : { conversationId: talkId, callId: failed.callId },
       asked = { ...which, ...(edit ? { edit: true } : {}) },
       request = await (await api('tools/again', asked, { signal })).json();
-    // Moodix started again since: its exact settings are gone, never made without the user seeing them first.
-    if (request.reproposed) {
-      edit = true;
+    // Moodix started again since: its exact settings are gone, never made without the user seeing them first. Asked in
+    // the window of confirmation: only « Modifier la proposition » opens the Studio.
+    if (request.reproposed)
       notice('Vérifiez les réglages avant de créer : ceux que vous aviez changés sur la proposition ne sont plus connus.');
-    }
     // (0.6.558, relecture A2) To be changed first: it waits for « Générer » whatever the settings (held by the server).
     if (edit) request.autoAllow = false;
     figure?.remove();
@@ -4071,7 +4070,7 @@ async function againTake(failed, { edit = false, figure = null, container }) {
         image => generation.image(image),
         {
           conversationId: talkId,
-          ...(inStudio ? { approve: proposeInStudio } : edit ? {} : { confirmed: true }),
+          ...(inStudio ? { approve: proposeInStudio } : edit || request.reproposed ? {} : { confirmed: true }),
         },
       );
       generation.finish(result);

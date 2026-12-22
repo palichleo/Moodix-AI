@@ -326,3 +326,43 @@ test('(21/12) a conversation read back keeps the block of each command its agent
   steps.montrer([found, { genre: 'commande', ms: 900, resume: 'npm test' }], { genre: 'commande', ms: 0, resume: 'ls' });
   assert.deepEqual(blocks().map(block => block[1]), ['find . -name "*.png"', 'npm test', 'ls']);
 });
+
+test('« Relancer » a failed creation: at once, or asked in the window of confirmation when Moodix started again since; only « Modifier la proposition » opens the Studio', async () => {
+  const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    from = source.indexOf('async function againTake('),
+    body = source.slice(from, source.indexOf('\n}', from) + 2);
+  for (const [edit, reproposed, expected] of [
+    [false, false, 'at once'],
+    [false, true, 'window'],
+    [true, false, 'studio'],
+    [true, true, 'studio'],
+  ]) {
+    const sent = [],
+      asked = [],
+      nothing = () => {},
+      proposeInStudio = () => {};
+    const context = {
+      state: { status: {}, messages: [], conversationId: 'c1', studio: { follow: nothing, settled: nothing } },
+      api: async (route, content) => {
+        if (route === 'tools/again') sent.push({ ...content });
+        return { json: async () => ({ call: { id: 'n' }, autoAllow: false, ...(reproposed ? { reproposed } : {}) }) };
+      },
+      workflowsUI: { requestTool: async (...args) => (asked.push(args.at(-1)), { content: '{}' }) },
+      generationUI: { mount: () => ({ progress: nothing, image: nothing, finish: nothing, withdraw: nothing, failed: nothing }) },
+      proposeInStudio,
+      setInStudio: () => true,
+      mayBeginBeside: () => true,
+      beginWork: () => ({}),
+      holderOf: () => context.state,
+      archiveMessages: messages => messages,
+      persistConversation: async () => {},
+      generationOver: async () => {},
+      AbortController,
+    };
+    for (const name of ['notice', 'workHeld', 'turnActions', 'updateControls', 'scrollToBottom', 'syncGenerating', 'endWork']) context[name] = nothing;
+    await runInNewContext(`${body}; againTake`, context)({ callId: 'a' }, { edit, container: {} });
+    assert.deepEqual(sent, [{ conversationId: 'c1', callId: 'a', ...(edit ? { edit } : {}) }]);
+    const way = asked[0].approve === proposeInStudio ? 'studio' : asked[0].confirmed === true ? 'at once' : 'window';
+    assert.equal(way, expected, JSON.stringify({ edit, reproposed }));
+  }
+});
