@@ -424,3 +424,32 @@ test('une question posée pendant que des événements manquaient est montrée p
   fil.dire(fin);
   await fini;
 });
+
+test('une création qui attend derrière une autre (`file`), la page rechargée : sa carte suivie, rien de redemandé, le ■ la coupe', async () => {
+  const fil = fauxFil(),
+    { ui } = page(),
+    suivies = [],
+    demandees = [],
+    controleur = new AbortController(),
+    sienne = { requestId: 'r', call: { id: 'a' }, cadre: { media: 'image' } };
+  Object.assign(ui, { suivre: args => suivies.push(args), creation: args => demandees.push(args) });
+  const tour = { id: 't1', etat: 'file', attente: null, creation: sienne, etape: { genre: 'attend', resume: 'la fin de la création', ms: 1 } };
+  const fini = reprendreLeTour({
+    api: async () => ({ json: async () => tour }),
+    fil,
+    ui,
+    conversationId: 'c1',
+    tour,
+    signal: controleur.signal,
+    debut() {},
+    fin() {},
+    relire: async () => {},
+  });
+  await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(etapeDite(tour), tour.etape, 'elle n’attend pas votre réponse');
+  assert.deepEqual([suivies.length, demandees.length, suivies[0].request], [1, 0, sienne]);
+  controleur.abort();
+  assert.equal(suivies[0].signal.aborted, true);
+  fil.dire({ quoi: 'etat', etat: 'interrompu', tour: { etat: 'interrompu' } });
+  await fini;
+});

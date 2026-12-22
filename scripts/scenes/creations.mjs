@@ -31,8 +31,8 @@ const demande = (nom, cadre, choix, plus = {}) => ({
 
 // ---------- la page au bon endroit
 /** La réponse a écrit `mots`, puis propose `sienne`. */
-async function propose(a, question, mots, sienne, { titre = 'Le phare', avant = [] } = {}) {
-  const { id, vue, dire } = await enCours(a, [...avant, { role: 'user', content: question }], { ms: 5000, texte: mots, etapes: [{ genre: 'pense', ms: 4000, resume: '' }] }, { titre });
+async function propose(a, question, mots, sienne, { titre = 'Le phare', avant = [], pendant } = {}) {
+  const { id, vue, dire } = await enCours(a, [...avant, { role: 'user', content: question }], { ms: 5000, texte: mots, etapes: [{ genre: 'pense', ms: 4000, resume: '' }] }, { titre, pendant });
   await dire({ quoi: 'proposition', demande: sienne });
   await dire({ quoi: 'etat', etat: 'attente', tour: { ...vue, etat: 'attente', attente: sienne, etape: { genre: 'attend', pour: 'cree', resume: sienne.workflowName, reponse: true, ms: 1000 } } });
   await a.pause(1100);
@@ -45,6 +45,49 @@ async function seCree(a, question, mots, sienne, travail, options) {
   await dire({ quoi: 'etat', etat: 'effet', tour: { ...vue, etat: 'effet', creation: sienne, etape: { genre: 'genere', pour: 'cree', resume: sienne.workflowName, ms: 9000 } } });
   await a.pause(2600);
 }
+const AILLEURS = '11111111-1111-4111-8111-111111111111';
+/** Une création acceptée qui attend derrière la vidéo d'une autre conversation : le tour est `file`. */
+async function derriere(a) {
+  const sienne = { ...demande('create_image', IMAGE, REGLAGES), autoAllow: true },
+    messages = [{ role: 'user', content: PHARE }],
+    garder = (id, titre, messages) =>
+      a.poster('/api/history/save', { id, messages, incomplete: false, projectId: 'inbox' }).then(() => a.poster('/api/history/rename', { id, title: titre }));
+  // (L'autre conversation est gardée avant, puis celle-ci de nouveau : la plus récente, celle qui s'ouvre.)
+  const suite = await propose(a, PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', sienne, {
+    async pendant(id) {
+      await garder(AILLEURS, 'Le ressac', [{ role: 'user', content: 'Le ressac, en vidéo.' }]);
+      await a.pause(300);
+      await garder(id, 'Le phare', messages);
+      await a.remplacer('/api/tools/job', { id: 'autre', state: 'generating', conversationId: AILLEURS, callId: 'autre', media: 'video', fraction: 0.4 });
+      await a.remplacer('/api/file', { pause: false, max: 20, elements: [{ id: 'file-1', etat: 'attend', conversationId: id, callId: 'appel-creation', media: 'image' }] });
+    },
+  });
+  const etat = { ...suite.vue, etat: 'file', attente: null, creation: sienne, etape: { genre: 'attend', resume: 'la fin de la création', appel: 'appel-creation', ms: 3000 } };
+  await a.remplacer('/api/tours?conversation=', { tour: etat });
+  await a.remplacer(`/api/tours/${suite.vue.id}`, etat);
+  await suite.dire({ quoi: 'etat', etat: 'file', tour: etat });
+  await a.pause(2500);
+  return suite;
+}
+const GIO = 1024 ** 3;
+async function manque(a, plus) {
+  // (Sans ComfyUI ici, le geste serait grisé.)
+  await a.remplacer('/api/tools/actions', { upscale: ['image'] });
+  await relue(a, 'Le phare', ids => reponse(PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', 'create_image', faite(ids[1], 'image', TAILLE)));
+  const licence = { name: 'Krea 2 Community License', url: 'https://huggingface.co/krea/Krea-2', limits: 'Usage commercial sous conditions.', restricted: true };
+  await a.remplacer('/api/tools/action', {
+    ...demande('upscale', IMAGE, [regle('modele', 'SeedVR2')]),
+    missing: { workflowId: 'seedvr2', files: [{ file: 'seedvr2_ema_7b_sharp_fp8_scaled_mixed.safetensors', size: 11.6 * GIO, license: licence }, { file: 'ema_vae_fp16.safetensors', size: 0.5 * GIO }], bytes: 12.1 * GIO, left: 12.1 * GIO, ...plus },
+  });
+  await a.clic('.creation-gestes [aria-label^="Upscale"]');
+  await a.pause(1800);
+}
+/** Une création lancée à la main, telle que la conversation la garde. */
+const aLaMain = (prompt, resultat) => [
+  { role: 'user', content: `Studio · Image : ${prompt}`, internal: true },
+  { role: 'assistant', content: '', tool_calls: [appelDe('create_image')] },
+  { role: 'tool', tool_call_id: 'appel-creation', content: JSON.stringify(resultat) },
+];
 /** La conversation des prises de la maquette, avec ces messages, ouverte. `messages(ids)` : `ids`, numéro → identifiant. */
 async function relue(a, titre, messages) {
   await a.poster('/api/preferences', { saveHistory: true });
@@ -119,13 +162,57 @@ export default {
       { role: 'assistant', content: 'La prise 1 et la prise 2 ont la même lumière froide. La prise 4 est plus plate. Je partirais de la prise 2.', etapes: [{ genre: 'pense', ms: 5000, resume: '' }], bilan: { ms: 21_000 } },
     ]),
   // Derrière celle d'une autre conversation.
-  'x-gpu': async a => {
-    const { id, vue, dire } = await propose(a, PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', { ...demande('create_image', IMAGE, REGLAGES), autoAllow: true });
-    await a.remplacer('/api/tools/job', { id: 'autre', state: 'generating', conversationId: 'ailleurs', callId: 'autre', media: 'video', fraction: 0.4 });
-    await a.remplacer('/api/file', { pause: false, max: 20, elements: [{ id: 'file-1', etat: 'attend', conversationId: id, callId: 'appel-creation', media: 'image' }] });
-    await dire({ quoi: 'etat', etat: 'attente', tour: { ...vue, etat: 'attente', etape: { genre: 'attend', resume: 'la fin de la création', ms: 3000 } } });
-    await a.pause(2500);
-  },
+  'x-gpu': derriere,
+  // La même, la page rechargée : rien n'est redemandé, la carte est suivie.
+  'x-gpu-relue': Object.assign(
+    async a => {
+      const sienne = { ...demande('create_image', IMAGE, REGLAGES), autoAllow: true };
+      await enCours(
+        a,
+        [{ role: 'user', content: PHARE }],
+        { etat: 'file', texte: 'Un phare isolé, lampe allumée, sous une aurore.', creation: sienne, etape: { genre: 'attend', resume: 'la fin de la création', appel: 'appel-creation', ms: 3000 } },
+        {
+          titre: 'Le phare',
+          async pendant(id) {
+            await a.remplacer('/api/tools/job', { id: 'autre', state: 'generating', conversationId: 'ailleurs', callId: 'autre', media: 'video', fraction: 0.4 });
+            await a.remplacer('/api/file', { pause: false, max: 20, elements: [{ id: 'file-1', etat: 'attend', conversationId: id, callId: 'appel-creation', media: 'image' }] });
+          },
+        },
+      );
+      await a.pause(2500);
+    },
+    { seule: true },
+  ),
+  // Lancée à la main après une réponse : pas de ligne « Moodix » au-dessus d'elle.
+  'x-main': Object.assign(
+    a =>
+      relue(a, 'Le phare', ids => [
+        ...reponse(PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', 'create_image', faite(ids[1], 'image', TAILLE)),
+        ...aLaMain('le même phare, le soir', faite(ids[2], 'image', TAILLE)),
+      ]),
+    { seule: true },
+  ),
+  // La même, en direct : la demande d'un « Upscale », sans ligne au-dessus.
+  'x-main-direct': Object.assign(
+    async a => {
+      await a.remplacer('/api/tools/actions', { upscale: ['image'] });
+      await relue(a, 'Le phare', ids => reponse(PHARE, 'Un phare isolé, lampe allumée, sous une aurore.', 'create_image', faite(ids[1], 'image', TAILLE)));
+      await a.remplacer('/api/tools/action', demande('upscale', IMAGE, [regle('modele', 'SeedVR2')]));
+      await a.clic('.creation-gestes [aria-label^="Upscale"]');
+      await a.pause(1800);
+    },
+    { seule: true },
+  ),
+  // « Upscale » pressé sur une prise : le modèle n'est pas là (missing-file.mjs), sans réponse au-dessus.
+  'x-manque': Object.assign(a => manque(a, {}), { seule: true }),
+  'x-manque-compte': Object.assign(a => manque(a, { needsToken: true, page: 'huggingface.co/krea/Krea-2' }), { seule: true }),
+  'x-manque-cours': Object.assign(
+    async a => {
+      await a.remplacer('/api/downloads', { job: { state: 'running', workflowId: 'seedvr2', received: 3.4 * 1024 ** 3, total: 12.1 * 1024 ** 3 } });
+      await manque(a, {});
+    },
+    { seule: true },
+  ),
   // Le petit chat, par-dessus le Studio.
   'pc-demande': async a => {
     await propose(a, ANIME, 'Un plan fixe de six secondes : le faisceau tourne, l’aurore ondule, la mer reste calme.', video(a));

@@ -1,46 +1,35 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { missingFileCard, roomText, sizeText } from '../public/missing-file.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
 // (0.6.506) The engine of a new installation as the server says it on Windows (measured on 27/11): « 2,1 Go ».
 const ENGINE = 2_300_676_470;
 
-// The states of etats-maquette.md (16/11): a missing file (53).
-class Element {
-  constructor(tag = '', className = '', text = '') {
-    Object.assign(this, { tag, className, textContent: text, children: [], parent: null, attributes: {}, style: {} });
-    this.classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
-  }
-  append(...items) {
-    for (const item of items) {
-      if (typeof item !== 'object') continue;
-      item.parent = this;
-      this.children.push(item);
-    }
-  }
-  replaceChildren(...items) {
-    this.children = [];
-    this.append(...items);
-  }
-  remove() {
-    if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this);
-    this.parent = null;
-  }
-  setAttribute(name, value) {
-    this.attributes[name] = value;
-  }
-  get isConnected() {
-    return Boolean(this.parent);
-  }
-}
-const node = (...args) => new Element(...args);
-const icon = glyph => Object.assign(new Element('svg'), { glyph });
-const under = root => [root, ...root.children.flatMap(child => under(child))];
-const find = (root, name) => under(root).filter(item => String(item.className).split(' ').includes(name));
+// Un fichier qui manque (missing-file.mjs) : le bloc d'une demande, au fil.
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const tous = (racine, classe) => racine.querySelectorAll('.' + classe);
+const texte = (racine, classe) => racine.querySelector('.' + classe)?.textContent;
+/** Les fichiers : leur nom et leur taille. */
+const fichiers = racine => tous(racine, 'manque-fichier').map(ligne => ligne.children.map(part => part.textContent));
+const boutons = racine => tous(racine, 'bouton').map(un => un.textContent);
+/** Le premier bouton, celui qu'on presse d'abord. */
+const premier = racine => tous(racine, 'bouton')[0];
+const element = (balise, classe = '') => {
+  const fait = document.createElement(balise);
+  if (classe) fait.className = classe;
+  return fait;
+};
+/** Une page d'essai et, dedans, ce qui reçoit la carte. */
+const poser = () => {
+  const hote = element('div');
+  document.body.append(hote);
+  return hote;
+};
 
-test('53 · a missing file: its card, the download as it goes, « Arrêter », and the request again once it is there', async () => {
-  const host = new Element('div'),
+test('53 · a missing file: its card, the download as it goes, « Arrêter », and the request again once it is there', async t => {
+  poserPage(t);
+  const host = poser(),
     asked = [];
   let ready = 0;
   const jobs = [
@@ -63,8 +52,6 @@ test('53 · a missing file: its card, the download as it goes, « Arrêter », a
   const card = missingFileCard({
     host,
     request,
-    node,
-    icon,
     api: async (route, body) => {
       asked.push([route, body]);
       return {
@@ -80,26 +67,22 @@ test('53 · a missing file: its card, the download as it goes, « Arrêter », a
     wait: () => settle(),
   });
   await settle();
-  assert.equal(find(host, 'missing-head')[0].textContent, 'Il manque un fichier · Vidéo · Wan SCAIL 2');
-  assert.deepEqual(
-    find(host, 'missing-file')[0].children.map(item => item.textContent),
-    ['', 'wan2.2_scail_14B.safetensors', '28,6 Go'],
-  );
-  assert.equal(find(host, 'missing-go')[0].children.at(-1).textContent, 'Télécharger · 28,6 Go');
+  assert.equal(texte(host, 'demande-titre'), 'Il manque un fichier · Vidéo · Wan SCAIL 2');
+  assert.deepEqual(fichiers(host), [['wan2.2_scail_14B.safetensors', '28,6 Go']]);
+  assert.deepEqual(boutons(host), ['Télécharger · 28,6 Go', 'Annuler']);
   await card.start();
   assert.deepEqual(asked.find(([route]) => route === 'downloads/start')[1], { id: 'wan-scail2' });
   assert.equal(ready, 1, 'the request goes again');
-  assert.equal(find(host, 'missing-done')[0].textContent, 'Le fichier est là. Je reprends votre demande…');
+  assert.equal(texte(host, 'manque-fait'), 'Le fichier est là. Je reprends votre demande…');
+  assert.deepEqual(boutons(host), []);
   assert.equal(sizeText(3.4 * 1024 ** 3), '3,4 Go');
   // Written in the conversation meanwhile: not sent on its own; « Reprendre la demande ».
-  const later = new Element('div'),
+  const later = poser(),
     resumed = [];
   let polls = 0;
   const waiting = missingFileCard({
     host: later,
     request,
-    node,
-    icon,
     api: async route => ({
       json: async () =>
         route === 'downloads'
@@ -112,23 +95,23 @@ test('53 · a missing file: its card, the download as it goes, « Arrêter », a
   });
   await settle();
   await waiting.start();
-  assert.equal(find(later, 'missing-done')[0].textContent, 'Wan SCAIL 2 est prêt');
-  const resume = find(later, 'missing-go')[0];
-  assert.equal(resume.children.at(-1).textContent, 'Reprendre la demande');
-  resume.onclick();
+  assert.equal(texte(later, 'manque-fait'), 'Wan SCAIL 2 est prêt');
+  assert.deepEqual(boutons(later), ['Reprendre la demande']);
+  premier(later).click();
   assert.deepEqual(resumed, [true]);
   // « Annuler » leaves its line, as a proposal does.
   card.cancel();
   assert.deepEqual(
     host.children.map(child => [child.className, child.textContent]),
-    [['proposal-cancelled', 'Proposition annulée.']],
+    [['message-step', 'Proposition annulée.']],
   );
 });
 
-test('(0.6.479) 53 · a new installation: the engine comes with the file, in its size, said as prepared', async () => {
+test('(0.6.479) 53 · a new installation: the engine comes with the file, in its size, said as prepared', async t => {
+  poserPage(t);
   const GIB = 1024 ** 3,
     total = 20 * GIB + ENGINE,
-    host = new Element('div'),
+    host = poser(),
     jobs = [
       { job: { state: 'idle' } },
       { job: { state: 'running', workflowId: 'qwen', engine: 'preparing', current: 'Préparation du moteur' } },
@@ -149,8 +132,6 @@ test('(0.6.479) 53 · a new installation: the engine comes with the file, in its
         engine: { bytes: ENGINE },
       },
     },
-    node,
-    icon,
     api: async route => ({
       json: async () =>
         route === 'downloads/start'
@@ -160,27 +141,28 @@ test('(0.6.479) 53 · a new installation: the engine comes with the file, in its
     wait: async () => {
       await settle();
       // What it says while the engine is prepared, under its line.
-      said.push(find(host, 'missing-wait')[0]?.textContent ?? '');
+      said.push(texte(host, 'manque-attente') ?? '');
     },
   });
   const said = [];
   await settle();
   // The size of the whole on its button; the engine said under the files.
-  assert.equal(find(host, 'missing-go')[0].children.at(-1).textContent, 'Télécharger · 22,1 Go');
+  assert.equal(premier(host).textContent, 'Télécharger · 22,1 Go');
   assert.match(
-    find(host, 'missing-note')[0].textContent,
+    texte(host, 'manque-note'),
     / Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, une seule fois pour tous les modèles\.$/,
   );
   await card.start();
   assert.ok(said.includes('Préparation du moteur de génération : quelques minutes, une seule fois.'), said.join(' | '));
   // Stopped while the engine was prepared: its files are there, the engine is what is left.
-  assert.equal(find(host, 'missing-go')[0].children.at(-1).textContent, 'Télécharger · 2,1 Go');
+  assert.equal(premier(host).textContent, 'Télécharger · 2,1 Go');
 });
 
-test('(0.6.479) 53 · its files all here, on a new installation: the engine alone, said as such', async () => {
+test('(0.6.479) 53 · its files all here, on a new installation: the engine alone, said as such', async t => {
+  poserPage(t);
   // Qwen-Image-Edit downloaded on a new installation (27/11): the chat answered « Moteur de génération arrêté. ».
   const GIB = 1024 ** 3,
-    host = new Element('div'),
+    host = poser(),
     asked = [];
   const card = missingFileCard({
     host,
@@ -190,8 +172,6 @@ test('(0.6.479) 53 · its files all here, on a new installation: the engine alon
       workflowName: 'Qwen-Image-Edit',
       missing: { workflowId: 'qwen', files: [], bytes: 0, left: 0, engine: { bytes: ENGINE } },
     },
-    node,
-    icon,
     api: async (route, body) => {
       asked.push([route, body]);
       return {
@@ -205,31 +185,26 @@ test('(0.6.479) 53 · its files all here, on a new installation: the engine alon
     wait: () => settle(),
   });
   await settle();
-  assert.equal(card.card.attributes['aria-label'], 'Il manque le moteur de génération');
+  assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque le moteur de génération');
+  assert.equal(texte(host, 'demande-titre'), 'Il manque le moteur de génération · Image · Qwen-Image-Edit');
+  assert.deepEqual(fichiers(host), [['Moteur de génération de Moodix', '2,1 Go']]);
   assert.equal(
-    find(host, 'missing-head')[0].textContent,
-    'Il manque le moteur de génération · Image · Qwen-Image-Edit',
-  );
-  assert.deepEqual(
-    find(host, 'missing-file').map(item => item.children.map(part => part.textContent)),
-    [['', 'Moteur de génération de Moodix', '2,1 Go']],
-  );
-  assert.equal(
-    find(host, 'missing-note')[0].textContent,
+    texte(host, 'manque-note'),
     'Les fichiers sont là : il manque le moteur de génération de Moodix, environ 2,1 Go, ' +
       'installé une seule fois pour tous les modèles.',
   );
-  assert.equal(find(host, 'missing-go')[0].children.at(-1).textContent, 'Télécharger · 2,1 Go');
+  assert.equal(premier(host).textContent, 'Télécharger · 2,1 Go');
   await card.start();
   assert.deepEqual(asked.find(([route]) => route === 'downloads/start')[1], { id: 'qwen' });
-  assert.equal(find(host, 'missing-done')[0].textContent, 'Le moteur est prêt. Je reprends votre demande…');
+  assert.equal(texte(host, 'manque-fait'), 'Le moteur est prêt. Je reprends votre demande…');
 });
 
-test('(0.6.479) 53 · behind a Hugging Face account: the model named, its token, its engine', async () => {
+test('(0.6.479) 53 · behind a Hugging Face account: the model named, its token, its engine', async t => {
+  poserPage(t);
   // LTX 2.5 on a new installation: « Ce fichier demande un compte » under six files, and « Télécharger · 41,2 Go »
   // where its files made 38,2 Go, the engine said nowhere.
   const GIB = 1024 ** 3,
-    host = new Element('div');
+    host = poser();
   missingFileCard({
     host,
     request: {
@@ -247,26 +222,24 @@ test('(0.6.479) 53 · behind a Hugging Face account: the model named, its token,
         engine: { bytes: ENGINE },
       },
     },
-    node,
-    icon,
     api: async () => ({ json: async () => ({ job: { state: 'idle' } }) }),
     wait: () => settle(),
   });
   await settle();
   assert.equal(
-    find(host, 'missing-note')[0].textContent,
+    texte(host, 'manque-note'),
     'LTX 2.5 demande un compte Hugging Face : acceptez la licence sur huggingface.co/Lightricks/LTX-2.5 avec ce ' +
       'compte, créez un jeton de lecture sur huggingface.co/settings/tokens, puis enregistrez votre jeton dans ' +
       'Paramètres › Cloud › Hugging Face. Le moteur de génération de Moodix se télécharge avec : environ 2,1 Go, ' +
       'une seule fois pour tous les modèles.',
   );
-  assert.equal(find(host, 'missing-go')[0].children.at(-1).textContent, 'Télécharger · 22,1 Go');
+  assert.equal(premier(host).textContent, 'Télécharger · 22,1 Go');
 });
 
-test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubble, back once one is saved', async () => {
+test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubble, back once one is saved', async t => {
+  poserPage(t);
   // (Decision of 27/11: pressed, the server refused it, and said so in red under the card.)
   const GIB = 1024 ** 3,
-    before = globalThis.document,
     events = new EventTarget(),
     account =
       'LTX 2.5 demande un compte Hugging Face : acceptez la licence sur huggingface.co/Lightricks/LTX-2.5 avec ce ' +
@@ -286,15 +259,16 @@ test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubbl
         page: 'huggingface.co/Lightricks/LTX-2.5',
       },
     });
-  globalThis.document = events;
-  try {
-    const host = new Element('div'),
-      asked = [];
+  // (La page d'essai ne garde pas les événements du document : ici, si.)
+  for (const nom of ['addEventListener', 'removeEventListener']) document[nom] = events[nom].bind(events);
+  {
+    const host = poser(),
+      asked = [],
+      comptes = [];
     const card = missingFileCard({
       host,
+      onAccount: why => comptes.push(why),
       request: request(),
-      node,
-      icon,
       api: async route => {
         asked.push(route);
         return { json: async () => ({ job: { state: 'idle' }, hasToken: false }) };
@@ -302,34 +276,34 @@ test('(0.6.479) 53 · no token yet: « Télécharger » greyed, why in its bubbl
       wait: () => settle(),
     });
     await settle();
-    const go = () => find(host, 'missing-go')[0];
-    assert.deepEqual([go().disabled, go().title, find(host, 'missing-note')[0].textContent], [true, account, account]);
+    const go = () => tous(host, 'bouton').find(un => un.textContent.startsWith('Télécharger'));
+    assert.deepEqual(boutons(host), ['Ouvrir mon compte', 'Télécharger · 20,0 Go', 'Annuler']);
+    assert.deepEqual([go().getAttribute('aria-disabled'), go().dataset.tip, texte(host, 'manque-note')], ['true', account, account]);
+    premier(host).click();
+    assert.deepEqual(comptes, [account]);
     await card.start();
     assert.equal(asked.includes('downloads/start'), false);
     // Saved in Paramètres › Cloud › Hugging Face (app.js): « Télécharger » again, the note of a download.
     events.dispatchEvent(new CustomEvent('moodix:token', { detail: { hasToken: true } }));
-    assert.deepEqual([go().disabled, go().title], [undefined, undefined]);
-    assert.match(find(host, 'missing-note')[0].textContent, /^Il va dans votre dossier des modèles/);
-  } finally {
-    if (before === undefined) delete globalThis.document;
-    else globalThis.document = before;
+    assert.deepEqual([go().getAttribute('aria-disabled'), go().dataset.tip], [null, undefined]);
+    assert.deepEqual(boutons(host), ['Télécharger · 20,0 Go', 'Annuler']);
+    assert.match(texte(host, 'manque-note'), /^Il va dans votre dossier des modèles/);
   }
   // Saved before the card is drawn (a conversation opened again later): never greyed.
-  const later = new Element('div');
+  const later = poser();
   missingFileCard({
     host: later,
     request: request(),
-    node,
-    icon,
     api: async () => ({ json: async () => ({ job: { state: 'idle' }, hasToken: true }) }),
     wait: () => settle(),
   });
   await settle();
-  assert.equal(find(later, 'missing-go')[0].disabled, undefined);
+  assert.equal(premier(later).getAttribute('aria-disabled'), null);
 });
 
-test('(0.6.479) 53 · several files: « Il manque des fichiers », and they are there once downloaded', async () => {
-  const host = new Element('div');
+test('(0.6.479) 53 · several files: « Il manque des fichiers », and they are there once downloaded', async t => {
+  poserPage(t);
+  const host = poser();
   const card = missingFileCard({
     host,
     request: {
@@ -347,8 +321,6 @@ test('(0.6.479) 53 · several files: « Il manque des fichiers », and they are 
         left: 10,
       },
     },
-    node,
-    icon,
     api: async route => ({
       json: async () =>
         route === 'downloads/start'
@@ -359,17 +331,18 @@ test('(0.6.479) 53 · several files: « Il manque des fichiers », and they are 
     wait: () => settle(),
   });
   await settle();
-  assert.equal(card.card.attributes['aria-label'], 'Il manque des fichiers');
-  assert.equal(find(host, 'missing-head')[0].textContent, 'Il manque des fichiers · Vidéo · LTX 2.5');
+  assert.equal(card.card.querySelector('.demande').getAttribute('aria-label'), 'Il manque des fichiers');
+  assert.equal(texte(host, 'demande-titre'), 'Il manque des fichiers · Vidéo · LTX 2.5');
   assert.match(
-    find(host, 'missing-note')[0].textContent,
+    texte(host, 'manque-note'),
     /^Ils vont dans votre dossier des modèles, depuis Hugging Face\. /,
   );
   await card.start();
-  assert.equal(find(host, 'missing-done')[0].textContent, 'Les fichiers sont là. Je reprends votre demande…');
+  assert.equal(texte(host, 'manque-fait'), 'Les fichiers sont là. Je reprends votre demande…');
 });
 
-test('53 · the licences of the files are shown before the download; one with conditions is read and confirmed first', async () => {
+test('53 · the licences of the files are shown before the download; one with conditions is read and confirmed first', async t => {
+  poserPage(t);
   const minimax = {
       name: 'MiniMax H3 Community License Agreement',
       url: 'https://huggingface.co/MiniMaxAI/MiniMax-H3/blob/main/LICENSE',
@@ -379,7 +352,7 @@ test('53 · the licences of the files are shown before the download; one with co
     },
     apache = { name: 'Apache-2.0', url: 'https://spdx.org/licenses/Apache-2.0.html', limits: '', restricted: false };
   const cardOf = (files, answer = async () => ({ state: 'running', workflowId: 'h3', received: 0, total: 10 })) => {
-    const host = new Element('div'),
+    const host = poser(),
       asked = [];
     const card = missingFileCard({
       host,
@@ -390,8 +363,6 @@ test('53 · the licences of the files are shown before the download; one with co
         mediaType: 'video',
         missing: { workflowId: 'h3', files, bytes: 10, left: 10 },
       },
-      node,
-      icon,
       api: async (route, body) => {
         asked.push([route, body]);
         if (route === 'downloads/start') return { json: async () => answer(body) };
@@ -403,15 +374,13 @@ test('53 · the licences of the files are shown before the download; one with co
     return { host, card, starts: () => asked.filter(([route]) => route === 'downloads/start').map(([, body]) => body) };
   };
   const lines = host =>
-    find(host, 'license-item').map(item =>
-      under(item)
+    tous(host, 'license-item').map(item =>
+      item
+        .tous()
+        .filter(part => part.children.every(enfant => typeof enfant === 'string'))
         .map(part => part.textContent)
         .filter(Boolean),
     );
-  const buttons = host =>
-    find(host, 'missing-foot')[0]
-      .children.filter(item => item.tag === 'button')
-      .map(item => item.children.at(-1).textContent);
 
   // Two licences: the one with conditions first, each with its link, its files and its limits.
   const f = cardOf([
@@ -420,7 +389,7 @@ test('53 · the licences of the files are shown before the download; one with co
     { file: 'h3_vae.safetensors', size: 2, license: minimax },
   ]);
   await settle();
-  assert.equal(find(f.host, 'license-head')[0].textContent, 'Licences');
+  assert.equal(texte(f.host, 'license-head'), 'Licences');
   assert.deepEqual(lines(f.host), [
     [
       'MiniMax H3 Community License Agreement',
@@ -430,31 +399,31 @@ test('53 · the licences of the files are shown before the download; one with co
     ],
     ['Apache-2.0', 'qwen25_tokenizer'],
   ]);
-  const [link] = find(f.host, 'license-name');
-  assert.deepEqual([link.tag, link.href, link.target, link.rel], ['a', minimax.url, '_blank', 'noopener noreferrer']);
-  assert.deepEqual(buttons(f.host), ['Annuler', 'Télécharger · 1 Mo']);
+  const [link] = tous(f.host, 'license-name');
+  assert.deepEqual([link.balise, link.href, link.target, link.rel], ['a', minimax.url, '_blank', 'noopener noreferrer']);
+  assert.deepEqual(boutons(f.host), ['Télécharger · 1 Mo', 'Annuler']);
   // « Télécharger »: nothing leaves; the licence with conditions alone, to read, and the question.
   await f.card.start();
   assert.deepEqual(f.starts(), []);
-  assert.equal(find(f.host, 'license-block')[0].attributes['data-confirm'], 'true');
-  assert.equal(find(f.host, 'license-head')[0].textContent, 'À lire avant de télécharger');
+  assert.equal(f.host.querySelector('.license-block').getAttribute('data-confirm'), 'true');
+  assert.equal(texte(f.host, 'license-head'), 'À lire avant de télécharger');
   assert.deepEqual(
     lines(f.host).map(line => line[0]),
     ['MiniMax H3 Community License Agreement'],
   );
   assert.match(
-    find(f.host, 'license-limits')[0].textContent,
+    texte(f.host, 'license-limits'),
     /Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis/,
   );
   assert.equal(
-    find(f.host, 'missing-ask')[0].textContent,
+    texte(f.host, 'manque-question'),
     'Vous avez lu cette licence et vous en acceptez les conditions ?',
   );
-  assert.deepEqual(buttons(f.host), ['Retour', 'J’ai lu, télécharger · 1 Mo']);
+  assert.deepEqual(boutons(f.host), ['J’ai lu, télécharger · 1 Mo', 'Retour']);
   // « Retour »: as before, nothing sent. Confirmed: the request says so.
   f.card.back();
-  assert.deepEqual(buttons(f.host), ['Annuler', 'Télécharger · 1 Mo']);
-  assert.equal(find(f.host, 'license-block')[0].attributes['data-confirm'], undefined);
+  assert.deepEqual(boutons(f.host), ['Télécharger · 1 Mo', 'Annuler']);
+  assert.equal(f.host.querySelector('.license-block').getAttribute('data-confirm'), null);
   await f.card.start();
   await f.card.confirm();
   assert.deepEqual(f.starts(), [{ id: 'h3', accepted: true }]);
@@ -465,7 +434,7 @@ test('53 · the licences of the files are shown before the download; one with co
     { file: 'b.safetensors', size: 5, license: apache },
   ]);
   await settle();
-  assert.equal(find(free.host, 'license-head')[0].textContent, 'Licence');
+  assert.equal(texte(free.host, 'license-head'), 'Licence');
   assert.deepEqual(lines(free.host), [['Apache-2.0']]);
   await free.card.start();
   assert.deepEqual(free.starts(), [{ id: 'h3' }]);
@@ -477,8 +446,8 @@ test('53 · the licences of the files are shown before the download; one with co
   await settle();
   await refused.card.start();
   await refused.card.confirm();
-  assert.equal(find(refused.host, 'missing-error')[0].textContent, 'Ces fichiers demandent un compte Hugging Face.');
-  assert.deepEqual(buttons(refused.host), ['Annuler', 'Télécharger · 1 Mo']);
+  assert.equal(texte(refused.host, 'manque-erreur'), 'Ces fichiers demandent un compte Hugging Face.');
+  assert.deepEqual(boutons(refused.host), ['Télécharger · 1 Mo', 'Annuler']);
 
   // (0.6.288) Two clicks before the answer: one request. The server refuses a second start (« déjà en cours »),
   // and that refusal put the card back to « Télécharger », an error written over a download that went on.
@@ -491,7 +460,7 @@ test('53 · the licences of the files are shown before the download; one with co
   await settle();
   await Promise.all([twice.card.start(), twice.card.start()]);
   assert.deepEqual(twice.starts(), [{ id: 'h3' }]);
-  assert.deepEqual(find(twice.host, 'missing-error'), []);
+  assert.deepEqual(tous(twice.host, 'manque-erreur'), []);
   // And a start that failed lets the next click try again.
   started = 1;
   const retried = cardOf([{ file: 'a.safetensors', size: 5, license: apache }], async () => {
@@ -500,14 +469,15 @@ test('53 · the licences of the files are shown before the download; one with co
   });
   await settle();
   await retried.card.start();
-  assert.equal(find(retried.host, 'missing-error')[0].textContent, 'Pas assez de place.');
+  assert.equal(texte(retried.host, 'manque-erreur'), 'Pas assez de place.');
   await retried.card.start();
-  assert.deepEqual([retried.starts().length, find(retried.host, 'missing-error')], [2, []]);
+  assert.deepEqual([retried.starts().length, tous(retried.host, 'manque-erreur')], [2, []]);
 });
 
-test('53 · while Windows holds a file just downloaded, the card says it waits, under its line; then nothing more (0.6.90)', async () => {
+test('53 · while Windows holds a file just downloaded, the card says it waits, under its line; then nothing more (0.6.90)', async t => {
+  poserPage(t);
   // The line stood full, « 28,6 Go / 28,6 Go », for a minute without a word.
-  const host = new Element('div'),
+  const host = poser(),
     said = [],
     full = 28.6 * 1024 ** 3,
     jobs = [
@@ -525,8 +495,6 @@ test('53 · while Windows holds a file just downloaded, the card says it waits, 
       mediaType: 'video',
       missing: { workflowId: 'wan-scail2', files: [{ file: 'wan2.2_scail_14B.safetensors', size: full }], bytes: full, left: full },
     },
-    node,
-    icon,
     api: async route => ({
       json: async () =>
         route === 'downloads/start'
@@ -536,30 +504,29 @@ test('53 · while Windows holds a file just downloaded, the card says it waits, 
             : {},
     }),
     onReady: () => true,
-    wait: () => (said.push(find(host, 'missing-wait').map(item => item.textContent)), settle()),
+    wait: () => (said.push(tous(host, 'manque-attente').filter(item => !item.hidden).map(item => item.textContent)), settle()),
   });
   await settle();
   await card.start();
   assert.deepEqual(said, [['wan2.2_scail_14B.safetensors : en attente que Windows libère le fichier'], []]);
 });
 
-test('(0.6.225) a model converted after its download says the room it needs, on the card of the missing file', async () => {
+test('(0.6.225) a model converted after its download says the room it needs, on the card of the missing file', async t => {
+  poserPage(t);
   const giga = 1024 ** 3,
     sentence = 'Il faut 61,2 Go de place libre : après le téléchargement, les fichiers sont convertis pour le moteur de Moodix, puis les originaux sont effacés.';
   // The offer of the server: `convert`, and `room` (what is left to fetch and the converted files beside them).
   assert.equal(roomText({ convert: true, room: 61.2 * giga, left: 30.6 * giga, bytes: 30.6 * giga }), sentence);
   for (const none of [null, undefined, {}, { convert: false, room: 61.2 * giga }, { convert: true }, { convert: true, room: 0 }, { room: 5 * giga }]) assert.equal(roomText(none), '', JSON.stringify(none));
   const draw = missing => {
-    const host = node('div');
+    const host = poser();
     missingFileCard({
       host,
       request: { workflowId: 'cam', workflowName: 'Wan 2.2 Caméra', mediaType: 'video', missing },
-      node,
-      icon,
       api: async () => ({ json: async () => ({}) }),
       wait: () => settle(),
     });
-    return find(host, 'missing-note')[0].textContent;
+    return texte(host, 'manque-note');
   };
   const files = [{ role: 'model', file: 'wan2.2_fun_camera_high.safetensors', size: 15.3 * giga, license: null }],
     plain = 'Il va dans votre dossier des modèles, depuis Hugging Face. Le téléchargement reprend où il en était si vous l’arrêtez.';
@@ -568,20 +535,9 @@ test('(0.6.225) a model converted after its download says the room it needs, on 
   await settle();
 });
 
-test('(0.6.493) a card taller than the conversation keeps its head in view; in a proposal card, the head of that card', async () => {
-  // (relecture-chat-routage.md, m6: at 1280 × 720 the offer of LTX 2.5 in a proposal card, 490 px, had the title of
-  // the card and the button of its model under the top of the conversation, which the page keeps at its end as it
-  // grows: its ResizeObserver, answered before the one of the card.)
-  class Box extends Element {
-    closest(selector) {
-      const name = selector.slice(1);
-      for (let at = this; at; at = at.parent) if (String(at.className).split(' ').includes(name)) return at;
-      return null;
-    }
-    getBoundingClientRect() {
-      return { top: this.top ?? 0 };
-    }
-  }
+test('(0.6.493) une carte plus haute que la conversation garde sa tête à l’écran', async t => {
+  poserPage(t);
+  // (La page tient la conversation à sa fin quand elle grandit : son ResizeObserver répond avant celui de la carte.)
   const watchers = [],
     moves = [],
     before = globalThis.ResizeObserver;
@@ -600,38 +556,70 @@ test('(0.6.493) a card taller than the conversation keeps its head in view; in a
   const giga = 1024 ** 3,
     files = [{ file: 'ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors', size: 20 * giga }],
     missing = { workflowId: 'ltx25', files, bytes: 20 * giga },
-    area = Object.assign(new Box('main', 'chat-area'), { top: 114, scrollBy: move => moves.push(move) }),
-    message = new Box('div', 'message'),
-    proposal = Object.assign(new Box('section', 'proposal-card'), { top: 32 }),
-    offered = new Box('div', 'proposal-offer');
-  area.append(message, proposal);
-  proposal.append(offered);
-  const draw = host =>
-    missingFileCard({
+    area = element('main', 'chat-area');
+  Object.assign(area, { getBoundingClientRect: () => ({ top: 114 }), scrollBy: move => moves.push(move) });
+  document.body.append(area);
+  const draw = top => {
+    const host = element('div');
+    area.append(host);
+    const card = missingFileCard({
       host,
       request: { workflowName: 'LTX 2.5', mediaType: 'video', missing },
-      node: (...args) => new Box(...args),
-      icon,
       api: async () => ({ json: async () => ({ job: { state: 'idle' } }) }),
       wait: () => settle(),
     }).card;
+    card.getBoundingClientRect = () => ({ top });
+    return card;
+  };
   try {
-    draw(offered);
+    draw(32);
     assert.equal(watchers.length, 1);
-    assert.equal(watchers[0].watched[0].className, 'missing-card');
+    assert.equal(watchers[0].watched[0].className, 'manque-carte');
     watchers[0].answer();
-    // Up to the head of the proposal card (32), under the mask of the top of the conversation (114 + 14), 8 px more.
+    // Jusqu'à la tête de la carte (32), sous le masque du haut de la conversation (114 + 14), 8 px de plus.
     assert.deepEqual(moves, [{ top: -104, behavior: 'instant' }]);
-    assert.equal(watchers[0].off, true, 'once, as it comes');
-    // Alone in a message, its own head; one that fits in the conversation moves nothing.
-    draw(message).top = -5;
+    assert.equal(watchers[0].off, true, 'une fois, à son arrivée');
+    draw(-5);
     watchers[1].answer();
     assert.deepEqual(moves.at(-1), { top: -141, behavior: 'instant' });
-    draw(message).top = 300;
+    draw(300);
     watchers[2].answer();
     assert.equal(moves.length, 2);
   } finally {
     globalThis.ResizeObserver = before;
   }
   await settle();
+});
+
+test('53 · pendant le téléchargement : son pourcentage, « Arrêter », puis ce qui reste à prendre', async t => {
+  poserPage(t);
+  const giga = 1024 ** 3,
+    host = poser(),
+    asked = [];
+  let fin = false;
+  const card = missingFileCard({
+    host,
+    request: { workflowName: 'Krea 2', mediaType: 'image', missing: { workflowId: 'krea', files: [{ file: 'krea2.safetensors', size: 10 * giga }], bytes: 10 * giga, left: 10 * giga } },
+    api: async route => {
+      asked.push(route);
+      if (route === 'downloads/cancel') fin = true;
+      return {
+        json: async () =>
+          route === 'downloads/start'
+            ? { state: 'running', workflowId: 'krea', received: 0, total: 10 * giga }
+            : { job: { state: fin ? 'cancelled' : asked.includes('downloads/start') ? 'running' : 'idle', workflowId: 'krea', received: 2.5 * giga, total: 10 * giga } },
+      };
+    },
+    wait: async () => {
+      assert.equal(texte(host, 'pourcentage'), '25\u00a0%');
+      assert.equal(texte(host, 'manque-compte'), '2,5 Go / 10,0 Go');
+      assert.deepEqual(boutons(host), ['Arrêter']);
+      premier(host).click();
+      await settle();
+    },
+  });
+  await settle();
+  await card.start();
+  assert.ok(asked.includes('downloads/cancel'));
+  assert.deepEqual(boutons(host), ['Télécharger · 7,5 Go', 'Annuler']);
 });

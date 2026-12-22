@@ -112,6 +112,11 @@ export function regroupees(etapes) {
 /** Moodix attend-il votre accord, ou votre réponse ? */
 export const vousAttend = etape => etape?.genre === 'attend' && Boolean(etape.accord || etape.reponse);
 /** Une ligne dans la trace ? Votre accord et votre réponse n'en laissent pas : la frise dit le temps qu'ils ont pris. */
+/**
+ * Le cadre d'une création qui attend derrière une autre dit « Après … » : pas de ligne seule sous lui, elle reste dans
+ * la trace. (Sans appel : toutes les réponses en pause, rien d'autre ne le dit.)
+ */
+export const ditParSonCadre = etape => etape.genre === 'attend' && Boolean(etape.appel) && etape.resume === 'la fin de la création';
 export const aSaLigne = etape => etape.genre !== 'delegue' && (etape.genre !== 'attend' || PAS_VOUS.includes(etape.resume));
 
 const droit = chemin => chemin.replaceAll('\\', '/').replace(/\/+$/, '');

@@ -65,6 +65,7 @@ import { demandesDuChat } from './chat/demandes/demandes.mjs';
 import { estUnSousAgent, registreDesSousAgents } from './chat/sous-agents.mjs';
 import { vueSousAgent } from './chat/vue-sous-agent.mjs';
 import { messagesEnAttente, texteDe as texteEnAttente } from './chat/attente.mjs';
+import { seraitPerdu } from './fenetre/depart.mjs';
 import { traceDeReponse } from './chat/trace/trace.mjs';
 import { tourGarde } from './chat/trace/appels.mjs';
 import { setupWindowBar } from './fenetre/fenetre.mjs';
@@ -1010,13 +1011,16 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
     demande = messages.findLastIndex(message => message.role === 'user' && !message.internal);
   let reply = null;
   for (const [index, message] of messages.entries()) {
+    // Lancée à la main (la ligne interne « Studio · … » juste avant) : elle ne continue pas la réponse d'au-dessus.
+    const aLaMain = message.role === 'assistant' && lanceeALaMain(messages[index - 1]);
+    if (aLaMain) reply = null;
     if (message.internal || message.role === 'tool') continue;
     if (message.role === 'user') {
       reply = null;
       const user = savedUser(message);
       userMessage(user.text, user.images, user.videos);
     } else {
-      const view = assistantMessage(reply);
+      const view = assistantMessage(reply, { aLaMain });
       // Tout ce que la conversation garde de ce tour : sa ligne et sa trace, telles qu'elles étaient à sa fin.
       if (!reply) view.trace.relire(tourGarde(messages, index));
       reply = view;
@@ -1054,6 +1058,8 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
   }
   return views;
 }
+/** La ligne interne d'une création lancée à la main (le Studio, la bobine, les boutons d'une prise). */
+const lanceeALaMain = message => Boolean(message?.internal) && typeof message.content === 'string' && STUDIO_LINE.test(message.content);
 /**
  * Ce que `appel` a donné, sous les mots de sa réponse : un film, une création, ou ce que Moodix a demandé de vos prises.
  * `ligne` : le message d'avant, qui dit d'où vient une création faite à la main ; `vivante` : la réponse se fait encore.
@@ -1108,7 +1114,7 @@ async function suivreCelleQuiSeFait(id) {
   }
   for (const request of demandes)
     if (!ecrits.has(request.call.id) && !state.creations.suit(request.call.id))
-      void state.creations.suivre({ view: assistantMessage(), request, talkId: id, seule: true, auStudio: request.studio === true });
+      void state.creations.suivre({ view: assistantMessage(null, { aLaMain: true }), request, talkId: id, seule: true, auStudio: request.studio === true });
   if (demandes.length) scrollToBottom();
 }
 
@@ -3302,8 +3308,8 @@ const outilsDeTrace = conversation => ({
  * l'étape qui se fait reste en dernier. `parent` : le passage d'avant dans le même tour ; `host` : la page de sa
  * conversation `talkId` (sinon celle à l'écran), montrée ou mise de côté ; `nom` : un sous-agent répond au sien.
  */
-function assistantMessage(parent = null, { host = null, nom = 'Moodix', talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
-  const article = parent?.article ?? noeud('article', { classe: 'message assistant', 'aria-label': 'Réponse du modèle' }),
+function assistantMessage(parent = null, { host = null, nom = 'Moodix', aLaMain = false, talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
+  const article = parent?.article ?? noeud('article', { classe: aLaMain ? 'message assistant a-la-main' : 'message assistant', 'aria-label': aLaMain ? 'Création lancée à la main' : 'Réponse du modèle' }),
     trace = parent?.trace ?? traceDeReponse({ nom, outils: outilsDeTrace(talkId) }),
     body = noeud('div', { classe: 'message-body' }),
     note = noeud('div', { classe: 'message-note' }),
@@ -3312,17 +3318,11 @@ function assistantMessage(parent = null, { host = null, nom = 'Moodix', talkId =
     // a grid of its own once that one holds a card.
     generations = parent && !parent.generations.children?.length ? parent.generations : placeVide();
   if (!parent) {
-    article.append(trace.tete, trace.bloc, trace.seule);
+    article.append(...(aLaMain ? [] : [trace.tete]), trace.bloc, trace.seule);
     (host ?? $('messages')).append(article);
   }
   trace.seule.before(body, note, generations);
   return { article, trace, body, note, generations, placer: bloc => trace.seule.before(bloc) };
-}
-
-/** Sous les mots de `view`, ce qui se dessine encore avec les éléments d'avant : un fichier qui manque. */
-function placeDAvant(view) {
-  if (!view.avant) view.generations.after((view.avant = node('div', 'generation-grid ancien')));
-  return view.avant;
 }
 
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
@@ -3376,7 +3376,8 @@ const MISSING_FOR = {
  * same message is sent again, if it is still the last one of this conversation and nothing runs.
  */
 function missingFile(view, request, history, conversationId = state.conversationId) {
-  const place = placeDAvant(view);
+  const place = noeud('div', { classe: 'manque' });
+  view.generations.after(place);
   // (`conversationId`: the one of the turn, 0.6.87; the one shown when the answer came, which the
   // user may have left meanwhile, said « Ouvrez la conversation de cette demande » back in it.)
   const many = request.missing.files.length > 1,
@@ -3387,13 +3388,12 @@ function missingFile(view, request, history, conversationId = state.conversation
       `${lacks}. Dès qu’${many ? 'ils sont' : 'il est'} là, je reprends votre demande.`,
     original = history.findLast(message => message.role === 'user' && !message.internal),
     asked = JSON.stringify(original?.content ?? '');
-  place.append(node('p', 'missing-say', sentence));
+  place.append(noeud('p', { classe: 'manque-dit', texte: sentence }));
   missingFileCard({
     host: place,
     request,
-    node,
-    icon,
     api,
+    onAccount: ouvrirMonCompte,
     // The conversation has not moved: the message goes again by itself. Written in meanwhile (or
     // something running, or a draft in the box): the card offers to take the request up again.
     onReady: () => {
@@ -3437,9 +3437,14 @@ function missingFile(view, request, history, conversationId = state.conversation
 }
 /** Une création que vous lancez d'une prise du Chat, et dont le modèle n'est pas sur cet ordinateur : de quoi le télécharger. */
 function modeleQuiManque(place, request) {
-  const zone = node('div', 'generation-grid ancien');
+  const zone = noeud('div', { classe: 'manque' });
   place.after(zone);
-  missingFileCard({ host: zone, request, node, icon, api, onReady: () => (state.studio?.invalidate?.({ tools: true }), true), onResume: () => zone.remove() });
+  missingFileCard({ host: zone, request, api, onAccount: ouvrirMonCompte, onReady: () => (state.studio?.invalidate?.({ tools: true }), true), onResume: () => zone.remove() });
+}
+/** Le compte que demande un modèle à accès réservé : Paramètres › Cloud, Hugging Face allumé. */
+function ouvrirMonCompte(why) {
+  openSettings();
+  openCloudLit('huggingface', why);
 }
 /**
  * « Animer », « Upscale », « Interpoler » une prise du Chat : la création se fait là, au bout du fil ; sa demande dit ses
@@ -3452,7 +3457,7 @@ async function creerDeLaPrise(record, index, action) {
     anime = action === 'animate',
     forme = { ...formeDe(record, index), image: petiteImage(record, index), ...(anime ? { media: 'video', secondes: 0 } : {}) };
   if (!shownHere(talkId)) return notice('Ouvrez la conversation de ce résultat.');
-  const view = assistantMessage();
+  const view = assistantMessage(null, { aLaMain: true });
   state.stickToBottom = true;
   const fin = await state.creations.dUnePrise({
     view,
@@ -4240,6 +4245,8 @@ async function sendMessage(event) {
   const controller = new AbortController(),
     tour = beginTurn(talkId, controller);
   tour.atServer = false;
+  // Le message n'est que dans la page tant que le serveur n'a pas rendu le tour.
+  tour.aPartir = true;
   tour.waitingForModel = true;
   // A conversation begun with this message is named after it, as it will be.
   tour.title = titleOf(talkId) || (state.messages.length ? '' : conversationTitle(text).slice(0, 120));
@@ -4292,6 +4299,7 @@ async function sendMessage(event) {
       studio: fromStudio ? CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)) : null,
       started,
       loading,
+      recu: () => (tour.aPartir = false),
       poser: changed => {
         if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
         // « Annuler le message en attente » gives way to « Interrompre la réponse » once the model answers.
@@ -4707,7 +4715,7 @@ async function runInStudio(proposal, { signal, onProgress, conversationId: talkI
     return { record: null, denied: true };
   }
   if (shownHere(talkId)) $('welcome').hidden = true;
-  const view = assistantMessage(null, { host: messagesOf(talkId), talkId }),
+  const view = assistantMessage(null, { host: messagesOf(talkId), talkId, aLaMain: true }),
     // (La page qui s'en va ne l'arrête pas : elle continue au serveur.)
     couper = () => state.leaving || arreter();
   signal.addEventListener('abort', couper, { once: true });
@@ -5311,6 +5319,8 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
   state.creating = state.generating = true;
   const project = state.projectId || 'inbox';
   const work = beginWork(animate ? 'studio' : 'action', talkId);
+  // Préparée ici : une page rechargée avant que le serveur l'ait ne la ferait pas.
+  if (work) work.aPartir = true;
   state.controller = new AbortController();
   const signal = state.controller.signal;
   turnActions();
@@ -5345,7 +5355,10 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
         await api('tools/revise', { requestId: proposal.requestId, approvalToken: proposal.approvalToken, edits }, { signal })
       ).json();
     if (following) studioUI.followRequest(proposal);
-    const result = await creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress });
+    // Dans la file, le serveur la garde ; un service, lui, la reçoit aussitôt.
+    const partie = () => work && (work.aPartir = false);
+    if (proposal.cloud) partie();
+    const result = await creerParLaFile(proposal, { signal, conversationId: talkId, project, onProgress, onQueued: partie });
     if (following) {
       following = false;
       await studioUI.settled(result);
@@ -6950,24 +6963,12 @@ function keepChatAtBottom() {
 keepChatAtBottom();
 window.addEventListener('beforeunload', event => {
   if (state.updateReload) return;
-  if (
-    assetsUI.hasDraft() ||
-    state.resourceWorking ||
-    state.generating ||
-    // Not for a creation alone (of the Studio, or followed again): reloaded, the page follows it again
-    // (0.6.82). Moodix writing, a card waiting for the user, a series still to make would be lost.
-    // Without the history, nothing is found again: asked for those too.
-    (state.work && (!['studio', 'follow'].includes(state.work.kind) || !state.saveHistory)) ||
-    state.savingHistory ||
-    state.historyDirty ||
-    $('prompt').value.trim() ||
-    state.images.length ||
-    state.videos.length ||
-    (!state.saveHistory && state.messages.length) ||
-    // The one set aside too (0.6.88): it is found nowhere else either.
-    // (21/12) Toutes celles mises de côté.
-    (!state.saveHistory && [...(state.asides?.values() ?? [])].some(aside => aside.messages?.length))
-  ) {
+  const restent = {
+    saisie: $('prompt').value,
+    serie: state.studio?.bobine?.().series?.(),
+    dictee: state.dictation?.busy(),
+  };
+  if (seraitPerdu(state, restent)) {
     event.preventDefault();
     event.returnValue = '';
   }

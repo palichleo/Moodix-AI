@@ -1,21 +1,9 @@
 /**
- * A request whose workflow lacks a file (etats-maquette.md, 53): a card on the model of the proposal
- * card, in the message. « IL MANQUE UN FICHIER · VIDÉO · WAN SCAIL 2 », each file with an amber point,
- * its name and its size; where it goes; « Annuler » and « Télécharger · 28,6 Go ». While it downloads:
- * a line, « 3,4 / 28,6 GO » and « Arrêter » (what was fetched stays: it goes on from there). Once the
- * file is there, `onReady()`: true when the page sent the request again (the conversation had not
- * moved); else the card says « Wan SCAIL 2 est prêt » and offers « Reprendre la demande » (`onResume`):
- * a message sent hours later on its own would come out of context.
- *
- * Under the files, their licences (model-licenses.mjs): each by its name, a link to its text and its
- * limits. One with conditions (LTX 2.5, MiniMax H3, Krea 2, SAM 3.1) is confirmed first: « Télécharger »
- * then shows those licences alone, « À LIRE AVANT DE TÉLÉCHARGER », with « Retour » and « J’ai lu,
- * télécharger »; a free one is only named, and the download starts at once.
- *
- * (0.6.479) On a new installation the engine of generation comes with the first model downloaded (engineText,
- * engineWait), in the size of its button; a model whose files are all here offers it alone: « IL MANQUE LE MOTEUR
- * DE GÉNÉRATION », its one line « Moteur de génération de Moodix » and its size.
+ * Un modèle ou un moteur qui manque : ses tailles, ses mots, et la carte qui le télécharge, au fil (le bloc des
+ * demandes, chat/demandes/). Les mêmes mots servent au Studio, à la Bobine et aux Paramètres.
  */
+import { blocDeDemande } from './chat/demandes/bloc.mjs';
+import { noeud } from './composants/noeud.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 
 const KINDS = { video: 'Vidéo', audio: 'Son', image: 'Image' };
@@ -82,178 +70,167 @@ export function engineWait(job) {
     : 'Préparation du moteur de génération : quelques minutes, une seule fois.';
 }
 
+/** Sous le haut de la conversation : son masque (14 px), et un peu d'air. */
+const MARGE = 22;
+
 /**
- * (0.6.493) A card taller than the conversation (LTX 2.5's six files and two licences at 1280 × 720): its head kept in
- * view, in a proposal card the head of that card, with the button of its model (relecture, m6). The page keeps the
- * conversation at its end as it grows (its ResizeObserver, public/app.js, made first, so answered first); here, in the
- * same frame, before it is painted, the conversation goes back up to that head. « Télécharger » comes after the
- * licences, read down.
+ * (0.6.493) Une carte plus haute que la conversation (les six fichiers et les deux licences de LTX 2.5 en 1280 × 720) :
+ * sa tête reste à l'écran. La page tient la conversation à sa fin quand elle grandit (son ResizeObserver, posé avant,
+ * répond donc avant) ; ici, dans la même image, avant le dessin, la conversation remonte jusqu'à la tête de la carte.
  */
-function keepHead(card) {
-  const Watch = globalThis.ResizeObserver;
-  if (typeof Watch !== 'function') return;
-  const watch = new Watch(() => {
-    watch.disconnect();
-    const top = card.closest?.('.proposal-card') ?? card,
-      area = top.closest?.('.chat-area');
-    if (!area || !card.isConnected) return;
-    // Under the mask of the top of the conversation (14 px, moodix.css), and a little room.
-    const under = area.getBoundingClientRect().top + 22 - top.getBoundingClientRect().top;
-    if (under > 0) area.scrollBy?.({ top: -under, behavior: 'instant' });
+function gardeSaTete(carte) {
+  const Veille = globalThis.ResizeObserver;
+  if (typeof Veille !== 'function') return;
+  const veille = new Veille(() => {
+    veille.disconnect();
+    const zone = carte.closest?.('.chat-area');
+    if (!zone || !carte.isConnected) return;
+    const sous = zone.getBoundingClientRect().top + MARGE - carte.getBoundingClientRect().top;
+    if (sous > 0) zone.scrollBy?.({ top: -sous, behavior: 'instant' });
   });
-  watch.observe(card);
+  veille.observe(carte);
 }
 
-export function missingFileCard({
-  host,
-  request,
-  node,
-  icon,
-  api,
-  onReady = () => false,
-  onResume = () => {},
-  poll = 1000,
-  wait = null,
-}) {
+/**
+ * Une demande dont le workflow n'a pas un fichier : le bloc des demandes, au fil. Ce qui manque et sa taille, puis
+ * « Télécharger » ; pendant qu'il se fait, son pourcentage et « Arrêter » (ce qui est pris est gardé, il repart de là) ;
+ * le fichier là, `onReady()` : vrai quand la page a renvoyé la demande, sinon « Reprendre la demande » (`onResume`), car
+ * un message renvoyé des heures plus tard arriverait hors de propos. Les licences à conditions se lisent et se
+ * confirment d'abord. Sans jeton pour un modèle à accès réservé, « Ouvrir mon compte » (`onAccount`) mène à
+ * Paramètres › Cloud › Hugging Face.
+ */
+export function missingFileCard({ host, request, api, onReady = () => false, onResume = () => {}, onAccount = null, poll = 1000, wait = null }) {
   const missing = request.missing,
-    // (0.6.479) Its files all here, the engine of a new installation alone to fetch: « Il manque un fichier » then
-    // said a file none of its lines named.
+    // (0.6.479) Ses fichiers tous là, le moteur d'une installation neuve seul à prendre.
     alone = engineOnly(missing),
-    card = node('section', 'missing-card'),
+    card = noeud('div', { classe: 'manque-carte' }),
     pause = wait ?? (ms => new Promise(resolve => setTimeout(resolve, ms))),
-    // The licences with conditions of these files: read and confirmed before the download.
+    // Les licences à conditions de ces fichiers : lues et acceptées avant le téléchargement.
     restricted = restrictedOf(missing.files);
-  // (0.6.479) « des fichiers » when there are several (decision of 27/11), as the sentence of the chat says it
-  // (app.js). (0.6.503) In the words the head of a proposal says too (lackingText).
+  // (0.6.479) « des fichiers » quand il y en a plusieurs, comme la phrase du chat le dit (app.js).
   const plural = missing.files?.length > 1,
-    lacking = lackingText(missing);
-  card.setAttribute('aria-label', lacking);
+    lacking = lackingText(missing),
+    titre = [lacking, KINDS[request.mediaType] ?? KINDS.image, request.workflowName].filter(Boolean).join(' · ');
   let state = 'idle',
     left = missing.left || missing.bytes,
     received = 0,
-    // (0.6.479) With the engine of a new installation, which the server counts in the job too.
+    // (0.6.479) Avec le moteur d'une installation neuve, que le serveur compte aussi dans le travail.
     total = withEngine(missing.bytes, missing),
     error = '',
-    // Said while Windows holds the file just downloaded (0.6.90: the line stood full, without a word).
+    // Dit pendant que Windows tient le fichier juste pris, ou que le moteur se prépare.
     waiting = '',
     following = false,
     starting = false,
     gone = false,
-    // (0.6.479) Its source asks for an account whose token is not on this computer: « Télécharger » greyed, why in its
-    // bubble (the server refused it at the click, decision of 27/11); back once a token is saved (moodix:token).
-    tokenNeeded = missing.needsToken === true;
-  // (0.6.479) What its source asks for, with where the token is made; the model named (« Ce fichier » stood under six
-  // files), as the Bobine and « Modèles » name it.
+    // (0.6.479) Sa source demande un compte dont le jeton n'est pas sur cet ordinateur.
+    tokenNeeded = missing.needsToken === true,
+    // Ce qui est dessiné : le bloc n'est refait que s'il change, sinon seule l'avancée s'écrit.
+    dessine = '',
+    avance = null;
   const account =
     `${request.workflowName || 'Ce modèle'} demande un compte Hugging Face : acceptez la licence` +
     `${missing.page ? ' sur ' + missing.page : ''} avec ce compte, ` +
     'créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
     'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.';
 
-  function button(className, text, onclick, glyph) {
-    const element = node('button', className);
-    element.type = 'button';
-    if (glyph) element.append(icon(glyph));
-    element.append(node('span', '', text));
-    element.onclick = onclick;
-    return element;
+  const phrase = () =>
+    // (0.6.479) Où se fait le jeton, dit avec le reste, et le moteur que le bouton compte.
+    tokenNeeded
+      ? [account, engineText(missing)].filter(Boolean).join(' ')
+      : alone
+        ? engineText(missing)
+        : [
+            (plural ? 'Ils vont' : 'Il va') +
+              ' dans votre dossier des modèles, depuis Hugging Face. ' +
+              'Le téléchargement reprend où il en était si vous l’arrêtez.',
+            roomText(missing),
+            engineText(missing),
+          ]
+            .filter(Boolean)
+            .join(' ');
+
+  function boutons() {
+    const taille = sizeText(withEngine(left, missing)),
+      annuler = { mot: 'Annuler', sorte: 'doux', action: () => cancel() };
+    if (state === 'running') return [{ mot: 'Arrêter', sorte: 'creux', action: () => void stop() }];
+    if (state === 'ready') return [{ mot: 'Reprendre la demande', sorte: 'oui', action: () => onResume() }];
+    if (state === 'done') return [];
+    if (state === 'confirm')
+      return [
+        { mot: 'J’ai lu, télécharger · ' + taille, sorte: 'oui', action: () => void confirm() },
+        { mot: 'Retour', sorte: 'doux', action: () => back() },
+      ];
+    const aller = { mot: 'Télécharger · ' + taille, sorte: 'oui', action: () => void start() };
+    if (!tokenNeeded) return [aller, annuler];
+    // (0.6.479) Grisé faute de jeton, la raison dans sa bulle : « Ouvrir mon compte » est ce qui débloque.
+    const compte = onAccount && { mot: 'Ouvrir mon compte', sorte: 'oui', action: () => onAccount(account) };
+    return [compte, { ...aller, sorte: 'creux', eteint: account }, annuler].filter(Boolean);
   }
-  function render() {
-    if (gone) return;
-    const head = node(
-        'p',
-        'missing-head',
-        [lacking, KINDS[request.mediaType] ?? KINDS.image, request.workflowName].filter(Boolean).join(' · '),
-      ),
-      list = node('ul', 'missing-files');
-    const files = alone ? [{ file: 'Moteur de génération de Moodix', size: missing.engine.bytes }] : missing.files;
-    for (const file of files) {
-      const item = node('li', 'missing-file');
-      item.append(
-        node('span', 'missing-dot'),
-        node('span', 'missing-name', file.file),
-        node('span', 'missing-size', file.size ? sizeText(file.size) : ''),
-      );
-      list.append(item);
-    }
-    const note = node(
-      'p',
-      'missing-note',
-      // (0.6.479) Where the token is made, said with the rest, and the engine its button counts.
-      tokenNeeded
-        ? [account, engineText(missing)].filter(Boolean).join(' ')
-        : alone
-          ? engineText(missing)
-          : [
-              (plural ? 'Ils vont' : 'Il va') +
-                ' dans votre dossier des modèles, depuis Hugging Face. ' +
-                'Le téléchargement reprend où il en était si vous l’arrêtez.',
-              roomText(missing),
-              engineText(missing),
-            ]
-              .filter(Boolean)
-              .join(' '),
-    );
-    const foot = node('div', 'missing-foot');
+
+  function corps() {
+    const files = alone ? [{ file: 'Moteur de génération de Moodix', size: missing.engine.bytes }] : missing.files,
+      licences = licenseBlock({ node: (balise, classe, texte) => noeud(balise, { classe, texte }), files: missing.files, confirm: state === 'confirm' }),
+      parts = [
+        noeud(
+          'ul',
+          { classe: 'manque-fichiers' },
+          ...files.map(file =>
+            noeud(
+              'li',
+              { classe: 'manque-fichier' },
+              noeud('span', { classe: 'manque-nom mono coupe', texte: file.file }),
+              noeud('span', { classe: 'manque-taille mono', texte: file.size ? sizeText(file.size) : '' }),
+            ),
+          ),
+        ),
+        noeud('p', { classe: 'demande-phrase manque-note', texte: phrase() }),
+        licences,
+        error && noeud('p', { classe: 'manque-erreur', role: 'alert', texte: error }),
+      ];
+    avance = null;
     if (state === 'running') {
-      const progress = node('div', 'missing-progress'),
-        line = node('span', 'missing-line'),
-        fill = node('span', 'missing-fill');
-      fill.style.width = (total ? Math.min(100, (received / total) * 100) : 0) + '%';
-      line.append(fill);
-      progress.append(line, node('span', 'missing-count', `${sizeText(received)} / ${sizeText(total)}`));
-      progress.setAttribute('role', 'progressbar');
-      progress.setAttribute('aria-valuenow', String(total ? Math.round((received / total) * 100) : 0));
-      foot.append(progress, button('text-button missing-stop', 'Arrêter', () => void stop()));
-    } else if (state === 'done') {
-      const there = alone ? 'Le moteur est prêt' : plural ? 'Les fichiers sont là' : 'Le fichier est là';
-      foot.append(node('p', 'missing-done', `${there}. Je reprends votre demande…`));
-    } else if (state === 'ready') {
-      foot.append(
-        node('p', 'missing-done', `${request.workflowName} est prêt`),
-        button('missing-go', 'Reprendre la demande', () => onResume(), 'play'),
-      );
+      const pourcentage = noeud('span', { classe: 'pourcentage', role: 'progressbar', 'aria-label': 'Avancée du téléchargement', 'aria-valuemin': '0', 'aria-valuemax': '100' }),
+        compte = noeud('span', { classe: 'manque-compte mono' }),
+        attend = noeud('p', { classe: 'demande-phrase manque-attente', role: 'status' });
+      avance = { pourcentage, compte, attend };
+      parts.push(noeud('div', { classe: 'manque-avancee' }, pourcentage, compte), attend);
     } else if (state === 'confirm') {
       const several = restricted.length > 1;
-      foot.append(
-        node(
-          'p',
-          'missing-ask',
-          `Vous avez lu ${several ? 'ces licences' : 'cette licence'} et vous en acceptez les conditions ?`,
-        ),
-        button('text-button missing-back', 'Retour', () => back()),
-        button(
-          'missing-go',
-          'J’ai lu, télécharger · ' + sizeText(withEngine(left, missing)),
-          () => void confirm(),
-          'download',
-        ),
-      );
-    } else {
-      const go = button(
-        'missing-go',
-        'Télécharger · ' + sizeText(withEngine(left, missing)),
-        () => void start(),
-        'download',
-      );
-      // (0.6.479) Greyed for want of its token, the sentence in its bubble (and above it, in the note).
-      if (tokenNeeded) Object.assign(go, { disabled: true, title: account });
-      foot.append(button('text-button missing-cancel', 'Annuler', () => cancel()), go);
+      parts.push(noeud('p', { classe: 'manque-question', texte: `Vous avez lu ${several ? 'ces licences' : 'cette licence'} et vous en acceptez les conditions ?` }));
+    } else if (state === 'done') {
+      const there = alone ? 'Le moteur est prêt' : plural ? 'Les fichiers sont là' : 'Le fichier est là';
+      parts.push(noeud('p', { classe: 'manque-fait', texte: `${there}. Je reprends votre demande…` }));
+    } else if (state === 'ready') parts.push(noeud('p', { classe: 'manque-fait', texte: `${request.workflowName} est prêt` }));
+    return noeud('div', { classe: 'manque-corps' }, ...parts.filter(Boolean));
+  }
+
+  function render() {
+    if (gone) return;
+    const cle = JSON.stringify([state, tokenNeeded, error, left]);
+    if (cle !== dessine) {
+      const tenait = card.contains(document.activeElement),
+        nouveau = dessine !== '';
+      dessine = cle;
+      const bloc = blocDeDemande({
+        nom: lacking,
+        titre,
+        corps: corps(),
+        boutons: boutons(),
+        etat: state === 'running' ? 'en-cours' : state === 'done' || state === 'ready' ? 'fait' : 'a-vous',
+      });
+      // (Elle n'arrive qu'une fois.)
+      if (nouveau) bloc.element.classList.add('posee');
+      card.replaceChildren(bloc.element);
+      // Le clavier reste dans la carte quand elle change d'état.
+      if (tenait) bloc.element.focus({ preventScroll: true });
     }
-    const parts = [head, list, note],
-      licenses = licenseBlock({ node, files: missing.files, confirm: state === 'confirm' });
-    if (licenses) parts.push(licenses);
-    if (error) {
-      const alert = node('p', 'missing-error', error);
-      alert.setAttribute('role', 'alert');
-      parts.push(alert);
-    }
-    // Under its line, while Windows holds the file just downloaded (0.6.479: or while its engine is prepared).
-    if (state === 'running' && waiting) {
-      const said = node('p', 'missing-note missing-wait', waiting);
-      said.setAttribute('role', 'status');
-      card.replaceChildren(...parts, foot, said);
-    } else card.replaceChildren(...parts, foot);
+    if (!avance) return;
+    const part = Math.round(total ? Math.min(100, (received / total) * 100) : 0);
+    avance.pourcentage.textContent = `${part}\u00a0%`;
+    avance.pourcentage.setAttribute('aria-valuenow', String(part));
+    avance.compte.textContent = `${sizeText(received)} / ${sizeText(total)}`;
+    avance.attend.textContent = waiting;
+    avance.attend.hidden = !waiting;
   }
   /** « Télécharger »: at once under free licences; one with conditions is shown alone and confirmed first. */
   async function start() {
@@ -340,11 +317,11 @@ export function missingFileCard({
       error = failure.message;
     }
   }
-  /** « Annuler »: the card goes, a line says it where it was. */
+  /** « Annuler » : la carte s'en va, une ligne le dit à sa place. */
   function cancel() {
     gone = true;
     card.remove();
-    host.append(node('p', 'proposal-cancelled', 'Proposition annulée.'));
+    host.append(noeud('p', { classe: 'message-step', texte: 'Proposition annulée.' }));
   }
   /**
    * (0.6.479) A token saved in Paramètres › Cloud › Hugging Face (cloud-settings.mjs): « Télécharger » comes
@@ -360,7 +337,7 @@ export function missingFileCard({
   if (tokenNeeded) globalThis.document?.addEventListener?.('moodix:token', tokenSaved);
   render();
   host.append(card);
-  keepHead(card);
+  gardeSaTete(card);
   // A download of this file already under way (stopped and started again from the settings).
   void api('downloads')
     .then(response => response.json())

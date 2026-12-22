@@ -6,6 +6,7 @@ import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
 import { DICTATING } from '../public/dictation.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
+import { seraitPerdu } from '../public/fenetre/depart.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
 import * as llmLines from '../public/llm-lines.mjs';
@@ -133,6 +134,7 @@ async function settingsUI({
     setupProjectNavigation: () => ({ render() {}, sync() {}, refresh: async () => {}, takesChanged() {} }),
     // (0.6.474) The words of the card held, in the Chat as in the Studio.
     HELD_WORDS,
+    seraitPerdu,
     // La file des créations du serveur (studio/file.mjs, studio/lancer.mjs) : rien n'y attend ici.
     fileDesCreations: () => ({ ecouter: () => () => {}, suivre: async () => {}, elements: () => [], attendent: () => [], enCours: () => null }),
     parLaFile: () => ({ run: async () => ({ record: null }), inconnue: () => null }),

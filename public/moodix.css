@@ -625,15 +625,6 @@ dialog::backdrop {
   }
 }
 
-.generation-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
-  gap: 14px;
-  max-width: 760px;
-  margin: 12px 0 20px;
-  align-items: start;
-}
-
 /* The picture so far (live-preview.mjs): under the moving background, which fades to let it
    through, and under a film grain that sits over everything. */
 .live-preview {
@@ -2289,25 +2280,6 @@ html[data-fenetre='cadre']::after {
    prise dans son filet (ivoire à 16 %, coins de 8), « PRISE n » et son format dessous en mono ;
    ses actions en icônes en haut à droite, sous le pointeur ou au clavier ; la durée d'un plan sur
    son image. La dernière à gauche, comme partout. */
-#messages .generation-grid {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 14px;
-  margin-top: 16px;
-}
-#messages .generation-grid:empty {
-  display: none;
-}
-#messages .generation-grid[data-takes]::before {
-  content: attr(data-takes);
-  margin: 0 0 -2px;
-  color: var(--text-3);
-  font: 500 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-}
 /* How long it took to make (0.6.93), on a line of its own under « PRISE n » and its format: on
    theirs, it was cut on a narrow take (an upright clip, 202 px) and read as one more length. */
 #messages .output-action {
@@ -2362,12 +2334,7 @@ html[data-fenetre='cadre']::after {
 .take-play:hover {
   background: rgba(14, 14, 13, 0.8);
 }
-#messages .proposal-cancelled {
-  flex: 0 0 100%;
-  margin: 2px 0 0;
-  color: var(--text-3);
-  font: italic 400 14px/1.5 var(--font-ui);
-}
+
 
 /* The chat of the Agent over the Studio (capture 26): the Studio in « mise au point » (blurred 8 px,
    at 55 %, a little back), the top of the page and the fil sharp; the chat in a panel of glass of
@@ -5685,149 +5652,8 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   font-weight: 500;
 }
 
-/* 53 · A file is missing: the sentence of Moodix, then a card on the model of the proposal card;
-   each file with an amber point, its name in mono and its size; « Annuler » and « Télécharger »
-   (glass); while it downloads, a line in the accent, « 3,4 / 28,6 GO » and « Arrêter ». */
-#messages .missing-say {
-  flex: 0 0 100%;
-  margin: 0 0 4px;
-  color: var(--text-1);
-  font: 400 16px/1.65 var(--font-ui);
-}
-#messages .missing-card {
-  flex: 0 0 100%;
-  box-sizing: border-box;
-  padding: 16px 18px 14px;
-  background: var(--glass, var(--surface));
-  box-shadow: inset 0 0 0 1px var(--glass-line, var(--line));
-}
-.missing-head {
-  margin: 0 0 14px;
-  color: var(--text-3);
-  font: 600 var(--size-label)/1 var(--font-ui);
-  letter-spacing: 0.25em;
-  text-transform: uppercase;
-}
-.missing-files {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.missing-file {
-  display: grid;
-  grid-template-columns: 6px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 3px 0;
-}
-.missing-dot {
-  width: 6px;
-  height: 6px;
-  background: var(--alert);
-}
-.missing-name {
-  overflow: hidden;
-  color: var(--text-1);
-  font: 400 13px/1.4 var(--font-mono);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.missing-size {
-  color: var(--text-2);
-  font: 400 12.5px/1 var(--font-mono);
-}
-.missing-note {
-  margin: 6px 0 0 18px;
-  color: var(--text-3);
-  font: 400 13px/1.55 var(--font-ui);
-}
-.missing-error {
-  margin: 8px 0 0 18px;
-  color: var(--alert);
-  font: 400 13px/1.5 var(--font-ui);
-}
-.missing-foot {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 18px;
-  margin-top: 14px;
-}
-.missing-go {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 38px;
-  padding: 0 16px;
-  border: 1px solid rgba(238, 232, 222, 0.2);
-  background: rgba(238, 232, 222, 0.1);
-  color: var(--text-1);
-  font: 500 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-.missing-go:hover {
-  background: rgba(238, 232, 222, 0.16);
-}
-/* (0.6.479) Grisé faute de jeton Hugging Face (sa phrase dans sa bulle) : rien ne s'allume sous le pointeur. */
-.missing-go:disabled:hover {
-  background: rgba(238, 232, 222, 0.1);
-}
-.missing-go svg {
-  width: 15px;
-  height: 15px;
-}
-.missing-progress {
-  display: flex;
-  flex: 1 1 auto;
-  align-items: center;
-  gap: 14px;
-  margin-left: 18px;
-}
-.missing-line {
-  display: block;
-  flex: 1 1 auto;
-  height: 2px;
-  overflow: hidden;
-  background: rgba(238, 232, 222, 0.12);
-}
-.missing-fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.6s ease;
-}
-.missing-count {
-  color: var(--text-2);
-  font: 400 11.5px/1 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-.missing-done {
-  margin: 0;
-  color: var(--text-2);
-  font: 400 13.5px/1.4 var(--font-ui);
-}
-:is(.missing-cancel, .missing-stop, .missing-back) {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-2);
-  font: 400 14px/1 var(--font-ui);
-  cursor: pointer;
-}
-:is(.missing-cancel, .missing-stop, .missing-back):hover {
-  color: var(--text-1);
-}
-.missing-ask {
-  flex: 1 1 200px;
-  margin: 0 0 0 18px;
-  color: var(--text-2);
-  font: 400 13.5px/1.4 var(--font-ui);
-}
-
-/* The licences of the files to download (0.6.34), in the card of a missing file and on the line of
-   a workflow of the settings: each by its name (a link to its text), « à conditions » in the amber
+/* The licences of the files to download (0.6.34), on the line of a workflow of the settings (the card
+   of a missing file has its own: chat/demandes/manque.css): each by its name (a link to its text), « à conditions » in the amber
    of the alert, the files it covers in mono, its limits under it. « Télécharger » pressed, those
    with conditions alone, under « À LIRE AVANT DE TÉLÉCHARGER », an amber line at their left. */
 .license-block {
@@ -6050,24 +5876,6 @@ button.glass-select::after {
   color: inherit;
   font-size: 12px;
   opacity: 0.6;
-}
-
-/* How long a turn took, at the top right of its message: on the line of its takes, at their right
-   edge, when it has some; else on the line of « MOODIX ». */
-#messages .generation-grid[data-takes] {
-  position: relative;
-  width: fit-content;
-  min-width: min(100% - 32px, 320px);
-  max-width: calc(100% - 32px);
-}
-/* The line of the takes is as wide as they are, and does not widen them: it counts for nothing in
-   the width of their grid (the gap after it taken back), then fills it. */
-#messages .generation-grid[data-takes]::before {
-  flex: 0 0 auto;
-  width: 0;
-  min-width: 100%;
-  margin-right: -14px;
-  white-space: nowrap;
 }
 
 /* ------------------------------------------------------------------ a creation looked at (16/11) */
@@ -7260,12 +7068,6 @@ button.glass-select::after {
 /* La pastille de la conversation et la dictée, en haut à gauche du Studio et des Archives (jamais dans le Chat) ; la
    petite fenêtre qu'elle ouvre est le chat de la conversation posé sur la page (planches ConvPastille, PastilleEtats,
    DicteeSimple, Invites). */
-/* Sous 418 px, les cartes et les blocs prennent toute la largeur du fil : « Ouvrir » garde son mot. */
-@container conv (width < 418px) {
-  #messages#messages .message.assistant > .generation-grid {
-    margin-left: 0;
-  }
-}
 /* (0.6.685) Paramètres › Cloud : les comptes, la page d'un compte, l'accord (public/cloud-settings.mjs). Le dessin
    des Paramètres (titres, cartes, lignes) est celui du cadre ; ici, ce qui n'est qu'aux comptes. Couleurs de la
    salle seulement. */

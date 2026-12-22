@@ -15,7 +15,8 @@ import { saidMark } from './take-tile.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 /** Le modèle est chargé : il répond, ou le tour en est plus loin. */
-const MODELE_LA = ['modele', 'outil', 'effet', 'attente', ...FINIS];
+// (`file` : une création acceptée attend derrière une autre ; le modèle a fini d'être attendu.)
+const MODELE_LA = ['modele', 'outil', 'effet', 'attente', 'file', ...FINIS];
 /** Une création finie, le modèle du chat revient sur la carte : ses prises sont déjà là. */
 const PRISES_PRETES = 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.';
 /** Les mots du modèle se dessinent au plus une fois par ce temps (ms) : mettre en forme un long texte coûte. */
@@ -261,7 +262,7 @@ export async function tourParLeServeur(t) {
       case 'etat': {
         const etat = evenement.etat;
         if (MODELE_LA.includes(etat)) modeleRevenu();
-        if (['modele', 'outil', 'effet', 'attente'].includes(etat)) {
+        if (['modele', 'outil', 'effet', 'attente', 'file'].includes(etat)) {
           t.loading.stop();
           t.poser({ waitingForModel: false });
         }
@@ -447,6 +448,7 @@ export async function tourParLeServeur(t) {
       })
     ).json();
     id = tour.id;
+    t.recu?.();
     traiter = enchainer;
     for (const evenement of vus.splice(0))
       if (evenement.id === id) {
@@ -728,8 +730,9 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   if (quitter?.aborted) lacher();
   else quitter?.addEventListener('abort', lacher, { once: true });
   if (tour.etat === 'attente') void demander(tour.attente);
-  // Une création se fait : sa carte, suivie jusqu'à sa fin.
-  else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId });
+  // Une création se fait, ou attend son tour (`file`) : sa carte, suivie jusqu'à sa fin, sans rien redemander ; le ■
+  // l'arrête avec la réponse.
+  else if (tour.creation) void ui.suivre({ view, request: tour.creation, talkId: conversationId, signal });
   try {
     await termine;
   } finally {

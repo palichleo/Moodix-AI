@@ -181,6 +181,8 @@ async function ouvrirOnglet(cible) {
       attendus.get(id)?.(reste);
       attendus.delete(id);
     } else if (method === 'Page.loadEventFired') chargee();
+    // « Quitter la page ? » (une réponse en cours, rechargée) : sans réponse, l'onglet ne répond plus à rien.
+    else if (method === 'Page.javascriptDialogOpening') void envoyer('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
     else if (method === 'Runtime.exceptionThrown') erreurs.push((params.exceptionDetails.exception?.description ?? params.exceptionDetails.text).split('\n')[0]);
     else if (method === 'Runtime.consoleAPICalled' && params.type === 'error') erreurs.push(params.args.map(un => un.value ?? un.description).join(' ').slice(0, 200));
     else if (method === 'Log.entryAdded' && params.entry.level === 'error') erreurs.push(`${params.entry.text} ${params.entry.url ?? ''}`);

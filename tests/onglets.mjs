@@ -144,6 +144,9 @@ test('(sous-agents, § 8.3) les signes d’un onglet viennent de tous ses tours,
   assert.deepEqual(selonLesTours(['echec', 'fini']), { travaille: false, attend: false, fin: 'fini' });
   assert.deepEqual(selonLesTours(['attente', 'fini']), { travaille: false, attend: true });
   assert.deepEqual(selonLesTours(['attente', 'modele']), { travaille: true, attend: true });
+  // Une création acceptée qui attend derrière une autre : « en cours », pas « à vous ».
+  assert.deepEqual(selonLesTours(['file']), { travaille: true, attend: false });
+  assert.equal(signeDe(apres({ attend: true }, selonLesTours(['file']), true)), 'en-cours');
   assert.equal(ongletDuTour({ conversationId: 'c' }), 'c');
   assert.equal(ongletDuTour({ conversationId: 'sous', parent: 'c' }), 'c');
   assert.equal(ongletDuTour({}), null);

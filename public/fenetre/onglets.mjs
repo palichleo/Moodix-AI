@@ -150,7 +150,8 @@ const FINIS = ['fini', 'interrompu', 'echec'];
 /**
  * Ce que disent tous les tours d'une conversation et de sa descendance (`etats` : l'état de chacun, le dernier changé à
  * la fin) : elle travaille si l'un d'eux travaille, elle attend si l'un d'eux attend l'utilisateur ; `fin` : comment le
- * dernier s'est arrêté, une fois tous arrêtés.
+ * dernier s'est arrêté, une fois tous arrêtés. `file` (une création acceptée qui attend derrière une autre) travaille :
+ * rien n'est attendu de vous.
  */
 export function selonLesTours(etats = []) {
   const tous = [...etats],

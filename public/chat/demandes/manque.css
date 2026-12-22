@@ -1,0 +1,112 @@
+/* Un modèle ou un moteur qui manque (missing-file.mjs) : les mots de Moodix, puis le bloc d'une demande. */
+.manque {
+  display: flex;
+  flex-direction: column;
+}
+.manque-dit {
+  margin: 6px 0 0 var(--signes);
+  color: var(--texte);
+  font-size: var(--t-lu);
+}
+/* Refaite à chaque état, elle n'arrive qu'une fois. */
+.manque .demande.posee {
+  animation: none;
+}
+.manque-corps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.manque-fichiers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 560px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+}
+.manque-fichier {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+}
+.manque-nom {
+  color: var(--ivoire);
+}
+.manque-taille,
+.manque-compte {
+  color: var(--gris-1);
+}
+.manque-note,
+.manque-question,
+.manque-fait {
+  margin: 0;
+}
+.manque-erreur,
+.manque-question,
+.manque-fait {
+  color: var(--ivoire);
+  font-size: var(--t-base);
+}
+.manque-erreur {
+  margin: 0;
+}
+.manque-avancee {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* (Le pourcentage d'une création, ici dans le fil et non sur une image.) */
+.manque-avancee > .pourcentage {
+  position: static;
+  transform: none;
+}
+
+/* Les licences des fichiers (model-licenses.mjs) : à conditions, un filet à leur gauche quand elles se confirment. */
+.manque .license-block[data-confirm] {
+  padding-left: 12px;
+  border-left: 1px solid var(--ivoire);
+}
+.manque .license-head {
+  margin: 0 0 4px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+.manque .license-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.manque .license-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  margin: 0;
+  color: var(--ivoire);
+  font-size: var(--t-base);
+}
+.manque a.license-name {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.manque .license-tag {
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+}
+.manque .license-files {
+  min-width: 0;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.manque .license-limits {
+  margin: 2px 0 0;
+  color: var(--gris-1);
+  font-size: var(--t-base);
+}

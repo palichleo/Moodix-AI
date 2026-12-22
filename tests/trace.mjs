@@ -313,6 +313,15 @@ test('une étape refusée ne s’ouvre pas ; l’outil inventé est dit raté ; 
   }
   s.trace.montrer([], { genre: 'attend', ms: 0, resume: 'son tour' });
   assert.deepEqual(s.seule(), ['Attend', 'son tour', '< 1 s']);
+  // Une création qui attend derrière une autre : son cadre le dit, la ligne reste dans la trace dépliée.
+  s.trace.montrer([], { genre: 'attend', ms: 0, resume: 'la fin de la création', appel: 'a1' });
+  assert.equal(s.seule(), null);
+  s.clic();
+  assert.deepEqual(s.lignes(), [['Attend', 'la fin de la création', '< 1 s']]);
+  s.clic();
+  // Toutes les réponses en pause, sans création à elle : rien d'autre ne le dit.
+  s.trace.montrer([], { genre: 'attend', ms: 0, resume: 'la fin de la création' });
+  assert.deepEqual(s.seule(), ['Attend', 'la fin de la création', '< 1 s']);
 });
 
 test('les tokens par seconde : en direct, puis en moyenne ; un seul quand le fournisseur ne donne pas l’autre', t => {

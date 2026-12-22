@@ -8,7 +8,7 @@
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { avecLeursAppels } from './appels.mjs';
-import { aSaLigne, avecDelegations, avecLeursTextes, avecSonChemin, etapeLue, regroupees, vousAttend } from './etapes.mjs';
+import { aSaLigne, ditParSonCadre, avecDelegations, avecLeursTextes, avecSonChemin, etapeLue, regroupees, vousAttend } from './etapes.mjs';
 import { ligneDEtape, seLit, seMontre } from './ligne.mjs';
 import { teteDeReponse, vitessesLues } from './tete.mjs';
 
@@ -102,7 +102,7 @@ export function traceDeReponse({
     bloc.hidden = !(ouverte && ouvrable);
     if (!bloc.hidden) dessinerLaTrace(etapes);
     // La ligne seule : pas en plus de la trace, ni d'une création ou de sous-agents, qui se montrent déjà.
-    const montre = vivant && !ouverte && fait && aSaLigne(fait) && fait.genre !== 'genere';
+    const montre = vivant && !ouverte && fait && aSaLigne(fait) && fait.genre !== 'genere' && !ditParSonCadre(fait);
     seule.element.hidden = !montre;
     if (montre) seule.dire(fait);
     if (vivant && !arreter) arreter = every(dessiner, 1000);
