@@ -48,6 +48,7 @@ async function pickerUI() {
     // Les Paramètres sont une page sous la barre (parametres/coquille.mjs) : la montrer les ouvre.
     // La fenêtre d'une prise se ferme avant que les Paramètres se montrent.
     mediaDialog: { open: false, close() {} },
+    setupModelCopies: () => ({ load: async () => {} }),
     setupCoquille: () => ({ montrer: () => $('settings').showModal() }),
     settingsSearch: { reset() {}, refresh() {} },
     settingsTabs: { opened() {} },

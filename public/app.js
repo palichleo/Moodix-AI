@@ -15,6 +15,7 @@ import { setupSettingsSearch } from './settings-search.mjs';
 import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
+import { setupModelCopies } from './parametres/copies.mjs';
 import { cloudAmount } from './cloud-spending.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupComputerLive } from './computer-live.mjs';
@@ -1376,8 +1377,6 @@ function updateControls() {
   // (0.6.911, Léo le 14/12) The model is no longer started or stopped from the top bar: « Démarrer » / « Arrêter » of
   // Paramètres › Application › Ordinateur et moteurs, and a message sent starts it (model-ready.mjs).
   $('settings-stop').textContent = running ? 'Arrêter' : 'Démarrer';
-  // (0.6.661) The line « Ordinateur et moteurs » follows what the engines say.
-  if ($('settings').open) showEngines();
   engineControls({ running });
   // (22/12) La saisie est libre tant que Moodix ne répond pas dans cette conversation : une création qui se fait, ici ou
   // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour.
@@ -1589,10 +1588,7 @@ async function checkLlamaNews() {
   }
   const news = state.llamaNews,
     wanted = Boolean(news && (news.newer || (news.missing && news.latest)));
-  $('engines-llama').hidden = !wanted;
-  $('engines-llama-label').textContent = news?.newer ? 'Mettre à jour llama.cpp' : 'Installer llama.cpp';
   settingsTabs.mark('application', wanted);
-  showEngines();
 }
 /**
  * The line of llama.cpp: its version, « À jour » or what is newer, and « Mettre à jour » or « Installer »: the
@@ -1632,32 +1628,6 @@ async function showLlama() {
   } finally {
     llamaSaid();
   }
-}
-/**
- * (0.6.661) The line « Ordinateur et moteurs » of Application: « Tout fonctionne », or what does not, in one line;
- * under it the card of this computer, and that a llama.cpp more recent is out. « Arrêté » is no problem.
- */
-function showEngines() {
-  const rows = state.components ?? {},
-    s = state.status ?? {},
-    problems = [];
-  if (s.state === 'error') problems.push('Moodix AI : ' + (s.error || 'son moteur s’est arrêté'));
-  for (const [id, name] of [
-    ['llama', 'llama.cpp'],
-    ['python', 'Moteur de génération'],
-    ['torch', 'PyTorch'],
-  ])
-    if (['missing', 'error'].includes(rows[id]?.state)) problems.push(`${name} : ${rows[id].detail || 'à vérifier'}`);
-  if (s.runner?.state === 'unavailable' && s.runner.error) problems.push('Moteur de génération : ' + s.runner.error);
-  $('engines-state').dataset.state = problems.length ? 'problem' : 'ok';
-  $('engines-said').textContent = problems[0]?.replace(/\.$/, '') || 'Tout fonctionne';
-  const gpu = state.systemInfo?.gpu;
-  $('engines-sub').textContent = [
-    gpu && `${gpu.name} · ${Math.round(gpu.memory / 1024 ** 3)} Go`,
-    state.llamaNews?.newer && 'une mise à jour de llama.cpp est sortie',
-  ]
-    .filter(Boolean)
-    .join(' · ');
 }
 /**
  * (0.6.802) A line of « Ce qui fait tourner Moodix » says its name, its version and its state in one word (Léo,
@@ -1912,7 +1882,6 @@ async function checkComponents({ again = false } = {}) {
     ]);
     engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'ok');
     void showDictationEngine();
-    showEngines();
     void showLlama();
   } catch (error) {
     $('components-status').textContent = error.message;
@@ -2748,8 +2717,8 @@ async function refreshTrash() {
     ...items.map(item => {
       const row = node('li', 'history-trash-item'),
         what = node('span', 'history-trash-what'),
-        back = node('button', 'history-trash-restore', 'Restaurer'),
-        erase = node('button', 'history-trash-erase', 'Supprimer définitivement');
+        back = node('button', 'bouton creux history-trash-restore', 'Restaurer'),
+        erase = node('button', 'bouton doux history-trash-erase', 'Supprimer définitivement');
       if (item.kind === 'take') row.dataset.kind = 'take';
       what.append(
         node('span', 'history-trash-title', item.title || 'Sans titre'),
@@ -4811,10 +4780,11 @@ const settingsTabs = setupSettingsTabs({
     // (0.6.685) Cloud reads its accounts each time it shows; Moodix AI takes its cards back (Cloud borrows them).
     if (name === 'cloud') void state.cloudUI?.load().catch(error => notice(error.message));
     if (name === 'ai') renderLLMList();
-    // (0.6.661) Application: the line of the engines says how they are (the versions read once a session).
+    // Application : les versions et la carte de cet ordinateur, lues une fois par ouverture des Paramètres.
     if (name === 'application' && $('settings').open) {
       void checkComponents();
       void loadSystemInfo();
+      void modelCopies.load();
       // (Cartes graphiques) What another tab changed meanwhile (« Où » of the dictation, the LLM chosen).
       state.paintGraphicsCards?.();
     }
@@ -4832,7 +4802,6 @@ const settingsPages = setupSettingsPages({
     helpTips.hide();
     $('settings-body').scrollTop = 0;
     $('settings').dataset.page = page;
-    if (panel === 'application' && page === 'systeme' && $('settings').open) void checkComponents();
     if (panel === 'cloud') state.cloudUI?.shown(page);
     // (0.6.656) « Vos LLM » shown: as many lines as its room holds.
     if (panel === 'ai' && !page) scheduleLLMFit();
@@ -4847,20 +4816,20 @@ const settingsPages = setupSettingsPages({
     // (Before workflowsUI exists, while the page starts, there is nothing of it to draw.)
     if (panel === 'workflows' && workflowsReady) workflowsUI.pageShown(page);
     // (0.6.663) The computer, live, measured only while its page is open.
-    if (panel === 'application' && page === 'systeme' && $('settings').open) void computerLive.open();
+    if (panel === 'application' && !page && $('settings').open) void computerLive.open();
     else if (computerLive.running) computerLive.close();
   },
   onGo: name => settingsTabs.select(name, { focus: true }),
 });
 // (0.6.663) « Votre ordinateur · en direct » (computer-live.mjs).
 const computerLive = setupComputerLive({ $, node, api });
-/** (0.6.661) What this computer is (its card for the line of the engines): read once a session. */
+const modelCopies = setupModelCopies({ $, api, notice });
+/** (0.6.661) What this computer is (the names of its cards): read once a session. */
 async function loadSystemInfo() {
   if (state.systemSession === state.settingsSession) return;
   state.systemSession = state.settingsSession;
   try {
     state.systemInfo = await (await api('system?brief=1')).json();
-    showEngines();
     state.paintGraphicsCards?.();
   } catch {
     /* Said again at the next opening. */
@@ -6203,11 +6172,6 @@ if (typeof MutationObserver === 'function')
     characterData: true,
     subtree: true,
   });
-// (0.6.662) « Mettre à jour llama.cpp » on the line of the engines: on the line of llama.cpp, where it goes on.
-$('engines-llama').onclick = () => {
-  settingsPages.open('application', 'systeme');
-  void installLlama();
-};
 $('notice-close').onclick = () => notice('');
 // (19/12) A message of the page is not carried from a place to another, where it covered the first message of the
 // Chat: a click on Chat, Studio or Archives takes it away. Before the place's own handler, whose refusal stays said.

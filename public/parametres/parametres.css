@@ -195,7 +195,8 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   display: none;
 }
 /* Les pages refaites portent leurs propres marges ; les autres gardent celles d'avant, autour d'elles. */
-#settings:not(.is-searching)[data-tab='interface'] #settings-form .settings-body {
+#settings:not(.is-searching)[data-tab='interface'] #settings-form .settings-body,
+#settings:not(.is-searching)[data-tab='application'] #settings-form .settings-body {
   padding: 0;
 }
 #settings #settings-form .settings-held,
@@ -435,4 +436,319 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings #settings-form .settings-page-head .mx-page-does {
   flex: 1 1 0;
   min-width: 0;
+}
+
+/* ------------------------------------------------------------------------------------------------ Application */
+#settings .reg-jauges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+#settings .reg-jauges[data-card='false'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+#settings .reg-jauges[data-card='false'] :is(#live-card, #live-load-card) {
+  display: none;
+}
+#settings .reg-jauge {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: 112px;
+  overflow: hidden;
+  border-radius: var(--r-bloc);
+  background: var(--noir);
+}
+#settings .reg-jauge-tete {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 16px 16px 0;
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+}
+#settings .reg-jauge-tete .mono {
+  color: var(--ivoire);
+  white-space: nowrap;
+}
+#settings .reg-jauge-nom {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#settings .reg-courbe {
+  flex: 1;
+  min-height: 0;
+}
+#settings .reg-courbe svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#settings .reg-courbe .live-line {
+  fill: none;
+  stroke: var(--gris-1);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+#settings .reg-courbe .live-area {
+  fill: rgba(238, 232, 222, 0.06);
+}
+#settings .reg-courbe .live-limit {
+  display: none;
+}
+#settings .reg-jauge .live-band {
+  position: relative;
+  flex: none;
+  height: 3px;
+}
+#settings .reg-jauge .live-band-piece {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--gris-2);
+}
+#settings .reg-jauge .live-band-piece[data-who='creation'] {
+  background: var(--ivoire);
+}
+#settings .reg-jauge .live-band-piece[data-who='dictation'] {
+  background: var(--gris-1);
+}
+#settings .reg-liberer {
+  display: flex;
+  justify-content: flex-end;
+}
+#settings .reg-application .settings-fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+#settings .reg-application :is(.settings-row-actions) {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+#settings .reg-application .engine-name {
+  font-weight: 500;
+}
+#settings .reg-application .engine-version {
+  margin-left: 10px;
+  color: var(--gris-2);
+  font: 400 var(--t-mono) / 1 var(--mono);
+}
+#settings .reg-application .engine-ok {
+  color: var(--gris-1);
+  font-size: var(--t-bouton);
+  white-space: nowrap;
+}
+#settings .reg-application .engine-ok[data-state='problem'] {
+  color: var(--ivoire);
+}
+#settings .reg-application .runtime-status .dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 10px;
+  border-radius: 50%;
+  background: var(--gris-2);
+}
+#settings .reg-application .runtime-status .dot.ready {
+  background: var(--ivoire);
+}
+#settings .reg-application .settings-row > .bouton {
+  margin-left: auto;
+}
+#settings .reg-application .reg-effacer {
+  justify-content: flex-start;
+}
+#settings .reg-application .reg-effacer > .bouton {
+  margin-left: -10px;
+}
+/* « Conserver les conversations » : la case d'aujourd'hui, au dessin de l'interrupteur. */
+#settings .reg-bascule {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 32px;
+  height: 18px;
+  margin: 0;
+  border-radius: var(--r-petit);
+  background: rgba(238, 232, 222, 0.12);
+  cursor: pointer;
+}
+#settings .reg-bascule::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 12px;
+  height: 12px;
+  border-radius: max(0px, calc(var(--r-petit) - 1px));
+  background: #aba8a1;
+  transition: transform var(--d-couleur);
+}
+#settings .reg-bascule:checked {
+  background: var(--ivoire);
+}
+#settings .reg-bascule:checked::after {
+  background: var(--encre);
+  transform: translateX(14px);
+}
+#settings .reg-bascule:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+#settings .reg-bascule:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Où tourne chaque moteur : un tableau, une case par moteur et par carte. */
+#settings .reg-application .gpu-card {
+  padding: 0 18px;
+}
+#settings .reg-application .gpu-head,
+#settings .reg-application .gpu-rows > .gpu-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 1.6fr) repeat(var(--gpu-cols, 3), minmax(0, 1fr));
+  align-items: center;
+  gap: 0;
+  padding: 0;
+}
+#settings .reg-application .gpu-head {
+  min-height: 62px;
+  border-bottom: 1px solid var(--fil);
+}
+#settings .reg-application .gpu-head-cell {
+  min-width: 0;
+  color: var(--ivoire);
+  font-size: var(--t-bouton);
+  text-align: center;
+}
+#settings .reg-application .gpu-head-cell small {
+  display: block;
+  color: var(--gris-2);
+}
+#settings .reg-application .gpu-rows > .gpu-row {
+  min-height: 48px;
+}
+#settings .reg-application .gpu-rows > .gpu-row + .gpu-row {
+  border-top: 1px solid var(--fil);
+}
+#settings .reg-application .gpu-row-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#settings .reg-application .gpu-note {
+  display: inline-flex;
+  color: var(--gris-2);
+}
+#settings .reg-application .gpu-note svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+#settings .reg-application .gpu-choices {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: repeat(var(--gpu-cols, 3), minmax(0, 1fr));
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+#settings .reg-application .gpu-choice {
+  display: grid;
+  grid-row: 1;
+  place-items: center;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+#settings .reg-application .gpu-choice::before {
+  content: '';
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.4);
+}
+#settings .reg-application .gpu-choice:hover:not([aria-disabled='true'])::before {
+  box-shadow: inset 0 0 0 1px var(--ivoire);
+}
+#settings .reg-application .gpu-choice.is-auto::before {
+  background: rgba(238, 232, 222, 0.28);
+}
+#settings .reg-application .gpu-choice[aria-checked='true']::before {
+  background: var(--ivoire);
+  box-shadow: none;
+}
+#settings .reg-application .gpu-choice[aria-disabled='true'] {
+  opacity: 0.35;
+  cursor: default;
+}
+#settings .reg-application .gpu-choice > * {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+#settings .reg-application .gpu-choice {
+  position: relative;
+}
+
+/* ---------------------------------------------------------------------------------- la Corbeille et les Journaux */
+#settings .reg-application h3 .help-tip {
+  margin-left: 6px;
+}
+#settings .history-trash-empty {
+  margin: 0;
+  padding: 18px;
+  color: var(--gris-2);
+}
+#settings .history-trash-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#settings .history-trash-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 58px;
+  padding: 9px 18px;
+}
+#settings .history-trash-item + .history-trash-item {
+  border-top: 1px solid var(--fil);
+}
+#settings .history-trash-what {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+#settings .history-trash-title {
+  overflow-wrap: anywhere;
+  color: var(--ivoire);
+}
+#settings .history-trash-why {
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+}
+#settings .engine-logs {
+  max-height: calc(100vh - 240px);
+  margin: 0;
+  padding: 14px 18px;
+  overflow: auto;
+  color: var(--gris-1);
+  font: 400 var(--t-mono) / 1.6 var(--mono);
+  white-space: pre-wrap;
 }

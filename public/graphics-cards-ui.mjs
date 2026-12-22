@@ -20,8 +20,28 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
   if (!box) return { load() {}, show() {}, dirty: () => false, save: async () => null, revert() {}, model: () => [], choices: () => gpuChoices() };
 
   /** The lines made again when the segments change (another card, a card gone): else only their states change. */
+  /** Les colonnes du tableau, communes aux trois lignes : Automatique, les cartes, Toutes, Processeur. */
+  function columns(model) {
+    const found = new Map();
+    for (const row of model) for (const segment of row.segments) if (!found.has(segment.value)) found.set(segment.value, segment);
+    const rank = segment => (segment.value === 'auto' ? 0 : segment.card ? 1 : segment.value === 'all' ? 2 : 3);
+    return [...found.values()].sort((a, b) => rank(a) - rank(b));
+  }
   function build(model) {
     lines.clear();
+    const all = columns(model),
+      place = new Map(all.map((segment, at) => [segment.value, at + 1]));
+    box.style?.setProperty?.('--gpu-cols', String(all.length));
+    const head = $('gpu-head');
+    head?.style?.setProperty?.('--gpu-cols', String(all.length));
+    head?.replaceChildren?.(
+      node('span', 'gpu-head-cell'),
+      ...all.map(segment => {
+        const cell = node('span', 'gpu-head-cell', segment.label);
+        if (segment.card) cell.append(node('small', '', segment.sub));
+        return cell;
+      }),
+    );
     box.replaceChildren(
       ...model.map(row => {
         const line = node('div', 'settings-row gpu-row'),
@@ -43,6 +63,7 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
             title = node('span', 'gpu-choice-name', segment.label);
           choice.type = 'button';
           choice.dataset.value = segment.value;
+          if (choice.style) choice.style.gridColumn = String(place.get(segment.value));
           choice.setAttribute('role', 'radio');
           choice.append(title);
           if (segment.card) choice.append(node('small', 'gpu-choice-sub', segment.sub));

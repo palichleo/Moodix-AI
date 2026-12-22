@@ -78,44 +78,29 @@ export function setupComputerLive({ $, node, api, every = 2000 }) {
     }
     frame.replaceChildren(box);
   }
-  function tile(id, value, sub) {
-    $(id + '-value').textContent = value;
-    $(id + '-sub').textContent = sub;
-  }
+  let drawn = '';
+  /** Ce que sait l'ordinateur, dans la bulle des courbes : la carte et son pilote, la mémoire, le processeur, le disque. */
   function showInfo() {
     if (!info) return;
-    const { gpu, ram, cpu, disk } = info;
-    tile(
-      'live-gpu',
-      gpu?.name || 'Aucune carte NVIDIA',
-      gpu
-        ? [size(gpu.memory), gpu.driver && 'pilote ' + gpu.driver].filter(Boolean).join(' · ')
-        : 'Les créations demandent une carte NVIDIA',
-    );
-    tile(
-      'live-ram',
-      size(ram.total),
-      [ram.kind, ram.speed && ram.speed.toLocaleString('fr-FR') + ' MHz'].filter(Boolean).join(' · '),
-    );
-    tile(
-      'live-cpu',
-      cpu.name || 'Processeur',
-      [
-        cpu.cores ? cpu.cores + ' cœurs' : cpu.threads + ' fils',
-        cpu.ghz && cpu.ghz.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' GHz',
-      ]
+    const { gpu, ram, cpu, disk } = info,
+      tip = (id, lines) => {
+        const frame = $(id);
+        if (frame?.dataset) frame.dataset.tip = lines.filter(Boolean).join('\n');
+      };
+    tip('live-load-card', [
+      drawn,
+      gpu ? [gpu.name, size(gpu.memory), gpu.driver && 'pilote ' + gpu.driver].filter(Boolean).join(' · ') : 'Les créations demandent une carte NVIDIA',
+    ]);
+    tip('live-ram-card', [
+      [size(ram.total), ram.kind, ram.speed && ram.speed.toLocaleString('fr-FR') + ' MHz'].filter(Boolean).join(' · '),
+      [cpu.name || 'Processeur', cpu.cores ? cpu.cores + ' cœurs' : cpu.threads + ' fils', cpu.ghz && cpu.ghz.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' GHz']
         .filter(Boolean)
         .join(' · '),
-    );
-    if (disk) {
-      const drive = /^[A-Za-z]:/.test(disk.folder) ? disk.folder.slice(0, 2) : '';
-      tile(
-        'live-disk',
-        size(disk.free) + ' libres',
-        [drive, disk.models !== null ? size(disk.models) + ' de modèles' : ''].filter(Boolean).join(' · '),
-      );
-    } else tile('live-disk', '—', 'Dossier des modèles introuvable');
-    // Without a card NVIDIA, its curves and its band are not shown: nothing is read for them.
+      disk
+        ? [size(disk.free) + ' libres', /^[A-Za-z]:/.test(disk.folder) ? disk.folder.slice(0, 2) : '', disk.models !== null ? size(disk.models) + ' de modèles' : ''].filter(Boolean).join(' · ')
+        : 'Dossier des modèles introuvable',
+    ]);
+    // Sans carte NVIDIA, ses courbes et sa bande ne se montrent pas : rien n'est lu pour elles.
     $('live-graphs').dataset.card = String(Boolean(gpu));
   }
   function render() {
@@ -127,15 +112,12 @@ export function setupComputerLive({ $, node, api, every = 2000 }) {
     draw($('live-ramline'), curve(samples, sample => sample.ramUsed, last?.ramTotal ?? 0, now));
     const at = card.at(-1);
     $('live-vram-value').textContent = at ? `${gigabytes(at.vramUsed)} / ${gigabytes(at.vramTotal)} Go` : '';
-    $('live-load-value').textContent = at
-      ? [
-          at.load !== null && at.load + ' %',
-          at.watts !== null && Math.round(at.watts) + ' W',
-          at.temperature !== null && Math.round(at.temperature) + ' °C',
-        ]
-          .filter(Boolean)
-          .join(' · ')
+    // La charge en gros ; les watts et la température, qui ne tiennent pas à côté du titre, dans la bulle.
+    $('live-load-value').textContent = at && at.load !== null ? at.load + ' %' : '';
+    drawn = at
+      ? [at.watts !== null && Math.round(at.watts) + ' W', at.temperature !== null && Math.round(at.temperature) + ' °C'].filter(Boolean).join(' · ')
       : '';
+    showInfo();
     $('live-mem-value').textContent = last ? `${gigabytes(last.ramUsed)} / ${gigabytes(last.ramTotal)} Go` : '';
     const pieces = band(card, now);
     $('live-band').replaceChildren(

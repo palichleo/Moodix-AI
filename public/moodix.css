@@ -331,59 +331,8 @@ fieldset {
 }
 /* The bin of the history (0.6.103), under « Conserver les conversations »: each conversation, why and
    when it went, « Restaurer » and « Supprimer définitivement ». */
-.history-trash {
-  margin-top: 16px;
-}
 /* (Léo, 12/12: « Pourquoi la liste est petite comme ça, alors qu'on a énormément de place ? ») No height of its own: it
    takes the height of its page, down to the bottom of the settings (the end of moodix.css), and scrolls only past it. */
-.history-trash-list {
-  display: grid;
-  gap: 8px;
-  min-height: 0;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  list-style: none;
-}
-.history-trash-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.history-trash-what {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-}
-.history-trash-title {
-  overflow: hidden;
-  font-size: var(--size-1);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.history-trash-why {
-  color: var(--muted);
-  font-size: 12px;
-}
-.history-trash-restore,
-.history-trash-erase {
-  flex-shrink: 0;
-  padding: 6px 9px;
-  border: 1px solid var(--line);
-  background: transparent;
-  color: var(--text-2);
-  font-size: 12.5px;
-}
-.history-trash-erase {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-.history-trash-restore:hover:enabled {
-  color: var(--text-1);
-}
-.history-trash-erase:hover:enabled {
-  background: var(--danger-bg);
-}
 #history-delete-dialog {
   position: fixed;
   inset: 0;
@@ -4306,12 +4255,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   background: var(--warning);
 }
 /* La corbeille : sa liste dans sa carte. */
-#settings .history-trash .history-trash-empty {
-  margin: 0;
-  padding: 12px 0;
-  color: var(--text-3);
-  font: 400 13px/1.4 var(--font-ui);
-}
 /* Votre ordinateur, en direct. */
 #settings .live-settings > .live-mark {
   flex: none;
@@ -4541,14 +4484,6 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   color: var(--text-2);
 }
 /* Les journaux : le texte du moteur défile en lui-même, dans sa carte. */
-#settings .engine-logs {
-  max-height: min(440px, calc(100dvh - 330px));
-  margin: 12px 0;
-  overflow: auto;
-  color: var(--text-2);
-  font: 400 12px/1.5 var(--font-mono);
-  white-space: pre-wrap;
-}
 @media (max-height: 760px) {
   #settings .live-tiles {
     padding: 6px 0 4px;
@@ -9416,71 +9351,9 @@ button.glass-select::after {
   flex-direction: column;
   min-height: 0;
 }
-#settings .settings-block.trash-settings {
-  display: grid;
-  flex: 0 1 auto;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, auto);
-  min-height: 0;
-}
-#settings .trash-settings > .help-tip {
-  justify-self: start;
-}
-#settings .trash-settings > .history-trash {
-  display: flex;
-  flex-direction: column;
-  grid-column: 1 / -1;
-  align-self: stretch;
-  min-height: 0;
-}
-#settings .history-trash > [data-settings-item] {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-#settings .history-trash .history-trash-list {
-  flex: 0 1 auto;
-  scrollbar-width: thin;
-}
 /* (0.6.871, l'air des Paramètres : « hyper serré, pas assez aérien ») Une ligne de la Corbeille a l'air d'une ligne de
    réglage : ses boutons à la hauteur des autres (--set-ctl), --set-air au-dessus et au-dessous, un filet entre deux
    lignes ; la première ne colle plus au haut de la carte. La carte garde son bord, la liste défile seule. */
-#settings .history-trash .history-trash-list {
-  grid-auto-rows: max-content;
-  gap: 0;
-}
-#settings .history-trash .history-trash-item {
-  box-sizing: border-box;
-  gap: 8px;
-  min-height: max(var(--set-row), calc(var(--set-ctl) + 2 * var(--set-air) + 1px));
-  padding: var(--set-air) 0;
-}
-#settings .history-trash .history-trash-item + .history-trash-item {
-  border-top: 1px solid var(--set-rule);
-}
-#settings .history-trash .history-trash-what {
-  gap: 3px;
-}
-#settings .history-trash .history-trash-title {
-  font: 400 14px/1.3 var(--font-ui);
-}
-#settings .history-trash .history-trash-why {
-  color: var(--text-3);
-  font: 400 12.5px/1.3 var(--font-ui);
-}
-#settings .history-trash :is(.history-trash-restore, .history-trash-erase) {
-  height: var(--set-ctl);
-  padding: 0 12px;
-  font: 400 13px/1 var(--font-ui);
-}
-#settings .history-trash .history-trash-restore {
-  border: 0;
-  box-shadow: inset 0 0 0 1px var(--set-button);
-}
-#settings .history-trash .history-trash-restore:hover:enabled {
-  background: var(--set-pick);
-}
 
 /* ───────── « Scope » (0.6.875), ce qui s'y décide encore au poids : ses variables, ses règles sans `!important`, et
    celles qui gardent le leur : un `!important` plus ancien porte la même propriété ([hidden], le contour du focus,

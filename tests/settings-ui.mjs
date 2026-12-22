@@ -254,6 +254,7 @@ async function settingsUI({
       };
     },
     setupMaterialLighting() {},
+    setupModelCopies: () => ({ load: async () => {} }),
     setupCoquille: ({ $ }) => ({ montrer: () => $('settings').showModal() }),
     setupTokenControls: () => ({ setValues() {}, values: () => ({ contextSize: 4096, maxOutputTokens: 2048 }) }),
     setupComputeControls: () => ({

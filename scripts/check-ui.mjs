@@ -8120,7 +8120,7 @@ try {
           const LONG = 'Le phare tourne toutes les cinq secondes : je garde ce rythme pour le faisceau dans la brume, et la mer reste agitée.';
           const reply = ({ ms = 754_000, bilan = { ms, lus: 1760, ecrits: 58 } } = {}) => {
             clear();
-            const article = node('article', 'message assistant held-try'), body = node('div', 'message-body'), grid = node('div', 'generation-grid ancien'),
+            const article = node('article', 'message assistant held-try'), body = node('div', 'message-body'), grid = node('div'),
               trace = traceDeReponse({ nom: 'Moodix', outils: { lire: async () => null, dire: () => {}, quandChange: () => {} } });
             trace.relire({ bilan, pensees: [LONG], etapes: [
               { genre: 'pense', ms: 41_000, resume: LONG.slice(0, 80) },
@@ -9842,7 +9842,6 @@ try {
     ['interface', ''],
     ['application', ''],
     ['application', 'corbeille'],
-    ['application', 'systeme'],
     ['application', 'journaux'],
   ];
   async function settingsFrame() {
@@ -9883,19 +9882,15 @@ try {
     }, () =>
       js(`${found}.map(row => row.querySelector('.settings-found-path').textContent).includes('Cloud › Hugging Face')`),
       { within: 1500 });
-    await run('Paramètres : « Ouvrir » mène au moteur llama.cpp, dans Application › Ordinateur et moteurs', async () => {
+    await run('Paramètres : « Ouvrir » mène au moteur llama.cpp, dans Application', async () => {
       // Its field takes the focus once the settings are read (locked while they load, as the engine's settings).
       await until(() => js(`document.getElementById('engine-fields').disabled === false`), 8000);
       await search('localiser');
       return js(`(() => { const row = ${found}.find(row => /llama\\.cpp/.test(row.textContent)); row?.querySelector('button').click(); return Boolean(row); })()`);
     }, () =>
       js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'application' &&
-        document.getElementById('settings-panel-application').dataset.page === 'systeme' &&
+        document.getElementById('settings-panel-application').dataset.page === '' &&
         document.activeElement === document.getElementById('engine-locate') && document.getElementById('settings-search').value === ''`), { within: 1500 });
-    await run('Paramètres : « ‹ Application » ramène à l’onglet, le focus sur « Ouvrir »', () =>
-      click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'), () =>
-      js(`document.getElementById('settings-panel-application').dataset.page === '' &&
-        document.activeElement?.dataset.settingsOpen === 'systeme'`), { within: 1500 });
     // (0.6.771, relecture de l'interface) A place made of buttons (the Watermark): « Ouvrir » gives the focus to the
     // choice made, not to the tab.
     await run('Paramètres : « Ouvrir » sur le Watermark donne le focus au choix fait', async () => {
@@ -10060,11 +10055,11 @@ try {
         })()`),
       kept = `fetch('/api/bootstrap').then(response => response.json()).then(initial => initial.preferences.gpus ?? null)`;
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await run('Cartes graphiques : trois lignes au-dessus de « Ordinateur et moteurs », des segments d’une taille, Automatique', () =>
+    await run('Cartes graphiques : trois lignes au-dessus des moteurs, des cases d’une taille, Automatique', () =>
       click('#settings-tab-application'), () =>
       js(`(() => {
         const block = document.querySelector('#settings-panel-application .gpu-settings'), lines = ${rows};
-        if (!block || block.nextElementSibling?.dataset.settingsSection !== 'Ordinateur et moteurs' || !block.querySelector('.help-tip')?.dataset.help) return false;
+        if (!block || block.nextElementSibling?.querySelector('[data-settings-section]')?.dataset.settingsSection !== 'Ce qui fait tourner Moodix' || !block.querySelector('h3')?.dataset.tip) return false;
         if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM|Dictée') return false;
         const all = lines.flatMap(line => [...line.querySelectorAll('.gpu-choice')]), sizes = all.map(item => item.getBoundingClientRect());
         return lines.every(line => {
@@ -10157,7 +10152,7 @@ try {
     for (const word of ['dual gpu', 'cartes graphiques', 'llm local'])
       await run(`Cartes graphiques : « ${word} » les trouve`, () => search(word), () =>
         js(`[...document.querySelectorAll('#settings-found .settings-found-row')].some(row =>
-          row.querySelector('.settings-found-name').textContent === 'Cartes graphiques' && /Application › Cartes graphiques/i.test(row.querySelector('.settings-found-path').textContent))`),
+          row.querySelector('.settings-found-name').textContent === 'Cartes graphiques' && /Application › Où tourne chaque moteur/i.test(row.querySelector('.settings-found-path').textContent))`),
         { within: 1500 });
     await run('Cartes graphiques : « Ouvrir » y mène, le choix fait au focus', () =>
       js(`(() => { const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Cartes graphiques'); row?.querySelector('button').click(); return Boolean(row); })()`), () =>
@@ -10345,18 +10340,14 @@ try {
    * 1280 × 720.
    */
   async function applicationRetouches() {
-    await run('Application : « Supprimer tout l’historique », une corbeille à gauche de « Ouvrir », de sa hauteur', async () => true, () =>
+    await run('Application : « Supprimer tout l’historique », un bouton écrit sous la Corbeille, à part d’« Ouvrir »', async () => true, () =>
       js(`(() => {
         const bin = document.getElementById('history-clear'), line = bin?.closest('.settings-row'),
-          open = line?.querySelector('[data-settings-open="corbeille"]');
-        if (!open) return false;
-        const a = bin.getBoundingClientRect(), b = open.getBoundingClientRect();
-        return line.querySelector('.settings-row-name').firstChild.textContent === 'Corbeille' &&
-          bin.getAttribute('aria-label') === 'Supprimer tout l’historique' && bin.dataset.tip === 'Supprimer tout l’historique' &&
-          bin.textContent.trim() === '' && bin.querySelector('use')?.getAttribute('href') === '#i-trash' && !bin.disabled &&
-          Math.abs(a.height - b.height) < 0.5 && Math.abs(a.top - b.top) < 0.5 && Math.abs(a.width - a.height) < 0.5 &&
-          a.right < b.left && b.left - a.right <= 12 &&
-          ![...document.querySelectorAll('#settings-panel-application .settings-row-name')].some(name => /Supprimer tout/.test(name.textContent));
+          open = document.querySelector('#settings-panel-application [data-settings-open="corbeille"]');
+        if (!line || !open || line.contains(open)) return false;
+        return open.closest('.settings-row').querySelector('.settings-row-name').firstChild.textContent === 'Corbeille' &&
+          bin.textContent.trim() === 'Supprimer tout l’historique' && !bin.disabled &&
+          bin.getBoundingClientRect().top >= open.closest('.settings-row').getBoundingClientRect().bottom - 1;
       })()`), { within: 2500 });
     await run('Application : la corbeille demande d’abord, « Annuler » ne supprime rien', () => click('#history-clear'), async () => {
       const asked = await js(`document.getElementById('history-delete-dialog').open &&
@@ -10407,26 +10398,32 @@ try {
     }
     const trashSeen = `(() => {
         const body = document.getElementById('settings-body'), list = document.getElementById('history-trash-list'),
-          card = list.closest('.settings-card').getBoundingClientRect(),
-          foot = body.getBoundingClientRect().bottom - parseFloat(getComputedStyle(body).paddingBottom),
+          side = document.querySelector('#settings .settings-side'), sideTop = side.getBoundingClientRect().top;
+        body.scrollTop = 0;
+        const card = list.closest('.settings-card').getBoundingClientRect(),
           rows = [...list.children], air = parseFloat(getComputedStyle(document.getElementById('settings')).getPropertyValue('--set-air')) || 6,
-          seen = rows.filter(row => { const r = row.getBoundingClientRect(); return r.top >= card.top && r.bottom <= card.bottom; }),
           // (0.6.871) Each line has the air of a line of settings: its buttons --set-air away from its edges, a rule between two.
-          spaced = seen.every((row, at) => {
+          spaced = rows.every((row, at) => {
             const r = row.getBoundingClientRect(), buttons = [...row.querySelectorAll('button')].map(button => button.getBoundingClientRect());
             return buttons.length === 2 && buttons.every(b => b.top - r.top >= air - 0.5 && r.bottom - b.bottom >= air - 0.5) &&
-              (row === rows[0] || getComputedStyle(row).borderTopStyle === 'solid');
+              (at === 0 || getComputedStyle(row).borderTopStyle === 'solid');
           }),
-          first = rows[0]?.querySelector('button')?.getBoundingClientRect(),
-          takes = rows.filter(row => row.dataset.kind === 'take');
-        return { items: rows.length, page: body.scrollHeight <= body.clientHeight + 1, scrolls: list.scrollHeight > list.clientHeight + 1,
-          gap: Math.round((foot - card.bottom) * 10) / 10, shown: document.getElementById('settings-panel-application').dataset.page,
-          spaced: spaced && seen.length > 2, top: first ? first.top - card.top : 0, air,
+          first = rows[0]?.querySelector('button')?.getBoundingClientRect();
+        const scrolls = body.scrollHeight > body.clientHeight + 1 && list.scrollHeight <= list.clientHeight + 1;
+        body.scrollTop = body.scrollHeight;
+        const last = rows.at(-1)?.getBoundingClientRect(),
+          reached = Boolean(last) && last.bottom <= body.getBoundingClientRect().bottom + 0.5 && last.top >= body.getBoundingClientRect().top,
+          still = side.getBoundingClientRect().top === sideTop && body.scrollWidth <= body.clientWidth + 1 &&
+            document.documentElement.scrollHeight <= innerHeight + 1;
+        body.scrollTop = 0;
+        const takes = rows.filter(row => row.dataset.kind === 'take');
+        return { items: rows.length, scrolls, reached, still, shown: document.getElementById('settings-panel-application').dataset.page,
+          spaced: spaced && rows.length > 2, top: first ? first.top - card.top : 0, air,
           takes: takes.length, named: takes.every(row => /^Prise \\d+$/.test(row.querySelector('.history-trash-title').textContent) &&
             row.querySelector('.history-trash-why').textContent.startsWith('De « Conversation des prises » · ')) };
       })()`;
     for (const [width, height] of [[1912, 1020], [1295, 733], [1270, 675], [1158, 675]])
-      await run(`Corbeille : 40 conversations et 3 prises, des lignes aérées, la liste jusqu’en bas des Paramètres, elle seule défile (${width} × ${height})`, async () => {
+      await run(`Corbeille : 40 conversations et 3 prises, des lignes aérées, le milieu des Paramètres défile jusqu’à la dernière (${width} × ${height})`, async () => {
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
         // Read again at the opening of the settings.
         return js(`(async () => {
@@ -10440,8 +10437,8 @@ try {
         })()`);
       }, async () => {
         const seen = await js(trashSeen);
-        return seeded.length === 40 && binnedTakes.length === 3 && seen.items >= 43 && seen.shown === 'corbeille' && seen.page && seen.scrolls &&
-          Math.abs(seen.gap) <= 1.5 && seen.spaced && seen.top >= seen.air + 1.5 && seen.takes === 3 && seen.named;
+        return seeded.length === 40 && binnedTakes.length === 3 && seen.items >= 43 && seen.shown === 'corbeille' && seen.scrolls &&
+          seen.reached && seen.still && seen.spaced && seen.top >= seen.air + 1.5 && seen.takes === 3 && seen.named;
       }, { within: 4000 });
     let erased = '';
     await run('Corbeille : « Supprimer définitivement » efface d’un clic, sans question', async () => {
@@ -10477,25 +10474,22 @@ try {
     await until(() => js(`document.getElementById('settings-panel-application').dataset.page === ''`), 1500);
   }
   async function settingsApplication() {
-    // (Cartes graphiques, 11/12) Their block above « Ordinateur et moteurs » (graphicsCards). (Léo, 12/12) No group
-    // « L'application » any more: « Redémarrer » and « Fermer » alone, side by side, at the bottom right of the page.
-    await run('Application : trois groupes, une ligne pour les moteurs, « Redémarrer · Fermer » en bas à droite', () => click('#settings-tab-application'), () =>
+    // Application : les courbes, « Libérer la mémoire », les cartes, ce qui fait tourner Moodix, les conversations ;
+    // « Fermer » et « Redémarrer » dans l'en-tête, comme à la maquette.
+    await run('Application : les jauges, les cartes, les moteurs, les conversations ; « Fermer · Redémarrer » en tête', () => click('#settings-tab-application'), () =>
       js(`(() => {
         const page = document.querySelector('#settings-panel-application [data-settings-page=""]'),
           titles = [...page.querySelectorAll('.settings-block > h3')].map(h => h.textContent),
-          body = document.getElementById('settings-body'), frame = body.getBoundingClientRect(),
-          foot = frame.bottom - parseFloat(getComputedStyle(body).paddingBottom),
           restart = document.getElementById('restart-app'), close = document.getElementById('shutdown-app'),
-          a = restart.getBoundingClientRect(), b = close.getBoundingClientRect(),
-          card = page.querySelector('.settings-card').getBoundingClientRect(),
-          actions = restart.parentElement;
-        return titles.join('|') === 'Conversations|Cartes graphiques|Ordinateur et moteurs' &&
-          actions === close.parentElement && actions.children.length === 2 &&
-          !actions.closest('.settings-card') && actions.innerText.replace(/\\s+/g, ' ').trim() === 'Redémarrer Fermer' &&
-          restart.textContent === 'Redémarrer' && close.textContent === 'Fermer' && Boolean(restart.dataset.tip) && Boolean(close.dataset.tip) &&
-          Math.abs(a.top - b.top) < 0.5 && a.right < b.left && b.left - a.right <= 12 && Math.abs(b.right - card.right) <= 1 &&
-          body.scrollHeight <= body.clientHeight + 1 && Math.abs(b.bottom - foot) <= 1.5 &&
-          document.getElementById('engines-said').textContent.length > 0 &&
+          a = close.getBoundingClientRect(), b = restart.getBoundingClientRect(),
+          actions = restart.parentElement, body = document.getElementById('settings-body');
+        return titles.join('|') === 'Où tourne chaque moteur|Ce qui fait tourner Moodix|Conversations' &&
+          page.querySelectorAll('.reg-jauge').length === 3 && Boolean(page.querySelector('.reg-liberer #memory-free')) &&
+          actions === close.parentElement && actions.classList.contains('settings-head-actions') && actions.children.length === 2 &&
+          restart.textContent.trim() === 'Redémarrer' && close.textContent.trim() === 'Fermer' &&
+          Boolean(restart.dataset.tip) && Boolean(close.dataset.tip) &&
+          Math.abs(a.top - b.top) < 0.5 && a.right < b.left && b.left - a.right <= 12 &&
+          body.scrollWidth <= body.clientWidth + 1 &&
           document.getElementById('history-trash-count').textContent.length > 0;
       })()`), { within: 2500 });
     await applicationRetouches();
@@ -10507,22 +10501,21 @@ try {
       return (await fetch(app.url + '/api/components', { headers: { Authorization: 'Bearer ' + token } })).json();
     })(),
       nodeSaid = components.components.find(row => row.id === 'node')?.version;
-    await run('Ordinateur et moteurs : les quatre cases, les courbes en direct, ce qui fait tourner Moodix', () =>
-      click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]'), () =>
+    await run('Application : les courbes en direct, ce qui fait tourner Moodix', async () => true, () =>
       js(`(() => {
-        const values = [...document.querySelectorAll('#settings-panel-application .live-tile-value')].map(tile => tile.textContent);
-        return values.length === 4 && values.every(value => value && value !== '—' || value === 'Aucune carte NVIDIA') &&
+        return document.getElementById('live-mem-value').textContent.length > 0 &&
+          (document.getElementById('live-graphs').dataset.card === 'false' || document.getElementById('live-vram-value').textContent.length > 0) &&
           Boolean(document.querySelector('#live-ramline svg polyline')) &&
-          document.querySelectorAll('#settings-panel-application [data-settings-page="systeme"] .engine-line').length === 4 &&
+          document.querySelectorAll('#settings-panel-application [data-settings-page=""] .engine-line').length === 4 &&
           /^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.]+)?$/.test(document.getElementById('moodix-versions').textContent) &&
           document.getElementById('moodix-versions').textContent === ${JSON.stringify(components.version)} &&
           !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
       })()`), { within: 25000 });
     // (0.6.802) A line says its name, its version and its state in one word; the rest is in the bubble of its name
     // (Léo, 05/12: « trop de texte »). No legend under the curves, no badge, no « Prêt à discuter », no path.
-    await run('Ordinateur et moteurs : une ligne dit un nom, une version, un état ; le reste dans sa bulle', async () => true, () =>
+    await run('Application : une ligne dit un nom, une version, un état ; le reste dans sa bulle', async () => true, () =>
       js(`(() => {
-        const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
+        const page = document.querySelector('#settings-panel-application .engines-settings'),
           lines = [...page.querySelectorAll('.engine-line')],
           shown = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden' &&
             !element.closest('.sr-only'),
@@ -10534,17 +10527,18 @@ try {
         let seen = page.innerText;
         for (const kept of page.querySelectorAll('.sr-only')) seen = seen.replace(kept.textContent, '');
         return names.join('|') === 'llama.cpp de Moodix AI|llama.cpp de la dictée|Moteur de génération|Moodix' &&
-          !page.querySelector('[data-settings-open="journaux"]') &&
+          page.querySelectorAll('[data-settings-open="journaux"]').length === 1 && Boolean(lines[0].querySelector('[data-settings-open="journaux"]')) &&
           !/Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
-          words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 47) &&
+          words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 60) &&
           getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
           // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
           /Moteur arrêté|Vérifier le moteur|Prêt à discuter|Chargement/.test(tips.llama) && tips.llama.split('\\n').length >= 2 &&
           ${nodeSaid ? `tips.moodix.includes(${JSON.stringify('Node.js ' + nodeSaid)})` : `!tips.moodix.includes('Node.js')`} && tips.dictation.length > 0 &&
           lines.every(line => line.querySelector('.engine-name').tabIndex === 0);
       })()`), { within: 6000 });
-    await run('Ordinateur et moteurs : la bulle de la courbe dit qui tenait la carte', async () => {
-      const at = await js(`(() => { const box = document.getElementById('live-card').getBoundingClientRect();
+    await run('Application : la bulle de la courbe dit qui tenait la carte', async () => {
+      const at = await js(`(() => { document.getElementById('live-card').scrollIntoView({ block: 'center' });
+        const box = document.getElementById('live-card').getBoundingClientRect();
         return { x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2), shown: box.width > 0 }; })()`);
       // (Without a card NVIDIA its curve is not shown: its bubble is read where it is kept.)
       if (!at.shown) return true;
@@ -10563,13 +10557,13 @@ try {
     // (0.6.802) Greyed = its reason said, never mute. Here the LLM does not run: « Démarrer » (0.6.911) in the place of
     // « Arrêter », « Localiser le mien » and « Libérer la mémoire » are in reach; nothing of the group is locked as a
     // whole.
-    await run('Ordinateur et moteurs : aucun bouton grisé sans sa raison', async () => {
+    await run('Application : aucun bouton des moteurs grisé sans sa raison', async () => {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
       return true;
     }, () =>
       js(`(() => {
-        const page = document.querySelector('#settings-panel-application [data-settings-page="systeme"]'),
-          buttons = [...page.querySelectorAll('button')].filter(button => button.getClientRects().length),
+        const page = document.querySelector('#settings-panel-application .engines-settings'),
+          buttons = [...page.querySelectorAll('button'), document.getElementById('memory-free')].filter(button => button.getClientRects().length),
           off = buttons.filter(button => button.disabled || button.getAttribute('aria-disabled') === 'true');
         return document.getElementById('engine-fields').disabled === false && document.getElementById('settings-stop').textContent === 'Démarrer' &&
           off.every(button => !button.disabled && (button.dataset.tip || '').length > 8) &&
@@ -10577,9 +10571,9 @@ try {
           document.getElementById('memory-free').textContent === 'Libérer la mémoire';
       })()`), { within: 3000 });
     const freedBefore = {};
-    await run('Ordinateur et moteurs : « Libérer la mémoire » rend la mémoire, rien ne s’écrit ni ne bouge', async () => {
+    await run('Application : « Libérer la mémoire » rend la mémoire, rien ne s’écrit ni ne bouge', async () => {
       freedBefore.box = await js(`JSON.stringify(document.getElementById('memory-free').getBoundingClientRect())`);
-      freedBefore.page = await js(`document.querySelector('#settings-panel-application [data-settings-page="systeme"]').innerText.replace(/[\\d,.]+/g, '0')`);
+      freedBefore.page = await js(`document.querySelector('#settings-panel-application .engines-settings').innerText.replace(/[\\d,.]+/g, '0')`);
       await js(`(() => { window.__freeAsked = []; const reach = window.fetch;
         window.fetch = (address, options) => { if (/\\/api\\/memory\\/free/.test(String(address?.url ?? address))) { window.fetch = reach;
           return reach(address, options).then(answer => (answer.clone().json().then(said => window.__freeAsked.push([answer.status, said.freed])), answer)); }
@@ -10592,12 +10586,11 @@ try {
           button.getAttribute('aria-disabled') === 'false' && document.getElementById('live-status').textContent === 'Mémoire libérée.' &&
           JSON.stringify(button.getBoundingClientRect()) === ${JSON.stringify(freedBefore.box)};
       })()`)) &&
-      (await js(`document.querySelector('#settings-panel-application [data-settings-page="systeme"]').innerText.replace(/[\\d,.]+/g, '0')`)) === freedBefore.page,
+      (await js(`document.querySelector('#settings-panel-application .engines-settings').innerText.replace(/[\\d,.]+/g, '0')`)) === freedBefore.page,
       { within: 8000 });
-    // (0.6.802) « Journaux » is a sub-page of Application: opened from the tab, its « ‹ » says « Application » and
-    // comes back there, the focus on its button. (It was filed under « Ordinateur et moteurs ».)
+    // (0.6.802) « Journaux » is a sub-page of Application: opened from the line of llama.cpp, its « ‹ » says
+    // « Application » and comes back there, the focus on its button.
     await run('Application : « Journaux », une sous-page de l’onglet, puis « ‹ Application »', async () => {
-      if (!(await click('#settings-panel-application [data-settings-page="systeme"] [data-settings-back]'))) return false;
       if (!(await click('#settings-panel-application [data-settings-page=""] [data-settings-open="journaux"]'))) return false;
       const said = await js(`(() => { const back = document.querySelector('#settings-panel-application [data-settings-page="journaux"] .settings-back');
         return document.getElementById('settings-panel-application').dataset.page + '|' + back.textContent.trim() + '|' + back.getAttribute('aria-label'); })()`);
@@ -10640,25 +10633,24 @@ try {
       if (ways !== wanted) problems.push([step, 'état', 'les retours des sous-pages : ' + ways]);
       return ways === wanted;
     });
-    await run('Paramètres : de retour dans Application › Ordinateur et moteurs', async () => {
-      await js(`document.getElementById('settings-tab-application').click()`);
-      return click('#settings-panel-application [data-settings-page=""] [data-settings-open="systeme"]');
-    }, () => js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`), { within: 1500 });
+    await run('Paramètres : de retour dans Application', () => js(`(document.getElementById('settings-tab-application').click(), true)`), () =>
+      js(`document.getElementById('settings-panel-application').dataset.page === '' && document.getElementById('settings-stop').getClientRects().length > 0`), { within: 1500 });
     // (0.6.911) The model is started here, no longer from the bar. The LLM registered here has no files: its start is
     // refused (400), and the page says so.
-    await run('Ordinateur et moteurs : « Démarrer »', () => click('#settings-stop'), null, { allowed: /\/api\/start$/ });
+    await run('Application : « Démarrer »', () => click('#settings-stop'), null, { allowed: /\/api\/start$/ });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
+      if (!(await click('#settings-panel-application [data-settings-page=""] [data-settings-open="journaux"]'))) return false;
       await key('Escape', 'Escape', 27);
       await wait(100);
-      if (await js(`document.getElementById('settings-panel-application').dataset.page === 'systeme'`))
+      if (await js(`document.getElementById('settings-panel-application').dataset.page === 'journaux'`))
         await key('Escape', 'Escape', 27);
       return true;
     }, () =>
       js(`document.getElementById('settings').open &&
         document.getElementById('settings-panel-application').dataset.page === '' &&
-        document.activeElement?.dataset.settingsOpen === 'systeme'`), { within: 1500 });
+        document.activeElement?.dataset.settingsOpen === 'journaux'`), { within: 1500 });
   }
   /**
    * (0.6.664) Génération, the groups of the maquette with the words and bubbles of the application; the two settings
