@@ -1055,6 +1055,7 @@ export function setupMontage({
       return false;
     }
     if (readFor !== place || montage?.id !== id) return false;
+    prendreLeNom(theirs.name);
     const made = new Map(theirs.plans.filter(plan => plan.source).map(plan => [plan.id, plan]));
     montage = {
       ...montage,
@@ -1062,6 +1063,19 @@ export function setupMontage({
       plans: montage.plans.map(plan => (isTodo(plan) && made.has(plan.id) ? { ...made.get(plan.id), at: plan.at } : plan)),
     };
     pending = true;
+    return true;
+  }
+  /**
+   * Le serveur a renommé la bobine ouverte (sa conversation a trouvé son nom) : prise ici, sinon le prochain enregistrement
+   * remettrait l'ancien. Pas par-dessus un nom que l'utilisateur vient de donner. Rend vrai si le nom a changé.
+   */
+  function prendreLeNom(name) {
+    const garde = list.find(item => item.id === montage.id)?.name;
+    if (!name || !garde || name === garde || montage.name !== garde) return false;
+    const renommer = une => (une.name === garde ? { ...une, name } : une);
+    montage = renommer(montage);
+    for (const pile of [past, future]) pile.splice(0, pile.length, ...pile.map(renommer));
+    list = list.map(item => (item.id === montage.id ? { ...item, name } : item));
     return true;
   }
   /** (0.6.160) Another bobine comes on the page: what the one before could not keep is not kept in its name. */
@@ -6041,8 +6055,11 @@ export function setupMontage({
       if (next) live.player?.dire(next);
     },
     /** Le serveur a écrit cette bobine (`revision`) : une prise faite y est posée. La sienne : rien à relire. */
-    async changedThere({ projet, id, revision }) {
-      if (!montage || montage.id !== id || readFor !== projet || revision === montage.updatedAt || pending || saving) return;
+    async changedThere({ projet, id, revision, name = '' }) {
+      if (!montage || montage.id !== id || readFor !== projet) return;
+      // (Un nouveau nom ne change pas la révision.)
+      if (prendreLeNom(name) && root) side();
+      if (revision === montage.updatedAt || pending || saving) return;
       const shown = montage;
       if (!(await rejoin(projet, id)) || montage === shown) return;
       pending = false;

@@ -3578,6 +3578,28 @@ test('une prise posée par le serveur pendant qu’on change la bobine : les deu
   assert.deepEqual([f.todos().length, f.ui.state().montage.updatedAt], [0, again.updatedAt]);
 });
 
+test('le serveur renomme la bobine ouverte : son nom est pris, et gardé au prochain changement ; jamais par-dessus celui de l’utilisateur', async () => {
+  const f = await setup({ extra: photos() }).open();
+  lay(f);
+  await f.later();
+  const { id: bobine, name: avant, updatedAt } = f.ui.state().montage,
+    dire = name => f.ui.changedThere({ projet: 'inbox', id: bobine, revision: updatedAt, name });
+  await dire('Le gardien');
+  assert.deepEqual([f.ui.state().montage.name, f.said('bobine-nom')], ['Le gardien', ['Le gardien']]);
+  f.write(0, 'Il lève les yeux.');
+  await f.later();
+  assert.equal(f.kept.get(bobine).name, 'Le gardien');
+  f.ui.undo();
+  assert.equal(f.ui.state().montage.name, 'Le gardien', 'Annuler ne rend pas l’ancien nom');
+  await f.later();
+  // Renommée à la main, pas encore gardée : l'écho d'un enregistrement d'avant ne la défait pas.
+  f.pick('rename');
+  Object.assign(f.get('bobine-name')[0], { value: 'Mon film' }).onkeydown({ key: 'Enter' });
+  await dire('Le gardien');
+  await dire(avant);
+  assert.equal(f.ui.state().montage.name, 'Mon film');
+});
+
 test('une prise de la bobine qui se fait : le métal sur la scène, de l’image dont elle part à celle qui vient', async () => {
   const asked = [];
   let answer = null;

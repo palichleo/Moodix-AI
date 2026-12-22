@@ -340,6 +340,17 @@ test('sa conversation se redessine avant la fin de la réponse : il est écrit, 
   assert.deepEqual([attendue(), phrase(film())], [null, 'Rien n’est lancé. Les plans restent là, à créer quand vous voulez.']);
 });
 
+test('sa bobine prend le nom que sa conversation vient de trouver, sans changer de révision', async t => {
+  const essai = monter(t),
+    { film, evenement, s } = essai;
+  await essai.rouvrir(vueDe(['a-creer']));
+  s.vue = { ...vueDe(['a-creer']), name: 'Le gardien' };
+  evenement('bobine', { projet: 'p1', id: 'b1', revision: '01', name: 'Le gardien' });
+  await souffle();
+  assert.ok(film().getAttribute('aria-label').includes('Le gardien'));
+  assert.ok(film().textContent.includes('Le gardien'));
+});
+
 test('sa bobine n’est plus là : il le dit, et sa demande s’en va', async t => {
   const essai = monter(t),
     { film, evenement, s } = essai;

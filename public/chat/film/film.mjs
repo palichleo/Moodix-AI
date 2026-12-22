@@ -291,8 +291,11 @@ export function filmDuChat({ cle, talkId, appel, page }) {
       if (demande.posee()) refuser();
     },
     /** Sa bobine a été écrite, d'où que ce soit ; ce que cette page montre déjà ne se relit pas. */
-    bobineEcrite({ id, revision }) {
-      if (id === bobine?.id && suivi.apprendre(revision)) relire();
+    bobineEcrite({ id, revision, name }) {
+      if (id !== bobine?.id) return;
+      // (Un nouveau nom ne change pas la révision.)
+      const renommee = Boolean(name && vue && name !== vue.name);
+      if (suivi.apprendre(revision) || renommee) relire();
     },
     /** La file des créations a changé : relu si l'un de ses plans y a bougé. */
     fileChangee(elements) {
