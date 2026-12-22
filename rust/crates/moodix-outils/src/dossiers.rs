@@ -255,9 +255,15 @@ impl DuTour {
         let Some(maison) = &self.maison else {
             return String::new();
         };
+        // Windows en français montre « Bureau » pour un dossier qui s'appelle Desktop : un petit modèle créait un
+        // « Bureau » à côté, ou rangeait le fichier ailleurs.
         let connus: Vec<&str> = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"]
             .into_iter()
             .filter(|nom| maison.join(nom).is_dir())
+            .map(|nom| match nom {
+                "Desktop" => "Desktop, which French users call « Bureau »",
+                nom => nom,
+            })
             .collect();
         let dedans = if connus.is_empty() {
             String::new()
@@ -272,10 +278,10 @@ impl DuTour {
     pub(crate) fn consignes(&self) -> String {
         format!(
             "# Where to put files
-{}- The working directory holds one folder per piece of work. Never write a file directly in it: always write to folder-name/file.
+{}- If the user names a place (« sur mon Bureau », « dans mes Documents », a path), write exactly there, without a folder or {FICHE} of your own. The rules below are for everything else.
+- The working directory holds one folder per piece of work. Never write a file directly in it: always write to folder-name/file.
 - First look at the folders below. If one already does the job or is what the user means, work in it: read its {FICHE}, change its files, and do not make a second one.
 - Otherwise choose a new folder with a short clear name, even for one small script. Write folder-name/{FICHE} too: what it is on the first line, then how to run it and its main files.
-- A place named by the user always wins: write exactly there, without a folder or {FICHE} of your own.
 - A question that needs no file gets a plain answer, without a file.
 - In your answer, say where the files are. If the work is likely to continue, add one sentence: the user can make this folder a project in Moodix.
 

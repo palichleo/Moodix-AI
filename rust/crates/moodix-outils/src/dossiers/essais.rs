@@ -102,7 +102,7 @@ fn les_consignes_disent_le_dossier_personnel_et_ce_qui_existe() {
     let tour = DuTour::ouvrir(&essai.racine(), Some(&maison), "a", essai.memoire.clone()).expect("tour");
     let dites = tour.consignes();
     let ligne = format!(
-        "- The user's home folder: {} (it contains Desktop)\n- The working directory holds one folder per piece of work.",
+        "- The user's home folder: {} (it contains Desktop, which French users call « Bureau »)\n- If the user names a place",
         maison.display()
     );
     assert!(dites.starts_with("# Where to put files\n") && dites.contains(&ligne));
@@ -112,12 +112,15 @@ fn les_consignes_disent_le_dossier_personnel_et_ce_qui_existe() {
     // Un sous-agent sait où est l'utilisateur, rien de plus.
     assert_eq!(
         tour.consignes_d_un_sous_agent(),
-        format!("- The user's home folder: {} (it contains Desktop)", maison.display())
+        format!(
+            "- The user's home folder: {} (it contains Desktop, which French users call « Bureau »)",
+            maison.display()
+        )
     );
     let sans = essai.tour("b");
     assert!(
         sans.consignes()
-            .starts_with("# Where to put files\n- The working directory holds one folder per piece of work.")
+            .starts_with("# Where to put files\n- If the user names a place")
     );
     assert_eq!(sans.consignes_d_un_sous_agent(), "");
 }

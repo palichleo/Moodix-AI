@@ -445,7 +445,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   depuis le dossier de l'utilisateur ; un Workspace qui n'existe plus n'est jamais remplacé en silence.
 - Le projet par défaut sans Workspace (`moodix_outils::dossiers`, 22/12) : l'agent part de `<données>/travaux`, un dossier
   par travail, chacun avec un `AGENTS.md`. Ses consignes finissent par la liste de ces dossiers, faite par Moodix : le modèle
-  voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`). La
+  voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`) ; un
+  fichier écrit hors de tout dossier est posé dans le sien, sans rien remplacer (`dossiers::Rangement`). La
   liste lue par une conversation ne change pas pour les dossiers qu'elle fait elle-même : le modèle relirait tout. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
