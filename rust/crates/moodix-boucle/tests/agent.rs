@@ -4050,6 +4050,224 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
     );
 }
 
+/// Un faux site dont une page ne vient que lorsque `attendues` sont demandées en même temps (trois secondes au plus) ;
+/// `/jamais` ne vient pas. Rend son port, le plus de pages demandées à la fois, et si `temoin` existait quand il a
+/// répondu.
+async fn site_qui_attend(attendues: usize, temoin: std::path::PathBuf) -> (u16, Arc<Mutex<(usize, bool)>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = ecoute.local_addr().unwrap().port();
+    let vu = Arc::new(Mutex::new((0, false)));
+    let presentes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let garde = vu.clone();
+    tokio::spawn(async move {
+        while let Ok((mut flux, _)) = ecoute.accept().await {
+            let (vu, presentes, temoin) = (garde.clone(), presentes.clone(), temoin.clone());
+            tokio::spawn(async move {
+                let mut lu = Vec::new();
+                let mut tampon = [0u8; 4096];
+                while !lu.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match flux.read(&mut tampon).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => lu.extend_from_slice(&tampon[..n]),
+                    }
+                }
+                let chemin = String::from_utf8_lossy(&lu).split(' ').nth(1).unwrap().to_string();
+                let ici = presentes.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                {
+                    let mut vu = vu.lock().unwrap();
+                    vu.0 = vu.0.max(ici);
+                }
+                if chemin == "/jamais" {
+                    std::future::pending::<()>().await;
+                }
+                for _ in 0..300 {
+                    if vu.lock().unwrap().0 >= attendues {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                vu.lock().unwrap().1 |= temoin.exists();
+                presentes.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                let corps = format!("<html><head><title>{chemin}</title></head><body><p>Bonjour.</p></body></html>");
+                let reponse = format!(
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\r\n{corps}",
+                    corps.len()
+                );
+                let _ = flux.write_all(reponse.as_bytes()).await;
+                let _ = flux.shutdown().await;
+            });
+        }
+    });
+    (port, vu)
+}
+
+/// Un monde dont le web est `site.test` et `autre.test`, sur cette machine.
+fn monde_du_web(reponses: Vec<Vec<Value>>) -> Monde {
+    let ici: std::net::IpAddr = "127.0.0.1".parse().unwrap();
+    let toile = moodix_outils::web::Toile::pour_essais(&[("site.test", ici), ("autre.test", ici)], &[ici]).unwrap();
+    monde_complet(reponses, Vec::new(), Arc::new(SansCreations), true, Some(toile), None)
+}
+
+/// Le titre des pages que le modèle a relues, dans l'ordre.
+fn titres(resultats: &[String]) -> Vec<&str> {
+    resultats
+        .iter()
+        .filter_map(|r| r.lines().find_map(|l| l.strip_prefix("Title: ")))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_lectures_qui_se_suivent_se_font_ensemble_et_l_ecriture_les_attend() {
+    let monde = monde_du_web(Vec::new());
+    let ecrit = monde.workspace.path().join("ecrit.txt");
+    let (port, vu) = site_qui_attend(3, ecrit).await;
+    let page = |chemin: &str| ("webfetch", json!({"url": format!("http://site.test:{port}/{chemin}")}));
+    monde.modele.reponses.lock().unwrap().extend([
+        vec![
+            appels(&[
+                page("un"),
+                page("deux"),
+                page("trois"),
+                ("write", json!({"path": "ecrit.txt", "content": "bonjour\n"})),
+                ("read", json!({"path": "ecrit.txt"})),
+                ("grep", json!({"pattern": "bonjour"})),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Lu."), fin("stop")],
+    ]);
+    regler(&monde, "tout-autoriser").await;
+    un_tour(&monde, "Lis ces pages.").await;
+    // Les trois pages demandées en même temps ; le fichier n'est écrit qu'après elles, et lu qu'après lui.
+    assert_eq!(*vu.lock().unwrap(), (3, false));
+    let resultats = resultats_relus(&monde, 1);
+    assert_eq!(titres(&resultats), ["/un", "/deux", "/trois"]);
+    assert_eq!(resultats.len(), 6);
+    assert!(
+        resultats[4].contains("bonjour") && resultats[5].contains("ecrit.txt"),
+        "{resultats:?}"
+    );
+    // Une étape par appel, dans l'ordre des appels.
+    let gardes = messages(&monde).await;
+    let genres: Vec<String> = gardes
+        .iter()
+        .flat_map(|m| m["etapes"].as_array().cloned().unwrap_or_default())
+        .map(|e| e["genre"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(genres, ["lit", "lit", "lit", "ecrit", "lit", "cherche"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_lectures_d_un_sous_agent_se_font_ensemble_aussi() {
+    let monde = monde_du_web(Vec::new());
+    let (port, vu) = site_qui_attend(2, monde.workspace.path().join("rien")).await;
+    let page = |chemin: &str| ("webfetch", json!({"url": format!("http://site.test:{port}/{chemin}")}));
+    monde.modele.reponses.lock().unwrap().extend([
+        task("explore", "Lis les deux pages."),
+        vec![appels(&[page("un"), page("deux")]), fin("tool_calls")],
+        vec![texte("Lues."), fin("stop")],
+        vec![texte("Fini."), fin("stop")],
+    ]);
+    regler(&monde, "tout-autoriser").await;
+    un_tour(&monde, "Délègue.").await;
+    assert_eq!(vu.lock().unwrap().0, 2);
+    assert_eq!(titres(&resultats_relus(&monde, 2)), ["/un", "/deux"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn les_accords_de_lectures_ensemble_se_demandent_un_par_un_dans_l_ordre() {
+    let monde = monde_du_web(Vec::new());
+    let (port, _) = site_qui_attend(1, monde.workspace.path().join("rien")).await;
+    let page = |site: &str, chemin: &str| ("webfetch", json!({"url": format!("http://{site}:{port}/{chemin}")}));
+    std::fs::write(monde.workspace.path().join("notes.txt"), "ici\n").unwrap();
+    monde.modele.reponses.lock().unwrap().extend([
+        vec![
+            appels(&[
+                page("site.test", "un"),
+                ("read", json!({"path": "notes.txt"})),
+                page("autre.test", "deux"),
+                page("site.test", "trois"),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Lu."), fin("stop")],
+    ]);
+    regler(&monde, "workspace").await;
+    let tour = monde.boucle.commencer(nouveau("Lis ces pages.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["detail"], "site.test");
+    // « Toujours autoriser » vaut pour la troisième page, qui attendait déjà : elle n'est pas redemandée.
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    let mut attente = Value::Null;
+    for _ in 0..300 {
+        attente = monde.boucle.lire(&tour).await.unwrap()["attente"].clone();
+        if attente["id"].as_str().is_some_and(|sienne| sienne != id) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(attente["detail"], "autre.test");
+    repondre(&monde, &tour, attente["id"].as_str().unwrap(), Choix::Refuser)
+        .await
+        .unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let resultats = resultats_relus(&monde, 1);
+    assert_eq!(resultats.len(), 4);
+    assert!(
+        resultats[0].contains("Title: /un") && resultats[1].contains("ici"),
+        "{resultats:?}"
+    );
+    assert!(
+        resultats[2].starts_with("Error: the user did not allow this webfetch call"),
+        "{resultats:?}"
+    );
+    assert!(resultats[3].contains("Title: /trois"), "{resultats:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn interrompre_au_milieu_de_lectures_ensemble_garde_celles_qui_sont_finies() {
+    let monde = monde_du_web(Vec::new());
+    let (port, vu) = site_qui_attend(1, monde.workspace.path().join("rien")).await;
+    std::fs::write(monde.workspace.path().join("notes.txt"), "ici\n").unwrap();
+    monde.modele.reponses.lock().unwrap().push(vec![
+        appels(&[
+            ("webfetch", json!({"url": format!("http://site.test:{port}/jamais")})),
+            ("read", json!({"path": "notes.txt"})),
+            ("write", json!({"path": "apres.txt", "content": "x"})),
+        ]),
+        fin("tool_calls"),
+    ]);
+    regler(&monde, "tout-autoriser").await;
+    let tour = monde.boucle.commencer(nouveau("Lis.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for _ in 0..300 {
+        if vu.lock().unwrap().0 == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // La lecture du fichier, partie en même temps, a le temps de finir.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert!(!monde.workspace.path().join("apres.txt").exists());
+    let gardes = messages(&monde).await;
+    let resultat = |id: &str| {
+        let trouve = gardes.iter().find(|m| m["tool_call_id"] == id);
+        trouve.unwrap()["content"].as_str().unwrap().to_string()
+    };
+    assert!(resultat("call_1").contains("ici"), "{gardes:?}");
+    for id in ["call_0", "call_2"] {
+        assert!(resultat(id).contains("\"unanswered\":true"), "{gardes:?}");
+    }
+}
+
 /// Un faux Exa sur 127.0.0.1 : à toute recherche, deux résultats sur `site.test` (le faux site sur `port_du_site`).
 async fn faux_exa(port_du_site: u16) -> (u16, Arc<Mutex<usize>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

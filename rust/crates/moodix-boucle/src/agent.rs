@@ -98,6 +98,11 @@ pub fn genre(outil: &str) -> Option<Genre> {
     }
 }
 
+/// Un appel de `outil` ne fait que lire : ceux qui se suivent dans une réponse se font ensemble.
+pub fn ne_fait_que_lire(outil: &str) -> bool {
+    matches!(genre(outil), Some(Genre::Lit | Genre::Cherche))
+}
+
 /// La page du web qui se lit (`webfetch`) : son adresse et son site.
 pub fn page_en_cours(adresse: &str) -> PageLue {
     PageLue {

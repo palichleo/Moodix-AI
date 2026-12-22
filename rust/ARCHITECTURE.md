@@ -408,6 +408,11 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   mot : deux `task` d'une réponse ne faisaient partir qu'un sous-agent. Un service peut mettre tous ses appels au même
   indice, ou les donner sans indice ni identifiant. Les résultats d'une réponse repartent à la suite, avant toute image
   lue : Claude l'exige. Essais : `moodix-boucle/tests/services.rs` (les trois services, par un faux service HTTP).
+- Les lectures qui se suivent dans une réponse (`read`, `glob`, `grep`, `webfetch`, `websearch`) partent ensemble, 8 à
+  la fois (22/12, `conduite/agent.rs`, `lire_ensemble`), comme les sous-agents ; chacune est attendue à son tour, donc
+  étapes et résultats restent dans l'ordre des appels. Une écriture, une commande ou le plan attend ce qui le précède et
+  se fait seul. Un accord que la règle donne l'est aussitôt ; celui qui vous est demandé l'est au tour de son appel, une
+  question à la fois. Arrêtée au milieu, une lecture finie garde son résultat.
 - Chaque appel est noté comme l'effet en cours (`Effet::Agent`), la conversation écrite, avant de partir : après un
   arrêt du serveur il n'est jamais refait, son appel reçoit « resté sans suite ». Son résultat est rendu tel que
   l'outil le donne, erreur exacte comprise ; une image lue part ensuite dans un message à part (`imageLue`), jamais

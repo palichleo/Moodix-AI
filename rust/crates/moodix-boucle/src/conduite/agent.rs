@@ -5,6 +5,10 @@
 //! un résultat d'outil n'est que du texte pour les gabarits de llama.cpp, et les résultats d'une même réponse doivent
 //! se suivre.
 //!
+//! Les lectures qui se suivent (`read`, `glob`, `grep`, `webfetch`, `websearch`) partent ensemble (`Lecture`), et chacune
+//! est attendue à son tour : étapes, accords et résultats restent dans l'ordre des appels. Une écriture ou une commande
+//! attend ce qui la précède et se fait seule.
+//!
 //! L'accord de l'utilisateur (une lecture hors du Workspace, une écriture, une commande) : l'outil le demande
 //! (`Contexte::obtenir`), la demande arrive ici, qui applique la règle (`crate::accords` : le niveau du fournisseur du
 //! modèle qui répond, ce qui est retenu pour le projet), puis, s'il le faut, la pose à la page : le tour attend (`Attente::Accord`, l'étape « attend »), l'effet en
@@ -13,11 +17,13 @@
 //! pendant l'attente, l'appel n'est jamais refait ; la page fermée, le tour attend sa réponse.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinSet;
 
 use super::sous_agents::Lance;
 use super::{Arret, Conduite};
@@ -25,8 +31,21 @@ use crate::accords::{self, Decision, Niveau, Question};
 use crate::tour::{Attente, Effet, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_outils::sous_agent::Fin;
-use moodix_outils::{Accord, Contexte, Demande, Rendu, plan};
+use moodix_outils::{Accord, Boite, Contexte, Demande, Rendu, Sortie, plan};
 use moodix_store::reglages::{self, Cle};
+
+/// Les lectures d'une réponse qui se font ensemble, au plus.
+const LECTURES_ENSEMBLE: usize = 8;
+
+/// Une lecture partie avec ses voisines : ce qu'elle rend, et si son accord a été refusé. Laissée là, elle s'arrête.
+type Lecture = JoinSet<(Result<Sortie, Probleme>, bool)>;
+
+/// Ce qui est parti avant le tour de son appel, par identifiant d'appel.
+#[derive(Default)]
+struct Partis {
+    sous_agents: HashMap<String, Lance>,
+    lectures: HashMap<String, Lecture>,
+}
 
 /// Une demande d'accord en route vers la conduite qui la décide.
 pub(super) struct DemandeDAccord {
@@ -35,6 +54,8 @@ pub(super) struct DemandeDAccord {
     qui: Option<String>,
     /// L'adresse de la page est déjà dans la conversation du sous-agent (`vues::vue`).
     vue: bool,
+    /// L'appel de la lecture qui la fait, partie avec ses voisines : posée à son tour seulement.
+    lecture: Option<String>,
     /// Où dire qu'elle est posée à l'utilisateur : une demande que la règle décide ne l'est jamais.
     posee: Option<oneshot::Sender<()>>,
     retour: oneshot::Sender<bool>,
@@ -50,6 +71,8 @@ pub(super) enum DemandeALaConduite {
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
 struct ParLaConduite {
     envoi: mpsc::UnboundedSender<DemandeALaConduite>,
+    /// `DemandeDAccord::lecture`.
+    lecture: Option<String>,
     /// Un accord a été refusé à cet appel : son étape le dit.
     refuse: AtomicBool,
 }
@@ -62,6 +85,7 @@ impl Accord for ParLaConduite {
                 demande: demande.clone(),
                 qui: None,
                 vue: false,
+                lecture: self.lecture.clone(),
                 posee: None,
                 retour,
             }));
@@ -82,9 +106,60 @@ fn nom_de_l_appel(appel: &Value) -> &str {
         .unwrap_or_default()
 }
 
+/// Les lectures en tête de `appels`, parties ensemble ; une seule n'a pas à partir d'avance. Un appel répété
+/// (`refaits`) ne se fait pas.
+fn lire_ensemble(
+    boite: &Arc<Boite>,
+    appels: &[Value],
+    ecrits: &[String],
+    refaits: &[Option<String>],
+    envoi: &mpsc::UnboundedSender<DemandeALaConduite>,
+    annulation: &moodix_core::Annulation,
+) -> HashMap<String, Lecture> {
+    let nom_vise = |appel: &Value| crate::agent::outil_vise(boite, nom_de_l_appel(appel));
+    let ensemble: Vec<(&Value, &String)> = appels
+        .iter()
+        .zip(ecrits)
+        .zip(refaits)
+        .take_while(|((appel, _), _)| nom_vise(appel).is_some_and(|nom| crate::agent::ne_fait_que_lire(&nom)))
+        .filter(|(_, refait)| refait.is_none())
+        .map(|(lecture, _)| lecture)
+        .take(LECTURES_ENSEMBLE)
+        .collect();
+    if ensemble.len() < 2 {
+        return HashMap::new();
+    }
+    ensemble
+        .into_iter()
+        .map(|(appel, ecrit)| {
+            let id = appel["id"].as_str().unwrap_or_default().to_string();
+            let accord = ParLaConduite {
+                envoi: envoi.clone(),
+                lecture: Some(id.clone()),
+                refuse: AtomicBool::new(false),
+            };
+            let (boite, annulation) = (boite.clone(), annulation.clone());
+            let (outil, ecrit) = (nom_de_l_appel(appel).to_string(), ecrit.clone());
+            let mut lecture = Lecture::new();
+            lecture.spawn(async move {
+                let contexte = Contexte {
+                    accord: &accord,
+                    annulation: &annulation,
+                    lanceur: None,
+                    messager: None,
+                };
+                let fait = boite.appeler(&outil, &ecrit, &contexte).await;
+                (fait, accord.refuse.load(Ordering::Relaxed))
+            });
+            (id, lecture)
+        })
+        .collect()
+}
+
 impl Conduite {
     /// Les appels d'agent, dans l'ordre ; `ecrits` : les arguments que le modèle a écrits pour chacun. Coupés en route :
-    /// chaque sous-agent lancé dit ce qu'il est devenu, pas seulement celui qui était attendu. `laisses` : les appels de
+    /// chaque sous-agent lancé dit ce qu'il est devenu, pas seulement celui qui était attendu, et une lecture déjà
+    /// finie garde son résultat. `laisses` : les appels de
     /// la réponse qui ne se font pas, dits au modèle après les résultats des autres.
     pub(super) async fn appels_d_agent(
         &mut self,
@@ -92,8 +167,8 @@ impl Conduite {
         ecrits: &[String],
         laisses: &[String],
     ) -> Result<(), Arret> {
-        let mut lances = HashMap::new();
-        let fait = self.faire_les_appels(appels, ecrits, &mut lances).await;
+        let mut partis = Partis::default();
+        let fait = self.faire_les_appels(appels, ecrits, &mut partis).await;
         if let Err(arret) = &fait {
             let fin = match arret {
                 Arret::Arrete => Fin::Arrete,
@@ -105,8 +180,12 @@ impl Conduite {
                 if resultats.any(|m| m["tool_call_id"] == id) {
                     continue;
                 }
-                if let Some(rendu) = lances.get(id).and_then(|lance: &Lance| lance.a_l_arret(&fin)) {
+                if let Some(rendu) = partis.sous_agents.get(id).and_then(|lance| lance.a_l_arret(&fin)) {
                     self.resultat_texte(id, rendu);
+                } else if let Some(Ok((Ok(sortie), _))) = partis.lectures.get_mut(id).and_then(JoinSet::try_join_next) {
+                    let (Rendu::Texte(texte) | Rendu::Commande { texte, .. } | Rendu::Image { texte, .. }) =
+                        sortie.rendu;
+                    self.resultat_texte(id, texte);
                 }
             }
         }
@@ -121,7 +200,7 @@ impl Conduite {
         &mut self,
         appels: &[Value],
         ecrits: &[String],
-        lances: &mut HashMap<String, Lance>,
+        partis: &mut Partis,
     ) -> Result<(), Arret> {
         let Some(boite) = self.agent.clone() else {
             return Err(Probleme::new(Code::AgentOutilIndisponible).into());
@@ -153,7 +232,7 @@ impl Conduite {
                     && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
                 {
                     let lance = Lance::default();
-                    lances.insert(id.clone(), lance.clone());
+                    partis.sous_agents.insert(id.clone(), lance.clone());
                     let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None, lance));
                     let tache = tokio::spawn(async move {
                         moodix_outils::sous_agent::Lanceur::lancer(lanceur.as_ref(), &demande).await
@@ -162,11 +241,13 @@ impl Conduite {
                 }
             }
         }
-        for ((appel, ecrit), refait) in appels.iter().zip(ecrits).zip(refaits) {
+        // Les demandes d'accord des lectures parties d'avance, jusqu'au tour de leur appel.
+        let mut reportees: HashMap<String, DemandeDAccord> = HashMap::new();
+        for (rang, (appel, ecrit)) in appels.iter().zip(ecrits).enumerate() {
             let id = appel["id"].as_str().unwrap_or_default().to_string();
             let outil = nom_de_l_appel(appel);
-            if let Some(message) = refait {
-                self.resultat_texte(&id, message);
+            if let Some(message) = &refaits[rang] {
+                self.resultat_texte(&id, message.clone());
                 continue;
             }
             // Le plan n'est pas une étape : il se montre à part (son appel reste noté comme les autres).
@@ -188,14 +269,27 @@ impl Conduite {
                 outil: outil.to_string(),
             };
             self.ecrire(EtatTour::Effet, Some(&effet), true).await?;
+            if !partis.lectures.contains_key(&id) {
+                let ensemble = lire_ensemble(
+                    &boite,
+                    &appels[rang..],
+                    &ecrits[rang..],
+                    &refaits[rang..],
+                    &envoi,
+                    &annulation,
+                );
+                partis.lectures.extend(ensemble);
+            }
+            let mut lecture = partis.lectures.remove(&id);
             let accord = ParLaConduite {
                 envoi: envoi.clone(),
+                lecture: None,
                 refuse: AtomicBool::new(false),
             };
             // Un appel de la conversation principale peut lancer un sous-agent (une seule profondeur) : lancé plus haut
             // avec les autres de la réponse, il est attendu ici.
             let lanceur = self.famille.is_none().then(|| {
-                let lance = lances.entry(id.clone()).or_default().clone();
+                let lance = partis.sous_agents.entry(id.clone()).or_default().clone();
                 self.lanceur(&id, &envoi, &fin_des_appels, prelances.remove(&id), lance)
             });
             // Un sous-agent écrit à la conversation principale (`send_message`).
@@ -213,13 +307,45 @@ impl Conduite {
                 lanceur: lanceur.as_ref().map(|l| l as &dyn moodix_outils::sous_agent::Lanceur),
                 messager: messager.as_ref().map(|m| m as &dyn moodix_outils::sous_agent::Messager),
             };
-            let fait = {
-                let en_cours = boite.appeler(outil, ecrit, &contexte);
+            if let Some(demande) = reportees.remove(&id) {
+                self.repondre_a_la_famille(&effet, DemandeALaConduite::Accord(demande))
+                    .await?;
+            }
+            let (fait, refuse) = {
+                let en_cours = async {
+                    match &mut lecture {
+                        // Partie avec ses voisines : attendue ici, à son tour.
+                        Some(lecture) => match lecture.join_next().await {
+                            Some(Ok(fait)) => Ok(fait),
+                            Some(Err(erreur)) => Err(Probleme::interne(erreur)),
+                            None => Err(Probleme::new(Code::BoucleErreurInattendue)),
+                        },
+                        None => {
+                            let fait = boite.appeler(outil, ecrit, &contexte).await;
+                            Ok((fait, accord.refuse.load(Ordering::Relaxed)))
+                        }
+                    }
+                };
                 tokio::pin!(en_cours);
                 loop {
                     tokio::select! {
-                        fait = &mut en_cours => break fait,
-                        Some(demande) = demandes.recv() => self.repondre_a_la_famille(&effet, demande).await?,
+                        fait = &mut en_cours => break fait?,
+                        Some(demande) = demandes.recv() => match demande {
+                            // Une lecture dont ce n'est pas le tour : ce que la règle décide l'est aussitôt ; ce qui
+                            // vous est demandé l'est à son tour, une question à la fois.
+                            DemandeALaConduite::Accord(accord)
+                                if accord.lecture.as_ref().is_some_and(|autre| *autre != id) =>
+                            {
+                                if let Some(accorde) = self.decidee_d_avance(&accord.demande).await {
+                                    let _ = accord.retour.send(accorde);
+                                } else if let Some(autre) = accord.lecture.clone() {
+                                    reportees.insert(autre, accord);
+                                }
+                            }
+                            demande @ (DemandeALaConduite::Accord(_) | DemandeALaConduite::Continuer(_)) => {
+                                self.repondre_a_la_famille(&effet, demande).await?;
+                            }
+                        },
                     }
                 }
             };
@@ -244,7 +370,6 @@ impl Conduite {
                         sortie.echoue,
                     ));
                 }
-                let refuse = accord.refuse.load(Ordering::Relaxed);
                 if let Some((issue, code)) = crate::agent::issue(&sortie.rendu, sortie.echoue, refuse) {
                     self.vivant.etape_issue(issue, code);
                 }
@@ -299,6 +424,7 @@ impl Conduite {
                 demande,
                 qui,
                 vue,
+                lecture: _,
                 posee,
                 mut retour,
             }) => {
@@ -373,6 +499,7 @@ impl Conduite {
             qui: Some(nom),
             // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
             vue: vue || self.adresse_vue(&demande),
+            lecture: None,
             posee: Some(posee),
             retour,
         }));
@@ -437,12 +564,38 @@ impl Conduite {
         if demandeur.is_closed() || self.refuse_par_le_genre(demande) {
             return Ok(false);
         }
+        match self.regle(demande, vue).await {
+            None => Ok(false),
+            Some(Decision::Accorde) => Ok(true),
+            Some(Decision::Demander(question)) => {
+                self.demander_l_accord(effet, demande, question, qui, posee, demandeur)
+                    .await
+            }
+        }
+    }
+
+    /// Ce que la règle dit d'une lecture dont ce n'est pas encore le tour ; rien : elle vous sera demandée, à son tour.
+    /// Un sous-agent suit la même règle que la conversation principale (même projet, même modèle).
+    async fn decidee_d_avance(&self, demande: &Demande) -> Option<bool> {
+        if self.refuse_par_le_genre(demande) {
+            return Some(false);
+        }
+        match self.regle(demande, false).await {
+            None => Some(false),
+            Some(Decision::Accorde) => Some(true),
+            Some(Decision::Demander(_)) => None,
+        }
+    }
+
+    /// La règle : le niveau du fournisseur qui répond, puis ce qui est retenu pour le projet. Rien : un réglage qui ne se
+    /// lit pas, un refus.
+    async fn regle(&self, demande: &Demande, vue: bool) -> Option<Decision> {
         // Le fournisseur du modèle qui répond (celui d'un sous-agent est le même : sa demande est décidée ici).
         let fournisseur = match self.services.modeles.actuel().await {
             Ok((_, vue)) => vue.fournisseur,
             Err(probleme) => {
                 tracing::warn!("Accord refusé, modèle illisible : {probleme}");
-                return Ok(false);
+                return None;
             }
         };
         let projet = self.projet.clone();
@@ -460,17 +613,12 @@ impl Conduite {
             Ok(lu) => lu,
             Err(probleme) => {
                 tracing::warn!("Accord refusé, réglage illisible : {probleme}");
-                return Ok(false);
+                return None;
             }
         };
         let vue = vue || self.adresse_vue(demande);
-        match accords::decider_vu(Niveau::lu(reglage.as_ref(), &fournisseur), demande, &retenus, vue) {
-            Decision::Accorde => Ok(true),
-            Decision::Demander(question) => {
-                self.demander_l_accord(effet, demande, question, qui, posee, demandeur)
-                    .await
-            }
-        }
+        let niveau = Niveau::lu(reglage.as_ref(), &fournisseur);
+        Some(accords::decider_vu(niveau, demande, &retenus, vue))
     }
 
     /// La demande posée à l'utilisateur, le tour en attente jusqu'à sa réponse. Arrêté : refusé (l'appel est ensuite
