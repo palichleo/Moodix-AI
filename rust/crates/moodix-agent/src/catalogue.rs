@@ -408,7 +408,7 @@ impl Catalogue<'_> {
 
     /// Pourquoi cet ordinateur ne crée rien, quels que soient les fichiers (pas de carte NVIDIA) ; rien quand un workflow
     /// s'y fait, ou s'y ferait une fois téléchargé.
-    pub(crate) fn impossible_ici(&self) -> Option<&str> {
+    pub fn impossible_ici(&self) -> Option<&str> {
         let sans_materiel = |w: &&Value| vaut(Some(w), "unavailableKind", "hardware");
         let premier = self.workflows.iter().find(sans_materiel)?;
         self.workflows

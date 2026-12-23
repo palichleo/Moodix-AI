@@ -273,6 +273,9 @@ async function api(route, body, options = {}) {
     },
     ...(body === undefined ? {} : { body: raw ? body : JSON.stringify(body) }),
     ...requestOptions,
+  }).catch(error => {
+    // Nobody answers: the browser says it in English (« Failed to fetch »).
+    throw error instanceof TypeError ? new Error('Moodix ne répond pas. S’il s’est fermé, relancez-le.', { cause: error }) : error;
   });
   // Refused with the key this page had: the server was started again with the page open. With its
   // new key (taken meanwhile by another request, or now), the same request once more. An update
@@ -7565,6 +7568,8 @@ try {
       if (ici && state.saveHistory && !answering(ici)) void readAgain(ici, { dit: false });
     },
     onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
+    // Le serveur parti, « Envoyer » s'éteint ; revenu, il se rallume.
+    onLien: () => void refreshStatus(),
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
   void state.file.suivre(state.fil);

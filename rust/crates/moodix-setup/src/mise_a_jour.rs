@@ -270,18 +270,31 @@ pub fn sauvegarder_la_base(donnees: &Path, version: &str) -> Result<Option<PathB
 
 /// La base remise telle qu'avant la bascule, si la nouvelle version l'a changée.
 fn remettre_la_base(plan: &Plan, sauvegarde: &Path) -> Result<(), Probleme> {
-    let base = plan.donnees.join("moodix.sqlite");
     let copie = sauvegarde.join("moodix.sqlite");
-    let meme = |a: &Path, b: &Path| paquet::empreinte(a).ok() == paquet::empreinte(b).ok();
-    if copie.is_file() && !meme(&base, &copie) {
-        fs::copy(&copie, &base).map_err(paquet::ecriture)?;
-        let wal = sauvegarde.join("moodix.sqlite-wal");
-        if wal.is_file() {
-            fs::copy(&wal, plan.donnees.join("moodix.sqlite-wal")).map_err(paquet::ecriture)?;
-        } else {
-            let _ = fs::remove_file(plan.donnees.join("moodix.sqlite-wal"));
+    // Tuée avant d'avoir fini, la nouvelle version a pu ne changer que le journal de la base (`-wal`), son format compris.
+    let meme =
+        |nom: &str| paquet::empreinte(&plan.donnees.join(nom)).ok() == paquet::empreinte(&sauvegarde.join(nom)).ok();
+    if copie.is_file() && !(meme("moodix.sqlite") && meme("moodix.sqlite-wal")) {
+        // Copiés à côté d'abord : la place manque, et rien de la base n'a encore bougé.
+        let pret = |nom: &str| plan.donnees.join(format!("{nom}.remis"));
+        let mut noms = vec!["moodix.sqlite", "moodix.sqlite-wal"];
+        noms.retain(|nom| sauvegarde.join(nom).is_file());
+        for nom in &noms {
+            fs::copy(sauvegarde.join(nom), pret(nom)).map_err(|erreur| {
+                let _ = fs::remove_file(pret(nom));
+                paquet::ecriture(erreur)
+            })?;
         }
-        let _ = fs::remove_file(plan.donnees.join("moodix.sqlite-shm"));
+        // Le journal d'abord : laissé, il se rejouerait sur la base remise.
+        for nom in ["moodix.sqlite-wal", "moodix.sqlite-shm"] {
+            match fs::remove_file(plan.donnees.join(nom)) {
+                Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => return Err(paquet::ecriture(erreur)),
+                Ok(()) | Err(_) => {}
+            }
+        }
+        for nom in noms {
+            fs::rename(pret(nom), plan.donnees.join(nom)).map_err(paquet::ecriture)?;
+        }
     }
     Ok(())
 }
@@ -482,6 +495,43 @@ mod essais {
             }
         });
         adresse
+    }
+
+    /// La nouvelle version tuée juste après avoir changé le format : il n'est que dans le journal de la base.
+    #[test]
+    fn la_base_revient_meme_changee_dans_son_seul_journal() {
+        let ici = tempfile::tempdir().unwrap();
+        let (vive, donnees) = (ici.path().join("vive"), ici.path().join("donnees"));
+        fs::create_dir_all(&vive).unwrap();
+        fs::create_dir_all(&donnees).unwrap();
+        drop(moodix_store::Base::ouvrir(&vive.join("moodix.sqlite")).unwrap());
+        fs::copy(vive.join("moodix.sqlite"), donnees.join("moodix.sqlite")).unwrap();
+        let sauvegarde = sauvegarder_la_base(&donnees, "0.9.9").unwrap().unwrap();
+        let nouvelle = moodix_store::Base::ouvrir(&vive.join("moodix.sqlite")).unwrap();
+        nouvelle.tenir().execute_batch("PRAGMA user_version = 99;").unwrap();
+        for nom in ["moodix.sqlite", "moodix.sqlite-wal"] {
+            fs::copy(vive.join(nom), donnees.join(nom)).unwrap();
+        }
+        let plan = Plan {
+            racine: ici.path().to_path_buf(),
+            version: "0.9.9".into(),
+            precedente: "0.9.8".into(),
+            port: 0,
+            donnees: donnees.clone(),
+            configuration: None,
+            controle: false,
+            delai: 5,
+        };
+        remettre_la_base(&plan, &sauvegarde).unwrap();
+        // Rien d'autre que la base d'avant : ni son journal neuf, ni ce qui l'a préparée.
+        let mut restes: Vec<_> = fs::read_dir(&donnees)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        restes.sort();
+        assert_eq!(restes, ["moodix.sqlite", "sauvegardes"]);
+        moodix_store::Base::ouvrir(&donnees.join("moodix.sqlite")).unwrap();
     }
 
     #[tokio::test]

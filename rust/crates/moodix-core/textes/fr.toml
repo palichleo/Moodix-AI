@@ -52,6 +52,7 @@
 "controle-perdu" = "La connexion de contrôle a été interrompue."
 "sans-fenetre" = "Ce programme est compilé sans fenêtre : lancez « moodix serve », ou « moodix --navigateur » pour l’ouvrir dans le navigateur."
 
+"dossier-donnees-inaccessible" = "Moodix ne peut pas ouvrir son dossier de données ({dossier}) : {raison}. Vérifiez que son disque est branché, qu’il y reste de la place et que vous pouvez y écrire, puis relancez Moodix. Rien n’a été effacé."
 "base-illisible" = "La base de Moodix ne peut pas être lue ({chemin}). Elle est laissée telle quelle."
 "base-trop-recente" = "Cette base a été écrite par une version plus récente de Moodix (format {trouve} ; celle-ci lit jusqu’au format {connu}). Elle est laissée telle quelle."
 "sauvegarde-base-impossible" = "La base n’a pas pu être sauvegardée avant sa mise à niveau : rien n’a été changé."

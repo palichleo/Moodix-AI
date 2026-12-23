@@ -500,6 +500,22 @@ fn moodix_instance_dit_le_serveur_vivant_et_la_fin_du_journal_ses_dernieres_lign
 }
 
 #[test]
+fn un_dossier_de_donnees_qui_ne_s_ouvre_pas_est_nomme() {
+    let ici = tempfile::tempdir().unwrap();
+    let donnees = ici.path().join("pas-un-dossier");
+    std::fs::write(&donnees, "x").unwrap();
+    let cible = Cible {
+        programme: ici.path().join("moodix"),
+        port: 8798,
+        donnees: donnees.clone(),
+        modeles: None,
+        page: None,
+    };
+    let dit = cible.lancer(true).unwrap_err().texte();
+    assert!(dit.contains(&donnees.display().to_string()), "{dit}");
+}
+
+#[test]
 fn un_lancement_garde_la_sortie_du_serveur_d_avant() {
     let donnees = tempfile::tempdir().unwrap();
     let cible = Cible {

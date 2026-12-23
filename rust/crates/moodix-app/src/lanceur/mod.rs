@@ -173,16 +173,24 @@ impl Cible {
 
     /// Lance `moodix serve` à part : il survit à la fenêtre. Ce qu'il dit va dans `journaux/serveur.log` ; celui du
     /// lancement d'avant devient `serveur.precedent.log`.
-    pub fn lancer(&self, controle: bool) -> std::io::Result<Child> {
+    pub fn lancer(&self, controle: bool) -> Result<Child, Probleme> {
+        let donnees = |erreur: std::io::Error| {
+            Probleme::new(Code::DossierDonneesInaccessible)
+                .avec("dossier", self.donnees.display())
+                .avec("raison", &erreur)
+                .cause(erreur)
+        };
         let sortie = self.sortie();
         if let Some(dossier) = sortie.parent() {
-            fs::create_dir_all(dossier)?;
+            fs::create_dir_all(dossier).map_err(donnees)?;
             if sortie.is_file() {
                 // Refusé (un ancien serveur le tient encore, sans partage) : il est réécrit, comme avant.
                 let _ = fs::rename(&sortie, dossier.join(SORTIE_PRECEDENTE));
             }
         }
+        fs::File::create(&sortie).map_err(donnees)?;
         moodix_machine::processus::lancer_detache(&self.programme, &self.arguments(controle), Some(&sortie))
+            .map_err(|erreur| Probleme::new(Code::MoodixNaPasPuDemarrer).avec("erreur", erreur))
     }
 }
 
@@ -345,9 +353,7 @@ pub fn trouver_ou_lancer(
         }
         Present::Personne => {}
     }
-    let mut enfant = cible
-        .lancer(controle)
-        .map_err(|erreur| Probleme::new(Code::MoodixNaPasPuDemarrer).avec("erreur", erreur))?;
+    let mut enfant = cible.lancer(controle)?;
     let bref = attendre(cible, None, DEMARRAGE, Some(&mut enfant), abandon)?;
     Ok(Trouve::Lance(bref, enfant))
 }

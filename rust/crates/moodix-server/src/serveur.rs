@@ -63,6 +63,17 @@ const FIN_DES_CONNEXIONS: Duration = Duration::from_secs(10);
 /// Le temps qu'une demande a pour envoyer ses en-têtes.
 const EN_TETES: Duration = Duration::from_secs(15);
 
+/// Le dossier des données ne s'ouvre pas ou ne s'écrit pas : un disque débranché, plein, un dossier protégé.
+fn donnees_inaccessibles(dossiers: &Dossiers) -> impl Fn(io::Error) -> Probleme {
+    let dossier = dossiers.donnees.display().to_string();
+    move |erreur| {
+        Probleme::new(Code::DossierDonneesInaccessible)
+            .avec("dossier", &dossier)
+            .avec("raison", &erreur)
+            .cause(erreur)
+    }
+}
+
 /// Le verrou du dossier des données : tenu tant que le serveur vit, le système le rend s'il plante.
 fn prendre_verrou(dossiers: &Dossiers) -> Result<fs::File, Probleme> {
     let fichier = OpenOptions::new()
@@ -70,7 +81,7 @@ fn prendre_verrou(dossiers: &Dossiers) -> Result<fs::File, Probleme> {
         .truncate(false)
         .write(true)
         .open(dossiers.verrou())
-        .map_err(Probleme::interne)?;
+        .map_err(donnees_inaccessibles(dossiers))?;
     match fichier.try_lock() {
         Ok(()) => Ok(fichier),
         Err(TryLockError::WouldBlock) => {
@@ -164,7 +175,7 @@ pub fn identite(dossiers: &Dossiers) -> Result<(String, String), Probleme> {
 /// Lance le serveur et rend la main une fois qu'il écoute.
 pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let dossiers = options.dossiers;
-    fs::create_dir_all(&dossiers.donnees).map_err(Probleme::interne)?;
+    fs::create_dir_all(&dossiers.donnees).map_err(donnees_inaccessibles(&dossiers))?;
     let verrou = prendre_verrou_a_temps(&dossiers, VERROU_RENDU_EN).await?;
     let page = Page::lire(&dossiers.page)?;
     let chemin_base = dossiers.base();
@@ -173,7 +184,11 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         .map_err(Probleme::interne)??;
     let secret_medias = secret_medias(&dossiers.secret_medias())?;
     let ecoute = TcpListener::bind(("127.0.0.1", options.port)).await.map_err(|erreur| {
-        if erreur.kind() == io::ErrorKind::AddrInUse {
+        // Windows refuse aussi un port qu'il réserve (Hyper-V, WSL, Docker), sans dire qu'il est pris.
+        if matches!(
+            erreur.kind(),
+            io::ErrorKind::AddrInUse | io::ErrorKind::PermissionDenied
+        ) {
             Probleme::new(Code::PortOccupe).avec("port", options.port)
         } else {
             Probleme::interne(erreur)
@@ -553,6 +568,22 @@ mod essais {
 
     /// Le verrou du dossier tenu par un autre (un serveur qui s'arrête) : rendu un peu après, il est pris ; tenu par
     /// un serveur qui répond, ou tenu jusqu'au bout du délai : « déjà ouvert ».
+    #[tokio::test]
+    async fn un_dossier_de_donnees_qui_ne_s_ouvre_pas_est_nomme() {
+        let ici = tempfile::tempdir().unwrap();
+        let fichier = ici.path().join("pas-un-dossier");
+        std::fs::write(&fichier, "x").unwrap();
+        let options = super::Options {
+            port: 0,
+            dossiers: super::Dossiers::depuis(fichier.clone(), None, ici.path().to_path_buf()),
+            coffre: super::ChoixCoffre::Memoire,
+            controle: super::ReglesControle::default(),
+        };
+        let probleme = super::lancer(options).await.err().unwrap();
+        assert_eq!(probleme.code, super::Code::DossierDonneesInaccessible);
+        assert!(probleme.texte().contains(&fichier.display().to_string()));
+    }
+
     #[tokio::test]
     async fn le_verrou_d_un_serveur_qui_s_arrete_est_attendu() {
         let donnees = tempfile::tempdir().unwrap();

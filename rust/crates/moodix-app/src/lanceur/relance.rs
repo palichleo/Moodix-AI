@@ -35,9 +35,7 @@ pub fn relancer(
     // Le suivant est conduit comme l'était celui-ci : la fenêtre le reprend.
     let controle = controle || bref.controle;
     remplacer(cible.port, bref, attente_libre)?;
-    let mut enfant = cible
-        .lancer(controle)
-        .map_err(|erreur| Probleme::new(Code::MoodixNaPasPuDemarrer).avec("erreur", erreur))?;
+    let mut enfant = cible.lancer(controle)?;
     attendre(cible, None, DEMARRAGE, Some(&mut enfant), &|| false)?;
     Ok(())
 }

@@ -1102,7 +1102,47 @@ async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> Result<Valu
 /// des changements (celui de `refaire`), ils y sont faits d'abord. `remplace` : la création du Chat telle qu'elle était,
 /// avec ses réglages, qu'elle ait été refusée, arrêtée ou ratée ; son résultat prendra la place de l'ancien
 /// (`a_reprendre.rs`).
-async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+async fn relancer(etat: State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let pour = etat.0.clone();
+    match relancer_ici(etat, entetes, corps).await {
+        Err(crate::reponse::Erreur(probleme)) => Err(match vraie_raison(&pour, &probleme.texte()).await {
+            Some(raison) => Probleme::new(Code::BoucleDit).avec("message", raison).statut(400),
+            None => probleme,
+        }
+        .into()),
+        rendue => rendue,
+    }
+}
+
+/// Aucun workflow pour une création, sur un ordinateur qui n'en fait aucune (sans carte NVIDIA, un Mac) : c'est cela qui
+/// se dit.
+async fn vraie_raison(etat: &Etat, dit: &str) -> Option<String> {
+    if !sans_workflow(dit) {
+        return None;
+    }
+    let workflows = super::catalogue::liste_actuelle(etat).await.unwrap_or_default();
+    raison_d_ici(&workflows, &etat.catalogue.familles)
+}
+
+fn dit_de(rendue: &Value) -> &str {
+    rendue.get("message").and_then(Value::as_str).unwrap_or_default()
+}
+
+fn sans_workflow(dit: &str) -> bool {
+    let phrase = Probleme::new(Code::AucunWorkflowPourCesEntrees)
+        .avec("nom", "\u{0}")
+        .texte();
+    phrase
+        .split('\u{0}')
+        .next()
+        .is_some_and(|debut| !debut.is_empty() && dit.starts_with(debut))
+}
+
+fn raison_d_ici(workflows: &[Value], familles: &moodix_models::familles::Familles) -> Option<String> {
+    Catalogue { workflows, familles }.impossible_ici().map(str::to_string)
+}
+
+async fn relancer_ici(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     if chat_occupe(&etat) {
         return Err(Probleme::new(Code::ReponseEnCoursAttendre).into());
@@ -1128,6 +1168,10 @@ async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
             rendue => rendue?,
         }
     };
+    let mut rendue = rendue;
+    if let Some(raison) = vraie_raison(&etat, dit_de(&rendue)).await {
+        rendue["message"] = json!(raison);
+    }
     // Sans proposition (un modèle à télécharger d'abord) : rien à changer encore.
     let Some(changements) = changements.filter(|_| rendue.get("requestId").is_some_and(Value::is_string)) else {
         return ok(&rendue);
@@ -1249,4 +1293,30 @@ async fn regler_le_niveau(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     .await?;
     let lus = reglages::lire(&etat.base, Cle::Generation).await?;
     ok(&json!({ "generation": super::catalogue::config(lus.as_ref()) }))
+}
+
+#[cfg(test)]
+mod essais_d_ici {
+    use super::*;
+
+    #[test]
+    fn sans_carte_relancer_dit_la_carte_qui_manque() {
+        let refus = Probleme::new(Code::AucunWorkflowPourCesEntrees)
+            .avec("nom", "create_image")
+            .avec("raisons", "Aucun workflow actif.");
+        assert!(sans_workflow(&refus.texte()));
+        assert!(!sans_workflow(&Probleme::new(Code::NePeutPlusEtreRelancee).texte()));
+        let familles = moodix_models::familles::lire(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runner/families"),
+        )
+        .unwrap();
+        let raison = Probleme::new(Code::CreationLocaleSansNvidia).texte();
+        let absent =
+            json!({ "builtin": true, "ready": false, "unavailableKind": "hardware", "unavailableReason": raison });
+        assert_eq!(raison_d_ici(std::slice::from_ref(&absent), &familles), Some(raison));
+        assert_eq!(
+            raison_d_ici(&[absent, json!({ "builtin": true, "ready": true })], &familles),
+            None
+        );
+    }
 }

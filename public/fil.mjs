@@ -4,7 +4,7 @@
  * l'en-tête), repris là où il en était après une coupure (`?depuis=`) ; un trou (des événements perdus, un autre
  * lancement) : `onTrou`, la page relit ce qu'elle montre, et chaque `ecouter('trou', …)` l'apprend. Refusé avec la
  * clé de la page (le serveur relancé en a tiré une autre) : `onRefus` la reprend (vrai quand elle a changé), et le
- * fil reprend aussitôt.
+ * fil reprend aussitôt. `onLien` : le serveur ne répond plus, ou répond de nouveau.
  *
  * `ecouter(genre, rappel)` : chaque événement de ce genre, `rappel(donnees, numero)`.
  */
@@ -12,13 +12,20 @@ export function setupFil({
   cle,
   onTrou = () => {},
   onRefus = async () => false,
+  onLien = () => {},
   attente = ms => new Promise(ok => setTimeout(ok, ms)),
 }) {
   const rappels = new Map();
   let dernier = null,
     lancement = null,
-    arrete = false;
+    arrete = false,
+    lie = true;
 
+  const lien = la => {
+    if (lie === la || arrete) return;
+    lie = la;
+    onLien(la);
+  };
   const dire = (genre, donnees, numero) => {
     for (const rappel of rappels.get(genre) ?? []) {
       try {
@@ -79,6 +86,7 @@ export function setupFil({
         // Le serveur relancé a une autre clé : sans elle, le fil ne reprendrait jamais.
         if (reponse.status === 401 && (await onRefus())) continue;
         if (!reponse.ok || !reponse.body) throw new Error(String(reponse.status));
+        lien(true);
         const lecteur = reponse.body.getReader(),
           decodeur = new TextDecoder();
         let tampon = '';
@@ -95,6 +103,7 @@ export function setupFil({
         }
       } catch {
         // Le serveur coupé ou relancé : repris un peu plus tard, là où le fil en était.
+        lien(false);
       }
       if (!arrete) await attente(1000);
     }

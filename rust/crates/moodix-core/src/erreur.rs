@@ -85,6 +85,7 @@ codes! {
     ServeurArrete => "serveur-arrete", 500;
     ControlePerdu => "controle-perdu", 500;
     SansFenetre => "sans-fenetre", 500;
+    DossierDonneesInaccessible => "dossier-donnees-inaccessible", 500;
     // La base des fiches.
     BaseIllisible => "base-illisible", 500;
     BaseTropRecente => "base-trop-recente", 500;

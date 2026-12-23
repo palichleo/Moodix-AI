@@ -891,7 +891,7 @@ fn suivre(handle: &AppHandle) {
 }
 
 /// Le serveur s'est arrêté sans qu'on le lui demande : la vue de la panne le dit, avec la fin de son journal, et
-/// attend « Relancer ». Relancé, la page est rechargée sur lui. Faux si la fenêtre se ferme entre-temps.
+/// attend « Relancer ». Relancé, la page le reprend. Faux si la fenêtre se ferme entre-temps.
 fn panne(handle: &AppHandle) -> bool {
     let etat = etat(handle);
     let mut raison = String::new();
@@ -905,23 +905,23 @@ fn panne(handle: &AppHandle) -> bool {
                 return false;
             }
         }
-        let relance = etat
-            .cible
-            .lancer(true)
-            .map_err(|erreur| Echec::from(Probleme::new(Code::MoodixNaPasPuDemarrer).avec("erreur", erreur)))
-            .and_then(|mut enfant| {
-                attendre(&etat.cible, None, ATTENTE_SERVEUR, Some(&mut enfant), &|| {
-                    etat.quitte.load(Ordering::SeqCst)
-                })
-                .map(|bref| (bref, enfant))
-            });
+        let relance = etat.cible.lancer(true).map_err(Echec::from).and_then(|mut enfant| {
+            attendre(&etat.cible, None, ATTENTE_SERVEUR, Some(&mut enfant), &|| {
+                etat.quitte.load(Ordering::SeqCst)
+            })
+            .map(|bref| (bref, enfant))
+        });
         match relance {
             Ok((bref, enfant)) => {
                 adopter(handle, &bref, Some(enfant));
                 if let Some(vue) = handle.get_webview("panne") {
                     let _ = vue.close();
                 }
-                aller_a_la_page(handle);
+                // La page déjà ouverte reprend seule le serveur suivant (public/app.js, serverRestarted) : rechargée,
+                // elle perdait le message en train d'être écrit.
+                if etat.demarrage().pret.is_none() {
+                    aller_a_la_page(handle);
+                }
                 return true;
             }
             Err(echec) => raison = echec.texte(),
@@ -1074,10 +1074,8 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     if !ouvert {
         match cible.lancer(true) {
             Ok(lance) => enfant = Some(lance),
-            Err(erreur) => {
-                let texte = Probleme::new(Code::MoodixNaPasPuDemarrer)
-                    .avec("erreur", erreur)
-                    .texte();
+            Err(probleme) => {
+                let texte = probleme.texte();
                 tracing::error!("la fenêtre n'a pas pu lancer le serveur : {texte}");
                 echec = Some(echec_dit(&texte));
             }
