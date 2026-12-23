@@ -50,13 +50,16 @@ export function traceDeReponse({
     base = null,
     depuis = 0,
     dites = null, // les dernières vitesses connues
+    directes = {}, // celles que les morceaux du moteur ont dites ici
+    sens = '', // ce que fait le modèle : `lit`, `ecrit`, ou rien
     sortieDite = -Infinity, // quand la sortie d'une commande a été dessinée
     arreter = null;
   // Les lignes de la trace, par genre et rang : une étape finie garde la ligne qu'elle avait en se faisant.
   const lignes = new Map();
 
   const attendue = () => vivant && vousAttend(enCours);
-  const temps = () => (base === null ? null : base + (vivant && !attendue() ? now() - depuis : 0));
+  // (Le serveur ne compte aucune attente, ni la vôtre ni « son tour » : compté ici, le temps reculerait à l'état suivant.)
+  const temps = () => (base === null ? null : base + (vivant && enCours?.genre !== 'attend' ? now() - depuis : 0));
   /** Le temps passé jusqu'ici est compté ; il repart de maintenant. */
   const compter = () => {
     base = temps();
@@ -120,11 +123,23 @@ export function traceDeReponse({
     const connu = valeur => (Number.isFinite(valeur) && valeur > 0 ? valeur : null);
     if (Number.isFinite(bilan?.ms) && bilan.ms >= 0) base = bilan.ms;
     if (!connu(bilan?.lus) && !connu(bilan?.ecrits)) return;
-    dites = { lus: connu(bilan.lus), ecrits: connu(bilan.ecrits) };
+    // (Une moyenne que le serveur ne connaît pas laisse la dernière vitesse dite.)
+    dites = { lus: connu(bilan.lus) ?? dites?.lus ?? null, ecrits: connu(bilan.ecrits) ?? dites?.ecrits ?? null };
     direLesVitesses('');
   }
-  /** Les vitesses telles qu'on les connaît ; `sens` : ce que fait le modèle maintenant (`lit`, `ecrit`), ou rien. */
-  const direLesVitesses = sens => dites && tete.vitesses({ ...dites, sens });
+  /** Les moyennes du tour en cours, que le serveur dit avec son état : là où aucun morceau n'a rien dit ici. */
+  function prendreLesMoyennes(moyennes) {
+    const dite = cle => (!directes[cle] && moyennes?.[cle] > 0 ? moyennes[cle] : (dites?.[cle] ?? null)),
+      neuves = { lus: dite('lus'), ecrits: dite('ecrits') };
+    if (neuves.lus === null && neuves.ecrits === null) return;
+    dites = neuves;
+    direLesVitesses(sens);
+  }
+  /** Les vitesses telles qu'on les connaît ; `fait` : ce que fait le modèle maintenant (`lit`, `ecrit`), ou rien. */
+  const direLesVitesses = fait => {
+    sens = fait;
+    if (dites) tete.vitesses({ ...dites, sens });
+  };
 
   return {
     /** Sa ligne, la trace, l'étape qui se fait : la page les pose. */
@@ -138,8 +153,11 @@ export function traceDeReponse({
       depuis = now();
       dessiner();
     },
-    /** Ce que le serveur dit du tour : ses étapes finies, celle qui se fait ou rien, et son temps (`ms`) quand il le dit. */
-    montrer(etapes, etape, ms) {
+    /**
+     * Ce que le serveur dit du tour : ses étapes finies, celle qui se fait ou rien, son temps (`ms`) et ses vitesses
+     * moyennes (`{lus, ecrits}`) quand il les dit.
+     */
+    montrer(etapes, etape, ms, moyennes) {
       if (!Array.isArray(etapes)) return;
       if (vivant) compter();
       suivi = vivant = true;
@@ -157,6 +175,7 @@ export function traceDeReponse({
       };
       if (Number.isFinite(ms)) base = ms;
       depuis = now();
+      prendreLesMoyennes(moyennes);
       if (enCours && enCours.genre !== 'pense') direLesVitesses('');
       dessiner();
     },
@@ -208,6 +227,7 @@ export function traceDeReponse({
           : vitessesLues(timings);
       if (!lues) return;
       // Une vitesse que ce morceau ne dit pas garde la dernière dite.
+      directes = { lus: directes.lus || lues.lus > 0, ecrits: directes.ecrits || lues.ecrits !== null };
       dites = { lus: lues.lus > 0 && Number.isFinite(lues.lus) ? lues.lus : (dites?.lus ?? null), ecrits: lues.ecrits ?? dites?.ecrits ?? null };
       direLesVitesses(lit ? 'lit' : 'ecrit');
     },

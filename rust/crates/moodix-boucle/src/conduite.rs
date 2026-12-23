@@ -212,6 +212,8 @@ pub struct Vivant {
     etape: std::sync::Mutex<Option<Ouverte>>,
     /// Quand son message est arrivé ; rien pour un tour repris après un arrêt du serveur.
     debut: Option<Instant>,
+    /// Les vitesses du modèle, passage après passage : dites à la page qui revient, et au bilan du tour.
+    vitesses: Arc<std::sync::Mutex<Vitesses>>,
     /// Ses appels d'outil et ce que le modèle en a lu, pour qui les relit pendant qu'il tourne.
     appels: std::sync::Mutex<crate::relire::Appels>,
     /// Sans historique, la conversation telle qu'il l'aurait écrite : la page la lit à sa fin, elle n'est nulle part ailleurs.
@@ -241,7 +243,25 @@ impl Vivant {
             let etapes = donnees.etapes.iter().chain(en_cours.as_ref());
             crate::bilan::du_tour(ecoule, etapes).ms
         };
-        vue_du_tour(&self.id, &self.conversation, etat, donnees, en_cours, ms)
+        let mut vue = vue_du_tour(&self.id, &self.conversation, etat, donnees, en_cours, ms);
+        if !etat.fini()
+            && let Some(objet) = vue.as_object_mut()
+            && let Some(vitesses) = self.vitesses_dites()
+        {
+            objet.insert("vitesses".into(), vitesses);
+        }
+        vue
+    }
+
+    /// Les vitesses moyennes du bloc en cours (`{lus, ecrits}`), ce qui en est su.
+    fn vitesses_dites(&self) -> Option<Value> {
+        let (lus, ecrits) = self
+            .vitesses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .du_bloc();
+        let bilan = moodix_store::bilan::Bilan::default().avec_vitesses(lus, ecrits);
+        (!bilan.vide()).then(|| bilan.json())
     }
 
     fn donnees(&self) -> Donnees {
@@ -915,6 +935,7 @@ async fn commencer_dedans(
         parent: famille.as_ref().map(|famille| famille.parent.clone()),
         etape: std::sync::Mutex::new(None),
         debut: Some(Instant::now()),
+        vitesses: Arc::default(),
         appels: std::sync::Mutex::default(),
         gardee: std::sync::Mutex::default(),
     });
@@ -930,7 +951,7 @@ async fn commencer_dedans(
         cree_le: moodix_store::instants::maintenant(),
         reflexion: None,
         carnet: Carnet::default(),
-        vitesses: Arc::default(),
+        vitesses: vivant.vitesses.clone(),
         avant_le_bloc: None,
         livres: false,
         appele: false,
@@ -3022,6 +3043,7 @@ impl Boucle {
             parent: None,
             etape: std::sync::Mutex::new(None),
             debut: None,
+            vitesses: Arc::default(),
             appels: std::sync::Mutex::default(),
             gardee: std::sync::Mutex::default(),
         });
@@ -3042,7 +3064,7 @@ impl Boucle {
             cree_le: ligne.cree_le.clone(),
             reflexion: None,
             carnet,
-            vitesses: Arc::default(),
+            vitesses: vivant.vitesses.clone(),
             avant_le_bloc: None,
             livres: false,
             appele,

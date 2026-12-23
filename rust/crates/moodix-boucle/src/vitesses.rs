@@ -110,7 +110,17 @@ impl Vitesses {
                 })
             };
             passage.lus = compte("prompt_n", "prompt_ms").or(passage.lus);
-            passage.ecrits = compte("predicted_n", "predicted_ms").or(passage.ecrits);
+            // Le temps d'écriture part du premier jeton : un seul n'a pas de vitesse (un million par seconde).
+            passage.ecrits = compte("predicted_n", "predicted_ms")
+                .filter(|ecrits| ecrits.jetons > 1.0)
+                .or(passage.ecrits);
+        } else if let Some(avancee) = morceau.get("prompt_progress") {
+            // Il lit encore : arrêté là, ce qu'il a lu se dit quand même.
+            let lu = |cle: &str| avancee.get(cle).and_then(Value::as_f64).unwrap_or_default();
+            let (jetons, ms) = (lu("processed") - lu("cache"), lu("time_ms"));
+            if jetons > 0.0 && ms > 0.0 {
+                passage.lus = Some(Compte { jetons, ms });
+            }
         }
         if let Some(usage) = morceau.get("usage")
             && let Some(tous) = usage.get("completion_tokens").and_then(Value::as_f64)
@@ -185,6 +195,18 @@ mod essais {
         vitesses.nouveau_passage();
         vitesses.nouveau_passage();
         assert_eq!(vitesses.moyennes(), (Some(2020.0 * 1000.0 / 1100.0), Some(100.0)));
+    }
+
+    #[test]
+    fn arrete_pendant_sa_lecture_il_garde_sa_vitesse_et_un_seul_jeton_n_en_a_pas() {
+        let (mut vitesses, t) = (Vitesses::default(), Instant::now());
+        let avancee = |lus: u64, ms: u64| json!({"choices": [{"delta": {}}], "prompt_progress": {"total": 9000, "cache": 1000, "processed": lus, "time_ms": ms}});
+        vitesses.lire(&avancee(1000, 0), t);
+        assert_eq!(vitesses.moyennes(), (None, None));
+        vitesses.lire(&avancee(3000, 1000), t);
+        assert_eq!(vitesses.moyennes(), (Some(2000.0), None));
+        vitesses.lire(&timings(8000, 2000.0, 1, 0.001), t);
+        assert_eq!(vitesses.moyennes(), (Some(4000.0), None));
     }
 
     #[test]

@@ -343,6 +343,11 @@ test('les tokens par seconde : en direct, puis en moyenne ; un seul quand le fou
   // Il lance une commande : elles restent, aucune ne se fait.
   r.trace.montrer([pense], { ...commande, ms: 0 });
   assert.deepEqual(r.vitesses(), ['3 200', '73']);
+  // Il lit la suite : ce qu'il a écrit juste avant reste dit ; un premier jeton n'a pas de vitesse.
+  r.trace.vitesses(undefined, { processed: 3000, total: 9000, cache: 1000, time_ms: 500 });
+  assert.deepEqual(r.vitesses(), ['4 000 *', '73']);
+  r.trace.vitesses({ prompt_per_second: 3200, predicted_n: 1, predicted_per_second: 1_000_000 });
+  assert.deepEqual(r.vitesses(), ['3 200', '73 *']);
   // Fini : la moyenne, et plus rien ne la change.
   r.trace.finir([pense, commande]);
   r.trace.bilan({ ms: 42_000, lus: 3000, ecrits: 71 });
@@ -354,6 +359,32 @@ test('les tokens par seconde : en direct, puis en moyenne ; un seul quand le fou
   const muet = reponse(t);
   muet.trace.relire({ etapes: [], bilan: { ms: 42_000 } });
   assert.equal(muet.vitesses(), null);
+});
+
+test('une vitesse connue une fois reste dite : la moyenne du serveur pour une page qui revient, la dernière quand la fin n’en dit qu’une', t => {
+  const r = reponse(t);
+  r.trace.montrer([pense], { ...commande, ms: 0 }, 4000, { lus: 1500, ecrits: 40 });
+  assert.deepEqual([r.vitesses(), r.duree()], [['1 500', '40'], '4 s'], 'la page revient pendant une commande');
+  r.trace.montrer([pense], null, 4000, { ecrits: 42 });
+  assert.deepEqual(r.vitesses(), ['1 500', '42'], 'un modèle en ligne : sa moyenne à chaque passe');
+  r.trace.vitesses({ predicted_n: 9, predicted_per_second: 60 });
+  r.trace.montrer([pense], { ...commande, ms: 0 }, 5000, { lus: 1400, ecrits: 41 });
+  assert.deepEqual(r.vitesses(), ['1 400', '60'], 'ce que le moteur vient de dire l’emporte');
+  r.trace.finir([pense]);
+  r.trace.bilan({ ms: 6000, ecrits: 50 });
+  assert.deepEqual(r.vitesses(), ['1 400', '50']);
+});
+
+test('« Attend son tour » ne compte pas dans le temps de la réponse, comme au serveur : il ne recule jamais', t => {
+  const r = reponse(t);
+  r.trace.commencer();
+  r.a(1000);
+  r.trace.montrer([], { genre: 'attend', ms: 0, resume: 'son tour' }, 1000);
+  r.a(31_000);
+  assert.equal(r.duree(), '1 s');
+  r.trace.montrer([{ genre: 'attend', ms: 30_000, resume: 'son tour' }], null, 1000);
+  r.a(33_000);
+  assert.equal(r.duree(), '3 s');
 });
 
 test('un tour relu dans sa conversation : ses étapes avec leurs textes et leurs appels, sans rien demander au serveur', t => {

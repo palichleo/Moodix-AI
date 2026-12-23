@@ -5335,3 +5335,27 @@ async fn un_nombre_choisi_part_tel_quel_et_la_ligne_sous_une_reponse_coupee_prop
         "{fini}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_page_qui_revient_apprend_les_vitesses_deja_connues() {
+    let timings = json!({"choices": [], "timings": {"cache_n": 0, "prompt_n": 3000, "prompt_ms": 1000.0,
+        "predicted_n": 40, "predicted_ms": 1000.0}});
+    let monde = monde(vec![
+        vec![
+            appels(&[("glob", json!({"pattern": "*.txt"}))]),
+            fin("tool_calls"),
+            timings,
+        ],
+        vec![attendre(), texte("Voilà."), fin("stop")],
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    attendre_la_demande(&monde, 1).await;
+    let vue = monde.boucle.lire(&tour).await.unwrap();
+    assert_eq!(vue["vitesses"], json!({"lus": 3000, "ecrits": 40}), "{vue}");
+    monde.modele.porte.notify_one();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(fini.get("vitesses").is_none(), "finie, son bilan les dit");
+}

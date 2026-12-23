@@ -164,13 +164,13 @@ test('la trace reçoit les étapes, le temps et les vitesses du serveur, et chaq
       morceau({ reasoning_content: 'Un phare.' }, { prompt_progress: { processed: 3, total: 9 } }),
       morceau({ content: 'Voici.' }, { timings: { predicted_per_second: 58 } }),
       { quoi: 'appel', demande: {} },
-      { quoi: 'etat', etat: 'outil', tour: { etapes: [{ genre: 'pense' }], etape, ms: 900 } },
+      { quoi: 'etat', etat: 'outil', tour: { etapes: [{ genre: 'pense' }], etape, ms: 900, vitesses: { lus: 1500, ecrits: 40 } } },
       { quoi: 'sortie', appel: 'a1', texte: 'ok 1' },
       { quoi: 'suite', note: '' },
       { quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {}, etapes: [etape], bilan: { ms: 1200 } } },
     ]),
     de = (...noms) => dits.filter(([nom]) => noms.includes(nom));
-  assert.deepEqual(de('montrer'), [['montrer', [], null, 40], ['montrer', [{ genre: 'pense' }], etape, 900]]);
+  assert.deepEqual(de('montrer'), [['montrer', [], null, 40, undefined], ['montrer', [{ genre: 'pense' }], etape, 900, { lus: 1500, ecrits: 40 }]]);
   assert.deepEqual(de('vitesses'), [['vitesses', undefined, { processed: 3, total: 9 }], ['vitesses', { predicted_per_second: 58 }, undefined]]);
   assert.deepEqual(de('pense', 'reponse', 'sortie'), [['pense'], ['reponse'], ['sortie', 'a1', 'ok 1']]);
   // Son texte entier va à sa ligne quand elle finit, jamais deux fois.
@@ -277,6 +277,29 @@ test('un tour repris continue dans la réponse où ce qu’il a déjà fait est 
   fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
   await fini;
   assert.deepEqual(parents, ['derniere']);
+});
+
+test('une réponse redemandée pendant qu’on suit son tour repris : la nouvelle seule, pas l’ancienne devant elle', async () => {
+  const fil = fauxFil(),
+    textes = [],
+    { ui } = page({ renderText: (_, texte) => textes.push(texte) }),
+    morceau = content => fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content } }] } });
+  const fini = reprendreLeTour({
+    api: async () => ({ json: async () => ({ etat: 'modele' }) }),
+    fil,
+    ui,
+    conversationId: 'c1',
+    tour: { id: 't1', etat: 'modele' },
+    debut() {},
+    fin() {},
+    relire: async () => {},
+  });
+  morceau('Coupée.');
+  fil.dire({ quoi: 'redemande', note: 'Réponse redemandée.' });
+  morceau('Entière.');
+  fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
+  await fini;
+  assert.equal(textes.at(-1), 'Entière.');
 });
 
 test('un tour fini pendant que des événements manquaient : sa réponse entière et ses étapes, pas ce qu’on en avait lu', async () => {
@@ -544,7 +567,7 @@ test('un tour repris à qui des événements ont manqué : ses mots entiers, ses
   fil.trou();
   await laisser();
   assert.equal(textes.at(-1), 'Le titre est lisible');
-  assert.deepEqual(dits.findLast(([nom]) => nom === 'montrer'), ['montrer', [{ genre: 'lit' }], null, 900]);
+  assert.deepEqual(dits.findLast(([nom]) => nom === 'montrer'), ['montrer', [{ genre: 'lit' }], null, 900, undefined]);
   // Les mots arrivés pendant qu'elle le relisait restent.
   fil.trou();
   fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: ', et grand.' } }] } });

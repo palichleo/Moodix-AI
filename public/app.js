@@ -3366,7 +3366,10 @@ async function takeBack(resend) {
   renderAttachments();
   updateControls();
   contextMeter.schedule();
+  const reprise = state.conversationId;
   await persistConversation();
+  // Une autre conversation ouverte pendant l'enregistrement : le message reste dans la saisie de la sienne.
+  if (!shownHere(reprise)) return;
   if (resend) {
     // Sent again as it was: the label chosen for the next message is not for it.
     state.resent = true;
@@ -4345,6 +4348,7 @@ async function sendMessage(event) {
   tour.atServer = false;
   // Le message n'est que dans la page tant que le serveur n'a pas rendu le tour.
   tour.aPartir = true;
+  tour.recu = new Promise(recu => (tour.dejaRecu = recu));
   tour.waitingForModel = true;
   // A conversation begun with this message is named after it, as it will be.
   tour.title = titleOf(talkId) || (state.messages.length ? '' : conversationTitle(text).slice(0, 120));
@@ -4395,13 +4399,16 @@ async function sendMessage(event) {
       lookedBefore,
       fromStudio,
       thinking: state.thinking,
-      instructions: state.conversationInstructions,
+      instructions: talk().conversationInstructions,
       revision: state.revisions?.get(talkId),
       // Demandée du Studio : les verbes qu'il prend, pour y préparer ce que Moodix propose. Du Chat, tout se fait dans le Chat.
       studio: fromStudio ? CREATION_VERBS.filter(verb => state.studio?.accepts?.(verb)) : null,
       started,
       loading,
-      recu: () => (tour.aPartir = false),
+      recu: () => {
+        tour.aPartir = false;
+        tour.dejaRecu();
+      },
       poser: changed => {
         if ('output' in changed) ({ output, reasoning, complete, usedTool, view } = changed);
         // « Annuler le message en attente » gives way to « Interrompre la réponse » once the model answers.
@@ -4558,10 +4565,17 @@ function peutAttendre() {
 /** (21/12) Le message de la saisie mis en attente au serveur : sa pastille au-dessus de la saisie, la saisie vidée. */
 async function mettreEnAttente() {
   const talkId = state.conversationId,
+    tour = turnOf(talkId),
+    film = state.view !== 'studio',
+    instructions = state.conversationInstructions ?? '',
     text = $('prompt').value.trim();
   // Vidée tout de suite : « Entrée » une deuxième fois n'envoie rien de plus.
   $('prompt').value = '';
   updateControls();
+  // Le message d'avant n'est pas encore au serveur : celui-ci passerait devant lui.
+  if (tour?.aPartir) await Promise.race([tour.recu, tour.ended]);
+  // Arrêtée, ou finie sans être partie : il n'attend pas avec elle, il part juste après elle.
+  if (tour?.controller.signal.aborted || (tour?.aPartir && turnOf(talkId) !== tour)) return envoyerApres(tour, talkId, text);
   let lu;
   try {
     lu = await (
@@ -4569,9 +4583,9 @@ async function mettreEnAttente() {
         conversationId: talkId,
         project: holderOf(talkId).projectId || state.projectId || 'inbox',
         message: { role: 'user', content: text },
-        ...(state.view === 'studio' ? {} : { film: true }),
+        ...(film ? { film: true } : {}),
         thinking: thinkingLevel(state.thinking),
-        instructions: state.conversationInstructions ?? '',
+        instructions,
       })
     ).json();
   } catch (error) {
@@ -4587,6 +4601,20 @@ async function mettreEnAttente() {
     if (!answering(talkId)) void suivreLaSuite(talkId);
   }
   updateControls();
+}
+
+/**
+ * Écrit juste après « Arrêter » : le message part dès que la réponse de `tour` a fini, seul (ce qu'elle rend à la saisie y
+ * reste). Une autre conversation ouverte entre-temps : il attend dans la saisie de la sienne.
+ */
+async function envoyerApres(tour, talkId, text) {
+  await tour.ended;
+  await tour.relue;
+  const libre = () => shownHere(talkId) && !answering(talkId);
+  // (Le serveur se dit libre juste après elle. Retenu plus longtemps par autre chose, le message ne partirait pas.)
+  for (let essai = 0; essai < 20 && libre() && state.sendHeld; essai++) await new Promise(fin => setTimeout(fin, 150));
+  if (!libre() || state.sendHeld) return remettreDansLaSaisie(talkId, { text });
+  await sendMessage({ preventDefault() {}, answer: text });
 }
 
 /**
@@ -4726,7 +4754,8 @@ const toursUI = {
 async function followServerTurn(id, tour, views = null) {
   // (21/12) Ce tour dans le registre des tours, de `debut` à `fin` : plus un travail de la page (state.work), ni
   // son arrêt state.controller (« Interrompre » prend celui du tour de la conversation montrée).
-  let registered = null;
+  let registered = null,
+    relue = () => {};
   const controller = new AbortController();
   try {
     await reprendreLeTour({
@@ -4742,6 +4771,8 @@ async function followServerTurn(id, tour, views = null) {
       debut: () => {
         registered = beginTurn(id, controller);
         registered.title = titleOf(id);
+        // Finie, sa conversation est encore à relire : un message envoyé avant y serait effacé.
+        registered.relue = new Promise(fini => (relue = fini));
         syncGenerating();
         turnActions();
         updateControls();
@@ -4792,6 +4823,8 @@ async function followServerTurn(id, tour, views = null) {
     if (state.arrivees?.de(id).length) void suivreLaSuite(id);
   } catch (error) {
     notice(error.message);
+  } finally {
+    relue();
   }
 }
 /**
@@ -4802,7 +4835,9 @@ async function keptByServer(talkId, { output, reasoning, usedTool, nothing, comp
   // Sa fin se dit au bout de la réponse, sous ce qu'elle a montré.
   if (usedTool && !output && !reasoning && !nothing && !view.generation && !view.silent) {
     view.body.replaceChildren();
-    view.placer(noeud('p', { classe: 'message-note', texte: complete ? 'Aucune réponse finale reçue.' : 'Interrompu.' }));
+    // (Sa note dit déjà pourquoi elle s'est arrêtée.)
+    if (complete || !view.note.textContent)
+      view.placer(noeud('p', { classe: 'message-note', texte: complete ? 'Aucune réponse finale reçue.' : 'Interrompu.' }));
   }
   if (view.note.textContent) view.placer(view.note);
   let kept;

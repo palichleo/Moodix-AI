@@ -152,7 +152,7 @@ function blocsDuTour({ debut = 0, avant = 0, posees = 0 } = {}) {
 
 /** Les étapes du tour sur sa ligne et dans sa trace (chat/trace/trace.mjs), telles que cet état les dit. */
 function dessinerLesEtapes(view, etat, tour) {
-  if (!FINIS.includes(etat)) return view.trace.montrer(tour?.etapes, etapeDite({ ...tour, etat }), tour?.ms);
+  if (!FINIS.includes(etat)) return view.trace.montrer(tour?.etapes, etapeDite({ ...tour, etat }), tour?.ms, tour?.vitesses);
   view.trace.finir(tour?.etapes);
   view.trace.bilan(tour?.bilan);
 }
@@ -708,6 +708,13 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         render();
         return;
       case 'note':
+        view.note.textContent = evenement.note;
+        return;
+      case 'redemande':
+        // La réponse se refait : ce qu'on avait lu d'elle s'en va.
+        penseeFinie();
+        output = reasoning = '';
+        view.body.replaceChildren();
         view.note.textContent = evenement.note;
         return;
       case 'sortie':

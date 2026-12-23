@@ -11,9 +11,12 @@ import { frise } from './frise.mjs';
 /** Une vitesse, en tokens par seconde : « 1 760 », « 58 ». */
 export const vitesseDite = valeur => Math.round(valeur).toLocaleString('fr-FR');
 const positif = valeur => (Number.isFinite(valeur) && valeur > 0 ? valeur : null);
-/** Les vitesses que dit un morceau du moteur (`timings`) : `{lus, ecrits}`, chacune ou null ; null s'il n'en dit pas. */
+/**
+ * Les vitesses que dit un morceau du moteur (`timings`) : `{lus, ecrits}`, chacune ou null ; null s'il n'en dit pas. Un
+ * premier jeton n'a pas de vitesse : son temps part de lui (un million par seconde).
+ */
 export function vitessesLues(timings) {
-  const lues = { lus: positif(timings?.prompt_per_second), ecrits: positif(timings?.predicted_per_second) };
+  const lues = { lus: positif(timings?.prompt_per_second), ecrits: timings?.predicted_n < 2 ? null : positif(timings?.predicted_per_second) };
   return lues.lus === null && lues.ecrits === null ? null : lues;
 }
 
@@ -63,8 +66,8 @@ export function teteDeReponse({ nom = 'Moodix', ouvrir }) {
     /** Les vitesses : `lus`, `ecrits` (null : pas connue) ; `sens` : celle qui se fait (`lit`, `ecrit`), rien une fois finie. */
     vitesses({ lus: entree, ecrits: sortie, sens = '' }) {
       poser(lus, entree === null ? null : vitesseDite(entree), sens === 'lit');
-      // Pendant qu'il lit, il n'écrit pas encore : « – ».
-      poser(ecrits, sens === 'lit' ? '–' : sortie === null ? null : vitesseDite(sortie), sens === 'ecrit');
+      // Pendant sa première lecture, il n'a rien écrit encore : « – ». Ensuite, la dernière connue reste.
+      poser(ecrits, sortie !== null ? vitesseDite(sortie) : sens === 'lit' ? '–' : null, sens === 'ecrit');
       vitesses.hidden = lus.element.hidden && ecrits.element.hidden;
       // (Leur largeur n'est réservée que pendant qu'elles bougent : finie, « ↓ 912 » se lit sans trou.)
       vitesses.classList.toggle('en-direct', Boolean(sens));
