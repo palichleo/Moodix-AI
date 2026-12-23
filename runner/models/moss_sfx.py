@@ -197,12 +197,16 @@ class Transformer(nn.Module):
 def load_transformer(folder, dtype=torch.float32):
     from safetensors.torch import load_file
 
+    from runner.models import forgotten
+
     folder = Path(folder)
     config = json.loads((folder / 'config.json').read_text(encoding='utf-8'))
     with torch.device('meta'):
         model = Transformer(**config)
-    state = native_names(load_file(str(folder / 'diffusion_pytorch_model.safetensors')))
+    file = folder / 'diffusion_pytorch_model.safetensors'
+    state = native_names(load_file(str(file)))
     loaded = model.load_state_dict(state, strict=False, assign=True)
+    forgotten.built('moss_sfx model', file, state, read=state.keys() - set(loaded.unexpected_keys))
     if loaded.missing_keys:
         raise ValueError(
             'Le transformer de MOSS-SoundEffect est incomplet : ' + ', '.join(loaded.missing_keys[:3]) + '…'

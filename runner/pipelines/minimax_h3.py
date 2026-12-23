@@ -13,6 +13,7 @@ import math
 import time
 
 from runner import hardware, preview
+from runner.models import forgotten
 
 # The steps a checkpoint is sampled in: the distilled ones (FastH3), and MiniMax's own (0.6.108).
 STEPS = 8
@@ -892,6 +893,9 @@ def _generate(job, config, progress, key, holder):
                     and minimax_h3.int8_attention_ready()
                 )
                 dit, _heads = minimax_h3.load(dit_header, pool, fast_attention, sparse, adapter)
+                if adapter is None:
+                    # (A step adapter replaces weights of the model: these are read in its own file.)
+                    forgotten.built('minimax_h3 model', paths['model'])
                 loaded.dit, loaded.fast, loaded.sparse = dit, fast_attention, sparse
             if again:
                 # Its page-locked RAM is the one its last video ran with: nothing is asked again.

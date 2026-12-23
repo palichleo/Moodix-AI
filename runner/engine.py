@@ -12,6 +12,7 @@ from runner import hardware, warm
 from runner.contracts import validate_config
 from runner.journal import Journal
 from runner.media import sweep
+from runner.models import forgotten
 from runner.models.headers import whole
 from runner.models.ladder import short
 from runner.registry import capabilities, family, pipeline, validate_job
@@ -159,6 +160,8 @@ def _generate(job, config, progress):
     except BaseException as error:
         journal.write(event='failed', error=f'{type(error).__name__}: {error}'[:500])
         raise
+    for left in forgotten.found():
+        journal.write(event='weights not read', **left)
     journal.write(event='done')
     return result
 

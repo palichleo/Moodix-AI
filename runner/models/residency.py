@@ -21,6 +21,7 @@ import sys
 import threading
 from collections import OrderedDict
 
+from runner.models import forgotten
 from runner.models.headers import header_size
 
 GiB = 1024**3
@@ -956,6 +957,8 @@ class Store:
         self.reader = None
         # The size of each tensor, read from the header when first asked (see `measure`).
         self.sizes = None
+        # The names read of this file, by every store of it (see runner.models.forgotten).
+        self.read = forgotten.reading(path)
         if self.arena is not None:
             RESIDENCY.hold(self.arena)
         if self.arena is None:
@@ -1063,6 +1066,7 @@ class Store:
         return self.mapping.metadata()
 
     def get_tensor(self, key):
+        self.read.add(key)
         if self.arena:
             return self.arena.tensor(key)
         if self.part and key in self.part.header:
@@ -1076,6 +1080,7 @@ class Store:
         return self.mapping.get_tensor(key)
 
     def get_slice(self, key):
+        self.read.add(key)
         if self.arena:
             return _Slice(self.arena.tensor(key))
         return self.mapping.get_slice(key)

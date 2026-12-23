@@ -23,6 +23,7 @@ def vocoder_layout(headers):
 
 def decode(latents, job, headers, progress):
     import torch
+    from runner.models import forgotten
     from runner.models.residency import open_store
     from runner.models.ltx25 import validate_layout
     from runner.models.pool import WeightPool, load_streamed
@@ -38,6 +39,7 @@ def decode(latents, job, headers, progress):
             mel = vae.decode(latents.to('cuda', dtype=torch.bfloat16), return_dict=False)[0]
             del vae
             vocoder = load_streamed(vocoder, vocoder_names, pool)
+            forgotten.built('ltx25 audio VAE', job['components']['audioVae'])
             waveform = vocoder(mel).float().cpu()[0].T.contiguous().numpy()
             if not torch.isfinite(torch.from_numpy(waveform)).all():
                 raise RuntimeError('Non-finite audio; no output saved')

@@ -160,6 +160,7 @@ def conditioning(prompts, encoder, tokenizer_path, progress, ram_reserve=None, d
     else:
         from transformers import AutoTokenizer
 
+        from runner.models import forgotten
         from runner.models.pool import WeightPool, room
         from runner.models.residency import open_store
 
@@ -171,6 +172,7 @@ def conditioning(prompts, encoder, tokenizer_path, progress, ram_reserve=None, d
             pool = WeightPool({'text': store}, room(ROOM_GIB))
             try:
                 model = load(store, pool, device=device)
+                forgotten.built('moss_image text encoder', encoder)
                 progress('text encoder loaded', gpu_gib=round(pool.limit / 1024**3, 2))
                 for prompt in missing:
                     progress('encoding prompt', prompt=prompt)

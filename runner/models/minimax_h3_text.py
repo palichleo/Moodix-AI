@@ -205,6 +205,8 @@ def _built(store):
     from accelerate.utils import set_module_tensor_to_device
     from transformers import Qwen3VLModel
 
+    from runner.models import forgotten
+
     keys = set(store.keys())
     with init_empty_weights():
         model = Qwen3VLModel(config())
@@ -230,6 +232,7 @@ def _built(store):
         if buffer.device.type == 'meta':
             raise ValueError('Uninitialized conditioner buffer ' + name)
     model = model.eval().to('cuda')
+    forgotten.built('minimax_h3 text encoder', store.path)
     store.follow(order)
     return model
 

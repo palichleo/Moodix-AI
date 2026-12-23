@@ -169,6 +169,7 @@ def video_vae(path, part):
     from diffusers import AutoencoderKLMiniMaxH3
     from safetensors import safe_open
 
+    from runner.models import forgotten
     from runner.models.precision import Notes, beside
 
     fused = part == 'decoder'
@@ -188,6 +189,9 @@ def video_vae(path, part):
         fuse_decoder_attention(model)
     other = ('decoder.', 'post_quant_conv.') if part == 'encoder' else ('encoder.', 'quant_conv.')
     _fill(model, tensors, torch.bfloat16, skip=other)
+    held = model.state_dict().keys()
+    ours = {key: name in held for name, (key, _how) in mapping.items() if name.startswith(prefixes)}
+    forgotten.built('minimax_h3 video VAE', path, ours, read=[key for key, taken in ours.items() if taken])
     # Drop the half that was never loaded, so no meta tensor is left to report the model's device.
     if part == 'encoder':
         del model.decoder, model.post_quant_conv
@@ -201,6 +205,8 @@ def audio_vae(path, *, decoder_only=False):
     import torch
     from accelerate import init_empty_weights
     from safetensors import safe_open
+
+    from runner.models import forgotten
 
     omitted = ('encoder', 'pre_block', 'mean_proj', 'logs_proj') if decoder_only else ()
     with safe_open(path, framework='pt') as store:
@@ -216,6 +222,7 @@ def audio_vae(path, *, decoder_only=False):
         delattr(model, name)
     model.register_to_config(latents_mean=list(meta['latents_mean']), latents_std=list(meta['latents_std']))
     _fill(model, tensors, torch.float32)
+    forgotten.built('minimax_h3 audio VAE', path, tensors, read=model.state_dict().keys() & tensors.keys())
     return model.eval()
 
 

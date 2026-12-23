@@ -124,6 +124,7 @@ def encode_all(path, prompts, progress=None):
     """The text conditioning of each of `prompts`, [1, 512, 4096] each: the encoder is streamed
     from its file once for all of them (Wan 2.2 reads a prompt and what to avoid)."""
     import torch
+    from runner.models import forgotten
     from runner.models.headers import header
     from runner.models.pool import WeightPool
     from runner.models.residency import open_store
@@ -137,6 +138,7 @@ def encode_all(path, prompts, progress=None):
         pool = WeightPool({'textEncoder': source}, 0)
         try:
             model = streamed(model, found, pool)
+            forgotten.built('wan text encoder', path)
             if progress:
                 progress(stage='encoding video prompt')
             results = [embed(model, item) for item in ids]

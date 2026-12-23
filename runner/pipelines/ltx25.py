@@ -7,6 +7,7 @@ import sys
 import time
 
 from runner import hardware, preview
+from runner.models import forgotten
 from runner.video import dialogue
 
 DISTILLED_SIGMAS = (1.0, 0.99375, 0.9875, 0.98125, 0.975, 0.909375, 0.725, 0.421875)
@@ -469,6 +470,7 @@ def _generate(job, config, progress, key, holder, finish=None, read=None):
                 getattr(transformer, '_masks', {}).clear()
             else:
                 transformer = loaded.transformer = load_streamed(models.pop('model'), names['model'], hot)
+                forgotten.built('ltx25 model', job['components']['model'])
                 # The blocks kept on the GPU are spread through the model: see spread.
                 hot.order = spread(hot.order)
                 # Blocks of another kind keep diffusers' own computation, their feed-forwards in slices.
@@ -1161,6 +1163,7 @@ def decode_pixels(job, headers, latents, progress):
         pool = WeightPool({'vae': source}, 0)
         try:
             vae = load_streamed(vae, names['vae'], pool)
+            forgotten.built('ltx25 video VAE', job['components']['vae'])
             sizes = {location: pool.sized(location)[0] for location in set(pool.order)}
             weights = sum(sizes.values())
             decoder = vae.decoder

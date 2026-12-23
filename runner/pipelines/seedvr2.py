@@ -9,6 +9,7 @@ schedule), decode, crop, then correct colours against the resized source.
 import time
 
 from runner import hardware
+from runner.models import forgotten
 
 MAX_SIDE = 8192
 T = 1000.0
@@ -152,6 +153,7 @@ def generate(job, config, progress):
         pool = WeightPool({'model': store}, budget)
         try:
             dit = seedvr2.load(store, pool)
+            forgotten.built('seedvr2 model', job['components']['model'])
             text = seedvr2.positive_text(store)
             for index, (width, height) in enumerate(sizes):
                 resized = current.resize((width, height), Image.LANCZOS)

@@ -6,6 +6,7 @@ import gc
 def encode(job, headers, progress):
     import torch
     from tokenizers import Tokenizer
+    from runner.models import forgotten
     from runner.models.residency import open_store, prefetch, use_order
     from runner.models.ltx25 import architectures, mappings
     from runner.models.pool import WeightPool, load_streamed
@@ -28,6 +29,7 @@ def encode(job, headers, progress):
         ahead = None
         try:
             model = load_streamed(model, names, pool)
+            forgotten.built('ltx25 text encoder', job['components']['textEncoder'])
             # The disk reads the encoder's weights in sequence while its layers run: by the store
             # itself when the file is not kept in RAM, else through the system's cache.
             stems = [key.removesuffix('.weight') for _role, key, _part in pool.order]

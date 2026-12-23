@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 from runner import hardware, preview
 from runner.media import open_image, save_image
+from runner.models import forgotten
 from runner.models.headers import header
 from runner.pipelines.sampling import applied_denoise, simple_sigmas, start_latents
 
@@ -273,6 +274,7 @@ def _generate(args, plan, files, job, config, progress_callback, cleanup):
                     value = value.float() + lora_strength * rate * (lora_up @ lora_down).reshape(parameter.shape)
             set_module_tensor_to_device(transformer, key, device, value=value, dtype=dtype)
         transformer = load_streamed(transformer, names, pool)
+        forgotten.built('krea2 model', files['transformer'])
         progress('transformer layers prepared', budget_gib=round(budget, 2))
         # The share that stays goes to the GPU now, in layer order, before the first step. What the steps copy goes
         # to locked RAM when the file found no room there whole: read through its mapping, the first step waited

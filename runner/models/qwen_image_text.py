@@ -202,6 +202,7 @@ def encode(path, tokenizer_path, images, prompts, progress=None, reserve_gib=RES
     import torch
     from transformers import AutoTokenizer
 
+    from runner.models import forgotten
     from runner.models.headers import header
     from runner.models.pool import WeightPool, load_streamed, room
     from runner.models.residency import open_store
@@ -219,6 +220,7 @@ def encode(path, tokenizer_path, images, prompts, progress=None, reserve_gib=RES
         pool = WeightPool({'text': store}, budget)
         try:
             model = load_streamed(model, names, pool)
+            forgotten.built('qwen_image text encoder', path)
             # The share that stays is read from the file in one go and laid on the card: through
             # the mapping it came in page by page (runner.pipelines.wan22, _Expert.open).
             gathered = store.gather(pool.staying().get('text', ()), int(GATHER_RESERVE_GIB * 1024**3))

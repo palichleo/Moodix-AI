@@ -76,6 +76,7 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
     from accelerate.utils import set_module_tensor_to_device
     from transformers import Qwen3Config, Qwen3ForCausalLM, AutoTokenizer
 
+    from runner.models import forgotten
     from runner.models.residency import open_store
 
     with torch.inference_mode():
@@ -107,6 +108,7 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
         # the model out).
         with open_store(str(files['encoder']), reserve=ram_reserve, evict=False, pin=False) as store:
             listed = set(store.keys())
+            forgotten.built('krea2 text encoder', files['encoder'])
 
             def load(key):
                 # The head writes with the table of the tokens: one tensor in the file.

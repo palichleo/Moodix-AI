@@ -19,6 +19,7 @@ import time
 
 from runner import hardware, preview
 from runner.media import save_image
+from runner.models import forgotten
 from runner.models.headers import header
 
 # Video memory left beside the weights of the model, in GiB: a fixed part and what a step's own
@@ -256,6 +257,7 @@ def _generate(job, config, progress_callback, cleanup):
         with init_empty_weights():
             model = moss_image.MossImage(**settings, attention=asked)
         model = load_streamed(model, moss_image.names(model, described, prefix), pool)
+        forgotten.built('moss_image model', files['model'])
         progress('transformer layers prepared', budget_gib=round(budget, 2))
         # The share that stays goes to the GPU now, in layer order, before the first step.
         # What the steps copy goes to locked RAM when the file found no room there whole (runner.pipelines.krea2).
