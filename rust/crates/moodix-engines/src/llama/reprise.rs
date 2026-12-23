@@ -18,6 +18,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use moodix_core::Annulation;
+use moodix_core::disque::Place;
 use serde_json::{Value, json};
 
 /// Le nom du fichier dans son dossier.
@@ -55,8 +56,9 @@ pub(super) struct Reprise {
     debit: Mutex<Option<f64>>,
     /// Ce que la dernière gardée pesait de plus que ses jetons : les reprises en arrière d'un modèle hybride.
     en_plus: Mutex<f64>,
-    /// `mesurer` ; un essai y met le disque qu'il veut.
+    /// `mesurer` et `disque::place` ; un essai y met le disque qu'il veut.
     mesurer: fn(&Path) -> std::io::Result<f64>,
+    place: fn(&Path) -> std::io::Result<Place>,
 }
 
 /// L'adresse du moteur et ce qui l'ouvre.
@@ -108,9 +110,8 @@ fn vaut(relire: f64, octets: f64, debit: f64) -> bool {
     relire > 2.0 * octets / debit
 }
 
-fn a_la_place(octets: f64, dossier: &Path) -> bool {
-    moodix_core::disque::place(dossier)
-        .is_ok_and(|place| place.libre as f64 - octets > place.totale as f64 * PART_LIBRE)
+fn a_la_place(octets: f64, place: Place) -> bool {
+    place.libre as f64 - octets > place.totale as f64 * PART_LIBRE
 }
 
 /// Ce que ce disque écrit, en octets par seconde, une fois tout posé dessus.
@@ -136,6 +137,7 @@ impl Reprise {
             debit: Mutex::new(None),
             en_plus: Mutex::new(0.0),
             mesurer,
+            place: moodix_core::disque::place,
         };
         reprise.oublier();
         reprise
@@ -196,7 +198,7 @@ impl Reprise {
         if relire <= SENSIBLE || octets <= 0.0 {
             return false;
         }
-        if !a_la_place(octets, &self.dossier) {
+        if !(self.place)(&self.dossier).is_ok_and(|place| a_la_place(octets, place)) {
             tracing::info!(
                 "Conversation pas gardée pendant la création : pas la place sur le disque pour {:.0} Mo",
                 octets / 1e6
@@ -287,7 +289,8 @@ mod essais {
         let dossier = tempfile::tempdir().unwrap();
         assert!(mesurer(dossier.path()).unwrap() > 0.0);
         assert_eq!(std::fs::read_dir(dossier.path()).unwrap().count(), 0, "l'essai s'en va");
-        assert!(!a_la_place(1e18, dossier.path()));
+        let place = moodix_core::disque::place(dossier.path()).unwrap();
+        assert!(!a_la_place(1e18, place));
     }
 
     /// Un moteur qui tient 13 000 jetons, et garde ou reprend sa conversation dans ce dossier. `lent` : il n'écrit pas
@@ -326,8 +329,16 @@ mod essais {
     async fn un_disque_occupe_un_moment_ne_prive_pas_de_reprise() {
         const OCCUPE: fn(&Path) -> std::io::Result<f64> = |_| Ok(118e6);
         const CALME: fn(&Path) -> std::io::Result<f64> = |_| Ok(1e9);
+        const TOTALE: u64 = 500_000_000_000;
         let racine = tempfile::tempdir().unwrap();
         let mut reprise = Reprise::new(racine.path().join("gardee"));
+        // Le disque de l'essai, pas celui de l'ordinateur : presque plein, il ne garderait rien.
+        reprise.place = |_| {
+            Ok(Place {
+                libre: TOTALE / 2,
+                totale: TOTALE,
+            })
+        };
         let lent = Arc::new(AtomicBool::new(false));
         let port = moteur(reprise.dossier().unwrap().to_path_buf(), lent.clone()).await;
         let client = moodix_net::client_local().unwrap();
@@ -361,6 +372,14 @@ mod essais {
         reprise.mesurer = CALME;
         assert!(reprise.garder(&porte, &ouvert, lecture).await, "au calme");
         assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
+        // Presque plein : il n'y écrit rien.
+        reprise.place = |_| {
+            Ok(Place {
+                libre: TOTALE / 20,
+                totale: TOTALE,
+            })
+        };
+        assert!(!reprise.garder(&porte, &ouvert, lecture).await, "presque plein");
     }
 
     #[test]

@@ -1,4 +1,5 @@
-# Une balise v0.7.N fabrique l'installeur, l'essaie comme chez quelqu'un, et publie la version : elle devient la principale.
+# Une balise v0.7.N essaie Moodix et fabrique l'installeur en même temps, sur deux machines, essaie l'installeur comme chez
+# quelqu'un, et publie la version : elle devient la principale.
 # Si une étape échoue, rien n'est publié. Les copies installées, elles, attendent la signature (rust/outils/CLES.md).
 # « Run workflow », à la main : la répétition. Tout se fabrique et s'essaie de la même façon, rien n'est publié.
 name: Publier Moodix pour Windows
@@ -16,14 +17,13 @@ permissions:
   contents: read
 
 jobs:
+  essais:
+    uses: ./.github/workflows/essais-windows.yml
+
   fabriquer:
     runs-on: windows-latest
     env:
       MOODIX_COFFRE: memoire
-      # Le disque de cette machine n'a que 14 Go, et les essais compilés en prenaient 12 : sans ce qui sert à les recompiler
-      # vite ni à les suivre pas à pas, qui ne sert à rien ici, puis effacés avant l'installeur.
-      CARGO_INCREMENTAL: 0
-      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -39,10 +39,6 @@ jobs:
           "VERSION=$($Matches[1])" >> $env:GITHUB_ENV
       # La chaîne Rust de la machine de GitHub peut avoir du retard (rust-version de rust/Cargo.toml).
       - run: rustup update stable --no-self-update
-      - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked
-      - run: node --test tests/*.mjs
-      - name: Rendre la place des essais
-        run: Remove-Item -Recurse -Force rust/target/debug
       - run: node rust/outils/fabriquer.mjs --version $env:VERSION
       - name: Essayer l'installeur fini
         run: node rust/outils/verifier-installeur.mjs rust/target/paquet/Installer-Moodix-$env:VERSION-windows-x86_64.exe $env:VERSION
@@ -60,7 +56,7 @@ jobs:
           if-no-files-found: error
 
   publier:
-    needs: fabriquer
+    needs: [essais, fabriquer]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:

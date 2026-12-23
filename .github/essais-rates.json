@@ -1,0 +1,29 @@
+{
+  "problemMatcher": [
+    {
+      "owner": "essai-rate",
+      "severity": "error",
+      "pattern": [{ "regexp": "^((?:test|essai) .+ \\.\\.\\. (?:FAILED|ÉCHEC).*)$", "message": 1 }]
+    },
+    {
+      "owner": "essai-rate-ou",
+      "severity": "error",
+      "pattern": [{ "regexp": "^(thread '.+' .*panicked at .+:\\d+:\\d+:)$", "message": 1 }]
+    },
+    {
+      "owner": "essai-rate-dit",
+      "severity": "error",
+      "pattern": [{ "regexp": "^thread '.+' .*panicked at .+:\\d+:\\d+:$" }, { "regexp": "^(.+)$", "message": 1 }]
+    },
+    {
+      "owner": "essai-rate-cargo",
+      "severity": "error",
+      "pattern": [{ "regexp": "^(error(?:\\[E\\d+\\])?: .+)$", "message": 1 }]
+    },
+    {
+      "owner": "essai-rate-page",
+      "severity": "error",
+      "pattern": [{ "regexp": "^\\s*(not ok \\d+ - .+)$", "message": 1 }]
+    }
+  ]
+}

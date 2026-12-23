@@ -1,0 +1,36 @@
+# Tous les essais de Moodix sur une machine Windows de GitHub, à chaque envoi de la branche de travail : un raté propre à
+# ces machines se voit avant l'étiquette d'une version, jamais après. « Publier Moodix pour Windows » les rejoue.
+# Chaque raté est aussi une annotation : elle se lit sans compte, les journaux non.
+name: Essais de Moodix sous Windows
+
+on:
+  push:
+    branches: [moodix-rust]
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  essais:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      MOODIX_COFFRE: memoire
+      # Le disque de cette machine n'a que 14 Go, et les essais compilés en prenaient 12 : sans ce qui sert à les recompiler
+      # vite ni à les suivre pas à pas, qui ne sert à rien ici.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      # La chaîne Rust de la machine de GitHub peut avoir du retard (rust-version de rust/Cargo.toml).
+      - run: rustup update stable --no-self-update
+      - run: echo "::add-matcher::.github/essais-rates.json"
+      - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked --no-fail-fast
+      - if: ${{ !cancelled() }}
+        run: node --test tests/*.mjs
