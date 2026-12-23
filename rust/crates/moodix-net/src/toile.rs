@@ -178,6 +178,7 @@ impl Toile {
             .user_agent(AGENT)
             .no_proxy()
             .connect_timeout(Duration::from_secs(15))
+            .pool_idle_timeout(crate::CONNEXION_GARDEE)
             .redirect(reqwest::redirect::Policy::none())
             .dns_resolver(Arc::new(garde))
             .build()

@@ -40,6 +40,7 @@ fn client() -> Result<reqwest::Client, Probleme> {
             crate::installer_ring();
             reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(30))
+                .pool_idle_timeout(crate::CONNEXION_GARDEE)
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|erreur| erreur.to_string())

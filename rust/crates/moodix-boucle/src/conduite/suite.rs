@@ -436,7 +436,11 @@ impl Conduite {
 
     /// La fin d'un tour de suite qui n'a rien fait : rien n'en reste, sauf que la suite est prise. Coupé avant sa réponse
     /// (un message, une erreur du modèle), elle reste due.
-    pub(super) async fn finir_cachee(&mut self, etat: EtatTour) {
+    pub(super) async fn finir_cachee(&mut self, etat: EtatTour, fin: &Fin) {
+        // Personne ne voit ce passage : pourquoi il a raté ne se lit qu'au journal (le code de l'erreur, jamais ses mots).
+        if let Some(raison) = fin.code.as_deref() {
+            tracing::warn!("Suite d'une création non jugée, elle reste due : {raison}");
+        }
         self.vivant.etape_oubliee();
         self.changer(|d| {
             if etat != EtatTour::Fini {

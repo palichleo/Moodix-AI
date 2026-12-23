@@ -29,6 +29,10 @@ use tokio::io::AsyncWriteExt;
 const CONNEXION: Duration = Duration::from_secs(30);
 /// Le temps sans un octet au bout duquel la connexion est tenue pour coupée.
 const INACTIVITE: Duration = Duration::from_secs(300);
+/// Une connexion qui n'a pas servi depuis ce temps ne ressert pas : la demande en ouvre une neuve. Des serveurs ferment la
+/// leur au bout de cinq secondes (Node, par défaut) ; une demande partie au même instant se perd, et ne peut pas se renvoyer
+/// d'elle-même : elle a pu être faite, et comptée.
+pub(crate) const CONNEXION_GARDEE: Duration = Duration::from_secs(4);
 /// Les redirections suivies au plus (GitHub et Hugging Face en font une ou deux).
 const REDIRECTIONS: usize = 10;
 /// Les réessais du renommage final : un antivirus lit parfois un fichier qui vient d'arriver (une minute).
@@ -60,6 +64,7 @@ pub fn client() -> Result<reqwest::Client, Probleme> {
                 .user_agent(concat!("Moodix/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(CONNEXION)
                 .read_timeout(INACTIVITE)
+                .pool_idle_timeout(CONNEXION_GARDEE)
                 .redirect(reqwest::redirect::Policy::custom(|essai| {
                     if essai.previous().len() >= REDIRECTIONS {
                         essai.error("trop de redirections")
@@ -90,6 +95,7 @@ pub fn client_local() -> Result<reqwest::Client, Probleme> {
                 .user_agent(concat!("Moodix/", env!("CARGO_PKG_VERSION")))
                 .no_proxy()
                 .connect_timeout(Duration::from_secs(5))
+                .pool_idle_timeout(CONNEXION_GARDEE)
                 .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|erreur| erreur.to_string())

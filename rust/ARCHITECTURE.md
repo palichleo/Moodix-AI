@@ -727,6 +727,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   le délai de la demande entière, l'arrêt par une `Annulation`, un fichier écrit à mesure (512 Mio au plus). Une
   erreur qui n'est pas une réponse du service, une fois la demande partie, dit qu'elle « a pu partir » : seule une
   connexion jamais établie dit le contraire. La clé ne va jamais au journal (en-tête marqué sensible).
+- **Une connexion inactive** ne ressert pas après quatre secondes, dans tous les clients de `moodix-net`
+  (`CONNEXION_GARDEE`) : des serveurs ferment la leur à cinq secondes (Node, par défaut), et une demande partie au même
+  instant se perd sans pouvoir être renvoyée d'elle-même (elle a pu être faite). La suite d'une création s'y perdait, sans
+  rien dire.
 - **Le faux fournisseur** : `MOODIX_FOURNISSEURS=http://127.0.0.1:<port>`, lu seulement par une compilation de mise
   au point (`moodix_net::service::faux_fournisseur`, que `moodix_distants::adresses` lit aussi),
   rien d'autre que cette forme. Chaque service sous son chemin : `/anthropic`, `/chatgpt`, `/openrouter` (le site, et

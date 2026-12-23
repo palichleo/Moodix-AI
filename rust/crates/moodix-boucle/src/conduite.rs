@@ -1415,7 +1415,7 @@ impl Conduite {
     async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
         self.ranger_les_dossiers();
         if self.vivant.cachee() {
-            return self.finir_cachee(etat).await;
+            return self.finir_cachee(etat, &fin).await;
         }
         // L'étape en cours quand le tour s'arrête (une attente, une lecture) finit avec lui, et le dit.
         if etat == EtatTour::Interrompu {
