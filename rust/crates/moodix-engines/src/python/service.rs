@@ -168,7 +168,14 @@ struct Interieur {
     pas_prepare: AtomicBool,
     /// Un démarrage à la fois.
     demarrage: tokio::sync::Mutex<()>,
+    /// Il vient de passer sur une autre carte : ses bibliothèques se relisent encore, sa première vérification a plus de
+    /// temps.
+    tout_neuf: AtomicBool,
 }
+
+/// Le temps laissé à la première vérification d'un moteur qui vient de changer de carte. Une minute n'a pas suffi pendant
+/// que d'autres programmes occupaient le disque.
+const PREMIERE_VERIFICATION: Duration = Duration::from_secs(180);
 
 /// Le moteur Python des créations, avec son environnement. Se clone.
 #[derive(Clone)]
@@ -206,6 +213,7 @@ impl MoteurPython {
             fermeture: AtomicBool::new(false),
             pas_prepare: AtomicBool::new(false),
             demarrage: tokio::sync::Mutex::new(()),
+            tout_neuf: AtomicBool::new(false),
         }));
         service.surveiller_les_bibliotheques();
         service
@@ -402,11 +410,38 @@ impl MoteurPython {
         if carte == self.0.moteur.instantane().carte || !libre() {
             return false;
         }
-        self.0.moteur.fermer().await;
-        if let Err(probleme) = self.demarrer().await {
+        if let Err(probleme) = self.redemarrer().await {
             tracing::warn!("moteur Python sur sa nouvelle carte : {probleme}");
         }
         true
+    }
+
+    /// Sous la place d'une création, qui le tient seul : le moteur prêt passe sur la carte qu'elle prend, redémarré s'il
+    /// est sur une autre (1,3 s mesuré, et ses bibliothèques relues en arrière-plan). Vrai quand il a redémarré.
+    pub async fn prendre_sa_carte(&self) -> Result<bool, Probleme> {
+        let Some(cartes) = &self.0.options.cartes else {
+            return Ok(false);
+        };
+        let pret = || {
+            let etat = self.0.moteur.etat();
+            etat.state == EtatMoteur::Ready && !etat.busy
+        };
+        if !pret() || cartes().await.1 == self.0.moteur.instantane().carte || !pret() {
+            return Ok(false);
+        }
+        self.redemarrer().await.map(|_| true)
+    }
+
+    async fn redemarrer(&self) -> Result<EtatMoteurCreation, Probleme> {
+        let depart = std::time::Instant::now();
+        self.0.moteur.fermer().await;
+        self.0.tout_neuf.store(true, Ordering::SeqCst);
+        let etat = self.demarrer().await?;
+        tracing::info!(
+            "moteur des créations passé sur une autre carte en {} ms",
+            depart.elapsed().as_millis()
+        );
+        Ok(etat)
     }
 
     /// L'environnement préparé maintenant, pour tous les modèles, puis le moteur démarré si la
@@ -567,17 +602,24 @@ impl MoteurPython {
         if self.0.moteur.etat().state != EtatMoteur::Ready {
             self.demarrer().await?;
         }
-        self.0
+        let delai = (self.0.tout_neuf.load(Ordering::SeqCst)).then_some(PREMIERE_VERIFICATION);
+        let vu = self
+            .0
             .moteur
             .demander(
                 Methode::Preflight,
                 travail,
                 OptionsDemande {
                     annulation,
+                    delai,
                     ..OptionsDemande::default()
                 },
             )
-            .await
+            .await;
+        if vu.is_ok() {
+            self.0.tout_neuf.store(false, Ordering::SeqCst);
+        }
+        vu
     }
 
     /// La carte rendue ; avec `reserve` (octets : le modèle de chat qui revient), les fichiers gardés en mémoire

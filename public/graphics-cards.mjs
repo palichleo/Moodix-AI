@@ -66,6 +66,9 @@ export function generationPlace(table) {
 }
 /** The bubble of the segment Moodix takes by itself. */
 export const AUTO_TIP = 'Ce que Moodix prend en Automatique.';
+/** The same on the line of the generation, when a picture is made on another card than a video (`besideCard`). */
+const BIG_TIP = 'En Automatique : les vidéos et les objets 3D, et tout le reste quand Moodix AI est arrêté.',
+  BESIDE_TIP = 'En Automatique : les images et les sons quand Moodix AI est ouvert. Il continue de répondre.';
 
 /** « NVIDIA GeForce RTX 4070 SUPER » → « RTX 4070 SUPER »: the maker and the range said by the rest of Moodix. */
 export function shortCardName(name) {
@@ -153,7 +156,8 @@ const largestFor = context => [...usableCards('generation', context)].sort((a, b
 /**
  * What Moodix takes by itself for each line, as card identifiers or `cpu` (none for the LLM that runs elsewhere):
  * - the generation: the largest card that can generate, alone, wherever the LLM runs (its engine does not split a
- *   model over several cards yet).
+ *   model over several cards yet). (23/12) Each creation chooses again when it starts: a picture or a sound goes on a
+ *   card the open LLM does not use (`besideCard`), so that it stays open (moodix-machine/affectation/creation.rs).
  * - the LLM in use runs here on a card (its « Où il tourne » not on the processor): the fewest cards other than the
  *   generation's that are enough for it, the smallest ones; else the fewest of them all; else every card (llama.cpp
  *   spreads it over them). The server reckons which groups are enough (`enough`, `cards` of /api/models); unknown: the
@@ -191,6 +195,18 @@ function automaticGeneration(context) {
   const generationCards = usableCards('generation', context),
     generationHere = (context.generation?.place ?? 'local') === 'local';
   return !generationHere ? [] : !generationCards.length ? [CPU] : [largestFor(context).id];
+}
+
+/**
+ * The card of a picture or a sound in Automatique, when the LLM open here uses the largest one: the largest of the
+ * others that can generate. Null when there is none, or when the generation has a card chosen by hand. The server also
+ * looks at the size of the model and at what is free then (moodix-machine/affectation/creation.rs).
+ */
+function besideCard(context, choices, cardsOf, generation, llm) {
+  const byHand = choices.generation !== AUTO && !choiceReason('generation', choices.generation, context, cardsOf);
+  if (byHand || (context.llm?.place ?? 'local') !== 'local' || !generation.some(id => llm.includes(id))) return null;
+  const free = usableCards('generation', context).filter(card => !llm.includes(card.id));
+  return free.sort((a, b) => b.memory - a.memory)[0] ?? null;
 }
 
 /** The LLM in Automatique, against the generation in effect (`generation`: none when it runs in the cloud by default). */
@@ -295,9 +311,11 @@ export function sharedCards(context, choices = gpuChoices()) {
     llm = inEffect('llm', choices, context, auto.llm, cardsOf);
   return context.cards.filter(card => generation.includes(card.id) && llm.includes(card.id)).map(card => card.name);
 }
-/** The bubble of the sign of sharing. */
-export function shareTip(names) {
+/** The bubble of the sign of sharing; `beside`: the card where the pictures are made without stopping it. */
+export function shareTip(names, beside = '') {
   const said = names.length > 1 ? `les cartes ${names.slice(0, -1).join(', ')} et ${names.at(-1)}` : `la ${names[0]}`;
+  if (beside)
+    return `La génération et le LLM partagent ${said}. Pendant une vidéo ou un objet 3D, Moodix AI s’arrête, puis revient. Les images se font sur la ${beside} : il reste ouvert.`;
   return `La génération et le LLM partagent ${said}. Pendant une création sur cet ordinateur, Moodix AI s’arrête, puis revient une fois la création finie.`;
 }
 
@@ -332,6 +350,7 @@ export function blockModel(context, choices = gpuChoices()) {
     cardsOf = withMissing(given, kept),
     auto = automaticWith(given, kept, cardsOf),
     shared = sharedCards(given, kept),
+    beside = besideCard(given, kept, cardsOf, auto.generation, inEffect('llm', kept, given, auto.llm, cardsOf)),
     place = given.llm?.place ?? 'local',
     allName = given.cards.length > 2 ? 'Toutes' : 'Les deux',
     several = given.cards.length > 1;
@@ -345,7 +364,9 @@ export function blockModel(context, choices = gpuChoices()) {
       usable = ids(usableCards(row, given)),
       // Every card that can serve the line, two at least: « Les deux » / « Toutes » says it, not each card.
       whole = row !== 'dictation' && taken.length > 1 && usable.length > 1 && usable.every(id => taken.includes(id)),
-      marked = segment => autoShown && (segment === ALL ? whole : !whole && taken.includes(segment)),
+      // (23/12) The generation takes one card or the other, a creation at a time: both are marked, each says for what.
+      others = row === 'generation' && beside ? [beside.id] : [],
+      marked = segment => autoShown && (segment === ALL ? whole : !whole && (taken.includes(segment) || others.includes(segment))),
       segments = [
         { value: AUTO, label: 'Automatique' },
         ...cardsOf.map(card => ({ value: card.id, label: card.name, sub: card.missing ? 'non détectée' : card.size, card: true })),
@@ -357,6 +378,7 @@ export function blockModel(context, choices = gpuChoices()) {
         card: Boolean(segment.card),
         checked: segment.value === chosen,
         auto: marked(segment.value),
+        autoTip: !others.length ? AUTO_TIP : others.includes(segment.value) ? BESIDE_TIP : BIG_TIP,
         reason: choiceReason(row, segment.value, given, cardsOf),
       }));
     const note =
@@ -369,7 +391,7 @@ export function blockModel(context, choices = gpuChoices()) {
         : place !== 'local'
           ? { kind: place, tip: place === 'cloud' ? REASONS.cloud : REASONS.address }
           : shared.length
-            ? { kind: 'shared', tip: shareTip(shared) }
+            ? { kind: 'shared', tip: shareTip(shared, beside?.name) }
             : null;
     return { id: row, name: ROW_NAMES[row], segments, note };
   });

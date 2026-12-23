@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique, Refus};
+use moodix_core::file::{Acces, Demande, Genre, Lieu, Place, Politique, Refus};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_store::en_cours::{self, EnCours};
 use moodix_store::js::est_uuid;
@@ -150,12 +150,6 @@ impl Createur {
 
     async fn accepter_jusqu_au_bout(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
         self.ouvert()?;
-        let carte = (self.options().carte)();
-        let demande = Demande::new(
-            Genre::Creation,
-            &[(Lieu::Carte(carte), Acces::Seul), (Lieu::MoteurCreation, Acces::Seul)],
-            true,
-        );
         if self.active() {
             return Err(Probleme::new(Code::OperationGpuEnCours));
         }
@@ -210,9 +204,18 @@ impl Createur {
         if proposition.maquette == Some(Maquette::Demandee) {
             return Err(Probleme::new(Code::MaquettePasPrete));
         }
+        let choisie = self.monde().moteur().choisir(proposition.besoin()).await;
+        let demande = Demande::new(
+            Genre::Creation,
+            &[
+                (Lieu::Carte(choisie.rang), Acces::Seul),
+                (Lieu::MoteurCreation, Acces::Seul),
+            ],
+            true,
+        );
         // La dictée ou la voix qui se charge sur la carte : la création attend la fin de ce chargement (quelques
         // secondes), puis les fait partir comme avant (`ceder`). Tout autre travail sur la carte la refuse.
-        let carte = moodix_core::file::Lieu::Carte(carte);
+        let carte = Lieu::Carte(choisie.rang);
         let chargement = self.options().file.vue().iter().any(|vue| {
             matches!(
                 vue.genre,
@@ -233,6 +236,7 @@ impl Createur {
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
                 Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::OperationGpuEnCours),
             })?;
+        self.monde().moteur().prendre(choisie);
         let familles = self.monde().familles();
         let mut proposition = {
             let mut etat = self.etat();
@@ -280,6 +284,7 @@ impl Createur {
                 vue: Some(vue),
                 annulation,
                 place: Some(place),
+                place_de_la_plus_grande: None,
                 bloque: false,
                 chat_reste: false,
             });
@@ -335,7 +340,7 @@ impl Createur {
                     } else {
                         probleme.texte()
                     });
-                    t.place = None;
+                    t.rendre_la_place();
                 }
                 if etat.gardee {
                     etat.garde_numero += 1;
@@ -372,7 +377,11 @@ impl Createur {
             return Err(Probleme::new(Code::WorkflowModifieAutorisation));
         }
         let parametres = proposition.parametres();
-        let cle = crate::durees::cle(proposition.workflow.id(), &parametres, proposition.entrees.len());
+        let mut cle = crate::durees::cle(proposition.workflow.id(), &parametres, proposition.entrees.len());
+        // Sur une autre carte que la plus grande, elle n'a pas les mêmes temps.
+        if self.monde().moteur().plus_grande().is_some() {
+            cle.push_str("|autre-carte");
+        }
         let reference = self.durees().await.reference(&cle);
         {
             let mut etat = self.etat();
@@ -393,7 +402,13 @@ impl Createur {
         }
         let travail = self.travail_du_moteur(proposition, &arret).await?;
         tracing::debug!("création : entrées copiées à {} ms", depart.elapsed().as_millis());
-        self.monde().moteur().verifier(travail.clone(), arret.clone()).await?;
+        if let Err(probleme) = self.monde().moteur().verifier(travail.clone(), arret.clone()).await {
+            if !self.passer_sur_la_plus_grande(&probleme, &arret).await? {
+                return Err(probleme);
+            }
+            self.monde().moteur().pret(&arret).await?;
+            self.monde().moteur().verifier(travail.clone(), arret.clone()).await?;
+        }
         tracing::debug!(
             "création : vérifiée par le moteur à {} ms",
             depart.elapsed().as_millis()
@@ -580,6 +595,49 @@ impl Createur {
         Ok(Value::Object(pour_le_moteur))
     }
 
+    /// La carte du modèle de chat va à la création : la réponse qui s'écrit finit d'abord (jamais coupée), les suivantes de
+    /// toutes les conversations attendent la fin de la création, puis reprennent seules. Rend la place tenue, et si le
+    /// modèle de chat était là.
+    async fn prendre_la_carte_du_chat(&self, arret: &Annulation) -> Result<(Option<Place>, bool), Probleme> {
+        let demande = Demande::new(Genre::Creation, &[(Lieu::ModeleChat, Acces::Seul)], false);
+        let place = tokio::select! {
+            prise = self.options().file.prendre(demande, Politique::Attendre) => prise.ok(),
+            () = arret.annulee() => None,
+        };
+        if arret.est_annulee() {
+            return Err(Probleme::new(Code::GenerationArretee));
+        }
+        let depart = Instant::now();
+        let etait = self.monde().chat().ceder().await;
+        tracing::debug!("création : la carte cédée en {} ms", depart.elapsed().as_millis());
+        Ok((place, etait))
+    }
+
+    /// La création en cours a échoué faute de place sur la carte qu'elle avait prise pour laisser le modèle de chat
+    /// ouvert : elle passe sur la plus grande, dont elle tient aussi la place dans la file. Faux quand l'échec n'a rien à
+    /// voir, ou qu'elle y était déjà.
+    async fn passer_sur_la_plus_grande(&self, probleme: &Probleme, arret: &Annulation) -> Result<bool, Probleme> {
+        if !moodix_engines::python::echec::carte_trop_petite(&probleme.texte()) {
+            return Ok(false);
+        }
+        let Some(grande) = self.monde().moteur().plus_grande() else {
+            return Ok(false);
+        };
+        tracing::info!("création reprise sur la plus grande carte : {probleme}");
+        let demande = Demande::new(Genre::Creation, &[(Lieu::Carte(grande.rang), Acces::Seul)], false);
+        let place = tokio::select! {
+            prise = self.options().file.prendre(demande, Politique::Attendre) => prise.ok(),
+            () = arret.annulee() => return Err(Probleme::new(Code::GenerationArretee)),
+        };
+        if let Some(t) = self.etat().travail.as_mut() {
+            t.place_de_la_plus_grande = place;
+            // Ses temps comptent les deux essais : ils ne disent rien de la suivante.
+            t.cle_des_durees = None;
+        }
+        self.monde().moteur().prendre(grande);
+        Ok(true)
+    }
+
     /// Les copies données au moteur, effacées (la carte rendue, ou la création qui n'a pas eu lieu).
     async fn liberer_les_copies(&self) {
         let dossier = self.dossier_des_copies();
@@ -604,7 +662,7 @@ impl Createur {
             .unwrap_or_default();
         let chat = self.monde().chat();
         let local = chat.local();
-        let reste = local && chat.a_part();
+        let mut reste = local && chat.a_part();
         let mut etait = false;
         // La place du modèle de chat local dans la file, tenue pendant la création quand elle lui prend sa carte.
         let mut place_du_chat = None;
@@ -624,19 +682,9 @@ impl Createur {
                 return Err(Probleme::new(Code::GenerationArretee));
             }
             if local && !reste {
-                // La carte du modèle de chat va à la création : la réponse qui s'écrit finit d'abord (jamais coupée),
-                // les suivantes de toutes les conversations attendent la fin de la création, puis reprennent seules.
-                let demande = Demande::new(Genre::Creation, &[(Lieu::ModeleChat, Acces::Seul)], false);
-                place_du_chat = tokio::select! {
-                    prise = self.options().file.prendre(demande, Politique::Attendre) => prise.ok(),
-                    () = arret.annulee() => None,
-                };
-                if arret.est_annulee() {
-                    return Err(Probleme::new(Code::GenerationArretee));
-                }
-                let depart = Instant::now();
-                etait = chat.ceder().await;
-                tracing::debug!("création : la carte cédée en {} ms", depart.elapsed().as_millis());
+                (place_du_chat, etait) = self.prendre_la_carte_du_chat(&arret).await?;
+            } else if reste {
+                chat.ceder_sans_lui().await;
             }
             if arret.est_annulee() {
                 return Err(Probleme::new(Code::GenerationArretee));
@@ -662,11 +710,37 @@ impl Createur {
                     }
                 })
             };
-            let reponse = self
+            let mut reponse = self
                 .monde()
                 .moteur()
-                .generer(travail.clone(), arret.clone(), envoi)
+                .generer(travail.clone(), arret.clone(), envoi.clone())
                 .await;
+            // La carte prise à côté du modèle de chat n'a pas suffi : la même création, sur la plus grande.
+            if let Err(probleme) = &reponse
+                && !arret.est_annulee()
+            {
+                let refaite = async {
+                    if !self.passer_sur_la_plus_grande(probleme, &arret).await? {
+                        return Ok(None);
+                    }
+                    if local && reste {
+                        reste = false;
+                        if let Some(t) = self.etat().travail.as_mut() {
+                            t.chat_reste = false;
+                        }
+                        (place_du_chat, etait) = self.prendre_la_carte_du_chat(&arret).await?;
+                    }
+                    let moteur = self.monde().moteur();
+                    moteur.pret(&arret).await?;
+                    moteur.generer(travail.clone(), arret.clone(), envoi).await.map(Some)
+                }
+                .await;
+                match refaite {
+                    Ok(Some(faite)) => reponse = Ok(faite),
+                    Ok(None) => {}
+                    Err(probleme) => reponse = Err(probleme),
+                }
+            }
             suivi.abort();
             // Une erreur (ou « Arrêter ») après le fichier entier et sa fiche écrits : la prise est là, rangée comme au
             // lancement suivant.
@@ -1235,7 +1309,7 @@ impl Createur {
                     sauver = Some((cle.clone(), horloge.fil()));
                 }
                 if !t.bloque {
-                    t.place = None;
+                    t.rendre_la_place();
                 }
             }
         }
@@ -1526,7 +1600,7 @@ impl Createur {
                 let mut etat = self.etat();
                 if let Some(t) = etat.travail.as_mut() {
                     t.bloque = false;
-                    t.place = None;
+                    t.rendre_la_place();
                     t.erreur = (!t.erreur_de_creation.is_empty()).then(|| t.erreur_de_creation.clone());
                     t.etat = match (&t.erreur, t.annulation.est_annulee()) {
                         (Some(_), true) => EtatTravail::Arretee,

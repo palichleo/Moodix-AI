@@ -16,6 +16,8 @@ use moodix_models::workflows::travail::Options;
 use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 
+use crate::Media;
+
 /// Un futur qui se garde dans une boîte, pour un trait qui se tient derrière `dyn`.
 pub type Futur<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -57,8 +59,37 @@ pub trait Monde: Send + Sync + 'static {
     }
 }
 
+/// Ce qu'une création demande à une carte, pour que la sienne soit choisie.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Besoin {
+    pub media: Media,
+    /// Le plus gros de ses fichiers, en octets.
+    pub octets: u64,
+}
+
+/// La carte d'une création.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CarteChoisie {
+    /// Son rang parmi les cartes, pour la file (0 sur un ordinateur d'une carte).
+    pub rang: u32,
+    /// Son identifiant, sur un ordinateur qui en a plusieurs.
+    pub id: Option<String>,
+    /// Le modèle de chat, sur une autre, reste ouvert pendant la création.
+    pub chat_reste: bool,
+}
+
 /// Le moteur Python, vu d'une création.
 pub trait Moteur: Send + Sync {
+    /// La carte que cette création prendrait maintenant.
+    fn choisir(&self, _besoin: Besoin) -> Futur<'_, CarteChoisie> {
+        Box::pin(async { CarteChoisie::default() })
+    }
+    /// La création a sa place dans la file : cette carte est la sienne, le moteur y passe à son `pret` suivant.
+    fn prendre(&self, _carte: CarteChoisie) {}
+    /// La plus grande carte, quand la création en cours en a pris une autre ; rien sinon.
+    fn plus_grande(&self) -> Option<CarteChoisie> {
+        None
+    }
     /// Le moteur démarré s'il ne l'est pas ; vrai s'il ne fait rien d'autre (`client.status`).
     fn pret<'a>(&'a self, arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>>;
     /// Ce qui se vérifie sans la carte (`preflight`).
@@ -83,6 +114,10 @@ pub trait ModeleDeChat: Send + Sync {
     /// Il reste où il est pendant une création : sur d'autres cartes que la sienne, tout entier.
     fn a_part(&self) -> bool {
         false
+    }
+    /// Il reste : la dictée et la voix seules laissent la carte de la création, quand elles y tournent.
+    fn ceder_sans_lui(&self) -> Futur<'_, ()> {
+        Box::pin(async {})
     }
     /// Il laisse la carte, avec la dictée et la voix qui y tournent ; vrai s'il était là.
     fn ceder(&self) -> Futur<'_, bool>;

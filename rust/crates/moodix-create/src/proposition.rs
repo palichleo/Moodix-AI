@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 
 use crate::Media;
 use crate::choix::Carte;
-use crate::monde::Monde;
+use crate::monde::{Besoin, Monde};
 
 /// Le temps qu'une proposition attend l'accord.
 pub const DUREE_ACCORD: Duration = Duration::from_secs(15 * 60);
@@ -203,6 +203,21 @@ impl Proposition {
 
     pub fn id_d_appel(&self) -> Option<&str> {
         self.appel.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())
+    }
+
+    /// Ce qu'elle demande à une carte : son modèle (à défaut, le plus gros de ses fichiers), pesé sur le disque.
+    pub fn besoin(&self) -> Besoin {
+        let poids = |chemin: &Value| {
+            let infos = std::fs::metadata(chemin.as_str()?).ok()?;
+            infos.is_file().then_some(infos.len())
+        };
+        let composants = self.travail.get("components").and_then(Value::as_object);
+        let modele = composants.and_then(|composants| poids(composants.get("model")?));
+        let octets = modele.or_else(|| composants?.values().filter_map(poids).max());
+        Besoin {
+            media: self.media,
+            octets: octets.unwrap_or(0),
+        }
     }
 
     pub fn parametres(&self) -> Map<String, Value> {

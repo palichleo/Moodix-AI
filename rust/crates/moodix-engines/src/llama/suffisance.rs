@@ -6,7 +6,7 @@ use std::path::Path;
 
 use moodix_models::besoin::Mesures;
 use moodix_models::moe::TypeContexte;
-use moodix_models::placement::{Memoire, Savoir};
+use moodix_models::placement::Savoir;
 use moodix_models::profils::{self, Dense, Lancement};
 use serde_json::{Value, json};
 
@@ -59,8 +59,16 @@ fn par_la_taille(modele: &str, cartes: &[(String, f64)]) -> Option<Groupes> {
 }
 
 impl Moteur {
+    /// Un modèle va s'ouvrir : ses cartes se choisissent sur la mémoire vive de maintenant.
+    pub(super) fn recompter_les_cartes(&self) {
+        self.suffisants
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clear();
+    }
+
     /// Les groupes de `cartes` (identifiant, mémoire) qui suffisent ; rien : personne ne peut le dire. Décidé une fois par
-    /// réglage : la réponse ne change pas sous un modèle qui tourne.
+    /// réglage et par lancement : la réponse ne change pas sous un modèle qui tourne.
     pub fn cartes_qui_suffisent(&self, config: &ConfigLlm, cartes: &[(String, f64)]) -> Option<Groupes> {
         let octets = |chemin: &str| std::fs::metadata(chemin).map_or(0, |infos| infos.len());
         let cle = json!([
@@ -113,17 +121,10 @@ impl Moteur {
             .and_then(Value::as_u64)
             .and_then(|blocs| u32::try_from(blocs).ok());
         let compte = Some(disposition).filter(|disposition| moodix_models::moe::parties(disposition).is_some());
-        let vide = Memoire {
-            totale: 0.0,
-            libre: 0.0,
-        };
         let lancement = Lancement {
             carte: None,
             carte_libre: None,
-            ram: Memoire {
-                totale: (self.options.lire_memoire)().totale,
-                ..vide
-            },
+            ram: (self.options.lire_memoire)(),
             contexte: config.context_size,
             projecteur: std::fs::metadata(&config.projector_path).map_or(0.0, |infos| infos.len() as f64),
             couches_gpu: super::TOUTES_LES_COUCHES,

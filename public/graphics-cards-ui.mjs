@@ -5,7 +5,7 @@
  * chosen stays in reach, greyed, its reason in its bubble (`aria-disabled`, as the place of the dictation). A choice
  * is kept at once with the preferences (`onChange`: the settings save themselves), never refused during a creation.
  */
-import { AUTO_TIP, blockModel, gpuChoices } from './graphics-cards.mjs';
+import { blockModel, gpuChoices } from './graphics-cards.mjs';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -131,7 +131,7 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
           choice.dataset.tip = segment.reason;
         } else {
           choice.removeAttribute('aria-disabled');
-          if (segment.auto) choice.dataset.tip = AUTO_TIP;
+          if (segment.auto) choice.dataset.tip = segment.autoTip;
           else delete choice.dataset.tip;
         }
       });

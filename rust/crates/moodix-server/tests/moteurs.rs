@@ -66,6 +66,9 @@ fn main() {
         ("l_arret_du_serveur_rend_tout", || {
             l_arret_du_serveur_rend_tout().boxed_local()
         }),
+        ("deux_cartes_une_image_se_fait_a_cote_du_chat", || {
+            deux_cartes_une_image_se_fait_a_cote_du_chat().boxed_local()
+        }),
         ("deux_cartes_le_chat_entier_sur_l_autre_reste", || {
             deux_cartes_le_chat_entier_sur_l_autre_reste().boxed_local()
         }),
@@ -1261,6 +1264,107 @@ async fn deux_cartes_le_chat_entier_sur_l_autre_reste() {
     );
     arreter(lance).await;
     assert!(vivants(&dossier).is_empty());
+}
+
+/// Deux cartes, tout en Automatique, le modèle de chat ouvert sur la grande : une image prend la petite, une vidéo la
+/// grande ; le chat fermé, tout va sur la grande. La carte choisie ne vaut que pendant la création.
+async fn deux_cartes_une_image_se_fait_a_cote_du_chat() {
+    use moodix_create::Media;
+    use moodix_create::monde::{Besoin, CarteChoisie};
+    let lieu = Lieu::new("a-cote-du-chat");
+    let lance = lieu.lancer().await;
+    let cartes = &lance.etat.moteurs.cartes;
+    let dossier = chat_sur_la_carte(&lance, &lieu).await;
+    // Le moteur dit que toutes ses couches sont sur la carte.
+    let reglage = json!({ "couches": 33, "journal": dossier.join("lancements.jsonl") });
+    std::fs::write(dossier.join("llama-server.json"), reglage.to_string()).unwrap();
+    let besoin = |media| Besoin {
+        media,
+        octets: 12 << 30,
+    };
+    // Une carte : rien à choisir.
+    cartes.poser_un_releve(vec![carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0)]);
+    assert_eq!(cartes.choisir(besoin(Media::Image)).await, CarteChoisie::default());
+    assert!(!cartes.plusieurs());
+    cartes.poser_un_releve(vec![
+        carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0),
+        carte(RTX3090, "NVIDIA GeForce RTX 3090", 24576.0),
+    ]);
+    cartes.poser_les_moteurs(
+        None,
+        Some(moodix_engines::llama::carte::EtatCarte {
+            totale: 12282.0 * MIO,
+            libre: 12000.0 * MIO,
+            prise: 282.0 * MIO,
+        }),
+    );
+    // Le chat fermé : la grande, comme avant ; le moteur y attend.
+    let grande = CarteChoisie {
+        rang: 1,
+        id: Some(RTX3090.into()),
+        chat_reste: false,
+    };
+    assert_eq!(cartes.choisir(besoin(Media::Image)).await, grande);
+    assert_eq!(cartes.generation().await.1.as_deref(), Some(RTX3090));
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    assert_eq!(
+        Lieu::lancements(&dossier).last().unwrap()["env"]["CUDA_VISIBLE_DEVICES"],
+        RTX3090
+    );
+    attendre_que("le modèle entier sur sa carte", async || {
+        let pose = lance.etat.moteurs.chat.pose().unwrap();
+        if pose.entier { Ok(()) } else { Err(format!("{pose:?}")) }
+    })
+    .await;
+    // Ouvert sur la grande : une image prend la petite, où le moteur attend déjà ; il sait que la grande existe.
+    let petite = CarteChoisie {
+        rang: 0,
+        id: Some(RTX4070.into()),
+        chat_reste: true,
+    };
+    assert_eq!(cartes.choisir(besoin(Media::Image)).await, petite);
+    assert_eq!(cartes.choisir(besoin(Media::Audio)).await, petite);
+    assert_eq!(cartes.choisir(besoin(Media::Video)).await, grande);
+    let (variables, sienne) = cartes.generation().await;
+    assert_eq!(sienne.as_deref(), Some(RTX4070));
+    assert_eq!(
+        variables,
+        vec![
+            ("CUDA_VISIBLE_DEVICES".to_string(), RTX4070.to_string()),
+            ("MOODIX_LARGEST_CARD".to_string(), RTX3090.to_string()),
+        ]
+    );
+    // Le Studio s'ouvre : le chat reste.
+    let studio = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
+    assert_eq!(studio["released"], json!(false), "{studio}");
+    // Une vidéo a pris la grande : le moteur y va tant qu'elle dure, et les courbes la suivent ; pas après.
+    cartes.prendre(petite.clone());
+    assert_eq!(cartes.plus_grande(), None, "aucune création en cours");
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::MoteurCreation, Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    assert_eq!(cartes.plus_grande(), Some(grande.clone()));
+    assert_eq!(cartes.carte_mesuree().as_deref(), Some(RTX4070));
+    cartes.prendre(grande);
+    assert_eq!(cartes.plus_grande(), None);
+    assert_eq!(cartes.generation().await.1.as_deref(), Some(RTX3090));
+    // Le chat va revenir : le moteur lui laisse sa carte.
+    assert!(cartes.laisser_la_place().await);
+    assert_eq!(cartes.generation().await.1.as_deref(), Some(RTX4070));
+    drop(creation);
+    assert_eq!(cartes.carte_mesuree().as_deref(), Some(RTX3090));
+    // Choisie à la main : toujours elle.
+    let choix = json!({ "gpus": { "generation": RTX3090 } });
+    demander(&lance, "POST", "/api/preferences", &choix.to_string()).await;
+    assert_eq!(cartes.choisir(besoin(Media::Image)).await.id.as_deref(), Some(RTX3090));
+    arreter(lance).await;
 }
 
 /// Un modèle distant choisi pour le chat : lancé pour une fenêtre, Moodix ne démarre pas le modèle local (il prendrait

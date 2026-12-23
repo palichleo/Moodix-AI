@@ -261,6 +261,23 @@ impl Moteurs {
         etait
     }
 
+    /// Une création se fait à côté du modèle de chat, qui reste : la dictée et la voix seules lui laissent sa carte, si
+    /// elles y sont.
+    pub async fn ceder_la_carte_sans_le_chat(&self) {
+        let sienne = self.cartes.carte_de_la_generation();
+        let sur_la_sienne = |cartes: Option<Vec<String>>| {
+            sienne
+                .as_ref()
+                .is_some_and(|sienne| cartes.is_some_and(|cartes| cartes.contains(sienne)))
+        };
+        if sur_la_sienne(self.dictee.moteur().pose().and_then(|pose| pose.cartes)) {
+            self.dictee.ceder().await;
+        }
+        if sur_la_sienne(self.cartes.voix().await.map(|voix| voix.cards)) {
+            self.voix.ceder().await;
+        }
+    }
+
     /// La création finie : le modèle de chat revient s'il était là et que rien d'autre ne l'a remplacé.
     pub async fn reprendre_la_carte(&self, etait: bool, config: &ConfigLlm) -> Result<(), Probleme> {
         if !etait || self.chat.etat_seul() != EtatModele::Stopped || config.model_path.is_empty() {
@@ -308,7 +325,7 @@ pub async fn config(etat: &Etat) -> Result<ConfigLlm, Probleme> {
     ))
 }
 
-fn occupe(etat: &Etat, genres: &[Genre]) -> bool {
+pub(super) fn occupe(etat: &Etat, genres: &[Genre]) -> bool {
     etat.file.en_cours().iter().any(|(genre, _)| genres.contains(genre))
 }
 
@@ -522,7 +539,8 @@ async fn studio_rend(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
         EtatModele::Ready | EtatModele::Loading | EtatModele::Stopping
     ) && !reponse_en_cours(&etat)
         && !occupe(&etat, &[Genre::Creation, Genre::ChargementModeleChat])
-        && !cartes::chat_a_part(&etat);
+        && !cartes::chat_a_part(&etat)
+        && !etat.moteurs.cartes.laisse_le_chat("image").await;
     if rendu {
         etat.moteurs.chat.arreter().await;
     }
@@ -954,12 +972,20 @@ pub async fn au_lancement(etat: &Etat) {
     relire_le_dossier_des_modeles(etat).await;
     let lui = etat.clone();
     tokio::spawn(async move {
+        let mut avant = lui.moteurs.chat.etat_seul();
         loop {
             tokio::select! {
                 () = lui.moteurs.change.notified() => {}
                 () = lui.arret.annulee() => return,
             }
             crate::routes::systeme::dire_statut(&lui);
+            // Ouvert ou fermé : la carte où la prochaine création se fera n'est plus la même (deux cartes ou plus).
+            let chat = lui.moteurs.chat.etat_seul();
+            if chat != avant && matches!(chat, EtatModele::Ready | EtatModele::Stopped) {
+                let cartes = lui.moteurs.cartes.clone();
+                tokio::spawn(async move { cartes.suivre_le_chat().await });
+            }
+            avant = chat;
             // Au plus dix fois par seconde : un chargement dit sa progression chaque seconde, un journal bavard plus.
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

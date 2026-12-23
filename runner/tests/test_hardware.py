@@ -154,6 +154,22 @@ class GivenCardTest(unittest.TestCase):
         gone = {'CUDA_VISIBLE_DEVICES': '3', 'CUDA_DEVICE_ORDER': 'PCI_BUS_ID'}
         self.assertEqual(self.opened([self.UUID, self.OTHER], gone), (None, []))
 
+    def test_the_largest_card_a_creation_can_take(self):
+        """Beside the chat model the engine is on the smaller card: what it can make is said from the largest."""
+        asked = []
+
+        def run(query, **_):
+            asked.append(query[-1])
+            return SimpleNamespace(returncode=0, stdout='24576\n' if self.OTHER in query[-1] else '12282\n', stderr='')
+
+        beside = {'CUDA_VISIBLE_DEVICES': self.UUID, 'MOODIX_LARGEST_CARD': self.OTHER}
+        self.assertEqual(hardware.reach_gib(run=run, environ=beside), 24)
+        self.assertAlmostEqual(hardware.card_gib(run=run, environ=beside), 12282 / 1024)
+        self.assertEqual(asked, ['--id=' + self.OTHER, '--id=' + self.UUID])
+        # Nothing said (one card, or the engine already on the largest): its own card, as before.
+        self.assertAlmostEqual(hardware.reach_gib(run=run, environ={}), 12282 / 1024)
+        self.assertEqual(asked[-1], hardware.MEMORY[-1])
+
     def test_the_memory_of_the_card_given(self):
         asked = []
 

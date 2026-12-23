@@ -318,13 +318,16 @@ fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (Typ
 
 /// Ce que l'écran et les autres programmes gardent d'une carte, compté large.
 const AUTRES: f64 = GIO;
-/// Les experts qu'une carte seule peut laisser en mémoire vive et rester plus rapide que plusieurs. Mesuré le 22/12 :
-/// avec 12 % hors de la carte, 122 mots par seconde sur une carte, 103 sur deux qui tenaient tout le modèle.
-const PART_SEULE: f64 = 0.15;
+/// Les experts qu'une carte seule peut laisser en mémoire vive et écrire aussi vite que plusieurs, qu'elle laisse alors
+/// aux images. Mesuré au calme : avec 12 % hors de la carte, 122 mots par seconde sur une carte, 103 sur deux qui tenaient
+/// tout le modèle (22/12) ; avec 21 %, 107 contre 102 (23/12). Un long texte neuf se lit trois fois moins vite (1 400 mots
+/// par seconde contre 4 100).
+const PART_SEULE: f64 = 0.25;
 
 /// Ces cartes suffisent-elles à ce modèle, vides ? `lancement` : ce qui lui est demandé ; ses cartes n'y comptent pas.
 /// Il y tient entier, ou ce qui en reste en mémoire vive ne le ralentit pas. Compté sur ce que les cartes ont en tout, et
-/// la moitié de la mémoire vive : la réponse ne change pas quand un programme s'ouvre.
+/// sur la mémoire vive libre, la moitié de toute au plus : quand elle ne tient pas ce qui reste, le modèle va trois fois
+/// moins vite (mesuré le 23/12), et plusieurs cartes valent mieux.
 pub fn suffisent(compte: Option<&Disposition>, totales: &[f64], lancement: &Lancement) -> bool {
     let mut cartes: Vec<Memoire> = totales
         .iter()
@@ -346,7 +349,7 @@ pub fn suffisent(compte: Option<&Disposition>, totales: &[f64], lancement: &Lanc
             carte_libre: Some(premiere.libre),
             ram: Memoire {
                 totale: lancement.ram.totale,
-                libre: lancement.ram.totale / 2.0,
+                libre: lancement.ram.libre.min(lancement.ram.totale / 2.0),
             },
             essai: 0,
             plusieurs,

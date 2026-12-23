@@ -14,6 +14,12 @@ use serde_json::Value;
 
 use crate::cartes::{self, AUTO, Carte, Choix, Contexte, Dictee, Ligne, Llm, PROCESSEUR, Placement};
 
+pub mod creation;
+
+/// Dit au moteur des créations la plus grande carte qu'une création peut prendre, quand il est sur une autre
+/// (runner/hardware.py, `reach_gib`).
+pub const CARTE_HABITUELLE: &str = "MOODIX_LARGEST_CARD";
+
 /// L'identifiant d'une carte comme nvidia-smi le prend après `--id` : son UUID, sa place sur le bus, ou son rang.
 pub fn id_smi(id: &str) -> &str {
     id.strip_prefix("pci:")
@@ -240,16 +246,26 @@ impl Planificateur {
         Some(trouves)
     }
 
-    /// Les variables du moteur de génération, et la carte qu'il voit (rien quand il n'en reçoit pas). Une carte
-    /// toujours : le moteur ne répartit pas encore un modèle sur plusieurs.
-    pub fn generation(&self, plan: &Plan) -> (Vec<(String, String)>, Option<String>) {
-        let env = environnement_cuda(&plan.placement.generation, &plan.cartes, self.propre);
-        let carte = if env.is_empty() {
-            None
-        } else {
-            plan.placement.generation.first().cloned()
-        };
-        (env, carte)
+    /// Les variables du moteur de génération sur `carte` (celle que la création a prise, `creation::choisir` ; rien :
+    /// celle du compte), et la carte qu'il voit (rien quand il n'en reçoit pas). Une carte toujours : le moteur ne
+    /// répartit pas encore un modèle sur plusieurs.
+    pub fn generation(&self, plan: &Plan, carte: Option<&str>) -> (Vec<(String, String)>, Option<String>) {
+        let habituelle = plan.placement.generation.first();
+        let prise = carte.map(str::to_string).or_else(|| habituelle.cloned());
+        let mut env = environnement_cuda(prise.as_slice(), &plan.cartes, self.propre);
+        if env.is_empty() {
+            return (env, None);
+        }
+        // Sur une autre carte, il dit encore ce que l'habituelle permet : une création qui la demande y passera.
+        if let Some(habituelle) = habituelle.filter(|habituelle| prise.as_ref() != Some(habituelle)) {
+            env.push((CARTE_HABITUELLE.into(), id_smi(habituelle).into()));
+        }
+        (env, prise)
+    }
+
+    /// L'utilisateur a mis `CUDA_VISIBLE_DEVICES` lui-même, ou il n'y a pas deux cartes : rien à choisir ici.
+    pub fn rien_a_choisir(&self) -> bool {
+        self.propre || self.cartes.len() < 2
     }
 
     /// Où la dictée tourne d'après le bloc : `cpu` ou `gpu` quand elle y est mise à la main et peut l'être ; rien en

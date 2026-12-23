@@ -19,7 +19,7 @@ use moodix_core::file::Genre;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_create::distant::creation::{Generer, SourceEntree, Sources};
 use moodix_create::execution::Acceptation;
-use moodix_create::monde::{Futur, ModeleDeChat, Monde, Moteur};
+use moodix_create::monde::{Besoin, CarteChoisie, Futur, ModeleDeChat, Monde, Moteur};
 use moodix_create::reglages::Niveau;
 use moodix_create::{Createur, OptionsCreateur};
 use moodix_engines::python::etat::EtatMoteur;
@@ -272,16 +272,44 @@ impl MoteurDuServeur {
 }
 
 impl Moteur for MoteurDuServeur {
+    fn choisir(&self, besoin: Besoin) -> Futur<'_, CarteChoisie> {
+        Box::pin(async move {
+            match self.etat() {
+                Ok(etat) => etat.moteurs.cartes.choisir(besoin).await,
+                Err(_) => CarteChoisie::default(),
+            }
+        })
+    }
+
+    fn prendre(&self, carte: CarteChoisie) {
+        if let Ok(etat) = self.etat() {
+            etat.moteurs.cartes.prendre(carte);
+        }
+    }
+
+    fn plus_grande(&self) -> Option<CarteChoisie> {
+        self.etat().ok()?.moteurs.cartes.plus_grande()
+    }
+
     fn pret<'a>(&'a self, arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
         Box::pin(async move {
             let etat = self.etat()?;
-            if etat.moteur_python.etat().state != EtatMoteur::Ready {
-                tokio::select! {
-                    demarre = etat.moteur_python.demarrer() => { demarre?; }
-                    () = arret.annulee() => return Err(Probleme::new(Code::GenerationArretee)),
+            let moteur = &etat.moteur_python;
+            let demarrer = async {
+                if moteur.etat().state != EtatMoteur::Ready {
+                    moteur.demarrer().await?;
                 }
+                // Démarré avant que cette création ne choisisse sa carte : il y passe.
+                if etat.moteurs.cartes.plusieurs() {
+                    moteur.prendre_sa_carte().await?;
+                }
+                Ok(())
+            };
+            tokio::select! {
+                demarre = demarrer => { demarre?; }
+                () = arret.annulee() => return Err(Probleme::new(Code::GenerationArretee)),
             }
-            Ok(!etat.moteur_python.etat().busy)
+            Ok(!moteur.etat().busy)
         })
     }
 
@@ -305,8 +333,18 @@ impl Moteur for MoteurDuServeur {
 
     fn liberer(&self, reserve: Option<u64>) -> Futur<'_, Result<Value, Probleme>> {
         Box::pin(async move {
-            self.etat()?
-                .moteur_python
+            let etat = self.etat()?;
+            // Le modèle de chat revient, et une autre carte ferait la prochaine image à côté de lui : le moteur y passe,
+            // tout ce qu'il tenait est rendu.
+            if reserve.is_some() && etat.moteurs.cartes.laisser_la_place().await {
+                match etat.moteur_python.prendre_sa_carte().await {
+                    Ok(true) => return Ok(json!({ "released": true, "allocatedGiB": 0 })),
+                    Ok(false) => {}
+                    // Arrêté, il ne tient plus rien : la création suivante le démarrera.
+                    Err(probleme) => tracing::warn!("moteur Python sur l'autre carte : {probleme}"),
+                }
+            }
+            etat.moteur_python
                 .liberer(reserve, Some(moodix_create::execution::DELAI_DE_LIBERATION))
                 .await
         })
@@ -339,6 +377,14 @@ impl ModeleDeChat for ChatDuServeur {
 
     fn a_part(&self) -> bool {
         self.etat().is_some_and(|etat| super::cartes::chat_a_part(&etat))
+    }
+
+    fn ceder_sans_lui(&self) -> Futur<'_, ()> {
+        Box::pin(async move {
+            if let Some(etat) = self.etat() {
+                etat.moteurs.ceder_la_carte_sans_le_chat().await;
+            }
+        })
     }
 
     fn ceder(&self) -> Futur<'_, bool> {
@@ -420,7 +466,6 @@ pub fn construire(
     base: &moodix_store::Base,
     session: std::sync::Arc<moodix_store::prises::Session>,
     file: std::sync::Arc<moodix_core::file::File>,
-    cartes: std::sync::Arc<super::cartes::Affectation>,
 ) -> (Createur, std::sync::Arc<MondeServeur>) {
     let monde = std::sync::Arc::new(MondeServeur::default());
     let createur = Createur::new(
@@ -432,7 +477,6 @@ pub fn construire(
             sorties: dossiers.sorties.clone(),
             historique: dossiers.donnees.join("history"),
             version: moodix_core::VERSION.to_string(),
-            carte: std::sync::Arc::new(move || cartes.carte_des_creations()),
             garde: moodix_create::createur::GARDE,
             entre_deux_images: moodix_create::createur::ENTRE_DEUX_IMAGES,
         },

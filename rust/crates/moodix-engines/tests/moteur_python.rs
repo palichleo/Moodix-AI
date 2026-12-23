@@ -26,7 +26,7 @@ use std::task::Poll;
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, Either};
-use moodix_core::file::File;
+use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique};
 use moodix_core::{Annulation, Code};
 use moodix_engines::python::environnement::{OptionsEnvironnement, Os, Sortie, Systeme};
 use moodix_engines::python::etat::EtatMoteur;
@@ -761,7 +761,7 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
             })
         })
     });
-    let service = MoteurPython::new(options, file);
+    let service = MoteurPython::new(options, file.clone());
     assert!(!service.demarre());
     let demarrage = {
         let service = service.clone();
@@ -778,6 +778,20 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
     // Démarré : le choix fait pendant le démarrage est pris, le moteur redémarre sur la nouvelle carte.
     assert!(service.changer_de_carte().await);
     assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-b"));
+    // Une création tient sa place : rien ne le lui prend, mais elle le passe elle-même sur sa carte.
+    let creation = file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Lieu::MoteurCreation, Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    *choisie.lock().unwrap() = "GPU-a".into();
+    assert!(!service.changer_de_carte().await);
+    assert!(service.prendre_sa_carte().await.unwrap());
+    assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-a"));
+    assert!(!service.prendre_sa_carte().await.unwrap(), "il y est déjà");
+    drop(creation);
     service.fermer().await;
 }
 

@@ -122,7 +122,7 @@ fn une_carte_les_preferences_par_defaut_aucun_moteur_ne_recoit_rien() {
         (json!({ "generation": RTX4070, "llm": RTX4070 }), Llm::default(), "cpu"),
     ] {
         let (planificateur, plan) = plan_de(une(), false, choix, llm, dictee, None);
-        assert_eq!(planificateur.generation(&plan), (Vec::new(), None));
+        assert_eq!(planificateur.generation(&plan, None), (Vec::new(), None));
         let llm = planificateur.peripheriques(&plan, Ligne::Llm);
         assert!(llm.is_none_or(|llm| llm.env.is_empty() && llm.card.is_none() && !llm.several && !llm.cpu));
         assert_eq!(planificateur.place_dictee(&plan), None);
@@ -136,7 +136,7 @@ fn une_carte_les_preferences_par_defaut_aucun_moteur_ne_recoit_rien() {
 fn deux_cartes_la_generation_sur_la_plus_grande_le_llm_sur_l_autre() {
     let (planificateur, plan) = plan_de(deux(), false, json!(null), Llm::default(), "cpu", None);
     assert_eq!(
-        planificateur.generation(&plan),
+        planificateur.generation(&plan, None),
         (v(&[("CUDA_VISIBLE_DEVICES", RTX3090)]), Some(RTX3090.to_string()))
     );
     assert_eq!(
@@ -186,13 +186,13 @@ fn deux_cartes_la_generation_sur_la_plus_grande_le_llm_sur_l_autre() {
     );
     assert_eq!(p.place_dictee(&plan), None);
     let (propre, plan) = plan_de(deux(), true, json!(null), Llm::default(), "cpu", None);
-    assert_eq!(propre.generation(&plan), (Vec::new(), None));
+    assert_eq!(propre.generation(&plan, None), (Vec::new(), None));
     let llm = propre.peripheriques(&plan, Ligne::Llm).unwrap();
     assert_eq!((llm.env, llm.card), (Vec::new(), None));
     let nuage = json!({ "usages": [{ "id": "image", "default": { "id": "seedance" } }], "models": [{ "id": "seedance", "where": "cloud" }] });
     let (p, plan) = plan_de(deux(), false, json!(null), Llm::default(), "cpu", Some(nuage));
     assert_eq!(p.peripheriques(&plan, Ligne::Llm).unwrap().cards, [RTX3090, RTX4070]);
-    assert_eq!(p.generation(&plan).1.as_deref(), Some(RTX3090));
+    assert_eq!(p.generation(&plan, None).1.as_deref(), Some(RTX3090));
     // Une carte : la table n'est jamais demandée.
     let demandee = std::cell::Cell::new(0);
     let table = || {

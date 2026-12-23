@@ -954,12 +954,12 @@ fn le_compte_du_moteur_passe_avant_les_formules() {
 fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
     let dossier = tempfile::tempdir().unwrap();
     let lue = lire(&modele(dossier.path(), "seule.gguf", vec![])).unwrap();
-    let suffit = |cartes: &[u32], cache: bool| {
+    let suffit_avec = |cartes: &[u32], cache: bool, vive: f64| {
         let totales: Vec<f64> = cartes.iter().map(|carte| f64::from(*carte) * GIO).collect();
         let demande = crate::profils::Lancement {
             carte: None,
             carte_libre: None,
-            ram: ram(64.0, 48.0).unwrap(),
+            ram: ram(64.0, vive).unwrap(),
             contexte: 32768,
             projecteur: 0.0,
             couches_gpu: 999,
@@ -976,11 +976,15 @@ fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
         };
         crate::profils::suffisent(Some(&lue), &totales, &demande)
     };
+    let suffit = |cartes: &[u32], cache: bool| suffit_avec(cartes, cache, 48.0);
     let la_plus_petite = |cache: bool| (8..48).find(|taille| suffit(&[*taille], cache)).unwrap();
     // Un moteur sans cache d'experts ne va vite que s'il le tient entier.
     let (presque, entier) = (la_plus_petite(true), la_plus_petite(false));
-    // Les experts pèsent 18 Go : 15 % en font presque 3.
-    assert!((1..=3).contains(&(entier - presque)), "{presque} {entier}");
+    // Les experts pèsent 18 Go : un quart en fait 4,5.
+    assert!((3..=5).contains(&(entier - presque)), "{presque} {entier}");
+    // La mémoire vive prise par d'autres programmes : plus rien ne s'y réserve, il faut le tenir entier.
+    assert!(!suffit_avec(&[presque], true, 6.0) && suffit_avec(&[entier], true, 6.0));
+    assert!(suffit_avec(&[presque, 12], true, 6.0));
     assert!((presque..48).all(|taille| suffit(&[taille], true)));
     assert!(suffit(&[16, 12], true) && !suffit(&[8, 8], true));
 }

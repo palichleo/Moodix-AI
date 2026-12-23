@@ -280,8 +280,17 @@ prend sa place en `Attendre`), puis la dictée chargée sous son attente part, c
 
 Plusieurs cartes (Paramètres › Application › Cartes graphiques ; un ordinateur d'une carte ou sans se comporte comme
 avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa marge) :
+- **Chaque création choisit sa carte** (23/12, `moodix_machine::affectation::creation`, `routes/cartes/creation.rs`) : celle
+  choisie à la main ; sinon, pour une image ou un son, une carte que le modèle de chat ouvert n'utilise pas, si elle garde
+  au moins un tiers du modèle à côté de la place du calcul ; sinon la plus grande. Le moteur Python n'en voit qu'une : il
+  en change en redémarrant (`MoteurPython::prendre_sa_carte`, 1,3 s mesuré), jamais sous un travail. Entre deux
+  créations il attend là où une image se ferait : il y va dès que le modèle de chat s'ouvre ou se ferme
+  (`suivre_le_chat`), et avant que celui-ci ne revienne d'une vidéo (`laisser_la_place`). Une création que cette carte
+  ne tient pas est refaite d'elle-même sur la plus grande (`passer_sur_la_plus_grande`). Le moteur lancé sur la petite
+  connaît la plus grande (`MOODIX_LARGEST_CARD`) : ce qu'il dit pouvoir faire se compte sur elle.
 - **Le modèle de chat reste sur sa carte** pendant une création faite sur une autre (`chat_a_part`), quand il y est
-  entier (`Pose::entier`) : par le compte de Moodix, ou, pour un modèle ordinaire seul sur une carte, quand ses fichiers
+  entier (`Pose::entier`), ou quand sa part en mémoire vive est à lui (`Pose::reserve`) et que ce qui en reste libre suffit
+  à la création. Entier : par le compte de Moodix, ou, pour un modèle ordinaire seul sur une carte, quand ses fichiers
   (chaque morceau et le projecteur) tiennent dans la mémoire libre de sa carte lue à son lancement, et que son moteur
   le dit : « offloaded N/N layers to GPU » s'il l'écrit encore, sinon le compte fait par ce moteur avant l'ouverture
   (`llama/retenues.rs`). Le Studio qui s'ouvre le laisse alors (`/api/studio/release`), et son redémarrage ne vide

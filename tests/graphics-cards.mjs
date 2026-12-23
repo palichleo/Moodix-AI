@@ -211,8 +211,9 @@ test('three cards: « Toutes », the same structure; a LLM in the cloud: its lin
 
 test('chosen by hand: it comes first, the sign of sharing when the LLM is put on the card of the generation', () => {
   const choices = gpuChoices({ llm: 'GPU-3090' });
+  // (23/12) A picture is made on the other card, the LLM stays open: both cards of the generation are marked.
   assert.deepEqual(blockModel(context([RTX3090, RTX4070]), choices).map(said).slice(0, 2), [
-    'Génération: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER | Les deux[g] | Processeur[g]',
+    'Génération: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER[a] | Les deux[g] | Processeur[g]',
     'LLM: Automatique | RTX 3090[x] | RTX 4070 SUPER | Les deux | Processeur {shared}',
   ]);
   assert.deepEqual(sharedCards(context([RTX3090, RTX4070]), choices), ['RTX 3090']);
@@ -298,7 +299,8 @@ test('(D1) where each engine runs: the choice of its line when it can be taken, 
     const taken = placement(two, choices);
     for (const row of blockModel(two, choices)) {
       const shown = row.segments.filter(item => (item.checked && !item.reason && item.value !== 'auto') || item.auto);
-      const values = shown.map(item => item.value);
+      // (23/12) The second mark of the generation: where a picture is made beside the LLM, a choice of each creation.
+      const values = shown.filter(item => row.id !== 'generation' || shown.length === 1 || item.value === taken.generation[0]).map(item => item.value);
       assert.deepEqual(values.includes('all') ? ['GPU-3090', 'GPU-4070'] : values, taken[row.id], row.id);
     }
   }
@@ -317,6 +319,30 @@ test('(D1) where each engine runs: the choice of its line when it can be taken, 
   // One card: it, for each; none: the processor.
   assert.deepEqual(placement(context([RTX4070])), { generation: ['GPU-4070'], llm: ['GPU-4070'], dictation: ['cpu'] });
   assert.deepEqual(placement(context([])), { generation: ['cpu'], llm: ['cpu'], dictation: ['cpu'] });
+});
+
+test('(Léo, 23/12) a picture is made on the card the open LLM does not use: both cards marked, each says for what, the sign too', () => {
+  const large = local(999, 18 * 1024 * MIB),
+    marks = (cards, llm, choices) => blockModel(context(cards, llm), choices)[0].segments.filter(item => item.auto).map(item => item.label),
+    two = blockModel(context([RTX3090, RTX4070], large));
+  assert.deepEqual(two.map(said).slice(0, 2), [
+    'Génération: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER[a] | Les deux[g] | Processeur[g]',
+    'LLM: Automatique[x] | RTX 3090[a] | RTX 4070 SUPER | Les deux | Processeur {shared}',
+  ]);
+  const tip = at => two[0].segments[at].autoTip;
+  assert.match(tip(1), /les vidéos et les objets 3D/);
+  assert.match(tip(2), /les images et les sons quand Moodix AI est ouvert/);
+  assert.equal(two[1].segments[1].autoTip, AUTO_TIP);
+  assert.match(two[1].note.tip, /Pendant une vidéo ou un objet 3D, Moodix AI s’arrête, puis revient\. Les images se font sur la RTX 4070 SUPER/);
+  // The LLM on the small card: every creation is already beside it. On both: it leaves them, as before.
+  assert.deepEqual(marks([RTX3090, RTX4070], local()), ['RTX 3090']);
+  assert.deepEqual(marks([RTX3090, RTX4070], local(999, 30 * 1024 * MIB)), ['RTX 3090']);
+  assert.match(blockModel(context([RTX3090, RTX4070], local(999, 30 * 1024 * MIB)))[1].note.tip, /Pendant une création sur cet ordinateur/);
+  // A card chosen by hand for the generation, a LLM elsewhere, a card that cannot generate, one card: nothing more.
+  assert.deepEqual(marks([RTX3090, RTX4070], large, gpuChoices({ generation: 'GPU-3090' })), []);
+  assert.deepEqual(marks([RTX3090, RTX4070], { place: 'cloud' }), ['RTX 3090']);
+  assert.deepEqual(marks([RTX3090, GTX1080], large), ['RTX 3090']);
+  assert.deepEqual(marks([RTX3090], large), ['RTX 3090']);
 });
 
 test('Automatique follows the choices made by hand: the LLM against the generation in effect, the dictation after the LLM in effect', () => {

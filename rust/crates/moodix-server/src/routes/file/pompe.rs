@@ -139,13 +139,10 @@ async fn suivante(etat: &Etat) -> Result<Option<Ligne>, Probleme> {
 
 /// Une réponse du Chat a besoin de la carte de la création : elle passe d'abord. Un message n'attend jamais que la
 /// création déjà commencée.
-pub(super) async fn une_reponse_d_abord(etat: &Etat, sauf: &str) -> bool {
-    crate::routes::cartes::creation_tient_le_chat(
-        true,
-        false,
-        crate::routes::cartes::local(etat),
-        crate::routes::cartes::chat_a_part(etat),
-    ) && etat.boucle().une_reponse_avance(sauf).await
+pub(super) async fn une_reponse_d_abord(etat: &Etat, media: &str, sauf: &str) -> bool {
+    crate::routes::cartes::local(etat)
+        && etat.boucle().une_reponse_avance(sauf).await
+        && !etat.moteurs.cartes.laisse_le_chat(media).await
 }
 
 /// Une création se fait, ici ou, payante, chez son service : une seule à la fois.
@@ -160,7 +157,7 @@ async fn libre(etat: &Etat, ligne: &Ligne) -> bool {
             .billets()
             .iter()
             .any(|billet| billet.passe || billet.cree_le < ligne.cree_le)
-        && !une_reponse_d_abord(etat, "").await
+        && !une_reponse_d_abord(etat, &ligne.media, "").await
 }
 
 /// L'identifiant d'un appel lancé à la main.

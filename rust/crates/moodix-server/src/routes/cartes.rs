@@ -13,12 +13,15 @@ use std::time::Duration;
 use moodix_core::file::{EtatTravail, Genre, Lieu};
 use moodix_engines::etat::EtatModele;
 use moodix_engines::reglages::ConfigLlm;
+use moodix_machine::affectation::creation::Choisie;
 use moodix_machine::affectation::{Entrees, Peripheriques, Plan, Planificateur, a_part};
 use moodix_machine::cartes::{self, AUTO, CarteLue, Ligne, Llm};
 use moodix_store::reglages::{self, Cle};
 use serde_json::Value;
 
 use crate::etat::{Etat, Interieur};
+
+mod creation;
 
 /// Le temps laissé à la table des usages : passé trois secondes, la génération est prise ici, comme la page le fait
 /// avant de l'avoir lue.
@@ -33,6 +36,8 @@ pub struct Affectation {
     planificateur: RwLock<Option<Arc<Planificateur>>>,
     /// Lues une seule fois même demandées ensemble.
     lecture: tokio::sync::Mutex<()>,
+    /// La carte que la création en cours a prise (creation.rs) ; elle ne vaut que pendant une création.
+    choisie: RwLock<Option<Choisie>>,
     /// Pour les essais seulement : la carte du moteur des créations, et la mémoire que les moteurs lisent sur leur
     /// carte, posées (aucun moteur des créations ni nvidia-smi dans les essais).
     #[cfg(debug_assertions)]
@@ -172,12 +177,28 @@ impl Affectation {
         planificateur.peripheriques(&plan, ligne)
     }
 
-    /// Les variables du moteur des créations, et la carte qu'il voit.
+    /// Les variables du moteur des créations, et la carte qu'il voit : celle de la création en cours, sinon celle où il
+    /// attend la prochaine.
     pub async fn generation(&self) -> (Vec<(String, String)>, Option<String>) {
+        if let (Some(choisie), Some(planificateur), Some(plan)) = (self.en_cours(), self.deja_lu(), self.dernier()) {
+            return planificateur.generation(&plan, Some(&choisie.carte));
+        }
         match self.plan().await {
-            Some((planificateur, plan)) => planificateur.generation(&plan),
+            Some((planificateur, plan)) => {
+                let carte = self.carte_du_moteur(&planificateur, &plan).await;
+                planificateur.generation(&plan, carte.as_deref())
+            }
             None => (Vec::new(), None),
         }
+    }
+
+    /// Ce que nvidia-smi dit de la mémoire de cette carte (posé dans les essais).
+    async fn memoire_de(&self, carte: &str) -> Option<moodix_engines::llama::carte::EtatCarte> {
+        #[cfg(debug_assertions)]
+        if let Some(posee) = self.posees.read().unwrap_or_else(PoisonError::into_inner).1 {
+            return Some(posee);
+        }
+        moodix_engines::llama::carte::carte_systeme()(Some(carte.to_string())).await
     }
 
     /// La voix tourne sur la carte de la génération ; jamais au processeur par lui (sa propre place en décide).
@@ -217,13 +238,15 @@ impl Affectation {
         self.deja_lu()?.dernier()
     }
 
-    /// La carte qu'une création tient dans la file : celle du moteur qui tourne, sinon celle où il démarrera.
+    /// La carte habituelle des créations, pour la file : celle de la voix aussi. Une création peut en prendre une autre
+    /// (creation.rs).
     pub fn carte_des_creations(&self) -> u32 {
-        let carte = self.carte_de_la_generation().or_else(|| {
-            self.dernier()
-                .and_then(|plan| plan.placement.generation.first().cloned())
-        });
-        self.rang(carte.as_deref())
+        let plan = self.dernier();
+        self.rang(
+            plan.as_ref()
+                .and_then(|plan| plan.placement.generation.first())
+                .map(String::as_str),
+        )
     }
 
     /// Les cartes de la dictée : celles de son moteur s'il tourne, sinon celles du dernier compte.
@@ -260,15 +283,16 @@ impl Affectation {
             && !self.dictee_a_part()
     }
 
-    /// La carte que les courbes mesurent : celle de la génération quand il y en a plusieurs (rien : toutes, comme
-    /// avant).
+    /// La carte que les courbes mesurent, quand il y en a plusieurs : celle de la création en cours, sinon la carte
+    /// habituelle des créations (rien : toutes, comme avant).
     pub fn carte_mesuree(&self) -> Option<String> {
         let plan = self.dernier()?;
         if plan.cartes.len() < 2 {
             return None;
         }
         let carte = self
-            .carte_de_la_generation()
+            .en_cours()
+            .map(|choisie| choisie.carte)
             .or_else(|| plan.placement.generation.first().cloned())?;
         plan.cartes.iter().any(|connue| connue.id == carte).then_some(carte)
     }
@@ -319,8 +343,9 @@ async fn qui_suffisent(etat: &Etat, planificateur: &Planificateur, config: Confi
         .unwrap_or(None)
 }
 
-/// Le modèle de chat local tient tout entier sur d'autres cartes que celle du moteur des créations (`chatApart`).
-/// Faux sur un ordinateur d'une carte : le moteur des créations n'en reçoit aucune.
+/// Le modèle de chat local est sur d'autres cartes que celle du moteur des créations (`chatApart`) : tout entier, ou
+/// avec une part en mémoire vive que la création en cours lui laisse (creation.rs). Faux sur un ordinateur d'une carte :
+/// le moteur des créations n'en reçoit aucune.
 pub fn chat_a_part(etat: &Etat) -> bool {
     let Some(carte) = etat.moteurs.cartes.carte_de_la_generation() else {
         return false;
@@ -328,9 +353,10 @@ pub fn chat_a_part(etat: &Etat) -> bool {
     let Some(pose) = etat.moteurs.chat.pose() else {
         return false;
     };
+    let laisse = || etat.moteurs.cartes.en_cours().is_some_and(|choisie| choisie.chat_reste);
     local(etat)
         && etat.moteurs.chat.etat_seul() == EtatModele::Ready
-        && pose.entier
+        && (pose.entier || laisse())
         && a_part(&pose.cartes.unwrap_or_default(), &[carte])
 }
 

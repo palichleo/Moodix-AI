@@ -221,8 +221,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         cartes.clone(),
         builds.clone(),
     ));
-    let (createur, monde) =
-        routes::creation::construire(&dossiers, &base, session.clone(), file.clone(), cartes.clone());
+    let (createur, monde) = routes::creation::construire(&dossiers, &base, session.clone(), file.clone());
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())

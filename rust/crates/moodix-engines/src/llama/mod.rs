@@ -194,6 +194,8 @@ pub struct Pose {
     /// plusieurs, ses fichiers tenant dans la mémoire libre de sa carte et llama.cpp disant y avoir mis toutes ses
     /// couches.
     pub entier: bool,
+    /// Ses experts qui ne tiennent pas sur la carte sont copiés en mémoire vive, à lui seul (`--load-mode none`).
+    pub reserve: bool,
     /// Les couches données à la carte (0 : le processeur seul).
     pub couches_gpu: i64,
 }
@@ -556,6 +558,7 @@ impl Moteur {
     }
 
     async fn preparer(self: &Arc<Self>, mut lancement: Lancement, arret: Annulation, fin: Fin) -> Result<(), Probleme> {
+        self.recompter_les_cartes();
         let peripheriques = match &self.options.cartes {
             Some(cartes) => cartes().await,
             None => None,
@@ -1155,6 +1158,7 @@ impl Moteur {
                 ),
                 cartes: demandees.clone(),
                 entier: couches > 0 && (placement.entier || entier_a_la_main),
+                reserve: couches > 0 && placement.hors.is_some(),
                 couches_gpu: couches,
             });
             interieur.avis.clone_from(&avis);

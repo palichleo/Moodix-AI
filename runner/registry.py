@@ -81,7 +81,7 @@ def capabilities():
                 print(f'{name}: {error!r}', file=sys.stderr)
                 result[name].update(ready=False, reason=said(error, params=dict(pipeline=name)))
                 continue
-            pixels = reach(hardware.card_gib())
+            pixels = reach(hardware.reach_gib())
             if pixels is not None:
                 result[name]['maxPixels'] = pixels
     return result

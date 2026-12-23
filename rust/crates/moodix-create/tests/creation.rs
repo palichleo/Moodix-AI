@@ -626,7 +626,7 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
     chat.journal.lock().unwrap().clear();
     chat.arrete.store(false, std::sync::atomic::Ordering::SeqCst);
     chat.a_part.store(true, std::sync::atomic::Ordering::SeqCst);
-    banc.carte.store(1, std::sync::atomic::Ordering::SeqCst);
+    banc.moteur.carte.store(1, std::sync::atomic::Ordering::SeqCst);
     *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(200);
     let proposee = proposer_une_image(&banc, 52).await;
     banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
@@ -654,6 +654,48 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
     let fini = attendre(&banc).await;
     assert_eq!(fini["state"], "done", "{fini}");
     assert!(chat.journal().is_empty(), "{:?}", chat.journal());
+}
+
+/// La carte prise à côté du modèle de chat n'a pas la place : la création passe d'elle-même sur la plus grande, dont le
+/// modèle de chat sort puis où il revient. Un autre échec, ou la plus grande déjà prise : il est dit, comme avant.
+#[tokio::test]
+async fn une_creation_trop_grande_pour_la_carte_libre_passe_sur_la_plus_grande() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let chat = std::sync::Arc::new(ChatFaux::new());
+    chat.a_part.store(true, std::sync::atomic::Ordering::SeqCst);
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    banc.moteur.carte.store(1, std::sync::atomic::Ordering::SeqCst);
+    *banc.moteur.grande.lock().unwrap() = Some(moodix_create::monde::CarteChoisie::default());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::TropPetite;
+    let proposee = proposer_une_image(&banc, 61).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "done", "{fini}");
+    assert_eq!(*banc.moteur.prises.lock().unwrap(), [1, 0]);
+    assert_eq!(banc.moteur.recus().len(), 2);
+    assert_eq!(chat.journal(), ["cédé"]);
+    // Finie, elle ne tient plus aucune carte.
+    attendre_que("les cartes rendues", async || {
+        let vue = banc.file.vue();
+        if vue.is_empty() {
+            Ok(())
+        } else {
+            Err(format!("{vue:?}"))
+        }
+    })
+    .await;
+    // Un échec qui n'est pas la mémoire : dit aussitôt.
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
+    let proposee = proposer_une_image(&banc, 62).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "error");
+    assert_eq!(*banc.moteur.prises.lock().unwrap(), [1, 0, 1]);
+    // La plus grande n'y suffit pas non plus : dit.
+    *banc.moteur.conduite.lock().unwrap() = Conduite::SansMemoire;
+    let proposee = proposer_une_image(&banc, 63).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "error");
+    assert_eq!(*banc.moteur.prises.lock().unwrap(), [1, 0, 1, 1, 0]);
 }
 
 /// La carte du modèle de chat va à une création : la réponse qui s'écrit finit d'abord, jamais coupée ; la place du

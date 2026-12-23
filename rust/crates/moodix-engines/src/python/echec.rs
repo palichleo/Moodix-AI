@@ -68,6 +68,14 @@ fn carte_pleine(message: &str) -> bool {
     false
 }
 
+/// Cet échec dit-il que la carte est trop petite pour cette création ? Elle est pleine, ou le moteur l'a refusée d'avance
+/// (runner/models/pool.py, `require` ; « … ne peut pas faire cette vidéo sur cette carte graphique »).
+pub fn carte_trop_petite(message: &str) -> bool {
+    carte_pleine(message)
+        || (message.contains("demande environ") && message.contains("de mémoire vidéo libre"))
+        || message.contains("sur cette carte graphique (")
+}
+
 /// Un nombre comme JavaScript l'écrit, la virgule française en plus : 5 → « 5 », 2.5 → « 2,5 ».
 fn nombre(valeur: f64) -> String {
     if valeur.fract() == 0.0 && valeur.abs() < 1e15 {

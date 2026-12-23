@@ -195,6 +195,7 @@ impl Place {
             return false;
         }
         let (cree_le, suite, conversation) = (moi.cree_le.clone(), moi.suite, moi.conversation.clone());
+        let media = moi.media.clone();
         // Une file que l'annonce d'une mise à jour retient non plus : la réponse en cours finit.
         let annoncee = etat.mises_a_jour.annoncee();
         let retenue = etat
@@ -209,7 +210,7 @@ impl Place {
             })
             .await
             .unwrap_or(false);
-        if retenue || super::pompe::une_reponse_d_abord(&etat, &conversation).await {
+        if retenue || super::pompe::une_reponse_d_abord(&etat, &media, &conversation).await {
             return false;
         }
         if let Some(billet) = etat.a_creer.tenir().iter_mut().find(|b| b.id == self.id) {

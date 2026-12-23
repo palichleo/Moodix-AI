@@ -73,13 +73,27 @@ def card_gib(run=subprocess.run, platform=sys.platform, environ=None):
     """The video memory of the card this engine computes on, in GiB, as its driver says it
     (PyTorch is not loaded for it, and nothing is taken on the card): the first NVIDIA card, or the
     one the application gave it (given_card); None when it cannot be known."""
-    if 'gib' in _found and run is subprocess.run:
-        return _found['gib']
-    found = None
     card = given_card(environ)
+    return _gib('gib', card and str(card[1]), run, platform)
+
+
+def reach_gib(run=subprocess.run, platform=sys.platform, environ=None):
+    """The video memory of the largest card a creation of this computer can take, in GiB: with several cards,
+    the application starts the engine on a smaller one beside the chat model and says the largest
+    (MOODIX_LARGEST_CARD); a creation that needs it is made there. Else the card of this engine."""
+    largest = str((os.environ if environ is None else environ).get('MOODIX_LARGEST_CARD', '')).strip()
+    if not largest:
+        return card_gib(run, platform, environ)
+    return _gib('reach', largest, run, platform)
+
+
+def _gib(kept, card, run, platform):
+    if kept in _found and run is subprocess.run:
+        return _found[kept]
+    found = None
     try:
         answer = run(
-            MEMORY + (['--id=' + str(card[1])] if card else []),
+            MEMORY + (['--id=' + card] if card else []),
             capture_output=True,
             text=True,
             timeout=10,
@@ -90,7 +104,7 @@ def card_gib(run=subprocess.run, platform=sys.platform, environ=None):
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
         found = None
     if found is not None and run is subprocess.run:
-        _found['gib'] = found
+        _found[kept] = found
     return found
 
 

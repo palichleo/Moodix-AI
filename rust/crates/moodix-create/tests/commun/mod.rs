@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use moodix_core::file::File;
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_create::monde::{Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal};
+use moodix_create::monde::{Besoin, CarteChoisie, Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal};
 use moodix_create::{Createur, OptionsCreateur};
 use moodix_media::image_fixe::{ImageFixe, Laquelle};
 use moodix_models::familles::{self, Familles};
@@ -77,6 +77,8 @@ pub enum Conduite {
     Echoue,
     /// La mémoire de la carte ne suffit pas.
     SansMemoire,
+    /// La mémoire de la carte ne suffit pas, celle de la plus grande si.
+    TropPetite,
     /// Il écrit l'image et sa fiche, puis échoue (un plantage en rendant la carte).
     EcritPuisEchoue,
     /// Il écrit la fiche, mais pas l'image entière (restée `.png.tmp`), puis échoue.
@@ -95,6 +97,11 @@ pub struct MoteurFaux {
     pub demarrage: Mutex<std::time::Duration>,
     /// Le temps que le moteur met à rendre la carte, et s'il échoue à la rendre.
     pub liberation: Mutex<(std::time::Duration, bool)>,
+    /// La carte que la création prend, par son rang.
+    pub carte: std::sync::atomic::AtomicU32,
+    /// La plus grande carte, quand celle prise n'est pas elle ; et celles que les créations ont prises, dans l'ordre.
+    pub grande: Mutex<Option<CarteChoisie>>,
+    pub prises: Mutex<Vec<u32>>,
 }
 
 impl MoteurFaux {
@@ -133,6 +140,24 @@ impl MoteurFaux {
 }
 
 impl Moteur for MoteurFaux {
+    fn choisir(&self, _besoin: Besoin) -> Futur<'_, CarteChoisie> {
+        Box::pin(async {
+            CarteChoisie {
+                rang: self.carte.load(std::sync::atomic::Ordering::SeqCst),
+                ..CarteChoisie::default()
+            }
+        })
+    }
+
+    fn prendre(&self, carte: CarteChoisie) {
+        self.prises.lock().unwrap().push(carte.rang);
+    }
+
+    fn plus_grande(&self) -> Option<CarteChoisie> {
+        let grande = self.grande.lock().unwrap().clone()?;
+        (self.prises.lock().unwrap().last() != Some(&grande.rang)).then_some(grande)
+    }
+
     fn pret<'a>(&'a self, arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
         Box::pin(async {
             let demarrage = *self.demarrage.lock().unwrap();
@@ -160,8 +185,10 @@ impl Moteur for MoteurFaux {
             let conduite = *self.conduite.lock().unwrap();
             match conduite {
                 Conduite::Reussit => Ok(self.ecrire(&travail)),
+                // Seule la plus grande carte la tient.
+                Conduite::TropPetite if self.plus_grande().is_none() => Ok(self.ecrire(&travail)),
                 Conduite::Echoue => Err(Probleme::new(Code::PythonDit).avec("message", "le moteur a échoué")),
-                Conduite::SansMemoire => Err(Probleme::new(Code::PythonDit).avec(
+                Conduite::SansMemoire | Conduite::TropPetite => Err(Probleme::new(Code::PythonDit).avec(
                     "message",
                     "CUDA out of memory. Tried to allocate 2.00 GiB. GPU 0 has a total capacity of 16.00 GiB",
                 )),
@@ -300,8 +327,6 @@ pub struct Banc {
     pub createur: Createur,
     pub moteur: Arc<MoteurFaux>,
     pub file: Arc<File>,
-    /// Le rang de la carte des créations, dit au créateur.
-    pub carte: Arc<std::sync::atomic::AtomicU32>,
 }
 
 impl Banc {
@@ -377,6 +402,9 @@ fn banc_complet(
         liberations: Mutex::new(0),
         demarrage: Mutex::new(std::time::Duration::ZERO),
         liberation: Mutex::new((std::time::Duration::ZERO, false)),
+        carte: std::sync::atomic::AtomicU32::new(0),
+        grande: Mutex::new(None),
+        prises: Mutex::new(Vec::new()),
     });
     let racine = if cfg!(windows) {
         PathBuf::from("C:\\faux")
@@ -395,7 +423,6 @@ fn banc_complet(
         loras: dossier.join("loras"),
     });
     let file = File::new(None);
-    let carte = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let createur = Createur::new(
         OptionsCreateur {
             base: base.clone(),
@@ -405,10 +432,6 @@ fn banc_complet(
             sorties,
             historique: donnees.join("history"),
             version: "essai".into(),
-            carte: {
-                let carte = carte.clone();
-                Arc::new(move || carte.load(std::sync::atomic::Ordering::SeqCst))
-            },
             garde: COURT,
             entre_deux_images,
         },
@@ -422,7 +445,6 @@ fn banc_complet(
         createur,
         moteur,
         file,
-        carte,
     }
 }
 
