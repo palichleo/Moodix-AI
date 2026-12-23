@@ -804,6 +804,21 @@ test('enabling history saves the current conversation even when listing history 
   assert.equal(ui.calls.filter(call => call.route === 'gallery/persist').length, 1);
 });
 
+test('l’historique rallumé garde aussi les conversations mises de côté, avec leurs prises', async () => {
+  const ui = await settingsUI();
+  ui.state.saveHistory = false;
+  ui.state.conversationId = 'ici';
+  ui.state.messages = [{ role: 'user', content: 'Celle à l’écran' }];
+  ui.state.asides = new Map([
+    ['cote', { conversationId: 'cote', projectId: 'inbox', messages: [{ role: 'user', content: 'Mise de côté' }], draft: { text: '', images: [], videos: [] } }],
+  ]);
+  ui.$('history-enabled').checked = true;
+  await ui.$('history-enabled').onchange();
+  const envoyees = route => ui.calls.filter(call => call.route === route).map(call => call.body.id ?? call.body.conversationId);
+  assert.deepEqual(envoyees('history/save').sort(), ['cote', 'ici']);
+  assert.deepEqual(envoyees('gallery/persist').sort(), ['cote', 'ici']);
+});
+
 test('(22/12) une conversation quittée ne s’enregistre que si elle a changé depuis', async () => {
   const ui = await settingsUI({
     request: call =>

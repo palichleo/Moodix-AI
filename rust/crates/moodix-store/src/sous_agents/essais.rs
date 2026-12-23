@@ -78,7 +78,7 @@ fn la_conversation_d_un_sous_agent_connait_son_parent_et_n_est_jamais_listee() {
 fn elle_suit_son_parent_a_la_corbeille_dans_un_autre_projet_et_quand_il_est_supprime() {
     let lieu = lieu();
     famille(&lieu);
-    let mut connexion = lieu.base.tenir();
+    let connexion = lieu.base.tenir();
     connexion
         .execute("INSERT INTO projets (id, nom, rang) VALUES ('p1', 'Film', 1)", [])
         .unwrap();
@@ -91,7 +91,7 @@ fn elle_suit_son_parent_a_la_corbeille_dans_un_autre_projet_et_quand_il_est_supp
     // La corbeille ne montre que le parent ; l'enfant y est avec lui.
     assert_eq!(ids(&conversations::corbeille(&connexion).unwrap()), [PARENT]);
     assert!(conversations::resume_de(&connexion, ENFANT).unwrap().is_none());
-    conversations::rendre(&mut connexion, Some(&json!(PARENT)), "t").unwrap();
+    conversations::rendre(&connexion, Some(&json!(PARENT)), "t").unwrap();
     assert!(conversations::resume_de(&connexion, ENFANT).unwrap().is_some());
     assert!(conversations::mettre_a_la_corbeille(&connexion, PARENT, Raison::Utilisateur, "t").unwrap());
     assert!(

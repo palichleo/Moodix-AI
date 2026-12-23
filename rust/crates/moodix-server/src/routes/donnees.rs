@@ -12,6 +12,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{MethodRouter, get as route_get, post as route_post};
 use http_body_util::BodyExt;
+use moodix_core::evenements::Genre as Evenement;
 use moodix_core::file::Genre;
 use moodix_core::{Code, Probleme};
 use moodix_store::conversations::{self, Raison};
@@ -640,6 +641,10 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
         })
         .await?;
     etat.session.oublier_conversation(&id);
+    // Les autres fenêtres la retirent de leur liste (sans révision : elle n'y est plus).
+    if mise {
+        etat.fil.publier(Evenement::Conversation, json!({ "id": id }));
+    }
     ok(&json!({ "deleted": id, "trashed": mise }))
 }
 
@@ -648,10 +653,15 @@ async fn rendre(State(etat): State<Etat>, requete: Request) -> Resultat {
     let onglet = onglet(&entetes);
     let id = corps.get("id").cloned().unwrap_or(Value::Null);
     let demande = id.clone();
+    let session = etat.session.clone();
     let resume = etat
         .base
-        .faire(move |connexion| conversations::rendre(connexion, Some(&demande), &onglet))
+        .faire(move |connexion| corbeille::rendre_conversation(connexion, &session, Some(&demande), &onglet))
         .await?;
+    etat.fil.publier(
+        Evenement::Conversation,
+        json!({ "id": id, "revision": resume.get("revision"), "title": resume.get("title"), "echec": resume.get("echec") }),
+    );
     let vue = if resume.is_null() {
         Value::Null
     } else {

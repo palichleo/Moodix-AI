@@ -156,6 +156,7 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
       piece('function workHeld(', /\/\*\*\r?\n \* A work begins in the conversation on screen/),
       piece('function beginWork(', /\/\*\*\r?\n \* The take of the Chat being made/),
       piece('function setAside(', /\/\*\*\r?\n \* \(0\.6\.514\) « Envoyer » or Entrée/),
+      piece('async function newConversation(', /\ndocument\.addEventListener\('keydown'/),
       piece('async function loadConversation(', /\/\*\* Les appels dont la création se fait encore/),
       piece('async function followServerTurn(', /\/\*\*\r?\n \* The end of a turn the server led/),
       // A message of the user, those that waited at the server (toursUI.livres, suivreLaSuite).
@@ -163,6 +164,7 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
       piece('async function suivreLaSuite(', /\/\*\* The verbs of a creation/),
       piece('const toursUI = {', /\/\*\*\r?\n \* The turn `tour` of conversation/),
       'this.toursUI = toursUI; this.suivreLaSuite = suivreLaSuite;',
+      'this.newConversation = newConversation; this.brouillonDuProjetRetire = globalThis.brouillonDuProjetRetire;',
       'this.loadConversation = loadConversation; this.followServerTurn = followServerTurn; this.holderOf = holderOf;',
       'this.messagesOf = messagesOf; this.beginTurn = beginTurn; this.endTurn = endTurn; this.worksOver = worksOver;',
       'this.syncGenerating = syncGenerating; this.asideAtStake = asideAtStake; this.mayBeginBeside = mayBeginBeside;',
@@ -240,6 +242,24 @@ test('(22/12) une autre conversation s’ouvre sans attendre que la première so
   assert.ok(state.asides.has('B'));
   await page.loadConversation('B');
   assert.deepEqual([state.conversationId, fields.messages.names(), seen.confirms], ['B', ['b1'], []]);
+});
+
+test('le brouillon d’une nouvelle conversation attend dans son projet, et le suit quand on supprime ce projet', async () => {
+  const page = await pageOfAsides(),
+    { fields, state } = page;
+  Object.assign(state, { conversationId: null, messages: [], projectId: 'inbox' });
+  fields.prompt.value = 'Un texte pas fini';
+  await page.newConversation('film');
+  assert.deepEqual([state.projectId, fields.prompt.value], ['film', '']);
+  fields.prompt.value = 'Mon idée de film';
+  await page.newConversation('inbox');
+  assert.equal(fields.prompt.value, 'Un texte pas fini');
+  // « Film » supprimé pendant qu'une autre conversation est à l'écran.
+  state.conversationId = 'A';
+  fields.prompt.value = '';
+  page.brouillonDuProjetRetire('film');
+  await page.newConversation('inbox');
+  assert.equal(fields.prompt.value, 'Mon idée de film');
 });
 
 test('(21/12) a conversation set aside whose answer ends while it is not shown leaves the page (history on), its draft kept', async () => {

@@ -523,6 +523,40 @@ async fn la_conversation_enregistree_ailleurs_pendant_la_reponse_garde_la_repons
     etats_dits(&monde, "fini").await;
 }
 
+/// Mise à la corbeille dans une autre fenêtre, une conversation où l'on écrit encore en sort entière : le message la
+/// continue, il ne prend pas sa place.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_dans_une_conversation_mise_a_la_corbeille_ailleurs_la_continue() {
+    let monde = monde(vec![
+        Ecrite::Morceaux(vec![texte("Un."), fin("stop")]),
+        Ecrite::Morceaux(vec![texte("Deux."), fin("stop")]),
+    ]);
+    let vue = monde.boucle.commencer(nouveau("Premier.")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    monde
+        .services
+        .base
+        .faire(|connexion| {
+            use moodix_store::conversations::{Raison, mettre_a_la_corbeille, renommer};
+            renommer(connexion, &json!(CONVERSATION), Some(&json!("Le phare")), false)?;
+            mettre_a_la_corbeille(connexion, CONVERSATION, Raison::Utilisateur, "ailleurs")
+        })
+        .await
+        .unwrap();
+    let vue = monde.boucle.commencer(nouveau("Second.")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    let dits: Vec<&str> = gardes.iter().filter_map(|m| m["content"].as_str()).collect();
+    assert_eq!(dits, ["Premier.", "Un.", "Second.", "Deux."]);
+    let resume = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::conversations::resume_de(connexion, CONVERSATION))
+        .await
+        .unwrap();
+    assert_eq!(resume.unwrap()["title"], "Le phare");
+}
+
 /// La fin impossible à écrire (ici le projet de la conversation effacé sous le tour, de quoi faire refuser son
 /// enregistrement) : le tour finit quand même, en échec, sa raison dans sa ligne et sur le fil ; rien ne reste
 /// « en cours ».

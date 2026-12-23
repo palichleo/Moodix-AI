@@ -456,7 +456,7 @@ pub fn enregistrer_dans(
     let mut donne: Option<String> = None;
     let gardee = gardee(connexion, &id)?;
     // Une conversation à la corbeille et enregistrée de nouveau (un onglet qui l'avait encore) en sort : comme
-    // l'ancien serveur, l'enregistrement est pris tel quel, sans révision à comparer.
+    // l'ancien serveur, l'enregistrement est pris tel quel, sans révision à comparer ; son nom et sa date restent.
     let vivante = gardee.as_ref().filter(|garde| !garde.corbeille);
     let mut cree_le = instants::maintenant();
     let mut projet_avant = projets::INBOX.to_string();
@@ -472,8 +472,10 @@ pub fn enregistrer_dans(
                 ..Drapeaux::default()
             }));
         }
-        cree_le = garde.cree_le.clone();
         projet_avant = garde.projet.clone();
+    }
+    if let Some(garde) = &gardee {
+        cree_le = garde.cree_le.clone();
         if garde.donne.is_some() {
             titre = garde.titre.clone();
             donne = garde.donne.clone();
@@ -844,11 +846,11 @@ pub fn corbeille(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
 }
 
-/// Une conversation de la corbeille rendue à l'historique, comme elle était, ses prises avec elle.
-pub fn rendre(connexion: &mut Connection, id: Option<&Value>, onglet: &str) -> Result<Value, Probleme> {
+/// Une conversation de la corbeille rendue à l'historique, comme elle était, ses prises avec elle, dans `connexion`
+/// (une transaction) : `corbeille::rendre_conversation` la remet aussi dans un projet qui existe.
+pub fn rendre(connexion: &Connection, id: Option<&Value>, onglet: &str) -> Result<Value, Probleme> {
     let id = verifier_id(id)?;
-    let transaction = connexion.transaction().sql()?;
-    let raison: Option<Option<String>> = transaction
+    let raison: Option<Option<String>> = connexion
         .query_row(
             "SELECT corbeille_raison FROM conversations WHERE id = ?1 AND corbeille_le IS NOT NULL",
             params![id],
@@ -859,24 +861,24 @@ pub fn rendre(connexion: &mut Connection, id: Option<&Value>, onglet: &str) -> R
     let Some(raison) = raison else {
         return Err(Probleme::new(Code::PlusDansLaCorbeille));
     };
-    let garde = gardee(&transaction, &id)?.ok_or_else(|| Probleme::new(Code::PlusDansLaCorbeille))?;
-    transaction
+    let garde = gardee(connexion, &id)?.ok_or_else(|| Probleme::new(Code::PlusDansLaCorbeille))?;
+    connexion
         .execute(
             "UPDATE conversations SET corbeille_le = NULL, corbeille_raison = NULL, corbeille_onglet = NULL \
              WHERE id = ?1 OR parent = ?1",
             params![id],
         )
         .sql()?;
-    let nombre: i64 = transaction
+    let nombre: i64 = connexion
         .query_row(
             "SELECT nombre_messages FROM conversations WHERE id = ?1",
             params![id],
             |ligne| ligne.get(0),
         )
         .sql()?;
-    let prises = nombre_de_prises(&transaction, &id)?;
+    let prises = nombre_de_prises(connexion, &id)?;
     noter(
-        &transaction,
+        connexion,
         "restaurée",
         entree! {
             "id": id, "title": debut(&garde.titre, 120), "messages": nombre, "takes": prises,
@@ -884,9 +886,12 @@ pub fn rendre(connexion: &mut Connection, id: Option<&Value>, onglet: &str) -> R
         },
     )
     .sql()?;
-    let resume = resume_de(&transaction, &id)?.unwrap_or(Value::Null);
-    transaction.commit().sql()?;
-    Ok(resume)
+    Ok(resume_de(connexion, &id)?.unwrap_or(Value::Null))
+}
+
+/// Si la conversation `id` attend dans la corbeille.
+pub fn a_la_corbeille(connexion: &Connection, id: &str) -> Result<bool, Probleme> {
+    Ok(gardee(connexion, id)?.is_some_and(|garde| garde.corbeille))
 }
 
 /// Les conversations qui ont attendu plus de 30 jours dans la corbeille.

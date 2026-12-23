@@ -29,6 +29,8 @@ import { surPlace } from './surplace.mjs';
 
 /** Les conversations montrées sous un projet, avant « Voir les autres ». */
 const PREMIERES = 3;
+/** Ce qu'une recherche montre en entier, au plus : au-delà, chaque lettre tapée redessinait des milliers de lignes. */
+const TROUVEES = 200;
 const nu = texte =>
   String(texte ?? '')
     .normalize('NFD')
@@ -46,6 +48,18 @@ export function montrees(conversations, { tout = false, ouverte = () => false } 
   const rangees = [...conversations].sort((a, b) => String(b.quand || '').localeCompare(String(a.quand || ''))),
     premieres = rangees.filter((une, i) => i < PREMIERES || ouverte(une.id));
   return { liste: tout ? rangees : premieres, reste: rangees.length - premieres.length, suivante: rangees.find(une => !premieres.includes(une)) };
+}
+
+/**
+ * Chaque projet et celles de ses conversations dont le nom contient `cherche` (déjà sans accents ; vide : toutes).
+ * `toutes` : la recherche en trouve assez peu pour les montrer sans « Voir les autres ».
+ */
+export function trouver(projets, conversationsDe, cherche) {
+  const groupes = projets.map(un => {
+    const siennes = conversationsDe(un.id);
+    return { un, trouvees: cherche ? siennes.filter(une => nu(une.nom).includes(cherche)) : siennes };
+  });
+  return { groupes, toutes: Boolean(cherche) && groupes.reduce((somme, { trouvees }) => somme + trouvees.length, 0) <= TROUVEES };
 }
 
 export function poserProjets(hote) {
@@ -272,15 +286,14 @@ export function poserProjets(hote) {
       tenait = liste.contains(document.activeElement) ? document.activeElement.closest('.projets-ligne')?.dataset.cle : null,
       haut = liste.scrollTop,
       cherche = nu(vu.cherche),
-      lignes = [];
+      lignes = [],
+      { groupes, toutes } = trouver(hote.projets(), hote.conversations, cherche);
     vu.saisie = null;
     vu.gardees = new Map();
-    for (const un of hote.projets()) {
-      const siennes = hote.conversations(un.id),
-        trouvees = cherche ? siennes.filter(une => nu(une.nom).includes(cherche)) : siennes;
+    for (const { un, trouvees } of groupes) {
       if (cherche && !trouvees.length) continue;
       const cle = 'v:' + un.id,
-        tout = Boolean(cherche) || vu.tout.has(cle),
+        tout = toutes || vu.tout.has(cle),
         { liste: vues, reste, suivante } = montrees(trouvees, { tout, ouverte: hote.ouverte });
       lignes.push(
         noeud(
@@ -288,7 +301,7 @@ export function poserProjets(hote) {
           { classe: 'projets-groupe', 'aria-label': un.nom },
           projet(un),
           ...vues.map(conversation),
-          reste > 0 && !cherche && autres(cle, autresDites(reste), tout, 'c:' + suivante.id),
+          reste > 0 && !toutes && autres(cle, autresDites(reste), tout, 'c:' + suivante.id),
           ...(un.defaut && !cherche ? travaux() : []),
         ),
       );

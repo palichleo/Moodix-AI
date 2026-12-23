@@ -4082,6 +4082,19 @@ function draftLeft(id) {
   state.draftsLeft?.delete(id);
   return kept;
 }
+/** Un projet supprimé : le brouillon de sa nouvelle conversation la suit dans « Default project », avant celui qui y est. */
+function brouillonDuProjetRetire(id) {
+  const laisse = draftLeft(leftKey(null, id));
+  if (!laisse) return;
+  if (!state.conversationId && (state.projectId || 'inbox') === 'inbox') return remettreDansLaSaisie(null, laisse, true);
+  const autre = draftLeft(leftKey(null, 'inbox'));
+  keepDraft({
+    projectId: 'inbox',
+    text: [laisse.text, autre?.text].filter(Boolean).join('\n\n'),
+    images: [...laisse.images, ...(autre?.images ?? [])],
+    videos: [...laisse.videos, ...(autre?.videos ?? [])],
+  });
+}
 /**
  * Whether the conversation set aside may leave the page (0.6.87): another is set aside in its place,
  * or the miniature that leads back to it is closed. Without the history it cannot be opened again:
@@ -5126,7 +5139,10 @@ const projectUI = setupProjectNavigation({
   newTab: project => tabsUI.nouvel(project),
   says: id => tabsUI.ditDe(id),
   onMoved: (id, project) => tabsUI.deplacee(id, project),
-  onProjectGone: id => tabsUI.projetRetire(id),
+  onProjectGone: id => {
+    tabsUI.projetRetire(id);
+    brouillonDuProjetRetire(id);
+  },
 });
 /**
  * (21/12) What a tab asks of the page, its end said to the tabs (fenetre/barre.mjs, montrer): once the page is there,
@@ -6212,13 +6228,16 @@ $('history-delete-dialog').addEventListener('cancel', event => {
 });
 $('history-enabled').onchange = async () => {
   const enabled = $('history-enabled').checked;
+  // Celles mises de côté aussi : la page ne les tient plus dès que l'historique est là pour les garder.
+  const aCote = allAsides().map(aside => aside.conversationId);
   if ((await changePreferences({ saveHistory: enabled })) && enabled) {
-    await persistConversation();
-    if (state.conversationId) {
+    await Promise.all([persistConversation(), ...aCote.map(id => persistConversation(id))]);
+    const gardees = [state.conversationId, ...aCote].filter(Boolean);
+    if (gardees.length) {
       state.loadingHistory = true;
       updateControls();
       try {
-        await api('gallery/persist', { conversationId: state.conversationId });
+        for (const conversationId of new Set(gardees)) await api('gallery/persist', { conversationId });
       } catch (error) {
         notice(`Galerie non enregistrée : ${error.message}`);
       } finally {
@@ -7080,8 +7099,10 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
     if (going && !(await asideMayGo())) return;
     // What was written in the one left, when it is not set aside with it: back when it is opened again.
     // (One not begun yet is begun again: « Nouvelle conversation » empties it, as it always did.)
-    if (!setAside() && state.conversationId) keepDraft();
-    state.projectId = typeof projectId === 'string' ? projectId : 'inbox';
+    // Celle d'un autre projet a son onglet à elle : son brouillon l'y attend.
+    const projet = typeof projectId === 'string' ? projectId : 'inbox';
+    if (!setAside() && (state.conversationId || projet !== (state.projectId || 'inbox'))) keepDraft();
+    state.projectId = projet;
     // (`behind`: openInFace, as loadConversation.)
     if (!behind) leaveLibrary();
     state.messages = [];

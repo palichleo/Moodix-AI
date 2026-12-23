@@ -274,7 +274,7 @@ fn l_original_joint_est_garde_les_copies_du_modele_jamais() {
 fn la_corbeille_garde_rend_puis_efface_et_le_journal_ne_garde_que_l_effacement() {
     let lieu = lieu();
     enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("secret")] })).unwrap();
-    let mut connexion = lieu.base.tenir();
+    let connexion = lieu.base.tenir();
     assert!(mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "onglet").unwrap());
     assert!(!mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "onglet").unwrap());
     assert!(liste(&connexion).unwrap().is_empty());
@@ -286,10 +286,10 @@ fn la_corbeille_garde_rend_puis_efface_et_le_journal_ne_garde_que_l_effacement()
         lire(&connexion, &lieu.historique, ID).unwrap_err().code,
         Code::ConversationOuImageIntrouvable
     );
-    let rendue = rendre(&mut connexion, Some(&json!(ID)), "").unwrap();
+    let rendue = rendre(&connexion, Some(&json!(ID)), "").unwrap();
     assert_eq!(rendue["id"], ID);
     assert_eq!(
-        rendre(&mut connexion, Some(&json!(ID)), "").unwrap_err().code,
+        rendre(&connexion, Some(&json!(ID)), "").unwrap_err().code,
         Code::PlusDansLaCorbeille
     );
     mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "").unwrap();
@@ -424,6 +424,45 @@ fn un_onglet_reste_ouvert_qui_reenregistre_une_conversation_a_la_corbeille_n_eff
         )
         .unwrap();
     assert!(gardee.contains("m2"), "les derniers messages sont gardés");
+}
+
+#[test]
+fn reenregistree_depuis_un_autre_onglet_une_conversation_a_la_corbeille_garde_son_nom_et_sa_date() {
+    let lieu = lieu();
+    let avant = enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("m0")] })).unwrap();
+    {
+        let mut connexion = lieu.base.tenir();
+        renommer(&mut connexion, &json!(ID), Some(&json!("Le phare")), false).unwrap();
+        assert!(mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "a").unwrap());
+    }
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let apres = enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("m0"), message("m1")] })).unwrap();
+    assert_eq!(apres["title"], "Le phare");
+    assert_eq!(apres["createdAt"], avant["createdAt"]);
+}
+
+#[test]
+fn rendue_apres_la_suppression_de_son_projet_une_conversation_va_dans_sans_projet_et_s_enregistre() {
+    let lieu = lieu();
+    let session = crate::prises::Session::default();
+    let projet = {
+        let connexion = lieu.base.tenir();
+        projets::enregistrer(&connexion, json!({ "name": "Film" }).as_object().unwrap()).unwrap()["id"].clone()
+    };
+    enregistrer_simple(
+        &lieu,
+        json!({ "id": ID, "projectId": projet, "messages": [message("m0")] }),
+    )
+    .unwrap();
+    {
+        let mut connexion = lieu.base.tenir();
+        assert!(mettre_a_la_corbeille(&connexion, ID, Raison::Utilisateur, "a").unwrap());
+        crate::corbeille::supprimer_projet(&mut connexion, &session, projet.as_str().unwrap(), "a").unwrap();
+        let rendue = crate::corbeille::rendre_conversation(&mut connexion, &session, Some(&json!(ID)), "a").unwrap();
+        assert_eq!(rendue["projectId"], projets::INBOX);
+    }
+    let suite = json!({ "id": ID, "projectId": projet, "revision": 1, "messages": [message("m0"), message("m1")] });
+    assert_eq!(enregistrer_simple(&lieu, suite).unwrap()["revision"], 2);
 }
 
 #[test]

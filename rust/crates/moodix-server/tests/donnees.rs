@@ -395,6 +395,38 @@ fn fabriquer(donnees: &Path, conversations: usize, par_conversation: usize) {
     transaction.commit().unwrap();
 }
 
+/// Supprimée puis rendue dans une fenêtre, une conversation quitte et retrouve la liste des autres : le fil le dit.
+#[tokio::test]
+async fn supprimee_puis_rendue_une_conversation_se_dit_aux_autres_fenetres() {
+    use moodix_core::evenements::{Genre, Recu};
+    let donnees = moodix_essais::dossier().unwrap();
+    fabriquer(donnees.path(), 1, 0);
+    let (lance, _page) = lancer_sur(donnees.path()).await;
+    let id = "11111111-0000-4000-8000-000000000000";
+    let mut fil = lance.etat.fil.suivre(None);
+    let mut revisions = Vec::new();
+    for (route, corps) in [
+        ("/api/history/delete", json!({ "id": id, "confirm": true })),
+        ("/api/history/restore", json!({ "id": id })),
+    ] {
+        assert_eq!(poster(&lance, route, corps).await.statut, 200);
+        let dit = loop {
+            let recu = tokio::time::timeout(Duration::from_secs(5), fil.prochain())
+                .await
+                .unwrap();
+            if let Recu::Evenement(evenement) = recu
+                && evenement.genre == Genre::Conversation
+            {
+                break evenement.donnees.clone();
+            }
+        };
+        assert_eq!(dit["id"], id);
+        revisions.push(dit.get("revision").and_then(Value::as_i64));
+    }
+    assert_eq!(revisions, [None, Some(1)]);
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn la_bibliotheque_et_la_liste_repondent_vite_a_dix_mille_prises() {
     let donnees = moodix_essais::dossier().unwrap();

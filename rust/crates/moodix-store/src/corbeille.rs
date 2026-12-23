@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use moodix_core::Probleme;
+use moodix_core::{Code, Probleme};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -224,6 +224,30 @@ pub fn supprimer_projet(
     Ok(deplacees)
 }
 
+/// Une conversation de la corbeille rendue à l'historique (`conversations::rendre`). Son projet supprimé entre-temps,
+/// elle va dans « Sans projet », comme celles qu'il avait encore : ses prises y prennent les numéros qui suivent.
+pub fn rendre_conversation(
+    connexion: &mut Connection,
+    session: &Session,
+    id: Option<&Value>,
+    onglet: &str,
+) -> Result<Value, Probleme> {
+    let transaction = connexion.transaction().sql()?;
+    let mut resume = conversations::rendre(&transaction, id, onglet)?;
+    let id = conversations::verifier_id(id)?;
+    match projets::exiger(&transaction, resume["projectId"].as_str().unwrap_or(projets::INBOX)) {
+        Ok(_) => {}
+        Err(probleme) if probleme.code == Code::ProjetIntrouvable => {
+            prises::renumeroter(&transaction, session, std::slice::from_ref(&id), projets::INBOX)?;
+            conversations::changer_de_projet(&transaction, &id, projets::INBOX)?;
+            resume = conversations::resume_de(&transaction, &id)?.unwrap_or(Value::Null);
+        }
+        Err(probleme) => return Err(probleme),
+    }
+    transaction.commit().sql()?;
+    Ok(resume)
+}
+
 /// Une conversation déplacée dans un autre projet : ses prises y prennent les numéros qui suivent (d'abord), sa
 /// révision reste, et le journal le dit avec le nombre de prises renumérotées. Son résumé.
 pub fn deplacer(
@@ -238,9 +262,7 @@ pub fn deplacer(
     projets::exiger(&transaction, &projet)?;
     let id = conversations::verifier_id(Some(conversation))?;
     let Some(avant) = conversations::projet_de(&transaction, &id)? else {
-        return Err(moodix_core::Probleme::new(
-            moodix_core::Code::ConversationOuImageIntrouvable,
-        ));
+        return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
     };
     let renumerotees = if avant == projet {
         0

@@ -289,7 +289,7 @@ fn les_prises_d_une_conversation_a_la_corbeille_partent_et_reviennent_avec_elle(
     let lieu = lieu();
     enregistrer_conversation(&lieu, CONV, None);
     mettre_ecrite(&lieu, creation(&run(1), CONV, &["a.png"], "2026-12-01T10:00:00.000Z"));
-    let mut connexion = lieu.base.tenir();
+    let connexion = lieu.base.tenir();
     conversations::mettre_a_la_corbeille(&connexion, CONV, conversations::Raison::Utilisateur, "").unwrap();
     assert!(liste(&connexion, &lieu.session, CONV, false, false).unwrap().is_empty());
     assert_eq!(
@@ -304,7 +304,7 @@ fn les_prises_d_une_conversation_a_la_corbeille_partent_et_reviennent_avec_elle(
             .code,
         Code::EntreeIntrouvable
     );
-    conversations::rendre(&mut connexion, Some(&json!(CONV)), "").unwrap();
+    conversations::rendre(&connexion, Some(&json!(CONV)), "").unwrap();
     assert_eq!(liste(&connexion, &lieu.session, CONV, false, false).unwrap().len(), 1);
     assert_eq!(
         obtenir(&connexion, &lieu.session, CONV, &run(9), true)

@@ -777,6 +777,10 @@ async fn commencer_dedans(
     let conversation = nouveau.conversation.clone();
     let historique = nouveau.historique;
     let dossier = services.historique_dossier.clone();
+    // Un message de l'utilisateur dans une conversation qu'une autre fenêtre a mise à la corbeille : elle en sort
+    // entière. Lue comme absente, ce message seul prenait la place de tout ce qu'elle disait.
+    let de_l_utilisateur = suite.is_none() && famille.is_none();
+    let session = services.session.clone();
     let lue = {
         let conversation = conversation.clone();
         services
@@ -784,6 +788,10 @@ async fn commencer_dedans(
             .faire(move |connexion| {
                 if !historique {
                     return Ok(None);
+                }
+                if de_l_utilisateur && conversations::a_la_corbeille(connexion, &conversation)? {
+                    let id = json!(conversation);
+                    moodix_store::corbeille::rendre_conversation(connexion, &session, Some(&id), "serveur")?;
                 }
                 match conversations::lire(connexion, &dossier, &conversation) {
                     Ok(lue) => Ok(Some(lue)),
