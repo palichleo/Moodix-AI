@@ -20,6 +20,10 @@ jobs:
     runs-on: windows-latest
     env:
       MOODIX_COFFRE: memoire
+      # Le disque de cette machine n'a que 14 Go, et les essais compilés en prenaient 12 : sans ce qui sert à les recompiler
+      # vite ni à les suivre pas à pas, qui ne sert à rien ici, puis effacés avant l'installeur.
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,13 +41,15 @@ jobs:
       - run: rustup update stable --no-self-update
       - run: cargo test --manifest-path rust/Cargo.toml --workspace --locked
       - run: node --test tests/*.mjs
+      - name: Rendre la place des essais
+        run: Remove-Item -Recurse -Force rust/target/debug
       - run: node rust/outils/fabriquer.mjs --version $env:VERSION
       - name: Essayer l'installeur fini
         run: node rust/outils/verifier-installeur.mjs rust/target/paquet/Installer-Moodix-$env:VERSION-windows-x86_64.exe $env:VERSION
       - name: Écrire la page de la version
         run: node rust/outils/publier.mjs notes "$VERSION" > rust/target/paquet/notes.md
         shell: bash
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: installeur
           # L'installeur pour les gens ; le paquet pour les copies installées, qui se mettent à jour avec lui.
@@ -60,7 +66,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: installeur
       - name: Publier la version
