@@ -2354,8 +2354,8 @@ export function setupStudio({
         '',
         () => {
           setCamera(null);
-          // (0.6.260) Taken away with the keys: the focus on « Ajouter », just above (it fell on the page).
-          if (toggle.matches?.(':focus-visible')) refocusTo = '.studio-add-pick';
+          // Retirée au clavier : le focus va au réglage le plus proche au-dessus, sinon à « Créer ».
+          if (toggle.matches?.(':focus-visible')) refocusTo = '.studio-go, .studio-inputs button';
           render();
         },
         'close',
@@ -9890,7 +9890,7 @@ export function setupStudio({
    * the focus fell on the page): a button of the column of the actions, « × n », the line of the camera, its switch,
    * « Générer », « Arrêter ». A focus of the keys only (`:focus-visible`): one of the pointer would keep the column
    * unfolded under no pointer. Never a field (its caret would be lost). `refocusTo`: where it goes when that control
-   * is no longer drawn (the camera taken away with its ×).
+   * is no longer drawn (the camera taken away with its ×) : le dernier qui répond, se voit et sert.
    */
   let refocusTo = null;
   // (0.6.466) « Vider la file » too.
@@ -10024,7 +10024,9 @@ export function setupStudio({
     montage.comingChanged?.();
     if (bound) syncSoon();
     // (0.6.260) The focus back on the same control drawn again (focusKey), else where it was said to go.
-    const regained = (focusAgain && desk.querySelector?.(focusAgain)) || (focusElse && desk.querySelector?.(focusElse));
+    const regained =
+      (focusAgain && desk.querySelector?.(focusAgain)) ||
+      (focusElse && [...(desk.querySelectorAll?.(focusElse) ?? [])].filter(element => !element.disabled && element.checkVisibility?.() !== false).at(-1));
     regained?.focus?.({ preventScroll: true });
     if (!regained && writing) writeAgain(desk, writing);
     // (The plateau is the same one, moved with the drawing: what had the focus on it takes it back.)

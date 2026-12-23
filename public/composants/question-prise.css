@@ -1,0 +1,6 @@
+/* Les deux boutons de « Supprimer ces 3 prises ? » (take-delete.mjs), aux Archives comme au Studio. Leur rangée est « .neuf ». */
+.studio-confirm-row { display: flex; gap: 4px; }
+.studio-confirm-row button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--bord); }
+.studio-confirm-row svg { width: 18px; height: 18px; }
+.studio-confirm-row .studio-confirm-yes { background: var(--ivoire); color: var(--encre); }
+.studio-confirm-row .studio-confirm-no:hover { background: var(--survol); }

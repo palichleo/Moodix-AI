@@ -162,8 +162,3 @@ body:not([data-view='studio']) > .library-bar.is-studio {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.is-studio .studio-confirm-row {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-}

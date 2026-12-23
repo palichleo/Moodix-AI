@@ -305,34 +305,6 @@ body input[type='range']::-webkit-slider-thumb {
   color: rgba(238, 232, 222, 0.95) !important;
 }
 
-/* ---------- une bulle de plusieurs lignes (help-tips.mjs, data-tip-lines) : chacune son allure, « plain », « mono »,
-   « warn », et « who-ai », « who-creation » : le trait de couleur de qui tenait la carte (computer-live.mjs). */
-.help-line {
-  display: block;
-}
-.help-line.is-mono {
-  color: var(--text-3);
-  font: 400 12px/1.6 var(--mono);
-}
-.help-line.is-warn {
-  color: var(--ivoire);
-}
-.help-line[class*='is-who-']::before {
-  content: '';
-  display: inline-block;
-  width: 10px;
-  height: 3px;
-  margin-right: 7px;
-  background: var(--text-3);
-  vertical-align: middle;
-}
-.help-line.is-who-ai::before {
-  background: var(--accent);
-}
-.help-line.is-who-creation::before {
-  background: var(--ivoire);
-}
-
 /* ---------- « Moins d'animations » */
 @media (prefers-reduced-motion: reduce) {
   * {

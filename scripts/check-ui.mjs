@@ -3057,6 +3057,17 @@ try {
         if (seen.count !== '1 prise choisie' || seen.chosen !== 1 || !seen.top ||
           seen.acts !== 'Télécharger · Mettre dans une bobine · Favoris · J’aime · Je n’aime pas · Supprimer · Tout désélectionner')
           wanted.push('la barre : ' + JSON.stringify(seen));
+        // Les deux boutons de la question, dessinés comme aux Archives.
+        const asked = await js(`(() => {
+          [...document.querySelectorAll('.library-bar.is-studio .library-act')].find(one => one.textContent === 'Supprimer')?.click();
+          const buttons = [...document.querySelectorAll('.library-bar.is-studio .studio-confirm-row button')],
+            drawn = buttons.map(one => { const style = getComputedStyle(one); return [style.width, style.height, style.borderTopWidth].join(' '); });
+          const filled = buttons[1] ? getComputedStyle(buttons[1]).backgroundColor : '';
+          buttons[0]?.click();
+          return { drawn, filled };
+        })()`);
+        if (asked.drawn.join() !== '32px 32px 1px,32px 32px 1px' || asked.filled !== 'rgb(238, 232, 222)')
+          wanted.push('les boutons de « Supprimer » : ' + JSON.stringify(asked));
         await js(`document.querySelector('.library-bar.is-studio .library-act.is-close')?.click()`);
         for (const what of wanted) problems.push([step, 'état', what]);
         return wanted.length === 0;
@@ -9080,6 +9091,19 @@ try {
         })()`),
       () => over('is-off'), { soon: true },
     );
+    const remove = "document.querySelector('#studio-view .studio-camera-block .camera-block-remove')";
+    await run(
+      'Studio : la Caméra gardée retirée au clavier, le focus sur le réglage juste au-dessus',
+      async () => {
+        await js(`${remove}?.focus({ focusVisible: true })`);
+        for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+        return true;
+      },
+      () => js(`(() => {
+        const above = [...document.querySelectorAll('#studio-view .studio-inputs button')].filter(one => !one.disabled && one.checkVisibility()).at(-1);
+        return !${remove} && Boolean(above) && document.activeElement === above;
+      })()`), { within: 3000 },
+    );
   }
   /**
    * (0.6.477, claude_design/bbox, B20 to B30) The boxes of MOSS Image, by the gestures of a hand (the mouse of the
@@ -10587,6 +10611,7 @@ try {
         return card.dataset.tip === 'Sous la courbe, qui tenait la carte\\nMoodix AI\\nUne création' &&
           card.dataset.tipLines === 'plain who-ai who-creation' &&
           (card.getClientRects().length === 0 || (lines.length === 3 && lines[1].classList.contains('is-who-ai') &&
+            lines.every(line => getComputedStyle(line).display === 'block') &&
             getComputedStyle(lines[1], '::before').width === '10px' &&
             getComputedStyle(lines[1], '::before').backgroundColor !== getComputedStyle(lines[2], '::before').backgroundColor));
       })()`), { within: 3000 });

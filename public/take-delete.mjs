@@ -61,7 +61,7 @@ export function deleteQuestion({
     montages = record?.outputIndex === undefined ? record?.montages : record.outputs[record.outputIndex]?.montages,
     note = montageWords(montages, many),
     ask = node('div', 'studio-item-confirm'),
-    row = node('div', 'studio-confirm-row'),
+    row = node('div', 'neuf studio-confirm-row'),
     no = node('button', 'studio-confirm-no'),
     yes = node('button', 'studio-confirm-yes');
   no.type = yes.type = 'button';

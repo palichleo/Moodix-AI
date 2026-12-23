@@ -281,10 +281,6 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
     white-space: nowrap;
   }
   .studio-confirm-note { max-width: 260px; overflow: hidden; text-overflow: ellipsis; font-size: var(--t-petit); color: var(--gris-2); }
-  .studio-confirm-row { display: flex; gap: 4px; }
-  .studio-confirm-row button { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--bord); }
-  .studio-confirm-yes { background: var(--ivoire); color: var(--encre); }
-  .studio-confirm-no:hover { background: var(--survol); }
   .studio-confirm-text { max-width: 260px; }
 
   @media (max-width: 900px) {
