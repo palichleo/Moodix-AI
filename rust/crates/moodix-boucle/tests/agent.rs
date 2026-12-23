@@ -5212,3 +5212,21 @@ async fn en_toujours_demander_une_recherche_se_demande_et_toujours_la_retient() 
         .unwrap();
     assert_eq!(retenus, [Retenu::Recherche]);
 }
+
+/// Un appel coupé par la longueur maximale chez un sous-agent : la même règle, redemandé une fois sans réflexion.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_sous_agent_dont_l_appel_est_coupe_est_redemande_sans_reflexion() {
+    let monde = monde(vec![
+        task("explore", "Trouve les fichiers .txt."),
+        vec![appels(&[("glob", json!({"pattern": "*.txt"}))]), fin("length")],
+        vec![texte("Deux fichiers : a.txt et b.txt."), fin("stop")],
+        vec![texte("Le sous-agent a trouvé a.txt et b.txt."), fin("stop")],
+    ]);
+    let fini = un_tour(&monde, "Où sont les fichiers texte ?").await;
+    assert_eq!(fini["texte"], "Le sous-agent a trouvé a.txt et b.txt.");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 4);
+    assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], true);
+    assert_eq!(recus[2]["chat_template_kwargs"]["enable_thinking"], false);
+    assert_eq!(recus[1]["messages"], recus[2]["messages"]);
+}

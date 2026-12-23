@@ -1125,6 +1125,20 @@ impl Conduite {
         );
     }
 
+    /// La réponse refaite sans réflexion, une fois par tour : ce qui en a été reçu n'est pas gardé.
+    fn redemander_sans_reflexion(&self) {
+        self.changer(|d| {
+            d.compteurs.redemande = true;
+            d.compteurs.sans_reflexion = true;
+            d.texte.clear();
+            d.raisonnement.clear();
+            d.note = notes::REFLEXION_TROP_LONGUE.into();
+        });
+        self.publier(EvenementTour::Redemande {
+            note: notes::REFLEXION_TROP_LONGUE.into(),
+        });
+    }
+
     fn donnees(&self) -> Donnees {
         self.vivant
             .etat
@@ -1695,6 +1709,14 @@ impl Conduite {
                     references: sortie.retirees.clone(),
                 });
             }
+            // Un appel coupé par la longueur maximale : rien n'en est lancé ni gardé.
+            if sortie.appel_coupe {
+                if reflechit && !compteurs.redemande {
+                    self.redemander_sans_reflexion();
+                    continue;
+                }
+                return Err(appel_coupe(&vue).into());
+            }
             if sortie.coupe && sortie.texte.is_empty() && !briefing {
                 sortie.texte = if compteurs.outils && compteurs.creations {
                     notes::OUTIL_PAS_LANCE.into()
@@ -1735,16 +1757,7 @@ impl Conduite {
             let seulement_reflechi =
                 sortie.fin == "length" && sortie.texte.trim().is_empty() && !sortie.raisonnement.trim().is_empty();
             if sortie.demande.is_none() && reflechit && !compteurs.redemande && !sortie.coupe && seulement_reflechi {
-                self.changer(|d| {
-                    d.compteurs.redemande = true;
-                    d.compteurs.sans_reflexion = true;
-                    d.texte.clear();
-                    d.raisonnement.clear();
-                    d.note = notes::REFLEXION_TROP_LONGUE.into();
-                });
-                self.publier(EvenementTour::Redemande {
-                    note: notes::REFLEXION_TROP_LONGUE.into(),
-                });
+                self.redemander_sans_reflexion();
                 continue;
             }
             let Some(demande) = sortie.demande.take() else {
@@ -2485,6 +2498,18 @@ impl From<Probleme> for Arret {
 
 /// Les refus de suite pour trop de demandes après lesquels le tour s'arrête.
 const TROP_MAX: u32 = 3;
+
+/// Ce qui est dit d'un appel coupé par la longueur maximale : son nombre et son réglage pour le modèle local. Un
+/// service en ligne ne reçoit pas ce réglage (`moodix_distants`) : sa limite est la sienne.
+fn appel_coupe(vue: &VueDuModele) -> Probleme {
+    match vue.max_sortie.as_u64().filter(|_| vue.local) {
+        Some(n) => {
+            let n = moodix_models::placement::milliers(n as f64);
+            Probleme::new(Code::BoucleAppelCoupe).avec("n", n)
+        }
+        None => Probleme::new(Code::BoucleAppelCoupeEnLigne),
+    }
+}
 
 /// Un refus d'un service distant pour trop de demandes à la fois (429).
 fn trop_de_demandes(probleme: &Probleme) -> bool {

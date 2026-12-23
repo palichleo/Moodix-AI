@@ -593,6 +593,8 @@ codes! {
     BoucleGenerationGpu => "boucle-generation-gpu", 409;
     BoucleMoteurIllisible => "boucle-moteur-illisible", 502;
     BoucleAppelIncomplet => "boucle-appel-incomplet", 502;
+    BoucleAppelCoupe => "boucle-appel-coupe", 502;
+    BoucleAppelCoupeEnLigne => "boucle-appel-coupe-en-ligne", 502;
     BoucleConnexionCoupee => "boucle-connexion-coupee", 502;
     BoucleErreurInattendue => "boucle-erreur-inattendue", 500;
     BoucleLecturesAtteintes => "boucle-lectures-atteintes", 502;

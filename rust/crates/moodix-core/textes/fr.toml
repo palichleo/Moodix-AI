@@ -484,6 +484,8 @@
 "boucle-generation-gpu" = "La génération utilise le GPU."
 "boucle-moteur-illisible" = "Le moteur n’a pas su lire la réponse du modèle. Renvoyez votre message."
 "boucle-appel-incomplet" = "L’appel d’outil du modèle est incomplet ou tronqué. Aucune génération lancée."
+"boucle-appel-coupe" = "La réponse a atteint sa longueur maximale ({n} tokens) avant la fin de l’appel d’outil. Rien n’a été lancé. Pour l’augmenter : Paramètres › Moodix AI, réglages du modèle, « Sortie maximale » (modèle arrêté)."
+"boucle-appel-coupe-en-ligne" = "La réponse a atteint la longueur maximale de ce service avant la fin de l’appel d’outil. Rien n’a été lancé. Demandez quelque chose de plus court, ou en plusieurs fois."
 "boucle-connexion-coupee" = "La connexion au modèle de chat a été coupée pendant la réponse. La réponse reçue est conservée."
 "boucle-erreur-inattendue" = "La réponse s’est arrêtée sur une erreur inattendue. Le détail est dans le terminal de Moodix."
 "boucle-lectures-atteintes" = "La limite de huit lectures pour ce tour est atteinte."

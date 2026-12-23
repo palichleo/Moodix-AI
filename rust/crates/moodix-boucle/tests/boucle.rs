@@ -2281,3 +2281,87 @@ async fn un_film_pour_la_bobine_ouverte_revient_a_la_page() {
         "{ouverte}"
     );
 }
+
+/// Un appel commencé, puis la réponse arrêtée à cette fin : ses arguments ne sont pas entiers.
+fn appel_coupe(raison: &str) -> Vec<Value> {
+    vec![
+        dit(json!({"reasoning_content": "Un phare, la nuit, une aurore."})).json(),
+        texte("Je la prépare."),
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_coupe", "function": {"name": "create_image", "arguments": "{\"prompt\": \"A lightho"}}]}}]}),
+        fin(raison),
+    ]
+}
+
+/// Le tour qui demande une image, avec ces réponses du modèle, jusqu'à sa fin ou son arrêt.
+async fn un_appel_qui_finit(pensee: Value, distant: bool, reponses: Vec<Vec<Value>>) -> (Monde, Value) {
+    let monde = monde_avec(
+        moodix_essais::dossier().unwrap(),
+        reponses.into_iter().map(Ecrite::Morceaux).collect(),
+        livres(),
+        Arc::new(FaussesCreations::default()),
+    );
+    monde.modele.distant.store(distant, Ordering::SeqCst);
+    let mut message = nouveau("Fais-moi une image d'un phare, de nuit, sous une aurore.");
+    message.demande.thinking = serde_json::from_value(pensee).unwrap();
+    let vue = monde.boucle.commencer(message).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    let fini = attendre_la_vue(&monde.boucle, &id, "le tour fini ou arrêté", |vue| {
+        vue["etat"] == "fini" || vue["etat"] == "echec"
+    })
+    .await;
+    (monde, fini)
+}
+
+/// La réflexion a pris toute la longueur et l'appel est coupé : redemandé une fois, sans réflexion. Rien de l'appel
+/// coupé ne reste.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_coupe_par_la_longueur_maximale_est_redemande_sans_reflexion() {
+    let (monde, fini) = un_appel_qui_finit(
+        json!(true),
+        false,
+        vec![appel_coupe("length"), vec![texte("Voici."), fin("stop")]],
+    )
+    .await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let dites: Vec<_> = recus.iter().map(reflexion_de).collect();
+    assert_eq!(dites, [(true, None), (false, None)]);
+    assert_eq!(recus[0]["messages"], recus[1]["messages"]);
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes.len(), 2, "{gardes:?}");
+    assert_eq!(gardes[1]["content"], "Voici.");
+    assert!(!json!(gardes).to_string().contains("tool_calls"), "{gardes:?}");
+}
+
+/// Coupé encore, ou coupé sans qu'il y ait de réflexion à couper : la vraie cause et son remède.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_coupe_sans_remede_dit_la_longueur_maximale_et_son_reglage() {
+    for (pensee, distant, demandes, code) in [
+        (json!(true), false, 2, "boucle-appel-coupe"),
+        (json!(false), false, 1, "boucle-appel-coupe"),
+        (json!(true), true, 1, "boucle-appel-coupe-en-ligne"),
+    ] {
+        let reponses = vec![appel_coupe("length"), appel_coupe("length")];
+        let (monde, fini) = un_appel_qui_finit(pensee.clone(), distant, reponses).await;
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), demandes, "{pensee} {distant}");
+        let attendu = moodix_core::textes::texte(
+            match code {
+                "boucle-appel-coupe" => Code::BoucleAppelCoupe,
+                _ => Code::BoucleAppelCoupeEnLigne,
+            },
+            &[("n", "4\u{202f}096".to_string())],
+        );
+        assert!(fini.to_string().contains(&attendu), "{fini}");
+        let (gardes, _) = messages(&monde).await;
+        assert!(!json!(gardes).to_string().contains("tool_calls"), "{gardes:?}");
+    }
+}
+
+/// Un appel incomplet pour une autre raison : l'erreur d'avant, sans rien redemander.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_incomplet_pour_une_autre_raison_garde_son_erreur() {
+    let (monde, fini) = un_appel_qui_finit(json!(true), false, vec![appel_coupe("stop")]).await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    let attendu = moodix_core::textes::texte(Code::BoucleAppelIncomplet, &[]);
+    assert!(fini.to_string().contains(&attendu), "{fini}");
+}

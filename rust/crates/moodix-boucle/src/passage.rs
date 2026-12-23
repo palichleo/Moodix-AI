@@ -202,6 +202,8 @@ pub struct Sortie {
     pub fin: String,
     /// Un appel écrit en texte a été coupé (`leaked`).
     pub coupe: bool,
+    /// La réponse s'est arrêtée à la longueur maximale au milieu d'un appel d'outil : il n'est pas lu.
+    pub appel_coupe: bool,
     pub demande: Option<Demande>,
     /// Les références retirées pour la liste du modèle.
     pub retirees: Vec<Value>,
@@ -435,6 +437,11 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         return Ok(sortie);
     }
     appels::distinguer(&mut appels, &page);
+    // Arrêté à la longueur maximale au milieu d'un appel : la conduite le redemande sans réflexion, ou dit pourquoi.
+    if sortie.fin == "length" {
+        sortie.appel_coupe = true;
+        return Ok(sortie);
+    }
     if sortie.fin != "tool_calls" {
         return Err(Probleme::new(Code::BoucleAppelIncomplet));
     }
