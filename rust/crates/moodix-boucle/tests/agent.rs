@@ -91,7 +91,12 @@ impl Fournisseur for FauxModele {
         }
         // Une réponse `{"trop": true}` : le service refuse pour trop de demandes à la fois (429).
         if morceaux.first().is_some_and(|m| m.get("trop").is_some()) {
-            return async { Err(Echec::dit(Probleme::new(moodix_core::Code::DistantLimiteAtteinte))) }.boxed();
+            let code = if morceaux[0]["trop"] == "chatgpt" {
+                moodix_core::Code::ChatgptTropDeDemandes
+            } else {
+                moodix_core::Code::DistantLimiteAtteinte
+            };
+            return async move { Err(Echec::dit(Probleme::new(code))) }.boxed();
         }
         let mut morceaux = morceaux;
         let attendre = morceaux.first().is_some_and(|m| m.get("attendre").is_some());
@@ -3093,7 +3098,9 @@ fn trop() -> Vec<Value> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn trop_de_demandes_retire_une_case_et_la_meme_reponse_est_redemandee() {
-    let monde = monde(vec![trop(), trop(), vec![texte("Enfin."), fin("stop")]]);
+    // Le second refus avec les mots de ChatGPT (« rate_limit_exceeded »).
+    let chatgpt = vec![json!({"trop": "chatgpt"})];
+    let monde = monde(vec![trop(), chatgpt, vec![texte("Enfin."), fin("stop")]]);
     let fini = un_tour(&monde, "Bonjour.").await;
     assert_eq!(fini["texte"], "Enfin.");
     assert_eq!(fini["fin"]["complet"], true);

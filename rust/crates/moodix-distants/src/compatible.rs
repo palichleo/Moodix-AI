@@ -8,6 +8,7 @@ use futures_util::stream;
 use moodix_core::{Annulation, Code, Probleme};
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 
 use super::connexions::{AvecCle, hote_de};
 use super::flux::{Flux, Morceau};
@@ -55,6 +56,7 @@ pub fn corps_distant(corps: &Value, connexion: &AvecCle, breve: bool) -> Value {
                 message.shift_remove("reasoning_content");
             }
         }
+        identifiants_du_service(messages, &champs.preset);
     }
     resultat.insert("model".into(), json!(champs.modele));
     // La plus longue réponse du modèle local n'est pas une limite pour un modèle distant, qui peut réfléchir dedans.
@@ -212,6 +214,50 @@ pub fn refus_du_service(statut: u16, dit: &Value, hote: &str, modele: &str) -> P
         429 => probleme(Code::DistantLimiteAtteinte),
         500.. => probleme(Code::DistantPanne),
         _ => probleme(Code::DistantRefuse),
+    }
+}
+
+/// Un identifiant d'appel gardé d'un autre service, tel que celui-ci le prend : `max` caractères au plus, et seulement
+/// des lettres et des chiffres, `max` exactement, quand il est `strict` (Mistral). Le même donne toujours le même.
+pub fn id_pour_le_service(id: &str, max: usize, strict: bool) -> String {
+    let bon = if strict {
+        id.len() == max && id.bytes().all(|octet| octet.is_ascii_alphanumeric())
+    } else {
+        id.len() <= max
+    };
+    if bon {
+        return id.to_string();
+    }
+    const SIGNES: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    Sha256::digest(id.as_bytes())
+        .iter()
+        .take(max)
+        .map(|octet| char::from(SIGNES[usize::from(*octet) % SIGNES.len()]))
+        .collect()
+}
+
+/// Les identifiants des appels et de leurs résultats, comme `preset` les prend.
+fn identifiants_du_service(messages: &mut [Value], preset: &str) {
+    let (max, strict) = match preset {
+        "mistral" => (9, true),
+        "openai" => (40, false),
+        _ => return,
+    };
+    let refaire = |id: Option<&mut Value>| {
+        if let Some(Value::String(id)) = id {
+            *id = id_pour_le_service(id, max, strict);
+        }
+    };
+    for message in messages {
+        refaire(message.get_mut("tool_call_id"));
+        for appel in message
+            .get_mut("tool_calls")
+            .and_then(Value::as_array_mut)
+            .into_iter()
+            .flatten()
+        {
+            refaire(appel.get_mut("id"));
+        }
     }
 }
 
@@ -399,22 +445,30 @@ fn parties_du_contenu(parties: &[Value]) -> (String, String) {
     (texte, pensee)
 }
 
+/// L'erreur qu'un corps JSON dit (`{ error }`), s'il en dit une.
+fn erreur_de(corps: &str) -> Option<Value> {
+    lire_json(corps)?.get("error").filter(|erreur| vrai(erreur)).cloned()
+}
+
+/// `{hote} a interrompu la réponse : …`, avec ce que le service dit de son erreur.
+fn interrompu(erreur: &Value, hote: &str) -> Probleme {
+    let detail = detail_du_service(&json!({ "error": erreur }));
+    let detail = if detail.is_empty() {
+        "erreur sans détail.".to_string()
+    } else {
+        detail
+    };
+    Probleme::new(Code::DistantInterrompu)
+        .avec("hote", hote)
+        .avec("detail", detail)
+}
+
 /// Un événement d'un service tel que le chat le lit : la réflexion nommée `reasoning_content` quel que soit son nom
 /// là-bas, un contenu en liste fait texte, les appels d'outil chacun à son rang (`EtatDesAppels`), leurs identifiants
 /// faits de ceux que l'historique garde, une erreur dite à l'utilisateur.
 pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppels) -> Value {
     if let Some(erreur) = evenement.get("error").filter(|erreur| vrai(erreur)) {
-        let detail = detail_du_service(&json!({ "error": erreur }));
-        let detail = if detail.is_empty() {
-            "erreur sans détail.".to_string()
-        } else {
-            detail
-        };
-        let texte = Probleme::new(Code::DistantInterrompu)
-            .avec("hote", hote)
-            .avec("detail", detail)
-            .texte();
-        return json!({ "error": texte });
+        return json!({ "error": interrompu(erreur, hote).texte() });
     }
     let Some(choix) = evenement
         .pointer("/choices/0")
@@ -485,11 +539,12 @@ pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppel
 }
 
 /// Le flux d'un service fait celui que le chat lit, sa fin dite une fois. Un flux coupé avant sa fin est dit, avec
-/// le nom du service. `plusieurs` : tous les appels d'outil d'une réponse passent, sinon le premier.
-pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annulation: Annulation) -> Flux {
+/// le nom du service. `cle` : masquée dans une erreur qui la répète. `plusieurs` : tous les appels d'outil d'une réponse passent, sinon le premier.
+pub fn flux_normalise(lecteur: LecteurSse, hote: String, cle: String, plusieurs: bool, annulation: Annulation) -> Flux {
     struct Lecture {
         lecteur: LecteurSse,
         hote: String,
+        cle: String,
         annulation: Annulation,
         etat: EtatDesAppels,
         fini_dit: bool,
@@ -499,6 +554,7 @@ pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annula
     let lecture = Lecture {
         lecteur,
         hote,
+        cle,
         annulation,
         etat: EtatDesAppels::new(plusieurs),
         fini_dit: false,
@@ -510,8 +566,10 @@ pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annula
             if lecture.termine {
                 return None;
             }
+            let mut nu = false;
             // Ce qui restait après la fin du flux, sans ligne vide : lu comme un dernier bloc.
             let bloc = if let Some(reste) = lecture.reste.take() {
+                nu = true;
                 Some(reste)
             } else {
                 let lu = tokio::select! {
@@ -532,6 +590,8 @@ pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annula
                             continue;
                         }
                     }
+                    // Sa fin déjà dite : la réponse est entière, ce que la connexion devient n'y change rien.
+                    Lu::Coupe(_) if lecture.fini_dit => return None,
                     Lu::Coupe(_) | Lu::TropGrand => {
                         lecture.termine = true;
                         let probleme = Probleme::new(Code::DistantConnexionCoupee).avec("hote", &lecture.hote);
@@ -548,7 +608,11 @@ pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annula
                 let probleme = Probleme::new(Code::DistantReponseArreteeAvantSaFin).avec("hote", &lecture.hote);
                 return Some((Err(Echec::dit(probleme)), lecture));
             };
-            let donnees = reseau::donnees(&bloc);
+            let mut donnees = reseau::donnees(&bloc);
+            // Une erreur en JSON à la place du flux, sous un code 200 : sa raison est dite.
+            if nu && donnees.is_empty() && erreur_de(&bloc).is_some() {
+                donnees = bloc;
+            }
             if donnees.is_empty() {
                 continue;
             }
@@ -562,6 +626,12 @@ pub fn flux_normalise(lecteur: LecteurSse, hote: String, plusieurs: bool, annula
             if evenement.pointer("/choices/0/finish_reason").is_some_and(vrai) {
                 lecture.fini_dit = true;
             }
+            // Seulement dans une erreur, avant qu'elle soit raccourcie : les mots du modèle passent tels quels.
+            let evenement = if evenement.get("error").is_some_and(vrai) {
+                lire_json(&masque(&donnees, &lecture.cle)).unwrap_or(evenement)
+            } else {
+                evenement
+            };
             let evenement = evenement_normalise(evenement, &lecture.hote, &mut lecture.etat);
             return Some((Ok(Morceau::Json(evenement)), lecture));
         }
@@ -645,11 +715,15 @@ pub async fn demander(
     }
     if !vrai_de(corps, "stream") {
         let texte = reseau::borne(async { Ok(reseau::texte(reponse).await) }, annulation, delai, &hote).await?;
+        if let Some(erreur) = erreur_de(&masque(&texte, &connexion.cle)) {
+            return Err(Echec::dit(interrompu(&erreur, &hote)));
+        }
         return Ok(Reponse::Entiere(lire_json(&texte).unwrap_or(Value::Null)));
     }
     Ok(Reponse::Flux(flux_normalise(
         LecteurSse::new(reponse, None),
         hote,
+        connexion.cle.clone(),
         plusieurs_appels(corps),
         annulation.clone(),
     )))

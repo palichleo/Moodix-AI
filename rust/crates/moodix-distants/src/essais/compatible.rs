@@ -735,3 +735,148 @@ fn tous_les_appels_d_une_reponse_quelle_que_soit_la_facon_de_les_ecrire() {
     // L'identifiant d'un appel reste le premier que le service a dit.
     assert_eq!(assembles(true, &formes[9].1, "stop").0[1].0, "b");
 }
+
+fn avec_un_appel(id: &str) -> Value {
+    json!({ "stream": true, "messages": [
+        { "role": "user", "content": "Lis" },
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": id, "type": "function", "function": { "name": "read", "arguments": "{}" } }] },
+        { "role": "tool", "tool_call_id": id, "content": "ok" },
+    ] })
+}
+
+/// Un modèle en ligne pris au milieu d'une conversation : les identifiants d'un autre service sont refaits comme le
+/// sien les prend, le même pour l'appel et son résultat.
+#[test]
+fn les_identifiants_d_un_autre_service_sont_ceux_que_celui_ci_prend() {
+    let lus = |preset: &str, id: &str| {
+        let envoye = corps_distant(&avec_un_appel(id), &connexion(preset, "", "m", "", ""), false);
+        let appel = envoye["messages"][1]["tool_calls"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(envoye["messages"][2]["tool_call_id"], json!(appel));
+        appel
+    };
+    // Mistral : neuf lettres ou chiffres, rien d'autre.
+    let un = lus("mistral", "toolu_01A09q90qw90lq917835lq9");
+    assert!(
+        un.len() == 9 && un.bytes().all(|octet| octet.is_ascii_alphanumeric()),
+        "{un}"
+    );
+    assert_ne!(un, lus("mistral", "toolu_01A09q90qw90lq917835lq8"));
+    assert_eq!(lus("mistral", "D681PevKs"), "D681PevKs");
+    // OpenAI : quarante au plus.
+    assert!(lus("openai", &"a".repeat(128)).len() <= 40);
+    assert_eq!(lus("openai", "call_abc"), "call_abc");
+    // Les autres : tel quel.
+    assert_eq!(
+        lus("openrouter", "toolu_01A09q90qw90lq917835lq9"),
+        "toolu_01A09q90qw90lq917835lq9"
+    );
+}
+
+/// Un service qui répond par une erreur au milieu du flux, ou par 200 et un JSON d'erreur : sa raison, jamais la clé.
+#[tokio::test]
+async fn une_erreur_dans_une_reponse_acceptee_dit_sa_raison_sans_la_cle() {
+    let cle = "sk-very-secret-key-123";
+    for genre in ["flux", "json"] {
+        let faux = Faux::lancer(move |_| {
+            let erreur = json!({ "error": { "message": format!("Upstream refused {cle}") } });
+            if genre == "flux" {
+                Envoi::sse(&[(None, erreur.to_string())])
+            } else {
+                Envoi::json(200, &erreur)
+            }
+        })
+        .await;
+        let service = connexion("custom", &faux.base, "m", cle, "");
+        let reponse = compatible::demander(
+            &service,
+            &avec_un_appel("c1"),
+            false,
+            sans_allegement(),
+            &Annulation::new(),
+            None,
+        )
+        .await
+        .unwrap();
+        let (lus, echec) = morceaux(reponse).await;
+        let texte = format!("{} {}", json!(lus), dit(echec));
+        assert!(
+            texte.contains("Upstream refused") && !texte.contains(cle),
+            "{genre} : {texte}"
+        );
+        // « Tester la connexion » : la même raison.
+        if genre == "json" {
+            let texte = compatible::demander(
+                &service,
+                &compatible::corps_d_essai(),
+                false,
+                sans_allegement(),
+                &Annulation::new(),
+                None,
+            )
+            .await
+            .err()
+            .map(|echec| echec.probleme().texte())
+            .unwrap_or_default();
+            assert!(texte.contains("Upstream refused") && !texte.contains(cle), "{texte}");
+        }
+    }
+}
+
+/// La fin dite, puis la connexion coupée : la réponse est entière.
+#[tokio::test]
+async fn une_coupure_apres_la_fin_dite_n_est_pas_une_erreur() {
+    let faux = Faux::lancer(|_| {
+        let mut envoi = Envoi::sse(&[(
+            None,
+            json!({ "choices": [{ "index": 0, "delta": { "content": "Bon" }, "finish_reason": "stop" }] }).to_string(),
+        )]);
+        envoi.coupe = true;
+        envoi
+    })
+    .await;
+    let reponse = compatible::demander(
+        &connexion("custom", &faux.base, "m", "", ""),
+        &avec_un_appel("c1"),
+        false,
+        sans_allegement(),
+        &Annulation::new(),
+        None,
+    )
+    .await
+    .unwrap();
+    let (lus, echec) = morceaux(reponse).await;
+    assert_eq!((lus.len(), dit(echec).as_str()), (1, ""));
+}
+
+/// Une passerelle peut vouloir sa clé dans son adresse : un échec du réseau ne l'écrit ni dans la phrase ni au journal.
+#[tokio::test]
+async fn un_echec_du_reseau_ne_garde_pas_l_adresse_entiere() {
+    let port = {
+        let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        ecoute.local_addr().unwrap().port()
+    };
+    let service = connexion(
+        "custom",
+        &format!("http://127.0.0.1:{port}/sk-dans-l-adresse/v1"),
+        "m",
+        "",
+        "",
+    );
+    let probleme = compatible::demander(
+        &service,
+        &compatible::corps_d_essai(),
+        false,
+        sans_allegement(),
+        &Annulation::new(),
+        None,
+    )
+    .await
+    .err()
+    .unwrap()
+    .probleme();
+    let tout = format!("{} {probleme}", probleme.cause_journal().unwrap_or_default());
+    assert!(!tout.contains("sk-dans-l-adresse"), "{tout}");
+}

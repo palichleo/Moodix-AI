@@ -641,3 +641,52 @@ async fn l_agent_allume_tous_les_appels_de_la_reponse_chacun_a_son_rang() {
         json!({ "type": "auto" })
     );
 }
+
+/// Un autre modèle a pu écrire des arguments encodés deux fois, ou qui ne sont pas un objet : l'API Messages refuse tout
+/// `input` qui n'en est pas un, et la conversation entière avec lui.
+#[test]
+fn les_arguments_d_un_autre_modele_restent_un_objet_pour_claude() {
+    for (arguments, attendu) in [
+        (r#""{\"path\":\"a.txt\"}""#, json!({ "path": "a.txt" })),
+        (r#""a.txt""#, json!({})),
+        ("[1]", json!({})),
+        ("null", json!({})),
+        ("", json!({})),
+    ] {
+        let (_, messages) = messages_claude(&[
+            json!({ "role": "user", "content": "Lis" }),
+            json!({ "role": "assistant", "content": "", "tool_calls": [{ "id": "c1", "type": "function", "function": { "name": "read", "arguments": arguments } }] }),
+            json!({ "role": "tool", "tool_call_id": "c1", "content": "ok" }),
+        ]);
+        assert_eq!(messages[1]["content"][0]["input"], attendu, "{arguments}");
+    }
+}
+
+/// La réponse est entière dès `message_stop` : une connexion coupée après lui ne la fait pas dire coupée, et ses appels
+/// d'outil passent. Une fenêtre pleine se dit comme une longueur atteinte.
+#[tokio::test]
+async fn une_coupure_apres_la_fin_ne_perd_rien_et_une_fenetre_pleine_est_une_longueur() {
+    let faux = Faux::lancer(|recue| {
+        let pleine = recue.corps.contains("pleine");
+        let raison = if pleine { "model_context_window_exceeded" } else { "tool_use" };
+        let mut envoi = sse(&[
+            json!({ "type": "message_start", "message": { "usage": { "input_tokens": 1 } } }),
+            json!({ "type": "content_block_start", "index": 0, "content_block": { "type": "tool_use", "id": "toolu_1", "name": "read" } }),
+            json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "input_json_delta", "partial_json": "{}" } }),
+            json!({ "type": "message_delta", "delta": { "stop_reason": raison }, "usage": { "output_tokens": 2 } }),
+            json!({ "type": "message_stop" }),
+        ]);
+        envoi.coupe = true;
+        envoi
+    })
+    .await;
+    for (texte, attendue) in [("lis", "tool_calls"), ("pleine", "length")] {
+        let (lus, echec) = demander(&acces(&faux, 0), texte, "claude-opus-5-5").await.unwrap();
+        assert!(echec.is_none(), "{:?}", echec.map(|echec| echec.probleme().texte()));
+        assert_eq!(
+            lus[0].pointer("/choices/0/delta/tool_calls/0/id"),
+            Some(&json!("toolu_1"))
+        );
+        assert_eq!(lus[1].pointer("/choices/0/finish_reason"), Some(&json!(attendue)));
+    }
+}

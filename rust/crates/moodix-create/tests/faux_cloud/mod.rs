@@ -57,6 +57,7 @@ pub struct Recue {
 
 #[derive(Debug, Clone, Default)]
 pub struct Travail {
+    lent: bool,
     pub suivis: u64,
     pub rate: bool,
     pub html: bool,
@@ -444,15 +445,24 @@ fn runware_repond(faux: &Faux, recue: &Recue) -> Reponse {
                         rate: prompt.contains("FAIL"),
                         refuse: prompt.contains("REJECT"),
                         perdu: prompt.contains("GONE"),
+                        lent: prompt.contains("SLOW"),
                         ..Travail::default()
                     },
                 );
                 etat.ordre.push(id.clone());
+                // La tâche est prise (et payée), sa réponse se perd.
+                if prompt.contains("LOST") {
+                    return Reponse::Coupee;
+                }
                 reponses.push(json!({ "taskType": "videoInference", "taskUUID": id, "status": "processing" }));
             }
             Some("getResponse") => {
                 let travail = etat.travaux.get_mut(&id).unwrap();
                 travail.suivis += 1;
+                // Un intermédiaire qui n'a pas attendu : le travail continue.
+                if travail.lent && travail.suivis == 1 {
+                    return Reponse::Json(408, json!({}));
+                }
                 if travail.suivis <= suivis {
                     reponses.push(json!({ "taskType": "videoInference", "taskUUID": id, "status": "processing" }));
                 } else if travail.refuse {

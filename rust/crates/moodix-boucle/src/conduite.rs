@@ -1762,6 +1762,15 @@ impl Conduite {
                     tracing::warn!("Trop de demandes au modèle : {}", probleme.texte());
                     self.trop += 1;
                     self.reponses_du_tour.rendre();
+                    // Refusée après ses premiers mots (ChatGPT le dit dans son flux) : ils ne se répètent pas.
+                    let donnees = self.donnees();
+                    if !(donnees.texte.is_empty() && donnees.raisonnement.is_empty()) {
+                        self.changer(|d| {
+                            d.texte.clear();
+                            d.raisonnement.clear();
+                        });
+                        self.publier(EvenementTour::Redemande { note: String::new() });
+                    }
                     tokio::select! {
                         () = tokio::time::sleep(self.services.modeles.attente_apres_trop() * self.trop) => {}
                         () = annulation.annulee() => return Err(Arret::Arrete),
@@ -2673,7 +2682,10 @@ const TROP_MAX: u32 = 3;
 fn trop_de_demandes(probleme: &Probleme) -> bool {
     matches!(
         probleme.code,
-        Code::ClaudeLimiteAtteinte | Code::ChatgptLimiteAtteinte | Code::DistantLimiteAtteinte
+        Code::ClaudeLimiteAtteinte
+            | Code::ChatgptLimiteAtteinte
+            | Code::ChatgptTropDeDemandes
+            | Code::DistantLimiteAtteinte
     )
 }
 

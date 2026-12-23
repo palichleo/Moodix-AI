@@ -129,10 +129,13 @@ pub fn messages_claude(messages: &[Value]) -> (String, Vec<Value>) {
                         .map(chaine)
                         .unwrap_or_else(|| "{}".into());
                     // Des arguments qui ne se lisaient pas ont reçu une erreur : l'appel reste, vide.
+                    // L'API ne prend qu'un objet : encodés deux fois par un autre modèle, ils sont relus.
                     let entree = match lire_json(&arguments) {
-                        Some(Value::Null) | None => json!({}),
-                        Some(entree) => entree,
-                    };
+                        Some(Value::String(encodes)) => lire_json(&encodes),
+                        lue => lue,
+                    }
+                    .filter(Value::is_object)
+                    .unwrap_or_else(|| json!({}));
                     let mut bloc = Map::new();
                     bloc.insert("type".into(), json!("tool_use"));
                     if let Some(id) = appel.get("id") {
@@ -481,7 +484,7 @@ impl AccesClaude {
                         deja += 1;
                         continue;
                     }
-                    return Err(Echec::dit(reseau::echec_reseau(&erreur, HOTE)));
+                    return Err(Echec::dit(reseau::echec_reseau(erreur, HOTE)));
                 }
             };
             if reponse.status().is_success() {
@@ -802,7 +805,7 @@ impl EtatClaude {
         }
         let raison = match self.arret.as_ref().and_then(Value::as_str) {
             Some("tool_use") => "tool_calls",
-            Some("max_tokens") => "length",
+            Some("max_tokens" | "model_context_window_exceeded") => "length",
             Some(_) | None => "stop",
         };
         morceaux.push(Ok(Morceau::Json(
@@ -892,6 +895,12 @@ pub fn morceaux(lecteur: LecteurSse, plusieurs: bool, annulation: Annulation) ->
             };
             if let Some(morceau) = lecture.etat.lire(&evenement) {
                 return Some((Ok(morceau), lecture));
+            }
+            // Entière dès `message_stop` : ce que la connexion devient ensuite n'y change rien.
+            if lecture.etat.fini {
+                lecture.termine = true;
+                let fin = lecture.etat.fin();
+                lecture.en_attente.extend(fin);
             }
         }
     }))

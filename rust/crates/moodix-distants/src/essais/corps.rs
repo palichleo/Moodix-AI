@@ -197,9 +197,18 @@ async fn le_corps_envoye_est_celui_de_l_ancien_serveur_au_caractere_pres() {
         for (recue, ancien) in recues.iter().zip(anciens) {
             requetes += 1;
             let chemin = recue.chemin.clone();
-            if recue.corps == texte(ancien, "corps")
-                && chemin == texte(ancien, "chemin")
-                && recue.methode == texte(ancien, "methode")
+            // Mistral refusait les identifiants d'un autre service : les siens (24/12), le reste au caractère près.
+            let mut attendu = texte(ancien, "corps");
+            if un["connexion"]["preset"] == json!("mistral") {
+                for message in entree["messages"].as_array().unwrap() {
+                    for appel in message["tool_calls"].as_array().into_iter().flatten() {
+                        let id = texte(appel, "id");
+                        let sien = compatible::id_pour_le_service(&id, 9, true);
+                        attendu = attendu.replace(&format!("\"{id}\""), &format!("\"{sien}\""));
+                    }
+                }
+            }
+            if recue.corps == attendu && chemin == texte(ancien, "chemin") && recue.methode == texte(ancien, "methode")
             {
                 corps_identiques += 1;
             } else {

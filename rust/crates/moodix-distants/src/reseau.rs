@@ -18,12 +18,14 @@ use super::Echec;
 pub const TRENTE_SECONDES: Duration = Duration::from_secs(30);
 
 /// Un service hors d'atteinte, dit en clair : pas de réseau, une adresse fausse, un serveur pas démarré.
-pub fn echec_reseau(erreur: &reqwest::Error, hote: &str) -> Probleme {
+/// Le journal garde sa cause sans l'adresse entière, où un service peut vouloir une clé.
+pub fn echec_reseau(erreur: reqwest::Error, hote: &str) -> Probleme {
+    let erreur = erreur.without_url();
     let code = if erreur.is_timeout() {
         Code::DistantLent
-    } else if refusee(erreur) {
+    } else if refusee(&erreur) {
         Code::DistantNeRepondPas
-    } else if introuvable(erreur) {
+    } else if introuvable(&erreur) {
         Code::DistantIntrouvable
     } else {
         Code::DistantSansReponse
@@ -94,7 +96,7 @@ pub async fn envoyer(requete: reqwest::RequestBuilder, hote: &str) -> Result<req
     requete
         .send()
         .await
-        .map_err(|erreur| Echec::dit(echec_reseau(&erreur, hote)))
+        .map_err(|erreur| Echec::dit(echec_reseau(erreur, hote)))
 }
 
 /// Le corps entier d'une réponse, en texte (`response.text()`, illisible : vide).

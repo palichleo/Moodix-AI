@@ -1139,3 +1139,58 @@ async fn une_creation_cloud_attend_la_fin_d_une_reponse_du_chat() {
     monde.generer(&proposition).await.unwrap();
     assert_eq!(monde.fini().await["state"], json!("done"));
 }
+
+/// Un monde relié à Runware seul, qui crée.
+async fn monde_runware(dossier: &std::path::Path, faux: &faux_cloud::Faux) -> commun_cloud::Monde {
+    let monde = monde(dossier, adresses(None, Some(faux)));
+    monde
+        .distant
+        .garder_la_cle(Compte::Runware, &json!("rw-test"))
+        .await
+        .unwrap();
+    monde
+        .distant
+        .activer(Compte::Runware, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    monde
+}
+
+/// La vidéo est prise par Runware et payée, sa réponse se perd : comptée une fois, et retrouvée au lancement suivant par
+/// l'identifiant que Moodix lui avait donné, sans nouvel envoi.
+#[tokio::test]
+async fn une_video_runware_payee_dont_la_reponse_se_perd_se_retrouve() {
+    let faux = faux_cloud::runware(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    {
+        let monde = monde_runware(dossier.path(), &faux).await;
+        let proposition = monde.video(json!({ "prompt": "LOST" })).await.unwrap();
+        monde.generer(&proposition).await.unwrap();
+        assert_eq!(monde.fini().await["state"], json!("error"));
+        assert_eq!(monde.lignes().await[0]["state"], json!("unknown"));
+    }
+    let monde = monde_runware(dossier.path(), &faux).await;
+    let resume = monde.resume().await;
+    let id = resume["lost"][0]["id"]
+        .as_str()
+        .expect("perdue de vue, à retrouver")
+        .to_owned();
+    let trouvee = monde.distant.retrouver(&id).await.unwrap();
+    assert_eq!(trouvee["state"], json!("done"), "{trouvee}");
+    assert_eq!(faux.taches("videoInference"), 1);
+    let lignes = monde.lignes().await;
+    assert_eq!((lignes.len(), &lignes[0]["cost"]), (1, &json!(0.41)));
+}
+
+/// Un 408 pendant le suivi vient d'un intermédiaire : la vidéo payée n'est ni ratée ni oubliée des dépenses.
+#[tokio::test]
+async fn un_suivi_qui_expire_ne_rate_pas_la_video() {
+    let faux = faux_cloud::runware(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let monde = monde_runware(dossier.path(), &faux).await;
+    let proposition = monde.video(json!({ "prompt": "SLOW" })).await.unwrap();
+    monde.generer(&proposition).await.unwrap();
+    let fini = monde.fini().await;
+    assert_eq!(fini["state"], json!("done"), "{fini}");
+    assert_eq!(monde.lignes().await[0]["cost"], json!(0.41));
+}

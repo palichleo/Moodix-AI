@@ -118,6 +118,14 @@ pub fn refus_chatgpt(statut: u16, dit: &Value) -> Echec {
     }
 }
 
+/// Un identifiant d'appel comme l'API Responses le prend : 64 caractères au plus (l'historique en garde 128).
+fn id_de_responses(id: &Value) -> Value {
+    match id {
+        Value::String(id) => json!(super::compatible::id_pour_le_service(id, 64, false)),
+        autre @ (Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_)) => autre.clone(),
+    }
+}
+
 /// Une demande du chat (« chat completions », comme `chatPayload` la fait) comme l'API Responses la prend pour un
 /// abonnement ChatGPT : le premier message système en `instructions`, la conversation en `input` (les appels et
 /// leurs résultats comme des éléments à eux), les outils dans un espace. Ni température ni longueur de réponse :
@@ -188,13 +196,11 @@ pub fn requete_responses(corps: &Value, modele: &str, effort: &str, rapide: &str
                     let mut element = Map::new();
                     element.insert("type".into(), json!("function_call"));
                     let fonction = appel.get("function");
-                    for (cle, valeur) in [
-                        ("call_id", appel.get("id")),
-                        ("name", fonction.and_then(|fonction| fonction.get("name"))),
-                    ] {
-                        if let Some(valeur) = valeur {
-                            element.insert(cle.into(), valeur.clone());
-                        }
+                    if let Some(id) = appel.get("id") {
+                        element.insert("call_id".into(), id_de_responses(id));
+                    }
+                    if let Some(nom) = fonction.and_then(|fonction| fonction.get("name")) {
+                        element.insert("name".into(), nom.clone());
                     }
                     element.insert("namespace".into(), json!(ESPACE));
                     if let Some(arguments) = fonction.and_then(|fonction| fonction.get("arguments")) {
@@ -207,7 +213,7 @@ pub fn requete_responses(corps: &Value, modele: &str, effort: &str, rapide: &str
                 let mut element = Map::new();
                 element.insert("type".into(), json!("function_call_output"));
                 if let Some(id) = message.get("tool_call_id") {
-                    element.insert("call_id".into(), id.clone());
+                    element.insert("call_id".into(), id_de_responses(id));
                 }
                 element.insert("output".into(), json!(texte_du_contenu(contenu)));
                 entree.push(Value::Object(element));

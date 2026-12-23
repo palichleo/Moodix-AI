@@ -1206,7 +1206,13 @@ impl Distant {
                 super::openrouter::envoyer(cle, &base, modele, corps, visible, annulation).await
             }
             Compte::Runware => {
-                let tache = super::runware::corps(modele, &nuage.demande, &fichiers, &uuid::Uuid::new_v4().to_string());
+                let tache_id = uuid::Uuid::new_v4().to_string();
+                let tache = super::runware::corps(modele, &nuage.demande, &fichiers, &tache_id);
+                // Son identifiant vient d'ici : noté avant l'envoi, une vidéo payée dont la réponse se perd se retrouve.
+                if modele.media == Media::Video {
+                    let note = Map::from_iter([("job".to_owned(), json!(tache_id))]);
+                    let _ = registre::noter(&self.base, &id_ligne, note).await;
+                }
                 super::runware::envoyer(cle, &base, modele, tache, &dossier, annulation).await
             }
         };
@@ -1376,8 +1382,8 @@ impl Distant {
                                 .avec("compte", compte.nom()),
                         ));
                     }
-                    // Une autre réponse 4xx (sauf 409, 429) dit un travail raté, non compté.
-                    if statut.is_some_and(|statut| (400..500).contains(&statut) && statut != 409 && statut != 429) {
+                    // Une autre réponse 4xx (sauf 408, 409, 429) dit un travail raté, non compté.
+                    if statut.is_some_and(|statut| (400..500).contains(&statut) && !matches!(statut, 408 | 409 | 429)) {
                         let _ = regler(etat("failed")).await;
                         *reglee = true;
                         return Err(Fin::Dit(Distant::echec_du_service(compte, &panne, nom).probleme));

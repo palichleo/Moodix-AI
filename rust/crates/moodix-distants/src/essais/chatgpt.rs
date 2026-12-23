@@ -687,3 +687,18 @@ fn la_signature_rs256_d_un_jeton() {
     assert!(!chatgpt::verifier(Some("RS256"), &cle, b"autre", &signature));
     assert!(!chatgpt::verifier(Some("HS256"), &cle, signe.as_bytes(), &signature));
 }
+
+/// L'API Responses prend un identifiant d'appel de 64 caractères au plus ; l'historique en garde 128 d'un autre service.
+#[test]
+fn un_long_identifiant_d_un_autre_service_est_raccourci_pour_chatgpt() {
+    let id = "a".repeat(128);
+    let corps = json!({ "messages": [
+        { "role": "user", "content": "Lis" },
+        { "role": "assistant", "content": "", "tool_calls": [{ "id": id, "type": "function", "function": { "name": "read", "arguments": "{}" } }] },
+        { "role": "tool", "tool_call_id": id, "content": "ok" },
+    ] });
+    let envoye = requete_responses(&corps, "m", "", "", false);
+    let appel = envoye["input"][1]["call_id"].as_str().unwrap();
+    assert!(appel.len() <= 64, "{appel}");
+    assert_eq!(envoye["input"][2]["call_id"], json!(appel));
+}
