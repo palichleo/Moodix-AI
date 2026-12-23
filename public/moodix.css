@@ -136,17 +136,17 @@ body {
     transform: none;
   }
 }
-/* Dans la fenêtre de Moodix : le cadre de la page commence sous la barre de 40 px, ses coins arrondis. */
+/* Dans la fenêtre de Moodix, pas agrandie : le cadre de la page, ses côtés et son bas. Le haut, ses deux coins de 14 px et
+   le même trait sont à la barre (fenetre/decoupe.mjs) ; il continue 14 px sous elle. */
 html[data-fenetre='cadre']::after {
   content: '';
   position: fixed;
-  inset: 40px 0 0;
+  inset: 54px 0 0;
   z-index: 2147483647;
-  border-radius: 10px;
-  box-shadow:
-    0 0 0 10px var(--room-bg),
-    inset 0 0 0 1px rgba(238, 232, 222, 0.06);
-  clip-path: inset(0);
+  border: solid rgba(238, 232, 222, 0.1);
+  border-width: 0 1px 1px;
+  border-radius: 0 0 10px 10px;
+  box-shadow: 0 10px var(--room-bg);
   pointer-events: none;
 }
 dialog::backdrop {

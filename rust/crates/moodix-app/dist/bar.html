@@ -7,7 +7,7 @@
      (21/12, les onglets en haut) La page monte jusqu'en haut de la fenêtre et dessine elle-même la barre, avec les
      mêmes boutons à la même place (public/fenetre/fenetre.mjs) : celle-ci ne se voit plus que pendant le démarrage et la
      panne, au-dessus de leurs écrans, et par son cadre. Plus d'Éclipse : la maquette n'a pas de logo en haut. Son haut
-     a les couleurs de la barre de la maquette (#0b0b0a, un liseré ivoire à 5 %), ses boutons à 5 px du bord tant que
+     a les couleurs de la barre de la maquette (#0b0b0a, le trait ivoire à 10 % du bloc), ses boutons à 5 px du bord tant que
      la fenêtre a son cadre, comme ceux de la page posée dans ce cadre.
      (0.6.584) Elle fait le tour de la fenêtre : cette vue est au fond, toute la fenêtre, et la page est posée dessus
      avec un cadre de 5 px à gauche, à droite et en bas (main.rs, EDGE ; 10 px avant la 0.6.592), où l'on attrape le bord pour redimensionner.
@@ -17,8 +17,11 @@
 <style>
   :root { --bg: #0c0b0e; --text-1: #eee8de; --text-4: #615e67; }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); }
-  .barre { display: flex; align-items: center; height: 40px; box-sizing: border-box; background: #0b0b0a;
-    box-shadow: inset 0 -1px 0 rgba(238, 232, 222, 0.05); user-select: none; }
+  .barre { display: flex; align-items: center; height: 40px; box-sizing: border-box;
+    user-select: none; }
+  /* Le trait du haut du bloc, entre ses deux coins de 14 px (index.html, panne.html). */
+  .barre { background: linear-gradient(rgba(238, 232, 222, 0.1) 0 0) 50% 100% / calc(100% - 20px) 1px no-repeat #0b0b0a; }
+  .barre[data-etat='normale'] { background-size: calc(100% - 30px) 1px; }
   .barre-zone { flex: 1 1 auto; align-self: stretch; }
   .barre-boutons { display: flex; align-self: stretch; }
   .barre[data-etat='normale'] .barre-boutons { margin-right: 5px; }

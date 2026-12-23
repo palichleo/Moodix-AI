@@ -1,35 +1,63 @@
-/* La barre de la fenêtre : 40 px, le noir et le filet. Son vide déplace la fenêtre (fenetre.mjs). */
+/*
+ * La barre de la fenêtre : 40 px, une feuille noire posée sur le bloc de la page. Son vide déplace la fenêtre
+ * (fenetre.mjs). Le noir, l'endroit ouvert relié au bloc et les coins du haut du bloc sont dessinés par decoupe.mjs, sous
+ * les boutons ; elle passe devant les Paramètres (40), dont elle arrondit aussi les coins.
+ */
 .barre {
   position: relative;
-  z-index: 9;
+  z-index: 42;
   display: flex;
   flex: none;
   align-items: center;
   height: var(--barre);
-  padding-left: 12px;
+  padding-left: 26px;
   background: var(--noir);
-  box-shadow: inset 0 -1px 0 var(--fil);
   color: var(--gris-2);
   user-select: none;
 }
-.barre .bouton-icone[aria-current='page'] {
-  background: var(--choisi);
-  color: var(--ivoire);
-}
-/* La fenêtre pas agrandie : le cadre de la page commence ici, ses coins arrondis (moodix.css). Un trait droit juste
-   au-dessus les effaçait. */
-html[data-fenetre='cadre'] .barre {
-  box-shadow: none;
-}
-/* Les Paramètres couvrent les Archives : c'est leur roue seule qui dit où l'on est. */
-body[data-reglages] .barre #library-open {
+/* (Le noir est dessiné : le fond n'a servi que jusque-là, au lancement.) */
+.barre.decoupee {
   background: none;
-  color: inherit;
+}
+.decoupe {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: none;
+  pointer-events: none;
+}
+.decoupe stop {
+  stop-color: var(--ivoire);
+}
+.decoupe-noir {
+  fill: var(--noir);
+}
+.decoupe-panneau {
+  fill: var(--panneau);
+}
+.decoupe-trait {
+  fill: none;
 }
 .barre > :is(.barre-lieux, .barre-vers) {
   display: flex;
   flex: none;
-  gap: 2px;
+}
+/* Les trois lieux : la forme les relie au bloc quand ils sont ouverts, pas de fond. */
+.barre-lieux > .bouton-icone {
+  width: 34px;
+  height: 40px;
+}
+.barre-lieux > .bouton-icone[aria-expanded='true'] {
+  background: none;
+}
+.barre-lieux > .bouton-icone[data-relie] {
+  color: var(--ivoire);
+}
+.barre-lieux > .bouton-icone:focus-visible {
+  outline-offset: -5px;
 }
 /* Une mise à jour est disponible. */
 .barre .bouton-icone.has-update {
@@ -38,8 +66,8 @@ body[data-reglages] .barre #library-open {
 .barre .bouton-icone.has-update::after {
   content: '';
   position: absolute;
-  top: 5px;
-  right: 5px;
+  top: 9px;
+  right: 6px;
   width: 6px;
   height: 6px;
   border-radius: 50%;
@@ -51,14 +79,14 @@ body[data-reglages] .barre #library-open {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
-  margin-left: 8px;
+  margin-left: 11px;
 }
 .onglets-rangee {
   display: flex;
   flex: 0 1 auto;
-  gap: 2px;
+  gap: 4px;
   min-width: 0;
   overflow: auto hidden;
 }
@@ -75,16 +103,31 @@ body[data-reglages] .barre #library-open {
   flex: 0 1 auto;
   width: 210px;
   min-width: 112px;
-  height: 30px;
-  border-radius: var(--r-bouton);
+  height: 40px;
   color: var(--gris-1);
   transition: color var(--d-couleur);
 }
+/* Dans les Paramètres et les Archives, l'onglet est fermé comme les autres ; les Projets ouverts, son nom reste ivoire. */
 .onglet:is(:hover, .ouvert, :focus-within) {
   color: var(--ivoire);
 }
-.onglet.ouvert {
-  background: var(--choisi);
+:is(body[data-reglages], .barre:has(#library-open[aria-current='page'])) .onglet.ouvert:not(:hover, :focus-within) {
+  color: var(--gris-1);
+}
+/* Un trait fin entre deux onglets fermés ; il s'en va quand l'un des deux se soulève. */
+.onglet:not([data-relie]) + .onglet:not([data-relie])::before {
+  content: '';
+  position: absolute;
+  top: 13px;
+  left: -3px;
+  width: 1px;
+  height: 14px;
+  background: var(--bord);
+  transition: opacity var(--d-couleur);
+}
+.onglet:is(:hover, .tire)::before,
+.onglet:is(:hover, .tire) + .onglet::before {
+  opacity: 0;
 }
 .onglet > .onglet-corps {
   display: flex;
@@ -92,12 +135,12 @@ body[data-reglages] .barre #library-open {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  height: 30px;
-  padding: 0 12px;
+  height: 40px;
+  padding: 0 15px;
   font-size: var(--t-bouton);
 }
 .onglet > .onglet-corps:focus-visible {
-  outline-offset: -2px;
+  outline-offset: -5px;
 }
 .onglet-dit {
   flex: none;
@@ -114,8 +157,8 @@ body[data-reglages] .barre #library-open {
 /* × prend la place du signe, au survol. */
 .onglet > .onglet-x {
   position: absolute;
-  top: 3px;
-  right: 4px;
+  top: 8px;
+  right: 8px;
   width: 24px;
   height: 24px;
   opacity: 0;
@@ -125,25 +168,30 @@ body[data-reglages] .barre #library-open {
   opacity: 1;
 }
 .onglet:is(:hover, :has(> .onglet-x:focus-visible)) > .onglet-corps {
-  padding-right: 32px;
+  padding-right: 36px;
 }
 .onglet:is(:hover, :has(> .onglet-x:focus-visible)) .onglet-dit {
   display: none;
 }
-/* Tiré à une autre place : il passe devant les autres, opaque. */
+/* Tiré à une autre place : il passe devant les autres, dont le nom s'arrête à son bord (barre.mjs). */
 .onglet.tire {
   z-index: 1;
-  background: #242322;
 }
 .onglet.s-ecrit > :is(.onglet-corps, .onglet-x) {
   visibility: hidden;
 }
+/* Le nom s'écrit à sa place, dans la forme : un filet dessous, pas de creux. */
 .onglet > .champ {
   position: absolute;
-  inset: 0;
+  inset: 6px 15px auto;
+}
+.onglet > .champ > .champ-creux.champ-creux {
+  background: none;
+  box-shadow: inset 0 -1px 0 var(--bord-champ-ecrit);
 }
 .onglet > .champ input {
-  height: 30px;
+  height: 28px;
+  padding: 0;
   font-size: var(--t-bouton);
 }
 

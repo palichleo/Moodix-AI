@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { FORME } from '../public/fenetre/decoupe.mjs';
 import { dragFor, setupWindowBar } from '../public/fenetre/fenetre.mjs';
 
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
@@ -90,15 +91,22 @@ test('la page y dessine la barre en haut : 40 px, ses trois boutons, et son cadr
   ])
     assert.ok(barre.includes(`id="${id}" type="button" aria-label="${nom}" title="${nom}"`), id);
   const regle = selecteur => feuille.slice(feuille.indexOf(selecteur + ' {'), feuille.indexOf('}', feuille.indexOf(selecteur + ' {')));
-  assert.match(regle('.barre'), /height: var\(--barre\);[\s\S]*background: var\(--noir\);[\s\S]*inset 0 -1px 0 var\(--fil\)/);
+  // Son fond noir, jusqu'à la première image de la découpe, qui le peint ensuite (decoupe.mjs) ; aucun filet à elle.
+  assert.match(regle('.barre'), /height: var\(--barre\);[\s\S]*background: var\(--noir\);/);
+  assert.doesNotMatch(regle('.barre'), /box-shadow/);
+  assert.match(regle('.barre.decoupee'), /background: none;/);
+  assert.match(regle('.decoupe-noir'), /fill: var\(--noir\);/);
   assert.match(await read('../public/style/valeurs.css'), /--barre: 40px;/);
   assert.match(regle('.barre-fenetre > button'), /width: 46px;\s+height: 40px;[\s\S]*color: var\(--gris-1\);/);
   // Les boutons de la fenêtre : dans la fenêtre de Moodix seulement, 10 px après Chat · Studio.
   assert.match(regle('.barre-fenetre'), /display: none;/);
   assert.match(regle('html[data-fenetre] .barre-fenetre'), /display: flex;/);
   assert.match(regle('.barre-ou'), /margin: 0 10px 0 12px;/);
-  // La fenêtre pas agrandie : le cadre aux coins arrondis commence sous la barre, sans trait droit au-dessus de lui.
-  assert.match(regle("html[data-fenetre='cadre'] .barre"), /box-shadow: none;/);
-  // Le cadre de la page commence sous la barre.
-  assert.match(await read('../public/moodix.css'), /html\[data-fenetre='cadre'\]::after \{[^}]*inset: 40px 0 0;/);
+  // La fenêtre pas agrandie : le cadre de la page, ses côtés et son bas, commence là où finissent les deux coins de la
+  // découpe (40 + 14 px), sans trait en haut, et du même ivoire.
+  assert.match(
+    await read('../public/moodix.css'),
+    /html\[data-fenetre='cadre'\]::after \{[^}]*inset: 54px 0 0;[^}]*border: solid rgba\(238, 232, 222, 0\.1\);\s*border-width: 0 1px 1px;/,
+  );
+  assert.equal(FORME.barre + FORME.coin, 54);
 });

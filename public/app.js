@@ -71,6 +71,7 @@ import { traceDeReponse } from './chat/trace/trace.mjs';
 import { tourGarde } from './chat/trace/appels.mjs';
 import { setupWindowBar } from './fenetre/fenetre.mjs';
 import { setupTabs } from './fenetre/barre.mjs';
+import { poserDecoupe } from './fenetre/decoupe.mjs';
 import { setupWorkspace } from './workspace.mjs';
 import { setupAutorisations } from './autorisations.mjs';
 import { setupPromptExamples } from './prompt-examples.mjs';
@@ -7487,6 +7488,7 @@ try {
   // (21/12) The bar of the window, drawn by the page in the window of Moodix (fenetre.mjs): its buttons work before
   // the server answers. Une prise ouverte : un clic dans son vide la ferme.
   setupWindowBar({ clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() } });
+  poserDecoupe({ barre: $('window-bar') });
   const response = await fetch('/api/bootstrap');
   if (!response.ok) throw new Error('Impossible de joindre le serveur local.');
   const initial = await response.json();

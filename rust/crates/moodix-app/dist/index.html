@@ -15,11 +15,14 @@
      (z-index -1, après body), qui ne se voyaient pas (essai réel du 5/12). */
   html { background: var(--fond); }
   /* (0.6.584) Posé dans le cadre de la fenêtre, comme la page : ses coins arrondis et son liseré (main.rs, frame).
-     (0.6.592) Le cadre a sa couleur : seul le liseré, très léger, se voit. */
-  html[data-fenetre='cadre']::after {
-    content: ''; position: fixed; inset: 0; z-index: 2147483647; border-radius: 10px; pointer-events: none;
-    box-shadow: 0 0 0 10px var(--fond), inset 0 0 0 1px rgba(238, 232, 222, .06);
+     (0.6.592) Le cadre a sa couleur : seul le liseré, très léger, se voit.
+     Ceux de la page (public/fenetre/decoupe.mjs, public/moodix.css), pour qu'elle prenne sa place sans que rien ne
+     saute : les deux coins du haut font 14 px, agrandie ou non, et leur trait droit est à la barre (bar.html). */
+  html::after {
+    content: ''; position: fixed; inset: -1px 0 0; z-index: 2147483647; border-radius: 14px 14px 10px 10px; pointer-events: none;
+    box-shadow: 0 0 0 14px var(--fond), inset 0 0 0 1px rgba(238, 232, 222, .1);
   }
+  html[data-fenetre='plein']::after { clip-path: inset(0 0 calc(100% - 15px)); }
 </style>
 <script>
   window.moodixFond = fond => {

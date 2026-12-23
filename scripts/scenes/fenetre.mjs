@@ -126,9 +126,9 @@ export default {
       await exiger(a, `[...document.querySelectorAll('.projets-groupe')].find(e => e.ariaLabel === 'Autre')?.querySelector('.projets-ligne.une .coupe')?.textContent === ${JSON.stringify(premiere)}`, 'la conversation n’a pas changé de projet');
       await a.js(`[...document.querySelectorAll('.projets-groupe')].find(e => e.ariaLabel === 'Autre').querySelector('.projets-ligne.projet .projets-gestes').click()`);
       await a.js(`[...document.querySelectorAll('.menu-lignes button')].find(b => b.textContent.trim() === 'Supprimer').click()`);
-      await exiger(a, `document.querySelector('.projets-ligne.question')?.textContent.includes('Supprimer « Autre » ?')`, 'pas de question');
+      await exiger(a, `document.querySelector('.projets-question')?.textContent.includes('Supprimer « Autre » ?')`, 'pas de question');
       await a.pause(200);
-      await a.js(`document.querySelector('.projets-ligne.question .bouton:last-child').click()`);
+      await a.js(`document.querySelector('.projets-question .bouton:last-child').click()`);
       await exiger(a, `![...document.querySelectorAll('.projets-groupe')].some(e => e.ariaLabel === 'Autre')`, 'le projet est encore là');
       // Un projet neuf se voit, même pendant une recherche.
       await a.clic('.projets .champ input');

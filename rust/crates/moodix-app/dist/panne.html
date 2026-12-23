@@ -13,10 +13,11 @@
   :root { --fond: #0b0b0a; }
   html, body { height: 100%; margin: 0; overflow: hidden; }
   html { background: var(--fond); color: #eee8de; font: 400 14px/1.5 'Jost', 'Segoe UI', system-ui, sans-serif; }
-  html[data-fenetre='cadre']::after {
-    content: ''; position: fixed; inset: 0; z-index: 2147483647; border-radius: 10px; pointer-events: none;
-    box-shadow: 0 0 0 10px var(--fond), inset 0 0 0 1px rgba(238, 232, 222, .06);
+  html::after {
+    content: ''; position: fixed; inset: -1px 0 0; z-index: 2147483647; border-radius: 14px 14px 10px 10px; pointer-events: none;
+    box-shadow: 0 0 0 14px var(--fond), inset 0 0 0 1px rgba(238, 232, 222, .1);
   }
+  html[data-fenetre='plein']::after { clip-path: inset(0 0 calc(100% - 15px)); }
   body { display: grid; place-items: center; }
   .panne { display: grid; gap: 18px; width: min(720px, calc(100% - 64px)); }
   svg { width: 28px; height: 28px; color: #eee8de; }

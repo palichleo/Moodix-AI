@@ -89,7 +89,7 @@ function fixture(t, patch = {}) {
       const box = corps.querySelectorAll('[role="menu"]').at(-1);
       return { box, choices: box.querySelectorAll('button').map(choice => choice.querySelector('.menu-mot').textContent), choice: name => box.querySelectorAll('button').find(choice => choice.querySelector('.menu-mot').textContent === name) };
     },
-    asking = () => shown().querySelector('.projets-ligne.question'),
+    asking = () => shown().querySelector('.projets-question'),
     press = async button => (button.click(), await attendre(), await attendre()),
     search = async words => {
       const field = shown().querySelector('.champ input');

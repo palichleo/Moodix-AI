@@ -37,8 +37,11 @@ const fermes = new WeakMap(),
 export const vientDeFermer = ancre => performance.now() - (fermes.get(ancre) ?? -Infinity) < 150;
 export const ouvertIci = element => element.isConnected && element.matches(':popover-open');
 
-/** Ouvre `element` contre `ancre`. `aligne` : 'start', 'center' ou 'end'. `ferme` : appelé quand il se ferme. */
-export function ouvrir(element, ancre, { aligne = 'start', ecart = 6, prefere = 'below', ferme = null } = {}) {
+/**
+ * Ouvre `element` contre `ancre`. `aligne` : 'start', 'center' ou 'end', `decale` de tant de pixels vers la droite.
+ * `ferme` : appelé quand il se ferme.
+ */
+export function ouvrir(element, ancre, { aligne = 'start', ecart = 6, decale = 0, prefere = 'below', ferme = null } = {}) {
   if (ouvertIci(element)) return;
   // Posé à côté de son bouton : dans la même fenêtre, et avec les arrondis de l'endroit (la conversation).
   if (!element.isConnected) ancre.after(element);
@@ -53,7 +56,7 @@ export function ouvrir(element, ancre, { aligne = 'start', ecart = 6, prefere = 
   ancre.setAttribute('aria-expanded', 'true');
   // Le navigateur rend le clavier à qui l'avait : au bouton, même ouvert sans la souris.
   ancre.focus?.({ preventScroll: true });
-  element.pose = { align: aligne, gap: ecart, prefer: prefere };
+  element.pose = { align: aligne, gap: ecart, shift: decale, prefer: prefere };
   openPopup(element, ancre, element.pose);
 }
 /** Ce qu'il contient a changé de taille : de nouveau contre son bouton. */

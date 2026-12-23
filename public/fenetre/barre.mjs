@@ -216,6 +216,16 @@ export function setupTabs({
    * (Ce sont eux qui changent de place dans la page : déplacé, l'onglet tenu perdrait la souris.)
    */
   let tenu = null;
+  /** Les voisins de l'onglet tiré s'arrêtent à son bord : leur nom ne passe pas sous le sien. Sans onglet : tous entiers. */
+  function arreter(boite = null, ecart = 0) {
+    const gauche = boite && boite.offsetLeft + ecart,
+      droite = boite && gauche + boite.offsetWidth;
+    for (const autre of rangee.children) {
+      const apres = autre === boite?.nextElementSibling ? Math.max(0, droite - autre.offsetLeft) : 0,
+        avant = autre === boite?.previousElementSibling ? Math.max(0, autre.offsetLeft + autre.offsetWidth - gauche) : 0;
+      autre.style.clipPath = avant || apres ? `inset(0 ${avant}px 0 ${apres}px)` : '';
+    }
+  }
   function tirer(vue, appui) {
     if (appui.button !== 0 || etat.liste.length < 2) return;
     const { boite } = vue;
@@ -241,6 +251,7 @@ export function setupTabs({
       const ecart = evenement.clientX - depuis,
         reste = ecart < 0 ? boite.previousElementSibling : boite.nextElementSibling;
       boite.style.translate = (reste ? ecart : 0) + 'px 0';
+      arreter(boite, reste ? ecart : 0);
     };
     const lache = () => {
       removeEventListener('pointermove', bouge);
@@ -249,6 +260,7 @@ export function setupTabs({
       if (tenu !== vue) return;
       boite.classList.remove('tire');
       boite.style.translate = '';
+      arreter();
       etat = ranger(etat, vue.onglet.cle, [...rangee.children].indexOf(boite));
       enregistrer();
       // Le clic qui suit le lâcher n'ouvre rien.

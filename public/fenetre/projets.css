@@ -1,7 +1,27 @@
-/* Les projets : le panneau sous le dossier de la barre. Trois colonnes : le nom, la dernière prise, le signe. */
+/*
+ * Les projets : le panneau sous le dossier de la barre. Il touche la barre, et l'icône ouverte descend dans lui
+ * (decoupe.mjs) : aucun trait en haut, et son ombre ne monte pas sur elle.
+ * Un projet est un titre, avec son dossier ; ses conversations sont serrées dessous, plus petites et plus grises, en trois
+ * colonnes : le nom, la dernière prise, le signe. Un trait fin sépare deux projets.
+ */
 .panneau.projets {
   width: 420px;
   padding: 6px;
+  clip-path: inset(0 -100px -140px);
+  border-radius: 0 0 var(--r-bloc) var(--r-bloc);
+  box-shadow:
+    inset 1px 0 rgba(238, 232, 222, 0.1),
+    inset -1px 0 rgba(238, 232, 222, 0.1),
+    inset 0 -1px rgba(238, 232, 222, 0.1),
+    var(--ombre);
+}
+.panneau.projets[popover]:popover-open {
+  animation-name: projets-arrivent;
+}
+@keyframes projets-arrivent {
+  from {
+    opacity: 0;
+  }
 }
 .panneau.projets:popover-open {
   display: flex;
@@ -26,23 +46,35 @@
   height: 40px;
 }
 .projets-liste {
-  /* (À 88 px du haut, un multiple de 4 : à 125 %, ce qui défile tombe sur des pixels entiers, ses icônes restent nettes.) */
+  /* (À 84 px du haut, un multiple de 4 : à 125 %, ce qui défile tombe sur des pixels entiers, ses icônes restent nettes.) */
   margin-top: -2px;
   padding-top: 2px;
   max-height: min(642px, calc(100vh - 158px));
 }
 .projets-groupe {
-  padding: 6px 0;
+  padding: 7px 0 9px;
+}
+.projets-groupe + .projets-groupe {
+  border-top: 1px solid var(--fil);
 }
 .projets-ligne {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 34px 30px;
   align-items: center;
-  height: 36px;
+  height: 28px;
+  font-size: var(--t-bouton);
+}
+/* (La ligne d'un projet, son nom qui s'écrit et sa question.) */
+.projets-ligne[data-cle^='p:'] {
+  height: 34px;
 }
 .projets-ligne.projet {
+  grid-template-columns: 18px minmax(0, 1fr) 30px;
+  column-gap: 10px;
   padding: 0 6px 0 10px;
+}
+.projet > .icone {
+  color: var(--gris-1);
 }
 .projets-tete {
   display: flex;
@@ -52,6 +84,8 @@
 }
 .projet > .projets-tete > :first-child {
   flex: 0 1 auto;
+  color: var(--ivoire);
+  font-size: var(--t-lu);
   font-weight: 500;
 }
 .projets-chemin {
@@ -61,6 +95,7 @@
 }
 .projets-ligne .bouton-icone {
   width: 30px;
+  height: 28px;
 }
 .projets-ligne > .projets-plus {
   grid-column: 3;
@@ -77,9 +112,9 @@
   grid-template-columns: auto minmax(0, 1fr) 34px 30px;
   align-items: center;
   width: 100%;
-  height: 36px;
-  padding: 0 6px 0 22px;
-  color: var(--texte);
+  height: 28px;
+  padding: 0 6px 0 38px;
+  color: var(--gris-1);
 }
 .projets-corps:focus-visible {
   outline-offset: -2px;
@@ -94,6 +129,9 @@
 }
 .projets-corps[aria-current] {
   background: var(--choisi);
+}
+.projets-corps[aria-current],
+.projets-ligne:hover > .projets-corps {
   color: var(--ivoire);
 }
 .projets-ligne:hover .projets-dans,
@@ -105,20 +143,25 @@
   place-items: center;
 }
 .projets-vignette {
-  width: 26px;
-  height: 18px;
+  width: 24px;
+  height: 16px;
   border-radius: 1px;
   object-fit: cover;
 }
 /* « … » prend la place du signe, au survol de la ligne ; dans la tête d'un projet, à gauche du « + ». */
 .projets-ligne > .projets-gestes {
   position: absolute;
-  top: 3px;
+  top: 0;
   right: 6px;
   opacity: 0;
 }
 .projet > .projets-gestes {
+  top: 3px;
   right: 38px;
+}
+.projet:has(> .projets-gestes):is(:hover, :has(> .projets-gestes:is(:focus-visible, [aria-expanded='true'])))
+  > .projets-tete {
+  padding-right: 24px;
 }
 .projets-ligne:hover > .projets-gestes,
 .projets-gestes:is(:focus-visible, [aria-expanded='true']) {
@@ -127,15 +170,13 @@
 .projets-ligne:is(:hover, :has(> .projets-gestes:is(:focus-visible, [aria-expanded='true']))) .projets-signe {
   visibility: hidden;
 }
-/* « Voir les autres », « Réduire ». */
+/* « Voir les autres », « Réduire » : sous le nom des conversations. */
 .autres > .projets-corps {
   grid-template-columns: minmax(0, 1fr) 30px;
-  padding-left: 39px;
-  color: var(--gris-2);
-  font-size: var(--t-bouton);
+  padding-left: 54px;
 }
-.autres > .projets-corps:hover {
-  color: var(--ivoire);
+.autres:not(:hover) > .projets-corps {
+  color: var(--gris-2);
 }
 .autres .icone {
   justify-self: center;
@@ -147,15 +188,15 @@
 /* Un dossier où l'agent a travaillé sans projet. */
 .projets-ligne.travail {
   grid-template-columns: 18px minmax(0, 1fr) auto;
-  padding-left: 19px;
-  color: var(--texte);
+  padding-left: 36px;
+  color: var(--gris-1);
 }
 .travail > .icone {
   color: var(--gris-2);
 }
 .travail > .bouton {
   display: none;
-  height: 34px;
+  height: 28px;
 }
 .travail:is(:hover, :focus-within) {
   background: var(--survol);
@@ -164,33 +205,50 @@
   display: flex;
 }
 /* Une question, à la place de la ligne. */
-.projets-ligne.question {
+.projets-ligne.projets-question {
   display: flex;
   gap: 4px;
   height: auto;
-  min-height: 36px;
-  padding: 3px 4px 3px 10px;
+  min-height: 28px;
+  padding: 0 4px 0 10px;
   background: var(--survol);
   color: var(--ivoire);
-  font-size: var(--t-bouton);
   line-height: 1.35;
 }
-.question > :first-child {
+.projets-ligne.projets-question[data-cle^='p:'] {
+  min-height: 34px;
+}
+.projets-question > :first-child {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.question > .bouton {
-  height: 30px;
+.projets-question > .bouton {
+  height: 28px;
   padding: 0 11px;
 }
-.question > .bouton.doux::after {
+.projets-question > .bouton.doux::after {
   right: 11px;
   bottom: 3px;
   left: 11px;
 }
+/* Un nom qui s'écrit reste où il est. */
 .projets-ligne.s-ecrit {
   display: block;
+  padding-left: 43px;
+}
+.s-ecrit > .champ input {
+  height: 28px;
+  padding: 0 11px;
+  font-size: var(--t-bouton);
+}
+.projets-ligne.s-ecrit[data-cle^='p:'] {
+  padding-left: 27px;
+}
+.s-ecrit[data-cle^='p:'] > .champ input {
+  height: 34px;
+  font-size: var(--t-lu);
+  font-weight: 500;
 }
 .projets-vide {
   padding: 8px 10px 12px;
@@ -206,10 +264,10 @@
 .projets-nouveau {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   height: 40px;
-  padding: 0 10px;
+  padding: 0 10px 0 11px;
   color: var(--gris-1);
 }
 .projets-nouveau:hover {

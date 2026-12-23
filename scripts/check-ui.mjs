@@ -3153,7 +3153,7 @@ try {
                 plus = box(document.getElementById('tab-new')),
                 face = [...document.querySelectorAll('.barre-ou')].find(b => b.getClientRects().length),
                 open = box(document.querySelector('#bar-tabs .onglet.ouvert')),
-                fits = (210 + 2) * tabs.length <= box(document.getElementById('bar-tabs')).width - 34;
+                fits = (210 + 4) * tabs.length <= box(document.getElementById('bar-tabs')).width - 36;
               const wrong = [];
               if (tabs.some(t => t.width < 111.5 || t.width > 210.5)) wrong.push('des onglets hors de 112 à 210 px');
               if (fits && tabs.some(t => Math.abs(t.width - 210) > 0.5)) wrong.push('des onglets rétrécis alors qu’ils tiennent');
@@ -5227,7 +5227,8 @@ try {
               heads = [...box.querySelectorAll('.projets-ligne.projet')],
               talks = [...box.querySelectorAll('.projets-ligne.une')];
             return JSON.stringify({
-              under: Math.abs(at.top - bar.bottom - 4) <= 1 && Math.abs(at.left - opener.left) <= 1 && Math.round(at.width) === 420 &&
+              // (23/12) Against the bar, 30 px before its icon: the form that joins them comes down inside it.
+              under: Math.abs(at.top - bar.bottom) <= 0.5 && Math.abs(at.left - opener.left + 30) <= 0.5 && Math.round(at.width) === 420 &&
                 at.bottom <= innerHeight - 8,
               first: heads[0]?.dataset.cle,
               bare: !heads[0]?.querySelector('.projets-gestes') && !!heads[0]?.querySelector('.projets-plus'),
@@ -7741,9 +7742,9 @@ try {
     ];
     const viewport = (width, height) =>
       send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    // (21/12, maquette) The bar of the window, drawn by the page, 40 px at the top: the three icons (18 px) in cases of
-    // 32 × 30, 2 px apart, the first 12 px from the edge and 8 px before the tabs; the button Chat · Studio 12 px after the
-    // tabs, 10 px before the buttons of the window, or before the edge in a browser; the face where one can go only.
+    // (21/12, maquette ; 23/12, l'endroit ouvert relié au bloc) The bar of the window, drawn by the page, 40 px at the top:
+    // the three icons (18 px) in cases of 34 × 40, side by side, the first 26 px from the edge (its form does not touch the
+    // corner of the block) and the last 11 px before the tabs; the button Chat · Studio 12 px after the tabs, 10 px before the buttons of the window, or before the edge in a browser; the face where one can go only.
     // Moodix AI (its capsule, until the ball of step 4) at the bottom right, 20 px from the edges, in the Studio and the
     // Archives; hidden in the Chat. The same in the Studio and the Archives, to the pixel.
     const CORNER = `(() => {
@@ -7760,13 +7761,13 @@ try {
       if (bar.top !== 0 || bar.height !== 40 || Math.abs(bar.width - innerWidth) > 0.5) wrong = 'la barre n’est pas en haut, sur 40 px';
       else if (icons.map(icon => icon.id).join() !== 'settings-open,thread-pill,library-open')
         wrong = 'les icônes ne sont pas dans l’ordre Paramètres, dossier, Archives';
-      else if (cases.length !== 3 || cases.some(c => c.width !== 32 || c.height !== 30 || Math.abs(c.top + 15 - 20) > 0.5))
-        wrong = 'les trois icônes ne sont pas dans des cases de 32 × 30';
-      else if (cases[0].left !== 12 || cases[1].left - cases[0].right !== 2 || cases[2].left - cases[1].right !== 2)
-        wrong = 'les cases ne sont pas à 12 px du bord et à 2 px l’une de l’autre';
-      else if (inks.some((ink, i) => ink.width !== 18 || ink.height !== 18 || ink.left - cases[i].left !== 7))
+      else if (cases.length !== 3 || cases.some(c => c.width !== 34 || c.height !== 40 || c.top !== 0))
+        wrong = 'les trois icônes ne sont pas dans des cases de 34 × 40';
+      else if (cases[0].left !== 26 || cases[1].left !== cases[0].right || cases[2].left !== cases[1].right)
+        wrong = 'les cases ne sont pas à 26 px du bord et l’une contre l’autre';
+      else if (inks.some((ink, i) => ink.width !== 18 || ink.height !== 18 || ink.left - cases[i].left !== 8 || ink.top !== 11))
         wrong = 'les icônes ne font pas 18 px au milieu de leur case';
-      else if (tabs.left - cases[2].right !== 8) wrong = 'les onglets ne sont pas à 8 px des Archives';
+      else if (tabs.left - cases[2].right !== 11) wrong = 'les onglets ne sont pas à 11 px des Archives';
       else if (faces.length !== 1) wrong = faces.length + ' faces montrées au lieu d’une';
       else if (Math.abs(box(faces[0]).height - 34) > 0.5 || box(faces[0]).left - tabs.right !== 12)
         wrong = 'Chat · Studio n’est pas à 12 px des onglets';
@@ -7863,8 +7864,9 @@ try {
     // (21/12, Léo : « c'est pas responsive, là, c'est crop ») In the window not maximized, the frame of the page (its
     // edge, its round corners) begins under the bar and paints nothing over it: the 40 px of the bar are the same, to
     // the pixel, maximized (no frame) and not, at 100, 125 and 150 % and at several sizes (but Agrandir, which says
-    // Restaurer when maximized); the frame is drawn under it. (23/12) The one difference wanted: the straight line
-    // under the bar, only when maximized (above the frame, it hid its round corners); put out for the pictures.
+    // Restaurer when maximized); the frame is drawn under it. (23/12) The line
+    // under the bar and the two round corners at the top of the page are the bar's own (decoupe.mjs), the same maximized or
+    // not: the frame begins 14 px under the bar, where these corners end, with its sides and its foot only.
     await run(
       'Barre : entière dans la fenêtre non agrandie, le cadre de la page dessous, à 100, 125 et 150 %',
       () => true,
@@ -7880,9 +7882,14 @@ try {
             });
             return data;
           };
-        const trait = async on => (await frame(on), js(`getComputedStyle(document.querySelector('.barre')).boxShadow`));
-        if ((await trait(true)) !== 'none' || (await trait(false)) === 'none') wrong.push('le trait sous la barre : au-dessus du cadre, ou absent fenêtre agrandie');
-        await js(`(() => { document.querySelector('.barre').style.boxShadow = 'none'; return true; })()`);
+        const trait = async on => (await frame(on), js(`(() => { const own = getComputedStyle(document.querySelector('.barre')),
+          line = document.querySelector('.decoupe-trait').getAttribute('d'), at = getComputedStyle(document.documentElement, '::after');
+          return { own: own.boxShadow + ' ' + own.borderBottomWidth, line, ends: [1, -1].map(at => Number(line.match(/[\\d.]+/g).at(at))),
+            frame: [at.top, at.borderTopWidth, at.boxShadow.includes('inset')].join(' ') }; })()`));
+        const [inFrame, bare] = [await trait(true), await trait(false)];
+        if (inFrame.own !== 'none 0px' || bare.own !== 'none 0px') wrong.push('la barre a encore un filet à elle : ' + inFrame.own + ', ' + bare.own);
+        if (!inFrame.line || inFrame.line !== bare.line) wrong.push('le trait du bloc n’est pas le même, fenêtre agrandie ou non');
+        if (inFrame.frame !== '54px 0px false' || inFrame.ends.some(y => y !== 54)) wrong.push('le cadre ne commence pas là où finissent les coins de la barre : ' + inFrame.frame + ', ' + inFrame.ends);
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
         // (What moves in the bar stopped for the pictures, the same instant in both: its animations, a ring that turns;
         // the pictures of the tabs hidden, a clip's is its film.)
@@ -7902,11 +7909,11 @@ try {
             for (let tour = 0; tour < 3 && !same; tour++) {
               await frame(false);
               const bare = await shot(before, 0, 40),
-                bareUnder = await shot(width, 40, 12);
+                bareUnder = await shot(width, 54, 12);
               await frame(true);
               const framedShot = await shot(before, 0, 40);
               same = framedShot === bare;
-              under = (await shot(width, 40, 12)) !== bareUnder;
+              under = (await shot(width, 54, 12)) !== bareUnder;
               pair = [bare, framedShot];
             }
             if (!same) wrong.push(`${where} : le cadre de la page recouvre la barre`);
@@ -7923,9 +7930,72 @@ try {
         await send('Animation.disable');
         await js(`(() => { const root = document.documentElement;
           for (const out of document.querySelectorAll('#bar-tabs .onglet-dit')) out.style.visibility = '';
-          document.querySelector('.barre').style.boxShadow = '';
           if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; return true; })()`);
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+        for (const what of wrong) problems.push([step, 'état', what]);
+        return wrong.length === 0;
+      },
+    );
+    // (23/12, maquette « l'endroit ouvert est relié au bloc ») The place open rises from the block into the bar, of one line:
+    // one form at a time, over its tab or its icon (its foot 14 px on each side, 34 px high), of the matter of what it joins;
+    // nothing of the conversation in it; at rest nothing is drawn.
+    await run(
+      'Barre : l’endroit ouvert relié au bloc, une seule forme à sa place, de la matière de son panneau ; au repos rien ne se dessine',
+      () => true,
+      async () => {
+        const wrong = [],
+          before = await js(`document.body.dataset.view`),
+          FORM = `(() => {
+            const shown = [...document.querySelectorAll('.decoupe > g > g')].filter(form => form.getAttribute('display') !== 'none'),
+              joined = [...document.querySelectorAll('[data-relie]')], b = joined[0]?.getBoundingClientRect(), f = shown[0]?.getBBox(),
+              [black, panel] = [...(shown[0]?.children ?? [])].map(path => Number(path.getAttribute('opacity')));
+            return { count: shown.length, joined: joined.map(element => element.id || element.className).join(),
+              off: b && f ? [f.x - Math.max(14, b.left - 14), f.x + f.width - b.right - 14, f.y - 6.5, f.y + f.height - 40].map(Math.abs) : [99],
+              matter: panel ? 'panneau' : black ? 'noir' : 'fond' };
+          })()`,
+          look = async (name, id, matter) => {
+            await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 500 });
+            const asked = async () => {
+              const seen = await js(FORM);
+              return seen.count === 1 && (id ? seen.joined === id : /\bouvert\b/.test(seen.joined) && !seen.joined.includes(',')) && seen.matter === matter && Math.max(...seen.off) <= 0.6;
+            };
+            if (!(await until(asked, 2500))) wrong.push(name + ' : ' + JSON.stringify(await js(FORM)));
+          };
+        await click('#chat-open');
+        await arrived('chat');
+        await look('le Chat', '', 'fond');
+        // What scrolls stops at the edge of the block: nothing of the page under the form but the room.
+        const inside = await js(`(() => { const b = document.querySelector('.onglet.ouvert').getBoundingClientRect(), page = document.querySelector('.workspace');
+          return page.getBoundingClientRect().top >= 40 && getComputedStyle(page).overflowY === 'hidden' &&
+            [8, 20, 38].every(y => document.elementsFromPoint(b.left + b.width / 2, y).every(element => !page.contains(element))); })()`);
+        if (!inside) wrong.push('la conversation passe dans l’onglet');
+        await click('#studio-open');
+        await arrived('studio');
+        await look('le Studio', '', 'noir');
+        await click('#library-open');
+        await arrived('library');
+        await look('les Archives', 'library-open', 'noir');
+        await openPanel();
+        await look('les Projets', 'thread-pill', 'panneau');
+        await key('Escape', 'Escape', 27);
+        await until(panelClosed, 2000);
+        await look('les Archives, les Projets refermés', 'library-open', 'noir');
+        await click('#settings-open');
+        await look('les Paramètres', 'settings-open', 'noir');
+        // (Its spring settled first: 0.4 s.)
+        await pause(600);
+        const drawn = await js(`(async () => { let writes = 0; const eye = new MutationObserver(list => (writes += list.length));
+          eye.observe(document.querySelector('.decoupe'), { attributes: true, childList: true, subtree: true });
+          await new Promise(done => setTimeout(done, 700)); eye.disconnect(); return writes; })()`);
+        if (drawn) wrong.push(drawn + ' écritures du dessin en 0,7 s, au repos');
+        await click('#settings-open');
+        await until(() => js(`document.body.dataset.reglages === undefined`), 2000);
+        if (before !== 'library') {
+          await click(before === 'studio' ? '#studio-open' : '#chat-open');
+          // (From the Archives, the only face shown is the other one: their own icon goes back to the one left.)
+          if ((await js(`document.body.dataset.view`)) !== before) await click('#library-open');
+          await arrived(before);
+        }
         for (const what of wrong) problems.push([step, 'état', what]);
         return wrong.length === 0;
       },

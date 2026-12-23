@@ -20,7 +20,7 @@ const MARGIN = 8,
  * (0.6.206) `beside`: an element the menu goes at the left of instead, their tops level (the window of « Plus
  * de réglages » against the column of the Réglages); at its right when its left has no room.
  */
-export function openPopup(menu, anchor, { view = globalThis, align = 'end', beside = null, prefer = 'below', gap = GAP } = {}) {
+export function openPopup(menu, anchor, { view = globalThis, align = 'end', beside = null, prefer = 'below', gap = GAP, shift = 0 } = {}) {
   menu.hidden = false;
   if (typeof menu.showPopover !== 'function' || !anchor?.getBoundingClientRect) return;
   try {
@@ -55,7 +55,7 @@ export function openPopup(menu, anchor, { view = globalThis, align = 'end', besi
         : align === 'center'
           ? box.left + box.width / 2 - size.width / 2
           : box.right - size.width;
-  menu.style.left = Math.round(Math.max(MARGIN, Math.min(left, width - size.width - MARGIN))) + 'px';
+  menu.style.left = Math.round(Math.max(MARGIN, Math.min(left + shift, width - size.width - MARGIN))) + 'px';
   menu.style.top = Math.round(Math.max(MARGIN, Math.min(top, height - size.height - MARGIN))) + 'px';
   menu.dataset.side = down ? 'below' : 'above';
 }

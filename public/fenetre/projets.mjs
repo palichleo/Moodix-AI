@@ -102,7 +102,7 @@ export function poserProjets(hote) {
           dessiner(cle);
         },
       }),
-      rang = ligne(cle, 'question', noeud('span', { texte }), garder, oui);
+      rang = ligne(cle, 'projets-question', noeud('span', { texte }), garder, oui);
     rang.onkeydown = evenement => {
       if (evenement.key !== 'Escape') return;
       evenement.preventDefault();
@@ -143,7 +143,7 @@ export function poserProjets(hote) {
     const autre = speciale(cle);
     if (autre) return autre;
     const chemin = un.dossier && noeud('span', { classe: 'projets-chemin coupe', texte: un.dossier, data: { tip: un.dossier } }),
-      rang = ligne(cle, 'projet', noeud('span', { classe: 'projets-tete' }, noeud('span', { classe: 'coupe', texte: un.nom }), chemin));
+      rang = ligne(cle, 'projet', icone('dossier'), noeud('span', { classe: 'projets-tete' }, noeud('span', { classe: 'coupe', texte: un.nom }), chemin));
     if (!un.defaut)
       gestes(rang, `Renommer ou supprimer ${un.nom}`, () => [
         { mot: 'Renommer', icone: 'ecrit', action: () => nommer(cle, un.nom, 80, nom => hote.nommerProjet(un.id, nom)) },
@@ -356,8 +356,10 @@ export function poserProjets(hote) {
     pied();
     dessiner();
     basculer(element, ancre, {
+      // Contre la barre, le pied de la forme sur lui : il commence 30 px avant l'icône (decoupe.mjs).
       aligne: 'start',
-      ecart: 9,
+      ecart: 0,
+      decale: -30,
       ferme() {
         vu = null;
         element.remove();
