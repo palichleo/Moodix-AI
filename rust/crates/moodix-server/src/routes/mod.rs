@@ -3,6 +3,7 @@
 
 mod a_reprendre;
 mod agent;
+pub mod apercus;
 mod bobines;
 pub mod capacites;
 pub mod cartes;
@@ -64,6 +65,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(maquette::routes())
         .merge(cloud::routes())
         .merge(agent::routes())
+        .merge(apercus::routes())
         .merge(reglage_agent::routes())
         .merge(tours::routes())
         .merge(travaux::routes())

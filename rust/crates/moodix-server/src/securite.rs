@@ -7,7 +7,8 @@
 //!    leur route.
 //!
 //! Chaque réponse porte les mêmes en-têtes qu'avant (pas de devinette du type, pas de référent, politique de
-//! contenu stricte) et `Cache-Control: no-store` quand sa route n'en dit pas d'autre.
+//! contenu stricte) et `Cache-Control: no-store` quand sa route n'en dit pas d'autre. Une seule route a sa propre politique de
+//! contenu : celle qui ouvre une maquette (`routes::apercus`), plus fermée encore.
 
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, header};
@@ -101,10 +102,12 @@ pub async fn garde(State(etat): State<Etat>, requete: Request, suivant: Next) ->
     let entetes = reponse.headers_mut();
     entetes.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     entetes.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
-    entetes.insert(
-        header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(POLITIQUE_CONTENU),
-    );
+    if !entetes.contains_key(header::CONTENT_SECURITY_POLICY) {
+        entetes.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(POLITIQUE_CONTENU),
+        );
+    }
     if !entetes.contains_key(header::CACHE_CONTROL) {
         entetes.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }

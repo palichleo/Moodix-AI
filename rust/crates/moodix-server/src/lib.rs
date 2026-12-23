@@ -20,6 +20,8 @@ pub use controle::{DemandeDeRelance, ReglesControle, Relanceur};
 pub use etat::Etat;
 pub use serveur::{ChoixCoffre, Lance, Options, identite, lancer};
 
+/// Ce qu'une maquette ouverte peut faire, donné aux essais.
+pub use routes::apercus::POLITIQUE as POLITIQUE_D_UNE_MAQUETTE;
 /// La mise en service d'un build de llama.cpp installé, appelée par l'installation ; donnée aux essais, qui n'ont
 /// pas de GitHub à qui demander un build.
 pub use routes::llama::mettre_en_service;

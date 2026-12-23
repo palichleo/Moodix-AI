@@ -136,6 +136,10 @@ codes! {
     ApercuIntrouvable => "apercu-introuvable", 404;
     ApercuIndisponible => "apercu-indisponible", 404;
     ApercuEndommage => "apercu-endommage", 400;
+    // Les versions des maquettes montrées par l'outil `preview` (moodix_store::apercus).
+    ApercuVersionIntrouvable => "apercu-version-introuvable", 404;
+    ApercuFichierTropLourd => "apercu-fichier-trop-lourd", 413;
+    ApercuNonReecrit => "apercu-non-reecrit", 409;
     PlusDansLaCorbeille => "plus-dans-la-corbeille", 404;
     HistoriqueDesactive => "historique-desactive", 403;
     ConfirmerSuppressionConversation => "confirmer-suppression-conversation", 400;

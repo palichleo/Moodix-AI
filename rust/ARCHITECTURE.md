@@ -497,6 +497,12 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   liste lue par une conversation ne change pas pour les dossiers qu'elle fait elle-même : le modèle relirait tout. Les accords
   sont ceux d'un projet sans Workspace. Un autre projet, ou un Workspace choisi : pas un mot de cela n'est envoyé.
   `GET /api/agent/travaux`, `POST /api/agent/travaux/projet` (en faire un projet : le dossier devient son Workspace, sur place).
+- Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML autonome. Chaque version
+  montrée est gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change
+  jamais. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
+  (`sandbox allow-scripts`, rien du réseau) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
+  la ligne de chaque balise et le script `sonde.js`. `POST /api/apercus/{conversation}/{numero}/revenir` remet le fichier
+  d'origine comme cette version ; ce qui y était, changé hors de Moodix, devient d'abord une version.
 - Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau

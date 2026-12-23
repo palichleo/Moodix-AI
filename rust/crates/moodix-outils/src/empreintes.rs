@@ -27,7 +27,7 @@ fn prendre<T>(verrou: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// À garder de la dernière vérification à la fin de l'écriture.
-pub(crate) fn seul_a_ecrire() -> MutexGuard<'static, ()> {
+pub fn seul_a_ecrire() -> MutexGuard<'static, ()> {
     prendre(&ECRITURE)
 }
 

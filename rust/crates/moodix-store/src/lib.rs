@@ -14,6 +14,7 @@
 //! - `tours` : les tours de l'agent conduits par le serveur (leur ligne ; leur sens est dans `moodix-boucle`).
 //! - `etapes` : ce que Moodix a fait pendant un tour (il pense, lit, génère, attend), gardé avec son message.
 //! - `bilan` : ce qu'un tour a pris de temps, gardé avec son dernier message.
+//! - `apercus` : les versions des maquettes montrées dans une conversation, dans son dossier.
 //! - `taches` : le plan de travail du modèle pendant un tour, gardé avec son dernier message.
 //!
 //! Dépend de `moodix-core`.
@@ -22,6 +23,7 @@ pub mod a_reprendre;
 pub mod accords;
 mod aides;
 pub mod allege;
+pub mod apercus;
 pub mod arrivees;
 mod base;
 pub mod bilan;
