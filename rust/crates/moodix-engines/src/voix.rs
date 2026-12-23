@@ -308,9 +308,18 @@ impl Voix {
         build_dans(&self.options.builds_du_chat, Genres::CarteOuMetal)
     }
 
+    /// Le llama-server qui la fait tourner à l'instant.
+    pub fn moteur_en_marche(&self) -> Option<PathBuf> {
+        self.interne().en_marche.as_ref().map(|(_, moteur)| moteur.clone())
+    }
+
     fn au_processeur(&self) -> Option<Build> {
-        build_dans(&self.options.builds_de_la_dictee, Genres::ProcesseurOuMetal)
-            .or_else(|| build_dans(&self.options.builds_du_chat, Genres::Processeur))
+        // La copie de la dictée tant qu'elle est là, celui du chat ensuite : elle s'en va quand il suffit à la dictée.
+        build_dans(&self.options.builds_de_la_dictee, Genres::ProcesseurOuMetal).or_else(|| {
+            crate::builds::au_processeur(&self.options.builds_du_chat, &self.options.builds_de_la_dictee)
+                .into_iter()
+                .next()
+        })
     }
 
     /// Les enregistrements gardés, sans leur son : `{ id, name, kind, seconds, consent, createdAt }`.

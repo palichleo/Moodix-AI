@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
 
-use super::{Commande, Enfant};
+use super::{Commande, Enfant, agent, garde};
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Signal {
@@ -119,9 +119,27 @@ pub(super) fn lancer_garde(commande: &Commande, gardien: Option<&(PathBuf, Vec<O
         }
     };
     tokio.process_group(0);
-    let enfant = tokio.spawn()?;
-    let pid = enfant.id().unwrap_or_default();
-    Ok(Enfant { enfant, pid, fin: None })
+    if commande.agent {
+        tokio.env(garde::ADOPTER, "1");
+    }
+    let mut lancer = || {
+        let enfant = tokio.spawn()?;
+        let pid = enfant.id().unwrap_or_default();
+        Ok((enfant, pid))
+    };
+    let (enfant, pid, agent) = if commande.agent {
+        let (enfant, pid, suivie) = agent::suivre_au_lancement(lancer)?;
+        (enfant, pid, Some(suivie))
+    } else {
+        let (enfant, pid) = lancer()?;
+        (enfant, pid, None)
+    };
+    Ok(Enfant {
+        enfant,
+        pid,
+        fin: None,
+        agent,
+    })
 }
 
 /// Le programme existe-t-il, cherché comme `execvp` le cherchera : un chemin (depuis le dossier de la commande),

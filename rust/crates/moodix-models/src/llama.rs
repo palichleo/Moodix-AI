@@ -9,7 +9,7 @@
 //! x64.zip`) ; s'ils changent, c'est `fichier_de_version` qu'il faut revoir.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use moodix_core::{Annulation, Code, Probleme};
@@ -501,7 +501,12 @@ pub struct Builds {
     completion: tokio::sync::Mutex<()>,
     /// Les moteurs dont un modèle a besoin (`garder`).
     utiles: Mutex<Vec<String>>,
+    /// Les moteurs qui tournent à l'instant ailleurs que dans le chat (`demander_qui_tourne`).
+    qui_tourne: OnceLock<QuiTourne>,
 }
+
+/// Les llama-server en marche, demandés au moment d'effacer.
+pub type QuiTourne = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 const PROGRAMME: &str = if cfg!(windows) {
     "llama-server.exe"
@@ -522,6 +527,7 @@ impl Builds {
             verifie: tokio::sync::Mutex::new(None),
             completion: tokio::sync::Mutex::new(()),
             utiles: Mutex::default(),
+            qui_tourne: OnceLock::new(),
         })
     }
 
@@ -825,8 +831,8 @@ impl Builds {
                         ),
                     )]);
                     // Un build qui a échoué ne prend pas de place, sauf s'il sert encore au moteur.
-                    if !ici_en_usage {
-                        let _ = std::fs::remove_dir_all(&dossier);
+                    if !ici_en_usage && !self.tournent().contains(&nom.to_lowercase()) {
+                        effacer_un_build(&dossier);
                     }
                 }
             }
@@ -1100,8 +1106,20 @@ impl Builds {
         *self.utiles.lock().unwrap_or_else(PoisonError::into_inner) = moteurs;
     }
 
-    /// Les builds d'avant s'en vont, sauf le plus récent, celui que le moteur fait tourner (c'est celui où revenir) et
-    /// ceux dont un modèle a besoin (`garder`). Un dossier qui ne s'efface pas (un programme encore ouvert) reste pour la
+    /// La dictée et la voix prennent aussi ces builds : celui qui les fait tourner ne s'efface pas sous elles.
+    pub fn demander_qui_tourne(&self, qui: QuiTourne) {
+        let _ = self.qui_tourne.set(qui);
+    }
+
+    fn tournent(&self) -> Vec<String> {
+        self.qui_tourne
+            .get()
+            .map(|qui| qui().iter().map(|moteur| self.dossier_en_usage(moteur)).collect())
+            .unwrap_or_default()
+    }
+
+    /// Les builds d'avant s'en vont, sauf le plus récent, celui que le moteur fait tourner (c'est celui où revenir),
+    /// ceux dont un modèle a besoin (`garder`) et ceux de la dictée et de la voix en marche. Un dossier qui ne s'efface pas (un programme encore ouvert) reste pour la
     /// prochaine fois. Les
     /// téléchargements partent aussi.
     fn elaguer(&self, actuel: &str, en_usage: &str) {
@@ -1111,7 +1129,10 @@ impl Builds {
         };
         let utilise = self.dossier_en_usage(en_usage);
         let mut gardes: Vec<String> = vec![actuel.to_lowercase()];
-        for garde in std::iter::once(utilise).chain(utiles.iter().map(|moteur| self.dossier_en_usage(moteur))) {
+        for garde in std::iter::once(utilise)
+            .chain(utiles.iter().map(|moteur| self.dossier_en_usage(moteur)))
+            .chain(self.tournent())
+        {
             if !garde.is_empty() && !gardes.contains(&garde) {
                 gardes.push(garde);
             }
@@ -1128,7 +1149,7 @@ impl Builds {
                 continue;
             }
             let bas = nom.to_lowercase();
-            if bas.ends_with(".unpack") || bas.ends_with(".libraries") {
+            if bas.ends_with(".unpack") || bas.ends_with(".libraries") || bas.ends_with(PARTI) {
                 let _ = std::fs::remove_dir_all(entree.path());
             } else {
                 let date = entree
@@ -1140,7 +1161,7 @@ impl Builds {
         }
         builds.sort_by_key(|(_, date)| std::cmp::Reverse(*date));
         for (nom, _) in builds.iter().skip(GARDES.saturating_sub(gardes.len())) {
-            let _ = std::fs::remove_dir_all(self.racine.join(nom));
+            effacer_un_build(&self.racine.join(nom));
         }
         for entree in std::fs::read_dir(self.racine.join("downloads"))
             .into_iter()
@@ -1155,6 +1176,21 @@ impl Builds {
             };
         }
     }
+}
+
+/// Un build qui s'efface change d'abord de nom.
+const PARTI: &str = ".parti";
+
+/// Efface un build en entier ou pas du tout : son dossier change de nom d'abord, ce que Windows refuse tant qu'un
+/// programme y tourne. Effacé fichier par fichier, il restait à moitié, et le moteur qui y tournait ne repartait plus.
+pub fn effacer_un_build(dossier: &Path) -> bool {
+    let parti = avec_suffixe(dossier, PARTI);
+    let _ = std::fs::remove_dir_all(&parti);
+    if std::fs::rename(dossier, &parti).is_err() {
+        return false;
+    }
+    let _ = std::fs::remove_dir_all(&parti);
+    true
 }
 
 fn avec_suffixe(chemin: &Path, suffixe: &str) -> PathBuf {

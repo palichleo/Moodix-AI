@@ -34,12 +34,6 @@ pub(crate) fn creation_allumee(reglage: Option<&Value>) -> bool {
     reglage.and_then(|reglage| reglage.get("creation")) != Some(&Value::Bool(false))
 }
 
-/// Les maquettes (l'outil `preview`) sont offertes au modèle : seulement avec `MOODIX_MAQUETTE=1`, tant que la page ne sait
-/// pas encore les montrer. Le jour où elle sait, cette fonction part, et l'outil est toujours là.
-fn maquettes_offertes() -> bool {
-    std::env::var_os("MOODIX_MAQUETTE").is_some_and(|valeur| valeur == "1")
-}
-
 /// Le dossier d'où partent les chemins relatifs sans Workspace : celui de l'utilisateur.
 fn depart(etat: &Etat) -> PathBuf {
     maison().unwrap_or_else(|| etat.dossiers.donnees.clone())
@@ -98,7 +92,9 @@ pub(super) async fn boite(
         .then(|| Arc::new(ImagesDuServeur { etat: etat.faible() }) as Arc<dyn Images>);
     let boite = outils_d_agent(Options {
         // Un fichier que cette conversation a lu, changé depuis par un autre, se relit avant de s'écrire.
-        workspace: workspace.avec_empreintes(empreintes.de(conversation)),
+        workspace: workspace
+            .avec_empreintes(empreintes.de(conversation))
+            .avec_secrets(&etat.dossiers.secrets()),
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
             octets: taille_d_un_resultat(vue.fenetre, config.max_output_tokens),
@@ -115,16 +111,12 @@ pub(super) async fn boite(
             Err(_) => None,
         },
     });
-    let boite = if maquettes_offertes() {
-        let montrer = Montrer::new(
-            boite.workspace.clone(),
-            images,
-            VitrineDuServeur::new(etat, conversation),
-        );
-        boite.avec(Box::new(montrer))
-    } else {
-        boite
-    };
+    let montrer = Montrer::new(
+        boite.workspace.clone(),
+        images,
+        VitrineDuServeur::new(etat, conversation),
+    );
+    let boite = boite.avec(Box::new(montrer));
     let boite = match du_tour {
         Some(du_tour) => boite.avec_dossiers(du_tour),
         None => boite,

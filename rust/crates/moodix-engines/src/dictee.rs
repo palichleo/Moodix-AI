@@ -2,7 +2,8 @@
 //! llama-server à elle fait tourner, à part de celui du chat. Mesuré le 26/11 sur 100 phrases françaises : 4 % des
 //! mots faux, une phrase de 9 s écrite en 2,1 s au processeur seul, en 0,3 s sur la carte.
 //!
-//! - Au processeur, elle tourne sur un build officiel de llama.cpp à elle (`engines/dictation`), téléchargé avec le
+//! - Au processeur, elle tourne sur le llama.cpp que Moodix a installé pour le chat (`builds::au_processeur`), la carte
+//!   cachée. Sans lui, ou s'il ne sait pas la servir, sur un build officiel à elle (`engines/dictation`), téléchargé avec le
 //!   modèle : le moteur du chat n'est jamais changé pour elle. Sur la carte, sur le build le plus récent du chat fait
 //!   pour une carte ; sans lui, « Carte graphique » dit où l'installer.
 //! - Ses deux fichiers vont dans `dictation` du dossier des modèles (repris, vérifiés).
@@ -13,6 +14,7 @@
 //! - Pendant qu'on parle, un aperçu des mots (`direct`) : il passe après tout le reste, et le texte gardé reste celui
 //!   du passage sur tout le son.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -24,7 +26,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_models::llama::Builds;
 use serde_json::{Value, json};
 
-use crate::builds::{Build, Genres, build_dans};
+use crate::builds::{Build, Genres, au_processeur, build_dans};
 use crate::etat::EtatModele;
 use crate::llama::{Lancement, Moteur};
 use crate::telechargement::{Catalogue, Telechargements, present};
@@ -302,7 +304,12 @@ struct Interne {
     chargee_sous_attente: bool,
     noms: Option<(Instant, Vec<String>)>,
     apercu: direct::Retenu,
+    /// Les fois de suite où chaque build n'a pas su la servir.
+    echecs: HashMap<PathBuf, u32>,
 }
+
+/// Après deux échecs de suite, ce n'est plus un hasard (la mémoire prise un instant) : ce build n'est plus essayé.
+const ECHECS: u32 = 2;
 
 impl Dictee {
     pub fn new(options: Options) -> Arc<Self> {
@@ -320,6 +327,7 @@ impl Dictee {
                 chargee_sous_attente: false,
                 noms: None,
                 apercu: direct::Retenu::default(),
+                echecs: HashMap::new(),
             }),
             file: tokio::sync::Mutex::new(()),
             priorite: allure::Priorite::default(),
@@ -394,8 +402,25 @@ impl Dictee {
             .collect()
     }
 
-    fn le_sien(&self) -> Option<Build> {
-        build_dans(self.options.builds.racine(), Genres::ProcesseurOuMetal)
+    /// Les builds qui peuvent la faire tourner au processeur, dans l'ordre où les essayer : un build qui n'a pas su le
+    /// faire passe après les autres, puis n'est plus essayé. Rien, et il faut lui en télécharger un.
+    fn au_processeur(&self) -> Vec<Build> {
+        let mut builds = au_processeur(&self.options.builds_du_chat, self.options.builds.racine());
+        let interne = self.interne();
+        let echecs = |build: &Build| interne.echecs.get(&build.chemin).copied().unwrap_or(0);
+        builds.retain(|build| echecs(build) < ECHECS || self.a_part(&build.chemin));
+        builds.sort_by_key(echecs);
+        builds
+    }
+
+    /// Ce moteur est-il la copie téléchargée pour elle ?
+    fn a_part(&self, moteur: &Path) -> bool {
+        moteur.starts_with(self.options.builds.racine())
+    }
+
+    /// Le llama-server qui la fait tourner à l'instant.
+    pub fn moteur_en_marche(&self) -> Option<PathBuf> {
+        self.interne().en_marche.as_ref().map(|marche| marche.moteur.clone())
     }
 
     fn sur_la_carte(&self) -> Option<Build> {
@@ -413,11 +438,12 @@ impl Dictee {
     /// Ce que `/api/dictation` dit.
     pub fn etat(&self) -> Value {
         let fichiers = self.fichiers();
-        let (sien, carte) = (self.le_sien(), self.sur_la_carte());
+        let (processeur, carte) = (self.au_processeur().into_iter().next(), self.sur_la_carte());
+        let a_part = self.options.builds.racine().is_dir();
         let licence = self.options.catalogue.source(MODELE).and_then(|source| source.licence);
         let interne = self.interne();
         json!({
-            "installed": fichiers.iter().all(|(_, _, la)| *la) && sien.is_some(),
+            "installed": fichiers.iter().all(|(_, _, la)| *la) && processeur.is_some(),
             "model": {
                 "name": "Qwen3-ASR 1.7B",
                 "bytes": fichiers.iter().map(|(_, taille, _)| taille).sum::<u64>(),
@@ -430,7 +456,9 @@ impl Dictee {
                 "place": interne.en_marche.as_ref().map(|marche| marche.place),
                 "error": interne.echec,
                 "note": interne.note,
-                "build": sien.map(|build| build.tag).unwrap_or_default(),
+                "build": processeur.map(|build| build.tag).unwrap_or_default(),
+                // Sa copie de llama.cpp, que « Retirer » efface avec son modèle.
+                "own": a_part,
             },
             "settings": interne.reglages.en_json(),
             "card": match carte {
@@ -487,7 +515,7 @@ impl Dictee {
         }
     }
 
-    /// Télécharge ce qui manque : son build de llama.cpp, puis les fichiers de son modèle.
+    /// Télécharge ce qui manque : un build de llama.cpp si aucun ne peut la servir, puis les fichiers de son modèle.
     pub fn telecharger(self: &Arc<Self>) -> Result<Value, Probleme> {
         let octets_modele: u64 = self
             .fichiers()
@@ -532,7 +560,8 @@ impl Dictee {
                 Ok(())
             }
         };
-        if self.le_sien().is_none() {
+        let mut octets_moteur = 0;
+        if self.au_processeur().is_empty() {
             arrete()?;
             let en_usage = self
                 .interne()
@@ -541,9 +570,9 @@ impl Dictee {
                 .map(|marche| marche.moteur.to_string_lossy().into_owned())
                 .unwrap_or_default();
             self.options.builds.installer(&en_usage).await?;
+            octets_moteur = self.options.builds.etat()["total"].as_u64().unwrap_or(0);
         }
         arrete()?;
-        let octets_moteur = self.options.builds.etat()["total"].as_u64().unwrap_or(0);
         // Lu d'abord, verrou rendu : tenu par la condition, le second verrou attendrait le premier pour toujours.
         let en_cours = self.interne().travail.clone();
         if let Travail::EnCours { octets_modele, .. } = en_cours {
@@ -573,7 +602,8 @@ impl Dictee {
         self.telechargements.annuler();
     }
 
-    /// « Retirer » : les fichiers du modèle et le build de la dictée quittent l'ordinateur (ses réglages restent).
+    /// « Retirer » : les fichiers du modèle et sa copie de llama.cpp quittent l'ordinateur (ses réglages et le llama.cpp
+    /// du chat restent).
     pub async fn retirer(&self) -> Result<Value, Probleme> {
         if matches!(self.interne().travail, Travail::EnCours { .. }) {
             return Err(Probleme::new(Code::DicteeArreterTelechargement));
@@ -594,6 +624,7 @@ impl Dictee {
         interne.travail = Travail::Repos;
         interne.echec.clear();
         interne.carte_refusee = false;
+        interne.echecs.clear();
         drop(interne);
         Ok(self.etat())
     }
@@ -709,7 +740,11 @@ impl Dictee {
             interne.en_marche = None;
             interne.echec.clear();
         }
-        if let Err(probleme) = self.demarrer(place).await {
+        let demarree = match self.sur_la_carte().filter(|_| place == "gpu") {
+            Some(carte) => self.demarrer("gpu", carte.chemin).await,
+            None => self.demarrer_au_processeur().await,
+        };
+        if let Err(probleme) = demarree {
             // Arrêtée par la fermeture pendant qu'elle chargeait : ni refus de la carte, ni démarrage derrière.
             if self.fermee.est_annulee() {
                 return Err(Probleme::new(Code::DicteeFermeture));
@@ -728,7 +763,7 @@ impl Dictee {
                 interne.note = Probleme::new(Code::DicteeCarteRefuse).avec("raison", raison).texte();
             }
             self.options.moteur.arreter().await;
-            if let Err(seconde) = self.demarrer("cpu").await {
+            if let Err(seconde) = self.demarrer_au_processeur().await {
                 return Err(self.echouee(seconde));
             }
         }
@@ -747,19 +782,33 @@ impl Dictee {
         Ok(())
     }
 
-    async fn demarrer(&self, place: &'static str) -> Result<(), Probleme> {
-        let sien = self.le_sien();
-        let manque = self.fichiers().iter().any(|(_, _, la)| !la);
-        let Some(sien) = sien.filter(|_| !manque) else {
+    /// Au processeur, le premier build qui y arrive. Un moteur que l'utilisateur a localisé lui-même n'y est jamais.
+    async fn demarrer_au_processeur(&self) -> Result<(), Probleme> {
+        let mut echec = Probleme::new(Code::DicteeIndisponible);
+        for build in self.au_processeur() {
+            if self.options.moteur.etat_seul() != EtatModele::Stopped {
+                self.options.moteur.arreter().await;
+            }
+            match self.demarrer("cpu", build.chemin.clone()).await {
+                Ok(()) => {
+                    self.interne().echecs.remove(&build.chemin);
+                    return Ok(());
+                }
+                Err(probleme) if probleme.statut == 409 => return Err(probleme),
+                Err(probleme) => {
+                    echec = probleme;
+                    *self.interne().echecs.entry(build.chemin).or_default() += 1;
+                }
+            }
+        }
+        Err(echec)
+    }
+
+    async fn demarrer(&self, place: &'static str, moteur: PathBuf) -> Result<(), Probleme> {
+        if self.fichiers().iter().any(|(_, _, la)| !la) {
             return Err(Probleme::new(Code::DicteeIndisponible));
-        };
-        let carte = if place == "gpu" { self.sur_la_carte() } else { None };
-        let en_marche = EnMarche {
-            place: if carte.is_some() { "gpu" } else { "cpu" },
-            moteur: carte
-                .as_ref()
-                .map_or_else(|| sien.chemin.clone(), |carte| carte.chemin.clone()),
-        };
+        }
+        let en_marche = EnMarche { place, moteur };
         if self.fermee.est_annulee() {
             return Err(Probleme::new(Code::DicteeFermeture));
         }
@@ -771,7 +820,7 @@ impl Dictee {
             modele: dossier.join(MODELE).to_string_lossy().into_owned(),
             projecteur: dossier.join(PROJECTEUR).to_string_lossy().into_owned(),
             contexte: CONTEXTE,
-            couches_gpu: if carte.is_some() { 999 } else { 0 },
+            couches_gpu: if place == "gpu" { 999 } else { 0 },
             threads: Some(fils(processeurs())),
             threads_batch: Some(fils_de_lecture(processeurs())),
             // Chaque son est neuf : ce que llama.cpp garderait des dictées faites n'est jamais relu.
@@ -929,11 +978,31 @@ impl Dictee {
         } else {
             ecrit
         };
+        if !texte.is_empty() {
+            self.rendre_sa_copie().await;
+        }
         Ok(json!({
             "text": texte,
             "seconds": secondes,
             "spent": (debut.elapsed().as_secs_f64() * 1000.0).round() / 1000.0,
         }))
+    }
+
+    /// Écrite au processeur par le llama.cpp du chat, une dictée n'a plus besoin de sa copie : elle s'en va. Tenue par la
+    /// voix qui y tourne, elle reste entière jusqu'à la dictée suivante.
+    async fn rendre_sa_copie(&self) {
+        let racine = self.options.builds.racine().to_path_buf();
+        let par_le_chat = {
+            let interne = self.interne();
+            !matches!(interne.travail, Travail::EnCours { .. })
+                && interne
+                    .en_marche
+                    .as_ref()
+                    .is_some_and(|marche| marche.place == "cpu" && !self.a_part(&marche.moteur))
+        };
+        if par_le_chat && racine.is_dir() {
+            let _ = tokio::task::spawn_blocking(move || moodix_models::llama::effacer_un_build(&racine)).await;
+        }
     }
 
     /// Arrête le moteur (à appeler dans la file).

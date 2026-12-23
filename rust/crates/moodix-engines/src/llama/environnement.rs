@@ -100,6 +100,18 @@ pub fn poser(variables: &mut Variables, nom: &str, valeur: &str) {
     variables.push((nom.into(), valeur.into()));
 }
 
+/// Aucune carte pour ce moteur : « --n-gpu-layers 0 » n'y met aucune couche, mais un build fait pour une carte y ouvre
+/// quand même son contexte, quelques centaines de Mo.
+pub fn sans_carte(variables: &mut Variables) {
+    for (nom, aucune) in [
+        ("CUDA_VISIBLE_DEVICES", "-1"),
+        ("HIP_VISIBLE_DEVICES", "-1"),
+        ("GGML_VK_VISIBLE_DEVICES", ""),
+    ] {
+        poser(variables, nom, aucune);
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

@@ -56,6 +56,9 @@ fn main() -> ExitCode {
         ("l_apercu_de_la_dictee_passe_apres_le_reste", || {
             l_apercu_de_la_dictee_passe_apres_le_reste().boxed_local()
         }),
+        ("la_dictee_prend_le_llama_cpp_du_chat", || {
+            la_dictee_prend_le_llama_cpp_du_chat().boxed_local()
+        }),
         ("la_dictee_refusee_par_la_carte", || {
             la_dictee_refusee_par_la_carte().boxed_local()
         }),
@@ -828,6 +831,50 @@ async fn l_apercu_de_la_dictee_passe_apres_le_reste() {
     arreter(lance).await;
 }
 
+async fn la_dictee_prend_le_llama_cpp_du_chat() {
+    let lieu = Lieu::new("dictee-un-seul");
+    let a_part = dictee_installee(&lieu, json!({}));
+    let du_chat = lieu.donnees.join("engines").join("llama.cpp");
+    let (recent, avant) = (du_chat.join("b13465-cuda-13.5"), du_chat.join("b13368-cuda-13.5"));
+    lieu.faux(
+        &recent,
+        json!({ "sortie": { "code": 1, "dit": "error loading model" } }),
+    );
+    lieu.faux(&avant, json!({}));
+    let lance = lieu.lancer().await;
+    let etat = async || demander(&lance, "GET", "/api/dictation", "").await.json()["engine"].clone();
+    let son = wav(16000, 1.0);
+    let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son);
+    assert_eq!(
+        (&etat().await["build"], &etat().await["own"]),
+        (&json!("b13465"), &json!(true))
+    );
+    // Le plus récent n'y arrive pas : le précédent la sert, au processeur, aucune carte visible.
+    assert_eq!(dire().await.statut, 200);
+    assert!(!Lieu::lancements(&recent).is_empty());
+    let lancements = Lieu::lancements(&avant);
+    assert_eq!(lancements.len(), 1);
+    assert_eq!(lancements[0]["env"]["CUDA_VISIBLE_DEVICES"], "-1");
+    // Sa copie n'a pas servi, et ne sert plus : elle s'en va. Le llama.cpp du chat et son modèle restent.
+    assert!(!a_part.exists() && !a_part.parent().unwrap().exists());
+    assert_eq!(
+        (&etat().await["build"], &etat().await["own"]),
+        (&json!("b13368"), &json!(false))
+    );
+    // Relancée, elle ne repasse pas par celui qui a échoué.
+    let essais = Lieu::lancements(&recent).len();
+    lance.etat.moteurs.dictee.decharger().await;
+    assert_eq!(dire().await.statut, 200);
+    assert_eq!(
+        (Lieu::lancements(&recent).len(), Lieu::lancements(&avant).len()),
+        (essais, 2)
+    );
+    let retiree = demander(&lance, "POST", "/api/dictation/remove", "{}").await.json();
+    assert_eq!(retiree["installed"], false);
+    assert!(recent.join(PROGRAMME).exists() && avant.join(PROGRAMME).exists());
+    arreter(lance).await;
+}
+
 async fn la_dictee_refusee_par_la_carte() {
     let lieu = Lieu::new("dictee-carte");
     let processeur = dictee_installee(&lieu, json!({}));
@@ -858,12 +905,13 @@ async fn la_dictee_refusee_par_la_carte() {
         vue["engine"]["note"],
         "La carte graphique n’a pas pu prendre la dictée (error loading model: cudaMalloc failed: out of memory) : elle tourne sur le processeur."
     );
-    assert_eq!(Lieu::lancements(&carte).len(), 1);
-    assert_eq!(Lieu::lancements(&processeur).len(), 1);
+    // Le même build, sans la carte : la copie à part n'est pas demandée.
+    assert_eq!(Lieu::lancements(&carte).len(), 2);
+    assert!(!processeur.exists());
     // Une création qui commence : la dictée au processeur reste ; sur la carte, elle aurait été arrêtée.
     assert!(!lance.etat.moteurs.dictee.ceder().await);
     arreter(lance).await;
-    assert!(vivants(&processeur).is_empty() && vivants(&carte).is_empty());
+    assert!(vivants(&carte).is_empty());
 }
 
 async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
@@ -917,10 +965,7 @@ async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
         vue["engine"]["note"],
         "Une génération occupe la carte graphique : la dictée tourne sur le processeur jusqu’à sa fin."
     );
-    assert_eq!(
-        (Lieu::lancements(&carte).len(), Lieu::lancements(&processeur).len()),
-        (1, 1)
-    );
+    assert_eq!((Lieu::lancements(&carte).len(), processeur.exists()), (2, false));
     drop(creation);
     arreter(lance).await;
 }
@@ -931,6 +976,19 @@ async fn la_voix_dite_et_gardee() {
     lieu.faux(&carte, json!({}));
     lieu.fichiers("voice", ["ZONOS3-Mini-Q8_0.gguf", "mmproj-ZONOS3-Mini-F32.gguf"]);
     let lance = lieu.lancer().await;
+    // Deux cartes que nvidia-smi ne connaît pas : ce qui y est libre ne se lit pas, et la carte est essayée.
+    lance.etat.moteurs.cartes.poser_un_releve(vec![
+        self::carte(
+            "GPU-00000000-0000-4000-8000-000000000001",
+            "NVIDIA GeForce RTX 4070 SUPER",
+            12282.0,
+        ),
+        self::carte(
+            "GPU-00000000-0000-4000-8000-000000000002",
+            "NVIDIA GeForce RTX 3090",
+            24576.0,
+        ),
+    ]);
     let vue = demander(&lance, "GET", "/api/voice", "").await.json();
     assert_eq!(
         (vue["installed"].clone(), vue["reason"].clone()),
@@ -971,7 +1029,7 @@ async fn la_voix_dite_et_gardee() {
         recu,
         json!({ "model": "tts", "input": "Bonjour", "lang": "en", "seed": 7, "response_format": "wav", "voice": "Imogen_en-British_F_1" })
     );
-    // Sur la carte, avec le build du chat (sans build au processeur, la carte est prise quelle que soit sa place).
+    // Sur la carte, avec le build du chat.
     assert!(
         Lieu::lancements(&carte)[0]["args"]
             .as_array()

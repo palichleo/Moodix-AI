@@ -26,6 +26,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::task::TaskTracker;
 
+use crate::client::Client;
 use crate::controle::{Controle, ReglesControle};
 use crate::etat::{Etat, Interieur};
 use crate::page::Page;
@@ -301,7 +302,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
-    let fini = tokio::spawn(servir(ecoute, routeur, etat.clone()));
+    let fini = tokio::spawn(servir(ecoute, adresse, routeur, etat.clone()));
     tracing::info!("Moodix — http://{adresse}");
     Ok(Lance {
         adresse,
@@ -353,13 +354,15 @@ impl Drop for AbandonDeLaPage {
 fn service_jusqu_au_bout(
     routeur: Router,
     taches: TaskTracker,
+    client: Arc<Client>,
 ) -> impl hyper::service::Service<
     Request<hyper::body::Incoming>,
     Response = axum::response::Response,
     Error = std::convert::Infallible,
     Future = impl Future<Output = Result<axum::response::Response, std::convert::Infallible>> + Send,
 > + Clone {
-    hyper::service::service_fn(move |demande: Request<hyper::body::Incoming>| {
+    hyper::service::service_fn(move |mut demande: Request<hyper::body::Incoming>| {
+        demande.extensions_mut().insert(client.clone());
         let routeur = routeur.clone();
         let lachee = LACHEES_AVEC_LEUR_PAGE.contains(&demande.uri().path());
         let (methode, chemin) = (demande.method().clone(), demande.uri().path().to_string());
@@ -383,7 +386,7 @@ fn service_jusqu_au_bout(
     })
 }
 
-async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat) {
+async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat: Etat) {
     let gracieux = GracefulShutdown::new();
     let mut constructeur = http1::Builder::new();
     constructeur.timer(TokioTimer::new()).header_read_timeout(EN_TETES);
@@ -391,10 +394,11 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat) {
     loop {
         tokio::select! {
             accepte = ecoute.accept() => match accepte {
-                Ok((flux, _)) => {
+                Ok((flux, lui)) => {
+                    let client = Arc::new(Client::new(lui, adresse));
                     let connexion = gracieux.watch(constructeur.serve_connection(
                         TokioIo::new(flux),
-                        service_jusqu_au_bout(routeur.clone(), taches.clone()),
+                        service_jusqu_au_bout(routeur.clone(), taches.clone(), client),
                     ));
                     tokio::spawn(async move {
                         if let Err(erreur) = connexion.await {
@@ -511,10 +515,10 @@ mod essais {
         let servies = taches.clone();
         tokio::spawn(async move {
             loop {
-                let (flux, _) = ecoute.accept().await.unwrap();
+                let (flux, lui) = ecoute.accept().await.unwrap();
                 let connexion = http1::Builder::new().serve_connection(
                     TokioIo::new(flux),
-                    service_jusqu_au_bout(routeur.clone(), servies.clone()),
+                    service_jusqu_au_bout(routeur.clone(), servies.clone(), Arc::new(Client::new(lui, adresse))),
                 );
                 tokio::spawn(connexion);
             }

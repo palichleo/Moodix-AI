@@ -12,9 +12,13 @@
 //! Partout, quand le programme (ou son gardien) finit, ce qu'il a lancé et qui tourne encore est tué : le serveur
 //! le voit dans `attendre`, `est_fini`, ou en le lâchant.
 //!
+//! Une commande que le modèle a écrite (`Commande::de_l_agent`) est en plus reconnue au bout d'une connexion locale
+//! (`agent`) : le serveur ne lui répond pas.
+//!
 //! Le seul code `unsafe` de Moodix vit ici et dans les fichiers de ce dossier : des appels du système, chacun
 //! commenté.
 
+pub mod agent;
 mod detache;
 #[cfg(unix)]
 pub mod garde;
@@ -28,6 +32,8 @@ use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::PathBuf;
 use std::process::{ExitStatus, Stdio};
+#[cfg(windows)]
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -46,6 +52,7 @@ pub struct Commande {
     entree: bool,
     sorties: bool,
     priorite_basse: bool,
+    agent: bool,
 }
 
 impl Commande {
@@ -59,6 +66,7 @@ impl Commande {
             entree: false,
             sorties: true,
             priorite_basse: false,
+            agent: false,
         }
     }
 
@@ -117,6 +125,13 @@ impl Commande {
         self
     }
 
+    /// Une commande que le modèle a écrite : elle, et tout ce qu'elle lance, se reconnaît au bout d'une connexion
+    /// (`agent::au_bout_de`).
+    pub fn de_l_agent(mut self) -> Self {
+        self.agent = true;
+        self
+    }
+
     pub fn programme(&self) -> &OsStr {
         &self.programme
     }
@@ -160,8 +175,17 @@ pub struct Enfant {
     enfant: Child,
     pid: u32,
     #[cfg(windows)]
-    travail: windows::Travail,
+    travail: Arc<windows::Travail>,
     fin: Option<ExitStatus>,
+    /// Une commande de l'agent, suivie tant qu'elle peut tourner.
+    #[cfg_attr(
+        windows,
+        expect(
+            dead_code,
+            reason = "tenu, jamais lu : la commande est suivie jusqu'à ce qu'il parte"
+        )
+    )]
+    agent: Option<agent::Suivie>,
 }
 
 /// Lance `commande`, liée à Moodix (voir l'en-tête du module).
@@ -281,6 +305,10 @@ impl Enfant {
         }
         #[cfg(unix)]
         {
+            // Ce qu'une commande de l'agent a détaché n'est plus de son groupe : son gardien l'a adopté.
+            if self.agent.is_some() {
+                agent::tuer_les_descendants(self.pid);
+            }
             unix::signaler_groupe(self.pid, unix::Signal::Tuer);
         }
     }

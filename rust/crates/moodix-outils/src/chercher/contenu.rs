@@ -136,6 +136,9 @@ fn chercher(
         if inclus.as_ref().is_some_and(|motif| !motif.correspond(filtre)) {
             return true;
         }
+        if workspace.secret_trouve(chemin) {
+            return true;
+        }
         let Ok(meta) = fs::metadata(chemin) else {
             return true;
         };

@@ -148,9 +148,49 @@ pub fn nombre_de_noms(chemin: &Path) -> io::Result<u64> {
     }
 }
 
+/// Deux chemins mènent-ils au même fichier, par un lien, un second nom ou une autre écriture du chemin ? Non si l'un des
+/// deux n'existe pas.
+pub fn meme_fichier(un: &Path, autre: &Path) -> bool {
+    let identite = |chemin: &Path| -> io::Result<(u64, u64)> {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let infos = fs::metadata(chemin)?;
+            Ok((infos.dev(), infos.ino()))
+        }
+        #[cfg(windows)]
+        {
+            let infos = winapi_util::file::information(&fs::File::open(chemin)?)?;
+            Ok((infos.volume_serial_number(), infos.file_index()))
+        }
+    };
+    matches!((identite(un), identite(autre)), (Ok(un), Ok(autre)) if un == autre)
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn un_meme_fichier_se_reconnait_sous_un_autre_nom() {
+        let dossier = tempfile::tempdir().unwrap();
+        let (un, deux, copie) = (
+            dossier.path().join("un"),
+            dossier.path().join("deux"),
+            dossier.path().join("copie"),
+        );
+        fs::write(&un, b"x").unwrap();
+        fs::write(&copie, b"x").unwrap();
+        fs::hard_link(&un, &deux).unwrap();
+        assert!(meme_fichier(&un, &deux));
+        assert!(meme_fichier(&un, &dossier.path().join(".").join("un")));
+        assert!(!meme_fichier(&un, &copie));
+        assert!(!meme_fichier(&un, &dossier.path().join("absent")));
+        if cfg!(windows) {
+            assert!(meme_fichier(&un, &dossier.path().join("UN")));
+            assert!(meme_fichier(&un, &dossier.path().join("un::$DATA")));
+        }
+    }
 
     #[test]
     fn un_fichier_lie_d_ailleurs_a_deux_noms() {

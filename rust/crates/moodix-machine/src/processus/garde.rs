@@ -4,6 +4,9 @@
 //!
 //! `SIGTERM` envoyé au groupe (l'arrêt propre) est pour le programme : le gardien l'ignore et attend sa fin.
 //!
+//! Pour une commande de l'agent (`ADOPTER`), sous Linux, il adopte aussi ce qu'elle détache (`setsid`) : cela reste son
+//! descendant, donc reconnaissable (`agent`), et s'arrête avec elle.
+//!
 //! Le serveur est son parent : il est surveillé par `pidfd_open` et `poll` sous Linux, `kqueue` (`NOTE_EXIT`) sous
 //! Mac (écrit, jamais essayé sur un Mac) ; à défaut, le parent est regardé toutes les 200 ms (le gardien change de
 //! parent quand le serveur meurt).
@@ -15,6 +18,9 @@ use std::time::Duration;
 
 /// Le code de sortie quand le programme n'a pas pu être lancé, comme un shell.
 const INTROUVABLE: i32 = 127;
+
+/// La variable qui dit au gardien d'adopter ce que le programme détache ; le programme ne la reçoit pas.
+pub(super) const ADOPTER: &str = "MOODIX_GARDE_ADOPTE";
 
 /// Ne fait rien : `SIGTERM` ne tue pas le gardien, et le programme lancé retrouve le comportement ordinaire (un
 /// gestionnaire est remis à zéro par `exec`, un signal ignoré ne le serait pas).
@@ -31,7 +37,11 @@ pub fn garder(serveur: u32, programme: &OsStr, arguments: &[OsString]) -> i32 {
     unsafe {
         libc::signal(libc::SIGTERM, gestionnaire as libc::sighandler_t);
     }
-    let mut enfant = match Command::new(programme).args(arguments).spawn() {
+    let adopte = std::env::var_os(ADOPTER).is_some();
+    if adopte {
+        adopter();
+    }
+    let mut enfant = match Command::new(programme).args(arguments).env_remove(ADOPTER).spawn() {
         Ok(enfant) => enfant,
         Err(erreur) => {
             eprintln!("moodix garde : {} : {erreur}", programme.to_string_lossy());
@@ -51,12 +61,28 @@ pub fn garder(serveur: u32, programme: &OsStr, arguments: &[OsString]) -> i32 {
         let _ = enfant.wait();
         return INTROUVABLE;
     }
-    match enfant.wait() {
+    let fin = enfant.wait();
+    if adopte {
+        super::agent::tuer_les_descendants(std::process::id());
+    }
+    match fin {
         Ok(fin) => code_de(fin),
         Err(erreur) => {
             eprintln!("moodix garde : {erreur}");
             1
         }
+    }
+}
+
+/// Ce processus devient le parent de tout descendant dont le parent finit (Linux).
+fn adopter() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: un réglage de ce processus, qui ne touche à aucune mémoire.
+    if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1) } != 0 {
+        eprintln!(
+            "moodix garde : ce que la commande détache ne sera pas adopté : {}",
+            std::io::Error::last_os_error()
+        );
     }
 }
 

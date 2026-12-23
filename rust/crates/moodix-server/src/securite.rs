@@ -3,6 +3,7 @@
 //! 2. une origine (`Origin`) donnée est `http://127.0.0.1:<port>` ou `http://localhost:<port>` ;
 //! 3. une demande d'un autre site (`Sec-Fetch-Site: cross-site`) est refusée ;
 //! 4. sous `/api/`, sauf `GET /api/bootstrap`, la clé de la page (`Authorization: Bearer <jeton>`) ;
+//!    et le programme qui demande n'est pas une commande de l'agent (`client`) ;
 //! 5. les médias (`/media/`) portent leur clé signée (`?key=`, HMAC-SHA256 du secret des médias), vérifiée par
 //!    leur route.
 //!
@@ -18,6 +19,7 @@ use hmac::{Hmac, Mac};
 use moodix_core::{Code, Probleme};
 use sha2::Sha256;
 
+use crate::client::Demandeur;
 use crate::etat::Etat;
 use crate::reponse::Erreur;
 
@@ -95,7 +97,13 @@ fn refus(etat: &Etat, requete: &Request) -> Option<Probleme> {
 
 /// Le garde de toutes les demandes : leurs refus, puis les en-têtes de toutes les réponses.
 pub async fn garde(State(etat): State<Etat>, requete: Request, suivant: Next) -> Response {
-    let mut reponse = match refus(&etat, &requete) {
+    let mut refusee = refus(&etat, &requete);
+    if refusee.is_none()
+        && let Some(demandeur) = Demandeur::de(&requete)
+    {
+        refusee = demandeur.refus().await;
+    }
+    let mut reponse = match refusee {
         Some(probleme) => Erreur(probleme).into_response(),
         None => suivant.run(requete).await,
     };

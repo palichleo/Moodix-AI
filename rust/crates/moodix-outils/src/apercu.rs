@@ -186,7 +186,14 @@ impl Montrer {
                 })
                 .await?;
         }
-        let (absolu, _) = lire_texte(&self.workspace, &saisie.path)?;
+        let (absolu, _) = lire_texte(&self.workspace, &saisie.path).map_err(|echec| {
+            // (Un petit modèle prend l'outil pour celui qui la dessine, et cherche le bon nom au lieu de l'écrire : mesuré.)
+            if chemin.absolu.exists() {
+                echec
+            } else {
+                Echec(format!("{}\n{A_ECRIRE}", echec.0))
+            }
+        })?;
         let contenu = fs::read(&absolu).map_err(|erreur| Echec(format!("Unable to read {}: {erreur}", saisie.path)))?;
         if contenu.len() as u64 > FICHIER_MAX {
             return Err(Echec(format!(
@@ -281,7 +288,10 @@ impl Montrer {
 }
 
 /// Courte : elle part avec chaque message.
-const DESCRIPTION: &str = "Show the user an HTML mockup in the chat, and get the list of its layout problems with their lines. First write it as one self-contained .html file per screen: inline CSS, JS and SVG, no network.";
+const DESCRIPTION: &str = "Show the user an .html mockup you already wrote, and get its layout problems by line. They see only what you show: call it after each write or edit. One self-contained file per screen: inline CSS, JS, SVG, no network.";
+
+/// Ce que lit le modèle quand le fichier n'existe pas.
+const A_ECRIRE: &str = "preview only shows a file that already exists. Create it with write, then call preview.";
 
 impl Outil for Montrer {
     fn spec(&self) -> &Spec {

@@ -61,6 +61,12 @@ impl Dossiers {
     pub fn secret_medias(&self) -> PathBuf {
         self.donnees.join("media-secret")
     }
+
+    /// Ce que les outils du modèle ne lisent ni n'écrivent, quelle que soit l'autorisation : les clés des services (sans
+    /// coffre du système) et le secret des médias.
+    pub fn secrets(&self) -> [PathBuf; 2] {
+        [self.donnees.join(crate::coffre::FICHIER), self.secret_medias()]
+    }
 }
 
 /// Ce que l'installeur écrit du choix de l'utilisateur (`installation.json`, `dossiers.json` : les mêmes champs).

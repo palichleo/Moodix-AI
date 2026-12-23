@@ -12,23 +12,26 @@ use std::ffi::c_void;
 use std::io;
 use std::mem;
 use std::ptr;
+use std::sync::Arc;
 
-use windows_sys::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
+};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation, QueryInformationJobObject,
-    SetInformationJobObject, TerminateJobObject,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, IDLE_PRIORITY_CLASS, OpenProcess, OpenThread,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
-use super::{Commande, Enfant};
+use super::{Commande, Enfant, agent};
 
 /// Une poignée du système, fermée quand elle est lâchée.
 #[derive(Debug)]
@@ -119,6 +122,44 @@ impl Travail {
         Ok(compte.ActiveProcesses)
     }
 
+    /// Le processus `pid` est-il dans le Job, ou dans un Job ouvert depuis celui-ci ? La liste vient du Job : rien n'est
+    /// demandé au processus, qui pourrait s'y refuser.
+    pub(super) fn contient(&self, pid: u32) -> io::Result<bool> {
+        // La liste suit deux compteurs de 32 bits ; le tampon est fait de mots de la taille d'un numéro.
+        const DEBUT: usize = mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / mem::size_of::<usize>();
+        let mut place = 64;
+        loop {
+            let mut mots = vec![0usize; DEBUT + place];
+            let taille = u32::try_from(mem::size_of_val(mots.as_slice())).map_err(io::Error::other)?;
+            // SAFETY: la poignée du Job est valide tant que `self` vit ; le tampon, aligné pour la structure, est donné
+            // avec sa taille exacte, que le système ne dépasse pas.
+            let fait = unsafe {
+                QueryInformationJobObject(
+                    self.0.0,
+                    JobObjectBasicProcessIdList,
+                    mots.as_mut_ptr().cast(),
+                    taille,
+                    ptr::null_mut(),
+                )
+            };
+            if fait != 0 {
+                // SAFETY: le tampon commence par la structure, que le système vient d'écrire.
+                let nombre =
+                    unsafe { (*mots.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>()).NumberOfProcessIdsInList };
+                return Ok(mots
+                    .iter()
+                    .skip(DEBUT)
+                    .take(nombre as usize)
+                    .any(|un| *un == pid as usize));
+            }
+            let erreur = io::Error::last_os_error();
+            if erreur.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+                return Err(erreur);
+            }
+            place *= 4;
+        }
+    }
+
     /// Tue tout ce qui est dans le Job (rien à faire si tout est déjà fini).
     pub(super) fn terminer(&self) -> io::Result<()> {
         // SAFETY: la poignée du Job est valide tant que `self` vit.
@@ -161,7 +202,9 @@ fn relacher(pid: u32) -> io::Result<()> {
 }
 
 pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
-    let travail = Travail::new()?;
+    let travail = Arc::new(Travail::new()?);
+    // Suivie avant d'être relâchée : elle ne peut rien demander à Moodix sans être reconnue.
+    let suivie = commande.agent.then(|| agent::suivre(Arc::downgrade(&travail)));
     let mut tokio = commande.pour_tokio(&commande.programme, &[]);
     let priorite = if commande.priorite_basse {
         IDLE_PRIORITY_CLASS
@@ -185,6 +228,7 @@ pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
         pid,
         travail,
         fin: None,
+        agent: suivie,
     })
 }
 

@@ -6,6 +6,7 @@
 //! Dépend de toutes les parties.
 
 mod ailleurs;
+mod client;
 mod controle;
 mod corps;
 mod etat;

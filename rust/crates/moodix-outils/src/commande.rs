@@ -170,7 +170,9 @@ impl Lancer {
             .await?;
         let mut commande = Commande::new(self.interprete.programme())
             .arguments(self.interprete.arguments(&saisie.command))
-            .dossier(&dossier);
+            .dossier(&dossier)
+            // Ni elle ni ce qu'elle lance ne parle au serveur de Moodix.
+            .de_l_agent();
         // Les réglages de Moodix ne regardent pas une commande que le modèle a écrite.
         for (nom, _) in std::env::vars_os() {
             if nom.to_string_lossy().starts_with("MOODIX_") {

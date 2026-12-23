@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 
+use moodix_core::fichiers::meme_fichier;
 use moodix_core::{Code, Probleme};
 
 use crate::dossiers::Rangement;
@@ -50,6 +51,8 @@ pub struct Workspace {
     rangement: Option<Arc<Rangement>>,
     /// Ce que la conversation sait du contenu des fichiers (`empreintes`).
     pub(crate) empreintes: Arc<Empreintes>,
+    /// Les fichiers qu'aucun outil n'ouvre, quel que soit l'accord : les clés de Moodix.
+    secrets: Vec<PathBuf>,
 }
 
 /// Sous Windows, un chemin réel commence par `\\?\`, que ni le modèle ni une commande n'attendent.
@@ -184,6 +187,7 @@ impl Workspace {
             racine: Some(racine),
             rangement: None,
             empreintes: Arc::default(),
+            secrets: Vec::new(),
         })
     }
 
@@ -194,6 +198,7 @@ impl Workspace {
             depart: dossier_reel(depart)?,
             rangement: None,
             empreintes: Arc::default(),
+            secrets: Vec::new(),
         })
     }
 
@@ -209,6 +214,36 @@ impl Workspace {
     pub fn avec_empreintes(mut self, empreintes: Arc<Empreintes>) -> Self {
         self.empreintes = empreintes;
         self
+    }
+
+    /// Avec les fichiers qu'aucun outil n'ouvre.
+    pub fn avec_secrets(mut self, secrets: &[PathBuf]) -> Self {
+        self.secrets = secrets.to_vec();
+        self
+    }
+
+    /// `absolu` est-il l'un de ces fichiers, sous quelque nom que ce soit ? Un serveur du réseau n'est pas joint pour le
+    /// savoir : là, le nom du fichier et celui de son dossier suffisent.
+    fn est_secret(&self, absolu: &Path) -> bool {
+        if self.sur_un_autre_serveur(absolu) {
+            let fin = |chemin: &Path| {
+                let mut noms = chemin
+                    .components()
+                    .rev()
+                    .map(|nom| nom.as_os_str().to_string_lossy().to_lowercase());
+                (noms.next(), noms.next())
+            };
+            return self.secrets.iter().any(|secret| fin(secret) == fin(absolu));
+        }
+        self.secrets.iter().any(|secret| meme_fichier(secret, absolu))
+    }
+
+    /// La même question pendant le parcours d'un dossier, où chaque fichier porte son vrai nom.
+    pub(crate) fn secret_trouve(&self, chemin: &Path) -> bool {
+        self.secrets
+            .iter()
+            .any(|secret| secret.file_name() == chemin.file_name())
+            && self.est_secret(chemin)
     }
 
     /// Où écrire à `chemin`, dont voici le `contenu` : là, sauf un fichier sans dossier parmi les travaux.
@@ -281,6 +316,11 @@ impl Workspace {
         let mut absolu = defait(&self.depart.join(chemin));
         if let Some(rangement) = &self.rangement {
             absolu = rangement.retrouver(&self.depart, absolu);
+        }
+        if self.est_secret(&absolu) {
+            return Err(Echec(format!(
+                "Access denied: {saisi} holds Moodix's own secrets. The file tools never read or change it, whatever the user allows."
+            )));
         }
         let lieu = self.lieu(&absolu);
         Ok(Chemin { absolu, lieu })

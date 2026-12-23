@@ -193,7 +193,13 @@ pub fn apercu(chemin: &str, rendu: &Rendu) -> Vue {
             nom: chemin.rsplit(['/', '\\']).next().unwrap_or(chemin).to_string(),
             version: None,
             defauts: None,
-            erreur: Some(erreur.strip_prefix("Error: ").unwrap_or(erreur).to_string()),
+            // Sa première ligne : la suite dit au modèle quoi faire.
+            erreur: erreur
+                .strip_prefix("Error: ")
+                .unwrap_or(erreur)
+                .lines()
+                .next()
+                .map(str::to_string),
         }
         .tenue();
     };
@@ -390,7 +396,9 @@ mod essais {
             avec(json!({"etat": "arretee", "erreur": "Arrêtée : elle a voulu ouvrir une autre page."}))
         );
         assert_eq!(
-            gardee(&Rendu::Texte("Error: File not found: accueil.html".into())),
+            gardee(&Rendu::Texte(
+                "Error: File not found: accueil.html\nCreate it first.".into()
+            )),
             json!({"etat": "erreur", "nom": "accueil.html", "erreur": "File not found: accueil.html"})
         );
     }

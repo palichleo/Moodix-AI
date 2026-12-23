@@ -374,6 +374,8 @@ test('the line « Modèle »: to download with its licence, downloading, install
   );
   assert.equal(modelLine({ installed: true, model: { ...model, left: 0 }, job: { state: 'done' } }), 'Qwen3-ASR 1.7B · installé · 2,6 Go');
   // The server not read: its name and its licence all the same, no size made up.
+  // Its model there, no llama.cpp to run it: never the size of the model again.
+  assert.equal(modelLine({ installed: false, model: { ...model, left: 0 }, job: { state: 'idle' } }), 'Qwen3-ASR 1.7B, d’Alibaba · llama.cpp à télécharger · Apache 2.0');
   assert.equal(modelLine(null), 'Qwen3-ASR 1.7B, d’Alibaba · Apache 2.0');
 });
 

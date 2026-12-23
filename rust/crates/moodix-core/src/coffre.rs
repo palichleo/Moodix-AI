@@ -5,7 +5,8 @@
 //! Sans coffre du système (un Linux sans Secret Service) : `cles.json` du dossier des données, lisible par
 //! l'utilisateur seul (0600 sous Linux et Mac ; sous Windows, le fichier hérite des droits du dossier de
 //! l'utilisateur), et `Lieu::Fichier` le dit pour que Paramètres l'écrive en clair. Une clé ne va jamais dans la
-//! base, ni au journal, ni à la page : la page apprend seulement qu'il y en a une.
+//! base, ni au journal, ni à la page : la page apprend seulement qu'il y en a une. Les outils de fichiers du modèle ne
+//! l'ouvrent pas ; une commande le peut, comme elle peut ouvrir le coffre du système (ARCHITECTURE.md § 2).
 //!
 //! Les essais utilisent `CoffreEnMemoire` : jamais le coffre réel de l'utilisateur.
 
@@ -22,6 +23,9 @@ use crate::{Code, Probleme};
 
 /// Le service sous lequel Moodix range ses clés dans le coffre du système.
 pub const SERVICE: &str = "Moodix";
+
+/// Le fichier des clés, dans le dossier des données, quand le système n'a pas de coffre.
+pub const FICHIER: &str = "cles.json";
 
 /// Les clés que Moodix garde : une liste fermée.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -135,7 +139,7 @@ impl ChoixCoffre {
         match self {
             ChoixCoffre::Systeme => ouvrir(donnees),
             ChoixCoffre::Memoire => Arc::new(CoffreEnMemoire::default()),
-            ChoixCoffre::Fichier => Arc::new(CoffreFichier::new(donnees.join("cles.json"))),
+            ChoixCoffre::Fichier => Arc::new(CoffreFichier::new(donnees.join(FICHIER))),
         }
     }
 }
@@ -146,7 +150,7 @@ pub fn ouvrir(donnees: &Path) -> Arc<dyn Coffre> {
         Ok(()) => Arc::new(CoffreSysteme::default()),
         Err(erreur) => {
             tracing::warn!("Coffre du système indisponible ({erreur}) : les clés vont dans cles.json");
-            Arc::new(CoffreFichier::new(donnees.join("cles.json")))
+            Arc::new(CoffreFichier::new(donnees.join(FICHIER)))
         }
     }
 }

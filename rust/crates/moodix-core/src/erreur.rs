@@ -43,6 +43,8 @@ codes! {
     RequeteExterneRefusee => "requete-externe-refusee", 403;
     AccesRefuseRecharger => "acces-refuse-recharger", 401;
     AccesRefuse => "acces-refuse", 401;
+    DemandeDUneCommande => "demande-d-une-commande", 403;
+    ProgrammeInconnu => "programme-inconnu", 403;
     PageIntrouvable => "page-introuvable", 404;
     RouteIntrouvable => "route-introuvable", 404;
     MethodeNonPriseEnCharge => "methode-non-prise-en-charge", 405;

@@ -137,7 +137,8 @@ impl Moteurs {
                     Arc::new(move |carte: Option<&str>| cartes.tenue(carte))
                         as moodix_engines::llama::occupee::LireTenue
                 }),
-                // Le chat choisit son llama.cpp parmi ceux que Moodix installe ; la dictée et la voix ont le leur.
+                // Le chat choisit son llama.cpp parmi ceux que Moodix installe ; la dictée et la voix prennent les mêmes, à
+                // leur façon.
                 builds: (ligne == Ligne::Llm && !voix).then(|| builds_du_chat.clone()),
                 // Un build incomplet est complété par le chemin des installations, dit dans les réglages.
                 completer: (ligne == Ligne::Llm && !voix).then(|| {
@@ -249,6 +250,19 @@ impl Moteurs {
             moteur: moteur(Ligne::Generation, true),
             repos: voix::REPOS,
             file: Some(dans_la_file(carte_des_creations)),
+        });
+        // La dictée et la voix tournent sur les builds du chat : une mise à jour n'efface pas celui qui sert.
+        builds.demander_qui_tourne({
+            let (dictee, voix) = (Arc::downgrade(&dictee), Arc::downgrade(&voix));
+            Arc::new(move || {
+                let dictee = dictee.upgrade().and_then(|dictee| dictee.moteur_en_marche());
+                let voix = voix.upgrade().and_then(|voix| voix.moteur_en_marche());
+                dictee
+                    .into_iter()
+                    .chain(voix)
+                    .map(|moteur| moteur.to_string_lossy().into_owned())
+                    .collect()
+            })
         });
         Moteurs {
             chat: moteur(Ligne::Llm, false),

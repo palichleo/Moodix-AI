@@ -6,6 +6,7 @@
 
 use std::env;
 use std::io::{BufRead, BufReader, Write};
+use std::net::TcpStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -172,6 +173,49 @@ fn role_enfant() {
     let _ = petit.wait();
 }
 
+/// Le port que `role_client` appelle.
+const PORT: &str = "MOODIX_ESSAI_PORT";
+
+/// Ouvre une connexion et la garde ; dit d'où elle part.
+#[test]
+fn role_client() {
+    if !role("role_client") {
+        return;
+    }
+    let port: u16 = env::var(PORT).unwrap().parse().unwrap();
+    let connexion = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    dire(&format!("client {}", std::process::id()));
+    dire(&format!("port {}", connexion.local_addr().unwrap().port()));
+    std::thread::sleep(VIE_MAX);
+}
+
+/// Lance `role_client` détaché, et finit aussitôt : il n'a plus de parent.
+#[test]
+fn role_passeur() {
+    if !role("role_passeur") {
+        return;
+    }
+    let mut client = std_role("role_client");
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut client, 0);
+    #[cfg(windows)]
+    {
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        std::os::windows::process::CommandExt::creation_flags(&mut client, DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    drop(client.spawn().unwrap());
+}
+
+/// Une commande qui tourne encore une fois son client détaché.
+#[test]
+fn role_commande() {
+    if role("role_commande") {
+        std_role("role_passeur").status().unwrap();
+        std::thread::sleep(VIE_MAX);
+    }
+}
+
 /// Joue le serveur : lance l'enfant par `processus`, redit les numéros, attend d'être tué.
 #[test]
 fn role_serveur() {
@@ -292,6 +336,52 @@ async fn ce_qu_un_programme_fini_a_lance_ne_lui_survit_pas() {
     tuer_si_vivant(enfant);
     tokio::time::timeout(AU_PLUS, lance.attendre()).await.unwrap().unwrap();
     assert_eq!(morts(&[petit]), [true], "petit-enfant");
+}
+
+/// Au bout d'une connexion, une commande de l'agent se reconnaît même par un programme qu'elle a détaché et dont le parent
+/// est fini ; un autre programme de Moodix, ou celui-ci, non.
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn une_commande_de_l_agent_se_reconnait_au_bout_d_une_connexion() {
+    use moodix_machine::processus::agent::{self, Programme};
+    use std::net::{SocketAddr, TcpListener};
+    if est_un_role() {
+        return;
+    }
+    let ecoute = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let serveur = ecoute.local_addr().unwrap();
+    let client = async |commande: Commande| {
+        let mut lance = processus::lancer(commande.variable(PORT, serveur.port().to_string()))
+            .await
+            .unwrap();
+        let mut lignes = Lignes::new(lance.sortie().unwrap());
+        let (mut pid, mut port) = (0, None);
+        while port.is_none() {
+            let ligne = lignes.suivante().await.unwrap().unwrap();
+            let dit = |nom: &str| message(&ligne)?.strip_prefix(nom)?.trim().parse::<u32>().ok();
+            pid = dit("client ").unwrap_or(pid);
+            port = dit("port ");
+        }
+        let port = u16::try_from(port.unwrap()).unwrap();
+        (lance, lignes, pid, SocketAddr::from(([127, 0, 0, 1], port)))
+    };
+    let ici = TcpStream::connect(serveur).unwrap();
+    let (_ordinaire, _ses_lignes, _, autre) = client(commande_role("role_client")).await;
+    assert!(!agent::commandes_en_cours());
+
+    let (mut commande, _lignes, detache, sien) = client(commande_role("role_commande").de_l_agent()).await;
+    assert!(agent::commandes_en_cours());
+    assert_eq!(agent::au_bout_de(sien, serveur), Programme::DeLAgent);
+    assert_eq!(agent::au_bout_de(autre, serveur), Programme::Autre);
+    assert_eq!(agent::au_bout_de(ici.local_addr().unwrap(), serveur), Programme::Autre);
+    // Une connexion que personne ne tient.
+    let personne = SocketAddr::from(([127, 0, 0, 1], 1));
+    assert_eq!(agent::au_bout_de(personne, serveur), Programme::Inconnu);
+
+    commande.tuer().await.unwrap();
+    drop(commande);
+    assert_eq!(morts(&[detache]), [true], "le client détaché");
+    assert!(!agent::commandes_en_cours());
 }
 
 #[tokio::test]

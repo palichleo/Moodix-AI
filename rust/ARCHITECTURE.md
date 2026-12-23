@@ -71,13 +71,20 @@ Règles :
   groupe neuf, qui surveille le serveur (Linux : `pidfd_open` et `poll` ; Mac : kqueue, `NOTE_EXIT` ; à défaut, son
   parent regardé) et tue le groupe entier s'il disparaît, petits-enfants compris. Pas de `PR_SET_PDEATHSIG` : il suit
   la mort du fil qui a lancé, et laisse les petits-enfants. Partout, quand le programme (ou son gardien) finit, ce
-  qu'il a lancé et qui tourne encore est tué. L'arrêt propre arrête d'abord chaque moteur par son protocole, puis
+  qu'il a lancé et qui tourne encore est tué. Une commande écrite par le modèle (`Commande::de_l_agent`) est en plus
+  suivie, pour que le serveur ne lui réponde pas (§ 3) ; sous Linux, son gardien adopte ce qu'elle détache
+  (`PR_SET_CHILD_SUBREAPER`) et le tue à sa fin (compilé, jamais essayé). L'arrêt propre arrête d'abord chaque moteur par son protocole, puis
   `SIGTERM` au groupe (que le gardien laisse au programme), puis la force.
 - **Clés d'API** (OpenRouter, Claude, Runware, le jeton Hugging Face, le compte ChatGPT) : dans le coffre du système
   (Gestionnaire d'identification Windows, Trousseau Mac, Secret Service Linux), par la bibliothèque `keyring`, sous
   le service « Moodix ». Sans coffre (un Linux sans Secret Service) : un fichier `cles.json` du dossier des données,
   lisible par l'utilisateur seul (0600), et Paramètres le dit en clair (« Coffre du système indisponible : vos clés
   sont dans un fichier de vos données »). La page n'apprend jamais une clé, seulement qu'il y en a une.
+  Les outils de fichiers du modèle (`read`, `grep`, `write`, `edit`, tout ce qui passe par `Workspace::resoudre`)
+  refusent `cles.json` et `media-secret` à tous les niveaux d'autorisation (`Dossiers::secrets`). **Une commande, elle,
+  peut lire `cles.json` ; et le coffre du système ne l'arrête pas non plus** : sous Windows comme sous Linux, il s'ouvre à
+  tout programme du même compte (c'est ainsi que `git` et `gh` y prennent leurs mots de passe). Seul un bac à sable des
+  commandes le changerait ; il a été écarté.
   Le module : `moodix_core::coffre` (`Coffre`, une entrée par `NomDeCle`), choisi au lancement (`Options::coffre`,
   `MOODIX_COFFRE` pour `serve` et `reprendre`) ; les essais prennent un coffre en mémoire (`memoire`), le juge
   `cles.json` de son dossier de travail (`fichier` : la reprise et le serveur sont deux processus), jamais celui
@@ -145,6 +152,20 @@ Ce qui change, décidé :
   ouvert), la bascule par le lanceur, retour à la précédente si elle ne répond pas avec sa version et son jeton
   (`updateNonce`), ou si rien n'a pu se faire. Un
   programme qui n'a pas été installé par l'installeur ne se met pas à jour (`available: false`).
+
+**Une commande du modèle ne parle pas au serveur** (`moodix-server/src/client.rs`, `moodix-machine/src/processus/agent.rs`).
+« Tout autoriser » vaut pour les commandes et les fichiers, ni pour les accords ni pour l'argent. Tant qu'une commande
+tourne, chaque connexion qui demande quelque chose sous `/api/` (`bootstrap` compris) est rapportée à son programme par le
+système, une fois par connexion : la table TCP et le Job de la commande (Windows), `/proc` et les descendants de son
+gardien (Linux, compilé, jamais essayé). Dans l'arbre d'une commande, même détaché, même avec la clé : 403. Si le système
+ne nomme personne deux fois de suite, seul ce qui donne la clé, un droit, un service ou une création est refusé. Un
+en-tête n'y compte pas : une commande écrit ceux qu'elle veut. Aucune commande en cours : rien n'est cherché.
+Ce qu'un programme du même compte peut toujours faire, commande du modèle comprise :
+- demander le travail à un programme qu'elle n'a pas lancé, donc hors de son arbre : WMI, une tâche planifiée,
+  l'explorateur, `systemd-run --user`, un conteneur, un navigateur déjà ouvert et pilotable ; sous Linux, tuer son gardien ;
+- lire la mémoire de Moodix ou de sa fenêtre, y simuler des clics, changer ses fichiers (sa base, sa page) ;
+- lire les clés des services (§ 2) et dépenser chez eux sans passer par Moodix.
+Mac : non couvert, une commande y prend encore la clé de session. Rien ne remplace donc de relire une commande.
 
 **La protection, portée telle quelle** (`moodix-server/src/securite.rs`, même ordre) : `Host` est
 `127.0.0.1:<port>` ou `localhost:<port>` (403 « Hôte refusé. ») ; une `Origin` donnée est l'une des deux adresses
@@ -508,8 +529,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`sandbox allow-scripts`, rien du réseau) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
   la ligne de chaque balise et le script `sonde.js`. `POST /api/apercus/{conversation}/{numero}/revenir` remet le fichier
   d'origine comme cette version ; ce qui y était, changé hors de Moodix, devient d'abord une version.
-- L'outil `preview` (`moodix_outils::apercu`, ajouté par le serveur, éteint sans `MOODIX_MAQUETTE=1` tant que la page ne montre pas les
-  maquettes) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
+- L'outil `preview` (`moodix_outils::apercu`, ajouté par le serveur, offert avec les autres outils d'agent) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
   par le fil (`Genre::Apercu`), une page ouverte prend la demande une seule fois, ouvre la maquette dans un cadre invisible
   (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée
   sans être vérifiée, et le modèle le lit. Il n'en reçoit l'image qu'avec `look`. Le relevé vient d'une page où tourne le script de la

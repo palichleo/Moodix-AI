@@ -233,7 +233,10 @@ async fn ce_qui_ne_se_montre_pas_est_dit_exactement_et_rien_n_est_garde() {
     fs::write(travail.join("gros.html"), "x".repeat(FICHIER_MAX as usize + 1)).unwrap();
     fs::write(travail.join("style.css"), "a{}").unwrap();
     for (arguments, erreur) in [
-        (json!({"path": "acceuil.html"}), "Error: File not found: acceuil.html"),
+        (
+            json!({"path": "connexion.html"}),
+            "Error: File not found: connexion.html\npreview only shows a file that already exists. Create it with write, then call preview.",
+        ),
         (
             json!({"path": "style.css"}),
             "Error: preview shows .html files only: style.css",

@@ -760,6 +760,10 @@ impl Moteur {
                 self.ecrire(DIT_PAS_CUDA);
             }
         }
+        // La dictée et la voix au processeur, avec le build que le chat fait tourner sur la carte.
+        if !lancement.chat && lancement.couches_gpu == 0 {
+            environnement::sans_carte(&mut variables);
+        }
         if arret.est_annulee() {
             return Err(Probleme::new(Code::MoteurDemarrageInterrompu));
         }

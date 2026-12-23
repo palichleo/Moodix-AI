@@ -701,6 +701,69 @@ async fn ecrire_ce_qui_se_lance_tout_seul_se_demande_dans_le_workspace_aussi() {
 /// Une adresse qui ne répond jamais : la question se pose sans avoir rien joint.
 #[cfg(windows)]
 #[tokio::test]
+async fn les_cles_de_moodix_ne_se_lisent_ni_ne_se_changent_quel_que_soit_l_accord() {
+    let dossier = Dossier::new(&[
+        ("donnees/cles.json", b"{\"openrouter\":\"CLE-A-MOI\"}"),
+        ("donnees/autre.json", b"CLE-ORDINAIRE"),
+        ("projet/cles.json", b"CLE-DU-PROJET"),
+    ]);
+    let secret = dossier.travail().join("donnees/cles.json");
+    fs::hard_link(&secret, dossier.travail().join("donnees/second-nom")).unwrap();
+    let boite = outils_d_agent(Options {
+        creation: true,
+        workspace: Workspace::dossier(&dossier.travail())
+            .unwrap()
+            .avec_secrets(&[secret.clone(), dossier.travail().join("donnees/media-secret")]),
+        limites: Limites {
+            octets: 64 * 1024,
+            dossier: None,
+        },
+        images: None,
+        interprete: None,
+        web: None,
+        recherche: None,
+    });
+    let tout = Repond::new(true);
+    let mut chemins = vec![
+        "donnees/cles.json".to_owned(),
+        "projet/../donnees/./cles.json".to_owned(),
+        "donnees/second-nom".to_owned(),
+        secret.to_string_lossy().into_owned(),
+    ];
+    if cfg!(windows) {
+        chemins.extend(["Donnees/CLES.JSON".to_owned(), "donnees/cles.json::$DATA".to_owned()]);
+        // Le même fichier par le partage que Windows ouvre de chaque disque : refusé sans joindre le serveur.
+        chemins.push(r"\\localhost\c$\travail\donnees\cles.json".to_owned());
+    }
+    for chemin in &chemins {
+        for (outil, arguments) in [
+            ("read", json!({"path": chemin})),
+            ("grep", json!({"pattern": "CLE", "path": chemin})),
+            ("write", json!({"path": chemin, "content": "x"})),
+            ("edit", json!({"path": chemin, "oldString": "CLE", "newString": "x"})),
+        ] {
+            let refus = appeler_avec(&boite, outil, arguments, &tout).await.unwrap_err();
+            assert!(refus.starts_with("Access denied: "), "{outil} {chemin} : {refus}");
+            assert!(!refus.contains("CLE-A-MOI"), "{outil} {chemin}");
+        }
+    }
+    assert!(tout.demandes().is_empty());
+    assert!(dossier.lire("donnees/cles.json").contains("CLE-A-MOI"));
+    // Une recherche dans tout le dossier le passe ; un fichier du même nom, ailleurs, reste un fichier ordinaire.
+    fs::remove_file(dossier.travail().join("donnees/second-nom")).unwrap();
+    let trouve = appeler_avec(&boite, "grep", json!({"pattern": "CLE-"}), &tout)
+        .await
+        .unwrap();
+    assert!(
+        trouve.contains("CLE-ORDINAIRE") && trouve.contains("CLE-DU-PROJET"),
+        "{trouve}"
+    );
+    assert!(!trouve.contains("CLE-A-MOI"), "{trouve}");
+    let lu = appeler_avec(&boite, "read", json!({"path": "projet/cles.json"}), &tout).await;
+    assert!(lu.unwrap().contains("CLE-DU-PROJET"));
+}
+
+#[tokio::test]
 async fn un_serveur_du_reseau_n_est_joint_qu_une_fois_accorde() {
     let d = Dossier::new(&[]);
     let b = d.boite(50 * 1024, None);

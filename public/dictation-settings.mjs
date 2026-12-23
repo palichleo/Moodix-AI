@@ -23,8 +23,10 @@ const PLACES = [
 export const CARD_TIP =
   'Une phrase en 0,3 s au lieu de 2 s, mais 3,6 Go de la carte en moins pour le chat et les générations.';
 const FIRST_INSTALL = 'Installez d’abord le modèle.';
-const REMOVE_WORDS = size =>
-  `Son modèle (${size}) et sa version de llama.cpp sont effacés : il faudra les télécharger à nouveau pour dicter.`;
+const REMOVE_WORDS = (size, own) =>
+  own
+    ? `Son modèle (${size}) et sa version de llama.cpp sont effacés : il faudra les télécharger à nouveau pour dicter.`
+    : `Son modèle (${size}) est effacé : il faudra le télécharger à nouveau pour dicter. Le llama.cpp du Chat reste.`;
 const licenseName = license => String(license?.name || 'Apache-2.0').replace(/^Apache-2\.0$/, 'Apache 2.0');
 const licenseTip = license =>
   licenseName(license) === 'Apache 2.0'
@@ -65,6 +67,8 @@ export function modelLine(status) {
   }
   if (status?.installed) return `${name} · installé · ${sizeText(model.bytes)}`;
   // Its size unknown (the server not read): never « 1 Mo à télécharger ».
+  // Its model there, only a llama.cpp is missing: its size is not known before GitHub is asked.
+  if (model.bytes && model.left === 0) return `${name}, d’Alibaba · llama.cpp à télécharger · ${licenseName(model.license)}`;
   const left = Number(model.left || model.bytes) || 0;
   return `${name}, d’Alibaba · ${left ? `${sizeText(left)} à télécharger · ` : ''}${licenseName(model.license)}`;
 }
@@ -269,7 +273,7 @@ export function setupDictationSettings({
     if (!status || acting) return;
     const running = status.job?.state === 'running';
     acting = true;
-    if (status.installed && !running && !(await demander('Retirer la dictée de cet ordinateur ?', { mots: REMOVE_WORDS(sizeText(status.model?.bytes)), oui: 'Retirer' })))
+    if (status.installed && !running && !(await demander('Retirer la dictée de cet ordinateur ?', { mots: REMOVE_WORDS(sizeText(status.model?.bytes), status.engine?.own !== false), oui: 'Retirer' })))
       return void (acting = false);
     said = '';
     paint();

@@ -99,6 +99,23 @@ pub fn builds_dans(racine: &Path, genres: Genres) -> Vec<Build> {
         .collect()
 }
 
+/// Les builds qui font tourner la dictée et la voix au processeur, dans l'ordre où les essayer : ceux que Moodix a
+/// installés pour le chat (`du_chat`), le plus récent puis le précédent, et la copie à part (`a_part`), qu'un ordinateur
+/// sans llama.cpp du chat télécharge. Un build fait pour une carte a aussi ce qu'il faut au processeur ; la carte lui est
+/// cachée (`environnement::sans_carte`).
+pub fn au_processeur(du_chat: &Path, a_part: &Path) -> Vec<Build> {
+    builds_dans(du_chat, Genres::Tous)
+        .into_iter()
+        .filter(|build| {
+            ![".unpack", ".libraries", ".parti"]
+                .iter()
+                .any(|reste| build.genre.ends_with(reste))
+        })
+        .take(2)
+        .chain(builds_dans(a_part, Genres::ProcesseurOuMetal))
+        .collect()
+}
+
 /// Les outils de l'installation des builds de la dictée : ceux du système, sur un ordinateur vu sans carte (le build
 /// du processeur seul ; la carte, quand elle est choisie, prend celui du chat).
 pub struct ProcesseurSeul;
@@ -139,6 +156,30 @@ mod essais {
         let dossier = racine.join(nom);
         std::fs::create_dir_all(&dossier).unwrap();
         std::fs::write(dossier.join(nom_du_programme()), b"").unwrap();
+    }
+
+    #[test]
+    fn au_processeur_les_builds_du_chat_d_abord() {
+        let racine = tempfile::tempdir().unwrap();
+        let (chat, a_part) = (racine.path().join("chat"), racine.path().join("a_part"));
+        let noms = || -> Vec<String> {
+            au_processeur(&chat, &a_part)
+                .into_iter()
+                .map(|build| build.tag)
+                .collect()
+        };
+        assert!(noms().is_empty());
+        build(&a_part, "b12000-cpu");
+        assert_eq!(noms(), ["b12000"]);
+        for nom in [
+            "b12977-cuda-13.5",
+            "b13465-cuda-13.5",
+            "b13368-vulkan",
+            "b13500-cuda-13.5.unpack",
+        ] {
+            build(&chat, nom);
+        }
+        assert_eq!(noms(), ["b13465", "b13368", "b12000"]);
     }
 
     #[test]

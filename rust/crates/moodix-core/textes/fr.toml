@@ -7,6 +7,8 @@
 "requete-externe-refusee" = "Requête externe refusée."
 "acces-refuse-recharger" = "Accès refusé. Rechargez la page."
 "acces-refuse" = "Accès refusé."
+"demande-d-une-commande" = "Une commande lancée par le modèle ne peut rien demander à Moodix."
+"programme-inconnu" = "Moodix n’a pas reconnu le programme qui fait cette demande. Réessayez."
 "page-introuvable" = "Page introuvable."
 "route-introuvable" = "Route introuvable."
 "methode-non-prise-en-charge" = "Méthode non prise en charge."
