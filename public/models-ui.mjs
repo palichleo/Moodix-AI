@@ -985,7 +985,7 @@ export function setupModelsUI(kit) {
         use.className = 'mx-btn bouton creux model-use';
         // (0.6.782) « Utiliser » alone: the switch « Proposé à Moodix AI » is the model's, in its page.
         actions.push(use);
-      } else if (part.kind === 'convert') actions.push(...convertControls(part));
+      } else if (part.kind === 'convert') actions.push(...convertControls(part, parts));
       else if (part.kind === 'refused') actions.push(node('span', 'mx-badge', 'Non lu'));
       const row = line(part.label, part.note || (part.data ?? []).join(' · '), actions, {
         mono: !part.note,
@@ -994,6 +994,8 @@ export function setupModelsUI(kit) {
       row.dataset.kind = part.kind;
       if (part.held && !part.serves && part.kind !== 'other') row.dataset.held = 'true';
       lines.push(row);
+      const why = part.kind === 'convert' && !part.version.converted ? officialWhy(part, parts) : null;
+      if (why) lines.push(node('div', 'mx-convert-why', why));
       // Its licences with conditions, under its row at the click.
       const download = part.download;
       if (download && kit.licenseAsked() === download.id && restrictedOf(download.offer?.files).length)
@@ -1099,7 +1101,7 @@ export function setupModelsUI(kit) {
     asking = '',
     convertFollowed = false;
   const sameFile = (job, part) => job?.workflowId === part.entry.id && job?.path === part.version.path;
-  function convertControls(part) {
+  function convertControls(part, parts) {
     const { version } = part,
       job = sameFile(conversion, part) ? conversion : null;
     if (!conversion) followConversion();
@@ -1130,16 +1132,54 @@ export function setupModelsUI(kit) {
       ];
     }
     const other = conversion?.state === 'running',
-      start = button('Convertir', () => {
+      better = officialOf(part, parts),
+      start = button(better ? 'Convertir quand même' : 'Convertir', () => {
         if (other) return void kit.status('Une conversion est déjà en cours.', true);
         asking = version.path;
         renderModel();
-      }, 'mx-btn bouton creux model-convert');
+      }, better ? 'mx-btn bouton doux model-convert' : 'mx-btn bouton creux model-convert');
     if (other) {
       start.setAttribute('aria-disabled', 'true');
       start.title = 'Une conversion est déjà en cours.';
     }
-    return [start];
+    return better ? [...officialControls(better), start] : [start];
+  }
+  // Un GGUF de Q5 ou moins d'un modèle que Moodix livre en INT8 (`version.official`, dit par le serveur) : l'officiel
+  // passe d'abord, à télécharger ou, déjà là, à utiliser ; la conversion reste en second.
+  function officialOf(part, parts) {
+    const file = String(part.version.official ?? '').toLowerCase();
+    if (!file) return null;
+    const official = parts.find(
+      other =>
+        other.entry.id === part.entry.id &&
+        String(other.version?.file ?? other.item?.file ?? '').toLowerCase() === file,
+    );
+    if (!official) return null;
+    if (official.version) return official.version.how === 'direct' ? official : null;
+    return official.download || official.state === 'downloading' ? official : null;
+  }
+  function officialControls(official) {
+    if (official.kind === 'used') return [];
+    if (official.version) {
+      const use = kit.useControl(official);
+      use.className = 'mx-btn bouton clair model-use-official';
+      use.replaceChildren(node('span', '', 'Utiliser l’INT8 officiel'));
+      return [use];
+    }
+    if (!official.download) return [];
+    const { id, offer, bytes } = official.download,
+      get = kit.downloadControl({ name: official.name }, { id }, offer, bytes);
+    get.className = 'mx-btn bouton clair model-download-official';
+    get.replaceChildren(icon('download'), node('span', '', 'Télécharger l’INT8 officiel · ' + sizeText(bytes)));
+    return [get];
+  }
+  /** Pourquoi l'officiel passe d'abord, en une phrase, sous la ligne du GGUF. */
+  function officialWhy(part, parts) {
+    const official = officialOf(part, parts);
+    if (!official) return null;
+    if (official.kind === 'used') return 'Vous utilisez déjà son INT8 officiel : même taille, meilleure image.';
+    if (official.version) return 'Son INT8 officiel est déjà sur votre ordinateur : même taille, meilleure image.';
+    return 'L’INT8 officiel donne la même taille à l’arrivée et une meilleure image.';
   }
   async function convertSend(route, body) {
     kit.status('');

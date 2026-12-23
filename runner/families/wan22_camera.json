@@ -35,6 +35,9 @@
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "BF16", "FP16", "FP32"],
+      "official": [
+        { "file": "wan2.2_fun_camera_high_noise_14B_int8_convrot.safetensors", "recipe": "pair", "gguf": "wan[ _.-]?2[._]?2[ _.-]?fun(?:[ _.-]?a?14b)?(?:[ _.-]?control)?[ _.-]?camera(?:[ _.-]?a?14b)?[ _.-]?high(?:[ _.-]?noise)?(?:[ _.-]?a?14b)?", "companion": "wan[ _.-]?2[._]?2[ _.-]?fun(?:[ _.-]?a?14b)?(?:[ _.-]?control)?[ _.-]?camera(?:[ _.-]?a?14b)?[ _.-]?low(?:[ _.-]?noise)?(?:[ _.-]?a?14b)?" }
+      ],
       "fingerprint": [
         {
           "key": "^patch_embedding\\.weight$",

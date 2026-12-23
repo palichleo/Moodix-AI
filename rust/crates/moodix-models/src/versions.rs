@@ -35,6 +35,8 @@ use crate::workflows::regles::verifier;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, chemin_reel};
 use crate::workflows::{Workflow, liste_de, objet_de};
 
+mod officiel;
+
 /// Les versions d'un workflow dont les réglages sont gardés, au plus (les plus anciennes partent).
 const GARDEES: usize = 24;
 
@@ -96,11 +98,7 @@ fn teste(motif: &str, texte: &str) -> bool {
 /// Le nom court d'une version (`versionName`) : celui que sa famille donne aux fichiers qu'elle connaît, sinon le nom
 /// du fichier sans son modèle, son format ni sa fabrication ; le nom entier quand il ne reste rien.
 pub fn nom_de_version(fichier: &str, manifeste: Option<&Value>) -> String {
-    // (Sans la marque d'un GGUF, à la fin ou avant celle de sa conversion : « .Q8_0 », « -Q4_K_M », « -IQ4_XS », « -F16 ».)
-    let sans_gguf = Regex::new(r"(?i)[._-](?:i?q\d+(?:_(?:\d|k|x*[sml]|nl))*|b?f16|f32)([._-]|$)").map_or_else(
-        |_| tige(fichier),
-        |marque| marque.replace(&tige(fichier), "$1").into_owned(),
-    );
+    let sans_gguf = officiel::sans_marque_gguf(fichier);
     let modele = manifeste.and_then(|m| m.get("model"));
     for connu in liste_de(modele.and_then(|m| m.get("names"))) {
         if connu
@@ -653,6 +651,29 @@ impl VersionsDesModeles {
                     "companion".into(),
                     json!({ "role": second.get("role"), "path": chemin.to_string_lossy(), "file": nom_de(chemin) }),
                 );
+            }
+            // Un GGUF pas encore converti d'un modèle que Moodix livre en INT8 : l'officiel, à proposer d'abord.
+            if version.get("how").and_then(Value::as_str) == Some("convert") && !version.contains_key("converted") {
+                let texte = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().to_string();
+                let (fichier, format) = (texte(version.get("file")), texte(version.get("format")));
+                let second = trouve
+                    .filter(|_| version.contains_key("companion"))
+                    .map(|(chemin, fait)| (nom_de(chemin), texte(fait.dit.get("format"))));
+                let officiel = officiel::officiel(
+                    modele.spec,
+                    version.get("recipe").and_then(Value::as_str),
+                    &officiel::Gguf {
+                        fichier: &fichier,
+                        format: &format,
+                    },
+                    second
+                        .as_ref()
+                        .map(|(fichier, format)| officiel::Gguf { fichier, format })
+                        .as_ref(),
+                );
+                if let Some(officiel) = officiel {
+                    version.insert("official".into(), json!(officiel));
+                }
             }
         }
         let fait = match effectif {

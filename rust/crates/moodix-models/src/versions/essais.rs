@@ -550,3 +550,127 @@ fn chaque_version_garde_ses_reglages_et_ce_qui_est_dit_d_elle() {
             .starts_with("version-")
     );
 }
+
+/// Un GGUF en-tête seul, ses poids du type `genre` (2 : Q4_0, 8 : Q8_0, 12 : Q4_K, 13 : Q5_K, 14 : Q6_K).
+fn poids_en(chemin: &Path, tenseurs: &[(&str, Vec<u64>)], genre: u32) {
+    let mut octets = b"GGUF".to_vec();
+    octets.extend(3u32.to_le_bytes());
+    octets.extend((tenseurs.len() as u64).to_le_bytes());
+    octets.extend(0u64.to_le_bytes());
+    for (cle, forme) in tenseurs {
+        octets.extend((cle.len() as u64).to_le_bytes());
+        octets.extend(cle.as_bytes());
+        octets.extend((forme.len() as u32).to_le_bytes());
+        for taille in forme.iter().rev() {
+            octets.extend(taille.to_le_bytes());
+        }
+        octets.extend(genre.to_le_bytes());
+        octets.extend(0u64.to_le_bytes());
+    }
+    fs::write(chemin, octets).unwrap();
+}
+
+/// L'officiel dit pour chaque fichier de la liste, par son nom.
+fn officiels(m: &Monde, pipeline: &str) -> Vec<(String, Option<String>)> {
+    m.versions.liste(&livre(pipeline), None).unwrap()["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v["file"].as_str().unwrap().to_string(),
+                v["official"].as_str().map(str::to_string),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn un_gguf_q5_ou_moins_du_modele_livre_dit_son_int8_officiel() {
+    for (genre, nom, dit) in [
+        (2, "ltx-2.5-22b-distilled-Q4_0.gguf", true),
+        (12, "LTX-2.5-distilled.Q4_K_M.gguf", true),
+        (13, "ltx2.5_22b_distilled_transformer-Q5_K_S.gguf", true),
+        // Q6 et plus : comme avant, quoi que dise le nom.
+        (14, "ltx-2.5-22b-distilled-Q6_K.gguf", false),
+        (8, "ltx-2.5-22b-distilled-Q4_K_M.gguf", false),
+        // Le doute : un mot de plus, ou un mot qui manque.
+        (12, "ltx-2.5-22b-distilled-uncensored-Q4_K_M.gguf", false),
+        (12, "ltx-2.5-22b-Q4_K_M.gguf", false),
+        (12, "mon_modele-Q4_K_M.gguf", false),
+    ] {
+        let m = monde();
+        poids_en(&m.modeles.join(nom), &ltx(), genre);
+        assert_eq!(
+            officiels(&m, "ltx25"),
+            [(nom.to_string(), dit.then(|| PROVIDED.to_string()))],
+            "{nom} {genre}"
+        );
+    }
+}
+
+#[test]
+fn l_int8_officiel_deja_la_est_dit_aussi_et_une_version_convertie_ne_le_dit_plus() {
+    let m = monde();
+    let nom = "ltx-2.5-22b-distilled-Q4_K_M.gguf";
+    poids(&m.modeles.join(PROVIDED), &ltx(), "I8", None);
+    poids_en(&m.modeles.join(nom), &ltx(), 12);
+    assert_eq!(
+        officiels(&m, "ltx25"),
+        [
+            (PROVIDED.to_string(), None),
+            (nom.to_string(), Some(PROVIDED.to_string()))
+        ]
+    );
+    poids(&cible(&m.modeles.join(nom)), &ltx(), "I8", None);
+    assert!(officiels(&m, "ltx25").iter().all(|(_, officiel)| officiel.is_none()));
+}
+
+#[test]
+fn les_deux_fichiers_d_une_recette_doivent_etre_le_modele_livre() {
+    let m = monde();
+    let (premier, second) = (
+        "minimax_h3_fl2va_pruned-Q4_K_M.gguf",
+        "minimax_h3_ref2va_pruned-Q4_K_M.gguf",
+    );
+    poids_en(&m.modeles.join(premier), &minimax(false), 12);
+    poids_en(&m.modeles.join(second), &minimax(false), 12);
+    assert_eq!(
+        officiels(&m, "minimax_h3"),
+        [(premier.to_string(), Some(FL2VA.to_string()))]
+    );
+    // Le second en Q8, ou retravaillé : rien.
+    poids_en(&m.modeles.join(second), &minimax(false), 8);
+    let autre = monde();
+    poids_en(&autre.modeles.join(premier), &minimax(false), 12);
+    poids_en(&autre.modeles.join("MonMix_Ref2VA-Q4_K_M.gguf"), &minimax(false), 12);
+    for m in [m, autre] {
+        assert_eq!(officiels(&m, "minimax_h3"), [(premier.to_string(), None)]);
+    }
+}
+
+/// Chaque officiel écrit dans une famille est un INT8 que Moodix livre et sait télécharger.
+#[test]
+fn chaque_officiel_est_un_int8_que_moodix_telecharge() {
+    let familles = familles();
+    let telechargeables: Value =
+        serde_json::from_slice(&fs::read(racine().join("runner/downloads.json")).unwrap()).unwrap();
+    let mut vus = 0;
+    for (famille, manifeste) in &familles.manifestes {
+        let Some((role, spec)) = composant_des_versions(manifeste) else {
+            continue;
+        };
+        for officiel in liste_de(spec.get("official")) {
+            let fichier = officiel["file"].as_str().unwrap();
+            vus += 1;
+            assert!(fichier.to_lowercase().contains("int8"), "{famille}");
+            assert!(telechargeables.get(fichier).is_some(), "{famille} {fichier}");
+            let livre_avec = livre(famille).composant(role).unwrap()["file"] == fichier;
+            let nomme = liste_de(manifeste["model"].get("downloads"))
+                .iter()
+                .any(|f| f == fichier);
+            assert!(livre_avec || nomme, "{famille} {fichier}");
+        }
+    }
+    assert_eq!(vus, 8);
+}

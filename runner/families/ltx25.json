@@ -33,6 +33,9 @@
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "FP8", "BF16", "FP16", "FP32"],
+      "official": [
+        { "file": "ltx-2.5-22b-distilled-transformer-comfy-int8-convrot.safetensors", "gguf": "ltx[ _.-]?2\\.5(?:[ _.-]?22b)?[ _.-]?distilled(?:[ _.-]?transformer)?" }
+      ],
       "fingerprint": [
         {
           "key": "^(?:model\\.diffusion_model\\.|diffusion_model\\.)?adaln_single\\.linear\\.weight$",

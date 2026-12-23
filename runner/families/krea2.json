@@ -21,6 +21,9 @@
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "FP8", "BF16", "FP16", "FP32"],
+      "official": [
+        { "file": "krea2TurboOfficialComfy_krea2TurboInt8.safetensors", "gguf": "krea[ _.-]?2[ _.-]?turbo" }
+      ],
       "signature": [
         {
           "key": "^(?:model\\.diffusion_model\\.|diffusion_model\\.)?first\\.weight$",

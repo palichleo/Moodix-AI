@@ -1052,6 +1052,12 @@
   color: var(--gris-2);
   font-size: var(--t-petit);
 }
+/* L'INT8 officiel proposé avant de convertir : sa raison, sous la ligne du GGUF. */
+#settings .model-page .mx-convert-why {
+  padding: 0 18px 10px;
+  color: var(--gris-2);
+  font: 400 var(--t-petit) / 1.5 var(--jost);
+}
 
 /* ------------------------------------------------------------------ La page d'un modèle (maquette) */
 #settings .model-page .mx-card {

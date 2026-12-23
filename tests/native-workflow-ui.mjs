@@ -2401,3 +2401,61 @@ test('(0.6.785) the model of the voice of a character: its row, its chip with it
   await f.ui.refresh();
   assert.deepEqual(rows().map(row => row.dataset.usage), ['image', 'sound', 'upscale', 'upscale']);
 });
+
+test('un GGUF Q5 ou moins d’un modèle livré en INT8 : l’officiel proposé d’abord, la conversion en second', async t => {
+  const base = await setup(t);
+  const version = (name, file, more = {}) => ({ path: 'D:\\models\\' + file, file, name, format: 'INT8', how: 'direct', bytes: 1, source: 'found', used: false, offered: true, ...more });
+  const gguf = (more = {}) => version('Cinema', 'krea2_turbo-Q4_K_M.gguf', { format: 'GGUF Q4', how: 'convert', ...more });
+  const offer = { complete: true, left: 12.6 * 1024 ** 3, bytes: 12.6 * 1024 ** 3, files: [] };
+  async function page({ versions, absent = [] }) {
+    const f = await modelsPage(t, {
+      table: { usages: [usage('image', 'Créer une image', 'krea')], models: [entry('krea', 'Krea 2', ['image'])] },
+      workflows: [made(base, 'krea', 'Krea 2', 'krea2', 'image')],
+      lines: [{ name: 'Krea 2', workflows: [{ id: 'krea', provided: 'officiel.safetensors', versions, absent }] }],
+      downloads: { offers: {}, versions: { krea_v1: offer }, job: { state: 'idle' }, hasToken: false },
+    });
+    const answer = f.api;
+    f.api = async (route, body) => {
+      if (route === 'downloads' || route === 'downloads/start' || route === 'generation/conversion') {
+        if (body) f.calls.push({ route, body });
+        // (Parti puis arrêté : le suivi du téléchargement s’arrête avec l’essai.)
+        if (route === 'downloads/start') return Response.json({ state: 'running', workflowId: body.id });
+        return Response.json(route === 'downloads' ? { job: { state: 'idle' } } : { state: 'idle' });
+      }
+      return answer(route, body);
+    };
+    await f.ui.refresh();
+    f.chip('image', 'Krea 2').onclick();
+    f.$('model-versions-open').onclick();
+    const row = () => find(f.body(), 'mx-line').find(line => line.dataset.kind === 'convert');
+    const why = () => find(f.body(), 'mx-convert-why').map(line => line.textContent);
+    const sent = () => f.calls.filter(call => ['downloads/start', 'generation/conversion'].includes(call.route) && call.body);
+    return { f, row, why, sent, buttons: () => words(row()).join(' | ') };
+  }
+  const absent = [{ file: 'officiel.safetensors', name: 'Officiel', download: 'krea_v1' }];
+  const official = { official: 'officiel.safetensors' };
+  // Pas sur l’ordinateur : le télécharger, avec sa taille, puis « Convertir quand même ».
+  const missing = await page({ versions: [gguf(official)], absent });
+  assert.match(missing.buttons(), /Télécharger l’INT8 officiel · 12,6 Go \| Convertir quand même/);
+  assert.deepEqual(missing.why(), ['L’INT8 officiel donne la même taille à l’arrivée et une meilleure image.']);
+  assert.deepEqual(missing.sent(), [], 'rien sans un clic');
+  await missing.f.button(missing.row(), 'Télécharger l’INT8 officiel · 12,6 Go').onclick();
+  assert.deepEqual(missing.sent().map(call => [call.route, call.body.id]), [['downloads/start', 'krea_v1']]);
+  // Le suivi voit la fin au pas suivant, avant que la page de l’essai ne soit rendue.
+  await new Promise(done => setTimeout(done, 1300));
+  // Déjà là : le dire, et s’en servir.
+  const here = await page({ versions: [version('Officiel', 'officiel.safetensors'), gguf(official)] });
+  assert.match(here.buttons(), /Utiliser l’INT8 officiel \| Convertir quand même/);
+  assert.deepEqual(here.why(), ['Son INT8 officiel est déjà sur votre ordinateur : même taille, meilleure image.']);
+  // « Convertir quand même » demande comme avant.
+  here.f.button(here.row(), 'Convertir quand même').onclick();
+  assert.match(here.buttons(), /à côté de l’original, qui reste\. \| Convertir \| Annuler/);
+  // Rien de dit par le serveur (Q6, autre modèle, doute), ou officiel qu’on ne sait pas avoir : comme avant.
+  for (const before of [{ versions: [gguf()], absent }, { versions: [version('Essai', 'essai.safetensors'), gguf(official)] }]) {
+    const same = await page(before);
+    assert.match(same.buttons(), /GGUF Q4 \| Convertir$/);
+    assert.deepEqual(same.why(), []);
+    // La page lit où en est la conversion : sa réponse arrive avant la fin de l’essai.
+    await new Promise(done => setTimeout(done, 30));
+  }
+});

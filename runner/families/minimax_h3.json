@@ -34,6 +34,10 @@
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "FP8", "BF16", "FP16", "FP32"],
+      "official": [
+        { "file": "minimax_h3_fl2va_pruned_int8_convrot.safetensors", "recipe": "full", "gguf": "minimax[ _.-]?h3[ _.-]?fl2va[ _.-]?pruned", "companion": "minimax[ _.-]?h3[ _.-]?ref2va[ _.-]?pruned" },
+        { "file": "fasth3_omniref_8step_pruned_int8_convrot.safetensors", "recipe": "fast", "gguf": "fasth3[ _.-]?omniref[ _.-]?8[ _.-]?steps?[ _.-]?pruned" }
+      ],
       "fingerprint": [
         {
           "key": "^adaln_t_table$",

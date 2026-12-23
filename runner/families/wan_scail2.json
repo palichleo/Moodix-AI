@@ -34,6 +34,9 @@
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "FP8", "BF16", "FP16", "FP32"],
+      "official": [
+        { "file": "wan2.1_14B_SCAIL_2_int8_convrot.safetensors", "gguf": "wan[ _.-]?2[._]?1(?:[ _.-]?14b)?[ _.-]?scail[ _.-]?2(?:[ _.-]?14b)?" }
+      ],
       "note": "Wan 2.1 SCAIL-2 14B (int8 ConvRot).",
       "signature": [
         {

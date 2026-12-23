@@ -20,6 +20,9 @@
       "folder": "diffusion_models",
       "required": true,
       "reads": ["INT8", "BF16", "FP16", "FP32"],
+      "official": [
+        { "file": "qwen_image_edit_2511_int8_convrot.safetensors", "gguf": "qwen[ _.-]?image[ _.-]?edit[ _.-]?2511" }
+      ],
       "note": "Qwen-Image-Edit-2511. Un fichier fait pour ComfyUI le dit par un tenseur « __index_timestep_zero__ » : les images données y sont lues au pas 0, comme 2511 a été entraîné.",
       "fingerprint": [
         {
