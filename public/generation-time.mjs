@@ -1,5 +1,5 @@
 /**
- * The time a take took to make (0.6.93). The server counts it (lib/tool-runtime.mjs), from the
+ * The time a take took to make (0.6.93). The server counts it (moodix-create), from the
  * user's go (« Générer », « Confirmer et générer », an image made at once) to its file written by the
  * engine: the same for every page that shows it, one reloaded meanwhile or another tab. Written
  * « 42 s », « 2 min 05 s », « 1 h 02 min » everywhere; never « Durée », which is the length of a clip
@@ -39,12 +39,6 @@ export function takeTime(record) {
   return measured(parameters.generation_duration_ms)
     ? { ms: parameters.generation_duration_ms, whole: false, engine: parameters.generation_duration_ms }
     : null;
-}
-
-/** Under a take (« Générée en 1 min 12 s »), once the whole of its time is known; '' otherwise. */
-export function madeIn(record) {
-  const time = takeTime(record);
-  return time?.whole ? 'Générée en ' + generationTime(time.ms) : '';
 }
 
 /**

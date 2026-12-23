@@ -331,7 +331,7 @@ async function settingsUI({
   runInNewContext(
     application +
       '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
-      ' leaveSettings, requestSettingsClose, changePreferences, persistConversation, saveBeforeLeaving, refreshHistory, updateControls,' +
+      ' requestSettingsClose, changePreferences, persistConversation, saveBeforeLeaving, refreshHistory, updateControls,' +
       ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
       ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication, refreshTrash };',
     context,
@@ -883,7 +883,6 @@ test('(0.6.800) the settings closed with a field still in hand: closed at once, 
   for (const close of [
     ui => ui.$('settings-open').onclick(),
     ui => ui.requestSettingsClose(),
-    ui => ui.leaveSettings(),
   ]) {
     const ui = await settingsUI();
     await ui.open();

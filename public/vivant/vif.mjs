@@ -38,10 +38,6 @@ gl_FragColor=vec4(en(c)*a,a);}`;
 const formes = new Map(Object.entries({ goutte: dessins.goutte, filet: dessins.filet, boule: dessins.boule, eclipse: dessins.eclipse, voix: dessins.voix, lune: dessins.lune, metal: null })),
   // Combien de fois par seconde une forme rattrape son avancée : la voix répond tout de suite.
   VITESSE = { eclipse: 3.6, voix: 16, lune: 60 };
-/** Une forme de plus (une courbe) : `dessiner` reçoit ce que dit formes.mjs. */
-export function nouvelleForme(nom, dessiner) {
-  formes.set(nom, dessiner);
-}
 
 /** Le moteur : un seul par page (`vif`, plus bas) ; les essais font le leur. */
 export function creerMoteur(vue = globalThis) {
@@ -229,4 +225,3 @@ const leMoteur = () => (moteur ??= creerMoteur());
 export const vif = (forme, options) => leMoteur().vif(forme, options);
 export const avancer = (toile, p, options) => leMoteur().avancer(toile, p, options);
 export const preparerLeVif = () => leMoteur().preparer();
-export const etatDuVif = () => moteur?.etat() ?? { visibles: 0, tourne: false, webgl: false };

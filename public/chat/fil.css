@@ -128,9 +128,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.message-video {
-  width: 300px;
-}
 
 /* La réponse de Moodix : sa ligne, puis ses mots, nus. */
 .message.assistant {

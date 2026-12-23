@@ -1,21 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import {
   CAMERA_MOVES,
   CAMERA_SPEEDS,
+  angleAlone,
   angleId,
-  angleKind,
   angleMove,
-  cameraChoice,
   cameraHasSpeed,
   cameraLabel,
+  cameraMade,
   cameraOf,
+  cameraOff,
   cameraSentence,
   cameraSpeedOver,
-  cameraSpeedValue,
-  cameraTakes,
-  withCamera,
 } from '../public/camera.mjs';
 import {
   BALL_BOUNDS,
@@ -54,13 +51,12 @@ test('every movement of the list, at each speed, is a gesture of the ball that g
 test('a model that reads the words is given the sentence the menu gave, to the letter; what it does not hold, nothing', () => {
   for (const { id } of CAMERA_MOVES)
     for (const speed of SPEEDS) {
-      const old = cameraChoice({ move: id, speed }),
+      const old = cameraOff(id) ? null : cameraMade({ move: id, speed }),
         now = cameraFor(true, ballFor({ move: id, speed }), 'LTX 2.5');
       // The menu refused an orbit and a crane: the ball names them, greyed, and gives nothing.
       assert.deepEqual(now.choice, old, `${id} ${speed}`);
       if (old) {
         assert.equal(cameraSentence(now.choice), cameraSentence(old));
-        assert.equal(withCamera('Le pêcheur répare son filet', now.choice), withCamera('Le pêcheur répare son filet', old));
         assert.deepEqual([now.state, now.why], ['ok', '']);
       } else {
         assert.equal(now.state, 'off', id);
@@ -78,9 +74,7 @@ test('a model that reads the camera itself is given the same two settings as bef
     for (const speed of SPEEDS) {
       const now = cameraFor(camera, ballFor({ move: id, speed }), 'Wan 2.2 Caméra');
       if (WAN_MOVES.includes(id)) {
-        assert.deepEqual(now.choice, cameraChoice({ move: id, speed }) ?? { move: id, speed: cameraHasSpeed(id) ? speed : 'normal' });
-        // The settings the Studio gives it: its id, and the number of its speed (0.5, 1, 2).
-        assert.equal(cameraSpeedValue(now.choice.speed), cameraSpeedValue(cameraHasSpeed(id) ? speed : 'normal'));
+        assert.deepEqual(now.choice, { move: id, speed: cameraHasSpeed(id) ? speed : 'normal' });
         assert.equal(now.state, 'ok');
       } else {
         assert.deepEqual([now.state, now.choice, now.why], ['off', null, 'Wan 2.2 Caméra ne fait pas ce mouvement : la vidéo partira sans.'], id);
@@ -146,18 +140,15 @@ test('the angle of an image: eight sides, four heights, three distances; named i
     why: 'Pas toujours suivi par Qwen-Image-Edit.',
     choice: { move: 'turn:front_right:elevated:medium', speed: 'normal' },
   });
-  assert.equal(
-    withCamera('Vue de trois quarts', turned.choice),
-    'Vue de trois quarts. 将镜头向右旋转45度 Rotate the camera 45 degrees to the right. Elevated shot.',
-  );
+  assert.equal(cameraSentence(turned.choice), '将镜头向右旋转45度 Rotate the camera 45 degrees to the right. Elevated shot.');
   // (Tried on 22/12) To the left, « Rotate the camera » lays the image on its side: the words of the angle. Behind the
   // subject, it stops at the side: greyed, with what makes it.
   const at = azimuth => cameraFor('turn', { end: { azimuth, elevation: 0, distance: 1 } }, 'Qwen-Image-Edit');
   for (const azimuth of [-45, -90]) assert.match(cameraSentence(at(azimuth).choice), /^Show the same scene from another camera angle: (front-left quarter|left side) view/);
   for (const azimuth of [135, 180, -135])
     assert.deepEqual([at(azimuth).state, at(azimuth).choice, at(azimuth).why], ['off', null, 'Qwen-Image-Edit ne passe pas derrière le sujet : l’image partira sans cet angle. Krea 2 peut créer une image de dos.']);
-  // Nothing written: the prompt is the name of the angle, the model is told its sentence alone.
-  assert.equal(withCamera('3/4 droit, plongée', turned.choice), cameraSentence(turned.choice));
+  // Nothing written: the prompt is the name of the angle alone.
+  assert.deepEqual(['3/4 droit, plongée', ' 3/4 droit, plongée ', 'Vue de trois quarts', ''].map(prompt => angleAlone(prompt, turned.choice)), [true, true, false, false]);
   // An image to make (Krea 2, MOSS Image): its one pose at the start.
   const made = cameraFor('angle', { start: { azimuth: -45, elevation: -20, distance: 1 } }, 'Krea 2');
   assert.deepEqual([made.name, made.state, made.why], ['3/4 gauche, contre-plongée', 'warn', 'Pas toujours suivi par Krea 2.']);
@@ -182,27 +173,6 @@ test('the angle of an image: eight sides, four heights, three distances; named i
   assert.equal(sentences.size, 2 * 8 * 4 * 3);
   for (const none of ['angle:front:level', 'angle:up:level:medium', 'tilt:front:level:medium', 'angle:front:level:medium:x', 'angle:toString:level:medium', null, 3])
     assert.equal(angleMove(none), null, String(none));
-});
-
-test('which model takes which: a movement for a video of the four families, an angle for the images', async () => {
-  assert.deepEqual(
-    [
-      ['ltx25', 'create_video', 'pan_left'],
-      ['ltx25', 'create_video', 'angle:front:low:medium'],
-      ['krea2', 'create_image', 'angle:front:low:medium'],
-      ['krea2', 'create_image', 'turn:front:low:medium'],
-      ['krea2', 'create_image', 'pan_left'],
-      ['moss', 'create_image', 'angle:back:level:wide'],
-      ['qwen_image_edit', 'create_image', 'turn:back:level:wide'],
-      ['qwen_image_edit', 'create_image', 'angle:back:level:wide'],
-      ['wan22_camera', 'create_video', 'pan_left'],
-      ['krea2', 'upscale_image', 'angle:front:low:medium'],
-    ].map(([family, verb, move]) => cameraTakes(family, verb, move)),
-    [true, false, true, false, false, true, true, false, false, false],
-  );
-  assert.deepEqual(['krea2', 'moss', 'qwen_image_edit', 'ltx25', 'toString'].map(family => angleKind(family, 'create_image')), ['angle', 'angle', 'turn', '', '']);
-  for (const family of ['krea2', 'moss', 'qwen_image_edit'])
-    assert.equal(JSON.parse(await readFile(new URL(`../runner/families/${family}.json`, import.meta.url), 'utf8')).mediaType, 'image', family);
 });
 
 test('an image carried from one model to the other keeps its angle; each ball is kept as what it makes', () => {

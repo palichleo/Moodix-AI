@@ -49,7 +49,7 @@ export function setupChoix(a) {
   }
   const chooseAll = () => setChosen(shownKeys(), true);
   const letGo = () => setChosen([...chosen], false);
-  /** A tile chosen or not: its label in lilac, its tick, its lilac filet (moodix.css, `.is-chosen`). */
+  /** A tile chosen or not: its label in lilac, its tick, its lilac filet (prises/tuile.css, `.is-chosen`). */
   function paintChosen(kept) {
     if (!kept.number) return;
     const on = (kept.members ?? [kept.key]).every(key => chosen.has(key));

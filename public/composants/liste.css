@@ -1,0 +1,117 @@
+/*
+ * Une liste (glass-menu.mjs) : jamais celle du navigateur. Un `<select>` devient un bouton et une liste : les choix de haut
+ * en bas, celui qui est pris coché, celui qu'on ne peut pas prendre grisé, sa raison dans sa bulle.
+ * Ici, son habit hors des endroits refaits ; les Paramètres et le Studio lui donnent le leur.
+ */
+@scope (body, .ancien) to (.neuf) {
+  button.glass-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    text-align: left;
+    cursor: pointer;
+  }
+  button.glass-select:disabled {
+    cursor: default;
+  }
+  /* Quand aucun endroit ne l'habille (« :where » ne pèse rien : l'endroit l'emporte). */
+  :where(button.glass-select) {
+    min-height: 34px;
+    padding: 7px 12px 7px 11px;
+    border: 1px solid rgba(238, 232, 222, 0.1);
+    background: rgba(0, 0, 0, 0.22);
+    box-shadow: none;
+    color: var(--ivoire);
+  }
+  :where(button.glass-select):is(:hover, :focus-visible):enabled {
+    border-color: rgba(238, 232, 222, 0.24);
+  }
+  .glass-select-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* La liste ouverte. */
+  .glass-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(420px, calc(100vw - 16px));
+    max-height: min(60vh, 420px);
+    margin: 0;
+    padding: 6px;
+    overflow: auto;
+    border: 1px solid rgba(238, 232, 222, 0.1);
+    background: var(--room-menu);
+    color: var(--ivoire);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  }
+  .glass-menu-item {
+    position: relative;
+    min-height: 36px;
+    padding: 0 14px 0 30px;
+    border: 0;
+    background: transparent;
+    color: var(--text-2);
+    font: 400 14px/1.2 var(--jost);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .glass-menu-item:is(:hover, :focus-visible):not(.is-off) {
+    outline: none;
+    background: rgba(238, 232, 222, 0.08);
+    color: var(--ivoire);
+  }
+  .glass-menu-item.is-chosen {
+    color: var(--ivoire);
+  }
+  .glass-menu-item.is-off {
+    color: var(--text-3);
+    opacity: 0.55;
+    cursor: default;
+  }
+  /* Ce que la page dit d'un choix (« proposé »), après son nom et plus discret. */
+  .glass-menu-note {
+    margin-left: 10px;
+    color: inherit;
+    font-size: 12px;
+    opacity: 0.6;
+  }
+  /* Une question posée par une liste (askMenu), le menu d'une prise. */
+  .studio-take-menu {
+    min-width: 190px;
+  }
+  .studio-take-menu .glass-menu-item.is-danger {
+    color: var(--ivoire);
+  }
+}
+/* Son chevron, et la coche du choix pris : partout, un endroit refait compris. */
+button.glass-select::after {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin: -3px 3px 0 0;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  opacity: 0.7;
+  transform: rotate(45deg);
+}
+.glass-menu-item.is-chosen::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 9px;
+  height: 5px;
+  margin-top: -5px;
+  border-bottom: 1.5px solid var(--ivoire);
+  border-left: 1.5px solid var(--ivoire);
+  transform: rotate(-45deg);
+}

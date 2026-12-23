@@ -49,7 +49,6 @@ function fixture(t, patch = {}) {
       });
     },
     openConversation: id => calls.push(['open', id]),
-    newConversation: id => calls.push(['new', id]),
     // (21/12) The « + » of a project: a new tab in it.
     newTab: id => calls.push(['tab', id]),
     removeConversation: item => calls.push(['delete', item.id]),

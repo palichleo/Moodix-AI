@@ -3,12 +3,11 @@
  * the user writes a request in the Bobine (« crée une vidéo sur le thème de l’espace », « invente la
  * suite »), a chat model is asked apart from the chat and answers a plan, an `Arrangement`, in JSON:
  *   { say, fill: [{ block, text }], add: [{ text, seconds, link, start, end } | { take, seconds }] }
- * Here that plan is read, kindly as to its form and strictly as to its sense, then laid on the bobine:
+ * The server reads that plan (moodix-agent, passages/arrangeur). Here it is laid on the bobine:
  * takes to create added after its end, each against the one before it, the takes of the project it
  * names laid as they are, and the text of the takes to create that have none written. Nothing the user
  * laid is taken out, moved or changed. Every repair is said in a sentence, in the words of the screen
  * (« bloc 3 », « prise 12 »), never with an identifier.
- * No page is read here: the server and the tests read it too.
  */
 import {
   MONTAGE_LIMITS,
@@ -30,74 +29,6 @@ import {
 export const ARRANGE_LIMITS = Object.freeze({ add: 24, fill: 24, say: 400, text: 600 });
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-const plain = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-
-// ------------------------------------------------------------------ the plan read
-const UNREADABLE = 'Moodix AI n’a pas rendu de plan lisible.';
-const PLAN_KEYS = ['say', 'fill', 'add'];
-const isPlan = value => plain(value) && PLAN_KEYS.some(key => key in value);
-/** How many `{` of an answer are tried before it is said unreadable: a plan is near its start. */
-const TRIED = 64;
-
-/** Where the object opened at `open` closes (its braces balanced, those of its strings not counted), or -1. */
-function closing(text, open) {
-  let depth = 0,
-    quoted = false;
-  for (let at = open; at < text.length; at++) {
-    const char = text[at];
-    if (quoted) {
-      if (char === '\\') at++;
-      else if (char === '"') quoted = false;
-    } else if (char === '"') quoted = true;
-    else if (char === '{') depth++;
-    else if (char === '}' && !--depth) return at;
-  }
-  return -1;
-}
-/** `json` without the commas before a closing brace or bracket, which JSON refuses and models write. */
-function withoutTrailingCommas(json) {
-  const closer = /\s*[}\]]/y;
-  let out = '',
-    quoted = false;
-  for (let at = 0; at < json.length; at++) {
-    const char = json[at];
-    if (quoted) {
-      out += char;
-      if (char === '\\') out += json[++at] ?? '';
-      else if (char === '"') quoted = false;
-      continue;
-    }
-    if (char === '"') quoted = true;
-    closer.lastIndex = at + 1;
-    if (char === ',' && closer.test(json)) continue;
-    out += char;
-  }
-  return out;
-}
-function parsed(json) {
-  for (const tried of [json, withoutTrailingCommas(json)])
-    try {
-      return JSON.parse(tried);
-    } catch {
-      // (The next form, or none.)
-    }
-  return undefined;
-}
-/**
- * The plan of an answer: the first balanced object that JSON reads and that is a plan, alone, in a
- * block ```json, or among sentences; one that holds the plan as its field (« { "plan": { … } } ») gives it.
- */
-function planIn(text) {
-  for (let open = text.indexOf('{'), tried = 0; open >= 0 && tried < TRIED; open = text.indexOf('{', open + 1), tried++) {
-    const close = closing(text, open),
-      found = close < 0 ? undefined : parsed(text.slice(open, close + 1));
-    if (!plain(found)) continue;
-    if (isPlan(found)) return found;
-    const inner = Object.values(found).find(isPlan);
-    if (inner) return inner;
-  }
-  return null;
-}
 
 /**
  * A text of the plan, trimmed and cut to `most` characters; '' when it is none. (0.6.161) The prompt
@@ -111,122 +42,6 @@ const textOf = (value, most) => {
 };
 /** « 1er », « 2e »: an element of the plan as a sentence says it. */
 const nth = number => (number === 1 ? '1er' : number + 'e');
-/** What the plan wrote, as a sentence quotes it. */
-const cited = value => '« ' + (typeof value === 'string' ? value.trim() : JSON.stringify(value) ?? String(value)).slice(0, 40) + ' »';
-
-/** Seconds: 4, « 4 », « 4 s », « 4,5 », « 5 secondes »; null when absent or not read (the default comes as it is laid). */
-function secondsOf(value) {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value !== 'string') return null;
-  const found = /^\s*(\d+(?:[.,]\d+)?)\s*(?:s|sec|secs|secondes?|seconds?)?\s*$/i.exec(value);
-  return found ? Number(found[1].replace(',', '.')) : null;
-}
-const SUITE = new Set(['suite', 'continuation', 'continue']);
-/** 'suite' for a suite, by its names; 'cut' for anything else (« cut », « coupe », « new », nothing). */
-const linkRead = value => (typeof value === 'string' && SUITE.has(value.trim().toLowerCase()) ? 'suite' : 'cut');
-const NONE = new Set(['', 'none', 'null', 'aucune', 'aucun', 'rien']);
-const BARE = /^(?:n[°o]\.?\s*)?#?\s*(\d{1,9})$/,
-  // (0.6.161) The state shown to the model says « image prise 6 », « video prise 4 »: it is copied as it
-  // is. Words before the name are let be, as long as the value ends with it.
-  WORDED = /(?:^|[^\p{L}\p{N}])(?:prise|take)\s*(?:n[°o]\.?)?\s*#?\s*(\d{1,9})$/u;
-/**
- * The number of a take named by the plan: « prise 3 », « Prise 3 », « take 3 », « #3 », 3, « image prise
- * 3 », « la prise 3 » → 3; nothing (null, « », « none », « aucune ») → null; undefined when it cannot be
- * read (« la fusée », « ref2 »).
- */
-function numberOf(value) {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'number') return Number.isInteger(value) && value >= 0 ? value : undefined;
-  if (typeof value !== 'string') return undefined;
-  const words = value.trim().toLowerCase();
-  if (NONE.has(words)) return null;
-  const found = BARE.exec(words) ?? WORDED.exec(words);
-  return found ? Number(found[1]) : undefined;
-}
-/** The number of a block: 4, « 4 », « bloc 4 », « #4 »; undefined otherwise. */
-function blockOf(value) {
-  if (typeof value === 'number') return Number.isInteger(value) ? value : undefined;
-  const found = typeof value === 'string' ? /^\s*(?:bloc|block)?\s*#?\s*(\d{1,9})\s*$/i.exec(value) : null;
-  return found ? Number(found[1]) : undefined;
-}
-/** A list of the plan; a single element given alone is read as a list of it, anything else is said. */
-function listIn(value, said, problems) {
-  if (value === undefined || value === null) return [];
-  if (Array.isArray(value)) return value;
-  if (plain(value)) return [value];
-  problems.push(said);
-  return [];
-}
-
-/** An element of `fill`, normalized: [{ block, text }], or [] with what is left out said. */
-function fillRead(item, index, problems) {
-  const which = `Le ${nth(index + 1)} texte du plan`;
-  if (!plain(item)) {
-    problems.push(`${which} n’est pas le texte d’un bloc : il est laissé de côté.`);
-    return [];
-  }
-  const block = blockOf(item.block),
-    text = textOf(item.text, ARRANGE_LIMITS.text);
-  if (block === undefined) {
-    problems.push(`${which} ne dit pas quel bloc il écrit${item.block === undefined ? '' : ' (' + cited(item.block) + ')'} : il est laissé de côté.`);
-    return [];
-  }
-  if (!text) {
-    problems.push(`${which} (bloc ${block}) est vide : il est laissé de côté.`);
-    return [];
-  }
-  return [{ block, text }];
-}
-
-/**
- * An element of `add`, normalized: a take of the project [{ take, seconds }] when it names one (a take
- * named wins over a text: it is already made), else a take to create [{ text, seconds, link, start,
- * end }]; [] with what is left out said.
- */
-function addRead(item, index, problems) {
-  const which = `Le ${nth(index + 1)} ajout du plan`;
-  if (!plain(item)) {
-    problems.push(`${which} n’est ni une prise à créer ni une prise du projet : il est laissé de côté.`);
-    return [];
-  }
-  const take = numberOf(item.take),
-    text = textOf(item.text, ARRANGE_LIMITS.text),
-    seconds = secondsOf(item.seconds);
-  if (Number.isInteger(take)) return [{ take, seconds }];
-  if (take === undefined) problems.push(`${which} nomme une prise illisible (${cited(item.take)}) : elle est laissée de côté.`);
-  if (!text) {
-    if (take !== undefined) problems.push(`${which} n’a ni texte ni prise : il est laissé de côté.`);
-    return [];
-  }
-  // (0.6.190) « image », no longer « photo », in what is said to the user.
-  const photo = (side, label) => {
-    const number = numberOf(item[side]);
-    if (number === undefined) problems.push(`${which} a une image de ${label} illisible (${cited(item[side])}) : elle est laissée de côté.`);
-    return number ?? null;
-  };
-  return [{ text, seconds, link: linkRead(item.link), start: photo('start', 'début'), end: photo('end', 'fin') }];
-}
-
-/**
- * The plan read in the answer of the model: `{ arrangement: { say, fill, add }, problems }`, numbers as
- * integers, texts cut to ARRANGE_LIMITS, unknown fields left out; `problems`: a sentence for each element
- * left out. A plan that only says something (nothing to lay: « Je ne trouve pas la prise 42. ») is read.
- * Throws when the answer holds no object, or one with nothing said and nothing to lay or to write.
- */
-export function readArrangement(text) {
-  const found = typeof text === 'string' ? planIn(text) : null;
-  if (!found) throw new Error(UNREADABLE);
-  const problems = [],
-    say = textOf(found.say, ARRANGE_LIMITS.say),
-    fill = listIn(found.fill, 'Les textes à écrire du plan ne sont pas une liste : ils sont laissés de côté.', problems).flatMap((item, index) =>
-      fillRead(item, index, problems),
-    ),
-    add = listIn(found.add, 'Les prises à ajouter du plan ne sont pas une liste : elles sont laissées de côté.', problems).flatMap((item, index) =>
-      addRead(item, index, problems),
-    );
-  if (!say && !fill.length && !add.length) throw new Error(UNREADABLE);
-  return { arrangement: { say, fill, add }, problems };
-}
 
 // ------------------------------------------------------------------ the plan laid
 /** What a take to create that was laid may go on from (linkOf): never 'loose' nor 'cut'. */

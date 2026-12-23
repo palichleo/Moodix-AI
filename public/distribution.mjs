@@ -1,6 +1,6 @@
 /**
  * (0.6.690) La Distribution d'un projet : ses personnages et ses lieux, la fiche de chacun, le choix d'une image parmi
- * les prises du projet. Les données sont celles du serveur (lib/distribution.mjs), leur forme et ce qu'une prise
+ * les prises du projet. Les données sont celles du serveur (moodix-store/distribution.rs), leur forme et ce qu'une prise
  * contient sont dans public/distribution-model.mjs.
  *
  * (0.6.897, Léo le 13/12) Plus d'onglet ni de cartes : un membre se voit sur la tuile de son image, parmi les prises

@@ -284,7 +284,7 @@ function greyable(control) {
 const BAR_HELP = { denoise: '0,6 garde la composition et change l’ambiance ; 0,7 laisse la composition changer.' };
 // Why a setting the model only reads with an input is greyed while the case of that input is empty.
 const ONLY_WITH = { source: 'Sert seulement avec une image à modifier.' };
-// The settings on a bar that « Enregistrer » keeps for a model (lib/studio-presets.mjs checks each).
+// The settings on a bar that « Enregistrer » keeps for a model (moodix-create/prereglages.rs checks each).
 const KEPT_SETTINGS = ['denoise'];
 // Who is who, for a character put in a video: said in a few words, not among the rare settings. Read by a
 // detector that knows English words. (0.6.204) Each in the window of its piece (`piece`, the role of that
@@ -318,7 +318,7 @@ const rareSetting = setting =>
   !(WHO[setting.key] && setting.type === 'string') &&
   !(setting.key === 'seconds' && setting.type === 'number');
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
-// (0.6.722) The reply of LTX 2.5, a WAV (lib/voice.mjs, importSound).
+// (0.6.722) The reply of LTX 2.5, a WAV (moodix-engines/voix.rs).
 const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
 // (0.6.742) Why the case « Réplique » is greyed for a take of the bobine.
 const BOBINE_REPLY = 'Une prise de la bobine ne prend pas de réplique : détachez-la (×) pour la créer avec un son.';
@@ -400,7 +400,7 @@ const INPUTS = '#studio-view .studio-block.is-input .studio-inputs';
 // (0.6.775) The text of the prompt, which fades at its foot only while text is left under it.
 const PROMPT_TEXT = '#studio-view .studio-block.is-input .studio-prompt-field > textarea';
 // (0.6.102) What scrolls in itself in the Studio, kept where it was from one drawing to the next:
-// the column of Entrée (the block, moodix.css) and the body of Réglages (0.6.98).
+// the column of Entrée (the block, studio/colonne.css) and the body of Réglages (0.6.98).
 const SCROLLED = [
   '#studio-view .studio-block.is-input',
   '#studio-view .studio-block.is-input > .studio-block-body',
@@ -678,7 +678,6 @@ export function setupStudio({
     failure = '',
     billed = '', // (0.6.747) a CLOUD take billed more than agreed, said under the screen (studio-cloud.mjs, cloudBilled)
     advanced = false, // « Plus de réglages » is open
-    formatsOpen = false, // « ··· » is open
     sizesOpen = false, // (0.6.518) « ··· » of the resolution is open: every size of the format
     pieceOpen = null, // (0.6.204) { role, index }: the piece given whose small window is open
     pieceFocus = false, // (0.6.204) that window was just opened by a click: the focus goes into it
@@ -816,7 +815,7 @@ export function setupStudio({
     bare = null,
     watched = null,
     // (0.6.600) What the screen of the page shows: a take ('media') or the bobine ('reel'), in the same place, the
-    // other hidden (#atelier[data-screen], moodix.css).
+    // other hidden (#atelier[data-screen], studio/studio.css).
     screenOn = 'media';
   // (0.6.600) How far « Reculer » and « Avancer » of the bar under the screen go, as the arrows of the player of a
   // take.
@@ -1017,16 +1016,12 @@ export function setupStudio({
     control.onclick = onclick;
     return control;
   };
-  // The actions of the take on the screen, at the left of the bar (studio-maquette.md): the same
-  // icons and the same help as in the conversation (output-actions.mjs), without « Ouvrir ».
-  // (0.6.255, lot 3) In a column at the right of the frame (`rail`), their names under their icons when it unfolds.
+  // The actions of the take on the screen (output-actions.mjs).
   const takeActions = outputActions({
     api,
     node,
     icon: nom => icone(nom),
-    onDetails: null,
     onAction: (record, index, id) => takeAction(record, id),
-    rail: true,
     // (0.6.261) Greyed, it answers with its reason in its bubble, as « Générer » does (pressGo).
     greyable,
     onGreyed: button => queueMicrotask(() => sayTip(button)),
@@ -1047,7 +1042,6 @@ export function setupStudio({
     api,
     node,
     icon: nom => icone(nom),
-    onDetails: null,
     onAction: (record, index, id) => {
       const plan = reelAim?.record === record.id ? reelAim.plan : null;
       takeAction(record, id);
@@ -1056,7 +1050,6 @@ export function setupStudio({
           ? { plan, from: record.id, verb: id, at: where(), seen: new Set(runs.map(run => run.id)) }
           : null;
     },
-    rail: true,
     greyable,
     onGreyed: button => queueMicrotask(() => sayTip(button)),
     held: () => (ownWork() ? RAIL_HELD : ''),
@@ -1110,7 +1103,7 @@ export function setupStudio({
   // holds it here because it creates its takes as takes of the Studio. The page shows it (`bobine()`).
   // (0.6.151) The model the takes of the Bobine are asked to: LTX 2.5, when it is ready here.
   // (0.6.461, Bobine Pro, B04) The one of each take, chosen in its card among the models that make videos, one by family
-  // (lib/tool-catalog.mjs videoModels): its workflow for a new take and for a suite, also one that lacks its files (the
+  // (moodix-agent/catalogue.rs): its workflow for a new take and for a suite, also one that lacks its files (the
   // server offers them), and the longest it makes.
   const bobineModels = () => info?.video ?? [],
     bobineModel = (verb, family = 'ltx25') => bobineModels().find(model => model.family === family)?.[verb] ?? null;
@@ -1539,7 +1532,7 @@ export function setupStudio({
     // A creation of the Sortie dragged to a slot: it becomes that input.
     carried = null;
   /**
-   * While something is carried, the slots that take it light up (moodix.css; studio-maquette.md, « Glisser ») :
+   * While something is carried, the slots that take it light up (studio-maquette.md, « Glisser ») :
    * `media`, what is carried, or null once it is dropped.
    */
   function carrying(media) {
@@ -1652,7 +1645,7 @@ export function setupStudio({
       pick.setAttribute('aria-haspopup', 'dialog');
       pick.setAttribute('aria-expanded', String(opened));
     }
-    // What it takes, for the hand that carries something here: it lights up (moodix.css). (0.6.202) A piece the model
+    // What it takes, for the hand that carries something here: it lights up. (0.6.202) A piece the model
     // does not take lights up for nothing carried.
     if (!off) tile.dataset.media = media;
     // (0.6.190) « Sujet 1 · glissez-le » (le sujet); the image or the video of the other cases, « glissez-la ».
@@ -2886,7 +2879,7 @@ export function setupStudio({
   /** The formats and sizes a workflow offers, with the draft settled on one of each. */
   /**
    * (0.6.102) Whether a part of a workflow (a setting by its key, `lora:<id>`, `profiles`: changedParts
-   * in lib/native-workflows.mjs) was changed in Paramètres › Workflows after `time` (of a take, of a
+   * in moodix-models/workflows/mod.rs) was changed in Paramètres › Workflows after `time` (of a take, of a
    * saving « Enregistrer »): the Studio then takes it as the workflow has it now, the rest as it was
    * (« le plus récent des deux »).
    */
@@ -3237,8 +3230,7 @@ export function setupStudio({
    * of the format chosen, a notch each; a fine line between them.
    */
   function shapeBlock(workflow, { resolution = true } = {}) {
-    const draft = drafts[mode],
-      lines = [],
+    const lines = [],
       length = lengthOf(workflow);
     // (0.6.861) The length of a video has its sliding pill on the pieces line (framesRow, `adjustable`):
     // the bar of Réglages stays only where that pill cannot be — a model that follows a clip, or one length only.
@@ -3824,7 +3816,7 @@ export function setupStudio({
    */
   /**
    * The screen always takes the format chosen (16/11), empty or not: a take of another format is
-   * shown whole inside it, never cropped (moodix.css, studio-frame-result).
+   * shown whole inside it, never cropped (studio/scene.css, studio-frame-result).
    */
   function screenShape() {
     // Une prise se montre à son format ; celui qu'on choisit pour la suivante se montre en pointillé (futureFrame).
@@ -4000,11 +3992,7 @@ export function setupStudio({
       blankLines.size.hidden = true;
       return;
     }
-    // The size the bar « Résolution » shows: the one of the draft, which the form sets (sizing) before the screen.
-    const workflow = current(),
-      chosen = mode !== 'audio' && workflow?.limits && /^\d+x\d+$/.test(drafts[mode].size ?? '') ? drafts[mode].size : '',
-      size = chosen ? chosen.replace('x', ' × ') : '',
-      shape = mode === 'audio' ? null : shapeOf();
+    const shape = mode === 'audio' ? null : shapeOf();
     blankLines.size.textContent = shape ? 'À créer' : '';
     blankLines.size.hidden = !shape;
   }
@@ -4143,7 +4131,6 @@ export function setupStudio({
       veil.setAttribute('role', 'alert');
       // The same words as in the chat (54b); « Libérer le GPU » says what to do, under it. (0.6.456) Why the take
       // failed is said under the screen (preview): in a screen of 9:16, 150 px wide at 1280 × 720, it went out of it.
-      // There, the first words go too (moodix.css, .studio-held-words).
       // (0.6.463) Its take made and kept, the card alone held after it (the engine could not say it was free again):
       // neither « ÉCHEC » nor « Rien n’a été enregistré », which were false then; the take is in the Sortie.
       const made = gpuMade();
@@ -4361,7 +4348,7 @@ export function setupStudio({
     const clip = media === 'video',
       // A clip in a box at its shape, with the player of a take over it (0.6.97).
       element = node(clip ? 'div' : 'img', 'studio-frame-result' + (clip ? ' studio-frame-clip' : ''));
-    // Its own shape, for the sheet (moodix.css, --media-ratio): the take is always a little smaller
+    // Its own shape (--media-ratio): the take is always a little smaller
     // than the frame and rounded on its own, whatever the format chosen (16/11). Known from its
     // record at once, from the picture itself once it is read.
     const shaped = (width, height) =>
@@ -4866,7 +4853,7 @@ export function setupStudio({
   /**
    * (0.6.253, generer-maquette.md, « Générer grisé, cliqué ») A press on « Générer » greyed, or its keys: its
    * reason in its bubble, and what lacks lights up, the prompt with the cursor in it (an accent ring that pulses
-   * twice, moodix.css), or the case of the image that is missing. Nothing is made. Lit, it generates. What greys it
+   * twice), or the case of the image that is missing. Nothing is made. Lit, it generates. What greys it
    * is read from the Studio (greyedWhy), as form() greys it: not from the button, which may be of a drawing before.
    */
   /**
@@ -5819,7 +5806,7 @@ export function setupStudio({
     for (const key of Object.keys(draft)) if (!(key in look.draft)) delete draft[key];
     Object.assign(draft, structuredClone(look.draft));
     ({ extending, refilmId, finishing, animated } = look);
-    formatsOpen = sizesOpen = cameraOpen = false;
+    sizesOpen = cameraOpen = false;
     pieceOpen = null;
     failure = element.erreur || '';
     render();
@@ -6711,7 +6698,7 @@ export function setupStudio({
       workflow = modelOfRequest(request, list);
     if (!modelsOf(target).length) return null;
     mode = target;
-    formatsOpen = sizesOpen = false;
+    sizesOpen = false;
     // An action on a take (Agrandir, Interpoler), a model the Studio has not: its mode alone. (0.6.261) Nor one it has
     // (lot 4: the Studio lists them): shown as a creation of its mode, the prompt of Image was emptied the whole take.
     if (!workflow || FINISH[verb]) {
@@ -7667,7 +7654,7 @@ export function setupStudio({
     // « PRISE n » at its top left, as on the screen.
     if (Number.isInteger(take)) {
       const word = 'PRISE ' + take,
-        mono = globalThis.getComputedStyle?.(page.documentElement)?.getPropertyValue?.('--font-mono')?.trim() || 'monospace';
+        mono = globalThis.getComputedStyle?.(page.documentElement)?.getPropertyValue?.('--mono')?.trim() || 'monospace';
       context.font = `400 8.5px ${mono}`;
       context.letterSpacing = '0.8px';
       const chip = context.measureText(word).width + 10;
@@ -7760,7 +7747,7 @@ export function setupStudio({
       return redraw();
     }
     // (0.6.479) With the engine of a new installation, which the server counts in the job too; prepared first when a
-    // file is converted by it (`engine` 'preparing' at once, lib/model-downloads.mjs).
+    // file is converted by it (`engine` 'preparing' at once, moodix-models/telechargements.rs).
     const total = withEngine(offer.bytes, offer);
     fetching = { id: workflow.id, name: workflow.name, offer, stage: 'running', received: 0, total };
     redraw();
@@ -7867,7 +7854,7 @@ export function setupStudio({
           ? 'Démarrage du moteur de génération'
           : 'Préparation du moteur de génération',
     );
-    // (Its first word: the glass under way is 206 px wide, « Arrêter » in it, moodix.css.)
+    // (Its first word: the glass under way is 206 px wide, « Arrêter » in it.)
     fetchLive.label.textContent = engine
       ? `${(fetching.current || 'Préparation').split(' ')[0]}…`
       : `${come} / ${sizeText(total)}`;
@@ -8078,7 +8065,7 @@ export function setupStudio({
     const stage = node('div', 'studio-stage');
     if (said) stage.append(node('p', 'asset-empty', said));
     screen.append(stage);
-    // (0.6.474) With the line under the screen (moodix.css, .studio-under), empty, and its bar: as tall as it will be.
+    // (0.6.474) With the line under the screen (studio/scene.css, .studio-under), empty, and its bar: as tall as it will be.
     preview.append(
       node('div', 'studio-screen-head'),
       screen,
@@ -8234,7 +8221,7 @@ export function setupStudio({
     if (next !== mode) fetchError = '';
     mode = next;
     failure = '';
-    formatsOpen = sizesOpen = cameraOpen = false;
+    sizesOpen = cameraOpen = false;
     pieceOpen = null;
     if (next !== 'video') extending = null;
     // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
@@ -8968,7 +8955,7 @@ export function setupStudio({
       thumb: output.thumbUrl || output.previewUrl || (mediaOf(record) === 'image' ? output.originalUrl : '') || '',
     };
   }
-  /** (0.6.600) Which of the two screens shows (moodix.css, #atelier[data-screen]). */
+  /** (0.6.600) Which of the two screens shows (studio/studio.css, #atelier[data-screen]). */
   function sayScreen() {
     const page = $('atelier');
     if (page) page.dataset.screen = screenOn;
@@ -9237,7 +9224,7 @@ export function setupStudio({
     const key = sizeKey(size);
     Object.assign(draft, { format: formatId, formatChosen: true, size: key, resolution: size.step ?? null });
     if (!size.step) draft.sized = key;
-    formatsOpen = sizesOpen = false;
+    sizesOpen = false;
     if (!live) return render();
     const page = globalThis.document,
       frame = page?.querySelector?.('#studio-view .studio-frame');
@@ -9382,7 +9369,6 @@ export function setupStudio({
       near = own ? sizeChoices(workflow, id, own[0] * own[1]).nearest : null,
       size = near ? sizeKey(near) : null;
     Object.assign(draft, { format: id, size, formatChosen: true, resolution: kept, sized: size });
-    formatsOpen = false;
     render();
   }
   /**
@@ -9443,7 +9429,7 @@ export function setupStudio({
       for (const note of proposal.request.notes ?? []) {
         const line = node('p', 'studio-proposal-note', String(note)),
           tip = proposal.request.noteTips?.[note];
-        // (0.6.547) A few words; the rest in the bubble under the pointer (server.mjs, noteTips).
+        // (0.6.547) A few words; the rest in the bubble under the pointer (it comes with the model).
         if (tip) line.dataset.tip = tip;
         write.append(line);
       }
@@ -9851,7 +9837,7 @@ export function setupStudio({
     // conversation, paused, and why (waitLine). Not while « Télécharger » stands in the place of « Reprendre ».
     const failed =
       absent && failure === 'Génération arrêtée.' ? '' : heldGpu ? heldCause(gpuError()) : heldCause(failure) || failure;
-    // (0.6.474) The line under the screen, over its bar (moodix.css, .studio-under): one line high, cut at its end,
+    // (0.6.474) The line under the screen, over its bar (studio/scene.css, .studio-under): one line high, cut at its end,
     // whole in its bubble.
     const under = node('div', 'studio-under');
     if (failed) {
@@ -9956,10 +9942,10 @@ export function setupStudio({
   }
   /**
    * (0.6.773) The cases under the prompt, when they scroll: their foot fades while there is more to see under it
-   * (moodix.css, is-more), said again as they scroll and as the panel changes height. Said at once on each drawing, so
+   * (studio/colonne.css, is-more), said again as they scroll and as the panel changes height. Said at once on each drawing, so
    * that nothing blinks while a take is made.
    */
-  // (0.6.775) The text of the prompt too: its foot fades only while text is left under it (moodix.css), said again as
+  // (0.6.775) The text of the prompt too: its foot fades only while text is left under it (studio/colonne.css), said again as
   // it is written in (the keys, the dictation, a prompt improved, a proposal set), as it scrolls and changes height.
   const moreWatches = new Map();
   function moreBelow(zone, key = 'inputs') {
@@ -10706,7 +10692,7 @@ export function setupStudio({
     pinned = record.id;
     extending = null;
     finishing = animated = null;
-    formatsOpen = sizesOpen = false;
+    sizesOpen = false;
     failure = '';
     if (info && madeWith(target, record)) {
       // (0.6.206, point 5 of LOTS.md) « Plus de réglages » is not opened for it any more: a window now, it
@@ -10733,7 +10719,7 @@ export function setupStudio({
     // put back under it, went with « Générer » as changes of the user.
     if (!looked || working || proposal || checking || ai) return;
     leaveLook();
-    formatsOpen = sizesOpen = false;
+    sizesOpen = false;
     failure = '';
     render();
   }
@@ -10830,27 +10816,12 @@ export function setupStudio({
     if (event.target !== document.body || $('studio-view')?.offsetParent == null) return;
     if (!document.querySelector('dialog[open]')) shortcut(event);
   });
-  // A click outside « ··· » closes it; (0.6.194, audit of 21/11, B14) Échap too, as every other menu of
-  // the page, the focus back on « ··· » (a window open over the page keeps Échap for itself).
-  function closeFormats({ refocus = false } = {}) {
-    formatsOpen = false;
-    const menu = document.querySelector?.('#studio-view .studio-format-menu'),
-      more = document.querySelector?.('#studio-view .studio-format.is-more');
-    if (menu) closePopup(menu);
-    more?.setAttribute?.('aria-expanded', 'false');
-    if (refocus) more?.focus?.();
-  }
-  document.addEventListener?.('pointerdown', event => {
-    if (!formatsOpen || event.target?.closest?.('.studio-formats-wrap')) return;
-    closeFormats();
-  });
   /**
    * (0.6.518) The list « ··· » of the resolution: a window of glass at the left of the column of the Réglages, over the
    * preview, as « Plus de réglages », level with its line (maquette « format et résolution », capture 2b); it closes at
    * a press outside it, at Échap (the focus back on « ··· »), at a size chosen. One list open at a time.
    */
   function showSizes(menu, more) {
-    if (formatsOpen) closeFormats();
     if (advanced) closeMore();
     const column = document.querySelector?.('#studio-view .studio-block.is-settings'),
       line = more.closest?.('.studio-res-line');
@@ -10897,16 +10868,6 @@ export function setupStudio({
       const items = [...menu.querySelectorAll('[role="option"]:not(.is-off)')],
         at = items.indexOf(document.activeElement);
       items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus?.();
-    },
-    true,
-  );
-  document.addEventListener?.(
-    'keydown',
-    event => {
-      if (event.key !== 'Escape' || !formatsOpen || document.querySelector?.('dialog[open]')) return;
-      // (Taken: the chat opened over the Studio folds at Échap when nothing else has it, app.js.)
-      event.preventDefault();
-      closeFormats({ refocus: true });
     },
     true,
   );

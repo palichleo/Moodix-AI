@@ -6,8 +6,7 @@
  * - MP4: a `uuid` box of Moodix's own, after everything else (players skip a box they do not know).
  * - WAV: a `MDIX` chunk, after the sound.
  * - GLB (0.6.527, an object in 3D): `extras.moodix` of its JSON, the field glTF keeps for what an application adds.
- * Each holds the same JSON (`{ moodix: 1, … }`, written by lib/media-info.mjs). This module reads it,
- * in the page as on the server, and builds the bytes that hold it; it never touches a file.
+ * Each holds the same JSON (`{ moodix: 1, … }`), written by the server (moodix-media). This module only reads it.
  */
 export const KEYWORD = 'moodix';
 export const CHUNK = 'MDIX';
@@ -16,83 +15,25 @@ export const BOX = Uint8Array.from('moodix.creation!', letter => letter.charCode
 /** No sheet is longer than this: what is larger is not Moodix's. */
 export const MAX_INFO = 256 * 1024;
 
-const encoder = new TextEncoder(),
-  decoder = new TextDecoder();
+const decoder = new TextDecoder();
 const ascii = (bytes, from, length) => String.fromCharCode(...bytes.subarray(from, from + length));
 const be32 = (bytes, at) => ((bytes[at] << 24) | (bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]) >>> 0;
 const le32 = (bytes, at) => (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16) | (bytes[at + 3] << 24)) >>> 0;
-const put32 = (value, little = false) => {
-  const bytes = new Uint8Array(4);
-  new DataView(bytes.buffer).setUint32(0, value >>> 0, little);
-  return bytes;
-};
-const join = parts => {
-  const whole = new Uint8Array(parts.reduce((total, part) => total + part.length, 0));
-  let at = 0;
-  for (const part of parts) {
-    whole.set(part, at);
-    at += part.length;
-  }
-  return whole;
-};
 const same = (bytes, at, expected) => expected.every((value, index) => bytes[at + index] === value);
-
-const TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let index = 0; index < 256; index++) {
-    let value = index;
-    for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-    table[index] = value >>> 0;
-  }
-  return table;
-})();
-/** The CRC of a PNG chunk (its type and its data). */
-export function crc32(bytes) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) crc = TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  return (crc ^ 0xffffffff) >>> 0;
-}
 
 /** Which of the four a file is, from its first twelve bytes; null for anything else. */
 export function kindOf(head) {
   if (head.length >= 8 && same(head, 0, [137, 80, 78, 71, 13, 10, 26, 10])) return 'png';
-  // (0.6.527) An object in 3D: a GLB (glTF 2.0 in one file), its sheet in `extras` of its JSON (glbJson).
+  // (0.6.527) An object in 3D: a GLB (glTF 2.0 in one file), its sheet in `extras` of its JSON.
   if (head.length >= 12 && ascii(head, 0, 4) === 'glTF' && le32(head, 4) === 2) return 'glb';
   if (head.length >= 12 && ascii(head, 0, 4) === 'RIFF' && ascii(head, 8, 4) === 'WAVE') return 'wav';
   if (head.length >= 12 && ascii(head, 4, 4) === 'ftyp') return 'mp4';
   return null;
 }
 
-const sheet = info => encoder.encode(JSON.stringify(info));
-/** The chunk of a PNG that holds the sheet (length, type, data, CRC). */
-export function pngChunk(info) {
-  const body = join([encoder.encode('iTXt'), encoder.encode(KEYWORD), Uint8Array.of(0, 0, 0, 0, 0), sheet(info)]);
-  return join([put32(body.length - 4), body, put32(crc32(body))]);
-}
-/** The box of an MP4 that holds the sheet. */
-export function mp4Box(info) {
-  const body = sheet(info);
-  return join([put32(8 + BOX.length + body.length), encoder.encode('uuid'), BOX, body]);
-}
-/** The chunk of a WAV that holds the sheet (padded to an even length, as RIFF wants). */
-export function wavChunk(info) {
-  const body = sheet(info);
-  return join([encoder.encode(CHUNK), put32(body.length, true), body, body.length % 2 ? Uint8Array.of(0) : new Uint8Array(0)]);
-}
-
 /** (0.6.527) No GLB of Moodix has a longer JSON (ours: a few hundred bytes); one longer is not read. */
 export const MAX_GLB_JSON = 4 * 1024 * 1024;
 const GLB_JSON = 0x4e4f534a;
-/**
- * (0.6.527) The JSON chunk of a GLB with the sheet in `extras.moodix` (glTF lets any object carry `extras`; the
- * other keys of `extras` are kept): its header and its text, padded with spaces to four bytes as glTF asks.
- */
-export function glbJson(gltf, info) {
-  const extras = gltf.extras && typeof gltf.extras === 'object' && !Array.isArray(gltf.extras) ? gltf.extras : {},
-    text = encoder.encode(JSON.stringify({ ...gltf, extras: { ...extras, moodix: info } })),
-    padded = join([text, new Uint8Array((4 - (text.length % 4)) % 4).fill(0x20)]);
-  return join([put32(padded.length, true), put32(GLB_JSON, true), padded]);
-}
 
 function parse(bytes) {
   try {
@@ -235,6 +176,3 @@ export const fileInfo = file =>
     size: file.size,
     read: async (offset, length) => new Uint8Array(await file.slice(offset, offset + length).arrayBuffer()),
   });
-/** The sheet held by bytes already in memory. */
-export const bytesInfo = bytes =>
-  readInfo({ size: bytes.length, read: async (offset, length) => bytes.subarray(offset, offset + length) });

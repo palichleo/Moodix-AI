@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {
   FROM_COMPUTER,
   ONE_AT_A_TIME,
-  cloudAddOff,
   cloudAlternative,
   cloudGo,
   cloudGoTip,

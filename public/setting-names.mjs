@@ -1,9 +1,9 @@
 /**
  * The name of each setting of a workflow as Paramètres › Modèles shows it (native-workflow-ui.mjs),
  * and of the values it shows by a word. (0.6.94) Read by the server too: a value it refuses, or a
- * value it needs and is not given, is said under that same name (lib/native-workflows.mjs), never by
+ * value it needs and is not given, is said under that same name (moodix-models/workflows/mod.rs), never by
  * its key in English (« steps is required »). (0.6.102) So is a value it leaves aside or brings within
- * its limits (the notes of lib/tool-catalog.mjs), and a setting of the Studio that has no name of its own.
+ * its limits (the notes of moodix-agent/catalogue.rs), and a setting of the Studio that has no name of its own.
  * (0.6.198) And on the card of a proposal in the Chat, which had a table of its own (« Force des
  * références », « Graine », « Cadence (i/s) »): `settingName` below. The settings of the subjects say
  * « sujets », as their cases (« … des références MSR » before); the sound is « Son » (« Audio »).

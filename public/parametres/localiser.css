@@ -30,7 +30,7 @@
   grid-template: 30px / 20px;
   place-items: center;
   padding: 1px 6px;
-  color: var(--muted);
+  color: var(--text-2);
   text-align: center;
 }
 #settings #workflow-editor #native-workflow-back svg {
@@ -71,7 +71,7 @@
 #settings #workflow-editor .model-group-title {
   margin: 0 0 8px 12px;
   color: var(--text-3);
-  font: 500 10.5px / 10.5px var(--font-ui);
+  font: 500 10.5px / 10.5px var(--jost);
   letter-spacing: 3.15px;
   text-transform: uppercase;
 }
@@ -94,7 +94,7 @@
 #settings #workflow-editor .set-name {
   display: flow-root;
   overflow: hidden;
-  font-family: var(--font-ui);
+  font-family: var(--jost);
   line-height: 18px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -117,8 +117,8 @@
   text-overflow: ellipsis;
 }
 #settings #workflow-editor .set-file > input[data-missing='true']:not(:focus) {
-  color: var(--warning);
-  font-family: var(--font-ui);
+  color: var(--ivoire);
+  font-family: var(--jost);
 }
 #settings #workflow-editor .set-file > input:hover:enabled {
   border-color: rgba(238, 232, 222, 0.1);
@@ -133,7 +133,7 @@
   display: block;
   padding: 8px 10px;
   border-radius: var(--r-petit);
-  font: 400 14px / 14px var(--font-ui);
+  font: 400 14px / 14px var(--jost);
   text-align: center;
 }
 #settings #workflow-editor .set-act:hover:enabled {
@@ -154,11 +154,11 @@
   justify-self: center;
   width: 20px;
   height: 20px;
-  border: 1px solid var(--line);
+  border: 1px solid rgba(238, 232, 222, 0.08);
   border-radius: var(--r-petit);
-  background: var(--bg);
-  color: var(--muted);
-  font: 600 12px / 1 var(--font-ui);
+  background: var(--room-bg);
+  color: var(--text-2);
+  font: 600 12px / 1 var(--jost);
   cursor: help;
   user-select: none;
 }
@@ -172,7 +172,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  font: 400 var(--size-1) / 20.25px var(--font-ui);
+  font: 400 12px / 20.25px var(--jost);
   cursor: pointer;
 }
 #settings #workflow-editor .set-switch input {
@@ -193,6 +193,7 @@
   width: 15px;
   height: 15px;
   background: var(--gris-1);
+  transition: transform 0.15s ease;
 }
 #settings #workflow-editor .set-switch input:checked {
   background: var(--accent);

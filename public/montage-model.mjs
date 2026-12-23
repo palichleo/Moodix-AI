@@ -1,5 +1,5 @@
 /**
- * (0.6.137) What the page and the server both know of a montage (lib/montages.mjs keeps it, public/
+ * (0.6.137) What the page and the server both know of a montage (moodix-store/bobines/modele.rs keeps it, public/
  * montage.mjs shows it): its sizes, its length, and what a hand does to it on the timeline. Every
  * change returns a new montage; none is made in place. The server checks what it is sent in any case.
  */
@@ -29,7 +29,7 @@ export function usualSize(format) {
 }
 /**
  * (0.6.519, maquette « format et résolution » of 30/11, variant A) The named resolutions of a bobine in its format,
- * 480p · 720p · 1080p, each the size of its list nearest to it (the server takes no other: lib/montages.mjs). One its
+ * 480p · 720p · 1080p, each the size of its list nearest to it (the server takes no other: moodix-store/bobines/modele.rs). One its
  * list has nothing near (21:9 has neither 480p nor 1080p) is greyed with why, never computed: it would be refused.
  */
 export function montageResolutions(format) {
@@ -66,7 +66,7 @@ export function montageSizeIn(montage, format, refuse = null) {
  * (0.6.865, his word of 10/12: « dans la bobine je peux choisir que trois résolutions ») Every size a bobine may have in
  * its format (montageSizes: 512 × 288 to 1920 × 1088 in 16:9), not three named ones: those the Studio offers the same
  * models, from the same list (public/formats.mjs). `refuse(size)`: why a model of its takes to create does not make that
- * size, '' when they all do (lib/montages.mjs takes no other size). `{ width, height, off }`, smallest first.
+ * size, '' when they all do (moodix-store/bobines/modele.rs takes no other size). `{ width, height, off }`, smallest first.
  */
 export function montageSizeChoices(format, refuse = () => '') {
   return montageSizes(format).map(({ width, height }) => ({ width, height, off: refuse({ width, height }) || '' }));
@@ -549,7 +549,7 @@ export function shownSeconds(seconds) {
 }
 /**
  * « 06.04 », « 1:02.50 »: the instants and lengths of the page, in mono (maquette 70). (0.6.345) Written here,
- * with the bobine, for the server to name a plan by its instants as the page does (lib/montages.mjs `planName`).
+ * with the bobine, for the server to name a plan by its instants as the page does (moodix-media/bobine/mod.rs).
  */
 export function mono(seconds) {
   const value = Math.max(0, Math.round(seconds * 100) / 100);
@@ -1044,23 +1044,6 @@ export const orList = names => (names.length > 1 ? names.slice(0, -1).join(', ')
 export const secondsWord = (seconds, way = 'near') =>
   String(way === 'down' ? Math.floor(seconds * 10 + 1e-9) / 10 : way === 'up' ? Math.ceil(seconds * 10 - 1e-9) / 10 : tenth(seconds)).replace('.', ',') + ' s';
 
-/**
- * (0.6.154) The folder « Un fichier par prise » puts the takes of a bobine in, under BOBINES in the folder
- * of the outputs (« BOBINES / LE RENARD EN HIVER / 01 À 05 »): its name as it is written, without what a
- * folder of Windows refuses (\ / : * ? " < > |, a dot or a space at its end, CON, NUL…), « Bobine » when
- * nothing is left.
- */
-export function folderName(name) {
-  let plain = String(name ?? '')
-    .replace(/[\x00-\x1f<>:"/\\|?*]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60)
-    .replace(/[. ]+$/, '');
-  if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(plain)) plain = 'Bobine ' + plain;
-  return plain || 'Bobine';
-}
-
 // ------------------------------------------------------------------ the timeline of the Bobine Pro (0.6.459)
 
 /**
@@ -1103,9 +1086,9 @@ export function rulerWord(seconds) {
 /**
  * (0.6.459, Bobine Pro, B01) The wave of the sound of a take from its second `from` to its second `to`, as a mask
  * (`url("data:image/svg+xml,…")`): its outline mirrored around its middle, one step for each value of `levels`
- * (`rate` a second, 0 to 100: lib/take-film.mjs), `most` steps at most (each the loudest of the values it holds),
+ * (`rate` a second, 0 to 100: moodix-media/film.rs), `most` steps at most (each the loudest of the values it holds),
  * `least` % high at the least (a silence: a flat line). The bars it shows (1,2 px every 2 px) are drawn by
- * moodix.css under it. What the take shows beyond its sound is silent. '' without a value.
+ * studio/bobine.css under it. What the take shows beyond its sound is silent. '' without a value.
  */
 export function waveMask(levels, { rate = 12, from = 0, to = (levels?.length ?? 0) / rate, most = 160, least = 6 } = {}) {
   const first = Math.max(0, Math.round(from * rate)),

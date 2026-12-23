@@ -6,7 +6,7 @@
  * (0.6.802) The legend under the curves left (Léo, 05/12): what the colours of the band mean is said by the bubble
  * of that curve, a line a holder with its colour (help-tips.mjs, data-tip-lines « who-ai », « who-creation »…).
  *
- * Asked only while the sub-page is open (`open`, `close`): the server measures while it is asked (lib/system-live.mjs)
+ * Asked only while the sub-page is open (`open`, `close`): the server measures while it is asked (moodix-machine/direct.rs)
  * and stops fifteen seconds after the last question. What it cannot read is not shown: without a card NVIDIA, the
  * curves of the card and its band are left out, and its box says so.
  */

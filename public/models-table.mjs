@@ -1,7 +1,7 @@
 /**
  * (0.6.680) Paramètres › Modèles, the table of what Moodix knows how to do (maquette du 05/12, planche « Modèles »):
  * a row a usage, its model PAR DÉFAUT and the others (AUSSI), each a chip that opens the page of its model. The rows
- * and the models come from the server (`GET /api/capabilities`, lib/model-table.mjs: runner/families and
+ * and the models come from the server (`GET /api/capabilities`, moodix-agent/table.rs: runner/families and
  * lib/tasks.json), never from a list written here; what a model of this computer lacks or is doing (a download, a
  * card it cannot run on) from the lines of /api/generation (`models`, models-page.mjs). Nothing here draws: the words,
  * the states and the refusals, for public/models-ui.mjs to put on the page.
@@ -12,7 +12,7 @@
  */
 import { lineOf, sizeText } from './models-page.mjs';
 import { kindOf } from './model-sections.mjs';
-import { CHOICE_NAMES, SETTING_NAMES, VALUE_NAMES } from './setting-names.mjs';
+import { SETTING_NAMES } from './setting-names.mjs';
 
 /** The icon of each usage in the sprite of index.html (#i-…). */
 export const USAGE_ICONS = Object.freeze({
@@ -232,13 +232,6 @@ export function purposesOf(capabilities, entry, context = {}) {
         said: saidSentence(entry.said?.[usage.verb]),
       };
     });
-}
-
-/** A value as the summary writes it: « 8 », « 0,7 », « Brouillon », « 2048 px ». */
-function valueText(name, value) {
-  if (VALUE_NAMES[name]?.[value] !== undefined) return VALUE_NAMES[name][value];
-  if (CHOICE_NAMES[value]) return CHOICE_NAMES[value];
-  return typeof value === 'number' ? String(value).replace('.', ',') : String(value);
 }
 
 /**

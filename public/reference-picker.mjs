@@ -4,7 +4,7 @@
  *   pictures; typing narrows it (« #ref1 » keeps #ref1, #ref10…); ↑ ↓ choose, Entrée or Tab writes
  *   « #refN », Échap closes. Only where « # » starts a word, and only if the project has some.
  * - « #refN » in a message is marked; under the pointer or the keyboard's focus, its picture.
- * - References removed for room (the least used, lib/resources.mjs) are said in a notice.
+ * - References removed for room (the least used, moodix-store/references/mod.rs) are said in a notice.
  */
 const TYPED = /(?:^|\s)(#(?:r(?:e(?:f(\d{0,4})?)?)?)?)$/i;
 const TOKEN = /#ref(\d{1,4})(?!\d)/gi;

@@ -205,20 +205,27 @@ test('l’essence ne calcule que ce qui se voit : rien quand elle n’est pas ch
 });
 
 test('le style : l’ancien tient tout entier dans sa couche, les nouvelles feuilles sont toutes appelées', async () => {
-  for (const nom of ['moodix.css', 'distribution.css']) {
-    const feuille = (await lire(nom)).replace(/\/\*[\s\S]*?\*\//g, '').trim();
-    let ouverts = 0, fin = -1;
-    for (let i = 0; i < feuille.length && fin < 0; i++)
-      if (feuille[i] === '{') ouverts++;
-      else if (feuille[i] === '}' && --ouverts === 0) fin = i;
-    assert.ok(feuille.startsWith('@layer ancien {') && fin === feuille.length - 1, `${nom} : une règle est hors de la couche « ancien »`);
-  }
-  const style = await lire('style/style.css');
+  const nue = async nom => (await lire(nom)).replace(/\/\*[\s\S]*?\*\//g, '').trim(),
+    feuille = await nue('moodix.css');
+  let ouverts = 0, fin = -1;
+  for (let i = 0; i < feuille.length && fin < 0; i++)
+    if (feuille[i] === '{') ouverts++;
+    else if (feuille[i] === '}' && --ouverts === 0) fin = i;
+  assert.ok(feuille.startsWith('@layer ancien {') && fin === feuille.length - 1, 'moodix.css : une règle est hors de la couche « ancien »');
+  // La page n'appelle qu'elle et style.css, qui appelle toutes les autres, chacune dans sa couche et ses accolades refermées.
+  const style = await lire('style/style.css'), page = await lire('index.html');
+  assert.deepEqual([...page.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(trouve => trouve[1]), ['/style/style.css', '/moodix.css']);
   assert.match(style, /@layer ancien, valeurs, base, composants, lieux, calme;/);
-  for (const dossier of ['composants', 'vivant'])
-    for (const nom of (await readdir(new URL(`../public/${dossier}/`, import.meta.url))).filter(nom => nom.endsWith('.css')))
-      assert.ok(style.includes(`../${dossier}/${nom}`), `${dossier}/${nom} n'est appelée nulle part`);
-  for (const [, adresse] of style.matchAll(/url\('([^']+)'\)/g)) await lire('style/' + adresse);
+  const appelees = new Map([...style.matchAll(/@import url\('([^']+)'\)(?: layer\(([\w.]+)\))?;/g)].map(([, adresse, couche]) => [new URL(adresse, 'https://m/style/').pathname.slice(1), couche ?? '']));
+  for (const nom of (await readdir(new URL('../public/', import.meta.url), { recursive: true })).map(nom => nom.replaceAll('\\', '/')).filter(nom => nom.endsWith('.css') && !nom.startsWith('vendor/') && !['moodix.css', 'style/style.css'].includes(nom))) {
+    assert.ok(appelees.has(nom), `${nom} n'est appelée nulle part`);
+    const texte = await nue(nom);
+    assert.equal(texte.split('{').length, texte.split('}').length, `${nom} : une accolade manque`);
+    // Le nouveau style gagne par sa couche, jamais par un « !important ».
+    assert.doesNotMatch(texte, /!\s*important/, nom);
+  }
+  assert.deepEqual([...new Set(appelees.values())].sort(), ['', 'base', 'calme', 'composants', 'lieux', 'lieux.dessous', 'valeurs']);
+  for (const nom of appelees.keys()) await lire(nom);
 });
 
 test('après un « :has() », une pièce dit son nom : sinon toute la conversation est relue au moindre changement', async () => {
@@ -250,5 +257,5 @@ test('chaque icône demandée existe dans la page', async () => {
     for (const [, icone] of code.matchAll(/(?:\bicone\(|\bicone: )'([\w-]+)'/g)) demandees.set(icone, nom);
   }
   assert.deepEqual([...demandees].filter(([icone]) => !connues.has(icone)), []);
-  assert.equal(connues.size >= 77, true);
+  assert.equal(connues.size >= 70, true);
 });

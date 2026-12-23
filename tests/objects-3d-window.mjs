@@ -187,29 +187,16 @@ const node = (tag, className, text) => new Element(tag, className, text);
 const under = root => [root, ...root.children.flatMap(child => (child instanceof Element ? under(child) : []))];
 globalThis.document ??= { createElementNS: (_ns, tag) => new Element(tag) };
 
-// (0.6.555) « Afficher dans le Studio » lit: its page Objet 3D shows it (it was greyed with its reason before).
-test('its actions: Ouvrir, and « Afficher dans le Studio »; never Agrandir', async () => {
-  const opened = [],
-    actions = outputActions({
+test('under the screen of the Studio, nothing made of an object: never Agrandir nor Animer', async () => {
+  const actions = outputActions({
       api: async () => Response.json({ upscale: ['image', 'video'], animate: ['image'], interpolate: ['video'] }),
       node,
-      onDetails: (record, index) => opened.push(['details', record.id, index]),
-      onAction: (...args) => opened.push(args),
-      onShow: (...args) => opened.push(['studio', ...args]),
+      icon: () => new Element('svg'),
+      onAction() {},
     }),
-    row = actions(OBJECT, 0),
-    label = button => button.children.find(child => child.tag === 'span').textContent;
+    row = actions(OBJECT, 0);
   await new Promise(resolve => setTimeout(resolve, 0));
-  assert.deepEqual(row.children.map(label), ['Ouvrir', 'Afficher dans le Studio']);
-  const [open, studio] = row.children;
-  assert.deepEqual([open.disabled, studio.disabled], [undefined, undefined]);
-  assert.equal(studio.title, 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas');
-  studio.onclick();
-  open.onclick();
-  assert.deepEqual(opened, [['studio', OBJECT, 0], ['details', OBJECT.id, 0]]);
-  // In the column of the Studio, nothing for it: neither « Objet 3D » nor a reason.
-  const rail = outputActions({ api: async () => Response.json({}), node, onDetails() {}, onShow() {}, rail: true });
-  assert.deepEqual(rail(OBJECT, 0).children.map(label), ['Ouvrir', 'Afficher dans le Studio']);
+  assert.deepEqual(row.children, []);
 });
 
 test('the Bobine: an object goes on no track, is never an image of a take nor a subject', () => {

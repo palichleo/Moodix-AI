@@ -164,7 +164,6 @@ export async function tourParLeServeur(t) {
   let view = t.view,
     output = '',
     reasoning = '',
-    finishReason = '',
     leaked = false,
     lastRender = 0,
     usedTool = false,
@@ -273,7 +272,7 @@ export async function tourParLeServeur(t) {
     penseeFinie();
     ui.creationsFinies(view);
     view = ui.assistantMessage(view);
-    output = reasoning = finishReason = '';
+    output = reasoning = '';
     leaked = false;
     poser();
   };
@@ -315,7 +314,6 @@ export async function tourParLeServeur(t) {
         }
         reasoning += delta.reasoning_content || '';
         dessinerLeMorceau(view, chunk, delta);
-        if (choice?.finish_reason) finishReason = choice.finish_reason;
         if (performance.now() - lastRender > 55) render();
         return;
       }
@@ -333,7 +331,7 @@ export async function tourParLeServeur(t) {
         return;
       case 'redemande':
         penseeFinie();
-        output = reasoning = finishReason = '';
+        output = reasoning = '';
         reasked = true;
         view.note.textContent = evenement.note;
         return;

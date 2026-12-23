@@ -176,9 +176,7 @@ function icon(name) {
 }
 
 // The mark of Moodix AI (claude_design/maquettes/logo.md, Éclipse): a sphere in the dark, lit from
-// below, and the light ring that draws the rest of it. While the model thinks it breathes: the shadow
-// withdraws to the middle and the white fills the sphere, then the shadow comes back from the middle
-// (its pace is in moodix.css). Each mark has a mask of its own, so that each breathes alone.
+// below, and the light ring that draws the rest of it (studio/studio.css). Each mark has a mask of its own.
 let eclipseCount = 0;
 function moodixMark() {
   const id = `eclipse-${++eclipseCount}`,
@@ -342,7 +340,7 @@ function iconeDuSite(site) {
 /**
  * A request refused (401) with the key of this page: the server was started again with the page
  * open (the launcher, an update, a relaunch) and drew a new key (0.5.128). Of the same version, the
- * page takes the new key and goes on: the addresses of the media keep theirs (server.mjs). Of
+ * page takes the new key and goes on: the addresses of the media keep theirs. Of
  * another version, its code is old: it reloads, its draft and its conversation kept in this tab for
  * the page that replaces it (resumeAfterRestart). False when the key has not changed: the refusal
  * is real. Several refused requests share one question to the server.
@@ -519,7 +517,7 @@ function setConversationTitle(title, { unnamed = false } = {}) {
 
 /**
  * The name of the conversation in four words at most, asked to the chat model once it has answered
- * (POST /api/history/title, lib/conversation-title.mjs): the picture it opened on described, or its
+ * (POST /api/history/title, moodix-agent/passages/titre.rs): the picture it opened on described, or its
  * first words summed up. Asked at the end of its first three turns at most, until the model is free
  * to answer; the name made of the first message stays meanwhile, and whenever it cannot.
  * Named after the first of its three first messages that gives something to name it from (the
@@ -1286,7 +1284,7 @@ function restoreSession(saved) {
   // Its last message waits in the box (unsentNote): the answer before it is whole, never « partielle » (0.6.329).
   const last = saved.archiveSnapshot?.messages?.at(-1),
     unsent = last?.role === 'user' && !last.internal && state.messages.at(-1)?.role !== 'user';
-  const views = renderTranscript(state.messages, Boolean(saved.archiveSnapshot?.incomplete) && !unsent);
+  renderTranscript(state.messages, Boolean(saved.archiveSnapshot?.incomplete) && !unsent);
   turnActions();
   // (Its message unsent said where the thread ends, 0.6.103.)
   unsentNote();
@@ -1358,7 +1356,7 @@ function updateControls() {
   state.corner?.say();
   const toolBusy = !!s.toolJob;
   // A generation runs (the model's answer or a take): the room stops its grain, so that the page
-  // takes nothing from the GPU while it works (moodix.css, part 4).
+  // takes nothing from the GPU while it works (vivant/fond.css).
   document.documentElement.dataset.generating = String(Boolean(state.generating || toolBusy));
   // Le fond (vivant/fond.mjs) : il coule quand Moodix travaille ici, ralentit quand il vous attend.
   document.documentElement.dataset.creation = String(toolBusy);
@@ -1370,8 +1368,6 @@ function updateControls() {
   // Studio drawn again when that changes).
   const held = Boolean(s.toolJob?.blocked);
   state.demandes?.carte(held, { dit: HELD_WORDS, liberer: () => recoverGPU() });
-  // Its only action then is « Libérer le GPU » (54): a take that failed waits for it.
-  document.documentElement.dataset.gpuHeld = String(held);
   if (held !== Boolean(state.gpuHeld)) {
     state.gpuHeld = held;
     state.studio?.render?.();
@@ -2729,12 +2725,6 @@ function settingsKept() {
   if ($('settings').open) keepFieldInHand();
   return settingsAutosave.flush();
 }
-/** The settings left: closed at once (nothing asked), and what they held in hand kept. */
-function leaveSettings() {
-  const kept = settingsKept();
-  if ($('settings').open) $('settings').close();
-  return kept;
-}
 /**
  * (0.6.800) The settings closed (Échap, a click beside them, a conversation opened from them): at once, nothing
  * asked, the field in hand kept. `after` runs once they are closed. (0.6.826) The window of a model saves what it
@@ -2749,7 +2739,7 @@ function requestSettingsClose(after) {
  * The bin of the history, in Paramètres › Application (0.6.103): what was deleted these 30 days, by the
  * user or by the application, with why in a few words; « Restaurer » gives it back, « Supprimer
  * définitivement » erases it now. After 30 days it goes by itself (at the launch, and every six hours, 0.6.871). Erased,
- * it leaves nothing: its media with it (server.mjs, eraseConversation). (0.6.871) The takes deleted alone are in it too,
+ * it leaves nothing: its media with it. (0.6.871) The takes deleted alone are in it too,
  * under their number and the name of their conversation. (Léo, 12/12: « Il n'y a pas de
  * confirmation, ça supprime et basta. ») One click: its line goes at once, nothing asked.
  */
@@ -3177,7 +3167,7 @@ function scrollToBottom() {
   if (state.stickToBottom) pinChat($('chat-area'));
 }
 /**
- * The chat on its last line, at once. The area scrolls smoothly (moodix.css) for the reader; done
+ * The chat on its last line, at once. The area scrolls smoothly (chat/fil.css) for the reader; done
  * so here, it stopped above an answer that grew meanwhile, and its steps read as the reader
  * scrolling up (onscroll), which then left the chat above its end.
  */
@@ -3203,7 +3193,7 @@ function userMessage(text, images, videos = [], host = null) {
       const resource = assetsUI.resource(video.id);
       if (resource?.originalUrl) {
         // Played by the player of a take (take-player.mjs, 0.6.97), never the browser's.
-        const box = node('div', 'message-video ancien'),
+        const box = node('div', 'message-video'),
           player = node('video');
         player.preload = 'none';
         player.playsInline = true;
@@ -3584,7 +3574,7 @@ function userContent(text, images) {
  */
 function archiveMessages(messages) {
   // The copies of a take the model looked at (« analyser les images ») are for their turn too (0.6.341): the disk
-  // never keeps them (lib/history.mjs), and kept here they went to the model again at every message of the page.
+  // never keeps them (moodix-store/conversations.rs), and kept here they went to the model again at every message of the page.
   const copy = part => part?.type === 'image_url' && !part.file,
     copied = message => message.internal && Array.isArray(message.content) && message.content.some(copy),
     words = message => ({ ...message, content: message.content.filter(part => !copy(part)) });
@@ -4307,7 +4297,7 @@ async function sendMessage(event) {
     userView = userMessage(text, images, videos);
   state.conversationInstructions ??= state.messages.length ? '' : state.globalInstructions || '';
   // The take on the Studio's screen as the user writes, when the Studio is the view: a model told
-  // it (server.mjs, a capable one) reads « celle-ci » as that take. The same at every request of the turn.
+  // it (a capable one) reads « celle-ci » as that take. The same at every request of the turn.
   // (0.6.602) What the user looked at last (a take clicked in the Prises, on the bobine, in the Archives), else the
   // take on the screen of the Studio. (0.6.811) Only while it is on the screen: once it no longer is (its picture
   // under a grey veil beside the dictation), it is said apart (`lookedBefore`) and the screen is the Studio's.
@@ -5011,11 +5001,6 @@ const projectUI = setupProjectNavigation({
   openConversation: id => {
     requestSettingsClose(() => openInFace(id));
   },
-  // From the Pellicule, the welcome in that project, with the passage of the views (as the logo).
-  newConversation: id => {
-    if (state.view === 'library') return goHome(id);
-    requestSettingsClose(() => newConversation(id));
-  },
   // (0.6.937) After the question that takes the place of its line in the panel: to the bin.
   removeConversation: item => putInBin(item),
   // A move or a deletion refused during a work, said (0.6.81).
@@ -5147,12 +5132,10 @@ const libraryUI = setupLibrary({
   $,
   state,
   node,
-  icon,
   api,
   // `around`: the takes shown, which ‹ › of the take opened go through.
   // (0.6.811) Opened there, it is what the user looks at: said by the window itself (assetsUI, onShown).
   viewOutput: (record, index, blob, around) => assetsUI.viewOutput(record, index, blob, around),
-  openConversation: id => requestSettingsClose(() => loadConversation(id)),
   // « + Nouvelle conversation » of an empty project: the welcome in it, as the logo opens it.
   newConversation: id => goHome(id),
   // (0.6.625) The project the panel of filters shows alone (else every one): the logo opens a conversation in it.
@@ -5725,7 +5708,7 @@ window.addEventListener('pagehide', () => {
   // (0.6.469) The page goes away (reloaded, closed): from here its requests fail by themselves. What they asked for
   // goes on at the server: nothing is cancelled nor taken back for it.
   state.leaving = true;
-  // (0.6.470) The queue of the Studio kept in this tab stays as it is now (studio-queue.mjs, leaving).
+  // (0.6.470) The queue of the Studio kept in this tab stays as it is now.
   state.studio?.leaving?.(true);
   retour.garder();
   // The generation this tab started: another tab may follow it at once (0.6.86); reloaded, this
@@ -5939,7 +5922,7 @@ function paintAccountPage() {
     held = cards.contains(document.activeElement) ? document.activeElement : null,
     of = held?.closest('.llm-fiche')?.dataset.account;
   cards.replaceChildren(...state.remoteUI.fiches(shown.id));
-  // Alone in its page, its name is the title: its line says its state only (moodix.css).
+  // Alone in its page, its name is the title: its line says its state only (parametres/moodix-ai.css).
   cards.classList.toggle('is-one', Boolean(shown.id));
   // The fiches are drawn anew: the focus stays in the one in hand (the field of a key is kept, a button of the same
   // name, else its first control), never nowhere.
@@ -6564,7 +6547,7 @@ state.workspace = setupWorkspace({
 function agentChanged(vue) {
   if (!vue) return;
   state.agent = vue;
-  // Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (moodix.css).
+  // Agent seul : le petit chat du Studio dit que Moodix AI ne peut pas créer (chat/saisie.css).
   document.body.toggleAttribute('data-agent-only', vue.agent === true && vue.creation === false);
   state.autorisations?.peindre();
 }
@@ -6885,7 +6868,7 @@ function closeChat({ refocus = false } = {}) {
   return Promise.resolve();
 }
 // (0.6.900) A window open over the page (the Paramètres, a question; not the window of a take), said on the body: the
-// small window of the chat dims behind it (moodix.css). The sheets read it by `body:has(dialog:modal…)`, and whatever
+// small window of the chat dims behind it (chat/petit.css). The sheets read it by `body:has(dialog:modal…)`, and whatever
 // changed in the page then had the style of all of it computed again (16 000 elements, 95 ms, with 400 takes).
 if (typeof MutationObserver === 'function') {
   const watcher = new MutationObserver(() => {
@@ -7148,7 +7131,7 @@ function sayPill() {
 }
 let pillTimer = null;
 
-/** (0.6.602) A take made: « Prise 184 créée », the pill lit for a second (moodix.css). */
+/** (0.6.602) A take made: « Prise 184 créée », the pill lit for a second (chat/petit.css). */
 function madeNow(record) {
   const take = record?.outputs?.[0]?.take;
   done = { text: Number.isInteger(take) ? `Prise ${take} créée` : 'Création faite', at: Date.now() };
@@ -7204,7 +7187,7 @@ function sayLook() {
 /**
  * (0.6.811) The picture of what was looked at last, in a button of the dictation (`frame`: the pill's, the input's, one
  * node each, kept from one drawing to the next): in colours while it is on the screen, under a grey veil once it no
- * longer is (moodix.css, .conv-look.is-before); its bubble says which. Null when there is none to show.
+ * longer is (chat/saisie.css, .conv-look.is-before); its bubble says which. Null when there is none to show.
  */
 function lookPicture(frame) {
   if (!looked?.thumb && looked?.media !== 'audio') {
@@ -7250,7 +7233,7 @@ function sayInput() {
   state.plan?.suivre();
   // (La conversation d'un sous-agent à l'écran : la saisie dit que c'est à lui qu'on écrit.)
   if (!state.vueSousAgent?.ouverte()) prompt.placeholder = invited ? 'Ou dites-lui autre chose…' : (windowWords ?? chatPlaceholder);
-  // The picture of what is looked at, stuck to the microphone of the input (moodix.css). (0.6.811) In the page Chat
+  // The picture of what is looked at, stuck to the microphone of the input (chat/saisie.css). (0.6.811) In the page Chat
   // too (it had none there), under its veil; a node of its own, for its bubble.
   const mic = $('dictate'),
     picture = lookPicture(inputLook);
@@ -7525,7 +7508,7 @@ function screensReady() {
 /**
  * (0.6.601) The pieces of the home, as they are ready, on <html> (`data-pret`) with a mark of the moment
  * (`moodix:barre`…). In the window of Moodix, the scene of its start (desktop/dist/scene.js, `data-scene`) shows each
- * as it comes, in 0.5 s and 8 px from below (moodix.css), and takes the page as usable once the first four are there;
+ * as it comes, in 0.5 s and 8 px from below (chat/accueil.css), and takes the page as usable once the first four are there;
  * in a browser nothing waits for them. Each is said once, in this order whatever the order of the calls.
  */
 function piecesReady(...names) {

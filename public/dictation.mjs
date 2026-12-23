@@ -7,7 +7,7 @@
  * before they are sent: nothing leaves by itself, and nothing is sent while the dictation listens or writes.
  * The sound is taken here as it is heard (public/dictation-worklet.mjs), at 16 kHz where the browser brings the
  * microphone to it (Chromium), else at its own rate and brought there at the end; mono, 16 bits, it is posted to the
- * server (lib/dictation.mjs), which hands it to Qwen3-ASR on this computer and keeps none of it.
+ * server (moodix-engines/dictee.rs), which hands it to Qwen3-ASR on this computer and keeps none of it.
  * (0.6.514) The arrow of the chat (Entrée too) is no longer greyed while it listens or writes: one
  * press there ends the listening as a second click on the microphone does, and the message leaves once its words are
  * written (sendAfter), where the user had to click the microphone, then the arrow (his words: « Il appuierait une seule
@@ -20,7 +20,7 @@ export const WRITE_PLACEHOLDER = 'J’écris ce que vous avez dit…';
 export const SHORTCUT = 'Ctrl+M';
 /** The microphone chosen in Paramètres › Moodix AI › Dictée (its deviceId), kept by this browser. */
 export const MIC_KEY = 'moodix.dictation.mic';
-// As lib/dictation.mjs says it (tests/dictation.mjs checks they are the same).
+// As moodix-engines/dictee.rs says it (tests/dictation.mjs checks they are the same).
 export const UNAVAILABLE =
   'Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › La dictée.';
 export const BLOCKED =
@@ -116,7 +116,7 @@ export const clock = seconds => {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 };
 
-/** The sound posted to the server, as lib/dictation.mjs reads it: WAV, PCM 16 bits, mono, 16 kHz. */
+/** The sound posted to the server, as moodix-engines/dictee.rs reads it: WAV, PCM 16 bits, mono, 16 kHz. */
 export function wavOf(samples, rate = RATE) {
   const bytes = new ArrayBuffer(44 + samples.length * 2),
     view = new DataView(bytes),
@@ -408,7 +408,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       armed: null,
     });
     changed();
-    // The engine of the dictation starts while one speaks (lib/dictation.mjs, warm).
+    // The engine of the dictation starts while one speaks (moodix-engines/dictee.rs).
     void api('dictation/warm', {}).catch(() => {});
     if (!(await hearing(mine)) || session !== mine) return;
     mine.phase = 'listening';

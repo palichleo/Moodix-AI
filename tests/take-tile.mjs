@@ -11,7 +11,6 @@ import {
   paintMarks,
   paintWave,
   put,
-  rowsInPage,
   sameTake,
   sizeTile,
   soundOf,
@@ -66,7 +65,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
       ['div', 'library-foot', ['library-marks']],
     ],
   );
-  // (0.6.925) Its case before it, empty, and ticked (moodix.css shows one or the other), kept from a screen reader: the
+  // (0.6.925) Its case before it, empty, and ticked (prises/tuile.css shows one or the other), kept from a screen reader: the
   // number says itself chosen (aria-pressed).
   const box = clip.number.children[0];
   assert.deepEqual([shape(box), box.attributes['aria-hidden']], [['span', 'library-box', ['icon-case', 'icon-case-on']], 'true']);
@@ -82,7 +81,7 @@ test('the pieces of a tile: its picture, its shadows, its number with the pictog
     ['false', 'true', 'true'],
   );
   assert.deepEqual([clip.kind.hidden, shape(clip.kind)], [false, ['span', 'library-kind', ['icon-pl-video', 'icon-pl-video']]]);
-  // (0.6.929) Drawn twice: the first, dark and 1 px lower, its shadow (moodix.css).
+  // (0.6.929) Drawn twice: the first, dark and 1 px lower, its shadow (prises/tuile.css).
   // A take of the Prises of the Studio: the same pieces; its number a label (no take is chosen there), the classes of
   // its place after its own.
   const prise = takeTile({ node, icon, media: 'object', named: 'montage-take is-refused' });
@@ -280,14 +279,7 @@ test('a mark is kept by one route and said to every place that shows the take; r
   assert.deepEqual([heard.length, studio.outputs[0], archives.outputs[0]], [6, { take: 7 }, { take: 7, favorite: true }]);
 });
 
-test('(0.6.906) the Prises hold the rows on the screen and one screen above and under them; a tile that stays is not moved', () => {
-  const rows = more => rowsInPage({ count: 2000, columns: 2, pitch: 106, height: 630, top: 0, ...more });
-  // At the top: the screen and one more under it, in whole rows; in the middle, one above too.
-  assert.deepEqual([rows(), rows({ top: 53000 })], [{ from: 0, to: 24 }, { from: 988, to: 1024 }]);
-  // At the foot and past it, never more than there is; a last row of one tile; a grid not measured yet, nothing.
-  assert.deepEqual(rows({ top: 1e9 }), { from: 2000, to: 2000 });
-  assert.deepEqual(rowsInPage({ count: 5, columns: 2, pitch: 100, top: 0, height: 1000 }), { from: 0, to: 5 });
-  assert.deepEqual(rowsInPage({ count: 5, columns: 2, pitch: 0, top: 0, height: 0 }), { from: 0, to: 0 });
+test('(0.6.906) a tile that stays in the grid is not moved', () => {
   // What is put in the grid: those that stay are neither taken out nor put back (they would lose the keys).
   const moved = [],
     parent = {

@@ -1,18 +1,39 @@
 /* La page « Création » des Paramètres et ses sous-pages. */
 /* Le titre et son « ? » sur une ligne, le reste dessous. */
-#settings .settings-page.reg-creation:not(.ancien) .settings-block {
+#settings {
+  --mx-rule: color-mix(in srgb, var(--ivoire) 6%, transparent);
+  --mx-edge: color-mix(in srgb, var(--ivoire) 14%, transparent);
+  --mx-well: color-mix(in srgb, var(--room-shade) 32%, transparent);
+  --mx-field: color-mix(in srgb, var(--room-shade) 45%, transparent);
+  --mx-row: 41px;
+  --mx-line: 44px;
+  --mx-group: calc(4px + 2 * clamp(6px, calc(2.8dvh - 18.5px), 10px));
+  --mx-step: 58px;
+  --mx-zone: 118px;
+}
+/* Une fenêtre basse : tout se resserre. */
+@media (max-height: 760px) {
+  #settings {
+    --mx-row: 34px;
+    --mx-line: 36px;
+    --mx-group: 8px;
+    --mx-step: 40px;
+    --mx-zone: 84px;
+  }
+}
+#settings .settings-page.reg-creation.neuf .settings-block {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 6px;
 }
-#settings .settings-page.reg-creation:not(.ancien) .settings-block > * {
+#settings .settings-page.reg-creation.neuf .settings-block > * {
   grid-column: 1 / -1;
 }
-#settings .settings-page.reg-creation:not(.ancien) .settings-block > h3 {
+#settings .settings-page.reg-creation.neuf .settings-block > h3 {
   grid-column: 1;
   grid-row: 1;
 }
-#settings .settings-page.reg-creation:not(.ancien) .settings-block > .help-tip {
+#settings .settings-page.reg-creation.neuf .settings-block > .help-tip {
   grid-column: 2;
   grid-row: 1;
   justify-self: start;
@@ -56,10 +77,10 @@
   white-space: nowrap;
 }
 
-/* la page Création et les pages de ses modèles (venus de moodix.css) */
+/* la page Création et les pages de ses modèles */
 /* Workflow controls share the settings surfaces and expose complexity on demand. */
 .workflow-settings .secondary {
-  font-size: var(--size-1);
+  font-size: 12px;
   min-height: 38px;
 }
 #settings .settings-block.workflow-settings > .help-tip {
@@ -149,20 +170,20 @@
   margin: var(--mx-group) 4px 6px;
   padding: 0;
   color: var(--text-2);
-  font: 400 var(--size-label, 10.5px) / 22px var(--font-mono);
+  font: 400 10.5px / 22px var(--mono);
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 #settings :is(.mx-chip, .mx-switch input):focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 #settings .mx-badge {
   flex: none;
   padding: 2px 6px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 16%, transparent);
   color: var(--text-2);
-  font: 400 var(--size-label) / 1.3 var(--font-mono);
+  font: 400 10.5px / 1.3 var(--mono);
   letter-spacing: 0.14em;
   text-transform: uppercase;
 }
@@ -170,25 +191,11 @@
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
   color: var(--accent);
 }
-#settings .mx-head,
 #settings .mx-row {
   display: grid;
   grid-template-columns: 208px 196px minmax(0, 1fr);
   column-gap: 10px;
   align-items: center;
-}
-#settings .mx-head {
-  height: 28px;
-  border-bottom: 1px solid var(--mx-rule);
-  color: var(--text-3);
-  font: 400 var(--size-label) / 1 var(--font-mono);
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-}
-#settings .mx-head-default {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 #settings .mx-help {
   display: inline-grid;
@@ -197,7 +204,7 @@
   height: 14px;
   box-shadow: inset 0 0 0 1px currentColor;
   color: var(--text-4);
-  font: 400 12px/1 var(--font-ui);
+  font: 400 12px/1 var(--jost);
   letter-spacing: 0;
   cursor: help;
 }
@@ -222,8 +229,8 @@
   text-transform: none;
 }
 #settings .mx-price {
-  color: var(--text-1);
-  font: 400 12.5px/1 var(--font-mono);
+  color: var(--ivoire);
+  font: 400 12.5px/1 var(--mono);
   white-space: nowrap;
 }
 #settings .mx-radio {
@@ -234,14 +241,14 @@
   accent-color: var(--accent);
 }
 #settings .mx-radio:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 #settings .mx-know {
   margin: 0;
   padding: 10px 0 10px 18px;
   color: var(--text-2);
-  font: 400 12.5px/1.6 var(--font-ui);
+  font: 400 12.5px/1.6 var(--jost);
 }
 #settings .mx-know li::marker {
   color: var(--accent);
@@ -276,33 +283,13 @@
   gap: 8px;
   padding: 12px 0;
 }
-/* « + n » : les pastilles qui ne tiennent pas dans AUSSI, dans une liste sous la ligne. */
-#settings .mx-more-list {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% - 4px);
-  right: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  max-width: 420px;
-  padding: 8px;
-  background: var(--room-menu);
-  box-shadow: inset 0 0 0 1px var(--mx-edge), 0 12px 30px color-mix(in srgb, var(--room-bg) 70%, transparent);
-}
-#settings .mx-more-list[hidden] {
-  display: none;
-}
-#settings .mx-head + .mx-row {
-  border-top: 0;
-}
 #settings .mx-usage {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
-  color: var(--text-1);
-  font: 400 14px/1.2 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 14px/1.2 var(--jost);
   white-space: nowrap;
 }
 #settings .mx-usage svg {
@@ -352,9 +339,9 @@
   padding: 0 9px;
   border: 0;
   background: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 10%, transparent);
   color: var(--text-2);
-  font: 400 12.5px/1 var(--font-ui);
+  font: 400 12.5px/1 var(--jost);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -363,13 +350,13 @@
   text-overflow: ellipsis;
 }
 #settings .mx-chip:hover {
-  background: color-mix(in srgb, var(--ivory) 6%, transparent);
-  color: var(--text-1);
+  background: color-mix(in srgb, var(--ivoire) 6%, transparent);
+  color: var(--ivoire);
 }
 #settings .mx-chip[data-default] {
-  background: color-mix(in srgb, var(--ivory) 14%, transparent);
+  background: color-mix(in srgb, var(--ivoire) 14%, transparent);
   box-shadow: none;
-  color: var(--text-1);
+  color: var(--ivoire);
 }
 /* Choisi par vous : un trait d'accent sous la pastille pleine (la bulle le dit en mots). */
 #settings .mx-chip[data-default='chosen'] {
@@ -391,7 +378,7 @@
   color: var(--accent);
 }
 #settings .mx-chip:is([data-state='download'], [data-state='downloading'])[data-default] {
-  color: var(--text-1);
+  color: var(--ivoire);
 }
 #settings .mx-chip > .mx-chip-size {
   flex: none;
@@ -399,15 +386,15 @@
   margin-left: 2px;
   padding-left: 7px;
   border-left: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  color: var(--text-1);
-  font: 400 12px/1 var(--font-mono);
+  color: var(--ivoire);
+  font: 400 12px/1 var(--mono);
 }
 /* (0.6.785) A line that cannot serve yet (no account that creates, the voice without its engine): greyed. */
 #settings .mx-line[data-off='true'] .mx-about {
   opacity: 0.55;
 }
 #settings .mx-chip:is([data-state='download'], [data-state='downloading']):focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 #settings .mx-chip svg {
@@ -417,10 +404,6 @@
 }
 #settings .mx-chip[data-held] {
   opacity: 0.45;
-}
-/* (0.6.786) « + n » qui range un modèle cloud : son nuage, à l'accent comme sur sa pastille. */
-#settings .mx-more[data-cloud] svg {
-  color: var(--accent);
 }
 #settings .mx-chip[data-where='cloud'] {
   height: 34px;
@@ -442,7 +425,7 @@
 }
 #settings .mx-chip-price {
   color: var(--text-2);
-  font: 400 12px/1.1 var(--font-mono);
+  font: 400 12px/1.1 var(--mono);
 }
 #settings .mx-legend {
   display: flex;
@@ -451,7 +434,7 @@
   min-height: 36px;
   padding: 2px 4px 0;
   color: var(--text-3);
-  font: 400 12.5px/1.2 var(--font-ui);
+  font: 400 12.5px/1.2 var(--jost);
 }
 #settings .mx-key {
   display: flex;
@@ -463,17 +446,8 @@
   height: 14px;
   color: var(--accent);
 }
-#settings .mx-key-local {
-  width: 14px;
-  height: 10px;
-  background: color-mix(in srgb, var(--ivory) 20%, transparent);
-}
 #settings .mx-legend .native-unhide {
   margin-left: auto;
-}
-#settings .mx-key-get svg {
-  width: 12px;
-  height: 12px;
 }
 /* La page d'un modèle : sa tête (« ‹ Modèles », son nom, LOCAL, ce qu'il sait faire). */
 #settings .mx-page-does {
@@ -482,7 +456,7 @@
   margin-left: 4px;
   color: var(--text-3);
   /* (0.6.771) 1.4: at 1, the accents of « CRÉER UNE VIDÉO » were cut by its own box. */
-  font: 400 var(--size-label) / 1.4 var(--font-mono);
+  font: 400 10.5px / 1.4 var(--mono);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -506,20 +480,20 @@
   min-width: 0;
 }
 #settings .mx-name {
-  color: var(--text-1);
-  font: 400 14px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 14px/1.3 var(--jost);
 }
 #settings .mx-sub {
   margin-top: 2px;
   overflow: hidden;
   color: var(--text-3);
-  font: 400 12.5px/1.35 var(--font-ui);
+  font: 400 12.5px/1.35 var(--jost);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 #settings .mx-sub.is-mono,
 #settings .mx-sub .is-mono {
-  font: 400 12px/1.4 var(--font-mono);
+  font: 400 12px/1.4 var(--mono);
 }
 #settings .mx-actions {
   display: flex;
@@ -531,7 +505,7 @@
   color: var(--text-4);
 }
 #settings .mx-license .mx-sub[data-limits] {
-  text-decoration: underline dotted color-mix(in srgb, var(--ivory) 30%, transparent);
+  text-decoration: underline dotted color-mix(in srgb, var(--ivoire) 30%, transparent);
   text-underline-offset: 3px;
   cursor: help;
 }
@@ -560,8 +534,8 @@
   height: 18px;
 }
 #settings .mx-ai-title {
-  color: var(--text-1);
-  font: 500 16px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font: 500 16px/1.3 var(--jost);
 }
 #settings .mx-ai-head .mx-sub {
   white-space: normal;
@@ -576,7 +550,7 @@
   min-height: 22px;
   margin-bottom: 6px;
   color: var(--text-3);
-  font: 400 var(--size-label) / 1 var(--font-mono);
+  font: 400 10.5px / 1 var(--mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
 }
@@ -588,7 +562,7 @@
 }
 #settings .mx-saved {
   color: var(--text-4);
-  font: 400 12px/1 var(--font-ui);
+  font: 400 12px/1 var(--jost);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -600,13 +574,13 @@
   resize: none;
   padding: 10px 12px;
   border: 0;
-  background: var(--set-field, color-mix(in srgb, var(--room-bg) 70%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
-  color: var(--text-1);
-  font: 400 13.5px/1.5 var(--font-ui);
+  background: var(--mx-field);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 10%, transparent);
+  color: var(--ivoire);
+  font: 400 13.5px/1.5 var(--jost);
 }
 #settings .mx-zone:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 /* « Pour quoi » d'un modèle à télécharger : deux colonnes. */
@@ -645,7 +619,7 @@
   display: block;
   width: 36px;
   height: 21px;
-  background: color-mix(in srgb, var(--ivory) 12%, transparent);
+  background: color-mix(in srgb, var(--ivoire) 12%, transparent);
   transition: background 0.15s;
 }
 #settings .mx-switch-track::after {
@@ -666,7 +640,7 @@
   background: var(--on-accent);
 }
 #settings .mx-switch input:focus-visible + .mx-switch-track {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 #settings .mx-switch[data-held] {
@@ -701,9 +675,9 @@
   place-items: center;
   width: 24px;
   height: 24px;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 28%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 28%, transparent);
   color: var(--text-2);
-  font: 400 12px/1 var(--font-mono);
+  font: 400 12px/1 var(--mono);
 }
 #settings .mx-step[data-state='done'] .mx-number {
   background: var(--accent);
@@ -715,12 +689,12 @@
   align-items: center;
   gap: 7px;
   color: var(--text-2);
-  font: 400 12.5px/1 var(--font-ui);
+  font: 400 12.5px/1 var(--jost);
 }
 #settings .mx-done i {
   width: 7px;
   height: 7px;
-  background: var(--success, var(--accent));
+  background: #87ba97;
 }
 #settings .mx-token {
   display: flex;
@@ -734,13 +708,13 @@
   box-sizing: border-box;
   padding: 0 10px;
   border: 0;
-  background: var(--set-field, color-mix(in srgb, var(--room-bg) 70%, transparent));
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
-  color: var(--text-1);
-  font: 400 12.5px/1 var(--font-mono);
+  background: var(--mx-field);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 10%, transparent);
+  color: var(--ivoire);
+  font: 400 12.5px/1 var(--mono);
 }
 #settings .mx-token input:focus-visible {
-  outline: 2px solid var(--focus);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 #settings .mx-progress {
@@ -751,13 +725,13 @@
 }
 #settings .mx-progress-text {
   color: var(--text-2);
-  font: 400 12px/1 var(--font-mono);
+  font: 400 12px/1 var(--mono);
 }
 #settings .mx-bar {
   display: block;
   width: 160px;
   height: 3px;
-  background: color-mix(in srgb, var(--ivory) 12%, transparent);
+  background: color-mix(in srgb, var(--ivoire) 12%, transparent);
 }
 #settings .mx-bar > span {
   display: block;
@@ -768,9 +742,6 @@
   margin-top: 12px;
 }
 @media (max-height: 760px) {
-#settings .mx-head {
-    height: 24px;
-  }
 #settings .mx-chips {
     min-height: 28px;
   }
@@ -1404,6 +1375,9 @@
   width: 12px;
   height: 12px;
   background: #aba8a1;
+}
+#settings .model-page .mx-regs .set-switch input::after {
+  transition: transform 0.15s ease;
 }
 #settings .model-page .mx-regs input[type='checkbox']:checked {
   background: var(--ivoire);

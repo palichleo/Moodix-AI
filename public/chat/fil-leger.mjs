@@ -47,5 +47,5 @@ export function filLeger({ messages, view = globalThis }) {
     }).observe(messages);
   view.document.addEventListener?.('visibilitychange', bientot);
   bientot();
-  return { mesurer, reste: () => aMesurer().length };
+  return { reste: () => aMesurer().length };
 }

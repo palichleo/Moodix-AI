@@ -4,7 +4,7 @@
  * d'une prise : Moodix s'en sert pour les suites, les interpolations et la Bobine.
  *
  * Réglé seulement dans Paramètres › Interface (décision du 21/11 : « réglable uniquement dans
- * paramètres › interface », L'Éclipse par défaut). Lu par le serveur à chaque export (server.mjs) et
+ * paramètres › interface », L'Éclipse par défaut). Lu par le serveur à chaque export (moodix-media) et
  * par la page (parametres/interface.mjs) ; le moteur le pose (runner/video/montage.py).
  */
 export const WATERMARKS = ['aucun', 'eclipse', 'eclipse-nom'];

@@ -1,7 +1,7 @@
 /**
  * Several images asked in one call of create_image (« fais 10 images de ce style », 17/11): the
  * model prepares every prompt at once (`series`), the first image is made as any creation, and the
- * others one after another, each proposed by the server (/api/tools/series, lib/tool-runtime.mjs)
+ * others one after another, each proposed by the server (/api/tools/series, moodix-create)
  * on a card of its own, without asking the model between two. The model then gets one result for
  * its one call: every take, and where the series stopped if it did.
  */
@@ -12,8 +12,6 @@
  * made: four of them knew « success » alone, and took a take that exists for one that was never made.
  */
 export const MADE = new Set(['success', 'generated']);
-/** The same, in the text of a result nobody parses. */
-export const MADE_TEXT = /"status"\s*:\s*"(?:success|generated)"/;
 
 /**
  * The results of the images of a series (their contents, as requestTool gives them) as one.
@@ -81,8 +79,6 @@ export const seriesNote = (made, total) =>
   `Série incomplète : ${made} image${made > 1 ? 's' : ''} sur ${total} ${made > 1 ? 'sont faites et montrées' : 'est faite et montrée'} à l’utilisateur, ` +
   'les autres non. Ne refais jamais celles qui existent. Si l’utilisateur demande la suite, appelle l’outil pour celles qui manquent seulement.';
 
-const stoppedAfter = (made, total) =>
-  `Série arrêtée par l’utilisateur : ${made} image${made > 1 ? 's' : ''} sur ${total} ${made > 1 ? 'ont été faites' : 'a été faite'}.`;
 // What the conversation keeps while the series is made: read only if nothing came after it (the
 // application closed or the page reloaded between two images). The same once a page finds the
 // images made while none followed it (0.6.82).

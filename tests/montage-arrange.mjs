@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ARRANGE_LIMITS, readArrangement, withArrangement } from '../public/montage-arrange.mjs';
+import { ARRANGE_LIMITS, withArrangement } from '../public/montage-arrange.mjs';
 import {
   MONTAGE_LIMITS,
   TODO_LIMITS,
@@ -16,8 +16,8 @@ import {
 import { newMontage, validateMontage } from './fixtures/contrats.mjs';
 
 // (0.6.161) The arranger of the Bobine, its version for measuring (claude_design/arrangeur/CONTRAT.md): a
-// chat model answers a plan in JSON, read here kindly as to its form and strictly as to its sense, then
-// laid after the end of the bobine as takes to create, without touching anything the user laid.
+// chat model answers a plan, read by the server (moodix-agent, passages/arrangeur), then laid here after the end
+// of the bobine as takes to create, without touching anything the user laid.
 const C = '22222222-2222-4222-8222-222222222222',
   id = n => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
 const record = (n, mediaType, more = {}) => ({ id: id(n), conversationId: C, mediaType, prompt: `Prise ${n}.`, outputs: [{ take: n }], parameters: {}, ...more });
@@ -36,8 +36,7 @@ const newIds = (from = 500) => {
   return () => id(n++);
 };
 const round = value => Math.round(value * 1000) / 1000;
-const UNREADABLE = { message: 'Moodix AI n’a pas rendu de plan lisible.' };
-/** A take to create of a plan as readArrangement gives it. */
+/** A take to create of a plan as the server gives it. */
 const todo = (text, more = {}) => ({ text, seconds: 5, link: 'cut', start: null, end: null, ...more });
 const numberOf = given => (given ? (TAKES.find(item => item.id === given.runId)?.outputs[0].take ?? null) : null);
 const shape = montage =>
@@ -95,221 +94,31 @@ function arranged(montage, add = [], fill = [], options = {}) {
   return kept(montage, result, options.lengthOf ?? lengthOf);
 }
 
-// ------------------------------------------------------------------ readArrangement
-const CONTRACT = {
-  say: 'J’ai ajouté trois prises.',
-  fill: [{ block: 4, text: 'Ce qui se passe dans cette prise.' }],
-  add: [
-    { text: 'Ce qui se passe.', seconds: 4, link: 'cut', start: 'prise 3', end: null },
-    { text: 'Ce qui se passe ensuite.', seconds: 5, link: 'suite', start: null, end: 'prise 12' },
-    { take: 'prise 9', seconds: 3 },
-  ],
-};
-const READ = {
-  arrangement: {
-    say: 'J’ai ajouté trois prises.',
-    fill: [{ block: 4, text: 'Ce qui se passe dans cette prise.' }],
-    add: [
-      { text: 'Ce qui se passe.', seconds: 4, link: 'cut', start: 3, end: null },
-      { text: 'Ce qui se passe ensuite.', seconds: 5, link: 'suite', start: null, end: 12 },
-      { take: 9, seconds: 3 },
-    ],
-  },
-  problems: [],
-};
-
-test('the plan of the contract is read as it is written, the takes as their numbers (0.6.161)', () => {
-  assert.deepEqual(readArrangement(JSON.stringify(CONTRACT)), READ);
-  assert.deepEqual(readArrangement(JSON.stringify(CONTRACT, null, 2)), READ);
-});
-
-test('the plan is found alone, in a block ```json, or among sentences: the first balanced object that is a plan (0.6.161)', () => {
-  const json = JSON.stringify(CONTRACT);
-  for (const answer of [
-    'Voici le plan :\n```json\n' + json + '\n```\nBonne création !',
-    '```\n' + json + '\n```',
-    'D’accord. ' + json + ' Voilà ce que je propose.',
-    // (A brace of the sentences before it is no plan; nor an object that is none.)
-    'Je propose {trois plans} : ' + json,
-    '{"note": 1} puis ' + json,
-    // (The plan given as a field of the object.)
-    JSON.stringify({ plan: CONTRACT }),
-    // (Two plans: the first.)
-    json + '\n' + JSON.stringify({ say: 'Un autre.', add: [{ text: 'Autre chose.' }] }),
-  ])
-    assert.deepEqual(readArrangement(answer), READ, answer.slice(0, 50));
-  // The braces and quotes of its strings are not counted.
-  const braces = readArrangement('Plan : {"say": "Il dessine {une étoile} et \\"}\\".", "add": [{"text": "Un rond } {", "seconds": 2}]} Fin.');
-  assert.deepEqual(braces.arrangement, { say: 'Il dessine {une étoile} et "}".', fill: [], add: [todo('Un rond } {', { seconds: 2 })] });
-  // The commas JSON refuses before a closing brace or bracket.
-  assert.deepEqual(readArrangement('{"say": "Ok", "add": [{"text": "La mer, au loin.", "seconds": 3,},],}').arrangement, {
-    say: 'Ok',
-    fill: [],
-    add: [todo('La mer, au loin.', { seconds: 3 })],
-  });
-});
-
-test('seconds are read as a number, « 4 s » or « 4,5 »; absent or not read, null (0.6.161)', () => {
-  const secondsOf = value => readArrangement(JSON.stringify({ add: [{ text: 'La mer.', seconds: value }] })).arrangement.add[0].seconds;
-  assert.deepEqual([4, 4.5, '4', '4 s', '4,5', '4.5s', '5 secondes', ' 6 sec ', 90, -3].map(secondsOf), [4, 4.5, 4, 4, 4.5, 4.5, 5, 6, 90, -3]);
-  assert.deepEqual([undefined, null, '', 'environ 4 s', 'quatre', '4 min', true, [4]].map(secondsOf), Array(8).fill(null));
-  // (A take of the project too.)
-  assert.deepEqual(readArrangement('{"add": [{"take": "prise 1", "seconds": "2,5 s"}]}').arrangement.add, [{ take: 1, seconds: 2.5 }]);
-});
-
-test('a suite is said « suite », « continuation » or « continue »; anything else is a cut (0.6.161)', () => {
-  const linkRead = value => readArrangement(JSON.stringify({ add: [{ text: 'La mer.', link: value }] })).arrangement.add[0].link;
-  assert.deepEqual(['suite', 'Suite', 'continuation', ' CONTINUE '].map(linkRead), Array(4).fill('suite'));
-  assert.deepEqual(['cut', 'coupe', 'new', undefined, null, 'fondu', true].map(linkRead), Array(7).fill('cut'));
-});
-
-test('a take is named « prise 3 », « take 3 », « #3 » or 3; nothing, null; what cannot be read is said (0.6.161)', () => {
-  const read = (side, value) => readArrangement(JSON.stringify({ add: [{ text: 'La mer.', [side]: value }] }));
-  // (The state shown to the model says « image prise 6 », « video prise 4 »: copied as it is, with words before.)
-  for (const name of ['prise 3', 'Prise 3', 'take 3', '#3', 3, 'PRISE #3', ' prise n°3 ', 3.0, 'prise3', 'image prise 3', 'video prise 3', 'vidéo prise 3', 'la prise 3', 'the image prise 3', 'Image Take 3'])
-    for (const side of ['start', 'end']) assert.deepEqual([read(side, name).arrangement.add[0][side], read(side, name).problems], [3, []], `${side} ${name}`);
-  for (const name of [null, undefined, '', 'none', 'aucune', 'Aucune', '  '])
-    for (const side of ['start', 'end']) assert.deepEqual([read(side, name).arrangement.add[0][side], read(side, name).problems], [null, []], `${side} ${name}`);
-  // (Not ending with « prise N » or « take N », and no number alone: not read.)
-  for (const [name, shown] of [
-    ['ref2', '« ref2 »'],
-    ['la fusée', '« la fusée »'],
-    ['image 3', '« image 3 »'],
-    ['surprise 3', '« surprise 3 »'],
-    ['prise 3 de la fusée', '« prise 3 de la fusée »'],
-    [3.5, '« 3.5 »'],
-    [-1, '« -1 »'],
-    [{}, '« {} »'],
-  ]) {
-    assert.deepEqual(read('start', name), {
-      arrangement: { say: '', fill: [], add: [todo('La mer.', { seconds: null })] },
-      problems: [`Le 1er ajout du plan a une image de début illisible (${shown}) : elle est laissée de côté.`],
-    });
-    assert.deepEqual(read('end', name).problems, [`Le 1er ajout du plan a une image de fin illisible (${shown}) : elle est laissée de côté.`]);
-  }
-  // A take of the project, by the same names.
-  for (const name of ['prise 9', 'Take 9', '#9', 9, 'video prise 9', 'image prise 9']) assert.deepEqual(readArrangement(JSON.stringify({ add: [{ take: name }] })).arrangement.add, [{ take: 9, seconds: null }]);
-});
-
-test('texts are trimmed and cut to their limits, unknown fields left out (0.6.161)', () => {
-  const long = 'a'.repeat(700),
-    { arrangement, problems } = readArrangement(
-      JSON.stringify({
-        say: '  ' + 'b'.repeat(500),
-        mood: 'calme',
-        add: [{ text: long, seconds: 2, link: 'cut', camera: 'drone' }, { text: '  La mer.  ', start: 'prise 1' }],
-        fill: [{ block: 1, text: long, color: 'rouge' }],
-      }),
-    );
-  assert.deepEqual([arrangement.say, arrangement.add[0].text, arrangement.fill[0].text], ['b'.repeat(ARRANGE_LIMITS.say), 'a'.repeat(ARRANGE_LIMITS.text), 'a'.repeat(ARRANGE_LIMITS.text)]);
-  assert.deepEqual(Object.keys(arrangement), ['say', 'fill', 'add']);
-  assert.deepEqual(arrangement.add.map(Object.keys), [['text', 'seconds', 'link', 'start', 'end'], ['text', 'seconds', 'link', 'start', 'end']]);
-  assert.deepEqual(Object.keys(arrangement.fill[0]), ['block', 'text']);
-  assert.deepEqual(arrangement.add[1], todo('La mer.', { seconds: null, start: 1 }));
-  assert.deepEqual(problems, []);
-});
-
-test('what is left out of a plan is said element by element; a take named wins over a text (0.6.161)', () => {
-  const { arrangement, problems } = readArrangement(
-    JSON.stringify({
-      say: 'Voilà.',
-      fill: [
-        { block: 'quatre', text: 'x' },
-        { block: 4.5, text: 'x' },
-        { text: 'x' },
-        { block: '2', text: '  ' },
-        'bloc 3',
-        { block: 'bloc 3', text: 'Il pleut.' },
-        { block: '#5', text: 'Il neige.' },
-        { block: 6.0, text: 'Il vente.' },
-      ],
-      add: [{ seconds: 4 }, 'prise 3', { take: 'la fusée' }, { take: 'la fusée', text: 'Une fusée décolle.' }, { take: 'prise 9', text: 'Ignoré.' }, null],
-    }),
-  );
-  assert.deepEqual(arrangement, {
-    say: 'Voilà.',
-    fill: [{ block: 3, text: 'Il pleut.' }, { block: 5, text: 'Il neige.' }, { block: 6, text: 'Il vente.' }],
-    add: [todo('Une fusée décolle.', { seconds: null }), { take: 9, seconds: null }],
-  });
-  assert.deepEqual(problems, [
-    'Le 1er texte du plan ne dit pas quel bloc il écrit (« quatre ») : il est laissé de côté.',
-    'Le 2e texte du plan ne dit pas quel bloc il écrit (« 4.5 ») : il est laissé de côté.',
-    'Le 3e texte du plan ne dit pas quel bloc il écrit : il est laissé de côté.',
-    'Le 4e texte du plan (bloc 2) est vide : il est laissé de côté.',
-    'Le 5e texte du plan n’est pas le texte d’un bloc : il est laissé de côté.',
-    'Le 1er ajout du plan n’a ni texte ni prise : il est laissé de côté.',
-    'Le 2e ajout du plan n’est ni une prise à créer ni une prise du projet : il est laissé de côté.',
-    'Le 3e ajout du plan nomme une prise illisible (« la fusée ») : elle est laissée de côté.',
-    'Le 4e ajout du plan nomme une prise illisible (« la fusée ») : elle est laissée de côté.',
-    'Le 6e ajout du plan n’est ni une prise à créer ni une prise du projet : il est laissé de côté.',
-  ]);
-  // A single element given alone is read as a list of it; what is no list is said.
-  assert.deepEqual(readArrangement('{"add": {"text": "La mer."}}').arrangement.add, [todo('La mer.', { seconds: null })]);
-  assert.deepEqual(readArrangement('{"say": "Ok", "add": "prise 3", "fill": 4}'), {
-    arrangement: { say: 'Ok', fill: [], add: [] },
-    problems: ['Les textes à écrire du plan ne sont pas une liste : ils sont laissés de côté.', 'Les prises à ajouter du plan ne sont pas une liste : elles sont laissées de côté.'],
-  });
-});
-
-test('a text copied from the form of the plan, « ... » or « … », is no text (0.6.161)', () => {
+test('a text of dots, copied from the form of the plan, is no text: nothing written nor laid, the same bobine (0.6.161)', () => {
   // (The coordinator’s precision of 20/11: the prompt shows the form of the plan with « ... » in place of
   // its texts, and a weak model copies it.)
   for (const dots of ['...', '…', '. . .', ' … ', '....', '. … .', '\n...\n']) {
-    assert.throws(() => readArrangement(JSON.stringify({ say: dots, fill: [], add: [] })), UNREADABLE, `say ${dots}`);
-    const { arrangement, problems } = readArrangement(
-      JSON.stringify({
-        say: dots,
-        fill: [{ block: 1, text: dots }, { block: 2, text: 'Il pleut.' }],
-        add: [{ text: dots, seconds: 5, link: 'cut', start: null, end: null }, { text: 'La mer.' }],
-      }),
-    );
-    assert.deepEqual(arrangement, { say: '', fill: [{ block: 2, text: 'Il pleut.' }], add: [todo('La mer.', { seconds: null })] }, dots);
-    assert.deepEqual(problems, ['Le 1er texte du plan (bloc 1) est vide : il est laissé de côté.', 'Le 1er ajout du plan n’a ni texte ni prise : il est laissé de côté.']);
+    const bobine = withTodoDrawn(empty(), { id: id(10), at: 0, seconds: 4 }).montage,
+      result = withArrangement(bobine, { say: '', fill: [{ block: 1, text: dots }], add: [{ text: dots, seconds: 5, link: 'cut', start: null, end: null }] }, {
+        takes: TAKES,
+        newId: newIds(),
+        lengthOf,
+      });
+    assert.equal(result.montage, bobine);
+    told(result);
+    assert.deepEqual(said(result), [
+      [id(10), 'Le texte donné est vide : rien n’est écrit.'],
+      [null, 'Le 1er ajout du plan n’a ni texte ni prise : il n’est pas posé.'],
+    ]);
   }
-  // Only the copied form: a text that ends so is a text.
-  assert.deepEqual(readArrangement('{"say": "Voilà...", "add": [{"text": "Il attend…"}]}').arrangement, { say: 'Voilà...', fill: [], add: [todo('Il attend…', { seconds: null })] });
-  // Laid by hand, the same: nothing written nor laid, the same bobine.
-  const bobine = withTodoDrawn(empty(), { id: id(10), at: 0, seconds: 4 }).montage,
-    result = withArrangement(bobine, { say: '', fill: [{ block: 1, text: '…' }], add: [{ text: '. . .', seconds: 5, link: 'cut', start: null, end: null }] }, {
-      takes: TAKES,
-      newId: newIds(),
-      lengthOf,
-    });
-  assert.equal(result.montage, bobine);
-  told(result);
-  assert.deepEqual(said(result), [
-    [id(10), 'Le texte donné est vide : rien n’est écrit.'],
-    [null, 'Le 1er ajout du plan n’a ni texte ni prise : il n’est pas posé.'],
-  ]);
 });
 
-test('a plan that only says something is read, and lays nothing: the same bobine (0.6.161)', () => {
+test('a plan that only says something lays nothing: the same bobine (0.6.161)', () => {
   // (The coordinator’s precision of 20/11: « Je ne trouve pas la prise 42. », nothing to lay.)
-  const only = readArrangement('{ "say": "Je ne trouve pas la prise 42.", "add": [], "fill": [] }');
-  assert.deepEqual(only, { arrangement: { say: 'Je ne trouve pas la prise 42.', fill: [], add: [] }, problems: [] });
-  assert.deepEqual(readArrangement('Bien sûr. {"say": "Rien à faire ici."}').arrangement, { say: 'Rien à faire ici.', fill: [], add: [] });
   const bobine = withTake(empty(), clip(5, 5), { id: id(10) }),
-    result = withArrangement(bobine, only.arrangement, { takes: TAKES, newId: newIds(), lengthOf });
+    result = withArrangement(bobine, { say: 'Je ne trouve pas la prise 42.', fill: [], add: [] }, { takes: TAKES, newId: newIds(), lengthOf });
   assert.equal(result.montage, bobine);
   assert.deepEqual([result.added, result.filled, result.notes], [[], [], []]);
-});
-
-test('an answer without a plan is refused: no object, or nothing said, laid nor written (0.6.161)', () => {
-  for (const answer of [
-    '',
-    'Je ne peux pas faire ça.',
-    '```json\n```',
-    '{"say": "Je pose la première',
-    '[1, 2, 3]',
-    '{}',
-    '{"answer": "oui"}',
-    '{"say": "  ", "add": [], "fill": []}',
-    '{"add": [{}], "fill": [{"block": "x"}]}',
-    '{"say": 4, "add": "prise 3"}',
-    '{ say: "non" }',
-  ])
-    assert.throws(() => readArrangement(answer), UNREADABLE, answer);
-  for (const given of [undefined, null, 42, { say: 'Un objet, pas un texte.' }]) assert.throws(() => readArrangement(given), UNREADABLE);
 });
 
 test('the limits of a plan cannot be changed (0.6.161)', () => {
@@ -574,27 +383,22 @@ test('a bobine kept before its instants is laid on as the Bobine reads it (0.6.1
   assert.deepEqual([links(result), result.notes], [['wait'], []]);
 });
 
-test('what the model answers is read, then laid on the bobine (0.6.161)', () => {
+test('a whole plan is laid on the bobine (0.6.161)', () => {
   // A video, an image, a video, and a take to create without text: the plan of the contract on it,
   // with takes of this project.
   let bobine = withTake(empty(), clip(5, 5), { id: id(10) });
   bobine = withTake(withTake(bobine, photo(1), { id: id(11) }), clip(6, 8), { id: id(12) });
   bobine = withTodoDrawn(bobine, { id: id(13), at: montageSeconds(bobine), seconds: 4 }).montage;
-  const answer =
-    'Voici le plan.\n```json\n' +
-    JSON.stringify({
+  const arrangement = {
       say: 'J’ai écrit la dernière prise et ajouté trois plans.',
       fill: [{ block: 4, text: 'La fusée attend sur son pas de tir.' }],
       add: [
-        { text: 'Le compte à rebours.', seconds: '4 s', link: 'cut', start: 'Prise 3', end: 'aucune' },
-        { text: 'Elle s’élève.', seconds: 5, link: 'continuation', start: null, end: '#2' },
-        { take: 'take 1', seconds: '3' },
+        { text: 'Le compte à rebours.', seconds: 4, link: 'cut', start: 3, end: null },
+        { text: 'Elle s’élève.', seconds: 5, link: 'suite', start: null, end: 2 },
+        { take: 1, seconds: 3 },
       ],
-    }) +
-    '\n```',
-    { arrangement, problems } = readArrangement(answer),
+    },
     result = withArrangement(bobine, arrangement, { takes: TAKES, newId: newIds(), lengthOf });
-  assert.deepEqual(problems, []);
   kept(bobine, result);
   assert.deepEqual(shape(result.montage), [
     ['video', 0, 5, 5],

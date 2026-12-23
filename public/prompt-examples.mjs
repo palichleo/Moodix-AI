@@ -6,7 +6,7 @@
  *   whoever reads the page by voice hears the fixed label of the box (the layer is aria-hidden).
  * - Its caret does not blink: nothing blinks in Moodix.
  * - At the first letter typed, or with words already in the box (a draft given back), the examples stop and go
- *   for this conversation; the icon folds up (moodix.css) and comes back with a new conversation only.
+ *   for this conversation; the icon folds up (chat/accueil.css) and comes back with a new conversation only.
  * - The system asks for less motion: the first example, whole, and its icon, still.
  */
 export const EXAMPLES = Object.freeze([
@@ -44,7 +44,7 @@ export function nextStep(at, examples = EXAMPLES, pace = PACE) {
   return { at: { index: (at.index + 1) % examples.length, shown: 0, phase: 'type' }, wait: pace.next };
 }
 
-/** The icon of a kind, in lines (its moves are in moodix.css, under `.prompt-icon`). */
+/** The icon of a kind, in lines (its moves are in chat/accueil.css, under `.prompt-icon`). */
 function drawIcon(kind, page) {
   const element = (tag, className = '') => {
     const made = page.createElement(tag);

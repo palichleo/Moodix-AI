@@ -14,7 +14,7 @@
  * audio 1 and 2 before, a second row now while sounds are laid over one another). The
  * code keeps its own names (montage, plans, sounds).
  *
- * What is kept (lib/montages.mjs) is unchanged: every change is kept a moment after it is made. A take
+ * What is kept (moodix-store/bobines/modele.rs) is unchanged: every change is kept a moment after it is made. A take
  * to create is made by the Studio as one of its takes (`create`), « Créer n prises » making them one
  * after the other at once, in the order of the bobine (no agreement apart any more: « À créer » is
  * the list). The Éclipse has Moodix AI write what happens in those that have no text (`write`).
@@ -42,7 +42,7 @@ import { memeBobine, reunir } from './studio/reunir.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
-import { castOf, castSentence, castWith, castWithout, castWord, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
+import { castOf, castSentence, castWith, castWord, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
@@ -125,7 +125,7 @@ const NEAR_PIXELS = 8;
 // (0.6.939) How long the takes of another bobine take to come in, in ms.
 const ENTER_MS = 380;
 // (0.6.459, Bobine Pro, B01) Two pixels between two takes of the timeline (four before); a picture of a take every 62,
-// as high (moodix.css); how wide the timeline is guessed before it was ever measured on the screen (paintFilms).
+// as high (studio/bobine.css); how wide the timeline is guessed before it was ever measured on the screen (paintFilms).
 const GAP = 2,
   FRAME = 44,
   WIDE_GUESS = 1000;
@@ -162,7 +162,7 @@ const CARRIED = 'carried';
 const SLIDE = 180;
 // (0.6.173, « ça saute ») At its fastest at once, then slower and slower: a sixth of the way at the first
 // image of the screen. (The curve of 0.6.169 went more than a third of the way at the first, two thirds
-// at the second: a jump, then a crawl.) moodix.css has the same for a take carried from « Prises ».
+// at the second: a jump, then a crawl.)
 const SLIDING = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
 // (0.6.169) How far the take in the hand must jump, in pixels, to slide there rather than follow it
 // (0.6.173: further than the hand itself went, which may go fast).
@@ -177,7 +177,7 @@ const SHORT_STEPS = new Map([
   ['Mémoire vidéo insuffisante : nouvel essai, plus lent…', 'Nouvel essai, plus lent…'],
   ['Décodage de la vidéo, avec toute la carte…', 'Décodage de la vidéo…'],
   ['Agrandissement de la première passe…', 'Agrandissement…'],
-  // (What the server says itself of a work, lib/tool-runtime.mjs: at its start, at its end, after it.)
+  // (What the server says itself of a work, moodix-create: at its start, at its end, after it.)
   ['Vérification du moteur de génération…', 'Vérification du moteur…'],
   ['Libération du moteur de génération…', 'Libération du moteur…'],
   ['Rechargement du modèle et de la vision…', 'Rechargement du modèle…'],
@@ -298,7 +298,7 @@ export function setupMontage({
   // (0.6.519) The workflow `id` of a verb as the Studio has it (/api/studio): its `name` and its `limits`, the sizes it
   // makes; null when it is not listed. What a take to create says of a size its model does not make (sizeNote).
   workflowOf = () => null,
-  // (0.6.461, Bobine Pro, B04) The models a take to create may be made with (lib/tool-catalog.mjs videoModels):
+  // (0.6.461, Bobine Pro, B04) The models a take to create may be made with (moodix-agent/catalogue.rs):
   // `[{ family, name, sound, create_video, extend_video }]`, each verb's workflow with what it takes (`roles`, how many
   // of each), the longest it makes, `unavailable` (the reason this computer cannot run it) or `missing` (its files to
   // download); null for a verb it does not make. Empty: the server chooses, and the card names what it answered.
@@ -315,16 +315,16 @@ export function setupMontage({
   // `write({ verb, seconds, start, end, previous }, { signal })` gives { prompt }, or throws why not.
   write = null,
   // (0.6.162) The plan of a request (« invente la suite », « un film de 20 secondes sur… »), asked to the chat model in
-  // a request of its own (lib/arrange.mjs): `arrange({ montage, request, previous }, { signal })` gives { arrangement,
+  // a request of its own (moodix-agent/passages/arrangeur/mod.rs): `arrange({ montage, request, previous }, { signal })` gives { arrangement,
   // problems }, or throws why not. It is laid here (public/montage-arrange.mjs): nothing is created. (0.6.710) Asked
   // from the conversation (`ui.arrange`), no field of the fil any more.
   arrange = null,
   // (0.6.456, Bobine Pro, B01) The light of the room in the Bobine: the colour of the image under the head, a CSS
-  // colour or 'transparent' (moodix.css, .room-reel draws it behind the screen). (0.6.902) Said to the layer that
+  // colour or 'transparent' (vivant/fond.css, .room-reel draws it behind the screen). (0.6.902) Said to the layer that
   // draws it: said to the root of the page, every element of the page inherited it, and the style of all of them was
   // computed again at each take that came under the head.
   light = color => page?.document?.querySelector?.('.room-reel')?.style?.setProperty?.('--bobine-light', color),
-  // (0.6.459, Bobine Pro, B01) The film of a take, at the address its output gives (`filmUrl`, server.mjs filmOf): the
+  // (0.6.459, Bobine Pro, B01) The film of a take, at the address its output gives (`filmUrl`): the
   // loudness of its sound, twelve values a second, and the strip of its pictures. `takeFilm(url)` gives { rate, sound,
   // levels, frames, stripUrl }, or throws why not.
   takeFilm = async url => {
@@ -415,7 +415,7 @@ export function setupMontage({
     // of this bobine ([{ request, say }]). (0.6.710) What it laid is said in the conversation (app.js), not here.
     arranging = null,
     asks = [],
-    // (0.6.510, maquette « du Chat à la Bobine ») The film the Chat handed over (public/film-card.mjs): { id (its
+    // (0.6.510, maquette « du Chat à la Bobine ») The film the Chat handed over (chat/film/film.mjs): { id (its
     // bobine, kept already), request, place (its project) }, which waits until its bobine can be opened and Moodix AI
     // asked (startFilm); the bobine whose arrangement comes from it.
     filmAsked = null,
@@ -606,7 +606,7 @@ export function setupMontage({
   }
   const busy = () => Boolean(making || writing || inSeries() || arranging);
   // (0.6.519) The bobines whose format or resolution was chosen here by hand: they no longer take those of their
-  // first video (firstShape). Kept while the page lives; the file has no place for it (lib/montages.mjs keeps its
+  // first video (firstShape). Kept while the page lives; the file has no place for it (moodix-store/bobines/modele.rs keeps its
   // own fields).
   const handSized = new Set();
   // (0.6.867, maquette « Polar V2 ») The format and the resolution of the bobine under its screen, in one button and its
@@ -615,7 +615,7 @@ export function setupMontage({
   const pickerOf = () =>
     (reelPicker ??= cadreDuFormat({
       onPick: (format, size, { live }) => {
-        // (0.6.868) While the point is held, the frame of the screen follows it (it eases, moodix.css); let go, the
+        // (0.6.868) While the point is held, the frame of the screen follows it; let go, the
         // bobine takes the size.
         if (live) frameTo(size);
         else shapeTo(format, `${size.width}x${size.height}`);
@@ -641,8 +641,6 @@ export function setupMontage({
     if (!frame || !(size?.width > 0 && size?.height > 0)) return;
     frame.style.aspectRatio = `${size.width} / ${size.height}`;
     frame.style.setProperty?.('--ratio', String(size.width / size.height));
-    // (The same, as a number the page eases: the width and the height of the frame go together, moodix.css.)
-    frame.style.setProperty?.('--reel-ratio', String(size.width / size.height));
     fitStage(size);
   }
   /** (0.6.868) Room kept at the top of the stage, or not, for a frame of the shape of `size` (playerRoom). */
@@ -816,7 +814,7 @@ export function setupMontage({
   /**
    * (0.6.456, Bobine Pro, B01) The light of the room in the Bobine: the colour of the image under the head of the
    * timeline, read once from its small picture (16 × 16, the lit parts counting more), saturated a little and made
-   * as bright as a light is; moodix.css lays it at 13 % at most. Nothing under the head: no light.
+   * as bright as a light is; vivant/fond.css lays it at 13 % at most. Nothing under the head: no light.
    */
   const tints = new Map();
   let tinted;
@@ -1039,7 +1037,7 @@ export function setupMontage({
             })
           ).json();
           // (0.6.604) Its files made again by the server, in the background: each video or sound alone, and the whole
-          // bobine from two takes on (lib/reel-export.mjs). Never waited for; never said unless it fails there.
+          // bobine from two takes on (moodix-media/bobine/export.rs). Never waited for; never said unless it fails there.
           void api('montages/autoexport', { project: place, id }).catch(() => {});
           // Another project on the page since: kept where it belongs, and nothing here is its own any more.
           if (readFor !== place) return;
@@ -1327,7 +1325,7 @@ export function setupMontage({
     }
   }
   // (0.6.517) What may be dropped on the track « Audio »: a sound, or a video whose sound is kept
-  // (lib/montage-sounds.mjs).
+  // (moodix-media/sons.rs).
   const SOUND_FILE_NAME = /\.(wav|mp3|flac|ogg|oga|opus|m4a|aac|mp4|webm|mov|mkv)$/i;
   /**
    * (0.6.517) A file of the computer dropped on the track « Audio » at `at` seconds (« Règle le souci mais intègre-le
@@ -1829,8 +1827,7 @@ export function setupMontage({
     // (0.6.821) Shown whole: the line of progress over the foot of its picture.
     if (live.progress && fullOf() === live.tools?.section) live.progress.say(head, total());
     live.line?.say(head, total());
-    // (0.6.459, Bobine Pro, B01) The take to create under the head: its dashes lit (moodix.css). (0.6.460) And the
-    // edge of its card in « À créer ».
+    // (0.6.459, Bobine Pro, B01) The take to create under the head says so.
     lightUnder(live.under);
     lightUnder(live.underCards);
   }
@@ -1881,7 +1878,6 @@ export function setupMontage({
       mini = node('button', 'bobine-mini'),
       // (Ceux qui attendent dans la file ou qui se créent sont déjà demandés.)
       left = todoPlans(montage).filter(({ id }) => !beingMade(id) && !film?.attend(id)).length,
-      made = montage.plans.some(plan => !isTodo(plan)),
       making = busy() || exporting,
       out = button('bouton-icone bobine-export', '', () =>
         ouvrirMenu(out, [
@@ -1978,7 +1974,7 @@ export function setupMontage({
       box.setAttribute('popover', 'manual');
       box.showPopover?.();
     } catch {
-      // (Without « popover »: over the page by its z-index, moodix.css.)
+      // (Without « popover »: over the page by its z-index, studio/bobine.css.)
     }
     side();
     placeMenu();
@@ -2250,7 +2246,7 @@ export function setupMontage({
     takesSized?.disconnect();
     takesSized?.observe(grid);
     body.append(...[head, queue, grid].filter(Boolean));
-    // (0.6.928) The bar of the takes chosen, at the foot of the window (moodix.css, `.library-bar.is-studio`, shown in the
+    // (0.6.928) The bar of the takes chosen, at the foot of the window (studio/choix.css, `.library-bar.is-studio`, shown in the
     // Studio only): in the body of the page, never in this panel, whose layers are its own (isolation: the timeline went
     // over it), nor in the desk, which keeps only its own blocks, nor under an ancestor that holds what is fixed.
     const host = page?.document?.body ?? section;
@@ -2322,14 +2318,6 @@ export function setupMontage({
     if (!plan || !isTodo(plan) || !montage.plans.includes(plan)) return false;
     const given = plan.todo.cast?.given;
     change(withItemTodo(id, { ...castWith(plan.todo.cast, member), ...(given ? { given } : {}) }), { select: id });
-    return true;
-  }
-  /** (0.6.690) Retiré à la main d'une prise à créer, même si son texte le nomme. */
-  function castOutOf(id, member) {
-    const plan = itemOf(id);
-    if (!plan || !isTodo(plan) || !montage.plans.includes(plan)) return false;
-    const given = plan.todo.cast?.given;
-    change(withItemTodo(id, { ...castWithout(plan.todo.cast, member), ...(given ? { given } : {}) }), { select: id });
     return true;
   }
   /**
@@ -2556,7 +2544,7 @@ export function setupMontage({
   /**
    * (0.6.458, Bobine Pro, B01) « Chercher une prise »: the takes shown follow each letter, the rest of the page
    * untouched. Échap empties it, then closes it. (0.6.896, Léo le 13/12) In the head itself: its loupe, and its field
-   * that opens towards the left, between the loupe and « Archives du projet » (moodix.css grows it); it was a row of
+   * that opens towards the left, between the loupe and « Archives du projet » (studio/prises.css grows it); it was a row of
    * its own under the head, which pushed the takes down at once. (0.6.910, Léo le 14/12 : « il faut que la loupe, elle
    * soit à droite pour qu'elle bouge pas ») The loupe after its field: it stays where it is, the field opens at its left.
    */
@@ -2766,8 +2754,8 @@ export function setupMontage({
       event.dataTransfer?.setData?.('text/plain', name);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy';
       // (0.6.169) « Aussi intuitif que dans Studio »: carried small, at the size of a take of the track,
-      // tilted, as the Studio carries its takes; the tile stays where it was, dimmed; the tracks it can
-      // go on light up (moodix.css), and the timeline shows where it would go (carry). (0.6.600) The cases of the
+      // tilted, as the Studio carries its takes; the tile stays where it was, dimmed (studio/prises.css), and the
+      // timeline shows where it would go (carry). (0.6.600) The cases of the
       // panel of creation take it too (carryInto: the Studio).
       dragImage?.(tile, event.dataTransfer, sounds ? 'audio' : track, output.take, carriedSize(record));
       carryInto?.(record);
@@ -2973,10 +2961,9 @@ export function setupMontage({
       sayTools();
       sayTime();
     };
-    // The frame has the shape of the film, as large as its block lets it be (moodix.css).
+    // The frame has the shape of the film, as large as its block lets it be (studio/scene.css).
     frame.style.aspectRatio = `${montage.width} / ${montage.height}`;
     frame.style.setProperty?.('--ratio', String(montage.width / montage.height));
-    frame.style.setProperty?.('--reel-ratio', String(montage.width / montage.height));
     // (0.6.874, his word of 12/12: « au début, c'est un carré noir, et après, c'est un carré avec le logo Moodix au
     // milieu ») The empty screen of the Studio: the format and the size of the film in the middle, « 2:3 · 896 × 1344 »
     // (show). (0.6.893) No Éclipse any more, under a take to create either.
@@ -2985,7 +2972,7 @@ export function setupMontage({
     for (const player of [video, spare]) Object.assign(player, { playsInline: true, preload: 'auto', hidden: true });
     Object.assign(picture, { alt: '', hidden: true });
     Object.assign(warm, { alt: '', hidden: true });
-    // (The player of the next clip after what is said over the frame: the page puts it under, moodix.css.)
+    // (The player of the next clip after what is said over the frame: the page puts it under, studio/scene.css.)
     glow.setAttribute?.('aria-hidden', 'true');
     // (The light last in the frame, drawn under the rest by the sheet: what the frame holds keeps its place.)
     frame.append(blank, picture, video, caption, spare, progress.element, glow);
@@ -3058,7 +3045,7 @@ export function setupMontage({
     transport.append(times, controls, tools);
     stage.append(frame);
     body.append(stage, line.element, transport);
-    // (Room at the top of the stage only when the frame would go under what its corners say: playerRoom, moodix.css.)
+    // (Room at the top of the stage only when the frame would go under what its corners say: playerRoom.)
     if (typeof page?.ResizeObserver === 'function') {
       live.watching?.disconnect?.();
       live.watching = new page.ResizeObserver(() => fitStage());
@@ -3082,8 +3069,8 @@ export function setupMontage({
     return section;
   }
   /**
-   * The format of the bobine in its list: the one chosen, what the list shows of it (« 16:9 », then its size,
-   * « 1344 × 768 », that a narrow row leaves out: glass-menu.mjs, moodix.css), and whether it can be changed.
+   * The format of the bobine in its list: the one chosen, what the list shows of it (« 16:9 », glass-menu.mjs), and
+   * whether it can be changed.
    */
   function sayFormat(format) {
     // (0.6.519) Its face says the format alone (« 16:9 »), the resolution has its own list; each line of the list says
@@ -3391,7 +3378,7 @@ export function setupMontage({
           : failed.has(id) || film?.rate(id)
             ? 'Échec'
             : '';
-  /** (0.6.155) Whether there is more of « À créer » under its bottom: it fades there (moodix.css). */
+  /** (0.6.155) Whether there is more of « À créer » under its bottom. */
   function fade(lines = live.list) {
     if (!lines || !(lines.clientHeight > 0)) return;
     lines.dataset.more = String(lines.scrollTop + lines.clientHeight < lines.scrollHeight - 2);
@@ -3624,7 +3611,6 @@ export function setupMontage({
     // (0.6.200) On one line at 1280 × 720: short there when its words would take two (SHORT_STEPS), whole in its bubble.
     live.step.hidden = !words(label);
     sayShort(live.step, words(SHORT_STEPS.get(label) ?? label), words(label));
-    live.step.dataset.warned = String(/^Mémoire vidéo insuffisante/.test(label));
   }
   /**
    * (0.6.200, check of 21/11, overload, problem 4) Why « Créer » waits for a work going on outside the Bobine,
@@ -3640,7 +3626,7 @@ export function setupMontage({
   }
   /**
    * (0.6.200) Words said short on their line, whole in its bubble when they are not the same, or when the line cuts
-   * them all the same (words this page has none shorter for, cut with « … » by moodix.css): measured shown.
+   * them all the same (words this page has none shorter for, cut with « … »): measured shown.
    */
   function sayShort(line, short, whole) {
     if (line.textContent !== short) line.textContent = short;
@@ -3784,7 +3770,6 @@ export function setupMontage({
   function toggleWand(on = !wand) {
     if (on && (busy() || !enrich || heldOutside())) return;
     wand = on;
-    if (root) root.dataset.wand = String(wand);
     update();
   }
   /**
@@ -4118,7 +4103,7 @@ export function setupMontage({
     return touched ? { ...next, plans } : next;
   }
   /**
-   * (0.6.510) Why a film of the Chat would wait before it is laid, for its card (public/film-card.mjs): `kind`
+   * (0.6.510) Why a film of the Chat would wait before it is laid, for its block (chat/film/film.mjs): `kind`
    * « bobine », the Bobine is at a work of its own and cannot open another bobine (said with its name and how far
    * its series is); « outside », a creation goes on elsewhere (the new bobine opens, Moodix AI is asked after it);
    * '' when nothing holds it.
@@ -4559,7 +4544,7 @@ export function setupMontage({
       lanes.append(track);
     }
     // (0.6.516) One track « Audio », two rows while sounds are laid over one another; the desk says how many, the
-    // timeline is as high as they need (moodix.css). Held while a hand drags.
+    // timeline is as high as they need. Held while a hand drags.
     if (!held || !audioRows) audioRows = soundRows(montage);
     const rows = audioRows;
     if (root?.dataset) root.dataset.audio = rows.two ? '2' : '1';
@@ -4626,15 +4611,13 @@ export function setupMontage({
         if (id === 'plans' && !todo) piece.title = `${label} · ${mono(item.to - item.from)} s`;
         piece.dataset.tipSide = 'under';
         if (id === 'plans') {
-          // (0.6.153) Lit with its line and its photos; enrichable with the wand when it has a text.
+          // (0.6.153) Lit with its line and its photos.
           // (Its photos are drawn before it, on the track above: the take first, then them.)
           live.pieces.set(item.id, [piece, ...(live.pieces.get(item.id) ?? [])]);
           piece.onpointerenter = () => linked(item.id, true);
           piece.onpointerleave = () => linked(item.id, false);
           if (hovered === item.id) piece.dataset.linked = 'true';
-          if (todo) piece.dataset.enrichable = String(Boolean(enrich) && Boolean(item.todo.prompt.trim()));
           if (lit === item.id) piece.dataset.lit = 'true';
-          if (enrichingId === item.id) piece.dataset.enriching = 'true';
           // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
           if (aiLit(item.id)) piece.dataset.aiLit = 'take';
         }
@@ -4643,17 +4626,6 @@ export function setupMontage({
         // which took those of the video it continues: « ↳ SUITE » says it goes on from it.
         piece.style.left = percent(at);
         piece.dataset.joined = String(joined);
-        // (0.6.169) Dragged against a neighbour, it holds there: the edge that touches says so, lightly.
-        if (id === 'plans' && moving === item.id) {
-          const index = montage.plans.indexOf(item),
-            before = montage.plans[index - 1],
-            after = montage.plans[index + 1],
-            touches = [
-              before && Math.abs(starts[index - 1] + (before.to - before.from) - at) < 0.002 ? 'start' : '',
-              after && Math.abs(starts[index + 1] - (at + item.to - item.from)) < 0.002 ? 'end' : '',
-            ].filter(Boolean);
-          if (touches.length) piece.dataset.snap = touches.join(' ');
-        }
         piece.style.width = `calc(${percent(item.to - item.from)} - ${GAP}px)`;
         if (picture) piece.style.backgroundImage = `url("${picture}")`;
         piece.append(node('span', 'montage-piece-name', label));
@@ -4717,7 +4689,7 @@ export function setupMontage({
             // model does not take is dimmed, as in its card.
             if (item.todo.subjects?.length) {
               const faces = node('span', 'montage-piece-subjects');
-              // (0.6.466, relecture du lot 7, n° 2) How many: its model's name leaves them their place (moodix.css).
+              // (0.6.466, relecture du lot 7, n° 2) How many: its model's name leaves them their place.
               piece.dataset.subjects = String(item.todo.subjects.length);
               item.todo.subjects.forEach((subject, place) => {
                 const face = node('span', 'montage-piece-subject'),
@@ -4736,7 +4708,7 @@ export function setupMontage({
               piece.append(cut);
             }
             // (0.6.465, check 5 of PROMPT.md) And each part its length at its top right, as a take to create says its own,
-            // when the part is wide enough (moodix.css, .bobine-part-time). The length of the whole take went there, against
+            // when the part is wide enough (studio/bobine.css, .bobine-part-time). The length of the whole take went there, against
             // the « ↳ SUITE » of its last part (« ↳ SUITE24.50 S »), and read as that of the last part; its card says the
             // whole (« 3 × 08.17 s »).
             if (count > 1) {
@@ -5051,7 +5023,7 @@ export function setupMontage({
    * around them (withTodoDrawn). Gives what a click there does: whether it laid one.
    */
   function drawable(lane, timeAt) {
-    // The side of its mark under the pointer: the height of a take of the track (moodix.css).
+    // The side of its mark under the pointer: the height of a take of the track.
     const GHOST_SIDE = 'var(--bobine-take-height, 60px)',
       usual = TODO_LIMITS.usual,
       shade = node('span', 'bobine-ghost'),
@@ -5102,7 +5074,6 @@ export function setupMontage({
     const inVoid = target => target === lane || shade.contains?.(target);
     if (drawing) show(drawing.from, drawing.to - drawing.from);
     else hide();
-    shade.dataset.breathing = String(empty);
     lane.append(shade);
     Object.assign(live, { shade, lane });
     lane.onpointermove = event => {
@@ -5198,7 +5169,7 @@ export function setupMontage({
     landing = '';
     slideTo(montage);
   }
-  /** (0.6.169) The takes of the track, and their photos, put where `next` has them (moodix.css slides them). */
+  /** (0.6.169) The takes of the track, and their photos, put where `next` has them. */
   function slideTo(next) {
     const starts = new Map(placed(next).plans.map(plan => [plan.id, plan]));
     for (const [id, [piece, ...pins]] of live.pieces ?? []) {
@@ -5309,7 +5280,7 @@ export function setupMontage({
   }
   /**
    * (0.6.904) The gesture under way (« move », « trim », « draw »; null once it is over), said for the one cursor
-   * everywhere while it lasts (moodix.css) to the screen and to the timeline of the desk (drawn again meanwhile, the
+   * everywhere while it lasts to the screen and to the timeline of the desk (drawn again meanwhile, the
    * timeline says it of itself), and to the Prises only once the pointer is over them (follow). It was said to the
    * desk for all it holds: the style of every take of the project was computed again as each gesture began and ended
    * (15 700 elements and 82 ms with 400 takes: the take one draws started late). Not said to the desk at all any
@@ -5492,7 +5463,7 @@ export function setupMontage({
     (again ?? root).focus?.({ preventScroll: true });
   }
   // (0.6.910, Léo le 14/12, the « + » of the zoom framed in white once clicked) A control of the desk pressed with the
-  // pointer (desk) and drawn again keeps the focus, without the ring of the keyboard (moodix.css, [data-handed]): the browser rings what
+  // pointer (desk) and drawn again keeps the focus, without the ring of the keyboard (studio/bobine.css, [data-handed]): the browser rings what
   // a script gives the focus to. The first key pressed gives it its ring back; not Ctrl, Maj or Alt alone (Ctrl held
   // for Ctrl + molette is what ringed the « + »: the browser takes it for the keyboard).
   let handed = false,
@@ -5807,7 +5778,6 @@ export function setupMontage({
     /** The page of the bobine, drawn for the project. */
     desk() {
       root = node('div', 'studio-desk bobine-desk');
-      root.dataset.wand = String(wand);
       page?.removeEventListener?.('keydown', pageKeys);
       page?.addEventListener?.('keydown', pageKeys);
       root.addEventListener?.('pointerdown', onHand, true);
@@ -5891,7 +5861,7 @@ export function setupMontage({
       if (root && montage && readFor === project()) layBrought();
     },
     /**
-     * (0.6.510) A film handed over by the Chat (public/film-card.mjs): a new bobine of the project, named `name`
+     * (0.6.510) A film handed over by the Chat (chat/film/film.mjs): a new bobine of the project, named `name`
      * (« name 2 » when a bobine has that name), kept at once, empty; then opened and asked to Moodix AI as soon as
      * the Bobine can (startFilm). Gives { project, id, name } for the receipt of the Chat; throws why it could not
      * be kept.
@@ -5998,7 +5968,6 @@ export function setupMontage({
     /** (0.6.690) « Composer l'image de début » d'une prise à créer : ce qu'il ferait ({ place, people, tool }) ou pourquoi pas ({ reason }). */
     composition: id => composition(id),
     composeStart: id => composeStart(id),
-    castOutOf: (id, member) => castOutOf(id, member),
     /** (0.6.695) Les plans de la bobine où un membre figure, dans l'ordre du film : [{ id, label, todo }] (« Ses prises »). */
     castPlans(member) {
       if (!montage) return [];
@@ -6218,7 +6187,6 @@ export function setupMontage({
     seek,
     keep,
     exportFilm,
-    exportTakes,
     archive,
     fitBar,
   };

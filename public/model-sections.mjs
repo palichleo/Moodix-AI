@@ -4,7 +4,7 @@
  * model as the user names it; its parts are the models it holds, each with its own « Télécharger », « Proposé à
  * Moodix AI » and « Réglages ». A family joins the section of another by its manifest (`model.section`,
  * runner/families); the versions of a model on this computer are parts of its section, and so are those Moodix
- * can download it with (`absent`, lib/generation-service.mjs). Nothing here draws: what each part says and can
+ * can download it with (`absent`, moodix-models/workflows/catalogue.rs). Nothing here draws: what each part says and can
  * do, for public/native-workflow-ui.mjs to put on the page.
  */
 import { lineOf, versionData } from './models-page.mjs';

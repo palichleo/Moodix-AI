@@ -1,11 +1,12 @@
 /*
  * Le style de Moodix. Le seul fichier que la page appelle : il dit l'ordre des couches, puis va chercher le reste.
  * Une couche plus bas dans cette liste gagne toujours sur celles du dessus, quel que soit le poids des sélecteurs.
- *   ancien      l'interface d'avant (moodix.css, distribution.css). Elle rétrécit à chaque étape, puis disparaît.
+ *   ancien      la page elle-même et ce qui n'est pas « .neuf » (moodix.css). On n'y ajoute rien.
  *   valeurs     les couleurs, les tailles, les arrondis, les courbes.
  *   base        la remise à zéro de ce qui est refait (« .neuf »).
  *   composants  un composant, un fichier.
- *   lieux       un endroit de l'appli, un fichier : ajoutez votre ligne à la fin.
+ *   lieux       un endroit de l'appli, un fichier : ajoutez votre ligne à la fin. Dedans, « dessous » : ce que les autres
+ *               feuilles du même endroit reprennent ensuite, quel que soit le poids de leurs sélecteurs.
  *   calme       « moins d'animations », qui gagne sur tout le reste.
  * Attention : un « !important » de la couche « ancien » gagne sur tout. Le nouveau style n'en écrit pas.
  */
@@ -26,10 +27,16 @@
 @import url('../composants/bulle.css') layer(composants);
 @import url('../composants/signe.css') layer(composants);
 @import url('../composants/dictee.css') layer(composants);
+@import url('../composants/liste.css') layer(composants);
 
 @import url('../vivant/vif.css') layer(composants);
 @import url('../vivant/fond.css') layer(lieux);
 @import url('../camera/plateau.css') layer(lieux);
+@import url('../prises/scene.css') layer(lieux.dessous);
+@import url('../prises/fil.css') layer(lieux.dessous);
+@import url('../prises/cadre.css') layer(lieux.dessous);
+@import url('../prises/fiche.css') layer(lieux.dessous);
+@import url('../prises/oeil.css') layer(lieux.dessous);
 @import url('../prises/archives.css') layer(lieux);
 @import url('../prises/tuile.css') layer(lieux);
 @import url('../prises/vue.css') layer(lieux);
@@ -50,6 +57,8 @@
 @import url('../chat/accueil.css') layer(lieux);
 @import url('../chat/menus.css') layer(lieux);
 @import url('../chat/fil.css') layer(lieux);
+@import url('../chat/videos.css') layer(lieux);
+@import url('../chat/references.css') layer(lieux);
 @import url('../chat/texte.css') layer(lieux);
 @import url('../chat/trace/trace.css') layer(lieux);
 @import url('../chat/trace/puits.css') layer(lieux);
@@ -70,5 +79,7 @@
 @import url('../studio/encours.css') layer(lieux);
 @import url('../studio/studio.css') layer(lieux);
 @import url('../studio/prises.css') layer(lieux);
+@import url('../studio/choix.css') layer(lieux);
+@import url('../studio/boites.css') layer(lieux);
 @import url('../studio/bobine.css') layer(lieux);
 @import url('../fenetre/annonce.css') layer(lieux);

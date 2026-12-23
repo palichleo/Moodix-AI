@@ -5,13 +5,11 @@
  * (« 02.00 / 06.04 »), and the sound, on or off. A sound has the same bar, its ▶ at the left.
  *
  * (0.6.97) The only player of a clip on the page: the user wants none of the browser's anywhere
- * (« le nôtre est tellement meilleur »). A card of the chat, the screen of the Studio and a video
- * joined to a message play with this one too (`clipPlayer`), with « Voir en grand » at the end of
- * its bar: the take in its window, which is the large view (there is no full screen; the window of
- * a take has none either). What its size leaves room for is in moodix.css: narrow, the time and the
- * buttons go over the line; tiny, the ▶ and the line alone. With the keyboard: the ▶ (Entrée,
+ * (« le nôtre est tellement meilleur »). A creation of the chat and a video joined to a message
+ * play with this one too (`clipPlayer`). What its size leaves room for is in chat/videos.css: narrow, the time and
+ * the sound go over the line; tiny, the ▶ and the line alone. With the keyboard: the ▶ (Entrée,
  * Espace), which stays in the hand while the clip plays, as « pause »; on the line ← → a second,
- * Page ↑ ↓ a tenth, Début and Fin, and Espace plays or pauses; the sound; « Voir en grand ».
+ * Page ↑ ↓ a tenth, Début and Fin, and Espace plays or pauses; the sound.
  */
 export const figures = value => {
   // Au centième le plus proche, comme `mono` (montage-model.mjs) et le Studio : une durée se dit partout pareil.
@@ -46,8 +44,7 @@ export function stillClip(video) {
 }
 
 /**
- * `onExpand`: « Voir en grand » at the end of the bar (a card: the take in its window). `label`:
- * the name of the player for a screen reader (« Lecteur · PRISE 12 »); `what`: what its line is
+ * `label`: the name of the player for a screen reader (« Lecteur · PRISE 12 »); `what`: what its line is
  * the position in (« la prise », « la vidéo »). (0.6.611, the window of a take) `inline`: a ▶ at the start of the bar
  * too; `fullscreen()`: the element shown in full screen by a button at the end of the bar.
  * `neuf` : dans le fil du Chat (chat/creations/) : les icônes de la maquette, « pause » dans le même rond, et un clic sur
@@ -56,7 +53,6 @@ export function stillClip(video) {
 export function setupTakePlayer({
   host,
   node,
-  onExpand = null,
   label = '',
   what = 'la prise',
   inline = false,
@@ -79,22 +75,13 @@ export function setupTakePlayer({
     bar = node('div', 'take-player-bar'),
     seek = node('input', 'take-player-seek'),
     time = node('span', 'take-player-time', playerTime(0, 0)),
-    sound = node('button', 'take-player-sound'),
-    expand = onExpand ? node('button', 'take-player-expand') : null;
+    sound = node('button', 'take-player-sound');
   play.type = sound.type = 'button';
   Object.assign(seek, { type: 'range', min: '0', max: '1000', step: '1', value: '0' });
   seek.setAttribute('aria-label', 'Position dans ' + what);
   sound.append(symbol('sound'));
   // (0.6.913) In the window of a take, as the maquette has it: the time before the line.
   bar.append(...(inline ? [time, seek] : [seek, time]), sound);
-  if (expand) {
-    expand.type = 'button';
-    expand.append(symbol('act-open'));
-    expand.setAttribute('aria-label', 'Voir en grand');
-    expand.title = 'Voir en grand : la prise dans sa fenêtre, avec ses détails';
-    bar.append(expand);
-    host.classList.add('has-expand');
-  }
   // (0.6.611) The ▶ of the bar, and the full screen (the window of a take: claude_design, planche Vidéo 9:16).
   const small = inline ? node('button', 'take-player-small') : null,
     whole = fullscreen ? node('button', 'take-player-whole') : null;
@@ -109,7 +96,7 @@ export function setupTakePlayer({
     bar.append(whole);
   }
   // (0.6.913, « voir une prise ») In the window of a take, its time in two parts: « 04.02 », then « / 15.04 S » in grey
-  // (moodix.css); « S » for seconds, not past a minute (« 1:05 / 1:45 »). In the Chat, « 04.02 / » is there only while it
+  // (prises/lecteur.css); « S » for seconds, not past a minute (« 1:05 / 1:45 »). In the Chat, « 04.02 / » is there only while it
   // plays or is pointed at (chat/creations/creations.css).
   const passed = inline || neuf ? node('span', 'take-player-passed') : null,
     lasting = passed && node('span', 'take-player-length');
@@ -151,7 +138,7 @@ export function setupTakePlayer({
     seek.style?.setProperty?.('--progress', (share * 100).toFixed(2) + '%');
     seek.setAttribute('aria-valuetext', said);
     sayTime(at, total);
-    // While a clip plays its ▶ is out of sight, not out of the hand (moodix.css): the keyboard finds it
+    // While a clip plays its ▶ is out of sight, not out of the hand (chat/videos.css): the keyboard finds it
     // there, as « pause ». (Hidden, it lost the focus, and nothing paused the clip any more.)
     host.classList.toggle('is-playing', playing);
     play.classList.toggle('is-playing', playing);
@@ -230,12 +217,6 @@ export function setupTakePlayer({
     wanted = null;
     paint();
   };
-  if (expand)
-    expand.onclick = () => {
-      // The clip goes on in its window, not here as well.
-      if (media?.paused === false) media.pause();
-      onExpand();
-    };
   // On the line, ← → go a second back or on (by its own steps, a thousandth of the clip, nothing
   // showed), the space plays or pauses as the ▶ does. Page ↑ ↓, Début and Fin are the line's own.
   host.addEventListener?.('keydown', event => {
@@ -304,7 +285,7 @@ export function setupTakePlayer({
 /**
  * (0.6.821, his feedback of 05/12) The line of progress of a screen shown whole (the bobine, a take alone on the screen
  * of the Studio): the time gone by, the line of this player (a click or a drag goes there, its keys too), the whole
- * length. Laid over the foot of the picture (moodix.css, .screen-progress), never beside it: nothing moves when it
+ * length. Laid over the foot of the picture (studio/scene.css, .screen-progress), never beside it: nothing moves when it
  * goes or comes. `seek(seconds)`: where the line is pulled to. `home()`: what takes the focus back once the line is
  * let go by the mouse, for the keys of the screen (the space bar, Origine, Fin) to go on. In the hand of the keyboard,
  * the line has the keys of the player of a take: ← → a second, the space bar reads or pauses (`toggle`).
@@ -360,7 +341,7 @@ export const IDLE_MS = 2500;
 const watched = new WeakSet();
 /**
  * (0.6.821) Whether the pointer rests, said on the element shown whole (`data-idle`), for what goes with it then
- * (moodix.css): the pointer moved or pressed, a key typed, and it is awake for IDLE_MS. Set once for a page.
+ * (studio/scene.css): the pointer moved or pressed, a key typed, and it is awake for IDLE_MS. Set once for a page.
  */
 export function watchIdle(page = globalThis.document, timers = globalThis) {
   if (!page?.addEventListener || watched.has(page)) return;
@@ -387,8 +368,8 @@ export function watchIdle(page = globalThis.document, timers = globalThis) {
  * video joined to a message): the same player over it, `player.element` set beside the video in the
  * box that holds them (positioned). `length`: its length as its record says it.
  */
-export function clipPlayer({ node, video, onExpand = null, label = '', what = 'la prise', length = 0, neuf = false }) {
-  const player = setupTakePlayer({ host: node('div', 'take-player'), node, onExpand, label, what, neuf });
+export function clipPlayer({ node, video, label = '', what = 'la prise', length = 0, neuf = false }) {
+  const player = setupTakePlayer({ host: node('div', 'take-player'), node, label, what, neuf });
   player.attach(video, { length });
   return player;
 }

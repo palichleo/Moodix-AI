@@ -1368,7 +1368,7 @@ test('in the void, a ghost of 5 s follows the pointer; a click lays it (0.6.169)
   assert.deepEqual([g.element(0).to, g.element(0).parts, g.ui.toCreate()], [30, 2, 0]);
   assert.deepEqual(find(g.plans()[0], 'bobine-part').map(cut => [cut.textContent, cut.style.left]), [['↳ Suite', '50%']]);
   // (0.6.465, check 5 of PROMPT.md) Each part says its length at its top right; the length of the whole take is hidden
-  // (moodix.css), which went against the « ↳ SUITE » of its last part. Each part's only when it is 150 px wide or more.
+  // (studio/bobine.css), which went against the « ↳ SUITE » of its last part. Each part's only when it is 150 px wide or more.
   assert.deepEqual(
     [g.plans()[0].dataset.parts, find(g.plans()[0], 'bobine-part-time').map(time => [time.style.left, time.style.width, time.textContent])],
     ['2', [['0%', '50%', '15.00 s'], ['50%', '50%', '15.00 s']]],
@@ -3315,7 +3315,7 @@ test('(0.6.928) takes of « Prises » chosen by their number, as in the Archives
     bar = () => f.get('library-bar')[0],
     act = words => find(bar(), 'library-act').find(button => button.children[1]?.textContent === words),
     marks = () => f.calls.filter(call => call.route === 'gallery/mark').map(call => [call.body.id, call.body.favorite ?? call.body.opinion]);
-  // Its number a button, its case before it (moodix.css shows it under the pointer, the keyboard, or a choice).
+  // Its number a button, its case before it (prises/tuile.css shows it under the pointer, the keyboard, or a choice).
   assert.deepEqual(
     [number(0).tagName, number(0).attributes['aria-label'], find(number(0), 'library-box')[0].children.map(signe)],
     ['BUTTON', 'Choisir la prise 1', ['k-coche', 'k-coche']],
@@ -4826,7 +4826,7 @@ test('(0.6.821) shown whole, the bobine has its line of progress: the time gone 
   const [section] = f.get('montage-screen'),
     [bar] = find(f.get('montage-frame')[0], 'screen-progress'),
     [gone, line, whole] = bar.children;
-  // In the page it is out of sight (moodix.css): nothing is said on it.
+  // In the page it is out of sight (studio/bobine.css): nothing is said on it.
   f.press(f.get('montage-ruler')[0], 100);
   f.pointer.up();
   await f.later();
@@ -5617,7 +5617,7 @@ test('(0.6.466, relecture du lot 7, n° 2) its model leaves the subjects of a ta
     }).open();
   await settle();
   // (n° 2) On the timeline, how many subjects each take to create has: its model's name leaves them their place
-  // (moodix.css, measured in the page), or goes when less than 30 px would be left to it.
+  // (studio/bobine.css, measured in the page), or goes when less than 30 px would be left to it.
   assert.deepEqual(f.plans().map(piece => piece.dataset.subjects), [undefined, undefined, '2', '1']);
 });
 

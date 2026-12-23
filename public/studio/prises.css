@@ -121,3 +121,41 @@
 .prises-studio .library-kind[data-drawing='pl-image'] {
   display: none;
 }
+/* Dans le Studio, le filet d'une tuile et l'ombre de son pied viennent doucement ; ce pied est là au repos sous un nom ou un
+   avis donné. Ses dessins ont leur ombre : ils sont posés sur l'image, sans fond. */
+.prises-studio .library-tile::after {
+  z-index: 1;
+  transition: box-shadow 0.15s ease;
+}
+.prises-studio .library-shade::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 62px;
+  background: linear-gradient(
+    to top,
+    rgba(6, 6, 5, 0.64),
+    rgba(6, 6, 5, 0.46) 26%,
+    rgba(6, 6, 5, 0.22) 58%,
+    rgba(6, 6, 5, 0.06) 84%,
+    transparent
+  );
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.prises-studio .library-tile:is(.is-sound, .is-bobine, .is-pile, .is-marked) .library-shade::after {
+  opacity: 0.72;
+}
+.prises-studio .library-tile:is(:hover, :has(:focus-visible)) .library-shade::after {
+  opacity: 1;
+}
+.prises-studio :is(.library-marks, .library-box) svg {
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.65));
+}
+@media (prefers-reduced-motion: reduce) {
+  .prises-studio :is(.library-tile, .library-shade)::after {
+    transition: none;
+  }
+}

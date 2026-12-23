@@ -38,8 +38,7 @@ const wordsOf = text => new Set(normalized(text).split(/[^a-z0-9.]+/).filter(Boo
  * A line that is a setting of its own, when a block holds several: a field, a model, a LLM, a switch, a line.
  * A block without them is one setting.
  */
-const UNITS =
-  '.field-group, .models-file-row, .llm-row, .history-toggle, .settings-row, .component-row, .set-line';
+const UNITS = '.field-group, .models-file-row, .llm-row, .history-toggle, .settings-row, .set-line';
 /** The lines of a block that hold no other line. */
 function linesOf(item) {
   const all = [...(item.querySelectorAll?.(UNITS) ?? [])].filter(unit => unit?.classList);
@@ -64,13 +63,13 @@ const ownText = element =>
 /** The name of a line as the results say it. */
 function nameOf(line) {
   if (line.dataset?.settingsName) return line.dataset.settingsName;
-  const named = line.querySelector?.('.settings-row-name, .set-name, .component-name strong, .llm-name, label');
+  const named = line.querySelector?.('.settings-row-name, .set-name, .llm-name, label');
   if (named) return ownText(named);
   return ownText(line).slice(0, 80);
 }
 /** What a line says under its name: its small sentence, else its bubble (first sentence). */
 function subOf(line) {
-  const small = line.querySelector?.('.settings-row-name small, .component-detail');
+  const small = line.querySelector?.('.settings-row-name small');
   const said = clean(small?.textContent) || clean(line.title || line.dataset?.tip || '');
   return said.length > 110 ? said.slice(0, said.indexOf(' ', 100) > 0 ? said.indexOf(' ', 100) : 110) + '…' : said;
 }

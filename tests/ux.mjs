@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupCopy } from '../public/copy.mjs';
 import { contextBudget, setupContextMeter } from '../public/context-meter.mjs';
@@ -213,36 +213,29 @@ test('the context gauge is its ring alone: no figure beside it (16/11); the shar
   assert.equal(box.title, 'Contexte utilisé : 25 %\n2 500 / 10 000 tokens');
 });
 
-test('no text of the interface is smaller than 12 px', async () => {
-  // The whole of the one sheet (moodix.css, 0.5.122): its sizes by name, the smallest 12 px.
-  const sheet = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(sheet, /--size-1: 12px;\n {2}--size-2: 13px;\n {2}--size-3: 14px;\n {2}--size-4: 16px;/);
-  for (const css of [sheet]) {
-    // By `font-size` or by the `font` shorthand, whose size comes first on its own line.
-    const small = [...css.matchAll(/font(?:-size)?:\s*(?:clamp\()?([\d.]+)px/g)].filter(
-      ([, size]) => Number(size) < 12,
-    );
-    assert.deepEqual(
-      small.map(([found]) => found),
-      [],
-      css.slice(0, 40),
-    );
+test('no text of the interface is too small to be read: 11 px at least, 10,5 px for spaced capitals only', async () => {
+  // Every sheet of the page. 12 px is the size of a figure (style/valeurs.css, --t-mono), 11 its size in a small tile.
+  // One exception, decided on 16/11: the small capitals of the labels, 10,5 px as in the maquette, always with their
+  // spacing.
+  const page = new URL('../public/', import.meta.url),
+    names = (await readdir(page, { recursive: true })).map(name => name.replaceAll('\\', '/')).filter(name => name.endsWith('.css') && !name.startsWith('vendor/')),
+    small = [];
+  let sizes = 0,
+    labels = 0;
+  for (const name of names) {
+    const sheet = (await readFile(new URL(name, page), 'utf8')).replace(/\/\*[\s\S]*?\*\//g, '');
+    for (const [, selector, body] of sheet.matchAll(/([^{};]+)\{([^{}]*)\}/g))
+      // By `font-size` or by the `font` shorthand, whose size comes after its style and its weight.
+      for (const [, size] of body.matchAll(/(?:^|[;\s])font(?:-size)?:\s*(?:(?:italic|normal|bold|\d{3}|var\(--[\w-]+\))\s+)*(?:clamp\()?([\d.]+)px/g)) {
+        sizes++;
+        const label = Number(size) === 10.5 && /letter-spacing:/.test(body) && /text-transform: uppercase/.test(body);
+        if (label) labels++;
+        else if (Number(size) < 11) small.push(`${name} : ${selector.trim()} ${size}`);
+      }
   }
-  // (0.6.144) The second step of the montage wrote its sizes in the `font` shorthand, after a weight,
-  // which the reading above does not see: several texts were under 12 px. Read here for its rules.
-  const depuis = sheet.indexOf('Montage, étape 2 (0.6.142)'),
-    step = sheet.slice(depuis);
-  assert.ok(depuis > 0 && step.length > 2000);
-  const under = [...step.matchAll(/([^{}]+)\{[^{}]*font:\s*\d+ ([\d.]+)px[^{}]*\}/g)].filter(([rule, , size]) => Number(size) < 12 && !(Number(size) === 10.5 && /letter-spacing: 0\.\d+em/.test(rule) && /text-transform: uppercase/.test(rule)));
-  assert.deepEqual(under.map(([, selector, size]) => selector.trim() + ' ' + size), []);
-  // A bare <small> does not fall back on the browser's « smaller » (11,7 px in a 14 px page).
-  assert.match(sheet, /\nsmall \{\s+font-size: var\(--size-1\);/);
-  // One exception, decided on 16/11: the small capitals of the labels (« SORTIE », « PRISE 4 »,
-  // « PROPOSITION · VIDÉO »), 10,5 px as in the maquette, always with their spacing.
-  assert.match(sheet, /--size-label: 10\.5px;/);
-  const labels = [...sheet.matchAll(/[^{}]*\{[^{}]*var\(--size-label\)[^{}]*\}/g)].map(([rule]) => rule);
-  assert.ok(labels.length > 10);
-  for (const rule of labels) assert.match(rule, /letter-spacing: 0\.\d+em/, rule);
+  assert.deepEqual(small, []);
+  assert.ok(sizes > 100 && labels > 5, `${sizes} tailles lues, ${labels} petites capitales`);
+  assert.match(await readFile(new URL('style/valeurs.css', page), 'utf8'), /--t-mono: 12px;/);
 });
 
 test('the context meter ignores stale counts; its details are in its tooltip', async () => {

@@ -24,6 +24,7 @@ import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/
 import { HINT } from '../public/prompt-examples.mjs';
 // (0.6.876) What it went through is noted when it passes: a commit of that very code does not run it again.
 import { fingerprint, notePassed } from './check-ui-passed.mjs';
+import { reunies } from './feuilles.mjs';
 
 // (0.6.877) `MOODIX_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
 // step (in it, and between it and the one before), each wait by its line (what it was given, what it took, what held
@@ -152,8 +153,8 @@ const RESTING = `(() => {
 })()`;
 /**
  * (0.6.877) `MOODIX_CHECK_STYLES=<folder>`: the proof that a change of the style sheets changes nothing on the screen
- * (the method of 25/11, lost with its tools). The folder holds the sheets as they were (moodix.css, distribution.css,
- * scope.css: those it has). After each step, in the page as that step left it, every element that is drawn is read
+ * (the method of 25/11, lost with its tools). The folder is `public/` as it was: every sheet of the page counts
+ * (feuilles.mjs). After each step, in the page as that step left it, every element that is drawn is read
  * twice, under the sheets of the folder and under those of public/: its whole computed style (the custom properties
  * aside), its ::before and ::after, the ::backdrop of an open window, the ::placeholder of a field, its box; of what
  * is not drawn, only that it is not (the step that shows it reads it). In the dark theme: no code sets the light one.
@@ -174,8 +175,7 @@ const RULES = process.env.MOODIX_CHECK_RULES || '';
  * goes through. The check itself is the one of a commit, and counts as one.
  */
 const SEEN = process.env.MOODIX_CHECK_SEEN || '';
-const STYLES = process.env.MOODIX_CHECK_STYLES || '',
-  STYLE_SHEETS = ['moodix.css', 'distribution.css', 'scope.css'];
+const STYLES = process.env.MOODIX_CHECK_STYLES || '';
 const STYLE_PROBE = `(() => {
   const sheet = (text, name) => {
     const made = new CSSStyleSheet({ baseURL: location.origin + '/' + name });
@@ -251,13 +251,14 @@ const STYLE_PROBE = `(() => {
   };
   const split = text => new Map(text.split(';').filter(Boolean).map(piece => { const at = piece.indexOf(':'); return [piece.slice(0, at), piece.slice(at + 1)]; }));
   window.__styleProbe = () => {
-    const links = [...document.querySelectorAll('link[rel="stylesheet"]')].filter(link => %%SHEETS%%.some(name => link.href.endsWith('/' + name))),
+    const links = [...document.querySelectorAll('link[rel="stylesheet"]')],
       // (A copy: the list the document gives is the very one it changes.)
       kept = [...document.adoptedStyleSheets];
     const found = [];
     let elements = 0;
     try {
-      for (const link of links) link.disabled = true;
+      // (Its sheet, not the link: a link put out drops its sheet and asks for it again, the page bare meanwhile.)
+      for (const link of links) link.sheet.disabled = true;
       for (const light of [false]) {
         for (const moving of [false, true]) {
           const shots = {};
@@ -280,7 +281,7 @@ const STYLE_PROBE = `(() => {
       }
     } finally {
       document.adoptedStyleSheets = kept;
-      for (const link of links) link.disabled = false;
+      for (const link of links) link.sheet.disabled = false;
       // (What this reading changed of the page is not a movement of the page: see RESTING.)
       window.__restingForget?.();
     }
@@ -1668,8 +1669,8 @@ try {
   // by element and property, with the step that showed it first.
   const styleTexts = STYLES
       ? {
-          before: (await Promise.all(STYLE_SHEETS.map(async name => [name, await readFile(join(STYLES, name), 'utf8').catch(() => null)]))).filter(([, text]) => text !== null),
-          after: (await Promise.all(STYLE_SHEETS.map(async name => [name, await readFile(new URL('../public/' + name, import.meta.url), 'utf8').catch(() => null)]))).filter(([, text]) => text !== null),
+          before: [['avant.css', await reunies(name => readFile(join(STYLES, name), 'utf8'))]],
+          after: [['après.css', await reunies(name => readFile(new URL('../public/' + name, import.meta.url), 'utf8'))]],
         }
       : null,
     styleDiffs = new Map(),
@@ -1687,9 +1688,7 @@ try {
     const began = Date.now();
     if (!(await js('Boolean(window.__styleProbe)')))
       await js(
-        STYLE_PROBE.replace('%%SHEETS%%', () => JSON.stringify(STYLE_SHEETS))
-          .replace('%%BEFORE%%', () => JSON.stringify(styleTexts.before))
-          .replace('%%AFTER%%', () => JSON.stringify(styleTexts.after)),
+        STYLE_PROBE.replace('%%BEFORE%%', () => JSON.stringify(styleTexts.before)).replace('%%AFTER%%', () => JSON.stringify(styleTexts.after)),
       );
     const { elements, found } = await js('window.__styleProbe()');
     styleCount.steps++;

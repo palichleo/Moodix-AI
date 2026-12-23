@@ -1631,7 +1631,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
     page.prompt().value = 'un phare';
     page.prompt().oninput();
     // (0.6.474) The line under the screen, above the buttons, is there before anything is said in it: its place kept
-    // (moodix.css), so that « Générer » does not go up under the pointer when a failure comes. (0.6.600) Above the bar
+    // (studio/scene.css), so that « Générer » does not go up under the pointer when a failure comes. (0.6.600) Above the bar
     // under the screen.
     const under = () => body.find('studio-under'),
       order = () => body.find('is-preview')[0].children[0].children.map(child => child.className.split(' ')[0]);
@@ -1646,7 +1646,7 @@ test('(0.6.198) the Studio says « modèle » where it said « workflow »: a se
       ['studio-error'],
       'said in that line, not under it',
     );
-    // Cut at the width of the window (moodix.css), whole in its bubble as the pointer comes on it; whole, none.
+    // Cut at the width of the window (studio/scene.css), whole in its bubble as the pointer comes on it; whole, none.
     const [said] = under()[0].children;
     Object.assign(said, { scrollWidth: 900, clientWidth: 400 });
     said.listeners.pointerover();
@@ -2082,7 +2082,7 @@ test('(0.6.477) « Boîtes »: added by « Ajouter », drawn by a gesture, descr
       [body.find('studio-blank-title')[0]?.textContent, body.find('studio-blank-text')[0]?.textContent],
       ['Tracez une boîte.', 'Appuyez, glissez, relâchez.'],
     );
-    assert.deepEqual(layers(), ['ancien studio-layout is-drawing is-blank']);
+    assert.deepEqual(layers(), ['studio-layout is-drawing is-blank']);
     assert.deepEqual(row(), [
       'Boîtes',
       'déjà posées',
@@ -2226,7 +2226,7 @@ test('(0.6.477) a take made with boxes comes back in the Studio with them', asyn
       ['3', 'Boîtes · 3'],
     );
     // Over its picture, the eye alone (B31): pressed, the three boxes in thin lines; nothing to draw in.
-    assert.deepEqual(layers(), [['ancien studio-layout is-eye', false]]);
+    assert.deepEqual(layers(), [['studio-layout is-eye', false]]);
     assert.deepEqual(
       [eye().attributes['aria-pressed'], eye().title],
       ['true', 'Ce que le modèle a reçu : les 3 boîtes. Cliquez pour voir l’image seule.'],
@@ -2243,7 +2243,7 @@ test('(0.6.477) a take made with boxes comes back in the Studio with them', asyn
     eye().onclick(click);
     // Their window opened by their case (N9): the boxes of the draft over the picture, to change; the eye hidden.
     piece().children[0].children[0].onclick();
-    assert.deepEqual(layers(), [['ancien studio-layout is-eye', true], ['ancien studio-layout is-drawing', false]]);
+    assert.deepEqual(layers(), [['studio-layout is-eye', true], ['studio-layout is-drawing', false]]);
     assert.deepEqual(windows(), ['Boîtes']);
     const shown = body.find('studio-layout-box');
     assert.deepEqual(shown.map(box => box.dataset.index), ['0', '1', '2']);
@@ -2260,9 +2260,9 @@ test('(0.6.477) a take made with boxes comes back in the Studio with them', asyn
     frame.onpointerup(on);
     assert.deepEqual(windows(), ['Boîte 2']);
     pageKeys.forEach(listener => listener({ key: 'Escape', target: {}, preventDefault() {} }));
-    assert.deepEqual(layers(), [['ancien studio-layout is-eye', false], ['ancien studio-layout is-drawing', true]]);
+    assert.deepEqual(layers(), [['studio-layout is-eye', false], ['studio-layout is-drawing', true]]);
     studio.render();
-    assert.deepEqual([layers(), windows()], [[['ancien studio-layout is-eye', false]], []]);
+    assert.deepEqual([layers(), windows()], [[['studio-layout is-eye', false]], []]);
     // Made again: the same layout goes, at the size of the take.
     assert.equal(go().disabled, false);
     await go().onclick();
@@ -6747,7 +6747,7 @@ test('a take dropped on the screen is shown there with all that made it but its 
 });
 
 test('a file dropped on the screen: one Moodix made says what made it, whatever its name; one from elsewhere changes no setting', async () => {
-  const { mp4Box, pngChunk } = await import('../public/media-info.mjs');
+  const { boiteMp4, morceauPng } = await import('./fixtures/fiche.mjs');
   const be = value => {
       const bytes = Buffer.alloc(4);
       bytes.writeUInt32BE(value);
@@ -6756,7 +6756,7 @@ test('a file dropped on the screen: one Moodix made says what made it, whatever 
     box = (type, data) => Buffer.concat([be(8 + data.length), Buffer.from(type, 'ascii'), data]),
     film = Buffer.concat([box('ftyp', Buffer.from('isomiso2', 'latin1')), box('mdat', Buffer.alloc(32))]),
     signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    picture = sheet => Buffer.concat([signature, box2('IHDR', Buffer.alloc(13)), ...(sheet ? [Buffer.from(pngChunk(sheet))] : []), box2('IEND', Buffer.alloc(0))]),
+    picture = sheet => Buffer.concat([signature, box2('IHDR', Buffer.alloc(13)), ...(sheet ? [morceauPng(sheet)] : []), box2('IEND', Buffer.alloc(0))]),
     box2 = (type, data) => Buffer.concat([be(data.length), Buffer.from(type, 'ascii'), data, be(0)]),
     file = (bytes, name, type) => new File([bytes], name, { type });
   const page = await studioPage(lookModels(), lookRoutes, { runs: lookRuns(), project: () => 'p1' });
@@ -6771,7 +6771,7 @@ test('a file dropped on the screen: one Moodix made says what made it, whatever 
     page.prompt().value = 'mon idée en cours';
     page.prompt().oninput();
     // A clip of this project, renamed on the disk: its sheet names it; it is that take.
-    await drop(file(Buffer.concat([film, Buffer.from(mp4Box({ moodix: 1, id: 'film', mediaType: 'video' }))]), 'vacances (1).mp4', 'video/mp4'));
+    await drop(file(Buffer.concat([film, boiteMp4({ moodix: 1, id: 'film', mediaType: 'video' })]), 'vacances (1).mp4', 'video/mp4'));
     assert.equal(body.dataset.mode, 'video');
     assert.equal(onScreen(), '/film.mp4', 'the take itself, not a copy of the file');
     assert.equal(page.prompt().value, 'un renard court dans la neige');

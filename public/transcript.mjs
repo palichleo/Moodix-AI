@@ -9,7 +9,6 @@ import { layoutCaption, layoutTitle } from './layout-boxes.mjs';
 const CALL_AS_TEXT = /<tool_call>\s*(?:<function=|\{)|(?:^|\n)<function=\w+>/;
 // (0.6.596) The same for the page while a reply arrives (public/app.js); without tools on offer, any of the tags.
 export const CALL_WRITTEN = CALL_AS_TEXT;
-export const ANY_CALL_WRITTEN = /<tool_call>|<function=/;
 const MADE = {
   create_image: 'Image',
   create_video: 'Vidéo',
@@ -18,14 +17,11 @@ const MADE = {
   create_audio: 'Son',
   upscale: 'Agrandissement',
   interpolate: 'Interpolation',
-  // (0.6.510) A film handed over to the Bobine (lib/film-tool.mjs).
+  // (0.6.510) A film handed over to the Bobine (moodix-agent/film.rs).
   make_film: 'Film',
   // (0.6.555) An object in 3D made in the Studio: its take is named « Objet 3D · Prise 3 » (no prompt).
   create_object: 'Objet 3D',
 };
-// (0.6.506) What a call makes, in the words of the page: also how a take asked without a prompt is named
-// (« Agrandissement · #ref1 », lib/tool-runtime.mjs), where the name of its function was written before.
-export const madeName = name => MADE[name] ?? String(name ?? '');
 const LOOKED = {
   local_read_output: 'A regardé une création précédente.',
   local_read_resource: 'A regardé une ressource de la bibliothèque.',
@@ -34,8 +30,8 @@ const LOOKED = {
 const takesSaid = takes =>
   `prise${takes.length > 1 ? 's' : ''} ` +
   (takes.length > 1 ? takes.slice(0, -1).join(', ') + ' et ' + takes.at(-1) : takes[0]);
-// (0.6.943) What Moodix AI asked about takes in a block « Compris » (lib/remarks-tool.mjs), from its answer: no
-// creation was asked, and none is said interrupted. (0.6.944) And the mark it set on takes (lib/marked-takes.mjs).
+// (0.6.943) What Moodix AI asked about takes in a block « Compris » (moodix-agent/remarques.rs), from its answer: no
+// creation was asked, and none is said interrupted. (0.6.944) And the mark it set on takes (moodix-agent/avis.rs).
 const ABOUT_TAKES = {
   confirm_remarks: ({ status, items }) => {
     const said = status === 'validated' && Array.isArray(items) ? items : [],
@@ -103,32 +99,6 @@ export const COPIES_SETTLED =
   'Les copies réduites de cette génération ont été regardées pour son analyse ; ' +
   'elles ne font plus partie de ce contexte.';
 const COPIES = 'Voici les copies réduites de';
-/**
- * (0.6.943) What the model is told with the copies of what it made in its turn (`records`), when the user has it look
- * at each image or video: what to say, and that a correction is the user's to ask (app.js: no tool is left to it then).
- */
-export function lookNote(records) {
-  const takes = records.flatMap(record => record.outputs ?? []).map(output => output?.take).filter(Number.isInteger),
-    video = records.some(record => record.mediaType === 'video');
-  return (
-    `${COPIES} ce que tu viens de créer${takes.length ? ` (PRISE ${takes.join(', PRISE ')})` : ''}. ` +
-    (video
-      ? 'Une vidéo est une planche d’images numérotées, avec leur temps : ni son mouvement ni son son ne s’y voient. '
-      : '') +
-    'Dis à l’utilisateur, dans sa langue et en deux ou trois phrases, ce que tu y vois et ce qui s’écarte de sa ' +
-    'demande. Tu ne peux rien créer dans cette réponse : une correction utile, propose-la, il décidera.'
-  );
-}
-/**
- * (0.6.943) The result of a creation (`content`) once the model was shown its copy: what its note says of one it has
- * not seen (write nothing of it, end without a word) goes, how to change it later stays (take-content.mjs).
- */
-const UNSEEN = / Tu ne l’as pas vue : .*?(?= Pour la changer ensuite|$)/s;
-export function shownResult(content) {
-  const result = JSON.parse(content);
-  if (typeof result.note === 'string') result.note = result.note.replace(UNSEEN, '');
-  return JSON.stringify(result);
-}
 // What a message says when it is words alone: one that still holds its copies says what is true, and stays.
 const wordsOf = content =>
   typeof content === 'string'
@@ -159,7 +129,7 @@ const REFUSED = 'Appel refusé avant toute génération.';
  * « A revu », not « a refait »: sent back a second time, the model answers without a tool (app.js).
  */
 export function refusedLine(message) {
-  // The images left out (lib/cited-resources.mjs, citedMessage; « transmise » before 0.6.460): their labels.
+  // The images left out (moodix-agent/references.rs; « transmise » before 0.6.460): their labels.
   const cited = /^L’utilisateur cite (.+?) : ce qu’il cite n’est pas transmise? à l’outil/.exec(String(message ?? '')),
     labels = cited?.[1].match(/#ref\d+/g) ?? [];
   if (!labels.length) return 'Moodix AI a revu sa demande.';
@@ -331,16 +301,6 @@ export const STUDIO_NOTE = '(Créée dans le Studio : l’utilisateur a réglé 
 export const BOBINE_NOTE = '(Créée dans la Bobine, le montage : l’utilisateur a écrit et lancé cette prise lui-même.)';
 /** Whether `tail` is one of those notes, or its beginning (a title keeps 120 characters). */
 const noteBegun = tail => [STUDIO_NOTE, BOBINE_NOTE].some(note => note.startsWith(tail));
-/**
- * A title without those words, even cut short (a title keeps 120 characters): « Studio · Image :
- * un renard », not the line and the note joined (the titles saved before 0.5.125).
- */
-export function withoutStudioNote(text) {
-  const value = String(text ?? '');
-  if (!STUDIO_LINE.test(value)) return value;
-  const at = value.lastIndexOf('\n\n(');
-  return (at >= 0 && noteBegun(value.slice(at + 2)) ? value.slice(0, at) : value).trimEnd();
-}
 /**
  * What names a conversation from a message: its words; for a creation of the Studio, its prompt
  * alone (0.5.126), without « Studio · Image : » (the pill of the title bar says the mode) and

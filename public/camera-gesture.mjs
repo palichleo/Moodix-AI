@@ -271,7 +271,7 @@ export function ballAs(value, kind) {
  *   it was never tried with that model.
  * - `why`: the reason, for the bubble only.
  * - `choice`: `{ move, speed }` to send (public/camera.mjs reads it), null for nothing.
- * `camera` is what the Studio is told of the model (lib/tool-catalog.mjs): true for a video whose prompt is given
+ * `camera` is what the Studio is told of the model (moodix-agent/catalogue.rs): true for a video whose prompt is given
  * the sentence, `{ moves, speed }` for one that reads the camera itself, 'angle' or 'turn' for an image to make or
  * to modify; `model`, its name.
  */

@@ -1,18 +1,18 @@
 /* La page « Moodix AI » des Paramètres : « Vos LLM », les Autorisations, la dictée, les consignes. */
 /* Le titre et son « ? » sur une ligne, le reste dessous. */
-#settings .settings-page.reg-ai:not(.ancien) .settings-block {
+#settings .settings-page.reg-ai.neuf .settings-block {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 6px;
 }
-#settings .settings-page.reg-ai:not(.ancien) .settings-block > * {
+#settings .settings-page.reg-ai.neuf .settings-block > * {
   grid-column: 1 / -1;
 }
-#settings .settings-page.reg-ai:not(.ancien) .settings-block > h3 {
+#settings .settings-page.reg-ai.neuf .settings-block > h3 {
   grid-column: 1;
   grid-row: 1;
 }
-#settings .settings-page.reg-ai:not(.ancien) .settings-block > .help-tip {
+#settings .settings-page.reg-ai.neuf .settings-block > .help-tip {
   grid-column: 2;
   grid-row: 1;
   justify-self: start;
@@ -118,6 +118,11 @@
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
+}
+/* « Modifier » et « Retirer » d'un autre service (remote-llm-ui.mjs, otherRow). */
+#settings .reg-ai .llm-list :is(.llm-edit:not(.llm-settings), .llm-remove) svg {
+  width: 15px;
+  height: 15px;
 }
 #settings .reg-ai .llm-list .llm-row:is(:hover, :focus-within) .llm-settings {
   opacity: 1;
@@ -256,7 +261,7 @@
   box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
 }
 
-/* les Autorisations et la ligne de la dictée (venues de moodix.css) */
+/* les Autorisations et la ligne de la dictée */
 /* The strip of the listening: in the place of the choices of the bar of the chat (joindre, modèle, réflexion) while
    it listens; in the corner of the prompt of the Studio, at the left of its buttons, over the fade of the last lines
    (at level 1); in the field of the Bobine, in the place of its words. */
@@ -463,7 +468,7 @@
   min-height: 58px;
 }
 
-/* la page d’un LLM : les crans de la mémoire et le calcul (venus de moodix.css) */
+/* la page d’un LLM : les crans de la mémoire et le calcul */
 #custom-layers-field {
   margin-top: 7px;
 }
@@ -488,17 +493,17 @@
   appearance: none;
   width: 16px;
   height: 16px;
-  border: 3px solid var(--surface);
+  border: 3px solid var(--room-menu);
   background: var(--accent);
-  box-shadow: 0 0 0 1px var(--line-strong);
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.16);
 }
 .token-range::-moz-range-thumb {
   width: 11px;
   height: 11px;
-  border: 3px solid var(--surface);
+  border: 3px solid var(--room-menu);
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 1px var(--line-strong);
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.16);
 }
 .token-range:disabled {
   cursor: not-allowed;
@@ -523,7 +528,7 @@
 }
 .field-group .token-range {
   box-shadow: none;
-  background: linear-gradient(to right, var(--accent) var(--range-progress, 0%), var(--line) var(--range-progress, 0%));
+  background: linear-gradient(to right, var(--accent) var(--range-progress, 0%), rgba(238, 232, 222, 0.08) var(--range-progress, 0%));
 }
 .token-range:focus-visible {
   outline-offset: 7px;
@@ -545,8 +550,8 @@
 #settings :is(.token-field, .compute-field) > label,
 #settings .token-title label {
   margin: 0;
-  color: var(--text-1);
-  font: 400 15px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 15px/1.3 var(--jost);
 }
 #settings .token-settings {
   display: grid;
@@ -562,7 +567,7 @@
 }
 #settings .token-title output {
   color: var(--text-3);
-  font: 400 12px/1 var(--font-mono);
+  font: 400 12px/1 var(--mono);
 }
 /* Les crans : la même largeur pour les deux curseurs, un rail de 2 px, des crans de 6 px allumés jusqu'à la valeur, une
    poignée de 14 px, les nombres dessous. */
@@ -639,7 +644,7 @@
   height: 14px;
   margin-top: 0;
   border: 0;
-  background: var(--text-1);
+  background: var(--ivoire);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   -webkit-appearance: none;
   appearance: none;
@@ -649,7 +654,7 @@
   height: 14px;
   border: 0;
   border-radius: 50%;
-  background: var(--text-1);
+  background: var(--ivoire);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 #settings .notch-scale .token-range:focus-visible {
@@ -661,8 +666,8 @@
 }
 /* Calcul: the small group of choices at the right, the number of layers before it when chosen. */
 #settings .compute-name {
-  color: var(--text-1);
-  font: 400 15px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 15px/1.3 var(--jost);
 }
 #settings .compute-choice {
   display: flex;
@@ -671,7 +676,7 @@
 }
 #settings #custom-layers-field input {
   width: 84px;
-  font-family: var(--font-mono);
+  font-family: var(--mono);
   text-align: right;
 }
 #settings .llm-compute .compute-field {
@@ -753,7 +758,7 @@
   font: 400 var(--t-mono) var(--mono);
 }
 
-/* Ajouter un LLM, le serveur et la dictée (venus de moodix.css) */
+/* Ajouter un LLM, le serveur et la dictée */
 #settings .api-editor .field-group {
   margin-bottom: 12px;
 }
@@ -761,7 +766,7 @@
   color: var(--text-2);
 }
 #api-status.is-error {
-  color: var(--danger);
+  color: var(--ivoire);
 }
 /* ------------------------------------------------------------------ (0.6.480) A model not on this computer */
 
@@ -906,19 +911,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-1);
-  font: 500 16px/1.2 var(--font-ui);
+  color: var(--ivoire);
+  font: 500 16px/1.2 var(--jost);
 }
 #settings .llm-advice-sub {
   margin-top: 3px;
   overflow: hidden;
   color: var(--text-3);
-  font: 400 13px/1.3 var(--font-ui);
+  font: 400 13px/1.3 var(--jost);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 #settings .llm-advice-mono {
-  font: 400 12px/1.3 var(--font-mono);
+  font: 400 12px/1.3 var(--mono);
 }
 #settings .llm-advice-go {
   display: inline-flex;
@@ -935,7 +940,7 @@
 }
 #settings .llm-advice-done {
   color: var(--text-2);
-  font: 400 13px/1 var(--font-ui);
+  font: 400 13px/1 var(--jost);
 }
 #settings .llm-advice-progress {
   width: 200px;
@@ -945,7 +950,7 @@
 #settings .llm-advice-bar {
   height: 3px;
   margin-top: 6px;
-  background: var(--set-button);
+  background: color-mix(in srgb, var(--ivoire) 14%, transparent);
 }
 #settings .llm-advice-bar span {
   display: block;
@@ -958,15 +963,15 @@
   gap: 10px;
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid var(--set-rule);
-  color: var(--text-1);
-  font: 400 13px/1.4 var(--font-ui);
+  border-top: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
+  color: var(--ivoire);
+  font: 400 13px/1.4 var(--jost);
 }
 #settings .llm-advice-warn svg {
   flex: none;
   width: 16px;
   height: 16px;
-  color: var(--warning);
+  color: var(--ivoire);
 }
 #settings .llm-advice-error {
   margin: 10px 0 0;

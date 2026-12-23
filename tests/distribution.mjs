@@ -10,7 +10,6 @@ import {
   keptCast,
   mentions,
   named,
-  withCast,
 } from '../public/distribution-model.mjs';
 
 // (0.6.690) La Distribution : les personnages et les lieux d'un projet (maquette du 05/12, D1 à D5).
@@ -62,13 +61,8 @@ test('adding then removing by hand keeps only what differs from the text', () =>
   assert.equal(keptCast({ hand: [], off: [] }), null);
 });
 
-test('« Toujours » becomes one sentence after the prompt, never twice', () => {
-  const sentence = castSentence([mia, leon, phare]);
-  assert.equal(sentence, 'Mia: young lighthouse keeper, red raincoat. Phare: white tower on black rocks.');
-  const prompt = withCast('Mia climbs the lighthouse.', sentence);
-  assert.equal(prompt, `Mia climbs the lighthouse.\n\n${sentence}`);
-  assert.equal(withCast(prompt, sentence), prompt);
-  assert.equal(withCast('Nothing', ''), 'Nothing');
+test('« Toujours » becomes one sentence', () => {
+  assert.equal(castSentence([mia, leon, phare]), 'Mia: young lighthouse keeper, red raincoat. Phare: white tower on black rocks.');
 });
 
 test('a take to create follows its Distribution: pictures first, its own after, those removed by hand stay out', async () => {

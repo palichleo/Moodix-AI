@@ -2,7 +2,7 @@
  * (0.6.841, his words of 05/12: « il faut vraiment qu'on garde le même format partout ») The tile of a take, one piece
  * for the Archives (library.mjs) and for the Prises of the Studio (montage.mjs): its picture, its number at its top
  * left (cut by « … », whole in its bubble) with the pictogram of its kind before it, (0.6.924) « J'aime », « Je
- * n'aime pas » and the star in its bottom right corner. Drawn by the same rules (moodix.css, `.library-tile`), in the
+ * n'aime pas » and the star in its bottom right corner. Drawn by the same rules (prises/tuile.css, `.library-tile`), in the
  * sheet of the Archives as in the column of the Prises.
  *
  * Its marks are kept by one route (POST /api/gallery/mark) and said to every place that shows the take (watchMarks):
@@ -39,18 +39,6 @@ export function put(parent, elements) {
     else parent.insertBefore(element, next);
   }
 }
-/**
- * (0.6.906) Which of `count` tiles of one size, laid `columns` to a row every `pitch` pixels, a page that shows
- * `height` pixels from `top` holds: the rows on the screen and one screen more above and under them (what the next
- * turn of the wheel shows is there already, and the tile the Tab key goes to). { from, to }, `to` not held.
- */
-export function rowsInPage({ count, columns, pitch, top, height }) {
-  if (!(pitch > 0) || !(columns > 0)) return { from: 0, to: 0 };
-  const rows = Math.ceil(count / columns),
-    first = Math.max(0, Math.min(rows, Math.floor((top - height) / pitch))),
-    last = Math.max(first, Math.min(rows, Math.ceil((top + 2 * height) / pitch)));
-  return { from: first * columns, to: Math.min(count, last * columns) };
-}
 /** Le même dessin devant le numéro, sur la vignette et en grand. Le son a déjà son icône en pied de vignette. */
 export function kindOf(media, cast = '') {
   if (cast) return cast === 'place' ? 'pl-lieu' : 'pl-perso';
@@ -63,7 +51,7 @@ function paintKind(kept, icon) {
   if (kept.kind.dataset.drawing === drawing) return;
   kept.kind.dataset.drawing = drawing;
   kept.kind.hidden = !drawing;
-  // (0.6.929) Twice: the first, dark and 1 px lower, is its shadow (moodix.css: no filter on hundreds of tiles).
+  // (0.6.929) Twice: the first, dark and 1 px lower, is its shadow (no filter on hundreds of tiles).
   kept.kind.replaceChildren(...(drawing ? [icon(drawing), icon(drawing)] : []));
 }
 /**
@@ -170,7 +158,7 @@ export function lengthText(seconds) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** The wave of a sound in as many bars (lib/wave-levels.mjs gives as many levels). */
+/** The wave of a sound in as many bars (moodix-media/ondes.rs gives as many levels). */
 export const BARS = 40;
 /** The levels of a sound (from 0 to 1) in the bars of its tile, as many as it has; none known: a flat wave. */
 export function paintWave(kept, levels) {
@@ -221,7 +209,7 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
   if (chooses) {
     kept.number.type = 'button';
     // (0.6.925, maquette « les boutons d'une prise », étape 3) Its case before it, empty, ticked once chosen
-    // (moodix.css: folded until the pointer, the keyboard or a choice shows it).
+    // (prises/tuile.css: folded until the pointer, the keyboard or a choice shows it).
     const tick = node('span', 'library-box');
     tick.setAttribute('aria-hidden', 'true');
     tick.append(icon('case'), icon('case-on'));
@@ -234,7 +222,7 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
   kept.number.append(kept.kind, kept.numberText);
   kept.foot = node('div', 'library-foot');
   // (0.6.924, maquette « les boutons d'une prise ») « J'aime », « Je n'aime pas », the star: in its bottom right corner,
-  // the star in the corner itself (moodix.css, `.library-marks`).
+  // the star in the corner itself (prises/tuile.css, `.library-marks`).
   kept.marks = node('div', 'library-marks');
   kept.marks.setAttribute('role', 'group');
   kept.marks.setAttribute('aria-label', 'Votre avis');
@@ -262,7 +250,7 @@ export function takeTile({ node, icon, media, sound = null, chooses = false, sti
   return kept;
 }
 /**
- * (0.6.923) The shadows of a tile, over its picture and under what is written on it (moodix.css, `.library-shade`): one
+ * (0.6.923) The shadows of a tile, over its picture and under what is written on it (prises/tuile.css, `.library-shade`): one
  * in its top left corner, always there, for its number; one at its foot, for its label and its buttons. A bobine of the
  * Archives has them too.
  */

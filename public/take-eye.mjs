@@ -98,7 +98,7 @@ export function takeEye({ node, icon = name => spriteIcon(node, name), boxes }) 
         width: box.w * 100 + '%',
         height: box.h * 100 + '%',
       });
-      // Its type only where the box has the room for it (moodix.css: a box narrower than 78 px shows its number).
+      // Its type only where the box has the room for it (prises/oeil.css: a box narrower than 78 px shows its number).
       chip.append(node('b', '', String(index + 1)), node('span', 'take-eye-type', LAYOUT_NAMES[box.label] ?? ''));
       line.setAttribute('aria-hidden', 'true');
       line.append(chip);

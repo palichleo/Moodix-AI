@@ -140,7 +140,7 @@ test('(0.6.147) the question of a take: its number, else what it is; the montage
   assert.equal(montageWords(['Le pêcheur'], true), 'Dans la bobine « Le pêcheur »');
 });
 
-// (0.6.598) The sheet laid out by the page, as the rows of moodix.css placed the takes.
+// (0.6.598) The sheet laid out by the page, as the rows of prises/tuile.css place the takes.
 test('(0.6.621, maquette « l-archives ») the sheet: rows from one edge to the other at 160 px give or take 15 %, 6 px apart, the last from the left', () => {
   const items = (...ratios) => ratios.map((ratio, at) => ({ key: 'k' + at, ratio }));
   // Seven squares in 1 000 px: six in a row from one edge to the other (162 px), the seventh alone at 160 px, in the

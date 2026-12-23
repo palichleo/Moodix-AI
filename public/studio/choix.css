@@ -1,0 +1,169 @@
+/*
+ * La barre des prises choisies dans le Studio (take-choice.mjs), au pied de la fenêtre : leur nombre, ce qu'on en fait, une
+ * croix qui les lâche toutes ; grisé, la raison dans la bulle. Sous ses mots, deux lueurs d'ivoire et le grain de la salle.
+ * Celle des Archives : prises/archives.css.
+ */
+.library-bar.is-studio {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: 52px;
+  padding: 0 8px 0 18px;
+  isolation: isolate;
+  background: rgba(22, 22, 21, 0.9);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 20px 50px rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+  translate: -50% 0;
+  pointer-events: auto;
+}
+.library-bar.is-studio[hidden],
+body:not([data-view='studio']) > .library-bar.is-studio {
+  display: none;
+}
+.is-studio .choice-light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.is-studio .choice-glow {
+  position: absolute;
+  z-index: -1;
+  background-color: rgba(238, 232, 222, 0.3);
+  -webkit-mask-image: var(--glow-mask);
+  mask-image: var(--glow-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  pointer-events: none;
+}
+.is-studio .choice-glow.is-left {
+  top: -150%;
+  left: -6%;
+  width: 56%;
+  height: 400%;
+}
+.is-studio .choice-glow.is-right {
+  right: -8%;
+  bottom: -190%;
+  width: 46%;
+  height: 360%;
+  opacity: 0.7;
+}
+.is-studio .choice-grain {
+  position: absolute;
+  inset: -8px;
+  background-image: var(--grain-image, none);
+  background-size: 256px 256px;
+  opacity: calc(var(--grain-opacity, 0.2) * 0.5);
+  mix-blend-mode: var(--grain-blend, overlay);
+  pointer-events: none;
+}
+.is-studio .library-bar-count {
+  margin-right: 10px;
+  color: var(--ivoire);
+  font: 400 14px/1 var(--jost);
+}
+.is-studio .library-bar-rule {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: rgba(238, 232, 222, 0.1);
+}
+.is-studio .library-act {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 36px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: #e6e1d9;
+  font: 400 13.5px/1 var(--jost);
+  cursor: pointer;
+}
+.is-studio .library-act svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.is-studio .library-act:hover {
+  background: rgba(238, 232, 222, 0.08);
+}
+.is-studio .library-act:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+.is-studio .library-act[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.is-studio .library-act[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+.is-studio .library-act[aria-disabled='true']:hover {
+  background: none;
+}
+.is-studio .library-act.is-close {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+  color: #aaa7af;
+}
+/* « Supprimer ces 4 prises ? », au-dessus d'elle (take-delete.mjs) ; dessous, les bobines qui s'en servent. */
+.is-studio .studio-item-confirm {
+  position: absolute;
+  inset: auto 0 calc(100% + 10px) auto;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 420px;
+  padding: 12px 14px;
+  isolation: isolate;
+  background: rgba(22, 22, 21, 0.9);
+  box-shadow:
+    inset 0 0 0 1px rgba(238, 232, 222, 0.1),
+    0 20px 50px rgba(0, 0, 0, 0.6);
+  text-align: center;
+  white-space: normal;
+}
+.is-studio .studio-confirm-text {
+  color: var(--ivoire);
+  font: 400 14px/1.3 var(--jost);
+}
+.is-studio .studio-confirm-note {
+  display: -webkit-box;
+  flex: none;
+  max-width: 100%;
+  margin-top: -4px;
+  overflow: hidden;
+  color: #aaa7af;
+  font: 400 12.5px/1.35 var(--jost);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.is-studio .studio-confirm-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

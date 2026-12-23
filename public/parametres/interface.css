@@ -15,12 +15,12 @@
   border: 0;
   background: transparent;
   color: var(--text-2);
-  font: 400 12.5px/1.2 var(--font-ui);
+  font: 400 12.5px/1.2 var(--jost);
   text-align: left;
 }
 :where(#settings) .room-screen[aria-checked='true'],
 :where(#settings) .light-choice[aria-checked='true'] {
-  color: var(--text-1);
+  color: var(--ivoire);
 }
 :where(#settings) .room-piece-name {
   overflow: hidden;
@@ -34,10 +34,10 @@
   overflow: hidden;
   border-radius: 9px;
   background: var(--room-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 12%, transparent);
 }
 :where(#settings) .room-screen[aria-checked='true'] .room-mini {
-  box-shadow: inset 0 0 0 2px var(--ivory);
+  box-shadow: inset 0 0 0 2px var(--ivoire);
 }
 :where(#settings) .room-mini i,
 :where(#settings) .light-scene i {
@@ -50,7 +50,7 @@
   left: 38%;
   height: 3px;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--ivory) 35%, transparent);
+  background: color-mix(in srgb, var(--ivoire) 35%, transparent);
 }
 :where(#settings) .room-mini-bubble {
   top: 17px;
@@ -83,7 +83,7 @@
   overflow: hidden;
   border-radius: 9px;
   background: var(--room-bg);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 10%, transparent);
   isolation: isolate;
 }
 :where(#settings) .light-scene {
@@ -91,7 +91,7 @@
   height: 54px;
 }
 :where(#settings) .light-choice[aria-checked='true'] .light-scene {
-  box-shadow: 0 0 0 2px var(--ivory);
+  box-shadow: 0 0 0 2px var(--ivoire);
 }
 :where(#settings) .light-scene-take {
   position: absolute;
@@ -173,7 +173,7 @@
   height: 12%;
   border-radius: 4px;
   background: rgba(var(--room-glass), 0.55);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 12%, transparent);
 }
 :where(#settings) .light-scene-box {
   right: 12%;
@@ -182,7 +182,7 @@
   height: 20%;
   border-radius: 5px;
   background: color-mix(in srgb, var(--room-shade) 45%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivory) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ivoire) 12%, transparent);
 }
 :where(#settings) .light-scene-box b {
   position: absolute;
@@ -191,7 +191,7 @@
   width: 9%;
   height: 52%;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--ivory) 14%, transparent);
+  background: color-mix(in srgb, var(--ivoire) 14%, transparent);
 }
 }
 @media (max-height: 760px) {

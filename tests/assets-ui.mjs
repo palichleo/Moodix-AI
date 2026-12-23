@@ -487,7 +487,7 @@ test('(0.6.611) an image: where it was made, (0.6.913) its number on its card, i
   ]);
   // « Plus de détails », folded: Seed (copied by its button), its time (its parts in its bubble), the settings of its
   // model in words, its file (« PNG · 1,4 Mo », its place in its bubble). Never its JSON, nor a denoise at 1.
-  // (0.6.919) Folded and unrolled by its button alone (moodix.css), never hidden.
+  // (0.6.919) Folded and unrolled by its button alone (prises/infos.css), never hidden.
   const toggle = $('media-more-toggle');
   assert.deepEqual([toggle.marks.has('is-open'), toggle.attributes['aria-expanded'], $('media-more-list').hidden], [false, 'false', false]);
   toggle.onclick();

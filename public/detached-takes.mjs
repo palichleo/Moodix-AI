@@ -99,7 +99,7 @@ export function withResult(messages, callId, content) {
  * names them: ten images of a series « disappeared » from a conversation after a restart (18/11).
  */
 
-// What a call of the model may be called by, as the history keeps it (lib/native-messages.mjs).
+// What a call of the model may be called by, as the history keeps it (moodix-agent/appel.rs).
 const CALL_ID = /^[-A-Za-z0-9_]{1,128}$/;
 // The longest prompt of a series (lib/tasks.json): what a call put back says of each image.
 const PROMPT_MAX = 3000;

@@ -2,7 +2,7 @@
  * La salle (« Salle obscure », 0.6.0) : ce qui est derrière la page. Un fond très sombre, la lumière
  * de la dernière prise, des halos, le grain et un tramage (claude_design/maquettes,
  * direction-artistique.md). Ce module donne la texture de chaque grain et prépare la lumière d'une
- * prise ; les couleurs de chaque salle sont dans moodix.css (partie 4).
+ * prise ; les couleurs de chaque salle sont dans moodix.css.
  *
  * Les dégradés sombres ne doivent pas sauter par bandes : la lumière est faite une fois par prise,
  * en deux images opaques de 128 px (un voile en multiply, une lumière en screen), agrandies sans
@@ -199,7 +199,7 @@ let shown = null,
   held = null;
 /**
  * (0.6.912) The two pairs of images of the light (index.html): the one in front, and the one the next light comes in by,
- * in a fade of 0.5 s (moodix.css), once its images are decoded. Without a fade, the light at once in the one in front.
+ * in a fade of 0.5 s (vivant/fond.css), once its images are decoded. Without a fade, the light at once in the one in front.
  */
 let front = 0;
 function pairsOf(root) {

@@ -2,7 +2,7 @@
  * Les formes de ce qui vit, dessinées dans leur petite toile à partir de la matière commune (vif.mjs). Chacune reçoit
  * `m` : c (le contexte), l et h (en pixels), t (le temps), graine (la sienne), px (pixels par point), p (son avancée,
  * de 0 à 1, adoucie), calme (rien ne bouge) et peint(x, y, l, h, sx, sy, sl, sh) : un morceau de la matière, pris dans
- * une nappe de 640 × 400. Une forme de plus s'ajoute avec `nouvelleForme` (vif.mjs).
+ * une nappe de 640 × 400. Une forme de plus s'ajoute à la liste `formes` de vif.mjs.
  */
 const TOUR = Math.PI * 2;
 

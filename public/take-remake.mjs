@@ -1,5 +1,5 @@
 /**
- * (0.6.612) « Refaire » of the window of a take (media-window.mjs; on the server lib/remake.mjs and
+ * (0.6.612) « Refaire » of the window of a take (media-window.mjs; on the server moodix-agent/passages/refaire.rs and
  * ToolRuntime.remake): why a take cannot be made again, in the same words on its button and in the answer of the
  * server (claude_design/fenetre-media-plan.md, § 4).
  */

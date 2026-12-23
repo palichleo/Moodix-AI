@@ -30,7 +30,7 @@ export function setupTuiles(a) {
       : record.unsaved
         ? 'Conversation non enregistrée'
         : a.projectName(record.projectId) + joiner + a.titleOf(record.conversationId);
-  // (A screen without a pointer shows the marks of every tile, moodix.css: they are made with it.)
+  // (A screen without a pointer: the marks of every tile are made with it.)
   const ALWAYS_SEEN = globalThis.matchMedia?.('(hover: none)')?.matches === true;
   /**
    * (0.6.830) « J'aime » and « Je n'aime pas » of a tile, before its star: made the first time they can be seen (the
@@ -70,13 +70,13 @@ export function setupTuiles(a) {
       openTake(kept);
     };
     // (0.6.830) Between its number and its foot, over its picture and never taking the pointer from it: the name and
-    // the wave of a sound. Laid out by the tile (moodix.css): nothing of it can stand on what is around it. (0.6.923)
+    // the wave of a sound. Laid out by the tile (prises/tuile.css): nothing of it can stand on what is around it. (0.6.923)
     // The kind of a clip or of an object is said before its number (take-tile.mjs, kindOf).
     // Its wave, read by the server from its file (waveOf) once the tile is on screen: flat until then.
     if (media === 'audio') kept.lacks = Boolean(output.waveUrl);
     else {
       // (0.6.598) Its thumbnail, never its original nor a player of the browser: until it comes, the gradient of the
-      // tile (moodix.css), which it covers in a tenth of a second. Without one, it is made from the file, off the page,
+      // tile (prises/tuile.css), which it covers in a tenth of a second. Without one, it is made from the file, off the page,
       // once the tile is on screen (`lacks`). (0.6.622) An object in 3D: from the picture beside its GLB.
       const picture = a.node('img');
       Object.assign(picture, { alt: '', loading: 'lazy', decoding: 'async' });
@@ -168,7 +168,7 @@ export function setupTuiles(a) {
     }
   }
   /**
-   * (0.6.598) A picture of a tile loaded: shown, decoded first (it fades in over the gradient, moodix.css). What its
+   * (0.6.598) A picture of a tile loaded: shown, decoded first (it fades in over the gradient, prises/tuile.css). What its
    * thumbnail says, read once in a while: black (a clip's, kept before 0.5.125), made again from its clip; its colors,
    * when the server has none, kept with it.
    */
@@ -222,7 +222,7 @@ export function setupTuiles(a) {
     paintBars(kept, levels);
   }
   // (0.6.622) ------------------------------------------------- the star and « Je n'aime pas » of a tile
-  /** As its take says them (kept with it: lib/gallery.mjs, mark); the star stays in sight on a favorite. */
+  /** As its take says them (kept with it: moodix-store/prises.rs); the star stays in sight on a favorite. */
   function paintMarks(kept) {
     if (!kept.star) return;
     const output = outputOf(kept.record);
@@ -282,7 +282,7 @@ export function setupTuiles(a) {
   // (0.6.154) A bobine: drawn again when it is put in the Archives again.
   // (0.6.160) And when the picture of one of its takes comes (a clip whose small picture was just made).
   // (0.6.444) And when the bobine its click opens changes: its length, its takes, its format (the width of its card),
-  // said by the server of the bobine as it is now (lib/montages.mjs `archivedSummary`).
+  // said by the server of the bobine as it is now (moodix-store/bobines/mod.rs).
   const reelKey = bobine =>
     ['bobine', bobine.project, bobine.id, bobine.archived.at, bobine.name, bobine.format, ...reelPictures(bobine).map(record => posterOf(record) || takeId(record))]
       .concat(bobine.archived.seconds, bobine.archived.plans)

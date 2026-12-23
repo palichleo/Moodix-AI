@@ -1,0 +1,229 @@
+/*
+ * Les boîtes d'une mise en page (layout-editor.mjs), par-dessus le cadre de la scène : sur l'image telle qu'elle sera faite,
+ * à son format, au milieu du cadre moins 8 px tout autour comme une prise ; le cadre vide, entier.
+ */
+.studio-layout {
+  --layout-room: 16px;
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+}
+.studio-layout.is-blank {
+  --layout-room: 0px;
+}
+.studio-layout-canvas {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(100cqw - var(--layout-room), (100cqh - var(--layout-room)) * var(--layout-ratio, 1));
+  aspect-ratio: var(--layout-ratio, 1);
+  transform: translate(-50%, -50%);
+}
+.studio-layout.is-drawing > .studio-layout-canvas {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+/* Un trait sombre autour du clair : une boîte se voit aussi sur une image claire. */
+.studio-layout-box {
+  position: absolute;
+  container: layout-box / size;
+  border: 1.5px solid rgba(238, 232, 222, 0.72);
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.05);
+  box-shadow: 0 0 0 1px rgba(10, 9, 12, 0.5);
+}
+/* Même de 5 px de large, elle se prend à 6 px autour. */
+.studio-layout.is-drawing .studio-layout-box:not(.is-drawn)::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.studio-layout.is-drawing .studio-layout-box:not(.is-drawn) {
+  cursor: move;
+}
+.studio-layout-box:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.studio-layout-box.is-chosen {
+  z-index: 2;
+  border: 2px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.studio-layout-box.is-missing {
+  border-color: color-mix(in srgb, var(--ivoire) 80%, transparent);
+}
+.studio-layout-box.is-drawn {
+  z-index: 3;
+  border: 1.5px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+/* Un geste de moins de 12 px : pas encore une boîte. */
+.studio-layout-box.is-drawn.is-small {
+  border-color: var(--ivoire);
+  background: transparent;
+}
+.studio-layout-box.is-greyed {
+  border: 1.5px dashed rgba(238, 232, 222, 0.32);
+  background: transparent;
+}
+/* Son numéro et sa sorte dans son coin (la sorte quand la boîte a la place) ; au-dessus ou dessous quand elle ne l'a pas,
+   ou quand « Prise n » y est (take-eye.mjs, placeChips). */
+.studio-layout-chip {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100% - 6px);
+  padding: 2px 6px 3px;
+  border-radius: 2px;
+  background: rgba(12, 11, 14, 0.8);
+  color: var(--ivoire);
+  font: 500 12px/1.2 var(--jost);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.studio-layout-chip > b {
+  font: 500 12px/1.2 var(--mono);
+}
+.studio-layout-chip.is-outside {
+  top: auto;
+  bottom: calc(100% + 2px);
+  left: -1px;
+  max-width: none;
+}
+.studio-layout-chip.is-below {
+  top: calc(100% + 2px);
+  left: -1px;
+  max-width: none;
+}
+@container layout-box (max-width: 77px) {
+  .studio-layout-type {
+    display: none;
+  }
+}
+.studio-layout-box.is-chosen .studio-layout-chip {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.studio-layout-box.is-greyed .studio-layout-chip {
+  background: rgba(12, 11, 14, 0.7);
+  color: var(--text-3);
+}
+.studio-layout-box.is-missing .studio-layout-chip {
+  color: var(--ivoire);
+}
+/* Ce qu'elle porte, quand elle a la place : une description au milieu, les mots d'un texte sur sa ligne. */
+.studio-layout-words {
+  position: absolute;
+  inset: 22px 6px 4px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: var(--text-2);
+  font: 400 12px/1.3 var(--jost);
+  text-align: center;
+  text-shadow: 0 1px 2px rgba(10, 9, 12, 0.9);
+  pointer-events: none;
+}
+.studio-layout-words > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.studio-layout-words.is-text {
+  inset: 2px 6px 2px 64px;
+  justify-content: flex-start;
+  color: var(--ivoire);
+  font: 500 12px/1.2 var(--jost);
+  letter-spacing: 0.08em;
+}
+@container layout-box (min-width: 96px) and (min-height: 64px) {
+  .studio-layout-words {
+    display: flex;
+  }
+}
+@container layout-box (min-width: 120px) and (min-height: 22px) {
+  .studio-layout-words.is-text {
+    display: flex;
+  }
+}
+.studio-layout-box.is-greyed .studio-layout-words {
+  color: var(--text-4);
+}
+/* Les quatre poignées de la boîte choisie, prises à 22 px. */
+.studio-layout-handle {
+  position: absolute;
+  z-index: 2;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--room-bg);
+  border-radius: 2px;
+  background: var(--ivoire);
+}
+.studio-layout-handle::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+.studio-layout-handle.is-tl {
+  top: -6px;
+  left: -6px;
+  cursor: nwse-resize;
+}
+.studio-layout-handle.is-tr {
+  top: -6px;
+  right: -6px;
+  cursor: nesw-resize;
+}
+.studio-layout-handle.is-bl {
+  bottom: -6px;
+  left: -6px;
+  cursor: nesw-resize;
+}
+.studio-layout-handle.is-br {
+  right: -6px;
+  bottom: -6px;
+  cursor: nwse-resize;
+}
+/* La taille de la boîte qu'on trace, en pixels de l'image, dans son coin ; dessous quand elle est petite. */
+.studio-layout-readout {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  padding: 2px 6px 3px;
+  border-radius: 2px;
+  background: rgba(12, 11, 14, 0.86);
+  color: var(--ivoire);
+  font: 400 12px/1.2 var(--mono);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.studio-layout-readout.is-outside {
+  top: calc(100% + 6px);
+  right: auto;
+  bottom: auto;
+  left: -1px;
+}
+/* Ce qu'un geste n'a pas pu faire, sous la main, jusqu'au suivant. */
+.studio-layout-said {
+  position: absolute;
+  z-index: 5;
+  padding: 4px 8px 5px;
+  border: 1px solid color-mix(in srgb, var(--ivoire) 45%, transparent);
+  border-radius: 2px;
+  background: rgba(12, 11, 14, 0.86);
+  color: var(--ivoire);
+  font: 400 12px/1.3 var(--jost);
+  white-space: nowrap;
+  pointer-events: none;
+}

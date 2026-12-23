@@ -10,7 +10,7 @@
  * kept (the server reads them with the same function, /api/preferences), what Automatique takes, what is greyed and
  * why, and whether the generation and the local LLM share a card.
  *
- * The server runs each engine where `placement` says (lib/gpu-devices.mjs): the same reckoning as the page, so that
+ * The server runs each engine where `placement` says (moodix-machine/affectation.rs): the same reckoning as the page, so that
  * what the page shows in Automatique is what the engines do. « Où il tourne » of the LLM in use still says how much of
  * it goes on its card, « Où » of the dictation where it runs in Automatique: the block says which card.
  */
@@ -23,7 +23,7 @@ export const AUTO = 'auto',
   CPU = 'cpu';
 /**
  * The generation engine is PyTorch built for CUDA 13 (runner/pyproject.toml, cu130), which no longer serves the cards
- * before Turing (compute capability 7.5, the GeForce RTX 20): the same limit lib/llama-builds.mjs keeps for the CUDA 13
+ * before Turing (compute capability 7.5, the GeForce RTX 20): the same limit moodix-machine/detection.rs keeps for the CUDA 13
  * builds of llama.cpp. Those cards still take llama.cpp (its CUDA 12 builds): the LLM and the dictation.
  */
 export const GENERATION_CAPABILITY = 7.5;
@@ -51,7 +51,7 @@ export const REASONS = Object.freeze({
 
 /**
  * (Léo, 11/12: « les modèles cloud de génération sont aussi possibles ») Where the generation runs by default, from the
- * table of the usages (GET /api/capabilities, lib/model-director.mjs): 'cloud' when no usage takes a model of this
+ * table of the usages (GET /api/capabilities, moodix-agent/directeur.rs): 'cloud' when no usage takes a model of this
  * computer by default, or when no model of this computer is ready; else 'local'. Not read yet (null): 'local', as
  * before. There is no single model of generation: each creation takes its own, local and cloud side by side.
  */
@@ -84,7 +84,7 @@ export function cardSize(bytes) {
 }
 
 /**
- * The cards as the server reads them (lib/system-live.mjs: { id, name, memory, computeCap }), in its order, named
+ * The cards as the server reads them (moodix-machine/direct.rs: { id, name, memory, computeCap }), in its order, named
  * for the page: their short name, and #1, #2… after the name of identical cards, in that same order (the order of
  * nvidia-smi, that of their slots: stable while they stay in place). Their identifier is never their name.
  */
@@ -240,7 +240,7 @@ function automaticDictation(context, llm) {
 
 /**
  * Where each engine runs now, line by line, as card identifiers, `cpu`, or nothing (the LLM that runs elsewhere): the
- * choice of the line when it can be taken, else Automatique. The server runs the engines with it (lib/gpu-devices.mjs),
+ * choice of the line when it can be taken, else Automatique. The server runs the engines with it (moodix-machine/affectation.rs),
  * the page shows the same. One thing more than the page marks: the generation in the cloud by default keeps no card
  * in Automatique, and a creation made here all the same takes the largest that can generate.
  */

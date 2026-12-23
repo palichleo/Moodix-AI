@@ -1,11 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CAMERA_FAMILIES,
   CAMERA_MOVES,
   CAMERA_SPEEDS,
-  CAMERA_VERBS,
-  cameraChoice,
   cameraHasSpeed,
   cameraLabel,
   cameraMade,
@@ -13,9 +10,6 @@ import {
   cameraOff,
   cameraSentence,
   cameraSpeedName,
-  cameraSpeedValue,
-  takesCamera,
-  withCamera,
 } from '../public/camera.mjs';
 
 // (0.6.211, LOTS.md, lot 14) The camera of a video: a closed list, and for each choice the fixed English sentence
@@ -66,16 +60,16 @@ test('each movement of the camera has its fixed sentence, at each speed', () => 
 });
 
 test('a choice of camera is of the list or is none; the page of a take names it in French', () => {
-  assert.deepEqual(cameraChoice({ move: 'dolly_in', speed: 'slow' }), { move: 'dolly_in', speed: 'slow' });
+  assert.deepEqual(cameraMade({ move: 'dolly_in', speed: 'slow' }), { move: 'dolly_in', speed: 'slow' });
   // A speed that is none of the list, or none given: the normal one. Given to a movement without speed: none kept.
-  assert.deepEqual(cameraChoice({ move: 'dolly_in', speed: 'warp' }), { move: 'dolly_in', speed: 'normal' });
-  assert.deepEqual(cameraChoice({ move: 'dolly_in' }), { move: 'dolly_in', speed: 'normal' });
-  assert.deepEqual(cameraChoice({ move: 'static', speed: 'fast' }), { move: 'static', speed: 'normal' });
+  assert.deepEqual(cameraMade({ move: 'dolly_in', speed: 'warp' }), { move: 'dolly_in', speed: 'normal' });
+  assert.deepEqual(cameraMade({ move: 'dolly_in' }), { move: 'dolly_in', speed: 'normal' });
+  assert.deepEqual(cameraMade({ move: 'static', speed: 'fast' }), { move: 'static', speed: 'normal' });
   // Nothing else of what it was given is kept (a free text beside it, an « ends on »).
-  assert.deepEqual(cameraChoice({ move: 'pan_left', speed: 'fast', ends: 'the door', prompt: 'x' }), { move: 'pan_left', speed: 'fast' });
+  assert.deepEqual(cameraMade({ move: 'pan_left', speed: 'fast', ends: 'the door', prompt: 'x' }), { move: 'pan_left', speed: 'fast' });
   // No movement of the list: no choice, no sentence, no name.
   for (const none of [null, undefined, {}, 'dolly_in', { move: 'spin' }, { move: 'toString' }, { move: '' }, { speed: 'slow' }, 3]) {
-    assert.equal(cameraChoice(none), null);
+    assert.equal(cameraMade(none), null);
     assert.equal(cameraSentence(none), '');
     assert.equal(cameraLabel(none), '');
   }
@@ -96,7 +90,7 @@ test('a choice of camera is of the list or is none; the page of a take names it 
   );
 });
 
-test('(0.6.212) an orbit and a crane are greyed with why: no choice for a take to make, their name and sentence kept for a take made', () => {
+test('(0.6.212) an orbit and a crane are greyed with why; their name and sentence are kept for a take made', () => {
   // The user's verdict on the real videos of 22/11 (LTX 2.5): « Orbite gauche », the camera stayed still; « Grue
   // montante », it ended looking down. Both, and their mirrors, stay in the list with why; nothing else is greyed.
   assert.deepEqual(
@@ -110,47 +104,19 @@ test('(0.6.212) an orbit and a crane are greyed with why: no choice for a take t
   );
   for (const none of [null, undefined, '', 'spin', 'toString', 'dolly_in', 'pan_left', 'static']) assert.equal(cameraOff(none), '', String(none));
   for (const move of ['crane_up', 'crane_down', 'orbit_left', 'orbit_right']) {
-    // No choice for a take to make, at any speed...
-    for (const speed of ['slow', 'normal', 'fast', undefined]) assert.equal(cameraChoice({ move, speed }), null, move);
-    // ...and what a take was made with is still read whole: its name on its page, the sentence it was given.
+    // What a take was made with is still read whole: its name on its page, the sentence it was given.
     assert.deepEqual(cameraMade({ move, speed: 'fast', ends: 'x' }), { move, speed: 'fast' });
     assert.notEqual(cameraLabel({ move, speed: 'slow' }), '');
     assert.match(cameraSentence({ move, speed: 'slow' }), /^The camera slowly (cranes|orbits) /);
-    assert.match(withCamera('Le phare', { move, speed: 'slow' }), /^Le phare\. The camera slowly /);
   }
-  // Every other movement is a choice as before, and what a take was made with is read the same way.
-  for (const move of CAMERA_MOVES.filter(item => !cameraOff(item.id))) {
-    assert.deepEqual(cameraChoice({ move: move.id, speed: 'slow' }), cameraMade({ move: move.id, speed: 'slow' }), move.id);
-    assert.notEqual(cameraChoice({ move: move.id }), null, move.id);
-  }
+  // Every other movement is read the same way.
+  for (const move of CAMERA_MOVES) assert.deepEqual(cameraMade({ move: move.id }), { move: move.id, speed: 'normal' }, move.id);
   for (const none of [null, undefined, {}, 'dolly_in', { move: 'spin' }, { speed: 'slow' }]) assert.equal(cameraMade(none), null);
 });
 
-test('the sentence goes after the prompt, which ends its own sentence first; without a choice the prompt is untouched', () => {
-  const slow = { move: 'dolly_in', speed: 'slow' };
-  assert.equal(withCamera('Le pêcheur lève les yeux', slow), 'Le pêcheur lève les yeux. The camera slowly dollies in.');
-  assert.equal(withCamera('Le pêcheur lève les yeux.', slow), 'Le pêcheur lève les yeux. The camera slowly dollies in.');
-  assert.equal(withCamera('  He looks up!  \n', slow), 'He looks up! The camera slowly dollies in.');
-  assert.equal(withCamera('Will he look up?', slow), 'Will he look up? The camera slowly dollies in.');
-  assert.equal(withCamera('He waits…', slow), 'He waits… The camera slowly dollies in.');
-  // A quote or a bracket closed after its full stop; a sentence left open by a comma or a colon.
-  assert.equal(withCamera('He says: "Come in."', slow), 'He says: "Come in." The camera slowly dollies in.');
-  assert.equal(withCamera('Il dit « entrez »', slow), 'Il dit « entrez ». The camera slowly dollies in.');
-  assert.equal(withCamera('A wide shot (dawn)', slow), 'A wide shot (dawn). The camera slowly dollies in.');
-  assert.equal(withCamera('Le ponton, la brume, ', slow), 'Le ponton, la brume. The camera slowly dollies in.');
-  assert.equal(withCamera('Plan large :', slow), 'Plan large. The camera slowly dollies in.');
-  // No prompt: the sentence alone. No choice: the prompt as it was given, to the character.
-  assert.equal(withCamera('', slow), 'The camera slowly dollies in.');
-  assert.equal(withCamera('   ', slow), 'The camera slowly dollies in.');
-  for (const none of [null, undefined, {}, { move: 'spin' }]) assert.equal(withCamera('  Le ponton, ', none), '  Le ponton, ');
-  assert.equal(withCamera(undefined, null), '');
-});
-
 test('(0.6.222) the camera a model reads itself: its two settings, read back as a choice of the window', () => {
-  // The three speeds of the window as the number such a model reads, and back to the nearest of the three.
-  assert.deepEqual(['slow', 'normal', 'fast', 'warp', undefined].map(cameraSpeedValue), [0.5, 1, 2, 1, 1]);
+  // The number such a model reads, as the nearest of the three speeds of the window.
   assert.deepEqual([0.25, 0.5, 0.74, 0.75, 1, 1.5, 1.51, 2, 4, undefined, 'x'].map(cameraSpeedName), ['slow', 'slow', 'slow', 'normal', 'normal', 'normal', 'fast', 'fast', 'fast', 'normal', 'normal']);
-  for (const speed of ['slow', 'normal', 'fast']) assert.equal(cameraSpeedName(cameraSpeedValue(speed)), speed);
   // The sheet of a take: the settings of the model (an id, a number), or the choice kept beside its prompt.
   assert.deepEqual(cameraOf({ camera: 'orbit_left', camera_speed: 2 }), { move: 'orbit_left', speed: 'fast' });
   assert.deepEqual(cameraOf({ camera: 'crane_up' }), { move: 'crane_up', speed: 'normal' });

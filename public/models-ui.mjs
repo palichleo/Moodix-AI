@@ -168,7 +168,7 @@ export function setupModelsUI(kit) {
     if (table?.usages) capabilities = table;
     followReading();
     licenses = known && typeof known === 'object' ? known : {};
-    // (0.6.785) The model of the voice of a character, its files and its download (lib/voice.mjs).
+    // (0.6.785) The model of the voice of a character, its files and its download (moodix-engines/voix.rs).
     voice = await kit
       .api('voice', undefined, { signal })
       .then(answer => answer.json())
@@ -1182,7 +1182,7 @@ export function setupModelsUI(kit) {
 
   // ---------------------------------------------------------------------------------- the voice of a character
   /**
-   * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, lib/voice.mjs) was nowhere in
+   * (0.6.785, retour du 05/12) The model that gives a character its voice (ZONOS3 Mini, moodix-engines/voix.rs) was nowhere in
    * « Modèles »: it was downloaded from the sheet of a character alone. Its row in the table (« Voix d'un
    * personnage »), its chip (in dashes, its size on it, while it is to download), and its page: what it is for, its
    * download and « Arrêter », its files and the folder they are in (« Localiser »), its licence. It is no model of a
@@ -1502,12 +1502,9 @@ export function setupModelsUI(kit) {
     renderModel,
     renderAdd,
     progress,
-    openModel,
     back: () => back.go(),
-    takeDefault,
     /** The model whose page is open, or ''. */
     opened: () => opened,
-    inVersions: () => versions,
     /** Forgets what was asked of a page (the settings closed). */
     reset() {
       opened = '';

@@ -151,7 +151,7 @@ const listOf = (format, family) =>
   (Object.hasOwn(FAMILY_SIZES, family ?? '') ? FAMILY_SIZES[family][format.id] : null) ?? format.sizes;
 /**
  * In `list`, the size nearest to step `id` when one is near it, else null: the size of a step in a list that is all
- * there is (the sizes a bobine may have, lib/montages.mjs: nothing computed there).
+ * there is (the sizes a bobine may have, moodix-store/bobines/modele.rs: nothing computed there).
  */
 export function resolutionIn(id, list = [], media = 'video') {
   const step = RESOLUTIONS[kindOf(media)].find(item => item.id === id);

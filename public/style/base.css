@@ -1,7 +1,7 @@
 /*
- * La base de ce qui est refait. « .neuf » sur la racine d'un endroit : tout ce qu'il contient oublie l'ancien style
- * d'un coup, et repart de zéro (le navigateur nu, puis les règles ci-dessous, puis les composants, puis le lieu).
- * « .ancien » sur un bloc pas encore refait, dans un endroit neuf : lui et ce qu'il contient gardent l'ancien style.
+ * La base de ce qui est refait. « .neuf » sur la racine d'un endroit : tout ce qu'il contient oublie moodix.css d'un
+ * coup, et repart de zéro (le navigateur nu, puis les règles ci-dessous, puis les composants, puis le lieu).
+ * « .ancien » sur un bloc, dans un endroit neuf : lui et ce qu'il contient n'oublient rien (la fiche d'un personnage).
  */
 @scope (.neuf) to (.ancien) {
   /* (Tout en « :where », et « button:scope » à côté de « button » : une pièce est elle-même « .neuf », dans un endroit
@@ -10,7 +10,7 @@
     all: revert;
     box-sizing: border-box;
   }
-  /* Une pièce neuve posée dans l'ancien ne prend pas ses lettres. */
+  /* Une pièce neuve ne prend pas les lettres de ce qui l'entoure. */
   :where(:scope) {
     color: var(--ivoire);
     font: 400 var(--t-base) / 1.5 var(--jost);

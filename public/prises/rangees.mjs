@@ -52,7 +52,7 @@ export const SECTION_IDS = SECTIONS.map(section => section.id);
  * points pour afficher les autres » : back from before the pastille.)
  */
 export const TALKS = 3;
-// How long they take to unfold (moodix.css, .library-talks), and a little more.
+// How long they take to unfold (prises/archives.css, .library-talks), and a little more.
 export const UNFOLD_MS = 240;
 // (0.6.894, Léo le 13/12) The projects and their conversations were chosen in the pastille of the bar. (21/12, les
 // onglets en haut, décision 13) The pastille is gone: PROJETS is back in the panel, as TYPE and AVIS; a conversation is

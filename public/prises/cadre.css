@@ -1,0 +1,302 @@
+/*
+ * La prise dans sa carte (media-window.mjs) : à son format dans la boîte, à 28 px des bords (--frame-*), un filet et une
+ * ombre ; un objet, sans cadre.
+ */
+#original-dialog .media-zone {
+  position: absolute;
+  inset: 0;
+}
+#original-dialog .media-frame {
+  position: absolute;
+  top: var(--frame-top, 28px);
+  left: var(--frame-left, 28px);
+  width: var(--frame-width, 1124px);
+  height: var(--frame-height, 664px);
+  overflow: hidden;
+  border-radius: 2px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.55);
+  isolation: isolate;
+}
+#original-dialog .media-frame::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
+  pointer-events: none;
+}
+#original-dialog .media-frame.is-video {
+  background: #000;
+}
+#original-dialog .media-frame.is-object {
+  border-radius: 0;
+  box-shadow: none;
+}
+#original-dialog .media-frame.is-object::after {
+  display: none;
+}
+#original-dialog .media-box[data-media='audio'] .media-frame {
+  display: none;
+}
+#original-dialog #original-frame {
+  position: absolute;
+  inset: 0;
+}
+#original-dialog #original-image,
+#original-dialog #original-video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+}
+#original-dialog #original-video {
+  cursor: pointer;
+}
+#original-dialog #original-video.is-audio {
+  display: none;
+}
+/* Sa miniature tout de suite (l'image de sa carte, dessous), l'original par-dessus une fois décodé ; sans miniature, le
+   dégradé de ses couleurs. */
+#original-dialog .media-frame {
+  --tint-1: #2c2826;
+  --tint-2: #272321;
+  --tint-3: #1e1b1a;
+  --tint-4: #191716;
+}
+#original-dialog .media-frame.is-video {
+  --tint-1: #24272d;
+  --tint-2: #202328;
+  --tint-3: #191b1f;
+  --tint-4: #15171a;
+}
+#original-dialog .media-frame.is-tinted {
+  background: linear-gradient(to right, var(--tint-3), var(--tint-4));
+}
+#original-dialog .media-frame.is-tinted::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(to right, var(--tint-1), var(--tint-2));
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent);
+  mask-image: linear-gradient(to bottom, #000, transparent);
+  pointer-events: none;
+}
+#original-dialog #original-image {
+  transition: opacity 0.1s ease-out;
+}
+#original-dialog #original-image.is-coming {
+  opacity: 0;
+}
+/* Avant / après d'une image agrandie, sur toute la prise. */
+#original-dialog #original-frame.image-compare #original-image {
+  width: 100%;
+  height: 100%;
+}
+/* L'image à 100 % (un double-clic) : à sa taille, là où elle a été pressée ; on s'y déplace en glissant, à la molette ou
+   aux flèches. Ni miniature derrière, ni avant / après, ni œil pendant ce temps. */
+#original-dialog .media-frame.is-zoomed {
+  background: rgb(11, 10, 13);
+  cursor: grab;
+}
+#original-dialog .media-frame.is-zoomed::before {
+  display: none;
+}
+#original-dialog .media-frame.is-zoomed.is-panning {
+  cursor: grabbing;
+}
+#original-dialog .media-frame.is-zoomed:focus-visible {
+  outline-offset: -2px;
+}
+#original-dialog .media-frame.is-zoomed #original-image {
+  top: 0;
+  left: 0;
+  width: var(--zoom-width);
+  height: var(--zoom-height);
+  max-width: none;
+  object-fit: fill;
+  transform: translate(var(--zoom-x, 0px), var(--zoom-y, 0px));
+}
+#original-dialog .media-frame.is-zoomed :is(.compare-before, .compare-line, .compare-tag, .take-eye) {
+  display: none;
+}
+/* Le plein écran : la couche entière de la prise, sur du noir, la prise contenue. */
+#original-dialog .media-zone:fullscreen {
+  background: #000;
+}
+#original-dialog .media-zone:fullscreen .media-frame {
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  box-shadow: none;
+}
+#original-dialog .media-zone:fullscreen :is(#original-video, #original-image) {
+  object-fit: contain;
+}
+/* Un objet 3D sur toute la zone ; en haut à droite, le rond du chargement de l'original. */
+#original-dialog .media-object {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+#original-dialog .media-object .object-viewer {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+#original-dialog .media-object .object-viewer:active {
+  cursor: grabbing;
+}
+#original-dialog .media-object .object-viewer:focus-visible {
+  outline-offset: -3px;
+}
+#original-dialog .media-object-tools {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+#original-dialog .media-object-loading {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+}
+/* Un son : sa forme d'onde est un curseur ; un clic ou un glissé y va, ← → une seconde. */
+#original-dialog .media-wave {
+  position: absolute;
+  top: 200px;
+  left: 84px;
+  width: 1012px;
+  height: 340px;
+  cursor: pointer;
+}
+#original-dialog .media-wave:focus-visible {
+  outline-offset: -2px;
+}
+#original-dialog .media-wave-bars {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+#original-dialog .media-wave-bar {
+  flex: 1 1 0;
+  height: var(--level, 18%);
+  border-radius: 2px;
+  background: rgba(238, 232, 222, 0.42);
+}
+#original-dialog .media-wave-bar.is-played {
+  background: var(--ivoire);
+}
+#original-dialog .media-wave-head {
+  position: absolute;
+  top: -20px;
+  left: calc(100% * var(--played, 0));
+  width: 2px;
+  height: 380px;
+  border-radius: 1px;
+  background: var(--ivoire);
+  pointer-events: none;
+}
+/* Ce que le moteur a fait jusqu'ici d'une prise en cours (live-preview.mjs). */
+.live-preview {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  filter: blur(1.2px) saturate(1.08) contrast(1.04);
+  transform: scale(1.03);
+  transition: opacity 0.9s ease;
+}
+.has-preview > .live-preview {
+  opacity: 1;
+}
+/* Avant / après (image-compare.mjs) : l'image d'avant par-dessus, coupée au curseur. */
+.image-compare {
+  position: relative;
+  --compare-split: 50%;
+}
+.image-compare .compare-before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  clip-path: inset(0 calc(100% - var(--compare-split)) 0 0);
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.image-compare .compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--compare-split);
+  width: 2px;
+  margin-left: -1px;
+  background: rgb(255 255 255 / 0.9);
+  box-shadow:
+    0 0 0 0.5px rgb(0 0 0 / 0.35),
+    0 0 12px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.image-compare .compare-handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  translate: -50% -50%;
+  border: 2.5px solid #fff;
+  background: rgb(255 255 255 / 0.12);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.35);
+}
+.image-compare .compare-tag {
+  position: absolute;
+  top: 10px;
+  padding: 3px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #fff;
+  background: rgb(0 0 0 / 0.5);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+.image-compare .compare-tag-before {
+  left: 10px;
+}
+.image-compare .compare-tag-after {
+  right: 10px;
+}
+.image-compare.is-comparing.has-before .compare-before,
+.image-compare.is-comparing.has-before .compare-line,
+.image-compare.is-comparing.has-before .compare-tag {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-compare .compare-before,
+  .image-compare .compare-line,
+  .image-compare .compare-tag {
+    transition: none;
+  }
+}

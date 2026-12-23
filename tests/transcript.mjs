@@ -17,7 +17,6 @@ import {
   refusedLine,
   settledNotes,
   spokenText,
-  withoutStudioNote,
 } from '../public/transcript.mjs';
 import * as chatVideos from '../public/chat-videos.mjs';
 import { imageReference } from '../public/reference-tokens.mjs';
@@ -323,17 +322,13 @@ test('« Modifier » and « Régénérer » say first the takes that would leave
   assert.deepEqual(words.done, ['affiche 0', 'enregistre']);
 });
 
-test('a title begun in the Studio is its line, without the words added for the model, even cut short', () => {
+test('a title begun in the Studio is named without the words added for the model, even cut short', () => {
   const line = 'Studio · Image : un renard dans la neige';
-  assert.equal(withoutStudioNote(line + '\n\n' + STUDIO_NOTE), line);
   // Titles keep 120 characters: the note cut anywhere, even right after its parenthesis.
-  for (const cut of [1, 5, 30, STUDIO_NOTE.length - 1])
-    assert.equal(withoutStudioNote(line + '\n\n' + STUDIO_NOTE.slice(0, cut)), line);
-  assert.equal(withoutStudioNote(line + '\n\n'), line);
-  // Anything else is left as written: another line, other words in parentheses.
-  assert.equal(withoutStudioNote('Bonjour\n\n' + STUDIO_NOTE), 'Bonjour\n\n' + STUDIO_NOTE);
-  assert.equal(withoutStudioNote(line + '\n\n(une précision)'), line + '\n\n(une précision)');
-  assert.equal(withoutStudioNote(undefined), '');
+  for (const cut of [0, 1, 5, 30, STUDIO_NOTE.length - 1, STUDIO_NOTE.length])
+    assert.equal(conversationTitle(line + '\n\n' + STUDIO_NOTE.slice(0, cut)), 'un renard dans la neige', String(cut));
+  // Other words in parentheses are the user's.
+  assert.match(conversationTitle(line + '\n\n(une précision)'), /^un renard dans la neige\s+\(une précision\)$/);
 });
 
 test('a conversation is named by its words; a creation of the Studio by its prompt alone', () => {
@@ -348,7 +343,6 @@ test('a conversation is named by its words; a creation of the Studio by its prom
   assert.deepEqual([STUDIO_LINE.test(take), STUDIO_LINE.test('Studio · Vidéo : un renard'), STUDIO_LINE.test('Bobine : un renard')], [true, true, false]);
   assert.equal(conversationTitle(take + '\n\n' + BOBINE_NOTE), 'He raises his eyes.');
   assert.equal(conversationTitle(take + '\n\n' + BOBINE_NOTE.slice(0, 20)), 'He raises his eyes.');
-  assert.equal(withoutStudioNote(take + '\n\n' + BOBINE_NOTE), take);
   assert.notEqual(BOBINE_NOTE, STUDIO_NOTE);
   // (0.6.555) An object in 3D of the Studio (its real trial of 01/12): named by its words, never its note.
   assert.equal(conversationTitle('Studio · Objet 3D : Objet 3D · #ref1\n\n' + STUDIO_NOTE), 'Objet 3D · #ref1');

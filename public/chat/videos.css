@@ -1,0 +1,186 @@
+/*
+ * Une vidéo jointe à votre message : son image à 160 px de haut, et par-dessus le lecteur d'une prise (take-player.mjs),
+ * jamais celui du navigateur : ▶ au milieu ; au pied, sa ligne, son temps et le son.
+ */
+.message-video {
+  position: relative;
+  flex: none;
+  width: 300px;
+  overflow: hidden;
+  border: 1px solid rgba(238, 232, 222, 0.08);
+  background: #000;
+}
+.message-video > video,
+.message-video .take-player-bar {
+  border-radius: 2px;
+}
+.message-video > video {
+  height: 160px;
+  max-width: 300px;
+  cursor: pointer;
+}
+.message-video .take-player {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  container: take-player / inline-size;
+  pointer-events: none;
+}
+.message-video button {
+  border-radius: 2px;
+}
+.message-video button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.message-video .take-player-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border: 1px solid rgba(238, 232, 222, 0.16);
+  background: rgba(14, 14, 13, 0.62);
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  transition: background-color 0.15s ease;
+}
+.message-video .take-player-play:hover {
+  background: rgba(14, 14, 13, 0.8);
+}
+.message-video .take-player-play::before {
+  content: '';
+  margin-left: 3px;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  border-left: 11px solid var(--ivoire);
+}
+/* En lecture, ▶ s'efface (un clic sur l'image met en pause) ; le clavier le retrouve, en « pause ». */
+.message-video .take-player.is-playing > .take-player-play:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.message-video .take-player.is-playing > .take-player-play::before {
+  width: 4px;
+  height: 14px;
+  margin: 0 7px 0 0;
+  border: 0;
+  background: var(--ivoire);
+  box-shadow: 7px 0 0 var(--ivoire);
+}
+.message-video .take-player-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 26px 14px 10px;
+  background: linear-gradient(to top, rgba(10, 9, 12, 0.72), transparent);
+  pointer-events: auto;
+}
+.message-video .take-player-seek {
+  --progress: 0%;
+  flex: 1 1 auto;
+  height: 14px;
+  appearance: none;
+  cursor: pointer;
+}
+.message-video .take-player-seek:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+.message-video .take-player-seek::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(to right, var(--accent) var(--progress), rgba(238, 232, 222, 0.24) var(--progress));
+}
+.message-video .take-player-seek::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  margin-top: -4px;
+  border: 0;
+  appearance: none;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.message-video .take-player-bar:hover .take-player-seek::-webkit-slider-thumb,
+.message-video .take-player-seek:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+.message-video .take-player-time {
+  flex: none;
+  color: var(--ivoire);
+  font: 400 12px/1 var(--mono);
+  letter-spacing: 0.04em;
+}
+.message-video .take-player-sound {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--ivoire);
+}
+.message-video .take-player-sound svg {
+  width: 16px;
+  height: 16px;
+}
+.message-video .take-player-sound.is-muted {
+  color: var(--text-3);
+}
+.message-video .take-player-sound.is-muted::after {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 1.5px;
+  background: currentColor;
+  transform: rotate(-45deg);
+}
+/* Étroite : le temps et le son au-dessus de la ligne ; plus étroite, sans le temps ; debout (90 px), ▶ et la ligne seuls. */
+@container take-player (max-width: 255px) {
+  .message-video .take-player-bar {
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    padding: 22px 10px 8px;
+  }
+  .message-video .take-player-seek {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .message-video .take-player-time {
+    margin-right: auto;
+  }
+}
+@container take-player (max-width: 151px) {
+  .message-video .take-player-time {
+    display: none;
+  }
+  .message-video .take-player-sound {
+    margin-left: auto;
+  }
+}
+@container take-player (max-width: 109px) {
+  .message-video .take-player-bar {
+    padding: 16px 8px 6px;
+  }
+  .message-video .take-player-sound {
+    display: none;
+  }
+  .message-video .take-player-play {
+    width: 36px;
+    height: 36px;
+  }
+  .message-video .take-player-play::before {
+    margin-left: 2px;
+    border-top-width: 5px;
+    border-bottom-width: 5px;
+    border-left-width: 8px;
+  }
+}

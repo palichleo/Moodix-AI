@@ -24,7 +24,7 @@ const EXA_KEYS = 'https://dashboard.exa.ai/api-keys';
 /** (0.6.746) Quand une création perdue de vue est partie : « 5 déc., 14:02 ». */
 const WHEN = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
 
-/** « 0,00 $ », « 6,60 $ », « 0,005 $ » : comme le registre du serveur (lib/cloud/ledger.mjs). */
+/** « 0,00 $ », « 6,60 $ », « 0,005 $ » : comme le registre du serveur (moodix-create/distant/registre.rs). */
 export const money = value =>
   `${(Number.isFinite(value) && value > 0 ? value : 0).toFixed(value > 0 && value < 0.01 ? 3 : 2).replace('.', ',')} $`;
 /** « d’OpenRouter », « de Runware ». */

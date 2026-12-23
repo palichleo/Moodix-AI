@@ -5,7 +5,7 @@
  * Two icons at the right of the head of the screen, as Image · Vidéo · Son: the image | the maquette (a cube). With
  * an image of start, LTX 2.5 and the camera of the ball on, Moodix makes the scene of that image by itself (the
  * engine, runner/scene.py) and the take is guided by it: the page films it in grey along the ball, sends the frames
- * (lib/maquette.mjs checks them and writes the guide), and LTX 2.5 reads it with « Layout to Render ». After each
+ * (moodix-agent/passages/maquette.rs checks them and writes the guide), and LTX 2.5 reads it with « Layout to Render ». After each
  * gesture on the ball the screen plays the movement in grey once and stays on its end; a click on it plays it again;
  * the image icon brings the image back. Without what it needs, the cube is greyed and its bubble says why.
  *
@@ -193,7 +193,7 @@ export function warning(scene, poses) {
   return least < NEAR * info.distance && least < NEARER * first ? MAQUETTE_SAID.near : '';
 }
 
-/** The frames of a guide as the server reads them (lib/maquette.mjs, readFrames): each its length, then its PNG. */
+/** The frames of a guide as the server reads them (moodix-agent/passages/maquette.rs): each its length, then its PNG. */
 export function framesBody(pngs) {
   const parts = [];
   for (const png of pngs) {
@@ -459,7 +459,7 @@ export function createMaquette({ api, context, onChange = () => {}, draw = world
   }
 
   /**
-   * The guide of a proposal, drawn at its size and its length and given to it (lib/tool-runtime.mjs, attachGuide):
+   * The guide of a proposal, drawn at its size and its length and given to it (moodix-create):
    * `asked` is what lit() gave when it was asked.
    */
   async function guide(proposed, asked, { signal } = {}) {

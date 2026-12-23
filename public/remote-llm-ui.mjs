@@ -855,20 +855,6 @@ export function setupRemoteModels({
       held = null;
     }
   }
-  /** (0.6.656) The editor of a server at an address opened on a new one (`preset`: its service, Mistral…). */
-  function openAddress(preset = '') {
-    settle();
-    open(null);
-    if (preset && view.presets[preset]) {
-      fields.preset.value = preset;
-      fields.url.value = presetOf(preset).baseUrl;
-      former = preset;
-      privacy();
-      baseline = JSON.stringify(draft());
-    }
-    onAddress(null);
-    return true;
-  }
   /** The services of « Autre service », as the server knows them (the three providers apart). */
   function renderPresets() {
     fields.preset.replaceChildren(
@@ -941,7 +927,6 @@ export function setupRemoteModels({
     rows,
     lines,
     fiches,
-    openAddress,
     openService,
     /** (0.6.730) The connections as last read (Paramètres › Cloud draws its accounts from them, never stale). */
     view: () => view,

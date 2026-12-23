@@ -112,13 +112,12 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     // Beside it, at its height, on the side `data-tip-side` says, when there is room there. (0.6.189) A
     // choice of one of our lists is measured on the list, 8 px from it, and takes the other side when
     // its own has no room: over the list, its bubble lay under it (a list is above the page).
-    // (0.6.478) And a line of the queue in the window at the bottom right: at the left of the window, not on its edge.
     const side = target.dataset.tipSide;
     // (0.6.820) `data-tip-side="under"`: under it when there is room (a take of the track of the Bobine: chosen, its
     // small bar stands just above it, and the bubble lay on that bar).
     if (side === 'under' && box.bottom + 8 + size.height <= height - margin) top = box.bottom + 8;
     if (side === 'left' || side === 'right') {
-      const list = target.closest?.('.glass-menu, .work-mini'),
+      const list = target.closest?.('.glass-menu'),
         edge = list ? list.getBoundingClientRect() : box,
         at = { left: edge.left - size.width - 8, right: edge.right + 8 },
         fits = { left: at.left >= margin, right: at.right + size.width <= width - margin },

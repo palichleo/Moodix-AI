@@ -12,7 +12,7 @@
  * Its dark gradients must never step by bands (direction-artistique.md, « Dégradés sans bandes »): no blur of the
  * browser, no layer half seen through. Made once per take in a small canvas, in floating point: the take drawn small,
  * blurred, coloured, the vignette with a soft curve, then each texel rounded with a noise of one level (dithering);
- * the canvas is enlarged by the browser, smoothly, and the tiling of blue noise of the room goes over it (moodix.css).
+ * the canvas is enlarged by the browser, smoothly, and the tiling of blue noise of the room goes over it (prises/scene.css).
  */
 
 /**

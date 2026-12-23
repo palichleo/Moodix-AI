@@ -8,7 +8,6 @@ import {
   LAYOUT_SAYS,
   drawnBox,
   layoutBoxes,
-  layoutCall,
   layoutCaption,
   layoutCount,
   layoutOf,
@@ -566,22 +565,6 @@ test('(N11) the chat model reads a prompt of boxes as its caption and count; a c
   assert.equal(layoutTitle(layoutSaid(prompt)), 'A poster');
   assert.equal(layoutTitle('a cat'), 'a cat');
   assert.equal(layoutTitle(undefined), undefined);
-});
-
-test('the call of a creation with boxes is read again by the chat model, its prompt said, nothing else changed', () => {
-  const prompt = layoutPrompt('A poster', [box(0, 0, 0.5, 0.5)], SQUARE),
-    args = { prompt, workflow: 'moss', width: 1024 },
-    call = { id: 'action-1', type: 'function', function: { name: 'create_image', arguments: JSON.stringify(args) } };
-  const said = layoutCall(call);
-  assert.deepEqual(JSON.parse(said.function.arguments), { ...args, prompt: 'A poster (1 boîte)' });
-  assert.deepEqual([said.id, said.type, said.function.name], ['action-1', 'function', 'create_image']);
-  // The call itself is not changed: the server keeps what it made.
-  assert.equal(JSON.parse(call.function.arguments).prompt, prompt);
-  // Any other call as it is, the same object: words, arguments that are not JSON, nothing.
-  const plain = { id: 'x', function: { name: 'create_image', arguments: '{"prompt":"a cat"}' } },
-    broken = { id: 'y', function: { name: 'create_image', arguments: '{"prompt": "bbox_format' } },
-    named = { id: 'z', function: { name: 'create_image', arguments: '{"prompt":"bbox_format, a word"}' } };
-  for (const other of [plain, broken, named, undefined, null, {}]) assert.equal(layoutCall(other), other);
 });
 
 test('a take made with boxes is told to the chat model by its caption, and so is what the user changed on it', () => {

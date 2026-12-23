@@ -1068,7 +1068,7 @@ export function setupMediaWindow({
     more.textContent = promptOpen ? 'Réduire' : 'Tout lire';
     more.setAttribute('aria-expanded', String(promptOpen));
   }
-  // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: moodix.css); folded, the panel goes back to its top.
+  // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: prises/infos.css); folded, the panel goes back to its top.
   $('media-prompt-more').onclick = () => {
     promptOpen = !promptOpen;
     $('media-prompt-row').classList?.add('is-moving');
@@ -1080,14 +1080,14 @@ export function setupMediaWindow({
     const text = $('media-prompt').textContent;
     if (text) void navigator.clipboard?.writeText(text).then(() => notice('Prompt copié.'), () => {});
   };
-  // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: moodix.css).
+  // (0.6.919) Pressed, it unrolls or folds at its height (is-moving: prises/infos.css).
   $('media-more-toggle').onclick = () => {
     detailsOpen = !detailsOpen;
     $('media-more-toggle').classList?.add('is-moving');
     moreState();
   };
   /**
-   * (0.6.919) Open or folded by its button alone, unrolled at its height (moodix.css): never hidden. (0.6.920, son retour
+   * (0.6.919) Open or folded by its button alone, unrolled at its height (prises/infos.css): never hidden. (0.6.920, son retour
    * du 14/12) Folded again for another take, at once: opened for one, it was open for all.
    */
   function moreState() {
@@ -1952,7 +1952,7 @@ export function setupMediaWindow({
     if (zoom) return unzoom();
     const box = frame.getBoundingClientRect?.();
     if (!box?.width) return;
-    // (0.6.920) The scale of the scene: its zoom (moodix.css, .media-rail), which the frame's own lengths are in.
+    // (0.6.920) The scale of the scene: its zoom (prises/scene.css, .media-rail), which the frame's own lengths are in.
     const scale = frame.currentCSSZoom || box.width / (frame.offsetWidth || box.width),
       ratio = globalThis.devicePixelRatio || 1,
       width = image.naturalWidth / (scale * ratio),

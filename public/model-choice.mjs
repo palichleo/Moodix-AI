@@ -4,7 +4,7 @@ import { closePopup, openPopup } from './glass-menu.mjs';
  * The model and its reflection, chosen in the bar of the chat. One pill beside « Joindre », « DeepSeek… Medium ⌄ »: the
  * name of the model cut early, then its level (the whole name in its bubble). Its window: setupModelChoice below.
  * (0.6.842, Léo le 05/12) The same pill in the small window of the conversation, reduced to the name of the model
- * (moodix.css); and a model that can no longer serve (`options.unusable`: an account of ChatGPT whose plan ended, a
+ * (chat/menus.css); and a model that can no longer serve (`options.unusable`: an account of ChatGPT whose plan ended, a
  * session expired, a key refused) is greyed with that reason: the pill (its bubble), its models and its levels.
  */
 export const EFFORT_NAMES = Object.freeze({
@@ -255,7 +255,7 @@ export function setupModelChoice({
   }
   const heading = text => node('div', 'model-menu-heading intitule', text);
   const said = (text, className = 'model-menu-empty') => node('p', className, text);
-  /** (20/12) What is being read: its words, small, over a fine line where a light slides (moodix.css). */
+  /** (20/12) What is being read: its words, small, over a fine line where a light slides (chat/menus.css). */
   function waiting(text) {
     const box = node('div', 'model-menu-loading'),
       track = node('span', 'model-menu-loading-track');

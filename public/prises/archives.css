@@ -1,5 +1,5 @@
 /* Les Archives (maquette « l-archives », « l-choix »). La racine est « .neuf.library-view » (index.html). */
-/* (« .neuf » oublie l'ancien « display: none » : montrées dans leur vue seulement.) */
+/* (Montrées dans leur vue seulement.) */
 body:not([data-view='library']) .library-view.neuf { display: none; }
 
 .library-view.neuf {

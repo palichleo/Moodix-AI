@@ -20,8 +20,6 @@ export function setupLibrary({
   node,
   api,
   viewOutput,
-  // (0.6.622) No longer here: the conversation of a take opens from the window of the take (media-window.mjs).
-  openConversation: _openConversation,
   newConversation,
   onFilter = () => {},
   // (0.6.147) `remove(record)`: the take leaves its conversation (the Studio's deletion); whether it

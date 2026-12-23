@@ -21,7 +21,7 @@ export function localLine(item, facts) {
 
 /**
  * LOCAL or CLOUD for a server at an address: LOCAL when it is this computer or the network of the house, as the
- * server decides it (lib/remote-models.mjs, nearbyHost, of which this is a copy).
+ * server decides it (moodix-distants/connexions.rs, of which this is a copy).
  */
 export function addressBadge(url) {
   let name = '';

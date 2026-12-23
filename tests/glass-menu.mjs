@@ -327,8 +327,8 @@ test('a list is dressed wherever it is drawn, and the check of the interface loo
   // utiliser nos belles listes ». The button of a list had no dress of its own: each screen had to give
   // it one (the Settings forgot on 17/11, the cards of a proposal before, then the Montage and two
   // settings of the Studio).
-  const css = (await readFile(new URL('../public/moodix.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  const rule = /\n:where\(button\.glass-select\) \{\n([^}]*)\}/.exec(css);
+  const feuille = async nom => (await readFile(new URL('../public/' + nom, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  const rule = /\n {2}:where\(button\.glass-select\) \{\n([^}]*)\}/.exec(await feuille('composants/liste.css'));
   assert.ok(rule, 'the dress of a list when no screen gives it one');
   const dressed = Object.fromEntries([...rule[1].matchAll(/^\s*([a-z-]+):\s*([^;]+);/gm)].map(found => [found[1], found[2]]));
   // What the browser would draw of its own: the fill, the border, the room, the ink. (0.6.880) Its corners are those
@@ -337,10 +337,9 @@ test('a list is dressed wherever it is drawn, and the check of the interface loo
   assert.doesNotMatch(dressed.background, /buttonface|revert|initial/i);
   assert.match(dressed.border, /^1px solid /);
   // It weighs nothing (`:where`): the screens that dress their lists keep the last word.
-  assert.ok(css.includes('#settings button.glass-select {'));
+  assert.ok((await feuille('parametres/parametres.css')).includes("#settings [class*='reg-'] button.glass-select {"));
   // Dans les panneaux du Studio, une liste a l'habit de l'interface neuve.
-  const studio = (await readFile(new URL('../public/studio/reglages.css', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
-  assert.match(studio, /:is\(\.studio-settings-window, \.studio-piece-window\) \.glass-select \{/);
+  assert.match(await feuille('studio/reglages.css'), /:is\(\.studio-settings-window, \.studio-piece-window\) \.glass-select \{/);
   // Every screen the check of the interface goes through is looked at, after each of its steps: a
   // `<select>` in sight, or a button of a list that looks as a button nobody dressed.
   const check = (await readFile(new URL('../scripts/check-ui.mjs', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');

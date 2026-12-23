@@ -1,5 +1,5 @@
 /* Voir une prise en grand (maquette « l-prise », « l-pson ») : la carte à plat, et la bande du bas qui porte les avis,
-   les actions, Refaire et Télécharger. La scène, le fil et le cadre de l'image sont dans moodix.css. */
+   les actions, Refaire et Télécharger. La scène, le fil et le cadre de l'image : scene.css, fil.css et cadre.css. */
 
 /* La carte : à plat, un filet ; sa lumière reste celle de la fenêtre. */
 #original-dialog.media-window .take-card {

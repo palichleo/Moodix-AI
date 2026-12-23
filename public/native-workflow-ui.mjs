@@ -48,8 +48,7 @@ const shownChoice = value => choiceLabels[value] ?? (value === '' ? 'vide' : Str
  * editor, half the fields of some workflows did nothing). `part`: the whole `parameter`, its
  * `value` (a fixed value, or the default of one left to the assistant), its `description` (what
  * the assistant is told of it), or its value in the `draft` or `final` profile. `workflow`: its
- * parameters (policies) and profiles as they stand. tests/workflow-options.mjs holds each reason
- * against what the server sends the engine.
+ * parameters (policies) and profiles as they stand.
  */
 export function inertSetting(manifest, workflow, name, part) {
   const spec = manifest?.parameters?.[name] ?? {},
@@ -398,7 +397,7 @@ export function setupNativeWorkflows(options) {
       // (0.6.479) The engine of a new installation comes with it: said where the end of the download is said. (Or
       // with a version of a section downloaded on its own, model-sections.mjs.)
       const offer = downloads.offers?.[record.id] ?? downloads.versions?.[record.id],
-        // (A file the engine converts needs it there: it comes before the files then, lib/model-downloads.mjs.)
+        // (A file the engine converts needs it there: it comes before the files then, moodix-models/telechargements.rs.)
         when = engineOnly(offer)
           ? 'maintenant'
           : offer?.convert
@@ -759,7 +758,7 @@ export function setupNativeWorkflows(options) {
   // ------------------------------------------------------------------ The page of a model (0.6.128)
   // Maquette v2 du 19/11 : « Proposé à Moodix AI » en tête, puis une ligne par fichier (son nom, le
   // fichier, « Localiser », « Détecter », « ? ») et une ligne par réglage (son nom, sa valeur, « ? »).
-  // Un réglage est à l'utilisateur, jamais à Moodix AI (ownSettings, lib/native-workflows.mjs) : plus
+  // Un réglage est à l'utilisateur, jamais à Moodix AI (moodix-models/workflows/regles.rs) : plus
   // de « Fixe / Assistant », plus de bornes. Ce qui fait partie d'une demande (ASKED : le prompt, la
   // taille, la durée…) n'est pas sur cette page, et reste dans le workflow tel qu'il est écrit.
   /** « ? » at the end of a line: its help under the pointer and on the focus (help-tips.mjs). */
@@ -1433,7 +1432,7 @@ export function setupNativeWorkflows(options) {
     $('native-lora-note').hidden = !$('native-lora-note').textContent;
   }
   /**
-   * The LoRA the subject references of the model depend on (referenceLora, lib/native-workflows.mjs):
+   * The LoRA the subject references of the model depend on (moodix-models/workflows/travail.rs):
    * the first one left to Moodix AI, in a model that takes such references. It is on exactly when
    * one of them is given, seen by neither the user nor Moodix AI: a file of the model, on a line
    * among its files.

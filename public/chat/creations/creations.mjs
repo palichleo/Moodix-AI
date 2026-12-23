@@ -8,7 +8,7 @@
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { madeHeld, overOf } from '../../creation-mots.mjs';
-import { ajouter, cadresDe, placeVide, placer, vider } from './cadres.mjs';
+import { ajouter, cadresDe, placer, vider } from './cadres.mjs';
 import { demandeDuPersonnage, nombreDe, verbeDe } from './demande.mjs';
 import { quiDemande, sousLeCadre } from './demander.mjs';
 import { mener } from './mener.mjs';

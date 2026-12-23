@@ -57,7 +57,6 @@ export function setupProjectNavigation({
   icon,
   api,
   openConversation,
-  newConversation,
   removeConversation,
   setTitle = () => {},
   onChange = () => {},
@@ -368,7 +367,7 @@ export function setupProjectNavigation({
         words.append(title, node('span', 'resume-date', date));
         open.append(resumePicture(item), words);
         open.setAttribute('aria-label', `${item.title}, ${date}`);
-        // (0.6.582) A title cut by « … » (moodix.css) says itself whole in the bubble; one shown whole, none.
+        // (0.6.582) A title cut by « … » (chat/accueil.css) says itself whole in the bubble; one shown whole, none.
         // Read as the pointer or the focus comes, before the bubble of the page (help-tips.mjs) looks.
         const tip = () => {
           if (title.scrollWidth > title.clientWidth) open.dataset.tip = item.title;
@@ -461,6 +460,5 @@ export function setupProjectNavigation({
     /** (21/12) The picture of the newest take of a conversation (its tab shows it), '' without one. */
     lastPicture: id => takes.get(id)?.thumbs?.[0] ?? '',
     rename,
-    closePanel: () => panel.fermer(),
   };
 }

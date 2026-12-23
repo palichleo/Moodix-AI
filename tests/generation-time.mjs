@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { elapsedClock, generationTime, madeIn, takeTime } from '../public/generation-time.mjs';
+import { elapsedClock, generationTime, takeTime } from '../public/generation-time.mjs';
 
 /**
  * The time a take took to make (0.6.93, public/generation-time.mjs): counted by the server from the
@@ -18,17 +18,12 @@ test('the time of a generation is written « 42 s », « 2 min 05 s », « 1 h 0
 test('a take says the whole of its time from 0.6.93; before, only the engine’s, said as such; else nothing', () => {
   const now = { parameters: { generation_time: { total_ms: 72500, prepare_ms: 2500, engine_ms: 70000 }, generation_duration_ms: 70000 } };
   assert.deepEqual(takeTime(now), { ms: 72500, whole: true, prepare: 2500, engine: 70000 });
-  assert.equal(madeIn(now), 'Générée en 1 min 12 s');
   // Made before: its record held how long the engine took (its models, the computation, the file), not
   // what came before it (the checks, the chat model leaving the card). Never passed off as the whole.
   const before = { parameters: { generation_duration_ms: 116300, runner_duration_ms: 116300 } };
   assert.deepEqual(takeTime(before), { ms: 116300, whole: false, engine: 116300 });
-  assert.equal(madeIn(before), '');
   // Nothing measured (a take of ComfyUI before the engine of Moodix, a file of the computer).
-  for (const record of [{ parameters: {} }, {}, null, { parameters: { generation_time: { total_ms: 'long' } } }]) {
-    assert.equal(takeTime(record), null);
-    assert.equal(madeIn(record), '');
-  }
+  for (const record of [{ parameters: {} }, {}, null, { parameters: { generation_time: { total_ms: 'long' } } }]) assert.equal(takeTime(record), null);
 });
 
 /** A clock and timers the test moves by hand. */

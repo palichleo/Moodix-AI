@@ -140,7 +140,6 @@ export function setupAutorisations({ racine, node, donnees, reglerAgent, reglerC
     const bouton = node('button', 'autorisations-carte');
     bouton.type = 'button';
     bouton.id = 'autorisations-' + capacite;
-    bouton.dataset.capacite = capacite;
     bouton.setAttribute('role', 'tab');
     bouton.setAttribute('aria-controls', panneau.id);
     const titre = node('span', 'autorisations-carte-nom');

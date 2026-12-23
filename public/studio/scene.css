@@ -217,6 +217,13 @@
   flex: none;
   width: 18px;
   height: 18px;
+  opacity: 0.85;
+}
+.scene .output-action > svg:not(.icone) {
+  stroke-width: 1.9;
+}
+.scene .output-action:hover:not(:disabled) > svg {
+  opacity: 1;
 }
 .scene .output-action > span {
   max-width: 0;
@@ -811,4 +818,14 @@
   .scene .studio-finish-band::before {
     display: none;
   }
+}
+/* L'image qui vole de la scène à sa case « Début » (studio.mjs, fly). */
+.studio-flight {
+  position: fixed;
+  z-index: 60;
+  margin: 0;
+  object-fit: cover;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  transform-origin: 0 0;
+  pointer-events: none;
 }

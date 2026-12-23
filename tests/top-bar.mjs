@@ -131,7 +131,7 @@ test('(21/12) in the Archives, the button keeps its word, their icon and the tab
         scrollTo() {},
         replaceChildren() {},
       }),
-    // The face the button shows (moodix.css: neither the one on screen nor the one left).
+    // The face the button shows (chat/menus.css: neither the one on screen nor the one left).
     word = () => ['chat', 'studio'].filter(view => $(view + '-open').attributes['aria-current'] !== 'page' && $(view + '-open').attributes['data-left'] !== 'true').join(),
     tip = () => $('library-open').attributes.title,
     tick = () => new Promise(resolve => setTimeout(resolve, 0)),

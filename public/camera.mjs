@@ -5,20 +5,9 @@
  * § 2.4.1 and 4.1). No measure says yet how well each model follows each movement: a simple one alone is
  * usually followed, an orbit less so.
  *
- * One table for the page and the server (lib/tool-runtime.mjs imports it): the Studio shows the sentence that
- * will be added, the server adds that very one, the page of a take names the choice.
+ * The server has the same table (moodix-agent, camera.rs) and adds the sentence; here the Studio sets the choice, the
+ * page of a take names it.
  */
-
-// The models that take it, by family (runner/families), and the verb: a new video. (A continuation, a character
-// put in a video and the Bobine come with lot 15.)
-// (0.6.221) MiniMax H3 too, asked on 22/11: it is a sentence of the prompt, which any model that reads one
-// takes. No movement was tried with it on the card: nothing says yet which ones it follows.
-// (0.6.423) pi H3 too: it is MiniMax's own model, computed with a step adapter.
-// (Not SCAIL-2: it follows the video it is given. Not Wan 2.2 Fun Camera: its own adapter reads the camera.)
-export const CAMERA_FAMILIES = ['ltx25', 'wan22', 'minimax_h3', 'pi_h3'];
-export const CAMERA_VERBS = ['create_video'];
-/** Whether a model of that family takes the camera for that verb. */
-export const takesCamera = (family, verb) => CAMERA_FAMILIES.includes(family) && CAMERA_VERBS.includes(verb);
 
 // Each movement: its name on screen, its English words after « The camera [slowly] », or a sentence of its own
 // (`whole`) for what has no speed: a fixed shot, a camera held in the hand, one that follows its subject.
@@ -56,17 +45,10 @@ export const CAMERA_SPEEDS = [
   { id: 'fast', name: 'Rapide', adverb: 'quickly', said: ['rapide', 'rapide'] },
 ];
 
-// (0.6.521) The angle of an image, set on the ball of the Studio (public/camera-gesture.mjs): seen from one of
-// eight sides, at one of four heights, from one of three distances (the words the LoRA « Multiple-Angles » of
-// Qwen-Image-Edit was taught with; it is not shipped: they go as a sentence of the prompt). For an image to make
-// (Krea 2, MOSS Image: `angle`) it says the angle of the shot; for one to modify (Qwen-Image-Edit: `turn`), the
-// angle to show it again from (`turned`). Not always followed (tried on 22/12): the Studio says so. Its id is
-// `kind:view:height:shot`, a movement of no speed for everything else of this table (`whole`).
-export const ANGLE_FAMILIES = { krea2: 'angle', moss: 'angle', qwen_image_edit: 'turn' };
-export const ANGLE_VERBS = ['create_image'];
-/** How a model of that family takes the angle of an image for that verb: 'angle', 'turn', or '' for not. */
-export const angleKind = (family, verb) =>
-  ANGLE_VERBS.includes(verb) && Object.hasOwn(ANGLE_FAMILIES, family) ? ANGLE_FAMILIES[family] : '';
+// (0.6.521) The angle of an image, set on the ball of the Studio (camera/): seen from one of eight sides, at one of
+// four heights, from one of three distances. For an image to make it says the angle of the shot (`angle`); for one
+// to modify, the angle to show it again from (`turn`: `turned`). Not always followed (tried on 22/12): the Studio
+// says so. Its id is `kind:view:height:shot`, a movement of no speed for everything else of this table (`whole`).
 const VIEWS = {
   front: ['Face', 'front view', 0],
   front_right: ['3/4 droit', 'front-right quarter view', 45],
@@ -139,15 +121,6 @@ export function angleMove(id) {
     distance,
   };
 }
-/**
- * (0.6.521) Whether a model of that family takes that choice for that verb: a movement for a video, an angle for
- * an image.
- */
-export function cameraTakes(family, verb, move) {
-  const angle = angleMove(move);
-  if (angle) return angleKind(family, verb) === angle.kind;
-  return takesCamera(family, verb) && CAMERA_MOVES.some(item => item.id === move);
-}
 
 const moveOf = id => CAMERA_MOVES.find(move => move.id === id) ?? angleMove(id);
 const speedOf = id => CAMERA_SPEEDS.find(speed => speed.id === id) ?? null;
@@ -167,23 +140,9 @@ export function cameraMade(value) {
   return { move: move.id, speed: move.words && speedOf(value.speed) ? value.speed : 'normal' };
 }
 
-/**
- * A choice for a take to make, as it is kept and sent, `{ move, speed }`, from whatever names one (`{ move,
- * speed }`, or the two arguments of a verb): null when it names no movement of the list, or one the list greys
- * (cameraOff).
- */
-export function cameraChoice(value) {
-  const made = cameraMade(value);
-  return made && !cameraOff(made.move) ? made : null;
-}
-
-// (0.6.222) A model made for the camera (Wan 2.2 Caméra, family wan22_camera) reads it itself: its workflow has
-// the settings `camera` (the same ids, « none » for no camera) and `camera_speed` (a number: 1 is the whole
-// movement in its five seconds). The three speeds of the window, as that number, and back.
-const SPEED_VALUES = { slow: 0.5, normal: 1, fast: 2 };
-/** The speed of the window as the number such a model reads. */
-export const cameraSpeedValue = speed => (Object.hasOwn(SPEED_VALUES, speed) ? SPEED_VALUES[speed] : 1);
-// The frames a movement takes at a speed of 1 (SPAN of runner/video/camera.py), and the bounds of that number.
+// (0.6.222) A model made for the camera (Wan 2.2 Caméra) reads it itself: `camera` (the same ids, « none » for no
+// camera) and `camera_speed`, a number. The frames a movement takes at a speed of 1 (SPAN of runner/video/camera.py),
+// and the bounds of that number.
 const SPEED_SPAN = 81;
 const SPEED_BOUNDS = { min: 0.25, max: 4 };
 /**
@@ -230,20 +189,3 @@ export function cameraLabel(value) {
 
 /** Whether a prompt is only the name of the angle an image is shown again from (« Profil droit, plongée »). */
 export const angleAlone = (prompt, value) => cameraMade(value)?.move.startsWith('turn:') === true && String(prompt ?? '').trim() === cameraLabel(value);
-/**
- * A prompt with the sentence of the camera after it, as the model is given it: the prompt ends its own
- * sentence first (« …sur le ponton » → « …sur le ponton. The camera slowly dollies in. »). The prompt alone
- * when there is no choice.
- */
-export function withCamera(prompt, value) {
-  const sentence = cameraSentence(value);
-  if (!sentence) return String(prompt ?? '');
-  // (What a sentence left open ends with is dropped: « …le ponton, » → « …le ponton. ».)
-  const text = String(prompt ?? '')
-    .trim()
-    .replace(/[\s,;:]+$/, '');
-  // (22/12) An image shown from another angle, nothing written: its prompt is the name of that angle, never for the model.
-  if (!text || angleAlone(text, value)) return sentence;
-  // Ended already, a quote or a bracket closed after its full stop too: « …"Come in." ».
-  return text + (/[.!?…][»”"')\]]*$/.test(text) ? ' ' : '. ') + sentence;
-}

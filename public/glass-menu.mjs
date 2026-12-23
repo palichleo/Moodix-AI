@@ -113,8 +113,7 @@ function enhance(select, view) {
   const sync = () => {
     const chosen = select.selectedOptions?.[0] ?? select.options[select.selectedIndex];
     // (0.6.148) What the face shows of the one chosen, when it says it shorter (« 16:9  1344 × 768 »). (0.6.463) What
-    // follows it, `data-face-more` (« 1344 × 768 »), in a span of its own that a narrow row can leave out (moodix.css:
-    // the format of the Bobine, its size in its list).
+    // follows it, `data-face-more` (« 1344 × 768 »), in a span of its own.
     const shown = chosen?.dataset?.face ?? chosen?.textContent ?? '',
       more = chosen?.dataset?.faceMore ?? '';
     text.textContent = shown;

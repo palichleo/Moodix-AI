@@ -2,7 +2,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { replacedAgain, takeContent } from '../public/take-content.mjs';
-import { shownResult } from '../public/transcript.mjs';
 
 const prise = (plus = {}) => ({ id: 'r1', workflowName: 'Krea 2', workflowId: 'w', prompt: 'A fox', parameters: {}, outputs: [{ source: { filename: 'r1.png' }, take: 4 }], ...plus });
 const lu = (...given) => JSON.parse(takeContent(...given));
@@ -37,32 +36,26 @@ test('un remplacement fait d’une création d’une autre conversation dit où 
   });
 });
 
-test('(0.6.943) le résultat d’une création ne dit jamais que sa copie est jointe : elle est montrée ensuite, et sa note est alors réglée', () => {
+test('(0.6.943) le résultat d’une création ne dit jamais que sa copie est jointe', () => {
   const noteOf = content => JSON.parse(content).note;
   // Quoi que l'utilisateur ait regardé : dite « les images jointes sont… » sans rien de joint, une image était refaite.
-  for (const [made, shown] of [
+  for (const [made, dit] of [
     [prise(), 'Image générée et affichée à l’utilisateur.'],
     [prise({ mediaType: 'video' }), 'Vidéo générée et affichée à l’utilisateur.'],
   ]) {
     const content = takeContent(made);
+    assert.ok(noteOf(content).startsWith(dit), noteOf(content));
     assert.match(noteOf(content), /Tu ne l’as pas vue : n’écris ni commentaire ni description.* Sinon termine sans texte\.$/);
     // Regardée par son numéro, comme son outil la prend, jamais par des arguments qu'il n'a plus.
     assert.match(noteOf(content), /local_read_output, par son numéro/);
     assert.doesNotMatch(content, /jointes|analysis_outputs|storyboards|output_index/);
-    // Sa copie montrée : plus rien de ce qui se dit d'une création pas vue ; les faits comme ils étaient.
-    const { note, ...facts } = JSON.parse(shownResult(content)),
-      { note: before, ...same } = JSON.parse(content);
-    assert.equal(note, shown);
-    assert.deepEqual(facts, same);
   }
   // Un personnage mis dans une vidéo : comment le changer ensuite reste.
   const replaced = takeContent(
     prise({ mediaType: 'video', parameters: { references: [{ role: 'driving_video', output_id: 'v1' }, { role: 'reference_image', resource_id: 'c1' }] } }),
     { request: { tool: 'replace_character' } },
   );
-  assert.match(noteOf(shownResult(replaced)), /^Personnage remplacé dans la vidéo, affichée à l’utilisateur\. Pour la changer ensuite .*dis-le si on te le demande\.$/);
-  // Un résultat sans note reste comme il était.
-  assert.equal(shownResult('{"status":"success"}'), '{"status":"success"}');
+  assert.match(noteOf(replaced), /^Personnage remplacé dans la vidéo, affichée à l’utilisateur\. .*Pour la changer ensuite .*dis-le si on te le demande\.$/);
 });
 
 test('la graine et la taille vraies d’une image, pour la corriger ensuite ; ses numéros de prise', () => {

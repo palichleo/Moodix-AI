@@ -1,8 +1,8 @@
-/* L'interface d'avant : toute la feuille est dans la couche « ancien », la plus basse (style/style.css). */
-@layer ancien {
-/* (0.6.882) Dans la couche `avant`, comme tout ce qui précède « Scope » dans moodix.css (voir sa tête). */
-@layer avant {
-
+/*
+ * La fiche d'un personnage ou d'un lieu (distribution.mjs, cast-voice.mjs). Celle d'un membre qui a une image est le panneau
+ * de la fenêtre de cette image : personnage.css l'habille et l'emporte (couche « lieux.dessous », style.css). Celle d'un
+ * membre resté sans image est une fenêtre contre sa tuile, telle quelle.
+ */
 .cast-blank {
   display: grid;
   place-items: center;
@@ -15,10 +15,7 @@
   width: 18px;
   height: 18px;
 }
-
-
-/* (D2) La fiche d'un membre resté sans image : une fenêtre contre sa tuile. (0.6.897) Celle d'un membre qui a une image
-   est le panneau de la fenêtre de cette image (moodix.css, .cast-sheet.is-hosted). */
+/* La fiche. Contre sa tuile, une fenêtre ; dans la fenêtre d’une prise, le panneau (personnage.css l’habille). */
 .cast-sheet {
   box-sizing: border-box;
   width: 330px;
@@ -26,7 +23,7 @@
   overflow-y: auto;
   padding: 14px;
   border: 0;
-  color: var(--text-1);
+  color: var(--ivoire);
   background: rgba(20, 20, 19, 0.9);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.09), 0 24px 60px rgba(0, 0, 0, 0.5);
   display: grid;
@@ -51,13 +48,13 @@
   border: 0;
   background: none;
   color: var(--text-4);
-  font: 500 10.5px/1 var(--font-ui);
+  font: 500 10.5px/1 var(--jost);
   letter-spacing: 0.16em;
   text-transform: uppercase;
   cursor: pointer;
 }
 .cast-sheet-kind.is-on {
-  color: var(--text-1);
+  color: var(--ivoire);
   background: rgba(238, 232, 222, 0.07);
 }
 .cast-sheet-tool {
@@ -70,10 +67,10 @@
   background: none;
   color: var(--text-3);
   cursor: pointer;
-  font: 500 12px/1 var(--font-ui);
+  font: 500 12px/1 var(--jost);
 }
 .cast-sheet-tool:hover {
-  color: var(--text-1);
+  color: var(--ivoire);
   background: rgba(238, 232, 222, 0.06);
 }
 .cast-sheet-tool svg {
@@ -85,17 +82,14 @@
   color: #f0b8a8;
   background: rgba(240, 120, 96, 0.1);
 }
-/* (0.6.916, « voir une prise », étape 6) La fiche comme la maquette la dessine (distribution.mjs, drawSheet) : chaque
-   bloc sous son titre (petites capitales mono grises, un filet après lui), sa tête (son image, son genre, son nom en
-   Gloock de 26 px, souligné en pointillé, un crayon), « On l'appelle » en puces carrées, « Et Moodix ajoute toujours »
-   en mono et la phrase qu'un prompt devient, ses images de 58 × 78 et sa planche, sa voix. */
+/* Un bloc : son titre et un filet après lui. */
 .cast-sheet-title {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 0 8px;
   color: #8a8781;
-  font: 400 var(--size-label) / 1.2 var(--font-mono);
+  font: 400 10.5px / 1.2 var(--mono);
   letter-spacing: 0.18em;
   text-transform: uppercase;
 }
@@ -109,6 +103,7 @@
   height: 1px;
   background: rgba(238, 232, 222, 0.07);
 }
+/* La tête : son image de référence, son nom et un crayon. */
 .cast-sheet-head {
   display: flex;
   align-items: center;
@@ -146,10 +141,9 @@
   padding: 2px 0 0;
   background: none;
   box-shadow: none;
-  color: #eee8de;
-  font: 400 26px/1.2 var(--font-display);
+  color: var(--ivoire);
+  font: 400 26px/1.2 var(--gloock);
 }
-/* Son nom en main : son soulignement s'éclaire (pas de cadre, comme la maquette). */
 .cast-field-input.cast-sheet-name:focus {
   box-shadow: none;
 }
@@ -166,7 +160,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: #eee8de;
+  color: var(--ivoire);
   cursor: pointer;
 }
 .cast-sheet-pencil:hover {
@@ -176,8 +170,9 @@
   width: 15px;
   height: 15px;
 }
+/* Ses champs, ses noms en puces, ce que Moodix ajoute toujours. */
 .cast-field-name {
-  font: 500 10.5px/1 var(--font-ui);
+  font: 500 10.5px/1 var(--jost);
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--text-4);
@@ -189,8 +184,8 @@
   border: 0;
   background: rgba(9, 9, 8, 0.7);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-  font: 400 13px/1.4 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 13px/1.4 var(--jost);
 }
 .cast-field-input:focus {
   outline: none;
@@ -213,8 +208,8 @@
   padding: 0 6px 0 11px;
   background: rgba(238, 232, 222, 0.08);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
-  color: #eee8de;
-  font: 400 13.5px/1 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 13.5px/1 var(--jost);
 }
 .cast-name.is-first {
   padding-right: 11px;
@@ -234,7 +229,7 @@
   cursor: pointer;
 }
 .cast-name-remove:hover {
-  color: #eee8de;
+  color: var(--ivoire);
 }
 .cast-name-remove svg {
   width: 12px;
@@ -251,11 +246,11 @@
   background: none;
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
   color: #a9a6a0;
-  font: 400 13.5px/1 var(--font-ui);
+  font: 400 13.5px/1 var(--jost);
   cursor: pointer;
 }
 .cast-name-add:hover {
-  color: #eee8de;
+  color: var(--ivoire);
 }
 .cast-name-add svg {
   width: 13px;
@@ -265,14 +260,14 @@
   width: 160px;
   height: 30px;
   padding: 0 10px;
-  font: 400 13.5px/1 var(--font-ui);
+  font: 400 13.5px/1 var(--jost);
 }
 .cast-sheet-arrow {
   display: flex;
   justify-content: center;
   margin: -8px 0;
   color: #8a8781;
-  font: 400 14px/1 var(--font-ui);
+  font: 400 14px/1 var(--jost);
 }
 .cast-field-input.cast-field-always {
   display: block;
@@ -280,8 +275,8 @@
   padding: 10px 12px;
   background: rgba(8, 8, 7, 0.62);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
-  color: #eee8de;
-  font: 400 13px/1.5 var(--font-mono);
+  color: var(--ivoire);
+  font: 400 13px/1.5 var(--mono);
   resize: none;
 }
 .cast-field-input.cast-field-always:focus {
@@ -292,21 +287,22 @@
   padding: 9px 12px;
   background: rgba(238, 232, 222, 0.06);
   color: #a9a6a0;
-  font: 400 12.5px/1.5 var(--font-ui);
+  font: 400 12.5px/1.5 var(--jost);
   overflow-wrap: anywhere;
 }
 .cast-example[hidden] {
   display: none;
 }
 .cast-example b {
-  color: #eee8de;
+  color: var(--ivoire);
   font-weight: 400;
 }
 .cast-example mark {
   padding: 0 3px;
   background: rgba(238, 232, 222, 0.2);
-  color: #eee8de;
+  color: var(--ivoire);
 }
+/* Ses images, celle de référence cerclée ; « Faire sa planche » à côté. */
 .cast-sheet-strip {
   display: flex;
   flex-wrap: wrap;
@@ -317,6 +313,9 @@
   box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.35);
 }
 .cast-sheet-thumb {
+  position: relative;
+}
+.cast-sheet-thumb-pick {
   position: relative;
 }
 .cast-sheet-thumb-pick,
@@ -339,7 +338,7 @@
   object-fit: cover;
 }
 .cast-sheet-thumb.is-reference .cast-sheet-thumb-pick {
-  box-shadow: 0 0 0 1.5px var(--text-1);
+  box-shadow: 0 0 0 1.5px var(--ivoire);
   cursor: default;
 }
 .cast-sheet-thumb-remove {
@@ -374,7 +373,6 @@
   width: 16px;
   height: 16px;
 }
-/* « Faire sa planche » : une carte à côté de ses images, ce qu'elle fait dessous ; grisée avec sa raison. */
 .cast-sheet-plate {
   display: flex;
   flex: 1 1 180px;
@@ -386,8 +384,8 @@
   border: 0;
   background: rgba(238, 232, 222, 0.07);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-  color: #eee8de;
-  font: 400 13.5px/1.25 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 13.5px/1.25 var(--jost);
   text-align: left;
   cursor: pointer;
 }
@@ -413,19 +411,18 @@
 }
 .cast-sheet-uses {
   margin: 0;
-  font: 400 12px/1.4 var(--font-ui);
+  font: 400 12px/1.4 var(--jost);
   color: var(--text-3);
 }
 .cast-sheet-uses b {
-  font: 500 12px/1 var(--font-mono);
-  color: var(--text-1);
+  font: 500 12px/1 var(--mono);
+  color: var(--ivoire);
 }
 .cast-sheet-error {
   margin: 0;
-  font: 400 12px/1.45 var(--font-ui);
+  font: 400 12px/1.45 var(--jost);
   color: #f0b8a8;
 }
-
 /* Le choix d'une image parmi les prises du projet. */
 .cast-chooser {
   box-sizing: border-box;
@@ -434,7 +431,7 @@
   overflow-y: auto;
   padding: 12px;
   border: 0;
-  color: var(--text-1);
+  color: var(--ivoire);
   background: rgba(20, 20, 19, 0.94);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.09), 0 20px 50px rgba(0, 0, 0, 0.5);
   display: grid;
@@ -445,7 +442,7 @@
 }
 .cast-chooser-title {
   margin: 0;
-  font: 500 10.5px/1 var(--font-ui);
+  font: 500 10.5px/1 var(--jost);
   letter-spacing: 0.16em;
   text-transform: uppercase;
   color: var(--text-3);
@@ -471,7 +468,7 @@
 }
 .cast-chooser-take:hover,
 .cast-chooser-take:focus-visible {
-  outline: 1.5px solid var(--text-1);
+  outline: 1.5px solid var(--ivoire);
   outline-offset: -1.5px;
 }
 .cast-chooser-blank {
@@ -479,88 +476,13 @@
   border: 0;
   background: rgba(238, 232, 222, 0.06);
   color: var(--text-2);
-  font: 500 12px/1 var(--font-ui);
+  font: 500 12px/1 var(--jost);
   cursor: pointer;
 }
 .cast-chooser-blank:hover {
-  color: var(--text-1);
+  color: var(--ivoire);
 }
-
-
-/* Une case « Sujet » remplie par la Distribution : son nom dessous, le signe d'un personnage ou d'un lieu en coin. */
-#studio-view .studio-piece.is-cast .studio-piece-word {
-  text-transform: none;
-  letter-spacing: 0.02em;
-  color: var(--text-2);
-}
-/* « Ajouté au prompt : » sous les sujets, la phrase des lignes « Toujours » : une ligne, toute la phrase dans sa bulle. */
-#studio-view .studio-cast-said {
-  margin: 6px 0 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font: 400 12px/1.45 var(--font-ui);
-  color: var(--text-3);
-}
-#studio-view .studio-cast-said b {
-  font-weight: 500;
-  color: var(--text-2);
-}
-/* Une prise à créer qui a des sujets (ceux de la Distribution le plus souvent) : son texte sur une ligne, ses visages
-   dessous ; sur deux lignes, sa seconde passait sous eux. */
-#bobine-view .montage-piece.is-todo[data-subjects] > .montage-piece-kind,
-#bobine-view .montage-piece.is-todo[data-subjects] > .montage-piece-name:not(:empty) + .montage-piece-kind,
-#bobine-view .montage-piece.is-todo.is-making[data-subjects] > .montage-piece-name:not(:empty) + .montage-piece-kind,
-#atelier #bobine-view .montage-piece.is-todo[data-subjects]:not(.is-sound-todo) > .montage-piece-kind {
-  -webkit-line-clamp: 1;
-}
-/* « Composer l'image de début » au bout de la ligne de ce qui ne part pas : un lieu sans case passe par l'image de début
-   (Qwen-Image-Edit, puis le modèle vidéo). */
-#studio-view .studio-cast-compose-go {
-  display: inline;
-  margin-left: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-1);
-  font: 500 12px/1.45 var(--font-ui);
-  text-decoration: underline;
-  text-decoration-color: rgba(238, 232, 222, 0.35);
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-#studio-view .studio-cast-compose-go.is-off {
-  color: var(--text-4);
-  text-decoration-color: transparent;
-  cursor: default;
-}
-/* (D1) Les noms de la Distribution soulignés dans le texte d'une prise : un calque sur le champ, son texte transparent. */
-.studio-prompt-field > .cast-mirror {
-  position: absolute;
-  z-index: 1;
-  box-sizing: border-box;
-  overflow: hidden;
-  margin: 0;
-  border: 0;
-  color: transparent;
-  white-space: pre-wrap;
-  overflow-wrap: break-word;
-  word-break: normal;
-  pointer-events: none;
-}
-.studio-prompt-field > .cast-mirror[hidden] {
-  display: none;
-}
-.studio-prompt-field > .cast-mirror .cast-said {
-  text-decoration: underline;
-  text-decoration-color: rgba(238, 232, 222, 0.45);
-  text-decoration-thickness: 1px;
-  text-underline-offset: 3px;
-}
-/* (0.6.773) Une fenêtre basse ne la cache plus (elle laissait sa place à la caméra) : la zone sous le prompt défile
-   en elle-même, la ligne « Ajouté au prompt » y est, comme à 1912 × 1020. */
-/* (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs). (0.6.916) Comme la maquette : la voix ·
-   Écouter · le petit bouton de son téléchargement, puis la réplique · Dire ; 38 px de haut. */
+/* Sa voix (cast-voice.mjs) : la voix, Écouter, la télécharger ; la réplique, Dire. */
 .cast-voice-row {
   display: flex;
   align-items: center;
@@ -577,7 +499,7 @@
   padding: 0 12px;
   background: rgba(8, 8, 7, 0.62);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.08);
-  font: 400 13.5px/1 var(--font-ui);
+  font: 400 13.5px/1 var(--jost);
 }
 .cast-voice-button {
   display: flex;
@@ -589,8 +511,8 @@
   border: 0;
   background: rgba(238, 232, 222, 0.08);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.14);
-  color: #eee8de;
-  font: 400 13.5px/1 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 13.5px/1 var(--jost);
   white-space: nowrap;
   cursor: pointer;
 }
@@ -608,7 +530,6 @@
 .cast-voice-button:not(:disabled):hover {
   background: rgba(238, 232, 222, 0.12);
 }
-/* (0.6.920) À la hauteur d'« Écouter » à côté de lui (38 px), carré : plus petit, il attirait l'œil. */
 .cast-voice-download {
   display: grid;
   flex: none;
@@ -620,7 +541,7 @@
   border: 0;
   background: rgba(238, 232, 222, 0.06);
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.16);
-  color: #eee8de;
+  color: var(--ivoire);
   cursor: pointer;
 }
 .cast-voice-download:disabled {
@@ -635,7 +556,7 @@
   display: flex;
   gap: 7px;
   align-items: flex-start;
-  font: 400 12px/1.4 var(--font-ui);
+  font: 400 12px/1.4 var(--jost);
   color: var(--text-2);
 }
 .cast-voice-adding {
@@ -648,50 +569,7 @@
 .cast-voice-consent input {
   margin: 2px 0 0;
 }
-
-/* ------------------------------------------------ (0.6.695) Amener la bobine : ce qui se fait se voit, et se clique */
-/* « Premier plan » sur une bobine vide, « + » après la dernière prise : une prise à créer de 5 s, décrite à gauche.
-   (0.6.910, Léo le 14/12 : « il faudrait que le bouton soit carré déjà et que ça soit plus cohérent ») Le « + » est
-   le carré du repère qui suit la souris sur la piste (moodix.css, .bobine-ghost) : son côté, son pointillé, son fond,
-   son signe ; il était une plaque pleine de 44 px. */
-#bobine-view .bobine-add-plan {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  z-index: 2;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  box-sizing: border-box;
-  width: var(--bobine-take-height, 60px);
-  min-width: 32px;
-  padding: 0 10px;
-  border: 1px dashed rgba(238, 232, 222, 0.32);
-  background: rgba(238, 232, 222, 0.03);
-  color: rgba(238, 232, 222, 0.62);
-  font: 500 12px/1 var(--font-ui);
-  white-space: nowrap;
-  overflow: hidden;
-  cursor: pointer;
-  transition: color 0.15s, border-color 0.15s, background 0.15s;
-}
-#bobine-view .bobine-add-plan.is-first {
-  color: var(--text-2);
-}
-#bobine-view .bobine-add-plan:hover,
-#bobine-view .bobine-add-plan:focus-visible {
-  color: var(--text-1);
-  border-color: rgba(238, 232, 222, 0.6);
-  background: rgba(238, 232, 222, 0.06);
-  outline: none;
-}
-#bobine-view .bobine-add-plan svg {
-  flex: none;
-  width: 13px;
-  height: 13px;
-}
-/* La fiche sans image : les trois chemins qui lui en donnent une, à la place de l'image. */
+/* Sans image : les trois chemins qui lui en donnent une. */
 .cast-ways {
   box-sizing: border-box;
   display: grid;
@@ -711,13 +589,13 @@
   border: 0;
   background: rgba(238, 232, 222, 0.05);
   color: var(--text-2);
-  font: 500 11.5px/1.2 var(--font-ui);
+  font: 500 11.5px/1.2 var(--jost);
   text-align: left;
   cursor: pointer;
 }
 .cast-way:hover,
 .cast-way:focus-visible {
-  color: var(--text-1);
+  color: var(--ivoire);
   background: rgba(238, 232, 222, 0.1);
   outline: none;
 }
@@ -730,7 +608,7 @@
   place-items: center;
 }
 .cast-ways-making {
-  font: 400 12px/1.4 var(--font-ui);
+  font: 400 12px/1.4 var(--jost);
   color: var(--text-2);
   text-align: center;
   animation: cast-making 1.6s ease-in-out infinite;
@@ -740,7 +618,7 @@
     opacity: 0.45;
   }
 }
-/* « Le décrire » : le champ et « Créer l'image ». */
+/* « La décrire » : le champ et « Créer l’image ». */
 .cast-describe {
   display: grid;
   gap: 6px;
@@ -764,12 +642,12 @@
   padding: 0 10px;
   border: 0;
   background: rgba(238, 232, 222, 0.07);
-  color: var(--text-1);
-  font: 500 12px/1 var(--font-ui);
+  color: var(--ivoire);
+  font: 500 12px/1 var(--jost);
   cursor: pointer;
 }
 .cast-describe-go {
-  background: var(--text-1);
+  background: var(--ivoire);
   color: #111;
 }
 .cast-describe-cancel {
@@ -792,8 +670,7 @@
   gap: 6px;
   margin-top: 8px;
 }
-/* (0.6.916) Dans la fenêtre, au pied de la fiche : « Ne plus en faire un personnage », le seul geste qui le défait.
-   (0.6.920, son retour du 14/12) Une pointe de rouge (le rouge des suppressions, --danger, très bas) : il défait. */
+/* Au pied, dans la fenêtre d’une prise : « Ne plus en faire un personnage ». */
 .cast-sheet-leave {
   display: flex;
   flex: none;
@@ -809,7 +686,7 @@
   background: rgba(240, 147, 141, 0.07);
   box-shadow: inset 0 0 0 1px rgba(240, 147, 141, 0.2);
   color: #c9aaa5;
-  font: 400 13.5px/1 var(--font-ui);
+  font: 400 13.5px/1 var(--jost);
   cursor: pointer;
 }
 .cast-sheet-leave:hover {
@@ -836,7 +713,7 @@ div.cast-sheet-uses {
   border: 0;
   background: rgba(238, 232, 222, 0.06);
   color: var(--text-2);
-  font: 400 11.5px/1 var(--font-ui);
+  font: 400 11.5px/1 var(--jost);
   cursor: pointer;
 }
 .cast-sheet-plan.is-todo {
@@ -845,12 +722,12 @@ div.cast-sheet-uses {
 }
 .cast-sheet-plan:hover,
 .cast-sheet-plan:focus-visible {
-  color: var(--text-1);
+  color: var(--ivoire);
   background: rgba(238, 232, 222, 0.1);
   outline: none;
 }
 .cast-sheet-none {
-  font: 400 12px/1.45 var(--font-ui);
+  font: 400 12px/1.45 var(--jost);
   color: var(--text-4);
 }
 .cast-chooser-blank {
@@ -863,7 +740,15 @@ div.cast-sheet-uses {
   width: 12px;
   height: 12px;
 }
-
-/* Fin de la couche `avant`. */
-}
+.cast-sheet-thumb-mark {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 3px 0;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font: 500 10.5px/1 var(--jost);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }

@@ -5,7 +5,7 @@
  * was « 10 s » in the Montage, which let no more of it be laid (his report of 20/11; on that day 15
  * of his 54 videos were continuations, the widest gap 19 s).
  *
- * No screen is read here: the server reads it too (lib/montages.mjs).
+ * No screen is read here: the server reads it too (moodix-store/bobines/modele.rs).
  */
 
 /**

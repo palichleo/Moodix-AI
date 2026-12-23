@@ -100,7 +100,7 @@ test('a clip plays with the round ▶, its line of progress, its time and its so
   const [play, bar] = host.children,
     [seek, time, sound] = bar.children;
   assert.equal(host.hidden, true, 'nothing until a take is opened');
-  assert.equal(bar.children.length, 3, 'in the window of a take, no « Voir en grand »: it is the large view');
+  assert.equal(bar.children.length, 3);
   player.attach(video);
   assert.equal(host.hidden, false);
   assert.equal(video.controls, false);
@@ -108,7 +108,7 @@ test('a clip plays with the round ▶, its line of progress, its time and its so
   assert.equal(time.textContent, '00.00 / 06.04');
   assert.equal(play.hidden, false);
   assert.equal(play.attributes['aria-label'], 'Lire');
-  // ▶: it plays, the ▶ goes out of sight (moodix.css) but stays in the hand, as « pause »; a click on
+  // ▶: it plays, the ▶ goes out of sight (chat/videos.css) but stays in the hand, as « pause »; a click on
   // the picture pauses it.
   play.onclick();
   assert.equal(video.paused, false);
@@ -160,27 +160,22 @@ test('a sound has the same bar, its ▶ staying at the left while it plays', () 
 
 // (0.6.97) The only player of a clip on the page: a card of the chat, the screen of the Studio, a
 // video joined to a message.
-test('a clip anywhere else plays with the same player, « Voir en grand » at the end of its bar: the clip pauses, its window opens', () => {
+test('a clip anywhere else plays with the same player', () => {
   const video = clip(),
-    opened = [],
-    player = clipPlayer({ node, video, onExpand: () => opened.push(video.currentTime), label: 'Lecteur · PRISE 12' }),
+    player = clipPlayer({ node, video, label: 'Lecteur · PRISE 12' }),
     host = player.element,
     [play, bar] = host.children,
-    [seek, time, sound, expand] = bar.children;
+    [seek, time, sound] = bar.children;
   assert.equal(host.classList.contains('take-player'), true);
-  assert.equal(host.classList.contains('has-expand'), true, 'moodix.css: the narrow layout of a bar with it');
   assert.deepEqual([host.attributes.role, host.attributes['aria-label']], ['group', 'Lecteur · PRISE 12']);
   assert.equal(host.hidden, false);
   assert.equal(video.controls, false);
   assert.deepEqual([seek.attributes['aria-label'], time.textContent, sound.attributes['aria-label']], ['Position dans la prise', '00.00 / 06.04', 'Couper le son']);
-  assert.equal(expand.attributes['aria-label'], 'Voir en grand');
-  assert.match(expand.title, /la prise dans sa fenêtre/);
   play.onclick();
-  video.currentTime = 1.5;
-  expand.onclick();
-  assert.equal(video.paused, true, 'it goes on in its window, not here as well');
-  assert.deepEqual(opened, [1.5]);
-  // A video joined to a message: the position « dans la vidéo », no window of a take to open.
+  assert.equal(video.paused, false);
+  play.onclick();
+  assert.equal(video.paused, true);
+  // A video joined to a message: the position « dans la vidéo ».
   const joined = clipPlayer({ node, video: clip(), what: 'la vidéo' });
   assert.equal(joined.element.children[1].children.length, 3);
   assert.equal(joined.element.children[1].children[0].attributes['aria-label'], 'Position dans la vidéo');
@@ -284,7 +279,7 @@ test('(0.6.821) the line of a screen shown whole: the time gone by, the line to 
       toggle: () => void toggled++,
     }),
     [gone, line, whole] = progress.element.children;
-  // The dress of the player of a take (moodix.css): its bar, its line, its time in mono.
+  // The dress of the player of a take (studio/scene.css): its bar, its line, its time in mono.
   assert.deepEqual(
     [progress.element.tag, gone.tag, line.tag, line.type, line.max, line.attributes['aria-label']],
     ['div', 'span', 'input', 'range', '1000', 'Position dans la bobine'],

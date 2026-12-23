@@ -190,7 +190,7 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, on
     parts.card.style.zIndex = String(10 - Math.abs(k) * 2);
     parts.media.style.transform = place.media ? `translateX(${place.media}px)` : '';
     parts.light.style.transform = place.light ? `translateX(${place.light}px)` : '';
-    // (The veil of a card at the side: its gradient here; seen or not, by its place: moodix.css.)
+    // (The veil of a card at the side: its gradient here; seen or not, by its place: prises/scene.css.)
     if (k !== 0) parts.veil.style.background = veilOf(k, parts.empty);
     // At the side: a button to that take (the keys reach it); elsewhere nothing to press.
     parts.hit.tabIndex = side && !gone && !parts.empty ? 0 : -1;
@@ -320,7 +320,7 @@ export function setupScene({ rail, node, onGo = () => {}, onInfos = () => {}, on
     bumping = by;
     parts.card.classList.add('is-bumping');
     put(parts, 0);
-    // 0.15 s there, 0.15 s back (moodix.css, .is-bumping).
+    // 0.15 s there, 0.15 s back (prises/scene.css, .is-bumping).
     globalThis.setTimeout?.(() => {
       bumping = 0;
       put(parts, 0);

@@ -417,9 +417,5 @@ export function registreDesSousAgents({
     brancher,
     /** La fiche du sous-agent de la conversation `conversationId`. */
     de: conversationId => parConversation.get(conversationId) ?? null,
-    /** La fiche de l'appel `appel` (les essais). */
-    parAppel: appel => parAppel.get(appel) ?? null,
-    /** L'état montré d'une fiche (les essais). */
-    etatDe,
   };
 }

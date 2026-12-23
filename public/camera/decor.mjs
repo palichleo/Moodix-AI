@@ -321,9 +321,6 @@ export function creerDecor({ perdu = () => {} } = {}) {
     get sol() {
       return relief ? relief.sol.y : SOL_BUSTE;
     },
-    get nu() {
-      return !relief;
-    },
     /** Recopie la dernière vue dessinée. */
     verser: (c, l, h) => c.drawImage(toile, 0, toile.height - h, l, h, 0, 0, l, h),
     fermer() {

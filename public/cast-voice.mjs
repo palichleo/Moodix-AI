@@ -1,6 +1,6 @@
 /**
  * (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/distribution.mjs) : un enregistrement gardé ou une
- * voix intégrée au modèle de voix (lib/voice.mjs), « Écouter » une phrase d'essai dite avec elle, et « Dire » une
+ * voix intégrée au modèle de voix (moodix-engines/voix.rs), « Écouter » une phrase d'essai dite avec elle, et « Dire » une
  * réplique avec sa voix, gardée comme prise de son du projet, à glisser dans la case « Réplique » de LTX 2.5.
  *
  * - Un enregistrement n'est copié qu'avec « C'est ma voix, ou j'ai l'accord de la personne » coché : la case est là
@@ -49,7 +49,7 @@ export function playBlob(blob) {
 
 /**
  * Une phrase d'essai, dite avec la voix choisie : son nom. (0.6.766) Dans la langue de la voix intégrée, qu'elle parle
- * maintenant (lib/voice-routes.mjs) : une phrase française dite « en anglais » par Imogen sonnait faux.
+ * maintenant (moodix-server/routes/moteurs.rs) : une phrase française dite « en anglais » par Imogen sonnait faux.
  */
 const TRIALS = {
   fr: name => `Bonjour, je m’appelle ${name}.`,
@@ -101,7 +101,7 @@ export function voiceLine({
     tell = node('button', 'cast-voice-button', 'Dire');
   heading.append(node('span', '', 'Sa voix'), node('span', 'cast-sheet-rule'));
   box.append(heading);
-  // (Its sign before its word: moodix.css puts it there.)
+  // (Its sign before its word: prises/fiche.css puts it there.)
   listen.append(icon('volume'));
   pick.setAttribute('aria-label', 'Voix de ' + member.name);
   for (const control of [listen, record, tell]) control.type = 'button';

@@ -5,7 +5,7 @@
  * of the page is made without a handler of new windows, and wry then answers every request of one « handled »
  * (wry 0.58.2, src/webview2/mod.rs: `args.SetHandled(true)` when no `new_window_req_handler` is given). The page has
  * no right on the window, so it asks its server, which opens the browser of the system as it does for the sign-in of
- * an account (POST /api/links/open, server.mjs openBrowser). Nothing to rebuild in the program.
+ * an account (POST /api/links/open). Nothing to rebuild in the program.
  *
  * In a browser nothing changes: the link opens as before.
  */

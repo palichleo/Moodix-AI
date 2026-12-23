@@ -1,28 +1,15 @@
 /**
- * The actions on a take, the same everywhere, the same icons and the same help (chat, Studio,
- * Pellicule; claude_design/maquettes/reference-maquettes.md):
- * - image: Ouvrir · Upscale · Animer · Afficher dans le Studio;
- * - video: Ouvrir · Prolonger · Changer d’angle (0.6.240) · Interpoler · Upscale · Afficher dans le
- *   Studio;
- * - sound: Ouvrir · Afficher dans le Studio.
- * Icons only (claude_design/icones-actions: their drawing and the words under the pointer, which are
+ * The actions under the screen of the Studio, on the take it shows (a creation of the Chat has its own:
+ * chat/creations/gestes.mjs; the window of a take too: media-window.mjs):
+ * - image: Modifier · Changer d’angle · Upscale · Animer · Objet 3D;
+ * - video: Prolonger · Changer d’angle (0.6.240) · Upscale · Interpoler.
+ * Icons (claude_design/icones-actions: their drawing and the words under the pointer, which are
  * their name for screen readers too). One that no active workflow can do is greyed, with the reason
- * under its words. « Ouvrir » shows the original and its settings (« Détails » before 0.6.6).
+ * under its words.
  * (0.6.198) The reason says « modèle » and « agrandir », as the rest of the application (« Aucun
  * workflow d’upscale image actif » before).
  */
-/**
- * (0.6.528) An object in 3D (objects.mjs): Ouvrir, and « Afficher dans le Studio » greyed with its reason; never
- * Agrandir nor Animer, as a sound has neither. (0.6.555) « Afficher dans le Studio » lit: its page shows it.
- */
 export const ACTIONS = [
-  {
-    id: 'details',
-    label: 'Ouvrir',
-    tip: 'Ouvrir : l’original, ses paramètres, Télécharger',
-    icon: 'act-open',
-    media: ['image', 'video', 'audio', 'object'],
-  },
   {
     id: 'extend',
     verb: 'extend_video',
@@ -43,24 +30,21 @@ export const ACTIONS = [
     missing: () => 'Aucun modèle ne sait changer l’angle d’une vidéo.',
   },
   {
-    // (22/12/2026) Repartir de cette image : sur la scène du Studio seulement (`rail`), avec un modèle qui retouche.
+    // (22/12/2026) Repartir de cette image, avec un modèle qui retouche.
     id: 'edit',
     label: 'Modifier',
     tip: 'Modifier : repartir de cette image',
     icon: 'ecrit',
     media: ['image'],
-    rail: true,
   },
   {
-    // (0.6.600, his choice 13 of 04/12) An image seen from elsewhere: under the screen of the Studio only (`rail`), the
-    // page Image with Qwen Image Edit, the image to modify and the camera open. Greyed with why when no model turns the
-    // view here (`refuse` of the Studio).
+    // (0.6.600, his choice 13 of 04/12) An image seen from elsewhere: the page Image with Qwen Image Edit, the image to
+    // modify and the camera open. Greyed with why when no model turns the view here (`refuse` of the Studio).
     id: 'reangle',
     label: 'Changer d’angle',
     tip: 'Changer d’angle : la même image, vue d’un autre angle',
     icon: 'angle',
     media: ['image'],
-    rail: true,
   },
   {
     id: 'upscale',
@@ -92,48 +76,21 @@ export const ACTIONS = [
     missing: () => 'Aucun modèle vidéo ne part d’une image.',
   },
   {
-    // (0.6.555, capture 1f) An object in 3D made of this image: in the column of the Studio only (`rail`), the page
-    // Objet 3D opened with it in its case.
+    // (0.6.555, capture 1f) An object in 3D made of this image: the page Objet 3D opened with it in its case.
     id: 'object',
     verb: 'create_object',
-    label: 'En objet 3D',
-    name: 'Objet 3D',
+    label: 'Objet 3D',
     tip: 'En objet 3D : un objet à tourner, fait de cette image',
     icon: 'objet',
     media: ['image'],
-    rail: true,
     missing: () => 'Aucun modèle ne fait d’objet 3D ici.',
   },
-  {
-    // (0.6.843, « Pas assez mis en valeur ») An image in the Distribution of its project, from its card of the Chat
-    // (`card`: never under the screen of the Studio, where its tile and its menu have them).
-    id: 'person',
-    label: 'En faire un personnage',
-    tip: 'En faire un personnage : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
-    icon: 'perso',
-    media: ['image'],
-    card: true,
-  },
-  {
-    id: 'place',
-    label: 'En faire un lieu',
-    tip: 'En faire un lieu : son nom, écrit dans le texte d’une prise à créer, y joint cette image',
-    icon: 'lieu',
-    media: ['image'],
-    card: true,
-  },
-  {
-    id: 'studio',
-    label: 'Afficher dans le Studio',
-    tip: 'Afficher dans le Studio : votre prompt et vos réglages ne changent pas',
-    icon: 'act-studio',
-    media: ['image', 'video', 'audio', 'object'],
-    // (0.6.528) An object in 3D: there, greyed with its reason (« griser, pas cacher »), until its screen shows one.
-    // (0.6.555) Its page in the Studio shows it now: lit.
-  },
 ];
-/** (0.6.198) The words of each action under the pointer, by its id: the Studio says them too (its « Ouvrir », « Animer »). */
-export const ACTION_TIPS = Object.fromEntries(ACTIONS.map(action => [action.id, action.tip]));
+/** (0.6.198) The words of each action under the pointer, by its id: the menus of the Studio say them too, and « Ouvrir ». */
+export const ACTION_TIPS = {
+  details: 'Ouvrir : l’original, ses paramètres, Télécharger',
+  ...Object.fromEntries(ACTIONS.map(action => [action.id, action.tip])),
+};
 const CACHE_MS = 5000;
 /** The words of an action under the pointer; greyed, why under them. */
 const tipOf = (action, reason = '') => (reason ? `${action.tip}\n${reason}` : action.tip);
@@ -144,20 +101,15 @@ const tipOf = (action, reason = '') => (reason ? `${action.tip}\n${reason}` : ac
 export const lacksEngine = name => `Les fichiers de ${name} sont là : il manque le moteur de génération.`;
 
 /**
- * `actions(record, index)` builds the row of one take. `onAction(record, index, id)` receives
- * upscale, interpolate, extend and animate; Ouvrir calls `onDetails(record, index)`, Afficher dans
- * le Studio `onShow(record, index)` (absent: not offered, as in the Studio itself). Without
- * `onDetails`, no « Ouvrir » (the Studio: a click on the take on its screen opens it).
+ * `actions(record, index)` builds the row of one take. `onAction(record, index, id)` receives the one pressed;
+ * `icon(name)` draws one.
  * (0.6.466) `held()`: why what makes a take of this one waits now ('' when nothing holds it): greyed, with that reason.
  */
 export function outputActions({
   api,
   node,
-  onDetails,
+  icon,
   onAction,
-  onShow = null,
-  icon: drawIcon = null,
-  rail = false,
   greyable = null,
   onGreyed = null,
   held = () => '',
@@ -181,16 +133,6 @@ export function outputActions({
     }
     return available;
   }
-  function icon(name) {
-    // The Studio draws its icons itself (`icon`), as everything it shows.
-    if (drawIcon) return drawIcon(name);
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'),
-      use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-    svg.setAttribute('aria-hidden', 'true');
-    use.setAttribute('href', `#k-${name}`);
-    svg.append(use);
-    return svg;
-  }
   /** Pourquoi une action ne se fait pas maintenant sur ce média, pour qui la montre ailleurs (le menu d'une prise). */
   actions.why = (id, media) => {
     const action = ACTIONS.find(item => item.id === id);
@@ -205,30 +147,25 @@ export function outputActions({
     row.setAttribute('aria-label', 'Actions sur cette prise');
     const buttons = [];
     for (const action of ACTIONS.filter(item => item.media.includes(media))) {
-      if ((action.id === 'studio' && !onShow) || (action.id === 'details' && !onDetails)) continue;
-      if ((action.rail && !rail) || (action.card && rail)) continue;
       const button = node('button', 'output-action output-action-' + action.id);
       // (0.6.261) In the column of the Studio, a greyed one still answers (`greyable`: its `disabled` said by
       // aria-disabled), as « Générer »: the keys reach it, its reason is shown at its focus and said (`onGreyed`) at
       // its click. Disabled, Tab passed it by and a screen reader heard its name alone.
-      if (rail && greyable) greyable(button);
+      greyable?.(button);
       button.type = 'button';
       button.setAttribute('aria-label', action.tip);
-      // (0.6.255) In the column of the Studio (`rail`), its name under its icon when the column unfolded.
       // (0.6.820, Léo le 05/12 : « on n'a aucune indication sur ce qu'ils font ») Under the screen since 0.6.600, the
       // column shows icons alone: each has its bubble there too, as everywhere; greyed, why under its words.
       button.title = tipOf(action);
-      button.append(icon(action.icon), node('span', '', rail ? (action.name ?? action.label) : action.label));
-      const refused = action.refused?.[media] || (action.verb ? '' : refuse(action.id, record));
+      button.append(icon(action.icon), node('span', '', action.label));
+      const refused = action.verb ? '' : refuse(action.id, record);
       if (refused) {
         button.disabled = true;
         button.title = tipOf(action, refused);
       }
       button.onclick = () => {
         if (button.disabled) return void onGreyed?.(button);
-        if (action.id === 'details') onDetails(record, index);
-        else if (action.id === 'studio') onShow(record, index);
-        else onAction(record, index, action.id);
+        onAction(record, index, action.id);
       };
       if (action.verb) {
         // Disabled until the server says an active workflow can do it (what it said last, when it did).

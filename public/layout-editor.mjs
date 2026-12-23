@@ -510,7 +510,7 @@ export function setupLayoutEditor({
     if (!empty && record) eyeOver(over, record, editing || greyed);
     if (!editing && !greyed) return;
     const size = sizeOf(model),
-      root = node('div', 'ancien studio-layout' + (editing ? ' is-drawing' : ' is-greyed') + (empty ? ' is-blank' : '')),
+      root = node('div', 'studio-layout' + (editing ? ' is-drawing' : ' is-greyed') + (empty ? ' is-blank' : '')),
       canvas = node('div', 'studio-layout-canvas');
     root.style.setProperty?.('--layout-ratio', (size.width / size.height).toFixed(4));
     if (editing) {
@@ -539,7 +539,7 @@ export function setupLayoutEditor({
   function eyeOver(over, record, hidden) {
     const read = takeBoxes(record);
     if (!read) return;
-    const root = node('div', 'ancien studio-layout is-eye'),
+    const root = node('div', 'studio-layout is-eye'),
       canvas = node('div', 'studio-layout-canvas'),
       eye = takeEye({ node, icon, boxes: read.boxes });
     root.style.setProperty?.('--layout-ratio', (read.size.width / read.size.height).toFixed(4));
@@ -561,9 +561,9 @@ export function setupLayoutEditor({
     view.requestAnimationFrame?.(tidy);
   }
   /**
-   * A box in the frame: its number and its type in its corner (the type where it has the room: moodix.css), what it
+   * A box in the frame: its number and its type in its corner (the type where it has the room: studio/boites.css), what it
    * holds where it has the room; chosen, its four handles. A box of 2 % read from a file is 5 px at 1280 × 720: it is
-   * taken by 12 px around it all the same (moodix.css).
+   * taken by 12 px around it all the same (studio/boites.css).
    */
   function boxElement(box, index, missing) {
     const editing = shown.editing,

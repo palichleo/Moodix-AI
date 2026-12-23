@@ -342,7 +342,7 @@ export function drawnBox(from, to, frame) {
 /**
  * (0.6.477) Whether boxes can go to the model, and as what: `{ prompt, length, reason }`. Without a box, the prompt as
  * it is written, no reason. With boxes, the layout layoutPrompt makes and its length in UTF-16 units, as the server
- * counts it (lib/native-workflows.mjs, valueMatches: the Studio never sends what the server refuses); or, with
+ * counts it (moodix-models/workflows/regles.rs: the Studio never sends what the server refuses); or, with
  * `prompt` null, why it cannot go: the first box unfinished (its words before its description, as its window asks
  * them), no prompt, a size the model does not take, or a layout longer than LAYOUT_LIMITS.prompt (its `length` then
  * says by how much: layoutTooLong).
@@ -456,24 +456,6 @@ const SAID_COUNT = new RegExp(` \\(\\d[\\d${NARROW}]* boîtes?\\)$`);
 export function layoutTitle(text) {
   const value = layoutCaption(text);
   return typeof value === 'string' ? value.replace(SAID_COUNT, '') : value;
-}
-
-/**
- * (0.6.477, N11) The call of a creation of the Studio as the chat model reads it again in its conversation: its
- * prompt of boxes said by its caption and how many boxes (layoutSaid). Any other call as it is; the call itself (its
- * identifier, what the server made) is never changed.
- */
-export function layoutCall(call) {
-  const text = call?.function?.arguments;
-  if (typeof text !== 'string' || !text.includes('bbox_format')) return call;
-  try {
-    const args = JSON.parse(text);
-    if (!layoutOf(args?.prompt)) return call;
-    const said = JSON.stringify({ ...args, prompt: layoutSaid(args.prompt) });
-    return { ...call, function: { ...call.function, arguments: said } };
-  } catch {
-    return call; // arguments that are not JSON stay as they are
-  }
 }
 
 /**

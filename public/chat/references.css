@@ -1,0 +1,85 @@
+/*
+ * Les références du projet dans la saisie (reference-picker.mjs) : « # » ouvre leur liste au-dessus, image, numéro et nom,
+ * celle qu'on a en main plus claire ; « #ref3 » dans un message montre la sienne au survol et au clavier.
+ */
+.ref-picker {
+  position: fixed;
+  z-index: 70;
+  max-height: 288px;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid #282827;
+  background: #161615;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  transform: translateY(-100%);
+}
+.ref-picker-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 4px 8px 4px 4px;
+  cursor: pointer;
+}
+.ref-picker-item:hover,
+.ref-picker-item.is-active {
+  background: #1e1e1d;
+}
+.ref-picker-picture {
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  background: #10100f;
+}
+.ref-picker-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ref-picker-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.ref-picker-words strong {
+  color: var(--ivoire);
+  font-size: 13px;
+  font-weight: 700;
+}
+.ref-picker-words span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ref-peek {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 220px;
+  padding: 6px;
+  border: 1px solid #282827;
+  background: #161615;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.ref-peek img {
+  display: block;
+  width: 100%;
+  max-height: 160px;
+  object-fit: cover;
+}
+.ref-peek-caption {
+  padding: 0 2px 2px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

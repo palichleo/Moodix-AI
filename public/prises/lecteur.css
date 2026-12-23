@@ -97,8 +97,6 @@
   margin-top: -3px;
   appearance: none;
   background: var(--ivoire);
-  /* (L'ancien style la cache au repos : ses règles d'une poignée ne sont pas oubliées par « .neuf ».) */
-  opacity: 1;
 }
 /* Un son n'a pas de plein écran. */
 #original-dialog.media-window .take-player.is-audio .take-player-whole {

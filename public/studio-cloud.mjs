@@ -2,7 +2,7 @@ import { FORMATS } from './formats.mjs';
 
 /**
  * (0.6.714) Un modèle CLOUD dans le Studio (public/studio.mjs) : le serveur le donne avec les modèles de cet ordinateur
- * (lib/studio-cloud.mjs), marqué `cloud`. Ici, ce que le Studio en fait, en fonctions sans état que studio.mjs appelle
+ * (moodix-create/distant/studio.rs), marqué `cloud`. Ici, ce que le Studio en fait, en fonctions sans état que studio.mjs appelle
  * à quelques endroits, toujours avec un modèle `cloud` (sans lui, chacune rend '' ou null et rien ne change) :
  * - dans la liste des modèles, « CLOUD » et son prix ; sur « Créer », le prix des réglages choisis (durée, format,
  *   images données), qui suit ces réglages ;
@@ -13,7 +13,7 @@ import { FORMATS } from './formats.mjs';
  *   d'accord, prix.mjs, dit ensuite son prix, et rien ne part sans son clic).
  */
 
-/** Un montant comme le serveur l'écrit (lib/cloud/ledger.mjs, `dollars`) : « 0,38 $ ». */
+/** Un montant comme le serveur l'écrit (moodix-create/distant/registre.rs) : « 0,38 $ ». */
 export const dollars = value =>
   `${(Number.isFinite(value) ? value : 0).toFixed(value > 0 && value < 0.01 ? 3 : 2).replace('.', ',')} $`;
 
@@ -31,14 +31,8 @@ const GIVEN = {
   reference: 'les références',
   source: 'l’image à modifier',
 };
-/** Les choix de « Ajouter » du Studio (ADD_CHOICES) et les places qu'ils remplissent. */
-const ADD_ROLES = {
-  'Image de début': ['start_image', 'source'],
-  'Image de fin': ['end_image'],
-  Référence: ['reference'],
-};
 export const FRAME = 'Une image tirée d’une vidéo ne part pas encore vers un service CLOUD.';
-/** Le mot du serveur (lib/studio-cloud.mjs) : une vidéo ou un son de cet ordinateur ne part jamais. */
+/** Le mot du serveur (moodix-create/distant/studio.rs) : une vidéo ou un son de cet ordinateur ne part jamais. */
 export const FROM_COMPUTER = 'Aucune vidéo ni aucun son de cet ordinateur ne part vers un service CLOUD.';
 export const ONE_AT_A_TIME = 'En CLOUD, une création à la fois : un prix et un accord pour chacune.';
 
@@ -183,17 +177,6 @@ export function cloudOffLine(workflow, { inputs, list, make, glyph = null, pick 
   }
   line.append(words);
   return line;
-}
-
-/** Pourquoi un choix de « Ajouter » est grisé avec un modèle CLOUD ; '' sans lui. */
-export function cloudAddOff(workflow, name) {
-  if (!workflow?.cloud) return '';
-  const roles = ADD_ROLES[name];
-  // (« Vidéo d’entrée » : une vidéo de cet ordinateur.)
-  if (!roles) return FROM_COMPUTER;
-  const role = roles.find(item => item in (workflow.roles ?? {})) ?? roles[0];
-  if (workflow.roles?.[role]?.count) return '';
-  return `${workflow.name} ne prend pas ${NOT_TAKEN[role] ?? 'cette entrée'}.`;
 }
 
 /** « − 1 + » grisé avec un modèle CLOUD : une création, un accord. */

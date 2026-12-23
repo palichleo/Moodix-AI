@@ -1,7 +1,7 @@
 /**
- * Ce qu'un changement de style a bougé ailleurs, en moins de vingt secondes :
+ * Ce qu'un changement de style a bougé, en moins de vingt secondes :
  *   node scripts/cote-a-cote.mjs ecarts
- * `moodix.css` et `distribution.css` du dernier enregistrement (ou du dossier MOODIX_AVANT) contre ceux d'ici : chaque
+ * Toutes les feuilles du dernier enregistrement (ou d'un `public/` d'avant, MOODIX_AVANT) contre celles d'ici : chaque
  * élément des écrans principaux, des Paramètres et des fenêtres est lu sous les deux (la sonde de check-ui.mjs,
  * MOODIX_CHECK_STYLES, qui passe par tous les états, mais en dix minutes).
  */
@@ -9,29 +9,27 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { reunies } from '../feuilles.mjs';
 
 const RACINE = fileURLToPath(new URL('../..', import.meta.url)),
-  FEUILLES = ['moodix.css', 'distribution.css'],
   ici = nom => readFileSync(join(RACINE, 'public', nom), 'utf8'),
   avant = nom =>
     process.env.MOODIX_AVANT
       ? readFileSync(join(process.env.MOODIX_AVANT, nom), 'utf8')
       : execFileSync('git', ['show', 'HEAD:public/' + nom], { cwd: RACINE, encoding: 'utf8', maxBuffer: 1e8 });
 
-function sonde() {
+async function sonde() {
   const code = readFileSync(join(RACINE, 'scripts', 'check-ui.mjs'), 'utf8').replace(/\r\n/g, '\n'),
     [, texte] = code.match(/const STYLE_PROBE = (`[\s\S]*?\n\}\)\(\)`);/) ?? [];
   if (!texte) throw new Error('la sonde de check-ui.mjs a changé de forme');
-  const jeu = lire => JSON.stringify(FEUILLES.map(nom => [nom, lire(nom)]));
-  return (0, eval)(texte)
-    .replace('%%SHEETS%%', () => JSON.stringify(FEUILLES))
-    .replace('%%BEFORE%%', () => jeu(avant))
-    .replace('%%AFTER%%', () => jeu(ici));
+  const jeu = async lire => JSON.stringify([['feuilles.css', await reunies(lire)]]),
+    [vieux, neuf] = await Promise.all([jeu(avant), jeu(ici)]);
+  return (0, eval)(texte).replace('%%BEFORE%%', () => vieux).replace('%%AFTER%%', () => neuf);
 }
 
 async function ecarts(a) {
   const vus = new Set();
-  await a.js(sonde());
+  await a.js(await sonde());
   const lire = async ou => {
     await a.pause(500);
     const { elements, found } = await a.js('window.__styleProbe()'),
@@ -41,7 +39,7 @@ async function ecarts(a) {
     if (neufs.length > 40) console.log(`   … et ${neufs.length - 40} autres`);
   };
   await lire('Accueil');
-  for (const onglet of ['ai', 'generation', 'workflows', 'cloud', 'interface', 'application']) {
+  for (const onglet of ['ai', 'workflows', 'cloud', 'interface', 'application']) {
     await a.js(`(() => { const s = document.getElementById('settings'); if (!s.open) document.getElementById('settings-open').click();
       document.querySelector('[data-settings-tab="${onglet}"]').click(); })()`);
     await lire('Paramètres, ' + onglet);

@@ -11,7 +11,7 @@ export function setupGrille(a) {
 
   // (0.6.598) ------------------------------------------------------------- the sheet in the page
   const grid = a.$('library-grid');
-  /** What scrolls: the part of the page under its head (moodix.css, `#library-view > .library-creations`). */
+  /** What scrolls: the part of the page under its head (prises/archives.css, `#library-view > .library-creations`). */
   const scroller = () => grid.parentElement ?? null;
   // The tiles of the cards (card → kept), for the focus and the thumbnails to find their take.
   const owners = new WeakMap();
@@ -43,7 +43,7 @@ export function setupGrille(a) {
   }
   const setVar = (element, name, value) => element.style?.setProperty?.(name, value);
   const px = value => Math.round(value * 100) / 100 + 'px';
-  // Where a tile is in its row, and its size (moodix.css, `#library-grid .library-tile`).
+  // Where a tile is in its row, and its size (prises/tuile.css, `#library-grid .library-tile`).
   const TILE = ['--tile-x', '--tile-y', '--tile-w', '--tile-h'];
   /** A tile at its place in its row, and where it stands among those of the sheet (for a screen reader). */
   function place(kept, cell, line) {
@@ -381,7 +381,7 @@ export function setupGrille(a) {
   // (0.6.621) ----------------------------------------------------- the month beside the handle of the bar
   // While the sheet scrolls (the wheel, the keys, the handle of its bar dragged), a small label follows the handle at
   // the right: the month and the year of the first row in sight (« NOV. 2026 »), in mono on a little glass. It fades
-  // WHEN_MS after the sheet stops (moodix.css), and never takes room in the page.
+  // WHEN_MS after the sheet stops (prises/archives.css), and never takes room in the page.
   const when = a.$('library-when');
   let whenTimer = 0;
     a.quietUntil = 0;

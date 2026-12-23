@@ -1,5 +1,5 @@
 
-/* la page Cloud (venus de moodix.css) */
+/* la page Cloud */
 /* --- L'écran de la bobine : « BOBINE · PRISE 65 » en haut à gauche, « Revenir à l'image 183 » en haut à droite */
 
 /* --- En bas, la bobine : la piste Images garde ses 40 px ; Vidéo et Audio se resserrent */
@@ -21,16 +21,16 @@
   min-width: 0;
 }
 /* Un titre, son « ? », son total au bout, puis sa carte. */
-#settings .settings-page.reg-cloud:not(.ancien) .cloud-block {
+#settings .settings-page.reg-cloud.neuf .cloud-block {
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: baseline;
   column-gap: 6px;
 }
-#settings .settings-page.reg-cloud:not(.ancien) .cloud-block > .settings-card {
+#settings .settings-page.reg-cloud.neuf .cloud-block > .settings-card {
   grid-column: 1 / -1;
 }
-#settings .settings-page.reg-cloud:not(.ancien) .cloud-block > .cloud-total {
+#settings .settings-page.reg-cloud.neuf .cloud-block > .cloud-total {
   grid-column: 3;
   justify-self: end;
 }
@@ -78,7 +78,7 @@
   align-items: center;
   gap: 7px;
   color: var(--text-3);
-  font: 400 13px/1 var(--font-ui);
+  font: 400 13px/1 var(--jost);
 }
 #settings .cloud-state::before {
   content: '';
@@ -132,8 +132,8 @@
 }
 /* Les dépenses du mois : le nom, la barre du plafond, ce qu'il reste, le mois en mono. */
 #settings .cloud-mono {
-  color: var(--text-1);
-  font: 400 12.5px/1 var(--font-mono);
+  color: var(--ivoire);
+  font: 400 12.5px/1 var(--mono);
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
@@ -145,15 +145,15 @@
   min-height: 44px;
 }
 #settings .cloud-spend + .cloud-spend {
-  border-top: 1px solid var(--set-rule, color-mix(in srgb, var(--text-1) 6%, transparent));
+  border-top: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
 }
 #settings .cloud-spend-name {
-  color: var(--text-1);
-  font: 400 15px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 15px/1.3 var(--jost);
 }
 #settings .cloud-spend-rest {
   color: var(--text-3);
-  font: 400 13px/1 var(--font-ui);
+  font: 400 13px/1 var(--jost);
 }
 #settings .cloud-spend > .cloud-mono {
   justify-self: end;
@@ -162,7 +162,7 @@
   display: block;
   height: 4px;
   overflow: hidden;
-  background: color-mix(in srgb, var(--text-1) 10%, transparent);
+  background: color-mix(in srgb, var(--ivoire) 10%, transparent);
 }
 #settings .cloud-bar > span {
   display: block;
@@ -177,7 +177,7 @@
   align-items: center;
   gap: 6px;
   color: var(--text-2);
-  font: 400 13px/1 var(--font-ui);
+  font: 400 13px/1 var(--jost);
 }
 #settings .cloud-lock svg {
   width: 13px;
@@ -199,8 +199,8 @@
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  color: var(--text-1);
-  font: 400 16px/1.2 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 16px/1.2 var(--jost);
 }
 #settings .cloud-gauge-left small {
   margin-left: 6px;
@@ -226,7 +226,7 @@
 #settings .cloud-stats small,
 #settings .cloud-said {
   color: var(--text-3);
-  font: 400 13px/1.3 var(--font-ui);
+  font: 400 13px/1.3 var(--jost);
 }
 #settings .cloud-said {
   display: flex;
@@ -234,7 +234,7 @@
   gap: 4px 12px;
   margin: 10px 0 0;
   padding-top: 9px;
-  border-top: 1px solid var(--set-rule, color-mix(in srgb, var(--text-1) 6%, transparent));
+  border-top: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
 }
 #settings .cloud-said .cloud-mono {
   color: var(--text-2);
@@ -293,13 +293,19 @@
    ce qui y mène, cernée d'accent, et pourquoi au-dessus de la liste. */
 #settings .cloud-lit-note {
   margin: 0 0 12px;
-  color: var(--text-1);
+  color: var(--ivoire);
 }
 #settings :is(.cloud-row, .settings-head-button)[data-lit='true'] {
   outline: 1px solid color-mix(in srgb, var(--accent) 80%, transparent);
   outline-offset: 3px;
   background: color-mix(in srgb, var(--accent) 9%, transparent);
   animation: cloud-lit 1.4s ease-out 2;
+}
+@keyframes cloud-lit {
+  from {
+    outline-color: transparent;
+    outline-offset: 9px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
 #settings :is(.cloud-row, .settings-head-button)[data-lit='true'] {
@@ -324,15 +330,15 @@
   gap: 10px 28px;
   margin: 14px 0 0;
   padding: 14px 0 12px;
-  border-top: 1px solid var(--set-rule, color-mix(in srgb, var(--text-1) 6%, transparent));
-  border-bottom: 1px solid var(--set-rule, color-mix(in srgb, var(--text-1) 6%, transparent));
+  border-top: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
   list-style: none;
 }
 #settings .cloud-points li {
   display: flex;
   gap: 10px;
   color: var(--text-2);
-  font: 400 13.5px/1.45 var(--font-ui);
+  font: 400 13.5px/1.45 var(--jost);
 }
 #settings .cloud-points svg {
   flex: none;
@@ -342,14 +348,14 @@
   color: var(--text-3);
 }
 #settings .cloud-points li.is-warm {
-  color: var(--text-1);
+  color: var(--ivoire);
   font-weight: 500;
 }
 #settings .cloud-points li.is-warm svg {
-  color: var(--warning);
+  color: var(--ivoire);
 }
 #settings .cloud-accord .cloud-row {
-  border-bottom: 1px solid var(--set-rule, color-mix(in srgb, var(--text-1) 6%, transparent));
+  border-bottom: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
 }
 #settings .cloud-accord-foot {
   display: flex;
@@ -368,8 +374,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--text-1);
-  font: 400 14px/1.3 var(--font-ui);
+  color: var(--ivoire);
+  font: 400 14px/1.3 var(--jost);
   cursor: pointer;
 }
 #settings .cloud-check input {
@@ -407,4 +413,16 @@
     padding-top: 8px;
   }
 }
-
+/* Le « + » d'« Ajouter un compte » ; les pages de « Vos comptes » : un chevron, retourné pour la précédente. */
+#settings .cloud-head .settings-head-button > svg {
+  width: 15px;
+  height: 15px;
+}
+#settings .llm-page-turn > svg {
+  width: 14px;
+  height: 14px;
+  transform: scaleX(-1);
+}
+#settings .llm-page-turn.is-next > svg {
+  transform: none;
+}

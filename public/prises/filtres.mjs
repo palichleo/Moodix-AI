@@ -9,7 +9,7 @@ import { KINDS, ROLES, OPINIONS, SECTION_IDS, TALKS, UNFOLD_MS, PANEL, mediaOf, 
  * petit bouton à droite de filtre ») The column of the filters of the Archives folds and unfolds by the small button
  * at the right of « FILTRES » (`button`): folded at first, then as it was left, kept by the browser (FOLD_KEY) as the
  * height of the rows is. (21/12, Léo : « on devrait pas marquer filtre, on devrait juste mettre un icône filtre qui fait
- * office de bouton ») Folded, only this button stays (moodix.css, `data-folded` on `panel`), and a dot on it says that a
+ * office de bouton ») Folded, only this button stays (prises/archives.css, `data-folded` on `panel`), and a dot on it says that a
  * filter is on (`active()`). `paint()`: what it says, again, after a filter changed.
  */
 export const FOLD_KEY = 'moodix.archives.filtres';
@@ -131,7 +131,7 @@ export function setupFiltres(a) {
     kept = { button, section, value };
     if (chip) {
       button.textContent = label;
-      // (0.6.870) Its shape drawn before its name (moodix.css): 12 px on its longest side.
+      // (0.6.870) Its shape drawn before its name (prises/archives.css): 12 px on its longest side.
       const { ratio } = FORMATS.find(format => format.id === value) ?? {};
       if (ratio) {
         a.setVar(button, '--chip-w', Math.round(Math.min(1, ratio) * 12) + 'px');
@@ -437,7 +437,7 @@ export function setupFiltres(a) {
   /** (0.6.625) What the page is told: the project shown when only one is (the logo opens a chat in it). */
   const summary = () => ({ project: a.filter.projects?.size === 1 ? [...a.filter.projects][0] : 'all' });
   /**
-   * (0.6.621) The line above the sheet: the number of takes shown (« 157 PRISES », moodix.css writes it in capitals);
+   * (0.6.621) The line above the sheet: the number of takes shown (« 157 prises »);
    * the bobines only when none is a take, or when only they are asked. The same in a project as in all of them: what
    * was chosen is said by the bar (Léo, 16/12).
    */

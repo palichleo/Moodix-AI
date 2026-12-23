@@ -4,14 +4,14 @@
  * qui une prise de la bobine contient d'après son texte, et la phrase « Toujours » ajoutée au prompt.
  *
  * Un membre : { id, kind: 'character' | 'place', name, aliases: [mots], always: texte, pictures: [prises], voice }
- * - `pictures` : des prises du projet (comme les sujets d'une prise à créer, lib/montages.mjs), la première est
+ * - `pictures` : des prises du projet (comme les sujets d'une prise à créer, moodix-store/bobines/modele.rs), la première est
  *   l'image de référence, celle que reçoivent les cases « Sujet » du modèle ;
  * - `aliases` : les « autres mots » qui le nomment aussi dans un texte (« lighthouse » pour le Phare : les textes des
  *   prises sont écrits en anglais) ;
  * - `always` : ce qui ne change pas d'une prise à l'autre, ajouté au prompt de chaque prise où il figure ;
  * - `voice` : (0.6.723) sa voix, `{ builtin }` (une voix du modèle) ou `{ sample, name }` (un enregistrement gardé avec
  *   l'accord de l'utilisateur, data/voices), ou `null` ; choisie dans la fiche (public/cast-voice.mjs), prise par le
- *   serveur pour une réplique qu'il dit (lib/voice-routes.mjs).
+ *   serveur pour une réplique qu'il dit (moodix-server/routes/moteurs.rs).
  *
  * Qui une prise contient : les membres nommés dans son texte (leur nom ou un de leurs autres mots, en mots entiers,
  * sans tenir compte des majuscules ni des accents), plus ceux posés à la main (`hand`), moins ceux retirés à la main
@@ -24,7 +24,7 @@ export const CAST_LIMITS = Object.freeze({
   alias: 40,
   always: 400,
   pictures: 6,
-  // Ceux qu'une prise à créer peut contenir (autant que de sujets, lib/montages.mjs TODO_LIMITS.subjects).
+  // Ceux qu'une prise à créer peut contenir (autant que de sujets, moodix-store/bobines/modele.rs).
   perTake: 9,
 });
 export const CAST_KINDS = Object.freeze(['character', 'place']);
@@ -186,15 +186,6 @@ export function castSentence(cast) {
       return `${String(member.name).trim()}: ${/[.!?…]$/.test(line) ? line : line + '.'}`;
     })
     .join(' ');
-}
-/** Le prompt avec la phrase de la distribution après lui, sur une ligne à part ; tel quel quand il n'y a rien. */
-export function withCast(prompt, sentence) {
-  const said = String(sentence ?? '').trim();
-  if (!said) return prompt;
-  const text = String(prompt ?? '').trimEnd();
-  // (Déjà là, par une prise refaite qui l'avait : jamais deux fois.)
-  if (text.endsWith(said)) return text;
-  return text ? `${text}\n\n${said}` : said;
 }
 /**
  * Une prise à créer de la bobine (son `todo`) dont les sujets suivent sa distribution : les images de ceux qu'elle

@@ -26,13 +26,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* (Les traits que l'ancien style dessine encore autour : ils partiront avec ses règles.) */
-.colonne:is(::before, ::after),
-.colonne > .studio-block-body:is(::before, ::after),
-.colonne .kind-tabs:is(::before, ::after),
-.colonne .studio-prompt-field:is(::before, ::after) {
-  content: none;
-}
 
 /* ---------- ce qu'on crée */
 .colonne .kind-tabs {
@@ -154,6 +147,12 @@
   width: 17px;
   height: 17px;
 }
+.colonne .dictation-mic.in-studio > svg {
+  stroke-width: 2;
+}
+.colonne .dictation-mic.in-ask > svg {
+  stroke-width: 1.8;
+}
 .colonne
   :is(.studio-settings-pick, .studio-look-back, .studio-link, .studio-enrich-go, .dictation-mic, .studio-tries-step):hover:not(
     :disabled,
@@ -183,8 +182,7 @@
   flex-direction: column;
   min-height: 118px;
 }
-.colonne .studio-prompt-field > textarea,
-.colonne .studio-prompt-field > .studio-prompt-shadow {
+.colonne .studio-prompt-field > textarea {
   flex: 1 1 0;
   width: 100%;
   min-height: 0;
@@ -523,12 +521,6 @@
 .colonne .studio-span .duree-trait {
   bottom: -19px;
 }
-.colonne .studio-off-line,
-.colonne .studio-cast-line {
-  padding: 8px 18px 0;
-  color: var(--gris-2);
-  font-size: var(--t-petit);
-}
 .colonne .camera-ligne {
   padding-right: 18px;
 }
@@ -612,11 +604,6 @@
 .colonne .is-working .studio-go-bar {
   opacity: 0.6;
 }
-.colonne .studio-go-percent {
-  margin-left: 9px;
-  font: 400 var(--t-mono) / 1 var(--mono);
-}
-.colonne .studio-go-percent:empty,
 .colonne .studio-go-rule {
   display: none;
 }
@@ -637,9 +624,6 @@
 .colonne :is(.studio-stop, .studio-clear) > svg {
   width: 15px;
   height: 15px;
-}
-.colonne .studio-stop.is-named {
-  padding: 0 8px;
 }
 .colonne .studio-check-question {
   flex: 1 0 100%;

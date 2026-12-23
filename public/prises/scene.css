@@ -1,0 +1,404 @@
+/*
+ * Une prise ouverte (media-window.mjs) : la fenêtre, la scène et ses cartes. Le fil au-dessus : fil.css ; la prise dans sa
+ * carte : cadre.css ; la carte à plat et la bande du bas : vue.css, qui l'emporte (couche « lieux.dessous », style.css).
+ *
+ * La fenêtre est sous la barre de Moodix (z-index 8) et au-dessus de la page. Elle est coupée net (clip), jamais défilée :
+ * ses voisines débordent loin, et un élément qui prend la main faisait défiler une fenêtre « hidden ».
+ */
+#original-dialog {
+  position: fixed;
+  z-index: 7;
+  inset: 40px 0 0;
+  width: auto;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ivoire);
+  font-family: var(--jost);
+}
+#original-dialog:focus {
+  outline: none;
+}
+#original-dialog :focus-visible:not(input, textarea, select) {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+/* La scène (take-scene.mjs) : la prise dans une boîte de 1180 × 720 quel que soit son format, ses voisines de biais
+   de chaque côté sous un voile, en perspective depuis le milieu de la boîte. media-window.mjs place la boîte, le fil
+   au-dessus et la bande dessous (--box-*, --fil-top) ; la scène est à l'échelle de la boîte (--scene-scale) par un
+   `zoom` sur le rail : ses cartes sont dessinées à leur taille, donc nettes. Ce qui garde la sienne (le numéro, Infos, la
+   lecture) défait l'échelle par un `zoom` inverse. Le panneau ouvert décale la boîte vers la gauche (--rail-shift). */
+#original-dialog .media-box {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#original-dialog .media-scene {
+  position: absolute;
+  top: var(--box-top, 152px);
+  left: var(--box-left, 366px);
+  width: var(--box-width, 1180px);
+  height: var(--box-height, 720px);
+  perspective: calc(1400px * var(--scene-scale, 1));
+  perspective-origin: 50% 50%;
+}
+#original-dialog .media-rail {
+  position: absolute;
+  inset: 0;
+  zoom: var(--scene-scale, 1);
+  transform: translateX(var(--rail-shift, 0px));
+  transform-style: preserve-3d;
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Une nouvelle taille de fenêtre n'est pas un virage : la scène y va tout de suite. */
+#original-dialog .media-box.is-sizing .media-rail {
+  transition: none;
+}
+/* Moins d'animations : un simple fondu d'une prise à l'autre. */
+#original-dialog .media-rail.is-fading {
+  animation: take-fade 0.2s ease-out;
+}
+@keyframes take-fade {
+  from {
+    opacity: 0.25;
+  }
+}
+/* Une carte. Posée sans mouvement : .is-still ; la butée au bout du fil : .is-bumping. */
+.take-card {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #10100f;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  backface-visibility: hidden;
+  transition:
+    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.3s ease;
+  will-change: transform;
+}
+.take-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.09);
+  pointer-events: none;
+}
+.take-card.is-bumping {
+  transition-duration: 0.15s, 0.3s;
+  transition-timing-function: ease-out, ease;
+}
+.take-card.is-still,
+.take-card.is-still :is(.take-card-light, .take-card-media, .take-card-veil) {
+  transition: none;
+}
+/* Sa lumière (media-light.mjs, 130 × 84 texels agrandis) glisse de 30 px contre le virage, la prise de 46 px. */
+.take-card-light,
+.take-card-media {
+  position: absolute;
+  transition: transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.take-card-light {
+  inset: -60px;
+  isolation: isolate;
+  /* Un son et un objet n'ont pas de lumière peinte : sans fond ici, le grain se posait en gris sur leur carte. */
+  background-color: inherit;
+}
+/* Son grain : la tuile de la salle, à la moitié de son opacité. */
+.take-card-light::after {
+  content: '';
+  position: absolute;
+  inset: -8px;
+  background-image: var(--grain-image, none);
+  background-size: 256px 256px;
+  opacity: calc(var(--grain-opacity, 0.2) * 0.5);
+  mix-blend-mode: var(--grain-blend, overlay);
+  pointer-events: none;
+}
+.take-card-media {
+  inset: 0;
+}
+.take-card-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.take-card-still {
+  position: absolute;
+  display: block;
+  max-width: none;
+  border-radius: 2px;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.12),
+    0 18px 50px rgba(0, 0, 0, 0.55);
+}
+/* Un objet 3D : son image tournée de 8°, sans cadre. */
+.take-card[data-media='object'] .take-card-still {
+  border-radius: 0;
+  object-fit: contain;
+  box-shadow: none;
+  transform: rotate(-8deg);
+}
+/* Le son et la 3D : un peu de blanc derrière (une image tramée faite une fois, en masque : --glow-mask) ; à peine pour un
+   son, un halo derrière un objet. */
+.take-card-glow {
+  position: absolute;
+  background: rgba(238, 232, 222, 0.17);
+  -webkit-mask-image: var(--glow-mask);
+  mask-image: var(--glow-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  pointer-events: none;
+}
+.take-card[data-media='audio'] .take-card-glow {
+  opacity: 0.25;
+  top: 35px;
+  left: -5px;
+  width: 1190px;
+  height: 622px;
+}
+.take-card[data-media='object'] .take-card-glow {
+  top: 30px;
+  left: 260px;
+  width: 660px;
+  height: 600px;
+}
+/* L'onde d'un son sur sa carte ; au milieu, celle qu'on écoute la remplace. */
+.take-card-wave {
+  position: absolute;
+  top: 200px;
+  left: 84px;
+  width: 1012px;
+  height: 340px;
+  fill: rgba(238, 232, 222, 0.42);
+}
+.take-card.is-here[data-media='audio'] .take-card-wave,
+.take-card.is-here[data-media='object'] .take-card-still {
+  visibility: hidden;
+}
+/* Le voile des voisines (posé par take-scene.mjs), plus clair au survol. */
+.take-card-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  transition: opacity 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+.take-card.is-here .take-card-veil {
+  opacity: 0;
+}
+.take-card.is-side:hover .take-card-veil {
+  opacity: 0.55;
+}
+/* Ce qui se presse : une voisine entière (elle vient devant) ; sur la carte du milieu, son média. Une carte cachée, au
+   fond ou au bout du fil ne reçoit rien. */
+.take-card-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.take-card.is-side .take-card-hit {
+  pointer-events: auto;
+}
+.take-card-hit:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: -3px;
+}
+#original-dialog .take-card.is-here .media-zone {
+  pointer-events: auto;
+}
+/* Le bout du fil : une carte vide, qu'on ne presse pas. */
+.take-card.is-empty {
+  background: #262624;
+}
+.take-card.is-empty::after {
+  box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.1);
+}
+/* Infos, en haut à droite de la carte du milieu : elle s'efface quand la prise part et revient après son arrivée. Au survol
+   et tant que le panneau est ouvert, un trait dessous. */
+.take-card-infos {
+  --trait-x: 8px;
+  --trait-y: 3px;
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 6;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 30px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: rgba(9, 9, 8, 0.6);
+  color: var(--gris-2);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  zoom: calc(1 / var(--scene-scale, 1));
+  transition: opacity 0.12s ease;
+}
+.take-card-infos:hover {
+  color: var(--ivoire);
+}
+.take-card-infos[aria-pressed='true'] {
+  color: var(--ivoire);
+  background: var(--choisi);
+}
+.take-card-infos .take-card-glyph {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.take-card.is-here .take-card-infos {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 0.22s ease 0.14s;
+}
+.take-card-infos:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+/* Son numéro en haut à gauche, comme une tuile des Archives ; sur la carte du milieu seulement. */
+.take-card-number {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border-radius: 2px;
+  background: rgba(9, 9, 8, 0.74);
+  color: var(--ivoire);
+  font: 500 var(--t-petit) / 1 var(--jost);
+  white-space: nowrap;
+  pointer-events: none;
+  zoom: calc(1 / var(--scene-scale, 1));
+}
+.take-card-number[hidden],
+.take-card.is-side .take-card-number {
+  display: none;
+}
+.take-card-number svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* L'autre image d'un personnage, en petit dans le coin de sa carte (sa planche sur sa photo, sa photo sur sa planche) ;
+   cachée le temps qu'une carte passe d'un coin à l'autre (.is-zooming). */
+.take-card-mini {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+  width: 236px;
+  height: 144px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: #10100f;
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.55),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+  pointer-events: none;
+  transition: box-shadow 0.18s ease;
+}
+.take-card-mini[hidden] {
+  display: none;
+}
+.take-card.is-here .take-card-mini {
+  pointer-events: auto;
+}
+.take-card.is-here .take-card-mini:hover {
+  box-shadow:
+    0 0 0 1px rgba(238, 232, 222, 0.85),
+    0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.take-card-mini:focus-visible {
+  outline: 2px solid var(--ivoire);
+  outline-offset: 2px;
+}
+.take-card.is-zooming .take-card-mini {
+  visibility: hidden;
+}
+/* La carte qui part au coin : au-dessus de celle qui vient, cerclée d'ivoire, sans son numéro ni Infos. */
+.take-card.is-leaving {
+  box-shadow:
+    0 0 0 5px rgba(236, 230, 221, 0.55),
+    0 40px 120px rgba(0, 0, 0, 0.6);
+}
+.take-card.is-leaving :is(.take-card-number, .take-card-infos) {
+  visibility: hidden;
+}
+.take-card-mini-light {
+  position: absolute;
+  inset: -12px;
+}
+.take-card-mini-still {
+  position: absolute;
+  display: block;
+  max-width: none;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgba(238, 232, 222, 0.12);
+}
+.take-card-mini-still:not([src]) {
+  display: none;
+}
+#original-dialog .take-card-infos::after {
+  content: '';
+  position: absolute;
+  right: var(--trait-x, 0px);
+  bottom: var(--trait-y, 0px);
+  left: var(--trait-x, 0px);
+  height: 1.5px;
+  background: #ece6dd;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+#original-dialog .take-card-infos:is(:hover, [aria-pressed='true'])::after {
+  transform: scaleX(1);
+}
+@media (prefers-reduced-motion: reduce) {
+  #original-dialog .media-rail,
+  .take-card,
+  .take-card :is(.take-card-light, .take-card-media, .take-card-veil),
+  #original-dialog .take-card-infos::after {
+    transition: none;
+  }
+}

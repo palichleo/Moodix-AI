@@ -180,7 +180,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings #settings-form .settings-body::-webkit-scrollbar {
   display: none;
 }
-#settings #settings-form .settings-page:not(.ancien) {
+#settings #settings-form .settings-page.neuf {
   display: flex;
   flex-direction: column;
   gap: 30px;
@@ -191,7 +191,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 /* Une fenêtre étroite : la boule touche le bord de la page, dont la dernière ligne remonte au-dessus d'elle. */
 @media (max-width: 1264px) {
-  #settings #settings-form .settings-page:not(.ancien) {
+  #settings #settings-form .settings-page.neuf {
     padding-bottom: 96px;
   }
 }
@@ -298,7 +298,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 }
 
 /* ------------------------------------------------------------------------------------------------ une page refaite */
-#settings .settings-page:not(.ancien) .settings-block {
+#settings .settings-page.neuf .settings-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -307,22 +307,22 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   border: 0;
   background: none;
 }
-#settings .settings-page:not(.ancien) .settings-block > h3 {
+#settings .settings-page.neuf .settings-block > h3 {
   margin: 0;
   color: var(--gris-1);
   font: 400 var(--t-petit) / 1.5 var(--jost);
 }
-#settings .settings-page:not(.ancien) .settings-card {
+#settings .settings-page.neuf .settings-card {
   margin: 0;
   overflow: hidden;
   border: 0;
   border-radius: var(--r-bloc);
   background: var(--noir);
 }
-#settings .settings-page:not(.ancien) .settings-card > [data-settings-item] + [data-settings-item] {
+#settings .settings-page.neuf .settings-card > [data-settings-item] + [data-settings-item] {
   border-top: 1px solid var(--fil);
 }
-#settings .settings-page:not(.ancien) .settings-row {
+#settings .settings-page.neuf .settings-row {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -330,16 +330,16 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   margin: 0;
   padding: 9px 18px;
 }
-#settings .settings-page:not(.ancien) .settings-row + .settings-row {
+#settings .settings-page.neuf .settings-row + .settings-row {
   border-top: 1px solid var(--fil);
 }
-#settings .settings-page:not(.ancien) .settings-row-name {
+#settings .settings-page.neuf .settings-row-name {
   flex: 1;
   min-width: 0;
   color: var(--ivoire);
   font-weight: 500;
 }
-#settings .settings-page:not(.ancien) .settings-row-name small {
+#settings .settings-page.neuf .settings-row-name small {
   display: block;
   color: var(--gris-1);
   font-size: var(--t-bouton);
@@ -369,11 +369,11 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--ivoire);
 }
 /* Un bouton au bout d'une ligne (maquette) : 34 px. */
-#settings .settings-page:not(.ancien) :is(.settings-card, .mx-card, .mx-ai) .bouton {
+#settings .settings-page.neuf :is(.settings-card, .mx-card, .mx-ai) .bouton {
   height: 34px;
   padding: 0 14px;
 }
-#settings .settings-page:not(.ancien) :is(.settings-card, .mx-card, .mx-ai) .bouton.doux {
+#settings .settings-page.neuf :is(.settings-card, .mx-card, .mx-ai) .bouton.doux {
   padding: 0 10px;
 }
 
@@ -596,6 +596,7 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   white-space: nowrap;
 }
 #settings .reg-application .engine-ok[data-state='ok']::before {
+  content: '✓';
   margin-right: 7px;
   color: var(--gris-2);
 }
@@ -918,17 +919,17 @@ body[data-reglages] .barre-ou[aria-current='page'] {
 #settings #settings-form .settings-body > .config-error,
 #settings #workflow-editor .config-error {
   padding: 11px 13px;
-  border: 1px solid var(--danger-line);
-  background: var(--danger-bg);
-  color: var(--danger);
-  font-size: var(--size-1);
+  border: 1px solid var(--bord-champ-survol);
+  background: rgba(238, 232, 222, 0.05);
+  color: var(--ivoire);
+  font-size: 12px;
   line-height: 1.6;
 }
 #settings #settings-form .settings-held {
   padding: 10px 14px;
   background: rgba(238, 232, 222, 0.05);
   color: var(--text-2);
-  font: 400 13px / 1.5 var(--font-ui);
+  font: 400 13px / 1.5 var(--jost);
 }
 #settings .settings-panel:focus {
   outline: none;

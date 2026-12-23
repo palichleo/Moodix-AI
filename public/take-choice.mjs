@@ -24,7 +24,7 @@ export const CHOICE_ACTS = [
 /**
  * The light of a glass of the choice (its bar, its question): two glows of ivory, the dithered picture of the glow of a
  * sound as their mask (media-light.mjs, glowMask: made the first time a glass is shown, never when a page opens), and
- * the grain of the room, under what it holds (moodix.css, `.choice-light`).
+ * the grain of the room, under what it holds (studio/choix.css, `.choice-light`).
  */
 export function glassLight(node) {
   const light = node('span', 'choice-light');
