@@ -7,6 +7,10 @@
 //!
 //! Mesuré le 23/12 sur une RTX 3090 (llama.cpp b13465) : Qwen 3.5 9B, 27 532 jetons, 1,1 Go : gardés en 0,7 s, repris en
 //! 0,4 s, et 23 jetons lus au message suivant au lieu de 27 555 (7,9 s). La réponse est la même.
+//!
+//! La première est toujours essayée, au plus le temps de la relire : ce qu'elle a vraiment pris décide des suivantes.
+//! Trop lente, le disque est mesuré à chaque fois jusqu'à ce qu'il aille mieux : pendant que d'autres programmes
+//! écrivent, le même va jusqu'à huit fois moins vite (990 à 1 500 Mo/s au calme, 118 à 249 sinon).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,7 +26,7 @@ const FICHIER: &str = "conversation.bin";
 const SENSIBLE: f64 = 1.0;
 /// Ce qui reste libre sur le disque, au moins, une fois la conversation gardée : cette part de ce qu'il a en tout.
 const PART_LIBRE: f64 = 0.05;
-/// Écrits pour mesurer le disque, une fois par lancement de Moodix.
+/// Écrits pour mesurer le disque.
 const ESSAI_DU_DISQUE: usize = 32 * 1024 * 1024;
 /// Ce qu'une question sur l'état du moteur peut prendre.
 const QUESTION: Duration = Duration::from_secs(3);
@@ -47,10 +51,12 @@ struct Gardee {
 pub(super) struct Reprise {
     dossier: PathBuf,
     gardee: Mutex<Option<Gardee>>,
-    /// Ce que ce disque écrit, en octets par seconde.
+    /// Ce que ce disque a vraiment fait de la dernière, finie ou abandonnée, en octets par seconde ; rien : pas encore vu.
     debit: Mutex<Option<f64>>,
     /// Ce que la dernière gardée pesait de plus que ses jetons : les reprises en arrière d'un modèle hybride.
     en_plus: Mutex<f64>,
+    /// `mesurer` ; un essai y met le disque qu'il veut.
+    mesurer: fn(&Path) -> std::io::Result<f64>,
 }
 
 /// L'adresse du moteur et ce qui l'ouvre.
@@ -129,6 +135,7 @@ impl Reprise {
             gardee: Mutex::new(None),
             debit: Mutex::new(None),
             en_plus: Mutex::new(0.0),
+            mesurer,
         };
         reprise.oublier();
         reprise
@@ -151,17 +158,32 @@ impl Reprise {
         }
     }
 
-    async fn debit(&self) -> Option<f64> {
-        if let Some(debit) = *verrou(&self.debit) {
-            return Some(debit);
+    /// Ce que ce disque écrit en ce moment, en octets par seconde.
+    async fn mesure(&self) -> Option<f64> {
+        let (dossier, mesurer) = (self.dossier()?.to_path_buf(), self.mesurer);
+        let mesure = tokio::task::spawn_blocking(move || mesurer(&dossier)).await;
+        mesure.ok()?.ok()
+    }
+
+    /// Garder et reprendre `octets` va-t-il plus vite que relire ? D'après ce que ce disque en a déjà fait ; s'il était
+    /// trop lent, d'après ce qu'il fait en ce moment. Jamais vu, on essaie : une sauvegarde trop lente coûte quelques
+    /// secondes une fois, une sauvegarde refusée coûte une relecture à chaque création.
+    async fn y_gagne(&self, relire: f64, octets: f64) -> bool {
+        let deja_fait = *verrou(&self.debit);
+        if deja_fait.is_none_or(|debit| vaut(relire, octets, debit)) {
+            return true;
         }
-        let dossier = self.dossier()?.to_path_buf();
-        let debit = tokio::task::spawn_blocking(move || mesurer(&dossier))
-            .await
-            .ok()?
-            .ok()?;
-        *verrou(&self.debit) = Some(debit);
-        Some(debit)
+        let debit = self.mesure().await.unwrap_or(0.0);
+        let gagne = vaut(relire, octets, debit);
+        if !gagne {
+            tracing::info!(
+                "Conversation pas gardée pendant la création : la relire prend {relire:.1} s, l'écrire et la reprendre \
+                 plus ({:.0} Mo, sur un disque à {:.0} Mo/s)",
+                octets / 1e6,
+                debit / 1e6
+            );
+        }
+        gagne
     }
 
     /// Garde la conversation que ce moteur tient, s'il y gagne ; à appeler juste avant de l'arrêter. Vrai : gardée.
@@ -171,22 +193,37 @@ impl Reprise {
             return false;
         };
         let (relire, octets) = (jetons / lecture, jetons * ouvert.par_jeton + *verrou(&self.en_plus));
-        if relire <= SENSIBLE || octets <= 0.0 || !a_la_place(octets, &self.dossier) {
+        if relire <= SENSIBLE || octets <= 0.0 {
             return false;
         }
-        if !self.debit().await.is_some_and(|debit| vaut(relire, octets, debit)) {
+        if !a_la_place(octets, &self.dossier) {
+            tracing::info!(
+                "Conversation pas gardée pendant la création : pas la place sur le disque pour {:.0} Mo",
+                octets / 1e6
+            );
             return false;
         }
-        if self.dossier().is_none() {
+        if !self.y_gagne(relire, octets).await || self.dossier().is_none() {
             return false;
         }
         // Plus long que relire : il n'y gagne rien, et la création attend.
         let relire = Duration::from_secs_f64(relire);
+        let depart = Instant::now();
         let garde = porte.action("save").timeout(relire).send().await;
         let garde = garde.is_ok_and(|reponse| reponse.status().is_success());
+        let pris = depart.elapsed().as_secs_f64().max(0.001);
+        *verrou(&self.debit) = Some(octets / pris);
+        if !garde {
+            tracing::info!(
+                "Conversation pas gardée pendant la création : {:.0} Mo pas écrits en {pris:.1} s",
+                octets / 1e6
+            );
+        }
         if garde {
             if let Ok(infos) = std::fs::metadata(self.dossier.join(FICHIER)) {
-                *verrou(&self.en_plus) = (infos.len() as f64 - jetons * ouvert.par_jeton).max(0.0);
+                let poids = infos.len() as f64;
+                *verrou(&self.en_plus) = (poids - jetons * ouvert.par_jeton).max(0.0);
+                *verrou(&self.debit) = Some(poids / pris);
             }
             *verrou(&self.gardee) = Some(Gardee {
                 cle: ouvert.cle.clone(),
@@ -217,6 +254,9 @@ impl Reprise {
 
 #[cfg(test)]
 mod essais {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
 
     #[test]
@@ -248,6 +288,79 @@ mod essais {
         assert!(mesurer(dossier.path()).unwrap() > 0.0);
         assert_eq!(std::fs::read_dir(dossier.path()).unwrap().count(), 0, "l'essai s'en va");
         assert!(!a_la_place(1e18, dossier.path()));
+    }
+
+    /// Un moteur qui tient 13 000 jetons, et garde ou reprend sa conversation dans ce dossier. `lent` : il n'écrit pas
+    /// dans le temps donné.
+    async fn moteur(dossier: PathBuf, lent: Arc<AtomicBool>) -> u16 {
+        use axum::routing::{get, post};
+        let slots = json!([{ "is_processing": false, "n_prompt_tokens": 13_000 }]).to_string();
+        let slot = move |uri: axum::http::Uri| async move {
+            let fichier = dossier.join(FICHIER);
+            let fait = if uri.query() == Some("action=save") {
+                if lent.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                std::fs::write(&fichier, "la conversation").is_ok()
+            } else {
+                fichier.is_file()
+            };
+            if fait {
+                axum::http::StatusCode::OK
+            } else {
+                axum::http::StatusCode::BAD_REQUEST
+            }
+        };
+        let routes = axum::Router::new()
+            .route("/slots", get(|| async { slots }))
+            .route("/slots/0", post(slot));
+        let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = ecoute.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(ecoute, routes).await });
+        port
+    }
+
+    /// Des créations de suite sur la carte du modèle, rouvert après chacune : un disque occupé un moment ne le prive pas
+    /// de sa conversation à toutes les suivantes.
+    #[tokio::test]
+    async fn un_disque_occupe_un_moment_ne_prive_pas_de_reprise() {
+        const OCCUPE: fn(&Path) -> std::io::Result<f64> = |_| Ok(118e6);
+        const CALME: fn(&Path) -> std::io::Result<f64> = |_| Ok(1e9);
+        let racine = tempfile::tempdir().unwrap();
+        let mut reprise = Reprise::new(racine.path().join("gardee"));
+        let lent = Arc::new(AtomicBool::new(false));
+        let port = moteur(reprise.dossier().unwrap().to_path_buf(), lent.clone()).await;
+        let client = moodix_net::client_local().unwrap();
+        let porte = Porte {
+            client: &client,
+            port,
+            cle: "",
+        };
+        // Comme Qwen 4 : un demi-Go à écrire. Lu assez vite pour que l'essai n'attende pas : 1,1 s à relire.
+        let ouvert = Ouvert {
+            cle: "qwen".to_string(),
+            par_jeton: 40_000.0,
+        };
+        let (lecture, arret) = (12_000.0, Annulation::new());
+        // Jamais vu : essayé, même sur un disque occupé.
+        reprise.mesurer = OCCUPE;
+        assert!(reprise.garder(&porte, &ouvert, lecture).await, "la première");
+        assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
+        // Il a déjà fait mieux : le mauvais moment ne compte pas.
+        *verrou(&reprise.debit) = Some(1.3e9);
+        assert!(reprise.garder(&porte, &ouvert, lecture).await, "déjà fait");
+        assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
+        // Trop lente : abandonnée, puis plus essayée tant que le disque est occupé.
+        lent.store(true, Ordering::SeqCst);
+        *verrou(&reprise.debit) = Some(1.3e9);
+        assert!(!reprise.garder(&porte, &ouvert, lecture).await, "abandonnée");
+        lent.store(false, Ordering::SeqCst);
+        assert!(!reprise.garder(&porte, &ouvert, lecture).await, "encore occupé");
+        assert!(!reprise.rendre(&porte, Some(&ouvert), &arret).await, "rien à reprendre");
+        // De nouveau au calme : gardée, et reprise.
+        reprise.mesurer = CALME;
+        assert!(reprise.garder(&porte, &ouvert, lecture).await, "au calme");
+        assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
     }
 
     #[test]
