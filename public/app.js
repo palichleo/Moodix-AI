@@ -1865,6 +1865,7 @@ async function installLlama() {
     await api('llama/install', {});
   } catch (error) {
     parts.text.textContent = error.message;
+    parts.go.hidden = false;
     return;
   }
   await followLlama();
@@ -1900,12 +1901,19 @@ async function followLlama() {
         $('engine-path').value = result.enginePath;
         await checkComponents({ again: true });
         return;
+      } else if (!LLAMA_WORKING.includes(job.state)) {
+        // Moodix a redémarré pendant l'installation : elle s'est arrêtée là, le bouton la reprend.
+        text.textContent = '';
+        return void showLlama();
       } else text.textContent = job.step || 'Installation…';
       await new Promise(resolve => setTimeout(resolve, 800));
     }
   } catch (error) {
     const parts = llamaLine();
-    if (parts) parts.text.textContent = error.message;
+    if (!parts) return;
+    parts.text.textContent = error.message;
+    parts.go.onclick = () => void installLlama();
+    parts.go.hidden = false;
   } finally {
     state.followingLlama = false;
   }
@@ -2173,7 +2181,10 @@ function renderLLMList() {
     // (0.6.790) What refused its choice (the chat taken back from a remote model), in the place of its mono line.
     const key = 'local:' + item.id,
       refused = state.remoteUI?.refused?.(key) || '',
-      said = node('span', 'llm-path', refused || localLine(item, state.llmFacts?.[llmServerId(item)]));
+      facts = state.llmFacts?.[llmServerId(item)],
+      // (Le serveur n'a rien trouvé à son chemin : déplacé, effacé, ou son disque débranché.)
+      said = node('span', 'llm-path', refused || (facts === null ? 'Fichier introuvable' : localLine(item, facts)));
+    if (facts === null && !refused) said.title = item.modelPath;
     (row.dataset ??= {}).line = key;
     if (refused) {
       row.classList.add('is-refused');

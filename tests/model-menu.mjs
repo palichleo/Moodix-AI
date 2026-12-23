@@ -136,7 +136,7 @@ const ROUTER_MODELS = [
 ];
 
 /** Le menu dans une page à lui ; `api` répond comme le serveur. */
-function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0 } = {}) {
+function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], faits, localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0 } = {}) {
   const locals = [...gardes];
   const page = new FakeNode(null, '#document');
   page.page = page;
@@ -160,7 +160,7 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
   const api = async (route, body) => {
     asked.push([route, body]);
     if (route === 'remote') return Response.json({ connections, active: current.remote?.id ?? null });
-    if (route === 'models') return Response.json({ models: locals, detected: trouves });
+    if (route === 'models') return Response.json({ models: locals, detected: trouves, facts: faits });
     if (route === 'models/add') {
       locals.push(trouves.find(item => item.modelPath === body.modelPath));
       return Response.json({ models: locals });
@@ -329,6 +329,18 @@ test('(Léo le 23/12) un LLM trouvé dans un dossier est dans la liste, comme da
   );
   assert.equal(ui.key('local:neuf').getAttribute('aria-checked'), 'true');
   assert.equal(ui.path(), neuf.modelPath);
+});
+
+test('un LLM dont le fichier a disparu est grisé avec sa raison, jamais choisi', async () => {
+  const ui = monter({ faits: { p1: { bytes: 1 }, p2: null } });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  const [, disparu] = LOCALS;
+  assert.deepEqual([ui.key('local:p2').getAttribute('aria-disabled'), ui.key('local:p2').dataset.tip], ['true', 'Fichier introuvable : ' + disparu.modelPath]);
+  assert.equal(ui.key('local:p1').getAttribute('aria-disabled'), null);
+  ui.key('local:p2').onclick();
+  await settled();
+  assert.ok(!ui.asked.some(([route]) => route === 'models/select'));
 });
 
 test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la carte, il devient récent, la fenêtre reste ouverte', async () => {

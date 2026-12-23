@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
  * `installLlama` and `followLlama` cut out of public/app.js and run on what the server answers (`jobs`, one
  * answer of GET /api/llama after the other, the last one again once they are all given).
  */
-async function line(jobs) {
+async function line(jobs, { refuse = null, ...plus } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     from = source.indexOf('async function installLlama() {'),
     to = source.lastIndexOf('/**', source.indexOf('async function checkComponents('));
@@ -18,16 +18,19 @@ async function line(jobs) {
     asked = [];
   const context = vm.createContext({
     state: {},
+    LLAMA_WORKING: ['checking', 'downloading', 'unpacking', 'trying', 'switching'],
+    ...plus,
     llamaLine: () => ({ text, go }),
     megabytes: bytes => `${bytes} o`,
     api: async (route, body) => {
       asked.push(body ? 'POST ' + route : 'GET ' + route);
+      if (refuse?.(route, body)) throw new Error('Le serveur ne répond pas.');
       return { json: async () => (jobs.length > 1 ? jobs.shift() : jobs[0]) };
     },
     setTimeout: resolve => setImmediate(resolve),
   });
-  vm.runInContext(source.slice(from, to) + '\nglobalThis.followLlama = followLlama;', context);
-  return { text, go, asked, follow: () => context.followLlama() };
+  vm.runInContext(source.slice(from, to) + '\nglobalThis.followLlama = followLlama; globalThis.installLlama = installLlama;', context);
+  return { text, go, asked, follow: () => context.followLlama(), installer: () => context.installLlama() };
 }
 
 test('an installation of llama.cpp that stopped gives its button back, to ask again (0.6.398)', async () => {
@@ -63,4 +66,17 @@ test('while an installation of llama.cpp goes on, its button stays hidden', asyn
   await page.follow();
   // Hidden at each step of the installation, shown once it has stopped.
   assert.deepEqual(seen, [true, true, true, false]);
+});
+
+test('Moodix redémarré ou injoignable pendant l’installation : la ligne ne reste pas sur « Installation… », son bouton revient', async () => {
+  let relue = 0;
+  const repartie = await line([{ state: 'downloading', step: 'Téléchargement…', received: 1, total: 2 }, { state: 'idle' }], { showLlama: async () => void relue++ });
+  await repartie.follow();
+  assert.deepEqual([repartie.text.textContent, relue], ['', 1]);
+  for (const refuse of [route => route === 'llama', route => route === 'llama/install']) {
+    const muette = await line([{ state: 'idle' }], { refuse });
+    if (refuse('llama')) await muette.follow();
+    else await muette.installer();
+    assert.deepEqual([muette.text.textContent, muette.go.hidden], ['Le serveur ne répond pas.', false]);
+  }
 });

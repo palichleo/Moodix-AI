@@ -1526,6 +1526,24 @@ test('a rejected removal preserves the selected profile and its edited paths', a
   assert.equal(ui.$('remove-llm').disabled, false);
 });
 
+test('un LLM dont le fichier a disparu le dit sur sa ligne, avec son chemin', async () => {
+  const la = { id: 'la', name: 'Là', modelPath: 'D:/LLM/la.gguf', projectorPath: '' },
+    parti = { id: 'parti', name: 'Parti', modelPath: 'E:/LLM/parti.gguf', projectorPath: '' };
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'models'
+        ? Response.json({ models: [la, parti], detected: [], errors: [], active: 'la', settings: {}, facts: { la: { quant: 'Q4_K_M', bytes: 2 * 1024 ** 3 }, parti: null } })
+        : undefined,
+  });
+  await ui.open();
+  const dit = nom => {
+    const ligne = ui.$('llm-list').children.find(rang => rang.dataset?.line === 'local:' + nom),
+      mots = ligne.children[0].children.find(un => un.className === 'llm-path');
+    return [mots.textContent, mots.title ?? ''];
+  };
+  assert.deepEqual([dit('la'), dit('parti')], [['Q4_K_M · 2 Go', ''], ['Fichier introuvable', 'E:/LLM/parti.gguf']]);
+});
+
 test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the one in use to its engine', async () => {
   const active = { id: 'a'.repeat(64), name: 'Active', modelPath: 'saved.gguf', projectorPath: '' },
     other = { id: 'b'.repeat(64), name: 'Other', modelPath: 'other.gguf', projectorPath: '' };

@@ -93,10 +93,12 @@ export function shortName(name, quant = '') {
  * Les LLM de cet ordinateur, les mêmes que « Vos LLM » (Paramètres › Moodix AI) : ceux déjà choisis une fois, puis ceux
  * trouvés dans leurs dossiers (`trouve`). (23/12, Léo : un modèle neuf était dans les Paramètres, pas ici.)
  */
-const surCetOrdinateur = ({ models, detected = [] }) => [
-  ...models,
-  ...detected.filter(item => !models.some(saved => saved.id === item.id)).map(item => ({ ...item, trouve: true })),
-];
+const surCetOrdinateur = ({ models, detected = [], facts = {} }) =>
+  [
+    ...models,
+    ...detected.filter(item => !models.some(saved => saved.id === item.id)).map(item => ({ ...item, trouve: true })),
+    // (Le serveur n'a rien trouvé à son chemin : déplacé, effacé, ou son disque débranché.)
+  ].map(item => (facts?.[item.id] === null ? { ...item, absent: true } : item));
 /** The same model: a local one by its profile, a remote one by its connection and its model. */
 const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'local' || a.model === b.model);
 
@@ -304,7 +306,7 @@ export function setupModelChoice({
       whole: local.name,
       note: quant,
       chosen: same(entry, current()),
-      off: busy(),
+      off: busy() || (local.absent ? 'Fichier introuvable : ' + local.modelPath : ''),
       key: `local:${local.id}`,
       onclick: () => !same(entry, current()) && void chooseLocal(local),
     });
