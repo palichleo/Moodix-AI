@@ -64,6 +64,13 @@ pub(super) async fn boite(
             .faire(move |connexion| moodix_store::projets::workspace(connexion, &projet))
             .await?
     };
+    // Les consignes du projet, relues à chaque message ; le projet par défaut n'en a pas.
+    let du_projet = match workspace_du_projet(projet, dossier.as_deref()) {
+        Some(racine) => tokio::task::spawn_blocking(move || moodix_outils::projet::consignes(&racine))
+            .await
+            .map_err(Probleme::interne)?,
+        None => None,
+    };
     let (workspace, du_tour) = match dossier {
         Some(dossier) => (Workspace::dossier(Path::new(&dossier))?, None),
         None if projet == INBOX => dans_ses_dossiers(&travaux(etat), maison().as_deref(), conversation, memoire)
@@ -100,10 +107,19 @@ pub(super) async fn boite(
             Err(_) => None,
         },
     });
-    Ok(Some(match du_tour {
+    let boite = match du_tour {
         Some(du_tour) => boite.avec_dossiers(du_tour),
         None => boite,
+    };
+    Ok(Some(match du_projet {
+        Some(du_projet) => boite.avec_consignes_du_projet(&du_projet),
+        None => boite,
     }))
+}
+
+/// Le dossier où chercher les consignes du projet : son Workspace, sauf pour le projet par défaut.
+fn workspace_du_projet(projet: &str, dossier: Option<&str>) -> Option<PathBuf> {
+    (projet != INBOX).then(|| dossier.map(PathBuf::from)).flatten()
 }
 
 /// Tout l'ordinateur, en partant du dossier des travaux : les autorisations restent celles d'un projet sans Workspace.
@@ -171,6 +187,14 @@ mod essais {
         let ecrit = workspace.resoudre("compteur/compter.py").unwrap();
         assert!(ecrit.absolu.ends_with("travaux/compteur/compter.py"));
         assert_eq!(ecrit.lieu, moodix_outils::Lieu::SansWorkspace);
+    }
+
+    #[test]
+    fn seul_un_vrai_projet_donne_ses_consignes() {
+        assert_eq!(workspace_du_projet("p", Some("d")), Some(PathBuf::from("d")));
+        assert_eq!(workspace_du_projet("p", None), None);
+        assert_eq!(workspace_du_projet(INBOX, Some("d")), None);
+        assert_eq!(workspace_du_projet(INBOX, None), None);
     }
 
     #[test]

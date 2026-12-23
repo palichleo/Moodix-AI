@@ -474,6 +474,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - Un fichier changé depuis que la conversation l'a lu ou écrit ne s'écrase pas (`moodix_outils::empreintes`) : `write` et
   `edit` le refusent, le modèle relit puis refait. Le contenu est comparé, jamais la date, sans les fins de ligne ; chaque
   conversation et chaque sous-agent a ses lectures, en mémoire seulement : Moodix relancé, rien n'est refusé.
+- Les consignes d'un projet (`moodix_outils::projet`, 23/12) : l'`AGENTS.md` à la racine de son Workspace (`CLAUDE.md` sans lui,
+  32 Kio au plus) suit celles de l'agent, sous-agents compris ; ceux des sous-dossiers sont nommés. Relu à chaque message, en
+  consignes système : inchangé, le modèle ne relit rien. Jamais dans le projet par défaut ; aucun accord n'en dépend.
 - Le projet par défaut sans Workspace (`moodix_outils::dossiers`, 22/12) : l'agent part de `<données>/travaux`, un dossier
   par travail, chacun avec un `AGENTS.md`. Ses consignes finissent par la liste de ces dossiers, faite par Moodix : le modèle
   voit ce qui existe sans chercher. Un dossier laissé sans fiche en reçoit une à la fin du tour (`Boite::finir_le_tour`) ; un

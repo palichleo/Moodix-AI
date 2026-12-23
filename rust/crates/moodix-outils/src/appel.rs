@@ -111,6 +111,14 @@ impl Boite {
         self
     }
 
+    /// Avec les consignes du projet (`projet::consignes`), à la toute fin de celles de l'agent et de ses sous-agents.
+    pub fn avec_consignes_du_projet(mut self, projet: &str) -> Self {
+        for consignes in [&mut self.consignes, &mut self.consignes_d_un_sous_agent] {
+            *consignes = format!("{consignes}\n\n{projet}");
+        }
+        self
+    }
+
     /// La fin du tour de la conversation principale, qui répondait à `demande` (`dossiers::DuTour::finir`).
     pub fn finir_le_tour(&self, demande: &str) -> std::io::Result<()> {
         self.dossiers
