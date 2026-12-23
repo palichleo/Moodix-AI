@@ -12,6 +12,7 @@ use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
 use moodix_core::file::{EtatTravail, Genre, Lieu};
+use moodix_engines::dictee::allure::Voisin;
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::occupee::Tenue;
 use moodix_engines::reglages::ConfigLlm;
@@ -349,6 +350,35 @@ impl Affectation {
             .iter()
             .any(|vue| vue.genre == Genre::Creation && vue.etat == EtatTravail::EnCours && vue.lieux.contains(&carte))
             && !self.dictee_a_part()
+    }
+
+    /// Ce qui travaille pendant qu'on dicte, vu de la dictée : une création, une réponse d'un modèle de cet ordinateur
+    /// (celle d'un service ne lui prend rien).
+    pub fn voisin_de_la_dictee(&self, file: &moodix_core::file::File) -> Voisin {
+        let Some(etat) = self.etat() else {
+            return Voisin::Aucun;
+        };
+        let en_cours = |voulus: &[Genre]| file.en_cours().iter().any(|(genre, _)| voulus.contains(genre));
+        let creation = en_cours(&[Genre::Creation]);
+        let reponse =
+            etat.moteurs.chat.occupe() || (local(&etat) && en_cours(&[Genre::ReponseChat, Genre::DemandeChat]));
+        if !creation && !reponse {
+            return Voisin::Aucun;
+        }
+        // Des cartes connues et différentes : à côté. Sans le savoir (un ordinateur d'une carte), c'est la même.
+        let siennes = self.cartes_de_la_dictee();
+        let du_chat = || {
+            etat.moteurs
+                .chat
+                .pose()
+                .and_then(|pose| pose.cartes)
+                .unwrap_or_default()
+        };
+        if (!creation || self.dictee_a_part()) && (!reponse || a_part(&siennes, &du_chat())) {
+            Voisin::ACote
+        } else {
+            Voisin::MemeCarte
+        }
     }
 
     /// La carte que les courbes mesurent, quand il y en a plusieurs : celle de la création en cours, sinon la carte

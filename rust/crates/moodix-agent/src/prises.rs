@@ -12,6 +12,39 @@ fn nommee(valeur: &Value) -> bool {
     valeur.as_object().is_some_and(|objet| objet.contains_key("take"))
 }
 
+/// Combien de numéros un refus cite, les plus récents.
+const CITES: usize = 12;
+
+/// Les numéros qui existent, pour un refus : « 1, 2, 5 », « 31, 32 et 30 autres avant ».
+pub fn existants(mut numeros: Vec<i64>, avant: &str) -> String {
+    numeros.sort_unstable();
+    let plus = numeros.len().saturating_sub(CITES);
+    let dits: Vec<String> = numeros[plus..].iter().map(|n| format!("{avant}{n}")).collect();
+    let reste = match plus {
+        0 => String::new(),
+        1 => " et 1 autre avant".into(),
+        n => format!(" et {n} autres avant"),
+    };
+    format!("{}{reste}", dits.join(", "))
+}
+
+/// Le refus d'une prise qui n'est pas là : effacée, ou jamais faite, et alors lesquelles existent.
+pub fn absente(numero: &Value, prises: &[Value], effacees: &[i64]) -> Probleme {
+    let la: Vec<i64> = prises
+        .iter()
+        .filter(|prise| !vrai(champ(Some(prise), "trashed")))
+        .filter_map(|prise| entier(champ(Some(prise), "take")))
+        .collect();
+    let probleme = if entier(Some(numero)).is_some_and(|n| effacees.contains(&n)) {
+        Probleme::new(Code::AgentPriseEffacee)
+    } else if la.is_empty() {
+        Probleme::new(Code::AgentAucunePrise)
+    } else {
+        Probleme::new(Code::AgentPriseInconnue).avec("existantes", existants(la, ""))
+    };
+    probleme.avec("numero", crate::valeur::dit(Some(numero)))
+}
+
 /// `takesToOutputs` : les sources d'un appel nommées par leur numéro, faites la prise qu'elles désignent.
 /// `prises` : celles du projet `{take, id, index, conversationId}` ; `effacees` : les numéros effacés pour de bon.
 pub fn prises_en_sorties(
@@ -40,13 +73,7 @@ pub fn prises_en_sorties(
             .iter()
             .find(|item| champ(Some(item), "take").is_some_and(|t| crate::valeur::identiques(t, &prise)));
         let Some(trouvee) = trouvee else {
-            let dit = crate::valeur::dit(Some(&prise));
-            let code = if entier(Some(&prise)).is_some_and(|n| effacees.contains(&n)) {
-                Code::AgentPriseEffacee
-            } else {
-                Code::AgentPriseInconnue
-            };
-            return Err(Probleme::new(code).avec("numero", dit).statut(400));
+            return Err(absente(&prise, prises, effacees));
         };
         reste.insert(
             "output".into(),

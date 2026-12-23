@@ -50,6 +50,12 @@ fn main() {
         ("la_dictee_ecrite_par_son_moteur", || {
             la_dictee_ecrite_par_son_moteur().boxed_local()
         }),
+        ("la_dictee_montre_les_mots_pendant_qu_on_parle", || {
+            la_dictee_montre_les_mots_pendant_qu_on_parle().boxed_local()
+        }),
+        ("l_apercu_de_la_dictee_passe_apres_le_reste", || {
+            l_apercu_de_la_dictee_passe_apres_le_reste().boxed_local()
+        }),
         ("la_dictee_refusee_par_la_carte", || {
             la_dictee_refusee_par_la_carte().boxed_local()
         }),
@@ -708,6 +714,125 @@ async fn la_dictee_ecrite_par_son_moteur() {
     assert_eq!(
         refusee.json()["error"],
         "Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › La dictée."
+    );
+    arreter(lance).await;
+}
+
+/// Une fenêtre de l'aperçu : de la voix, puis du silence.
+fn fenetre(voix: f64, silence: f64, suite: &Value) -> String {
+    use base64::Engine;
+    let voix = (0..(voix * 16000.0) as usize).map(|rang| if rang % 40 < 20 { 6000i16 } else { -6000 });
+    let son = voix.chain(std::iter::repeat_n(0i16, (silence * 16000.0) as usize));
+    let octets: Vec<u8> = son.flat_map(i16::to_le_bytes).collect();
+    json!({ "sound": base64::engine::general_purpose::STANDARD.encode(octets), "next": suite }).to_string()
+}
+
+async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
+    let lieu = Lieu::new("dictee-apercu");
+    let passages = [
+        "Un phare isolé sur.",
+        "Un phare isolé, sur son rocher.",
+        "Un phare isolé, sur son rocher.",
+    ];
+    let dossier = dictee_installee(&lieu, json!({ "apercu": passages }));
+    let lance = lieu.lancer().await;
+    let apercu = async |corps: String| demander(&lance, "POST", "/api/dictation/live", &corps).await;
+    // Le moteur pas encore là : rien n'est attendu, et l'aperçu ne le démarre pas.
+    let tot = apercu(fenetre(1.0, 0.0, &Value::Null)).await.json();
+    assert_eq!(
+        (&tot["text"], &tot["taken"], tot["wait"].as_u64()),
+        (&json!(""), &json!(0), Some(1000))
+    );
+    assert!(Lieu::lancements(&dossier).is_empty());
+    let son_dit = wav(16000, 1.0);
+    let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son_dit);
+    assert_eq!(dire().await.statut, 200);
+    // Le dernier mot, peut-être coupé, attend ; ce que deux passages ont dit est redonné au troisième.
+    let un = apercu(fenetre(1.0, 0.0, &Value::Null)).await.json();
+    assert_eq!(
+        (&un["kept"], &un["text"]),
+        (&json!(""), &json!("Un phare isolé")),
+        "{un}"
+    );
+    let deux = apercu(fenetre(2.0, 0.0, &un["next"])).await.json();
+    assert_eq!(
+        (&deux["text"], &deux["taken"]),
+        (&json!("Un phare isolé, sur son"), &json!(0))
+    );
+    // Une pause : la phrase est gardée telle quelle, la page n'en renvoie plus le son.
+    let trois = apercu(fenetre(2.0, 0.6, &deux["next"])).await.json();
+    assert_eq!(
+        (&trois["kept"], &trois["text"]),
+        (&json!("Un phare isolé, sur son rocher."), &json!(""))
+    );
+    let pris = trois["taken"].as_u64().unwrap();
+    assert!((36000..38000).contains(&pris), "{pris}");
+    // Du silence seul : rien n'est demandé au moteur.
+    let silence = apercu(fenetre(0.0, 2.0, &trois["next"])).await.json();
+    assert_eq!((&silence["text"], &silence["taken"]), (&json!(""), &json!(24000)));
+    let journal = lance.etat.moteurs.dictee.moteur().journal();
+    let relus: Vec<&str> = journal
+        .iter()
+        .filter_map(|ligne| ligne.strip_prefix("Relu : "))
+        .collect();
+    assert_eq!(
+        relus,
+        [
+            r#"{"surs":"","secondes":10}"#,
+            r#"{"surs":"","secondes":20}"#,
+            r#"{"surs":"Un phare isolé,","secondes":23}"#
+        ]
+    );
+    // Le texte gardé reste celui du passage sur tout le son.
+    assert_eq!(dire().await.json()["text"], "Un chat roux sur un toit.");
+    // Un son qui n'en est pas un est refusé.
+    assert_eq!(apercu(json!({ "sound": "?" }).to_string()).await.statut, 415);
+    arreter(lance).await;
+}
+
+async fn l_apercu_de_la_dictee_passe_apres_le_reste() {
+    let lieu = Lieu::new("dictee-priorite");
+    let dossier = dictee_installee(&lieu, json!({ "apercu": ["Un phare."], "apercuDelai": 20_000 }));
+    let lance = lieu.lancer().await;
+    let son_dit = wav(16000, 1.0);
+    let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son_dit);
+    assert_eq!(dire().await.statut, 200);
+    // Un passage qui durerait vingt secondes : le texte final ne l'attend pas, et l'arrête.
+    let debut = Instant::now();
+    let corps = fenetre(1.0, 0.0, &Value::Null);
+    let (apercu, finale) = tokio::join!(demander(&lance, "POST", "/api/dictation/live", &corps), async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        dire().await
+    });
+    assert!(debut.elapsed() < Duration::from_secs(10), "{:?}", debut.elapsed());
+    assert_eq!(finale.json()["text"], "Un chat roux sur un toit.");
+    assert_eq!(
+        (&apercu.json()["text"], &apercu.json()["taken"]),
+        (&json!(""), &json!(0))
+    );
+    arreter(lance).await;
+    // Un moteur qui ne sait pas relire : l'aperçu s'arrête sans erreur, la dictée reste.
+    std::fs::write(
+        dossier.join("llama-server.json"),
+        json!({ "journal": dossier.join("lancements.jsonl") }).to_string(),
+    )
+    .unwrap();
+    let lance = lieu.lancer().await;
+    assert_eq!(
+        envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son_dit)
+            .await
+            .statut,
+        200
+    );
+    for _ in 0..2 {
+        let arrete = demander(&lance, "POST", "/api/dictation/live", &corps).await;
+        assert_eq!((arrete.statut, arrete.json()), (200, json!({ "stop": true })));
+    }
+    assert_eq!(
+        envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son_dit)
+            .await
+            .statut,
+        200
     );
     arreter(lance).await;
 }

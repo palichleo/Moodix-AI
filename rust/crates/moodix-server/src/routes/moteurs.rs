@@ -50,6 +50,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/studio/release", route_post(studio_rend))
         .route("/api/dictation", route_get(dictee_etat))
         .route("/api/dictation/transcribe", route_post(dictee_ecrire))
+        .route("/api/dictation/live", route_post(dictee_apercu))
         .route("/api/dictation/download", route_post(dictee_telecharger))
         .route("/api/dictation/cancel", route_post(dictee_annuler))
         .route("/api/dictation/remove", route_post(dictee_retirer))
@@ -211,6 +212,10 @@ impl Moteurs {
             carte_occupee: {
                 let (cartes, file) = (cartes.clone(), file.clone());
                 Arc::new(move || cartes.creation_sur_la_carte_de_la_dictee(&file))
+            },
+            voisin: {
+                let (cartes, file) = (cartes.clone(), file.clone());
+                Arc::new(move || cartes.voisin_de_la_dictee(&file))
             },
             ou: {
                 let cartes = cartes.clone();
@@ -619,6 +624,21 @@ async fn dictee_ecrire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body
     )
     .await?;
     Ok(json(StatusCode::OK, &etat.moteurs.dictee.transcrire(wav).await?))
+}
+
+/// Les mots pendant qu'on parle : le son de la fenêtre (`sound`) et la suite du passage d'avant (`next`). Rien n'en est
+/// gardé ; la page qui ferme la demande arrête le passage.
+async fn dictee_apercu(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    if application_occupee(&etat) {
+        return Err(Probleme::new(Code::ApplicationOccupee).into());
+    }
+    let mut corps = corps::objet(&entetes, corps, dictee::direct::CORPS_MAX).await?;
+    let suite = corps
+        .remove("next")
+        .and_then(|suite| serde_json::from_value(suite).ok())
+        .unwrap_or_default();
+    let son = corps.get("sound").and_then(Value::as_str).unwrap_or_default();
+    Ok(json(StatusCode::OK, &etat.moteurs.dictee.apercu(son, suite).await?))
 }
 
 async fn dictee_telecharger(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {

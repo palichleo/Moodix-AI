@@ -1372,6 +1372,100 @@ async fn apres_une_creation_la_demande_garde_son_debut_et_le_modele_ne_reflechit
     }
 }
 
+/// Le gabarit écrit les outils puis les consignes au tout début de la demande : un mot qui y change fait relire toute la
+/// conversation au moteur. La première prise d'un projet y apporte une fois ce qui part d'une prise ; ensuite, une
+/// vidéo, une autre image, un autre message ou un autre passage du tour n'y changent plus rien.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_debut_de_la_demande_ne_change_pas_quand_la_conversation_a_de_nouvelles_prises() {
+    let creations = Arc::new(FaussesCreations::default());
+    creations.finie.store(true, Ordering::SeqCst);
+    let propose = || {
+        Ecrite::Morceaux(vec![
+            appel("create_image", &json!({"prompt": PROMPT})),
+            fin("tool_calls"),
+        ])
+    };
+    let monde = monde_avec(moodix_essais::dossier().unwrap(), vec![propose()], livres(), creations);
+    monde.modele.voit.store(true, Ordering::SeqCst);
+    let fiche = |id: u32, media: &str, take: i64| {
+        json!({"mediaType": media, "id": format!("0000000{id}-3f2a-4b1c-8d7e-9a0b1c2d3e4f"), "conversationId": CONVERSATION,
+            "workflowId": "ltx", "workflowName": "LTX 2.5", "prompt": "Un phare.", "provider": "native",
+            "parameters": {"stage": "draft", "replay_args": {}}, "createdAt": moodix_store::instants::maintenant(),
+            "outputs": [{"source": {"filename": "phare.mp4", "subfolder": "video", "type": "output"}, "take": take}]})
+    };
+    // Un tour qui crée : sa prise est là quand le modèle est redemandé.
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Fais-moi l'image d'un phare."))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    une_image_du_studio(&monde).await;
+    monde
+        .modele
+        .reponses
+        .lock()
+        .unwrap()
+        .push(Ecrite::Morceaux(vec![texte("Voilà."), fin("stop")]));
+    generer(&monde, &id, PROPOSITION).await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    dire(&monde, nouveau("Merci !")).await;
+    ranger(&monde, fiche(1, "video", 6)).await;
+    // Un tour qui en crée une autre : le modèle est redemandé avec tout ce qu'il a déjà lu.
+    *monde.modele.reponses.lock().unwrap() = vec![propose(), Ecrite::Morceaux(vec![texte("Voilà."), fin("stop")])];
+    let vue = monde.boucle.commencer(nouveau("Encore une.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    generer(&monde, &id, PROPOSITION).await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    ranger(&monde, fiche(2, "image", 7)).await;
+    dire(&monde, nouveau("Fais trois variantes de la prise 7")).await;
+
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 6);
+    let noms = |recu: &Value| -> Vec<String> {
+        liste_de(&recu["tools"])
+            .iter()
+            .map(|outil| outil["function"]["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    // Avant la première prise : seulement les outils qui créent de rien.
+    let (avant, apres) = (noms(&recus[0]), noms(&recus[1]));
+    assert!(avant.iter().any(|nom| nom == "create_image"), "{avant:?}");
+    for nom in ["upscale", "extend_video", "local_read_output"] {
+        assert!(
+            !avant.iter().any(|n| n == nom) && apres.iter().any(|n| n == nom),
+            "{nom} : {avant:?} {apres:?}"
+        );
+    }
+    assert_eq!(recus[0]["messages"][0], recus[1]["messages"][0], "les consignes");
+    for (rang, deux) in recus.windows(2).enumerate().skip(1) {
+        for (avant, apres) in liste_de(&deux[0]["tools"]).iter().zip(liste_de(&deux[1]["tools"])) {
+            assert_eq!(avant, apres, "un outil a changé après la demande {rang}");
+        }
+        assert_eq!(noms(&deux[0]), noms(&deux[1]), "la liste des outils, demande {rang}");
+        assert_eq!(
+            deux[0]["messages"][0], deux[1]["messages"][0],
+            "les consignes, demande {rang}"
+        );
+        assert_eq!(
+            deux[0]["chat_template_kwargs"], deux[1]["chat_template_kwargs"],
+            "le gabarit, demande {rang}"
+        );
+    }
+    // Dans le même tour, tout ce qui était écrit l'est encore.
+    let ecrits = liste_de(&recus[0]["messages"]);
+    assert_eq!(ecrits, &liste_de(&recus[1]["messages"])[..ecrits.len()]);
+    // Les prises se disent avec le dernier message.
+    let dernier = recus[5]["messages"].to_string();
+    assert!(dernier.contains("images 5, 7 ; vidéos 6."), "{dernier}");
+}
+
+fn liste_de(valeur: &Value) -> &[Value] {
+    valeur.as_array().map_or(&[], Vec::as_slice)
+}
+
 /// Un moteur ou un modèle qui ignore ce budget se met à réfléchir : le passage est redemandé, réflexion coupée par le
 /// gabarit, et les suivants de cette conversation la coupent ainsi tout de suite. Rien de ce qu'il pensait ne reste.
 #[tokio::test(flavor = "multi_thread")]
@@ -1511,6 +1605,11 @@ async fn une_image_du_studio(monde: &Monde) {
         "createdAt": moodix_store::instants::maintenant(),
         "outputs": [{"source": {"filename": "phare.png", "subfolder": "image", "type": "output"}, "take": 5,
             "width": 1280, "height": 720, "analysisDataUrl": COPIE}]});
+    ranger(monde, entree).await;
+}
+
+/// Une création rangée comme le font celles de Moodix.
+async fn ranger(monde: &Monde, entree: Value) {
     let session = monde.services.session.clone();
     monde
         .services
@@ -1547,11 +1646,13 @@ async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_
         dit.starts_with("<moodix_interface>") && dit.contains("PRISE 5, image, Krea 2, 1280 × 720"),
         "{vu}"
     );
+    // Puis ce que ses outils peuvent nommer, et les mots de l'utilisateur en dernier.
     assert_eq!(
-        (&vu[0][1]["image_url"]["url"], &vu[1]),
+        (&vu[0][1]["image_url"]["url"], &vu[2]),
         (&json!(COPIE), &json!("Merci !"))
     );
-    assert_eq!(vu.as_array().unwrap().len(), 2);
+    assert!(vu[1].as_str().unwrap().contains("dans les outils : images 5."), "{vu}");
+    assert_eq!(vu.as_array().unwrap().len(), 3);
     // Régénéré, le même message montre la même chose.
     let mut regenerer = nouveau("");
     regenerer.regenerer = true;
@@ -1559,9 +1660,10 @@ async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_
     // Ni la conversation gardée, ni le message d'après n'en portent rien.
     let gardes = messages(&monde).await.0;
     assert_eq!(gardes[2]["content"], "Merci !");
-    assert_eq!(dire(&monde, nouveau("Et ensuite ?")).await, json!(["Et ensuite ?"]));
+    let vu = dire(&monde, nouveau("Et ensuite ?")).await;
+    assert_eq!((vu.as_array().unwrap().len(), &vu[1]), (2, &json!("Et ensuite ?")));
     let recus = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
-    assert!(!recus.contains("moodix_interface") && !recus.contains(COPIE), "{recus}");
+    assert!(!recus.contains("Créé depuis") && !recus.contains(COPIE), "{recus}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1606,7 +1708,7 @@ async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots() {
     dire(&monde, nouveau("Bonjour")).await;
     une_image_du_studio(&monde).await;
     let vu = dire(&monde, nouveau("Merci !")).await;
-    assert_eq!(vu.as_array().unwrap().len(), 2, "{vu}");
+    assert_eq!(vu.as_array().unwrap().len(), 3, "{vu}");
     assert_eq!(vu[0].as_array().unwrap().len(), 1, "{vu}");
     assert!(
         !vu.to_string().contains("jointe") && vu.to_string().contains("PRISE 5"),
@@ -1883,6 +1985,40 @@ async fn une_serie_en_cours_est_laissee_a_la_file_avec_ce_qui_est_fait() {
         "{confiee:?}"
     );
     assert_eq!(confiee.demande["series"]["index"], 2);
+}
+
+/// L'annonce d'une vidéo n'appelle rien, mais ses outils restent écrits : retirés, la demande commencerait autrement et
+/// le moteur, qui ne tient qu'une conversation, oublierait celle-ci. Un appel qu'elle ferait quand même est laissé.
+#[tokio::test(flavor = "multi_thread")]
+async fn l_annonce_garde_le_debut_de_la_demande_et_n_appelle_rien() {
+    let creations = Arc::new(FaussesCreations {
+        annoncee: true,
+        ..FaussesCreations::default()
+    });
+    creations.finie.store(true, Ordering::SeqCst);
+    let demande = || appel("create_image", &json!({"prompt": PROMPT}));
+    let reponses = vec![
+        Ecrite::Morceaux(vec![demande(), fin("tool_calls")]),
+        Ecrite::Morceaux(vec![texte("Voici un phare."), demande(), fin("tool_calls")]),
+        Ecrite::Morceaux(vec![texte("Voilà."), fin("stop")]),
+    ];
+    let monde = monde_avec(moodix_essais::dossier().unwrap(), reponses, livres(), creations);
+    let vue = monde.boucle.commencer(nouveau("Un phare.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_la_proposition(&monde, &id, PROPOSITION).await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    assert!(recus[0]["tools"].as_array().is_some_and(|outils| !outils.is_empty()));
+    assert_eq!(recus[0]["tools"], recus[1]["tools"]);
+    assert_eq!(recus[0]["tool_choice"], "auto");
+    assert_eq!(recus[1]["tool_choice"], "none");
+    let ecrits = |recu: &Value| recu["messages"].as_array().unwrap().clone();
+    assert!(ecrits(&recus[1]).starts_with(&ecrits(&recus[0])));
+    generer(&monde, &id, PROPOSITION).await;
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    let annonce = gardes.iter().find(|m| m["tool_calls"][0]["id"] == APPEL).unwrap();
+    assert_eq!(annonce["content"], "Voici un phare.", "{gardes:?}");
 }
 
 /// Un message écrit pendant que Moodix annonce ce qu'il propose : il garde son texte et sa place. Il attend la fin de la

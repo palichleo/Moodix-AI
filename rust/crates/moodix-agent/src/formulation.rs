@@ -60,6 +60,21 @@ pub fn ecran(valeur: Option<&Value>) -> Option<Ecran> {
 
 motif!(run_id_dit, r#""run_id"\s*:\s*"([^"]+)""#, "");
 
+/// Les créations faites depuis le dernier message de l'utilisateur, d'après leurs résultats : dites par ceux-ci, jamais dans
+/// ce message, qui reste le même d'un passage du tour à l'autre.
+pub fn faites_depuis(messages: &[Value]) -> std::collections::HashSet<String> {
+    let dernier = messages.iter().rposition(ecrit_par_l_utilisateur);
+    let resultats = messages.get(dernier.map_or(0, |rang| rang + 1)..).unwrap_or_default();
+    let textes = resultats
+        .iter()
+        .filter(|message| role_est(message, "tool"))
+        .filter_map(|message| texte(Some(message), "content"));
+    let trouves = textes.flat_map(|contenu| run_id_dit().captures_iter(contenu).flatten());
+    trouves
+        .filter_map(|trouve| Some(trouve.get(1)?.as_str().to_string()))
+        .collect()
+}
+
 /// Ce qu'un grand modèle apprend des prises avec le dernier message de l'utilisateur (`takesContext`).
 pub fn contexte_des_prises(
     creations: &[Value],
@@ -67,20 +82,7 @@ pub fn contexte_des_prises(
     ecran_: Option<&Value>,
     avant: Option<&Value>,
 ) -> String {
-    let dernier = messages.iter().rposition(ecrit_par_l_utilisateur);
-    let depuis = dernier.map_or(0, |rang| rang + 1);
-    let mut faites_depuis = std::collections::HashSet::new();
-    for message in messages.get(depuis..).unwrap_or_default() {
-        if role_est(message, "tool")
-            && let Some(contenu) = texte(Some(message), "content")
-        {
-            for trouve in run_id_dit().captures_iter(contenu).flatten() {
-                if let Some(id) = trouve.get(1) {
-                    faites_depuis.insert(id.as_str().to_string());
-                }
-            }
-        }
-    }
+    let faites_depuis = faites_depuis(messages);
     let mut derniere: Option<(i64, String)> = None;
     for creation in creations {
         if texte(Some(creation), "id").is_some_and(|id| faites_depuis.contains(id)) {

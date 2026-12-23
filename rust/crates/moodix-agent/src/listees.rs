@@ -1,151 +1,102 @@
-//! Les créations que les outils du petit modèle local listent une à une (lib/listed-takes.mjs) : les dernières de
-//! chaque sorte, celles que le dernier échange écrit, celles que le dernier message nomme, la prise à l'écran, et
-//! ce dont elles sont faites. Un grand modèle ne reçoit aucune liste.
-
-use std::collections::HashSet;
+//! Les prises que le modèle local peut nommer dans ses outils, dites juste avant les mots de l'utilisateur : les dernières
+//! de chaque sorte et celles dont il parle. Ses outils ne les listent pas (`catalogue`) : ils sont écrits au tout début
+//! de la demande, et un début qui change fait relire toute la conversation au moteur.
 
 use serde_json::Value;
 
 use crate::citees::{Genre, cites_dans};
-use crate::formulation::Ecran;
-use crate::motif;
-use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, texte};
+use crate::film::mots_du_contenu;
+use crate::formulation::{Ecran, faites_depuis};
+use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, texte, vaut, vrai};
 
-/// Combien de créations de chaque sorte (`LISTED`).
+/// Combien de prises de chaque sorte (`LISTED`).
 pub const LISTEES: usize = 8;
 
-motif!(uuid, r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", "");
+const SORTES: [(&str, &str); 4] = [
+    ("image", "images"),
+    ("video", "vidéos"),
+    ("audio", "sons"),
+    ("object", "objets 3D"),
+];
 
-fn sorte(item: &Value) -> String {
-    texte(Some(item), "mediaType")
-        .filter(|m| !m.is_empty())
-        .unwrap_or("image")
-        .to_string()
+fn nombres(numeros: &[i64]) -> String {
+    numeros.iter().map(i64::to_string).collect::<Vec<_>>().join(", ")
 }
 
-/// Les textes d'un message où un identifiant ou un numéro peut être écrit : ses mots, ses appels (`textsOf`).
-fn textes_de(message: Option<&Value>) -> Vec<String> {
-    let mut textes = Vec::new();
-    match champ(message, "content") {
-        Some(Value::String(t)) => textes.push(t.clone()),
-        Some(Value::Array(parties)) => {
-            for partie in parties {
-                if texte(Some(partie), "type") == Some("text")
-                    && let Some(t) = texte(Some(partie), "text")
-                {
-                    textes.push(t.to_string());
-                }
-            }
-        }
-        _ => {}
-    }
-    for appel in liste(message, "tool_calls") {
-        if let Some(arguments) = texte(champ(Some(appel), "function"), "arguments") {
-            textes.push(arguments.to_string());
-        }
-    }
-    textes
-}
-
-/// Ce que les outils du modèle local listent (`listedSources`) : les créations gardées, dans leur ordre, et les
-/// prises d'autres conversations du projet que le message nomme ou dont il est informé (`read`).
-pub struct Listees {
-    pub creations: Vec<Value>,
-    pub lues: Vec<Value>,
-}
-
-pub fn sources_listees(
+/// Une ligne par sorte de source, dans la langue du bloc de l'interface. `creations` : celles de la conversation ;
+/// `prises` : celles du projet, par numéro croissant ; `vues` : la prise à l'écran, celle d'avant ; `marquees` : celles
+/// que le message dit par leur avis.
+pub fn a_nommer(
     creations: &[Value],
     prises: &[Value],
     messages: &[Value],
-    ecran: Option<&Ecran>,
-    avant: Option<&Ecran>,
+    vues: [Option<Ecran>; 2],
     marquees: &[i64],
-    par: usize,
-) -> Listees {
-    let mut numeros: HashSet<i64> = marquees.iter().copied().collect();
-    for t in textes_de(messages.iter().rev().find(|m| ecrit_par_l_utilisateur(m))) {
-        for cite in cites_dans(&t) {
-            if cite.genre == Genre::Prise {
-                numeros.insert(cite.numero);
-            }
-        }
-    }
-    for vue in [ecran, avant].into_iter().flatten() {
-        numeros.insert(vue.take);
-    }
-    let rangs: Vec<usize> = messages
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| ecrit_par_l_utilisateur(m))
-        .map(|(r, _)| r)
+) -> Vec<String> {
+    let dernier = messages.iter().rev().find(|m| ecrit_par_l_utilisateur(m));
+    let mut nommees: Vec<i64> = cites_dans(&mots_du_contenu(champ(dernier, "content")))
+        .into_iter()
+        .filter(|cite| cite.genre == Genre::Prise)
+        .map(|cite| cite.numero)
+        .chain(vues.into_iter().flatten().map(|vue| vue.take))
         .collect();
-    let depuis = if rangs.len() > 1 { rangs[rangs.len() - 2] } else { 0 };
-    let mut ids: HashSet<String> = HashSet::new();
-    for message in &messages[depuis.min(messages.len())..] {
-        for t in textes_de(Some(message)) {
-            for trouve in uuid().find_iter(&t).flatten() {
-                ids.insert(trouve.as_str().to_string());
-            }
-        }
-    }
-    let mut gardes: Vec<String> = Vec::new();
-    let mut comptes: Vec<(String, usize)> = Vec::new();
-    for creation in creations {
-        let genre = sorte(creation);
-        let compte = match comptes.iter_mut().find(|(g, _)| *g == genre) {
-            Some((_, n)) => {
-                *n += 1;
-                *n
-            }
-            None => {
-                comptes.push((genre, 1));
-                1
-            }
-        };
-        let id = crate::valeur::dit(champ(Some(creation), "id"));
-        let nommee = liste(Some(creation), "outputs")
+    nommees.extend(marquees);
+    let depuis = faites_depuis(messages);
+    let avant = |item: &Value| texte(Some(item), "id").is_none_or(|id| !depuis.contains(id));
+    let garder = |numeros: &[i64]| -> Vec<i64> {
+        let debut = numeros.len().saturating_sub(LISTEES);
+        let gardes = numeros.iter().enumerate();
+        gardes
+            .filter(|(rang, numero)| *rang >= debut || nommees.contains(numero))
+            .map(|(_, numero)| *numero)
+            .collect()
+    };
+    let mut dites = Vec::new();
+    for (sorte, mot) in SORTES {
+        let siennes: Vec<i64> = prises
             .iter()
-            .any(|s| entier(champ(Some(s), "take")).is_some_and(|n| numeros.contains(&n)));
-        if (compte <= par || ids.contains(&id) || nommee) && !gardes.contains(&id) {
-            gardes.push(id);
+            .filter(|prise| vaut(Some(prise), "mediaType", sorte) && avant(prise))
+            .filter_map(|prise| {
+                entier(champ(Some(prise), "take"))
+                    .filter(|numero| !vrai(champ(Some(prise), "trashed")) || nommees.contains(numero))
+            })
+            .collect();
+        let gardees = garder(&siennes);
+        if !gardees.is_empty() {
+            let plus = siennes.len() - gardees.len();
+            let reste = if plus > 0 {
+                format!(" et {plus} plus anciennes")
+            } else {
+                String::new()
+            };
+            dites.push(format!("{mot} {}{reste}", nombres(&gardees)));
         }
     }
-    let siennes: Vec<String> = creations
+    let mut brouillons: Vec<i64> = creations
         .iter()
-        .map(|c| crate::valeur::dit(champ(Some(c), "id")))
-        .collect();
-    for id in gardes.clone() {
-        let Some(creation) = creations
-            .iter()
-            .find(|c| crate::valeur::dit(champ(Some(c), "id")) == id)
-        else {
-            continue;
-        };
-        for reference in liste(champ(Some(creation), "parameters"), "references") {
-            if let Some(source) = champ(Some(reference), "output_id").map(|v| crate::valeur::dit(Some(v)))
-                && siennes.contains(&source)
-                && !gardes.contains(&source)
-            {
-                gardes.push(source);
-            }
-        }
-    }
-    let lues = prises
-        .iter()
-        .filter(|prise| {
-            entier(champ(Some(prise), "take")).is_some_and(|n| numeros.contains(&n))
-                && !siennes.contains(&crate::valeur::dit(champ(Some(prise), "id")))
-                && matches!(sorte(prise).as_str(), "image" | "video")
+        .filter(|creation| {
+            let parametres = champ(Some(creation), "parameters");
+            vaut(Some(creation), "mediaType", "video")
+                && vaut(parametres, "stage", "draft")
+                && vrai(champ(parametres, "replay_args"))
+                && avant(creation)
         })
-        .cloned()
+        .filter_map(|creation| entier(champ(liste(Some(creation), "outputs").first(), "take")))
         .collect();
-    Listees {
-        creations: creations
-            .iter()
-            .filter(|c| gardes.contains(&crate::valeur::dit(champ(Some(c), "id"))))
-            .cloned()
-            .collect(),
-        lues,
+    brouillons.sort_unstable();
+    let brouillons = garder(&brouillons);
+    let mut lignes = Vec::new();
+    if !dites.is_empty() {
+        lignes.push(format!(
+            "Prises du projet, {{\"take\": n}} dans les outils : {}.",
+            dites.join(" ; ")
+        ));
     }
+    if !brouillons.is_empty() {
+        lignes.push(format!(
+            "Brouillons de vidéo : {}. La version finale d’un brouillon : create_video avec \"reuse_output\": n et \"stage\": \"final\", jamais upscale.",
+            nombres(&brouillons)
+        ));
+    }
+    lignes
 }

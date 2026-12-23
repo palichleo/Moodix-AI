@@ -133,7 +133,7 @@ Ce qui change, décidé :
   après avoir arrêté le travail. Une réponse en flux (`/api/events`, `/api/lifecycle`, un média) rend la main dès ses
   en-têtes : son corps s'arrête avec la connexion. Seules les routes que l'ancien serveur arrêtait au départ de leur
   page (`res.once('close', …)`) s'arrêtent encore avec elle : `LACHEES_AVEC_LEUR_PAGE` (la fenêtre de choix d'un
-  fichier, la dictée, le guide d'une maquette, `/api/chat`, `/api/context`, la baguette, les mots et le plan d'une
+  fichier, la dictée et son aperçu, le guide d'une maquette, `/api/chat`, `/api/context`, la baguette, les mots et le plan d'une
   bobine, « Animer »). Une nouvelle route de ce genre s'y ajoute.
 - `GET` prend aussi `HEAD` (axum) : `HEAD /api/bootstrap` répond 200 là où Node répondait 401 ou 405.
 - `installationId` : l'empreinte du dossier des données (et non plus du dossier du programme) ; `sourceRevision` :
@@ -277,6 +277,11 @@ prise, la dictée tourne au processeur (« Une génération occupe la carte… �
 dictée déjà prête sur la carte écrit pendant une création sans rien demander : elle n'attend jamais sa fin** (0.6.561,
 mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un tel chargement l'attend (seul cas où elle
 prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
+
+Les mots pendant qu'on parle (`moodix-engines::dictee::direct`, `POST /api/dictation/live`) ne passent pas par la file :
+un passage ne part que si le moteur est prêt et libre, et il est lâché dès que le texte final, une création ou l'arrêt
+demande le moteur (`allure::Priorite`). La page renvoie le son de la fenêtre et la suite reçue : rien n'est gardé ici.
+Le texte écrit dans la case reste celui de `/api/dictation/transcribe`, sur tout le son.
 
 Plusieurs cartes (Paramètres › Application › Cartes graphiques ; un ordinateur d'une carte ou sans se comporte comme
 avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa marge) :

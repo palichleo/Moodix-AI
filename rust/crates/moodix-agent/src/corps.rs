@@ -10,9 +10,9 @@ use serde_json::{Map, Value, json};
 use crate::avis::{Avis, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
 use crate::catalogue::Catalogue;
 use crate::formulation::{Formulation, contexte_des_prises, ecran, messages_capables, resultats_locaux};
-use crate::images::{avec_images_demandees, images_demandees};
-use crate::listees::{LISTEES, sources_listees};
-use crate::references::{ids_et_numeros, outil_references_capable, outil_references_local, texte_du_catalogue};
+use crate::images::images_demandees_dites;
+use crate::listees::{LISTEES, a_nommer};
+use crate::references::{ids_et_numeros, outil_references, texte_du_catalogue};
 use crate::reflexion::Reflexion;
 use crate::sorties::{outil_sortie, outil_sortie_capable};
 use crate::valeur::{champ, ecrit_par_l_utilisateur, entier, liste, role_est, texte, vaut, vrai};
@@ -23,8 +23,6 @@ use moodix_core::{Code, Probleme};
 pub const LECTURES_PAR_TOUR: i64 = 8;
 /// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.
 pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
-/// Les numéros qu'une même lecture de références peut demander, au plus (le schéma de l'outil).
-const LECTURES_PAR_APPEL: i64 = 8;
 
 /// Le plafond des lectures d'images du message, d'après la demande ; `LECTURES_PAR_TOUR` sans plafond donné.
 pub fn plafond_des_lectures(demande: &Value) -> i64 {
@@ -390,23 +388,8 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     } else {
         resultats_locaux(&messages)
     };
-    let mut ecrit = messages_page.iter().rposition(ecrit_par_l_utilisateur);
+    let ecrit = messages_page.iter().rposition(ecrit_par_l_utilisateur);
     let catalogue = texte_du_catalogue(contexte.references, &citees, contexte.formulation);
-    if !catalogue.is_empty() && !capable {
-        let systeme = messages.first().filter(|m| role_est(m, "system")).cloned();
-        match systeme {
-            Some(systeme) => {
-                let mut nouveau = systeme.as_object().cloned().unwrap_or_default();
-                let avant = crate::valeur::dit(champ(Some(&systeme), "content"));
-                nouveau.insert("content".into(), json!(format!("{avant}{catalogue}")));
-                messages[0] = Value::Object(nouveau);
-            }
-            None => {
-                messages.insert(0, json!({"role": "system", "content": catalogue}));
-                ecrit = ecrit.map(|rang| rang + 1);
-            }
-        }
-    }
     let demandes = avis_demandes(messages_page);
     let marquees = prises_marquees(contexte.prises, &demandes, if capable { 12 } else { LISTEES });
     let manquants: Vec<Avis> = marquees
@@ -427,16 +410,13 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     if !capable {
         messages = crate::prises::appels_par_numeros(&messages, contexte.prises, &ids_et_numeros(contexte.references));
     }
+    // Ce qui change au fil de la conversation se dit ici, avec le dernier message : jamais dans les consignes ni dans les
+    // outils, que le gabarit écrit au début (le moteur relirait tout).
+    let montre = champ(Some(demande), "screen");
+    let avant = champ(Some(demande), "lookedBefore");
     let dit = if capable {
-        format!(
-            "{catalogue}{}",
-            contexte_des_prises(
-                contexte.creations,
-                messages_page,
-                champ(Some(demande), "screen"),
-                champ(Some(demande), "lookedBefore")
-            )
-        )
+        let prises = contexte_des_prises(contexte.creations, messages_page, montre, avant);
+        format!("{catalogue}{prises}")
     } else {
         String::new()
     };
@@ -459,26 +439,37 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         }
         messages[rang] = Value::Object(nouveau);
     }
-    let ecran_ = ecran(champ(Some(demande), "screen"));
-    let avant = ecran(champ(Some(demande), "lookedBefore"));
-    let numeros_marques: Vec<i64> = marquees
-        .iter()
-        .flat_map(|section| section.prises.iter().filter_map(|p| entier(champ(Some(p), "take"))))
-        .collect();
-    let (creations, lues) = if capable {
-        (contexte.creations.to_vec(), Vec::new())
-    } else {
-        let listees = sources_listees(
+    // Le modèle local les lit juste avant les mots de l'utilisateur, qui finissent la demande : après eux, il y répond moins
+    // bien (`juge/banc/regard.mjs`).
+    if !capable {
+        let numeros_marques: Vec<i64> = marquees
+            .iter()
+            .flat_map(|section| section.prises.iter().filter_map(|p| entier(champ(Some(p), "take"))))
+            .collect();
+        let vues = [ecran(montre), ecran(avant)];
+        // Les prises en dernier, au plus près de ses mots : c'est d'elles qu'il parle le plus.
+        let mut lignes: Vec<String> = Some(catalogue)
+            .filter(|catalogue| !catalogue.is_empty())
+            .into_iter()
+            .collect();
+        lignes.extend(a_nommer(
             contexte.creations,
             contexte.prises,
             messages_page,
-            ecran_.as_ref(),
-            avant.as_ref(),
+            vues,
             &numeros_marques,
-            LISTEES,
-        );
-        (listees.creations, listees.lues)
-    };
+        ));
+        lignes.extend(images_demandees_dites(messages_page));
+        if !lignes.is_empty()
+            && let Some(rang) = ecrit.filter(|rang| *rang < messages.len())
+        {
+            let bloc = format!(
+                "<moodix_interface>\nAjouté par l’interface, pas par l’utilisateur.\n{}\n</moodix_interface>",
+                lignes.join("\n")
+            );
+            messages.insert(rang, json!({"role": "user", "content": bloc}));
+        }
+    }
     let mut definitions: Vec<Value> = Vec::new();
     let outils_permis = champ(Some(demande), "tools") != Some(&Value::Bool(false));
     if contexte.creations_offertes && outils_permis && contexte.tours < contexte.tours_max {
@@ -492,7 +483,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
                 Value::Object(objet)
             }).collect::<Vec<_>>(),
             "takes": contexte.prises.iter().map(|p| json!({"take": champ(Some(p), "take"), "mediaType": champ(Some(p), "mediaType")})).collect::<Vec<_>>(),
-            "outputs": creations.iter().filter(|c| vaut(Some(c), "provider", "native")).map(entree_de_sortie).collect::<Vec<_>>(),
+            "outputs": contexte.creations.iter().filter(|c| vaut(Some(c), "provider", "native")).map(entree_de_sortie).collect::<Vec<_>>(),
         });
         let mut faites = contexte.catalogue.definitions(Some(&disponibles), contexte.formulation);
         if let Some(etat) = contexte.table {
@@ -521,30 +512,20 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         if let Some(outil) = outil_avis(messages_page, capable) {
             definitions.push(outil);
         }
-        if !capable {
-            avec_images_demandees(&mut definitions, images_demandees(messages_page));
-        }
     }
     let plafond = plafond_des_lectures(demande);
     let lectures_permises =
         champ(Some(demande), "resources") != Some(&Value::Bool(false)) && contexte.lectures < plafond;
-    if capable {
-        if contexte.vision && lectures_permises {
-            definitions.push(outil_references_capable());
-            definitions.push(outil_sortie_capable());
-        }
-    } else if !contexte.references.is_empty() && contexte.vision && lectures_permises {
-        definitions.push(outil_references_local(
-            &crate::references::montres(contexte.references),
-            (plafond - contexte.lectures).min(LECTURES_PAR_APPEL),
-        ));
-    }
-    if !capable
-        && contexte.vision
-        && lectures_permises
-        && let Some(outil) = outil_sortie(&creations, &lues)
-    {
-        definitions.push(outil);
+    // Rien à regarder tant que le projet n'a ni prise ni référence.
+    let a_regarder =
+        capable || !contexte.prises.is_empty() || !contexte.creations.is_empty() || !contexte.references.is_empty();
+    if contexte.vision && lectures_permises && a_regarder {
+        definitions.push(outil_references(contexte.formulation));
+        definitions.push(if capable {
+            outil_sortie_capable()
+        } else {
+            outil_sortie(contexte.creations)
+        });
     }
     if let Some(objet) = charge.as_object_mut() {
         objet.insert("messages".into(), Value::Array(messages));

@@ -312,11 +312,12 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
 }
 
 /// Les demandes que leur page arrête en partant, comme l'ancien serveur (`res.once('close', …)`) : la fenêtre de choix
-/// d'un fichier, la dictée, le guide d'une maquette, et ce que le modèle de chat fait pour la page seule (la réponse,
+/// d'un fichier, la dictée et son aperçu, le guide d'une maquette, et ce que le modèle de chat fait pour la page seule (la réponse,
 /// le compte du contexte, la baguette, les mots ou le plan d'une bobine, « Animer »). Les autres vont au bout.
-const LACHEES_AVEC_LEUR_PAGE: [&str; 9] = [
+const LACHEES_AVEC_LEUR_PAGE: [&str; 10] = [
     "/api/files/choose",
     "/api/dictation/transcribe",
+    "/api/dictation/live",
     "/api/studio/guide",
     "/api/chat",
     "/api/context",

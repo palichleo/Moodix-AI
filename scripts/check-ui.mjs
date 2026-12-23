@@ -1050,7 +1050,9 @@ try {
   let studioGiven = null;
   // (0.6.452) While the steps of the dictation simulate its model (dictationSteps): the words it writes, and the type
   // of each sound the page posted (its WAV is read in the page: a body of a Blob is not shown to Fetch).
-  let dictationSaid = null;
+  let dictationSaid = null,
+    // (23/12) Les mots pendant qu'on parle : ce que l'aperçu répond, sinon il s'arrête.
+    dictationLive = null;
   const dictationPosted = [];
   // (0.6.466) A creation of the Studio, simulated for the steps of its queue (studioQueue): its requests answered here,
   // the take under way said by /api/status as the server says it. `fail`: the reason its next answer gives; `asked`:
@@ -1502,6 +1504,8 @@ try {
           return await answer(JSON.stringify({ text: dictationSaid, seconds: 1, spent: 0.7 }));
         }
         if (/\/api\/dictation\/warm$/.test(request.url)) return await answer('{}');
+        if (/\/api\/dictation\/live$/.test(request.url))
+          return await answer(JSON.stringify(dictationLive ? { kept: '', text: dictationLive, taken: 0, wait: 300, next: {} } : { stop: true }));
         return await answer(
           JSON.stringify({
             installed: true,
@@ -1952,7 +1956,8 @@ try {
     );
     await js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`);
     // La largeur que la page a pour se dessiner, dite par une erreur qu'elle fait exprès.
-    const longue = '<!doctype html><body style="margin:0;height:4000px"><script>onload = () => { throw "large de " + document.documentElement.clientWidth; }</script>';
+    // (Un ordinateur chargé donne sa largeur au cadre un instant après « load » : elle se relit jusque-là.)
+    const longue = '<!doctype html><body style="margin:0;height:4000px"><script>onload = function lire() { const large = document.documentElement.clientWidth; if (!large) return setTimeout(lire, 5); throw "large de " + large; }</script>';
     let telephone, ordinateur;
     await run(
       'Maquette : la barre de défilement ne prend rien à un téléphone, un ordinateur garde la sienne',
@@ -10137,6 +10142,33 @@ try {
         );
       },
       { within: 4000 },
+    );
+    await run(
+      'Dictée (chat) : les mots arrivent en gris à la suite du texte, la case ne change pas ; Échap les retire',
+      async () => {
+        dictationLive = 'La nuit tombe sur la ville et la brume se lève doucement, puis un phare s’allume au loin, sur son rocher.';
+        const before = await js(`document.getElementById('prompt').offsetHeight`);
+        if (!(await tap('#dictate'))) return false;
+        const there = await until(() => js(`(() => {
+          const prompt = document.getElementById('prompt'), copy = document.querySelector('#chat-form .dictee-mots');
+          if (!copy) return false;
+          const said = copy.querySelector('.dictee-dits'), a = prompt.getBoundingClientRect(), b = copy.getBoundingClientRect(),
+            last = said.lastElementChild.getBoundingClientRect(), form = document.getElementById('chat-form').getBoundingClientRect();
+          return copy.textContent === ${said('Un chat roux sur un toit. La nuit tombe sur la ville et la brume se lève doucement, puis un phare s’allume au loin, sur son rocher.')} &&
+            prompt.value === ${said('Un chat roux sur un toit.')} && getComputedStyle(prompt).color === 'rgba(0, 0, 0, 0)' &&
+            getComputedStyle(said).color !== getComputedStyle(copy.firstElementChild).color &&
+            ['left', 'top', 'width', 'height'].every(side => Math.abs(a[side] - b[side]) < 1) &&
+            prompt.offsetHeight >= ${before} && last.bottom <= b.bottom + 1 && last.right <= b.right + 1 && b.bottom <= form.bottom;
+        })()`), 5000);
+        dictationLive = null;
+        await key('Escape', 'Escape', 27);
+        return there === true;
+      },
+      () => js(`(() => {
+        const prompt = document.getElementById('prompt');
+        return prompt.value === ${said('Un chat roux sur un toit.')} && !document.querySelector('.dictee-mots, .est-dicte') && !prompt.style.minHeight;
+      })()`),
+      { within: 2000 },
     );
     await run(
       'Dictée (chat) : Échap la laisse, rien d’écrit',

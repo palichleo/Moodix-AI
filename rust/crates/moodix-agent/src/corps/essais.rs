@@ -9,15 +9,18 @@ fn le_plafond_des_lectures_vient_de_la_demande_sinon_le_nombre_d_avant() {
     assert_eq!(plafond_des_lectures(&json!({PLAFOND_DES_LECTURES: 0})), 0);
 }
 
+/// Ce qu'il reste à lire est dit par le refus de la boucle, jamais par l'outil : ses mots changeraient à chaque lecture.
 #[test]
-fn le_modele_local_peut_lire_au_plus_huit_references_par_appel_meme_avec_beaucoup_de_place() {
-    let actives = [json!({"reference": 1}), json!({"reference": 2})];
-    let maximum = |reste: i64| {
-        crate::references::outil_references_local(&actives, reste)["function"]["parameters"]["properties"]["refs"]
-            ["maxItems"]
-            .clone()
-    };
-    assert_eq!(maximum(40), json!(8));
-    assert_eq!(maximum(3), json!(3));
-    assert_eq!(maximum(0), json!(1));
+fn les_outils_de_lecture_disent_les_memes_mots_quoi_qu_il_y_ait_a_lire() {
+    let references = crate::references::outil_references(Formulation::Rails);
+    assert_eq!(
+        references["function"]["parameters"]["properties"]["refs"]["maxItems"],
+        json!(8)
+    );
+    let vide = outil_sortie(&[]);
+    assert_eq!(
+        vide,
+        outil_sortie(&[json!({"id": "a", "outputs": [{"take": 4}, {"take": 5}]})])
+    );
+    assert_eq!(vide["function"]["parameters"]["required"], json!(["takes"]));
 }

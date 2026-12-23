@@ -23,6 +23,9 @@ use moodix_outils::Boite;
 use moodix_store::prises::Session;
 use moodix_store::{Base, messages};
 
+/// Dans la demande : les outils restent écrits, et le modèle ne peut en appeler aucun (l'annonce d'une vidéo).
+pub(crate) const SANS_APPEL: &str = "sansAppel";
+
 /// Une prise que le modèle demande à regarder.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PriseDemandee {
@@ -296,7 +299,8 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     let outils_permis = entree.demande.get("tools") != Some(&Value::Bool(false));
     // Après une création ratée, l'Agent allumé : plus d'outil de création, ceux de l'agent restent.
     let agent_permis = outils_permis || entree.demande.get("agentTools") == Some(&Value::Bool(true));
-    let recherche = if outils_permis || (agent_permis && entree.agent.is_some()) {
+    let sans_appel = entree.demande.get(SANS_APPEL) == Some(&Value::Bool(true));
+    let recherche = if !sans_appel && (outils_permis || (agent_permis && entree.agent.is_some())) {
         Recherche::AppelSur
     } else {
         Recherche::TouteBalise
@@ -313,9 +317,13 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if let Some(boite) = agent {
         crate::agent::ajouter(&mut charge, &mut definitions, boite);
     }
+    if sans_appel && charge.get("tools").is_some() {
+        charge["tool_choice"] = json!("none");
+    }
     // La bobine du modèle local, confiée par l'application : ses mots sont tout ce que l'outil prend ; le modèle
     // n'est demandé que pour les plans (/api/montages/arrange), pas pour cet appel.
     if entree.vue.formulation != Formulation::Capable
+        && !sans_appel
         && film::demande_de_bobine(&page)
         && definitions.iter().any(|d| nom_de(d) == film::OUTIL_FILM)
     {
@@ -411,6 +419,9 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     {
         sortie.texte = sortie.texte[..coupe].trim_end().to_string();
         sortie.coupe = true;
+    }
+    if sans_appel {
+        return Ok(sortie);
     }
     if let Some(message) = illisible {
         if appels::premier_entier(&appels).is_none() {

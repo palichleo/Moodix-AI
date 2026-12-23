@@ -235,6 +235,12 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
     if let Some(probleme) = erreur_des_prises {
         return refuser(natif, probleme);
     }
+    if nom == "create_image"
+        && !capable
+        && let Some(probleme) = images::images_qui_manquent(&arguments, images::images_demandees(lu.page))
+    {
+        return refuser(natif, probleme);
+    }
     let catalogue: Vec<Value> = lu.catalogue.iter().map(Article::entier).collect();
     let laissees = references::citees_laissees(lu.page, &catalogue, &nom, &arguments_de(&natif), lu.formulation);
     if !laissees.is_empty() {

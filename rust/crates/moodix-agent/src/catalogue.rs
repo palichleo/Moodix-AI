@@ -189,6 +189,11 @@ pub struct Disponibles {
 }
 
 impl Disponibles {
+    /// Rien à nommer encore : ni prise, ni référence, ni image jointe.
+    fn aucune(&self) -> bool {
+        self.images == 0 && self.resources.is_empty() && self.outputs.is_empty() && self.takes.is_empty()
+    }
+
     /// `availability(available)` : rien quand `available` n'est pas donné.
     pub fn depuis(disponibles: Option<&Value>) -> Option<Disponibles> {
         let donne = disponibles?;
@@ -216,127 +221,76 @@ impl Disponibles {
     }
 }
 
-fn maximum(nombres: impl Iterator<Item = f64>) -> Value {
-    crate::json::nombre(nombres.fold(f64::NEG_INFINITY, f64::max))
-}
-
-/// La source d'un rôle limitée à ce que la conversation peut nommer (`availableSourceSchema`), ou rien.
-fn schema_disponible(media: &Value, disponibles: &Disponibles) -> Option<Value> {
+/// La source d'un rôle pour le modèle local : les mêmes mots à chaque demande, quoi que la conversation ait. Le gabarit écrit
+/// les outils au tout début : un numéro de plus ici ferait relire toute la conversation au moteur. Ce qu'il y a est dit
+/// avec le dernier message (`listees::a_nommer`). Seuls une référence ou un résultat sans numéro (d'avant les
+/// numéros) se nomment encore ici, par leur identifiant.
+fn schema_disponible(media: &Value, disponibles: &Disponibles) -> Value {
     let prend = |genre: Option<&str>| genre.is_some_and(|genre| contient(Some(media), genre));
-    let numerote = |cle: &str, nombres: Vec<f64>, plus: Map<String, Value>| {
-        let mut proprietes = Map::new();
-        proprietes.insert(
-            cle.into(),
-            json!({"type": "integer", "minimum": 1, "maximum": maximum(nombres.into_iter())}),
-        );
-        proprietes.extend(plus);
-        json!({"type": "object", "properties": proprietes, "required": [cle], "additionalProperties": false})
-    };
-    let mut variantes = Vec::new();
-    let prises: Vec<f64> = disponibles
-        .takes
-        .iter()
-        .filter(|item| prend(texte(Some(item), "mediaType")))
-        .filter_map(|item| fini(champ(Some(item), "take")))
-        .collect();
-    if !prises.is_empty() {
-        variantes.push(numerote("take", prises, Map::new()));
-    }
     let image = contient(Some(media), "image");
-    if image && disponibles.images > 0 {
-        variantes.push(json!({
-            "type": "object",
-            "properties": {"image": {"type": "integer", "minimum": 0, "description": "Position of an image the user attached (0 = first).", "maximum": disponibles.images - 1}},
-            "required": ["image"],
-            "additionalProperties": false,
-        }));
+    let nommee = |cle: &str, proprietes: Value| json!({"type": "object", "properties": proprietes, "required": [cle]});
+    let mut variantes = vec![nommee("take", json!({"take": {"type": "integer"}}))];
+    let mut reference = json!({"ref": {"type": "integer"}});
+    if image {
+        reference["frame"] = json!({"type": "integer"});
+        // Une image jointe a son numéro de référence ; sans lui (d'avant les numéros), son rang.
+        let sans_numero = |item: &Value| entier(champ(Some(item), "reference")).is_none();
+        if disponibles.images > 0 && disponibles.resources.iter().all(sans_numero) {
+            variantes.push(nommee("image", json!({"image": {"type": "integer"}})));
+        }
     }
-    let donnees: Vec<&Value> = disponibles
+    variantes.push(nommee("ref", reference));
+    let ids = |sans_numero: Vec<&Value>| -> Vec<Value> {
+        sans_numero
+            .iter()
+            .filter_map(|item| champ(Some(item), "id").cloned())
+            .collect()
+    };
+    let donnees = ids(disponibles
         .resources
         .iter()
         .filter(|item| {
             let genre = texte(Some(item), "type");
-            prend(genre) || (genre == Some("video") && image)
+            entier(champ(Some(item), "reference")).is_none() && (prend(genre) || (genre == Some("video") && image))
         })
-        .collect();
-    let referencees = !donnees.is_empty()
-        && donnees
-            .iter()
-            .all(|item| entier(champ(Some(item), "reference")).is_some());
-    let video = donnees.iter().any(|item| vaut(Some(item), "type", "video"));
-    if referencees {
-        let mut plus = Map::new();
-        if image && video {
-            plus.insert("frame".into(), json!({"type": "integer", "minimum": 0, "maximum": 2}));
-        }
-        let nombres = donnees
-            .iter()
-            .filter_map(|item| fini(champ(Some(item), "reference")))
-            .collect();
-        variantes.push(numerote("ref", nombres, plus));
-    } else if !donnees.is_empty() {
-        let mut proprietes = Map::new();
-        let ids: Vec<Value> = donnees
-            .iter()
-            .filter_map(|item| champ(Some(item), "id").cloned())
-            .collect();
-        proprietes.insert(
-            "resource".into(),
-            json!({"type": "string", "enum": ids, "description": "ID of an active resource."}),
-        );
-        if image && video {
-            proprietes.insert("frame".into(), schema_source()["properties"]["frame"].clone());
-        }
-        variantes.push(json!({"type": "object", "properties": proprietes, "required": ["resource"], "additionalProperties": false}));
+        .collect());
+    if !donnees.is_empty() {
+        variantes.push(nommee(
+            "resource",
+            json!({"resource": {"type": "string", "enum": donnees, "description": "ID of an active resource."}}),
+        ));
     }
-    let sorties: Vec<&Value> = disponibles
+    let sorties = ids(disponibles
         .outputs
         .iter()
         .filter(|item| prend(texte(Some(item), "mediaType")) && !vrai(champ(Some(item), "numbered")))
-        .collect();
+        .collect());
     if !sorties.is_empty() {
-        let ids: Vec<Value> = sorties
-            .iter()
-            .filter_map(|item| champ(Some(item), "id").cloned())
-            .collect();
-        let plus_grand = sorties
-            .iter()
-            .filter_map(|item| fini(champ(Some(item), "count")))
-            .fold(f64::NEG_INFINITY, f64::max);
-        variantes.push(json!({
-            "type": "object",
-            "properties": {
-                "output": {"type": "string", "enum": ids, "description": "run_id of an earlier result in this conversation."},
-                "index": {"type": "integer", "minimum": 0, "description": "Output position within that run (default 0).", "maximum": crate::json::nombre(plus_grand - 1.0)},
-            },
-            "required": ["output"],
-            "additionalProperties": false,
-        }));
+        variantes.push(nommee(
+            "output",
+            json!({
+                "output": {"type": "string", "enum": sorties, "description": "run_id of an earlier result in this conversation."},
+                "index": {"type": "integer", "minimum": 0, "description": "Output position within that run (default 0)."},
+            }),
+        ));
     }
-    match variantes.len() {
-        0 => None,
-        1 => variantes.pop(),
-        _ => Some(json!({"anyOf": variantes})),
-    }
+    json!({"anyOf": variantes})
 }
 
 /// Le schéma d'une source pour un rôle (`roleSchema`), tel que `#definition` le fait.
-pub fn schema_de_role(media: &Value, disponibles: Option<&Value>, capable: bool) -> Option<Value> {
+pub fn schema_de_role(media: &Value, disponibles: Option<&Value>, capable: bool) -> Value {
     let image = contient(Some(media), "image");
     if capable {
-        return Some(if image {
+        return if image {
             schema_source_capable()
         } else {
             sans_image(schema_source_capable())
-        });
+        };
     }
     match Disponibles::depuis(disponibles) {
         Some(disponibles) => schema_disponible(media, &disponibles),
-        None => Some(if image {
-            schema_source()
-        } else {
-            sans_image(schema_source())
-        }),
+        None if image => schema_source(),
+        None => sans_image(schema_source()),
     }
 }
 
@@ -649,6 +603,7 @@ impl Catalogue<'_> {
         let contexte = Disponibles::depuis(disponibles);
         let mut clips = None;
         let mut outils = Vec::new();
+        let mut decrits = HashSet::new();
         let prets: Vec<&Value> = self
             .workflows
             .iter()
@@ -678,6 +633,7 @@ impl Catalogue<'_> {
                     contexte.as_ref(),
                     formulation == Formulation::Capable,
                     clips.as_ref(),
+                    &mut decrits,
                 )
             {
                 outils.push(outil);
@@ -694,6 +650,7 @@ impl Catalogue<'_> {
         disponibles: Option<&Disponibles>,
         capable: bool,
         clips: Option<&Clips>,
+        decrits: &mut HashSet<String>,
     ) -> Option<Value> {
         let tache = if capable {
             tache_capable(nom)?
@@ -704,6 +661,7 @@ impl Catalogue<'_> {
         let mut proprietes = Map::new();
         let mut requis: Vec<String> = Vec::new();
         let mut offerts: HashSet<&'static str> = HashSet::new();
+        let rien_encore = !capable && disponibles.is_some_and(Disponibles::aucune);
         // Le nom par lequel le modèle passe un workflow : son nom quand il est le seul à le porter, sinon son id.
         let nomme = |workflow: &Value| -> String {
             let son_nom = texte(Some(workflow), "name");
@@ -782,6 +740,13 @@ impl Catalogue<'_> {
             if capacite == 0 {
                 continue;
             }
+            // Ce qui part d'une prise attend la première ; c'est ensuite toujours là, avec les mêmes mots.
+            if rien_encore {
+                if vrai(champ(spec, "required")) {
+                    return None;
+                }
+                continue;
+            }
             let media = champ(spec, "media").cloned().unwrap_or(Value::Null);
             let schema = if capable {
                 schema_de_role(&media, None, true)
@@ -790,12 +755,6 @@ impl Catalogue<'_> {
                     Some(disponibles) => schema_disponible(&media, disponibles),
                     None => schema_de_role(&media, None, false),
                 }
-            };
-            let Some(schema) = schema else {
-                if vrai(champ(spec, "required")) {
-                    return None;
-                }
-                continue;
             };
             let variantes: Vec<&Value> = match champ(Some(&schema), "anyOf").and_then(Value::as_array) {
                 Some(variantes) => variantes.iter().collect(),
@@ -1049,37 +1008,26 @@ impl Catalogue<'_> {
             .filter(|workflow| vrai(champ(champ(Some(workflow), "profiles"), "final")))
             .filter_map(|workflow| champ(Some(workflow), "id"))
             .collect();
-        let brouillons: Vec<&Value> = disponibles
-            .map(|disponibles| {
-                disponibles
-                    .outputs
-                    .iter()
-                    .filter(|item| {
-                        vrai(champ(Some(item), "draft"))
-                            && champ(Some(item), "workflowId")
-                                .is_some_and(|id| finals.iter().any(|f| crate::valeur::identiques(f, id)))
-                    })
-                    .collect()
+        // Un brouillon d'avant les numéros : par son `run_id`, comme il se nomme ailleurs.
+        let anciens: Vec<&Value> = disponibles
+            .into_iter()
+            .flat_map(|disponibles| &disponibles.outputs)
+            .filter(|item| {
+                vrai(champ(Some(item), "draft"))
+                    && entier(champ(Some(item), "take")).is_none()
+                    && champ(Some(item), "workflowId")
+                        .is_some_and(|id| finals.iter().any(|f| crate::valeur::identiques(f, id)))
             })
-            .unwrap_or_default();
-        let par_prise = !capable
-            && !brouillons.is_empty()
-            && brouillons
-                .iter()
-                .all(|item| entier(champ(Some(item), "take")).is_some());
-        if !finals.is_empty() && (disponibles.is_none() || capable || !brouillons.is_empty()) {
+            .filter_map(|item| champ(Some(item), "id"))
+            .collect();
+        let par_prise = !capable && disponibles.is_some() && anciens.is_empty();
+        if !finals.is_empty() && !rien_encore {
             let mut propriete = Map::new();
             propriete.insert("type".into(), json!(if par_prise { "integer" } else { "string" }));
-            if disponibles.is_some() && !capable {
-                let valeurs: Vec<Value> = brouillons
-                    .iter()
-                    .map(|item| {
-                        champ(Some(item), if par_prise { "take" } else { "id" })
-                            .cloned()
-                            .unwrap_or(Value::Null)
-                    })
-                    .collect();
-                propriete.insert("enum".into(), Value::Array(valeurs));
+            if par_prise {
+                propriete.insert("minimum".into(), json!(1));
+            } else if disponibles.is_some() && !capable {
+                propriete.insert("enum".into(), json!(anciens));
             }
             let description = if capable {
                 "When the user asks for the final version of a draft: the run_id of that draft, with stage final and intention. The draft keeps its prompt, its length and its inputs: prompt and duration are then not used, and no other argument is accepted.".to_string()
@@ -1101,9 +1049,15 @@ impl Catalogue<'_> {
                 } else {
                     format!("{}: {son_nom}", crate::valeur::dit(champ(Some(workflow), "id")))
                 };
+                // Un modèle déjà décrit par un outil d'avant : son nom suffit.
+                let neuf = decrits.insert(crate::valeur::dit(champ(Some(workflow), "id")));
+                let decrit = if capable || neuf {
+                    format!("{} ", crate::valeur::dit(champ(Some(workflow), "description")))
+                } else {
+                    String::new()
+                };
                 format!(
-                    "- {tete}. {} ({}: {})",
-                    crate::valeur::dit(champ(Some(workflow), "description")),
+                    "- {tete}. {decrit}({}: {})",
                     if capable { "inputs" } else { "accepts" },
                     self.acceptes(workflow, nom)
                 )

@@ -19,7 +19,7 @@ fn propriete_prises() -> Map<String, Value> {
         "items": {"type": "integer", "minimum": 1},
         "minItems": 1,
         "maxItems": PRISES_D_UN_COUP,
-        "description": "Numbers of the takes to look at, as the user says them (« les prises 47, 49 et 50 » is [47, 49, 50]).",
+        "description": "Numbers of the takes to look at, as the user says them (« les prises 47, 49 et 50 » is [47, 49, 50]). Never the number of a reference: « #ref2 » is looked at with local_read_resource.",
     })
     .as_object()
     .cloned()
@@ -71,89 +71,35 @@ pub fn outil_sortie_capable() -> Value {
     })
 }
 
-/// L'outil restreint aux résultats de cette conversation, ou rien (`outputToolFor`). `ailleurs` : des prises
-/// d'autres conversations du projet dont l'utilisateur parle.
-pub fn outil_sortie(creations: &[Value], ailleurs: &[Value]) -> Option<Value> {
-    let utiles: Vec<&Value> = creations
-        .iter()
-        .filter(|c| texte(Some(c), "id").is_some() && !liste(Some(c), "outputs").is_empty())
-        .collect();
-    if utiles.is_empty() && ailleurs.is_empty() {
-        return None;
-    }
+/// La même pour le modèle local, avec ses mots : par numéro, quoi qu'il y ait à regarder. Un résultat d'avant les numéros se
+/// lit encore par son `run_id`.
+pub fn outil_sortie(creations: &[Value]) -> Value {
     let mut outil = outil_de_base();
-    let mut numeros: Vec<i64> = utiles
-        .iter()
-        .flat_map(|c| liste(Some(c), "outputs"))
-        .map(|s| champ(Some(s), "take"))
-        .chain(ailleurs.iter().map(|item| champ(Some(item), "take")))
-        .filter_map(entier)
-        .collect();
-    numeros.sort_unstable();
-    numeros.dedup();
-    let sans_numero: Vec<&&Value> = utiles
+    let sans_numero: Vec<&Value> = creations
         .iter()
         .filter(|c| {
-            liste(Some(c), "outputs")
-                .iter()
-                .any(|s| !vrai(champ(Some(s), "removed")) && entier(champ(Some(s), "take")).is_none())
+            texte(Some(c), "id").is_some()
+                && liste(Some(c), "outputs")
+                    .iter()
+                    .any(|s| !vrai(champ(Some(s), "removed")) && entier(champ(Some(s), "take")).is_none())
         })
+        .filter_map(|c| champ(Some(c), "id"))
         .collect();
-    let fonction = outil["function"].as_object_mut()?;
-    let mut proprietes = fonction["parameters"]["properties"]
-        .as_object()
-        .cloned()
-        .unwrap_or_default();
-    if sans_numero.is_empty() {
-        proprietes.shift_remove("run_id");
-        proprietes.shift_remove("output_index");
-    } else {
-        let ids: Vec<Value> = sans_numero
-            .iter()
-            .filter_map(|c| champ(Some(c), "id").cloned())
-            .collect();
-        let plus = sans_numero
-            .iter()
-            .map(|c| liste(Some(c), "outputs").len())
-            .max()
-            .unwrap_or(0) as i64;
-        if let Some(run) = proprietes.get_mut("run_id").and_then(Value::as_object_mut) {
-            run.insert("enum".into(), Value::Array(ids));
-        }
-        if let Some(rang) = proprietes.get_mut("output_index").and_then(Value::as_object_mut) {
-            rang.insert("maximum".into(), json!(63.min(plus - 1)));
-        }
+    let mut proprietes = Map::new();
+    proprietes.insert("takes".into(), Value::Object(propriete_prises()));
+    if !sans_numero.is_empty() {
+        let mut anciennes = outil["function"]["parameters"]["properties"].clone();
+        anciennes["run_id"]["enum"] = json!(sans_numero);
+        proprietes.extend(anciennes.as_object().cloned().unwrap_or_default());
     }
-    if !numeros.is_empty() {
-        let mots = &consignes().lecture_prises;
-        let description = if ailleurs.is_empty() {
-            mots.clone()
-        } else {
-            mots.replacen("of this conversation", "of the project", 1)
-        };
-        fonction.insert("description".into(), json!(description));
-        let mut prises = propriete_prises();
-        prises.insert("items".into(), json!({"type": "integer", "enum": numeros}));
-        prises.insert("maxItems".into(), json!(PRISES_D_UN_COUP.min(numeros.len())));
-        let mut toutes = Map::new();
-        toutes.insert("takes".into(), Value::Object(prises));
-        toutes.extend(proprietes);
-        proprietes = toutes;
-    }
-    let requis = if !numeros.is_empty() {
-        if sans_numero.is_empty() {
-            json!(["takes"])
-        } else {
-            json!([])
-        }
+    outil["function"]["description"] = json!(consignes().lecture_prises);
+    outil["function"]["parameters"]["properties"] = Value::Object(proprietes);
+    outil["function"]["parameters"]["required"] = if sans_numero.is_empty() {
+        json!(["takes"])
     } else {
-        json!(["run_id"])
+        json!([])
     };
-    if let Some(parametres) = fonction.get_mut("parameters").and_then(Value::as_object_mut) {
-        parametres.insert("properties".into(), Value::Object(proprietes));
-        parametres.insert("required".into(), requis);
-    }
-    Some(outil)
+    outil
 }
 
 /// Une prise à regarder, trouvée par son numéro (`takesToRead`).
@@ -222,12 +168,7 @@ pub fn prises_a_lire(
             .iter()
             .find(|item| entier(champ(Some(item), "take")) == Some(numero))
         else {
-            let code = if effacees.contains(&numero) {
-                Code::AgentPriseEffacee
-            } else {
-                Code::AgentPriseInconnue
-            };
-            return Err(Probleme::new(code).avec("numero", numero).statut(404));
+            return Err(crate::prises::absente(&json!(numero), prises, effacees).statut(404));
         };
         lues.push(PriseALire {
             take: numero,

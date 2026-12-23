@@ -105,6 +105,32 @@ fn refus(code: Code) -> Probleme {
     Probleme::new(code).statut(400)
 }
 
+/// Une source d'un genre que son rôle ne prend pas (une image à rendre plus fluide) : souvent une référence nommée pour
+/// une prise, les outils ne disant pas ce que chaque numéro montre.
+fn mauvais_genre(nom: &str, fournies: &Fournies) -> Option<Probleme> {
+    let mot = |genre: &str| match genre {
+        "image" => "une image",
+        "video" => "une vidéo",
+        _ => "un son",
+    };
+    let roles = champ(taches().get(nom), "roles");
+    fournies.iter().find_map(|(role, sources)| {
+        let pris = liste(champ(roles, role), "media");
+        let donne = sources
+            .iter()
+            .filter_map(|source| source.get("media").and_then(Value::as_str))
+            .find(|genre| !pris.is_empty() && !pris.iter().any(|p| p == genre))?;
+        let attendu: Vec<&str> = pris.iter().filter_map(Value::as_str).map(mot).collect();
+        Some(
+            refus(Code::SourceDuMauvaisGenre)
+                .avec("nom", nom)
+                .avec("role", role)
+                .avec("attendu", attendu.join(" ou "))
+                .avec("donne", mot(donne)),
+        )
+    })
+}
+
 impl Catalogue<'_> {
     /// Les arguments d'un appel sans ceux du verbe, et ses sources par rôle (`sources`), vérifiées ; le média de
     /// chacune est à lire par l'appelant (`media`).
@@ -764,6 +790,9 @@ impl Catalogue<'_> {
         raisons: Vec<String>,
     ) -> Probleme {
         let fournie = |role: &str| fournies.iter().find(|(s, _)| s == role).map(|(_, l)| l);
+        if !a_la_main && let Some(probleme) = mauvais_genre(nom, fournies) {
+            return probleme;
+        }
         if !a_la_main
             && nom == "create_image"
             && (fournie("source").is_some() || fournie("reference").is_some())

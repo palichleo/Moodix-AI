@@ -1,5 +1,5 @@
 //! Les prises et les références qu'un texte nomme (`citedIn` de public/cited-takes.mjs) : « la prise 12 »,
-//! « prises 3 à 5 », « #ref4 ». Le serveur s'en sert pour garder dans les outils du modèle local les prises dont le
+//! « prises 3 à 5 », « #ref4 ». Le serveur s'en sert pour dire au modèle local les prises dont le
 //! dernier message parle (lib/listed-takes.mjs).
 //!
 //! L'ancien code essayait ses motifs « collants » (`y`) à chaque position ; ici chaque motif commence par `^` et

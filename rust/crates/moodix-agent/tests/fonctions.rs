@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "des essais : un échec fait tomber l'essai")]
 
 use moodix_agent::appel_refuse::appel_refuse;
-use moodix_agent::images::{avec_images_demandees, images_demandees, sans_images_en_trop};
+use moodix_agent::images::{images_demandees, images_demandees_dites, images_qui_manquent, sans_images_en_trop};
 use serde_json::{Value, json};
 
 const WORKFLOW: &str = "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f";
@@ -167,28 +167,22 @@ fn combien_d_images_un_message_demande() {
 }
 
 #[test]
-fn l_outil_d_image_tient_le_nombre_demande() {
-    let outil = || json!({"function": {"name": "create_image", "parameters": {"properties": {"series": {"type": "array", "minItems": 1, "maxItems": 19}}, "required": ["prompt"]}}});
-    let mut outils = vec![outil()];
-    avec_images_demandees(&mut outils, Some(3));
-    let serie = &outils[0]["function"]["parameters"]["properties"]["series"];
-    assert_eq!(
-        (serie["minItems"].clone(), serie["maxItems"].clone()),
-        (json!(2), json!(2))
-    );
-    assert_eq!(
-        outils[0]["function"]["parameters"]["required"],
-        json!(["prompt", "series"])
-    );
+fn le_nombre_d_images_demande_se_dit_avec_le_message_et_se_tient() {
+    let demande = |mots: &str| images_demandees_dites(&[json!({"role": "user", "content": mots})]);
+    let dit = demande("Fais trois variantes d’un logo de café").unwrap();
     assert!(
-        serie["description"]
-            .as_str()
-            .unwrap()
-            .contains("asks for 3 images: prompt is the first, series the 2 others")
+        dit.contains("Images demandées : 3") && dit.contains("la liste de 2 autres prompts"),
+        "{dit}"
     );
-    let mut inchanges = vec![outil()];
-    avec_images_demandees(&mut inchanges, None);
-    assert_eq!(inchanges, vec![outil()]);
+    assert_eq!(demande("Fais une image d’un renard"), None);
+    // Un appel qui en oublie est refusé, avec ce qu'il manque ; complet, ou sans nombre demandé, il passe.
+    let refus = images_qui_manquent(r#"{"prompt":"A"}"#, Some(3)).unwrap().texte();
+    assert!(
+        refus.contains("3 images") && refus.contains(r#""series": ["…", "…"]"#),
+        "{refus}"
+    );
+    assert!(images_qui_manquent(r#"{"prompt":"A","series":["B","C"]}"#, Some(3)).is_none());
+    assert!(images_qui_manquent(r#"{"prompt":"A"}"#, None).is_none());
     // Une image de trop, la première redite dans la série, est retirée de l'appel.
     let trop = r#"{"prompt":"A","series":["A","B","C","D"]}"#;
     assert_eq!(
@@ -199,4 +193,39 @@ fn l_outil_d_image_tient_le_nombre_demande() {
         sans_images_en_trop(r#"{"prompt":"A","series":["B"]}"#, Some(3)),
         r#"{"prompt":"A","series":["B"]}"#
     );
+}
+
+#[test]
+fn une_source_du_mauvais_genre_est_refusee_avec_celui_qu_il_faut() {
+    use moodix_agent::catalogue::{Catalogue, OptionsRoute};
+    let familles = Default::default();
+    let catalogue = Catalogue {
+        workflows: &[],
+        familles: &familles,
+    };
+    let refus = |verbe: &str, role: &str, media: &str| {
+        let source = json!({"resource": "a", "media": media}).as_object().unwrap().clone();
+        let options = OptionsRoute {
+            a_la_main: false,
+            choisi: false,
+            origines: &[],
+            noms_des_loras: None,
+        };
+        catalogue
+            .router(
+                verbe,
+                &serde_json::Map::new(),
+                &vec![(role.to_string(), vec![source])],
+                options,
+            )
+            .err()
+            .unwrap()
+            .to_string()
+    };
+    assert!(
+        refus("interpolate", "source", "image")
+            .contains("interpolate attend une vidéo pour source, et c’est une image.")
+    );
+    assert!(refus("create_image", "source", "video").contains("attend une image pour source, et c’est une vidéo."));
+    assert!(!refus("interpolate", "source", "video").contains("attend une"));
 }

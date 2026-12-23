@@ -10,6 +10,8 @@
 //!   dernière dictée. Sur la carte, elle la rend à une création comme le modèle de chat (`ceder`), sauf prête : elle y
 //!   reste (une phrase dite pendant la création est écrite en 0,2 s).
 //! - Le son ne quitte jamais l'ordinateur et n'est gardé nulle part : le WAV va de la page au moteur en mémoire.
+//! - Pendant qu'on parle, un aperçu des mots (`direct`) : il passe après tout le reste, et le texte gardé reste celui
+//!   du passage sur tout le son.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -26,6 +28,11 @@ use crate::builds::{Build, Genres, build_dans};
 use crate::etat::EtatModele;
 use crate::llama::{Lancement, Moteur};
 use crate::telechargement::{Catalogue, Telechargements, present};
+
+mod accord;
+pub mod allure;
+mod coupe;
+pub mod direct;
 
 pub const MODELE: &str = "Qwen3-ASR-1.7B-Q8_0.gguf";
 pub const PROJECTEUR: &str = "mmproj-Qwen3-ASR-1.7B-BF16.gguf";
@@ -163,12 +170,19 @@ pub fn vocabulaire(mots: &str, noms: &[String]) -> String {
 /// Ce que le moteur a écrit, tel que le champ le prend (les marques de Qwen3-ASR ôtées).
 fn texte_propre(texte: &str) -> String {
     let mut reste = texte.trim_start();
-    if reste.len() > 8 && reste[..8].eq_ignore_ascii_case("language") && reste[8..].starts_with(char::is_whitespace) {
-        let apres = reste[8..].trim_start();
+    // `split_at_checked` : un « é » peut tomber à cheval sur la coupe, et la dictée s'arrêtait net.
+    if let Some((tete, apres)) = reste.split_at_checked(8)
+        && tete.eq_ignore_ascii_case("language")
+        && apres.starts_with(char::is_whitespace)
+    {
+        let apres = apres.trim_start();
         let langue = apres.find(|c: char| !c.is_ascii_alphabetic()).unwrap_or(apres.len());
         let suite = apres[langue..].trim_start();
-        if langue > 0 && suite.len() >= 10 && suite[..10].eq_ignore_ascii_case("<asr_text>") {
-            reste = &suite[10..];
+        if langue > 0
+            && let Some((marque, dit)) = suite.split_at_checked(10)
+            && marque.eq_ignore_ascii_case("<asr_text>")
+        {
+            reste = dit;
         }
     }
     let sans = remplacer_sans_casse(&remplacer_sans_casse(reste, "<asr_text>"), "</asr_text>");
@@ -252,6 +266,8 @@ pub struct Options {
     pub noms: Arc<dyn Fn() -> BoxFuture<'static, Vec<String>> + Send + Sync>,
     /// Une création tient la carte de la dictée : une dictée commencée pendant elle tourne sur le processeur.
     pub carte_occupee: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Ce qui travaille pendant qu'on dicte : l'aperçu s'espace, ou attend.
+    pub voisin: Arc<dyn Fn() -> allure::Voisin + Send + Sync>,
     /// Où le bloc des cartes la met quand elle y est choisie à la main (`cpu`, `gpu`), demandé à chaque démarrage ;
     /// rien : son « Où » décide.
     pub ou: Arc<dyn Fn() -> BoxFuture<'static, Option<&'static str>> + Send + Sync>,
@@ -267,6 +283,8 @@ pub struct Dictee {
     etat: Mutex<Interne>,
     /// Une chose à la fois : le moteur démarre une fois, les dictées s'écrivent l'une après l'autre.
     file: tokio::sync::Mutex<()>,
+    /// Ce qui attend cette file passe avant l'aperçu.
+    priorite: allure::Priorite,
     ecrivant: AtomicUsize,
     repos: AtomicU64,
     fermee: Annulation,
@@ -283,6 +301,7 @@ struct Interne {
     /// Chargée sur la carte pendant qu'une création l'attendait : elle la lui laisse ensuite.
     chargee_sous_attente: bool,
     noms: Option<(Instant, Vec<String>)>,
+    apercu: direct::Retenu,
 }
 
 impl Dictee {
@@ -300,8 +319,10 @@ impl Dictee {
                 carte_refusee: false,
                 chargee_sous_attente: false,
                 noms: None,
+                apercu: direct::Retenu::default(),
             }),
             file: tokio::sync::Mutex::new(()),
+            priorite: allure::Priorite::default(),
             ecrivant: AtomicUsize::new(0),
             repos: AtomicU64::new(0),
             fermee: Annulation::new(),
@@ -315,6 +336,12 @@ impl Dictee {
 
     pub fn moteur(&self) -> &Arc<Moteur> {
         &self.options.moteur
+    }
+
+    /// Son tour de la file, avant l'aperçu : celui qui s'écrit s'arrête.
+    async fn tour(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        let _attente = self.priorite.demander();
+        self.file.lock().await
     }
 
     /// Les réglages gardés, relus au lancement.
@@ -553,7 +580,7 @@ impl Dictee {
         }
         {
             // Dans la file, derrière l'arrêt : un clic sur le micro pendant ce temps relançait le moteur sur eux.
-            let _tour = self.file.lock().await;
+            let _tour = self.tour().await;
             self.arreter_ici().await;
             let dossier = self.dossier();
             for fichier in [MODELE, PROJECTEUR] {
@@ -589,7 +616,7 @@ impl Dictee {
             deplacee
         };
         if deplacee {
-            let _tour = self.file.lock().await;
+            let _tour = self.tour().await;
             self.arreter_ici().await;
         }
         self.etat()
@@ -600,7 +627,7 @@ impl Dictee {
         let dictee = self.clone();
         tokio::spawn(async move {
             dictee.noms().await;
-            let _tour = dictee.file.lock().await;
+            let _tour = dictee.tour().await;
             let _ = dictee.assurer().await;
         });
     }
@@ -813,7 +840,7 @@ impl Dictee {
             }
             // Reposée, la carte est redemandée la fois suivante : ce qui la tenait l'a peut-être lâchée.
             dictee.interne().carte_refusee = false;
-            let _tour = dictee.file.lock().await;
+            let _tour = dictee.tour().await;
             if dictee.repos.load(Ordering::SeqCst) == numero {
                 dictee.arreter_ici().await;
             }
@@ -847,7 +874,7 @@ impl Dictee {
             Some(file) => Some(file.tour(Genre::Dictee, Lieu::Dictee, Code::DicteeFermeture).await?),
             None => None,
         };
-        let _tour = self.file.lock().await;
+        let _tour = self.tour().await;
         self.ecrire(wav, secondes).await
     }
 
@@ -916,6 +943,8 @@ impl Dictee {
             let mut interne = self.interne();
             interne.en_marche = None;
             interne.chargee_sous_attente = false;
+            // Un moteur neuf se mesure de nouveau.
+            interne.apercu = direct::Retenu::default();
             // Ce qui était dit de sa place part avec lui.
             interne.note.clear();
         }
@@ -934,7 +963,7 @@ impl Dictee {
         if self.place() == Some("gpu") && self.options.moteur.etat_seul() == EtatModele::Ready && !sous_attente {
             return false;
         }
-        let _tour = self.file.lock().await;
+        let _tour = self.tour().await;
         if self.place() != Some("gpu") {
             return false;
         }
@@ -944,7 +973,7 @@ impl Dictee {
 
     /// Le modèle de chat arrêté à la main, « Libérer la mémoire » : la dictée rend sa mémoire aussi.
     pub async fn decharger(&self) {
-        let _tour = self.file.lock().await;
+        let _tour = self.tour().await;
         self.arreter_ici().await;
     }
 
@@ -953,7 +982,7 @@ impl Dictee {
         self.fermee.annuler();
         self.annuler();
         self.options.moteur.arreter().await;
-        let _tour = self.file.lock().await;
+        let _tour = self.tour().await;
         self.arreter_ici().await;
     }
 }
@@ -1078,6 +1107,9 @@ mod essais {
             "Un chat roux sur un toit."
         );
         assert_eq!(texte_propre("<asr_text>Bonjour</asr_text>"), "Bonjour");
+        // L'accent est à cheval sur le huitième octet.
+        assert_eq!(texte_propre("Des cafés ouverts."), "Des cafés ouverts.");
+        assert_eq!(texte_propre("language French sans été"), "language French sans été");
         assert_eq!(latin_seul("嗯。 Bonjour à tous"), "Bonjour à tous");
         assert_eq!(latin_seul("Ça va 好的， oui"), "Ça va oui");
     }

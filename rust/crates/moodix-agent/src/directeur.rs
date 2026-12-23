@@ -551,10 +551,7 @@ fn outil_cloud(verbe: &str, nuages: &[&Value], disponibles: Option<&Value>, capa
         if capacite == 0.0 {
             continue;
         }
-        let Some(schema) = schema_de_role(champ(Some(spec), "media").unwrap_or(&Value::Null), disponibles, capable)
-        else {
-            continue;
-        };
+        let schema = schema_de_role(champ(Some(spec), "media").unwrap_or(&Value::Null), disponibles, capable);
         let description = champ(Some(spec), "description").cloned();
         let propriete = if vrai(champ(Some(spec), "many")) {
             let mut objet = Map::new();

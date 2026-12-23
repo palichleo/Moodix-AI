@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use moodix_agent::catalogue::Catalogue;
 use moodix_agent::corps::{self, Contexte};
 use moodix_agent::formulation::Formulation;
-use moodix_agent::references::{message_des_citees, outil_references_local, texte_du_catalogue};
+use moodix_agent::references::{message_des_citees, outil_references, texte_du_catalogue};
 use moodix_agent::sorties::outil_sortie;
 use moodix_agent::textes::consignes;
 use serde_json::{Value, json};
@@ -74,21 +74,18 @@ fn le_modele_local_recoit_les_definitions_et_les_notes_de_la_reference() {
         let faites = catalogue.definitions(disponibles, Formulation::Rails);
         assert_eq!(Value::Array(faites.outils), attendu["definitions"][nom], "{nom}");
     }
+    assert_eq!(outil_references(Formulation::Rails), attendu["resourceTool"]);
     assert_eq!(
-        outil_references_local(&[json!({"reference": 1}), json!({"reference": 2})], 8),
-        attendu["resourceTool"]
-    );
-    assert_eq!(
-        outil_sortie(&[json!({"id": O1, "outputs": [{}]})], &[]).unwrap(),
+        outil_sortie(&[json!({"id": O1, "outputs": [{}]})]),
         attendu["outputTool"]
     );
     assert_eq!(
-        outil_sortie(&[json!({"id": O2, "outputs": [{"take": 4}, {"take": 5}]})], &[]).unwrap(),
+        outil_sortie(&[json!({"id": O2, "outputs": [{"take": 4}, {"take": 5}]})]),
         attendu["outputToolTakes"]
     );
     let entrees = [
-        json!({"id": R1, "reference": 1, "label": "#ref1", "name": "renard.png", "description": "Un renard roux", "mime": "image/png"}),
-        json!({"id": R2, "reference": 2, "label": "#ref2", "name": "neige.mp4", "description": "", "mime": "video/mp4", "duration": 4}),
+        json!({"id": R1, "reference": 1, "label": "#ref1", "name": "renard.png", "description": "Un renard roux", "type": "image"}),
+        json!({"id": R2, "reference": 2, "label": "#ref2", "name": "neige.mp4", "description": "", "type": "video", "duration": 4}),
     ];
     assert_eq!(
         json!(texte_du_catalogue(

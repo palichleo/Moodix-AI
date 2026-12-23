@@ -27,6 +27,26 @@ pub fn texte_du_catalogue(catalogue: &[Article], citees: &[i64], formulation: Fo
     if montre.is_empty() {
         return String::new();
     }
+    if formulation == Formulation::Rails {
+        let dites: Vec<String> = montre
+            .iter()
+            .map(|item| {
+                let dit = |cle: &str| texte(Some(item), cle).unwrap_or_default();
+                let genre = if dit("type") == "video" { "vidéo" } else { "image" };
+                let note = Some(dit("description")).filter(|note| !note.is_empty());
+                format!(
+                    "{} ({genre} {}{})",
+                    crate::valeur::dit(champ(Some(item), "reference")),
+                    dit("name"),
+                    note.map_or_else(String::new, |note| format!(", note de l’utilisateur : {note}"))
+                )
+            })
+            .collect();
+        return format!(
+            "Références du projet, {{\"ref\": n}} dans les outils (la note de l’utilisateur n’est pas ce qu’elles montrent) : {}.",
+            dites.join(" ; ")
+        );
+    }
     let sans_ids: Vec<Value> = montre
         .iter()
         .map(|item| {
@@ -38,14 +58,17 @@ pub fn texte_du_catalogue(catalogue: &[Article], citees: &[i64], formulation: Fo
         .collect();
     let donnees = crate::json::ecrire(&Value::Array(sans_ids));
     let c = consignes();
-    match formulation {
-        Formulation::Capable => format!("{}{donnees}{}", c.references_capable_avant, c.references_capable_apres),
-        Formulation::Rails => format!("{}{donnees}{}", c.references_avant, c.references_apres),
-    }
+    format!("{}{donnees}{}", c.references_capable_avant, c.references_capable_apres)
 }
 
-/// La lecture des références par leurs numéros, pour un grand modèle (`capableResourceTool`).
-pub fn outil_references_capable() -> Value {
+/// La lecture des références par leurs numéros (`capableResourceTool`) : la même à chaque demande.
+pub fn outil_references(formulation: Formulation) -> Value {
+    let numeros = match formulation {
+        Formulation::Capable => "Numbers of the references to look at (#ref2 is 2).",
+        Formulation::Rails => {
+            "Numbers of the references to look at (#ref2 is 2). Never the number of a take: « la prise 2 » is looked at with local_read_output."
+        }
+    };
     json!({
         "type": "function",
         "function": {
@@ -60,7 +83,7 @@ pub fn outil_references_capable() -> Value {
                         "maxItems": 8,
                         "uniqueItems": true,
                         "items": {"type": "integer", "minimum": 1},
-                        "description": "Numbers of the references to look at (#ref2 is 2).",
+                        "description": numeros,
                     },
                 },
                 "required": ["refs"],
@@ -68,24 +91,6 @@ pub fn outil_references_capable() -> Value {
             },
         },
     })
-}
-
-/// La même pour le modèle local : les numéros qu'il y a, et autant que le tour peut encore en lire
-/// (`localResourceTool`).
-pub fn outil_references_local(actives: &[Value], reste: i64) -> Value {
-    let mut outil = outil_references_capable();
-    if let Some(refs) = outil
-        .pointer_mut("/function/parameters/properties/refs")
-        .and_then(Value::as_object_mut)
-    {
-        let numeros: Vec<Value> = actives
-            .iter()
-            .map(|item| champ(Some(item), "reference").cloned().unwrap_or(Value::Null))
-            .collect();
-        refs.insert("items".into(), json!({"type": "integer", "enum": numeros}));
-        refs.insert("maxItems".into(), json!(reste.clamp(1, 8)));
-    }
-    outil
 }
 
 /// `resourceReadIds` : les références qu'une lecture demande.
@@ -130,7 +135,18 @@ pub fn numeros_en_ids(texte_: &str, catalogue: &[Value]) -> Result<String, Probl
             .iter()
             .find(|item| champ(Some(item), "reference").is_some_and(|r| crate::valeur::identiques(r, numero)))
             .map(|item| champ(Some(item), "id").cloned().unwrap_or(Value::Null))
-            .ok_or_else(|| Probleme::new(Code::AgentReferenceInconnue).avec("numero", crate::valeur::dit(Some(numero))))
+            .ok_or_else(|| {
+                let la: Vec<i64> = catalogue
+                    .iter()
+                    .filter_map(|item| entier(champ(Some(item), "reference")))
+                    .collect();
+                let probleme = if la.is_empty() {
+                    Probleme::new(Code::AgentAucuneReference)
+                } else {
+                    Probleme::new(Code::AgentReferenceInconnue).avec("existantes", crate::prises::existants(la, "#ref"))
+                };
+                probleme.avec("numero", crate::valeur::dit(Some(numero)))
+            })
     };
     let nommee = |valeur: &Value| valeur.as_object().is_some_and(|o| o.contains_key("ref"));
     let mut change = false;

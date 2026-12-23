@@ -1481,6 +1481,14 @@ impl Conduite {
                 d.texte.clear();
                 d.raisonnement.clear();
             });
+            // L'annonce d'une vidéo n'appelle rien : à un modèle local, ses outils restent écrits, sans qu'il puisse les
+            // appeler. Retirés, la demande commence autrement : le moteur oublie la conversation, puis la relit en entier.
+            let mut compteurs = compteurs;
+            let annonce = self.donnees().plan.filter(|_| !distant);
+            if let Some(plan) = &annonce {
+                compteurs.outils = plan.outils;
+                compteurs.lectures_coupees = plan.lectures_coupees;
+            }
             // Une réflexion trop longue, redemandée : coupée pour de bon.
             let coupee = muet.then(|| {
                 if sans_reflexion {
@@ -1499,6 +1507,9 @@ impl Conduite {
             if let Some(objet) = demande.as_object_mut() {
                 let plafond = self.plafond_des_lectures(&compteurs, self.budget(&vue));
                 objet.insert(PLAFOND_DES_LECTURES.into(), json!(plafond));
+            }
+            if annonce.is_some() {
+                demande[crate::passage::SANS_APPEL] = json!(true);
             }
             let catalogue = self.services.modeles.catalogue().await?;
             // Une création a pris la carte du modèle depuis le passage d'avant : la réponse attend qu'elle la rende.

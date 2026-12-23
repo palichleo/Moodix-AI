@@ -21,6 +21,7 @@ import {
   setupDictation,
   wavOf,
 } from '../public/dictation.mjs';
+import { pcm64 } from '../public/dictee/apercu.mjs';
 import { CARD_TIP, meterSegments, modelLine, setupDictationSettings } from '../public/dictation-settings.mjs';
 
 const GIB = 1024 ** 3;
@@ -161,9 +162,10 @@ function fakeDocument() {
 
 /**
  * A browser: its microphones (`devices`), one that refuses (`refuse`: the name of its error), a page not served safely
- * (`secure`), Firefox, which does not bring the microphone to a context at another rate (`brings16k`).
+ * (`secure`), Firefox, which does not bring the microphone to a context at another rate (`brings16k`). `vite`: its
+ * timers so many times faster.
  */
-function fakePage({ devices = [{ kind: 'audioinput', deviceId: 'micro-1', label: '' }], refuse = '', secure = true, brings16k = true } = {}) {
+function fakePage({ devices = [{ kind: 'audioinput', deviceId: 'micro-1', label: '' }], refuse = '', secure = true, brings16k = true, vite = 1 } = {}) {
   const document = fakeDocument(),
     keys = [],
     contexts = [],
@@ -250,8 +252,9 @@ function fakePage({ devices = [{ kind: 'audioinput', deviceId: 'micro-1', label:
       },
     },
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    setTimeout: (run, ms) => setTimeout(run, ms).unref(),
-    setInterval: (run, ms) => setInterval(run, ms).unref(),
+    setTimeout: (run, ms) => setTimeout(run, ms / vite).unref(),
+    clearTimeout: timer => clearTimeout(timer),
+    setInterval: (run, ms) => setInterval(run, ms / vite).unref(),
     clearInterval: timer => clearInterval(timer),
     addEventListener: (type, listener) => type === 'keydown' && keys.push(listener),
   };
@@ -288,6 +291,12 @@ function dictationOn({ status = { installed: true, maxSeconds: 120 }, text = 'un
   const api = async (route, body, options = {}) => {
     calls.push({ route, body, options });
     if (route === 'dictation') return { json: async () => said.status };
+    // Un passage de l'aperçu : le suivant de `said.live` ; plus aucun, il attend jusqu'à ce qu'il soit lâché.
+    if (route === 'dictation/live') {
+      const lu = said.live?.shift();
+      if (lu) return { json: async () => ({ kept: '', text: '', taken: 0, wait: 100, next: { rang: calls.length }, ...lu }) };
+      await new Promise((_, lache) => options.signal?.addEventListener('abort', () => lache(new Error('lâchée'))));
+    }
     // `said.wait`: the words come once it is resolved (« Transcription… » meanwhile).
     if (route === 'dictation/transcribe') {
       await said.wait;
@@ -636,6 +645,111 @@ test('(0.6.455) a microphone that stops while it listens: what was said until th
   await settled(() => !fake.dictation.busy());
   assert.equal(fake.prompt.value, 'un chat');
   assert.equal(fake.notices.at(-1), 'Le micro s’est arrêté : ce qui a été dit jusque-là est écrit.');
+});
+
+// ------------------------------------------------------------------ (23/12) les mots pendant qu'on parle
+const copie = fake => fake.document.querySelector('.dictee-mots');
+const lire = element => element.childNodes.map(un => un.textContent || lire(un)).join('');
+/** Une dictée du Chat qui écoute, son aperçu rendu passage après passage. */
+async function enDirect(passages, options = {}) {
+  const fake = dictationOn({ vite: 20, ...options });
+  fake.said.live = passages;
+  await fake.dictation.refresh();
+  return fake;
+}
+
+test('les mots arrivent en gris dans la case, sans rien y écrire ; le texte de tout le son les remplace', async () => {
+  const fake = await enDirect([{ text: 'un phare' }, { kept: 'Un phare isolé.', text: 'De', taken: 8000 }, { text: 'De nuit' }], {
+    text: 'Un phare isolé, de nuit.',
+  });
+  // Au milieu d'un texte : à la suite du curseur, et le texte et le curseur ne bougent pas.
+  fake.prompt.value = 'Voici : et la mer';
+  fake.prompt.setSelectionRange(8, 8);
+  await fake.dictation.toggle('chat');
+  assert.equal(copie(fake), null);
+  hear(fake, 1);
+  await settled(() => fake.asked('dictation/live').length === 4);
+  assert.equal(lire(copie(fake)), 'Voici : Un phare isolé. De nuit et la mer');
+  assert.equal(lire(copie(fake).querySelector('.dictee-dits')).trim(), 'Un phare isolé. De nuit');
+  assert.ok(fake.prompt.classList.contains('est-dicte'));
+  assert.deepEqual([fake.prompt.value, fake.prompt.selectionStart, fake.prompt.events], ['Voici : et la mer', 8, undefined]);
+  // La suite est rendue telle quelle, et le son figé n'est plus renvoyé.
+  const [un, deux, trois, quatre] = fake.asked('dictation/live').map(({ body }) => ({ ...body, sound: atob(body.sound).length / 2 }));
+  assert.deepEqual([un.next, deux.next !== null], [null, true]);
+  assert.deepEqual([un.sound, trois.sound, quatre.sound], [16000, 8000, 8000]);
+  // Fini : le passage en cours est lâché avant que le texte de tout le son ne soit demandé ; les mots gris l'attendent.
+  let answer;
+  fake.said.wait = new Promise(done => (answer = done));
+  const finishing = fake.dictation.finish();
+  assert.equal(fake.asked('dictation/live').at(-1).options.signal.aborted, true);
+  await settled(() => fake.asked('dictation/transcribe').length === 1);
+  assert.equal(lire(copie(fake).querySelector('.dictee-dits')).trim(), 'Un phare isolé. De nuit');
+  answer();
+  await finishing;
+  assert.equal(fake.prompt.value, 'Voici : Un phare isolé, de nuit. et la mer');
+  assert.ok(!copie(fake) && !fake.prompt.classList.contains('est-dicte'));
+  assert.equal(fake.asked('dictation/live').length, 4);
+});
+
+test('Échap retire les mots montrés ; une lettre tapée les envoie à la fin ; une autre conversation ne les voit pas', async () => {
+  const fake = await enDirect([{ text: 'un phare' }]);
+  let scope = 'une';
+  fake.dictation.adopt(fake.chatMic, 'chat', { scope: () => scope });
+  fake.prompt.value = 'Voici';
+  fake.prompt.setSelectionRange(0, 0);
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  await settled(() => copie(fake));
+  assert.equal(lire(copie(fake)), 'un phare Voici');
+  fake.prompt.value = 'Voici encore';
+  await settled(() => lire(copie(fake)) === 'Voici encore un phare');
+  assert.equal(lire(copie(fake)), 'Voici encore un phare');
+  scope = 'autre';
+  await settled(() => !copie(fake));
+  assert.equal(copie(fake), null);
+  scope = 'une';
+  await settled(() => copie(fake));
+  assert.equal(press(fake, 'Escape', fake.prompt), true);
+  assert.deepEqual([copie(fake), fake.prompt.value, fake.dictation.busy()], [null, 'Voici encore', false]);
+  assert.equal(fake.asked('dictation/transcribe').length, 0);
+});
+
+test('un ordinateur qui ne suit pas, un moteur qui ne sait pas : la dictée sans aperçu, sans un mot', async () => {
+  const fake = await enDirect([{ text: 'un phare' }, { stop: true }]);
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  await settled(() => fake.asked('dictation/live').length === 2 && !copie(fake));
+  assert.equal(copie(fake), null);
+  assert.equal(fake.prompt.placeholder, LISTEN_PLACEHOLDER);
+  hear(fake, 1);
+  await fake.dictation.toggle('chat');
+  assert.equal(fake.prompt.value, 'un chat roux');
+  assert.deepEqual([fake.notices, fake.asked('dictation/live').length], [[], 2]);
+  // Firefox : le son n'est à 16 kHz qu'à la fin.
+  const firefox = await enDirect([{ text: 'un phare' }], { brings16k: false });
+  await firefox.dictation.toggle('chat');
+  hear(firefox, 1);
+  await new Promise(done => setTimeout(done, 100));
+  assert.equal(firefox.asked('dictation/live').length, 0);
+  firefox.dictation.cancel();
+});
+
+test('les trois cases montrent les mots pareil', async () => {
+  for (const where of ['studio', 'ask']) {
+    const fake = await enDirect([{ text: 'la nuit' }]);
+    (where === 'ask' ? fake.ask : fake.studioField).append(fake.dictation.mic(where));
+    await fake.dictation.toggle(where);
+    hear(fake, 1);
+    await settled(() => copie(fake));
+    const champ = where === 'ask' ? fake.words : fake.studioPrompt;
+    assert.deepEqual([lire(copie(fake)), copie(fake).parentNode === champ.parentNode, champ.value], ['la nuit', true, '']);
+    fake.dictation.cancel();
+  }
+});
+
+test('le son part en PCM 16 bits, borné', () => {
+  const octets = Buffer.from(pcm64([new Float32Array([0, 1, -1]), new Float32Array([2, 0.5])], 4), 'base64');
+  assert.deepEqual([...new Int16Array(new Uint8Array(octets).buffer)], [0, 32767, -32768, 32767]);
 });
 
 // ------------------------------------------------------------------ (0.6.514) « Envoyer » while it listens

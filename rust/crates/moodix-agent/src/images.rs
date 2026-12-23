@@ -1,7 +1,8 @@
 //! Combien d'images l'utilisateur demande en un message (lib/images-asked.mjs) : le modèle local ne compte pas,
 //! l'application lit le nombre dans ses mots et l'outil d'image en exige autant.
 
-use serde_json::{Value, json};
+use moodix_core::{Code, Probleme};
+use serde_json::Value;
 
 use crate::film::dernier_demande;
 use crate::motif;
@@ -75,48 +76,29 @@ pub fn images_demandees(messages: &[Value]) -> Option<i64> {
     None
 }
 
-/// Les outils du modèle local pour un message qui demande `nombre` images : celui d'une image les tient toutes
-/// (`withImagesAsked`).
-pub fn avec_images_demandees(outils: &mut [Value], nombre: Option<i64>) {
-    let Some(nombre) = nombre.filter(|n| *n != 0) else {
-        return;
+/// Ce que le modèle local lit avec un message qui demande plusieurs images : combien, et où les mettre.
+pub fn images_demandees_dites(messages: &[Value]) -> Option<String> {
+    let nombre = images_demandees(messages)?;
+    let (autres, s) = (nombre - 1, if nombre > 2 { "s" } else { "" });
+    Some(format!(
+        "Images demandées : {nombre}. Un seul appel de create_image les fait toutes : \"prompt\" pour la première, et \"series\", la liste de {autres} autre{s} prompt{s}, en entier et différent{s}."
+    ))
+}
+
+/// Le refus d'un appel qui fait moins d'images que l'utilisateur n'en a demandé.
+pub fn images_qui_manquent(texte: &str, nombre: Option<i64>) -> Option<Probleme> {
+    let nombre = nombre?;
+    let Some(Value::Object(arguments)) = crate::json::lire(texte) else {
+        return None;
     };
-    let Some(parametres) = outils
-        .iter_mut()
-        .find(|outil| outil["function"]["name"] == "create_image")
-        .and_then(|outil| outil.get_mut("function"))
-        .and_then(|fonction| fonction.get_mut("parameters"))
-    else {
-        return;
-    };
-    let Some(serie) = parametres
-        .get_mut("properties")
-        .and_then(|p| p.get_mut("series"))
-        .and_then(Value::as_object_mut)
-    else {
-        return;
-    };
-    let autres = nombre - 1;
-    serie.insert("minItems".into(), json!(autres));
-    serie.insert("maxItems".into(), json!(autres));
-    serie.insert(
-        "description".into(),
-        json!(format!(
-            "The user asks for {nombre} images: prompt is the first, series the {autres} other{}, one prompt each, complete, written like prompt and different from it.",
-            if autres > 1 { "s" } else { "" }
-        )),
-    );
-    let mut requis: Vec<Value> = parametres
-        .get("required")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    if !requis.iter().any(|cle| cle == "series") {
-        requis.push(json!("series"));
-    }
-    if let Some(objet) = parametres.as_object_mut() {
-        objet.insert("required".into(), Value::Array(requis));
-    }
+    let faites = 1 + arguments.get("series").and_then(Value::as_array).map_or(0, Vec::len) as i64;
+    (faites < nombre).then(|| {
+        Probleme::new(Code::AgentImagesQuiManquent)
+            .avec("n", nombre)
+            .avec("faites", faites)
+            .avec("autres", nombre - 1)
+            .avec("exemple", vec!["\"…\""; (nombre - 1) as usize].join(", "))
+    })
 }
 
 /// Les arguments d'un appel sans les images au-delà du nombre demandé (`withoutExtraImages`).

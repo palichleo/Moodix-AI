@@ -565,9 +565,12 @@ codes! {
     AgentEcrireUnMessage => "agent-ecrire-un-message", 400;
     AgentPriseEffacee => "agent-prise-effacee", 400;
     AgentPriseInconnue => "agent-prise-inconnue", 400;
+    AgentAucunePrise => "agent-aucune-prise", 400;
     AgentReferenceInconnue => "agent-reference-inconnue", 400;
+    AgentAucuneReference => "agent-aucune-reference", 400;
     AgentNumerosDePriseInvalides => "agent-numeros-de-prise-invalides", 400;
     AgentChoisirRessource => "agent-choisir-ressource", 400;
+    AgentImagesQuiManquent => "agent-images-qui-manquent", 400;
     AgentLireUneAHuit => "agent-lire-une-a-huit", 400;
     AgentAvisInvalide => "agent-avis-invalide", 400;
     AgentAvisDejaAinsi => "agent-avis-deja-ainsi", 400;
@@ -752,6 +755,7 @@ codes! {
     RoleRequis => "role-requis", 400;
     RoleListeOuSource => "role-liste-ou-source", 400;
     SourceUneSeule => "source-une-seule", 400;
+    SourceDuMauvaisGenre => "source-du-mauvais-genre", 400;
     SourceConversation => "source-conversation", 400;
     WorkflowNeFaitPas => "workflow-ne-fait-pas", 400;
     ChoisirModeleProposition => "choisir-modele-proposition", 400;

@@ -70,6 +70,16 @@ export default {
     await a.pause(1500);
   },
   studio2: petit,
+  'e-dicte': async a => {
+    // (Avant le reste de la dictée : la première adresse trouvée répond.)
+    await a.remplacer('/api/dictation/live', { kept: '', text: 'Un phare isolé sur son rocher, de nuit, avec la lampe allumée et la brume qui se lève doucement sur la mer.', taken: 0, wait: 500, next: {} });
+    await dictee(a);
+    await recentes(a);
+    await a.clic('#dictate');
+    await a.attendre(`document.querySelector('.dictee-mots')`, 8_000);
+    await a.pause(5000);
+    await a.js(`import('/vivant/vif.mjs').then(({ vif }) => document.querySelector('.dictee .voix').replaceWith(vif('voix', { p: 0.75 })))`);
+  },
   'e-dicte2': async a => {
     await dictee(a);
     await recentes(a);

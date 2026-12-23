@@ -265,10 +265,7 @@ pub fn demande_d_avis(arguments: &str, prises: &[Value], effacees: &[i64]) -> Re
             .find(|item| entier(champ(Some(item), "take")) == Some(numero) && !vrai(champ(Some(item), "trashed")));
         match prise {
             Some(prise) => trouvees.push(prise),
-            None if effacees.contains(&numero) => {
-                return Err(Probleme::new(Code::AgentPriseEffacee).avec("numero", numero));
-            }
-            None => return Err(Probleme::new(Code::AgentPriseInconnue).avec("numero", numero)),
+            None => return Err(crate::prises::absente(&json!(numero), prises, effacees)),
         }
     }
     if trouvees.iter().all(|prise| a_l_avis(prise, avis) != retirer) {

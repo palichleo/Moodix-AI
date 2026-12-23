@@ -27,7 +27,9 @@
 //!   premier, répond après `ajustementDelai` ms ;
 //! - `jetons` : ce que sa conversation tient (`/slots`) ; il la garde et la reprend dans le dossier de
 //!   `--slot-save-path`, et note chaque demande dans `slots.jsonl` ; `refuseReprise` : il ne la reprend pas ;
-//! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
+//! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms ;
+//! - `apercu` : ce que chaque passage de l'aperçu écrit de toute sa fenêtre, l'un après l'autre (le dernier ensuite ;
+//!   absent : ce moteur ne sait pas le faire), `apercuDelai` : après combien de ms.
 //!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
 //! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
@@ -35,6 +37,7 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -242,6 +245,9 @@ pub fn principal() {
             .unwrap_or("Un chat roux  sur un toit. ")
             .to_string(),
         delai: reglage["delai"].as_u64().unwrap_or(0),
+        apercu: textes(&reglage["apercu"]),
+        apercu_delai: reglage["apercuDelai"].as_u64().unwrap_or(0),
+        passages: AtomicUsize::new(0),
     };
     let conversation = Arc::new(Conversation {
         cle: cle.clone(),
@@ -267,6 +273,8 @@ pub fn principal() {
         let sons = Router::new()
             .route("/v1/audio/transcriptions", post(transcription))
             .route("/v1/audio/speech", post(parole))
+            .route("/props", get(|| async { "{\"media_marker\":\"<__media_essai__>\"}" }))
+            .route("/completion", post(relecture))
             .with_state(Arc::new(dictee));
         let slots = Router::new()
             .route("/slots", get(slots))
@@ -400,6 +408,14 @@ struct Dictee {
     cle: String,
     texte: String,
     delai: u64,
+    apercu: Vec<String>,
+    apercu_delai: u64,
+    passages: AtomicUsize,
+}
+
+fn textes(liste: &Value) -> Vec<String> {
+    let textes = liste.as_array().into_iter().flatten().filter_map(Value::as_str);
+    textes.map(String::from).collect()
 }
 
 /// Les champs d'un formulaire `multipart/form-data` : le texte de chacun, et la taille et le type du fichier.
@@ -439,6 +455,38 @@ fn champs(type_du_corps: &str, corps: &[u8]) -> serde_json::Map<String, Value> {
         }
     }
     lus
+}
+
+/// Un passage de l'aperçu : la suite de ce que la demande lui redonne déjà.
+async fn relecture(State(dictee): State<Arc<Dictee>>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&dictee.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let rang = dictee.passages.fetch_add(1, Ordering::SeqCst);
+    let Some(texte) = dictee.apercu.get(rang).or(dictee.apercu.last()) else {
+        return StatusCode::NOT_IMPLEMENTED.into_response();
+    };
+    let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    let question = demande["prompt"]["prompt_string"].as_str().unwrap_or_default();
+    assert!(
+        question.contains("<|im_start|>user\n<__media_essai__><|im_end|>"),
+        "{question}"
+    );
+    let redonne = question.split("<asr_text>").nth(1).unwrap_or_default();
+    let octets = demande["prompt"]["multimodal_data"][0]
+        .as_str()
+        .unwrap_or_default()
+        .len()
+        / 4
+        * 3;
+    println!("Relu : {}", json!({ "surs": redonne, "secondes": octets / 3200 }));
+    tokio::time::sleep(Duration::from_millis(dictee.apercu_delai)).await;
+    let suite = texte.strip_prefix(redonne).unwrap_or(texte);
+    (
+        [(header::CONTENT_TYPE, "text/event-stream")],
+        format!("data: {}\n\n", json!({ "content": suite, "stop": false })),
+    )
+        .into_response()
 }
 
 async fn transcription(State(dictee): State<Arc<Dictee>>, entetes: HeaderMap, corps: Bytes) -> Response {

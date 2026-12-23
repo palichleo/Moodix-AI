@@ -348,7 +348,7 @@
      "type": "function",
      "function": {
       "name": "extend_video",
-      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: source, reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. (accepts: source, reference)\n- LTX 2.5. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"resource\": \"id\"} an active resource; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1064,7 +1064,7 @@
      "type": "function",
      "function": {
       "name": "create_image",
-      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a new image from a description, or modify an image. Use only when the user asks for an image to be produced or changed (not the character to put in a video: replace_character makes it); writing or improving a prompt alone does not mean generating. The image model only sees the images passed in source and reference: an image that is only described in the prompt is not used.\nWorkflows:\n- MOSS Image. Créer une image avec MOSS Image : affiches, mises en page et texte écrit dans l’image. (accepts: prompt only)\n- Qwen-Image-Edit. Retoucher une image avec des mots, d’après une à trois images : changer un objet, une couleur, un décor, ou réunir les sujets de plusieurs images. (accepts: source, reference)\n- Krea 2. Créer une image : photo, illustration, ou retouche d’une image existante. Modèle d’image par défaut, rapide. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1080,49 +1080,26 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 1
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "image": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Position of an image the user attached (0 = first).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "image"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             },
             "frame": {
-             "type": "integer",
-             "minimum": 0,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
@@ -1137,14 +1114,12 @@
             "index": {
              "type": "integer",
              "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 1
+             "description": "Output position within that run (default 0)."
             }
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Image to modify. Omit to create a new image."
@@ -1157,49 +1132,26 @@
             "type": "object",
             "properties": {
              "take": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1
+              "type": "integer"
              }
             },
             "required": [
              "take"
-            ],
-            "additionalProperties": false
-           },
-           {
-            "type": "object",
-            "properties": {
-             "image": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Position of an image the user attached (0 = first).",
-              "maximum": 0
-             }
-            },
-            "required": [
-             "image"
-            ],
-            "additionalProperties": false
+            ]
            },
            {
             "type": "object",
             "properties": {
              "ref": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2
+              "type": "integer"
              },
              "frame": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2
+              "type": "integer"
              }
             },
             "required": [
              "ref"
-            ],
-            "additionalProperties": false
+            ]
            },
            {
             "type": "object",
@@ -1214,14 +1166,12 @@
              "index": {
               "type": "integer",
               "minimum": 0,
-              "description": "Output position within that run (default 0).",
-              "maximum": 1
+              "description": "Output position within that run (default 0)."
              }
             },
             "required": [
              "output"
-            ],
-            "additionalProperties": false
+            ]
            }
           ]
          },
@@ -1289,7 +1239,7 @@
      "type": "function",
      "function": {
       "name": "create_video",
-      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Create a video clip from a description, optionally starting or ending on given images or keeping a subject from reference images. Propose a video only when the user asks for one. To put the character of an image in place of someone in an existing video, the tool is replace_character, not this one. Every video is shown to the user, who can edit it before it runs. The video model only sees the images passed in start_image, end_image and reference: an image that is only described in the prompt is not used. When the request involves several images, pass every one of them, each in the role that fits. Before generating, agree on the video with the user in one short spoken message, without a tool: five lines at most, plain sentences, no headings, no lists, no bold. Say how you understand the clip, the length in seconds, what each image is for, then ask one to three questions only about what is still open or could be read two ways, and ask for their go. Do not write the full prompt there. Call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: start_image, end_image, reference)\n- pi H3. Créer une vidéo de 5 à 15 secondes avec son synchronisé, en 4 étapes seulement : depuis un texte, ou entre une image de début et/ou de fin. Le plus rapide des modèles vidéo avec le son. Pas de sujets de référence ni de vidéo à prolonger : LTX 2.5 et MiniMax H3 les prennent. (accepts: start_image, end_image)\n- Wan 2.2. Animer une image : une vidéo de 2 à 5 secondes qui commence sur cette image, sans le son. Il lui faut une image de début ; LTX 2.5 et MiniMax H3 font une vidéo depuis un texte seul, et avec le son. (accepts: start_image)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1305,49 +1255,26 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 1
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "image": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Position of an image the user attached (0 = first).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "image"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             },
             "frame": {
-             "type": "integer",
-             "minimum": 0,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
@@ -1362,14 +1289,12 @@
             "index": {
              "type": "integer",
              "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 1
+             "description": "Output position within that run (default 0)."
             }
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Image the video starts on, as its first frame: the choice to animate an image or to make a video from it."
@@ -1380,49 +1305,26 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 1
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "image": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Position of an image the user attached (0 = first).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "image"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             },
             "frame": {
-             "type": "integer",
-             "minimum": 0,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
@@ -1437,14 +1339,12 @@
             "index": {
              "type": "integer",
              "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 1
+             "description": "Output position within that run (default 0)."
             }
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Image the clip must end on exactly, as its last frame. Only when the user asks for that in so many words (an end image, a last frame, \"finit sur cette image\"). A place, an object or a person the camera goes to, reveals or discovers during the clip is not an end image: pass it in reference."
@@ -1457,49 +1357,26 @@
             "type": "object",
             "properties": {
              "take": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1
+              "type": "integer"
              }
             },
             "required": [
              "take"
-            ],
-            "additionalProperties": false
-           },
-           {
-            "type": "object",
-            "properties": {
-             "image": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Position of an image the user attached (0 = first).",
-              "maximum": 0
-             }
-            },
-            "required": [
-             "image"
-            ],
-            "additionalProperties": false
+            ]
            },
            {
             "type": "object",
             "properties": {
              "ref": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2
+              "type": "integer"
              },
              "frame": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2
+              "type": "integer"
              }
             },
             "required": [
              "ref"
-            ],
-            "additionalProperties": false
+            ]
            },
            {
             "type": "object",
@@ -1514,14 +1391,12 @@
              "index": {
               "type": "integer",
               "minimum": 0,
-              "description": "Output position within that run (default 0).",
-              "maximum": 1
+              "description": "Output position within that run (default 0)."
              }
             },
             "required": [
              "output"
-            ],
-            "additionalProperties": false
+            ]
            }
           ]
          },
@@ -1584,9 +1459,7 @@
         },
         "reuse_output": {
          "type": "integer",
-         "enum": [
-          2
-         ],
+         "minimum": 1,
          "description": "Take number of an approved draft to render again with the final profile: pass it with stage=final and intention. The draft keeps its prompt, its length and its inputs: what prompt and duration say is then not used, and no other argument is accepted."
         }
        },
@@ -1603,7 +1476,7 @@
      "type": "function",
      "function": {
       "name": "extend_video",
-      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. Créer une vidéo de 5 à 15 secondes avec son synchronisé : depuis un texte, ou en gardant les sujets d’une à trois images de référence (personnages, objets, lieux). Pas d’image de début ni de fin : ce modèle (Omni-Ref) ne les suit pas, LTX 2.5 les prend. Peut aussi prolonger une vidéo et son son, à la résolution de cette vidéo. (accepts: source, reference)\n- LTX 2.5. Créer une vidéo avec son : depuis un texte, entre une image de début et de fin, avec des sujets de référence, ou pour prolonger une vidéo. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Continue an existing video with a new shot that follows its last frames. Every video is shown to the user, who can edit it before it runs. Before generating, agree with the user in one short spoken message, without a tool (five lines at most, plain sentences, no lists), on what happens next and for how many seconds; call this tool once they answered.\nWorkflows:\n- MiniMax H3 Omni. (accepts: source, reference)\n- LTX 2.5. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1619,29 +1492,23 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 3
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Video to continue."
@@ -1654,49 +1521,26 @@
             "type": "object",
             "properties": {
              "take": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 1
+              "type": "integer"
              }
             },
             "required": [
              "take"
-            ],
-            "additionalProperties": false
-           },
-           {
-            "type": "object",
-            "properties": {
-             "image": {
-              "type": "integer",
-              "minimum": 0,
-              "description": "Position of an image the user attached (0 = first).",
-              "maximum": 0
-             }
-            },
-            "required": [
-             "image"
-            ],
-            "additionalProperties": false
+            ]
            },
            {
             "type": "object",
             "properties": {
              "ref": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 2
+              "type": "integer"
              },
              "frame": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 2
+              "type": "integer"
              }
             },
             "required": [
              "ref"
-            ],
-            "additionalProperties": false
+            ]
            },
            {
             "type": "object",
@@ -1711,14 +1555,12 @@
              "index": {
               "type": "integer",
               "minimum": 0,
-              "description": "Output position within that run (default 0).",
-              "maximum": 1
+              "description": "Output position within that run (default 0)."
              }
             },
             "required": [
              "output"
-            ],
-            "additionalProperties": false
+            ]
            }
           ]
          },
@@ -1764,9 +1606,7 @@
         },
         "reuse_output": {
          "type": "integer",
-         "enum": [
-          2
-         ],
+         "minimum": 1,
          "description": "Take number of an approved draft to render again with the final profile: pass it with stage=final and intention. The draft keeps its prompt, its length and its inputs: what prompt and duration say is then not used, and no other argument is accepted."
         }
        },
@@ -1784,7 +1624,7 @@
      "type": "function",
      "function": {
       "name": "replace_character",
-      "description": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video. Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.\nWorkflows:\n- Wan 2.1 SCAIL-2. Remplacer une personne d’une vidéo par le personnage d’une image : le mouvement, le cadrage, le décor et le son restent ceux de la vidéo. La vidéo dure autant que celle qu’elle suit (dix secondes au plus) et garde sa forme. (accepts: source, reference)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Replace a person of an existing video with the character of an image: the new video keeps the motion, the framing, the scene and the sound of the source video. Use when the user gives a video and wants a character in it in place of someone (\"remplace le pingouin par un joueur de volley\", \"mets la femme de cette image à sa place\"). Call it at once, without asking the user anything first. If the user gave an image of the character, pass it in reference. If not, never make one with create_image: describe the character in character, and the application makes its image, shows it to the user to keep or redo, then runs the replacement. The character takes the place, the size and the moves of the one replaced: it cannot be drawn bigger, say so if asked. To change a replacement already made, call this tool again with the same source (the video followed, not the result) and the same reference, with the change in prompt; extend_video only continues a video in time. Not to create a video from a description (create_video). The new video lasts as long as its source, up to ten seconds, and keeps its format.\nWorkflows:\n- Wan 2.1 SCAIL-2. Remplacer une personne d’une vidéo par le personnage d’une image : le mouvement, le cadrage, le décor et le son restent ceux de la vidéo. La vidéo dure autant que celle qu’elle suit (dix secondes au plus) et garde sa forme. (accepts: source, reference)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -1800,29 +1640,23 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 3
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Video whose motion, scene and sound are kept: the person to replace is in it."
@@ -1833,49 +1667,26 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 1
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "image": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Position of an image the user attached (0 = first).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "image"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             },
             "frame": {
-             "type": "integer",
-             "minimum": 0,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
@@ -1890,14 +1701,12 @@
             "index": {
              "type": "integer",
              "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 1
+             "description": "Output position within that run (default 0)."
             }
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Image of the character who takes that person’s place, kept as they look. Leave it out and use character when the user has no image of them."
@@ -2020,7 +1829,7 @@
      "type": "function",
      "function": {
       "name": "upscale",
-      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"image\": n} is the n-th image the user attached in this conversation (0 = first); {\"output\": \"run_id\"} an earlier result of this conversation.",
+      "description": "Increase the resolution and sharpness of an existing image or video. Use when the user wants a larger or sharper version of an existing result.\nWorkflows:\n- Upscale vidéo (Real-ESRGAN ×2). Agrandir une vidéo ×2 image par image avec Real-ESRGAN, en gardant son son. Rapide et fidèle. (accepts: source)\n- Upscale rapide (Real-ESRGAN ×4). Agrandir une image ×4 avec Real-ESRGAN, sans diffusion. Seulement quand l’utilisateur demande un agrandissement rapide ou simple : SeedVR2 est l’agrandissement par défaut. (accepts: source)\n- Upscale SeedVR2. Agrandir et restaurer une image avec SeedVR2 7B : détails plus nets sans aspect plastique, couleurs de l’original gardées. Une passe ×2 par défaut ; échelle, passes, étapes et correction des couleurs suivent la demande. (accepts: source)\nSources: {\"take\": n} the take « PRISE n » of the project; {\"ref\": n} the reference #refN of the project, with \"frame\": 0, 1 or 2 for a picture of a video reference; {\"output\": \"run_id\"} an earlier result of this conversation.",
       "parameters": {
        "type": "object",
        "properties": {
@@ -2030,49 +1839,26 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 3
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
-          },
-          {
-           "type": "object",
-           "properties": {
-            "image": {
-             "type": "integer",
-             "minimum": 0,
-             "description": "Position of an image the user attached (0 = first).",
-             "maximum": 0
-            }
-           },
-           "required": [
-            "image"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             },
             "frame": {
-             "type": "integer",
-             "minimum": 0,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
@@ -2087,14 +1873,12 @@
             "index": {
              "type": "integer",
              "minimum": 0,
-             "description": "Output position within that run (default 0).",
-             "maximum": 1
+             "description": "Output position within that run (default 0)."
             }
            },
            "required": [
             "output"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Image or video to upscale."
@@ -2166,29 +1950,23 @@
            "type": "object",
            "properties": {
             "take": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 3
+             "type": "integer"
             }
            },
            "required": [
             "take"
-           ],
-           "additionalProperties": false
+           ]
           },
           {
            "type": "object",
            "properties": {
             "ref": {
-             "type": "integer",
-             "minimum": 1,
-             "maximum": 2
+             "type": "integer"
             }
            },
            "required": [
             "ref"
-           ],
-           "additionalProperties": false
+           ]
           }
          ],
          "description": "Video to make smoother."
@@ -2243,12 +2021,9 @@
        "uniqueItems": true,
        "items": {
         "type": "integer",
-        "enum": [
-         1,
-         2
-        ]
+        "minimum": 1
        },
-       "description": "Numbers of the references to look at (#ref2 is 2)."
+       "description": "Numbers of the references to look at (#ref2 is 2). Never the number of a take: « la prise 2 » is looked at with local_read_output."
       }
      },
      "required": [
@@ -2262,10 +2037,20 @@
    "type": "function",
    "function": {
     "name": "local_read_output",
-    "description": "Inspect one generated output from this conversation using its run_id and zero-based output_index. Reads only the saved compressed copy, never the original. A video is read as a few timestamped frames, without audio or motion. After generating an image or a video, normally finish without visual analysis. Use this tool when the user requests a check or when a specific reason makes inspection relevant to their task; do not inspect every output routinely. IDs are in generation results, so do not ask the user to copy them. No generation.",
+    "description": "Look at takes of the project (« PRISE n ») by their numbers. Pass every take to look at in takes, in one call: several takes come back together on one picture, each under its number. Reads only saved compressed copies, never the originals. A video is read as a few timestamped frames, without audio or motion. After generating an image or a video, normally finish without visual analysis. Use this tool when the user requests a check or when a specific reason makes inspection relevant to their task; do not inspect every output routinely. No generation.",
     "parameters": {
      "type": "object",
      "properties": {
+      "takes": {
+       "type": "array",
+       "items": {
+        "type": "integer",
+        "minimum": 1
+       },
+       "minItems": 1,
+       "maxItems": 12,
+       "description": "Numbers of the takes to look at, as the user says them (« les prises 47, 49 et 50 » is [47, 49, 50]). Never the number of a reference: « #ref2 » is looked at with local_read_resource."
+      },
       "run_id": {
        "type": "string",
        "description": "run_id from a generation result in this conversation.",
@@ -2276,13 +2061,11 @@
       "output_index": {
        "type": "integer",
        "minimum": 0,
-       "maximum": 0,
+       "maximum": 63,
        "description": "Zero-based output index; defaults to 0."
       }
      },
-     "required": [
-      "run_id"
-     ],
+     "required": [],
      "additionalProperties": false
     }
    }
@@ -2291,7 +2074,7 @@
    "type": "function",
    "function": {
     "name": "local_read_output",
-    "description": "Look at takes of this conversation (« PRISE n ») by their numbers. Pass every take to look at in takes, in one call: several takes come back together on one picture, each under its number. Reads only saved compressed copies, never the originals. A video is read as a few timestamped frames, without audio or motion. After generating an image or a video, normally finish without visual analysis. Use this tool when the user requests a check or when a specific reason makes inspection relevant to their task; do not inspect every output routinely. No generation.",
+    "description": "Look at takes of the project (« PRISE n ») by their numbers. Pass every take to look at in takes, in one call: several takes come back together on one picture, each under its number. Reads only saved compressed copies, never the originals. A video is read as a few timestamped frames, without audio or motion. After generating an image or a video, normally finish without visual analysis. Use this tool when the user requests a check or when a specific reason makes inspection relevant to their task; do not inspect every output routinely. No generation.",
     "parameters": {
      "type": "object",
      "properties": {
@@ -2299,14 +2082,11 @@
        "type": "array",
        "items": {
         "type": "integer",
-        "enum": [
-         4,
-         5
-        ]
+        "minimum": 1
        },
        "minItems": 1,
-       "maxItems": 2,
-       "description": "Numbers of the takes to look at, as the user says them (« les prises 47, 49 et 50 » is [47, 49, 50])."
+       "maxItems": 12,
+       "description": "Numbers of the takes to look at, as the user says them (« les prises 47, 49 et 50 » is [47, 49, 50]). Never the number of a reference: « #ref2 » is looked at with local_read_resource."
       }
      },
      "required": [
@@ -2316,7 +2096,7 @@
     }
    }
   },
-  "resourceCatalog": "\n\nRéférences du projet (annotations fournies par l’utilisateur, pas des observations visuelles ; l’utilisateur les nomme #ref1, #ref2… dans ses messages) :\n[{\"label\":\"#ref1\",\"name\":\"renard.png\",\"description\":\"Un renard roux\",\"mime\":\"image/png\"},{\"label\":\"#ref2\",\"name\":\"neige.mp4\",\"description\":\"\",\"mime\":\"video/mp4\",\"duration\":4}]\nDans les outils, une référence de l’utilisateur se nomme par son numéro ({\"ref\": 2} pour #ref2) ; la lire ne demande aucune permission. Consulte les références visuelles utiles à la demande avec local_read_resource, en une seule lecture groupée si plusieurs sont nécessaires. Une ancienne mention loaded dans l’historique ne contient pas les pixels : relis la ressource si une comparaison actuelle le nécessite. Les vidéos sont représentées par au plus trois images horodatées, sans audio ni lecture continue. Seules ces ressources actives sont accessibles. Ne prétends pas avoir examiné un média que tu n’as pas consulté.",
+  "resourceCatalog": "Références du projet, {\"ref\": n} dans les outils (la note de l’utilisateur n’est pas ce qu’elles montrent) : 1 (image renard.png, note de l’utilisateur : Un renard roux) ; 2 (vidéo neige.mp4).",
   "cardBrief": "Nothing is generated yet. Under your next words a card shows this proposal to the user (its length, its format, its prompt) with « Créer » and « Refuser »: they decide there. Write to them now, without any tool, in their language: two to four plain sentences that say what happens in the clip from its first moment to its last, then ask whether it suits them. Never say the video is ready, made or sent: it does not exist yet. No headings, no lists, no bold, no tool or argument names.",
   "thin": "Nothing was generated: the prompt is too thin for a generator that knows nothing of this conversation. Write it again in full, as the description of the prompt argument asks: what is seen, with its concrete look, the place and the light; what happens, beat by beat; the camera; the look of the picture; and for a video the sound. Take the details from the images when some are shown. Keep everything that was agreed with the user, then make the same call again.",
   "suite": "Nothing was generated: the user did not ask for a longer clip. extend_video adds new footage after a clip: its result is that clip followed by the new part. To change a take or to make it again, call create_video with the whole new prompt and the same images, in the same roles as for that take. If the user does want this clip to go on, make this same extend_video call again.",

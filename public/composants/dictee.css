@@ -28,6 +28,41 @@
   bottom: 46px;
   left: 4px;
 }
+/* Les mots pendant qu'on parle (dictee/mots.mjs) : la copie du texte posée sur sa case, les mots dits en gris jusqu'à ce
+   qu'on les garde. La case garde son curseur ; son texte est celui de la copie. */
+.dictee-mots {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 0 solid transparent;
+  color: var(--ivoire);
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+.dictee-mots.en-ligne {
+  white-space: pre;
+}
+.dictee-dits {
+  color: var(--gris-2);
+}
+.dictee-mot {
+  animation: dictee-mot-arrive 0.45s ease-out;
+}
+@keyframes dictee-mot-arrive {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+.est-dicte,
+.est-dicte::placeholder {
+  color: transparent;
+}
+.est-dicte {
+  caret-color: var(--ivoire);
+}
 /* Lu à voix haute, pas montré : la voix le dit. */
 .dictee-dit {
   position: absolute;

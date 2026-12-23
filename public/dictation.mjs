@@ -12,9 +12,15 @@
  * press there ends the listening as a second click on the microphone does, and the message leaves once its words are
  * written (sendAfter), where the user had to click the microphone, then the arrow (his words: « Il appuierait une seule
  * fois au lieu de 2 »). Nothing else leaves by itself.
+ * (23/12, Léo : « qu'on voit nos mots apparaître pendant qu'on les dicte ») Its words come in grey in the box while one
+ * speaks (dictee/apercu.mjs asks for them, dictee/mots.mjs shows them): a preview only. What is written in the box at the
+ * end is the text of the whole sound, as before; Échap takes the preview away.
  * (21/12, les onglets en haut, décision 4) The dictation of the atelier (the microphone of the capsule of Moodix AI,
  * 0.6.602) is gone with the capsule: one dictates to Moodix AI by the microphone of the input of its window.
  */
+import { creerApercu } from './dictee/apercu.mjs';
+import { creerMots } from './dictee/mots.mjs';
+
 export const LISTEN_PLACEHOLDER = 'Je vous écoute…';
 export const WRITE_PLACEHOLDER = 'J’écris ce que vous avez dit…';
 export const SHORTCUT = 'Ctrl+M';
@@ -191,6 +197,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     microphones = null,
     // The dictation under way: { where, phase: 'starting' | 'listening' | 'writing', … }, or null.
     session = null;
+  const mots = creerMots(document);
   // The button of each place (the last drawn), and who follows the dictation (to grey what would send).
   const mics = new Map(),
     watchers = new Set();
@@ -395,6 +402,9 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       time: null,
       controller: null,
       timer: null,
+      // The words said so far (their preview), and what asks for them.
+      dits: '',
+      apercu: null,
       flushed: null,
       // Where the words go: the cursor of the box at the click (its end if the box changes meanwhile).
       saved: {
@@ -414,7 +424,18 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     mine.phase = 'listening';
     mine.strip = listening(where, mine);
     place();
-    mine.timer = page.setInterval(() => follow(mine), 300);
+    mine.timer = page.setInterval(() => follow(mine), 100);
+    // At another rate (Firefox), the sound is brought to 16 kHz at the end only: no preview.
+    if (mine.rate === RATE)
+      mine.apercu = creerApercu({
+        api,
+        page,
+        montrer: dits => {
+          if (session !== mine) return;
+          mine.dits = dits;
+          showWords(mine);
+        },
+      });
     if (mouse) focusBack(mine);
     changed();
     // One is open: the list is true now (a button greyed for none is lit again).
@@ -506,6 +527,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     if (!data.samples?.length) return;
     mine.chunks.push(data.samples);
     mine.samples += data.samples.length;
+    mine.apercu?.entendre(data.samples);
     mine.loudest = Math.max(mine.loudest, Number(data.level) || 0);
     if (mine.phase !== 'listening') return;
     drawLevel(mine, data.level);
@@ -518,6 +540,8 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     const mine = session;
     if (!mine || mine.phase !== 'listening') return;
     mine.phase = 'writing';
+    // The preview under way is let go: the engine is for the whole sound now. Its words stay until the text comes.
+    mine.apercu?.arreter();
     mine.strip?.remove();
     mine.strip = writing(mine);
     place();
@@ -666,10 +690,27 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     session = null;
     if (mine.timer) page.clearInterval(mine.timer);
     mine.timer = null;
+    mine.apercu?.arreter();
+    mots.retirer();
     unplace(mine);
     changed();
   }
 
+  /** Where the words go in the box as it is now: at the cursor of the click, or at its end if the box changed since. */
+  function landing(mine, field, words) {
+    const { value, start, end: stop } = mine.saved,
+      at = field.value === value ? [start, stop] : [field.value.length, field.value.length];
+    return insertion(field.value, at[0], at[1], words);
+  }
+  /** The preview in grey where its words will go; not over the text of another conversation or mode. */
+  function showWords(mine) {
+    const field = fieldOf(mine.where),
+      scope = mics.get(mine.where)?.scope,
+      made = mine.dits && field && !(scope && scope() !== mine.scope) ? landing(mine, field, mine.dits) : null;
+    if (!made) return mots.retirer();
+    mine.montre = field.value;
+    mots.montrer(field, { avant: field.value.slice(0, made.from), dits: made.piece, apres: field.value.slice(made.to) });
+  }
   /**
    * The words in the box, at its cursor; typed as by the keys when it can have the focus (Ctrl+Z takes them away).
    * (0.6.514) True when all of them are written (the send armed may follow); the send armed let go before, when the
@@ -683,9 +724,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     // its end (« Vidéo » clicked during « Transcription… »). Said instead, as when the box has gone.
     if (!field || field.disabled || field.readOnly || (scope && scope() !== mine.scope))
       return notice(CLOSED + words + ' »');
-    const { value, start, end: stop } = mine.saved,
-      at = field.value === value ? [start, stop] : [field.value.length, field.value.length],
-      made = insertion(field.value, at[0], at[1], words);
+    const made = landing(mine, field, words);
     if (!made) return;
     let { piece } = made;
     const room = field.maxLength > 0 ? field.maxLength - (field.value.length - (made.to - made.from)) : Infinity,
@@ -772,13 +811,21 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       delete box.dataset.dictationPlaceholder;
     }
   }
+  /** Its box drawn again, written in, or holding another text now: the words follow. */
+  function followWords(mine) {
+    const field = fieldOf(mine.where),
+      scope = mics.get(mine.where)?.scope;
+    if (field !== mine.field || field?.value !== mine.montre || mots.la() === Boolean(scope && scope() !== mine.scope)) showWords(mine);
+    else mots.replacer();
+  }
   /**
-   * Every 300 ms: the strip back where it goes if its place was drawn again; its place gone from the screen
+   * Every 100 ms: the strip (and the words in grey) back where it goes if its place was drawn again; its place gone from the screen
    * (another page opened), the listening ends there, and what was said is written in that place's box.
    */
   function follow(mine) {
     if (session !== mine) return;
     if (!mine.strip?.isConnected || mine.strip.parentNode !== mine.host) place();
+    if (mine.dits) followWords(mine);
     if (mine.phase === 'listening' && !(mine.strip?.isConnected && mine.strip.getClientRects().length)) void finish();
     // (0.6.514) During « Transcription… », the send armed let go as soon as the user changes their mind (a key typed in
     // the box, another page): the arrow says so again, before the words come. (21/12) Not for another conversation

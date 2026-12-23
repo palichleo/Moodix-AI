@@ -157,6 +157,17 @@ pub fn son(octets: &[u8]) -> Result<(Genre, f64), Probleme> {
     Err(Probleme::new(Code::VoixSonIllisible))
 }
 
+/// Un WAV PCM 16 bits mono de ces échantillons.
+pub fn wav(debit: u32, son: &[i16]) -> Vec<u8> {
+    // L'en-tête d'un WAV vide, ses deux tailles redites.
+    let mut octets = wav_de_silence(debit, 0.0);
+    let donnees = son.len() as u32 * 2;
+    octets[4..8].copy_from_slice(&(36 + donnees).to_le_bytes());
+    octets[40..44].copy_from_slice(&donnees.to_le_bytes());
+    octets.extend(son.iter().flat_map(|valeur| valeur.to_le_bytes()));
+    octets
+}
+
 /// Un WAV PCM 16 bits mono de `secondes` de silence (les essais, et le faux moteur de la voix).
 pub fn wav_de_silence(debit: u32, secondes: f64) -> Vec<u8> {
     let donnees = ((secondes * f64::from(debit)).round() as u32) * 2;
@@ -189,6 +200,8 @@ mod essais {
             "Le son reçu n’est pas celui de la dictée (WAV PCM 16 bits, mono, 16 kHz)."
         );
         assert!(secondes_dictee(b"RIFF").is_err());
+        assert_eq!(wav(16000, &[0; 8000]), wav_de_silence(16000, 0.5));
+        assert!(wav(16000, &[1, -2]).ends_with(&[1, 0, 0xfe, 0xff]));
     }
 
     /// Une trame MPEG-1 couche III à 128 kbit/s et 44,1 kHz (417 octets, 1152 échantillons).

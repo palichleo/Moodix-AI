@@ -46,8 +46,6 @@ pub struct Consignes {
     pub lecture_prises_capable: String,
     pub lecture_references: String,
     pub lecture_prises: String,
-    pub references_avant: String,
-    pub references_apres: String,
     pub references_capable_avant: String,
     pub references_capable_apres: String,
 }
