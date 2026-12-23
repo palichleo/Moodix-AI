@@ -20,6 +20,7 @@ mod devine;
 pub mod environnement;
 pub mod garde;
 mod patience;
+mod reprise;
 pub mod retenues;
 pub mod sonde;
 mod suffisance;
@@ -43,7 +44,7 @@ use moodix_models::gguf::Disposition;
 use moodix_models::leger::{Ordinaire, Ou};
 use moodix_models::moe::TypeContexte;
 use moodix_models::moe::octets_projecteur;
-use moodix_models::placement::{MIO, Memoire, Savoir, marge_de_carte, milliers};
+use moodix_models::placement::{MIO, Memoire, Placement, Savoir, marge_de_carte, milliers};
 use moodix_models::profils::{self, Architecture, Dense, Lancement as LancementProfil, Profil};
 use moodix_models::reglages::{self as reglages_llm, Mtp};
 use serde_json::{Value, json};
@@ -55,6 +56,7 @@ use carte::{EtatCarte, LireCarte, LireMemoire};
 use constats::{Constats, Suivi};
 use environnement::Variables;
 use patience::{Patience, Signes};
+use reprise::{Ouvert, Porte, Reprise};
 use veille::Veille;
 
 use crate::etat::{EtatModele, EtatModeleChat};
@@ -82,6 +84,7 @@ const MARGE_DE_LLAMA: f64 = 1024.0 * MIO;
 // Ce que le journal du moteur dit de lui (lu par l'utilisateur dans les journaux de la page).
 const DIT_CHARGEMENT: &str = "Chargement des fichiers locaux…";
 const DIT_PRET: &str = "Moteur prêt.";
+const DIT_REPRISE: &str = "Conversation reprise où elle en était : rien à relire.";
 const DIT_MEMOIRE: &str = "Mémoire insuffisante : nouvel essai avec une plus grande part du modèle sur le processeur.";
 const DIT_PLACE: &str = "Un autre programme a pris la place pendant l’ouverture : nouvel essai avec celle qui reste, \
                          sans attendre l’échec.";
@@ -160,6 +163,8 @@ pub struct Options {
     pub constats: Arc<Constats>,
     /// Le dossier de son journal sur le disque ; rien : la page seule le montre.
     pub journaux: Option<PathBuf>,
+    /// Le dossier où la conversation attend que le modèle revienne d'une création (reprise.rs) ; rien : elle est relue.
+    pub reprise: Option<PathBuf>,
     /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? Pas aujourd'hui : avec elle,
     /// llama.cpp peut s'arrêter au message qui suit une réponse vide (ggml-org/llama.cpp n° 35474, sans correction au
     /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur.
@@ -179,6 +184,7 @@ impl Options {
             completer: None,
             constats: Arc::new(Constats::new(None)),
             journaux: None,
+            reprise: None,
             mtp_essaye: false,
         }
     }
@@ -231,6 +237,8 @@ struct Interieur {
     avis: String,
     contexte_propose: Option<u32>,
     contexte: Option<u32>,
+    /// Ce que ce lancement fait de sa conversation ; rien : elle ne peut pas être gardée.
+    ouvert: Option<Ouvert>,
     architecture: Option<Architecture>,
     pose: Option<Pose>,
     adresse: Option<(u16, String)>,
@@ -255,6 +263,8 @@ pub struct Moteur {
     numeros: AtomicU64,
     /// Les cartes qui suffisent à chaque réglage (suffisance.rs).
     suffisants: Mutex<HashMap<String, Option<suffisance::Groupes>>>,
+    /// La conversation que le modèle laisse quand une création prend sa carte.
+    reprise: Option<Reprise>,
     client: Result<reqwest::Client, String>,
 }
 
@@ -295,6 +305,8 @@ struct Contexte {
     dense: Option<Dense>,
     /// Ce que son moteur sait faire des experts en mémoire vive.
     savoir: Savoir,
+    /// Son moteur sait garder une conversation sur le disque.
+    garde: bool,
     /// Ses couches (`block_count` de l'en-tête), quand il les dit.
     blocs: Option<u32>,
     /// Ce que son moteur a compté.
@@ -355,6 +367,7 @@ fn lire_variable(nom: &str) -> Option<std::ffi::OsString> {
 impl Moteur {
     pub fn new(options: Options) -> Arc<Self> {
         let carnet = Carnet::new(options.journaux.clone());
+        let reprise = options.reprise.clone().map(Reprise::new);
         Arc::new(Moteur {
             options,
             interieur: Mutex::new(Interieur {
@@ -369,6 +382,7 @@ impl Moteur {
                 avis: String::new(),
                 contexte_propose: None,
                 contexte: None,
+                ouvert: None,
                 architecture: None,
                 pose: None,
                 adresse: None,
@@ -381,6 +395,7 @@ impl Moteur {
             }),
             numeros: AtomicU64::new(1),
             suffisants: Mutex::default(),
+            reprise,
             client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
         })
     }
@@ -530,6 +545,7 @@ impl Moteur {
             interieur.architecture = None;
             interieur.contexte = None;
             interieur.contexte_propose = None;
+            interieur.ouvert = None;
             interieur.avis.clear();
             interieur.progression = None;
             interieur.ecrites = 0;
@@ -758,6 +774,7 @@ impl Moteur {
         // Automatique : ce que Moodix essaie de lui-même ne se dit pas.
         let sans_mtp = sans_mtp.filter(|_| lancement.options.mtp == Mtp::Always);
         let avis_moteur = joindre([avis_moteur, sans_mtp.map(|code| Probleme::new(code).texte())]);
+        let garde = lancement.chat && aide.as_ref().is_some_and(|aide| aide.connait("--slot-save-path"));
         let savoir = aide.map_or_else(Savoir::default, |aide| {
             // La façon de charger que l'utilisateur a donnée reste. Un Mac n'a qu'une mémoire : sa carte y lit le fichier.
             let allege = cfg!(not(target_os = "macos"))
@@ -818,6 +835,7 @@ impl Moteur {
             lancement,
             modele,
             remplacement,
+            garde,
             correction,
             profil,
             compte,
@@ -1011,6 +1029,7 @@ impl Moteur {
             };
             placement.args.extend(ordinaire.alleger(contexte.savoir, ram, essai));
         }
+        let ouvert = self.ouvert(contexte, &placement);
         // Des couches choisies à la main : le modèle est entier quand elles y sont toutes et que sa carte les tient.
         let mesure = contexte
             .mesures
@@ -1040,6 +1059,14 @@ impl Moteur {
         });
         if let Some((tete, _)) = mtp {
             args.extend(["--spec-type", &tete.genre, "--spec-draft-n-max", MOTS_DEVINES].map(String::from));
+        }
+        if let Some(dossier) = self
+            .reprise
+            .as_ref()
+            .filter(|_| ouvert.is_some())
+            .and_then(Reprise::dossier)
+        {
+            args.extend(["--slot-save-path".to_string(), dossier.to_string_lossy().into_owned()]);
         }
         if crans > 0.0 && couches > 0 {
             self.ecrire(DIT_PLUS_DE_PLACE);
@@ -1148,6 +1175,7 @@ impl Moteur {
             let mut interieur = self.verrou();
             interieur.adresse = Some((port, cle));
             interieur.contexte = Some(lancement.contexte);
+            interieur.ouvert = ouvert;
             interieur.pose = Some(Pose {
                 cle: cle_placee(
                     &lancement.modele,
@@ -1657,6 +1685,7 @@ impl Moteur {
                 () = arret.annulee() => return false,
             };
             if pret {
+                let reprise = self.rendre_la_conversation(port, &arret).await;
                 let mut interieur = self.verrou();
                 if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
                     return false;
@@ -1664,6 +1693,9 @@ impl Moteur {
                 interieur.etat = EtatModele::Ready;
                 interieur.vision = vision;
                 drop(interieur);
+                if reprise {
+                    self.ecrire(DIT_REPRISE);
+                }
                 self.ecrire(DIT_PRET);
                 self.avertir();
                 return true;
@@ -1721,6 +1753,97 @@ impl Moteur {
         if interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien == id) {
             interieur.progression = None;
         }
+    }
+
+    /// Laisse la carte à une création. Ce que le modèle a lu est gardé pour son retour quand il y gagne (reprise.rs), et
+    /// que l'utilisateur garde ses conversations (`garder`).
+    pub async fn ceder(&self, garder: bool) {
+        let etait_pret = self.etat_seul() == EtatModele::Ready;
+        let gardee = garder && etait_pret && self.garder_la_conversation().await;
+        self.arreter().await;
+        if etait_pret && !gardee {
+            self.oublier_la_conversation();
+        }
+    }
+
+    /// La conversation gardée pour le retour du modèle n'est plus sur le disque.
+    pub fn oublier_la_conversation(&self) {
+        if let Some(reprise) = &self.reprise {
+            reprise.oublier();
+        }
+    }
+
+    /// Ce que ce lancement fera de sa conversation, d'après ce que son moteur sait garder et ce qu'elle pèse.
+    fn ouvert(&self, contexte: &Contexte, placement: &Placement) -> Option<Ouvert> {
+        self.reprise.as_ref().filter(|_| contexte.garde)?;
+        let lancement = &contexte.lancement;
+        let jetons = f64::from(lancement.contexte);
+        let genre = [TypeContexte::Q8_0, TypeContexte::Q4_0]
+            .into_iter()
+            .find(|genre| placement.args.iter().any(|arg| arg == genre.nom()))
+            .unwrap_or(TypeContexte::F16);
+        let mesure = contexte.mesures.de(genre);
+        let mesure = mesure.or_else(|| moodix_models::moe::estimer(contexte.compte.as_ref()?, jetons, genre))?;
+        // Le même fichier au même endroit : un modèle ou un moteur remplacé ne reprend rien.
+        let fichier = |chemin: &str| {
+            let infos = std::fs::metadata(chemin).ok();
+            infos.map(|infos| (infos.len(), infos.modified().ok()))
+        };
+        let cle = format!(
+            "{lancement:?} {} {} {:?} {:?}",
+            contexte.remplacement,
+            genre.nom(),
+            fichier(&contexte.modele),
+            fichier(&lancement.moteur)
+        );
+        Some(Ouvert {
+            cle,
+            par_jeton: mesure.contexte / jetons,
+        })
+    }
+
+    async fn garder_la_conversation(&self) -> bool {
+        let (ouvert, constat, vue, porte) = {
+            let interieur = self.verrou();
+            if interieur.reponse.is_some() {
+                return false;
+            }
+            (
+                interieur.ouvert.clone(),
+                interieur.constat.cle.clone(),
+                interieur.constat.lecture,
+                interieur.adresse.clone(),
+            )
+        };
+        let lecture = reprise::lecture(&self.options.constats.lire(&constat).reponses, vue);
+        let (Some(reprise), Some(ouvert), Some((port, cle)), Some(lecture), Ok(client)) =
+            (&self.reprise, ouvert, porte, lecture, self.client())
+        else {
+            return false;
+        };
+        let porte = Porte {
+            client,
+            port,
+            cle: &cle,
+        };
+        reprise.garder(&porte, &ouvert, lecture).await
+    }
+
+    /// Avant d'être dit prêt, le modèle qui revient d'une création reprend sa conversation.
+    async fn rendre_la_conversation(&self, port: u16, arret: &Annulation) -> bool {
+        let (ouvert, porte) = {
+            let interieur = self.verrou();
+            (interieur.ouvert.clone(), interieur.adresse.clone())
+        };
+        let (Some(reprise), Some((_, cle)), Ok(client)) = (&self.reprise, porte, self.client()) else {
+            return false;
+        };
+        let porte = Porte {
+            client,
+            port,
+            cle: &cle,
+        };
+        reprise.rendre(&porte, ouvert.as_ref(), arret).await
     }
 
     /// Arrête le modèle (`stop`) : la réponse en cours est coupée, le démarrage en cours aussi ; rend la main quand

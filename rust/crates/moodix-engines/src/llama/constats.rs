@@ -15,6 +15,8 @@ use super::garde::Garde;
 const GARDEES: usize = 40;
 /// Une réponse plus courte ne dit rien d'une vitesse.
 const JETONS_UTILES: f64 = 32.0;
+/// Une lecture plus courte ne dit rien de sa vitesse.
+const LUS_UTILES: f64 = 512.0;
 /// La place laissée en plus, au plus, en marges de carte (`placement::marge_de_carte`).
 const CRANS: u32 = 6;
 /// Assez de refus pour ne plus essayer. La mémoire peut manquer une fois à cause d'un autre programme.
@@ -47,6 +49,8 @@ pub struct Suivi {
     pub deborde: bool,
     /// Ce que la réponse en cours a lu : jetons, secondes.
     lu: (f64, f64),
+    /// Les jetons par seconde qu'il a lus au mieux depuis ce lancement, même quand la réponse, trop courte, ne compte pas.
+    pub lecture: Option<f64>,
     compte: bool,
 }
 
@@ -60,6 +64,12 @@ impl Suivi {
 
     /// Ce qu'il y a à garder de cette mesure ; rien : la réponse n'est pas finie, ou ne dit rien de ce réglage.
     pub fn noter(&mut self, mesure: Mesure) -> Option<Note> {
+        if let Mesure::Lus { jetons, par_s } = mesure
+            && jetons >= LUS_UTILES
+            && par_s > 0.0
+        {
+            self.lecture = Some(self.lecture.map_or(par_s, |vue| vue.max(par_s)));
+        }
         if self.deborde {
             return None;
         }
@@ -263,6 +273,8 @@ mod essais {
             }
             suivi.deborde = true;
             assert_eq!(suivi.noter(Mesure::Ecrits { jetons: 400.0, par_s }), None);
+            // La lecture d'avant une réponse trop courte dit quand même sa vitesse.
+            assert_eq!(suivi.lecture, Some(2000.0));
         }
         constats.carte("a", true, false);
         constats.carte("a", true, false);

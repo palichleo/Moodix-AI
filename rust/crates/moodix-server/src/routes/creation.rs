@@ -390,7 +390,13 @@ impl ModeleDeChat for ChatDuServeur {
     fn ceder(&self) -> Futur<'_, bool> {
         Box::pin(async move {
             match self.etat() {
-                Some(etat) => etat.moteurs.ceder_la_carte().await,
+                Some(etat) => {
+                    // Sans historique, rien de la conversation ne va sur le disque.
+                    let preferences = reglages::lire(&etat.base, Cle::Preferences).await.ok().flatten();
+                    let historique =
+                        preferences.as_ref().and_then(|p| p.get("saveHistory")) != Some(&Value::Bool(false));
+                    etat.moteurs.ceder_la_carte(historique).await
+                }
                 None => false,
             }
         })

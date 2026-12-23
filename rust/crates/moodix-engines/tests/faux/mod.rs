@@ -23,6 +23,8 @@
 //!   `ajustees` : les couches qu'il met sur la carte quand il ajuste (toutes sinon), dites aussi par son
 //!   `llama-fit-params` (le même programme sous ce nom), qui note ses appels dans `ajustements.jsonl` et, après le
 //!   premier, répond après `ajustementDelai` ms ;
+//! - `jetons` : ce que sa conversation tient (`/slots`) ; il la garde et la reprend dans le dossier de
+//!   `--slot-save-path`, et note chaque demande dans `slots.jsonl` ; `refuseReprise` : il ne la reprend pas ;
 //! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms.
 //!
 //! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
@@ -226,6 +228,13 @@ pub fn principal() {
             .to_string(),
         delai: reglage["delai"].as_u64().unwrap_or(0),
     };
+    let conversation = Arc::new(Conversation {
+        cle: cle.clone(),
+        jetons: reglage["jetons"].as_u64().unwrap_or(0),
+        refuse: reglage["refuseReprise"] == true,
+        gardees: valeur("--slot-save-path").map(PathBuf::from),
+        journal: dossier.join("slots.jsonl"),
+    });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -244,7 +253,11 @@ pub fn principal() {
             .route("/v1/audio/transcriptions", post(transcription))
             .route("/v1/audio/speech", post(parole))
             .with_state(Arc::new(dictee));
-        let routes = routes.merge(sons);
+        let slots = Router::new()
+            .route("/slots", get(slots))
+            .route("/slots/0", post(slot))
+            .with_state(conversation);
+        let routes = routes.merge(sons).merge(slots);
         let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
         axum::serve(ecoute, routes).await.unwrap();
     });
@@ -322,6 +335,50 @@ async fn completion(State(cle): State<String>, entetes: HeaderMap, corps: Bytes)
         reception.recv().await.map(|morceau| (morceau, reception))
     });
     ([(header::CONTENT_TYPE, "text/event-stream")], Body::from_stream(flux)).into_response()
+}
+
+struct Conversation {
+    cle: String,
+    jetons: u64,
+    refuse: bool,
+    gardees: Option<PathBuf>,
+    journal: PathBuf,
+}
+
+async fn slots(State(conversation): State<Arc<Conversation>>, entetes: HeaderMap) -> Response {
+    if !autorise(&conversation.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let slot = json!([{ "id": 0, "is_processing": false, "n_prompt_tokens": conversation.jetons }]);
+    ([(header::CONTENT_TYPE, "application/json")], slot.to_string()).into_response()
+}
+
+/// `POST /slots/0?action=save|restore`, `{ "filename": … }`.
+async fn slot(
+    State(conversation): State<Arc<Conversation>>,
+    uri: axum::http::Uri,
+    entetes: HeaderMap,
+    corps: Bytes,
+) -> Response {
+    let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    let (Some(dossier), Some(nom)) = (&conversation.gardees, demande["filename"].as_str()) else {
+        return StatusCode::NOT_IMPLEMENTED.into_response();
+    };
+    if !autorise(&conversation.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let fichier = dossier.join(nom);
+    let action = uri.query().unwrap_or_default().replace("action=", "");
+    let fait = match action.as_str() {
+        "save" => std::fs::write(&fichier, conversation.jetons.to_string()).is_ok(),
+        _ => !conversation.refuse && fichier.is_file(),
+    };
+    noter(&conversation.journal, &json!({ "action": action, "fait": fait }));
+    if fait {
+        ([(header::CONTENT_TYPE, "application/json")], "{}").into_response()
+    } else {
+        StatusCode::BAD_REQUEST.into_response()
+    }
 }
 
 struct Dictee {

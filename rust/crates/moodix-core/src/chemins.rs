@@ -246,6 +246,7 @@ pub const ENTREES_DES_DONNEES: &[&str] = &[
     "moteur-reponses.json",
     "reel-exports.json",
     "conversion.json",
+    "conversation-gardee",
 ];
 
 #[cfg(test)]

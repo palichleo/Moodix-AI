@@ -611,6 +611,8 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .filter(|raison| raison.automatique())
         .unwrap_or(Raison::Utilisateur);
     let id = conversations::verifier_id(corps.get("id"))?;
+    // Ce que le modèle en gardait pour son retour d'une création part avec elle.
+    etat.moteurs.chat.oublier_la_conversation();
     let onglet = onglet(&entetes);
     let session = etat.session.clone();
     let historique = etat.dossiers.historique.clone();
@@ -684,6 +686,7 @@ async fn effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
             corbeille::effacer_conversation(connexion, &session, &dossiers, &id, &pourquoi, occupe)
         })
         .await?;
+    etat.moteurs.chat.oublier_la_conversation();
     retirer_references(&etat, efface.as_deref().unwrap_or_default()).await;
     ok(&json!({ "erased": efface.is_some() }))
 }
@@ -711,6 +714,7 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
         .faire(move |connexion| conversations::tout_a_la_corbeille(connexion, &onglet))
         .await?;
     etat.session.vider();
+    etat.moteurs.chat.oublier_la_conversation();
     // Le conditionnement des prompts récents est fait d'eux : il part aussi.
     let cache = etat.dossiers.donnees.join("generation-cache").join("conditioning");
     if let Err(erreur) = tokio::fs::remove_dir_all(&cache).await
@@ -914,6 +918,9 @@ async fn preferences_changer(State(etat): State<Etat>, requete: Request) -> Resu
         preferences::changer(&preferences::relire(avant), &corps)
     })
     .await?;
+    if suivantes.get("saveHistory") == Some(&Value::Bool(false)) {
+        etat.moteurs.chat.oublier_la_conversation();
+    }
     // Les cartes graphiques : chaque moteur prend le choix à son démarrage suivant ; celui des créations, sans rien
     // à faire, aussitôt (le bloc n'est jamais tenu).
     if des_cartes {

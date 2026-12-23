@@ -110,6 +110,7 @@ impl Moteurs {
         let constats = dossiers.donnees.join("moteur-constats.json");
         let reponses = dossiers.donnees.join("moteur-reponses.json");
         let journaux = dossiers.journaux();
+        let reprise = dossiers.donnees.join("conversation-gardee");
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
             let lire_carte = cartes.lecture_de_carte();
@@ -146,6 +147,7 @@ impl Moteurs {
                 // Ce que le chat a montré aussi, et son journal, sur le disque.
                 constats: Arc::new(Constats::new((ligne == Ligne::Llm && !voix).then(|| constats.clone()))),
                 journaux: (ligne == Ligne::Llm && !voix).then(|| journaux.clone()),
+                reprise: (ligne == Ligne::Llm && !voix).then(|| reprise.clone()),
                 ..Options::systeme()
             })
         };
@@ -248,10 +250,11 @@ impl Moteurs {
 
     /// Une création prend la carte : le modèle de chat la rend, sauf tout entier sur d'autres cartes que la sienne
     /// (`chatApart`, alors la création ne l'appelle pas) ; la dictée aussi, sauf sur une carte que la génération
-    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là.
-    pub async fn ceder_la_carte(&self) -> bool {
+    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là. `garder` : ce qu'il a lu peut attendre son
+    /// retour sur le disque.
+    pub async fn ceder_la_carte(&self, garder: bool) -> bool {
         let etait = matches!(self.chat.etat_seul(), EtatModele::Ready | EtatModele::Loading);
-        self.chat.arreter().await;
+        self.chat.ceder(garder).await;
         let dictee = async {
             if !self.cartes.dictee_a_part() {
                 self.dictee.ceder().await;
@@ -315,6 +318,7 @@ impl Moteurs {
     /// L'application se ferme : chaque moteur s'arrête, et la carte est rendue.
     pub async fn fermer(&self) {
         tokio::join!(self.chat.arreter(), self.dictee.fermer(), self.voix.fermer());
+        self.chat.oublier_la_conversation();
     }
 }
 

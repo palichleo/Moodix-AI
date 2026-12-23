@@ -83,6 +83,12 @@ fn main() {
         ("l_ouverture_finit_au_moindre_doute", || {
             l_ouverture_finit_au_moindre_doute().boxed()
         }),
+        ("la_conversation_attend_la_fin_d_une_creation", || {
+            la_conversation_attend_la_fin_d_une_creation().boxed()
+        }),
+        ("la_conversation_est_relue_sans_un_mot", || {
+            la_conversation_est_relue_sans_un_mot().boxed()
+        }),
         ("un_contexte_plus_petit_est_propose_jamais_pris", || {
             un_contexte_plus_petit_est_propose_jamais_pris().boxed()
         }),
@@ -263,6 +269,7 @@ impl Lieu {
             completer: None,
             constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
             journaux: Some(self.dossier.join("journaux")),
+            reprise: Some(self.dossier.join("gardee")),
             mtp_essaye: self.mtp_essaye,
         })
     }
@@ -1250,6 +1257,115 @@ async fn un_contexte_plus_petit_est_propose_jamais_pris() {
     assert_eq!((etat.contexte_propose, etat.notice.as_str()), (None, ""));
     moteur.arreter().await;
     plus_rien(&lieu);
+}
+
+/// Ce que llama-server écrit après les vitesses d'une réponse.
+const LU: &str = "slot release: id  0 | task 0 | stop processing";
+
+/// Un modèle qui a lu `jetons` jetons, à 200 par seconde, et dont le moteur sait garder la conversation : prêt.
+async fn modele_qui_a_lu(nom: &str, jetons: u64, plus: Value) -> (Lieu, Arc<Moteur>, Lancement) {
+    let mut reglage = json!({
+        "jetons": jetons,
+        "aide": "--slot-save-path PATH   path to save slot kv cache (default: disabled)",
+        "version": "version: 13465 (faux)",
+        "lignes": ["slot print_timing: id  0 | task 0 | prompt eval time =   10000.00 ms /  2000 tokens (    5.00 ms per \
+                    token,   200.00 tokens per second)",
+                   "slot print_timing: id  0 | task 0 |        eval time =      50.00 ms /     5 tokens (   10.00 ms per \
+                    token,   100.00 tokens per second)",
+                   LU],
+    });
+    for (cle, valeur) in plus.as_object().unwrap() {
+        reglage[cle] = valeur.clone();
+    }
+    let lieu = Lieu::new(nom, reglage);
+    let modele = qwen4(&lieu.dossier);
+    let moteur = lieu.moteur_avec(carte_de_12_go());
+    let mut lancement = lieu.lancement();
+    lancement.modele = modele.to_string_lossy().into_owned();
+    lancement.couches_gpu = 999;
+    lancement.contexte = 65_536;
+    moteur.demarrer(lancement.clone()).await.unwrap();
+    pret(&moteur).await;
+    attendre_vu("la vitesse de lecture lue", || {
+        let vue = dites(&moteur, LU) == 1;
+        if vue {
+            Ok(())
+        } else {
+            Err(format!("{:?}", moteur.journal()))
+        }
+    })
+    .await;
+    (lieu, moteur, lancement)
+}
+
+/// Ce que le faux a gardé et repris, et si le fichier est encore là.
+fn gardees(lieu: &Lieu) -> (Vec<(String, bool)>, bool) {
+    let journal = std::fs::read_to_string(lieu.dossier.join("slots.jsonl")).unwrap_or_default();
+    let notes = journal.lines().map(|ligne| {
+        let note: Value = serde_json::from_str(ligne).unwrap();
+        (note["action"].as_str().unwrap().to_string(), note["fait"] == true)
+    });
+    (
+        notes.collect(),
+        lieu.dossier.join("gardee").join("conversation.bin").is_file(),
+    )
+}
+
+const REPRISE: &str = "Conversation reprise où elle en était";
+
+/// Une création prend la carte : la conversation attend sur le disque, et le modèle la reprend en revenant. Elle n'y est
+/// plus ensuite.
+async fn la_conversation_attend_la_fin_d_une_creation() {
+    let (lieu, moteur, lancement) = modele_qui_a_lu("reprise", 5_000, json!({})).await;
+    for tour in 1..=2 {
+        moteur.ceder(true).await;
+        assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
+        assert!(gardees(&lieu).1, "gardée : {:?}", gardees(&lieu));
+        // Une seconde création avant qu'il soit revenu : elle attend toujours.
+        moteur.ceder(true).await;
+        assert!(gardees(&lieu).1);
+        moteur.demarrer(lancement.clone()).await.unwrap();
+        pret(&moteur).await;
+        let (notes, la) = gardees(&lieu);
+        assert_eq!((notes.len(), la), (2 * tour, false), "{notes:?}");
+        assert_eq!(notes.last().unwrap(), &("restore".to_string(), true));
+        assert_eq!(dites(&moteur, REPRISE), 1);
+    }
+    // L'utilisateur l'arrête : rien n'est gardé.
+    moteur.arreter().await;
+    assert_eq!(gardees(&lieu).0.len(), 4);
+    plus_rien(&lieu);
+}
+
+/// Trop courte pour y gagner, sans historique, un autre réglage, une reprise refusée, une conversation effacée : relue,
+/// et rien n'en reste sur le disque.
+async fn la_conversation_est_relue_sans_un_mot() {
+    let (lieu, moteur, _) = modele_qui_a_lu("reprise-courte", 100, json!({})).await;
+    moteur.ceder(true).await;
+    assert_eq!(gardees(&lieu), (vec![], false));
+    let (lieu, moteur, _) = modele_qui_a_lu("reprise-sans", 5_000, json!({})).await;
+    moteur.ceder(false).await;
+    assert_eq!(gardees(&lieu), (vec![], false));
+    let save = ("save".to_string(), true);
+    let (lieu, moteur, mut lancement) = modele_qui_a_lu("reprise-autre", 5_000, json!({})).await;
+    moteur.ceder(true).await;
+    lancement.contexte = 131_072;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    assert_eq!(gardees(&lieu), (vec![save.clone()], false));
+    assert_eq!(dites(&moteur, REPRISE), 0);
+    moteur.arreter().await;
+    let refuse = json!({ "refuseReprise": true });
+    let (lieu, moteur, lancement) = modele_qui_a_lu("reprise-refusee", 5_000, refuse).await;
+    moteur.ceder(true).await;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    assert_eq!(gardees(&lieu), (vec![save, ("restore".to_string(), false)], false));
+    assert_eq!((dites(&moteur, REPRISE), moteur.erreur()), (0, String::new()));
+    moteur.ceder(true).await;
+    assert!(gardees(&lieu).1);
+    moteur.oublier_la_conversation();
+    assert!(!lieu.dossier.join("gardee").exists());
 }
 
 async fn dictee_ses_fils_et_son_cache() {

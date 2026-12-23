@@ -800,6 +800,9 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
 - llama.cpp réserve ses poids sur les cartes, les lit, puis demande la conversation, ses tampons, le cache d'experts et le
   projecteur. Pendant la lecture, la place est relue chaque seconde ; partie, l'ouverture est arrêtée et recommence avec
   celle qui reste (`llama/veille.rs`), deux fois au plus. Au moindre doute, elle va au bout.
+- Une création qui prend la carte du modèle de chat : ce qu'il a lu est gardé dans `conversation-gardee`, puis repris à
+  son retour (`llama/reprise.rs`, `/slots` de llama-server), quand cela va plus vite que de relire. Une seule à la fois,
+  effacée dès la reprise, avec toute conversation supprimée, à la fermeture et au lancement ; rien sans historique.
 - Dès qu'une part d'un modèle de chat va sur une carte, il est ouvert sans copie en mémoire vive (`--load-mode none`,
   `leger.rs`) : 19 Go rendus avec Qwen 4. Pas quand le moteur ne sait pas le faire, que `LLAMA_ARG_LOAD_MODE` est donnée,
   que la mémoire vive ne tient pas ce qui y reste avec 4 Go de plus, ou après deux manques de mémoire.

@@ -578,7 +578,7 @@ async fn une_creation_tient_la_carte() {
         .unwrap();
     // Ce que les courbes disent de la carte.
     assert_eq!(lance.etat.moteurs.qui(&lance.etat.file), "creation");
-    let etait = lance.etat.moteurs.ceder_la_carte().await;
+    let etait = lance.etat.moteurs.ceder_la_carte(true).await;
     assert!(etait);
     assert_eq!(etat(&lance).await["state"], "stopped");
     assert!(vivants(&dossier).is_empty());
