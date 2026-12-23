@@ -18,6 +18,7 @@ pub const NOTE_REFUS: &str =
     "Appel refusé avant toute génération. Corrige les arguments sans inventer d’identifiant, ou réponds sans outil.";
 /// Les notes de la fin d'une réponse (coupée : `conduite::coupee`).
 pub const REFLEXION_TROP_LONGUE: &str = "Réflexion trop longue : Moodix AI répond sans réfléchir…";
+pub const REFLEXION_EN_ROND: &str = "Réflexion qui tourne en rond : Moodix AI répond sans réfléchir…";
 pub const SANS_REFLEXION: &str = "Répondu sans réflexion · ";
 
 /// `filmProposed(request)` : ce que la conversation garde d'un film qui attend d'être posé.

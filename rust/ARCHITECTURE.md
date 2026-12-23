@@ -662,6 +662,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   en ligne ne reçoit aucune limite : la sienne vaut. Coupée quand même, la réponse dit par quoi (`conduite/coupee.rs`) ; un appel
   d'outil coupé n'est jamais lancé, et quand c'est le contexte qui manquait, la conversation est allégée et l'appel redemandé une
   fois. L'ancien défaut, 4 096, ne se distingue d'un choix que pour un LLM jamais réglé (`bibliotheque::origine`, au lancement).
+- Une réflexion qui tourne en rond (23/12, `conduite/en_rond.rs`) : le modèle local réécrit le même passage, mot pour mot, trois fois de
+  suite et sur 4 000 octets au moins. Le passage est arrêté et la réponse redemandée sans réflexion, comme après une réflexion trop
+  longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte, et seule la réflexion est lue : l'utilisateur voit le
+  reste, et un tableau peut avoir raison de se répéter.
 
 ## 8. Erreurs, journal, arrêt, instance
 

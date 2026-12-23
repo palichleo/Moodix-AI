@@ -1,5 +1,5 @@
 /* Une création qui se fait (encours.mjs) : le métal, l'image qui vient dessous, son pourcentage en bas au centre. */
-.en-cours {
+.studio-en-cours {
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -7,14 +7,14 @@
   background: var(--noir);
   pointer-events: none;
 }
-.en-cours > img {
+.studio-en-cours > img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
-.en-cours > img[hidden] {
+.studio-en-cours > img[hidden] {
   display: none;
 }
 /* Au-dessus de « Créer ensuite » : où elle en est, et de quoi l'arrêter. */

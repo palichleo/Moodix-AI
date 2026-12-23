@@ -10,6 +10,7 @@ pub use arrivees::Commence;
 mod a_reprendre;
 mod coupee;
 pub mod creation;
+mod en_rond;
 mod film;
 mod muet;
 mod pause;
@@ -1106,11 +1107,17 @@ struct RelaisDuFil {
     reflexion_finie: Option<f64>,
     /// Un passage retenu : ce qu'il pense quand même, et de quoi l'arrêter.
     retenue: Option<(muet::Retenue, Annulation)>,
+    /// Un passage qui réfléchit : de quoi voir qu'il tourne en rond, et l'arrêter.
+    en_rond: Option<(en_rond::EnRond, Annulation)>,
 }
 
 impl RelaisDuFil {
     fn a_deborde(&self) -> bool {
         self.retenue.as_ref().is_some_and(|(retenue, _)| retenue.a_deborde())
+    }
+
+    fn tourne_en_rond(&self) -> bool {
+        self.en_rond.as_ref().is_some_and(|(en_rond, _)| en_rond.constate())
     }
 }
 
@@ -1150,6 +1157,12 @@ impl Relais for RelaisDuFil {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             etat.1.texte.push_str(mots);
             etat.1.raisonnement.push_str(raison);
+            if let Some((en_rond, arret)) = &mut self.en_rond
+                && !raison.is_empty()
+                && en_rond.lire(&etat.1.raisonnement)
+            {
+                arret.annuler();
+            }
         }
         // Ses mots commencent : sa réflexion est une étape finie.
         if finie {
@@ -1186,7 +1199,8 @@ impl Conduite {
     /// La note dit que la réponse d'avant est redemandée.
     fn redemandee(&self) -> bool {
         let note = self.donnees().note;
-        note == notes::REFLEXION_TROP_LONGUE || note == moodix_core::textes::texte(Code::BoucleContextePlein, &[])
+        [notes::REFLEXION_TROP_LONGUE, notes::REFLEXION_EN_ROND].contains(&note.as_str())
+            || note == moodix_core::textes::texte(Code::BoucleContextePlein, &[])
     }
 
     /// La même demande, la conversation allégée ; sans réflexion si elle lui avait déjà été retirée.
@@ -1201,17 +1215,16 @@ impl Conduite {
         self.publier(EvenementTour::Redemande { note });
     }
 
-    fn redemander_sans_reflexion(&self) {
+    /// `note` : pourquoi, dit à l'utilisateur pendant qu'elle se refait.
+    fn redemander_sans_reflexion(&self, note: &str) {
         self.changer(|d| {
             d.compteurs.redemande = true;
             d.compteurs.sans_reflexion = true;
             d.texte.clear();
             d.raisonnement.clear();
-            d.note = notes::REFLEXION_TROP_LONGUE.into();
+            d.note = note.into();
         });
-        self.publier(EvenementTour::Redemande {
-            note: notes::REFLEXION_TROP_LONGUE.into(),
-        });
+        self.publier(EvenementTour::Redemande { note: note.into() });
     }
 
     fn donnees(&self) -> Donnees {
@@ -1635,6 +1648,7 @@ impl Conduite {
                 reflexion: None,
                 reflexion_finie: None,
                 retenue: retenue.then(|| (muet::Retenue::default(), passage_seul.arret.clone())),
+                en_rond: reflechit.then(|| (en_rond::EnRond::default(), passage_seul.arret.clone())),
             };
             self.vitesses
                 .lock()
@@ -1707,6 +1721,15 @@ impl Conduite {
             }
             if relais.a_deborde() && !annulation.est_annulee() {
                 self.ne_plus_retenir();
+                continue;
+            }
+            // Finie d'elle-même au même instant, sa réponse vaut.
+            if relais.tourne_en_rond() && resultat.is_err() && !annulation.est_annulee() {
+                tracing::warn!(
+                    "Réflexion qui tourne en rond dans la conversation {} : la réponse est redemandée sans réflexion.",
+                    self.vivant.conversation
+                );
+                self.redemander_sans_reflexion(notes::REFLEXION_EN_ROND);
                 continue;
             }
             let mut sortie = match resultat {
@@ -1810,7 +1833,7 @@ impl Conduite {
             // Un appel coupé par la longueur maximale : rien n'en est lancé ni gardé.
             if sortie.appel_coupe {
                 if reflechit && !compteurs.redemande {
-                    self.redemander_sans_reflexion();
+                    self.redemander_sans_reflexion(notes::REFLEXION_TROP_LONGUE);
                     continue;
                 }
                 // Le contexte était plein : une fois, la conversation est allégée, et la même réponse redemandée avec la place
@@ -1875,7 +1898,7 @@ impl Conduite {
             let seulement_reflechi =
                 sortie.fin == "length" && sortie.texte.trim().is_empty() && !sortie.raisonnement.trim().is_empty();
             if sortie.demande.is_none() && reflechit && !compteurs.redemande && !sortie.coupe && seulement_reflechi {
-                self.redemander_sans_reflexion();
+                self.redemander_sans_reflexion(notes::REFLEXION_TROP_LONGUE);
                 continue;
             }
             let Some(demande) = sortie.demande.take() else {

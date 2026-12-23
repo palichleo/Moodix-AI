@@ -331,7 +331,7 @@
   -webkit-line-clamp: 2;
 }
 /* Sous le métal, son pourcentage dit déjà qu'il se fait ; « En cours » reste pour un lecteur d'écran. */
-.montage-piece.is-making:has(> .en-cours) > .montage-piece-name {
+.montage-piece.is-making:has(> .studio-en-cours) > .montage-piece-name {
   opacity: 0;
 }
 /* Ce qu'il fait, quand ce n'est pas son texte : « En attente », « Sera remplacé », « Échec ». */

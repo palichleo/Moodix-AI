@@ -7425,8 +7425,8 @@ try {
       async () =>
         (await button()) === 'Créer ensuite' && (await how()) === '46 %' &&
         js(`(() => {
-          const frame = document.querySelector('#studio-view .studio-frame'), live = frame?.querySelector('.en-cours .metal'), stop = document.querySelector('#studio-view .studio-avance .studio-stop'),
-            tile = document.querySelector('#bobine-view .montage-take.is-coming .en-cours');
+          const frame = document.querySelector('#studio-view .studio-frame'), live = frame?.querySelector('.studio-en-cours .metal'), stop = document.querySelector('#studio-view .studio-avance .studio-stop'),
+            tile = document.querySelector('#bobine-view .montage-take.is-coming .studio-en-cours');
           return Boolean(live && stop && tile) && Math.abs(live.getBoundingClientRect().width - frame.getBoundingClientRect().width) < 3;
         })()`),
       { within: 5000 },

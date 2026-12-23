@@ -17,8 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use futures_util::{FutureExt, StreamExt};
 use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
@@ -40,11 +40,12 @@ use moodix_store::prises::Session;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 
-/// Une réponse écrite d'avance : ses morceaux, une réponse qui ne vient jamais (pour l'arrêt), ou ses morceaux une fois
-/// le signal donné (pour faire autre chose pendant qu'il répond).
+/// Une réponse écrite d'avance : ses morceaux, ses morceaux puis plus rien jusqu'à son arrêt, une réponse qui ne vient
+/// jamais (pour l'arrêt), ou ses morceaux une fois le signal donné (pour faire autre chose pendant qu'il répond).
 #[derive(Clone)]
 enum Ecrite {
     Morceaux(Vec<Value>),
+    SansFin(Vec<Value>),
     Jamais,
     Apres(Arc<tokio::sync::Notify>, Vec<Value>),
 }
@@ -116,6 +117,19 @@ impl Fournisseur for FauxModele {
                         annulation.annulee().await;
                         Err(Echec::Arrete)
                     }));
+                    Ok(Reponse::Flux(flux))
+                }
+                Ecrite::SansFin(morceaux) => {
+                    let annulation = demande.annulation.clone();
+                    let flux: Flux = Box::pin(
+                        futures_util::stream::iter(
+                            morceaux.into_iter().map(|m| Ok(Morceau::Json(m))).collect::<Vec<_>>(),
+                        )
+                        .chain(futures_util::stream::once(async move {
+                            annulation.annulee().await;
+                            Err(Echec::Arrete)
+                        })),
+                    );
                     Ok(Reponse::Flux(flux))
                 }
             }
@@ -2555,9 +2569,13 @@ fn appel_coupe(raison: &str) -> Vec<Value> {
 
 /// Le tour qui demande une image, avec ces réponses du modèle, jusqu'à sa fin ou son arrêt.
 async fn un_appel_qui_finit(pensee: Value, distant: bool, reponses: Vec<Vec<Value>>) -> (Monde, Value) {
+    un_tour_qui_finit(pensee, distant, reponses.into_iter().map(Ecrite::Morceaux).collect()).await
+}
+
+async fn un_tour_qui_finit(pensee: Value, distant: bool, reponses: Vec<Ecrite>) -> (Monde, Value) {
     let monde = monde_avec(
         moodix_essais::dossier().unwrap(),
-        reponses.into_iter().map(Ecrite::Morceaux).collect(),
+        reponses,
         livres(),
         Arc::new(FaussesCreations::default()),
     );
@@ -2592,6 +2610,30 @@ async fn un_appel_coupe_par_la_longueur_maximale_est_redemande_sans_reflexion() 
     assert_eq!(gardes.len(), 2, "{gardes:?}");
     assert_eq!(gardes[1]["content"], "Voici.");
     assert!(!json!(gardes).to_string().contains("tool_calls"), "{gardes:?}");
+}
+
+/// La réflexion réécrit sans fin le même passage : elle est arrêtée, et la réponse redemandée sans réflexion. Son temps reste
+/// dans la trace ; rien de ce qu'elle répétait n'est gardé.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reflexion_qui_tourne_en_rond_est_arretee_et_la_reponse_redemandee() {
+    let passage: String = (0..80).map(|n| format!("Peut-être montrer l'écume {n} ? ")).collect();
+    let sans_fin = Ecrite::SansFin(
+        (0..9)
+            .map(|_| dit(json!({"reasoning_content": passage})).json())
+            .collect(),
+    );
+    let suite = Ecrite::Morceaux(vec![texte("Voici."), fin("stop")]);
+    let (monde, fini) = un_tour_qui_finit(json!(true), false, vec![sans_fin, suite]).await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let dites: Vec<_> = recus.iter().map(reflexion_de).collect();
+    assert_eq!(dites, [(true, None), (false, None)]);
+    assert_eq!(recus[0]["messages"], recus[1]["messages"]);
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes.len(), 2, "{gardes:?}");
+    assert_eq!(gardes[1]["content"], "Voici.");
+    assert!(gardes[1].get("reasoning_content").is_none(), "{gardes:?}");
+    assert_eq!(gardes[1]["etapes"][0]["genre"], "pense", "{gardes:?}");
 }
 
 /// Coupé encore, ou coupé sans qu'il y ait de réflexion à couper : la vraie cause et son remède.

@@ -14,7 +14,7 @@ export function creationEnCours({ depart = '', petit = false } = {}) {
   // Sans page qui dessine : rien à montrer.
   if (typeof globalThis.matchMedia !== 'function') return { poser() {}, dire() {}, arreter() {} };
   const image = noeud('img', { alt: '', draggable: 'false', src: depart || null }),
-    couche = noeud('div', { classe: 'neuf en-cours', 'aria-live': 'off' }, image),
+    couche = noeud('div', { classe: 'neuf studio-en-cours', 'aria-live': 'off' }, image),
     suite = avancee(couche, { image, petit });
   image.hidden = !depart;
   return {

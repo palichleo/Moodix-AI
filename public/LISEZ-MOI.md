@@ -62,7 +62,8 @@ Rien d'autre n'ouvre un WebGL, sauf le fond et le plateau 3D. Le fond suit la pa
 
 ## Ajouter un lieu
 
-1. `lieu/lieu.mjs` et `lieu/lieu.css` ; la racine porte `.neuf` et une classe à lui, et tout son CSS part de cette classe.
+1. `lieu/lieu.mjs` et `lieu/lieu.css` ; la racine porte `.neuf` et une classe à lui, et tout son CSS part de cette classe
+   (un nom habillé tout seul vaut dans la page entière : `tests/noms-de-classe.mjs` le refuse à deux endroits).
 2. Une ligne à la fin de `style/style.css` : `@import url('../lieu/lieu.css') layer(lieux);` (`lieux.dessous` : une feuille
    que les autres du même endroit reprennent ensuite, quel que soit le poids de ses sélecteurs).
 3. `app.js` : l'import et l'appel, rien de plus.

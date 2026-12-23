@@ -114,7 +114,7 @@ globalThis.document = Object.assign(shown, { createElement: tag => new Fake(tag)
 let WIDTH = 1000;
 /** Une création qui se fait, telle que l'essai la voit : sa couche dans son cadre, et ce qu'on lui a dit (`vu`). */
 const enCoursVu = node => ({ depart = '', petit = false } = {}) => {
-  const couche = Object.assign(node('div', 'en-cours'), { vu: { depart, petit } });
+  const couche = Object.assign(node('div', 'studio-en-cours'), { vu: { depart, petit } });
   return {
     poser: cadre => cadre.children.includes(couche) || cadre.append(couche),
     dire: dit => void Object.assign(couche.vu, dit),
@@ -1574,7 +1574,7 @@ test('« Créer 1 prise » asks the Studio for the clip, shows it being made, an
   asked[0].hooks.onProgress('Étape 3 sur 8', 0.4, '/preview/a.jpg');
   const [frame] = f.get('montage-frame'),
     [, picture, , caption] = frame.children;
-  assert.deepEqual([f.plans()[0].className, f.names()[0], find(f.plans()[0], 'en-cours')[0].vu.fraction], ['montage-piece is-todo is-making', 'En cours', 0.4]);
+  assert.deepEqual([f.plans()[0].className, f.names()[0], find(f.plans()[0], 'studio-en-cours')[0].vu.fraction], ['montage-piece is-todo is-making', 'En cours', 0.4]);
   assert.deepEqual([f.element(0).state, f.ui.series()], ['En cours', { stage: 'running', done: 0, total: 1 }]);
   assert.deepEqual([picture.src, picture.hidden, caption.textContent, frame.dataset.busy], ['/preview/a.jpg', false, 'En cours', 'true']);
   // Nothing else is changed meanwhile: not exported, not another bobine, not another format, no text. (0.6.604,
@@ -2109,7 +2109,7 @@ test('« Créer 2 prises » makes them at once, one after the other, in the orde
   // the take and in its line: the figure once. (0.6.600) The bar of its take fills.
   asked[0].hooks.onProgress('Étape 4 sur 8', 0.5);
   assert.deepEqual(
-    [f.names()[0], f.states()[0][1], find(f.plans()[0], 'en-cours')[0].vu.fraction],
+    [f.names()[0], f.states()[0][1], find(f.plans()[0], 'studio-en-cours')[0].vu.fraction],
     ['En cours', 'En cours', 0.5],
   );
   f.plans()[1].onkeydown({ key: 'Delete' });
@@ -3726,7 +3726,7 @@ test('une prise de la bobine qui se fait : le métal sur la scène, de l’image
   void f.make(0, { all: true });
   await settle();
   const [frame] = f.get('montage-frame'),
-    vue = () => find(frame, 'en-cours')[0]?.vu;
+    vue = () => find(frame, 'studio-en-cours')[0]?.vu;
   assert.equal(vue().depart, '/media/3');
   assert.deepEqual(f.said('montage-caption'), ['En cours']);
   asked[0].onProgress('Étape 3 sur 8', 0.4, '/preview/a.jpg');
@@ -3736,7 +3736,7 @@ test('une prise de la bobine qui se fait : le métal sur la scène, de l’image
   answer(f.runs.at(-1));
   await settle();
   await settle();
-  assert.equal(find(f.root, 'en-cours').length, 0);
+  assert.equal(find(f.root, 'studio-en-cours').length, 0);
 });
 
 test('the takes a change moves slide from where they were to their place; a take that comes appears softly (0.6.169)', async () => {
@@ -3933,7 +3933,7 @@ test('its take found being made after a reload says « En cours » on its take a
   // (0.6.600) What its line said is what the panel of creation is told (element.state).
   let going = null;
   const f = await setup({ stored: [waiting()], followed: () => going }).open();
-  const bar = () => f.plans().flatMap(piece => find(piece, 'en-cours')).map(vue => Math.round(100 * vue.vu.fraction) + '%'),
+  const bar = () => f.plans().flatMap(piece => find(piece, 'studio-en-cours')).map(vue => Math.round(100 * vue.vu.fraction) + '%'),
     shown = () => [f.plans()[0].className, f.names(), f.element(0).state, bar()],
     REST = ['montage-piece is-todo', [''], '', []];
   assert.deepEqual(shown(), REST);
@@ -3942,7 +3942,7 @@ test('its take found being made after a reload says « En cours » on its take a
   // (0.6.200) How far it is, once: in its line (no button of the Bobine makes it); « En cours » on its take.
   assert.deepEqual(shown(), ['montage-piece is-todo is-making', ['En cours'], 'En cours · 40 %', ['40%']]);
   // (22/12) La scène, la tête sur lui, le montre aussi : elle disait « À créer ».
-  const scene = () => find(find(f.root, 'montage-frame')[0], 'en-cours').map(vue => vue.vu.fraction);
+  const scene = () => find(find(f.root, 'montage-frame')[0], 'studio-en-cours').map(vue => vue.vu.fraction);
   assert.deepEqual(scene(), [0.4]);
   // As it goes on its words follow it, nothing drawn again: a text being typed keeps its field.
   const [piece] = f.plans();
