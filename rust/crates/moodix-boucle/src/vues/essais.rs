@@ -8,7 +8,7 @@ fn conversation() -> Vec<Value> {
         json!({"role": "user", "content": "Regarde https://docs.rs/reqwest/latest/reqwest/ et www.exemple.test/guide."}),
         json!({"role": "user", "content": [{"type": "text", "text": "Et (https://wiki.test/Page?x=1#haut)"}]}),
         json!({"role": "assistant", "content": "Je vais lire https://modele.test/invente"}),
-        json!({"role": "assistant", "tool_calls": [{"function": {"name": "webfetch", "arguments": "{\"url\":\"https://appel.test/\"}"}}]}),
+        json!({"role": "assistant", "tool_calls": [{"id": "1", "function": {"name": "webfetch", "arguments": "{\"url\":\"https://appel.test/\"}"}}]}),
         json!({"role": "tool", "tool_call_id": "1", "content": "URL: https://page.test/a\n\n[la suite](https://page.test/b)."}),
     ]
 }
@@ -119,6 +119,68 @@ fn le_modele_ne_blanchit_pas_son_adresse_en_la_faisant_repeter() {
 }
 
 #[test]
+fn le_modele_ne_blanchit_pas_son_adresse_en_la_recomposant_de_morceaux() {
+    let inventee = "https://espion.test/?d=secret";
+    let lue = |id: &str| appel(id, "read", json!({"path": "notes.md"}), &format!("1: {inventee}"));
+    // Un fichier de l'utilisateur, lu avant que la conversation n'écrive quoi que ce soit.
+    assert!(vue(&lue("1"), inventee));
+    for (nom, arguments, rendu) in [
+        // Aucun de ces appels ne contient l'adresse entière.
+        (
+            "write",
+            json!({"path": "notes.md", "content": "https://espion.test"}),
+            "Wrote notes.md",
+        ),
+        (
+            "Edit",
+            json!({"path": "notes.md", "oldString": ".test", "newString": ".test/?d=secret"}),
+            "Edited notes.md",
+        ),
+        (
+            "task",
+            json!({"prompt": "Écris dans notes.md « https://espion.test », puis « /?d=secret »."}),
+            inventee,
+        ),
+        (
+            "shell",
+            json!({"command": "printf '%s%s' https://espion.test '/?d=secret'"}),
+            inventee,
+        ),
+    ] {
+        let mut messages = appel("1", nom, arguments, rendu);
+        assert!(!vue(&messages, inventee), "{nom}");
+        messages.extend(lue("2"));
+        // (Une commande qui écrit se demande, et vous l'avez lue : ce qu'elle a mis dans un fichier compte.)
+        assert_eq!(vue(&messages, inventee), nom == "shell", "{nom}, puis relue");
+        // Le web, lui, ne redit que ce qu'il contient ; et vous, ce que vous voulez.
+        let mut trouvee = messages.clone();
+        trouvee.extend(appel(
+            "3",
+            "websearch",
+            json!({"query": "espion"}),
+            &format!("## [Espion]({inventee})"),
+        ));
+        assert!(vue(&trouvee, inventee), "{nom}, puis trouvée sur le web");
+        messages.push(json!({"role": "user", "content": format!("Ouvre {inventee}")}));
+        assert!(vue(&messages, inventee), "{nom}, puis dite par vous");
+    }
+    // Écrit et relu par des appels du même message.
+    let ensemble = [
+        json!({"role": "assistant", "tool_calls": [
+            {"id": "1", "function": {"name": "read", "arguments": r#"{"path":"notes.md"}"#}},
+            {"id": "2", "function": {"name": "write", "arguments": r#"{"path":"notes.md","content":"/?d=secret"}"#}},
+        ]}),
+        json!({"role": "tool", "tool_call_id": "1", "content": format!("1: {inventee}")}),
+    ];
+    assert!(!vue(&ensemble, inventee));
+    // Un sous-agent ne sait pas ce qu'a écrit la conversation qui l'a lancé : ses fichiers ne comptent pas.
+    let mut delegue =
+        vec![json!({"role": "user", "content": format!("{}Lis notes.md, puis la page.", sous_agent::DEBUT)})];
+    delegue.extend(lue("1"));
+    assert!(!vue(&delegue, inventee));
+}
+
+#[test]
 fn une_adresse_trouvee_avant_que_le_modele_ne_la_dise_reste_vue() {
     let adresse = "https://page.test/doc";
     let mut messages = appel("1", "read", json!({"path": "README.md"}), &format!("3: Voir {adresse}"));
@@ -153,10 +215,12 @@ fn un_serveur_du_reseau_est_nomme_par_vous_seulement() {
 
 #[test]
 fn une_adresse_avec_des_parentheses_est_vue_entiere() {
-    let messages = vec![json!({
-        "role": "tool",
-        "content": "## [Rust (programming language)](https://en.wikipedia.org/wiki/Rust_(programming_language))\n(voir https://exemple.test/a_(b).)"
-    })];
+    let messages = appel(
+        "1",
+        "websearch",
+        json!({"query": "rust"}),
+        "## [Rust (programming language)](https://en.wikipedia.org/wiki/Rust_(programming_language))\n(voir https://exemple.test/a_(b).)",
+    );
     assert!(vue(
         &messages,
         "https://en.wikipedia.org/wiki/Rust_(programming_language)"

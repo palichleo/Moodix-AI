@@ -397,8 +397,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
   résolveur donné à reqwest, à chaque redirection suivie à la main), sans proxy, 5 Mio, 30 s. La page devient du
   markdown par `dom_query` (déjà dans le programme). L'accord (genre `Web`) : « Dans le Workspace » lit seule une
-  adresse déjà dans la conversation (`moodix-boucle/src/vues.rs`) et demande une adresse écrite par le modèle, même
-  répétée ensuite par un outil ou confiée à un sous-agent ;
+  adresse déjà dans la conversation (`moodix-boucle/src/vues.rs` : écrite par vous, trouvée sur le web ou dans un de vos
+  fichiers) et demande une adresse écrite par le modèle, même répétée ensuite par un outil, confiée à un sous-agent ou
+  recomposée de morceaux (une commande, un fichier qu'il a écrit) ;
   « Toujours autoriser » retient le site (`accords`, genre `site`, format 7). L'étape « Lit » garde la page lue
   (`moodix-store/src/web.rs` : adresse, site, titre, début du texte, erreur) ; l'icône du site est gardée par l'outil
   (`tmp/icones`) et rendue par `GET /api/web/icone/{site}`, jamais demandée au site par la page. La page :

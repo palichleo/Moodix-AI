@@ -19,9 +19,9 @@
 //! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
 //!
 //! Une page du web (`webfetch`) : jamais libre à « Toujours demander » ; à « Dans le Workspace », libre si son adresse
-//! est déjà dans la conversation (écrite par l'utilisateur ou rendue par un outil, `vues`), demandée sinon : la parade
-//! contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question montre le site, et
-//! « Toujours autoriser » retient le site pour le projet.
+//! est déjà dans la conversation (écrite par l'utilisateur, trouvée sur le web ou dans un de ses fichiers, `vues`),
+//! demandée sinon : la parade contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question
+//! montre le site, et « Toujours autoriser » retient le site pour le projet.
 //!
 //! Une recherche sur le web (`websearch`) : la requête part chez le service de recherche, pas chez un site choisi par
 //! une page. Libre, sauf à « Toujours demander », où « Toujours autoriser » retient « chercher » pour le projet.
