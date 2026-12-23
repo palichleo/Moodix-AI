@@ -42,6 +42,7 @@ fn la_reponse_du_modele_fait_un_nom_de_quatre_mots_au_plus() {
         titre("Musique calme au piano, trente secondes."),
         "Musique calme au piano..."
     );
+    assert_eq!(titre("Phare, barque, aube — un film"), "Phare, barque, aube...");
     assert_eq!(titre(""), "");
     assert_eq!(titre_court(&Value::Null), "");
     assert_eq!(titre("  \n « » \n"), "");

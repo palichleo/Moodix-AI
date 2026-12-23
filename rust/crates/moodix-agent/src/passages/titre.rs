@@ -187,7 +187,9 @@ pub fn titre_court(reponse: &Value) -> String {
     }
     let garde = couper(&mots[..mots.len().min(MOTS_DU_TITRE)].join(" "), 100);
     if mots.len() > MOTS_DU_TITRE {
-        ponctuation_finale().replace(&garde, "").into_owned() + "..."
+        // Un tiret coupé de sa suite ne reste pas (« Phare, barque, aube — un film »), ni dans le nom d'un dossier.
+        let garde = garde.trim_end_matches([' ', '-', '–', '—']);
+        ponctuation_finale().replace(garde, "").into_owned() + "..."
     } else {
         garde
     }
