@@ -142,7 +142,7 @@ export function setupTabs({
     enregistrer();
     dessiner();
     const route = (enRoute = { id: cible.id ?? null });
-    peint()
+    return peint()
       // (Un autre onglet choisi entre-temps : seulement lui.)
       .then(() => enRoute === route && (cible.id ? ouvrir(cible.id) : commencer(cible.projet, neuf)))
       .catch(() => {})
@@ -427,7 +427,7 @@ export function setupTabs({
     },
     /**
      * Au lancement : les onglets gardés (`relire`), ceux dont la conversation existe encore ; puis l'ouvert remis dans la
-     * page (`reprendre`), si elle ne reprend pas déjà la sienne. Rien de gardé, ou rien à rouvrir : faux.
+     * page (`reprendre`, finie quand il y est), si elle ne reprend pas déjà la sienne. Rien de gardé, ou rien à rouvrir : faux.
      */
     relire() {
       const garde = state.saveHistory ? relire(stockage) : null;
@@ -444,9 +444,9 @@ export function setupTabs({
       dessiner();
       return (relus = true);
     },
-    reprendre() {
+    async reprendre() {
       if (!relus) return false;
-      montrer(ouvert(etat));
+      await montrer(ouvert(etat));
       return true;
     },
     /** Ctrl+Tab, Ctrl+Maj+Tab ; Ctrl+T, et le « + » d'un projet ; Ctrl+W. */

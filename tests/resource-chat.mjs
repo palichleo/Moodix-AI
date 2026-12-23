@@ -9,7 +9,7 @@ import * as transcript from '../public/transcript.mjs';
 test('a failed description save keeps the composer intact and never sends a chat request', async () => {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
     // Moodix n'y demande rien : aucune création proposée qu'un « vas-y » ferait partir.
-    state = { config: { enginePath: 'engine', modelPath: 'model' }, demandes: { enCours: () => null } },
+    state = { demarree: true, config: { enginePath: 'engine', modelPath: 'model' }, demandes: { enCours: () => null } },
     prompt = { value: 'Keep my message' },
     send = { disabled: false };
   let calls = 0,

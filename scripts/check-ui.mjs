@@ -7597,6 +7597,52 @@ try {
       if (wrong.length) problems.push([step, 'état', wrong.join(' ; ')]);
       return !wrong.length;
     });
+    // (23/12) Écrit et envoyé pendant le démarrage, dès que la page a sa clé, ou à l'instant où elle dit la saisie prête : elle
+    // remettait ensuite l'onglet gardé par-dessus, et la conversation partie n'était plus à l'écran.
+    const envoyerDes = async (piece, texte, reponse) => {
+      simulated = { replies: [stream([{ choices: [{ delta: { content: reponse } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }])] };
+      await send('Fetch.enable', {
+        patterns: [
+          { urlPattern: '*/api/tours*', requestStage: 'Request' },
+          { urlPattern: '*/api/status*', requestStage: 'Response' },
+        ],
+      });
+      const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+        source: `new MutationObserver((vu, veille) => {
+          if (!document.documentElement.dataset.pret?.split(' ').includes('${piece}')) return;
+          veille.disconnect();
+          const saisie = document.getElementById('prompt');
+          saisie.value = '${texte}';
+          saisie.dispatchEvent(new Event('input', { bubbles: true }));
+          document.getElementById('chat-form').requestSubmit();
+        }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-pret'] });`,
+      });
+      const prete = await reloaded();
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+      return prete;
+    };
+    const partiIci = async fil => (await dits()) === fil && (await js(`document.getElementById('prompt').value`)) === '';
+    await run(
+      'Démarrage : un message envoyé avant la fin part dans la conversation gardée, et y reste à l’écran',
+      () => envoyerDes('barre', 'Et la suite ?', 'La suite.'),
+      () => partiIci(attendu + ' | Et la sui | La suite.'),
+      { within: 9000 },
+    );
+    // Dans une conversation neuve, son onglet gardé vide.
+    await run(
+      'Démarrage : un message envoyé dès que la saisie est prête reste à l’écran, dans une conversation neuve aussi',
+      async () => {
+        await newTalkIn('Default project');
+        await newTalkCame();
+        await js(`addEventListener('pagehide', () => sessionStorage.clear()); 0`);
+        return envoyerDes('saisie', 'Bonjour.', 'Bonjour à vous.');
+      },
+      () => partiIci('Bonjour. | Bonjour à'),
+      // (Les réponses imitées ne sont pas au serveur : la page voudrait demander avant de se recharger.)
+      { within: 9000, allowed: /beforeunload/ },
+    );
+    simulated = null;
+    await send('Fetch.disable');
     await putBack(gardait);
   }
   async function chatGlass() {

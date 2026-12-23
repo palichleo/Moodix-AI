@@ -16,6 +16,10 @@ Une application Windows qui crée des images, des vidéos, des sons, des objets 
 
 **Un agent sur vos fichiers.** Moodix AI peut lire, chercher, écrire et modifier des fichiers, lancer des commandes, chercher sur le web et confier une partie du travail à des sous-agents. Dans le dossier d'un projet, il suit son fichier `AGENTS.md`, ou `CLAUDE.md`. Chaque étape se relit : ce qui a été demandé et ce qui a été reçu.
 
+**Des maquettes.** Demandez une page ou un écran : Moodix AI l'écrit en HTML et la montre dans la conversation. Un clic l'ouvre en grand, vivante. Chaque version est gardée.
+
+**La dictée.** Parlez au lieu d'écrire. Le modèle, 2,6 Go, se télécharge d'un clic, et le son reste sur votre ordinateur. Moodix la place seul : sur une carte graphique qui a de la place, où vos mots s'affichent pendant que vous parlez, sinon sur le processeur.
+
 ## Installer
 
 1. Téléchargez `Installer-Moodix-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 45 Mo.
@@ -45,7 +49,7 @@ Les mises à jour se font dans l'application : « Mettre à jour », en bas à g
 
 ## Les modèles
 
-Aucun modèle n'est fourni. Pour un modèle que Moodix connaît, il propose de télécharger les fichiers manquants chez leur éditeur. Rien ne part sans votre clic, et une licence qui pose des conditions est montrée avant.
+Aucun modèle n'est fourni. À l'installation, Moodix propose un modèle de chat adapté à votre carte. Pour un modèle de création que Moodix connaît, il propose de télécharger les fichiers manquants chez leur éditeur. Rien ne part sans votre clic, et une licence qui pose des conditions est montrée avant.
 
 | Sorte | Modèles pris en charge |
 | --- | --- |

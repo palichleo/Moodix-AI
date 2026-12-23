@@ -4205,6 +4205,8 @@ function answerQuestion(text) {
 }
 async function sendMessage(event) {
   event.preventDefault();
+  // Le démarrage n'a pas encore remis à l'écran la conversation gardée : le message part juste après, dans celle-là.
+  if (!state.demarree) return void (state.envoiAttendu = true);
   // (0.6.558, relecture B2) The answer to a question of the Studio (answerQuestion): its words alone, not the box's.
   const answer = typeof event.answer === 'string' ? event.answer.trim() : null,
     origin = state.conversationId;
@@ -5114,7 +5116,10 @@ document.addEventListener?.('keydown', event => {
   event.preventDefault();
 });
 // What is written in a new conversation: its tab no longer gives its place to a conversation opened from the panel.
-$('prompt').addEventListener('input', () => tabsUI.ecrit($('prompt').value));
+$('prompt').addEventListener('input', () => {
+  tabsUI.ecrit($('prompt').value);
+  if (!state.demarree) state.ecritAuDepart = $('prompt').value;
+});
 // Les maquettes du Chat (chat/apercu/) : leur image dans le fil, vivantes dans la vue des prises.
 state.maquettes = maquettesDuChat({
   api,
@@ -7588,7 +7593,7 @@ try {
   tabsUI.relire();
   // (22/12) Reprise d'une mise à jour ou de « Redémarrer » : elle est déjà là, avec son brouillon ; rouverte par son
   // onglet, elle revenait à ses dernières lignes, et une nouvelle conversation perdait ce qui y était écrit.
-  if (!(await retour.reprendre()) && !state.reprise && !tabsUI.reprendre()) welcomeInLastProject();
+  if (!(await retour.reprendre()) && !state.reprise && !state.conversationId && !(await tabsUI.reprendre())) welcomeInLastProject();
   // (22/12) Après une mise à jour ou « Redémarrer » : la vue, la place dans le fil, le Studio (sessionOfPage). Puis une
   // mise à jour que cette page, rechargée, avait commencée.
   await reprendreLEndroit(state.endroit);
@@ -7614,6 +7619,17 @@ try {
 // L'accueil et ses exemples : une fois le démarrage passé, pas avant (rien ne s'écrit sur une page encore vide).
 state.demarree = true;
 followWelcome();
+partirDeCeQuiEstEcrit();
+/** Ce qui a été écrit pendant le démarrage est encore dans la saisie, et le message envoyé part. */
+function partirDeCeQuiEstEcrit() {
+  const saisie = $('prompt'),
+    ecrit = state.ecritAuDepart ?? '';
+  if (ecrit.trim() && !saisie.value.includes(ecrit)) {
+    saisie.value = [saisie.value, ecrit].filter(texte => texte.trim()).join('\n');
+    saisie.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (state.envoiAttendu) $('chat-form').requestSubmit();
+}
 /** Le prochain instant où la page n'a rien à faire, deux secondes au plus. */
 function atRest() {
   return new Promise(done => (globalThis.requestIdleCallback ? requestIdleCallback(done, { timeout: 2000 }) : setTimeout(done, 200)));
