@@ -99,6 +99,13 @@ class RuleTests(unittest.TestCase):
 
 class HoldTests(unittest.TestCase):
     def test_every_step_lands_on_the_sound_given(self):
+        # With an image, diffusers' pipeline gives the sound its own timestep; without one, a single
+        # timestep for the video and the sound.
+        for named in ('audio_timestep', 'timestep'):
+            with self.subTest(named=named):
+                self.lands(named)
+
+    def lands(self, named):
         clean = torch.randn(1, 6, 4)
         transformer = torch.nn.Module()
         transformer.forward = lambda **values: (values['hidden_states'], values['audio_hidden_states'] * 0.5)
@@ -114,7 +121,7 @@ class HoldTests(unittest.TestCase):
 
             spy = transformer.register_forward_pre_hook(record, with_kwargs=True)
             _video, velocity = transformer(
-                hidden_states=torch.zeros(1), audio_hidden_states=noisy, audio_timestep=sigma
+                hidden_states=torch.zeros(1), audio_hidden_states=noisy, **{named: sigma}
             )
             spy.remove()
         finally:
@@ -126,6 +133,8 @@ class HoldTests(unittest.TestCase):
         self.assertTrue(torch.equal(given['audio_hidden_states'][:, 6:], noisy[:, 6:]))
         self.assertTrue(torch.equal(given['audio_timestep'][:, :6], torch.zeros(2, 6)))
         self.assertTrue(torch.equal(given['audio_timestep'][:, 6:], torch.full((2, 2), 700.0)))
+        # What the video reads is left as it was.
+        self.assertIs(given.get('timestep'), sigma if named == 'timestep' else None)
         # An Euler step to sigma 0 from the noisy tokens lands exactly on the sound.
         landed = noisy[:, :6] - 0.7 * velocity[:, :6]
         self.assertTrue(torch.allclose(landed, clean.expand(2, -1, -1), atol=1e-5))

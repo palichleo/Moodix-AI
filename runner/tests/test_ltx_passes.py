@@ -442,6 +442,70 @@ class KeptModelTests(unittest.TestCase):
         self.assertIn('video_connector.learnable_registers', names('')[1])
         self.assertIn('audio_connector.transformer_blocks.3.attn1.norm_k.weight', names('')[1])
 
+    def test_the_layers_that_set_how_the_prompt_is_read_are_the_models_when_the_file_has_them(self):
+        # They were in the file and the model was built without them: the video ignored its prompt,
+        # two times in three in portrait, and nothing said so.
+        from runner.models.ltx25 import architectures, mappings
+
+        gemma = {
+            'hidden_size': 3840,
+            'intermediate_size': 15360,
+            'num_hidden_layers': 48,
+            'num_attention_heads': 16,
+            'num_key_value_heads': 8,
+            'num_global_key_value_heads': 1,
+            'vocab_size': 262144,
+            'head_dim': 256,
+            'global_head_dim': 512,
+            'hidden_size_per_layer_input': 0,
+            'num_kv_shared_layers': 0,
+            'enable_moe_block': False,
+            'attention_k_eq_v': True,
+            'use_double_wide_mlp': False,
+            'layer_types': (['sliding_attention'] * 5 + ['full_attention']) * 8,
+            'rms_norm_eps': 1e-6,
+            'attention_bias': False,
+            'hidden_activation': 'gelu_pytorch_tanh',
+            'rope_parameters': {
+                'full_attention': {'partial_rotary_factor': 0.25, 'rope_theta': 1000000.0, 'rope_type': 'proportional'},
+                'sliding_attention': {'rope_theta': 10000.0, 'rope_type': 'default'},
+            },
+        }
+        text = {'__metadata__': {'gemma_config': json.dumps({'text_config': gemma})}}
+        levels = {
+            f'{sound}prompt_adaln_single.{layer}.{kind}': [rows, columns][: 2 if kind == 'weight' else 1]
+            for sound, width in (('', 4096), ('audio_', 2048))
+            for layer, rows, columns in (
+                ('emb.timestep_embedder.linear_1', width, 256),
+                ('emb.timestep_embedder.linear_2', width, width),
+                ('linear', 2 * width, width),
+            )
+            for kind in ('weight', 'bias')
+        }
+        feeds = {'transformer_blocks.0.audio_ff.net.0.proj.bias': [8192], 'transformer_blocks.0.audio_ff.net.2.bias': [2048]}
+        # The text's own reader has such a bias in every file: not the video's.
+        others = {'video_embeddings_connector.transformer_1d_blocks.0.ff.net.2.bias': [4096]}
+        for prefix in ('model.diffusion_model.', ''):
+            for held in ({**levels, **feeds}, {}):
+                with self.subTest(prefix=prefix, held=len(held)):
+                    file = {prefix + name: {'shape': shape, 'dtype': 'BF16'} for name, shape in {**held, **others}.items()}
+                    headers = dict(model=file, textEncoder=text, vae={})
+                    built = {
+                        name: list(value.shape)
+                        for name, value in architectures(headers, ['model'])['model'].state_dict().items()
+                    }
+                    found = mappings(headers)['model']
+                    # Everything the file holds is a layer of the model, of the same shape.
+                    self.assertEqual(
+                        {name: file[key]['shape'] for name, (_, key, _) in found.items()},
+                        {name: built.get(name) for name in found},
+                    )
+                    self.assertEqual(len(found), len(held))
+                    # And a file without them still opens: the model asks for none of them.
+                    asked = [name for name in built if 'prompt_adaln' in name or '.audio_ff.' in name and 'bias' in name]
+                    self.assertEqual(bool(asked), bool(held))
+                    self.assertNotIn('transformer_blocks.0.ff.net.2.bias', built)
+
 
 class Share:
     """The share of the model a video left on the card for the next: 7 GiB in layers of 0.1, lent as

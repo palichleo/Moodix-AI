@@ -24,7 +24,7 @@ pub struct EtatMoteurCreation {
     pub capabilities: Map<String, Value>,
     /// Une création ou un montage en cours.
     pub busy: bool,
-    /// Arrêté exprès (une création annulée) et en train de revenir.
+    /// Arrêté exprès (une création annulée, une autre carte à prendre) et en train de revenir.
     pub recovering: bool,
     /// Pendant la préparation de l'environnement (ou après son échec) : où elle en est.
     #[serde(skip_serializing_if = "Option::is_none")]

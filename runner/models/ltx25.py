@@ -1,8 +1,26 @@
 """LTX2.5 checkpoint layouts and bounded INT8 loading, independent of ComfyUI."""
 
 import json
+import re
 
 from runner.models.precision import scale_fits
+
+
+# The layers that set how the text is read at each noise level, and diffusers' name for them. Its
+# converter leaves the file's names. The model was built without them until 23/12, and nothing said
+# so: every step read the prompt the same way, and two videos in three ignored it at 288 x 512.
+PROMPT_LEVELS = {'prompt_adaln_single.': 'prompt_adaln.', 'audio_prompt_adaln_single.': 'audio_prompt_adaln.'}
+
+
+def reads_prompt_levels(headers):
+    """Whether the file has those layers: a version of the model may come without them."""
+    return any('.prompt_adaln_single.' in '.' + key for key in headers.get('model', {}))
+
+
+def has_bias(headers, feed):
+    """Whether the feed-forwards `feed` of the blocks have a bias in the file (the sound's do)."""
+    ours = re.compile(r'(^|\.)transformer_blocks\.\d+\.' + feed + r'\.net\..*\.bias$')
+    return any(ours.search(key) for key in headers.get('model', {}))
 
 
 def architectures(headers, roles=None):
@@ -55,9 +73,9 @@ def architectures(headers, roles=None):
                 audio_cross_attn_mod=True,
                 rope_type='split',
                 use_prompt_embeddings=False,
-                ff_bias=False,
-                audio_ff_bias=False,
-                use_prompt_adaln_single=False,
+                ff_bias=has_bias(headers, 'ff'),
+                audio_ff_bias=has_bias(headers, 'audio_ff'),
+                use_prompt_adaln_single=reads_prompt_levels(headers),
                 use_keyframes_abs_pos_embedding=True,
             ),
             connectors=lambda: LTX2TextConnectors(
@@ -92,6 +110,9 @@ def mappings(headers):
     model = convert_ltx2_transformer_to_diffusers(
         {key: ('model', key, None) for key in headers['model'] if key != '__metadata__'}
     )
+    for theirs, ours in PROMPT_LEVELS.items():
+        for key in [key for key in model if key.startswith(theirs)]:
+            model[ours + key.removeprefix(theirs)] = model.pop(key)
     # (A file names its tensors with ComfyUI's prefix or without it: the INT8 files of the model
     # have it, the « fp8 scaled » ones do not.)
     connectors = {

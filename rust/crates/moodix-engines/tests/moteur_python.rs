@@ -769,14 +769,43 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
     };
     est_lue.recv().await.unwrap();
     assert!(service.demarre());
+    // Il démarre : attendu, mais pas plus que ce qui est permis.
+    service.attendre_son_demarrage(Duration::from_millis(20)).await;
+    assert!(service.demarre());
     *choisie.lock().unwrap() = "GPU-b".into();
     assert!(!service.changer_de_carte().await, "pas prêt : rien à redémarrer");
     feu_vert.add_permits(1);
     demarrage.await.unwrap().unwrap();
     assert!(!service.demarre());
     assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-a"));
-    // Démarré : le choix fait pendant le démarrage est pris, le moteur redémarre sur la nouvelle carte.
+    // Démarré : le choix fait pendant le démarrage est pris, le moteur redémarre sur la nouvelle carte. En chemin, il
+    // revient, et ce qu'il savait faire reste offert : une réponse qui commence à ce moment-là garde ses outils.
+    let avant = service.etat().capabilities;
+    assert!(!avant.is_empty());
+    let en_chemin = {
+        let (service, mut suivi) = (service.clone(), service.moteur().suivre());
+        tokio::spawn(async move {
+            let mut vus = Vec::new();
+            while suivi.changed().await.is_ok() {
+                let vrai = suivi.borrow_and_update().etat.state;
+                if vrai == EtatMoteur::Ready && !vus.is_empty() {
+                    break;
+                }
+                if vrai != EtatMoteur::Ready && service.moteur().etat().state != EtatMoteur::Ready {
+                    vus.push(service.etat());
+                }
+            }
+            vus
+        })
+    };
     assert!(service.changer_de_carte().await);
+    let vus = en_chemin.await.unwrap();
+    assert!(!vus.is_empty());
+    for vu in vus {
+        assert!(vu.recovering, "{vu:?}");
+        assert_eq!(vu.capabilities, avant);
+    }
+    assert!(!service.etat().recovering);
     assert_eq!(service.moteur().instantane().carte.as_deref(), Some("GPU-b"));
     // Une création tient sa place : rien ne le lui prend, mais elle le passe elle-même sur sa carte.
     let creation = file

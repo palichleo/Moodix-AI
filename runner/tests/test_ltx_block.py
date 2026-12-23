@@ -37,8 +37,9 @@ class FusedBlockTests(unittest.TestCase):
         )
         return block.eval().to('cuda')
 
-    def inputs(self, tokens=24, sound=10, text=6, timesteps=1):
-        """One timestep for the sequence, or one per token (frames held by an image)."""
+    def inputs(self, tokens=24, sound=10, text=6, timesteps=1, levels=False):
+        """One timestep for the sequence, or one per token (frames held by an image). `levels`: with
+        what sets how the text is read at this noise level (the model's `prompt_adaln`)."""
         value = lambda *shape: torch.randn(*shape, device='cuda')
         angles = lambda length, half: torch.rand(1, 4, length, half, device='cuda') * 6.28
         freqs = {
@@ -60,6 +61,8 @@ class FusedBlockTests(unittest.TestCase):
             temb_ca_gate=value(1, video_steps, 64),
             temb_ca_audio_gate=value(1, sound_steps, 32),
         )
+        if levels:
+            named.update(temb_prompt=value(1, 1, 2 * 64), temb_prompt_audio=value(1, 1, 2 * 32))
         reference = dict(named, **{name: (angle.cos(), angle.sin()) for name, angle in freqs.items()})
         rotations = {}
         for name, angle in freqs.items():
@@ -83,6 +86,17 @@ class FusedBlockTests(unittest.TestCase):
                     # The streams that came in are the caller's: not written.
                     self.assertTrue(torch.equal(fused['hidden_states'], before[0]))
                     self.assertTrue(torch.equal(fused['audio_hidden_states'], before[1]))
+
+    def test_the_text_is_read_at_the_strength_of_its_noise_level(self):
+        block = self.block()
+        for timesteps in (1, 'per token'):
+            with self.subTest(timesteps=timesteps), torch.no_grad():
+                reference, fused = self.inputs(timesteps=timesteps, levels=True)
+                expected, got = block(**reference), ltx25_block._block_forward(block, **fused)
+                without = dict(fused, temb_prompt=None, temb_prompt_audio=None)
+                for mine, theirs, other in zip(got, expected, ltx25_block._block_forward(block, **without)):
+                    self.assertLess(relative(mine, theirs), 1e-4)
+                    self.assertGreater(relative(other, theirs), 1e-2)
 
     def test_a_long_feed_forward_runs_in_slices_with_the_same_result(self):
         block = self.block()
@@ -391,6 +405,8 @@ class StreamedLinearTests(unittest.TestCase):
             kernels=comfy_kitchen,
             stores={'model': None},
             keys=lambda source: {'layer.weight'},
+            # (What the file says of its precision: a weight that is not rotated.)
+            notes=lambda source: SimpleNamespace(rotation=lambda key, value: 0),
             adapters=(),
             adapted={},
             shifts={},

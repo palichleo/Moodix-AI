@@ -969,8 +969,9 @@ fn les_copies_laissees_par_d_anciennes_versions() {
 
 #[test]
 fn ltx_est_livre_en_largeur_et_ses_copies_non_modifiees_suivent() {
-    // En hauteur, LTX 2.5 perd souvent la demande (mesuré à 288 × 512, 320 × 576 et 384 × 672) : le workflow livré est
-    // en largeur. Une copie de sa version d'avant, jamais modifiée, part ; une copie modifiée garde sa hauteur.
+    // Le workflow livré est en largeur, le format d'une vidéo ordinaire. Il est passé de la hauteur à la largeur quand
+    // Moodix lisait mal la demande avec LTX 2.5 : la hauteur en souffrait le plus. Une copie de sa version d'avant,
+    // jamais modifiée, part ; une copie modifiée garde sa hauteur.
     let familles = familles();
     let ltx = livre("eaec4e2f");
     let id = ltx["id"].as_str().unwrap().to_string();

@@ -15,7 +15,7 @@ use futures_util::future::BoxFuture;
 use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
 use moodix_core::{Annulation, Code, Probleme};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
 use super::environnement::{
@@ -171,6 +171,24 @@ struct Interieur {
     /// Il vient de passer sur une autre carte : ses bibliothèques se relisent encore, sa première vérification a plus de
     /// temps.
     tout_neuf: AtomicBool,
+    /// Il passe sur une autre carte, une seconde ou deux : ce qu'il savait faire juste avant, que `etat` dit encore.
+    en_chemin: Mutex<Option<Map<String, Value>>>,
+}
+
+/// Le temps qu'il passe sur une autre carte.
+struct EnChemin<'a>(&'a Interieur);
+
+impl<'a> EnChemin<'a> {
+    fn partir(service: &'a Interieur) -> Self {
+        *service.en_chemin.lock().unwrap_or_else(PoisonError::into_inner) = Some(service.moteur.etat().capabilities);
+        EnChemin(service)
+    }
+}
+
+impl Drop for EnChemin<'_> {
+    fn drop(&mut self) {
+        *self.0.en_chemin.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
 }
 
 /// Le temps laissé à la première vérification d'un moteur qui vient de changer de carte. Une minute n'a pas suffi pendant
@@ -214,6 +232,7 @@ impl MoteurPython {
             pas_prepare: AtomicBool::new(false),
             demarrage: tokio::sync::Mutex::new(()),
             tout_neuf: AtomicBool::new(false),
+            en_chemin: Mutex::new(None),
         }));
         service.surveiller_les_bibliotheques();
         service
@@ -226,6 +245,13 @@ impl MoteurPython {
     /// Un démarrage est en cours (son environnement préparé, ou le moteur lancé) : sa carte est déjà lue.
     pub fn demarre(&self) -> bool {
         self.0.demarrage.try_lock().is_err()
+    }
+
+    /// Attend la fin d'un démarrage en cours, `au_plus` ce temps ; rien pendant une installation, qui prend des minutes.
+    pub async fn attendre_son_demarrage(&self, au_plus: Duration) {
+        if self.demarre() && self.etat().state != EtatMoteur::Installing {
+            let _ = tokio::time::timeout(au_plus, self.0.demarrage.lock()).await;
+        }
     }
 
     pub fn environnement(&self) -> &Environnement {
@@ -276,9 +302,18 @@ impl MoteurPython {
     }
 
     /// L'état que `/api/status` donne (`runner`) : celui de la préparation pendant qu'elle tourne ou après son
-    /// échec, sinon celui du moteur ; sur une machine qui ne peut pas créer, pourquoi.
+    /// échec, sinon celui du moteur ; sur une machine qui ne peut pas créer, pourquoi. Pendant qu'il passe sur une autre
+    /// carte, il revient : ce qu'il savait faire reste offert, sinon une réponse qui commence à ce moment-là part sans
+    /// aucun outil de création (vu le 23/12).
     pub fn etat(&self) -> EtatMoteurCreation {
-        let moteur = self.0.moteur.etat();
+        let mut moteur = self.0.moteur.etat();
+        let en_chemin = self.0.en_chemin.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(capacites) = en_chemin.filter(|_| moteur.state != EtatMoteur::Ready) {
+            // Fermé exprès : ce n'est pas une panne.
+            moteur.error.clear();
+            moteur.capabilities = capacites;
+            moteur.recovering = true;
+        }
         if let Some(code) = self.impossible() {
             return EtatMoteurCreation {
                 state: EtatMoteur::Unavailable,
@@ -434,6 +469,7 @@ impl MoteurPython {
 
     async fn redemarrer(&self) -> Result<EtatMoteurCreation, Probleme> {
         let depart = std::time::Instant::now();
+        let _en_chemin = EnChemin::partir(&self.0);
         self.0.moteur.fermer().await;
         self.0.tout_neuf.store(true, Ordering::SeqCst);
         let etat = self.demarrer().await?;

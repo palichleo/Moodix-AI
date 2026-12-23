@@ -82,7 +82,11 @@ def hold(transformer, clean, seen=None):
         noisy = values['audio_hidden_states']
         count = min(clean.shape[1], noisy.shape[1])
         held['count'] = count
-        timestep = values['audio_timestep']
+        timestep = values.get('audio_timestep')
+        if timestep is None:
+            # Without an image, diffusers' pipeline gives one timestep for the video and the sound: a reply
+            # given alone stopped here, at the first step.
+            timestep = values['timestep']
         held['noisy'] = noisy[:, :count].float()
         held['sigma'] = timestep.float().reshape(-1, 1, 1) / 1000
         hidden = noisy.clone()
