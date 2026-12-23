@@ -36,6 +36,7 @@ import { closePopup } from './glass-menu.mjs';
 import { icone } from './composants/noeud.mjs';
 import { dessin } from './prises/dessins.mjs';
 import { menuChoix, ouvrirMenu } from './composants/menu.mjs';
+import { fermer } from './composants/panneau.mjs';
 import { cadreDuFormat } from './studio/format.mjs';
 import { aLEcran, formatDeTuile, poserLesPrises } from './studio/planche.mjs';
 import { memeBobine, reunir } from './studio/reunir.mjs';
@@ -78,11 +79,11 @@ import {
   withPhotoIn,
   withPlanMoved,
   withPlanPlaced,
-  withSoundsFrom,
   isSoundTodo,
   withSoundMade,
   withSoundTodo,
   withTake,
+  withTakeInstead,
   withTodoDrawn,
   withTodoMade,
   withoutItem,
@@ -971,6 +972,7 @@ export function setupMontage({
   async function open(id) {
     const place = project();
     const found = await (await api(`montages/${encodeURIComponent(place)}/${id}`)).json();
+    if (!reading && resteAGarder()) await keep();
     if (project() !== place) return;
     stop();
     // (0.6.149) Each take at its instant (the server says them; a bobine of before, end to end).
@@ -1155,6 +1157,8 @@ export function setupMontage({
       say();
     }, SAID);
   }
+  /** Un geste fait pendant l'enregistrement, pas encore parti (un enregistrement refusé est dit, et n'est pas redemandé ici). */
+  const resteAGarder = () => pending && !status.startsWith('Non gardée');
   /** The bobine kept is the first of the menu of the bobines; a new one, or a new name, is said there. */
   function listed(kept) {
     const known = list.some(item => item.id === kept.id && item.name === kept.name),
@@ -1436,13 +1440,22 @@ export function setupMontage({
     if (writing) return void notice('Moodix AI écrit les prises : attendez la fin, ou arrêtez l’écriture.');
     if (making || inSeries()) return void notice('Une prise est en cours de création : attendez sa fin, ou arrêtez-la.');
     stop();
+    const { id } = montage,
+      attendait = pending;
     // (Le serveur le dit à toutes les pages, celle-ci comprise.)
-    retiree = montage.id;
+    retiree = id;
+    // Un enregistrement en route finit d'abord : arrivé après elle, il refaisait une bobine neuve qu'on vient de supprimer.
+    unkept();
+    await envoi;
     try {
-      if (stored) await api('montages/remove', { project: project(), id: montage.id });
+      if (stored) await api('montages/remove', { project: project(), id });
       notice('Bobine mise à la corbeille.');
     } catch (error) {
       retiree = '';
+      if (attendait) {
+        pending = true;
+        saving = timers.set(() => void keep(), saveDelay);
+      }
       status = 'Suppression impossible : ' + error.message;
       return draw();
     }
@@ -1471,6 +1484,7 @@ export function setupMontage({
   }
   async function choose(wanted) {
     await keep();
+    if (resteAGarder()) await keep();
     stop();
     if (wanted === 'new') {
       montage = fresh();
@@ -1882,12 +1896,7 @@ export function setupMontage({
       // (Ceux qui attendent dans la file ou qui se créent sont déjà demandés.)
       left = todoPlans(montage).filter(({ id }) => !beingMade(id) && !film?.attend(id)).length,
       making = busy() || exporting,
-      out = button('bouton-icone bobine-export', '', () =>
-        ouvrirMenu(out, [
-          { mot: 'Exporter le film', icone: 'film', action: () => void exportFilm(), eteint: exportHeld(true) },
-          { mot: 'Un fichier par prise', icone: 'dossier', action: () => void exportTakes(), eteint: exportHeld(false) },
-        ]), null, 'Exporter');
-    out.append(icone('tele'));
+      out = (exporter ??= exportButton());
     band.type = mini.type = 'button';
     band.title = 'Les bobines du projet';
     band.setAttribute('aria-haspopup', 'dialog');
@@ -1912,6 +1921,17 @@ export function setupMontage({
     bar.append(zooms, out);
     side();
     return bar;
+  }
+  /** « Exporter » : le même bouton d'un dessin à l'autre, son menu hors de la bobine. Dessinée de nouveau, elle le fermait. */
+  let exporter = null;
+  function exportButton() {
+    const out = button('bouton-icone bobine-export', '', () =>
+      ouvrirMenu(out, [
+        { mot: 'Exporter le film', icone: 'film', action: () => void exportFilm(), eteint: exportHeld(true) },
+        { mot: 'Un fichier par prise', icone: 'dossier', action: () => void exportTakes(), eteint: exportHeld(false) },
+      ], { dans: page?.document?.body }), null, 'Exporter');
+    out.append(icone('tele'));
+    return out;
   }
   /** Pourquoi la bobine ne s'exporte pas maintenant ; '' quand elle le peut. */
   function exportHeld(whole) {
@@ -4786,7 +4806,7 @@ export function setupMontage({
         // is dropped on, by its middle; in a hole, where it is, against a neighbour a few pixels away),
         // with the suites to create that go on from it; a sound to its moment.
         piece.onpointerdown = event => {
-          const pressed = montage,
+          const geste = gesteSur(),
             first = at,
             // (What is dragged is chosen, even when it ends where it was.)
             put = next => {
@@ -4811,9 +4831,10 @@ export function setupMontage({
               reach = hand;
               put(
                 id === 'plans'
-                  ? withPlanPlaced(pressed, item.id, first + far, { near: NEAR_PIXELS * perPixel })
+                  ? withPlanPlaced(geste.depart(), item.id, first + far, { near: NEAR_PIXELS * perPixel })
                   : withItemChanged(montage, item.id, { at: snapped(montage, first + far, Math.max(0.1, NEAR_PIXELS * perPixel)) }),
               );
+              geste.fait();
               // (Counted once: what is drawn again for another reason finds a hand that did not move.)
               strode = 0;
             },
@@ -4838,25 +4859,27 @@ export function setupMontage({
                 before = new Map(montage.plans.map((plan, index) => [plan.id, starts[index]])),
                 // (0.6.143) The end of a video pulled beyond its take: what exceeds is its continuation
                 // to create, right after it. Read on the bobine as it was pressed: pulled back, it is gone.
-                pressed = montage,
+                geste = gesteSur(),
                 beyond = edge === 'end' && !todo && item.kind === 'video' ? newId() : null;
               follow(event, lane, {
                 slack: 2,
                 kind: 'trim',
                 move: far => {
                   const edit = edge === 'start' ? { from: first.from + far } : { to: first.to + far },
-                    // (0.6.438) The sounds read on the bobine as it was pressed, where its takes now are.
+                    // Lu sur la bobine telle qu'on l'a prise, ses sons compris : lu sur le mouvement d'avant, un bord tiré
+                    // jusqu'à la prise voisine s'y collait, et l'entraînait en revenant.
                     next = beyond
-                      ? withEndPulled(pressed, item.id, first.to + far, { longest, suiteId: beyond })
-                      : withSoundsFrom(pressed, withItemChanged(montage, item.id, edit, { longest }));
+                      ? withEndPulled(withoutItem(geste.depart(), beyond), item.id, first.to + far, { longest, suiteId: beyond })
+                      : withItemChanged(geste.depart(), item.id, edit, { longest });
                   if (edge === 'start') ghost = { starts: before, id: item.id, shift: next.plans.find(plan => plan.id === item.id).from - first.from };
                   chosen = item.id;
                   const added = beyond ? next.plans.find(plan => plan.id === beyond) : null,
                     kept = next.plans.find(plan => plan.id === item.id);
                   // (Where the continuation ends, at the scale of the timeline: what is said of it is said there.)
                   pulling = added ? { id: beyond, at: before.get(item.id) + (kept.to - kept.from) + (added.to - added.from), seconds: added.to - added.from } : null;
-                  if (next === montage || (beyond && JSON.stringify(next.plans) === JSON.stringify(montage.plans))) update();
+                  if (JSON.stringify(next.plans) === JSON.stringify(montage.plans)) update();
                   else change(next);
+                  geste.fait();
                 },
                 // Let go with its continuation: that one is chosen, what happens next is written in its line.
                 done: () => {
@@ -5245,6 +5268,18 @@ export function setupMontage({
     if (zoom > 1 && after?.width && live.reel) live.reel.scrollLeft = scrolled = Math.max(0, (live.reel.scrollLeft ?? 0) + after.left + (time / span()) * after.width - x);
   }
 
+  /**
+   * La bobine telle qu'un geste l'a prise : `depart()`, d'où il se calcule à chaque mouvement ; `fait()` une fois posé.
+   * Changée d'ailleurs pendant qu'il dure (une prise créée, une autre fenêtre), il repart d'elle : il l'effaçait.
+   */
+  function gesteSur() {
+    let prise = montage,
+      posee = montage;
+    return {
+      depart: () => (montage === posee || alike(montage, posee) ? prise : (prise = montage)),
+      fait: () => (posee = montage),
+    };
+  }
   /**
    * Follows the pointer pressed on `lane` (0.6.138): `move(far, time, perPixel)` as it goes, `far` how
    * far it went and `time` where it is, both in seconds of the film at the scale the timeline had when
@@ -6082,16 +6117,12 @@ export function setupMontage({
      * its file holds the take it continues first, the plan shows what follows). False when the bobine cannot take it.
      */
     putFromAction(id, record, { after = false } = {}) {
-      const index = montage?.plans.findIndex(plan => plan.id === id) ?? -1,
-        old = montage?.plans[index];
+      const old = montage?.plans.find(plan => plan.id === id);
       if (!old || isTodo(old) || refusal()) return false;
-      const laid = newId();
-      let next = withTake(after ? montage : withoutItem(montage, id), record, { id: laid, index: after ? index + 1 : index });
+      const laid = newId(),
+        before = recordOf(old.source),
+        next = withTakeInstead(montage, id, record, { laid, after, whole: before ? takeSeconds(before) : null });
       if (!next.plans.some(plan => plan.id === laid)) return false;
-      const before = recordOf(old.source),
-        gone = after && before ? (takeSeconds(before) ?? 0) : 0,
-        whole = takeSeconds(record) ?? 0;
-      if (gone > 0 && whole > gone + 0.2) next = withItemChanged(next, laid, { from: gone });
       change(next, { select: laid });
       return true;
     },
@@ -6173,6 +6204,8 @@ export function setupMontage({
       enriched?.abort();
       enrichingId = null;
       closeMenu();
+      if (exporter?.menuOuvert) fermer(exporter.menuOuvert);
+      exporter = null;
       root = parts = null;
       held = ghost = null;
       return keep();

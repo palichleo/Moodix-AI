@@ -31,8 +31,11 @@ function ligne(une, menu) {
   return element;
 }
 
-/** Ouvre un menu contre `ancre` ; un second appel sur la même ancre le ferme. Rend le menu. */
-export function ouvrirMenu(ancre, lignes, { nom = '', aligne = 'end', ferme = null } = {}) {
+/**
+ * Ouvre un menu contre `ancre` ; un second appel sur la même ancre le ferme. Rend le menu. `dans` : où le poser, quand ce
+ * qui entoure l'ancre est redessiné pendant qu'il est ouvert.
+ */
+export function ouvrirMenu(ancre, lignes, { nom = '', aligne = 'end', ferme = null, dans = null } = {}) {
   if (ancre.menuOuvert && ouvertIci(ancre.menuOuvert)) return void fermer(ancre.menuOuvert);
   if (vientDeFermer(ancre)) return;
   const menu = panneau({ nom: nom || ancre.getAttribute('aria-label') || ancre.textContent.trim() || 'Menu', classe: 'menu-lignes', role: 'menu' });
@@ -54,6 +57,7 @@ export function ouvrirMenu(ancre, lignes, { nom = '', aligne = 'end', ferme = nu
   };
   const tenait = document.activeElement;
   ancre.setAttribute('aria-haspopup', 'menu');
+  dans?.append(menu);
   ouvrir(menu, ancre, {
     aligne,
     ferme() {

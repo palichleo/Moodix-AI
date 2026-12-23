@@ -3633,6 +3633,24 @@ test('la bobine changée dans le Chat ou une autre fenêtre : le Studio le montr
   assert.equal(f.todos()[2].todo.prompt, 'Changé pendant la coupure.');
 });
 
+test('une prise ajoutée d’ailleurs pendant qu’on en déplace une, ou qu’on en tire un bord, n’est pas effacée', async () => {
+  for (const bord of [false, true]) {
+    const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Tirée', updatedAt: '2026-12-20T10:00:00.000Z', plans: [plan(11, 0), plan(12, 8)] }], width: 3000, changed: true }).open(),
+      noms = () => f.ui.state().montage.plans.map(un => un.id);
+    f.press(bord ? find(f.plans()[0], 'montage-grip')[1] : f.plans()[0], bord ? 500 : 100);
+    f.pointer.move(bord ? 450 : 150);
+    await f.later();
+    await f.ui.changedThere(
+      changeLa(f, la => void la.plans.push({ id: id(901), at: 20, kind: 'video', from: 0, to: 5, frame: 'fit', volume: 1, todo: { prompt: 'Finie là.' } })),
+    );
+    assert.equal(noms().includes(id(901)), true);
+    f.pointer.move(bord ? 400 : 200);
+    f.pointer.up();
+    await f.later();
+    assert.deepEqual([noms().length, noms().includes(id(901)), f.kept.get(id(900)).plans.length], [3, true, 3], bord ? 'un bord' : 'une prise');
+  }
+});
+
 test('un mot écrit pendant que la page relit la bobine est gardé', async () => {
   const f = await setup({ extra: photos(), changed: true }).open();
   lay(f);
@@ -6235,4 +6253,136 @@ test('(23/12) la bobine repliée puis ouverte montre les images de chaque plan ;
   } finally {
     Fake.prototype.getBoundingClientRect = getBoundingClientRect;
   }
+});
+
+// Les gestes au hasard, à graine fixe : ce qu'un geste donne ne dépend que d'où la main finit, et « Annuler » rend tout.
+const auHasard = graine => () => {
+  graine = (graine + 0x6d2b79f5) | 0;
+  let t = Math.imul(graine ^ (graine >>> 15), 1 | graine);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+const VIDE = { schemaVersion: 1, format: '16:9', width: 1344, height: 768, fps: 24, plans: [], sounds: [] };
+const plan = (n, at, to = 5, more = {}) => ({ id: id(n), at, source: { conversationId: C, runId: id(1), output: 0 }, kind: 'video', from: 0, to, frame: 'fit', volume: 1, ...more });
+const imageA = (n, at, to) => {
+  const { volume: _volume, ...image } = plan(n, at, to, { kind: 'image', source: { conversationId: C, runId: id(3), output: 0 } });
+  return image;
+};
+
+test('un bord tiré jusqu’à la prise voisine puis ramené ne l’entraîne pas, et le trou d’avant est rendu', async () => {
+  // Sur 3000 pixels, une seconde en fait 100 : une image de 3 s, un trou, une vidéo à 5 s, un trou, une autre à 12 s.
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Trous', plans: [imageA(11, 0, 3), plan(12, 5), plan(13, 12)] }], width: 3000 }).open(),
+    places = () => f.ui.state().montage.plans.map(un => [un.at, un.from, un.to]),
+    depart = places();
+  // La fin de l'image, deux secondes sur la vidéo, puis où elle était.
+  f.press(find(f.root, 'montage-grip')[0], 300);
+  for (const x of [700, 300]) f.pointer.move(x);
+  f.pointer.up();
+  assert.deepEqual(places(), depart);
+  // Le début de la dernière vidéo, coupé, tiré contre celle d'avant, puis où il était.
+  const debut = () => find(f.plans()[2], 'montage-grip')[0];
+  f.press(debut(), 1200);
+  f.pointer.move(1400);
+  f.pointer.up();
+  await f.later();
+  assert.deepEqual(places()[2], [14, 2, 5]);
+  f.press(debut(), 1400);
+  for (const x of [900, 1400]) f.pointer.move(x);
+  f.pointer.up();
+  assert.deepEqual(places()[2], [14, 2, 5]);
+});
+
+test('des gestes au hasard : seul l’endroit où la main finit compte, tout s’annule et tout se rétablit', async () => {
+  const sans = ({ createdAt: _cree, updatedAt: _change, ...montage }) => JSON.stringify(montage);
+  for (let graine = 1; graine <= 12; graine++) {
+    const R = auHasard(graine),
+      plans = [];
+    for (let n = 0, at = 0; n < 8; n++) {
+      at += R() < 0.5 ? Math.round(R() * 30) / 10 : 0;
+      const to = 1 + Math.round(R() * 40) / 10;
+      plans.push(R() < 0.4 ? imageA(20 + n, at, to) : plan(20 + n, at, to));
+      at += to;
+    }
+    const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Au hasard', plans }] }).open(),
+      etat = () => sans(f.ui.state().montage),
+      depart = etat();
+    for (let geste = 0; geste < 8; geste++) {
+      const avant = etat(),
+        pas = f.ui.state().past,
+        rang = Math.floor(R() * 8),
+        bord = Math.floor(R() * 3),
+        prise = () => (bord ? find(f.plans()[rang], 'montage-grip').at(bord - 1 ? -1 : 0) : f.plans()[rang]),
+        de = Math.round(R() * 1000),
+        chemin = Array.from({ length: 3 }, () => Math.round(R() * 1000)),
+        suivre = async points => {
+          f.press(prise(), de);
+          for (const x of points) f.pointer.move(x);
+          f.pointer.up();
+          await f.later();
+          // (Une suite à créer tirée au bout d'une vidéo a chaque fois un identifiant neuf.)
+          return etat().replaceAll(/"id":"000001\d\d-/g, '"id":"neuf-');
+        };
+      if (Math.abs(chemin[2] - de) < 4) continue;
+      const tire = await suivre(chemin);
+      // (Un geste qui ne change rien n’est pas une étape.)
+      if (f.ui.state().past > pas) f.ui.undo();
+      assert.equal(etat(), avant, `graine ${graine}, geste ${geste} : annulé`);
+      assert.equal(tire, await suivre(chemin.slice(2)), `graine ${graine}, geste ${geste} : le chemin compte`);
+    }
+    const arrivee = etat();
+    while (f.ui.undo());
+    assert.equal(etat(), depart);
+    while (f.ui.redo());
+    assert.equal(etat(), arrivee);
+  }
+});
+
+test('une bobine neuve supprimée pendant son premier enregistrement ne revient pas', async () => {
+  const f = await setup().open();
+  f.ui.lay(f.runs[0]);
+  const enregistre = f.later();
+  f.pick('remove');
+  f.get('bobine-ask-go')[0].onclick();
+  await enregistre;
+  for (let tour = 0; tour < 4; tour++) await settle();
+  assert.deepEqual([f.kept.size, f.ui.state().montage.plans.length, f.notices], [0, 0, ['Bobine mise à la corbeille.']]);
+});
+
+test('un geste fait pendant l’enregistrement qui précède un changement de bobine est gardé', async () => {
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }, { ...VIDE, id: id(910), name: 'Deux' }] }).open();
+  f.ui.lay(f.runs[0]);
+  f.pick(id(910));
+  // (L'enregistrement est parti, l'autre bobine n'est pas encore là.)
+  for (let tour = 0; tour < 7; tour++) await null;
+  assert.deepEqual([f.saves().length, f.ui.state().montage.id], [1, id(900)]);
+  f.ui.lay(f.runs[1]);
+  for (let tour = 0; tour < 4; tour++) await settle();
+  assert.deepEqual([f.ui.state().montage.id, f.kept.get(id(900)).plans.length], [id(910), 3]);
+});
+
+test('« Exporter » reste le même bouton quand la bobine est redessinée : son menu ouvert ne se ferme pas', async () => {
+  const f = await setup().open(),
+    bouton = f.get('bobine-export')[0];
+  f.ui.lay(f.runs[0]);
+  f.ui.fileChanged();
+  assert.equal(f.get('bobine-export')[0], bouton);
+});
+
+test('une prise remplacée ou prolongée depuis l’écran reste à son instant, entre deux trous ; cadre, son et coupe gardés', async () => {
+  const son = { id: id(61), source: { conversationId: C, runId: id(4), output: 0 }, track: 'effects', at: 32, from: 0, to: 1, volume: 1 },
+    bobine = { ...VIDE, id: id(900), name: 'Trous', plans: [plan(11, 0), plan(12, 10, 4, { from: 1, frame: 'fill', volume: 0 }), plan(13, 30)], sounds: [son] },
+    nette = take(77, 'video', { parameters: { frames: 80, fps: 16 } }),
+    longue = take(78, 'video', { parameters: { frames: 160, fps: 16 } }),
+    apres = async (...action) => {
+      const f = await setup({ stored: [bobine], extra: [nette, longue] }).open();
+      assert.equal(f.ui.putFromAction(...action), true);
+      const { plans, sounds } = f.ui.state().montage;
+      return [plans.map(un => [un.at, un.from, un.to, un.frame, un.volume]), sounds[0].at];
+    };
+  const [un, deux, trois] = [[0, 0, 5, 'fit', 1], [10, 1, 4, 'fill', 0], [30, 0, 5, 'fit', 1]];
+  assert.deepEqual(await apres(id(12), nette), [[un, deux, trois], 32]);
+  // La dernière : le son posé sur elle ne bouge pas.
+  assert.deepEqual(await apres(id(13), nette), [[un, deux, trois], 32]);
+  // Prolongée : la suite vient juste après elle, pas au bout du trou.
+  assert.deepEqual(await apres(id(12), longue, { after: true }), [[un, deux, [13, 5, 10, 'fill', 0], trois], 32]);
 });

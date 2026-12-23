@@ -148,7 +148,8 @@ export function setupDistribution({
   }
   /** Ajoute (`id` absent) ou change un membre ; le membre gardé, ou null (l'erreur est dite dans sa fiche). */
   async function save(member) {
-    const place = project();
+    // (Le projet dont il vient : un autre choisi sur la page, la fiche se ferme et garde encore ce qu'on y a écrit.)
+    const place = readFor ?? project();
     try {
       const kept = await (await api('distribution/save', { project: place, member })).json();
       if (project() !== place) return null;
@@ -181,7 +182,32 @@ export function setupDistribution({
     if (kept) changed();
     if (kept && sheet?.id === id) refreshSheet();
     sayError(id);
+    // (Refusé une fois sa fiche fermée : plus personne ne le verrait.)
+    if (!kept && errors.has(id) && sheet?.id !== id) {
+      notice(errors.get(id));
+      void revenir(id);
+    }
     return kept;
+  }
+  /** Un nom refusé, la fiche fermée : celui que le serveur garde revient ; ce qu'on a changé d'autre est gardé. */
+  async function revenir(id) {
+    const voulu = local.get(id);
+    errors.delete(id);
+    local.delete(id);
+    readFor = null;
+    await load();
+    const garde = (members ?? []).find(item => item.id === id);
+    if (!voulu || !garde) return;
+    for (const noms of [{ name: garde.name }, { name: garde.name, aliases: garde.aliases }]) {
+      const membre = { ...voulu, ...noms };
+      if (['kind', 'aliases', 'always', 'pictures', 'voice'].every(cle => JSON.stringify(membre[cle]) === JSON.stringify(garde[cle]))) return;
+      if (await save(membre)) {
+        redraw();
+        changed();
+        return;
+      }
+      errors.delete(id);
+    }
   }
   async function remove(member) {
     const place = project();
@@ -411,11 +437,7 @@ export function setupDistribution({
     if (describing === id) describing = null;
     if (saving.has(id)) void flush(id);
     // (Un nom refusé, déjà pris : la Distribution est relue telle que le serveur la garde.)
-    else if (errors.delete(id)) {
-      local.delete(id);
-      readFor = null;
-      void load();
-    }
+    else if (errors.has(id)) void revenir(id);
     sheet = null;
     closeChooser();
     if (!host) closePopup(pane);

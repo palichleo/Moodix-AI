@@ -409,6 +409,30 @@ export function withoutItem(montage, id) {
 }
 
 /**
+ * `montage` dont la prise `id` laisse sa place à une autre (« Upscale », « Interpoler », « Changer de caméra »), ou est suivie
+ * d'elle (`after` : « Prolonger » ; son fichier tient d'abord la prise continuée, le plan montre la suite). À son instant, même
+ * entre deux trous, avec son cadre, son volume et, quand les deux prises durent autant, ce qu'on en avait gardé.
+ * `whole` : la durée de la prise d'avant, null quand on ne la connaît pas.
+ */
+export function withTakeInstead(montage, id, record, { laid, after = false, whole = null } = {}) {
+  montage = placed(montage);
+  const index = montage.plans.findIndex(plan => plan.id === id),
+    old = montage.plans[index],
+    fresh = old && withTake({ ...montage, plans: [], sounds: [] }, record, { id: laid }).plans[0];
+  if (!fresh || (after && montage.plans.length >= MONTAGE_LIMITS.plans)) return montage;
+  const length = takeSeconds(record) ?? 0,
+    plan = { ...fresh, at: after ? endOf(old) : old.at, frame: old.frame ?? 'fit' };
+  if (fresh.kind === 'video' && old.kind === 'video') {
+    plan.volume = old.volume ?? 1;
+    if (after && whole > 0 && length > whole + 0.2) plan.from = whole;
+    if (!after && whole > 0 && Math.abs(length - whole) < 0.1 && old.to <= length) Object.assign(plan, { from: old.from, to: old.to });
+  }
+  const plans = [...moved(montage.plans, gluedAfter(montage.plans, index), after ? long(plan) : round(endOf(plan) - endOf(old)))];
+  plans.splice(after ? index + 1 : index, after ? 0 : 1, plan);
+  return withPlans(montage, settled(plans), after ? {} : { [id]: laid });
+}
+
+/**
  * `montage` with a plan moved by `step` places (-1: earlier, 1: later): it and its neighbour change
  * places, what was between them stays between them; the same when it cannot move.
  */
