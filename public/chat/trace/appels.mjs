@@ -2,6 +2,7 @@
  * Ce que chaque étape a fait exactement : l'appel du modèle et ce qu'il a rendu, tels que la conversation les garde.
  * Le serveur dit l'appel d'une étape (`appel`) ; dans une conversation d'avant, il se retrouve par sa ligne.
  */
+import { ouvreUnTour } from '../../transcript.mjs';
 import { bilanDuTour, delegationsDuTour, etapesDuTour, penseesDuTour } from './etapes.mjs';
 
 const GENRES = {
@@ -42,7 +43,7 @@ export function appelsDuTour(messages, depuis) {
   const appels = [];
   for (let rang = depuis; rang < messages.length; rang++) {
     const message = messages[rang];
-    if (rang > depuis && message?.role === 'user' && !message.internal) break;
+    if (rang > depuis && ouvreUnTour(message)) break;
     for (const appel of message?.role === 'assistant' ? (message.tool_calls ?? []) : []) {
       const nom = String(appel?.function?.name ?? '').toLowerCase();
       if (GENRES[nom]) appels.push({ id: appel.id, nom, genre: GENRES[nom], arguments: appel.function.arguments ?? '', resultat: null, image: null });

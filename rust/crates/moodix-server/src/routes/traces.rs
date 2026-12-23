@@ -429,6 +429,13 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
         Ecriture::Retrait => ("retire", json!(trace.id_d_appel())),
     };
     publier(&etat, &trace.conversation, &resume, change, valeur);
+    // Finie sans sa réponse : ce que l'utilisateur avait demandé après elle peut partir (`conduite::suite`).
+    if let (true, Ecriture::Fin(resultat)) = (trace.du_chat, &ecriture) {
+        let venu = (!gardee).then(|| (trace.id_d_appel().to_string(), resultat.contenu.clone()));
+        let boucle = etat.boucle().clone();
+        drop((etat, tenu));
+        boucle.enchainer(trace.conversation.clone(), venu).await;
+    }
 }
 
 /// Une conversation que le serveur vient d'écrire, dite aux pages : son résumé, et ce qui y change (`ajoutes`, `remplace`

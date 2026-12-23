@@ -344,6 +344,15 @@ pub struct Donnees {
     /// La date du dernier message de l'utilisateur quand il l'a écrit pendant la réponse.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message_le: Option<String>,
+    /// La création, par son appel, que ce tour n'a pas pu enchaîner : un message attendait (`conduite::suite`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suite_due: Option<String>,
+    /// Les créations dont ce tour est la suite.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub suites: Vec<String>,
+    /// Ce tour de suite n'a encore rien fait : ni la conversation ni la page ne le connaissent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cachee: bool,
 }
 
 #[cfg(test)]

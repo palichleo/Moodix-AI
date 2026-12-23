@@ -22,7 +22,7 @@ import {
   wavOf,
 } from '../public/dictation.mjs';
 import { pcm64 } from '../public/dictee/apercu.mjs';
-import { CARD_TIP, meterSegments, modelLine, setupDictationSettings } from '../public/dictation-settings.mjs';
+import { CARD_TIP, meterSegments, modelLine, setupDictationSettings, whereLine } from '../public/dictation-settings.mjs';
 
 const GIB = 1024 ** 3;
 
@@ -691,6 +691,14 @@ test('les mots arrivent en gris dans la case, sans rien y écrire ; le texte de 
   assert.equal(fake.prompt.value, 'Voici : Un phare isolé, de nuit. et la mer');
   assert.ok(!copie(fake) && !fake.prompt.classList.contains('est-dicte'));
   assert.equal(fake.asked('dictation/live').length, 4);
+});
+
+test('sous « Où », pourquoi les mots n’arrivent qu’à la fin, et où changer', () => {
+  const late = 'Au processeur, vos mots arrivent à la fin.';
+  assert.equal(whereLine('cpu', { available: true }), `${late} Sur la carte graphique, pendant que vous parlez.`);
+  assert.equal(whereLine('cpu', { available: false, reason: 'Aucune carte.' }), `${late} Aucune carte.`);
+  assert.equal(whereLine('cpu', null), late);
+  assert.equal(whereLine('gpu', { available: true }), 'Vos mots apparaissent pendant que vous parlez');
 });
 
 test('Échap retire les mots montrés ; une lettre tapée les envoie à la fin ; une autre conversation ne les voit pas', async () => {

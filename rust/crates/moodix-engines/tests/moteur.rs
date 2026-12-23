@@ -348,14 +348,18 @@ async fn lancement_arguments_et_arret() {
     moteur.demarrer(lieu.lancement()).await.unwrap();
     assert_eq!(moteur.etat_seul(), EtatModele::Loading);
     pret(&moteur).await;
+    attendre_vu("ce que le faux dit, lu", || {
+        if dites(&moteur, "Faux llama-server prêt") > 0 {
+            Ok(())
+        } else {
+            Err(format!("{:?}", moteur.journal()))
+        }
+    })
+    .await;
     let etat = moteur.etat();
     assert!(etat.logs.contains(&"Chargement des fichiers locaux…".to_string()));
-    assert_eq!(etat.logs.last().map(String::as_str), Some("Moteur prêt."));
-    assert!(
-        etat.logs
-            .iter()
-            .any(|ligne| ligne.starts_with("Faux llama-server prêt"))
-    );
+    let mut de_moodix = etat.logs.iter().filter(|ligne| !ligne.starts_with("Faux llama-server"));
+    assert_eq!(de_moodix.next_back().map(String::as_str), Some("Moteur prêt."));
     let lances = lieu.lancements();
     assert_eq!(lances.len(), 1);
     let args: Vec<String> = serde_json::from_value(lances[0]["args"].clone()).unwrap();
@@ -900,7 +904,7 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
 /// prouvent, retiré quand il fait perdre du temps, que le moteur le refuse ou s'arrête. Rien n'en est dit.
 async fn les_mots_devines_essayes_d_eux_memes() {
     let reponses = |vitesse: f64| {
-        (0..20)
+        let mut dites = (0..20)
             .flat_map(|_| {
                 [
                     "prompt eval time =     500.00 ms /  1000 tokens (    0.50 ms per token,  2000.00 tokens per second)"
@@ -908,7 +912,9 @@ async fn les_mots_devines_essayes_d_eux_memes() {
                     format!("eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"),
                 ]
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        dites.push(LU.to_string());
+        dites
     };
     let aide = aide_mtp("none,draft-mtp");
     // Le modèle demande 11 Go : il est entier sur une carte de 24.
@@ -943,8 +949,12 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         while lieu.lancements().len() < attendus.len() {
             let mut lancement = lieu.lancement();
             lancement.couches_gpu = 999;
-            let (_, dit) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lancement).await;
-            assert_eq!(dit, "", "{nom}");
+            let moteur = lieu.moteur_avec(carte_de(24576.0));
+            moteur.demarrer(lancement).await.unwrap();
+            pret(&moteur).await;
+            vitesses_lues(&moteur).await;
+            assert_eq!(moteur.etat().notice, "", "{nom}");
+            moteur.arreter().await;
         }
         let devines: Vec<bool> = lieu
             .lancements()
@@ -965,6 +975,7 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         lancement.couches_gpu = 999;
         moteur.demarrer(lancement).await.unwrap();
         pret(&moteur).await;
+        vitesses_lues(&moteur).await;
         let lance = lieu.lancements().pop().unwrap();
         assert_eq!(arguments_de(&lance).contains("--spec-type"), devine);
         if devine {
@@ -1197,20 +1208,27 @@ async fn un_arret_dit_sa_raison_dans_le_journal() {
             .map(|ligne| ligne[20..].to_string());
         arrets.collect::<Vec<_>>()
     };
+    let debut = Instant::now();
     moteur.demarrer(lieu.lancement()).await.unwrap();
     moteur.arreter_pour(Raison::ModeleEnLigne).await;
-    let premiere = "Ouverture arrêtée après 0 s : un modèle en ligne a été choisi.";
-    assert_eq!(lignes(), [premiere]);
+    // Les secondes entières passées à s’ouvrir : au plus celles que l’essai a lui-même vues passer.
+    let au_plus = debut.elapsed().as_secs();
+    let dites = lignes();
+    let premiere = (0..=au_plus)
+        .map(|s| format!("Ouverture arrêtée après {s} s : un modèle en ligne a été choisi."))
+        .find(|ligne| dites.first() == Some(ligne))
+        .unwrap_or_else(|| panic!("au plus {au_plus} s : {dites:?}"));
+    assert_eq!(dites, [premiere.as_str()]);
     // Déjà arrêté : rien de plus à dire.
     moteur.arreter_pour(Raison::Fermeture).await;
-    assert_eq!(lignes(), [premiere]);
+    assert_eq!(lignes(), [premiere.as_str()]);
     plus_rien(&lieu);
     let reglage = json!({ "journal": lieu.dossier.join("lancements.jsonl") });
     std::fs::write(lieu.dossier.join("llama-server.json"), reglage.to_string()).unwrap();
     moteur.demarrer(lieu.lancement()).await.unwrap();
     pret(&moteur).await;
     moteur.arreter_pour(Raison::Fermeture).await;
-    assert_eq!(lignes(), [premiere, "Modèle arrêté : Moodix se ferme."]);
+    assert_eq!(lignes(), [premiere.as_str(), "Modèle arrêté : Moodix se ferme."]);
     plus_rien(&lieu);
 }
 
@@ -1299,6 +1317,19 @@ const PLACE_PARTIE: &str = "Un autre programme a pris la place pendant l’ouver
 fn dites(moteur: &Moteur, debut: &str) -> usize {
     let journal = moteur.journal();
     journal.iter().filter(|ligne| ligne.starts_with(debut)).count()
+}
+
+/// Attend que les vitesses écrites par le faux, closes par `LU`, soient comptées. « Prêt » ne le dit pas : sa sortie est
+/// lue au fil de l'eau, et ce qui ne l'est pas encore à l'arrêt ne compte pas.
+async fn vitesses_lues(moteur: &Moteur) {
+    attendre_vu("les vitesses lues", || {
+        if dites(moteur, LU) > 0 {
+            Ok(())
+        } else {
+            Err(format!("{:?}", moteur.journal()))
+        }
+    })
+    .await;
 }
 
 /// Un autre programme prend la carte pendant que le modèle est lu : l'ouverture est arrêtée sans attendre son échec, et
@@ -2068,6 +2099,7 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
         assert!(lui.set(Arc::downgrade(&moteur)).is_ok());
         moteur.demarrer(Lancement::depuis(&config)).await.unwrap();
         attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
+        vitesses_lues(&moteur).await;
         // Ce que ses réponses ont appris ne change rien avant la prochaine ouverture, même si un autre réglage bouge.
         let bouge = ConfigLlm {
             max_output_tokens: config.max_output_tokens + 1,
@@ -2100,12 +2132,14 @@ async fn une_carte_ou_deux_se_mesure_a_l_usage() {
                 "eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"
             ),
         ];
-        vec![reponse; 8].concat()
+        let mut dites = vec![reponse; 8].concat();
+        dites.push(LU.to_string());
+        dites
     };
     let reglage = |plusieurs: Value| json!({ "version": "version: 13010 (faux)", "aide": RESERVE, "lignes": reponses(100.0), "plusieurs": plusieurs });
     let a = |vitesse: f64| reglage(json!({ "lignes": reponses(vitesse) }));
     let journal = |lieu: &Lieu| std::fs::read_to_string(lieu.dossier.join("journaux").join("moteur.log")).unwrap();
-    for (nom, reglage, attendues, dit) in [
+    let cas = [
         (
             "part-pareil",
             a(104.0),
@@ -2130,7 +2164,8 @@ async fn une_carte_ou_deux_se_mesure_a_l_usage() {
             [1, 1, 2, 1, 1, 1],
             "sur une seule carte : l’essai",
         ),
-    ] {
+    ];
+    join_all(cas.map(async |(nom, reglage, attendues, dit)| {
         let lieu = Lieu::new(nom, reglage);
         assert_eq!(les_cartes_recues(&lieu, 6, 0.0, false).await, attendues, "{nom}");
         let journal = journal(&lieu);
@@ -2138,7 +2173,8 @@ async fn une_carte_ou_deux_se_mesure_a_l_usage() {
         assert_eq!(journal.matches("Ce modèle reste ").count(), 1, "{nom}");
         assert!(journal.contains(&format!("Ce modèle reste {dit}")), "{nom} : {journal}");
         plus_rien(&lieu);
-    }
+    }))
+    .await;
     // Ce qui est vu à côté d'une création, ou d'un autre programme sur la carte, ne compte pas : rien ne s'essaie.
     let lieu = Lieu::new("part-rien", a(150.0));
     assert_eq!(les_cartes_recues(&lieu, 3, 0.0, true).await, [1, 1, 1]);

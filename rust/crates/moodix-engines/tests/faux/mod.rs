@@ -288,7 +288,6 @@ pub fn principal() {
     });
 }
 
-/// Une ligne de plus dans un journal du faux.
 /// Le verrou que le faux tient à côté de son journal : le système le rend à sa mort.
 fn temoin(journal: &std::path::Path, pid: u32) -> PathBuf {
     journal.with_file_name(format!("vivant-{pid}"))
@@ -307,6 +306,7 @@ pub fn tourne(dossier: &std::path::Path, pid: u32) -> bool {
     fichier.try_lock().is_err()
 }
 
+/// Une ligne de plus dans un journal du faux.
 fn noter(journal: &std::path::Path, ligne: &Value) {
     let mut fichier = std::fs::OpenOptions::new()
         .create(true)

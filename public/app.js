@@ -32,7 +32,7 @@ import { shortDate } from './project-navigation.mjs';
 import { setupAssets } from './assets-ui.mjs';
 import { clipPlayer } from './take-player.mjs';
 import { quoteText, setupCopy } from './copy.mjs';
-import { STUDIO_LINE, aboutTakes, callNote, closedCalls, conversationTitle, isCreation, lastExchange, settledNotes, spokenText } from './transcript.mjs';
+import { STUDIO_LINE, aboutTakes, callNote, closedCalls, conversationTitle, isCreation, lastExchange, ouvreUnTour, settledNotes, spokenText } from './transcript.mjs';
 import { setupSettingsGuard } from './settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.mjs';
 import { setupContextMeter } from './context-meter.mjs';
@@ -1029,7 +1029,7 @@ const quiSeFont = tour => [tour?.creation?.call?.id, tour?.attente?.call?.id].fi
 function renderTranscript(messages, incomplete = false, { live = null } = {}) {
   const views = new Map(),
     enCours = quiSeFont(live),
-    demande = messages.findLastIndex(message => message.role === 'user' && !message.internal);
+    demande = messages.findLastIndex(ouvreUnTour);
   let reply = null;
   for (const [index, message] of messages.entries()) {
     // Lancée à la main (la ligne interne « Studio · … » juste avant) : elle ne continue pas la réponse d'au-dessus.
@@ -1037,6 +1037,8 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
     if (aLaMain) reply = null;
     // Le plan d'un film montré plus haut : il y est déjà.
     if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
+    // La suite d'une création : une réponse à part, sous celle au message écrit entre-temps.
+    if (message.internal && ouvreUnTour(message)) reply = null;
     if (message.internal || message.role === 'tool') continue;
     if (message.role === 'user') {
       reply = null;
@@ -3176,6 +3178,22 @@ function renderText(target, text) {
   markReferences(target, node);
 }
 
+/** A clip joined to a message, in the player of a take; null when its reference is not there. */
+function messageClip(video) {
+  const resource = assetsUI.resource(video.id);
+  if (!resource?.originalUrl) return null;
+  // Played by the player of a take (take-player.mjs, 0.6.97), never the browser's.
+  const box = node('div', 'message-video'),
+    player = node('video');
+  player.preload = 'none';
+  player.playsInline = true;
+  player.src = resource.originalUrl;
+  if (resource.previewUrl) player.poster = resource.previewUrl;
+  player.setAttribute('aria-label', `${video.label} · ${video.name}`);
+  box.append(player, clipPlayer({ node, video: player, label: 'Lecteur · ' + video.label, what: 'la vidéo', length: resource.duration }).element);
+  return box;
+}
+
 /** (21/12) `host` : où il va (la page de sa conversation, montrée ou mise de côté), par défaut celle montrée. */
 function userMessage(text, images, videos = [], host = null) {
   const article = node('article', 'message user');
@@ -3183,19 +3201,18 @@ function userMessage(text, images, videos = [], host = null) {
   if (videos.length) {
     const previews = node('div', 'message-videos');
     for (const video of videos) {
-      const resource = assetsUI.resource(video.id);
-      if (resource?.originalUrl) {
-        // Played by the player of a take (take-player.mjs, 0.6.97), never the browser's.
-        const box = node('div', 'message-video'),
-          player = node('video');
-        player.preload = 'none';
-        player.playsInline = true;
-        player.src = resource.originalUrl;
-        if (resource.previewUrl) player.poster = resource.previewUrl;
-        player.setAttribute('aria-label', `${video.label} · ${video.name}`);
-        box.append(player, clipPlayer({ node, video: player, label: 'Lecteur · ' + video.label, what: 'la vidéo', length: resource.duration }).element);
-        previews.append(box);
-      } else previews.append(node('span', 'message-video-missing', `▶ ${video.label} · ${video.name}`));
+      const clip = messageClip(video);
+      if (clip) {
+        previews.append(clip);
+        continue;
+      }
+      const missing = node('span', 'message-video-missing', `▶ ${video.label} · ${video.name}`);
+      previews.append(missing);
+      // (23/12) A conversation opened as the page starts, its references not read yet: its clip comes once they are.
+      void assetsUI.read.then(() => {
+        const late = messageClip(video);
+        if (late) missing.replaceWith(late);
+      });
     }
     article.append(previews);
   }
@@ -4581,6 +4598,17 @@ async function suivreLaSuite(talkId) {
   if (shownHere(talkId) || asideOf(talkId))
     for (const arrivee of partis) userMessage(texteEnAttente(arrivee.message), [], [], messagesOf(talkId));
   await followServerTurn(talkId, live);
+}
+
+/**
+ * (23/12) Le serveur fait la suite d'une création (« une image, puis sa vidéo », un message écrit entre les deux) : aucun
+ * message ne l'a lancée d'ici. Elle est suivie dès qu'elle se montre, une fois finie la réponse que cette page suit.
+ */
+async function suivreLaCreationQuiSuit(id) {
+  while (answering(id)) await turnOf(id).ended;
+  if (state.saveHistory) return readAgain(id, { dit: false });
+  const live = shownHere(id) && (await tourVivant(api, id));
+  if (live && !answering(id)) await followServerTurn(id, live);
 }
 
 /** The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
@@ -6016,7 +6044,7 @@ state.cloudUI = setupCloudSettings({
       void workflowsUI.refresh({ settings: false }).catch(() => {});
     if (summary) state.cloudCreating = creating;
     // (0.6.746) The CLOUD creations lost from view, as the server says them now (lostCloud).
-    if (summary) state.cloudLost = Promise.resolve(summary.lostCalls ?? {});
+    if (summary) state.cloudLost = Promise.resolve(new Map(Object.entries(summary.lostCalls ?? {})));
   },
   onGo: name => {
     // (0.6.790) Left for the editor of a server at an address (« Modifier » of its account, « Mistral, OpenAI,
@@ -7405,7 +7433,13 @@ try {
     if (partie === (state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
   });
   // Une réponse finie que cette page ne suivait pas (une autre fenêtre, ou finie avant qu'elle ne la suive).
-  state.fil.ecouter('tour', ({ quoi, etat, conversationId: id }) => {
+  let suite = null;
+  state.fil.ecouter('tour', ({ quoi, etat, id: tourId, tour, conversationId: id }) => {
+    if (quoi === 'etat' && tour?.suite && tourId !== suite) {
+      suite = tourId;
+      void suivreLaCreationQuiSuit(id);
+      return;
+    }
     if (quoi !== 'etat' || !['fini', 'interrompu', 'echec'].includes(etat) || answering(id)) return;
     if (state.saveHistory && state.conversationId === id) void readAgain(id, { dit: false });
   });

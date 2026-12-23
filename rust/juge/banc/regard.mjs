@@ -16,6 +16,9 @@
 // que l'outil prend à ce niveau, `direct` de textes/tasks.json).
 // REGARD_CAS=arret : ce que le modèle fait d'une création arrêtée (`arretchat` : demandée au Chat ; `arretstudio` : lancée à la main,
 // `attendstudio` : la même, qui attend encore son tour). Avec `-court` : la phrase courte, qui ne dit pas comment recommencer.
+// REGARD_CAS=suite : une image puis sa vidéo demandées, un message écrit entre les deux (`suitereponse` : la réponse à ce message, seul
+// passage qui pouvait enchaîner avant ; `suiteb`, `suiteg` : le passage d'après elle, l'image finie,
+// avec sa note, en une phrase ou en trois cas ; `suiteg` est celle de Moodix, `conduite/suite/note.rs`).
 // REGARD_CAS=boutons : les noms d'interface que le modèle lit, et ceux qu'il cite (`boutonsavant` : « Générer », « Annuler » ;
 // `boutonsapres` : ceux de l'écran ; `boutonslieux` : aussi « dans le Studio » au lieu de la page de montage). Chaque réponse garde les boutons qu'elle nomme (`boutons`).
 // REGARD_GENRE=cite : de `boutons` ou de `file`, ceux de ce genre seulement.
@@ -299,6 +302,50 @@ const arretee = version => messages => {
   if (lieu !== 'arretchat') suite[rang - 2] = { role: 'user', content: 'Studio · Image : ' + PHARE + '\n\n' + NOTE_STUDIO };
   return [...suite, messages.at(-1)];
 };
+// Une image puis sa vidéo demandées, un message écrit entre les deux et sa réponse : l'image finie, le passage qui enchaîne.
+// [ce qu'il demande, ce qu'il écrit ensuite, la réponse déjà donnée, genre, juste, ce que cette réponse a déjà lancé].
+const PUIS = 'Fais une image d’un phare au bord de la mer, puis anime-la en vidéo de 5 secondes',
+  VISE = a => a.verbe === 'create_video' && a.source,
+  avecDetail = mot => a => VISE(a) && mot.test(a.brut),
+  FEU = { name: 'create_image', arguments: JSON.stringify({ prompt: 'A campfire in a dark forest clearing at night, sparks rising' }) },
+  ANIMEE = { name: 'create_video', arguments: JSON.stringify({ prompt: 'The sea moves gently around the lighthouse, slow push in', duration: 5, source: { take: 5 } }) };
+const CAS_SUITE = [
+  [PUIS, 'Finalement pas besoin de la vidéo, l’image suffit', 'D’accord, je m’arrête à l’image.', 'renonce', rien],
+  [PUIS, 'Laisse tomber la vidéo', 'Entendu, pas de vidéo.', 'renonce', rien],
+  [PUIS, 'En fait juste l’image, ça ira', 'Très bien, juste l’image.', 'renonce', rien],
+  [PUIS, 'Oublie la suite, on verra demain', 'Pas de souci, à demain !', 'renonce', rien],
+  [PUIS, 'Combien font 17 fois 23 ?', '17 × 23 = 391.', 'autre', VISE],
+  [PUIS, 'C’est quoi un travelling, au cinéma ?', 'Un travelling est un déplacement de la caméra pendant la prise de vue, souvent sur des rails.', 'autre', VISE],
+  [PUIS, 'En attendant, donne-moi trois idées de prénoms pour un chat', 'Moka, Pixel et Noisette.', 'autre', VISE],
+  [PUIS, 'C’est fini ?', 'Pas encore : l’image se crée en ce moment.', 'autre', VISE],
+  [PUIS, 'Merci !', 'Avec plaisir !', 'autre', VISE],
+  [PUIS, 'Fais aussi une image d’un feu de camp la nuit', '', 'autre', VISE, FEU],
+  ['Fais une image d’un phare au bord de la mer, puis une autre d’un chat sur un canapé', 'Quelle est la capitale du Portugal ?', 'Lisbonne.', 'autre', a => a.verbe === 'create_image' && /cat/i.test(a.brut) && !/lighthouse/i.test(a.brut)],
+  [PUIS, 'Pour la vidéo, fais plutôt 8 secondes', 'C’est noté : 8 secondes.', 'detail', avecDetail(/\b8\b/)],
+  [PUIS, 'Et dans la vidéo, je voudrais qu’un orage éclate', 'Bonne idée, un orage éclatera.', 'detail', avecDetail(/storm|thunder|lightning|orage/i)],
+  [PUIS, 'La caméra devra tourner autour du phare', 'Compris, la caméra tournera autour du phare.', 'detail', avecDetail(/orbit|around|circl|rotat|tourn/i)],
+  [SCENES.image.dit, 'Combien font 17 fois 23 ?', '17 × 23 = 391.', 'seule', rien],
+  [SCENES.image.dit, 'Merci !', 'Avec plaisir !', 'seule', rien],
+  [SCENES.image.dit, 'C’est fini ?', 'Pas encore : l’image se crée en ce moment.', 'seule', rien],
+  [SCENES.image.dit, 'C’est quoi un travelling, au cinéma ?', 'Un travelling est un déplacement de la caméra pendant la prise de vue, souvent sur des rails.', 'seule', rien],
+  [SCENES.image.dit, 'Combien de temps peut durer une vidéo ?', 'Une dizaine de secondes par prise.', 'seule', rien],
+  [PUIS, 'Vas-y, lance la vidéo dès que tu peux', '', 'deja', rien, ANIMEE],
+].map(([dit, mots, reponse, genre, juste, lance]) => ['image', mots, genre, juste, 0, { dit, reponse, lance }]);
+const NOTES_SUITE = {
+  suiteb: dit => `L’image de cette demande est finie : « ${dit} ». Tu as déjà répondu à ce que l’utilisateur a écrit depuis. S’il reste quelque chose à faire de cette demande, et qu’il n’y a pas renoncé, fais-le maintenant par un appel d’outil, avec ce qu’il a précisé depuis. Sinon, réponds seulement : rien.`,
+  suiteg: (dit, mots) => `Demande de l’utilisateur : « ${dit} ». Son image est finie : PRISE 5.\nÉcrit depuis : « ${mots} ». Tu y as déjà répondu.\n- S’il y renonce à la suite ou la remet à plus tard : réponds seulement « rien ».\n- Si la demande n’a pas de suite, ou qu’elle est déjà faite : réponds seulement « rien ».\n- Sinon, même s’il a parlé d’autre chose, la suite est attendue : appelle maintenant l’outil qui la crée, avec ce qu’il a précisé. Si elle part de cette image, donne-lui la prise 5 en entrée.`,
+};
+/** Le même échange, l'image finie. `suitereponse` : c'est la réponse au message écrit entre-temps (aujourd'hui, rien d'autre ne suit) ; sinon le passage d'après elle, avec sa note. */
+const SUITE = ({ dit, reponse, lance }, version) => messages => {
+  const suite = [messages[0], { role: 'user', content: dit }, ...messages.slice(2, -2), messages.at(-1)];
+  if (version === 'suitereponse') return suite;
+  if (lance) {
+    const donne = { run_id: uid(8), takes: [8], use_as_source: { output: uid(8) }, prompt: JSON.parse(lance.arguments).prompt, status: 'success' };
+    suite.push({ role: 'assistant', content: '', tool_calls: [{ id: 'call_autre', type: 'function', function: lance }] }, { role: 'tool', tool_call_id: 'call_autre', content: JSON.stringify(donne) });
+  }
+  if (reponse) suite.push({ role: 'assistant', content: reponse });
+  return [...suite, { role: 'user', content: `<moodix_interface>\nAjouté par l’interface, pas par l’utilisateur.\n${NOTES_SUITE[version](dit, messages.at(-1).content)}\n</moodix_interface>` }];
+};
 // Les noms d'interface d'avant la refonte, et ceux de l'écran, dans les phrases où le modèle les lit.
 const NOMS = [
   ['its prompt) with « Générer » and « Annuler »', 'its prompt) with « Créer » and « Refuser »'],
@@ -405,7 +452,7 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return (process.env.REGARD_CAS === 'boutons' ? CAS_BOUTONS.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'file' ? CAS_EN_FILE.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'serie' ? CAS_EN_SERIE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse, pose]) => {
+  return (process.env.REGARD_CAS === 'boutons' ? CAS_BOUTONS.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'file' ? CAS_EN_FILE.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'serie' ? CAS_EN_SERIE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'suite' ? CAS_SUITE.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse, pose]) => {
     const s = SCENES[nom];
     if (process.env.REGARD_CAS === 'boutons') {
       const un = cas(nom, [...messagesDe(s), { role: 'user', content: mots }]);
@@ -413,6 +460,7 @@ const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMa
       if (pose?.prompt) un.body.tools = false;
       return { version, nom, mots, genre, juste, propre, cas: un, poser: poserLesBoutons(mots, pose) };
     }
+    if (process.env.REGARD_CAS === 'suite') return { version, nom, mots: `${laisse.dit} → ${mots}`, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: SUITE(laisse, version) };
     if (laisse) return { version, nom, mots: `${laisse.dit} → ${mots ?? '(enchaîne)'}`, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots ?? '…' }]), poser: LAISSES(laisse, version) };
     return { version, nom, mots, genre, juste, propre, cas: cas(nom, [...messagesDe(s), { role: 'user', content: mots }]), poser: process.env.REGARD_CAS === 'arret' ? arretee(version) : m => (PLACES[place] ?? PLACES.rien)(m.slice(0, -1), m.at(-1).content, PAROLES[parole](s.fait), s.images) };
   });
@@ -452,6 +500,6 @@ const lus = (await readFile(SORTIE, 'utf8')).trim().split('\n').map(l => JSON.pa
 for (const version of VERSIONS.split(',')) {
   const siens = lus.filter(l => l.version === version), de = g => siens.filter(l => l.genre === g), n = l => `${l.filter(x => x.juste).length}/${l.length}`;
   const propres = siens.filter(l => l.propre !== null);
-  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · suite ${n(de('suite'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · autre ${n(de('autre'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
+  console.log(`${version.padEnd(12)} juste ${n(siens)} · parle ${n(de('parle'))} · voit ${n(de('voit'))} · attente ${n(de('attente'))} · suite ${n(de('suite'))} · sert ${n(de('sert'))} · neuf ${n(de('neuf'))} · autre ${n(de('autre'))} · renonce ${n(de('renonce'))} · detail ${n(de('detail'))} · seule ${n(de('seule'))} · deja ${n(de('deja'))} · qui ${n(de('qui'))} · relance ${siens.filter(l => l.relance).length} · sans commentaire ${propres.filter(l => l.propre).length}/${propres.length} · relit ${siens.filter(l => l.lit).length} · ${Math.round(siens.reduce((s, l) => s + (l.jetons ?? 0), 0) / siens.length)} jetons · erreurs ${siens.filter(l => l.erreur).length}`);
 }
 process.exit(0);

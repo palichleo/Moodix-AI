@@ -23,7 +23,7 @@ use futures_util::future::LocalBoxFuture;
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu as Place, Politique};
 use moodix_engines::etat::EtatModele;
-use moodix_essais::{AU_PLUS, Essai, attendre_que, jouer_les_essais};
+use moodix_essais::{AU_PLUS, Essai, attendre_que, attendre_vu, jouer_les_essais};
 use moodix_server::{ChoixCoffre, Lance, Options, ReglesControle, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -316,6 +316,24 @@ fn vivants(dossier: &Path) -> Vec<u32> {
         .map(|lancement| u32::try_from(lancement["pid"].as_u64().unwrap()).unwrap())
         .filter(|pid| faux::tourne(dossier, *pid))
         .collect()
+}
+
+/// La suite des lignes du journal qui commencent par `debut`, une fois qu'il y en a `au_moins` : la réponse d'un moteur
+/// arrive avant que sa sortie soit lue.
+async fn dites(journal: impl Fn() -> Vec<String>, debut: &str, au_moins: usize) -> Vec<String> {
+    attendre_vu("ce que le moteur écrit, lu", || {
+        let lues = journal();
+        let dites: Vec<String> = lues
+            .iter()
+            .filter_map(|ligne| ligne.strip_prefix(debut).map(str::to_string))
+            .collect();
+        if dites.len() >= au_moins {
+            Ok(dites)
+        } else {
+            Err(format!("{lues:?}"))
+        }
+    })
+    .await
 }
 
 /// Un WAV PCM 16 bits mono.
@@ -670,9 +688,8 @@ async fn la_dictee_ecrite_par_son_moteur() {
         "{suite}"
     );
     assert_eq!(lance_dictee["env"]["LLAMA_ARG_CACHE_RAM"], "0");
-    let journal = lance.etat.moteurs.dictee.moteur().journal();
-    let recu = journal.iter().find(|ligne| ligne.starts_with("Reçu : ")).unwrap();
-    let recu: Value = serde_json::from_str(&recu["Reçu : ".len()..]).unwrap();
+    let recu = dites(|| lance.etat.moteurs.dictee.moteur().journal(), "Reçu : ", 1).await;
+    let recu: Value = serde_json::from_str(&recu[0]).unwrap();
     assert_eq!(
         recu,
         json!({ "model": "dictation", "response_format": "json", "language": "fr", "prompt": "Moodix, Bobine", "bytes": 32044, "type": "audio/wav" })
@@ -712,6 +729,19 @@ async fn la_dictee_ecrite_par_son_moteur() {
     arreter(lance).await;
 }
 
+/// La dictée installée, et mise sur la carte : `reglage` règle le build du chat qui l'y fait tourner. Rend son dossier.
+fn dictee_sur_la_carte(lieu: &Lieu, reglage: Value) -> PathBuf {
+    dictee_installee(lieu, json!({}));
+    let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
+    lieu.faux(&carte, reglage);
+    carte
+}
+
+async fn mettre_sur_la_carte(lance: &Lance) {
+    let place = json!({ "place": "gpu" }).to_string();
+    demander(lance, "POST", "/api/dictation/settings", &place).await;
+}
+
 /// Une fenêtre de l'aperçu : de la voix, puis du silence.
 fn fenetre(voix: f64, silence: f64, suite: &Value) -> String {
     use base64::Engine;
@@ -728,8 +758,9 @@ async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
         "Un phare isolé, sur son rocher.",
         "Un phare isolé, sur son rocher.",
     ];
-    let dossier = dictee_installee(&lieu, json!({ "apercu": passages }));
+    let dossier = dictee_sur_la_carte(&lieu, json!({ "apercu": passages }));
     let lance = lieu.lancer().await;
+    mettre_sur_la_carte(&lance).await;
     let apercu = async |corps: String| demander(&lance, "POST", "/api/dictation/live", &corps).await;
     // Le moteur pas encore là : rien n'est attendu, et l'aperçu ne le démarre pas.
     let tot = apercu(fenetre(1.0, 0.0, &Value::Null)).await.json();
@@ -764,11 +795,7 @@ async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
     // Du silence seul : rien n'est demandé au moteur.
     let silence = apercu(fenetre(0.0, 2.0, &trois["next"])).await.json();
     assert_eq!((&silence["text"], &silence["taken"]), (&json!(""), &json!(24000)));
-    let journal = lance.etat.moteurs.dictee.moteur().journal();
-    let relus: Vec<&str> = journal
-        .iter()
-        .filter_map(|ligne| ligne.strip_prefix("Relu : "))
-        .collect();
+    let relus = dites(|| lance.etat.moteurs.dictee.moteur().journal(), "Relu : ", 3).await;
     assert_eq!(
         relus,
         [
@@ -781,13 +808,22 @@ async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
     assert_eq!(dire().await.json()["text"], "Un chat roux sur un toit.");
     // Un son qui n'en est pas un est refusé.
     assert_eq!(apercu(json!({ "sound": "?" }).to_string()).await.statut, 415);
+    // Au processeur, il ferait attendre le texte final : il ne se montre pas, et rien n'est relu.
+    let place = json!({ "place": "cpu" }).to_string();
+    demander(&lance, "POST", "/api/dictation/settings", &place).await;
+    assert_eq!(dire().await.statut, 200);
+    assert_eq!(
+        apercu(fenetre(1.0, 0.0, &Value::Null)).await.json(),
+        json!({ "stop": true })
+    );
     arreter(lance).await;
 }
 
 async fn l_apercu_de_la_dictee_passe_apres_le_reste() {
     let lieu = Lieu::new("dictee-priorite");
-    let dossier = dictee_installee(&lieu, json!({ "apercu": ["Un phare."], "apercuDelai": 20_000 }));
+    let dossier = dictee_sur_la_carte(&lieu, json!({ "apercu": ["Un phare."], "apercuDelai": 20_000 }));
     let lance = lieu.lancer().await;
+    mettre_sur_la_carte(&lance).await;
     let son_dit = wav(16000, 1.0);
     let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son_dit);
     assert_eq!(dire().await.statut, 200);
@@ -1022,9 +1058,8 @@ async fn la_voix_dite_et_gardee() {
     .await;
     assert_eq!(ecoutee.statut, 200, "{}", ecoutee.texte());
     assert_eq!(ecoutee.entete("x-voice-seconds"), Some("0.7"));
-    let journal = lance.etat.moteurs.voix.moteur().journal();
-    let recu: Value =
-        serde_json::from_str(&journal.iter().find(|l| l.starts_with("Reçu : ")).unwrap()["Reçu : ".len()..]).unwrap();
+    let recu = dites(|| lance.etat.moteurs.voix.moteur().journal(), "Reçu : ", 1).await;
+    let recu: Value = serde_json::from_str(&recu[0]).unwrap();
     assert_eq!(
         recu,
         json!({ "model": "tts", "input": "Bonjour", "lang": "en", "seed": 7, "response_format": "wav", "voice": "Imogen_en-British_F_1" })

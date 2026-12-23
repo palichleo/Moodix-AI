@@ -11,6 +11,7 @@ import {
   bulle,
   cheminDit,
   delegationsDuTour,
+  departDuBloc,
   dureeDite,
   etapeLue,
   etapesDuTour,
@@ -223,6 +224,22 @@ test('un tour relu : ses étapes, ses pensées, son bilan et ses sous-agents, ju
   const dites = [...etapes, { genre: 'delegue', ms: 9, appels: ['s'] }];
   assert.equal(avecDelegations(dites, [{ appel: 's', apres: 2 }]), dites);
   assert.deepEqual(Object.keys(tourGarde(CONVERSATION, 3)), ['etapes', 'pensees', 'appels', 'delegations', 'bilan']);
+});
+
+test('(23/12) la suite d’une création, commencée par sa note, a ses étapes et ses appels à elle', () => {
+  const etape = resume => ({ genre: 'commande', ms: 100, resume }),
+    messages = note => [
+      { role: 'user', content: 'Et la météo ?' },
+      { role: 'assistant', content: 'Il pleut.', tool_calls: [appel('a', 'shell', { command: 'meteo' })], etapes: [etape('meteo')], bilan: { ms: 900 } },
+      { role: 'user', internal: true, content: '…', ...note },
+      { role: 'assistant', content: '', tool_calls: [appel('b', 'shell', { command: 'ls' })], etapes: [etape('ls')], bilan: { ms: 300 } },
+    ],
+    lu = (conversation, depuis) => [etapesDuTour(conversation, depuis).map(etape => etape.resume), appelsDuTour(conversation, depuis).map(appel => appel.id)];
+  assert.deepEqual(lu(messages({ suite: true }), 1), [['meteo'], ['a']]);
+  assert.deepEqual(lu(messages({ suite: true }), 3), [['ls'], ['b']]);
+  // Une autre note de Moodix ne coupe pas la réponse.
+  assert.deepEqual(lu(messages({}), 1), [['meteo', 'ls'], ['a', 'b']]);
+  assert.deepEqual(departDuBloc(messages({ suite: true })), { debut: 0, avant: 0, posees: 1 });
 });
 
 test('les appels du tour, avec ce qu’ils ont rendu ; les arguments d’autres outils se lisent aussi', () => {

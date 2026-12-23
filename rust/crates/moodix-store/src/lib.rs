@@ -46,6 +46,7 @@ pub mod reglages;
 pub mod reprise;
 pub mod session_maj;
 pub mod sous_agents;
+pub mod suite;
 pub mod taches;
 pub mod texte;
 pub mod tours;

@@ -327,6 +327,12 @@ const written = message =>
         .join('\n');
 
 /**
+ * (23/12) Ce message commence un tour de Moodix : l'utilisateur l'a écrit, ou c'est la note sous laquelle le serveur fait
+ * la suite d'une création (« une image, puis sa vidéo », un message écrit entre les deux ; moodix-boucle, `conduite::suite`).
+ */
+export const ouvreUnTour = message => message?.role === 'user' && (!message.internal || message.suite === true);
+
+/**
  * Where the last message the user wrote sits, when it can be taken back to be edited or sent
  * again; -1 when there is none, or when the application wrote it itself.
  */

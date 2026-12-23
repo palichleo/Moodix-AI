@@ -17,6 +17,7 @@ pub(crate) mod regard;
 mod reponses;
 mod resultats;
 mod sous_agents;
+mod suite;
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -239,6 +240,14 @@ impl Vivant {
             crate::bilan::du_tour(ecoule, etapes).ms
         };
         vue_du_tour(&self.id, &self.conversation, etat, donnees, en_cours, ms)
+    }
+
+    fn donnees(&self) -> Donnees {
+        self.etat
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .1
+            .clone()
     }
 
     /// Ses appels d'outil.
@@ -482,6 +491,10 @@ fn vue_du_tour(
     {
         objet.insert("taches".into(), json!(donnees.taches));
     }
+    // Il n'est pas la réponse à un message : la page qui ne le suit pas encore apprend par là qu'il commence.
+    if let (false, Some(objet)) = (donnees.suites.is_empty(), vue.as_object_mut()) {
+        objet.insert("suite".into(), json!(true));
+    }
     if let (Some(bloc), Some(objet)) = (&donnees.bloc, vue.as_object_mut()) {
         objet.insert("bloc".into(), bloc.clone());
     }
@@ -630,6 +643,15 @@ async fn commencer_dedans(
         );
     }
     let mut gardes = vivants.lock().await;
+    let suite = boite.as_ref().and_then(|boite| boite.suite.clone());
+    if let Some(suite) = &suite {
+        let occupee = gardes
+            .iter()
+            .any(|vivant| vivant.conversation == nouveau.conversation && !vivant.etat().fini());
+        if occupee || !suite::encore_dues(&services.base, &nouveau.conversation, suite).await? {
+            return Err(Probleme::new(Code::BoucleTourEnCours));
+        }
+    }
     let mut en_memoire = oublier_les_finis(&mut gardes, &nouveau.conversation);
     // Un message sur une conversation dont la proposition attend « Générer » : elle est refusée, son tour finit,
     // et le message part (la page le faisait par « Refuser » du Studio) ; acceptée, et qui attend son tour dans la
@@ -689,6 +711,10 @@ async fn commencer_dedans(
         gardes = vivants.lock().await;
         en_memoire = oublier_les_finis(&mut gardes, &nouveau.conversation).or(en_memoire);
     }
+    // Ici, d'où les tours vivants ne sont plus lâchés : la proposition refusée plus haut a pu faire partir une suite.
+    if suite.is_none() {
+        en_memoire = suite::ceder(&mut gardes, &nouveau.conversation).or(en_memoire);
+    }
     let en_cours = gardes.iter().find(|vivant| vivant.conversation == nouveau.conversation);
     if let Some(en_cours) = en_cours {
         // Une réponse tourne : le message attend dans la boîte de la conversation (la régénération, elle, attend la
@@ -743,6 +769,10 @@ async fn commencer_dedans(
             })
             .await?
     };
+    // Effacée pendant que la suite se préparait : elle ne revient pas.
+    if suite.is_some() && historique && lue.is_none() {
+        return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
+    }
     let (mut messages, revision, consignes) = match &lue {
         Some(lue) => {
             if let (Some(tenue), Some(garde)) = (nouveau.revision, lue.get("revision").and_then(Value::as_i64))
@@ -814,6 +844,7 @@ async fn commencer_dedans(
         None if nouveau.regenerer => arrivees::DeLaBoite {
             avant: Vec::new(),
             ids: Vec::new(),
+            suite: None,
         },
         None => {
             let conversation = conversation.clone();
@@ -823,24 +854,31 @@ async fn commencer_dedans(
                 .await?;
             let ids: Vec<i64> = avant.iter().map(|a| a.id).collect();
             pris.clone_from(&ids);
-            arrivees::DeLaBoite { avant, ids }
+            arrivees::DeLaBoite {
+                avant,
+                ids,
+                suite: None,
+            }
         }
     };
     crate::bilan::clore(&mut messages);
     messages.extend(boite.avant.iter().map(arrivees::message_de));
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
-    let vu_depuis = if famille.is_none() {
+    suite::poser_le_venu(&mut messages, suite.as_ref().and_then(|suite| suite.venu.as_ref()));
+    let vu_depuis = if famille.is_none() && suite.is_none() {
         regard::depuis(&services.base, &conversation, nouveau.regenerer).await?
     } else {
         None
     };
+    let essais = suite.as_ref().map_or(0, |suite| suite.essais);
     let donnees = Donnees {
         projet: nouveau.projet.clone(),
         demande: nouveau.demande.clone(),
         // Un sous-agent n'a jamais les outils de création : ceux de l'agent seuls.
         compteurs: Compteurs {
             creations: famille.is_none(),
+            iterations: suite.as_ref().map_or(0, |suite| suite.iterations),
             ..Compteurs::default()
         },
         texte: String::new(),
@@ -857,6 +895,9 @@ async fn commencer_dedans(
         taches: Vec::new(),
         vu_depuis,
         message_le: None,
+        suite_due: None,
+        cachee: suite.is_some(),
+        suites: suite.map(|suite| suite.appels).unwrap_or_default(),
     };
     let (envoi, reception) = mpsc::channel(1);
     let vivant = Arc::new(Vivant {
@@ -922,17 +963,11 @@ async fn commencer_dedans(
     conduite.ecrire(EtatTour::Recu, None, true).await?;
     gardes.push(vivant.clone());
     drop(gardes);
-    let relance = (
-        services,
-        vivants.clone(),
-        suivis,
-        conversation,
-        vivant.annulation.clone(),
-    );
+    let relance = (services, vivants.clone(), suivis, conversation, vivant.clone());
     tokio::spawn(async move {
         let etat = conduite.conduire().await;
-        let (services, vivants, suivis, conversation, arret) = relance;
-        arrivees::relancer(services, vivants, suivis, conversation, etat, arret).await;
+        let (services, vivants, suivis, conversation, vivant) = relance;
+        arrivees::relancer(services, vivants, suivis, conversation, etat, vivant, essais).await;
     });
     Ok(Commence::Tour(vivant))
 }
@@ -1116,6 +1151,9 @@ impl Relais for RelaisDuFil {
         if finie {
             self.vivant.etape_finie(None);
         }
+        if self.vivant.cachee() {
+            return;
+        }
         crate::evenement::publier(
             &self.fil,
             &self.id,
@@ -1129,6 +1167,9 @@ impl Relais for RelaisDuFil {
 
 impl Conduite {
     fn publier(&self, evenement: EvenementTour) {
+        if self.vivant.cachee() {
+            return;
+        }
         crate::evenement::publier(
             &self.services.fil,
             &self.vivant.id,
@@ -1152,12 +1193,7 @@ impl Conduite {
     }
 
     fn donnees(&self) -> Donnees {
-        self.vivant
-            .etat
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .1
-            .clone()
+        self.vivant.donnees()
     }
 
     fn changer(&self, changement: impl FnOnce(&mut Donnees)) {
@@ -1174,9 +1210,10 @@ impl Conduite {
         let donnees = self.donnees();
         if conversation {
             // Les étapes finies depuis la dernière écriture rejoignent le message de Moodix, gardées avec lui.
-            self.carnet.poser(&donnees.etapes, &mut self.messages);
+            let debut = suite::debut(&donnees, &self.messages);
+            self.carnet.poser(&donnees.etapes, &mut self.messages[debut..]);
             // Le plan du tour aussi, sur son dernier message de Moodix.
-            crate::taches::poser(&donnees.taches, &mut self.messages);
+            crate::taches::poser(&donnees.taches, &mut self.messages[debut..]);
         }
         let ligne = tours::Ligne {
             id: self.vivant.id.clone(),
@@ -1193,7 +1230,12 @@ impl Conduite {
         let gardee = conversation.then(|| {
             let mut entree = Map::new();
             entree.insert("id".into(), json!(self.vivant.conversation));
-            entree.insert("messages".into(), Value::Array(a_garder(&self.messages)));
+            let messages = if donnees.cachee {
+                suite::sans_la_note(&self.messages)
+            } else {
+                &self.messages
+            };
+            entree.insert("messages".into(), Value::Array(a_garder(messages)));
             // Comme la page : une réponse qui n'a pas fini (arrêtée, en échec) reste « incomplète », sauf le modèle
             // jamais venu et le message resté sans réponse ; reprise après un arrêt du serveur, elle n'attend plus rien.
             let pas_finie = match &donnees.fin {
@@ -1222,7 +1264,7 @@ impl Conduite {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Value::Object(entree.clone()));
         }
-        let a_ecrire = gardee.filter(|_| self.historique);
+        let a_ecrire = gardee.filter(|_| self.historique && !donnees.cachee);
         let dossier = self.services.historique_dossier.clone();
         // Les messages de la boîte que cette écriture met dans la conversation : ils partent de la boîte avec elle.
         let effaces = if conversation {
@@ -1233,12 +1275,17 @@ impl Conduite {
         // La conversation d'un sous-agent dit sa parenté dès qu'elle est écrite : jamais montrée seule.
         let parente = self.famille.as_ref().map(|f| (f.parent.clone(), f.appel.clone()));
         let sous_agent = parente.is_some();
+        // Aucun message ne l'a lancée : une suite ne fait jamais revenir une conversation effacée.
+        let de_suite = !donnees.suites.is_empty();
         let ecrite = self
             .services
             .base
             .faire(move |connexion| {
                 let transaction = connexion.transaction().sql()?;
                 let resume = match a_ecrire {
+                    Some(_) if de_suite && conversations::resume_de(&transaction, &ligne.conversation)?.is_none() => {
+                        return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
+                    }
                     Some(mut entree) => {
                         let options = conversations::Options {
                             onglet: "serveur".into(),
@@ -1345,6 +1392,9 @@ impl Conduite {
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
     async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
         self.ranger_les_dossiers();
+        if self.vivant.cachee() {
+            return self.finir_cachee(etat).await;
+        }
         // L'étape en cours quand le tour s'arrête (une attente, une lecture) finit avec lui, et le dit.
         if etat == EtatTour::Interrompu {
             self.vivant.etape_issue(Issue::Arrete, None);
@@ -1386,7 +1436,8 @@ impl Conduite {
         let bilan = crate::bilan::du_tour(self.vivant.debut.map(|debut| debut.elapsed()), &donnees.etapes)
             .avec_vitesses(lus, ecrits);
         let bloc = self.avant_le_bloc.map(|_| self.bilan_du_bloc(bilan.ms));
-        crate::bilan::poser(bloc.as_ref().unwrap_or(&bilan), &mut self.messages);
+        let debut = suite::debut(&donnees, &self.messages);
+        crate::bilan::poser(bloc.as_ref().unwrap_or(&bilan), &mut self.messages[debut..]);
         self.changer(|donnees| {
             donnees.fin = Some(fin.clone());
             donnees.attente = None;
@@ -1452,6 +1503,9 @@ impl Conduite {
             }
             // Ce que l'utilisateur a écrit pendant la réponse part avant la prochaine réponse du modèle.
             self.livrer().await?;
+            if self.suite_a_taire() {
+                self.silencieux = true;
+            }
             // Le garde-fou d'un message qui ne finirait pas : passé chaque bloc de réponses, l'utilisateur dit s'il
             // faut continuer.
             if self.reponses_du_tour.compter() {
@@ -1817,6 +1871,7 @@ impl Conduite {
             }
             // L'appel écrit dans la conversation, avant tout effet ; la réflexion est finie.
             // Un outil non offert n'est pas gardé comme un appel : sa réponse reste, sans appel.
+            self.montrer_la_suite().await?;
             self.garder_la_reponse(&sortie, demande.appels());
             self.ecrire(EtatTour::Outil, None, true).await?;
             self.publier(EvenementTour::Appel {
@@ -2671,7 +2726,7 @@ impl Boucle {
         let vivants = self.vivants.lock().await;
         vivants
             .iter()
-            .find(|v| v.conversation == conversation && !v.etat().fini())
+            .find(|v| v.conversation == conversation && !v.etat().fini() && !v.cachee())
             .map(|v| v.vue())
     }
 
@@ -2682,7 +2737,7 @@ impl Boucle {
         let tours: Vec<Value> = vivants
             .iter()
             .map(|v| (v, v.etat()))
-            .filter(|(_, etat)| !etat.fini())
+            .filter(|(v, etat)| !etat.fini() && !v.cachee())
             .map(|(v, etat)| {
                 json!({
                     "id": v.id,
@@ -2736,14 +2791,19 @@ impl Boucle {
         Ok(vue_du_tour(&ligne.id, &ligne.conversation, etat, &donnees, None, ms))
     }
 
-    /// « Interrompre » : le tour s'arrête aussitôt (la réponse en cours coupée, l'attente levée).
+    /// « Interrompre » : le tour s'arrête aussitôt (la réponse en cours coupée, l'attente levée). Il venait de finir : ce
+    /// qui devait le suivre ne part pas.
     pub async fn arreter(&self, id: &str) -> Result<Value, Probleme> {
-        let vivant = self
-            .vivant(id)
-            .await
-            .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
-        vivant.annulation.annuler();
-        Ok(vivant.vue())
+        let vivant = self.vivant(id).await;
+        if let Some(vivant) = &vivant {
+            vivant.annulation.annuler();
+        }
+        if vivant.as_ref().is_none_or(|vivant| vivant.etat().fini()) {
+            self.renoncer_a_la_suite(id).await?;
+        }
+        vivant
+            .map(|vivant| vivant.vue())
+            .ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))
     }
 
     /// La réponse de l'utilisateur à ce que le tour attend.
@@ -2905,7 +2965,7 @@ impl Boucle {
             appels: std::sync::Mutex::default(),
             gardee: std::sync::Mutex::default(),
         });
-        let carnet = Carnet::repris(&donnees.etapes, &messages);
+        let carnet = Carnet::repris(&donnees.etapes, &messages[suite::debut(&donnees, &messages)..]);
         let mut conduite = Conduite {
             services: self.services.clone(),
             vivant: vivant.clone(),

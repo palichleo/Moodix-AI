@@ -29,6 +29,8 @@ pub enum Commence {
 pub(super) struct DeLaBoite {
     pub avant: Vec<Arrivee>,
     pub ids: Vec<i64>,
+    /// Aucun message : c'est la suite d'une création.
+    pub suite: Option<super::suite::Depart>,
 }
 
 /// Le message d'une arrivée, ses images avec leurs copies, comme la conversation le garde.
@@ -81,7 +83,8 @@ impl Conduite {
     /// dans l'ordre, à la suite de la conversation ; la page les montre (`Livres`). Pas entre une proposition annoncée et
     /// les mots qui l'annoncent : ils vont ensemble, et le message part après elle.
     pub(super) async fn livrer(&mut self) -> Result<(), Arret> {
-        if self.donnees().plan.is_some() {
+        // Un passage caché n'écrit rien dans la conversation : un message qu'il prendrait n'y serait jamais.
+        if self.donnees().plan.is_some() || self.vivant.cachee() {
             return Ok(());
         }
         let conversation = self.vivant.conversation.clone();
@@ -179,16 +182,24 @@ impl Conduite {
 }
 
 /// Une réponse finie (`etat`) : si des messages attendent dans la boîte de sa conversation, ils lancent la
-/// suivante, le dernier comme son message, les autres avant lui. Seulement après une réponse finie : arrêtée ou en
-/// échec, ils restent en attente.
+/// suivante, le dernier comme son message, les autres avant lui ; aucun n'attend, la suite due à une création part
+/// (`suite`). Seulement après une réponse finie : arrêtée ou en échec, ils restent en attente. `essais` : ceux du passage
+/// caché qui finit (`suite::Depart`).
 pub(super) async fn relancer(
     services: Arc<Services>,
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
     suivis: Suivis,
     conversation: String,
     etat: EtatTour,
-    arret: moodix_core::Annulation,
+    vivant: Arc<Vivant>,
+    essais: u32,
 ) {
+    let arret = &vivant.annulation;
+    // Un passage caché qui s'efface sans être arrêté : la conversation a été écrite ailleurs, la suite se juge de nouveau.
+    let a_relire = etat == EtatTour::Interrompu && vivant.cachee() && !arret.est_annulee();
+    if a_relire {
+        return super::suite::enchainer(services, vivants, suivis, conversation, None, essais + 1).await;
+    }
     if etat != EtatTour::Fini {
         return;
     }
@@ -196,6 +207,9 @@ pub(super) async fn relancer(
         let gardes = vivants.lock().await;
         // « Interrompre » pendant que la réponse finissait : elle est entière, mais rien ne repart seul.
         if arret.est_annulee() {
+            if let Err(probleme) = super::suite::renoncer(&services, &gardes, &conversation).await {
+                tracing::warn!("Suite d'une création non oubliée : {probleme}");
+            }
             return;
         }
         // Finie, elle reste là jusqu'à la suivante : ses appels se relisent même quand rien n'est gardé.
@@ -219,12 +233,16 @@ pub(super) async fn relancer(
         }
     };
     let Some(derniere) = pris.pop() else {
-        return;
+        return super::suite::enchainer(services, vivants, suivis, conversation, None, 0).await;
     };
     let nouveau = nouveau_de(&derniere);
     let mut ids: Vec<i64> = pris.iter().map(|a| a.id).collect();
     ids.push(derniere.id);
-    let boite = DeLaBoite { avant: pris, ids };
+    let boite = DeLaBoite {
+        avant: pris,
+        ids,
+        suite: None,
+    };
     if let Err(probleme) = super::commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
         tracing::warn!("Réponse suivante non lancée : {probleme}");
     }

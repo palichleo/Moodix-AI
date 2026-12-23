@@ -299,7 +299,8 @@ dictée déjà prête sur la carte écrit pendant une création sans rien demand
 mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un tel chargement l'attend (seul cas où elle
 prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
 
-Les mots pendant qu'on parle (`moodix-engines::dictee::direct`, `POST /api/dictation/live`) ne passent pas par la file :
+Les mots pendant qu'on parle (`moodix-engines::dictee::direct`, `POST /api/dictation/live`) ne se montrent que quand la
+dictée tourne sur la carte : au processeur, le texte final les attendait. Ils ne passent pas par la file :
 un passage ne part que si le moteur est prêt et libre, et il est lâché dès que le texte final, une création ou l'arrêt
 demande le moteur (`allure::Priorite`). La page renvoie le son de la fenêtre et la suite reçue : rien n'est gardé ici.
 Le texte écrit dans la case reste celui de `/api/dictation/transcribe`, sur tout le son.
@@ -395,6 +396,12 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   l'y remet aussi. Pensée pour servir aussi aux sous-agents (`origine`).
   Après une création du tour, faite ou ratée (23/12), un message qui attend ouvre la réponse suivante : le tour finit sur
   sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
+  Ce qui devait suivre cette création (« une image, puis sa vidéo ») n'est pas perdu (23/12, `conduite/suite.rs`) : le tour
+  coupé note `suiteDue` ; la création finie et le message répondu, un tour sans message demande au modèle si la suite tient
+  encore, et la fait. Caché tant qu'il n'appelle rien : il n'en reste rien s'il n'y a pas de suite, ou si l'utilisateur y a
+  renoncé. Une réponse arrêtée ou une création ratée l'annule. Un message le devance sans l'attendre (`ceder`) : il quitte
+  les tours vivants, et la suite reste due. Conversation écrite ailleurs ou déplacée pendant lui : il recommence,
+  cinq essais au plus, puis elle attend la réponse suivante ; effacée, rien ne la fait revenir.
   La page (`public/chat/attente.mjs`, maquette du 22/12) : écrit pendant que le serveur répond dans la conversation
   montrée (texte seul, rien n'y étant proposé), le message part aussitôt et attend au bout du fil, en bulle estompée :
   Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, sous ce que
@@ -817,6 +824,7 @@ cargo deny check                                                                
 cd ..
 node --test tests/*.mjs                              # la page
 MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, données à part
+node scripts/check-ui.mjs --part=2                   # une seule de ses parts, pour travailler (scripts/check-ui-parts.mjs)
 ```
 
 - Dans les essais, jamais le vrai coffre de clés : `MOODIX_COFFRE=memoire`.

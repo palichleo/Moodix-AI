@@ -73,7 +73,9 @@ test('the check notes what it went through, and the commit asks before running i
   // Read before the browser is started; noted only when every step passed, never by a measure of fluidity.
   assert.match(check, /const CHECKED = process\.env\.MOODIX_CHECK_SERVEUR \? null : await fingerprint\(\)\.catch\(\(\) => null\);/);
   // (0.6.877) Nor after a measure of the styles or of the rules: neither is the check a commit asks for.
-  assert.match(check, /if \(!FLUIDITY && !STYLES && !RULES && CHECKED\) await notePassed\(CHECKED\);\n {2}await finish\(0\);\n\} catch/);
+  // (23/12) Nor by one part alone (`others`), nor when a source changed while the parts went on.
+  assert.match(check, /if \(!FLUIDITY && !STYLES && !RULES && others && CHECKED && \(await fingerprint\(\)\.catch\(\(\) => null\)\) === CHECKED\) await notePassed\(CHECKED\);\n {2}await finish\(0\);\n\} catch/);
+  assert.match(check, /const others = SEULE \? null : lancer\(/);
   assert.match(hook, /node scripts\/check-ui-passed\.mjs \|\| node scripts\/check-ui\.mjs \|\| exit 1/);
   // Le contrôle du paquet est celui de l'installeur qui l'ouvrira.
   assert.match(hook, /cargo test .* -p moodix-setup --lib \|\| exit 1/);

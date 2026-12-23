@@ -1,6 +1,6 @@
 #!/bin/sh
 # Le contrôle relance le serveur Rust sur une base vide si le programme, la page ou ses données ont changé.
-if git diff --cached --name-only | grep -qE '^(rust/crates/|rust/Cargo\.(toml|lock)$|public/|runner/|scripts/check-ui(-passed)?\.mjs)'; then
+if git diff --cached --name-only | grep -qE '^(rust/crates/|rust/Cargo\.(toml|lock)$|public/|runner/|scripts/check-ui(-passed|-parts)?\.mjs)'; then
   node scripts/check-ui-passed.mjs || node scripts/check-ui.mjs || exit 1
 fi
 # Le paquet Rust et la signature des mises à jour sont vérifiés par les essais de l’installeur.

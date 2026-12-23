@@ -234,6 +234,8 @@ async function fixture(
 test('no panel: a file is kept as a reference of the project it comes from', async t => {
   const { ui, calls, state } = await fixture(t);
   assert.equal(ui.resource('one').name, 'Reference');
+  // (23/12) Its first reading said: a clip joined to a message drawn before then comes after it (app.js, messageClip).
+  assert.equal(await Promise.race([ui.read.then(() => 'lu'), new Promise(done => setTimeout(done, 200, 'jamais'))]), 'lu');
   const file = new File(['x'], 'pluie.png', { type: 'image/png' });
   const [kept] = await ui.importFiles([file], { project: 'p' });
   assert.equal(kept.id, 'two');

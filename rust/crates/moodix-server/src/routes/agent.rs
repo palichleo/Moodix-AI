@@ -229,6 +229,37 @@ pub(crate) async fn copies_gardees(etat: &Etat, conversation: &str, id: &str) ->
         .unwrap_or_default()
 }
 
+/// Les copies réduites des images jointes qui n'ont pas la leur, comme la page les fait (`fillCopies`).
+pub(crate) async fn copies_jointes(etat: &Etat, conversation: &str, messages: &[Value]) -> Map<String, Value> {
+    let mut copies = Map::new();
+    for parties in messages.iter().filter_map(|message| message["content"].as_array()) {
+        let images: Vec<&Value> = parties.iter().filter(|partie| partie["type"] == "image_url").collect();
+        for partie in &images {
+            let Some(fichier) = partie["file"].as_str().filter(|_| partie.get("image_url").is_none()) else {
+                continue;
+            };
+            let (dossier, id, nom) = (
+                etat.dossiers.historique.clone(),
+                conversation.to_string(),
+                fichier.to_string(),
+            );
+            let trouvee =
+                tokio::task::spawn_blocking(move || moodix_store::conversations::piece_jointe(&dossier, &id, &nom))
+                    .await;
+            let (Ok(Ok((chemin, _))), Ok(ffmpeg)) = (trouvee, etat.ffmpeg.obtenir().await) else {
+                continue;
+            };
+            let travail = etat.dossiers.donnees.join("tmp");
+            let faite =
+                moodix_media::copie::copie_reduite(&ffmpeg, &chemin, images.len(), &travail, &Annulation::new()).await;
+            if let Ok(copie) = faite {
+                copies.insert(fichier.to_string(), json!(copie));
+            }
+        }
+    }
+    copies
+}
+
 /// Les copies réduites d'une prise, faites ici d'après ses fichiers, gardées pour la session comme celles de la page
 /// (`analysisDataUrl`, et pour une vidéo `analysisFrames` : son premier instant, celui du milieu, le dernier). Rend
 /// ce que le modèle regarde : la copie d'une image, la planche d'une vidéo (`prepareStoryboard`, que la page dessinait

@@ -437,7 +437,12 @@ impl Conduite {
                 issue.reprise = issue.fiche.is_some().then(|| Reprise::de(&demande, true));
             }
         }
+        let tours_max = if reglages.tours_max > 0 { reglages.tours_max } else { 10 };
         if issue.confiee {
+            // La file la finit sans ce tour : ce qui devait suivre se fera après elle (`suite`).
+            if !gardee && self.donnees().compteurs.iterations < tours_max {
+                self.changer(|d| d.suite_due = Some(appel.clone()));
+            }
             self.repondre_a(&appel, issue.contenu);
             self.ecrire(EtatTour::Outil, None, true).await?;
             return Ok(Apres::Fin);
@@ -493,7 +498,6 @@ impl Conduite {
         } else {
             dirigee
         };
-        let tours_max = if reglages.tours_max > 0 { reglages.tours_max } else { 10 };
         // L'Agent allumé, seuls les outils de création partent : lire, chercher, écrire et lancer une commande restent.
         let agent = self.agent.is_some();
         self.changer(|d| {
@@ -513,8 +517,12 @@ impl Conduite {
         self.apres_creation = true;
         self.vue_suivante(EtatTour::Outil).await?;
         // Un message écrit pendant la création ouvre la réponse suivante (`relancer`) : celle-ci finit sur sa prise, la
-        // question vient dessous.
+        // question vient dessous, et ce qui devait suivre après elle (`suite`).
         if self.famille.is_none() && self.un_message_attend().await {
+            let compteurs = self.donnees().compteurs;
+            if self.silencieux && compteurs.outils && compteurs.creations {
+                self.changer(|d| d.suite_due = Some(appel.clone()));
+            }
             self.publier(EvenementTour::Silence {});
             return Ok(Apres::Fin);
         }

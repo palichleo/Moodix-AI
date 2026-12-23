@@ -84,6 +84,16 @@ fn en_cours_dit(faites: usize, total: usize, video: bool) -> String {
     )
 }
 
+/// Ce résultat est encore celui de `contenu_en_cours` : la file fait la suite.
+pub fn est_en_cours(contenu: &str) -> bool {
+    crate::json::lire(contenu).is_some_and(|resultat| {
+        resultat["status"] == "partial"
+            && resultat["message"]
+                .as_str()
+                .is_some_and(|dit| dit.starts_with("Série en cours : "))
+    })
+}
+
 /// Arrêtée par l'utilisateur (`stoppedAfter`).
 pub fn arretee_dit(faites: usize, total: usize, video: bool) -> String {
     format!(

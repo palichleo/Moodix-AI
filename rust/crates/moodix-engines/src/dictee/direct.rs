@@ -3,7 +3,7 @@
 //!
 //! Qwen3-ASR n'écrit pas en continu dans llama.cpp. L'aperçu le lui fait relire à mesure, comme le fait l'exemple
 //! officiel de Qwen (tout le son redonné, et les mots déjà écrits en début de réponse), sur une fenêtre courte
-//! (`coupe`), avec les seuls mots sûrs (`accord`), au rythme que l'ordinateur tient (`allure`).
+//! (`coupe`), avec les seuls mots sûrs (`accord`), au rythme que l'ordinateur tient (`allure`). Sur la carte seulement.
 //!
 //! Rien n'est gardé ici entre deux passages : la page renvoie le son de la fenêtre et la suite (`Suite`) qu'elle a
 //! reçue. Le son va de la page au moteur en mémoire, et les mots dits ne sont écrits dans aucun journal.
@@ -167,7 +167,9 @@ impl Dictee {
             .take(SECONDES_DE_FENETRE * DEBIT)
             .map(|paire| i16::from_le_bytes(*paire))
             .collect();
-        if self.interne().apercu.arrete {
+        // Au processeur, le texte final attendait l'aperçu : 0,9 s de plus au milieu (le 23/12, dix vraies phrases
+        // dites avec et sans lui, sur un ordinateur chargé). Il ne se montre que sur la carte.
+        if self.interne().apercu.arrete || self.place() == Some("cpu") {
             return Ok(arrete());
         }
         let attendre = |suite: Suite, combien: Duration| Ok(Rendu::attendre(suite, combien).en_json());

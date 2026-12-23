@@ -127,6 +127,15 @@ pub trait Creations: Send + Sync {
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()>;
     /// Les copies réduites d'une prise pour le modèle (faites par la page, sinon ici) : rien quand il n'y en a pas.
     fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>>;
+    /// Les copies réduites des images que l'utilisateur a jointes, par nom de fichier, quand aucune page ne les donne : un tour
+    /// lancé par le serveur.
+    fn copies_jointes<'a>(
+        &'a self,
+        _conversation: &'a str,
+        _messages: &'a [Value],
+    ) -> BoxFuture<'a, serde_json::Map<String, Value>> {
+        async { serde_json::Map::new() }.boxed()
+    }
     /// Plusieurs prises sur une image, chacune sous son numéro (`contactSheet`) : `(« PRISE n », sa copie)`. Rien
     /// quand elle ne se dessine pas.
     fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>>;

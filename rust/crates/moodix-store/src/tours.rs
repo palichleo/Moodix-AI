@@ -147,6 +147,35 @@ pub fn dernier_de(connexion: &Connection, conversation: &str) -> Result<Option<L
     brute.map(lue).transpose()
 }
 
+/// Le dernier tour d'une conversation qu'un message a commencé : jamais la suite d'une création.
+pub fn dernier_message_de(connexion: &Connection, conversation: &str) -> Result<Option<Ligne>, Probleme> {
+    let brute = connexion
+        .query_row(
+            &format!(
+                "SELECT {COLONNES} FROM tours WHERE conversation = ?1 AND instr(json, '\"suites\":') = 0
+                 ORDER BY cree_le DESC, id DESC LIMIT 1"
+            ),
+            params![conversation],
+            depuis,
+        )
+        .optional()
+        .sql()?;
+    brute.map(lue).transpose()
+}
+
+/// Les tours d'une conversation qui disent quelque chose de la suite d'une création (`suiteDue`, `suites`), et ceux que
+/// l'utilisateur a arrêtés, le plus ancien d'abord.
+pub fn suites_de(connexion: &Connection, conversation: &str) -> Result<Vec<Ligne>, Probleme> {
+    let mut requete = connexion
+        .prepare_cached(&format!(
+            "SELECT {COLONNES} FROM tours WHERE conversation = ?1 AND (etat = 'interrompu'
+                OR instr(json, '\"suiteDue\":') > 0 OR instr(json, '\"suites\":') > 0) ORDER BY cree_le, rowid"
+        ))
+        .sql()?;
+    let lignes = requete.query_map(params![conversation], depuis).sql()?;
+    lignes.map(|brute| lue(brute.sql()?)).collect()
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

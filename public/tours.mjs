@@ -8,7 +8,7 @@
  * (`ui`). Ce module n'existe que tant que l'ancien serveur Node vit à côté : il partira avec lui, sendMessage étant
  * alors ce chemin seul.
  */
-import { CALL_WRITTEN, callAt, closedCalls, spokenText } from './transcript.mjs';
+import { CALL_WRITTEN, callAt, closedCalls, ouvreUnTour, spokenText } from './transcript.mjs';
 import { fillCopies } from './session-copies.mjs';
 import { thinkingLevel } from './model-choice.mjs';
 import { saidMark } from './take-tile.mjs';
@@ -597,7 +597,7 @@ export async function tourVivant(api, conversationId) {
  * `messages`), ou rien quand il n'a encore rien écrit : c'est là que sa suite continue.
  */
 export function vueDuTourEnCours(vues, messages) {
-  const demande = (messages ?? []).findLastIndex(message => message?.role === 'user' && !message.internal);
+  const demande = (messages ?? []).findLastIndex(ouvreUnTour);
   return [...(vues ?? [])].filter(([rang]) => rang > demande).at(-1)?.[1] ?? null;
 }
 

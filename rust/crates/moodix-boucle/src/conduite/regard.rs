@@ -49,7 +49,7 @@ struct Creee {
 pub(super) async fn depuis(base: &Base, conversation: &str, regenere: bool) -> Result<Option<String>, Probleme> {
     let conversation = conversation.to_string();
     let precedent = base
-        .faire(move |connexion| tours::dernier_de(connexion, &conversation))
+        .faire(move |connexion| tours::dernier_message_de(connexion, &conversation))
         .await?;
     Ok(precedent.and_then(|ligne| {
         let texte = |cle: &str| ligne.json.get(cle).and_then(Value::as_str).map(str::to_string);

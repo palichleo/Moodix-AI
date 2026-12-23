@@ -5,6 +5,7 @@
  * Elles viennent du serveur : la vue du tour pendant qu'il se fait (`etapes`, `etape`), puis `etapes` des messages
  * gardés quand la conversation est rouverte.
  */
+import { ouvreUnTour } from '../../transcript.mjs';
 import { tailles } from './jauge.mjs';
 import { estUnePage, estUneRecherche, raisonDite } from './web.mjs';
 
@@ -235,7 +236,7 @@ export function messagesDuTour(messages, depuis) {
   const siens = [];
   for (let rang = depuis; rang < messages.length; rang++) {
     const message = messages[rang];
-    if (rang > depuis && message?.role === 'user' && !message.internal) break;
+    if (rang > depuis && ouvreUnTour(message)) break;
     if (message?.role === 'assistant') siens.push(message);
   }
   return siens;
@@ -245,12 +246,12 @@ export function messagesDuTour(messages, depuis) {
  * (le bilan de chacun dit que la réponse continue, `suite`) ; `posees`, les étapes gardées en tout.
  */
 export function departDuBloc(messages) {
-  const dernier = messages.findLastIndex(message => message?.role === 'user' && !message.internal);
+  const dernier = messages.findLastIndex(ouvreUnTour);
   let debut = 0,
     avant = 0,
     change = false;
   for (const message of messages.slice(0, dernier + 1).reverse()) {
-    if (message?.role === 'user' && !message.internal) change = true;
+    if (ouvreUnTour(message)) change = true;
     if (message?.role !== 'assistant') continue;
     if (change && !message.bilan?.suite) break;
     if (change) avant += message.bilan.ms ?? NaN;

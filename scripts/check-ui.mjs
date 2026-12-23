@@ -8,6 +8,9 @@
  * caught it at once. Last, the Studio is laid out with the tools of the shipped workflows, in every
  * mode and with every model: nothing of it under the Sortie, nothing in sight out of reach (0.6.98).
  *
+ * (23/12) Its steps go in parts at the same time, each with its own browser, server and data (check-ui-parts.mjs):
+ * `--part=2` for that one alone, while working on it.
+ *
  * The browser: MOODIX_BROWSER, or Brave, Chrome, Edge or Chromium where they are usually
  * installed. Without a browser the check cannot certify the sources.
  */
@@ -18,12 +21,13 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MONTAGE_RATES, usualSize } from '../public/montage-model.mjs';
+import { MONTAGE_RATES, usualSize, withTodoDrawn } from '../public/montage-model.mjs';
 import { DICTATING, LISTEN_PLACEHOLDER, SEND_NOW, UNAVAILABLE } from '../public/dictation.mjs';
 // (0.6.595) The words of the box once the examples of the welcome have stopped (a dictation wrote in it).
 import { HINT } from '../public/prompt-examples.mjs';
 // (0.6.876) What it went through is noted when it passes: a commit of that very code does not run it again.
 import { fingerprint, notePassed } from './check-ui-passed.mjs';
+import { LANCEE, PART, SEULE, lancer, part, remettre, reunir, sansControle } from './check-ui-parts.mjs';
 import { reunies } from './feuilles.mjs';
 
 // (0.6.877) `MOODIX_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
@@ -335,6 +339,9 @@ function buildServer() {
   return result.executable;
 }
 const program = process.env.MOODIX_CHECK_SERVEUR || buildServer();
+// (23/12) The other parts, once the server is built; one after the other at the end when the time is what is measured.
+const others = SEULE ? null : lancer(fileURLToPath(import.meta.url), program, { ensemble: !PERF }),
+  LAUNCHED = Date.now();
 
 function newMontage({ name, format }) {
   const { width, height } = usualSize(format);
@@ -897,6 +904,7 @@ let socket,
 // (0.6.890) The loadings Windows refused for want of room (see `Log.entryAdded`).
 let refused = 0;
 async function finish(code) {
+  await others?.arreter();
   socket?.close();
   chrome.kill();
   await app.close().catch(() => {});
@@ -906,6 +914,8 @@ async function finish(code) {
   await rm(former, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   process.exit(code);
 }
+// (A part whose check is gone ends too, with its browser and its folders.)
+sansControle(() => void finish(1));
 try {
   const takeIn = () => development('essai/reprendre', { dossier: former });
   const shippedStudio = {
@@ -1993,7 +2003,8 @@ try {
       early = soon ? await until(expected, 700) : null;
     if (!within) await wait(Math.max(0, acted + 700 - Date.now()));
     if (allowed) allowances.push([name, allowed]);
-    const shown = soon ? early : expected ? await (within ? until(expected, within) : expected()) : true;
+    // (23/12) Twice its ceiling: the parts share the machine. A step still ends as soon as the page shows what it expects.
+    const shown = soon ? early : expected ? await (within ? until(expected, within * 2) : expected()) : true;
     // An unexpected error said to the user (app.js) is one too.
     const said = await js(`['notice', 'media-dit'].filter(id => document.getElementById(id)?.hidden === false).map(id => document.getElementById(id).textContent).join(' ')`);
     if (/inattendue/i.test(said)) problems.push([name, 'notice', said]);
@@ -2022,7 +2033,7 @@ try {
     if (SEEN) for (const line of (await js(SEEN_NOW).catch(() => [])) ?? []) seenLines.add(line);
     if (TIMES) {
       const last = stepTimes.at(-1);
-      stepTimes.push({ name, ms: Date.now() - began, gap: began - (last ? last.end : STARTED), end: Date.now() });
+      stepTimes.push({ name, part: PART, ms: Date.now() - began, gap: began - (last ? last.end : STARTED), end: Date.now() });
     }
     if (PERF) {
       const after = await counted(),
@@ -2139,6 +2150,14 @@ try {
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: name, code, windowsVirtualKeyCode: keyCode, ...(text ? { text, unmodifiedText: text } : {}) });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: name, code, windowsVirtualKeyCode: keyCode });
   };
+  /** The answer of a simulated model, its events as its stream says them. */
+  const stream = events => events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('') + 'data: [DONE]\n\n';
+  // (22/12, maquette) Pour une image la bobine est repliée au départ : un double-clic sur son bord l'ouvre, et elle le reste.
+  const ouvrirLaBobine = () =>
+    js(`(async () => { const page = document.getElementById('atelier');
+      if (page?.dataset.bobine === 'pliee') page.querySelector('.bord-haut')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      await new Promise(suite => requestAnimationFrame(() => requestAnimationFrame(suite)));
+      return page?.dataset.bobine === 'ouverte'; })()`);
   /**
    * Les trois scripts injectés par moodix-app/src/fenetre/mod.rs, dans le même ordre que dans la fenêtre.
    * Each step asks the page again and again while it loads (a page between two documents answers nothing).
@@ -3211,13 +3230,82 @@ try {
     );
   }
   /**
+   * (23/12) What a part of the Studio finds of the steps before it, which another part makes: written by the server, for the
+   * page read again after it. The conversations of the tabs (names long enough to be cut among them), the takes of two
+   * clips, an empty bobine and a film whose three takes are to create, and the bobine left open under the Studio (the browser remembers it).
+   * `elsewhere`: in a project of its own, empty; `object`: the conversation of the 3D object made there, open.
+   */
+  async function studioKept({ elsewhere = false, object = false } = {}) {
+    const names = ['Fais bouger la mer autour du phare.', 'Fais un film de 30 secondes en trois plans sur un astronaute.',
+        'Relecture : Prise 1 j’aime bien. Prise 2 trop claire.', 'Une image agrandie à regarder', 'Une image en paysage à regarder'],
+      tabs = [];
+    for (const title of names) {
+      tabs.push({ cle: 'part-' + tabs.length, id: randomUUID(), projet: 'inbox' });
+      await development('history/save', { id: tabs.at(-1).id, title, incomplete: false, projectId: 'inbox',
+        messages: [{ role: 'user', content: title }, { role: 'assistant', content: 'Réponse.' }] });
+    }
+    tabs.push({ cle: 'part-clips', id: (await clipsMade()) ?? null, projet: 'inbox' });
+    // (Both kept in the Archives by « Enregistrer »: the second row of their sheet.)
+    await development('montages/save', { project: 'inbox', montage: newMontage({ name: 'Sans titre', format: '16:9' }), archive: true });
+    let film = newMontage({ name: 'Sans titre', format: '16:9' });
+    for (const at of [0, 10, 20]) film = withTodoDrawn(film, { id: randomUUID(), at, seconds: 10 }).montage;
+    await development('montages/save', { project: 'inbox', montage: film, archive: true });
+    const project = elsewhere ? (await development('projects/save', { name: 'Vérification vide' })).project.id : 'inbox',
+      open = { cle: 'part-ouvert', id: (object && (await objectsMade(project))) || null, projet: project };
+    await click('#studio-open');
+    await until(() => js(`Boolean(document.querySelector('#bobine-view .bobine-desk'))`), 3000);
+    if (!(await ouvrirLaBobine())) throw new Error('la bobine ne s’ouvre pas sous le Studio');
+    await verticalVideo();
+    // (The page notes its tabs and its place as it goes: written after it.)
+    await js(`(() => { addEventListener('pagehide', () => {
+        localStorage.setItem('moodix.onglets.ouverts', ${JSON.stringify(JSON.stringify({ liste: [...tabs, open], ouvert: open.cle }))});
+        sessionStorage.setItem('moodix.onglet', ${JSON.stringify(JSON.stringify({ conversationId: open.id, projectId: project, view: 'chat' }))});
+      });
+      return true; })()`);
+  }
+  /**
+   * (23/12) Vidéo at 9:16, as a video asked in the Chat leaves it (its proposal, first part), whatever the model in hand:
+   * chosen under LTX 2.5, then the model given back, which keeps it (Wan 2.1 SCAIL-2 has no choice of its own).
+   */
+  const verticalVideo = async () => {
+    await click('#studio-kinds .kind-tab[aria-label="Vidéo"]');
+    const chosen = await until(() => js(`(() => {
+      const models = () => document.querySelector('#studio-view select.studio-model-pick'),
+        put = (list, value) => { list.value = value; list.dispatchEvent(new Event('change', { bubbles: true })); },
+        was = models()?.value, ltx = [...(models()?.options ?? [])].find(option => option.textContent.startsWith('LTX 2.5'));
+      if (!ltx) return false;
+      if (was !== ltx.value) put(models(), ltx.value);
+      const formats = document.querySelector('#studio-view select.studio-bar-format');
+      if (![...(formats?.options ?? [])].some(option => option.value === '9:16' && !option.disabled)) return false;
+      put(formats, '9:16');
+      if (was !== models().value) put(models(), was);
+      return document.querySelector('#studio-view .studio-tools .format-bouton').textContent.startsWith('9:16');
+    })()`), 3000);
+    if (!chosen) throw new Error('le Studio ne passe pas à 9:16 en vidéo');
+  };
+  /**
+   * (23/12) Where a part of the Studio starts: the page read again with the tools of the shipped workflows, the Studio
+   * open, at the size its steps are made for. What « Studio avec les workflows fournis » does, without being a step.
+   */
+  async function studioReady() {
+    laidOut = true;
+    await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/studio', requestStage: 'Request' }] });
+    await send('Page.reload');
+    await wait(2000);
+    await click('#studio-open');
+    if (!(await until(() => js(`document.querySelectorAll('#studio-view .studio-model-pick option').length > 1`), 6000)))
+      throw new Error('le Studio ne s’est pas ouvert avec ses outils');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    await verticalVideo();
+  }
+  /**
    * The clips (0.6.97): a conversation with a video joined to its first message and two takes, one
    * of a reply at 16:9, one of the Studio at 9:16, made of a second of colour the page records itself
    * (MediaRecorder: nothing of the user's, no tool of the computer). Each plays with the player of a
    * take, never the browser's: its ▶ with Espace, « Voir en grand » opens its window. A browser that
    * cannot record skips them, said.
    */
-  async function clips() {
+  async function clipsMade() {
     // At the shape of each take (a card takes that of its file once read): 16:9 and 9:16.
     const recorded = await js(`(async () => {
       if (typeof MediaRecorder !== 'function' || !MediaRecorder.isTypeSupported('video/webm')) return null;
@@ -3289,6 +3377,10 @@ try {
         ...made('call_2', { run_id: takes.tall, studio: true }),
       ],
     });
+    return conversation;
+  }
+  async function clips() {
+    if (!(await clipsMade())) return;
     // The clip joined to the message keeps the player of a take; the two clips made are in their frame, their name in it
     // and their buttons under it (chat/creations/).
     const videos = `[...document.querySelectorAll('#messages video')]`,
@@ -3353,7 +3445,7 @@ try {
    * its canvas (with or without the card: WebGL 2 of the browser), turned by a drag of the pointer, its rows those of
    * capture 2a (« Image de départ », « Finesse »; no format, no size); Échap takes it away.
    */
-  async function objects() {
+  async function objectsMade(project) {
     const picture = await js(`(() => {
       const canvas = Object.assign(document.createElement('canvas'), { width: 256, height: 256 }),
         context = canvas.getContext('2d');
@@ -3406,7 +3498,7 @@ try {
     const { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
       named = await js(`document.getElementById('thread-project-name')?.textContent.trim() ?? ''`),
       listed = await fetch(app.url + '/api/projects', { headers: { Authorization: 'Bearer ' + token } }),
-      here = ((await listed.json()).projects ?? []).find(item => item.name === named)?.id,
+      here = project ?? ((await listed.json()).projects ?? []).find(item => item.name === named)?.id,
       saved = await fetch(app.url + '/api/history/save', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
@@ -3428,6 +3520,10 @@ try {
         }),
       });
     if (!saved.ok) throw new Error(`history/save : ${saved.status} ${await saved.text()}`);
+    return conversation;
+  }
+  async function objects() {
+    if (!(await objectsMade())) return;
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
     await run(
       'rechargement avec un objet 3D',
@@ -5477,7 +5573,9 @@ try {
           (function next() {
             seen.add(now());
             if (performance.now() - began < 400) return requestAnimationFrame(next);
-            const wide = document.querySelector('#bobine-view .montage-search').getBoundingClientRect(), tile = document.querySelector('#bobine-view .montage-grid .montage-take').getBoundingClientRect();
+            const wide = document.querySelector('#bobine-view .montage-search').getBoundingClientRect(), 
+              // (23/12) The left edge of the takes: in the middle of hundreds, the first one in the page may be of the right column.
+              tile = { left: Math.min(...[...document.querySelectorAll('#bobine-view .montage-grid .montage-take')].map(take => take.getBoundingClientRect().left)) };
             done(seen.size === 1 && seen.has(before) && wide.width > 120 && Math.abs(wide.left - tile.left) <= 0.5 ? '' :
               'avant ' + before + ', pendant ' + [...seen].join(' ; ') + ', recherche à ' + Math.round(wide.left * 10) / 10 + ' sur ' + Math.round(wide.width) + ' px, prises à ' + Math.round(tile.left * 10) / 10);
           })();
@@ -6562,6 +6660,7 @@ try {
       }
       return found;
     })()`;
+    await verticalVideo();
     for (const [width, height] of SIZES)
       await run(
         `Studio : la lecture au milieu de l’écran, ses listes entières et centrées (${width} × ${height})`,
@@ -7674,7 +7773,8 @@ try {
         await viewport(1280, 720);
         await tap('#chat-open');
         await arrived('chat');
-        if (await js(`getComputedStyle(document.getElementById('top')).visibility !== 'hidden'`)) wrong.push('la capsule se voit dans le Chat');
+        // (23/12) Its transition over (0,12 s, chat/petit.css): under load, it began after the move of the view had ended.
+        if (!(await until(() => js(`getComputedStyle(document.getElementById('top')).visibility === 'hidden'`), 1000))) wrong.push('la capsule se voit dans le Chat');
         if (await js(`document.getElementById('studio-open').textContent.trim() !== 'Studio' || !document.getElementById('studio-open').getClientRects().length || document.getElementById('chat-open').getClientRects().length > 0`))
           wrong.push('dans le Chat, le bouton ne dit pas « Studio »');
         const low = await js(`(() => { window.__barre.on = false; return window.__barre.low; })()`);
@@ -10289,6 +10389,8 @@ try {
       async () => {
         if (!(await click('#settings-open'))) return false;
         if ((await until(() => js(`document.getElementById('dictation-try')?.disabled === false`), 2500)) !== true) return false;
+        // (23/12) The page at rest first: what it reads late pushes the button down, and the click fell beside it.
+        await wait(3000);
         await js(`document.getElementById('dictation-try').scrollIntoView({ block: 'center' })`);
         await wait(300);
         return tap('#dictation-try');
@@ -11151,7 +11253,9 @@ try {
       js(`document.getElementById('settings-panel-application').dataset.page === '' && document.getElementById('settings-stop').getClientRects().length > 0`), { within: 1500 });
     // (0.6.911) The model is started here, no longer from the bar. The LLM registered here has no files: its start is
     // refused (400), and the page says so.
-    await run('Application : « Démarrer »', () => click('#settings-stop'), null, { allowed: /\/api\/start$/ });
+    // (23/12) Until its answer is said: under load it came after this step, and was counted against the next one.
+    await run('Application : « Démarrer »', async () => (await click('#settings-stop')) &&
+      until(() => js(`document.getElementById('notice')?.hidden === false && document.getElementById('notice-text').textContent.includes('llama-server')`), 5000), null, { allowed: /\/api\/start$/ });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
@@ -11551,6 +11655,9 @@ try {
   await size(1280);
   await send('Page.navigate', { url: app.url + '/' });
   await wait(2500);
+  // (23/12) The parts, at the same time in as many browsers (check-ui-parts.mjs): each starts here, on a page just opened.
+  // A step goes in the block of its part; what it needs of the steps of another, its part gives it.
+  if (part(1)) {
   // At launch, with no conversation yet: a new conversation (0.5.123: no home page any more).
   await run('lancement', () => true, view('chat'));
   await run('chat', () => click('#chat-open'), view('chat'));
@@ -11740,12 +11847,6 @@ try {
   // (0.6.600, Studio et Bobine réunis) The bobine under the Studio: its Prises at the right, its screen in the place of
   // the screen of a take, its timeline across the page; no « À créer » any more (a take to create is set in the panel
   // of creation); nothing to export yet, in the fil beside the project; the page not scrolling.
-  // (22/12, maquette) Pour une image la bobine est repliée au départ : un double-clic sur son bord l'ouvre, et elle le reste.
-  const ouvrirLaBobine = () =>
-    js(`(async () => { const page = document.getElementById('atelier');
-      if (page?.dataset.bobine === 'pliee') page.querySelector('.bord-haut')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      await new Promise(suite => requestAnimationFrame(() => requestAnimationFrame(suite)));
-      return page?.dataset.bobine === 'ouverte'; })()`);
   await run('Studio : la bobine sous le Studio, repliée au départ pour une image, ouverte d’un double-clic', async () => {
     await click('#studio-open');
     await until(() => js(`Boolean(document.querySelector('#bobine-view .bobine-desk'))`), 3000);
@@ -11962,7 +12063,6 @@ try {
     'brume légère au ras de l’eau. Le son : le ressac, un vent léger, une corne de brume lointaine vers la fin. ' +
     'Pas de coupe, pas de mouvement de caméra, grain fin de pellicule.';
   const lengths = [121 / 24, 145 / 24, 193 / 24];
-  const stream = events => events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join('') + 'data: [DONE]\n\n';
   const proposal = {
     kind: 'generation',
     requestId: 'verif-1',
@@ -12828,6 +12928,7 @@ try {
         trial.disabled && trial.hidden && document.getElementById('dictation-get-line').textContent === 'Télécharger' && !document.getElementById('dictation-get-line').hidden &&
         /^d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-line-sub').textContent) &&
         languages.length === 3 && chosen(languages) === 'fr' && places.length === 2 && chosen(places) === 'cpu' && places[1].dataset.value === 'gpu' && places[1].getAttribute('aria-disabled') === 'true' &&
+        document.getElementById('dictation-where').textContent.startsWith('Au processeur, vos mots arrivent à la fin. ') &&
         document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(page.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
     })()`), { within: 2500 });
   await run('Configuration : la Dictée, « ‹ Moodix AI »', () => click('#settings-panel-ai [data-settings-page="dictee"] [data-settings-back]'), () =>
@@ -13678,6 +13779,9 @@ try {
     if (wrong.length) problems.push([step, 'état', wrong.join(' ; ')]);
     return !wrong.length;
   });
+  }
+  if (part(2)) {
+  await studioKept();
   // The Studio with the tools of the shipped workflows (0.6.98): no block of it over the Sortie,
   // every setting in sight within reach of the pointer, the page not scrolling. In each mode, with each
   // model, as it opens and with all it may show (three LoRAs, the lyrics, « Plus de réglages »), at
@@ -13770,10 +13874,19 @@ try {
   await studioQueue();
   // (0.6.714) A CLOUD model in the Studio: listed with its price, its cases, the window of the price.
   await studioCloud();
+  }
+  if (part(3)) {
+  await studioKept({ elsewhere: true });
+  await studioReady();
   // (0.6.527, 0.6.528) An object in 3D in the Sortie, the Archives and the window of its take.
   await objects();
   // (0.6.602) The pill of the conversation and its small window.
   await conversationCorner();
+  }
+  if (part(4)) {
+  await studioKept({ elsewhere: true, object: true });
+  await studioReady();
+  await click('#studio-kinds .kind-tab[data-mode="image"]');
   // (The Archives after it: a take opened there is what the small window would look at.)
   // (0.6.598) The Archives with 400 takes more: the sheet in the page, its thumbnails, a take opened.
   await archivesSheet();
@@ -13787,6 +13900,8 @@ try {
   await studioRetours();
   // (0.6.874) His captures of 12/12: the way back of the bobine to an empty Studio, and the two empty screens alike.
   await emptyScreens();
+  }
+  if (part(2)) {
   // A message written while Moodix answers waits at the end of the thread, is taken back, withdrawn, then leaves.
   await messageEnAttente();
   // Written while the agent works: between what was shown and what follows, live as read again.
@@ -13807,7 +13922,21 @@ try {
   await startScene();
   await withoutModel();
   await manyTabs();
-  console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
+  }
+  const seen = { results, problems, allowances, refused, costs, surveyed, seenLines, rulesUsed, styleDiffs, styleCount, stepTimes, waited, settled, heldBy, polled, parts: [[PART, results.length, Date.now() - LAUNCHED]] };
+  if (LANCEE) {
+    await remettre(seen);
+    await finish(0);
+  }
+  if (others) {
+    // (Measured alone: the window of this part is gone before the next one opens its own.)
+    if (PERF) chrome.kill();
+    const stopped = await reunir(seen, others);
+    if (stopped.length) throw new Error(`part ${stopped.join(', ')} arrêtée en route (sa raison est au-dessus)`);
+    refused = seen.refused;
+    console.log('Parts : ' + seen.parts.map(([number, count, ms]) => `n° ${number}, ${count} étapes en ${Math.round(ms / 1000)} s`).join(' ; '));
+  }
+  console.log(`Vérification de l’interface (${browser.split(/[\\/]/).pop()}${SEULE ? `, part ${PART} seule` : ''}) : ${results.filter(([, ok]) => ok).length}/${results.length} étapes.`);
   if (refused)
     console.log(`  (${refused} chargement${refused > 1 ? 's' : ''} refusé${refused > 1 ? 's' : ''} par Windows faute de place, ERR_NO_BUFFER_SPACE : ignoré${refused > 1 ? 's' : ''}.)`);
   if (PERF) {
@@ -13837,7 +13966,7 @@ try {
       TIMES,
       JSON.stringify({
         total: Date.now() - STARTED,
-        steps: stepTimes.map(({ name, ms, gap }) => ({ name, ms, gap })),
+        steps: stepTimes.map(({ name, part, ms, gap }) => ({ name, part, ms, gap })),
         waits: Object.fromEntries([...waited].sort((a, b) => b[1][1] - a[1][1])),
         settled: Object.fromEntries(settled),
         heldBy: Object.fromEntries([...heldBy].sort((a, b) => b[1] - a[1])),
@@ -13863,7 +13992,8 @@ try {
     for (const [where, kind, what] of problems) console.error(`  · ${where} [${kind}] ${what}`);
     await finish(1);
   }
-  if (!FLUIDITY && !STYLES && !RULES && CHECKED) await notePassed(CHECKED);
+  // (23/12) The whole check, and the sources of its end are those of its start: every part went through the same ones.
+  if (!FLUIDITY && !STYLES && !RULES && others && CHECKED && (await fingerprint().catch(() => null)) === CHECKED) await notePassed(CHECKED);
   await finish(0);
 } catch (error) {
   sayStyles();

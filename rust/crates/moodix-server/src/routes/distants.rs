@@ -76,13 +76,19 @@ async fn corps_objet(requete: Request) -> Result<Map<String, Value>, Probleme> {
 
 /// Le modèle du chat change de main : jamais pendant une réponse ni une création. `refus` : la phrase de ce qui
 /// tient la place (une réponse : « Une réponse est en cours » ; une création ou autre chose : `autre`).
-async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<Place, Probleme> {
+async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<ChatTenu, Probleme> {
+    let mut tenu = ChatTenu {
+        place: None,
+        boucle: etat.boucle(),
+        ecartees: etat.boucle().ecarter_les_suites().await,
+    };
     let demande = Demande::new(
         Genre::ChargementModeleChat,
         &[(Lieu::ModeleChat, Acces::Seul), (Lieu::MoteurCreation, Acces::Partage)],
         false,
     );
-    etat.file
+    let place = etat
+        .file
         .prendre(demande, Politique::SiLibre)
         .await
         .map_err(|refus| match refus {
@@ -91,7 +97,26 @@ async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<Place, Probleme> {
             } => Probleme::new(Code::DistantReponseEnCours),
             Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
             Refus::Occupe { .. } | Refus::Annule => Probleme::new(autre),
-        })
+        })?;
+    tenu.place = Some(place);
+    Ok(tenu)
+}
+
+/// Le modèle de chat tenu le temps d'en changer ; lâché, les suites écartées pour lui reprennent, avec le modèle choisi.
+struct ChatTenu {
+    place: Option<Place>,
+    boucle: moodix_boucle::conduite::Boucle,
+    ecartees: Vec<String>,
+}
+
+impl Drop for ChatTenu {
+    fn drop(&mut self) {
+        self.place.take();
+        for conversation in std::mem::take(&mut self.ecartees) {
+            let boucle = self.boucle.clone();
+            tokio::spawn(async move { boucle.enchainer(conversation, None).await });
+        }
+    }
 }
 
 async fn vue(State(etat): State<Etat>) -> Resultat {

@@ -8,6 +8,11 @@
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
+#[path = "boucle/suite.rs"]
+mod suite;
+#[path = "boucle/suite_devancee.rs"]
+mod suite_devancee;
+
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -57,6 +62,9 @@ struct FauxModele {
     creation: AtomicBool,
     /// Il répond pendant une création (`Modeles::repond_pendant_une_creation`).
     ouvert: AtomicBool,
+    /// Il se charge : rien ne l'interrompt, même une réponse arrêtée. Et combien de réponses l'attendent.
+    se_charge: AtomicBool,
+    attendu: AtomicUsize,
 }
 
 impl Fournisseur for FauxModele {
@@ -144,7 +152,15 @@ impl Modeles for FauxModeles {
         _: &'a Annulation,
         _: &'a (dyn Fn() + Send + Sync),
     ) -> BoxFuture<'a, Result<(), Probleme>> {
-        async { Ok(()) }.boxed()
+        async {
+            self.0.attendu.fetch_add(1, Ordering::SeqCst);
+            while self.0.se_charge.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            self.0.attendu.fetch_sub(1, Ordering::SeqCst);
+            Ok(())
+        }
+        .boxed()
     }
 
     fn distant(&self) -> bool {
@@ -843,6 +859,8 @@ struct FaussesCreations {
     pas_encore: AtomicUsize,
     /// Moodix dit d'abord ce qu'elle sera, sa carte vient sous ses mots.
     annoncee: bool,
+    /// Les copies des images jointes, refaites pour un tour du serveur : il dit qu'il les demande, puis attend de les avoir.
+    copies: Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>,
 }
 
 impl FaussesCreations {
@@ -1015,6 +1033,17 @@ impl Creations for FaussesCreations {
 
     fn copies<'a>(&'a self, conversation: &'a str, fiche: &'a Value) -> BoxFuture<'a, Vec<String>> {
         SANS.copies(conversation, fiche)
+    }
+
+    fn copies_jointes<'a>(&'a self, _: &'a str, _: &'a [Value]) -> BoxFuture<'a, Map<String, Value>> {
+        async {
+            if let Some((demandees, rendues)) = &self.copies {
+                demandees.notify_one();
+                rendues.notified().await;
+            }
+            Map::new()
+        }
+        .boxed()
     }
 
     fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>> {
@@ -1849,8 +1878,14 @@ async fn un_message_ecrit_pendant_une_creation_a_sa_reponse_apres_elle() {
         let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
         assert_eq!(resultat["status"], if sans_memoire { "error" } else { "success" });
         assert_eq!(gardes[3]["content"], question);
-        // Le modèle n'est rappelé que pour elle, et c'est une autre réponse qui la donne.
-        assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+        // Le modèle n'est rappelé que pour elle (et, l'image faite, pour ce qui devait la suivre), et c'est une autre réponse
+        // qui la donne.
+        attendre_les_demandes(&monde, if sans_memoire { 2 } else { 3 }).await;
+        assert_eq!(
+            monde.modele.recus.lock().unwrap().len(),
+            if sans_memoire { 2 } else { 3 }
+        );
+        assert_eq!(messages(&monde).await.0, gardes);
         let premiere = monde.boucle.lire(&id).await.unwrap();
         assert_eq!((&premiere["etat"], &premiere["texte"]), (&json!("fini"), &json!("")));
     }

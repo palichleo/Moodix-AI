@@ -339,6 +339,16 @@ impl Creations for CreationsDuServeur {
         .boxed()
     }
 
+    fn copies_jointes<'a>(&'a self, conversation: &'a str, messages: &'a [Value]) -> BoxFuture<'a, Map<String, Value>> {
+        async move {
+            match self.etat() {
+                Ok(etat) => crate::routes::agent::copies_jointes(&etat, conversation, messages).await,
+                Err(_) => Map::new(),
+            }
+        }
+        .boxed()
+    }
+
     fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>> {
         async move { self.etat()?.createur.fichier_manquant(appel).await }.boxed()
     }

@@ -19,6 +19,14 @@ const PLACES = [
   ['cpu', 'Processeur'],
   ['gpu', 'Carte graphique'],
 ];
+/** Under « Où »: why the words do not show while one speaks, and what would show them. */
+export function whereLine(place, card) {
+  if (place === 'gpu') return 'Vos mots apparaissent pendant que vous parlez';
+  const late = 'Au processeur, vos mots arrivent à la fin.';
+  return card?.available
+    ? `${late} Sur la carte graphique, pendant que vous parlez.`
+    : `${late} ${card?.reason ?? ''}`.trim();
+}
 // The card measured by the study, the processor alone by Moodix (26/11, 0.6.453: 2.1 s for a sentence of 8 to 10 s).
 export const CARD_TIP =
   'Une phrase en 0,3 s au lieu de 2 s, mais 3,6 Go de la carte en moins pour le chat et les générations.';
@@ -193,6 +201,7 @@ export function setupDictationSettings({
       else choice.removeAttribute('aria-disabled');
       choice.title = card.available ? CARD_TIP : card.reason || CARD_TIP;
     }
+    if ($('dictation-where') && current) $('dictation-where').textContent = whereLine(current.place, card);
     if (current && $('dictation-words').value !== current.words) $('dictation-words').value = current.words;
     // (0.6.658) The line of Moodix AI: what the sub-page holds, in a few words.
     if ($('dictation-line-name')) {

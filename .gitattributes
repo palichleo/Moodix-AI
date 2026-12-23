@@ -20,4 +20,5 @@ rust/crates/moodix-outils/src/sous_agent/*.txt text eol=lf
 /runner/tests export-ignore
 /runner/bench.py export-ignore
 /scripts/check-ui.mjs export-ignore
+/scripts/check-ui-parts.mjs export-ignore
 /scripts/check-update.mjs export-ignore

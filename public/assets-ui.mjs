@@ -31,6 +31,7 @@ export function setupAssets({
     working = 0,
     locked = false,
     refreshVersion = 0,
+    known = () => {},
     ready = false,
     activity = Promise.resolve();
   function sync() {
@@ -38,12 +39,15 @@ export function setupAssets({
     state.resourceWorking = working > 0;
     if (ready && changed) onBusy();
   }
+  // The references read once: what was drawn before then (a conversation opened as the page starts) completes itself.
+  const read = new Promise(resolve => (known = resolve));
   /** Every reference, of every project (a message shows those it names, wherever it now is). */
   async function refresh() {
     const version = ++refreshVersion,
       result = await (await api('resources')).json();
     if (version !== refreshVersion) return;
     items = result.resources;
+    known();
   }
   /** Keeps files as references of `project` and returns them, in their order (those kept). */
   async function importFiles(files, { project = 'inbox' } = {}) {
@@ -126,6 +130,7 @@ export function setupAssets({
     importFiles,
     /** A reference by its id, or null (removed since). */
     resource: id => items.find(item => item.id === id) ?? null,
+    read,
     /** The references of a project, ready, by their number (« # » in the message box). */
     references: (project = 'inbox') =>
       items

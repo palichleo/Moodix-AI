@@ -238,6 +238,10 @@ test('un tour repris continue dans la réponse où ce qu’il a déjà fait est 
   // Rien d'écrit encore dans ce tour : une réponse neuve, jamais celle d'avant.
   assert.equal(vueDuTourEnCours(new Map([[1, 'avant']]), messages.slice(0, 3)), null);
   assert.equal(vueDuTourEnCours(null, undefined), null);
+  // La suite d'une création commence son tour par une note : la réponse d'avant n'est pas la sienne ; une autre note, si.
+  const suite = plus => [{ role: 'user', content: 'Une image, puis sa vidéo.' }, { role: 'assistant', content: 'Oui.' }, { role: 'user', internal: true, content: '…', ...plus }];
+  assert.equal(vueDuTourEnCours(new Map([[1, 'avant']]), suite({ suite: true })), null);
+  assert.equal(vueDuTourEnCours(new Map([[1, 'avant']]), suite({})), 'avant');
   const fil = fauxFil(),
     { ui, vue } = page(),
     parents = [];
