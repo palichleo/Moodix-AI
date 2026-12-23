@@ -12614,10 +12614,13 @@ try {
   // (0.6.790) Ajouter un LLM: three gestures, each a row clicked whole (no title that lists them, no button at the end
   // of a row), the folder of the LLMs an icon beside the file; no page of accounts (they are lines of « Vos LLM »).
   const addPage = `document.querySelector('#settings-panel-ai [data-settings-page="ajout"]')`;
-  await run('Moodix AI : Ajouter un LLM, trois gestes, rien de conseillé dans cette copie', () => click('#llm-add-open'), () =>
+  await run('Moodix AI : Ajouter un LLM, trois gestes, le modèle conseillé que cette machine tient', () => click('#llm-add-open'), () =>
     js(`(() => {
       const page = ${addPage}, home = document.getElementById('llm-home-open');
-      return ${aiPage('ajout')} && document.getElementById('llm-advice').hidden && !document.getElementById('add-llm').disabled &&
+      // What is advised depends on the machine of the check: nothing, or one model, its licence said first.
+      const advice = document.getElementById('llm-advice');
+      return ${aiPage('ajout')} && (advice.hidden || (advice.querySelectorAll('.llm-advice-name').length === 1 && /Licence /.test(advice.textContent))) &&
+        !document.getElementById('add-llm').disabled &&
         [...page.querySelectorAll('button.llm-way-go')].map(way => way.id).join() === 'add-llm,llm-add-account,add-api' &&
         [...page.querySelectorAll('.llm-way-name')].map(name => name.textContent).join('|') === 'Un fichier .gguf|Un compte|Un serveur à une adresse' &&
         !page.querySelector('.llm-ways h3, .llm-ways .secondary') && !document.getElementById('llm-accounts') &&

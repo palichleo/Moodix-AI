@@ -1,5 +1,5 @@
 //! llama.cpp et le LLM conseillé (étape 3, `moodix-models`) : les builds officiels installés par Moodix, la
-//! version la plus récente, et « Conseillé pour votre carte ».
+//! version la plus récente, et « Conseillé pour cet ordinateur ».
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +45,8 @@ pub struct Llama {
     /// Le dernier téléchargement du LLM conseillé. Tenu pendant qu'un départ se prépare : deux demandes ensemble
     /// n'en commencent qu'un.
     conseil: tokio::sync::Mutex<Option<Arc<Telechargements>>>,
+    /// Les LLM que Moodix peut conseiller. Celle de Moodix ; un essai pose la sienne, pour ne jamais télécharger.
+    pub table: std::sync::Mutex<Vec<Value>>,
     /// Le jeton Hugging Face, comme pour tout modèle.
     coffre: Arc<dyn Coffre>,
 }
@@ -61,6 +63,7 @@ impl Llama {
             builds,
             en_cours: AtomicBool::new(false),
             conseil: tokio::sync::Mutex::new(None),
+            table: std::sync::Mutex::new(conseil::table()),
             coffre,
         }
     }
@@ -365,7 +368,7 @@ async fn travail_du_conseil(etat: &Etat) -> Value {
     serde_json::to_value(telechargements.map_or_else(EtatTelechargement::repos, |t| t.etat())).unwrap_or(Value::Null)
 }
 
-/// « Conseillé pour votre carte » : rien (le bloc n'est pas montré), ou le modèle et sa version ici.
+/// « Conseillé pour cet ordinateur » : rien (le bloc n'est pas montré), ou le modèle et sa version ici.
 async fn conseil(State(etat): State<Etat>) -> Resultat {
     let lu = lire_le_conseil(&etat).await?;
     Ok(json(
@@ -433,7 +436,12 @@ async fn lire_le_conseil(etat: &Etat) -> Result<Conseil, Probleme> {
         carte,
         ram: moodix_machine::direct::memoire_vive().0 as f64,
     };
-    let table = conseil::table();
+    let table = etat
+        .llama
+        .table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
     let chemin = moteur(etat).await?;
     // La version du moteur, demandée seulement si le modèle conseillé en exige une.
     let exigee = conseil::choix(&table, machine)

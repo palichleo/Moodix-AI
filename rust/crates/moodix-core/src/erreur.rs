@@ -336,6 +336,7 @@ codes! {
     // Le LLM conseillé pour cette carte (lib/llm-advice.mjs).
     ConseilAucun => "conseil-aucun", 404;
     ConseilLlamaTropAncien => "conseil-llama-trop-ancien", 409;
+    ConseilSansCarte => "conseil-sans-carte", 400;
     // Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
     // Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois (projet invalide ou introuvable,
     // application occupée, aperçu introuvable : les codes des conversations et des projets, plus haut).

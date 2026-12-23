@@ -207,7 +207,19 @@ async fn llama_cpp_et_le_llm_conseille() {
         demander(&lance, "GET /api/llama", &entetes, "").await.json(),
         json!({ "state": "idle", "ours": false })
     );
-    // La table livrée ne conseille rien : pas de bloc.
+    // Un modèle qui tient partout : il est proposé, avec la phrase qui prévient quand il ne demande pas de carte.
+    *lance.etat.llama.table.lock().unwrap() = vec![json!({
+        "id": "essai", "name": "Essai", "folder": "Essai",
+        "variants": [{ "quant": "Q8_0", "card": 0, "ram": 0, "model": { "path": "essai.gguf", "size": 12 } }]
+    })];
+    let conseil = demander(&lance, "GET /api/llm/advice", &entetes, "").await.json();
+    assert_eq!(
+        (&conseil["advice"]["id"], &conseil["advice"]["present"]),
+        (&json!("essai"), &json!(false))
+    );
+    assert!(conseil["advice"]["lenteur"].is_string());
+    // Une table qui ne conseille rien ici : pas de bloc.
+    lance.etat.llama.table.lock().unwrap().clear();
     assert_eq!(
         demander(&lance, "GET /api/llm/advice", &entetes, "").await.json(),
         json!({ "advice": null, "job": { "state": "idle", "received": 0, "total": 0, "current": "", "error": "" } })

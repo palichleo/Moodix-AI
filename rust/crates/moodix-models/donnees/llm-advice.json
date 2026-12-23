@@ -1,26 +1,101 @@
 {
   "read": {
-    "date": "2026-12-05",
-    "rule": "Read on the official page of the publisher alone. A variant: a GGUF the publisher puts out itself.",
+    "date": "2026-12-23",
+    "rule": "A GGUF put out by the publisher of the model, or by ggml-org (the authors of llama.cpp). The largest model first: the first that holds in the machine is the one proposed. Only models measured with the tools of Moodix (the 23 requests and two images), with llama.cpp b13368.",
     "sources": [
-      "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
-      "https://huggingface.co/api/models/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
-      "https://huggingface.co/api/models?author=XiaomiMiMo&limit=100"
+      "https://huggingface.co/api/models/ggml-org/Qwen3.5-4B-GGUF",
+      "https://huggingface.co/api/models/ggml-org/Qwen3.8-27B-GGUF"
     ]
   },
   "models": [
     {
-      "id": "mimo-v2.6-distill-qwen-9b",
-      "name": "MiMo V2.6",
-      "publisher": "Xiaomi MiMo",
-      "repo": "XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
-      "revision": "4ebd5043501b335f24e4968767f3995ab43e60a4",
-      "page": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B",
-      "license": { "name": "MIT", "url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Distill-Qwen-9B" },
-      "params": "9 B",
-      "minBuild": null,
-      "folder": "MiMo-V2.6-9B",
-      "variants": []
+      "id": "qwen3.8-27b",
+      "name": "Qwen3.8 27B",
+      "publisher": "Alibaba (Qwen)",
+      "repo": "Qwen/Qwen3.8-27B",
+      "page": "https://huggingface.co/Qwen/Qwen3.8-27B",
+      "license": {
+        "name": "Apache 2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.8-27B"
+      },
+      "params": "27 B",
+      "minBuild": 13368,
+      "folder": "Qwen3.8-27B",
+      "variants": [
+        {
+          "quant": "Q4_K_M",
+          "card": 24,
+          "ram": 16,
+          "model": {
+            "repo": "ggml-org/Qwen3.8-27B-GGUF",
+            "revision": "04022f64f79dd60cc01a1916a0021683f6bf5a06",
+            "path": "Qwen3.8-27B-Q4_K_M.gguf",
+            "size": 19403678976,
+            "sha256": "53c76c79094c8f908c185c12a7b341454be014f18bf43f140c4589890657c8cb"
+          },
+          "projector": {
+            "repo": "ggml-org/Qwen3.8-27B-GGUF",
+            "revision": "04022f64f79dd60cc01a1916a0021683f6bf5a06",
+            "path": "mmproj-Qwen3.8-27B-Q8_0.gguf",
+            "size": 629247008,
+            "sha256": "2e968a6af97ce35d8971890b257b9b7edabf20ad91450501fa53162a19ee33eb"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qwen3.5-4b",
+      "name": "Qwen3.5 4B",
+      "publisher": "Alibaba (Qwen)",
+      "repo": "Qwen/Qwen3.5-4B",
+      "page": "https://huggingface.co/Qwen/Qwen3.5-4B",
+      "license": {
+        "name": "Apache 2.0",
+        "url": "https://huggingface.co/Qwen/Qwen3.5-4B"
+      },
+      "params": "4 B",
+      "minBuild": 13368,
+      "folder": "Qwen3.5-4B",
+      "variants": [
+        {
+          "quant": "Q8_0",
+          "card": 8,
+          "ram": 8,
+          "model": {
+            "repo": "ggml-org/Qwen3.5-4B-GGUF",
+            "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+            "path": "Qwen3.5-4B-Q8_0.gguf",
+            "size": 4482403264,
+            "sha256": "1b19cef95f45262988c3a82319cc0018022ef4a930ee11182425023587cd2ca5"
+          },
+          "projector": {
+            "repo": "ggml-org/Qwen3.5-4B-GGUF",
+            "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+            "path": "mmproj-Qwen3.5-4B-Q8_0.gguf",
+            "size": 366894560,
+            "sha256": "5a5ba634d46f9888599963bfc52194eadf099e1efdbee46d71957d911cf62654"
+          }
+        },
+        {
+          "quant": "Q8_0",
+          "card": 0,
+          "ram": 16,
+          "model": {
+            "repo": "ggml-org/Qwen3.5-4B-GGUF",
+            "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+            "path": "Qwen3.5-4B-Q8_0.gguf",
+            "size": 4482403264,
+            "sha256": "1b19cef95f45262988c3a82319cc0018022ef4a930ee11182425023587cd2ca5"
+          },
+          "projector": {
+            "repo": "ggml-org/Qwen3.5-4B-GGUF",
+            "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+            "path": "mmproj-Qwen3.5-4B-Q8_0.gguf",
+            "size": 366894560,
+            "sha256": "5a5ba634d46f9888599963bfc52194eadf099e1efdbee46d71957d911cf62654"
+          }
+        }
+      ]
     }
   ]
 }

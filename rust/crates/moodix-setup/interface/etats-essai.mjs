@@ -7,11 +7,7 @@ const LIEUX = { type: 'emplacements', programme: 'C:\\Users\\moi\\AppData\\Local
 const DEPART = { type: 'depart', mode: 'installer', installee: null, porte: '0.7.164', nouvelle: null, plusAncien: false, aFinir: false, interrompue: false, reste: null, gardees: false, bureau: true, webkit: { presente: true }, desinstaller: null };
 const DEJA = { ...DEPART, mode: 'entretien', installee: '0.7.146', desinstaller: { donnees: 'F:\\Moodix\\Conversations', modeles: 'F:\\Moodix\\Modeles', modelesAVous: false, tailleDonnees: '12,4 Go', tailleModeles: '61,0 Go' } };
 const MACHINE = { type: 'machine', creation: { oui: true, detail: 'Carte NVIDIA de 12 Go' }, carte: '12 Go', conseils: [] };
-const CONSEILS = [
-  { id: 'a', nom: 'Qwen3.5 9B', detail: 'Le plus rapide', vision: true, taille: '6,4 Go' },
-  { id: 'b', nom: 'Gemma 4 12B', detail: 'Plus précis, plus lent', vision: true, taille: '8,1 Go' },
-  { id: 'c', nom: 'Qwen3.5 27B', detail: 'Le plus fiable, si votre mémoire vive suit', vision: false, taille: '17,2 Go' },
-];
+const CONSEILS = [{ id: 'a', nom: 'Qwen3.5 4B', detail: 'Alibaba (Qwen)', licence: 'Apache 2.0', vision: true, taille: '4,5 Go' }];
 const JOURNAL = ['Dossier : F:\\Moodix', 'Extraction : moodix.exe', 'Extraction : public/index.html', 'Extraction : runner/moodix_runner/__init__.py', 'Téléchargement : FFmpeg', 'Installé : FFmpeg 8.0', 'Téléchargement : llama-b12977-bin-win-cuda-13.5-x64.zip'];
 const ELEMENTS = ['programme', 'ffmpeg', 'moteur-chat', 'dictee', 'python'];
 const vue = (pourcent, autres = {}, plus = {}) => ({
@@ -49,6 +45,7 @@ export const ETATS = {
   '03f-quitter': avec([DEPART, LIEUX, MACHINE, vue(46, EN_COURS)], "aller('installation'); r({ type: 'quitter' });"),
   '04-modele-ici': avec([DEPART, LIEUX, MACHINE, vue(46, EN_COURS)], "aller('local');"),
   '04b-modele-a-telecharger': avec([DEPART, LIEUX, { ...MACHINE, conseils: CONSEILS }, vue(46, EN_COURS)], "etat.local.pick = 'a'; aller('local');"),
+  '04d-modele-sans-carte': avec([DEPART, LIEUX, { ...MACHINE, carte: null, conseils: [{ ...CONSEILS[0], lenteur: 'Sans carte graphique adaptée, la première réponse peut prendre plusieurs minutes.' }] }, vue(46, EN_COURS)], "etat.local.pick = 'a'; aller('local');"),
   '04c-modele-mon-fichier': avec([DEPART, LIEUX, MACHINE, vue(52, EN_COURS)], "aller('local'); r({ type: 'fichier', quoi: 'modele', chemin: 'x', nom: 'Qwen3.5-9B-Q4_K_M.gguf', taille: '5,6 Go', dossier: 'F:\\\\Modeles\\\\LLMs' });"),
   '05-chatgpt': avec([DEPART, LIEUX, MACHINE, vue(58, EN_COURS), EN_LIGNE], "aller('enligne');"),
   '05b-chatgpt-en-cours': avec([DEPART, LIEUX, MACHINE, vue(58, EN_COURS), { ...EN_LIGNE, chatgpt: { pending: true } }], "aller('enligne');"),

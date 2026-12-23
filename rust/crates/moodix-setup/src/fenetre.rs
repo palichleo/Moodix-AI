@@ -670,19 +670,7 @@ fn depart(etat: &Arc<Etat>) {
             "type": "machine",
             "creation": bilan.creation,
             "carte": carte.map(|octets| taille_en_mots(octets as u64)),
-            "conseils": conseils.iter().map(|(modele, version)| {
-                let taille: f64 = moodix_models::conseil::fichiers_de(version)
-                    .iter()
-                    .map(|(_, source)| source["size"].as_f64().unwrap_or(0.0))
-                    .sum();
-                json!({
-                    "id": modele["id"],
-                    "nom": modele["name"],
-                    "vision": moodix_models::conseil::fichiers_de(version).iter().any(|(role, _)| *role == "projector"),
-                    "detail": modele["publisher"],
-                    "taille": taille_en_mots(taille as u64),
-                })
-            }).collect::<Vec<_>>(),
+            "conseils": conseils.iter().map(a_l_ecran).collect::<Vec<_>>(),
         }));
         *garde(&pour.bilan) = Some(bilan);
         envoyer_emplacements(&pour);
@@ -753,14 +741,31 @@ fn memoire_carte(bilan: &Bilan) -> Option<f64> {
 
 /// Les modèles du catalogue conseillé qui ont une version pour cette machine, avec elle.
 fn conseils(carte: Option<f64>, ram: f64) -> Vec<(Value, Value)> {
+    // Un seul modèle proposé : celui qui convient à cette machine, ou aucun.
     let machine = moodix_models::conseil::Machine { carte, ram };
-    moodix_models::conseil::table()
+    let table = moodix_models::conseil::table();
+    moodix_models::conseil::choix(&table, machine)
+        .map(|(modele, version)| (modele.clone(), version.clone()))
         .into_iter()
-        .filter_map(|modele| {
-            let version = moodix_models::conseil::choisir_version(&modele, machine)?.clone();
-            Some((modele, version))
-        })
         .collect()
+}
+
+/// Ce que la page de l'installeur montre d'un modèle proposé, avant tout téléchargement.
+fn a_l_ecran((modele, version): &Conseil) -> Value {
+    let fichiers = moodix_models::conseil::fichiers_de(version);
+    let taille: f64 = fichiers
+        .iter()
+        .map(|(_, source)| source["size"].as_f64().unwrap_or(0.0))
+        .sum();
+    json!({
+        "id": modele["id"],
+        "nom": modele["name"],
+        "vision": fichiers.iter().any(|(role, _)| *role == "projector"),
+        "detail": modele["publisher"],
+        "licence": modele["license"]["name"],
+        "taille": taille_en_mots(taille as u64),
+        "lenteur": moodix_models::conseil::lenteur(version),
+    })
 }
 
 fn envoyer_emplacements(etat: &Etat) {
@@ -1118,4 +1123,25 @@ fn connecter(etat: &Arc<Etat>, service: Service) {
             Ok(())
         })
     });
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn sans_carte_l_installeur_dit_la_lenteur_avec_le_modele_propose() {
+        let montre = |carte: Option<f64>| {
+            conseils(carte, 32.0 * f64::from(1u32 << 30))
+                .iter()
+                .map(a_l_ecran)
+                .next()
+                .unwrap()
+        };
+        assert_eq!(montre(Some(24.0 * f64::from(1u32 << 30)))["lenteur"], Value::Null);
+        assert_eq!(
+            montre(None)["lenteur"],
+            json!("Sans carte graphique adaptée, la première réponse peut prendre plusieurs minutes.")
+        );
+    }
 }

@@ -66,7 +66,7 @@ const advice = (extra = {}) => ({
 test('what the block says of the LLM advised: for which card, its size, its quantification, its bytes', () => {
   assert.deepEqual(adviceLine(advice()), {
     lead: 'La version pour votre carte (12 Go) : ',
-    mono: '9 B · Q6_K · 7,4 Go',
+    mono: '9 B · Q6_K · 7,4 Go · Licence MIT',
   });
   assert.equal(adviceLine(advice({ card: null })).lead, 'La version pour votre processeur : ');
   assert.equal(progressText(3.1 * GIB, 7.4 * GIB), '3,1 / 7,4 Go');
@@ -79,7 +79,7 @@ test('nothing advised: the block is not shown', async () => {
   assert.equal(page.$('llm-advice').hidden, true);
 });
 
-test('advised: « Télécharger », its licence and folder in its bubble; a download goes to the server', async () => {
+test('advised: its licence said before « Télécharger », its folder in its bubble; a download goes to the server', async () => {
   const page = fakePage(),
     asked = [];
   const ui = setupLlmAdd({
@@ -94,7 +94,7 @@ test('advised: « Télécharger », its licence and folder in its bubble; a down
   assert.equal(page.$('llm-advice').hidden, false);
   const go = page.buttons(page.$('llm-advice-card')).find(button => /Télécharger/.test(button.textContent));
   assert.ok(go);
-  assert.match(go.title, /Licence MIT/);
+  assert.ok(page.texts(page.$('llm-advice-card')).some(text => /Licence MIT/.test(text)));
   assert.match(go.title, /LLMs/);
   assert.ok(page.texts(page.$('llm-advice-card')).includes('CONSEILLÉ'));
   go.onclick();
@@ -160,4 +160,14 @@ test('the line of the dictation: its settings in a few words, before its model w
     model: { name: 'Qwen3-ASR 1.7B', bytes: 2.2 * GIB, license: { name: 'Apache-2.0' } },
   };
   assert.match(dictationLine(missing, null, '').said, /^d’Alibaba · 2,2 Go à télécharger · Apache 2\.0$/);
+});
+
+test('without a card: the slowness is said before « Télécharger »; with one, nothing', async () => {
+  const phrase = 'Sans carte graphique adaptée, la première réponse peut prendre plusieurs minutes.';
+  for (const lenteur of [phrase, null]) {
+    const page = fakePage();
+    const ui = setupLlmAdd({ ...page, api: async () => Response.json({ advice: advice({ lenteur }), job: { state: 'idle' } }) });
+    await ui.load();
+    assert.equal(page.texts(page.$('llm-advice-card')).includes(phrase), Boolean(lenteur));
+  }
 });

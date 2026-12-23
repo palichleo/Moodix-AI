@@ -84,6 +84,7 @@ export const T = {
   retirer: 'Retirer',
   telecharger: carte => (carte ? `Ou un modèle à télécharger, pour votre carte de ${carte}` : 'Ou un modèle à télécharger'),
   voitImages: 'Voit les images',
+  licence: nom => `Licence ${nom}`,
   valider: 'Choisir ce modèle',
   faitesUnChoix: 'Choisissez un fichier d’abord.',
   enLigneTitre: 'Un modèle en ligne',

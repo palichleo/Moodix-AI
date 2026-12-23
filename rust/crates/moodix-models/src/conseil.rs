@@ -1,7 +1,8 @@
-//! « Conseillé pour votre carte » (Paramètres › Moodix AI › Ajouter un LLM) : un LLM que Moodix télécharge de
+//! « Conseillé pour cet ordinateur » (Paramètres › Moodix AI › Ajouter un LLM) : un LLM que Moodix télécharge de
 //! lui-même, dans la version qui tient sur cette carte, d'après une petite table (`donnees/llm-advice.json`). La
-//! table ne tient que ce qui a été lu sur la page officielle de l'éditeur du modèle ; sans GGUF publié par
-//! l'éditeur lui-même, un modèle n'a pas de version, et rien n'est conseillé : le bloc n'est pas montré.
+//! table ne tient que des modèles mesurés avec les outils de Moodix, dont les fichiers sont publiés par l'éditeur du
+//! modèle ou par ggml-org (les auteurs de llama.cpp) ; le plus grand d'abord. Aucun ne tient : rien
+//! n'est conseillé, le bloc n'est pas montré.
 //!
 //! Une version : `{ quant, card, ram, model, projector }`, `card` la mémoire de carte demandée en Gio (0 : le
 //! processeur), `ram` la mémoire vive en Gio, `model` et `projector` les sources de ses fichiers
@@ -12,8 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use moodix_core::Probleme;
 use moodix_core::coffre::Coffre;
+use moodix_core::{Code, Probleme};
 use serde_json::{Value, json};
 
 use crate::placement::GIO;
@@ -64,6 +65,11 @@ pub fn choisir_version(modele: &Value, machine: Machine) -> Option<&Value> {
         }
         nombre(version.get("ram")) * GIO * 0.97 <= machine.ram
     })
+}
+
+/// Ce qui est dit avant de télécharger une version qui ne demande pas de carte : elle sera lente.
+pub fn lenteur(version: &Value) -> Option<String> {
+    (nombre(version.get("card")) <= 0.0).then(|| Probleme::new(Code::ConseilSansCarte).texte())
 }
 
 /// Les fichiers d'une version, par leur rôle.
@@ -220,6 +226,7 @@ pub fn vue(table: &[Value], machine: Machine, modeles: &Path, version_moteur: im
         "card": machine.carte.map(crate::placement::nombre),
         "folder": dossier.to_string_lossy(),
         "present": present,
+        "lenteur": lenteur(version),
         "minBuild": minimale,
         "build": moteur,
         // Dit seulement quand les deux sont connus : une version sans numéro n'est pas prise pour trop ancienne.
@@ -270,20 +277,45 @@ mod essais {
     }
 
     #[test]
-    fn la_table_livree_ne_conseille_rien_sans_gguf_de_l_editeur() {
+    fn la_table_livree_ne_prend_que_des_fichiers_de_l_editeur_ou_de_ggml_org() {
         let table = table();
         assert!(!table.is_empty());
         for modele in &table {
             assert!(modele["page"].as_str().unwrap().starts_with("https://huggingface.co/"));
+            assert!(!modele["license"]["name"].as_str().unwrap().is_empty());
+            let editeur = modele["repo"].as_str().unwrap().split('/').next().unwrap();
             for version in modele["variants"].as_array().unwrap() {
-                assert!(version["model"]["sha256"].is_string() && taille(&version["model"]) > 0.0);
+                for (_, source) in fichiers_de(version) {
+                    let depot = source["repo"].as_str().unwrap().split('/').next().unwrap();
+                    assert!([editeur, "ggml-org"].contains(&depot), "{depot}");
+                    assert_eq!(source["sha256"].as_str().unwrap().len(), 64);
+                    assert_eq!(source["revision"].as_str().unwrap().len(), 40);
+                }
+                assert!(fichiers_de(version).iter().any(|(role, _)| *role == "model"));
             }
         }
-        let machine = Machine {
-            carte: Some(12.0 * GIO),
-            ram: 32.0 * GIO,
+    }
+
+    #[test]
+    fn la_table_livree_propose_un_modele_selon_la_carte_ou_son_absence() {
+        let table = table();
+        let a = |carte: Option<f64>, ram: f64| {
+            let machine = Machine {
+                carte: carte.map(|go| go * GIO),
+                ram: ram * GIO,
+            };
+            choix(&table, machine).map(|(modele, _)| modele["id"].as_str().unwrap().to_string())
         };
-        assert_eq!(vue(&table, machine, Path::new("m"), || Some(12977)), Value::Null);
+        // Grande carte, carte moyenne, petite carte, sans carte, rien qui tienne.
+        assert_eq!(a(Some(32.0), 64.0).as_deref(), Some("qwen3.8-27b"));
+        assert_eq!(a(Some(24.0), 32.0).as_deref(), Some("qwen3.8-27b"));
+        assert_eq!(a(Some(16.0), 32.0).as_deref(), Some("qwen3.5-4b"));
+        assert_eq!(a(Some(12.0), 32.0).as_deref(), Some("qwen3.5-4b"));
+        assert_eq!(a(Some(8.0), 16.0).as_deref(), Some("qwen3.5-4b"));
+        assert_eq!(a(Some(4.0), 16.0).as_deref(), Some("qwen3.5-4b"));
+        assert_eq!(a(None, 16.0).as_deref(), Some("qwen3.5-4b"));
+        assert_eq!(a(None, 8.0), None);
+        assert_eq!(a(Some(4.0), 8.0), None);
     }
 
     #[test]
@@ -330,6 +362,19 @@ mod essais {
             dossier(Path::new("m"), &json!({ "folder": "a:b/c" })),
             Path::new("m").join("LLMs").join("a_b_c")
         );
+    }
+
+    #[test]
+    fn sans_carte_la_lenteur_est_dite_avant_de_telecharger_et_seulement_alors() {
+        let table = vec![modele_essai()];
+        let lenteur = |carte: Option<f64>| {
+            let machine = Machine { carte, ram: 32.0 * GIO };
+            vue(&table, machine, Path::new("m"), || None)["lenteur"].clone()
+        };
+        assert_eq!(lenteur(Some(12.0 * GIO)), Value::Null);
+        let dite = json!("Sans carte graphique adaptée, la première réponse peut prendre plusieurs minutes.");
+        assert_eq!(lenteur(None), dite);
+        assert_eq!(lenteur(Some(4.0 * GIO)), dite);
     }
 
     #[test]

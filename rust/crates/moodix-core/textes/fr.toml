@@ -304,6 +304,7 @@
 # Le LLM conseillé pour cette carte.
 "conseil-aucun" = "Aucun LLM conseillé pour cet ordinateur."
 "conseil-llama-trop-ancien" = "{nom} demande llama.cpp b{build} ou plus récent : mettez-le à jour d’abord."
+"conseil-sans-carte" = "Sans carte graphique adaptée, la première réponse peut prendre plusieurs minutes."
 
 # Les références d'un projet (« #ref2 »), leurs fichiers et leurs envois.
 "nom-fichier-invalide" = "Nom de fichier invalide."

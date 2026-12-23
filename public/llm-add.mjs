@@ -1,7 +1,7 @@
 /**
  * (0.6.659) Paramètres › Moodix AI › Ajouter un LLM (maquette du 05/12, planches « Ajouter un LLM » et « Un LLM qui
  * demande un llama.cpp plus récent »):
- * - CONSEILLÉ POUR VOTRE CARTE (0.6.660): the LLM of lib/llm-advice.json in the version that holds in this card, to
+ * - CONSEILLÉ POUR CET ORDINATEUR (0.6.660): the LLM of lib/llm-advice.json in the version that holds in this card, to
  *   download from Moodix; « Mettre à jour llama.cpp » in the place of « Télécharger » when the llama.cpp in use is too
  *   old for it, the download started once it is updated. Nothing advised (the table holds only what its publisher puts
  *   out): the block is not shown.
@@ -20,11 +20,12 @@ export function progressText(received, total) {
   return `${go(Math.min(received, total))} / ${go(total)} Go`;
 }
 
-/** Under the name of the LLM advised: for which card, its size, its quantification and its bytes. */
+/** Under the name of the LLM advised: for which card, its size, its quantification, its bytes and its licence. */
 export function adviceLine(advice) {
   const card = advice.card ? `votre carte (${Math.round(advice.card / 1024 ** 3)} Go)` : 'votre processeur';
   const go = `${(advice.bytes / 1024 ** 3).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} Go`;
-  return { lead: `La version pour ${card} : `, mono: [advice.params, advice.quant, go].filter(Boolean).join(' · ') };
+  const licence = advice.license?.name ? `Licence ${advice.license.name}` : '';
+  return { lead: `La version pour ${card} : `, mono: [advice.params, advice.quant, go, licence].filter(Boolean).join(' · ') };
 }
 
 export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDone = () => {} }) {
@@ -78,8 +79,7 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
       head.append(update);
     } else {
       const go = button('Télécharger', 'primary llm-advice-go', () => void download(), 'download');
-      const licence = advice.license?.name ? `Licence ${advice.license.name}` : '';
-      go.title = [licence, advice.folder].filter(Boolean).join(' · ');
+      go.title = advice.folder ?? '';
       head.append(go);
     }
     const parts = [head];
@@ -94,6 +94,12 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
         '. Le téléchargement démarre après la mise à jour.',
       );
       parts.push(warn);
+    }
+    // Sans carte : dit avant le téléchargement qu'il sera lent à répondre.
+    if (advice.lenteur && !advice.present) {
+      const slow = node('div', 'llm-advice-warn');
+      slow.append(icon('info'), node('span', '', advice.lenteur));
+      parts.push(slow);
     }
     const error = said || (job.state === 'error' ? job.error : '') || (llama?.state === 'error' ? llama.error : '');
     if (error) parts.push(node('p', 'config-error llm-advice-error', error));
