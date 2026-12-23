@@ -18,6 +18,8 @@
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
+//! - `apercu` (`preview`) : une maquette HTML montrée à l'utilisateur, et ce qui n'y va pas rendu au modèle ; ajouté par le
+//!   serveur, qui garde les versions et les fait ouvrir.
 //! - `web` : le web pour l'agent : lire une page (`webfetch`, `web::lire`), une page devenue texte (`web::page`),
 //!   chercher (`websearch`, `web::chercher`).
 //!
@@ -25,6 +27,7 @@
 //! d'une image).
 
 pub mod accord;
+pub mod apercu;
 pub mod appel;
 pub mod arguments;
 pub mod chercher;
@@ -75,7 +78,7 @@ pub struct Options {
 
 /// Les noms des outils d'agent, sans le plan : ceux qu'une conversation garde dans ses appels (l'allègement du contexte
 /// peut retirer leurs vieux résultats même quand la capacité Agent est éteinte). Un essai vérifie qu'ils sont tous là.
-pub const NOMS: [&str; 8] = [
+pub const NOMS: [&str; 9] = [
     "read",
     "glob",
     "grep",
@@ -84,6 +87,7 @@ pub const NOMS: [&str; 8] = [
     "shell",
     "webfetch",
     "websearch",
+    "preview",
 ];
 
 /// Les outils d'agent, dans l'ordre où Agentix les donnait au modèle, puis le plan.

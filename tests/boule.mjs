@@ -1,5 +1,6 @@
 /** Moodix AI, la boule et le petit chat : leurs places (public/chat/boule.mjs), ce que la boule dit et ses gestes (public/chat/petit.mjs). */
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   BOULE,
@@ -18,6 +19,16 @@ import { petitChat } from '../public/chat/petit.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
 const page = { largeur: 1280, hauteur: 720, haut: 40 };
+
+test('(23/12) la boule passe devant tout ce qu’on tire avec un étage à lui : posée dessus, la souris est à elle', async () => {
+  const lire = chemin => readFile(new URL('../public/' + chemin, import.meta.url), 'utf8'),
+    etage = (feuille, selecteur) => Number(feuille.match(new RegExp('^' + selecteur + ' \\{[^}]*?z-index: (\\d+);', 'm'))[1]),
+    boule = etage(await lire('chat/petit.css'), '#top');
+  assert.ok(boule > etage(await lire('studio/bords.css'), '\\.bord'), 'les bords du Studio');
+  // Ses menus et ses bulles restent devant elle.
+  assert.ok(boule < etage(await lire('studio/bobine.css'), '\\.montage-pop-layer'));
+  assert.ok(boule < etage(await lire('composants/bulle.css'), '\\.help-bubble'));
+});
 
 test('en bas à droite au départ, à 20 px des bords, 56 de plus au-dessus d’une bande ; gardée en distance aux bords', () => {
   assert.deepEqual(placeDeLaBoule(page), { x: 1280 - 58 - 20, y: 720 - 58 - 20 });

@@ -1,14 +1,16 @@
-//! Les maquettes montrées dans une conversation :
+//! Les maquettes montrées dans une conversation (l'outil `preview`, `moodix_outils::apercu`) :
 //! - `GET /apercu/{conversation}/{numero}?key=` : une version, ouverte dans un cadre de la page. Elle porte sa propre politique
 //!   (`POLITIQUE`) : enfermée, sans réseau, sans accès à la page ni au serveur. Celle du reste de Moodix ne change pas.
 //! - `GET /apercu/vide` : une page vide, sous la même politique ; la page l'ouvre pour savoir si une maquette boucle.
 //! - `GET /apercu/{conversation}/{numero}/{largeur}x{hauteur}.png?key=` : son image, prise par la page.
 //! - `GET /api/apercus/{conversation}` : ses versions, avec leurs adresses.
 //! - `POST /api/apercus/{conversation}/{numero}/revenir` : le fichier d'origine remis comme cette version.
+//! - `POST /api/apercus/dessins/{id}/prendre`, puis `POST /api/apercus/dessins/{id}` : une page ouvre la maquette que le modèle
+//!   demande à vérifier (événement `apercu` du fil), et rend ce qu'elle a vu (`dessins`).
 
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Path, RawQuery, State};
+use axum::extract::{Path, RawQuery, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get as route_get, post as route_post};
@@ -17,12 +19,14 @@ use serde_json::{Value, json};
 use moodix_core::{Code, Probleme};
 use moodix_store::apercus::{self, Ecran};
 
+use crate::corps;
 use crate::etat::Etat;
 use crate::fichier_servi::{self, cle_donnee};
 use crate::reponse::{Resultat, json};
 use crate::securite::{cle_media, cle_media_valide};
 
 mod copie;
+pub mod dessins;
 
 /// Ce qu'une maquette peut faire : tourner, et rien d'autre. Ni réseau, ni fenêtre, ni formulaire, ni page parente ; elle ne
 /// s'ouvre que dans un cadre de Moodix.
@@ -37,6 +41,8 @@ pub fn routes() -> Router<Etat> {
         .route("/apercu/{conversation}/{numero}/{image}", route_get(image))
         .route("/api/apercus/{conversation}", route_get(lister))
         .route("/api/apercus/{conversation}/{numero}/revenir", route_post(revenir))
+        .route("/api/apercus/dessins/{id}/prendre", route_post(prendre))
+        .route("/api/apercus/dessins/{id}", route_post(rendre))
 }
 
 /// Un travail sur les fichiers des versions, hors des tâches du serveur.
@@ -189,5 +195,18 @@ async fn revenir(State(etat): State<Etat>, Path((conversation, numero)): Path<(S
     Ok(json(
         StatusCode::OK,
         &json!({ "gardee": gardee.map(|version| version.numero), "versions": versions }),
+    ))
+}
+
+async fn prendre(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
+    Ok(json(StatusCode::OK, &json!({ "prise": etat.dessins.prendre(&id) })))
+}
+
+async fn rendre(State(etat): State<Etat>, Path(id): Path<String>, demande: Request) -> Resultat {
+    let (parties, corps_) = demande.into_parts();
+    let vu = corps::objet(&parties.headers, corps_, corps::LIMITE).await?;
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "recue": etat.dessins.rendre(&id, Value::Object(vu)) }),
     ))
 }

@@ -12,8 +12,8 @@
 mod faux;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
@@ -22,8 +22,10 @@ use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::carte::EtatCarte;
 use moodix_engines::llama::constats::Constats;
 use moodix_engines::llama::occupee::Tenue;
+use moodix_engines::llama::part::Parts;
 use moodix_engines::llama::retenues::Retenues;
 use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
+use moodix_engines::reglages::ConfigLlm;
 use moodix_essais::{AU_PLUS, attendre_vu};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
@@ -129,6 +131,9 @@ fn main() {
         }),
         ("une_carte_pleine_ne_recoit_rien", || {
             une_carte_pleine_ne_recoit_rien().boxed()
+        }),
+        ("une_carte_ou_deux_se_mesure_a_l_usage", || {
+            une_carte_ou_deux_se_mesure_a_l_usage().boxed()
         }),
         ("dense_une_carte_pleine_ne_recoit_rien", || {
             dense_une_carte_pleine_ne_recoit_rien().boxed()
@@ -285,6 +290,8 @@ impl Lieu {
             sondes: Arc::new(moodix_engines::llama::choix::Systeme),
             completer: None,
             constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
+            parts: Arc::new(Parts::new(None)),
+            creation: None,
             journaux: Some(self.dossier.join("journaux")),
             reprise: Some(self.dossier.join("gardee")),
             mtp_essaye: self.mtp_essaye,
@@ -2001,6 +2008,147 @@ async fn une_carte_pleine_ne_recoit_rien() {
     let pleine = moodix_core::Probleme::new(moodix_core::Code::MoteurCartePleine).texte();
     assert!(!moteur.etat().notice.contains(&pleine), "{}", moteur.etat().notice);
     moteur.arreter().await;
+    plus_rien(&lieu);
+}
+
+/// Un modèle dont un cinquième des experts reste hors de la 3090 seule, ses cartes en Automatique : combien il en reçoit à
+/// chaque ouverture. Chacune est un nouveau Moodix. `prise` : ce qu'un autre programme tient de la 3090, en Mio.
+async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation: bool) -> Vec<usize> {
+    let config = ConfigLlm {
+        engine_path: lieu.moteur.to_string_lossy().into_owned(),
+        model_path: qwen4(&lieu.dossier).to_string_lossy().into_owned(),
+        context_size: 262_144,
+        ..ConfigLlm::default()
+    };
+    let deja = lieu.lancements().len();
+    let memoire = |totale: f64, libre: f64| Memoire {
+        totale: totale * MIO,
+        libre: libre * MIO,
+    };
+    let cartes = [
+        (RTX3090.to_string(), memoire(24_576.0, 23_500.0 - prise)),
+        (RTX4070.to_string(), memoire(12_282.0, 11_900.0)),
+    ];
+    for _ in 0..ouvertures {
+        let lui: Arc<OnceLock<Weak<Moteur>>> = Arc::default();
+        let (demande, reglee, presentes) = (lui.clone(), config.clone(), cartes.clone());
+        let mut options = la_grande_carte_est_remplie();
+        let libre = 23_500.0 - prise;
+        options.lire_carte = Arc::new(move |carte: Option<String>| {
+            let (totale, libre) = if carte.as_deref() == Some(RTX3090) {
+                (24_576.0, libre)
+            } else {
+                (12_282.0, 11_900.0)
+            };
+            let etat = EtatCarte {
+                totale: totale * MIO,
+                libre: libre * MIO,
+                prise: (totale - libre) * MIO,
+            };
+            Box::pin(async move { Some(etat) })
+        });
+        // Ce que le serveur fait en Automatique : le plus petit groupe qui suffit, sinon toutes.
+        options.cartes = Some(Arc::new(move || {
+            let moteur = demande.get().and_then(Weak::upgrade).unwrap();
+            let groupes = moteur.cartes_qui_suffisent(&reglee, &presentes).unwrap();
+            let cards = groupes.into_iter().min_by_key(Vec::len);
+            let cards = cards.unwrap_or_else(|| vec![RTX3090.into(), RTX4070.into()]);
+            let seule = (cards.len() == 1).then(|| cards[0].clone());
+            let donnees = Peripheriques {
+                cpu: false,
+                env: vec![("CUDA_VISIBLE_DEVICES".into(), cards.join(","))],
+                several: seule.is_none(),
+                card: seule,
+                cards,
+            };
+            Box::pin(async move { Some(donnees) }) as BoxFuture<'static, _>
+        }));
+        options.parts = Arc::new(Parts::new(Some(lieu.dossier.join("moteur-cartes.json"))));
+        options.creation = Some(Arc::new(move || creation));
+        options.journaux = Some(lieu.dossier.join("journaux"));
+        let moteur = Moteur::new(options);
+        assert!(lui.set(Arc::downgrade(&moteur)).is_ok());
+        moteur.demarrer(Lancement::depuis(&config)).await.unwrap();
+        attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
+        // Ce que ses réponses ont appris ne change rien avant la prochaine ouverture, même si un autre réglage bouge.
+        let bouge = ConfigLlm {
+            max_output_tokens: config.max_output_tokens + 1,
+            ..config.clone()
+        };
+        assert_eq!(
+            moteur.cartes_qui_suffisent(&bouge, &cartes),
+            moteur.cartes_qui_suffisent(&config, &cartes)
+        );
+        moteur.arreter().await;
+    }
+    let lances = lieu.lancements();
+    let vues = lances[deja..].iter().map(|lance| {
+        lance["env"]["CUDA_VISIBLE_DEVICES"]
+            .as_str()
+            .unwrap()
+            .split(',')
+            .count()
+    });
+    vues.collect()
+}
+
+/// Une carte seule ou les deux : l'autre façon est essayée une fois, pendant l'usage ordinaire, et la plus rapide reste.
+async fn une_carte_ou_deux_se_mesure_a_l_usage() {
+    let reponses = |vitesse: f64| {
+        let reponse = [
+            "prompt eval time =     500.00 ms /  1000 tokens (    0.50 ms per token,  2000.00 tokens per second)"
+                .to_string(),
+            format!(
+                "eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"
+            ),
+        ];
+        vec![reponse; 8].concat()
+    };
+    let reglage = |plusieurs: Value| json!({ "version": "version: 13010 (faux)", "aide": RESERVE, "lignes": reponses(100.0), "plusieurs": plusieurs });
+    let a = |vitesse: f64| reglage(json!({ "lignes": reponses(vitesse) }));
+    let journal = |lieu: &Lieu| std::fs::read_to_string(lieu.dossier.join("journaux").join("moteur.log")).unwrap();
+    for (nom, reglage, attendues, dit) in [
+        (
+            "part-pareil",
+            a(104.0),
+            [1, 1, 2, 2, 1, 1],
+            "sur une seule carte : mesuré ici",
+        ),
+        (
+            "part-plus-vite",
+            a(150.0),
+            [1, 1, 2, 2, 2, 2],
+            "sur plusieurs cartes : mesuré ici",
+        ),
+        (
+            "part-lent",
+            a(50.0),
+            [1, 1, 2, 1, 1, 1],
+            "sur une seule carte : l’autre façon",
+        ),
+        (
+            "part-rate",
+            reglage(json!({ "sortie": { "code": 1, "dit": "rien ne va" } })),
+            [1, 1, 2, 1, 1, 1],
+            "sur une seule carte : l’essai",
+        ),
+    ] {
+        let lieu = Lieu::new(nom, reglage);
+        assert_eq!(les_cartes_recues(&lieu, 6, 0.0, false).await, attendues, "{nom}");
+        let journal = journal(&lieu);
+        assert_eq!(journal.matches("Essai, pendant l’usage ordinaire").count(), 1, "{nom}");
+        assert_eq!(journal.matches("Ce modèle reste ").count(), 1, "{nom}");
+        assert!(journal.contains(&format!("Ce modèle reste {dit}")), "{nom} : {journal}");
+        plus_rien(&lieu);
+    }
+    // Ce qui est vu à côté d'une création, ou d'un autre programme sur la carte, ne compte pas : rien ne s'essaie.
+    let lieu = Lieu::new("part-rien", a(150.0));
+    assert_eq!(les_cartes_recues(&lieu, 3, 0.0, true).await, [1, 1, 1]);
+    assert_eq!(les_cartes_recues(&lieu, 3, 4_000.0, false).await, [1, 1, 1]);
+    assert_eq!(les_cartes_recues(&lieu, 3, 0.0, false).await, [1, 1, 2]);
+    // Rien ne s'essaie non plus quand il s'ouvre à côté d'une création : elle compte sur l'autre carte.
+    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, true).await, [1]);
+    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, false).await, [2]);
     plus_rien(&lieu);
 }
 

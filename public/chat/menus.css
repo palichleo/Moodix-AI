@@ -23,6 +23,12 @@
   border-radius: inherit;
   color: #ddd8cf;
 }
+/* Des accords dessous : son survol s'arrête droit sur le filet. (Pas « :not(:last-child) » : la bulle d'aide, ajoutée
+   dans le panneau quand elle s'ouvre, ferait de lui un bouton suivi de quelque chose.) */
+.menu-dossier-choisir:has(+ .panneau-partie) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
 .menu-dossier-choisir:hover:enabled {
   background: var(--survol);
   color: var(--ivoire);
@@ -30,18 +36,37 @@
 .menu-dossier-choisir:focus-visible {
   outline-offset: -2px;
 }
+/* Cinq accords à la vue, les autres en faisant défiler cette liste seule. */
+.menu-dossier-accords {
+  --accord: 34px;
+  max-height: calc(5 * var(--accord));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: rgba(238, 232, 222, 0.28) transparent;
+  scrollbar-width: thin;
+}
 .menu-dossier-accord {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 34px;
+  height: var(--accord);
   padding: 0 2px 0 10px;
   color: #ddd8cf;
   font-size: var(--t-bouton);
 }
 
-/* Le modèle : la recherche, les modèles par groupe, les niveaux de réflexion en pied. */
+/* Le modèle : la recherche, les modèles par groupe, les niveaux de réflexion en pied. Les niveaux font sa largeur
+   quand ils ne tiennent pas dans les 320 px d'un panneau : le reste (la liste, les phrases) ne compte pas. */
+.panneau.model-menu {
+  width: max-content;
+  min-width: min(320px, calc(100vw - 16px));
+}
+.model-menu > .model-menu-search,
+.model-menu-list,
+.model-menu-foot > p {
+  contain: inline-size;
+}
 .model-menu > .model-menu-search {
   gap: 10px;
   color: var(--gris-1);
@@ -61,14 +86,18 @@
 .model-menu-list {
   max-height: 234px;
   overflow: auto;
-  padding: 6px;
+  /* Rien en haut : un intertitre collé y touche le bord, aucune ligne ne passe au-dessus de lui. */
+  padding: 0 6px 6px;
   border-top: 1px solid var(--fil);
   overscroll-behavior: contain;
   scrollbar-color: rgba(238, 232, 222, 0.28) transparent;
   scrollbar-width: thin;
 }
-/* Il reste des modèles plus bas : la liste se fond dans le pied. */
-.model-menu-list[data-more] {
+.model-menu-list > :first-child {
+  margin-top: 6px;
+}
+/* Il reste des lignes plus bas : la liste se fond dans ce qui la suit. */
+:is(.model-menu-list, .menu-dossier-accords)[data-more] {
   mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
 }
 .model-menu-heading {
@@ -181,15 +210,19 @@
 .model-menu-foot {
   border-top: 1px solid var(--fil);
 }
+/* Chaque niveau a la place de son mot et le même blanc autour ; ce qui reste se partage également. Deux rangées
+   quand la fenêtre est trop étroite pour une seule (model-choice.mjs). */
 .model-menu-levels {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: auto;
   grid-auto-flow: column;
   gap: 2px;
   padding: 6px;
 }
 .model-menu-level {
   height: 36px;
+  padding: 0 10px;
+  white-space: nowrap;
   color: var(--gris-1);
   font-size: var(--t-bouton);
   text-align: center;

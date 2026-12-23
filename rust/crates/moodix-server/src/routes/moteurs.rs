@@ -20,6 +20,7 @@ use moodix_engines::dictee::{self, Dictee};
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::choix::Systeme;
 use moodix_engines::llama::constats::Constats;
+use moodix_engines::llama::part::Parts;
 use moodix_engines::llama::retenues::Retenues;
 use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
 use moodix_engines::reglages::{self as reglages_llm, ConfigLlm};
@@ -109,6 +110,7 @@ impl Moteurs {
         let builds_du_chat = dossiers.donnees.join("engines").join("llama.cpp");
         let constats = dossiers.donnees.join("moteur-constats.json");
         let reponses = dossiers.donnees.join("moteur-reponses.json");
+        let parts = dossiers.donnees.join("moteur-cartes.json");
         let journaux = dossiers.journaux();
         let reprise = dossiers.donnees.join("conversation-gardee");
         let moteur = |ligne: Ligne, voix: bool| {
@@ -152,6 +154,11 @@ impl Moteurs {
                 )),
                 // Ce que le chat a montré aussi, et son journal, sur le disque.
                 constats: Arc::new(Constats::new((ligne == Ligne::Llm && !voix).then(|| constats.clone()))),
+                parts: Arc::new(Parts::new((ligne == Ligne::Llm && !voix).then(|| parts.clone()))),
+                creation: (ligne == Ligne::Llm && !voix).then(|| {
+                    let file = file.clone();
+                    Arc::new(move || creation_en_cours(&file)) as Arc<dyn Fn() -> bool + Send + Sync>
+                }),
                 journaux: (ligne == Ligne::Llm && !voix).then(|| journaux.clone()),
                 reprise: (ligne == Ligne::Llm && !voix).then(|| reprise.clone()),
                 ..Options::systeme()

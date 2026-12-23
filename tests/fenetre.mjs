@@ -97,6 +97,8 @@ test('la page y dessine la barre en haut : 40 px, ses trois boutons, et son cadr
   assert.match(regle('.barre-fenetre'), /display: none;/);
   assert.match(regle('html[data-fenetre] .barre-fenetre'), /display: flex;/);
   assert.match(regle('.barre-ou'), /margin: 0 10px 0 12px;/);
+  // La fenêtre pas agrandie : le cadre aux coins arrondis commence sous la barre, sans trait droit au-dessus de lui.
+  assert.match(regle("html[data-fenetre='cadre'] .barre"), /box-shadow: none;/);
   // Le cadre de la page commence sous la barre.
   assert.match(await read('../public/moodix.css'), /html\[data-fenetre='cadre'\]::after \{[^}]*inset: 40px 0 0;/);
 });

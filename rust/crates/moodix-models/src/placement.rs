@@ -140,6 +140,17 @@ impl Placement {
         Placement::default()
     }
 
+    /// La part de ses experts en mémoire vive, prise par la carte elle-même ; 0 : tout y est. Rien : il va autrement.
+    pub fn dehors(&self) -> Option<f64> {
+        if self.couches_gpu == Some(0) {
+            None
+        } else if self.entier {
+            Some(0.0)
+        } else {
+            self.hors
+        }
+    }
+
     /// Ce que la place qui manque lui coûte : 0 et 1, rien qui se sente ; 2, une bonne part du modèle hors de la carte ; 3, sa
     /// conversation en mémoire vive, ou la mémoire vive qui manque aussi ; 4, le processeur seul.
     fn lenteur(&self) -> u8 {

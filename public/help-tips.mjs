@@ -9,6 +9,8 @@
  * left, at its height, when there is room there (a choice of a menu: above it, it hid what is above).
  * (0.6.189) `data-tip-side="right"` too, and a choice of a list of glass beside the list itself; into an
  * open popover too (a list, a small window), which lies above the page as a dialog.
+ * (23/12) Never astride the edge of a rounded panel nor stuck to it: whole inside it, or 12 px clear of it; and rounded
+ * as the place it speaks from (`.conversation`, style/valeurs.css).
  */
 /**
  * (0.6.474, studio.mjs; 0.6.920, shared) A text cut at its end (`cut`, `element` itself or what it holds) is whole in the
@@ -93,6 +95,11 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     const whole = target.ownerDocument?.fullscreenElement;
     return held ?? (whole?.contains?.(target) ? whole : null);
   }
+  /** Le panneau aux coins arrondis d'où `target` parle : un panneau, une liste, le petit chat ; null s'il est carré. */
+  function rounded(target) {
+    const panel = target.closest?.('.panneau, .glass-menu, #chat-panel');
+    return panel && parseFloat(view.getComputedStyle?.(panel).borderTopLeftRadius) > 2 ? panel : null;
+  }
   function place(target) {
     const set = (x, y) => {
       bubble.style.left = x + 'px';
@@ -112,7 +119,19 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
     // Beside it, at its height, on the side `data-tip-side` says, when there is room there. (0.6.189) A
     // choice of one of our lists is measured on the list, 8 px from it, and takes the other side when
     // its own has no room: over the list, its bubble lay under it (a list is above the page).
-    const side = target.dataset.tipSide;
+    const side = target.dataset.tipSide,
+      panel = rounded(target)?.getBoundingClientRect();
+    // Un panneau arrondi : la bulle ne chevauche pas son bord ni ne le frôle. Elle reste dedans tout entière, ou passe
+    // franchement dehors, à l'écart qu'un panneau garde de son bouton (sous la commande s'il n'y a pas la place).
+    if (panel && !side) {
+      const air = 12,
+        out = panel.top - air - size.height;
+      if (top < box.top) {
+        if (top < panel.top && top + size.height > panel.top - air) top = out >= margin ? out : box.bottom + air;
+      } else if (top + size.height > panel.bottom && top < panel.bottom + air) top = panel.bottom + air;
+      if (top >= panel.top && top + size.height <= panel.bottom && size.width + 16 <= panel.right - panel.left)
+        left = Math.max(panel.left + 8, Math.min(left, panel.right - 8 - size.width));
+    }
     // (0.6.820) `data-tip-side="under"`: under it when there is room (a take of the track of the Bobine: chosen, its
     // small bar stands just above it, and the bubble lay on that bar).
     if (side === 'under' && box.bottom + 8 + size.height <= height - margin) top = box.bottom + 8;
@@ -159,8 +178,13 @@ export function setupHelpTips(root, { id = 'help-bubble', host = root, delay = 1
       );
     else bubble.textContent = text;
     bubble.dataset.kind = target.dataset.help ? 'help' : 'tip';
+    bubble.classList?.toggle('conversation', Boolean(target.closest?.('.conversation')));
     bubble.hidden = false;
     place(target);
+    // Un panneau qui arrive bouge encore (panneau.css) : la bulle se repose quand il est en place.
+    const arriving = target.closest?.('.panneau')?.getAnimations?.() ?? [];
+    if (arriving.length)
+      void Promise.allSettled(arriving.map(animation => animation.finished)).then(() => current === target && !bubble.hidden && place(target));
     // A description for screen readers, unless it is the name they read already.
     if (target.dataset.help || text !== target.getAttribute('aria-label')) target.setAttribute('aria-describedby', id);
   }

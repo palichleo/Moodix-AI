@@ -38,6 +38,12 @@ pub enum Rendu {
         adresse: String,
         texte: String,
     },
+    /// Une maquette montrée (le modèle lit ce texte, et en voit l'`image` s'il l'a demandée), pour l'application.
+    Apercu {
+        texte: String,
+        image: Option<String>,
+        montree: Box<crate::apercu::Montree>,
+    },
 }
 
 impl Rendu {
@@ -47,7 +53,8 @@ impl Rendu {
             Rendu::Texte(texte)
             | Rendu::Commande { texte, .. }
             | Rendu::Ecriture { texte, .. }
-            | Rendu::Image { texte, .. } => texte,
+            | Rendu::Image { texte, .. }
+            | Rendu::Apercu { texte, .. } => texte,
         }
     }
 
@@ -56,7 +63,8 @@ impl Rendu {
             Rendu::Texte(texte)
             | Rendu::Commande { texte, .. }
             | Rendu::Ecriture { texte, .. }
-            | Rendu::Image { texte, .. } => texte,
+            | Rendu::Image { texte, .. }
+            | Rendu::Apercu { texte, .. } => texte,
         }
     }
 }

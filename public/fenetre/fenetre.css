@@ -16,6 +16,11 @@
   background: var(--choisi);
   color: var(--ivoire);
 }
+/* La fenêtre pas agrandie : le cadre de la page commence ici, ses coins arrondis (moodix.css). Un trait droit juste
+   au-dessus les effaçait. */
+html[data-fenetre='cadre'] .barre {
+  box-shadow: none;
+}
 /* Les Paramètres couvrent les Archives : c'est leur roue seule qui dit où l'on est. */
 body[data-reglages] .barre #library-open {
   background: none;

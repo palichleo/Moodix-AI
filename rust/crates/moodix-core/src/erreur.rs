@@ -140,6 +140,11 @@ codes! {
     ApercuVersionIntrouvable => "apercu-version-introuvable", 404;
     ApercuFichierTropLourd => "apercu-fichier-trop-lourd", 413;
     ApercuNonReecrit => "apercu-non-reecrit", 409;
+    ApercuSansPage => "apercu-sans-page", 409;
+    ApercuCachee => "apercu-cachee", 409;
+    ApercuSansReponse => "apercu-sans-reponse", 504;
+    ApercuArrete => "apercu-arrete", 409;
+    ApercuPartie => "apercu-partie", 409;
     PlusDansLaCorbeille => "plus-dans-la-corbeille", 404;
     HistoriqueDesactive => "historique-desactive", 403;
     ConfirmerSuppressionConversation => "confirmer-suppression-conversation", 400;

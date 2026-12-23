@@ -350,25 +350,23 @@ pub const AUTRES: f64 = GIO;
 /// aux images. Mesuré au calme : avec 12 % hors de la carte, 122 mots par seconde sur une carte, 103 sur deux qui tenaient
 /// tout le modèle (22/12) ; avec 21 %, 107 contre 102 (23/12). Un long texte neuf se lit trois fois moins vite (1 400 mots
 /// par seconde contre 4 100).
-const PART_SEULE: f64 = 0.25;
+///
+/// C'est une règle de départ : chaque ordinateur mesure ensuite la sienne (moodix-engines, `llama/part.rs`).
+pub const PART_SEULE: f64 = 0.25;
+/// La mesure ne se fait qu'entre ces bornes : ailleurs, l'écart est trop grand pour valoir un essai.
+pub const PART_A_MESURER: std::ops::RangeInclusive<f64> = 0.12..=0.5;
 /// La même part, quand un autre programme tient une place de la carte que personne n'attendait : jusque-là, les autres
 /// cartes n'iraient guère plus vite, et les images gardent la leur. Mesuré le 23/12, 18 Go libres sur 24 et 48 % hors de la
 /// carte : 90 mots par seconde sur une carte, de 79 à 100 sur deux.
 const PART_SEULE_PRISE: f64 = 2.0 * PART_SEULE;
 
 /// Ces cartes suffisent-elles à ce modèle ? `lancement` : ce qui lui est demandé ; ses cartes n'y comptent pas. Il y tient
-/// entier, ou ce qui en reste en mémoire vive ne le ralentit pas. Compté sur ce que les cartes ont en tout, puis sur ce
-/// qu'elles ont de libre quand un autre programme en tient, et sur la mémoire vive libre, la moitié de toute au plus :
-/// quand elle ne tient pas ce qui reste, le modèle va trois fois moins vite (mesuré le 23/12), et plusieurs cartes valent
-/// mieux.
-pub fn suffisent(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> bool {
-    let vides: Vec<Memoire> = cartes
-        .iter()
-        .map(|carte| Memoire {
-            totale: carte.totale,
-            libre: (carte.totale - AUTRES).max(0.0),
-        })
-        .collect();
+/// entier, ou, sur une seule, `part` de ses experts au plus reste en mémoire vive. Compté sur ce que les cartes ont en tout,
+/// puis sur ce qu'elles ont de libre quand un autre programme en tient, et sur la mémoire vive libre, la moitié de toute au
+/// plus : quand elle ne tient pas ce qui reste, le modèle va trois fois moins vite (mesuré le 23/12), et plusieurs cartes
+/// valent mieux.
+pub fn suffisent(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement, part: f64) -> bool {
+    let vides = vides(cartes);
     let prises: Vec<Memoire> = cartes
         .iter()
         .zip(&vides)
@@ -378,16 +376,31 @@ pub fn suffisent(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &L
         })
         .collect();
     let pareilles = prises == vides;
-    tiennent(compte, vides, lancement, PART_SEULE)
-        && (pareilles || tiennent(compte, prises, lancement, PART_SEULE_PRISE))
+    let plusieurs = cartes.len() > 1;
+    let tiennent = |cartes: Vec<Memoire>, part: f64| {
+        sur(compte, cartes, lancement).is_some_and(|dehors| dehors <= if plusieurs { 0.0 } else { part })
+    };
+    tiennent(vides, part) && (pareilles || tiennent(prises, PART_SEULE_PRISE))
 }
 
-/// Ce modèle tient-il entier sur ces cartes, ou, sur une seule, avec `part` de ses experts au plus en mémoire vive ?
-fn tiennent(compte: Option<&Disposition>, mut cartes: Vec<Memoire>, lancement: &Lancement, part: f64) -> bool {
-    cartes.sort_by(|a, b| b.libre.total_cmp(&a.libre));
-    let Some(premiere) = cartes.first().copied() else {
-        return false;
+/// La part des experts qui reste en mémoire vive sur ces cartes, comptées vides ; 0 : tout y tient. Rien : il y irait
+/// autrement (le processeur, sa conversation en mémoire vive), ou personne ne sait.
+pub fn dehors(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> Option<f64> {
+    sur(compte, vides(cartes), lancement)
+}
+
+/// Ces cartes sans rien que l'écran.
+fn vides(cartes: &[Memoire]) -> Vec<Memoire> {
+    let vide = |carte: &Memoire| Memoire {
+        totale: carte.totale,
+        libre: (carte.totale - AUTRES).max(0.0),
     };
+    cartes.iter().map(vide).collect()
+}
+
+fn sur(compte: Option<&Disposition>, mut cartes: Vec<Memoire>, lancement: &Lancement) -> Option<f64> {
+    cartes.sort_by(|a, b| b.libre.total_cmp(&a.libre));
+    let premiere = cartes.first().copied()?;
     let plusieurs = cartes.len() > 1;
     let placement = placer(
         compte,
@@ -404,8 +417,7 @@ fn tiennent(compte: Option<&Disposition>, mut cartes: Vec<Memoire>, lancement: &
             ..*lancement
         },
     );
-    placement.couches_gpu != Some(0)
-        && (placement.entier || (!plusieurs && placement.hors.is_some_and(|hors| hors <= part)))
+    placement.dehors()
 }
 
 /// llama.cpp dit-il que la mémoire de la carte ou de l'ordinateur manque ?

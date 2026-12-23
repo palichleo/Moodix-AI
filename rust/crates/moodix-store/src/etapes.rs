@@ -38,10 +38,12 @@ pub enum Genre {
     Allege,
     /// Les sous-agents lancés dans une même réponse travaillent : une seule étape pour tous.
     Delegue,
+    /// L'agent montre une maquette (l'outil `preview`).
+    Montre,
 }
 
 impl Genre {
-    pub const TOUS: [Genre; 9] = [
+    pub const TOUS: [Genre; 10] = [
         Genre::Pense,
         Genre::Lit,
         Genre::Genere,
@@ -51,6 +53,7 @@ impl Genre {
         Genre::Commande,
         Genre::Allege,
         Genre::Delegue,
+        Genre::Montre,
     ];
 
     pub fn nom(self) -> &'static str {
@@ -64,6 +67,7 @@ impl Genre {
             Genre::Commande => "commande",
             Genre::Allege => "allege",
             Genre::Delegue => "delegue",
+            Genre::Montre => "montre",
         }
     }
 
@@ -126,6 +130,8 @@ pub struct Etape {
     pub web: Option<crate::web::PageLue>,
     /// La recherche sur le web (genre `cherche` seulement : l'outil `websearch`).
     pub recherche: Option<crate::web::Recherche>,
+    /// La maquette montrée (genre `montre` seulement : l'outil `preview`).
+    pub apercu: Option<crate::apercus::vue::Vue>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait ; rien : elle l'a fait.
     pub issue: Option<Issue>,
     /// Le code rendu par une commande en échec, quand il est connu.
@@ -153,6 +159,7 @@ impl Etape {
             compact: None,
             web: None,
             recherche: None,
+            apercu: None,
             issue: None,
             code: None,
             appel: None,
@@ -190,7 +197,7 @@ impl Etape {
         self.issue = issue.filter(|_| {
             matches!(
                 self.genre,
-                Genre::Lit | Genre::Cherche | Genre::Ecrit | Genre::Commande | Genre::Delegue
+                Genre::Lit | Genre::Cherche | Genre::Ecrit | Genre::Commande | Genre::Delegue | Genre::Montre
             )
         });
         self.code = code.filter(|_| self.genre == Genre::Commande && self.issue == Some(Issue::Echec));
@@ -215,6 +222,12 @@ impl Etape {
         self
     }
 
+    /// Avec la maquette montrée ; laissée de côté pour une étape d'un autre genre.
+    pub fn avec_apercu(mut self, apercu: Option<crate::apercus::vue::Vue>) -> Etape {
+        self.apercu = apercu.filter(|_| self.genre == Genre::Montre);
+        self
+    }
+
     /// Telle qu'elle est gardée : `{genre, ms, resume}`, et ce qu'elle a en plus.
     pub fn json(&self) -> Value {
         let mut json = json!({"genre": self.genre.nom(), "ms": self.ms, "resume": self.resume});
@@ -226,6 +239,9 @@ impl Etape {
         }
         if let (Some(recherche), Some(objet)) = (&self.recherche, json.as_object_mut()) {
             objet.insert("recherche".into(), recherche.json());
+        }
+        if let (Some(apercu), Some(objet)) = (&self.apercu, json.as_object_mut()) {
+            objet.insert("apercu".into(), apercu.json());
         }
         if let (Some(issue), Some(objet)) = (self.issue, json.as_object_mut()) {
             objet.insert("issue".into(), json!(issue.nom()));
@@ -259,6 +275,7 @@ impl Etape {
         let compact = valeur.get("compact").and_then(crate::compact::Compact::lire);
         let web = valeur.get("web").and_then(crate::web::PageLue::lire);
         let recherche = valeur.get("recherche").and_then(crate::web::Recherche::lire);
+        let apercu = valeur.get("apercu").and_then(crate::apercus::vue::Vue::lire);
         let issue = valeur.get("issue").and_then(Value::as_str).and_then(Issue::depuis);
         let code = valeur
             .get("code")
@@ -281,6 +298,7 @@ impl Etape {
                 .avec_compact(compact)
                 .avec_web(web)
                 .avec_recherche(recherche)
+                .avec_apercu(apercu)
                 .avec_issue(issue, code)
                 .avec_appel(appel)
                 .avec_lignes(lignes)

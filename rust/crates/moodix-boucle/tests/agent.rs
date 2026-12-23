@@ -172,6 +172,7 @@ impl Modeles for ModelesAgent {
                     formulation: Formulation::de(grand.then_some("claude")),
                     local: true,
                     vision: true,
+                    copies: true,
                     max_sortie: json!(4096),
                     fenetre,
                     nom: "faux".into(),

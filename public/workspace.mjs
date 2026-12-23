@@ -35,19 +35,24 @@ export function accordDit(retenu) {
 export const puceDite = vue => vue?.workspace?.name || 'Dossier';
 
 /**
- * Un modèle distant travaille avec l'agent : ce qu'il lit part chez son service. L'annonce pour ce dossier et ce
- * service (`{service, dossier, phrase, faite}`), rien quand il n'y a rien à dire (l'Agent éteint, un modèle de cet
- * ordinateur ou de la maison). `faite` : déjà dite une fois, elle ne se redit pas.
+ * Un modèle distant : ce que l'agent lit part chez son service, et une copie réduite de vos créations s'il voit les
+ * images. L'annonce pour ce dossier et ce service (`{service, dossier, images, phrase, faite}`), rien quand il n'y a rien
+ * à dire (un modèle de cet ordinateur ; l'Agent éteint et un modèle qui ne voit pas). `dossier` : null, l'Agent éteint.
+ * `faite` : déjà dite une fois, elle ne se redit pas ; tant que les copies n'ont pas été dites, le serveur les garde ici.
  */
 export function annonceDistante(vue, remote) {
-  if (vue?.agent !== true || !remote || remote.leaves === false) return null;
+  const agent = vue?.agent === true,
+    images = remote?.vision === true;
+  if (!vue || !remote || remote.leaves === false || !(agent || images)) return null;
   const service = String(remote.host || remote.name || '').trim();
   if (!service) return null;
-  const dossier = vue.workspace?.path ?? '',
+  const dossier = agent ? (vue.workspace?.path ?? '') : null,
     nom = remote.name || service,
     ou = vue.workspace ? `dans « ${vue.workspace.name} »` : 'sur cet ordinateur';
-  const faite = (Array.isArray(vue.avertis) ? vue.avertis : []).some(a => a?.service === service && (a.dossier ?? '') === dossier);
-  return { service, dossier, faite, phrase: `Avec ${nom}, ce que Moodix AI lit ${ou} part chez ce service.` };
+  const dites = (Array.isArray(vue.avertis) ? vue.avertis : []).filter(a => a?.service === service),
+    faite = (!agent || dites.some(a => a.dossier === dossier)) && (!images || dites.some(a => a.images === true)),
+    part = [agent && `ce que Moodix AI lit ${ou}`, images && 'une copie réduite de vos créations'].filter(Boolean);
+  return { service, dossier, images, faite, phrase: `Avec ${nom}, ${part.join(' et ')} ${part.length > 1 ? 'partent' : 'part'} chez ce service.` };
 }
 
 export function setupWorkspace({
@@ -87,7 +92,8 @@ export function setupWorkspace({
     if (!annonce || annonce.faite) return;
     notice(annonce.phrase);
     try {
-      vue = await (await api('agent/averti', { project: getProject(), service: annonce.service, path: annonce.dossier || null })).json();
+      const { service, dossier, images } = annonce;
+      vue = await (await api('agent/averti', { project: getProject(), service, images, ...(dossier !== null && { path: dossier || null }) })).json();
     } catch {
       // Pas retenue : elle sera redite au message suivant.
     }
@@ -143,6 +149,10 @@ export function setupWorkspace({
 
   // ---------- son panneau, contre la puce
   const menu = panneau({ nom: 'Dossier', classe: 'menu-dossier' });
+  /** La place de l'accord dont la croix vient d'être pressée : le clavier y retourne. */
+  let retire = null;
+  /** La liste des accords se fond en bas tant qu'il en reste plus bas. */
+  const fondre = liste => liste.toggleAttribute('data-more', liste.scrollHeight - liste.scrollTop - liste.clientHeight > 1);
   /** Une icône du panneau : éteinte pendant qu'un choix se garde. */
   const geste = (dessin, nom, action, bulle = nom, taille = '') => {
     const element = boutonIcone({ icone: dessin, nom, action, taille });
@@ -153,6 +163,7 @@ export function setupWorkspace({
   const partie = (...enfants) => noeud('div', { classe: 'panneau-partie' }, ...enfants);
   function dessinerLeMenu() {
     const tenu = menu.contains(document.activeElement),
+      haut = menu.querySelector('.menu-dossier-accords')?.scrollTop ?? 0,
       dossier = vue?.workspace,
       retenus = (Array.isArray(vue?.retenus) ? vue.retenus : []).filter(accordDit),
       parties = [];
@@ -182,24 +193,35 @@ export function setupWorkspace({
       choisir.disabled = travail;
       parties.push(choisir);
     }
-    if (retenus.length)
-      parties.push(
-        partie(
-          noeud('p', { classe: 'intitule', texte: 'Toujours autorisé' }),
-          ...retenus.map(retenu =>
-            noeud(
-              'div',
-              { classe: 'menu-dossier-accord' },
-              noeud('span', { classe: retenu.genre === 'commande' ? 'coupe mono' : 'coupe', texte: accordDit(retenu), title: accordDit(retenu) }),
-              geste('x', `Ne plus autoriser : ${accordDit(retenu)}`, () => void faire('agent/accords/forget', { project: getProject(), ...retenu }), 'Ne plus autoriser', 'petite'),
-            ),
+    if (retenus.length) {
+      const liste = noeud(
+        'div',
+        { classe: 'menu-dossier-accords', onscroll: () => fondre(liste) },
+        ...retenus.map((retenu, place) =>
+          noeud(
+            'div',
+            { classe: 'menu-dossier-accord' },
+            noeud('span', { classe: retenu.genre === 'commande' ? 'coupe mono' : 'coupe', texte: accordDit(retenu), title: accordDit(retenu) }),
+            geste('x', `Ne plus autoriser : ${accordDit(retenu)}`, () => ((retire = place), void faire('agent/accords/forget', { project: getProject(), ...retenu })), 'Ne plus autoriser', 'petite'),
           ),
         ),
       );
+      parties.push(partie(noeud('p', { classe: 'intitule', texte: 'Toujours autorisé' }), liste));
+    }
     menu.replaceChildren(...parties);
     // (Redessiné : le clavier reste dedans, et le panneau contre la puce.)
     if (tenu) menu.querySelector('button')?.focus();
     replacer(menu, bouton);
+    // La liste reste où elle était ; après une croix pressée, le clavier prend celle qui est montée à sa place.
+    const liste = menu.querySelector('.menu-dossier-accords');
+    if (liste) {
+      liste.scrollTop = haut;
+      fondre(liste);
+    }
+    if (retire === null || travail) return;
+    const croix = liste?.querySelectorAll('button') ?? [];
+    (croix[Math.min(retire, croix.length - 1)] ?? menu.querySelector('button'))?.focus({ preventScroll: true });
+    retire = null;
   }
   const fermer = () => fermerLePanneau(menu);
   bouton.onclick = () => {
@@ -207,6 +229,8 @@ export function setupWorkspace({
     basculer(menu, bouton, { ecart: 12, prefere: 'above' });
     if (!ouvertIci(menu)) return;
     menu.querySelector('button')?.focus({ preventScroll: true });
+    const liste = menu.querySelector('.menu-dossier-accords');
+    if (liste) fondre(liste);
     void lire();
   };
   bouton.hidden = true;

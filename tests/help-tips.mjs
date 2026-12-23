@@ -55,7 +55,7 @@ class Element {
     if (selector === 'dialog[open]') return this.tagName === 'DIALOG' && this.open;
     if (selector === ':focus-visible') return true;
     // (0.6.189) A list of glass, and a popover shown (above the page, as an open dialog).
-    if (selector === '.glass-menu') return this.className.split(' ').includes('glass-menu');
+    if (selector === '.glass-menu' || selector === '.panneau') return this.className.split(' ').includes(selector.slice(1));
     if (selector === ':popover-open') return this.popoverOpen === true;
     if (selector.includes(', ')) return selector.split(', ').some(part => this.is(part));
     return false;
@@ -376,6 +376,28 @@ test('(0.6.189) no room at either side of a list: over its choice as every bubbl
   // closes, and took the bubble out of the page with them.
   body.fire('pointerdown', { target: choice });
   assert.deepEqual([bubble.hidden, bubble.parentNode], [true, body]);
+});
+
+test('(23/12) a rounded panel: never astride its edge nor stuck to it, and the bubble rounded as its place', () => {
+  const { body, document } = page();
+  // The panel of the folder, over the box, and the same, square, as in the Studio.
+  const panels = ['14px', '2px'].map((radius, at) => {
+    const panel = new Element('div', { className: 'panneau', box: { left: 400, top: 300 + at * 200, right: 720, bottom: 408 + at * 200 } });
+    const button = new Element('button', { attributes: { 'data-tip': 'Changer de dossier' }, box: { left: 640, top: 308 + at * 200, right: 672, bottom: 340 + at * 200 } });
+    panel.radius = radius;
+    panel.append(button);
+    body.append(panel);
+    return { panel, button };
+  });
+  document.defaultView.getComputedStyle = element => ({ borderTopLeftRadius: element.radius ?? '0px', overflowX: 'visible' });
+  setupHelpTips(body);
+  const bubble = body.children.find(child => child.className === 'help-bubble');
+  // 308 - 8 - 26 would cross the top edge of the panel (300): 12 px above the panel instead.
+  body.fire('focusin', { target: panels[0].button });
+  assert.equal(bubble.style.top, '262px');
+  // Square: 8 px above its control, as before.
+  body.fire('focusin', { target: panels[1].button });
+  assert.equal(bubble.style.top, '474px');
 });
 
 test('(0.6.189) a « ? » in a small window shown above the page (a popover): its bubble goes into it, as into a dialog', () => {

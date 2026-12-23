@@ -16,6 +16,8 @@ export const EFFORT_NAMES = Object.freeze({
   xhigh: 'Extra high',
   max: 'Max',
 });
+/** Un niveau comme le menu le dit : celui que la table ne connaît pas (« ultra ») prend sa majuscule comme les autres. */
+export const effortName = value => EFFORT_NAMES[value] ?? String(value).charAt(0).toUpperCase() + String(value).slice(1);
 // The local model reflects at one of four levels, named in English like those of a remote model. Their values are
 // what goes with a message (`thinking`): false and true are the « Off » and « On » of before, « low » and « medium »
 // give the reflection a budget of tokens (rust/crates/moodix-agent/src/reflexion.rs).
@@ -56,7 +58,7 @@ export function effortState(status, options, thinking) {
   if (options?.ignored) return { label: '', off: true, why: REFUSED };
   // The level kept goes with the message (the server sends it whatever the listing says): said.
   const effort = status.remote.effort;
-  if (effort && EFFORT_NAMES[effort]) return { label: EFFORT_NAMES[effort], off: effort === 'none', why: '' };
+  if (effort) return { label: effortName(effort), off: effort === 'none', why: '' };
   // None kept, and the model lists none: it reflects as it does, nothing to choose.
   if (options && !options.error && !(options.efforts ?? []).length)
     return { label: '', off: true, why: 'Ce modèle ne propose pas de réglage de la réflexion.' };
@@ -429,7 +431,7 @@ export function setupModelChoice({
     for (const value of levels)
       group.append(
         level(
-          EFFORT_NAMES[value] ?? value,
+          effortName(value),
           value === options.effort,
           `effort:${value}`,
           () => value !== options.effort && void chooseEffort(value),
@@ -439,6 +441,14 @@ export function setupModelChoice({
     if (levels.length) return [group, ...(options?.ignored ? [said(REFUSED)] : [])];
     if (!options) return [said('Lecture des niveaux…', 'model-menu-levels-none')];
     return [said(gone || options.error || 'Ce modèle ne propose pas de réglage de la réflexion.', 'model-menu-levels-none')];
+  }
+  /** Une rangée de niveaux tant qu'ils y tiennent ; dans une fenêtre trop étroite, deux. */
+  function rows() {
+    const group = foot?.querySelector('.model-menu-levels');
+    if (!group || !(group.scrollWidth > group.clientWidth + 1)) return false;
+    group.style.gridAutoFlow = 'row';
+    group.style.gridTemplateColumns = `repeat(${Math.ceil(group.children.length / 2)}, auto)`;
+    return true;
   }
   /** The list fades into the foot only while models remain below. */
   function fade() {
@@ -465,7 +475,9 @@ export function setupModelChoice({
     if (body.parentNode !== root) root.replaceChildren(search, body);
     list.scrollTop = top;
     // Placed again over the pill: what is read meanwhile changes its height, and it must never cover the pill.
-    openPopup(root, button, { view, align: 'start', prefer: 'above', gap: 12 });
+    const place = () => openPopup(root, button, { view, align: 'start', prefer: 'above', gap: 12 });
+    place();
+    if (rows()) place();
     if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus?.();
     fade();
   }
@@ -555,7 +567,8 @@ export function setupModelChoice({
   const beside = event => {
     if (![root, button].some(part => part.contains(event.target))) close();
   };
-  /** ↓ ↑ from one line to the next, around ; → opens a service, ← or Échap comes back from it ; Tab leaves. */
+  /** ↓ ↑ from one line to the next, around ; → opens a service, ← or Échap comes back from it ; ← → from one level
+   * to the next ; Tab leaves. */
   const keys = event => {
     if (root.hidden) return;
     if (event.key === 'Escape') {
@@ -583,6 +596,11 @@ export function setupModelChoice({
       if (!lines.length) return;
       if (at < 0) return void (event.key === 'ArrowDown' ? lines[0] : lines.at(-1)).focus();
       lines[(at + (event.key === 'ArrowDown' ? 1 : lines.length - 1)) % lines.length].focus();
+    } else if ((event.key === 'ArrowLeft' || event.key === 'ArrowRight') && page.activeElement?.classList?.contains('model-menu-level')) {
+      event.preventDefault();
+      const levels = [...root.querySelectorAll('.model-menu-level:not([aria-disabled])')],
+        here = levels.indexOf(page.activeElement);
+      levels[(here + (event.key === 'ArrowRight' ? 1 : levels.length - 1)) % levels.length]?.focus();
     } else if (event.key === 'ArrowRight' && page.activeElement?.getAttribute?.('aria-haspopup') === 'menu') {
       event.preventDefault();
       page.activeElement.click();

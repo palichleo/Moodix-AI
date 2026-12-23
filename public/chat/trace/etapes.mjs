@@ -18,6 +18,7 @@ const GENRES = {
   allege: ['allege', 'Allège', 'Allégé', 'Alléger'],
   genere: ['cree', 'Crée', 'Créé', 'Créer'],
   attend: ['', 'Attend', 'Attendu', 'Attendre'],
+  montre: ['plein', 'Montre', 'Montré', 'Montrer'],
   // Des sous-agents travaillent pour lui : ils ont leurs lignes, elle n'en a pas.
   delegue: ['agents', 'Confie', 'Confié', 'Confier'],
   // Un outil qui n'existe pas : le modèle l'a appelé, rien n'a été fait.
@@ -53,7 +54,7 @@ export function etapeLue(etape) {
   if (!estConnu(etape?.genre)) return null;
   const lue = { genre: etape.genre, ms: Number.isFinite(etape.ms) && etape.ms >= 0 ? etape.ms : null, resume: typeof etape.resume === 'string' ? etape.resume : '' };
   for (const nom of ['texte', 'appel']) if (typeof etape[nom] === 'string' && etape[nom]) lue[nom] = etape[nom];
-  for (const nom of ['compact', 'web', 'recherche', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
+  for (const nom of ['compact', 'web', 'recherche', 'apercu', 'contenu']) if (objet(etape[nom])) lue[nom] = etape[nom];
   if (SIGNES[etape.issue]) Object.assign(lue, { issue: etape.issue, code: etape.code });
   // Une page ou une recherche ratée sans issue (une conversation d'avant) : son erreur le dit.
   const erreur = etape.web?.erreur ?? etape.recherche?.erreur;
@@ -141,7 +142,7 @@ export function cheminDit(chemin, dossier = '') {
 }
 /** Une étape sur un fichier, avec ce que sa ligne en montre (`vise`) quand ce n'est pas son chemin entier. */
 export function avecSonChemin(etape, dossier) {
-  if (!etape || !['lit', 'cherche', 'ecrit'].includes(etape.genre) || etape.web || etape.recherche) return etape;
+  if (!etape || !['lit', 'cherche', 'ecrit', 'montre'].includes(etape.genre) || etape.web || etape.recherche) return etape;
   const vise = cheminDit(etape.resume, dossier);
   return vise === etape.resume ? etape : { ...etape, vise };
 }
@@ -169,6 +170,12 @@ function trouves(recherche) {
   const sites = new Set((recherche.resultats ?? []).map(trouve => trouve?.site).filter(Boolean)).size;
   return sites ? `${sites} ${sites > 1 ? 'sites' : 'site'}` : recherche.finie === false ? '' : 'Aucun résultat';
 }
+/** Ce qu'il en est d'une maquette montrée : « 3 défauts », « Aucun défaut », « Arrêtée », « Pas vérifiée ». */
+function montree({ etat, defauts }) {
+  if (etat === 'arretee') return 'Arrêtée';
+  if (!Number.isInteger(defauts)) return 'Pas vérifiée';
+  return defauts ? `${defauts} ${defauts > 1 ? 'défauts' : 'défaut'}` : 'Aucun défaut';
+}
 /** Ce qui est écrit au bout de la ligne : son temps, et ce qu'il faut savoir avant. */
 function boutDit(etape) {
   const temps = etape.ms === null ? '' : dureeDite(etape.ms),
@@ -180,6 +187,7 @@ function boutDit(etape) {
   if (etape.issue) return etape.genre === 'inconnu' ? 'Échec' : avec('Échec');
   if (etape.genre === 'allege' && etape.compact) return tailles(etape.compact);
   if (estUneRecherche(etape)) return avec(trouves(etape.recherche));
+  if (etape.genre === 'montre' && etape.apercu) return avec(montree(etape.apercu));
   if (etape.genre === 'ecrit' && etape.plus + etape.moins > 0) return [etape.plus && `+${etape.plus}`, etape.moins && `−${etape.moins}`].filter(Boolean).join(' ');
   return temps;
 }

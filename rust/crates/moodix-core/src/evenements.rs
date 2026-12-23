@@ -29,6 +29,8 @@ pub enum Genre {
     Bobine,
     /// La conversion d'un modèle : où elle en est.
     Conversion,
+    /// Une maquette à dessiner pour l'outil `preview` : une page ouverte la prend.
+    Apercu,
 }
 
 impl Genre {
@@ -43,6 +45,7 @@ impl Genre {
             Genre::Creations => "creations",
             Genre::Bobine => "bobine",
             Genre::Conversion => "conversion",
+            Genre::Apercu => "apercu",
         }
     }
 }
@@ -105,6 +108,11 @@ impl Fil {
     /// Le numéro du dernier événement publié (0 : aucun).
     pub fn dernier(&self) -> u64 {
         self.verrou().suivant - 1
+    }
+
+    /// Une page suit le fil en ce moment.
+    pub fn est_suivi(&self) -> bool {
+        self.envoi.receiver_count() > 0
     }
 
     /// Publie un événement ; son numéro.

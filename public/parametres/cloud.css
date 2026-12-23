@@ -34,6 +34,10 @@
   grid-column: 3;
   justify-self: end;
 }
+/* Le total des dépenses tombe au droit des montants ; l'intitulé, lui, reste au bord des autres intitulés. */
+#settings .settings-page.reg-cloud.neuf .cloud-block:has(.cloud-spend) > .cloud-total {
+  padding-right: 18px;
+}
 #settings .cloud-row .settings-row-name small {
   white-space: nowrap;
   overflow: hidden;
@@ -143,6 +147,7 @@
   align-items: center;
   gap: 16px;
   min-height: 44px;
+  padding: 0 18px;
 }
 #settings .cloud-spend + .cloud-spend {
   border-top: 1px solid color-mix(in srgb, var(--ivoire) 6%, transparent);
@@ -184,8 +189,8 @@
   height: 13px;
 }
 /* La page d'un compte : la jauge des dépenses. */
-#settings .cloud-gauge > [data-settings-item] {
-  padding: 12px 0 10px;
+#settings .cloud-gauge > [data-settings-keywords] {
+  padding: 12px 18px 10px;
 }
 #settings .cloud-gauge-top {
   display: flex;
@@ -287,7 +292,7 @@
   flex: 0 1 520px;
 }
 #settings .cloud-card .provider-error {
-  margin: 0 0 10px;
+  margin: 0 18px 10px;
 }
 /* (0.6.784) Amené ici d'un autre onglet pour un compte (le jeton Hugging Face d'un téléchargement) : sa ligne, ou
    ce qui y mène, cernée d'accent, et pourquoi au-dessus de la liste. */
@@ -391,8 +396,8 @@
 #settings .cloud-spend {
     min-height: 38px;
   }
-#settings .cloud-gauge > [data-settings-item] {
-    padding: 9px 0 8px;
+#settings .cloud-gauge > [data-settings-keywords] {
+    padding: 9px 18px 8px;
   }
 #settings .cloud-gauge-bar {
     margin: 9px 0 8px;

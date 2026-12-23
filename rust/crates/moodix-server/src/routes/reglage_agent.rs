@@ -5,8 +5,9 @@
 //! creation}` : les deux capacités, au moins une allumée ; `{fournisseur, niveau}` : le niveau d'un fournisseur,
 //! `toujours-demander`, `workspace`, `tout-autoriser`), `POST
 //! /api/agent/accords/forget` (`{project, genre, commande}`). `POST /api/agent/averti` (`{service,
-//! path}`) retient qu'un modèle distant a été annoncé pour ce dossier : ce qu'il lit part chez ce service, dit une
-//! fois par dossier et par service (`avertis` dans la vue). Le Workspace et
+//! path, images}`) retient ce que la page a dit d'un modèle distant (`avertis` dans la vue) : ce qu'il lit part chez ce
+//! service, une fois par dossier et par service ; avec `images`, une copie réduite des créations aussi, une fois par
+//! service (sans `path`, cela seul). Le Workspace et
 //! les accords retenus sont gardés avec le projet : toutes ses conversations les partagent. Aucune route ne retient un
 //! accord : seule la réponse de l'utilisateur à une demande le fait (`tours/{id}/reponse`).
 
@@ -201,8 +202,36 @@ async fn oublier(State(etat): State<Etat>, requete: Request) -> Resultat {
 /// Les annonces retenues, au plus : les plus anciennes partent.
 const AVERTIS_MAX: usize = 200;
 
-/// Un modèle distant annoncé pour un dossier (`path` : le Workspace, ou vide pour tout l'ordinateur) : l'annonce ne se
-/// refait pas pour ce dossier et ce service.
+/// Ce que `avertis` retient d'un service chez qui les copies des créations partent.
+fn annonce_des_copies(service: &str) -> Value {
+    json!({ "service": service, "images": true })
+}
+
+/// Les copies de ce qui vient d'être créé peuvent partir chez le modèle distant du chat : il tourne sur cette machine, ou
+/// la page l'a dit à l'utilisateur.
+pub(crate) async fn copies_dites(etat: &Etat) -> Result<bool, Probleme> {
+    let Some(distant) = etat.distants.modele.decrire() else {
+        return Ok(true);
+    };
+    let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
+    Ok(dites_pour(&distant, reglage.as_ref()))
+}
+
+fn dites_pour(distant: &Value, reglage: Option<&Value>) -> bool {
+    if distant["leaves"] == false {
+        return true;
+    }
+    // Le service, tel que la page le nomme (`annonceDistante`).
+    let nom = |cle: &str| distant[cle].as_str().map(str::trim).filter(|nom| !nom.is_empty());
+    let Some(service) = nom("host").or_else(|| nom("name")) else {
+        return false;
+    };
+    let avertis = reglage.and_then(|reglage| reglage["avertis"].as_array());
+    avertis.is_some_and(|avertis| avertis.contains(&annonce_des_copies(service)))
+}
+
+/// Un modèle distant annoncé pour un dossier (`path` : le Workspace, ou vide pour tout l'ordinateur), et pour les copies
+/// des créations (`images`) : l'annonce ne se refait pas pour ce dossier et ce service.
 async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = objet(requete).await?;
     let service = entree
@@ -212,9 +241,11 @@ async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
         .filter(|service| !service.is_empty())
         .ok_or_else(|| Probleme::new(Code::AgentReglageInvalide))?
         .to_string();
+    let images = entree.get("images") == Some(&Value::Bool(true));
     let dossier = match entree.get("path") {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(dossier)) => dossier.trim().to_string(),
+        None if images => None,
+        None | Some(Value::Null) => Some(String::new()),
+        Some(Value::String(dossier)) => Some(dossier.trim().to_string()),
         Some(_) => return Err(Probleme::new(Code::AgentReglageInvalide).into()),
     };
     let mut reglage = reglages::lire(&etat.base, Cle::Agent)
@@ -226,9 +257,11 @@ async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let annonce = json!({ "service": service, "dossier": dossier });
-    if !avertis.contains(&annonce) {
-        avertis.push(annonce);
+    let lu = dossier.map(|dossier| json!({ "service": service, "dossier": dossier }));
+    let dites = lu.into_iter().chain(images.then(|| annonce_des_copies(&service)));
+    let neuves: Vec<Value> = dites.filter(|annonce| !avertis.contains(annonce)).collect();
+    if !neuves.is_empty() {
+        avertis.extend(neuves);
         let trop = avertis.len().saturating_sub(AVERTIS_MAX);
         avertis.drain(..trop);
         reglage.insert("avertis".into(), Value::Array(avertis));
@@ -236,4 +269,24 @@ async fn averti(State(etat): State<Etat>, requete: Request) -> Resultat {
     }
     let projet = projet_de(entree.get("project"))?;
     Ok(json(StatusCode::OK, &vue(&etat, projet).await?))
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+
+    #[test]
+    fn les_copies_ne_partent_pas_avant_d_avoir_ete_dites_pour_ce_service() {
+        let claude = json!({"host": "api.anthropic.com", "name": "Claude", "leaves": true});
+        // Annoncé avant que les copies ne partent : seul ce que l'agent lit l'avait été.
+        let ancien = json!({"avertis": [{"service": "api.anthropic.com", "dossier": ""}]});
+        let dit = json!({"avertis": [annonce_des_copies("api.anthropic.com")]});
+        for (reglage, attendu) in [(None, false), (Some(&ancien), false), (Some(&dit), true)] {
+            assert_eq!(dites_pour(&claude, reglage), attendu, "{reglage:?}");
+        }
+        let autre = json!({"host": "openrouter.ai", "leaves": true});
+        assert!(!dites_pour(&autre, Some(&dit)));
+        // Un serveur de cette machine : rien ne part.
+        assert!(dites_pour(&json!({"host": "127.0.0.1:11434", "leaves": false}), None));
+    }
 }

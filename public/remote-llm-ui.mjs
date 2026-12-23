@@ -130,7 +130,7 @@ export function setupRemoteModels({
     keyHint();
     const where = host(fields.url.value);
     const leaves =
-      'vos messages, les images jointes et les références montrées au modèle ' +
+      `vos messages, les images jointes${fields.vision.checked ? ', une copie réduite de vos créations' : ''} et les références montrées au modèle ` +
       `partent chez ${where}. La clé reste sur cet ordinateur.`;
     $('api-privacy').textContent = !where
       ? ''
@@ -896,6 +896,7 @@ export function setupRemoteModels({
   // (0.6.790) A server already in the list: each field saved as it changes (left, Entrée, its switch turned).
   for (const field of [fields.url, fields.key, fields.model, fields.vision])
     field.addEventListener('change', () => void saveField());
+  fields.vision.addEventListener('change', privacy);
   $('add-api').onclick = () => {
     settle();
     open(null);

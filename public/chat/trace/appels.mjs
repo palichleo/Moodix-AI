@@ -13,6 +13,7 @@ const GENRES = {
   edit: 'ecrit',
   write: 'ecrit',
   shell: 'commande',
+  preview: 'montre',
   // Les noms que des modèles gardent d'autres outils.
   bash: 'commande',
   run: 'commande',

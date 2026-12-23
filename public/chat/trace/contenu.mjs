@@ -13,6 +13,7 @@
 import { blocsDuTexte, estUneLimite, estUnePage, estUneRecherche, raisonDite, siteDe } from './web.mjs';
 import { argumentsLus, texteDe } from './appels.mjs';
 import { estUneImage, paragraphes } from './etapes.mjs';
+import { releveDit } from '../apercu/releve.mjs';
 
 /** Au-delà, une ligne ouverte ne montre que le début : le reste est compté. */
 const MAX_LIGNES = 400;
@@ -152,6 +153,11 @@ const DEDANS = {
       erreur = erreurDe(resultat);
     if (erreur !== null) return [enErreur(erreur)];
     return resultat ? [journal(resultat, { sorte: ligne => (/^\S.*:$/.test(ligne) ? 'fort' : '') })] : [];
+  },
+  montre({ contenu }) {
+    const erreur = erreurDe(contenu?.resultat);
+    if (erreur !== null) return [enErreur(erreur)];
+    return contenu?.resultat ? [{ sorte: 'journal', lignes: releveDit(contenu.resultat) }] : [];
   },
   ecrit(etape) {
     const erreur = erreurDe(etape.contenu?.resultat);

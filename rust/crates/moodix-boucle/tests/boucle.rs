@@ -51,6 +51,8 @@ struct FauxModele {
     voit: AtomicBool,
     /// Il répond en ligne.
     distant: AtomicBool,
+    /// En ligne, l'utilisateur sait que les copies partent chez son service.
+    annonce: AtomicBool,
     /// Une création tient sa carte (`Modeles::creation_tient_le_chat`).
     creation: AtomicBool,
     /// Il répond pendant une création (`Modeles::repond_pendant_une_creation`).
@@ -118,6 +120,7 @@ impl Modeles for FauxModeles {
         let modele: Arc<dyn Fournisseur> = self.0.clone();
         let vision = self.0.voit.load(Ordering::SeqCst);
         let local = !self.distant();
+        let copies = local || self.0.annonce.load(Ordering::SeqCst);
         async move {
             Ok((
                 modele,
@@ -125,6 +128,7 @@ impl Modeles for FauxModeles {
                     formulation: Formulation::de(None),
                     local,
                     vision,
+                    copies,
                     max_sortie: json!(4096),
                     fenetre: None,
                     nom: "faux".into(),
@@ -1561,7 +1565,7 @@ async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn un_modele_en_ligne_n_en_recoit_que_les_mots_meme_s_il_voit() {
+async fn un_modele_en_ligne_recoit_les_copies_une_fois_dit_qu_elles_partent() {
     let monde = monde(Vec::new());
     monde.modele.voit.store(true, Ordering::SeqCst);
     monde.modele.distant.store(true, Ordering::SeqCst);
@@ -1576,12 +1580,24 @@ async fn un_modele_en_ligne_n_en_recoit_que_les_mots_meme_s_il_voit() {
         !recu.contains("image_url") && !recu.contains(COPIE) && !recu.contains("jointe"),
         "{recu}"
     );
-    // Le même message, régénéré par un modèle d'ici : il voit la copie.
-    monde.modele.distant.store(false, Ordering::SeqCst);
-    let mut regenerer = nouveau("");
-    regenerer.regenerer = true;
-    let vu = dire(&monde, regenerer).await;
-    assert_eq!(vu[0][1]["image_url"]["url"], COPIE, "{vu}");
+    // Dit à l'utilisateur, puis le même message régénéré : la copie y est, une fois ; un modèle d'ici reçoit la même chose.
+    monde.modele.annonce.store(true, Ordering::SeqCst);
+    let mut vus = Vec::new();
+    for distant in [true, false] {
+        monde.modele.distant.store(distant, Ordering::SeqCst);
+        let mut regenerer = nouveau("");
+        regenerer.regenerer = true;
+        vus.push(dire(&monde, regenerer).await);
+        let recu = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
+        assert_eq!(recu.matches(COPIE).count(), 1, "{recu}");
+    }
+    assert_eq!(vus[0][0][1]["image_url"]["url"], COPIE, "{vus:?}");
+    assert_eq!(vus[0], vus[1]);
+    // Au message d'après, rien de neuf : elle ne repart pas.
+    monde.modele.distant.store(true, Ordering::SeqCst);
+    dire(&monde, nouveau("Et maintenant ?")).await;
+    let recu = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
+    assert!(!recu.contains("image_url"), "{recu}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -447,6 +447,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
     let max_sortie = json!(config.max_output_tokens);
     if let Some(connexion) = etat.distants.modele.connexion() {
         let vision = connexion.connexion.champs.vision;
+        let copies = vision && crate::routes::reglage_agent::copies_dites(etat).await?;
         let fournisseur: Arc<dyn Fournisseur> = etat.distants.modele.clone();
         return Ok((
             fournisseur,
@@ -454,6 +455,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
                 formulation: formulation(etat),
                 local: false,
                 vision,
+                copies,
                 max_sortie,
                 fenetre: etat.distants.modele.capacite(),
                 nom: format!(
@@ -477,6 +479,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
             formulation: formulation(etat),
             local: true,
             vision,
+            copies: true,
             max_sortie,
             fenetre: Some(u64::from(etat.moteurs.chat.contexte().unwrap_or(config.context_size))),
             nom: config.model_path.clone(),

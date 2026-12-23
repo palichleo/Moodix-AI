@@ -7,7 +7,10 @@
 
 use serde_json::{Value, json};
 
+use moodix_core::Code;
+use moodix_outils::apercu::Aveugle;
 use moodix_outils::{Boite, FinDeCommande, Rendu};
+use moodix_store::apercus::vue::{Etat, Gardee, Vue};
 use moodix_store::etapes::{Genre, Issue};
 use moodix_store::web::{PageLue, Recherche, Trouve};
 
@@ -110,6 +113,7 @@ pub fn genre(outil: &str) -> Option<Genre> {
         "glob" | "grep" | "websearch" => Some(Genre::Cherche),
         "write" | "edit" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
+        "preview" => Some(Genre::Montre),
         _ => None,
     }
 }
@@ -149,7 +153,7 @@ pub fn page_lue(adresse: &str, rendu: &Rendu, echoue: bool) -> PageLue {
             }
             page.extrait = Some(corps.to_string());
         }
-        Rendu::Image { .. } | Rendu::Commande { .. } | Rendu::Ecriture { .. } => {}
+        Rendu::Image { .. } | Rendu::Commande { .. } | Rendu::Ecriture { .. } | Rendu::Apercu { .. } => {}
     }
     page.tenue()
 }
@@ -165,7 +169,7 @@ pub fn issue(rendu: &Rendu, echoue: bool, refuse: bool) -> Option<(Issue, Option
             FinDeCommande::Code(code) => Some((Issue::Echec, *code)),
             FinDeCommande::Delai => Some((Issue::Delai, None)),
         },
-        Rendu::Texte(_) | Rendu::Ecriture { .. } | Rendu::Image { .. } => None,
+        Rendu::Texte(_) | Rendu::Ecriture { .. } | Rendu::Image { .. } | Rendu::Apercu { .. } => None,
     }
 }
 
@@ -177,6 +181,47 @@ pub fn lignes(changees: moodix_outils::Lignes) -> moodix_store::etapes::Lignes {
         moins: compte(changees.moins),
         cree: changees.cree,
     }
+}
+
+/// La maquette que l'appel `preview` de `chemin` a montrée, telle que son étape la garde ; ou l'erreur exacte que le modèle
+/// a lue.
+pub fn apercu(chemin: &str, rendu: &Rendu) -> Vue {
+    let Rendu::Apercu { montree, .. } = rendu else {
+        let erreur = rendu.texte();
+        return Vue {
+            etat: Etat::Erreur,
+            nom: chemin.rsplit(['/', '\\']).next().unwrap_or(chemin).to_string(),
+            version: None,
+            defauts: None,
+            erreur: Some(erreur.strip_prefix("Error: ").unwrap_or(erreur).to_string()),
+        }
+        .tenue();
+    };
+    let (defauts, pourquoi) = match montree.defauts {
+        Ok(defauts) => (Some(defauts), None),
+        Err(Aveugle::SansPage) => (None, Some(Code::ApercuSansPage)),
+        Err(Aveugle::Cachee) => (None, Some(Code::ApercuCachee)),
+        Err(Aveugle::SansReponse) => (None, Some(Code::ApercuSansReponse)),
+        Err(Aveugle::Arretee) => (None, Some(Code::ApercuArrete)),
+        Err(Aveugle::Partie) => (None, Some(Code::ApercuPartie)),
+    };
+    Vue {
+        etat: match montree.defauts {
+            Err(Aveugle::Arretee | Aveugle::Partie) => Etat::Arretee,
+            _ if montree.regardee => Etat::Regardee,
+            _ => Etat::Affichee,
+        },
+        nom: montree.nom.clone(),
+        version: Some(Gardee {
+            numero: montree.gardee.numero,
+            version: montree.gardee.version,
+            largeur: montree.ecran.largeur,
+            hauteur: montree.ecran.hauteur,
+        }),
+        defauts,
+        erreur: pourquoi.map(|code| moodix_core::textes::texte(code, &[])),
+    }
+    .tenue()
 }
 
 /// La recherche sur le web qui se fait (`websearch`) : sa requête.
@@ -292,6 +337,62 @@ mod essais {
         // Un nom que la frise ne connaît pas n'y est jamais dit « Lit ».
         assert_eq!(genre("lire_fichier"), None);
         assert_eq!(genre("create_image"), None);
+        // La maquette, ajoutée par le serveur, a son étape et se garde aussi.
+        assert_eq!(genre(moodix_outils::apercu::NOM), Some(Genre::Montre));
+        assert!(moodix_store::messages::OUTILS_D_AGENT.contains(&moodix_outils::apercu::NOM));
+        assert!(!ne_fait_que_lire(moodix_outils::apercu::NOM));
+    }
+
+    #[test]
+    fn une_maquette_montree_se_garde_avec_son_etape_ou_l_erreur_exacte() {
+        use moodix_outils::apercu::{Ecran, Gardee, Montree};
+        let montree = |defauts, regardee| Rendu::Apercu {
+            texte: "vue".into(),
+            image: None,
+            montree: Box::new(Montree {
+                nom: "accueil.html".into(),
+                gardee: Gardee { numero: 3, version: 2 },
+                ecran: Ecran {
+                    largeur: 1280,
+                    hauteur: 800,
+                },
+                defauts,
+                regardee,
+            }),
+        };
+        let gardee = |rendu: &Rendu| apercu("site/accueil.html", rendu).json();
+        let commun = json!({"nom": "accueil.html", "numero": 3, "version": 2, "largeur": 1280, "hauteur": 800});
+        let avec = |plus: Value| {
+            let mut tout = commun.clone();
+            if let (Some(tout), Value::Object(plus)) = (tout.as_object_mut(), plus) {
+                tout.extend(plus);
+            }
+            tout
+        };
+        assert_eq!(
+            gardee(&montree(Ok(2), false)),
+            avec(json!({"etat": "affichee", "defauts": 2}))
+        );
+        assert_eq!(
+            gardee(&montree(Ok(0), true)),
+            avec(json!({"etat": "regardee", "defauts": 0}))
+        );
+        assert_eq!(
+            gardee(&montree(Err(Aveugle::SansPage), false)),
+            avec(json!({"etat": "affichee", "erreur": "Pas vérifiée : aucune page de Moodix n’était ouverte."}))
+        );
+        assert_eq!(
+            gardee(&montree(Err(Aveugle::Arretee), false)),
+            avec(json!({"etat": "arretee", "erreur": "Arrêtée : son script tournait sans fin."}))
+        );
+        assert_eq!(
+            gardee(&montree(Err(Aveugle::Partie), false)),
+            avec(json!({"etat": "arretee", "erreur": "Arrêtée : elle a voulu ouvrir une autre page."}))
+        );
+        assert_eq!(
+            gardee(&Rendu::Texte("Error: File not found: accueil.html".into())),
+            json!({"etat": "erreur", "nom": "accueil.html", "erreur": "File not found: accueil.html"})
+        );
     }
 
     #[test]

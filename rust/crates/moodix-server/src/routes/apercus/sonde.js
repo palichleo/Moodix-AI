@@ -327,6 +327,8 @@
     await Promise.race([document.fonts.ready, attendre(2000)]);
     // Le temps que ses scripts posent ce qu'ils posent (une page cachée ne dessine pas : jamais plus).
     await Promise.race([deuxImages(), attendre(300)]);
+    // Dans une page cachée, le navigateur lui donne un écran de 0 sur 0 : rien ne s'y mesure.
+    if (document.hidden || !innerWidth || !innerHeight) return dire({ quoi: 'dessin', demande, releve: null, image: '', erreur: 'hidden' });
     scrollTo(0, 0);
     const bouges = finir(),
       releve = defauts();

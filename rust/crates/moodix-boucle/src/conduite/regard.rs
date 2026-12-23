@@ -5,8 +5,9 @@
 //! Le bloc n'est que dans la demande envoyée au modèle : ni la conversation gardée ni l'écran ne le portent, et le
 //! message d'après ne le relit pas (la prise se relit toujours par `local_read_output`).
 //!
-//! Un modèle en ligne n'en reçoit que les mots (numéro, sorte, modèle, taille), comme celui qui ne voit pas les images :
-//! aucune copie ne part d'elle-même chez un service. Il peut demander à voir une prise, par `local_read_output`.
+//! Un modèle en ligne reçoit la même chose (décidé le 23/12), une fois que la page a dit que ces copies partent chez son
+//! service (`VueDuModele::copies`). Avant, ou s'il ne voit pas les images, il n'en a que les mots (numéro, sorte, modèle,
+//! taille).
 
 use moodix_core::Probleme;
 use moodix_store::{Base, instants, prises, tours};
@@ -161,8 +162,8 @@ impl Regard {
 
     /// Le bloc posé dans la demande envoyée au modèle : un message à part, juste avant celui de l'utilisateur
     /// (`juge/banc/regard.mjs` : après ses mots, ou dans son message, le modèle agit moins bien) ; le modèle local le
-    /// reçoit dans le résultat de la création (`dans_le_resultat`). Sans `copies` (il ne voit pas les images, ou il est
-    /// en ligne), il n'en reçoit que le texte.
+    /// reçoit dans le résultat de la création (`dans_le_resultat`). Sans `copies` (il ne voit pas les images, ou
+    /// l'utilisateur ne sait pas encore qu'elles partent), il n'en reçoit que le texte.
     pub fn poser(&self, demande: &mut Value, copies: bool) {
         let Some(messages) = demande.get_mut("messages").and_then(Value::as_array_mut) else {
             return;

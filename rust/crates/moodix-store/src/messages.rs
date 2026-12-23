@@ -64,6 +64,7 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "shell",
     "webfetch",
     "websearch",
+    "preview",
     "task",
     "send_message",
 ];

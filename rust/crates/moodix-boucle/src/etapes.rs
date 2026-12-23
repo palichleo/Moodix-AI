@@ -25,6 +25,8 @@ pub struct Ouverte {
     pub web: Option<moodix_store::web::PageLue>,
     /// La recherche sur le web qui se fait (`websearch`), puis ses résultats.
     pub recherche: Option<moodix_store::web::Recherche>,
+    /// La maquette montrée (`preview`) ; dite juste avant sa fin.
+    pub apercu: Option<moodix_store::apercus::vue::Vue>,
     /// Ce qui l'a empêchée de faire ce qu'elle devait, avec le code d'une commande ; dit juste avant sa fin.
     pub issue: Option<(Issue, Option<i32>)>,
     /// Elle attend votre accord (posé ici, ou dans la conversation principale pour un sous-agent) : dit à la page
@@ -51,6 +53,7 @@ impl Ouverte {
             compact: None,
             web: None,
             recherche: None,
+            apercu: None,
             issue: None,
             accord: false,
             appel: None,
@@ -97,6 +100,7 @@ impl Ouverte {
             .avec_compact(self.compact.clone())
             .avec_web(self.web.clone())
             .avec_recherche(self.recherche.clone())
+            .avec_apercu(self.apercu.clone())
             .avec_issue(
                 self.issue.map(|(issue, _)| issue),
                 self.issue.and_then(|(_, code)| code),

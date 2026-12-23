@@ -1,3 +1,4 @@
+use super::vue::{Etat, Gardee, Vue};
 use super::*;
 
 const ICI: &str = "11111111-1111-4111-8111-111111111111";
@@ -184,4 +185,29 @@ fn l_image_d_une_version_est_un_png_garde_une_fois() {
     assert_eq!(image(&historique, ICI, 1, BUREAU).unwrap(), chemin);
     assert_eq!(images(&historique, ICI).unwrap(), [(1, BUREAU)]);
     assert_eq!(Ecran::lu("1280x800"), Some(BUREAU));
+}
+
+#[test]
+fn ce_que_l_etape_garde_se_relit() {
+    let vue = Vue {
+        etat: Etat::Regardee,
+        nom: " accueil.html ".into(),
+        version: Some(Gardee {
+            numero: 3,
+            version: 2,
+            largeur: 1280,
+            hauteur: 800,
+        }),
+        defauts: Some(4),
+        erreur: Some(String::new()),
+    }
+    .tenue();
+    let garde = json!({"etat": "regardee", "nom": "accueil.html", "numero": 3, "version": 2, "largeur": 1280, "hauteur": 800, "defauts": 4});
+    assert_eq!(vue.json(), garde);
+    assert_eq!(Vue::lire(&garde), Some(vue));
+    let ratee = json!({"etat": "erreur", "nom": "x.html", "erreur": "File not found: x.html"});
+    assert_eq!(Vue::lire(&ratee).unwrap().json(), ratee);
+    // Montrée sans version, ou d'un état inconnu : ce n'en est pas une.
+    assert_eq!(Vue::lire(&json!({"etat": "affichee", "nom": "x.html"})), None);
+    assert_eq!(Vue::lire(&json!({"etat": "autre", "nom": "x.html"})), None);
 }

@@ -20,6 +20,8 @@ use sha2::{Digest, Sha256};
 use crate::conversations::{self, dossier_prive, verifier_id};
 use crate::instants;
 
+pub mod vue;
+
 /// Le dossier des versions, dans celui de la conversation.
 pub const DOSSIER: &str = "apercus";
 /// Le fichier d'une maquette, au plus.

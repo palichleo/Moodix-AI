@@ -193,7 +193,8 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
     position: absolute;
     left: var(--fiche-x);
     top: var(--fiche-y);
-    z-index: 8;
+    /* Devant la boule (chat/petit.css, 10) : c'est une bulle. */
+    z-index: 11;
     width: min(320px, 100%);
     padding: 12px 14px;
     display: flex;
@@ -227,7 +228,8 @@ body:not([data-view='library']) .library-view.neuf { display: none; }
     position: absolute;
     right: calc(var(--when-bar, 0px) + 8px);
     top: var(--when-y, 60px);
-    z-index: 9;
+    /* Devant la boule (chat/petit.css, 10), comme une bulle. */
+    z-index: 11;
     transform: translateY(-50%);
     padding: 4px 8px;
     border-radius: var(--r-petit);

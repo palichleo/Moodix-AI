@@ -553,7 +553,8 @@
 .montage-pop-layer {
   position: absolute;
   inset: 0 0 0 48px;
-  z-index: 9;
+  /* Devant la boule (chat/petit.css, 10) : c'est un menu. */
+  z-index: 11;
   pointer-events: none;
 }
 .montage-pop {

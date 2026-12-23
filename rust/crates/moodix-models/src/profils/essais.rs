@@ -390,7 +390,7 @@ fn l_erreur_de_la_carte_est_celle_que_le_moteur_dit() {
 
 #[test]
 fn les_cartes_qui_suffisent_a_un_modele_dense() {
-    let telles = |cartes: &[Memoire]| suffisent(None, cartes, &dense_compte(0.0));
+    let telles = |cartes: &[Memoire]| suffisent(None, cartes, &dense_compte(0.0), PART_SEULE);
     let suffit = |cartes: &[f64]| {
         let vides: Vec<Memoire> = cartes.iter().map(|carte| prise(*carte, *carte)).collect();
         telles(&vides)

@@ -14,6 +14,7 @@
 //! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants ;
 //! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ; `lignesMtp` :
 //!   les mêmes, quand il devine les mots suivants ;
+//! - `plusieurs` : les réglages qui changent quand il voit plusieurs cartes ;
 //! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
 //! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
@@ -67,7 +68,13 @@ fn reglage() -> (PathBuf, Value) {
 
 pub fn principal() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (dossier, reglage) = reglage();
+    let (dossier, mut reglage) = reglage();
+    let plusieurs = std::env::var("CUDA_VISIBLE_DEVICES").is_ok_and(|cartes| cartes.contains(','));
+    if let Some(changes) = reglage["plusieurs"].as_object().cloned().filter(|_| plusieurs) {
+        for (nom, valeur) in changes {
+            reglage[nom] = valeur;
+        }
+    }
     let valeur = |nom: &str| {
         args.iter()
             .position(|arg| arg == nom)

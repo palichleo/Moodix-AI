@@ -421,6 +421,19 @@ async fn un_modele_distant_s_annonce_une_fois_par_dossier_et_par_service() {
             {"service": "api.anthropic.com", "dossier": ""},
         ])
     );
+    // Les copies des créations partent aussi chez ce service : retenu à part, une fois, avec un dossier ou sans.
+    let mut copies = annonce("api.anthropic.com", json!("F:\\phare"));
+    copies["images"] = json!(true);
+    poster(&lance, "/api/agent/averti", copies).await;
+    let seules = json!({"service": "openrouter.ai", "images": true});
+    let vue = poster(&lance, "/api/agent/averti", seules).await.json();
+    assert_eq!(
+        vue["avertis"].as_array().unwrap()[3..],
+        [
+            json!({"service": "api.anthropic.com", "images": true}),
+            json!({"service": "openrouter.ai", "images": true}),
+        ]
+    );
     assert_eq!(
         poster(&lance, "/api/agent/averti", annonce(" ", Value::Null))
             .await

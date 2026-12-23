@@ -1176,6 +1176,61 @@ else {
   }
 }
 
+// Un modèle en ligne qui voit les images : il reçoit la copie de ce qui vient d'être créé une fois que l'utilisateur sait
+// qu'elle part chez ce service, pas avant ; celui qui ne voit pas n'a que les mots. Le faux service est joint comme un proxy :
+// son adresse n'est pas de cet ordinateur, et rien n'en sort.
+if (MODELES) {
+  const port = await new Promise(ok => {
+    const libre = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = libre.address();
+      libre.close(() => ok(port));
+    });
+  });
+  const chezLui = join(racine, 'chez-le-service'),
+    proxy = `http://127.0.0.1:${port}`;
+  const service = spawn(process.execPath, [join(ici, 'faux', 'llama.mjs'), '--offline', '--host', '127.0.0.1', '--port', String(port), '--api-key', 'juge'], {
+    stdio: 'ignore',
+    windowsHide: true,
+    env: { ...process.env, MOODIX_FAUX_JOURNAL: chezLui },
+  });
+  const avant = { HTTP_PROXY: process.env.HTTP_PROXY, NO_PROXY: process.env.NO_PROXY };
+  Object.assign(process.env, { HTTP_PROXY: proxy, NO_PROXY: '127.0.0.1' });
+  await serveur.tuer();
+  serveur = await relancer(dossiers);
+  api = client(serveur);
+  const chat = numero(80);
+  /** Une image faite par le modèle d'ici, puis un message au modèle en ligne : ce que son service reçoit avec lui. */
+  const envoye = async (objet, vision) => {
+    await api.lire('/api/remote/select', { id: null });
+    await api.lire('/api/start', {});
+    await pret();
+    const { corps: faite } = await api.tour(chat, 'Une image. ' + image(objet));
+    await api.attendre(faite.id, ['fini', 'echec', 'interrompu'], 60000);
+    const { corps } = await api.lire('/api/remote/save', { preset: 'custom', name: 'Juge', baseUrl: 'http://juge.lan/v1', model: 'juge', key: 'juge', vision });
+    await api.lire('/api/remote/select', { id: corps?.saved?.id });
+    const { corps: tour } = await api.tour(chat, 'Merci.');
+    await api.attendre(tour.id, ['fini', 'echec', 'interrompu'], 30000);
+    const noms = (await readdir(join(chezLui, 'llama')).catch(() => [])).sort();
+    const { corps: brut } = noms.length ? JSON.parse(await readFile(join(chezLui, 'llama', noms.at(-1)), 'utf8')) : { corps: '' };
+    return { mots: brut.includes('Créé depuis son dernier message'), images: brut.split('data:image/').length - 1, recues: noms.length };
+  };
+  await seules(true);
+  const jamaisDit = await envoye('A blue kite', true);
+  verifier('un modèle en ligne qui voit, rien de dit encore : les mots seuls partent chez son service', jamaisDit.mots && jamaisDit.images === 0, JSON.stringify(jamaisDit));
+  await api.lire('/api/agent/averti', { project: 'inbox', service: 'juge.lan', images: true });
+  const dit = await envoye('A green kite', true);
+  verifier('… dit : la copie de la dernière image part avec le message, une fois, pas celle d’avant', dit.mots && dit.images === 1, JSON.stringify(dit));
+  const aveugle = await envoye('A white kite', false);
+  verifier('… celui qui ne voit pas les images garde les mots', aveugle.mots && aveugle.images === 0, JSON.stringify(aveugle));
+  await seules(false);
+  await api.lire('/api/remote/select', { id: null });
+  service.kill();
+  for (const [nom, valeur] of Object.entries(avant)) valeur === undefined ? delete process.env[nom] : (process.env[nom] = valeur);
+  await serveur.tuer();
+  serveur = await relancer(dossiers);
+  api = client(serveur);
+}
+
 // 28-31. Une création lancée à la main (`trace`), la page fermée : le serveur l'écrit lui-même dans sa conversation,
 // à sa place dès son départ, puis son dernier mot : réussie, ratée, arrêtée, ou coupée par un arrêt du serveur.
 if (MODELES) {

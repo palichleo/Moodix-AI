@@ -21,6 +21,7 @@ mod devine;
 pub mod environnement;
 pub mod garde;
 pub mod occupee;
+pub mod part;
 mod patience;
 mod reprise;
 pub mod retenues;
@@ -56,7 +57,7 @@ pub use arguments::{Entrees, arguments, cle_placee};
 pub use arret::Raison;
 use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
-use constats::{Constats, Suivi};
+use constats::{Constats, Note, Suivi};
 use environnement::Variables;
 use patience::{Patience, Signes};
 use reprise::{Ouvert, Porte, Reprise};
@@ -167,6 +168,10 @@ pub struct Options {
     pub completer: Option<Completer>,
     /// Ce que les lancements d'avant ont montré.
     pub constats: Arc<Constats>,
+    /// Une carte seule ou plusieurs : ce que cet ordinateur a mesuré.
+    pub parts: Arc<part::Parts>,
+    /// Une création est-elle en cours ? Rien : jamais.
+    pub creation: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// Le dossier de son journal sur le disque ; rien : la page seule le montre.
     pub journaux: Option<PathBuf>,
     /// Le dossier où la conversation attend que le modèle revienne d'une création (reprise.rs) ; rien : elle est relue.
@@ -190,6 +195,8 @@ impl Options {
             sondes: Arc::new(choix::Systeme),
             completer: None,
             constats: Arc::new(Constats::new(None)),
+            parts: Arc::new(part::Parts::new(None)),
+            creation: None,
             journaux: None,
             reprise: None,
             mtp_essaye: false,
@@ -239,6 +246,8 @@ struct Interieur {
     carnet: Carnet,
     /// Le lancement en cours, tel que les constats le suivent.
     constat: Suivi,
+    /// Le même, quand ses réponses disent s'il lui faut une carte ou plusieurs.
+    mesuree: Option<suffisance::Mesuree>,
     /// Les lignes écrites depuis le démarrage, celles qui sont sorties du journal comprises.
     ecrites: u64,
     erreur: String,
@@ -275,6 +284,8 @@ pub struct Moteur {
     numeros: AtomicU64,
     /// Les cartes qui suffisent à chaque réglage (suffisance.rs).
     suffisants: Mutex<HashMap<String, Option<suffisance::Groupes>>>,
+    /// Les modèles dont le nombre de cartes se mesure, par réglage.
+    en_vue: Mutex<HashMap<String, suffisance::EnVue>>,
     /// La conversation que le modèle laisse quand une création prend sa carte.
     reprise: Option<Reprise>,
     client: Result<reqwest::Client, String>,
@@ -305,6 +316,8 @@ impl Drop for Occupation {
 /// Le reste d'un démarrage, passé au suivi du programme.
 struct Contexte {
     lancement: Lancement,
+    /// Tel qu'il a été demandé, avant le choix de son moteur (`suffisance::reglage`).
+    reglage: String,
     modele: String,
     /// Les valeurs du modèle remplacées au lancement (`--override-kv`) ; vide : lancé tel quel.
     remplacement: String,
@@ -387,6 +400,7 @@ impl Moteur {
                 journal: VecDeque::new(),
                 carnet,
                 constat: Suivi::default(),
+                mesuree: None,
                 ecrites: 0,
                 erreur: String::new(),
                 vision: false,
@@ -408,6 +422,7 @@ impl Moteur {
             }),
             numeros: AtomicU64::new(1),
             suffisants: Mutex::default(),
+            en_vue: Mutex::default(),
             reprise,
             client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
         })
@@ -492,12 +507,16 @@ impl Moteur {
     pub fn occuper(self: &Arc<Self>) -> Option<Occupation> {
         let annulation = Annulation::new();
         let numero = self.numeros.fetch_add(1, Ordering::Relaxed);
+        let creation = self.creation_en_cours();
         {
             let mut interieur = self.verrou();
             if interieur.reponse.is_some() {
                 return None;
             }
             interieur.reponse = Some((numero, annulation.clone()));
+            if let Some(mesuree) = &mut interieur.mesuree {
+                mesuree.creation = creation;
+            }
         }
         self.avertir();
         Some(Occupation {
@@ -590,6 +609,10 @@ impl Moteur {
             Some(cartes) => cartes().await,
             None => None,
         };
+        let reglage = suffisance::reglage(&lancement);
+        if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.cpu) {
+            self.ouvrir_l_essai(&reglage, peripheriques.cards.len());
+        }
         // « Processeur » choisi dans le bloc des cartes : aucune couche sur une carte.
         if peripheriques.as_ref().is_some_and(|p| p.cpu) && lancement.couches_gpu != 0 {
             lancement.couches_gpu = 0;
@@ -844,6 +867,7 @@ impl Moteur {
         }
         let contexte = Contexte {
             lancement,
+            reglage,
             modele,
             remplacement,
             garde,
@@ -1032,6 +1056,11 @@ impl Moteur {
             ordre.truncate(gardees);
             cartes.truncate(gardees);
         }
+        // Les mots devinés d'essai changent la vitesse : elle ne dit alors plus rien des cartes.
+        let mesuree = demandees
+            .as_ref()
+            .filter(|_| essai == 0 && !(devine && automatique))
+            .and_then(|cartes| self.mesuree(&contexte.reglage, cartes.len(), &placement));
         let siennes = demandees.clone().map(|mut cartes| {
             cartes.retain(|id| ordre.is_empty() || ordre.contains(id));
             cartes
@@ -1253,6 +1282,7 @@ impl Moteur {
             interieur.contexte_propose = propose;
             interieur.constat = Suivi::new(if devine { avec } else { sans });
             interieur.constat.sans_une_carte = placement.cartes.is_some();
+            interieur.mesuree = mesuree;
             interieur.progression = None;
             interieur.entier_si_dit = None;
             interieur.partie_si_dit = None;
@@ -1425,11 +1455,25 @@ impl Moteur {
     /// Une vitesse, ou des mots devinés, que le programme `id` vient d'écrire : gardés pour les prochains lancements.
     fn noter_la_mesure(&self, id: u64, ligne: &str) {
         let Some(mesure) = constats::mesure(ligne) else { return };
+        let creation = self.creation_en_cours();
         let mut interieur = self.verrou();
         if interieur.enfant.as_ref().is_some_and(|(sien, _)| *sien == id) {
             let note = interieur.constat.noter(mesure);
             let cle = interieur.constat.cle.clone();
+            let mesuree = match &note {
+                Some(Note::Reponse { passage, .. }) => {
+                    let mesuree = interieur
+                        .mesuree
+                        .as_mut()
+                        .and_then(|mesuree| mesuree.avec(passage, creation));
+                    mesuree.map(|mesuree| (mesuree, *passage))
+                }
+                Some(Note::Devines { .. }) | None => None,
+            };
             drop(interieur);
+            if let Some((mesuree, passage)) = mesuree {
+                self.mesurer(&mesuree, passage);
+            }
             if let Some(note) = note {
                 self.options.constats.garder(&cle, note);
             }
@@ -1604,6 +1648,9 @@ impl Moteur {
                         break;
                     }
                 }
+            }
+            if chargeait {
+                self.rater_l_essai(&contexte.reglage);
             }
             let mut interieur = self.verrou();
             contexte.arret.annuler();

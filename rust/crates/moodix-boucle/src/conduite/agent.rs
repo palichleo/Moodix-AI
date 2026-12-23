@@ -144,6 +144,19 @@ impl Accord for ParLaConduite {
     }
 }
 
+/// Le message, interne au tour, qui montre au modèle l'image rendue par l'appel `id`, avec la ligne qui la nomme.
+fn image_lue(id: &str, legende: &str, adresse: &str) -> Value {
+    json!({
+        "role": "user",
+        "internal": true,
+        crate::agent::IMAGE_LUE: id,
+        "content": [
+            {"type": "text", "text": legende},
+            {"type": "image_url", "image_url": {"url": adresse}},
+        ],
+    })
+}
+
 /// L'outil qu'un appel nomme.
 fn nom_de_l_appel(appel: &Value) -> &str {
     appel
@@ -433,6 +446,10 @@ impl Conduite {
                 if let Rendu::Ecriture { lignes, .. } = &sortie.rendu {
                     self.vivant.etape_lignes(lignes.map(crate::agent::lignes));
                 }
+                if nom == moodix_outils::apercu::NOM {
+                    self.vivant
+                        .etape_apercu(crate::agent::apercu(&sortie.detail, &sortie.rendu));
+                }
                 if nom == moodix_outils::web::lire::NOM {
                     self.vivant
                         .etape_web(crate::agent::page_lue(&sortie.detail, &sortie.rendu, sortie.echoue));
@@ -459,19 +476,21 @@ impl Conduite {
                 self.changer(|d| d.taches = crate::taches::du_plan(&taches));
             }
             match sortie.rendu {
-                Rendu::Texte(texte) | Rendu::Commande { texte, .. } | Rendu::Ecriture { texte, .. } => {
-                    self.resultat_texte(&id, texte)
+                Rendu::Apercu {
+                    texte,
+                    image: Some(adresse),
+                    montree,
+                } => {
+                    let legende = format!("Picture of {} (version {})", montree.nom, montree.gardee.version);
+                    images.push(image_lue(&id, &legende, &adresse));
+                    self.resultat_texte(&id, texte);
                 }
+                Rendu::Texte(texte)
+                | Rendu::Commande { texte, .. }
+                | Rendu::Ecriture { texte, .. }
+                | Rendu::Apercu { texte, image: None, .. } => self.resultat_texte(&id, texte),
                 Rendu::Image { adresse, texte } => {
-                    images.push(json!({
-                        "role": "user",
-                        "internal": true,
-                        crate::agent::IMAGE_LUE: id,
-                        "content": [
-                            {"type": "text", "text": texte},
-                            {"type": "image_url", "image_url": {"url": adresse}},
-                        ],
-                    }));
+                    images.push(image_lue(&id, &texte, &adresse));
                     self.resultat_texte(&id, texte);
                 }
             }

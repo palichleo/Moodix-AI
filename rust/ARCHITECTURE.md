@@ -503,6 +503,15 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`sandbox allow-scripts`, rien du réseau) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
   la ligne de chaque balise et le script `sonde.js`. `POST /api/apercus/{conversation}/{numero}/revenir` remet le fichier
   d'origine comme cette version ; ce qui y était, changé hors de Moodix, devient d'abord une version.
+- L'outil `preview` (`moodix_outils::apercu`, ajouté par le serveur, éteint sans `MOODIX_MAQUETTE=1` tant que la page ne montre pas les
+  maquettes) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
+  par le fil (`Genre::Apercu`), une page ouverte prend la demande une seule fois, ouvre la maquette dans un cadre invisible
+  (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée
+  sans être vérifiée, et le modèle le lit. Il n'en reçoit l'image qu'avec `look`. Le relevé vient d'une page où tourne le script de la
+  maquette : seuls les champs attendus sont lus, chaque texte tenu sur une ligne et coupé ; rien n'y accorde quoi que ce soit.
+- Une maquette qui tourne sans fin (`public/chat/apercu/cadre.mjs`) : le navigateur fait tourner toutes les maquettes ensemble, à part
+  de la page. Muette cinq secondes, elle est fermée et notée : elle ne se rouvre pas seule. Un cadre vide (`/apercu/vide`) ouvert puis
+  fermé fait lâcher au navigateur celle qui boucle ; attendre sans lui ne suffit pas (mesuré avec Chromium 159).
 - Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau
@@ -560,9 +569,11 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - La page (`public/chat/demandes/`, `public/workspace.mjs`, `tours.mjs`) : la demande, au bout du fil, suit l'attente du
   tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
   grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).
-- Un modèle distant avec l'agent (`remote.leaves`) : avant le premier message pour un dossier et un service, la page
-  dit que ce qu'il lit part chez ce service (`annonceDistante`), puis le retient (`POST /api/agent/averti`, `avertis`
-  du réglage `agent`, 200 au plus) ; une petite marque reste sur la puce, l'annonce dans sa bulle.
+- Un modèle distant (`remote.leaves`) : avant le premier message pour un dossier et un service, la page dit que ce que
+  l'agent lit part chez ce service, et une copie réduite des créations s'il voit les images (`annonceDistante`), puis le
+  retient (`POST /api/agent/averti`, `avertis` du réglage `agent`, 200 au plus) ; une petite marque reste sur la puce,
+  l'annonce dans sa bulle. Tant que les copies n'ont pas été dites pour ce service, le serveur ne lui en joint aucune
+  (`reglage_agent::copies_dites`) : il n'a que les mots.
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 
@@ -832,7 +843,9 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
 - La mémoire d'un modèle est comptée par son moteur (`llama-fit-params`, `besoin.rs`) ; nos formules ne servent que
   s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`).
 - En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en
-  dernier. Jusqu'à 25 % des experts hors d'une carte seule, elle reste plus rapide que deux. Une carte qu'un autre programme
+  dernier. Jusqu'à 25 % des experts hors d'une carte seule, elle reste plus rapide que deux : c'est la règle de départ.
+  Entre 12 et 50 %, chaque ordinateur mesure la sienne pendant l'usage ordinaire (`llama/part.rs`, `moteur-cartes.json`) :
+  l'autre façon est essayée une fois, et la plus rapide reste. Une carte qu'un autre programme
   remplit à l'ouverture n'en est plus (`a_l_ouverture`, `profils::suffisent`) ; la réponse vaut jusqu'à la suivante.
 - Sur les cartes qu'il reçoit, un modèle est compté avec toutes, puis sans la moins libre, jusqu'à la meilleure seule ; le
   meilleur compte est gardé (`moe/cartes.rs`), le processeur seul en dernier. Un modèle dense laisse une carte qui n'en

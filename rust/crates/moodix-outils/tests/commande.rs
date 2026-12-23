@@ -92,7 +92,11 @@ async fn rendu(boite: &Boite, arguments: Value, accord: &dyn Accord) -> Result<(
     match sortie.rendu {
         Rendu::Texte(texte) if sortie.echoue => Err(texte.strip_prefix("Error: ").unwrap_or(&texte).to_owned()),
         Rendu::Commande { texte, fin } if !sortie.echoue => Ok((texte, fin)),
-        autre @ (Rendu::Texte(_) | Rendu::Commande { .. } | Rendu::Ecriture { .. } | Rendu::Image { .. }) => {
+        autre @ (Rendu::Texte(_)
+        | Rendu::Commande { .. }
+        | Rendu::Ecriture { .. }
+        | Rendu::Image { .. }
+        | Rendu::Apercu { .. }) => {
             panic!("ni une commande finie ni un échec : {autre:?}")
         }
     }
@@ -412,6 +416,8 @@ fn les_noms_des_outils_d_agent_sont_tous_dans_noms() {
         .map(|outil| outil.spec().nom.clone())
         .filter(|nom| nom != moodix_outils::plan::NOM)
         .collect();
+    // Celui-ci est ajouté par le serveur, qui garde les maquettes et les fait ouvrir.
+    noms.push(moodix_outils::apercu::NOM.to_string());
     noms.sort();
     let mut attendus: Vec<String> = moodix_outils::NOMS.iter().map(|nom| (*nom).to_string()).collect();
     attendus.sort();

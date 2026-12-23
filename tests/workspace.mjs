@@ -24,6 +24,7 @@ test('un modèle distant avec l’agent s’annonce une fois par dossier et par 
   assert.deepEqual(annonceDistante(vue, claude), {
     service: 'api.anthropic.com',
     dossier: 'F:\\phare',
+    images: false,
     faite: false,
     phrase: 'Avec Claude, ce que Moodix AI lit dans « phare » part chez ce service.',
   });
@@ -37,4 +38,25 @@ test('un modèle distant avec l’agent s’annonce une fois par dossier et par 
   assert.equal(annonceDistante({ ...vue, agent: false }, claude), null);
   assert.equal(annonceDistante(vue, null), null);
   assert.equal(annonceDistante(vue, { ...claude, leaves: false }), null);
+});
+
+test('un modèle distant qui voit les images annonce aussi la copie de vos créations, même déjà annoncé avant elle', () => {
+  const claude = { name: 'Claude', host: 'api.anthropic.com', leaves: true, vision: true };
+  const service = claude.host,
+    vue = { agent: true, workspace: { name: 'phare', path: 'F:\\phare' }, avertis: [{ service, dossier: 'F:\\phare' }] };
+  const { faite, images, phrase } = annonceDistante(vue, claude);
+  assert.deepEqual([faite, images], [false, true]);
+  assert.equal(phrase, 'Avec Claude, ce que Moodix AI lit dans « phare » et une copie réduite de vos créations partent chez ce service.');
+  const dites = { ...vue, avertis: [...vue.avertis, { service, images: true }] };
+  assert.equal(annonceDistante(dites, claude).faite, true);
+  // Un autre dossier : ce que l'agent y lit reste à dire.
+  assert.equal(annonceDistante({ ...dites, workspace: null }, claude).faite, false);
+  // L'Agent éteint, les créations partent quand même ; le dire ne dit rien de ce que l'agent lirait.
+  const eteint = annonceDistante({ ...vue, agent: false }, claude);
+  assert.deepEqual([eteint.faite, eteint.dossier, eteint.phrase], [false, null, 'Avec Claude, une copie réduite de vos créations part chez ce service.']);
+  const seule = [{ service, images: true }];
+  assert.equal(annonceDistante({ ...vue, agent: false, avertis: seule }, claude).faite, true);
+  assert.equal(annonceDistante({ ...vue, workspace: null, avertis: seule }, claude).faite, false);
+  // Ce que le serveur dit n'est pas encore lu : rien n'est annoncé, et il garde les copies.
+  assert.equal(annonceDistante(null, claude), null);
 });

@@ -979,7 +979,7 @@ fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
             mesures: Mesures::default(),
             conversation: None,
         };
-        crate::profils::suffisent(Some(&lue), &cartes, &demande)
+        crate::profils::suffisent(Some(&lue), &cartes, &demande, crate::profils::PART_SEULE)
     };
     let suffit = |cartes: &[u32], cache: bool| suffit_avec(cartes, cache, 48.0);
     let la_plus_petite = |cache: bool| (8..48).find(|taille| suffit(&[*taille], cache)).unwrap();

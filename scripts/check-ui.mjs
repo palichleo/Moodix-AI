@@ -1756,6 +1756,98 @@ try {
       styleDiffs.get(key).times++;
     }
   }
+  /**
+   * (23/12) Une maquette montrée par le modèle (`preview`), avec le vrai outil et le vrai serveur : la page l'ouvre dans un cadre
+   * invisible et enfermé, dit ce qui n'y va pas avec la ligne du fichier, et en rend l'image. Une maquette qui tourne sans fin
+   * est arrêtée, la page vit pendant ce temps, et elle ne se relance pas toute seule au rechargement.
+   */
+  async function maquettes() {
+    const dossier = join(data, 'maquettes-verif'),
+      conversationId = randomUUID(),
+      montrer = (path, html) =>
+        writeFile(join(dossier, path), html).then(() => development('essai/apercu', { conversationId, dossier, appel: { path, size: '800x600' } }));
+    await mkdir(dossier, { recursive: true });
+    let vue, versions;
+    await run(
+      'Maquette vérifiée : ses défauts, avec leur ligne',
+      async () => {
+        vue = await montrer(
+          'accueil.html',
+          `<!doctype html>
+<style>
+  body { margin: 0; background: #fff; }
+  h1 { margin: 0; padding: 20px; background: #0f766e; color: #fff; }
+  button { width: 60px; overflow: hidden; white-space: nowrap; }
+  p { color: #bbb; }
+</style>
+<h1>Accueil</h1>
+<button>Commencer maintenant</button>
+<p>Mis à jour hier</p>
+<img src="https://exemple.invalid/photo.png">
+<script>
+  absente();
+</script>`,
+        );
+        ({ versions } = await development('apercus/' + conversationId));
+      },
+      async () => {
+        const attendu = [
+          'accueil.html (version 1, 800x600) is shown to the user.',
+          '4 problems found:',
+          '- line 13: script error: Uncaught ReferenceError: absente is not defined',
+          '- line 11: not loaded: https://exemple.invalid/photo.png (no network and no other file here: put it inline)',
+        ];
+        const dit = vue.texte.split('\n'),
+          manque = attendu.filter((ligne, rang) => dit[rang] !== ligne);
+        if (!/^- line 9: <button> "Commencer maintenant" text cut off by \d+ px$/.test(dit[4])) manque.push('texte coupé');
+        if (dit[5] !== '- line 10: <p> "Mis à jour hier" low contrast: 1.9:1 instead of 4.5:1, #bbbbbb on #ffffff') manque.push('contraste');
+        if (manque.length) problems.push([step, 'relevé', manque.join(' / ') + ' ; dit : ' + vue.texte]);
+        return manque.length === 0 && vue.apercu.etat === 'affichee' && vue.apercu.defauts === 4;
+      },
+      { allowed: /exemple\.invalid|Content Security Policy|absente/ },
+    );
+    await run('Maquette : son image, sans rien laisser dans la page', async () => {}, async () => {
+      const lue = await js(`(async () => {
+        const image = new Image();
+        image.src = ${JSON.stringify(versions[0].images['800x600'])};
+        await image.decode();
+        const toile = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }), c = toile.getContext('2d');
+        c.drawImage(image, 0, 0);
+        const point = (x, y) => [...c.getImageData(x, y, 1, 1).data].slice(0, 3);
+        return { taille: image.width + 'x' + image.height, titre: point(790, 5), fond: point(790, 590), cadres: document.querySelectorAll('iframe').length };
+      })()`),
+        // (Brave change d'une unité ou deux les couleurs qu'une page relit d'un canvas.)
+        proche = (couleur, voulue) => couleur.every((valeur, rang) => Math.abs(valeur - voulue[rang]) <= 4),
+        bonne = lue.taille === '800x600' && proche(lue.titre, [15, 118, 110]) && proche(lue.fond, [255, 255, 255]) && lue.cadres === 0;
+      if (!bonne) problems.push([step, 'image', JSON.stringify(lue)]);
+      return bonne;
+    });
+    await run(
+      'Maquette qui tourne sans fin : arrêtée, la page vit',
+      async () => {
+        await js(`window.__tics = 0; window.__horloge = setInterval(() => window.__tics++, 100); true`);
+        vue = await montrer('boucle.html', '<!doctype html><h1>Boucle</h1><script>for (;;);</script>');
+      },
+      async () => {
+        const tics = await js(`clearInterval(window.__horloge); window.__tics`);
+        if (tics < 30) problems.push([step, 'état', 'la page s’est figée : ' + tics + ' battements']);
+        return vue.apercu.etat === 'arretee' && tics >= 30 && (await js(`!document.querySelector('iframe')`));
+      },
+    );
+    await run(
+      'Maquette arrêtée : pas relancée au rechargement',
+      () => send('Page.reload'),
+      () =>
+        js(`(async () => {
+          const { ouvrirUneMaquette } = await import('/chat/apercu/cadre.mjs'),
+            hote = document.createElement('div'),
+            ouvrir = rang => ouvrirUneMaquette({ hote, adresse: 'about:blank', nom: ${JSON.stringify(conversationId)} + '/' + rang, largeur: 80, hauteur: 60 }),
+            bonne = ouvrir(1), arretee = ouvrir(2);
+          bonne?.fermer();
+          return Boolean(bonne) && arretee === null;
+        })()`),
+    );
+  }
   async function run(name, action, expected, { allowed = null, within = 0, soon = false } = {}) {
     step = name;
     const before = PERF ? await counted() : null,
@@ -7462,7 +7554,8 @@ try {
     // (21/12, Léo : « c'est pas responsive, là, c'est crop ») In the window not maximized, the frame of the page (its
     // edge, its round corners) begins under the bar and paints nothing over it: the 40 px of the bar are the same, to
     // the pixel, maximized (no frame) and not, at 100, 125 and 150 % and at several sizes (but Agrandir, which says
-    // Restaurer when maximized); the frame is drawn under it.
+    // Restaurer when maximized); the frame is drawn under it. (23/12) The one difference wanted: the straight line
+    // under the bar, only when maximized (above the frame, it hid its round corners); put out for the pictures.
     await run(
       'Barre : entière dans la fenêtre non agrandie, le cadre de la page dessous, à 100, 125 et 150 %',
       () => true,
@@ -7478,6 +7571,9 @@ try {
             });
             return data;
           };
+        const trait = async on => (await frame(on), js(`getComputedStyle(document.querySelector('.barre')).boxShadow`));
+        if ((await trait(true)) !== 'none' || (await trait(false)) === 'none') wrong.push('le trait sous la barre : au-dessus du cadre, ou absent fenêtre agrandie');
+        await js(`(() => { document.querySelector('.barre').style.boxShadow = 'none'; return true; })()`);
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 640, y: 400 });
         // (What moves in the bar stopped for the pictures, the same instant in both: its animations, a ring that turns;
         // the pictures of the tabs hidden, a clip's is its film.)
@@ -7518,6 +7614,7 @@ try {
         await send('Animation.disable');
         await js(`(() => { const root = document.documentElement;
           for (const out of document.querySelectorAll('#bar-tabs .onglet-dit')) out.style.visibility = '';
+          document.querySelector('.barre').style.boxShadow = '';
           if (${JSON.stringify(framed)}) root.dataset.fenetre = ${JSON.stringify(framed)}; else delete root.dataset.fenetre; return true; })()`);
         await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
         for (const what of wrong) problems.push([step, 'état', what]);
@@ -11331,6 +11428,140 @@ try {
   // (21/12) Beside: the empty bar of the tabs (the button of the Chat is hidden in the Chat).
   await run('menu du modèle fermé par un clic à côté', () => tap('#window-bar .onglets'), () =>
     js(`document.getElementById('model-choice-menu').hidden && document.getElementById('effort-choice-text').textContent === 'High'`), { soon: true });
+  // (23/12) Les niveaux d'un modèle en ligne, de zéro à neuf : un menu à part, le vrai code et les vraies feuilles, des
+  // réponses données ici. Aucun mot coupé ni sur deux lignes, le même blanc de part et d'autre, deux rangées au plus
+  // quand la fenêtre est trop étroite, ← → d'un niveau à l'autre.
+  const NIVEAUX = `(async combien => {
+    const { setupModelChoice } = await import('/model-choice.mjs');
+    const node = (tag, className = '', text) => { const e = document.createElement(tag); e.className = className; if (text !== undefined) e.textContent = text; return e; };
+    const efforts = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'turbo', 'deepest'].slice(0, combien);
+    const parts = { 'model-choice': node('button'), 'model-choice-text': node('span'), 'effort-choice-text': node('span'), 'model-choice-menu': node('div', 'panneau model-menu') };
+    parts['model-choice-menu'].hidden = true;
+    document.querySelector('.composer-options').append(parts['model-choice'], parts['model-choice-menu']);
+    const connection = { id: 'essai', name: 'Essai', model: 'm' }, said = { remote: { connections: [connection] }, models: { models: [] },
+      'remote/options': { options: { model: 'm', effort: efforts[1] ?? '', efforts, models: [{ id: 'm', name: 'Un modèle' }] } } };
+    const menu = setupModelChoice({ $: id => parts[id], node, api: async route => new Response(JSON.stringify(said[route] ?? {})),
+      getStatus: () => ({ remote: { id: 'essai', name: 'Essai', model: 'm', effort: efforts[1] ?? '' }, busy: false }), getThinking: () => true, setThinking: () => {} });
+    await new Promise(suite => setTimeout(suite, 50));
+    parts['model-choice'].onclick();
+    await new Promise(suite => setTimeout(suite, 150));
+    const root = parts['model-choice-menu'], wrong = [], box = root.getBoundingClientRect(), levels = [...root.querySelectorAll('.model-menu-level')];
+    if (levels.length !== combien) wrong.push('niveaux ' + levels.length);
+    if (box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) wrong.push('le panneau sort de la fenêtre');
+    const rangees = new Set(levels.map(level => Math.round(level.getBoundingClientRect().top)));
+    if (rangees.size > 2) wrong.push(rangees.size + ' rangées');
+    const blancs = levels.map(level => {
+      const range = document.createRange(); range.selectNodeContents(level);
+      const lines = [...range.getClientRects()], at = level.getBoundingClientRect();
+      if (lines.length !== 1) wrong.push(level.textContent + ' sur ' + lines.length + ' lignes');
+      const gauche = lines[0].left - at.left, droite = at.right - lines[0].right;
+      if (gauche < 8 || droite < 8 || at.left < box.left || at.right > box.right) wrong.push(level.textContent + ' à l’étroit (' + Math.round(gauche) + ', ' + Math.round(droite) + ')');
+      return gauche;
+    });
+    if (rangees.size === 1 && Math.max(...blancs) - Math.min(...blancs) > 1) wrong.push('des blancs inégaux');
+    if (levels.some(level => level.textContent[0] !== level.textContent[0].toUpperCase())) wrong.push('une minuscule');
+    if (combien > 1) {
+      const press = key => document.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+      levels[0].focus(); press('ArrowRight');
+      if (document.activeElement !== levels[1]) wrong.push('→ ne passe pas au suivant');
+      press('ArrowLeft'); press('ArrowLeft');
+      if (document.activeElement !== levels.at(-1)) wrong.push('← ne revient pas au dernier');
+    }
+    menu.close();
+    parts['model-choice'].remove(); root.remove();
+    return wrong.join(' ; ');
+  })`;
+  for (const [largeur, combien] of [[1280, 0], [1280, 1], [1280, 3], [1280, 5], [1280, 7], [1280, 9], [420, 5], [420, 7], [420, 9]]) {
+    await size(largeur);
+    await run(`menu du modèle : ${combien} niveaux, fenêtre de ${largeur} px`, async () => true, async () => {
+      const wrong = await js(`${NIVEAUX}(${combien})`);
+      if (wrong) problems.push([step, 'état', wrong]);
+      return !wrong;
+    });
+  }
+  await size(1280);
+  // (23/12) « Toujours autorisé » : cinq lignes à la vue, les autres en défilant dans la liste seule ; une ligne retirée
+  // ne la fait pas sauter, le clavier les atteint toutes et reste sur la place de celle qu'il retire.
+  await run('Dossier : douze accords, cinq à la vue, une croix pressée sans saut', async () => true, async () => {
+    const wrong = await js(`(async () => {
+      const { setupWorkspace } = await import('/workspace.mjs');
+      let retenus = Array.from({ length: 12 }, (_, i) => ({ genre: 'commande', commande: 'essai ' + (i + 1) }));
+      const parts = { 'workspace-choice': document.createElement('button'), 'workspace-choice-text': document.createElement('span') };
+      document.querySelector('.composer-options').append(parts['workspace-choice']);
+      const workspace = setupWorkspace({ $: id => parts[id], getProject: () => 'essai', api: async (route, body) => {
+        if (route === 'agent/accords/forget') retenus = retenus.filter(un => un.commande !== body.commande);
+        return new Response(JSON.stringify({ agent: true, workspace: { name: 'essai', path: 'C:/essai', exists: true }, retenus, avertis: [] }));
+      } });
+      await workspace.lire();
+      const attendre = () => new Promise(suite => setTimeout(suite, 250)), wrong = [];
+      parts['workspace-choice'].onclick();
+      await attendre();
+      const liste = () => document.querySelector('.menu-dossier:popover-open .menu-dossier-accords'),
+        lignes = () => [...liste().children],
+        vues = () => { const b = liste().getBoundingClientRect(); return lignes().filter(l => { const r = l.getBoundingClientRect(); return r.top >= b.top - 1 && r.bottom <= b.bottom + 1; }); };
+      if (vues().length !== 5) wrong.push(vues().length + ' lignes à la vue');
+      if (!liste().hasAttribute('data-more') || getComputedStyle(liste()).maskImage === 'none') wrong.push('rien ne dit qu’il en reste');
+      for (const croix of liste().querySelectorAll('button')) { croix.focus(); if (!vues().includes(croix.parentElement)) { wrong.push('le clavier n’amène pas ' + croix.parentElement.textContent); break; } }
+      await attendre();
+      if (liste().hasAttribute('data-more')) wrong.push('au bout, la liste se fond encore');
+      liste().scrollTop = 102;
+      const haut = document.querySelector('.menu-dossier').getBoundingClientRect().top, croix = liste().querySelectorAll('button')[4];
+      croix.focus({ preventScroll: true }); croix.click();
+      await attendre();
+      if (lignes().length !== 11) wrong.push('la ligne reste');
+      if (liste().scrollTop !== 102) wrong.push('la liste saute à ' + liste().scrollTop);
+      if (Math.abs(document.querySelector('.menu-dossier').getBoundingClientRect().top - haut) > 1) wrong.push('le panneau bouge');
+      if (document.activeElement !== liste().querySelectorAll('button')[4]) wrong.push('le clavier est parti');
+      workspace.fermer();
+      parts['workspace-choice'].remove(); document.querySelector('.menu-dossier')?.remove();
+      return wrong.join(' ; ');
+    })()`);
+    if (wrong) problems.push([step, 'état', wrong]);
+    return !wrong;
+  });
+  // (23/12) Le survol de « Choisir un dossier » suit les coins du panneau, la bulle ouverte ou non (elle entre dans le
+  // panneau : le bouton n'en est alors plus le dernier enfant), et s'arrête droit sur les accords quand il y en a.
+  for (const combien of [0, 2]) {
+    await run(`Dossier : « Choisir un dossier » ne dépasse d’aucun coin, sa bulle ouverte (${combien} accords)`, async () => true, async () => {
+      const centre = await js(`(async () => {
+        const { setupWorkspace } = await import('/workspace.mjs');
+        const retenus = Array.from({ length: ${combien} }, (_, i) => ({ genre: 'commande', commande: 'essai ' + (i + 1) }));
+        const parts = { 'workspace-choice': document.createElement('button'), 'workspace-choice-text': document.createElement('span') };
+        parts['workspace-choice'].id = 'essai-dossier';
+        document.querySelector('.composer-options').append(parts['workspace-choice']);
+        const workspace = setupWorkspace({ $: id => parts[id], getProject: () => 'essai',
+          api: async () => new Response(JSON.stringify({ agent: true, workspace: null, retenus, avertis: [] })) });
+        await workspace.lire();
+        parts['workspace-choice'].onclick();
+        await new Promise(suite => setTimeout(suite, 500));
+        const b = document.querySelector('.menu-dossier:popover-open .menu-dossier-choisir').getBoundingClientRect();
+        return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) };
+      })()`);
+      const coins = () => js(`(() => {
+        const panel = document.querySelector('.menu-dossier:popover-open'), button = panel.querySelector('.menu-dossier-choisir'),
+          p = panel.getBoundingClientRect(), b = button.getBoundingClientRect(), style = getComputedStyle(button),
+          rond = parseFloat(getComputedStyle(panel).borderTopLeftRadius), wrong = [];
+        if (!(rond > 2)) wrong.push('panneau carré');
+        for (const [v, h] of [['top', 'left'], ['top', 'right'], ['bottom', 'left'], ['bottom', 'right']]) {
+          const auCoin = Math.abs(p[v] - b[v]) < 2 && Math.abs(p[h] - b[h]) < 2,
+            rayon = parseFloat(style.getPropertyValue('border-' + v + '-' + h + '-radius'));
+          if (auCoin && rayon < rond) wrong.push('dépasse en ' + v + ' ' + h);
+          if (!auCoin && rayon !== 0) wrong.push('arrondi sur les accords en ' + v + ' ' + h);
+        }
+        return wrong.join(' ; ');
+      })()`);
+      const wrong = [await coins()];
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 400 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...centre });
+      if (!(await until(() => js(`Boolean(document.querySelector('.menu-dossier:popover-open > .help-bubble:not([hidden])'))`), 2000))) wrong.push('pas de bulle');
+      wrong.push(await coins());
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 400 });
+      await js(`(() => { const panel = document.querySelector('.menu-dossier'); panel.hidePopover(); document.getElementById('essai-dossier').remove(); panel.remove(); return true; })()`);
+      const said = [...new Set(wrong.filter(Boolean))].join(' ; ');
+      if (said) problems.push([step, 'état', said]);
+      return !said;
+    });
+  }
   // The first letter typed: the examples stop and the icon folds up, the box where it was.
   await run('première lettre tapée', async () => {
     await js(`document.getElementById('prompt').focus()`);
@@ -13251,6 +13482,42 @@ try {
   await chatGlass();
   // (0.6.883) No reload of its own here: the page is read again, the same way, with the clips (« rechargement avec des
   // clips ») and just below, before the Studio of the shipped workflows.
+  // (23/12) La boule posée sur chaque bord qu'on tire : c'est elle que la souris prend, et un glissé parti d'elle ne
+  // touche pas aux tailles du Studio. Sa place gardée est effacée ensuite, avant une page relue : posée à la main, elle
+  // ne monterait plus au-dessus des bandes (les étapes d’après).
+  await run('Studio : la boule passe devant les bords qu’on tire', async () => {
+    await click('#studio-open');
+    return until(() => js(`document.querySelector('#atelier .bord-haut')?.getBoundingClientRect().height > 0 && document.getElementById('agent-open').checkVisibility({ visibilityProperty: true })`), 5000);
+  }, async () => {
+    const milieu = selecteur => js(`(() => { const b = document.querySelector(${JSON.stringify(selecteur)}).getBoundingClientRect();
+        return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`),
+      tailles = () => js(`document.getElementById('atelier').style.cssText`),
+      tirer = async (de, vers) => {
+        const geste = (type, ou, plus) => send('Input.dispatchMouseEvent', { type, ...ou, button: 'left', ...plus });
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...de });
+        await geste('mousePressed', de, { buttons: 1, clickCount: 1 });
+        for (let i = 1; i <= 8; i++) await geste('mouseMoved', { x: de.x + ((vers.x - de.x) * i) / 8, y: de.y + ((vers.y - de.y) * i) / 8 }, { buttons: 1 });
+        await geste('mouseReleased', vers, { clickCount: 1 });
+        await wait(600);
+      },
+      avant = await tailles(),
+      wrong = [];
+    for (const [bord, ou, ecart] of [['.bord-gauche', { x: 0.5, y: 0.6 }, { x: -40, y: 0 }], ['.bord-haut', { x: 0.35, y: 0.5 }, { x: 0, y: -40 }]]) {
+      const cible = await js(`(() => { const b = document.querySelector('#atelier ${bord}').getBoundingClientRect();
+        return { x: Math.round(b.x + b.width * ${ou.x}), y: Math.round(b.y + b.height * ${ou.y}) }; })()`);
+      await tirer(await milieu('#agent-open'), cible);
+      const posee = await milieu('#agent-open');
+      if (!(await js(`document.elementFromPoint(${posee.x}, ${posee.y})?.closest('#agent-open') !== null`))) wrong.push('sous ' + bord);
+      await tirer(posee, { x: posee.x + ecart.x, y: posee.y + ecart.y });
+      const partie = await milieu('#agent-open');
+      if (Math.abs(partie.x - posee.x - ecart.x) > 2 || Math.abs(partie.y - posee.y - ecart.y) > 2) wrong.push('sur ' + bord + ' elle ne se laisse pas tirer');
+      if ((await tailles()) !== avant) wrong.push(bord + ' a bougé avec elle');
+    }
+    await js(`localStorage.removeItem('moodix.boule')`);
+    await click('#chat-open');
+    if (wrong.length) problems.push([step, 'état', wrong.join(' ; ')]);
+    return !wrong.length;
+  });
   // The Studio with the tools of the shipped workflows (0.6.98): no block of it over the Sortie,
   // every setting in sight within reach of the pointer, the page not scrolling. In each mode, with each
   // model, as it opens and with all it may show (three LoRAs, the lyrics, « Plus de réglages »), at
@@ -13370,6 +13637,8 @@ try {
   await traceDeLaReponse();
   await send('Fetch.disable');
   laidOut = false;
+  // A mockup the model shows (`preview`): opened by the page out of sight, what is wrong in it, its picture, a loop stopped.
+  await maquettes();
   // (0.6.800) The settings save themselves: looked at before Moodix is left without a LLM. Each setting changed there
   // is put back.
   await settingsKept();

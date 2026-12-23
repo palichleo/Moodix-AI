@@ -11,10 +11,14 @@
 //! événement que la boucle ne sait pas dire, ou un champ de trop, est refusé (400) et l'étape échoue. Le vrai tour est
 //! vérifié par le juge (rust/juge/boucle.mjs).
 //!
+//! `POST /api/essai/apercu` `{conversationId, dossier, appel}` : une vraie maquette du dossier, montrée et vérifiée par la page
+//! ouverte comme quand un modèle appelle `preview` avec ces arguments ; rend le texte qu'il lirait et ce que l'étape garde.
+//!
 //! `POST /api/essai/statut` : le serveur redit son état sur le fil (`etat`, ce que `/api/status` répond), quand une étape
 //! cesse d'imiter un modèle prêt : la page servie par Rust ne relit pas `/api/status` d'elle-même, elle suit le fil.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use axum::Router;
 use axum::body::Body;
@@ -23,20 +27,25 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post as route_post;
 use moodix_agent::catalogue::{Catalogue, ContexteStudio};
 use moodix_boucle::evenement::{EvenementTour, publier};
-use moodix_core::{Code, Probleme};
+use moodix_core::{Annulation, Code, Probleme};
 use moodix_models::workflows;
+use moodix_outils::accord::{Contexte, Refus};
+use moodix_outils::apercu::{self, Montrer};
+use moodix_outils::{Boite, Workspace};
 use moodix_store::reprise::ajout::reprendre_en_ajout;
 use serde_json::{Value, json};
 
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
+use crate::routes::apercus::dessins::VitrineDuServeur;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/essai/studio", route_post(studio))
         .route("/api/essai/reprendre", route_post(reprendre))
         .route("/api/essai/fil", route_post(dire))
+        .route("/api/essai/apercu", route_post(montrer))
         .route("/api/essai/statut", route_post(redire_le_statut))
 }
 
@@ -103,6 +112,32 @@ async fn dire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resu
     let (tour, conversation, evenement) = evenement_lu(&demande)?;
     publier(&etat.fil, &tour, &conversation, &evenement);
     Ok(json(StatusCode::OK, &json!({})))
+}
+
+async fn montrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    let texte = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default();
+    let workspace = Arc::new(Workspace::dossier(Path::new(texte("dossier")))?);
+    let vitrine = VitrineDuServeur::new(&etat, texte("conversationId"));
+    let boite = Boite::new(
+        workspace.clone(),
+        vec![Box::new(Montrer::new(workspace, None, vitrine))],
+    );
+    let contexte = Contexte {
+        accord: &Refus,
+        annulation: &Annulation::new(),
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+    };
+    let sortie = boite
+        .appeler(apercu::NOM, &demande["appel"].to_string(), &contexte)
+        .await?;
+    let vue = moodix_boucle::agent::apercu(&sortie.detail, &sortie.rendu);
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "texte": sortie.rendu.texte(), "apercu": vue.json() }),
+    ))
 }
 
 async fn redire_le_statut(State(etat): State<Etat>) -> Resultat {

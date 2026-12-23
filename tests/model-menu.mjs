@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { quantOf, setupModelChoice, shortName, unusableOf } from '../public/model-choice.mjs';
+import { effortName, effortState, quantOf, setupModelChoice, shortName, unusableOf } from '../public/model-choice.mjs';
 
 const settled = async (times = 8) => {
   for (let i = 0; i < times; i++) await new Promise(resolve => setImmediate(resolve));
@@ -419,6 +419,22 @@ test('les niveaux du modèle local en pied, choisis sans fermer la fenêtre ; un
   await settled();
   assert.deepEqual(haiku.levels(), []);
   assert.equal(haiku.root.querySelector('.model-menu-levels-none').textContent, 'Ce modèle ne propose pas de réglage de la réflexion.');
+});
+
+test('(23/12) un niveau que la table ne connaît pas prend sa majuscule ; ← → passent d’un niveau à l’autre', async () => {
+  assert.equal(effortName('ultra'), 'Ultra');
+  assert.equal(effortName('persistent'), 'Persistent');
+  assert.equal(effortName('xhigh'), 'Extra high');
+  assert.equal(effortState({ remote: { model: 'm', effort: 'ultra' } }, null, true).label, 'Ultra');
+  const ui = monter();
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('thinking:false').focus();
+  press(ui.page, 'ArrowRight');
+  assert.equal(ui.page.activeElement.dataset.key, 'thinking:low');
+  press(ui.page, 'ArrowLeft');
+  press(ui.page, 'ArrowLeft');
+  assert.equal(ui.page.activeElement.dataset.key, 'thinking:true');
 });
 
 test('pendant une réponse ou une génération, chaque modèle est grisé avec sa raison, et rien n’est demandé', async () => {

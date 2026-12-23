@@ -250,6 +250,7 @@ impl Modeles for EnLigne {
                     formulation: Formulation::Capable,
                     local: false,
                     vision: true,
+                    copies: true,
                     max_sortie: json!(4096),
                     fenetre: None,
                     nom: "faux".into(),

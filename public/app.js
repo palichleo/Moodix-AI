@@ -94,6 +94,7 @@ import { setupExternalLinks } from './external-links.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } from './session-copies.mjs';
 // Le serveur conduit chaque tour du chat. La page écoute ses événements.
 import { setupFil } from './fil.mjs';
+import { verifierLesMaquettes } from './chat/apercu/dessin.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant, vueDuTourEnCours } from './tours.mjs';
 
 const $ = id => document.getElementById(id);
@@ -4337,7 +4338,7 @@ async function sendMessage(event) {
     view.trace.commencer();
     // (21/12) Au serveur désormais, où l'était state.serverTurns : il écrit la conversation.
     tour.atServer = true;
-    // (20/12) Un modèle distant avec l'agent : ce qu'il lit part chez son service, dit une fois par dossier et service.
+    // (20/12) Un modèle distant : ce que l'agent lit et la copie des créations partent chez son service, dit une fois.
     await state.workspace?.avertir?.();
     await tourParLeServeur({
       api,
@@ -7389,6 +7390,7 @@ try {
     if (state.saveHistory && state.conversationId === id) void readAgain(id, { dit: false });
   });
   suivreLesAvis(state.fil);
+  verifierLesMaquettes({ fil: state.fil, api });
   // Une création finie ailleurs : la boule le dit (fenetre/annonce.mjs).
   annonceDesCreations({
     hote: $('top'),

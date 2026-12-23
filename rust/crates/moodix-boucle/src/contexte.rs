@@ -40,6 +40,9 @@ pub struct VueDuModele {
     pub local: bool,
     /// Il voit les images maintenant (`chat.vision`).
     pub vision: bool,
+    /// Les copies de ce qui vient d'être créé peuvent lui être jointes : il est sur cet ordinateur, ou la page a dit à
+    /// l'utilisateur qu'elles partent chez ce service.
+    pub copies: bool,
     /// La plus longue réponse (`config.maxOutputTokens`).
     pub max_sortie: Value,
     /// Sa fenêtre en jetons : local, celle du moteur chargé ; distant, celle de sa connexion. Rien quand elle n'est

@@ -29,6 +29,8 @@ if (process.env.MOODIX_FAUX_COUCHES) console.error(`load_tensors: offloaded ${pr
 const evenement = valeur => `data: ${JSON.stringify(valeur)}\n\n`;
 
 const serveur = http.createServer(async (req, res) => {
+  // Joint comme un proxy (un service qui n'est pas sur cet ordinateur, rust/juge/coupures.mjs) : l'adresse arrive entière.
+  req.url = req.url.replace(/^http:\/\/[^/]+/, '');
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     return res.end('{"status":"ok"}');

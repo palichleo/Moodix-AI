@@ -1,15 +1,18 @@
 //! Les maquettes par le serveur lancé pour de vrai : l'adresse qui en ouvre une et sa politique, ce qui est refusé, revenir à
-//! une version.
+//! une version, et ce que l'outil `preview` reçoit d'une page ouverte, ou sans page.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use moodix_core::Annulation;
 use moodix_core::chemins::Dossiers;
+use moodix_core::evenements::{Genre, Recu};
 use moodix_essais::AU_PLUS;
-use moodix_server::{ChoixCoffre, Lance, Options, POLITIQUE_D_UNE_MAQUETTE, lancer};
-use moodix_store::apercus::{self, Ecran, Origine};
+use moodix_outils::apercu::{Aveugle, Ecran, Vitrine};
+use moodix_server::{ChoixCoffre, Lance, Options, POLITIQUE_D_UNE_MAQUETTE, VitrineDuServeur, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -20,6 +23,8 @@ const ECRAN: Ecran = Ecran {
     largeur: 1280,
     hauteur: 800,
 };
+/// Un pixel, en PNG.
+const PNG: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 struct Reponse {
     statut: u16,
@@ -89,11 +94,10 @@ async fn arreter(lance: Lance) {
     tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
-/// Le fichier d'une maquette, écrit puis gardé comme quand le modèle le montre.
-fn montrer(lance: &Lance, fichier: &Path, html: &str) {
+/// Le fichier d'une maquette, écrit puis montré.
+async fn montrer(vitrine: &VitrineDuServeur, fichier: &Path, html: &str) -> moodix_outils::apercu::Gardee {
     std::fs::write(fichier, html).unwrap();
-    let historique = &lance.etat.dossiers.historique;
-    apercus::garder(historique, CONV, fichier, html.as_bytes(), ECRAN, Origine::Montree).unwrap();
+    vitrine.garder(fichier, html.as_bytes().to_vec(), ECRAN).await.unwrap()
 }
 
 async fn versions(lance: &Lance) -> Vec<Value> {
@@ -102,12 +106,39 @@ async fn versions(lance: &Lance) -> Vec<Value> {
     reponse.json()["versions"].as_array().unwrap().clone()
 }
 
+/// Une page ouverte : elle suit le fil, prend la première maquette à vérifier, et rend ce que `vu` dit.
+async fn page_ouverte(lance: &Lance, vu: Value) -> Value {
+    let mut fil = lance.etat.fil.suivre(None);
+    let demande = tokio::time::timeout(AU_PLUS, async {
+        loop {
+            if let Recu::Evenement(evenement) = fil.prochain().await
+                && evenement.genre == Genre::Apercu
+            {
+                return evenement.donnees.clone();
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let id = demande["id"].as_str().unwrap().to_string();
+    let prise = api(lance, &format!("POST /api/apercus/dessins/{id}/prendre"), json!({})).await;
+    assert_eq!(prise.json(), json!({"prise": true}));
+    let deux_fois = api(lance, &format!("POST /api/apercus/dessins/{id}/prendre"), json!({})).await;
+    assert_eq!(deux_fois.json(), json!({"prise": false}));
+    let rendue = api(lance, &format!("POST /api/apercus/dessins/{id}"), vu).await;
+    assert_eq!(rendue.json(), json!({"recue": true}));
+    let encore = api(lance, &format!("POST /api/apercus/dessins/{id}"), json!({})).await;
+    assert_eq!(encore.json(), json!({"recue": false}));
+    demande
+}
+
 #[tokio::test]
 async fn une_version_s_ouvre_enfermee_et_la_politique_de_la_page_ne_bouge_pas() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
     let fichier = dossier.path().join("accueil.html");
-    montrer(&lance, &fichier, "<!doctype html>\n<h1>Accueil</h1>");
+    montrer(&vitrine, &fichier, "<!doctype html>\n<h1>Accueil</h1>").await;
 
     let adresse = versions(&lance).await[0]["adresse"].as_str().unwrap().to_string();
     let ouverte = demander(&lance, &format!("GET {adresse}"), &[("Sec-Fetch-Dest", "iframe")], "").await;
@@ -152,8 +183,9 @@ async fn une_version_s_ouvre_enfermee_et_la_politique_de_la_page_ne_bouge_pas() 
 async fn une_cle_fausse_un_chemin_qui_remonte_et_une_demande_de_la_maquette_sont_refuses() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;
-    montrer(&lance, &dossier.path().join("a.html"), "<p>a</p>");
-    montrer(&lance, &dossier.path().join("b.html"), "<p>b</p>");
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    montrer(&vitrine, &dossier.path().join("a.html"), "<p>a</p>").await;
+    montrer(&vitrine, &dossier.path().join("b.html"), "<p>b</p>").await;
     let adresses: Vec<String> = versions(&lance)
         .await
         .iter()
@@ -204,6 +236,7 @@ async fn une_cle_fausse_un_chemin_qui_remonte_et_une_demande_de_la_maquette_sont
         "GET /api/status".to_string(),
         format!("GET /api/apercus/{CONV}"),
         format!("POST /api/apercus/{CONV}/1/revenir"),
+        "POST /api/apercus/dessins/x".to_string(),
     ] {
         let reponse = demander(&lance, &ligne, &[("Origin", "null"), ("Authorization", &jeton)], "{}").await;
         assert_eq!(
@@ -221,9 +254,10 @@ async fn une_cle_fausse_un_chemin_qui_remonte_et_une_demande_de_la_maquette_sont
 async fn revenir_a_une_version_remet_le_fichier_et_ne_perd_rien() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
     let fichier = dossier.path().join("accueil.html");
-    montrer(&lance, &fichier, "<p>un</p>");
-    montrer(&lance, &fichier, "<p>deux</p>");
+    montrer(&vitrine, &fichier, "<p>un</p>").await;
+    montrer(&vitrine, &fichier, "<p>deux</p>").await;
     let dites = |versions: &[Value]| -> Vec<(u64, u64, bool, String)> {
         versions
             .iter()
@@ -263,5 +297,79 @@ async fn revenir_a_une_version_remet_le_fichier_et_ne_perd_rien() {
     assert_eq!(std::fs::read_to_string(&fichier).unwrap(), "<p>à la main</p>");
     let absente = api(&lance, &format!("POST /api/apercus/{CONV}/9/revenir"), json!({})).await;
     assert_eq!(absente.statut, 404);
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn une_page_ouverte_verifie_la_maquette_et_garde_son_image() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let gardee = montrer(&vitrine, &dossier.path().join("a.html"), "<p>a</p>").await;
+    let vu = json!({
+        "etat": "vue",
+        "releve": {"hauteur": 900, "defauts": [{"genre": "petit", "ligne": 1, "px": 9, "quoi": "p", "texte": "a"}]},
+        "image": PNG,
+        "erreur": "",
+    });
+    let annulation = Annulation::new();
+    let (demande, regard) = tokio::join!(page_ouverte(&lance, vu), async {
+        // (La page suit le fil avant que l'outil demande.)
+        while !lance.etat.fil.est_suivi() {
+            tokio::task::yield_now().await;
+        }
+        vitrine.regarder(gardee, ECRAN, &annulation).await
+    });
+    assert_eq!(demande["conversationId"], CONV);
+    assert_eq!(
+        (&demande["numero"], &demande["largeur"], &demande["hauteur"]),
+        (&json!(1), &json!(1280), &json!(800))
+    );
+    let regard = regard.unwrap();
+    assert_eq!(regard.releve.defauts.len(), 1);
+    let image: PathBuf = regard.image.unwrap();
+    assert!(image.ends_with(format!("{CONV}/apercus/1-1280x800.png")));
+    let version = &versions(&lance).await[0];
+    assert_eq!(version["adresse"], demande["adresse"]);
+    let adresse = version["images"]["1280x800"].as_str().unwrap();
+    let servie = demander(&lance, &format!("GET {adresse}"), &[], "").await;
+    assert_eq!((servie.statut, servie.entete("content-type")), (200, Some("image/png")));
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn sans_page_ou_devant_une_boucle_la_raison_est_exacte_et_rien_n_attend() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine: Arc<VitrineDuServeur> = VitrineDuServeur::new(&lance.etat, CONV);
+    let gardee = montrer(&vitrine, &dossier.path().join("a.html"), "<script>for(;;);</script>").await;
+    let annulation = Annulation::new();
+    let debut = std::time::Instant::now();
+    assert_eq!(
+        vitrine.regarder(gardee, ECRAN, &annulation).await,
+        Err(Aveugle::SansPage)
+    );
+    assert!(debut.elapsed().as_secs() < 5);
+    for (vu, attendu) in [
+        (json!({"etat": "arretee"}), Aveugle::Arretee),
+        (json!({"etat": "partie"}), Aveugle::Partie),
+        (json!({"etat": "cachee"}), Aveugle::Cachee),
+        (json!({"etat": "impossible"}), Aveugle::SansReponse),
+        (json!({"etat": "accordee"}), Aveugle::SansReponse),
+    ] {
+        let (_, regard) = tokio::join!(page_ouverte(&lance, vu), async {
+            while !lance.etat.fil.est_suivi() {
+                tokio::task::yield_now().await;
+            }
+            vitrine.regarder(gardee, ECRAN, &annulation).await
+        });
+        assert_eq!(regard, Err(attendu));
+    }
+    // Arrêtée par l'utilisateur, elle n'attend pas la page.
+    let _suivi = lance.etat.fil.suivre(None);
+    annulation.annuler();
+    let debut = std::time::Instant::now();
+    assert!(vitrine.regarder(gardee, ECRAN, &annulation).await.is_err());
+    assert!(debut.elapsed().as_secs() < 5);
     arreter(lance).await;
 }

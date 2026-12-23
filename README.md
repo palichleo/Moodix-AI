@@ -66,7 +66,7 @@ Chaque modèle garde sa licence. Certaines limitent l'usage commercial ou les pa
 
 **Ce qui peut partir, selon vos choix :**
 
-- Un chat distant (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, les consignes du projet (`AGENTS.md`) et ce que l'agent lit dans vos fichiers.
+- Un chat distant (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, une copie réduite de vos créations s'il voit les images, les consignes du projet (`AGENTS.md`) et ce que l'agent lit dans vos fichiers.
 - La création en ligne (OpenRouter, Runware) reçoit la demande. Elle est payante. Elle n'a été essayée que contre de faux services.
 - La recherche web de l'agent passe par le service Exa. Une clé Exa est facultative.
 - Les pages que l'agent lit et les commandes qu'il lance peuvent aussi accéder au réseau.

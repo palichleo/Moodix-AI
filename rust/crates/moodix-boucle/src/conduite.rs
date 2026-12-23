@@ -394,6 +394,18 @@ impl Vivant {
         }
     }
 
+    /// Ce que l'étape en cours (une maquette) a montré.
+    fn etape_apercu(&self, apercu: moodix_store::apercus::vue::Vue) {
+        if let Some(ouverte) = self
+            .etape
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_mut()
+        {
+            ouverte.apercu = Some(apercu);
+        }
+    }
+
     /// L'étape en cours finit sans avoir fait ce qu'elle devait ; `code` : celui d'une commande.
     fn etape_issue(&self, issue: Issue, code: Option<i32>) {
         if let Some(ouverte) = self
@@ -1480,8 +1492,7 @@ impl Conduite {
             let retenue = coupee == Some(Reflexion::Retenue);
             let mut demande = self.demande_au_modele(&compteurs, coupee, distant);
             if let Some(regard) = &self.regard {
-                // Rien ne part de cette machine sans que l'utilisateur l'ait joint : à un modèle en ligne, les mots.
-                regard.poser(&mut demande, vue.vision && vue.local);
+                regard.poser(&mut demande, vue.vision && vue.copies);
             }
             // Les images que le modèle peut encore aller chercher dans ce message : autant que la place sous le seuil
             // de l'allègement en laisse.
