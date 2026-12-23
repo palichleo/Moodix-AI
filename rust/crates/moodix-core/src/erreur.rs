@@ -609,7 +609,14 @@ codes! {
     BoucleMoteurIllisible => "boucle-moteur-illisible", 502;
     BoucleAppelIncomplet => "boucle-appel-incomplet", 502;
     BoucleAppelCoupe => "boucle-appel-coupe", 502;
+    BoucleAppelCoupeContexte => "boucle-appel-coupe-contexte", 502;
+    BoucleAppelCoupePlafond => "boucle-appel-coupe-plafond", 502;
     BoucleAppelCoupeEnLigne => "boucle-appel-coupe-en-ligne", 502;
+    BoucleReponseCoupee => "boucle-reponse-coupee", 502;
+    BoucleReponseCoupeeContexte => "boucle-reponse-coupee-contexte", 502;
+    BoucleReponseCoupeePlafond => "boucle-reponse-coupee-plafond", 502;
+    BoucleReponseCoupeeEnLigne => "boucle-reponse-coupee-en-ligne", 502;
+    BoucleContextePlein => "boucle-contexte-plein", 502;
     BoucleConnexionCoupee => "boucle-connexion-coupee", 502;
     BoucleErreurInattendue => "boucle-erreur-inattendue", 500;
     BoucleLecturesAtteintes => "boucle-lectures-atteintes", 502;

@@ -3,7 +3,10 @@
 // and for a model that does not say.
 export const CONTEXT_SIZES = Object.freeze([32768, 65536, 131072, 262144, 524288, 1048576]);
 export const OUTPUT_LIMITS = Object.freeze([1024, 2048, 4096, 8192, 16384, 32768]);
-const format = value => `${new Intl.NumberFormat('fr-FR').format(value)} tokens`;
+// « Automatique » (`null`, moodix-models/src/sortie.rs) : ce que le contexte laisse, 32 000 tokens au plus. Le défaut, au bout
+// de l'échelle : aucun nombre ne laisse une réponse aussi longue dans tous les contextes.
+const AUTO = null;
+const format = value => (value === AUTO ? 'Automatique' : `${new Intl.NumberFormat('fr-FR').format(value)} tokens`);
 // One scale for both (parametres-maquette.md, captures 41 and 42): 1 K · 2 K · … · 1 M, a column
 // of 40 px each; the round handle of 14 px.
 // Une échelle de même largeur pour les deux curseurs (maquette) : ses crans à intervalles égaux.
@@ -11,6 +14,7 @@ const SCALE = 348,
   EDGE = 29,
   THUMB = 14;
 const short = tokens => {
+  if (tokens === AUTO) return 'Auto';
   const [amount, unit] = tokens >= 1048576 ? [tokens / 1048576, 'M'] : [tokens / 1024, 'K'];
   return (Number.isInteger(amount) ? String(amount) : amount.toFixed(1).replace('.', ',')) + '\u202f' + unit;
 };
@@ -58,9 +62,10 @@ export function setupTokenControls($) {
   const context = $('context-size'),
     output = $('output-tokens');
   let contexts = [...CONTEXT_SIZES],
-    outputs = [...OUTPUT_LIMITS];
+    outputs = [...OUTPUT_LIMITS, AUTO];
   function value(control, choices) {
-    return choices[Number(control.value)] ?? choices[0];
+    const rank = Number(control.value);
+    return rank in choices ? choices[rank] : choices[0];
   }
   function display(control, text, tokens) {
     $(text).textContent = format(tokens);
@@ -82,18 +87,17 @@ export function setupTokenControls($) {
    * without it, the largest choice. A context kept beyond it stays shown, never changed in silence: the engine says
    * « Hors contexte » when it starts.
    */
-  function setValues({ contextSize = CONTEXT_SIZES[0], maxOutputTokens = 4096, contextMax } = {}) {
+  function setValues({ contextSize = CONTEXT_SIZES[0], maxOutputTokens = AUTO, contextMax } = {}) {
     if (
       !Number.isInteger(contextSize) ||
       contextSize < CONTEXT_SIZES[0] ||
       contextSize > CONTEXT_SIZES.at(-1) ||
-      !Number.isInteger(maxOutputTokens) ||
-      maxOutputTokens < 128 ||
-      maxOutputTokens > OUTPUT_LIMITS.at(-1)
+      (maxOutputTokens !== AUTO &&
+        (!Number.isInteger(maxOutputTokens) || maxOutputTokens < 128 || maxOutputTokens > OUTPUT_LIMITS.at(-1)))
     )
       throw new Error('Limites de tokens invalides.');
     contexts = [...new Set([...contextsUpTo(contextMax), contextSize])].sort((a, b) => a - b);
-    outputs = [...new Set([...OUTPUT_LIMITS, maxOutputTokens])].sort((a, b) => a - b);
+    outputs = [...new Set([...OUTPUT_LIMITS, maxOutputTokens ?? OUTPUT_LIMITS[0]])].sort((a, b) => a - b).concat(AUTO);
     for (const [control, choices, tokens] of [
       [context, contexts, contextSize],
       [output, outputs, maxOutputTokens],

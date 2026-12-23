@@ -8,6 +8,7 @@ pub use compaction::Suivis;
 mod arrivees;
 pub use arrivees::Commence;
 mod a_reprendre;
+mod coupee;
 pub mod creation;
 mod film;
 mod muet;
@@ -578,6 +579,8 @@ struct Conduite {
     sans_controle: bool,
     /// Un allègement forcé vient d'être fait après un refus du modèle (« contexte dépassé ») : un second refus arrête.
     force: bool,
+    /// Une réponse coupée par le contexte plein vient d'être redemandée, la conversation allégée : une seule fois.
+    allegee_pour_finir: bool,
     /// Les refus de suite du modèle distant pour trop de demandes (429) : la réponse est redemandée, trois fois au plus.
     trop: u32,
     /// Les passages envoyés depuis le dernier allègement (deux allègements à un passage d'écart sont notés au journal).
@@ -951,6 +954,7 @@ async fn commencer_dedans(
         nettoyes: (0, 0),
         sans_controle: false,
         force: false,
+        allegee_pour_finir: false,
         trop: 0,
         envoyes_depuis: None,
         compact_a_corriger: false,
@@ -1179,6 +1183,24 @@ impl Conduite {
     }
 
     /// La réponse refaite sans réflexion, une fois par tour : ce qui en a été reçu n'est pas gardé.
+    /// La note dit que la réponse d'avant est redemandée.
+    fn redemandee(&self) -> bool {
+        let note = self.donnees().note;
+        note == notes::REFLEXION_TROP_LONGUE || note == moodix_core::textes::texte(Code::BoucleContextePlein, &[])
+    }
+
+    /// La même demande, la conversation allégée ; sans réflexion si elle lui avait déjà été retirée.
+    fn redemander_allegee(&self) {
+        let note = moodix_core::textes::texte(Code::BoucleContextePlein, &[]);
+        self.changer(|d| {
+            d.compteurs.sans_reflexion = d.compteurs.redemande;
+            d.texte.clear();
+            d.raisonnement.clear();
+            d.note = note.clone();
+        });
+        self.publier(EvenementTour::Redemande { note });
+    }
+
     fn redemander_sans_reflexion(&self) {
         self.changer(|d| {
             d.compteurs.redemande = true;
@@ -1791,7 +1813,27 @@ impl Conduite {
                     self.redemander_sans_reflexion();
                     continue;
                 }
-                return Err(appel_coupe(&vue).into());
+                // Le contexte était plein : une fois, la conversation est allégée, et la même réponse redemandée avec la place
+                // rendue.
+                if coupee::contexte_plein(&vue, sortie.mesure.sortie)
+                    && !std::mem::replace(&mut self.allegee_pour_finir, true)
+                    && self
+                        .alleger_de_force(
+                            budget,
+                            &compaction::Modele {
+                                fournisseur: fournisseur.as_ref(),
+                                vue: &vue,
+                                catalogue: &catalogue,
+                                resumer: false,
+                            },
+                        )
+                        .await?
+                {
+                    self.reponses_du_tour.rendre();
+                    self.redemander_allegee();
+                    continue;
+                }
+                return Err(coupee::appel(&vue, sortie.mesure.sortie).into());
             }
             if sortie.coupe && sortie.texte.is_empty() && !briefing {
                 sortie.texte = if compteurs.outils && compteurs.creations {
@@ -1839,7 +1881,7 @@ impl Conduite {
             let Some(demande) = sortie.demande.take() else {
                 let redemande = self.donnees().compteurs.redemande;
                 let note = if sortie.fin == "length" {
-                    notes::LIMITE_DE_SORTIE.to_string()
+                    coupee::reponse(&vue, sortie.mesure.sortie).texte()
                 } else if redemande {
                     notes::SANS_REFLEXION.to_string()
                 } else {
@@ -1866,7 +1908,8 @@ impl Conduite {
                 });
                 return Ok(());
             };
-            if self.donnees().note.starts_with("Réflexion trop longue") {
+            self.allegee_pour_finir = false;
+            if self.redemandee() {
                 self.changer(|d| d.note.clear());
             }
             // L'appel écrit dans la conversation, avant tout effet ; la réflexion est finie.
@@ -2576,18 +2619,6 @@ impl From<Probleme> for Arret {
 /// Les refus de suite pour trop de demandes après lesquels le tour s'arrête.
 const TROP_MAX: u32 = 3;
 
-/// Ce qui est dit d'un appel coupé par la longueur maximale : son nombre et son réglage pour le modèle local. Un
-/// service en ligne ne reçoit pas ce réglage (`moodix_distants`) : sa limite est la sienne.
-fn appel_coupe(vue: &VueDuModele) -> Probleme {
-    match vue.max_sortie.as_u64().filter(|_| vue.local) {
-        Some(n) => {
-            let n = moodix_models::placement::milliers(n as f64);
-            Probleme::new(Code::BoucleAppelCoupe).avec("n", n)
-        }
-        None => Probleme::new(Code::BoucleAppelCoupeEnLigne),
-    }
-}
-
 /// Un refus d'un service distant pour trop de demandes à la fois (429).
 fn trop_de_demandes(probleme: &Probleme) -> bool {
     matches!(
@@ -3003,6 +3034,7 @@ impl Boucle {
             nettoyes: (0, 0),
             sans_controle: false,
             force: false,
+            allegee_pour_finir: false,
             trop: 0,
             envoyes_depuis: None,
             compact_a_corriger: false,

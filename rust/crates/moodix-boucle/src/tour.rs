@@ -308,7 +308,7 @@ pub struct Donnees {
     pub texte: String,
     #[serde(default)]
     pub raisonnement: String,
-    /// La ligne sous le message (« Limite de sortie atteinte. », « Moodix AI a revu sa demande. »…).
+    /// La ligne sous le message (« Coupée à 4 096 tokens… », « Moodix AI a revu sa demande. »…).
     #[serde(default)]
     pub note: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

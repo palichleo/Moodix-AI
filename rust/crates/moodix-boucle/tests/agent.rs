@@ -30,6 +30,7 @@ use moodix_core::file::{Acces, File, Lieu};
 use moodix_core::{Annulation, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
+use moodix_models::sortie::Sortie;
 use moodix_outils::commande::Interprete;
 use moodix_outils::dossiers::DuTour;
 use moodix_outils::image::Images;
@@ -147,6 +148,8 @@ struct ModelesAgent {
     allume: bool,
     /// La fenêtre du modèle ; rien : jamais allégé à l'avance.
     fenetre: Option<u64>,
+    /// Sa plus longue réponse.
+    sortie: Sortie,
     /// Le client du web (le faux Internet des essais) ; rien : pas de `webfetch`.
     web: Option<moodix_outils::web::Toile>,
     /// Le faux Exa ; rien : pas de `websearch`.
@@ -156,7 +159,7 @@ struct ModelesAgent {
 impl Modeles for ModelesAgent {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.modele.clone();
-        let fenetre = self.fenetre;
+        let (fenetre, sortie) = (self.fenetre, self.sortie);
         let grand = self.modele.grand.load(std::sync::atomic::Ordering::Relaxed);
         let fournisseur = self
             .modele
@@ -173,7 +176,7 @@ impl Modeles for ModelesAgent {
                     local: true,
                     vision: true,
                     copies: true,
-                    max_sortie: json!(4096),
+                    sortie,
                     fenetre,
                     nom: "faux".into(),
                     fournisseur,
@@ -340,6 +343,7 @@ fn monde_complet(
             familles,
             allume,
             fenetre: None,
+            sortie: Sortie::Choisie(4096),
             web,
             recherche,
         }),
@@ -2088,6 +2092,10 @@ async fn agent_eteint_ni_la_vue_ni_la_conversation_ne_changent() {
 
 /// Un monde dont le modèle a une petite fenêtre : sa conversation s'allège vite.
 fn monde_a_fenetre(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool) -> Monde {
+    monde_a_sortie(reponses, fenetre, allume, Sortie::Choisie(4096))
+}
+
+fn monde_a_sortie(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool, sortie: Sortie) -> Monde {
     let dossier = moodix_essais::dossier().unwrap();
     let workspace = moodix_essais::dossier().unwrap();
     let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
@@ -2108,6 +2116,7 @@ fn monde_a_fenetre(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool
             familles: Arc::default(),
             allume,
             fenetre,
+            sortie,
             web: None,
             recherche: None,
         }),
@@ -5230,4 +5239,99 @@ async fn un_sous_agent_dont_l_appel_est_coupe_est_redemande_sans_reflexion() {
     assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], true);
     assert_eq!(recus[2]["chat_template_kwargs"]["enable_thinking"], false);
     assert_eq!(recus[1]["messages"], recus[2]["messages"]);
+}
+
+/// Un `write` que la longueur coupe au milieu de la page, après un autre, entier.
+fn ecriture_coupee() -> Vec<Value> {
+    let entier = json!({"path": "entier.txt", "content": "Entier."}).to_string();
+    vec![
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "call_0", "function": {"name": "write", "arguments": entier}},
+            {"index": 1, "id": "call_1", "function": {"name": "write",
+                "arguments": "{\"path\": \"page.html\", \"content\": \"<!doctype html><h1>Déb"}},
+        ]}}]}),
+        fin("length"),
+    ]
+}
+
+/// Ce qu'une demande a de fixe (consignes et outils), mesuré sur un premier tour sans fenêtre connue.
+async fn fixe_d_une_demande() -> u64 {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, true);
+    un_tour(&essai, "Bonjour.").await;
+    let recus = essai.modele.recus.lock().unwrap();
+    moodix_agent::compaction::estimation::fixe(&recus[0])
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_ecriture_coupee_n_ecrit_rien_et_la_reponse_dit_que_le_contexte_est_plein() {
+    let fenetre = fixe_d_une_demande().await + 20_000;
+    let monde = monde_a_sortie(
+        vec![ecriture_coupee(), ecriture_coupee()],
+        Some(fenetre),
+        true,
+        Sortie::Automatique,
+    );
+    let fini = un_tour_qui_finit(&monde, "Fais une page.").await;
+    // Redemandée une fois sans réflexion ; rien à alléger ensuite : elle s'arrête et le dit.
+    assert_eq!(fini["etat"], "echec", "{fini}");
+    assert!(fini.to_string().contains("a rempli le contexte du modèle"), "{fini}");
+    assert!(!monde.workspace.path().join("page.html").exists());
+    assert!(!monde.workspace.path().join("entier.txt").exists());
+    assert!(!json!(messages(&monde).await).to_string().contains("tool_calls"));
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    // Automatique : ce que la fenêtre laisse ; la réflexion entière n'en prend que la moitié.
+    assert_eq!(recus[0]["max_tokens"], json!(fenetre.min(32_000)));
+    let reflexion = recus[0]["reasoning_budget_tokens"].as_u64().unwrap();
+    assert!((8_000..=10_000).contains(&reflexion), "{reflexion}");
+    assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(recus[1].get("reasoning_budget_tokens").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_coupee_par_un_contexte_plein_est_redemandee_une_fois_la_conversation_allegee() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let monde = monde_a_sortie(
+        vec![
+            lire("f0.txt"),
+            lire("f1.txt"),
+            lire("f2.txt"),
+            lire("f3.txt"),
+            ecriture_coupee(),
+            ecriture_coupee(),
+            vec![texte("Voilà."), fin("stop")],
+        ],
+        Some(fixe_d_une_demande().await + 24_000),
+        true,
+        Sortie::Automatique,
+    );
+    ecrire_les_fichiers(&monde, &["f0.txt", "f1.txt", "f2.txt", "f3.txt"]);
+    let fini = un_tour_qui_finit(&monde, "Lis tout, puis fais une page.").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 7);
+    let taille = |rang: usize| recus[rang]["messages"].to_string().len();
+    assert!(taille(6) < taille(5), "{} {}", taille(6), taille(5));
+    // La réflexion, retirée à la deuxième demande, ne revient pas à la troisième.
+    assert_eq!(recus[6]["chat_template_kwargs"]["enable_thinking"], false);
+    assert_eq!(etapes_allege(&messages(&monde).await).len(), 1);
+    assert!(!monde.workspace.path().join("page.html").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_nombre_choisi_part_tel_quel_et_la_ligne_sous_une_reponse_coupee_propose_automatique() {
+    let monde = monde_a_fenetre(vec![vec![texte("Il était une"), fin("length")]], Some(65_536), true);
+    let fini = un_tour_qui_finit(&monde, "Raconte.").await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus[0]["max_tokens"], 4096);
+    assert!(recus[0].get("reasoning_budget_tokens").is_none());
+    let note = moodix_core::textes::texte(
+        moodix_core::Code::BoucleReponseCoupee,
+        &[("n", "4\u{202f}096".to_string())],
+    );
+    assert!(
+        note.contains("« Automatique »") && fini.to_string().contains(&note),
+        "{fini}"
+    );
 }

@@ -23,7 +23,9 @@ use crate::contexte;
 use crate::familles::Familles;
 use crate::gguf::nature::{Nature, fiche};
 use crate::reglages;
+use crate::sortie::Sortie;
 
+pub mod origine;
 mod projecteurs;
 
 /// Les trois réglages de mémoire et de calcul d'un LLM (ceux de config.json que le moteur lit).
@@ -31,7 +33,7 @@ mod projecteurs;
 #[serde(rename_all = "camelCase")]
 pub struct Memoire {
     pub context_size: u64,
-    pub max_output_tokens: u64,
+    pub max_output_tokens: Sortie,
     pub gpu_layers: u64,
     #[serde(flatten)]
     pub options: reglages::Options,
@@ -162,11 +164,8 @@ pub fn valeurs_memoire(entree: &Value, avant: reglages::Options) -> Result<Memoi
         u64::from(contexte::MAX),
     )
     .ok_or_else(|| contexte::hors_bornes(Code::LlmContexteHorsBornes))?;
-    let sortie = match entree.get("maxOutputTokens") {
-        None | Some(Value::Null) => Some(4096.min(contexte)),
-        donnee => entier(donnee, 128, 32_768.min(contexte)),
-    }
-    .ok_or_else(|| Probleme::new(Code::LlmSortieHorsBornes))?;
+    let sortie = Sortie::recue(entree.get("maxOutputTokens"), contexte)
+        .ok_or_else(|| Probleme::new(Code::LlmSortieHorsBornes))?;
     let couches = entier(entree.get("gpuLayers"), 0, 999).ok_or_else(|| Probleme::new(Code::LlmCouchesHorsBornes))?;
     Ok(Memoire {
         context_size: contexte,
@@ -183,10 +182,9 @@ fn valeurs_gardees(gardees: &Value) -> Option<Memoire> {
     let gardees = gardees.as_object()?;
     let (min, max) = (u64::from(contexte::MIN), u64::from(contexte::MAX));
     let context_size = entier(Some(&contexte::releve(gardees.get("contextSize"))), min, max).unwrap_or(min);
-    let sortie_max = 32_768.min(context_size);
     Some(Memoire {
         context_size,
-        max_output_tokens: entier(gardees.get("maxOutputTokens"), 128, sortie_max).unwrap_or(4096.min(sortie_max)),
+        max_output_tokens: Sortie::relue(gardees.get("maxOutputTokens"), context_size),
         gpu_layers: entier(gardees.get("gpuLayers"), 0, 999).unwrap_or(999),
         options: reglages::Options::relire(gardees),
     })

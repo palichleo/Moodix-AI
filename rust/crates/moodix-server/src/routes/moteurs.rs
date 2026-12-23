@@ -1026,6 +1026,9 @@ pub async fn au_lancement(etat: &Etat) {
         Err(probleme) => tracing::warn!("réglages de la voix : {probleme}"),
     }
     relire_le_dossier_des_modeles(etat).await;
+    if let Err(probleme) = super::modeles::sortie_d_origine(etat).await {
+        tracing::warn!("sortie maximale d'origine : {probleme}");
+    }
     let lui = etat.clone();
     tokio::spawn(async move {
         let mut avant = lui.moteurs.chat.etat_seul();

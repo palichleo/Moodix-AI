@@ -116,6 +116,22 @@ async fn ecrire_donnees(etat: &Etat, donnees: &Donnees) -> Result<(), Probleme> 
     reglages::ecrire(&etat.base, Cle::Modeles, &Bibliotheque::ecrire(donnees)).await
 }
 
+/// Au lancement : l'ancien défaut de la sortie maximale (4 096) devient automatique pour les LLM jamais réglés.
+pub(crate) async fn sortie_d_origine(etat: &Etat) -> Result<(), Probleme> {
+    let Some(mut config) = reglages::lire(&etat.base, Cle::Config).await? else {
+        return Ok(());
+    };
+    let mut donnees = lire_donnees(etat, &la_bibliotheque(etat).await?).await?;
+    let (bibliotheque, reglage) = moodix_models::bibliotheque::origine::sortie_automatique(&mut donnees, &mut config);
+    if bibliotheque {
+        ecrire_donnees(etat, &donnees).await?;
+    }
+    if reglage {
+        reglages::ecrire(&etat.base, Cle::Config, &config).await?;
+    }
+    Ok(())
+}
+
 /// Les valeurs à eux des LLM donnés (`models.remember` de `/api/settings`), `config` étant config.json d'avant.
 pub(crate) async fn retenir_les_llm(etat: &Etat, entrees: &Value, config: &Value) -> Result<(), Probleme> {
     let bibliotheque = la_bibliotheque(etat).await?;

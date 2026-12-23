@@ -590,7 +590,7 @@ fn la_memoire_de_chaque_llm_les_valeurs_d_avant_figees_par_le_premier_reglage() 
     assert!(change);
     assert_eq!(
         Bibliotheque::memoire(&donnees, &a, &config),
-        json!({ "contextSize": 32768, "maxOutputTokens": 4096, "gpuLayers": 20 })
+        json!({ "contextSize": 32768, "maxOutputTokens": null, "gpuLayers": 20 })
     );
     // Un autre LLM garde ce qu'il avait, même si config.json change ensuite.
     let autre_config = json!({ "contextSize": 131072, "maxOutputTokens": 1024, "gpuLayers": 0 });
@@ -696,7 +696,7 @@ fn une_liste_illisible_est_refusee_et_des_reglages_abimes_gardent_le_reste() {
         .unwrap();
     assert_eq!(
         json!(lue.settings),
-        json!({ "c".repeat(64): { "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 20 } })
+        json!({ "c".repeat(64): { "contextSize": 65536, "maxOutputTokens": null, "gpuLayers": 20 } })
     );
     assert_eq!(bibliotheque.lire(None).unwrap(), Donnees::default());
 }

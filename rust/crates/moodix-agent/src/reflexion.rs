@@ -55,7 +55,7 @@ impl Reflexion {
 
     /// Les jetons de réflexion permis pour une réponse de `sortie` jetons au plus ; rien : pas de budget à donner.
     /// La réflexion et la réponse partagent la sortie : le plafond est sa moitié, 2 048 au plus (256 et 1 024 pour
-    /// une sortie de 4 096).
+    /// une sortie de 4 096 ou plus, automatique comprise).
     pub fn budget(self, sortie: u64) -> Option<u64> {
         let plafond = (sortie / 2).min(2048);
         match self {
@@ -64,6 +64,16 @@ impl Reflexion {
             Reflexion::Retenue => Some(0),
             Reflexion::Aucune | Reflexion::Entiere => None,
         }
+    }
+}
+
+/// La réflexion entière (High) d'une réponse que rien ne borne que le contexte : la moitié de la `place` qui reste, que
+/// llama.cpp tient lui-même. Sans elle, un modèle qui réfléchit sans fin remplirait tout, et sa réponse n'aurait plus de
+/// place. Les autres niveaux ont déjà leur budget.
+pub fn borner_l_entiere(charge: &mut Value, place: u64) {
+    let reflechit = charge.pointer("/chat_template_kwargs/enable_thinking") == Some(&Value::Bool(true));
+    if reflechit && charge.get("reasoning_budget_tokens").is_none() {
+        charge["reasoning_budget_tokens"] = json!(place / 2);
     }
 }
 
@@ -104,6 +114,22 @@ mod essais {
         assert_eq!(Reflexion::lue(None), Reflexion::Entiere);
         assert_eq!(Reflexion::default(), Reflexion::Entiere);
         assert!(!Reflexion::Aucune.reflechit() && Reflexion::Courte.reflechit());
+    }
+
+    #[test]
+    fn la_reflexion_entiere_ne_prend_que_la_moitie_de_la_place_les_autres_gardent_la_leur() {
+        let charge = |kwargs: Value, budget: Option<u64>| {
+            let mut charge = json!({ "chat_template_kwargs": kwargs });
+            if let Some(budget) = budget {
+                charge["reasoning_budget_tokens"] = json!(budget);
+            }
+            borner_l_entiere(&mut charge, 20_000);
+            charge.get("reasoning_budget_tokens").and_then(Value::as_u64)
+        };
+        assert_eq!(charge(json!({ "enable_thinking": true }), None), Some(10_000));
+        assert_eq!(charge(json!({ "enable_thinking": true }), Some(256)), Some(256));
+        assert_eq!(charge(json!({ "enable_thinking": true }), Some(0)), Some(0));
+        assert_eq!(charge(json!({ "enable_thinking": false }), None), None);
     }
 
     #[test]

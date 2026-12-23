@@ -4,6 +4,7 @@
 use moodix_core::{Code, Probleme};
 use moodix_models::contexte;
 use moodix_models::reglages::Options;
+use moodix_models::sortie::Sortie;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -14,7 +15,7 @@ pub struct ConfigLlm {
     pub model_path: String,
     pub projector_path: String,
     pub context_size: u32,
-    pub max_output_tokens: u32,
+    pub max_output_tokens: Sortie,
     pub gpu_layers: u32,
     /// La mémoire de la conversation et les mots devinés de ce modèle.
     #[serde(flatten)]
@@ -28,7 +29,7 @@ impl Default for ConfigLlm {
             model_path: String::new(),
             projector_path: String::new(),
             context_size: contexte::MIN,
-            max_output_tokens: 4096,
+            max_output_tokens: Sortie::Automatique,
             gpu_layers: 999,
             options: Options::default(),
         }
@@ -76,12 +77,9 @@ pub fn normaliser_depuis(entree: &Value, avant: &ConfigLlm) -> Result<ConfigLlm,
     let contexte = entier(objet.get("contextSize"))
         .filter(contexte_permis)
         .ok_or_else(|| contexte::hors_bornes(Code::MoteurContexteInvalide))?;
-    let sortie = match objet.get("maxOutputTokens") {
-        None | Some(Value::Null) => Some(contexte.min(4096)),
-        donnee => entier(donnee),
-    }
-    .filter(|sortie| *sortie >= 128 && *sortie <= contexte.min(32768))
-    .ok_or_else(|| Probleme::new(Code::MoteurSortieInvalide))?;
+    let context_size = u32::try_from(contexte).map_err(Probleme::interne)?;
+    let sortie = Sortie::recue(objet.get("maxOutputTokens"), u64::from(context_size))
+        .ok_or_else(|| Probleme::new(Code::MoteurSortieInvalide))?;
     let couches = entier(objet.get("gpuLayers"))
         .filter(|couches| (0..=999).contains(couches))
         .ok_or_else(|| Probleme::new(Code::MoteurCouchesInvalides))?;
@@ -96,8 +94,8 @@ pub fn normaliser_depuis(entree: &Value, avant: &ConfigLlm) -> Result<ConfigLlm,
         engine_path,
         model_path,
         projector_path,
-        context_size: u32::try_from(contexte).map_err(Probleme::interne)?,
-        max_output_tokens: u32::try_from(sortie).map_err(Probleme::interne)?,
+        context_size,
+        max_output_tokens: sortie,
         gpu_layers: u32::try_from(couches).map_err(Probleme::interne)?,
         options,
     })
@@ -125,8 +123,7 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
         model_path: chemin(objet, "modelPath").unwrap_or_default(),
         projector_path: chemin(objet, "projectorPath").unwrap_or_default(),
         context_size,
-        max_output_tokens: nombre("maxOutputTokens", 128..=i64::from(context_size.min(32_768)))
-            .unwrap_or(defaut.max_output_tokens.min(context_size)),
+        max_output_tokens: Sortie::relue(objet.get("maxOutputTokens"), u64::from(context_size)),
         gpu_layers: nombre("gpuLayers", 0..=999).unwrap_or(defaut.gpu_layers),
         options: Options::relire(objet),
     }
@@ -144,12 +141,12 @@ mod essais {
     use super::*;
     use serde_json::json;
 
-    /// Ceux de l'ancien serveur, sauf le contexte : 32 K au lieu de 8 K.
+    /// Ceux de l'ancien serveur, sauf le contexte (32 K au lieu de 8 K) et la sortie, automatique au lieu de 4 096.
     #[test]
     fn les_reglages_par_defaut() {
         assert_eq!(
             serde_json::to_string(&ConfigLlm::default()).unwrap(),
-            r#"{"enginePath":"","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":4096,"gpuLayers":999}"#
+            r#"{"enginePath":"","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":null,"gpuLayers":999}"#
         );
     }
 
@@ -161,10 +158,10 @@ mod essais {
     fn les_chemins_perdent_espaces_et_guillemets() {
         let lu = normaliser(&base()).unwrap();
         assert_eq!(lu.engine_path, "C:\\llama\\llama-server.exe");
-        assert_eq!(lu.max_output_tokens, 4096);
+        assert_eq!(lu.max_output_tokens, Sortie::Automatique);
         assert_eq!(
             normaliser(&base()).unwrap().en_json().to_string(),
-            r#"{"enginePath":"C:\\llama\\llama-server.exe","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":4096,"gpuLayers":0}"#
+            r#"{"enginePath":"C:\\llama\\llama-server.exe","modelPath":"","projectorPath":"","contextSize":32768,"maxOutputTokens":null,"gpuLayers":0}"#
         );
     }
 
@@ -184,7 +181,7 @@ mod essais {
             let lu = relire(Some(&garde));
             assert_eq!(
                 (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
-                (32_768, 2048, 12),
+                (32_768, Sortie::Choisie(2048), 12),
                 "{petit}"
             );
         }
@@ -205,7 +202,7 @@ mod essais {
         assert_eq!(lu.model_path, "C:\\m.gguf");
         assert_eq!(
             (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
-            (32_768, 4096, 999)
+            (32_768, Sortie::Automatique, 999)
         );
         // Une sortie gardée plus grande que 32 K n'est pas lisible : elle prend celle par défaut, le reste est gardé.
         let lu = relire(Some(
@@ -213,8 +210,13 @@ mod essais {
         ));
         assert_eq!(
             (lu.context_size, lu.max_output_tokens, lu.gpu_layers),
-            (65536, 4096, 12)
+            (65536, Sortie::Automatique, 12)
         );
+        // Un nombre choisi reste, 4 096 compris.
+        let lu = relire(Some(
+            &json!({ "contextSize": 65536, "maxOutputTokens": 4096, "gpuLayers": 12 }),
+        ));
+        assert_eq!(lu.max_output_tokens, Sortie::Choisie(4096));
         assert_eq!(relire(None), ConfigLlm::default());
         assert_eq!(relire(Some(&json!([]))), ConfigLlm::default());
     }

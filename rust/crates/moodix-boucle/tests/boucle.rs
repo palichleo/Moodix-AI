@@ -34,6 +34,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
 use moodix_essais::attendre_que;
+use moodix_models::sortie::Sortie;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 
@@ -137,7 +138,7 @@ impl Modeles for FauxModeles {
                     local,
                     vision,
                     copies,
-                    max_sortie: json!(4096),
+                    sortie: Sortie::Choisie(4096),
                     fenetre: None,
                     nom: "faux".into(),
                     fournisseur: moodix_boucle::accords::Fournisseur::local(),

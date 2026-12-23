@@ -30,6 +30,7 @@ use moodix_core::file::{Acces, Genre, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
 use moodix_engines::etat::EtatModele;
+use moodix_models::sortie::Sortie;
 use moodix_store::reglages::{self, Cle};
 
 mod arrivees;
@@ -454,7 +455,6 @@ fn formulation(etat: &Etat) -> Formulation {
 /// Le modèle qui répondra maintenant, et ce que le texte en sait.
 pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, VueDuModele), Probleme> {
     let config = crate::routes::moteurs::config(etat).await?;
-    let max_sortie = json!(config.max_output_tokens);
     if let Some(connexion) = etat.distants.modele.connexion() {
         let vision = connexion.connexion.champs.vision;
         let copies = vision && crate::routes::reglage_agent::copies_dites(etat).await?;
@@ -466,7 +466,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
                 local: false,
                 vision,
                 copies,
-                max_sortie,
+                sortie: Sortie::Automatique,
                 fenetre: etat.distants.modele.capacite(),
                 nom: format!(
                     "{}:{}",
@@ -490,7 +490,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
             local: true,
             vision,
             copies: true,
-            max_sortie,
+            sortie: config.max_output_tokens,
             fenetre: Some(u64::from(etat.moteurs.chat.contexte().unwrap_or(config.context_size))),
             nom: config.model_path.clone(),
             fournisseur: moodix_boucle::accords::Fournisseur::local(),
@@ -997,11 +997,14 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
         demande["messages"] = Value::Array(moodix_agent::compaction::vue::vue(messages));
     }
     let config = crate::routes::moteurs::config(&etat).await?;
-    let capacite = match etat.distants.modele.capacite() {
-        Some(capacite) => json!(capacite),
-        None => json!(etat.moteurs.chat.contexte().unwrap_or(config.context_size)),
+    let (capacite, sortie) = match etat.distants.modele.capacite() {
+        Some(capacite) => (capacite, Sortie::Automatique),
+        None => (
+            u64::from(etat.moteurs.chat.contexte().unwrap_or(config.context_size)),
+            config.max_output_tokens,
+        ),
     };
-    let limites = json!({ "capacity": capacite, "reserved": config.max_output_tokens });
+    let limites = json!({ "capacity": capacite, "reserved": sortie.gardee(Some(capacite)) });
     let indisponible = || {
         let mut sortie = limites.as_object().cloned().unwrap_or_default();
         sortie.insert("used".into(), Value::Null);

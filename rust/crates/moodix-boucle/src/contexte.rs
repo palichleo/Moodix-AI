@@ -15,6 +15,7 @@ use moodix_agent::directeur::Etat as EtatDirecteur;
 use moodix_agent::formulation::Formulation;
 use moodix_core::Probleme;
 use moodix_models::familles::Familles;
+use moodix_models::sortie::Sortie;
 use moodix_store::prises::{self, Session};
 use moodix_store::{Base, conversations, projets, references};
 
@@ -43,8 +44,9 @@ pub struct VueDuModele {
     /// Les copies de ce qui vient d'être créé peuvent lui être jointes : il est sur cet ordinateur, ou la page a dit à
     /// l'utilisateur qu'elles partent chez ce service.
     pub copies: bool,
-    /// La plus longue réponse (`config.maxOutputTokens`).
-    pub max_sortie: Value,
+    /// La plus longue réponse que l'utilisateur lui laisse (`config.maxOutputTokens`) ; automatique pour un service en
+    /// ligne : ce réglage est celui des modèles de cet ordinateur.
+    pub sortie: Sortie,
     /// Sa fenêtre en jetons : local, celle du moteur chargé ; distant, celle de sa connexion. Rien quand elle n'est
     /// pas connue : son contexte n'est alors jamais allégé à l'avance.
     pub fenetre: Option<u64>,
@@ -53,6 +55,18 @@ pub struct VueDuModele {
     pub nom: String,
     /// Le compte par lequel la demande part : son niveau d'Autorisations décide de ce que l'agent fait sans demander.
     pub fournisseur: crate::accords::Fournisseur,
+}
+
+impl VueDuModele {
+    /// La place d'une réponse automatique d'un modèle de cet ordinateur, quand la demande prend `prise` jetons de sa
+    /// fenêtre ; rien pour une longueur choisie, un service en ligne ou une fenêtre inconnue.
+    pub fn place_d_une_reponse(&self, prise: u64) -> Option<u64> {
+        let fenetre = self
+            .fenetre
+            .filter(|_| self.local && self.sortie == Sortie::Automatique)?;
+        let reste = fenetre.saturating_sub(prise).max(self.sortie.gardee(self.fenetre));
+        Some(reste.min(self.sortie.demandee(self.fenetre)))
+    }
 }
 
 /// Ce que `includeTools` a fait du passage.
@@ -289,7 +303,12 @@ pub async fn construire(
     } else {
         demande.clone()
     };
-    let mut charge = corps::charge(&entree, modele.vision, &modele.max_sortie, pour_compter)?;
+    let mut charge = corps::charge(
+        &entree,
+        modele.vision,
+        &json!(modele.sortie.demandee(modele.fenetre)),
+        pour_compter,
+    )?;
     let projet = projet_de(demande);
     let page = messages(demande);
     let citees = moodix_store::references::cites::numeros_cites(&page);

@@ -653,6 +653,13 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   disponible… ») l'Agent éteint, `echec_agent` (les outils de création partis, les autres restent) l'Agent allumé ;
   les deux deviennent `echec_passe` après un nouveau message. `echec_agent` n'est pas passé par le banc : Léo
   l'essaie lui-même.
+- La plus longue réponse (23/12, `moodix_models::sortie`, `maxOutputTokens`) : `null`, « Automatique », est le défaut ; un nombre est
+  celui de l'utilisateur, et ne change jamais. Automatique demande au modèle local toute sa fenêtre, 32 000 jetons au plus (le plafond
+  d'OpenCode 1.x) : le moteur s'arrête seul quand elle est pleine. La conversation est allégée quand il en reste moins de 15 %
+  (`gardee`, 4 096 au moins), et la réflexion entière ne prend que la moitié de la place (`reflexion::borner_l_entiere`). Un service
+  en ligne ne reçoit aucune limite : la sienne vaut. Coupée quand même, la réponse dit par quoi (`conduite/coupee.rs`) ; un appel
+  d'outil coupé n'est jamais lancé, et quand c'est le contexte qui manquait, la conversation est allégée et l'appel redemandé une
+  fois. L'ancien défaut, 4 096, ne se distingue d'un choix que pour un LLM jamais réglé (`bibliotheque::origine`, au lancement).
 
 ## 8. Erreurs, journal, arrêt, instance
 

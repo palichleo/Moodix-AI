@@ -29,6 +29,7 @@ use moodix_distants::claude::AccesClaude;
 use moodix_distants::connexions::Connexions;
 use moodix_distants::modele::ModeleDistant;
 use moodix_essais::{attendre_que, attendre_vu};
+use moodix_models::sortie::Sortie;
 use moodix_outils::commande::Interprete;
 use moodix_outils::image::Images;
 use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
@@ -251,7 +252,7 @@ impl Modeles for EnLigne {
                     local: false,
                     vision: true,
                     copies: true,
-                    max_sortie: json!(4096),
+                    sortie: Sortie::Choisie(4096),
                     fenetre: None,
                     nom: "faux".into(),
                     fournisseur: moodix_boucle::accords::Fournisseur::local(),

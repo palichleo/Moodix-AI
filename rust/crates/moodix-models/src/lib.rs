@@ -47,6 +47,7 @@ pub mod profils;
 pub mod propose;
 pub mod registre;
 pub mod reglages;
+pub mod sortie;
 pub mod sources;
 pub mod telechargements;
 pub mod versions;

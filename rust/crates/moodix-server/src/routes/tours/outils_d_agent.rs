@@ -85,7 +85,6 @@ pub(super) async fn boite(
             )?,
         None => (Workspace::aucun(&depart(etat))?, None),
     };
-    let config = crate::routes::moteurs::config(etat).await?;
     let (_, vue) = super::modele_actuel(etat).await?;
     let images: Option<Arc<dyn Images>> = vue
         .vision
@@ -97,7 +96,7 @@ pub(super) async fn boite(
             .avec_secrets(&etat.dossiers.secrets()),
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {
-            octets: taille_d_un_resultat(vue.fenetre, config.max_output_tokens),
+            octets: taille_d_un_resultat(vue.fenetre, vue.sortie.gardee(vue.fenetre)),
             dossier: Some(etat.dossiers.donnees.join("tmp").join("agent")),
         },
         images: images.clone(),
@@ -146,7 +145,7 @@ fn dans_ses_dossiers(
 
 /// La taille d'un résultat d'outil, d'après la fenêtre du modèle qui répond (celle que l'allègement de la conversation
 /// lit), local ou distant ; inconnue : la plus petite que Moodix accepte.
-fn taille_d_un_resultat(fenetre: Option<u64>, reponse: u32) -> usize {
+fn taille_d_un_resultat(fenetre: Option<u64>, reponse: u64) -> usize {
     let fenetre = fenetre.unwrap_or(u64::from(moodix_models::contexte::MIN));
     taille_pour(
         usize::try_from(fenetre).unwrap_or(usize::MAX),

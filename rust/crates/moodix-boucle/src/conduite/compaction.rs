@@ -85,7 +85,7 @@ impl Conduite {
     /// Le budget du contexte pour ce modèle ; rien quand sa fenêtre n'est pas connue.
     pub(super) fn budget(&self, vue: &VueDuModele) -> Option<Budget> {
         let fenetre = vue.fenetre?;
-        let sortie = vue.max_sortie.as_u64().unwrap_or(0);
+        let sortie = vue.sortie.gardee(vue.fenetre);
         let resultat_max = moodix_outils::taille::taille_pour(
             usize::try_from(fenetre).unwrap_or(usize::MAX),
             usize::try_from(sortie).unwrap_or(usize::MAX),

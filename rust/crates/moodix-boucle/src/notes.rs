@@ -16,8 +16,7 @@ pub const PLUS_DE_GENERATION: &str =
 /// La note d'un appel refusé, dite au modèle ; son début est `moodix_store::messages::APPEL_REFUSE` (un essai le tient).
 pub const NOTE_REFUS: &str =
     "Appel refusé avant toute génération. Corrige les arguments sans inventer d’identifiant, ou réponds sans outil.";
-/// Les notes de la fin d'une réponse.
-pub const LIMITE_DE_SORTIE: &str = "Limite de sortie atteinte.";
+/// Les notes de la fin d'une réponse (coupée : `conduite::coupee`).
 pub const REFLEXION_TROP_LONGUE: &str = "Réflexion trop longue : Moodix AI répond sans réfléchir…";
 pub const SANS_REFLEXION: &str = "Répondu sans réflexion · ";
 

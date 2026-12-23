@@ -2056,7 +2056,8 @@ function activeModel() {
 const llmServerId = item => (item?.id === 'current' ? state.llmActiveId || '' : item?.id || '');
 const memoryOf = values => ({
   contextSize: values?.contextSize,
-  maxOutputTokens: values?.maxOutputTokens,
+  // (`null` : « Automatique ».)
+  maxOutputTokens: values?.maxOutputTokens ?? null,
   gpuLayers: values?.gpuLayers,
   // Les deux d'« Avancé », s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
   ...(values?.kvCache ? { kvCache: values.kvCache } : {}),

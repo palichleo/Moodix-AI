@@ -2102,7 +2102,7 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
         vitesses_lues(&moteur).await;
         // Ce que ses réponses ont appris ne change rien avant la prochaine ouverture, même si un autre réglage bouge.
         let bouge = ConfigLlm {
-            max_output_tokens: config.max_output_tokens + 1,
+            max_output_tokens: moodix_models::sortie::Sortie::Choisie(8192),
             ..config.clone()
         };
         assert_eq!(

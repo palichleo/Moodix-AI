@@ -33,12 +33,12 @@ function controls() {
 }
 test('range steps preserve every previous context and output choice', () => {
   const { $, ui } = controls();
-  assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: 4096 });
+  assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: null });
   for (const [index, tokens] of CONTEXT_SIZES.entries()) {
     $('context-size').value = String(index);
     $('context-size').oninput();
     assert.equal(ui.values().contextSize, tokens);
-    assert.ok(ui.values().maxOutputTokens <= tokens);
+    assert.equal(ui.values().maxOutputTokens, null);
   }
   for (const [index, tokens] of OUTPUT_LIMITS.entries()) {
     $('output-tokens').value = String(index);
@@ -47,6 +47,21 @@ test('range steps preserve every previous context and output choice', () => {
     assert.equal($('output-tokens').attributes['aria-valuetext'].replace(/\s/g, ''), `${tokens}tokens`);
   }
 });
+test('« Automatique » is the output of a model never set, at the end of the scale, and a number stays the one chosen', () => {
+  const { $, ui } = controls(),
+    output = $('output-tokens');
+  assert.equal(output.value, output.max);
+  assert.equal($('output-value').textContent, 'Automatique');
+  assert.equal(output.attributes['aria-valuetext'], 'Automatique');
+  // 4 096 was the default of before: kept, it stays shown as it is, « Automatique » one gesture away.
+  ui.setValues({ contextSize: 65536, maxOutputTokens: 4096 });
+  assert.equal(ui.values().maxOutputTokens, 4096);
+  output.value = output.max;
+  output.oninput();
+  assert.deepEqual(ui.values(), { contextSize: 65536, maxOutputTokens: null });
+  ui.setValues({ contextSize: 65536, maxOutputTokens: null });
+  assert.equal(ui.values().maxOutputTokens, null);
+});
 test('reducing context to its smallest keeps the output, without sending range indices as token counts', () => {
   const { $, ui } = controls();
   ui.setValues({ contextSize: 262144, maxOutputTokens: 32768 });
@@ -54,7 +69,7 @@ test('reducing context to its smallest keeps the output, without sending range i
   $('context-size').oninput();
   // The smallest context (32 K) holds the largest output (32 K): nothing is taken from it.
   assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: 32768 });
-  assert.equal($('output-tokens').max, '5');
+  assert.equal($('output-tokens').max, '6');
 });
 test('valid saved custom sizes remain selectable and invalid limits are rejected', () => {
   const { ui } = controls();
@@ -331,5 +346,5 @@ test('the smallest output of before survives a context increase and a later redu
   $('context-size').value = '0';
   $('context-size').oninput();
   assert.deepEqual(ui.values(), { contextSize: 32768, maxOutputTokens: 32768 });
-  assert.equal($('output-tokens').max, '6');
+  assert.equal($('output-tokens').max, '7');
 });

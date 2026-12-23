@@ -16,6 +16,7 @@ use crate::lectures;
 use moodix_agent::appel::Outil;
 use moodix_agent::corps::plafond_des_lectures;
 use moodix_agent::formulation::Formulation;
+use moodix_agent::reflexion::borner_l_entiere;
 use moodix_agent::{avis, film, references, remarques, sorties};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Echec, Fournisseur, Morceau, Reponse};
@@ -358,6 +359,13 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     sortie.estime = moodix_agent::compaction::estimation::charge(&charge);
     sortie.fixe_estime = moodix_agent::compaction::estimation::fixe(&charge);
     sortie.empreintes = moodix_agent::compaction::rythme::empreintes(&charge);
+    let prise = match &entree.controle {
+        Some(controle) => controle.suivi.corrige(sortie.estime),
+        None => sortie.estime,
+    };
+    if let Some(place) = entree.vue.place_d_une_reponse(prise) {
+        borner_l_entiere(&mut charge, place);
+    }
     if let Some(controle) = &entree.controle
         && controle.suivi.corrige(sortie.estime) > controle.seuil
     {
