@@ -231,7 +231,7 @@ fn le_niveau_de_reflexion_arrive_a_llama_cpp() {
     let instant = corps_pour(json!(false));
     assert_eq!(instant["chat_template_kwargs"], json!({ "enable_thinking": false }));
     assert!(instant.get("reasoning_budget_tokens").is_none());
-    for (niveau, budget) in [("low", 256), ("medium", 1024)] {
+    for (niveau, budget) in [("low", 256), ("medium", 1024), ("retenue", 0)] {
         let mut envoye = corps_pour(json!(niveau));
         assert_eq!(envoye["reasoning_budget_tokens"], budget, "{niveau}");
         let connexion = corps::Connexion {

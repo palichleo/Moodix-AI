@@ -2607,7 +2607,8 @@ async fn le_modele_ecrit_le_resume_sur_la_conversation_qu_il_vient_de_lire() {
     assert_eq!(fini["etat"], "fini", "{fini}");
     let recus = monde.modele.recus.lock().unwrap().clone();
     assert_eq!(recus.len(), 2);
-    // La demande du résumé : la conversation d'avant telle quelle, la consigne à la fin, sans réflexion.
+    // La demande du résumé : la conversation d'avant telle quelle, la consigne à la fin, sans réflexion ; son gabarit
+    // l'écrit comme celle d'un tour qui réfléchit, pour que le moteur reprenne ce qu'il a lu.
     let demande = recus[0]["messages"].as_array().unwrap();
     assert_eq!(demande.len(), 1 + 20 + 1);
     assert_eq!(
@@ -2618,7 +2619,8 @@ async fn le_modele_ecrit_le_resume_sur_la_conversation_qu_il_vient_de_lire() {
         demande.last().unwrap()["content"],
         moodix_agent::compaction::resume::CONSIGNE
     );
-    assert_eq!(recus[0]["chat_template_kwargs"]["enable_thinking"], false);
+    assert_eq!(recus[0]["chat_template_kwargs"]["enable_thinking"], true);
+    assert_eq!(recus[0]["reasoning_budget_tokens"], 0);
     let sortie_max = recus[0]["max_tokens"].as_u64().unwrap();
     assert!((1_000..=8_000).contains(&sortie_max), "{sortie_max}");
     // Puis la réponse, sur la conversation allégée : le résumé (cadre et texte du modèle), puis votre message.
@@ -2655,6 +2657,31 @@ async fn un_resume_vide_coupe_ou_un_appel_a_la_place_laisse_le_cadre_seul_et_la_
         assert!(!bloc.contains("## Summary"), "{bloc}");
         assert!(bloc.contains("1. Demande 0"));
     }
+}
+
+/// Un modèle qui réfléchit malgré un budget nul : le résumé est redemandé, réflexion coupée par le gabarit.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_resume_qui_reflechit_est_redemande_sans_reflexion() {
+    let pensee = json!({"choices": [{"index": 0, "delta": {"reasoning_content": "Que garder ? ".repeat(40)}}]});
+    let monde = monde_a_resumer(vec![
+        vec![pensee, texte("Perdu."), fin("stop")],
+        vec![texte("## Goal\nUn phare dans la nuit."), fin("stop")],
+        vec![texte("Voilà."), fin("stop")],
+    ])
+    .await;
+    let long = format!("Voici le texte à relire : {}", "x".repeat(40_000));
+    let fini = un_tour_qui_finit(&monde, &long).await;
+    assert_eq!(fini["etat"], "fini", "{fini}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 3);
+    assert_eq!(recus[0]["messages"], recus[1]["messages"]);
+    assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(recus[1].get("reasoning_budget_tokens").is_none());
+    let bloc = recus[2]["messages"][1]["content"].as_str().unwrap();
+    assert!(
+        bloc.contains("## Goal\nUn phare dans la nuit.") && !bloc.contains("Perdu."),
+        "{bloc}"
+    );
 }
 
 /// Le dernier message interne que le modèle a relu dans sa demande `rang`.

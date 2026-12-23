@@ -819,6 +819,9 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
 
 - Les textes envoyés aux modèles se recopient au caractère près : une description d'outil « améliorée » a déjà fait
   baisser les bonnes réponses. Mesurer avec `rust/juge/banc/`, au moins huit tirages par cas.
+- Le début d'une demande ne change pas d'un passage à l'autre, sinon le moteur relit toute la conversation. Le gabarit de
+  Qwen4 y écrit la réflexion : un passage muet d'un tour qui réfléchit garde `enable_thinking` et envoie un budget nul
+  (`conduite/muet.rs`), jamais `enable_thinking: false`.
 - Une demande lâchée par la page va au bout : sans la couche du § 3, fermer la page au mauvais moment laissait la carte
   « occupée » pour toujours.
 - Écrire avant d'annoncer : un tour qui se dit fini avant d'être écrit peut perdre une réponse.

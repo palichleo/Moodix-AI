@@ -10,6 +10,7 @@ pub use arrivees::Commence;
 mod a_reprendre;
 pub mod creation;
 mod film;
+mod muet;
 mod pause;
 mod personnage;
 pub(crate) mod regard;
@@ -39,6 +40,7 @@ use crate::tour::{Attente, Compteurs, DemandeDuTour, Donnees, Effet, EtatTour, F
 use crate::vitesses::Vitesses;
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::corps::{LECTURES_PAR_TOUR, PLAFOND_DES_LECTURES};
+use moodix_agent::reflexion::Reflexion;
 use moodix_agent::transcription;
 use moodix_core::evenements::{Fil, Genre as GenreEvenement};
 use moodix_core::file::{Acces, File, Lieu, Politique};
@@ -1040,6 +1042,14 @@ struct RelaisDuFil {
     vitesses: Arc<std::sync::Mutex<Vitesses>>,
     reflexion: Option<Instant>,
     reflexion_finie: Option<f64>,
+    /// Un passage retenu : ce qu'il pense quand même, et de quoi l'arrêter.
+    retenue: Option<(muet::Retenue, Annulation)>,
+}
+
+impl RelaisDuFil {
+    fn a_deborde(&self) -> bool {
+        self.retenue.as_ref().is_some_and(|(retenue, _)| retenue.a_deborde())
+    }
 }
 
 impl Relais for RelaisDuFil {
@@ -1057,6 +1067,11 @@ impl Relais for RelaisDuFil {
             .and_then(|d| d.get("content"))
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if let Some((retenue, arret)) = &mut self.retenue
+            && retenue.deborde(raison)
+        {
+            arret.annuler();
+        }
         if !raison.is_empty() && self.reflexion.is_none() {
             self.reflexion = Some(Instant::now());
             self.vivant.etape_commence(Genre::Pense, "");
@@ -1429,7 +1444,16 @@ impl Conduite {
                 d.texte.clear();
                 d.raisonnement.clear();
             });
-            let mut demande = self.demande_au_modele(&compteurs, muet, distant);
+            // Une réflexion trop longue, redemandée : coupée pour de bon.
+            let coupee = muet.then(|| {
+                if sans_reflexion {
+                    Reflexion::Aucune
+                } else {
+                    self.reflexion_muette(distant)
+                }
+            });
+            let retenue = coupee == Some(Reflexion::Retenue);
+            let mut demande = self.demande_au_modele(&compteurs, coupee, distant);
             if let Some(regard) = &self.regard {
                 // Rien ne part de cette machine sans que l'utilisateur l'ait joint : à un modèle en ligne, les mots.
                 regard.poser(&mut demande, vue.vision && vue.local);
@@ -1478,6 +1502,7 @@ impl Conduite {
             self.dire_les_resultats(&mut demande);
             let mut lectures = compteurs.lectures_comptees;
             let mut repete = compteurs.repete.clone();
+            let passage_seul = muet::ArretDuPassage::du_tour(&annulation);
             let mut relais = RelaisDuFil {
                 fil: self.services.fil.clone(),
                 id: self.vivant.id.clone(),
@@ -1486,6 +1511,7 @@ impl Conduite {
                 vitesses: self.vitesses.clone(),
                 reflexion: None,
                 reflexion_finie: None,
+                retenue: retenue.then(|| (muet::Retenue::default(), passage_seul.arret.clone())),
             };
             self.vitesses
                 .lock()
@@ -1526,7 +1552,7 @@ impl Conduite {
                     creations: self.services.creations.as_ref(),
                     tours: self.services.creations.tours(&self.vivant.id),
                     lectures: &mut lectures,
-                    annulation: annulation.clone(),
+                    annulation: passage_seul.arret.clone(),
                     agent: self.agent.as_deref(),
                     repete: &mut repete,
                     controle,
@@ -1555,6 +1581,10 @@ impl Conduite {
                 }
                 Err(probleme) if trop_de_demandes(probleme) => self.services.modeles.trop_de_demandes(),
                 Err(_) => {}
+            }
+            if relais.a_deborde() && !annulation.est_annulee() {
+                self.ne_plus_retenir();
+                continue;
             }
             let mut sortie = match resultat {
                 Ok(sortie) => sortie,
@@ -1672,6 +1702,11 @@ impl Conduite {
                 });
                 self.publier(EvenementTour::Silence {});
                 return Ok(());
+            }
+            // Une annonce vide sous un budget nul : ce modèle s'arrête là au lieu de répondre.
+            if retenue && !self.silencieux && sortie.demande.is_none() && sortie.texte.trim().is_empty() {
+                self.ne_plus_retenir();
+                continue;
             }
             self.silencieux = false;
             self.garder_les_analyses(&sortie).await;
@@ -1928,12 +1963,19 @@ impl Conduite {
     }
 
     /// La demande comme la page l'envoyait à `/api/chat` : `chatRequest` et ce qui l'accompagne.
-    fn demande_au_modele(&self, compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
-        self.demande_sur(&self.messages, compteurs, sans_reflexion, distant)
+    /// `coupee` : la réflexion d'un passage muet, à la place de celle du tour.
+    fn demande_au_modele(&self, compteurs: &Compteurs, coupee: Option<Reflexion>, distant: bool) -> Value {
+        self.demande_sur(&self.messages, compteurs, coupee, distant)
     }
 
     /// La même demande, sur `messages` (le début de la conversation, pour un résumé).
-    fn demande_sur(&self, messages: &[Value], compteurs: &Compteurs, sans_reflexion: bool, distant: bool) -> Value {
+    fn demande_sur(
+        &self,
+        messages: &[Value],
+        compteurs: &Compteurs,
+        coupee: Option<Reflexion>,
+        distant: bool,
+    ) -> Value {
         let donnees = self.donnees();
         let consignes = self.consignes.clone().unwrap_or_default();
         // Ce que le modèle relit : la conversation, allégée là où elle l'a été (identique sinon).
@@ -1964,8 +2006,8 @@ impl Conduite {
         }
         demande.insert("resources".into(), json!(!compteurs.lectures_coupees));
         demande.insert("project".into(), json!(self.projet));
-        if sans_reflexion {
-            demande.insert("thinking".into(), json!(false));
+        if let Some(coupee) = coupee {
+            demande.insert("thinking".into(), coupee.en_json());
         }
         if let Some(ecran) = &donnees.demande.screen {
             demande.insert("screen".into(), ecran.clone());

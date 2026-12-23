@@ -247,7 +247,8 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
         "reasoning_format": "deepseek",
         "chat_template_kwargs": {"enable_thinking": reflexion.reflechit()},
     });
-    // Low et Medium : le budget de réflexion que llama.cpp tient. Instant et High : la requête d'avant, telle quelle.
+    // Low, Medium et un passage muet (0) : le budget de réflexion que llama.cpp tient. Instant et High : la requête
+    // d'avant, telle quelle.
     if let Some(budget) = reflexion.budget(max_sortie.as_u64().unwrap_or(4096)) {
         corps["reasoning_budget_tokens"] = json!(budget);
     }

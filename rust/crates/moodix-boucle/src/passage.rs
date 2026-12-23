@@ -495,15 +495,12 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
 
 /// La demande d'un résumé (l'allègement du contexte, niveau 4) : la même que celle d'un passage, sur la conversation
 /// telle que le modèle vient de la lire (le moteur en reprend le début de son cache), avec `consigne` ajoutée à la
-/// fin en message interne, sans réflexion, sa réponse bornée à `sortie_max` jetons. Les outils restent dans la
-/// demande (les retirer changerait son début) ; la consigne interdit de les appeler.
+/// fin en message interne, sa réponse bornée à `sortie_max` jetons ; elle dit déjà de ne pas réfléchir. Les outils y
+/// restent (les retirer changerait son début) ; la consigne interdit de les appeler.
 pub async fn charge_du_resume(entree: Entree<'_>, consigne: &str, sortie_max: u64) -> Result<Value, Probleme> {
     let mut demande = entree.demande.clone();
     if let Some(messages) = demande.get_mut("messages").and_then(Value::as_array_mut) {
         messages.push(json!({"role": "user", "internal": true, "content": consigne}));
-    }
-    if let Some(objet) = demande.as_object_mut() {
-        objet.insert("thinking".into(), json!(false));
     }
     let construit = contexte::construire(
         entree.base,

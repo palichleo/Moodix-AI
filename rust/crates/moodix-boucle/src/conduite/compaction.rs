@@ -10,12 +10,14 @@ use moodix_agent::compaction::budget::{self, Budget};
 use moodix_agent::compaction::estimation::{self, OCTETS_PAR_JETON};
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::compaction::{cadre, niveau_quatre, resume, vue};
+use moodix_agent::reflexion::Reflexion;
 use moodix_store::allege::Allege;
 use moodix_store::compact::Compact;
 use moodix_store::etapes::Genre;
 use moodix_store::taches::{self, Tache};
 use serde_json::{Value, json};
 
+use super::muet::Retenue;
 use super::{Arret, Conduite};
 use crate::compaction::bloc;
 use crate::contexte::{CatalogueDuChat, VueDuModele};
@@ -299,14 +301,28 @@ impl Conduite {
         sortie_max: u64,
         apercu: &Apercu,
     ) -> Option<String> {
+        let retenue = !self.suivi.reflechit_quand_meme;
+        let lu = self.lire_un_resume(modele, avant, sortie_max, apercu).await;
+        // Il s'est mis à réfléchir malgré un budget nul : redemandé une fois, la réflexion coupée par le gabarit.
+        if retenue && self.suivi.reflechit_quand_meme && !self.vivant.annulation.est_annulee() {
+            return self.lire_un_resume(modele, avant, sortie_max, apercu).await;
+        }
+        lu
+    }
+
+    async fn lire_un_resume(
+        &mut self,
+        modele: &Modele<'_>,
+        avant: usize,
+        sortie_max: u64,
+        apercu: &Apercu,
+    ) -> Option<String> {
         let annulation = self.vivant.annulation.clone();
         let compteurs = self.donnees().compteurs;
-        let demande = self.demande_sur(
-            &self.messages[..avant],
-            &compteurs,
-            true,
-            self.services.modeles.distant(),
-        );
+        let distant = self.services.modeles.distant();
+        let coupee = self.reflexion_muette(distant);
+        let mut retenue = (coupee == Reflexion::Retenue).then(Retenue::default);
+        let demande = self.demande_sur(&self.messages[..avant], &compteurs, Some(coupee), distant);
         let mut lectures = compteurs.lectures_comptees;
         let mut repete = compteurs.repete.clone();
         let charge = passage::charge_du_resume(
@@ -364,6 +380,14 @@ impl Conduite {
             };
             let choix = valeur.pointer("/choices/0");
             let delta = choix.and_then(|c| c.get("delta"));
+            let raison = delta
+                .and_then(|d| d.get("reasoning_content"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if retenue.as_mut().is_some_and(|retenue| retenue.deborde(raison)) {
+                self.suivi.reflechit_quand_meme = true;
+                return None;
+            }
             let mots = delta
                 .and_then(|d| d.get("content"))
                 .and_then(Value::as_str)

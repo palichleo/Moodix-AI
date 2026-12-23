@@ -1278,6 +1278,93 @@ async fn les_etapes_d_un_tour_de_creation_sont_gardees_avec_son_message_et_relue
     assert_ne!(gardes[4]["bilan"], gardes[1]["bilan"]);
 }
 
+/// Le tour qui propose une image, l'accepte, et la reçoit ; puis ce que le modèle répond après elle.
+async fn apres_une_image(pensee: Value, apres: Vec<Vec<Value>>) -> (Monde, Value) {
+    let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+    let creations = Arc::new(FaussesCreations::default());
+    creations.finie.store(true, Ordering::SeqCst);
+    let mut reponses = vec![Ecrite::Morceaux(vec![
+        appel("create_image", &json!({"prompt": prompt})),
+        fin("tool_calls"),
+    ])];
+    reponses.extend(apres.into_iter().map(Ecrite::Morceaux));
+    let monde = monde_avec(moodix_essais::dossier().unwrap(), reponses, livres(), creations);
+    let mut message = nouveau("Fais-moi l'image d'un phare au crépuscule.");
+    message.demande.thinking = serde_json::from_value(pensee).unwrap();
+    let vue = monde.boucle.commencer(message).await.unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    let accord = Accord {
+        proposition: PROPOSITION.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..Accord::default()
+    };
+    monde
+        .boucle
+        .decider(&id, PROPOSITION.into(), Decision::Executer(Box::new(accord)))
+        .await
+        .unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+    (monde, fini)
+}
+
+/// Ce qu'une demande dit de la réflexion : au gabarit, et le budget donné à llama.cpp.
+fn reflexion_de(recu: &Value) -> (bool, Option<u64>) {
+    (
+        recu["chat_template_kwargs"]["enable_thinking"].as_bool().unwrap(),
+        recu.get("reasoning_budget_tokens").and_then(Value::as_u64),
+    )
+}
+
+/// Après une création, le modèle se tait ou enchaîne, sans réfléchir. Dans un tour qui réfléchit, sa demande dit la
+/// même chose à son gabarit que celle d'avant (Qwen4 l'écrit au tout début : autrement, tout est relu), avec un budget
+/// nul. Dans un tour qui ne réfléchit pas, rien ne change.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_creation_la_demande_garde_son_debut_et_le_modele_ne_reflechit_pas() {
+    for (pensee, avant, apres) in [
+        (json!(true), (true, None), (true, Some(0))),
+        (json!("low"), (true, Some(256)), (true, Some(0))),
+        (json!(false), (false, None), (false, None)),
+    ] {
+        let (monde, _) = apres_une_image(pensee.clone(), vec![vec![fin("stop")]]).await;
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        assert_eq!(recus.len(), 2, "{pensee}");
+        assert_eq!(reflexion_de(&recus[0]), avant, "{pensee}");
+        assert_eq!(reflexion_de(&recus[1]), apres, "{pensee}");
+    }
+}
+
+/// Un moteur ou un modèle qui ignore ce budget se met à réfléchir : le passage est redemandé, réflexion coupée par le
+/// gabarit, et les suivants de cette conversation la coupent ainsi tout de suite. Rien de ce qu'il pensait ne reste.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_modele_qui_reflechit_malgre_un_budget_nul_est_redemande_sans() {
+    let longue = "Je me demande si cette image convient. ".repeat(20);
+    let (monde, fini) = apres_une_image(
+        json!(true),
+        vec![
+            vec![
+                dit(json!({"reasoning_content": longue})).json(),
+                texte("Perdu."),
+                fin("stop"),
+            ],
+            vec![fin("stop")],
+        ],
+    )
+    .await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let dites: Vec<_> = recus.iter().map(reflexion_de).collect();
+    assert_eq!(dites, [(true, None), (true, Some(0)), (false, None)]);
+    assert_eq!(recus[1]["messages"], recus[2]["messages"]);
+    let (gardes, _) = messages(&monde).await;
+    assert!(!json!(gardes).to_string().contains("Perdu."), "{gardes:?}");
+    assert!(
+        !json!(gardes[1..]).to_string().contains("reasoning_content"),
+        "{gardes:?}"
+    );
+    assert_eq!(fini["etat"], "fini");
+}
+
 /// Un tour laissé par un arrêt du serveur pendant qu'il attendait une réponse : les étapes déjà gardées restent, et
 /// celles d'après la reprise s'y ajoutent.
 #[tokio::test(flavor = "multi_thread")]

@@ -4,6 +4,8 @@
 //! (High). Les deux bouts sont ceux d'avant, « Off » et « On » : une demande et un tour d'une version d'avant se
 //! lisent tels quels, et leur requête au modèle ne change pas d'un caractère. Low et Medium ajoutent seulement un
 //! budget de jetons de réflexion, que llama.cpp tient lui-même (`reasoning_budget_tokens`) quel que soit le modèle.
+//!
+//! La page n'envoie jamais `"retenue"` : c'est le serveur qui fait taire ainsi un passage d'un tour qui réfléchit.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
@@ -19,6 +21,9 @@ pub enum Reflexion {
     /// High : il réfléchit autant qu'il veut, comme « On » avant.
     #[default]
     Entiere,
+    /// Le modèle ne réfléchit pas, mais sa demande s'écrit comme celle d'un tour qui réfléchit, avec un budget nul. Le
+    /// gabarit de Qwen4 dit la réflexion au tout début : coupée par lui, le moteur relirait toute la conversation.
+    Retenue,
 }
 
 impl Reflexion {
@@ -28,6 +33,7 @@ impl Reflexion {
             Some(Value::Bool(false)) => Reflexion::Aucune,
             Some(Value::String(mot)) if mot == "low" => Reflexion::Courte,
             Some(Value::String(mot)) if mot == "medium" => Reflexion::Moyenne,
+            Some(Value::String(mot)) if mot == "retenue" => Reflexion::Retenue,
             Some(_) | None => Reflexion::Entiere,
         }
     }
@@ -38,9 +44,11 @@ impl Reflexion {
             Reflexion::Courte => json!("low"),
             Reflexion::Moyenne => json!("medium"),
             Reflexion::Entiere => json!(true),
+            Reflexion::Retenue => json!("retenue"),
         }
     }
 
+    /// Le gabarit du modèle écrit la demande d'un tour qui réfléchit.
     pub fn reflechit(self) -> bool {
         self != Reflexion::Aucune
     }
@@ -53,6 +61,7 @@ impl Reflexion {
         match self {
             Reflexion::Courte => Some(plafond / 8),
             Reflexion::Moyenne => Some(plafond / 2),
+            Reflexion::Retenue => Some(0),
             Reflexion::Aucune | Reflexion::Entiere => None,
         }
     }
@@ -81,6 +90,7 @@ mod essais {
             (json!("low"), Reflexion::Courte),
             (json!("medium"), Reflexion::Moyenne),
             (json!(true), Reflexion::Entiere),
+            (json!("retenue"), Reflexion::Retenue),
         ] {
             assert_eq!(Reflexion::lue(Some(&valeur)), niveau);
             assert_eq!(niveau.en_json(), valeur);
@@ -104,5 +114,6 @@ mod essais {
         assert_eq!(Reflexion::Moyenne.budget(1024), Some(256));
         assert_eq!(Reflexion::Aucune.budget(4096), None);
         assert_eq!(Reflexion::Entiere.budget(4096), None);
+        assert_eq!(Reflexion::Retenue.budget(4096), Some(0));
     }
 }

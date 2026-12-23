@@ -22,6 +22,8 @@ pub struct Suivi {
     /// Les empreintes de la dernière demande, et le rythme de l'allègement.
     empreintes: Vec<u64>,
     rythme: Rythme,
+    /// Il réfléchit malgré un budget nul : ses passages muets la coupent par son gabarit.
+    pub reflechit_quand_meme: bool,
 }
 
 impl Suivi {
