@@ -83,6 +83,10 @@ export function setupLibrary({
   const search = a.$('library-search');
   search.oninput = () => {
     a.choice.unask();
+    // Comme un autre filtre : la feuille reprise de son haut. Descendue, une recherche laissait sous les yeux les plus
+    // anciennes de ce qu'elle trouve.
+    const box = a.scroller();
+    if (box) box.scrollTop = 0;
     a.paintGrid();
     a.filtersFold?.paint();
   };

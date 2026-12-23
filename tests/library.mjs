@@ -386,3 +386,25 @@ test('la grille posée de zéro ne met que l’écran dans la page, puis le rest
     globalThis.requestAnimationFrame = avant;
   }
 });
+
+test('une recherche reprend la feuille de son haut, comme un filtre : descendue, on voyait les plus anciennes trouvées', () => {
+  // Une page de rien : chaque pièce est demandée par son nom, les prises ne sont pas encore lues.
+  const element = () => ({
+    value: '', style: { setProperty() {} }, classList: { toggle() {}, add() {}, remove() {} }, dataset: {}, children: [],
+    setAttribute() {}, getAttribute: () => null, removeAttribute() {}, addEventListener() {}, contains: () => false,
+    append() {}, prepend() {}, replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [],
+  });
+  const pieces = {}, $ = id => (pieces[id] ??= element()), box = { ...element(), scrollTop: 4000, clientHeight: 600 };
+  Object.assign($('library-grid'), { parentElement: box, clientWidth: 900, offsetTop: 0 });
+  // (Les dessins des Archives sont faits par la page.)
+  const avant = globalThis.document;
+  globalThis.document = { createElement: element, createElementNS: element, createTextNode: element };
+  try {
+    setupLibrary({ $, state: {}, node: element, api: async () => {}, storage: null });
+  } finally {
+    globalThis.document = avant;
+  }
+  $('library-search').value = 'phare';
+  $('library-search').oninput();
+  assert.equal(box.scrollTop, 0);
+});

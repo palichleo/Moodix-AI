@@ -9,7 +9,7 @@ const PROPOSITION = { requestId: 'q1', approvalToken: 'a1' },
   tic = () => new Promise(suite => setImmediate(suite));
 
 /** Un serveur : sa file, son dernier travail, et le fil qui dit la file à chaque changement (`dire`). */
-function serveur({ refuse = null } = {}) {
+function serveur({ refuse = null, partieAvant = false } = {}) {
   const demandes = [],
     fil = { ecouter: (nom, rappel) => (fil[nom] = rappel) },
     s = { demandes, vue: { pause: false, max: 20, elements: [] }, job: null, dire: () => fil.creations(structuredClone(s.vue)) };
@@ -21,6 +21,10 @@ function serveur({ refuse = null } = {}) {
       const element = { id: 'e' + (s.vue.elements.length + 1), etat: 'attend', projet: corps.project, origine: corps.trace };
       s.vue.elements.push(element);
       return { json: async () => ({ element: { ...element } }) };
+    }
+    if (route === 'file/retirer' && partieAvant) {
+      commence(s, { id: 'j1', state: 'running' });
+      throw new Error('Cette création n’est plus dans la file.');
     }
     if (route === 'file/retirer') s.vue.elements = s.vue.elements.filter(un => un.id !== corps.id);
     return { json: async () => structuredClone(s.vue) };
@@ -103,6 +107,20 @@ test('arrêtée : retirée si elle attend, coupée si elle se crée ; la prise d
     s.dire();
     assert.deepEqual(await finie, rendu);
   }
+});
+
+test('arrêtée à l’instant où elle part : la file ne la retire plus, elle est coupée', async () => {
+  const s = serveur({ partieAvant: true }),
+    arret = new AbortController(),
+    finie = s.page.run(PROPOSITION, { ...OU, signal: arret.signal });
+  await tic();
+  arret.abort();
+  for (let tours = 0; tours < 40 && !s.demandes.some(([route]) => route === 'tools/cancel'); tours++) await tic();
+  assert.deepEqual(s.demandes.filter(([route]) => route === 'tools/cancel').map(([, corps]) => corps), [{ jobId: 'j1' }]);
+  s.job = { id: 'j1', state: 'cancelled' };
+  s.vue.elements = [];
+  s.dire();
+  assert.deepEqual(await finie, { record: null, cancelled: true });
 });
 
 test('la suivante déjà partie : la prise est faite, son travail ne se lit plus', async () => {

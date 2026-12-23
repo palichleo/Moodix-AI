@@ -1000,6 +1000,10 @@ test('the bobine of the project is found again; renamed and taken out from the m
   assert.deepEqual(f.calls.map(call => call.route), ['montages/inbox', 'montages/inbox/' + id(900)]);
   // A take that is no longer in the project says so, on the timeline and in the preview.
   assert.deepEqual(f.plans().map(piece => [piece.dataset.missing, piece.children[0].textContent]), [['false', 'Prise 1'], ['true', 'Prise introuvable']]);
+  // Ce mot se voit : le nom d’un plan est caché partout ailleurs, sa case restait noire et muette.
+  const { readFile } = await import('node:fs/promises'),
+    css = await readFile(new URL('../public/studio/bobine.css', import.meta.url), 'utf8');
+  assert.match(css, /\.montage-piece\[data-missing='true'\] > \.montage-piece-name \{[^}]*display: block;/);
   f.ui.seek(6);
   const [frame] = f.get('montage-frame');
   // (0.6.910) Said in the middle of the empty screen; nothing at its top left.
@@ -5072,7 +5076,11 @@ test('(0.6.458, Bobine Pro, B01) « Chercher une prise »: its field in the head
   const all = f.said('library-number-text');
   assert.deepEqual(all.slice().sort(), ['1', '12', '120', '2', '3', '4']);
   const order = words => all.filter(name => words.includes(name));
+  // Descendues dans les prises, une recherche les reprend de leur haut.
+  const grille = f.get('montage-takes')[0].children[0].children[1];
+  grille.scrollTop = 900;
   assert.deepEqual(type('1'), order(['1', '12', '120']));
+  assert.equal(grille.scrollTop, 0);
   assert.deepEqual(type('12'), order(['12', '120']));
   assert.deepEqual(type('FUSEE'), ['12']);
   assert.deepEqual(type('fusée aube'), ['12']);

@@ -349,6 +349,27 @@
   white-space: nowrap;
   transform: translateX(-50%);
 }
+/* Sa prise n’est plus dans le projet (supprimée, son fichier parti) : la case vide le dit. */
+.montage-piece[data-missing='true'] > .montage-piece-name {
+  position: absolute;
+  bottom: 7px;
+  left: 50%;
+  z-index: 4;
+  display: block;
+  max-width: calc(100% - 4px);
+  overflow: hidden;
+  padding: 0 7px;
+  border-radius: var(--r-petit);
+  background: var(--etiquette);
+  color: var(--ivoire);
+  font: 400 11px/21px var(--mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transform: translateX(-50%);
+}
+.montage-piece.is-sound[data-missing='true'] > .montage-piece-name {
+  bottom: 0;
+}
 .montage-piece-subjects {
   position: absolute;
   top: 5px;

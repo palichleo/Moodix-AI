@@ -2556,7 +2556,8 @@ export function setupMontage({
       open = sought !== null,
       loupe = button('bouton-icone montage-seek', '', toggleSeek, null, open ? 'Fermer la recherche' : 'Chercher une prise'),
       field = node('input', 'montage-search-words'),
-      again = () => live.grid && fillTakes(runs() ?? []);
+      // (Reprises de leur haut : descendue, la recherche laissait voir les plus anciennes de ce qu'elle trouve.)
+      again = () => live.grid && ((live.grid.scrollTop = 0), fillTakes(runs() ?? []));
     box.dataset.open = String(open);
     loupe.setAttribute('aria-expanded', String(open));
     field.type = 'search';

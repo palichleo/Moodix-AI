@@ -51,7 +51,8 @@ export function parLaFile({ api, file, pause = ms => new Promise(suite => setTim
     let job = null,
       parti = false,
       forme = null,
-      coupee = false;
+      coupee = false,
+      refus = 0;
     /** Son travail, s'il se lit encore : le serveur ne garde que le dernier. */
     const lire = async element => {
       const vu = await api('tools/job').then(reponse => reponse.json()).catch(() => null);
@@ -76,11 +77,15 @@ export function parLaFile({ api, file, pause = ms => new Promise(suite => setTim
               job.elapsed ?? null,
             );
         }
-        // Arrêtée : retirée si elle attend, coupée si elle se crée (la suivante part).
+        // Arrêtée : retirée si elle attend, coupée si elle se crée (la suivante part). Partie à l'instant, la file ne la
+        // retire plus : l'arrêt se redemande, quelques secondes au plus.
         if (signal?.aborted && !coupee && ici) {
-          coupee = true;
-          if (ici.etat === 'attend') await file.retirer(id).catch(() => {});
-          else await api('tools/cancel', { jobId: ici.jobId ?? job?.id }).catch(() => {});
+          const arret = ici.etat === 'attend' ? file.retirer(id) : api('tools/cancel', { jobId: ici.jobId ?? job?.id });
+          coupee = await arret.then(
+            () => true,
+            () => ++refus >= 10,
+          );
+          if (refus) await attendre(null, PAS);
           continue;
         }
         if (!ici) {
