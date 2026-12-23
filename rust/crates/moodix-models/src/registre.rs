@@ -23,8 +23,8 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::familles::Familles;
-use crate::workflows::identifiant_valide;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, Fichiers, Trouve, chemin_reel};
+use crate::workflows::{Workflow, identifiant_valide};
 
 /// Un en-tête de safetensors pèse 64 Mio au plus ; un fichier JSON d'un tokenizer aussi.
 const ENTETE_MAX: u64 = 64 * 1024 * 1024;
@@ -1333,15 +1333,31 @@ pub fn est_une_version_seule(id: &str) -> bool {
 }
 
 impl crate::telechargements::RegistreFichiers for Registre {
-    fn absent(&self, famille: &str, role: &str, asset: &str, fichier: &str) -> bool {
+    fn absent(&self, workflow: &Workflow, role: &str, asset: &str, fichier: &str) -> bool {
         if est_une_version_seule(asset) {
             return self.trouver(fichier).is_none();
         }
+        let famille = workflow.pipeline();
+        // Le tokenizer que ComfyUI livre hors de ses modèles se trouve depuis l'encodeur, ici comme à la création : dit
+        // absent, il se téléchargeait encore, et un modèle entièrement là passait pour ne pas y être.
+        let encodeur = declaration(&self.familles, famille, role)
+            .and_then(|spec| spec.get("vocabularyOf")?.as_str())
+            .and_then(|sorte| {
+                let composant = workflow.composant(sorte)?;
+                let texte = |cle: &str| composant.get(cle).and_then(Value::as_str);
+                let demande = DemandeFichier {
+                    sorte,
+                    famille,
+                    fichier: texte("file"),
+                    encodeur: None,
+                };
+                self.resoudre(texte("asset")?, demande).ok()
+            });
         let demande = DemandeFichier {
             sorte: role,
             famille,
             fichier: Some(fichier),
-            encodeur: None,
+            encodeur: encodeur.as_ref().map(|trouve| trouve.path.as_path()),
         };
         match self.resoudre(asset, demande) {
             Ok(_) | Err(EchecFichier::Refuse(_)) => false,

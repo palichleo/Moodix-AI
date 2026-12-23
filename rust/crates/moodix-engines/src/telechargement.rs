@@ -83,7 +83,7 @@ struct RegistreDuDossier {
 }
 
 impl RegistreFichiers for RegistreDuDossier {
-    fn absent(&self, _famille: &str, _role: &str, _asset: &str, fichier: &str) -> bool {
+    fn absent(&self, _workflow: &Workflow, _role: &str, _asset: &str, fichier: &str) -> bool {
         !present(&self.dossier, fichier, self.catalogue.taille(fichier))
     }
 

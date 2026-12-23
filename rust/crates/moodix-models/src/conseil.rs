@@ -114,7 +114,7 @@ struct RegistreConseil {
 }
 
 impl RegistreFichiers for RegistreConseil {
-    fn absent(&self, _famille: &str, _role: &str, _asset: &str, fichier: &str) -> bool {
+    fn absent(&self, _workflow: &Workflow, _role: &str, _asset: &str, fichier: &str) -> bool {
         let taille = self.sources.get(fichier).map_or(0, |source| source.size);
         !fs::metadata(self.dossier.join(fichier)).is_ok_and(|infos| infos.is_file() && infos.len() == taille)
     }

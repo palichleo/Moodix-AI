@@ -130,7 +130,7 @@ struct Registre {
 }
 
 impl RegistreFichiers for Registre {
-    fn absent(&self, _famille: &str, _role: &str, asset: &str, _fichier: &str) -> bool {
+    fn absent(&self, _workflow: &Workflow, _role: &str, asset: &str, _fichier: &str) -> bool {
         !self.enregistres.lock().unwrap().contains_key(asset)
     }
 

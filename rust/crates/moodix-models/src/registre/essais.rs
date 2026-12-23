@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{Map, Value, json};
 
 use super::*;
+use crate::telechargements::RegistreFichiers;
 use crate::workflows::catalogue::{Catalogue, Enregistrement, Etat};
 use crate::workflows::travail::{self, Options};
 
@@ -548,6 +549,41 @@ fn le_tokenizer_que_comfyui_livre_est_trouve_depuis_l_encodeur() {
     assert_eq!(enregistrer(&fichiers.pareil, "krea2").unwrap().id, garde.id);
     assert!(texte(enregistrer(&fichiers.vae, "krea2").unwrap_err()).contains("tokenizer"));
     assert!(texte(enregistrer(&fichiers.pareil, "ltx25").unwrap_err()).contains("Unsupported asset kind"));
+}
+
+/// Krea 2 déjà rangé dans ComfyUI, sur une installation neuve : son tokenizer, livré hors de « models », n'est pas à
+/// télécharger. Parti, il l'est.
+#[test]
+fn le_tokenizer_livre_par_comfyui_n_est_pas_a_telecharger() {
+    let dossier = tempfile::tempdir().unwrap();
+    let fichiers = comfy(dossier.path());
+    let modeles = dossier.path().join("ComfyUI").join("models");
+    let workflow: Workflow = serde_json::from_value(json!({
+        "id": "krea", "pipeline": "krea2",
+        "components": {
+            "textEncoder": {
+                "policy": "fixed", "asset": "0c8b0769-3995-40ec-ab6b-490eeb992489", "file": "qwen.safetensors",
+            },
+            "tokenizer": {
+                "policy": "fixed", "asset": "c7932ea5-58cc-4abc-a617-083cd00fdd3f", "file": "qwen25_tokenizer",
+            },
+        },
+    }))
+    .unwrap();
+    let absent = || {
+        let lieux = Dossiers {
+            racines: Arc::new(Mutex::new(vec![modeles.clone()])),
+            loras: None,
+            autres: Some(modeles.join("text_encoders")),
+        };
+        let asset = "c7932ea5-58cc-4abc-a617-083cd00fdd3f";
+        registre_avec(None, lieux)
+            .0
+            .absent(&workflow, "tokenizer", asset, "qwen25_tokenizer")
+    };
+    assert!(!absent());
+    fs::remove_dir_all(&fichiers.pareil).unwrap();
+    assert!(absent());
 }
 
 #[test]

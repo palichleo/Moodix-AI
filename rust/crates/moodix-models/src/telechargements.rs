@@ -46,8 +46,8 @@ const RENOMMAGE: u32 = 600;
 
 /// Le registre des fichiers des workflows (lib/generation-assets.mjs) : ce que les téléchargements lui demandent.
 pub trait RegistreFichiers: Send + Sync {
-    /// Le fichier d'un composant ne se trouve nulle part (et non : trouvé mais qui ne convient pas).
-    fn absent(&self, famille: &str, role: &str, asset: &str, fichier: &str) -> bool;
+    /// Le fichier d'un composant de `workflow` ne se trouve nulle part (et non : trouvé mais qui ne convient pas).
+    fn absent(&self, workflow: &Workflow, role: &str, asset: &str, fichier: &str) -> bool;
     /// Le fichier arrivé, enregistré pour le workflow sous l'identifiant de son composant.
     fn enregistrer(&self, id: &str, chemin: &Path, role: &str, famille: &str) -> Result<(), Probleme>;
 }
@@ -458,7 +458,7 @@ impl Telechargements {
     pub fn manquants(&self, workflow: &Workflow) -> Vec<Manquant> {
         let mut manquants = Vec::new();
         let mut voir = |role: &str, asset: &str, fichier: &str| {
-            if self.registre.absent(workflow.pipeline(), role, asset, fichier) {
+            if self.registre.absent(workflow, role, asset, fichier) {
                 let source = self.catalogue.get(fichier).cloned();
                 manquants.push(Manquant {
                     role: role.into(),
