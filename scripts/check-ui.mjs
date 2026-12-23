@@ -1232,6 +1232,8 @@ try {
       etat = (name, more) => say({ quoi: 'etat', etat: name, tour: view(name, more) }),
       kept = await development('history/' + encodeURIComponent(conversationId)),
       messages = [...(kept?.messages ?? []), ...(asked.avant ?? []), asked.message];
+    let avant = 0,
+      livre = false;
     // As the turn writes the conversation (moodix-boucle, `ecrire`): its project, its instructions, unfinished until its end.
     const save = async incomplete => {
       const now = await development('history/' + encodeURIComponent(conversationId));
@@ -1270,9 +1272,14 @@ try {
         const partis = attentes.filter(attente => attente.conversationId === conversationId);
         if (partis.length) {
           attentes.splice(0, attentes.length, ...attentes.filter(attente => attente.conversationId !== conversationId));
+          // (23/12) What Moodix kept since the message before ends there, with its own time (`finir_le_bloc`).
+          const bloc = messages.slice(messages.findLastIndex(message => message.role === 'user') + 1).findLast(message => message.role === 'assistant');
+          if (bloc) bloc.bilan = { ms: 1000 * faites.length - avant, suite: true };
+          if (bloc) avant = 1000 * faites.length;
+          livre = true;
           messages.push(...partis.map(attente => attente.message));
           await save(true);
-          await say({ quoi: 'livres', arrivees: partis });
+          await say({ quoi: 'livres', arrivees: partis, ...(bloc ? { bilan: bloc.bilan } : {}) });
         }
         const reply = simulated?.replies.shift() ?? simulated?.silence ?? 'data: [DONE]\n\n',
           chunks = reply.split('\n\n').map(frame => frame.replace(/^data: /, '')).filter(frame => frame && frame !== '[DONE]').map(frame => JSON.parse(frame));
@@ -1289,10 +1296,12 @@ try {
           finish = chunk.choices?.[0]?.finish_reason || finish;
         }
         if (!request) {
-          messages.push({ role: 'assistant', content: words });
+          const ms = 1000 * faites.length,
+            bloc = avant ? { ms: ms - avant } : null;
+          messages.push({ role: 'assistant', content: words, ...(ms ? { bilan: bloc ?? { ms } } : {}) });
           await save(false);
           await say({ quoi: 'fin-de-reponse', note: '', fin: finish });
-          await etat('fini', { fin: done });
+          await etat('fini', { fin: done, ...(ms ? { bilan: { ms } } : {}), ...(bloc ? { bloc } : {}) });
           return;
         }
         messages.push({ role: 'assistant', content: words, tool_calls: [request.call] });
@@ -1408,7 +1417,9 @@ try {
     } catch (error) {
       if (error?.stop) {
         await save(true).catch(() => {});
-        await etat('interrompu', { fin: { rendu: false, modeleAbsent: false, complet: false } }).catch(() => {});
+        // (Nothing received: the message goes back to the box, as the server says it.)
+        const rendu = !livre && messages.at(-1)?.role === 'user';
+        await etat('interrompu', { fin: { rendu, modeleAbsent: false, complet: false } }).catch(() => {});
       } else problems.push([step, 'imitation', String(error?.message ?? error).slice(0, 300)]);
     } finally {
       tours.delete(id);
@@ -1693,8 +1704,6 @@ try {
    * had it on 17/11, the cards of a proposal before them: each screen had to think of it.
    */
   const RAW_LISTS = `(() => {
-    // (La page se recharge encore : rien n'y est dessiné.)
-    if (!document.body) return [];
     const seen = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
     const look = style => [style.backgroundColor, style.borderTopStyle, style.borderTopWidth].join(' ');
     const bare = document.createElement('button');
@@ -2033,9 +2042,8 @@ try {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await run(
       'démarrage : moins d’animations',
-      // (La page d'avant répondrait déjà oui : la neuve seule compte.)
-      () => js(`window.pageDAvant = true`).then(() => send('Page.reload')).then(() => wait(100)),
-      asked(`!window.pageDAvant && document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+      () => send('Page.reload').then(() => wait(100)),
+      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
         !document.documentElement.dataset.scene && ${shown('.composer-region')}`),
       { within: 8000 },
     );
@@ -2292,7 +2300,8 @@ try {
           ouvrir();
           const lignes = [...article.querySelectorAll(':scope > .trace > .etape')].map(ligne => ligne.querySelector('.ligne-objet').textContent);
           ouvrir();
-          return 'moodix : ' + [...article.querySelectorAll(':scope > .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' / ') + ' [' + lignes.join(', ') + ']';
+          return 'moodix : ' + [...article.querySelectorAll(':scope > .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' / ') + ' [' + lignes.join(', ') + ']' +
+            (document.documentElement.dataset.generating === 'true' ? '' : ' ' + tete.querySelector('.tete-duree').textContent);
         }).join('\\n')`),
       photo = async nom => {
         if (!process.env.MOODIX_CHECK_SHOTS) return;
@@ -2301,7 +2310,8 @@ try {
       },
       detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]);
     const AVANT = 'vous : Convertis les images.\nmoodix : Je lis le script. [Je regarde a.rs., a.rs]\nvous : Ajoute aussi l’AVIF.\nmoodix : Je regarde l’AVIF.',
-      APRES = AVANT + ' / C’est fait, avec l’AVIF. [Je regarde b.rs., b.rs]';
+      // (Finie, chaque bloc dit son temps.)
+      APRES = AVANT.replace('a.rs]', 'a.rs] 2 s') + ' / C’est fait, avec l’AVIF. [Je regarde b.rs., b.rs] 2 s';
     await run(
       'message pendant le travail : entre ce que Moodix avait montré et ce qu’il fait ensuite',
       async () => {

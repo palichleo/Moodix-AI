@@ -4407,8 +4407,8 @@ async function sendMessage(event) {
       view.article.remove();
       talk().messages = archiveMessages(history);
       talk().archiveSnapshot = { messages: [...talk().messages], incomplete: false };
-    } else if (output || reasoning || usedTool) {
-      // (Une création arrêtée le dit elle-même.)
+    } else if (output || reasoning || usedTool || (canceled && error.fin?.rendu === false)) {
+      // (Une création arrêtée le dit elle-même. Rien reçu, mais un message livré entre-temps : tous restent dans le fil.)
       view.note.textContent = !canceled ? error.message : view.arretDit ? '' : 'Interrompu.';
       if (!canceled) view.note.classList.add('error');
     } else if (shownHere(talkId)) {

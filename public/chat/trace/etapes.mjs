@@ -233,19 +233,23 @@ export function messagesDuTour(messages, depuis) {
   return siens;
 }
 /**
- * Où en est un tour en cours dans la conversation relue : `debut`, combien de ses `etapes` sont dans les blocs d'avant le
- * dernier message de l'utilisateur ; `posees`, combien sont gardées en tout ; `garde`, si Moodix a répondu depuis ce message.
+ * Où en est un tour en cours dans la conversation relue : `debut` et `avant`, les étapes et le temps de ses blocs d'avant
+ * (le bilan de chacun dit que la réponse continue, `suite`) ; `posees`, les étapes gardées en tout.
  */
-export function departDuBloc(messages, etapes) {
-  const dernier = messages.findLastIndex(message => message?.role === 'user' && !message.internal),
-    cle = ({ genre, ms, resume, appel }) => JSON.stringify([genre, ms, resume, appel]),
-    gardees = messages.flatMap(message => message?.etapes ?? []).map(cle),
-    dites = (etapes ?? []).map(cle),
-    ici = messagesDuTour(messages, dernier + 1);
-  // Les siennes sont les dernières gardées, depuis sa première.
-  let posees = Math.min(gardees.length, dites.length);
-  while (posees && gardees.slice(-posees).some((etape, rang) => etape !== dites[rang])) posees--;
-  return { debut: Math.max(0, posees - ici.flatMap(message => message.etapes ?? []).length), posees, garde: ici.length > 0 };
+export function departDuBloc(messages) {
+  const dernier = messages.findLastIndex(message => message?.role === 'user' && !message.internal);
+  let debut = 0,
+    avant = 0,
+    change = false;
+  for (const message of messages.slice(0, dernier + 1).reverse()) {
+    if (message?.role === 'user' && !message.internal) change = true;
+    if (message?.role !== 'assistant') continue;
+    if (change && !message.bilan?.suite) break;
+    if (change) avant += message.bilan.ms ?? NaN;
+    debut += message.etapes?.length ?? 0;
+    change = false;
+  }
+  return { debut, avant, posees: debut + etapesDuTour(messages, dernier + 1).length };
 }
 /** Les étapes gardées de ce tour, dans l'ordre. */
 export const etapesDuTour = (messages, depuis) =>

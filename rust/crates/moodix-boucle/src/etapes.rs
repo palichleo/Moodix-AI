@@ -131,7 +131,7 @@ pub struct Carnet {
 impl Carnet {
     /// Le carnet d'un tour repris après un arrêt : ce que ses messages portent déjà, parmi les étapes de sa ligne.
     pub fn repris(finies: &[Value], messages: &[Value]) -> Carnet {
-        let portees: usize = messages[debut_du_tour(messages)..]
+        let portees: usize = messages[debut_de_la_reponse(messages)..]
             .iter()
             .map(|message| moodix_store::etapes::lire(message).len())
             .sum();
@@ -172,6 +172,20 @@ pub(crate) fn debut_du_tour(messages: &[Value]) -> usize {
         .iter()
         .rposition(ecrit_par_l_utilisateur)
         .map_or(0, |rang| rang + 1)
+}
+
+/// Le même, pour tout le tour quand des messages écrits pendant lui l'ont coupé en blocs : chaque bloc d'avant dit que la
+/// réponse continue (`moodix_store::bilan`).
+fn debut_de_la_reponse(messages: &[Value]) -> usize {
+    let mut debut = debut_du_tour(messages);
+    while let Some(avant) = messages[..debut]
+        .iter()
+        .rposition(|message| role_est(message, "assistant"))
+        .filter(|rang| moodix_store::bilan::continue_apres(&messages[*rang]))
+    {
+        debut = debut_du_tour(&messages[..avant]);
+    }
+    debut
 }
 
 /// Ce que l'attente d'un accord montre de ce qui est demandé : sa première ligne, suivie de « … » s'il y en a d'autres.
@@ -247,6 +261,40 @@ mod essais {
         repris.poser(&finies, &mut messages);
         assert_eq!(genres(&messages[3]), ["pense", "attend", "genere"]);
         assert_eq!(genres(&messages[6]), ["pense", "lit"]);
+    }
+
+    #[test]
+    fn repris_apres_un_message_livre_en_route_rien_n_est_pose_deux_fois() {
+        let finies = vec![
+            etape(Genre::Lit, 1, "a.rs"),
+            etape(Genre::Lit, 2, "b.rs"),
+            etape(Genre::Lit, 3, "c.rs"),
+        ];
+        let sien = |etapes: &[Value], bilan: Value| json!({"role": "assistant", "content": "", "etapes": etapes, "bilan": bilan});
+        let suite = json!({"ms": 3, "suite": true});
+        let message = json!({"role": "user", "content": "Ajoute ceci."});
+        let avant = [
+            json!({"role": "user", "content": "Avant."}),
+            sien(&[etape(Genre::Lit, 9, "z.rs")], json!({"ms": 9})),
+            json!({"role": "user", "content": "Lis."}),
+        ];
+        // Deux messages livrés ensemble, puis un autre ; Moodix a repris la main, ou pas encore.
+        let coupe = [
+            sien(&finies[..1], suite.clone()),
+            message.clone(),
+            message.clone(),
+            sien(&finies[1..2], suite),
+            message,
+        ];
+        for ici in [None, Some(sien(&finies[2..], Value::Null))] {
+            let mut messages: Vec<Value> = avant.iter().chain(&coupe).cloned().chain(ici.clone()).collect();
+            let deja = if ici.is_some() { 3 } else { 2 };
+            let mut carnet = Carnet::repris(&finies[..deja], &messages);
+            messages.push(json!({"role": "assistant", "content": "Voilà."}));
+            carnet.poser(&finies, &mut messages);
+            let attendu = if ici.is_some() { vec![] } else { vec!["lit"] };
+            assert_eq!(genres(messages.last().unwrap()), attendu, "{messages:?}");
+        }
     }
 
     #[test]

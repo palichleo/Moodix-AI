@@ -301,6 +301,23 @@ impl Conduite {
         Ok(true)
     }
 
+    /// Le message de l'appel annoncé, prêt à recevoir ses mots puis son résultat : celui qui le faisait attendre s'en va.
+    /// Rien d'autre que lui : jamais un message de l'utilisateur.
+    fn appel_annonce(&mut self, appel: &str) -> Option<&mut Value> {
+        if self
+            .messages
+            .last()
+            .is_some_and(|m| m["role"] == "tool" && m["tool_call_id"] == appel)
+        {
+            self.messages.pop();
+        }
+        self.messages.last_mut().filter(|message| {
+            message["tool_calls"]
+                .as_array()
+                .is_some_and(|appels| appels.iter().any(|a| a["id"] == appel))
+        })
+    }
+
     /// Les mots de Moodix au-dessus de la carte, écrits : ils rejoignent l'appel, la carte vient sous eux.
     pub(super) async fn apres_le_plan(&mut self, plan: Plan, dit: &str) -> Result<Value, Arret> {
         let appel = id_d_appel(&plan.demande);
@@ -310,20 +327,13 @@ impl Conduite {
             d.texte.clear();
             d.raisonnement.clear();
         });
-        if self
-            .messages
-            .last()
-            .is_some_and(|m| m["role"] == "tool" && m["tool_call_id"] == appel.as_str())
-        {
-            self.messages.pop();
-        }
         let studio = self.dans_le_studio(&plan.demande);
         let mots = [plan.avant.trim().to_string(), mots::mots_du_plan(dit, studio)]
             .into_iter()
             .filter(|m| !m.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        if let Some(appelant) = self.messages.last_mut() {
+        if let Some(appelant) = self.appel_annonce(&appel) {
             appelant["content"] = json!(mots);
             appelant["planned"] = json!(true);
         }
@@ -339,18 +349,9 @@ impl Conduite {
     pub(super) fn plan_jamais_montre(&mut self) {
         let Some(plan) = self.donnees().plan else { return };
         let appel = id_d_appel(&plan.demande);
-        if self
-            .messages
-            .last()
-            .is_some_and(|m| m["role"] == "tool" && m["tool_call_id"] == appel.as_str())
-        {
-            self.messages.pop();
-        }
         // Ce qu'il avait écrit avec son appel, puis ses mots jusque-là (`output` de la page).
         let dit = format!("{}{}", plan.avant, self.donnees().texte).trim().to_string();
-        if let Some(appelant) = self.messages.last_mut()
-            && appelant.get("tool_calls").is_some()
-        {
+        if let Some(appelant) = self.appel_annonce(&appel) {
             appelant["content"] = json!(dit);
         }
         self.resultat(&appel, json!({"status": "cancelled", "message": mots::JAMAIS_MONTREE}));

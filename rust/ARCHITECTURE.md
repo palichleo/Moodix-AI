@@ -360,7 +360,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   montrée (texte seul, rien n'y étant proposé), le message part aussitôt et attend au bout du fil, en bulle estompée :
   Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, sous ce que
   Moodix avait montré et au-dessus de ce qu'il fait ensuite, dans un bloc neuf, comme elle sera relue (23/12,
-  `blocsDuTour`, public/tours.mjs). Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
+  `blocsDuTour`, public/tours.mjs). Le bloc d'avant garde son bilan (`suite` : la réponse continue plus bas), dit avec
+  `livres` ; le dernier garde le sien (`bloc` du tour), et le `bilan` du tour reste celui du tour entier. Rien n'est
+  livré entre une proposition annoncée et les mots qui l'annoncent. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
   (`suivreLaSuite`, `followServerTurn`). Contrôle d'interface : `messageEnAttente` (réponse imitée).
 - Les sous-agents (21/12, sous-agents-plan.md, option A ; `moodix-outils/src/sous_agent.rs`,
   `moodix-boucle/src/conduite/sous_agents.rs`, base au format 5) : l'Agent allumé, la conversation principale reçoit

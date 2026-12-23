@@ -4444,6 +4444,170 @@ async fn interrompre_finit_l_etape_des_sous_agents_sans_en_perdre_une_autre() {
     );
 }
 
+/// Un message livré coupe la réponse en blocs : chacun garde son temps et ses vitesses, et le tour, les siens, inchangés.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_livre_donne_a_chaque_bloc_son_bilan() {
+    let passage = |debut: Vec<Value>, lus: u64, ecrits: u64| {
+        let timings = json!({"choices": [], "timings": {"cache_n": 0, "prompt_n": lus, "prompt_ms": 1000.0,
+            "predicted_n": ecrits, "predicted_ms": 1000.0}});
+        [debut, vec![timings]].concat()
+    };
+    let cherche = |motif: &str| {
+        vec![
+            attendre(),
+            appels(&[("glob", json!({"pattern": motif}))]),
+            fin("tool_calls"),
+        ]
+    };
+    let monde = monde(vec![
+        passage(cherche("*.txt"), 3000, 40),
+        passage(cherche("*.md"), 1000, 60),
+        passage(vec![texte("Voilà."), fin("stop")], 500, 20),
+    ]);
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for (rang, mots) in ["Et le Markdown.", "Merci."].into_iter().enumerate() {
+        attendre_la_demande(&monde, rang).await;
+        monde.boucle.commencer(nouveau(mots)).await.unwrap();
+        monde.modele.porte.notify_one();
+    }
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let gardes = messages(&monde).await;
+    let bilans: Vec<Value> = gardes.iter().filter_map(|m| m.get("bilan").cloned()).collect();
+    let vitesses: Vec<Value> = bilans
+        .iter()
+        .map(|b| json!([b["lus"], b["ecrits"], b["suite"]]))
+        .collect();
+    assert_eq!(
+        json!(vitesses),
+        json!([[3000, 40, true], [1000, 60, true], [500, 20, null]])
+    );
+    let temps: u64 = bilans.iter().map(|b| b["ms"].as_u64().unwrap()).sum();
+    assert_eq!(fini["bilan"], json!({"ms": temps, "lus": 1500, "ecrits": 40}));
+    assert_eq!((&fini["bloc"], &fini["ms"]), (&bilans[2], &json!(temps)));
+    // La page a celui du bloc avec le message qui le finit.
+    let dits: Vec<Value> = dits(&monde, "livres")
+        .await
+        .iter()
+        .map(|dit| dit["bilan"].clone())
+        .collect();
+    assert_eq!(dits, bilans[..2]);
+    // Relu dans la conversation, le temps de la réponse est toujours le sien en entier.
+    let dernier = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::bilan::dernier(connexion, CONVERSATION))
+        .await
+        .unwrap();
+    assert_eq!(dernier, Some(json!({"ms": temps})));
+}
+
+/// Arrêtée sous un message livré, une réponse ne continue pas dans la suivante : régénérée ou suivie d'un autre message, le
+/// tour neuf n'a que ses blocs.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_arretee_sous_un_message_livre_ne_continue_pas_dans_la_suivante() {
+    for regenerer in [false, true] {
+        let monde = monde(vec![
+            vec![
+                attendre(),
+                appels(&[("glob", json!({"pattern": "*.txt"}))]),
+                fin("tool_calls"),
+            ],
+            vec![attendre(), texte("Jamais."), fin("stop")],
+            vec![texte("Voilà."), fin("stop")],
+        ]);
+        let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        attendre_la_demande(&monde, 0).await;
+        monde.boucle.commencer(nouveau("Et le Markdown.")).await.unwrap();
+        monde.modele.porte.notify_one();
+        attendre_la_demande(&monde, 1).await;
+        assert_eq!(messages(&monde).await[1]["bilan"]["suite"], true);
+        monde.boucle.arreter(&tour).await.unwrap();
+        attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+        let suivant = Nouveau {
+            regenerer,
+            ..nouveau("Reprends.")
+        };
+        let tour = monde.boucle.commencer(suivant).await.unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        let gardes = messages(&monde).await;
+        // Le message livré, resté sans réponse, n'est pas perdu.
+        assert_eq!(
+            echanges(&monde).await,
+            if regenerer {
+                vec!["user : Cherche.", "user : Et le Markdown.", "assistant : Voilà."]
+            } else {
+                vec![
+                    "user : Cherche.",
+                    "user : Et le Markdown.",
+                    "user : Reprends.",
+                    "assistant : Voilà.",
+                ]
+            }
+        );
+        let premier = &gardes[1]["bilan"];
+        assert!(premier["ms"].is_u64() && premier.get("suite").is_none(), "{gardes:?}");
+        assert_eq!(gardes.last().unwrap()["bilan"], fini["bilan"]);
+    }
+}
+
+/// Interrompue avant son premier mot, une réponse à qui un message a été livré les garde tous les deux dans la conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn interrompue_avant_son_premier_mot_une_reponse_garde_les_messages_livres() {
+    let monde = monde(vec![
+        vec![attendre(), texte("Jamais."), fin("stop")],
+        vec![texte("Voilà."), fin("stop")],
+    ]);
+    monde.modele.creation.store(true, std::sync::atomic::Ordering::SeqCst);
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    monde.boucle.commencer(nouveau("Et le Markdown.")).await.unwrap();
+    monde.modele.creation.store(false, std::sync::atomic::Ordering::SeqCst);
+    attendre_la_demande(&monde, 0).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(fini["fin"]["rendu"], false, "{fini}");
+    un_tour(&monde, "Reprends.").await;
+    assert_eq!(
+        echanges(&monde).await,
+        [
+            "user : Cherche.",
+            "user : Et le Markdown.",
+            "user : Reprends.",
+            "assistant : Voilà."
+        ]
+    );
+}
+
+/// Livré avant que Moodix n'ait rien gardé, il ne coupe rien : la réponse n'a qu'un bilan, comme avant.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_livre_avant_le_premier_mot_ne_coupe_rien() {
+    let monde = monde(vec![vec![texte("Voilà."), fin("stop")]]);
+    monde.modele.creation.store(true, std::sync::atomic::Ordering::SeqCst);
+    let tour = monde.boucle.commencer(nouveau("Cherche.")).await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    monde.boucle.commencer(nouveau("Merci.")).await.unwrap();
+    monde.modele.creation.store(false, std::sync::atomic::Ordering::SeqCst);
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(fini.get("bloc").is_none(), "{fini}");
+    let gardes = messages(&monde).await;
+    assert_eq!(gardes.len(), 3, "{gardes:?}");
+    assert_eq!(gardes[2]["bilan"], fini["bilan"]);
+    assert!(dits(&monde, "livres").await[0].get("bilan").is_none());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn les_vitesses_d_un_tour_reunissent_ses_passages() {
     let timings = |lus: u64, ecrits: u64| {

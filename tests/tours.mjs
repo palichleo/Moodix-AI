@@ -104,6 +104,19 @@ test('un message déclenche un seul tour, même si le serveur échoue après le 
   }
 });
 
+test('(23/12) interrompue avant son premier mot : le serveur dit si le message revient à la saisie, ou s’il l’a gardé', async () => {
+  for (const rendu of [true, false]) {
+    const fil = fauxFil(),
+      { modelLoading, ui, vue } = page(),
+      arret = new AbortController(),
+      fini = tourParLeServeur({ api: async () => ({ json: async () => ({ id: 't1' }) }), fil, ui, signal: arret.signal, talkId: 'c1', view: vue(), history: [], content: 'Cherche.', loading: modelLoading(), started: 0, poser() {} });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    arret.abort();
+    fil.dire({ quoi: 'etat', etat: 'interrompu', tour: { etat: 'interrompu', fin: { rendu } } });
+    await assert.rejects(fini, erreur => erreur.name === 'AbortError' && erreur.fin.rendu === rendu);
+  }
+});
+
 test('(23/12) une question attend pendant l’image : le tour finit sur elle sans un mot, son dernier bloc se tait', async () => {
   const blocs = [],
     livres = [];

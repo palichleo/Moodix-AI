@@ -110,34 +110,30 @@ function laCreationDuTour() {
 }
 
 /**
- * Les blocs d'un tour, coupés là où la conversation relue les coupe : un message livré pendant le travail ouvre un bloc dès
- * que Moodix a gardé quelque chose dans celui d'avant. `depart` : un tour repris en route (`departDuBloc`).
+ * Les blocs d'un tour, coupés là où la conversation relue les coupe : un message livré pendant le travail ouvre un bloc
+ * quand le serveur donne le `bilan` de celui d'avant. Un tour repris en route : `departDuBloc`.
  */
-function blocsDuTour({ debut = 0, posees = debut, garde = false } = {}) {
-  // Le temps passé dans les blocs d'avant ; rien : pas su (la page rechargée au milieu).
-  let avant = debut ? null : 0,
-    dernier = null;
+function blocsDuTour({ debut = 0, avant = 0, posees = 0 } = {}) {
+  let dernier = null;
   const coupes = new Map(),
-    depuis = ms => (avant === null || !Number.isFinite(ms) ? undefined : Math.max(0, ms - avant)),
+    // (Pas su après un redémarrage du serveur : rien.)
+    depuis = ms => (Number.isFinite(ms - avant) ? Math.max(0, ms - avant) : undefined),
     dessiner = (view, etat, tour) =>
       dessinerLesEtapes(view, etat, {
         ...tour,
         etapes: tour?.etapes?.slice(debut),
         ms: depuis(tour?.ms),
-        bilan: tour?.bilan && { ...tour.bilan, ms: depuis(tour.bilan.ms) },
+        bilan: tour?.bloc ?? tour?.bilan,
       });
   return {
     /** Chaque événement dès qu'il arrive, dans l'ordre. */
     entendre(evenement) {
       if (evenement.quoi === 'etat') dernier = evenement;
       // Ses étapes viennent d'être posées sur un message de Moodix (moodix-boucle, `Carnet::poser`).
-      if (evenement.quoi === 'suite' || (evenement.quoi === 'etat' && evenement.etat === 'outil')) {
-        garde = true;
-        posees = dernier?.tour?.etapes?.length ?? posees;
-      }
-      if (evenement.quoi !== 'livres' || !garde) return;
+      if (evenement.quoi === 'suite' || (evenement.quoi === 'etat' && evenement.etat === 'outil')) posees = dernier?.tour?.etapes?.length ?? posees;
+      if (evenement.quoi !== 'livres' || !evenement.bilan) return;
       coupes.set(evenement, [debut, posees]);
-      [debut, avant, garde] = [posees, dernier?.tour?.ms ?? null, false];
+      [debut, avant] = [posees, avant + (evenement.bilan.ms ?? NaN)];
     },
     dessiner,
     /** Des messages livrés : ils rejoignent la conversation ; rend le bloc où va la suite. */
@@ -146,6 +142,7 @@ function blocsDuTour({ debut = 0, posees = debut, garde = false } = {}) {
         neuf = ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [], coupe: Boolean(bornes) });
       if (!bornes || !neuf) return view;
       view.trace.finir(dernier?.tour?.etapes?.slice(...bornes));
+      view.trace.bilan(evenement.bilan);
       if (dernier) dessiner(neuf, dernier.etat, dernier.tour);
       ui.scrollToBottom();
       return neuf;
@@ -538,7 +535,7 @@ export async function tourParLeServeur(t) {
     const fin = lu?.fin ?? {};
     // Interrompu sans « Arrêter » ici : le serveur arrêté ou relancé pendant le tour (ou l'arrêt d'un autre onglet).
     if (lu?.etat === 'interrompu' && !signal.aborted) throw new Error('La connexion a été interrompue.');
-    if (lu?.etat === 'interrompu') throw Object.assign(new Error('Interrompu.'), { name: 'AbortError' });
+    if (lu?.etat === 'interrompu') throw Object.assign(new Error('Interrompu.'), { name: 'AbortError', fin });
     if (lu?.etat === 'echec') {
       if (!fin.modeleAbsent) t.poser({ waitingForModel: false });
       throw Object.assign(new Error(fin.erreur || 'La connexion a été interrompue.'), { fin });
@@ -618,7 +615,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   let view = ui.assistantMessage(vue, conversationId),
     output = tour.texte ?? '',
     reasoning = tour.raisonnement ?? '';
-  const blocs = blocsDuTour(departDuBloc(messages, tour.etapes));
+  const blocs = blocsDuTour(departDuBloc(messages));
   blocs.entendre({ quoi: 'etat', etat: tour.etat, tour });
   debut(id);
   let gardee = '';

@@ -19,6 +19,8 @@ pub struct Bilan {
     /// Les jetons lus, puis écrits, par seconde : la moyenne de ses passages, au dixième. Rien : pas su, jamais zéro.
     pub lus: Option<f64>,
     pub ecrits: Option<f64>,
+    /// La réponse continue sous un message que l'utilisateur a écrit pendant elle : ce bilan est celui du bloc d'avant.
+    pub suite: bool,
 }
 
 /// Une vitesse au dixième ; rien quand elle n'en est pas une.
@@ -37,10 +39,10 @@ impl Bilan {
 
     /// Rien n'est su de ce tour.
     pub fn vide(&self) -> bool {
-        self.ms.is_none() && self.lus.is_none() && self.ecrits.is_none()
+        self.ms.is_none() && self.lus.is_none() && self.ecrits.is_none() && !self.suite
     }
 
-    /// Tel qu'il est gardé : `{ms, lus, ecrits}`, ce qui en est su.
+    /// Tel qu'il est gardé : `{ms, lus, ecrits, suite}`, ce qui en est su.
     pub fn json(&self) -> Value {
         let mut objet = Map::new();
         if let Some(ms) = self.ms {
@@ -51,6 +53,9 @@ impl Bilan {
                 objet.insert(cle.into(), crate::js::nombre(dite));
             }
         }
+        if self.suite {
+            objet.insert("suite".into(), json!(true));
+        }
         Value::Object(objet)
     }
 
@@ -60,6 +65,7 @@ impl Bilan {
         let dite = |cle: &str| objet.get(cle).and_then(Value::as_f64);
         let bilan = Bilan {
             ms: objet.get("ms").and_then(Value::as_u64),
+            suite: objet.get("suite") == Some(&Value::Bool(true)),
             ..Bilan::default()
         }
         .avec_vitesses(dite("lus"), dite("ecrits"));
@@ -72,20 +78,41 @@ pub fn garde(message: &Map<String, Value>) -> Option<Value> {
     Bilan::lire(message.get(CHAMP)?).map(|bilan| bilan.json())
 }
 
-/// Le dernier bilan d'une conversation : celui de son dernier message qui en a un, lu sans ses images.
+/// La réponse de ce message continue sous le message suivant de l'utilisateur.
+pub fn continue_apres(message: &Value) -> bool {
+    message
+        .get(CHAMP)
+        .and_then(Bilan::lire)
+        .is_some_and(|bilan| bilan.suite)
+}
+
+/// Le bilan de la dernière réponse d'une conversation, lu sans ses images. Coupée par des messages écrits pendant elle,
+/// son temps est celui de tous ses blocs ; ses vitesses ne sont pas dites, une moyenne de moyennes serait fausse.
 pub fn dernier(connexion: &Connection, conversation: &str) -> Result<Option<Value>, Probleme> {
     let mut requete = connexion
         .prepare_cached("SELECT json FROM messages WHERE conversation = ?1 ORDER BY rang DESC")
         .sql()?;
     let mut lignes = requete.query(params![conversation]).sql()?;
+    let mut lu: Option<Bilan> = None;
     while let Some(ligne) = lignes.next().sql()? {
         let texte: String = ligne.get(0).sql()?;
         let message = moodix_core::json::lire(texte.as_bytes()).map_err(Probleme::interne)?;
-        if let Some(bilan) = message.as_object().and_then(garde) {
-            return Ok(Some(bilan));
-        }
+        let Some(bilan) = message.get(CHAMP).and_then(Bilan::lire) else {
+            continue;
+        };
+        lu = match lu {
+            None => Some(bilan),
+            Some(apres) if bilan.suite => Some(Bilan {
+                ms: apres.ms.zip(bilan.ms).map(|(apres, avant)| apres + avant),
+                ..Bilan::default()
+            }),
+            Some(_) => break,
+        };
     }
-    Ok(None)
+    Ok(lu
+        .map(|bilan| Bilan { suite: false, ..bilan })
+        .filter(|bilan| !bilan.vide())
+        .map(|bilan| bilan.json()))
 }
 
 #[cfg(test)]
@@ -109,8 +136,48 @@ mod essais {
         assert_eq!(Bilan::lire(&local.json()), Some(local));
         let distant = bilan.avec_vitesses(None, Some(58.0));
         assert_eq!(distant.json(), json!({"ms": 72000, "ecrits": 58}));
+        // Un bloc dont la réponse continue plus bas le dit, même quand rien d'autre n'en est su.
+        let bloc = Bilan {
+            suite: true,
+            ..Bilan::default()
+        };
+        assert_eq!(
+            (bloc.json(), Bilan::lire(&bloc.json())),
+            (json!({"suite": true}), Some(bloc))
+        );
         // Pas su n'est jamais zéro.
         assert!(Bilan::default().avec_vitesses(Some(0.0), Some(f64::NAN)).vide());
+    }
+
+    #[test]
+    fn le_dernier_bilan_reunit_les_blocs_de_la_derniere_reponse() {
+        let connexion = Connection::open_in_memory().unwrap();
+        connexion
+            .execute_batch("CREATE TABLE messages (conversation TEXT, rang INTEGER, json TEXT)")
+            .unwrap();
+        let mut rang = 0;
+        let mut dit = |bilan: Value| {
+            rang += 1;
+            let message = json!({"role": "assistant", "content": "", "bilan": bilan}).to_string();
+            connexion
+                .execute("INSERT INTO messages VALUES ('c', ?1, ?2)", params![rang, message])
+                .unwrap();
+            dernier(&connexion, "c").unwrap()
+        };
+        assert_eq!(dit(json!({"ms": 900, "suite": true})), Some(json!({"ms": 900})));
+        // Gardée avant que les blocs n'aient le leur : son seul bilan, tel quel.
+        assert_eq!(dit(json!({"ms": 50, "ecrits": 3})), Some(json!({"ms": 950})));
+        assert_eq!(
+            dit(json!({"ms": 70, "ecrits": 3})),
+            Some(json!({"ms": 70, "ecrits": 3}))
+        );
+        assert_eq!(
+            dit(json!({"ms": 5, "lus": 9, "suite": true})),
+            Some(json!({"ms": 5, "lus": 9}))
+        );
+        assert_eq!(dit(json!({"ms": 6, "suite": true})), Some(json!({"ms": 11})));
+        assert_eq!(dit(json!({"ms": 7, "lus": 9})), Some(json!({"ms": 18})));
+        assert_eq!(dit(json!({"lus": 9})), Some(json!({"lus": 9})));
     }
 
     #[test]

@@ -25,6 +25,13 @@ impl Compte {
         })
     }
 
+    fn moins(self, avant: Compte) -> Compte {
+        Compte {
+            jetons: self.jetons - avant.jetons,
+            ms: self.ms - avant.ms,
+        }
+    }
+
     fn par_seconde(self) -> Option<f64> {
         (self.jetons > 0.0 && self.ms > 0.0).then(|| self.jetons * 1000.0 / self.ms)
     }
@@ -64,9 +71,26 @@ pub struct Vitesses {
     lus: Compte,
     ecrits: Compte,
     passage: Passage,
+    /// Ce qu'il avait lu, puis écrit, quand le bloc en cours a commencé.
+    avant: (Compte, Compte),
 }
 
 impl Vitesses {
+    /// Un bloc finit, le suivant commence.
+    pub fn nouveau_bloc(&mut self) {
+        self.nouveau_passage();
+        self.avant = (self.lus, self.ecrits);
+    }
+
+    /// Les moyennes du bloc en cours, comme `moyennes`.
+    pub fn du_bloc(&self) -> (Option<f64>, Option<f64>) {
+        let (lus, ecrits) = self.avant;
+        (
+            self.lus.plus(self.passage.lus).moins(lus).par_seconde(),
+            self.ecrits.plus(self.passage.ecrits()).moins(ecrits).par_seconde(),
+        )
+    }
+
     /// Un passage commence : celui d'avant, fini ou coupé, rejoint la moyenne.
     pub fn nouveau_passage(&mut self) {
         let avant = std::mem::take(&mut self.passage);
@@ -148,6 +172,15 @@ mod essais {
         vitesses.nouveau_passage();
         vitesses.lire(&timings(20, 100.0, 150, 1000.0), t);
         assert_eq!(vitesses.moyennes(), (Some(2020.0 * 1000.0 / 1100.0), Some(100.0)));
+        // Un bloc ne compte que ses passages ; le tour, tous.
+        assert_eq!(vitesses.du_bloc(), vitesses.moyennes());
+        let mut coupees = vitesses.clone();
+        coupees.nouveau_bloc();
+        assert_eq!(coupees.du_bloc(), (None, None));
+        coupees.nouveau_passage();
+        coupees.lire(&timings(300, 1000.0, 7, 1000.0), t);
+        assert_eq!(coupees.du_bloc(), (Some(300.0), Some(7.0)));
+        assert_eq!(coupees.moyennes().1, Some(69.0));
         // Coupé avant son premier morceau, un passage ne change rien.
         vitesses.nouveau_passage();
         vitesses.nouveau_passage();

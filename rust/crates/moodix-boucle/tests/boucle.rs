@@ -822,6 +822,8 @@ struct FaussesCreations {
     /// Les résultats arrivés pendant une réponse, et combien de fois elle les demande avant qu'ils ne soient là.
     arrives: Vec<(String, String)>,
     pas_encore: AtomicUsize,
+    /// Moodix dit d'abord ce qu'elle sera, sa carte vient sous ses mots.
+    annoncee: bool,
 }
 
 impl FaussesCreations {
@@ -850,8 +852,12 @@ impl moodix_boucle::creations::PlaceEnFile for FaussePlace {
 
 impl Creations for FaussesCreations {
     fn proposer(&self, appel: Value, _: Contexte) -> BoxFuture<'_, Result<Value, Probleme>> {
-        let proposee = json!({"requestId": PROPOSITION, "approvalToken": "jeton", "call": appel, "tool": "create_image",
+        let mut proposee = json!({"requestId": PROPOSITION, "approvalToken": "jeton", "call": appel, "tool": "create_image",
             "workflowName": "Krea 2", "autoAllow": false});
+        if self.annoncee {
+            proposee["brief"] = json!(true);
+            proposee["cardBrief"] = json!("Dis ce qu'elle sera.");
+        }
         async move { Ok(proposee) }.boxed()
     }
 
@@ -1465,9 +1471,11 @@ async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots_et_eteint_rien_ne_part() {
     }
 }
 
+const PROMPT: &str = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+
 /// Un tour qui propose une image et attend « Générer ».
 async fn un_tour_qui_propose(creations: Arc<FaussesCreations>) -> (Monde, String) {
-    let prompt = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
+    let prompt = PROMPT;
     let monde = monde_avec(
         moodix_essais::dossier().unwrap(),
         vec![
@@ -1600,6 +1608,89 @@ async fn un_message_ecrit_pendant_une_creation_a_sa_reponse_apres_elle() {
         assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
         let premiere = monde.boucle.lire(&id).await.unwrap();
         assert_eq!((&premiere["etat"], &premiere["texte"]), (&json!("fini"), &json!("")));
+    }
+}
+
+/// Un message écrit pendant que Moodix annonce ce qu'il propose : il garde son texte et sa place. Il attend la fin de la
+/// proposition, créée ou arrêtée, et les mots de l'annonce restent sur son appel.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_ecrit_pendant_une_annonce_garde_son_texte_et_sa_place() {
+    for creee in [true, false] {
+        let creations = Arc::new(FaussesCreations {
+            annoncee: true,
+            ..FaussesCreations::default()
+        });
+        creations.finie.store(true, Ordering::SeqCst);
+        let (porte, annonce) = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        // Arrêtée, l'annonce ne vient jamais.
+        let mots = vec![texte("Voici ce que je propose : un phare."), fin("stop")];
+        let reponses = vec![
+            Ecrite::Apres(
+                porte.clone(),
+                vec![appel("create_image", &json!({"prompt": PROMPT})), fin("tool_calls")],
+            ),
+            if creee {
+                Ecrite::Apres(annonce.clone(), mots)
+            } else {
+                Ecrite::Jamais
+            },
+            Ecrite::Morceaux(vec![texte("Tokyo."), fin("stop")]),
+        ];
+        let monde = monde_avec(moodix_essais::dossier().unwrap(), reponses, livres(), creations);
+        let vue = monde.boucle.commencer(nouveau("Un phare.")).await.unwrap();
+        let id = vue["id"].as_str().unwrap().to_string();
+        attendre_les_demandes(&monde, 1).await;
+        let question = "Quelle est la capitale du Japon ?";
+        let depose = monde.boucle.commencer(nouveau(question)).await.unwrap();
+        assert_eq!(depose["enAttente"]["message"]["content"], question, "{depose}");
+        porte.notify_one();
+        attendre_les_demandes(&monde, 2).await;
+        if creee {
+            annonce.notify_one();
+            attendre_la_proposition(&monde, &id, PROPOSITION).await;
+            generer(&monde, &id, PROPOSITION).await;
+            attendre_que("la réponse à la question", async || {
+                let (gardes, _) = messages(&monde).await;
+                let repondu = gardes.last().is_some_and(|m| m["content"] == "Tokyo.");
+                if repondu { Ok(()) } else { Err(json!(gardes)) }
+            })
+            .await;
+        } else {
+            monde.boucle.arreter(&id).await.unwrap();
+            attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+        }
+        let (gardes, _) = messages(&monde).await;
+        let ecrits: Vec<&Value> = gardes
+            .iter()
+            .filter(|m| m["role"] == "user" && m["internal"] != true)
+            .map(|m| &m["content"])
+            .collect();
+        let attendus = if creee {
+            vec!["Un phare.", question]
+        } else {
+            vec!["Un phare."]
+        };
+        assert_eq!(ecrits, attendus, "{gardes:?}");
+        // Son appel, suivi de son seul résultat.
+        let rang = gardes.iter().position(|m| m["tool_calls"][0]["id"] == APPEL).unwrap();
+        let resultat: Value = serde_json::from_str(gardes[rang + 1]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            resultat["status"],
+            if creee { "success" } else { "cancelled" },
+            "{gardes:?}"
+        );
+        assert_eq!(
+            gardes.iter().filter(|m| m["tool_call_id"] == APPEL).count(),
+            1,
+            "{gardes:?}"
+        );
+        if creee {
+            assert_eq!(gardes[rang]["content"], "Voici ce que je propose : un phare.");
+            assert_eq!(gardes[rang + 2]["content"], question);
+        }
     }
 }
 

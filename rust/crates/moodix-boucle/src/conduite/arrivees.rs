@@ -15,6 +15,7 @@ use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant, remettre_les_cop
 use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
 use moodix_store::arrivees::{self, Arrivee};
+use moodix_store::bilan::Bilan;
 
 /// Ce que donne un message envoyé : une réponse qui commence, ou un message mis en attente (une réponse tourne déjà
 /// dans sa conversation).
@@ -77,8 +78,12 @@ fn nouveau_de(arrivee: &Arrivee) -> Nouveau {
 
 impl Conduite {
     /// Avant la prochaine réponse du modèle : les messages qui attendent dans la boîte de la conversation partent,
-    /// dans l'ordre, à la suite de la conversation ; la page les montre (`Livres`).
+    /// dans l'ordre, à la suite de la conversation ; la page les montre (`Livres`). Pas entre une proposition annoncée et
+    /// les mots qui l'annoncent : ils vont ensemble, et le message part après elle.
     pub(super) async fn livrer(&mut self) -> Result<(), Arret> {
+        if self.donnees().plan.is_some() {
+            return Ok(());
+        }
         let conversation = self.vivant.conversation.clone();
         let pris = self
             .services
@@ -88,6 +93,8 @@ impl Conduite {
         if pris.is_empty() {
             return Ok(());
         }
+        let bilan = self.finir_le_bloc();
+        self.livres = true;
         for arrivee in &pris {
             self.messages.push(message_de(arrivee));
             self.a_effacer.push(arrivee.id);
@@ -97,9 +104,48 @@ impl Conduite {
         self.regarder_encore().await;
         self.publier(EvenementTour::Livres {
             arrivees: pris.iter().map(Arrivee::json).collect(),
+            bilan,
         });
         self.ecrire(EtatTour::Contexte, None, true).await?;
         Ok(())
+    }
+
+    /// Ce que Moodix a gardé depuis le message précédent finit ici : son bilan y est posé. Rien de gardé encore : ce temps
+    /// ira au bloc suivant.
+    fn finir_le_bloc(&mut self) -> Option<Value> {
+        let ms = self.ms_du_tour();
+        let bilan = Bilan {
+            suite: true,
+            ..self.bilan_du_bloc(ms)
+        };
+        if !crate::bilan::poser(&bilan, &mut self.messages) {
+            return None;
+        }
+        self.vitesses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .nouveau_bloc();
+        self.avant_le_bloc = Some(ms.unwrap_or_default());
+        Some(bilan.json())
+    }
+
+    /// Ce que le tour a pris jusqu'ici, sans le temps passé à attendre l'utilisateur.
+    pub(super) fn ms_du_tour(&self) -> Option<u64> {
+        crate::bilan::du_tour(self.vivant.debut.map(|debut| debut.elapsed()), &self.donnees().etapes).ms
+    }
+
+    /// Le bilan du bloc en cours, le tour en étant à `ms`.
+    pub(super) fn bilan_du_bloc(&self, ms: Option<u64>) -> Bilan {
+        let (lus, ecrits) = self
+            .vitesses
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .du_bloc();
+        Bilan {
+            ms: ms.map(|ms| ms.saturating_sub(self.avant_le_bloc.unwrap_or_default())),
+            ..Bilan::default()
+        }
+        .avec_vitesses(lus, ecrits)
     }
 
     /// Un message attend dans la boîte de la conversation.

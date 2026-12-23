@@ -328,9 +328,12 @@ pub struct Donnees {
     /// sur le message de Moodix à chaque écriture de la conversation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub etapes: Vec<Value>,
-    /// Le bilan du tour, fait à sa fin (`moodix_store::bilan`) : dit à la page, gardé avec son dernier message.
+    /// Le bilan du tour entier, fait à sa fin (`moodix_store::bilan`) : dit à la page, gardé avec son dernier message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bilan: Option<Value>,
+    /// Coupé en blocs par des messages écrits pendant lui : le bilan du dernier, gardé avec son dernier message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bloc: Option<Value>,
     /// Le plan de travail du modèle (`moodix_store::taches`) : la dernière liste acceptée par l'outil de plan. Dit à
     /// la page avec chaque état, posé sur le dernier message de Moodix à chaque écriture de la conversation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -25,6 +25,7 @@ function leServeur(script) {
     photos = [];
   let posees = 0,
     ms = 0,
+    avant = 0,
     gardes = structuredClone(messages),
     vu = null;
   const dire = evenement => {
@@ -50,8 +51,12 @@ function leServeur(script) {
   for (const [rang, pas] of script.entries()) {
     const livres = [pas].flat().filter(mots => typeof mots === 'string');
     if (livres.length) {
+      // Le bloc qui finit garde son bilan (`finir_le_bloc`).
+      const sien = messages.slice(messages.findLastIndex(message => message.role === 'user') + 1).findLast(message => message.role === 'assistant');
+      if (sien) sien.bilan = { ms: ms - avant, ecrits: 10 + rang, suite: true };
+      if (sien) avant = ms;
       messages.push(...livres.map(content => ({ role: 'user', content })));
-      dire({ quoi: 'livres', arrivees: livres.map((content, id) => ({ id, message: { role: 'user', content } })) });
+      dire({ quoi: 'livres', arrivees: livres.map((content, id) => ({ id, message: { role: 'user', content } })), ...(sien ? { bilan: sien.bilan } : {}) });
       etat('contexte', { conversation: true });
       continue;
     }
@@ -64,9 +69,10 @@ function leServeur(script) {
     messages.push({ role: 'assistant', content: pas.texte ?? '', ...(pas.pense ? { reasoning_content: pas.pense } : {}), ...(pas.outil ? { tool_calls: [{ id: 'a' + rang, function: { name: 'read', arguments: JSON.stringify({ path: pas.outil }) } }] } : {}) });
     if (!pas.outil) {
       dire({ quoi: 'fin-de-reponse', note: '', fin: 'stop' });
-      const bilan = { ms };
-      messages.at(-1).bilan = bilan;
-      etat('fini', { conversation: true, texte: pas.texte, bilan, fin: {} });
+      const bilan = { ms, ecrits: 5 },
+        bloc = avant ? { ms: ms - avant, ecrits: 7 } : null;
+      messages.at(-1).bilan = bloc ?? bilan;
+      etat('fini', { conversation: true, texte: pas.texte, bilan, ...(bloc ? { bloc } : {}), fin: {} });
       break;
     }
     etat('outil', { conversation: true });
@@ -115,9 +121,10 @@ const dessin = hote =>
       mots: article.querySelectorAll('.message-body').map(body => body.textContent).filter(Boolean),
       etapes: trace.hidden ? [] : trace.children.map(ligne => ['.ligne-verbe', '.ligne-objet', '.ligne-bout'].map(part => ligne.querySelector(part).textContent).join(' ')),
       traits: tete.querySelector('.frise').children.length,
+      temps: tete.querySelector('.tete-duree').textContent,
+      vitesses: tete.querySelector('.tete-vitesses').textContent,
     };
   });
-const durees = hote => hote.querySelectorAll('.tete-duree').map(duree => duree.textContent);
 
 function fauxFil() {
   const ecoutes = new Map();
@@ -196,19 +203,22 @@ for (const [nom, script] of Object.entries(TOURS))
       if (evenements[rang].quoi === 'livres') continue; // (Dit juste avant d'être écrit.)
       for (const evenement of evenements.slice(rang + 1)) fil.dire(evenement);
       await laisser();
-      const lu = dessin(hote).map(part => part.etapes ?? part);
-      assert.deepEqual(lu, attendu.map(part => part.etapes ?? part), 'rechargée après ' + rang + ' · ' + evenements[rang].quoi);
+      // (Son bilan arrive avec la fin du tour.)
+      const vu = part => (part.etapes ? [part.etapes, part.temps, part.vitesses] : part);
+      assert.deepEqual(dessin(hote).map(vu), attendu.map(vu), 'rechargée après ' + rang + ' · ' + evenements[rang].quoi);
     }
   });
 
-test('(23/12) chaque bloc d’un tour coupé ne compte que son temps', async t => {
+test('(23/12) chaque bloc d’un tour coupé ne compte que son temps ; une réponse gardée avant eux n’a que son seul bilan', async t => {
   poserPage(t);
-  const { evenements } = leServeur(TOURS['livré au milieu']),
-    hote = noeud('div'),
-    fil = fauxFil(),
-    suivi = reprendreLeTour({ api: async () => ({ json: async () => ({}) }), fil, ui: laPage(hote), conversationId: 'c1', tour: { id: 't1', etat: 'recu' }, debut() {}, fin() {}, relire: async () => {} });
-  for (const evenement of evenements) fil.dire(evenement);
-  await suivi;
-  // 1 + 2 s, deux fois ; puis 1 + 2 + 1 s.
-  assert.deepEqual(durees(hote), ['6 s', '4 s']);
+  const temps = async messages => dessin(await relue(messages)).flatMap(part => part.temps ?? []),
+    { photos, messages } = leServeur(TOURS['livré au milieu']);
+  // Le tour d'avant ; 1 + 2 s, deux fois ; puis 1 + 2 + 1 s.
+  assert.deepEqual(await temps(messages), ['0 s', '6 s', '4 s']);
+  // En plein travail, la page rechargée ne compte que le bloc en cours.
+  const { messages: gardes, tour } = photos.findLast(photo => photo.tour.etat === 'outil'),
+    hote = await relue(gardes, tour, fauxFil());
+  assert.deepEqual(dessin(hote).at(-1).temps, '3 s');
+  const anciens = messages.map(({ bilan, ...message }) => (bilan?.suite ? message : bilan ? { ...message, bilan: { ms: 10_000 } } : message));
+  assert.deepEqual(await temps(anciens), ['10 s', '', '10 s']);
 });

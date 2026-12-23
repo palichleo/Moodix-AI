@@ -76,7 +76,12 @@ pub enum EvenementTour {
     /// Le tour finit sur ce que l'application a fait, sans un mot de Moodix (le remplacement d'un personnage).
     Complet {},
     /// Des messages écrits pendant la réponse partent au modèle (la boîte d'arrivée) : la page les montre à la suite.
-    Livres { arrivees: Vec<Value> },
+    /// `bilan` : celui du bloc qu'ils finissent ; rien quand Moodix n'y a encore rien gardé, ils passent au-dessus de lui.
+    Livres {
+        arrivees: Vec<Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bilan: Option<Value>,
+    },
     /// Un sous-agent de cette réponse démarre : l'appel `task` qui l'a lancé, sa conversation (dont la page suit le tour),
     /// son nom et son genre.
     SousAgent {

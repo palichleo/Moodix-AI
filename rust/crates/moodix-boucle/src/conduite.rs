@@ -461,6 +461,9 @@ fn vue_du_tour(
     {
         objet.insert("taches".into(), json!(donnees.taches));
     }
+    if let (Some(bloc), Some(objet)) = (&donnees.bloc, vue.as_object_mut()) {
+        objet.insert("bloc".into(), bloc.clone());
+    }
     if let (Some(ms), Some(objet)) = (ms, vue.as_object_mut()) {
         objet.insert("ms".into(), json!(ms));
     }
@@ -499,6 +502,10 @@ struct Conduite {
     carnet: Carnet,
     /// Les vitesses du modèle, passage après passage, pour le bilan du tour.
     vitesses: Arc<std::sync::Mutex<Vitesses>>,
+    /// Ce que le tour avait pris quand son bloc en cours a commencé ; rien : aucun message ne l'a coupé.
+    avant_le_bloc: Option<u64>,
+    /// Des messages écrits pendant ce tour ont rejoint la conversation : ils ne sont plus nulle part ailleurs.
+    livres: bool,
     /// Un outil a été donné dans ce tour (`usedTool`).
     appele: bool,
     /// Rien n.a été reçu : le message, revenu dans la boîte de la page, reste le dernier et pas parti.
@@ -795,6 +802,7 @@ async fn commencer_dedans(
             arrivees::DeLaBoite { avant, ids }
         }
     };
+    crate::bilan::clore(&mut messages);
     messages.extend(boite.avant.iter().map(arrivees::message_de));
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
@@ -821,6 +829,7 @@ async fn commencer_dedans(
         personnage: None,
         etapes: Vec::new(),
         bilan: None,
+        bloc: None,
         taches: Vec::new(),
         vu_depuis,
         message_le: None,
@@ -852,6 +861,8 @@ async fn commencer_dedans(
         reflexion: None,
         carnet: Carnet::default(),
         vitesses: Arc::default(),
+        avant_le_bloc: None,
+        livres: false,
         appele: false,
         rendu: false,
         repris: false,
@@ -1137,7 +1148,14 @@ impl Conduite {
                 Some(fin) if etat.fini() && !self.repris => !fin.complet && !fin.modele_absent && !fin.sans_reponse,
                 Some(_) | None => !etat.fini(),
             };
-            entree.insert("incomplete".into(), json!(pas_finie || self.rendu));
+            // Finie sur un message livré, resté sans réponse : il reste là, la page ne l'a plus pour le renvoyer.
+            let livre = etat.fini()
+                && self.livres
+                && self
+                    .messages
+                    .last()
+                    .is_some_and(moodix_agent::valeur::ecrit_par_l_utilisateur);
+            entree.insert("incomplete".into(), json!((pas_finie && !livre) || self.rendu));
             entree.insert("instructions".into(), json!(self.consignes.clone().unwrap_or_default()));
             entree.insert("projectId".into(), json!(self.projet));
             if let Some(revision) = self.revision {
@@ -1298,7 +1316,7 @@ impl Conduite {
                 }
             }
             self.messages.push(Value::Object(message));
-        } else if !a_appele && etat == EtatTour::Interrompu {
+        } else if !a_appele && etat == EtatTour::Interrompu && !self.livres {
             // Arrêté avant le premier mot : le message revient dans la boîte de la page, et reste gardé comme le dernier,
             // pas parti.
             fin.rendu = true;
@@ -1306,7 +1324,8 @@ impl Conduite {
         } else if !a_appele && etat == EtatTour::Echec {
             fin.sans_reponse = true;
         }
-        // Le bilan du tour : ce qu'il a duré, les vitesses du modèle ; dit à la page, gardé avec son dernier message.
+        // Le bilan du tour : ce qu'il a duré, les vitesses du modèle ; dit à la page, gardé avec son dernier message. Coupé
+        // en blocs, ce message garde celui du sien.
         let (lus, ecrits) = self
             .vitesses
             .lock()
@@ -1314,11 +1333,13 @@ impl Conduite {
             .moyennes();
         let bilan = crate::bilan::du_tour(self.vivant.debut.map(|debut| debut.elapsed()), &donnees.etapes)
             .avec_vitesses(lus, ecrits);
-        crate::bilan::poser(&bilan, &mut self.messages);
+        let bloc = self.avant_le_bloc.map(|_| self.bilan_du_bloc(bilan.ms));
+        crate::bilan::poser(bloc.as_ref().unwrap_or(&bilan), &mut self.messages);
         self.changer(|donnees| {
             donnees.fin = Some(fin.clone());
             donnees.attente = None;
             donnees.bilan = (!bilan.vide()).then(|| bilan.json());
+            donnees.bloc = bloc.filter(|bloc| !bloc.vide()).map(|bloc| bloc.json());
         });
         if let Err(probleme) = self.ecrire(etat, None, true).await {
             tracing::warn!("Tour {} non écrit à sa fin : {probleme}", self.vivant.id);
@@ -2800,6 +2821,8 @@ impl Boucle {
             reflexion: None,
             carnet,
             vitesses: Arc::default(),
+            avant_le_bloc: None,
+            livres: false,
             appele,
             rendu: false,
             repris: true,

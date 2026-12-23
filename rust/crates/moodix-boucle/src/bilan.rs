@@ -28,20 +28,44 @@ pub fn du_tour<'a>(ecoule: Option<Duration>, etapes: impl IntoIterator<Item = &'
     }
 }
 
-/// Pose le bilan sur le dernier message de Moodix du tour ; sans un tel message (rien n'a été reçu), il n'est pas gardé.
-pub fn poser(bilan: &Bilan, messages: &mut [Value]) {
+/// Pose le bilan sur le dernier message de Moodix depuis celui de l'utilisateur ; faux, et rien n'est gardé, sans un tel
+/// message (rien n'a été reçu).
+pub fn poser(bilan: &Bilan, messages: &mut [Value]) -> bool {
     if bilan.vide() {
-        return;
+        return false;
     }
     let debut = crate::etapes::debut_du_tour(messages);
-    if let Some(message) = messages[debut..]
+    let sien = messages[debut..]
         .iter_mut()
         .rev()
         .find(|message| role_est(message, "assistant"))
-        .and_then(Value::as_object_mut)
-    {
+        .and_then(Value::as_object_mut);
+    sien.is_some_and(|message| {
         message.insert(CHAMP.into(), bilan.json());
-    }
+        true
+    })
+}
+
+/// Un tour commence : la réponse d'avant, arrêtée ou reprise sous un message écrit pendant elle, ne continue plus. Ses
+/// blocs ne sont pas ceux de ce tour.
+pub fn clore(messages: &mut [Value]) {
+    let Some(message) = messages
+        .iter_mut()
+        .rev()
+        .find(|message| role_est(message, "assistant"))
+        .filter(|message| moodix_store::bilan::continue_apres(message))
+        .and_then(Value::as_object_mut)
+    else {
+        return;
+    };
+    let bilan = message
+        .get(CHAMP)
+        .and_then(Bilan::lire)
+        .map(|bilan| Bilan { suite: false, ..bilan });
+    match bilan.filter(|bilan| !bilan.vide()) {
+        Some(bilan) => message.insert(CHAMP.into(), bilan.json()),
+        None => message.shift_remove(CHAMP),
+    };
 }
 
 #[cfg(test)]
