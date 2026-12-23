@@ -449,6 +449,34 @@ fn le_contexte_en_8_bits_avant_des_experts_en_memoire_vive() {
     assert!(large.entier);
 }
 
+/// Ce qu'une carte prend après la lecture tient dans ce qu'elle avait de libre, cache d'experts et projecteur compris.
+#[test]
+fn la_suite_de_chaque_carte_tient_dans_ce_qu_il_lui_reste() {
+    let mut caches = 0;
+    for cartes in machines() {
+        for contexte in [32_768, 262_144] {
+            for savoir in [Savoir::default(), COMPLET] {
+                let demande = Materiel {
+                    savoir,
+                    ..materiel(contexte, 900.0 * MIO)
+                };
+                let plan = placer(&gros(), &demande, &cartes);
+                let Some(suite) = plan.suite.clone() else { continue };
+                let ou = format!("{cartes:?}, {contexte} : {plan:?}");
+                assert_eq!(suite.cartes.len(), cartes.len(), "{ou}");
+                for (suite, carte) in suite.cartes.iter().zip(&cartes) {
+                    assert!(
+                        *suite > 0.0 && *suite <= carte.libre - marge_de_carte(carte.totale),
+                        "{ou}"
+                    );
+                }
+                caches += usize::from(plan.args.iter().any(|arg| arg == "--moe-cache-mib"));
+            }
+        }
+    }
+    assert!(caches > 0);
+}
+
 /// Une conversation que les cartes ne tiennent pas, même sans experts : gardée en mémoire vive, et c'est dit, avant le
 /// processeur seul. Le contexte demandé reste.
 #[test]

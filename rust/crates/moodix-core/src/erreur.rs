@@ -783,6 +783,7 @@ codes! {
     MoteurEnPartieSurLeProcesseur => "moteur-en-partie-sur-le-processeur", 400;
     MoteurTropGrosProcesseur => "moteur-trop-gros-processeur", 400;
     MoteurConversationEnVive => "moteur-conversation-en-vive", 400;
+    MoteurContextePropose => "moteur-contexte-propose", 400;
     MoteurSansGabarit => "moteur-sans-gabarit", 400;
     MoteurCartePleine => "moteur-carte-pleine", 400;
     MoteurCartePleineCouches => "moteur-carte-pleine-couches", 400;

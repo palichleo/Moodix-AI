@@ -293,6 +293,20 @@ impl Drop for Enfant {
     }
 }
 
+/// Ce que le processus `pid` a lu depuis son départ, en octets ; rien quand il ne tourne plus.
+pub fn lus(pid: u32) -> Option<u64> {
+    let pid = sysinfo::Pid::from_u32(pid);
+    let mut systeme = sysinfo::System::new();
+    systeme.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[pid]),
+        true,
+        sysinfo::ProcessRefreshKind::nothing().with_disk_usage(),
+    );
+    systeme
+        .process(pid)
+        .map(|programme| programme.disk_usage().total_read_bytes)
+}
+
 /// Le processus `pid` tourne-t-il encore ? (Un processus fini que personne n'a encore relevé ne tourne plus.)
 pub fn vivant(pid: u32) -> bool {
     #[cfg(windows)]

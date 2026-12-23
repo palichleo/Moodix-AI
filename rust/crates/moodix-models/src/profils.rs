@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::besoin::Mesures;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe::{self, TypeContexte};
-use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, marge_de_carte};
+use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte};
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
 pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
@@ -233,8 +233,14 @@ fn placer_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Plac
         if lancement.essai >= 2 && lancement.projecteur > 0.0 {
             args.push("--no-mmproj-offload".to_string());
         }
+        let suite = lancement.mesures.de(genre).filter(|_| entier && cartes.len() < 2);
         return Placement {
             args,
+            suite: suite.map(|mesure| Suite {
+                cartes: vec![mesure.contexte + mesure.calcul],
+                vive: 0.0,
+                a_lire: mesure.poids,
+            }),
             dit: if genre == TypeContexte::F16 {
                 String::new()
             } else {

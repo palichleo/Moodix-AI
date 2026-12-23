@@ -17,7 +17,7 @@ use super::{
 };
 use crate::gguf::Disposition;
 use crate::leger;
-use crate::placement::{Materiel, Memoire, Placement, marge_de_carte};
+use crate::placement::{Materiel, Memoire, Placement, Suite, marge_de_carte};
 
 /// Les couches de chaque carte, quand tout tient ; rien sinon. `places` : ce que chaque carte peut tenir de couches
 /// (sa place libre, moins ce qu'elle porte d'autre) ; la dernière tient aussi `sortie`.
@@ -97,6 +97,18 @@ struct Trouve {
     hors: f64,
 }
 
+/// Ce que la conversation prend sur la carte de chaque couche.
+fn par_couche(parties: &Parties, materiel: &Materiel, conversation: conversation::Gardee) -> Vec<f64> {
+    let attention = parties.attentions.iter().filter(|a| **a).count().max(1) as f64;
+    let sans = (parties.couches as f64 - attention).max(1.0);
+    let etat = if conversation.en_vive { 0.0 } else { parties.etat };
+    let gardee = conversation.sur_carte(parties, f64::from(materiel.contexte)) - etat;
+    let couches = parties.attentions.iter();
+    couches
+        .map(|attentive| if *attentive { gardee / attention } else { etat / sans })
+        .collect()
+}
+
 fn essayer(
     parties: &Parties,
     materiel: &Materiel,
@@ -105,19 +117,12 @@ fn essayer(
     conversation: conversation::Gardee,
 ) -> Option<Trouve> {
     let jetons = f64::from(materiel.contexte);
-    let attention = parties.attentions.iter().filter(|a| **a).count().max(1) as f64;
-    let sans = (parties.couches as f64 - attention).max(1.0);
-    let etat = if conversation.en_vive { 0.0 } else { parties.etat };
-    let contexte_total = conversation.sur_carte(parties, jetons) - etat;
-    let fixes: Vec<f64> = (0..parties.couches)
-        .map(|rang| {
-            parties.fixes[rang]
-                + if parties.attentions[rang] {
-                    contexte_total / attention
-                } else {
-                    etat / sans
-                }
-        })
+    let gardee = par_couche(parties, materiel, conversation);
+    let fixes: Vec<f64> = parties
+        .fixes
+        .iter()
+        .zip(gardee)
+        .map(|(fixe, gardee)| fixe + gardee)
         .collect();
     let couches = cache::Couches {
         fixes,
@@ -229,10 +234,36 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
         dit,
         avis: Some(avis(trouve.conversation, -reste)),
         conversation_en_vive: trouve.conversation.en_vive,
+        suite: Some(suite(&trouve, parties, materiel)),
         entier: !des_experts && !trouve.conversation.en_vive,
         hors: (reserve && !trouve.conversation.en_vive).then(|| trouve.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }
+}
+
+/// Ce que chaque carte prendra une fois les poids lus : la conversation de ses couches, et ses tampons ; la première, le
+/// projecteur, et le cache quand tous les experts qu'il sert sont des siens (partagé, personne ne le compte ici).
+fn suite(trouve: &Trouve, parties: &Parties, materiel: &Materiel) -> Suite {
+    let seule = trouve.conversation.suite(parties, materiel, trouve.comptes.len());
+    let gardee = par_couche(parties, materiel, trouve.conversation);
+    let mut debut = 0;
+    let cartes = trouve.comptes.iter().zip(&seule.cartes).map(|(compte, tampons)| {
+        let siennes = &gardee[debut..debut + compte];
+        debut += compte;
+        tampons + siennes.iter().sum::<f64>()
+    });
+    let cartes = cartes.collect();
+    let projecteur = if trouve.vu {
+        octets_projecteur(materiel.projecteur)
+    } else {
+        0.0
+    };
+    let a_elle = trouve
+        .comptes
+        .first()
+        .is_some_and(|siennes| trouve.sur_processeur <= *siennes);
+    let cache = if a_elle { trouve.cache } else { 0.0 };
+    Suite { cartes, ..seule }.et(projecteur + cache)
 }
 
 /// « 28 et 14 », « 20, 12 et 10 ».

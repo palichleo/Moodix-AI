@@ -6,7 +6,7 @@ import { blocDeDemande } from './bloc.mjs';
 
 const GARDE = 'Votre message est gardé.';
 /** « 32 k » : une fenêtre de contexte, comme la saisie la dit. */
-const enK = tokens => `${Math.round(tokens / 1024)} k`;
+export const enK = tokens => `${Math.round(tokens / 1024)} k`;
 
 /**
  * Ce que dit le bloc : `{titre, phrase, gestes}`. `code` : la raison du serveur (fr.toml), quand il la donne ; `erreur` : sa

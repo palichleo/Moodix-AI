@@ -78,6 +78,7 @@ import { partir } from './chat/passage.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
+import { chargementDuModele } from './chat/chargement.mjs';
 import { filLeger } from './chat/fil-leger.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
 import { saysGo, saysYes } from './studio-explain.mjs';
@@ -192,43 +193,22 @@ function moodixMark() {
     `<circle class="eclipse-sphere" cx="16" cy="16" r="12.5" mask="url(#${id})"/>`;
   return [svg];
 }
-/**
- * Un message envoyé pendant que le modèle se charge : « Le modèle se charge · 0:42 · 35 % » sur la ligne de Moodix ;
- * dessous, ce qui se passe. `waiting` : ce que dit la phrase en attendant (après une création, Moodix revient sur la carte
- * pour répondre).
- */
-function modelLoading(
-  view,
-  waiting = 'Votre message partira dès que Moodix AI sera prêt. Le premier chargement peut prendre quelques minutes.',
-) {
-  const line = noeud('p', { classe: 'message-waiting' });
-  let timer = null,
-    since = 0;
-  const tick = () => {
-    // Où il en est, quand le moteur sait le dire ; ce qu'il dit d'un modèle qui sera lent ici, à la place de la phrase.
-    const seconds = Math.floor((performance.now() - since) / 1000),
-      { progress, notice } = state.status ?? {};
-    view.trace.charge(
-      `Le modèle se charge · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` +
-        (Number.isInteger(progress) ? ` · ${progress} %` : ''),
-    );
-    line.textContent = notice || waiting;
-  };
-  return {
-    show() {
-      if (timer) return;
-      since = performance.now();
-      tick();
-      timer = setInterval(tick, 1000);
-      view.body.replaceChildren(line);
-    },
-    stop() {
-      clearInterval(timer);
-      timer = null;
-      view.trace.charge('');
-      line.remove();
-    },
-  };
+/** La ligne « Le modèle se charge » d'une réponse (chat/chargement.mjs) ; `attente` : ce qu'elle dit en attendant. */
+const modelLoading = (view, attente) =>
+  chargementDuModele({ view, attente, etat: () => state.status, accepter: accepterLeContexte });
+/** Le contexte plus petit proposé pendant qu'un modèle s'ouvre, accepté : gardé dans ses réglages, le modèle rouvert avec lui. */
+async function accepterLeContexte(contexte) {
+  const id = llmServerId(activeModel() ?? { id: 'current' });
+  try {
+    const { config } = await (await api('llm/context', { contextSize: contexte })).json();
+    state.config = config;
+    state.llmValues = { ...(state.llmValues || {}), [id]: memoryOf(config) };
+    contextMeter.schedule();
+    return true;
+  } catch (error) {
+    notice(error.message);
+    return false;
+  }
 }
 
 function notice(message) {

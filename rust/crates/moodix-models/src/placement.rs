@@ -65,6 +65,28 @@ pub struct Materiel {
     pub conversation: Option<TypeContexte>,
 }
 
+/// Ce qu'un modèle prend encore une fois la place de ses poids réservée : la conversation, les tampons de calcul, le cache
+/// d'experts et le projecteur, que llama.cpp ne demande qu'après avoir lu le fichier. En octets.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Suite {
+    /// Sur chaque carte, dans l'ordre où llama.cpp les voit.
+    pub cartes: Vec<f64>,
+    /// En mémoire vive : la conversation, quand elle y est.
+    pub vive: f64,
+    /// Les poids à lire avant.
+    pub a_lire: f64,
+}
+
+impl Suite {
+    /// Avec `octets` de plus sur la première carte.
+    pub(crate) fn et(mut self, octets: f64) -> Self {
+        if let Some(premiere) = self.cartes.first_mut() {
+            *premiere += octets;
+        }
+        self
+    }
+}
+
 /// Le placement d'un modèle.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Placement {
@@ -78,6 +100,8 @@ pub struct Placement {
     pub attendu: Option<f64>,
     /// La conversation est gardée en mémoire vive, faute de place sur la carte.
     pub conversation_en_vive: bool,
+    /// Ce qu'il prendra une fois ses poids lus ; rien : personne ne le sait d'avance.
+    pub suite: Option<Suite>,
     /// Plus aucune couche sur la carte.
     pub couches_gpu: Option<i64>,
     /// Tout le modèle sur la carte.

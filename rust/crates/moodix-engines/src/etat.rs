@@ -26,6 +26,9 @@ pub struct EtatModeleChat {
     /// Pendant le chargement : la part déjà sur la carte, en pour cent (rien : inconnue).
     pub progress: Option<u8>,
     pub notice: String,
+    /// Le contexte plus petit qui éviterait à ce modèle de ralentir ; un clic l'accepte.
+    #[serde(rename = "suggestedContext", skip_serializing_if = "Option::is_none")]
+    pub contexte_propose: Option<u32>,
     /// Le modèle distant en service (ce que lib/chat-model.mjs `describe()` en dit), rien pour le modèle local.
     pub remote: Option<Value>,
 }
@@ -41,6 +44,7 @@ impl EtatModeleChat {
             error: String::new(),
             progress: None,
             notice: String::new(),
+            contexte_propose: None,
             remote: None,
         }
     }

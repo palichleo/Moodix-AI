@@ -563,6 +563,11 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     if dit.is_empty() {
         dit = "tout le modèle sur la carte".into();
     }
+    let projecteur = if plan.vu {
+        octets_projecteur(materiel.projecteur)
+    } else {
+        0.0
+    };
     if materiel.projecteur > 0.0 && !plan.vu {
         args.push("--no-mmproj-offload".into());
     }
@@ -584,6 +589,7 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
         dit,
         avis: Some(avis(plan.conversation, -reste)),
         attendu: Some(plan.sur_carte),
+        suite: Some(plan.conversation.suite(parties, materiel, 1).et(taille + projecteur)),
         conversation_en_vive: plan.conversation.en_vive,
         // Tout sur la carte : rien de lui dans la mémoire vive qu'une création demanderait.
         entier: !des_experts && !plan.conversation.en_vive,

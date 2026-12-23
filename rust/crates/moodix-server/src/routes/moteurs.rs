@@ -2,6 +2,7 @@
 //! dictée et la voix ; et ce qu'une création demande d'eux quand elle prend la carte.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -43,6 +44,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/settings", route_post(reglages_de_tout))
         .route("/api/start", route_post(demarrer))
         .route("/api/stop", route_post(arreter))
+        .route("/api/llm/context", route_post(changer_le_contexte))
         .route("/api/memory/free", route_post(liberer))
         .route("/api/studio/release", route_post(studio_rend))
         .route("/api/dictation", route_get(dictee_etat))
@@ -65,6 +67,8 @@ pub fn routes() -> Router<Etat> {
 /// Les moteurs du serveur : le modèle de chat, la dictée, la voix.
 pub struct Moteurs {
     pub chat: Arc<Moteur>,
+    /// Le modèle de chat est refermé pour être rouvert autrement : ce qui l'attend continue de l'attendre.
+    rouvre: AtomicUsize,
     pub dictee: Arc<Dictee>,
     pub voix: Arc<Voix>,
     /// Réveillé à chaque changement d'un moteur : l'état est redit sur le fil.
@@ -73,6 +77,15 @@ pub struct Moteurs {
     pub modeles: Arc<RwLock<PathBuf>>,
     /// Le bloc des cartes graphiques : où chaque moteur tourne.
     pub cartes: Arc<Affectation>,
+}
+
+/// Le modèle de chat se rouvre, tant que ceci est tenu.
+struct Rouvre<'a>(&'a AtomicUsize);
+
+impl Drop for Rouvre<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 /// Une création tient-elle la carte ?
@@ -219,12 +232,18 @@ impl Moteurs {
         });
         Moteurs {
             chat: moteur(Ligne::Llm, false),
+            rouvre: AtomicUsize::new(0),
             dictee,
             voix,
             change,
             modeles,
             cartes,
         }
+    }
+
+    /// Le modèle de chat est refermé pour être rouvert autrement (`changer_le_contexte`).
+    pub fn se_rouvre(&self) -> bool {
+        self.rouvre.load(Ordering::SeqCst) > 0
     }
 
     /// Une création prend la carte : le modèle de chat la rend, sauf tout entier sur d'autres cartes que la sienne
@@ -366,6 +385,55 @@ pub async fn demarrer_le_chat(etat: &Etat, config: &ConfigLlm) -> Result<(), Pro
         etat.createur.rendre_la_carte().await;
     }
     etat.moteurs.chat.demarrer(Lancement::depuis(config)).await
+}
+
+/// La mémoire d'un LLM telle que ses réglages la gardent, celui de `config`.
+fn memoire_reglee(config: &ConfigLlm) -> Value {
+    let mut memoire = moodix_models::bibliotheque::memoire_de(&config.en_json());
+    for (cle, valeur) in config.options.explicites() {
+        memoire[cle] = valeur;
+    }
+    memoire
+}
+
+/// Le contexte que l'utilisateur accepte à la place du sien (`suggestedContext`) : gardé dans les réglages du modèle, qui
+/// est rouvert avec lui s'il s'ouvrait ou s'il était ouvert. Un message qui l'attend l'attend encore. Pas sous une réponse
+/// ni une création.
+async fn changer_le_contexte(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let avant = config(&etat).await?;
+    let mut voulue = match avant.en_json() {
+        Value::Object(objet) => objet,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Array(_) => Map::new(),
+    };
+    voulue.insert(
+        "contextSize".into(),
+        corps.get("contextSize").cloned().unwrap_or(Value::Null),
+    );
+    let suivante = reglages_llm::normaliser(&Value::Object(voulue))?;
+    let chat = &etat.moteurs.chat;
+    if chat.occupe() || occupe(&etat, &[Genre::Creation, Genre::ChargementModeleChat]) {
+        return Err(Probleme::new(Code::MoteurArreterAvantReglages).into());
+    }
+    if suivante != avant {
+        etat.moteurs.rouvre.fetch_add(1, Ordering::SeqCst);
+        let _rouvre = Rouvre(&etat.moteurs.rouvre);
+        let ouvert = matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Ready);
+        if ouvert {
+            chat.arreter().await;
+        }
+        let id = moodix_models::bibliotheque::identifiant(&suivante.model_path, &suivante.projector_path);
+        let siennes = json!({ (id): memoire_reglee(&suivante) });
+        super::modeles::retenir_les_llm(&etat, &siennes, &avant.en_json()).await?;
+        reglages::ecrire(&etat.base, Cle::Config, &suivante.en_json()).await?;
+        if ouvert {
+            demarrer_le_chat(&etat, &suivante).await?;
+        }
+    }
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "config": suivante.en_json(), "status": statut(&etat) }),
+    ))
 }
 
 /// Pourquoi la mémoire ne peut pas être rendue maintenant (rien : elle peut l'être) ; jamais sous un travail.
@@ -947,11 +1015,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
         suivante = reglages_llm::normaliser(&Value::Object(fusion))?;
     }
     if !actif.is_empty() {
-        let mut memoire = moodix_models::bibliotheque::memoire_de(&suivante.en_json());
-        for (cle, valeur) in suivante.options.explicites() {
-            memoire[cle] = valeur;
-        }
-        llms.insert(actif, memoire);
+        llms.insert(actif, memoire_reglee(&suivante));
     }
     let change = suivante != avant;
     let chat = &etat.moteurs.chat;

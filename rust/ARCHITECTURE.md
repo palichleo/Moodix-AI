@@ -786,6 +786,11 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
 - Le contexte réglé n'est jamais changé au lancement. Quand la place manque sur la carte, dans l'ordre (`moe/conversation.rs`) :
   la conversation en 8 bits (jamais en 4), les experts en mémoire vive, le projecteur au processeur, la conversation en
   mémoire vive (`--no-kv-offload`, et c'est dit), le processeur seul.
+- Un contexte réglé qui ralentit nettement le modèle est dit avec le plus grand qui lèverait ce frein (`propose.rs`). La
+  page le propose d'un bouton sous « Le modèle se charge » ; seul ce clic change le réglage (`/api/llm/context`).
+- llama.cpp réserve ses poids sur les cartes, les lit, puis demande la conversation, ses tampons, le cache d'experts et le
+  projecteur. Pendant la lecture, la place est relue chaque seconde ; partie, l'ouverture est arrêtée et recommence avec
+  celle qui reste (`llama/veille.rs`), deux fois au plus. Au moindre doute, elle va au bout.
 - Dès qu'une part d'un modèle de chat va sur une carte, il est ouvert sans copie en mémoire vive (`--load-mode none`,
   `leger.rs`) : 19 Go rendus avec Qwen 4. Pas quand le moteur ne sait pas le faire, que `LLAMA_ARG_LOAD_MODE` est donnée,
   que la mémoire vive ne tient pas ce qui y reste avec 4 Go de plus, ou après deux manques de mémoire.

@@ -661,6 +661,7 @@
 "moteur-en-partie-sur-le-processeur" = "Ce modèle est trop gros pour la carte graphique, il sera plus lent. Couches sur le processeur : environ {processeur} sur {toutes}. Un contexte plus petit lui laisserait plus de place."
 "moteur-trop-gros-processeur" = "Ce modèle est trop gros pour la carte graphique : il tourne sur le processeur seul, il sera plus lent."
 "moteur-conversation-en-vive" = "La carte graphique n’a pas la place de cette conversation : elle est gardée en mémoire vive, et ce modèle répondra plus lentement."
+"moteur-contexte-propose" = "Avec un contexte de {contexte} tokens, il irait plus vite."
 "moteur-sans-gabarit" = "Ce fichier ne dit pas comment discuter avec son modèle : ses réponses peuvent être décousues."
 "moteur-carte-pleine" = "La carte graphique est pleine : ce modèle répondra plus lentement. Moodix y laissera plus de place au prochain démarrage."
 "moteur-carte-pleine-couches" = "La carte graphique est pleine : ce modèle répondra plus lentement. Baissez son contexte ou ses couches GPU."

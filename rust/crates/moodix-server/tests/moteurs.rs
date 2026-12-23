@@ -41,6 +41,9 @@ fn main() {
         ("le_modele_de_chat_ses_refus_et_la_memoire", || {
             le_modele_de_chat_ses_refus_et_la_memoire().boxed_local()
         }),
+        ("le_contexte_accepte_rouvre_le_modele", || {
+            le_contexte_accepte_rouvre_le_modele().boxed_local()
+        }),
         ("une_creation_tient_la_carte", || {
             une_creation_tient_la_carte().boxed_local()
         }),
@@ -464,6 +467,94 @@ async fn un_autre_llm_choisi_l_ancien_quitte_la_carte() {
         .position(|arg| arg == "-m")
         .map(|rang| Path::new(args[rang + 1].as_str().unwrap()));
     assert_eq!(modele, Some(autre.as_path()));
+    arreter(lance).await;
+}
+
+/// Le contexte plus petit que l'utilisateur accepte pendant que son modèle s'ouvre : gardé dans ses réglages, le modèle
+/// rouvert avec lui, et le message qui l'attendait l'attend encore. Refusé sous une réponse ou une création.
+async fn le_contexte_accepte_rouvre_le_modele() {
+    let lieu = Lieu::new("contexte-accepte");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({ "chargement": 1500 })).await;
+    let accepter = async |contexte: Value| {
+        let corps = json!({ "contextSize": contexte }).to_string();
+        demander(&lance, "POST", "/api/llm/context", &corps).await
+    };
+    // Arrêté : seulement gardé.
+    let garde = accepter(json!(131_072)).await;
+    assert_eq!(garde.statut, 200, "{}", garde.texte());
+    assert_eq!(garde.json()["config"]["contextSize"], 131_072);
+    assert_eq!(garde.json()["status"]["state"], "stopped");
+    assert_eq!(accepter(json!(12)).await.statut, 400);
+    assert_eq!(accepter(Value::Null).await.statut, 400);
+    // En train de s'ouvrir, un message l'attend.
+    const CONVERSATION: &str = "aaaaaaaa-0000-4000-8000-000000000021";
+    let message = json!({ "conversationId": CONVERSATION, "message": { "role": "user", "content": "Bonjour." } });
+    let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+    assert_eq!(parti.statut, 202, "{}", parti.texte());
+    attendre(&lance, "loading").await;
+    // Accepté aussitôt, avant même que son programme soit lancé ; puis un autre, pendant qu'il charge.
+    assert_eq!(accepter(json!(262_144)).await.statut, 200);
+    let contextes = || -> Vec<String> {
+        let lancements = Lieu::lancements(&dossier);
+        let args = lancements.iter().map(|lancement| lancement["args"].as_array().unwrap());
+        args.map(|args| {
+            let rang = args.iter().position(|arg| arg == "--ctx-size").unwrap();
+            args[rang + 1].as_str().unwrap().to_string()
+        })
+        .collect()
+    };
+    attendre_que("le modèle rouvert avec le premier contexte accepté", async || {
+        let lances = contextes();
+        if lances.last().is_some_and(|dernier| dernier == "262144") {
+            Ok(())
+        } else {
+            Err(format!("{lances:?}"))
+        }
+    })
+    .await;
+    let accepte = accepter(json!(65_536)).await;
+    assert_eq!(accepte.statut, 200, "{}", accepte.texte());
+    assert_eq!(accepte.json()["config"]["contextSize"], 65_536);
+    assert_eq!(accepte.json()["status"]["state"], "loading");
+    let repondu = attendre_que("la réponse du message qui attendait", async || {
+        let route = format!("/api/history/{CONVERSATION}");
+        let gardee = demander(&lance, "GET", &route, "").await;
+        let tour = demander(&lance, "GET", &format!("/api/tours?conversation={CONVERSATION}"), "")
+            .await
+            .json();
+        let messages = gardee.json()["messages"].as_array().cloned().unwrap_or_default();
+        let dernier = messages
+            .last()
+            .filter(|message| message["role"] == "assistant")
+            .cloned();
+        dernier.ok_or_else(|| format!("{messages:?} {tour}"))
+    })
+    .await;
+    assert!(repondu["error"].is_null(), "{repondu}");
+    attendre(&lance, "ready").await;
+    let lances = contextes();
+    assert_eq!(lances[lances.len() - 2..], ["262144", "65536"]);
+    let relus = demander(&lance, "GET", "/api/bootstrap", "").await.json();
+    assert_eq!(relus["config"]["contextSize"], 65_536);
+    // Le même : rien ne bouge.
+    assert_eq!(accepter(json!(65_536)).await.json()["status"]["state"], "ready");
+    // Sous une réponse, ou une création : refusé, rien n'a changé.
+    let occupation = lance.etat.moteurs.chat.occuper().unwrap();
+    assert_eq!(accepter(json!(32_768)).await.statut, 409);
+    drop(occupation);
+    let creation = lance
+        .etat
+        .file
+        .prendre(
+            Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true),
+            Politique::SiLibre,
+        )
+        .await
+        .unwrap();
+    assert_eq!(accepter(json!(32_768)).await.statut, 409);
+    drop(creation);
+    assert_eq!(contextes(), lances);
     arreter(lance).await;
 }
 

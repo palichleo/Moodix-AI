@@ -13,7 +13,7 @@ mod faux;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
@@ -76,6 +76,15 @@ fn main() {
         }),
         ("memoire_insuffisante_toujours", || {
             memoire_insuffisante_toujours().boxed()
+        }),
+        ("la_place_partie_pendant_l_ouverture", || {
+            la_place_partie_pendant_l_ouverture().boxed()
+        }),
+        ("l_ouverture_finit_au_moindre_doute", || {
+            l_ouverture_finit_au_moindre_doute().boxed()
+        }),
+        ("un_contexte_plus_petit_est_propose_jamais_pris", || {
+            un_contexte_plus_petit_est_propose_jamais_pris().boxed()
         }),
         ("dictee_ses_fils_et_son_cache", || {
             dictee_ses_fils_et_son_cache().boxed()
@@ -246,6 +255,8 @@ impl Lieu {
                 totale: 32.0 * GIO,
                 libre: 24.0 * GIO,
             }),
+            // Ce que le faux lit ne se voit pas : aucune ouverture n'est arrêtée avant sa fin.
+            lire_lus: Arc::new(|_| None),
             avertir: None,
             builds: None,
             sondes: Arc::new(moodix_engines::llama::choix::Systeme),
@@ -1103,6 +1114,141 @@ async fn memoire_insuffisante_toujours() {
     assert_eq!(etat, EtatModele::Error);
     assert_eq!(lieu.lancements().len(), 3);
     assert_eq!(moteur.erreur(), MANQUE);
+    plus_rien(&lieu);
+}
+
+/// Le dernier argument `nom` de ce lancement.
+fn valeur_de(lance: &Value, nom: &str) -> Option<String> {
+    let args = lance["args"].as_array().unwrap();
+    let rang = args.iter().rposition(|arg| arg == nom)?;
+    Some(args[rang + 1].as_str().unwrap().to_string())
+}
+
+/// Qwen4 et ses 524 288 jetons sur une carte de 12 Go, dont `libre(moteur)` Mio sont libres : `moteur` est le
+/// numéro du dernier programme vu en train de lire (il a lu `lus`), 0 avant. Un contexte où la conversation et les calculs prennent 8 Go après les poids.
+fn moteur_qui_lit(
+    lieu: &Lieu,
+    lus: Option<u64>,
+    libre: impl Fn(u32) -> f64 + Send + Sync + 'static,
+) -> (Arc<Moteur>, Lancement) {
+    let modele = qwen4(&lieu.dossier);
+    let lecteur = Arc::new(AtomicU32::new(0));
+    let vu = lecteur.clone();
+    let moteur = Moteur::new(Options {
+        lire_carte: Arc::new(move |_| {
+            let libre = libre(lecteur.load(Ordering::SeqCst)) * MIO;
+            Box::pin(async move {
+                Some(EtatCarte {
+                    totale: 12282.0 * MIO,
+                    libre,
+                    prise: 12282.0 * MIO - libre,
+                })
+            })
+        }),
+        lire_memoire: Arc::new(|| Memoire {
+            totale: 64.0 * GIO,
+            libre: 48.0 * GIO,
+        }),
+        lire_lus: Arc::new(move |pid| {
+            vu.store(pid, Ordering::SeqCst);
+            lus
+        }),
+        ..Options::systeme()
+    });
+    let mut lancement = lieu.lancement();
+    lancement.modele = modele.to_string_lossy().into_owned();
+    lancement.couches_gpu = 999;
+    lancement.contexte = 524_288;
+    (moteur, lancement)
+}
+
+const PLACE_PARTIE: &str = "Un autre programme a pris la place pendant l’ouverture";
+
+fn dites(moteur: &Moteur, debut: &str) -> usize {
+    let journal = moteur.journal();
+    journal.iter().filter(|ligne| ligne.starts_with(debut)).count()
+}
+
+/// Un autre programme prend la carte pendant que le modèle est lu : l'ouverture est arrêtée sans attendre son échec, et
+/// l'essai suivant part de la place qui reste, au même contexte. Rien n'est compté comme un manque de mémoire.
+async fn la_place_partie_pendant_l_ouverture() {
+    let reglage = json!({ "chargement": 5000, "version": "version: 13010 (faux)", "aide": RESERVE });
+    let lieu = Lieu::new("place-partie", reglage);
+    let (moteur, lancement) = moteur_qui_lit(
+        &lieu,
+        Some(4 << 30),
+        |lecteur| {
+            if lecteur == 0 { 11_000.0 } else { 5500.0 }
+        },
+    );
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    let lances = lieu.lancements();
+    assert_eq!(lances.len(), 2, "{:?}", moteur.journal());
+    let en_vive = |lance: &Value| arguments_de(lance).contains("--no-kv-offload");
+    assert!(!en_vive(&lances[0]) && en_vive(&lances[1]), "{lances:?}");
+    for lance in &lances {
+        assert_eq!(valeur_de(lance, "--ctx-size").as_deref(), Some("524288"));
+    }
+    assert_eq!(dites(&moteur, PLACE_PARTIE), 1);
+    assert_eq!(dites(&moteur, "Mémoire insuffisante"), 0);
+    moteur.arreter().await;
+    plus_rien(&lieu);
+}
+
+/// Sans savoir ce que le moteur a lu, il finit ; de même quand il lit le fichier à travers la mémoire vive, où ce qu'il a
+/// lu ne se compte pas ; et la place qui part à chaque fois n'arrête que deux ouvertures.
+async fn l_ouverture_finit_au_moindre_doute() {
+    let sans_allegement = "-fit,  --fit [on|off]    whether to adjust";
+    for (lus, aide, lancements) in [
+        (None, RESERVE, 1),
+        (Some(4 << 30), sans_allegement, 1),
+        (Some(4 << 30), RESERVE, 3),
+    ] {
+        let reglage = json!({ "chargement": 4000, "version": "version: 13010 (faux)", "aide": aide });
+        let lieu = Lieu::new("place-doute", reglage);
+        // La place revient dès que le moteur est arrêté : chaque essai repart de la même.
+        let (moteur, lancement) = moteur_qui_lit(&lieu, lus, |lecteur| {
+            let lit = lecteur != 0 && moodix_machine::processus::vivant(lecteur);
+            if lit { 1000.0 } else { 11_000.0 }
+        });
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        assert_eq!(lieu.lancements().len(), lancements, "{:?}", moteur.journal());
+        assert_eq!(dites(&moteur, PLACE_PARTIE), lancements - 1);
+        moteur.arreter().await;
+        plus_rien(&lieu);
+    }
+}
+
+/// La conversation ne tient pas sur la carte : la page dit qu'il sera plus lent, et avec quel contexte il ne le serait pas.
+/// Le modèle s'ouvre au contexte réglé.
+async fn un_contexte_plus_petit_est_propose_jamais_pris() {
+    let lieu = Lieu::new("propose", json!({ "version": "version: 13010 (faux)" }));
+    let (moteur, mut lancement) = moteur_qui_lit(&lieu, None, |_| 5500.0);
+    moteur.demarrer(lancement.clone()).await.unwrap();
+    pret(&moteur).await;
+    let etat = moteur.etat();
+    assert_eq!(etat.contexte_propose, Some(131_072), "{}", etat.notice);
+    assert!(
+        etat.notice
+            .ends_with("Avec un contexte de 131\u{202F}072 tokens, il irait plus vite."),
+        "{}",
+        etat.notice
+    );
+    assert_eq!(
+        valeur_de(&lieu.lancements()[0], "--ctx-size").as_deref(),
+        Some("524288")
+    );
+    moteur.arreter().await;
+    assert_eq!(moteur.etat().contexte_propose, None, "arrêté : plus rien à proposer");
+    // Accepté : rien à dire de plus.
+    lancement.contexte = 131_072;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    let etat = moteur.etat();
+    assert_eq!((etat.contexte_propose, etat.notice.as_str()), (None, ""));
+    moteur.arreter().await;
     plus_rien(&lieu);
 }
 

@@ -667,6 +667,25 @@ fn ce_qui_quitte_la_carte_quand_la_place_manque_jamais_le_contexte() {
                     "{ou}"
                 );
             }
+            // Ses poids d'abord, la suite après : à eux deux, tout ce que la carte tient.
+            if marche < 5 {
+                let suite = plan.suite.clone().unwrap();
+                let valeur = |nom: &str| {
+                    let rang = plan.args.iter().position(|arg| arg == nom)?;
+                    plan.args[rang + 1].parse::<usize>().ok()
+                };
+                let hors = if a("--cpu-moe") {
+                    parts.couches
+                } else {
+                    valeur("--n-cpu-moe").unwrap_or(0)
+                };
+                let poids = parts.base + parts.experts[hors..].iter().sum::<f64>();
+                assert!(
+                    (poids + suite.cartes[0] + MOTEUR - plan.attendu.unwrap()).abs() < MIO,
+                    "{ou}"
+                );
+                assert_eq!(suite.vive > 0.0, en_vive, "{ou}");
+            }
             // Dit, et le modèle n'est plus entier sur la carte : une création le ferait partir.
             if marche == 4 {
                 assert!(plan.dit.contains(" bits en mémoire vive"), "{ou}");

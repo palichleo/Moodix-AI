@@ -502,21 +502,29 @@ impl Modeles for ModelesDuServeur {
             }
             let moteur = etat.moteurs.chat.clone();
             // Un modèle qui s'en va (le Studio rend la carte) est attendu, puis redémarré.
-            while moteur.etat_seul() == EtatModele::Stopping {
-                tokio::select! {
-                    () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
-                    () = annulation.annulee() => return Err(Probleme::new(Code::BoucleModelePasDemarre)),
+            loop {
+                while moteur.etat_seul() == EtatModele::Stopping || etat.moteurs.se_rouvre() {
+                    tokio::select! {
+                        () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}
+                        () = annulation.annulee() => return Err(Probleme::new(Code::BoucleModelePasDemarre)),
+                    }
                 }
-            }
-            if matches!(moteur.etat_seul(), EtatModele::Stopped | EtatModele::Error) {
+                if !matches!(moteur.etat_seul(), EtatModele::Stopped | EtatModele::Error) {
+                    break;
+                }
                 let config = crate::routes::moteurs::config(&etat).await?;
-                if let Err(probleme) = crate::routes::moteurs::demarrer_le_chat(&etat, &config).await
-                    && !matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready)
-                {
+                let Err(probleme) = crate::routes::moteurs::demarrer_le_chat(&etat, &config).await else {
+                    break;
+                };
+                // Interrompu parce que l'utilisateur le rouvre avec un autre contexte : c'est lui qui est attendu.
+                if !etat.moteurs.se_rouvre() {
+                    if matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready) {
+                        break;
+                    }
                     return Err(probleme);
                 }
             }
-            while moteur.etat_seul() == EtatModele::Loading {
+            while moteur.etat_seul() == EtatModele::Loading || etat.moteurs.se_rouvre() {
                 en_attente();
                 tokio::select! {
                     () = tokio::time::sleep(std::time::Duration::from_millis(500)) => {}

@@ -72,6 +72,15 @@ impl Mesures {
         }
     }
 
+    /// Les mêmes pour une conversation de `vers` jetons au lieu de `de` : sa place suit sa longueur ; les tampons sont comptés
+    /// aussi grands.
+    pub fn pour(mut self, de: u32, vers: u32) -> Self {
+        for mesure in [&mut self.f16, &mut self.q8, &mut self.q4].into_iter().flatten() {
+            mesure.contexte *= f64::from(vers) / f64::from(de);
+        }
+        self
+    }
+
     /// Les poids : les mêmes dans toutes.
     pub fn poids(&self) -> Option<f64> {
         [self.f16, self.q8, self.q4]

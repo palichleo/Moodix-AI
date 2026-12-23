@@ -17,6 +17,7 @@
 //! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
 //! - `besoin` : la mémoire qu'un modèle demande à ses cartes, comptée par son moteur.
 //! - `leger` : ouvrir un modèle sans que l'ordinateur en garde une copie en mémoire vive.
+//! - `propose` : le contexte plus petit à proposer quand celui réglé ralentit un modèle.
 //! - `copies` : les copies de modèles des versions d'avant, que Moodix n'ouvre plus.
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
@@ -43,6 +44,7 @@ pub mod moe;
 pub mod noms;
 pub mod placement;
 pub mod profils;
+pub mod propose;
 pub mod registre;
 pub mod reglages;
 pub mod sources;
