@@ -99,7 +99,7 @@ export async function travailDe(api, request, talkId, signal, { redemandee = asy
 /**
  * Suit `travail` ; `dire({ fraction, mot, apercu, texte, temps })` à chaque pas. Rend `{ record, erreur, refaire,
  * arretee }` : sa prise, pourquoi elle a échoué, ce que le serveur propose à la place, arrêtée par vous. `finie()` : la
- * réponse qui la conduit est finie.
+ * réponse qui la conduit est finie ; `CONFIEE` : elle l'a laissée à la file en chemin, pour répondre à un message.
  */
 export async function jusquALaFin(api, travail, { request, talkId, signal, dire, finie = () => false }) {
   while (!FINIS.includes(travail.state)) {
@@ -109,6 +109,7 @@ export async function jusquALaFin(api, travail, { request, talkId, signal, dire,
     if (vu === undefined) continue;
     if (vu?.id === travail.id) {
       travail = vu;
+      if (finie() && !FINIS.includes(travail.state) && (await placeDe(api, request.call?.id, signal))) return CONFIEE;
       continue;
     }
     // Une autre a pris sa place, ou Moodix a redémarré : sa prise dit si elle est faite ; sinon, la file la refait.

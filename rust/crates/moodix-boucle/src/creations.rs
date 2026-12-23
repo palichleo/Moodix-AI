@@ -67,8 +67,9 @@ pub trait PlaceEnFile: Send + Sync {
     fn a_son_tour(&self) -> BoxFuture<'_, bool>;
     /// Les pages relisent la file.
     fn dire(&self) -> BoxFuture<'_, ()>;
-    /// La file la fera seule, à cette place : son tour finit sans l'attendre. Faux : il garde sa place.
-    fn confier(&self, _confiee: Confiee) -> BoxFuture<'_, bool> {
+    /// La file la fera seule, à cette place, ou la suivra jusqu'à sa fin quand elle est déjà partie (`travail`, le sien) :
+    /// son tour finit sans l'attendre. Faux : il la garde.
+    fn confier(&self, _confiee: Confiee, _travail: Option<String>) -> BoxFuture<'_, bool> {
         async { false }.boxed()
     }
 }

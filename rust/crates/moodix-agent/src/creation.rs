@@ -70,7 +70,16 @@ pub fn en_file() -> String {
     }))
 }
 
-/// Ce résultat est encore celui d'`en_file` : le sien n'est pas venu.
+/// Sa réponse l'a laissée à la file pendant qu'elle se faisait : la conversation continue, son résultat prendra cette place.
+pub fn en_cours() -> String {
+    moodix_core::json::ecrire(&json!({
+        "status": "queued",
+        "message": "Pas encore finie, et rien n’est encore à voir : elle se crée en ce moment, et son résultat viendra ici une fois prêt. Ne la \
+                    redemande pas ; réponds au message suivant de l’utilisateur."
+    }))
+}
+
+/// Ce résultat est encore celui d'`en_file` ou d'`en_cours` : le sien n'est pas venu.
 pub fn est_en_file(contenu: &str) -> bool {
     contenu.starts_with(r#"{"status":"queued""#)
 }

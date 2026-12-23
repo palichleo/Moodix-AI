@@ -99,6 +99,11 @@ pub trait Modeles: Send + Sync {
     fn creation_tient_le_chat(&self) -> bool {
         false
     }
+    /// Prêt, et il le reste pendant une création de cet ordinateur (distant, ou tout entier sur une autre carte) : un message
+    /// écrit pendant qu'elle se fait reçoit sa réponse sans attendre sa fin.
+    fn repond_pendant_une_creation(&self) -> bool {
+        false
+    }
     /// Le modèle distant a refusé une réponse pour trop de demandes (429) : une case de moins (`moodix_distants::cadence`).
     fn trop_de_demandes(&self) {}
     /// Une réponse du modèle reçue : assez de suite, une case de plus.
@@ -196,6 +201,8 @@ pub struct Vivant {
     etat: std::sync::Mutex<(EtatTour, Donnees)>,
     /// Un sous-agent qui a dit ses derniers mots : on ne lui écrit plus (`clore`).
     close: AtomicBool,
+    /// Un message a été mis dans la boîte de sa conversation pendant qu'il tourne.
+    message_depose: AtomicBool,
     /// Un sous-agent : la conversation qui l'a lancé.
     parent: Option<String>,
     /// L'étape en cours (il pense, lit, attend, génère) : dite à la page avec la vue du tour.
@@ -528,8 +535,9 @@ struct Conduite {
     apres_creation: bool,
     /// Où en était la création que l'utilisateur vient d'arrêter, de 0 à 1.
     part: Option<f64>,
-    /// La création qui se demande peut être laissée à la file (`Confiee`) : rien ne la suit dans ce tour.
-    confiable: bool,
+    /// La création qui se demande peut être laissée à la file (`Confiee`), avec les résultats de sa série déjà faits : rien
+    /// ne la suit dans ce tour.
+    confiable: Option<Vec<String>>,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
     /// Les réponses demandées au modèle pour ce message, comptées pour toute la famille du tour (`PASSAGES_MAX`).
@@ -687,6 +695,8 @@ async fn commencer_dedans(
             .base
             .faire(move |connexion| moodix_store::arrivees::deposer(connexion, &conversation, &depose))
             .await?;
+        // Dans la boîte d'abord : sa création, que le tour peut laisser à la file, ne le fait plus attendre (`suivre`).
+        en_cours.message_depose.store(true, Ordering::SeqCst);
         return Ok(Commence::EnAttente(arrivee));
     }
     // La conversation d'un sous-agent qui a fini ne repart pas seule (son genre et ses outils sont ceux que la
@@ -844,6 +854,7 @@ async fn commencer_dedans(
         reponses: envoi,
         etat: std::sync::Mutex::new((EtatTour::Recu, donnees)),
         close: AtomicBool::new(false),
+        message_depose: AtomicBool::new(false),
         parent: famille.as_ref().map(|famille| famille.parent.clone()),
         etape: std::sync::Mutex::new(None),
         debut: Some(Instant::now()),
@@ -875,7 +886,7 @@ async fn commencer_dedans(
         regardees: Vec::new(),
         apres_creation: false,
         part: None,
-        confiable: false,
+        confiable: None,
         agent: None,
         // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
         reponses_du_tour: famille
@@ -2840,6 +2851,7 @@ impl Boucle {
             reponses: envoi,
             etat: std::sync::Mutex::new((etat, donnees.clone())),
             close: AtomicBool::new(false),
+            message_depose: AtomicBool::new(false),
             parent: None,
             etape: std::sync::Mutex::new(None),
             debut: None,
@@ -2876,7 +2888,7 @@ impl Boucle {
             regardees: Vec::new(),
             apres_creation: false,
             part: None,
-            confiable: false,
+            confiable: None,
             agent: None,
             reponses_du_tour: Arc::new(reponses::Reponses::new(self.services.modeles.passages_max())),
             suivi: self.suivis.lire(&ligne.conversation),

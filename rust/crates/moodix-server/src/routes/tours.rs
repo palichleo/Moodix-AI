@@ -575,6 +575,19 @@ impl Modeles for ModelesDuServeur {
         })
     }
 
+    fn repond_pendant_une_creation(&self) -> bool {
+        // Avant même qu'elle ne prenne la carte : une création qui la prendra compte déjà.
+        self.pret()
+            && self.etat().is_ok_and(|etat| {
+                !crate::routes::cartes::creation_tient_le_chat(
+                    true,
+                    false,
+                    crate::routes::cartes::local(&etat),
+                    crate::routes::cartes::chat_a_part(&etat),
+                )
+            })
+    }
+
     fn pret(&self) -> bool {
         self.etat().is_ok_and(|etat| {
             etat.distants.modele.connexion().is_some() || etat.moteurs.chat.etat_seul() == EtatModele::Ready

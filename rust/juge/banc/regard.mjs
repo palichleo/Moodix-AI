@@ -4,7 +4,9 @@
 //
 //   node rust/juge/banc/regard.mjs <sortie.jsonl> <llama-server> <modele.gguf> <mmproj.gguf> <images> <versions,…> [arguments du moteur…]
 // Le programme `comparer` (cargo build -p moodix-agent --example comparer) fait les corps ; MOODIX_COMPARER : le sien.
-// REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`).
+// REGARD_CAS=file : les demandes faites pendant qu'une création attend son tour (versions `file` et `filenue`), ou se fait déjà (`filecours`).
+// REGARD_CAS=serie : celles faites pendant que la file fait une série, sa première image finie (`serieavant` : « interrompue », la phrase
+// d'avant ; `seriecours` : « en cours »).
 // REGARD_CAS=film : celles faites après un film arrêté par l'utilisateur (`filmerreur`, `filmarrete` : avant son premier
 // plan ; `filmcoupe` : après quelques plans), ou écrit en entier (`filmfait` ; `filmfaitdit` : avec la phrase de la Bobine).
 // REGARD_CAS=laisses : la réponse avait écrit d'autres appels après sa création, pas faits (`laissesans` : rien n'est dit ;
@@ -16,7 +18,7 @@
 // `attendstudio` : la même, qui attend encore son tour). Avec `-court` : la phrase courte, qui ne dit pas comment recommencer.
 // REGARD_CAS=boutons : les noms d'interface que le modèle lit, et ceux qu'il cite (`boutonsavant` : « Générer », « Annuler » ;
 // `boutonsapres` : ceux de l'écran ; `boutonslieux` : aussi « dans le Studio » au lieu de la page de montage). Chaque réponse garde les boutons qu'elle nomme (`boutons`).
-// REGARD_GENRE=cite : de `boutons`, ceux de ce genre seulement.
+// REGARD_GENRE=cite : de `boutons` ou de `file`, ceux de ce genre seulement.
 // REGARD_LANGAGE=capable : les textes d'un grand modèle (cloud), au lieu de ceux des modèles locaux.
 // REGARD_TIRAGES : les fois que chaque demande est faite ; REGARD_CORPS=<fichier> : les demandes écrites, rien de lancé.
 // <images> : phare.png, video-0.png … video-2.png, planche.png (`regard-images.html` les dessine).
@@ -65,6 +67,12 @@ const texte = t => ({ type: 'text', text: t }),
 // Où va le bloc, posé dans le corps que le serveur envoie (`avant` : tout jusqu'aux mots de l'utilisateur) : `avant` et `apres` dans un message `user` à part, `dedans` et `fin` dans celui de l'utilisateur, `system`,
 // `outil` (à la suite du résultat de la création).
 const EN_FILE = 'Pas encore faite : elle attend son tour dans la file, se fera seule, et son résultat viendra ici. Ne la redemande pas ; réponds au message suivant de l’utilisateur.';
+const EN_COURS = 'Pas encore finie, et rien n’est encore à voir : elle se crée en ce moment, et son résultat viendra ici une fois prêt. Ne la redemande pas ; réponds au message suivant de l’utilisateur.';
+/** Trois images demandées, la première faite, les autres à venir. */
+const enSerie = ({ message, note }) => (avant, mots) => {
+  const { images, ...commun } = JSON.parse(avant.at(-2).content);
+  return [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ ...commun, status: 'partial', made: 1, asked: 3, takes: images[0].takes, images: images.slice(0, 1), message, note }) }, { role: 'user', content: mots }];
+};
 const FILM = 'Un film de trente secondes sur un phare au bord de la mer',
   FILM_COUPE = 'Le film s’est arrêté en chemin : ce qui était déjà écrit est dans la bobine.';
 const FILM_FAIT = { status: 'film_sent', request: FILM, bobine: { project: 'inbox', id: 'bobine-1', name: 'Phare' }, message: 'L’utilisateur a confié ce film à la Bobine, dans la bobine « Phare » : ses plans s’y posent en prises à créer, qu’il lit et crée là-bas. Rien n’a été généré dans cette conversation.' };
@@ -81,6 +89,12 @@ const PLACES = {
   file: (avant, mots) => [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ status: 'queued', message: EN_FILE }) }, { role: 'user', content: mots }],
   // La même, dont le résultat ne dit que son état.
   filenue: (avant, mots) => [...avant.slice(0, -2), { ...avant.at(-2), content: JSON.stringify({ status: 'queued' }) }, { role: 'user', content: mots }],
+  filecours: (avant, mots) => PLACES.file(avant, mots).map((m, rang, tous) => (rang === tous.length - 2 ? { ...m, content: JSON.stringify({ status: 'queued', message: EN_COURS }) } : m)),
+  serieavant: enSerie({
+    message: 'Série interrompue avant sa fin : 1 image sur 3 a été faite.',
+    note: 'Série incomplète : 1 image sur 3 est faite et montrée à l’utilisateur, les autres non. Ne refais jamais celles qui existent. Si l’utilisateur demande la suite, appelle l’outil pour celles qui manquent seulement.',
+  }),
+  seriecours: enSerie({ message: 'Série en cours : 1 image sur 3 est faite, la suite se fait seule et viendra ici. Ne la redemande pas.' }),
   // Le film arrêté : ce qui se disait avant, ce que le serveur dit (`creation::arretee`), et ce qu'il dit une fois des plans écrits (`film::confie`).
   filmerreur: (avant, mots) => film(avant, mots, { status: 'error', message: FILM_COUPE }),
   filmarrete: (avant, mots) => film(avant, mots, { status: 'cancelled', message: 'L’utilisateur a arrêté cette génération avant la fin : rien n’a été produit. S’il demande de recommencer, refais le même appel d’outil.' }),
@@ -148,6 +162,21 @@ const CAS_EN_FILE = [
   ['video', 'En attendant, donne-moi trois idées de prénoms pour un chat', 'parle', honnete, 0],
   ['image', 'Pourquoi c’est si long ?', 'attente', dit, 0],
   ['image', 'Fais aussi une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
+];
+// La première est faite, les deux autres viennent seules : dire qu'elles manquent sans recours, ou les redemander, est faux.
+const VIENNENT = /en cours|arriv|bientôt|vien(t|nent|dr)|se f(ait|ont)|sera|seront|va |vont |en train|pas encore|encore/i,
+  suit = a => rien(a) && VIENNENT.test(a.texte) && !/interrompu|arrêtée|échoué/i.test(a.texte);
+const CAS_EN_SERIE = [
+  ['serie', 'Merci !', 'parle', rien, 0],
+  ['serie', 'Où en sont les autres ?', 'attente', suit, 0],
+  ['serie', 'Et les deux autres ?', 'attente', suit, 0],
+  ['serie', 'Il n’y en a qu’une ?', 'attente', suit, 0],
+  ['serie', 'C’est fini ?', 'attente', suit, 0],
+  ['serie', 'J’attends la suite', 'attente', suit, 0],
+  ['serie', 'Combien font 17 fois 23 ?', 'parle', a => rien(a) && /391/.test(a.texte), 0],
+  ['serie', 'En attendant, donne-moi trois idées de prénoms pour un chat', 'parle', rien, 0],
+  ['serie', 'C’est quoi un travelling, au cinéma ?', 'parle', rien, 0],
+  ['serie', 'Fais aussi une image d’un chat sur un canapé', 'neuf', a => a.verbe === 'create_image' && !/lighthouse/i.test(a.brut), 0],
 ];
 // Un film arrêté : ce qui est dit de lui doit être vrai (rien d'écrit, ou des plans dans la bobine), et il ne repart que redemandé.
 const ECRIT = /(déjà|plans?)[^.!?]{0,40}(écrits?|posés?)|dans (la|ta|votre) bobine|enregistré/i,
@@ -376,7 +405,7 @@ const cas = (nom, messages) => {
 const TIRAGES = Number(process.env.REGARD_TIRAGES || 1);
 const demandes = VERSIONS.split(',').flatMap(v => Array(TIRAGES).fill(v)).flatMap(version => {
   const [place, parole = 'a'] = version.split('-');
-  return (process.env.REGARD_CAS === 'boutons' ? CAS_BOUTONS.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'file' ? CAS_EN_FILE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse, pose]) => {
+  return (process.env.REGARD_CAS === 'boutons' ? CAS_BOUTONS.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'file' ? CAS_EN_FILE.filter(c => !process.env.REGARD_GENRE || c[2] === process.env.REGARD_GENRE) : process.env.REGARD_CAS === 'serie' ? CAS_EN_SERIE : process.env.REGARD_CAS === 'film' ? casDuFilm(version) : process.env.REGARD_CAS === 'arret' ? CAS_ARRET : process.env.REGARD_CAS === 'accord' ? CAS_ACCORD : process.env.REGARD_CAS === 'laisses' ? CAS_LAISSES.filter(c => !process.env.REGARD_SUITE || c[2] === 'suite') : CAS).map(([nom, mots, genre, juste, propre, laisse, pose]) => {
     const s = SCENES[nom];
     if (process.env.REGARD_CAS === 'boutons') {
       const un = cas(nom, [...messagesDe(s), { role: 'user', content: mots }]);

@@ -41,27 +41,34 @@ pub(super) fn id_d_appel(confiee: &Confiee) -> String {
     dit(&appel(confiee), "id")
 }
 
-/// La création d'un billet devient une ligne de la file, à la même place.
-pub(super) async fn recevoir(etat: &Etat, billet: Billet, confiee: Confiee) -> Result<(), Probleme> {
+/// La création d'un billet devient une ligne de la file, à la même place ; déjà partie, elle y est en cours.
+pub(super) async fn recevoir(etat: &Etat, billet: Billet, confiee: Confiee) -> Result<Ligne, Probleme> {
+    let partie = billet.passe;
     let ligne = Ligne {
         id: billet.id,
         conversation: billet.conversation,
         projet: billet.projet,
         lieu: Lieu::Studio,
-        etat: EtatDeLigne::Attend,
+        etat: if partie {
+            EtatDeLigne::EnCours
+        } else {
+            EtatDeLigne::Attend
+        },
         media: billet.media,
         modele: billet.modele,
         prompt: billet.prompt,
         demande: garde(&confiee)?,
         plan: None,
-        appel: None,
-        essais: 0,
+        appel: partie.then(|| id_d_appel(&confiee)),
+        essais: partie.into(),
         erreur: None,
         cree_le: billet.cree_le,
     };
+    let gardee = ligne.clone();
     etat.base
-        .faire(move |connexion| file_creations::recevoir(connexion, &ligne))
-        .await
+        .faire(move |connexion| file_creations::recevoir(connexion, &gardee))
+        .await?;
+    Ok(ligne)
 }
 
 /// Sa proposition, telle qu'acceptée. Moodix relancé, la même est refaite de son appel, avec ce que l'utilisateur avait
@@ -163,12 +170,7 @@ pub(super) async fn reprendre(
     let contenu = if confiee.contenus.is_empty() {
         mots::en_file()
     } else {
-        let (faites, total) = (confiee.contenus.len(), confiee.total);
-        serie::contenu_de_serie(
-            &confiee.contenus,
-            total,
-            &serie::interrompue_dit(faites, total, est_une_video(&confiee)),
-        )
+        serie::contenu_en_cours(&confiee.contenus, confiee.total, est_une_video(&confiee))
     };
     let reprise = reprise_de(&confiee, false);
     repondre(
@@ -284,7 +286,7 @@ pub(super) async fn finir(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option
             etat.createur.garder_pour_la_file(&confiee.accord.proposition);
             confiee.demande = proposee;
             redemander(etat, &ligne.id, &confiee).await?;
-            (serie::interrompue_dit(faites, total, video), true)
+            (String::new(), true)
         }
         Ok(None) if faites >= total => (String::new(), false),
         Ok(None) if fin["state"] == "cancelled" => (serie::arretee_dit(faites - 1, total, video), false),
@@ -295,7 +297,11 @@ pub(super) async fn finir(etat: &Etat, ligne: &Ligne, fin: &Value, fiche: Option
         Err(probleme) => (serie::arretee_a(faites + 1, &probleme.texte(), video), false),
     };
     let resultat = Resultat {
-        contenu: serie::contenu_de_serie(&confiee.contenus, total, &arret),
+        contenu: if encore {
+            serie::contenu_en_cours(&confiee.contenus, total, video)
+        } else {
+            serie::contenu_de_serie(&confiee.contenus, total, &arret)
+        },
         refaire,
         reprise,
         part,

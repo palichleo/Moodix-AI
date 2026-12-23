@@ -37,6 +37,11 @@ const serveur = http.createServer(async (req, res) => {
     res.writeHead(401);
     return res.end();
   }
+  // Donné comme un modèle en ligne (rust/juge/coupures.mjs) : la liste des siens.
+  if (req.method === 'GET' && req.url === '/v1/models') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end('{"object":"list","data":[{"id":"juge"}]}');
+  }
   const morceaux = [];
   for await (const morceau of req) morceaux.push(morceau);
   const brut = Buffer.concat(morceaux).toString('utf8');

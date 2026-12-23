@@ -51,6 +51,7 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
         dire(ou);
       },
     });
+    if (fin === CONFIEE) throw CONFIEE;
     cadre.arreter();
     if (!fin.record) metal.arreter();
     else {

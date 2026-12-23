@@ -73,6 +73,12 @@ async fn avancer(faible: Weak<Interieur>) {
         if etat.arret.est_annulee() {
             return;
         }
+        // Une création du Chat, laissée par sa réponse en chemin : le même travail, suivi d'ici.
+        if let Some((ligne, travail)) = etat.a_creer.prendre_la_partie() {
+            let appel = ligne.appel.clone().unwrap_or_default();
+            suivre(&etat, &ligne, &appel, &travail).await;
+            continue;
+        }
         let (attend, partie) = match suivante(&etat).await {
             Ok(Some(ligne)) => {
                 // Celles d'avant ce lancement attendent que le moteur soit là.
@@ -727,11 +733,13 @@ async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
 mod essais {
     use super::*;
     use crate::serveur::{ChoixCoffre, Options, lancer};
+    use moodix_boucle::creations::{Accord, Confiee, PlaceEnFile};
     use moodix_core::chemins::Dossiers;
     use moodix_store::traces::Lieu;
 
-    #[tokio::test]
-    async fn rien_de_la_file_ne_part_tant_qu_une_mise_a_jour_annonce_le_redemarrage() {
+    const CONVERSATION: &str = "11111111-2222-4333-8444-777777777777";
+
+    async fn un_serveur() -> (moodix_essais::Dossier, moodix_essais::Dossier, crate::serveur::Lance) {
         let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
         std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
         let lance = lancer(Options {
@@ -742,6 +750,160 @@ mod essais {
         })
         .await
         .unwrap();
+        (donnees, public, lance)
+    }
+
+    async fn la_file(etat: &Etat) -> Vec<Ligne> {
+        etat.base
+            .faire(|connexion| file_creations::toutes(connexion))
+            .await
+            .unwrap()
+    }
+
+    /// Le résultat que la conversation garde de l'appel « a ».
+    async fn son_resultat(etat: &Etat) -> String {
+        let historique = etat.dossiers.historique.clone();
+        let lue = etat
+            .base
+            .faire(move |connexion| moodix_store::conversations::lire(connexion, &historique, CONVERSATION))
+            .await
+            .unwrap();
+        lue["messages"][2]["content"].as_str().unwrap().to_string()
+    }
+
+    /// La prise de l'appel « a » est rangée.
+    async fn sa_prise(etat: &Etat) {
+        let fiche = json!({"mediaType": "image", "id": "33333333-2222-4333-8444-777777777777", "conversationId": CONVERSATION,
+            "callId": "a", "workflowId": "krea-2", "workflowName": "Krea 2", "prompt": "Un phare.", "parameters": {},
+            "provider": "native", "createdAt": instants::maintenant(),
+            "outputs": [{"source": {"filename": "phare.png", "subfolder": "image", "type": "output"}, "take": 1}]});
+        let session = etat.session.clone();
+        etat.base
+            .faire(move |connexion| moodix_store::prises::mettre(connexion, &session, &fiche, true))
+            .await
+            .unwrap();
+    }
+
+    /// Une création du Chat qui se fait, sa réponse prête à la laisser.
+    async fn une_creation_du_chat(etat: &Etat) -> (super::super::billets::Place, Confiee) {
+        let appel = json!({"id": "a", "type": "function", "function": {"name": "create_image", "arguments": "{\"prompt\":\"Un phare.\"}"}});
+        let mut conversation = serde_json::Map::new();
+        conversation.insert("id".into(), json!(CONVERSATION));
+        conversation.insert("projectId".into(), json!("inbox"));
+        conversation.insert(
+            "messages".into(),
+            json!([{"role": "user", "content": "Un phare."}, {"role": "assistant", "content": "", "tool_calls": [appel]},
+                {"role": "tool", "tool_call_id": "a", "content": moodix_agent::creation::en_cours()}]),
+        );
+        let historique = etat.dossiers.historique.clone();
+        etat.base
+            .faire(move |connexion| {
+                let options = moodix_store::conversations::Options::default();
+                moodix_store::conversations::enregistrer(connexion, &historique, &conversation, &options).map(|_| ())
+            })
+            .await
+            .unwrap();
+        let demande = json!({"requestId": "p", "approvalToken": "j", "call": appel, "workflowName": "Krea 2"});
+        let place = super::super::billets::prendre(etat, &demande, CONVERSATION, "inbox").await;
+        assert!(place.a_son_tour().await, "rien d'autre ne se crée");
+        let confiee = Confiee {
+            demande,
+            accord: Accord {
+                proposition: "p".into(),
+                ..Accord::default()
+            },
+            ..Confiee::default()
+        };
+        (place, confiee)
+    }
+
+    /// Laissée en chemin par sa réponse : la file la suit jusqu'à sa fin, son résultat prend sa place dans la conversation,
+    /// et il n'en reste rien.
+    #[tokio::test]
+    async fn une_creation_laissee_en_chemin_finit_dans_la_file() {
+        let (_donnees, _public, lance) = un_serveur().await;
+        let etat = &lance.etat;
+        let (place, confiee) = une_creation_du_chat(etat).await;
+        assert!(
+            !place.confier(confiee.clone(), None).await,
+            "elle n'attend plus son tour"
+        );
+        sa_prise(etat).await;
+        assert!(place.confier(confiee.clone(), Some("travail".into())).await);
+        assert!(!place.confier(confiee, Some("travail".into())).await, "une seule fois");
+        moodix_essais::attendre_que("son résultat dans la conversation", async || {
+            let resultat = son_resultat(etat).await;
+            if resultat.contains("33333333-2222") {
+                Ok(())
+            } else {
+                Err(resultat)
+            }
+        })
+        .await;
+        moodix_essais::attendre_que("la file vide", async || {
+            let restent = la_file(etat).await;
+            if restent.is_empty() {
+                Ok(())
+            } else {
+                Err(format!("{restent:?}"))
+            }
+        })
+        .await;
+        assert!(etat.a_creer.billets().is_empty());
+        lance.etat.arret.annuler();
+        lance.fini.await.unwrap();
+    }
+
+    /// Moodix coupé net juste après : au lancement suivant, elle est faite, ou elle attend d'être refaite. Pendant qu'elle
+    /// est là, rien d'autre ne part.
+    #[tokio::test]
+    async fn une_creation_laissee_en_chemin_survit_a_un_arret_brutal() {
+        for faite in [false, true] {
+            let (_donnees, _public, lance) = un_serveur().await;
+            let etat = &lance.etat;
+            etat.mises_a_jour.annoncer(true);
+            let (_place, confiee) = une_creation_du_chat(etat).await;
+            let billet = etat.a_creer.billets().remove(0);
+            // L'arrêt : la ligne est écrite, personne ne la suit.
+            chat::recevoir(etat, billet, confiee).await.unwrap();
+            let lignes = la_file(etat).await;
+            assert_eq!(
+                (
+                    lignes.len(),
+                    lignes[0].etat,
+                    lignes[0].appel.as_deref(),
+                    lignes[0].essais
+                ),
+                (1, EtatDeLigne::EnCours, Some("a"), 1)
+            );
+            if faite {
+                sa_prise(etat).await;
+            }
+            reprendre(etat).await.unwrap();
+            let lignes = la_file(etat).await;
+            if faite {
+                assert!(lignes.is_empty(), "{lignes:?}");
+                moodix_essais::attendre_que("son résultat dans la conversation", async || {
+                    let resultat = son_resultat(etat).await;
+                    if resultat.contains("33333333-2222") {
+                        Ok(())
+                    } else {
+                        Err(resultat)
+                    }
+                })
+                .await;
+            } else {
+                assert_eq!((lignes[0].etat, lignes[0].essais), (EtatDeLigne::Attend, 1));
+                assert_eq!(son_resultat(etat).await, moodix_agent::creation::en_cours());
+            }
+            lance.etat.arret.annuler();
+            lance.fini.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn rien_de_la_file_ne_part_tant_qu_une_mise_a_jour_annonce_le_redemarrage() {
+        let (_donnees, _public, lance) = un_serveur().await;
         let etat = &lance.etat;
         // Annoncée avant qu'elle n'arrive : la file, qui tourne ici aussi, ne la prend pas.
         etat.mises_a_jour.annoncer(true);

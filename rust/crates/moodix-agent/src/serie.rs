@@ -74,6 +74,16 @@ pub fn interrompue_dit(faites: usize, total: usize, video: bool) -> String {
     )
 }
 
+/// Ce que la conversation garde d'une série que la file fait encore, une prise après l'autre.
+fn en_cours_dit(faites: usize, total: usize, video: bool) -> String {
+    format!(
+        "Série en cours : {faites} {}{} sur {total} {}, la suite se fait seule et viendra ici. Ne la redemande pas.",
+        prise(video),
+        pluriel(faites),
+        if faites > 1 { "sont faites" } else { "est faite" }
+    )
+}
+
 /// Arrêtée par l'utilisateur (`stoppedAfter`).
 pub fn arretee_dit(faites: usize, total: usize, video: bool) -> String {
     format!(
@@ -101,6 +111,17 @@ fn faite_dit(video: bool) -> String {
 
 /// Les résultats des images d'une série en un seul (`seriesContent`). `arret` : pourquoi elle en a moins.
 pub fn contenu_de_serie(contenus: &[String], total: usize, arret: &str) -> String {
+    crate::json::ecrire(&Value::Object(reunir(contenus, total, arret)))
+}
+
+/// Les mêmes, quand la file fait encore les suivantes : rien n'est à redemander.
+pub fn contenu_en_cours(contenus: &[String], total: usize, video: bool) -> String {
+    let mut reunis = reunir(contenus, total, &en_cours_dit(contenus.len(), total, video));
+    reunis.shift_remove("note");
+    crate::json::ecrire(&Value::Object(reunis))
+}
+
+fn reunir(contenus: &[String], total: usize, arret: &str) -> Map<String, Value> {
     let resultats: Vec<Map<String, Value>> = contenus
         .iter()
         .map(|contenu| match serde_json::from_str::<Value>(contenu) {
@@ -193,5 +214,5 @@ pub fn contenu_de_serie(contenus: &[String], total: usize, arret: &str) -> Strin
     } else if faites.len() == total {
         sortie.insert("note".into(), json!(faite_dit(video)));
     }
-    crate::json::ecrire(&Value::Object(sortie))
+    sortie
 }

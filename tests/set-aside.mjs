@@ -73,7 +73,7 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
     welcome: { hidden: false },
     'conversation-title': { textContent: 'A' },
   };
-  const seen = { asked: [], followed: [], confirms: [], rerendered: [], notices: [], bloques: [] };
+  const seen = { asked: [], followed: [], confirms: [], rerendered: [], notices: [], bloques: [], relues: [] };
   const state = {
     view: 'chat',
     conversationId: 'A',
@@ -104,6 +104,8 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
     tourVivant: async (api, id) => (seen.asked.push(id), lives[id] ?? null),
     reprendreLeTour: reprendre ?? (async () => {}),
     vueDuTourEnCours,
+    readAgain: async (id, { dit, dessinee }) => void seen.relues.push([id, dit, dessinee]),
+    setTimeout: suite => suite(),
     conversationGardee: async (api, id) => kept[id],
     followServerTurn: null,
     demander: async (titre, { mots }) => (seen.confirms.push(mots), answer),
@@ -200,6 +202,18 @@ test('(21/12) two conversations answering, the user goes to a third: both stay s
   assert.deepEqual([state.conversationId, fields.messages.names(), [...state.asides.keys()]], ['A', ['a1', 'a-more'], ['B']]);
   // Neither was asked at the server again: their turns are followed here already.
   assert.deepEqual([seen.asked, seen.followed], [['B', 'C'], []]);
+});
+
+test('(23/12) la réponse aux messages en attente, finie avant d’être trouvée : la conversation est relue', async () => {
+  const page = await pageOfAsides({ stored: {} });
+  let restent = [];
+  Object.assign(page.state.arrivees, { charger: async () => {}, de: () => restent });
+  await page.suivreLaSuite('A');
+  assert.deepEqual(plain(page.seen.relues), [['A', false, false]]);
+  // Il en reste : rien ne les a relancés, ils attendent encore, et rien n'est relu.
+  restent = [{ id: 'm1' }];
+  await page.suivreLaSuite('A');
+  assert.equal(page.seen.relues.length, 1);
 });
 
 test('(22/12) une autre conversation s’ouvre sans attendre que la première soit enregistrée ; rien n’en est perdu', async () => {

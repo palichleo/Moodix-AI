@@ -583,6 +583,59 @@ test('acceptée mais laissée à la file : le tour rend la main tout de suite, e
   assert.deepEqual([cadres(view), etats(view)], [[cadre], ['faite']]);
 });
 
+test('(23/12) laissée à la file pendant qu’elle se fait, pour répondre à un message : le tour rend la main, le même cadre va jusqu’à sa prise', async t => {
+  const passer = horloge(t),
+    { s, reponse, tour, creations } = monter(t),
+    view = reponse(),
+    quitter = new AbortController();
+  s.travail = enCours();
+  const fin = tour(view, demande({ autoAllow: true }), { quitter: quitter.signal });
+  await passer(600);
+  const [cadre] = cadres(view);
+  assert.deepEqual(etats(view), ['encours']);
+  // La file la tient, sa réponse finit ; la suivante commence dessous.
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'encours' }];
+  quitter.abort();
+  await passer(600);
+  assert.deepEqual(await fin, {});
+  creations.finir(view);
+  creations.recu('appel1', resultat(appel(), { status: 'queued' }));
+  assert.deepEqual([cadres(view), etats(view), creations.suit('appel1')], [[cadre], ['encours'], true]);
+  s.travail = travail();
+  s.file = [];
+  await passer(1000);
+  assert.deepEqual([cadres(view), etats(view)], [[cadre], ['faite']]);
+});
+
+test('(23/12) une série laissée à la file à sa deuxième image : la suite vient dans ses cadres, la première reste', async t => {
+  const passer = horloge(t),
+    { s, reponse, tour } = monter(t),
+    view = reponse(),
+    quitter = new AbortController(),
+    deux = index => demande({ autoAllow: true, series: { index, total: 3 } }),
+    faite = index => image(index, { proposal: { series: { index, total: 3 } } });
+  s.travail = faite(1);
+  const premiere = tour(view, deux(1));
+  await passer(1000);
+  assert.equal((await premiere).record.id, 'p1');
+  s.travail = { ...faite(2), ...enCours(), id: faite(2).id, proposal: { series: { index: 2, total: 3 } } };
+  const seconde = tour(view, deux(2), { quitter: quitter.signal });
+  await passer(600);
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'encours' }];
+  quitter.abort();
+  await passer(600);
+  assert.deepEqual(await seconde, {});
+  await souffle();
+  assert.deepEqual(etats(view), ['faite', 'encours', 'vide']);
+  s.travail = faite(2);
+  await passer(1000);
+  assert.deepEqual(etats(view), ['faite', 'faite', 'vide']);
+  s.travail = faite(3);
+  s.file = [];
+  await passer(1000);
+  assert.deepEqual(etats(view), ['faite', 'faite', 'faite']);
+});
+
 /** Ce que « Modifier » ou « Animer » d'une prise proposent ensuite. */
 const proposee = plus => demande({ requestId: 'r9', approvalToken: 'j9', call: appel('action9'), cadre: { media: 'video', largeur: 768, hauteur: 512 }, ...plus });
 

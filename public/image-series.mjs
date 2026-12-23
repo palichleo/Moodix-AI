@@ -85,4 +85,4 @@ export const seriesNote = (made, total) =>
 export const interrupted = (made, total) =>
   `Série interrompue avant sa fin : ${made} image${made > 1 ? 's' : ''} sur ${total} ${made > 1 ? 'ont été faites' : 'a été faite'}.`;
 /** A result kept so: the series may have more images made than it says. */
-export const INTERRUPTED = /^Série interrompue avant sa fin : /;
+export const INTERRUPTED = /^Série (?:interrompue avant sa fin|en cours) : /;

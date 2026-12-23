@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use moodix_boucle::creations::{Confiee, PlaceEnFile};
-use moodix_store::file_creations::{self, EtatDeLigne};
+use moodix_store::file_creations::{self, EtatDeLigne, Ligne};
 use moodix_store::instants;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -94,6 +94,8 @@ pub struct ACreer {
     pub(super) depart: tokio::sync::Mutex<()>,
     /// La tâche qui la fait avancer (`pompe`).
     pompe: Mutex<Option<tokio::task::JoinHandle<()>>>,
+    /// Une création que sa réponse vient de lui laisser, déjà partie : sa ligne et son travail, que la `pompe` va suivre.
+    partie: Mutex<Option<(Ligne, String)>>,
 }
 
 impl ACreer {
@@ -107,6 +109,10 @@ impl ACreer {
 
     pub fn reveiller(&self) {
         self.reveil.notify_one();
+    }
+
+    pub(super) fn prendre_la_partie(&self) -> Option<(Ligne, String)> {
+        self.partie.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
     pub(super) fn suivre(&self, pompe: tokio::task::JoinHandle<()>) {
@@ -147,20 +153,33 @@ impl PlaceEnFile for Place {
         self.passer().boxed()
     }
 
-    fn confier(&self, confiee: Confiee) -> BoxFuture<'_, bool> {
+    fn confier(&self, confiee: Confiee, travail: Option<String>) -> BoxFuture<'_, bool> {
         async move {
             let Some(etat) = Etat::depuis(&self.etat) else {
                 return false;
             };
             let _depart = etat.a_creer.depart.lock().await;
-            let Some(billet) = etat.a_creer.billets().into_iter().find(|b| b.id == self.id && !b.passe) else {
-                return false;
-            };
-            if let Err(probleme) = super::chat::recevoir(&etat, billet, confiee).await {
-                tracing::warn!("création du Chat non confiée à la file : {probleme}");
+            // Moodix se ferme : la réponse qui la conduit l'arrête et le dit.
+            if travail.is_some() && etat.arret.est_annulee() {
                 return false;
             }
+            let mienne = |b: &Billet| b.id == self.id && b.passe == travail.is_some();
+            let Some(billet) = etat.a_creer.billets().into_iter().find(mienne) else {
+                return false;
+            };
+            let ligne = match super::chat::recevoir(&etat, billet, confiee).await {
+                Ok(ligne) => ligne,
+                Err(probleme) => {
+                    tracing::warn!("création du Chat non confiée à la file : {probleme}");
+                    return false;
+                }
+            };
+            if let Some(travail) = travail {
+                let mut partie = etat.a_creer.partie.lock().unwrap_or_else(PoisonError::into_inner);
+                *partie = Some((ligne, travail));
+            }
             etat.a_creer.tenir().retain(|b| b.id != self.id);
+            etat.a_creer.reveiller();
             true
         }
         .boxed()

@@ -20,7 +20,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_boucle::conduite::creation::Decision;
 use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse as ReponseUtilisateur, Services};
 use moodix_boucle::contexte::{CatalogueDuChat, VueDuModele};
-use moodix_boucle::creations::{Accord, Contexte, Creations, Reglages, SansCreations};
+use moodix_boucle::creations::{Accord, Confiee, Contexte, Creations, Reglages, SansCreations};
 use moodix_boucle::film::{AEcrire, Ecrit, PlanEcrit};
 use moodix_boucle::tour::DemandeDuTour;
 use moodix_core::evenements::Fil;
@@ -53,6 +53,8 @@ struct FauxModele {
     distant: AtomicBool,
     /// Une création tient sa carte (`Modeles::creation_tient_le_chat`).
     creation: AtomicBool,
+    /// Il répond pendant une création (`Modeles::repond_pendant_une_creation`).
+    ouvert: AtomicBool,
 }
 
 impl Fournisseur for FauxModele {
@@ -147,6 +149,10 @@ impl Modeles for FauxModeles {
 
     fn pret(&self) -> bool {
         true
+    }
+
+    fn repond_pendant_une_creation(&self) -> bool {
+        self.0.ouvert.load(Ordering::SeqCst)
     }
 
     fn creation_tient_le_chat(&self) -> bool {
@@ -796,6 +802,9 @@ static SANS: SansCreations = SansCreations;
 
 /// De fausses créations : chaque appel reçoit une proposition qui attend « Générer » ; acceptée, elle se fait
 /// jusqu'à ce que l'essai la dise faite (`finie`), et rend sa prise. Le reste est refusé comme sans créations.
+/// Ce que des réponses ont laissé à la file, chacune avec son travail si elle se faisait déjà.
+type Laissees = Arc<std::sync::Mutex<Vec<(Confiee, Option<String>)>>>;
+
 #[derive(Default)]
 struct FaussesCreations {
     acceptee: AtomicBool,
@@ -816,6 +825,11 @@ struct FaussesCreations {
     refus: std::sync::Mutex<Option<Probleme>>,
     /// Elle a une place dans la file : son tour vient quand l'essai le dit.
     file: Option<Arc<AtomicBool>>,
+    /// Ce que ses réponses ont laissé à la file, avec son travail ; `plein` : elle ne prend rien.
+    confiees: Laissees,
+    plein: bool,
+    /// La deuxième de sa série se fait encore quand la première est finie.
+    deuxieme_en_route: bool,
     /// Les propositions acceptées, et les séries dont la suivante est demandée.
     demandees: std::sync::Mutex<Vec<String>>,
     /// Combien de fois elle a été vue en route.
@@ -838,12 +852,23 @@ impl FaussesCreations {
     }
 }
 
-struct FaussePlace(Arc<AtomicBool>);
+struct FaussePlace {
+    venu: Arc<AtomicBool>,
+    confiees: Laissees,
+    plein: bool,
+}
 
 impl moodix_boucle::creations::PlaceEnFile for FaussePlace {
     fn a_son_tour(&self) -> BoxFuture<'_, bool> {
-        let venu = self.0.load(Ordering::SeqCst);
+        let venu = self.venu.load(Ordering::SeqCst);
         async move { venu }.boxed()
+    }
+
+    fn confier(&self, confiee: Confiee, travail: Option<String>) -> BoxFuture<'_, bool> {
+        if !self.plein {
+            self.confiees.lock().unwrap().push((confiee, travail));
+        }
+        async { !self.plein }.boxed()
     }
 
     fn dire(&self) -> BoxFuture<'_, ()> {
@@ -863,6 +888,10 @@ impl Creations for FaussesCreations {
     }
 
     fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>> {
+        if self.deuxieme_en_route && accord.proposition == "proposition-3" {
+            self.vue_en_route.store(0, Ordering::SeqCst);
+            self.finie.store(false, Ordering::SeqCst);
+        }
         self.demandees.lock().unwrap().push(accord.proposition);
         if let Some(refus) = self.refus.lock().unwrap().take() {
             return async { Err(refus) }.boxed();
@@ -923,7 +952,11 @@ impl Creations for FaussesCreations {
         _: &'a str,
         _: &'a str,
     ) -> BoxFuture<'a, Option<Box<dyn moodix_boucle::creations::PlaceEnFile>>> {
-        let place = self.file.clone().map(FaussePlace);
+        let place = self.file.clone().map(|venu| FaussePlace {
+            venu,
+            confiees: self.confiees.clone(),
+            plein: self.plein,
+        });
         async move { place.map(|place| Box::new(place) as Box<dyn moodix_boucle::creations::PlaceEnFile>) }.boxed()
     }
 
@@ -1703,6 +1736,137 @@ async fn un_message_ecrit_pendant_une_creation_a_sa_reponse_apres_elle() {
         let premiere = monde.boucle.lire(&id).await.unwrap();
         assert_eq!((&premiere["etat"], &premiere["texte"]), (&json!("fini"), &json!("")));
     }
+}
+
+/// Des créations qui ont leur place dans la file, déjà venue.
+fn a_leur_tour() -> FaussesCreations {
+    FaussesCreations {
+        file: Some(Arc::new(AtomicBool::new(true))),
+        ..FaussesCreations::default()
+    }
+}
+
+/// Le modèle répond pendant une création : elle est laissée à la file en chemin, sans être arrêtée, et le message a sa
+/// réponse aussitôt. Le modèle y lit qu'elle se fait encore.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_ecrit_pendant_une_creation_a_sa_reponse_sans_attendre_sa_fin() {
+    let creations = Arc::new(a_leur_tour());
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+    monde.modele.ouvert.store(true, Ordering::SeqCst);
+    generer(&monde, &id, PROPOSITION).await;
+    creations.attendre_qu_elle_soit_suivie().await;
+    assert!(creations.confiees.lock().unwrap().is_empty(), "personne n'attend");
+    let question = "Quelle est la capitale du Japon ?";
+    let depose = monde.boucle.commencer(nouveau(question)).await.unwrap();
+    assert_eq!(depose["enAttente"]["message"]["content"], question, "{depose}");
+    attendre_les_demandes(&monde, 2).await;
+    let fini = attendre_l_etat(&monde.boucle, &id, "fini").await;
+    assert_eq!((&fini["creation"], &fini["attente"]), (&Value::Null, &Value::Null));
+    let gardes = attendre_que("la réponse à la question", async || {
+        let (gardes, _) = messages(&monde).await;
+        let repondu = gardes.last().is_some_and(|m| m["content"] == "Voilà.");
+        if repondu { Ok(gardes) } else { Err(json!(gardes)) }
+    })
+    .await;
+    let dits: Vec<&str> = gardes.iter().filter_map(|m| m["role"].as_str()).collect();
+    assert_eq!(dits, ["user", "assistant", "tool", "user", "assistant"], "{gardes:?}");
+    assert_eq!(gardes[2]["content"], moodix_agent::creation::en_cours());
+    assert!(gardes[2].get("reprise").is_none(), "{gardes:?}");
+    assert!(!creations.arretee.load(Ordering::SeqCst) && !creations.finie.load(Ordering::SeqCst));
+    let confiees = creations.confiees.lock().unwrap();
+    assert_eq!(confiees.len(), 1);
+    let (confiee, travail) = &confiees[0];
+    assert_eq!(
+        (
+            travail.as_deref(),
+            confiee.accord.proposition.as_str(),
+            confiee.contenus.len()
+        ),
+        (Some(TRAVAIL), PROPOSITION, 0)
+    );
+    assert_eq!(confiee.demande["call"]["id"], APPEL);
+    let recus = monde.modele.recus.lock().unwrap();
+    let lu = recus[1]["messages"].to_string();
+    assert!(
+        lu.contains("elle se crée en ce moment") && lu.contains(question),
+        "{lu}"
+    );
+}
+
+/// Le modèle ne peut pas répondre pendant elle, ou la file ne la prend pas : le tour la garde, et le message attend sa fin.
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_modele_ou_sans_file_une_creation_en_cours_reste_a_son_tour() {
+    for ouvert in [false, true] {
+        let creations = Arc::new(FaussesCreations {
+            plein: true,
+            ..a_leur_tour()
+        });
+        let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+        monde.modele.ouvert.store(ouvert, Ordering::SeqCst);
+        generer(&monde, &id, PROPOSITION).await;
+        creations.attendre_qu_elle_soit_suivie().await;
+        monde.boucle.commencer(nouveau("Et demain ?")).await.unwrap();
+        let vues = creations.vue_en_route.load(Ordering::SeqCst);
+        attendre_que("la création suivie encore", async || {
+            let vue = creations.vue_en_route.load(Ordering::SeqCst);
+            if vue > vues + 2 { Ok(()) } else { Err(vue) }
+        })
+        .await;
+        assert_eq!(monde.boucle.lire(&id).await.unwrap()["etat"], "effet");
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+        creations.finie.store(true, Ordering::SeqCst);
+        attendre_les_demandes(&monde, 2).await;
+        let (gardes, _) = messages(&monde).await;
+        assert!(gardes[2]["content"].as_str().unwrap().contains(PRISE), "{gardes:?}");
+        assert_eq!(gardes[3]["content"], "Et demain ?");
+    }
+}
+
+/// La deuxième image d'une série se fait : elle part à la file avec ce que la première a donné, et la conversation dit que
+/// la suite vient.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_serie_en_cours_est_laissee_a_la_file_avec_ce_qui_est_fait() {
+    let creations = Arc::new(FaussesCreations {
+        deuxieme_en_route: true,
+        ..a_leur_tour()
+    });
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+    monde.modele.ouvert.store(true, Ordering::SeqCst);
+    let revue = json!({"requestId": "proposition-2", "approvalToken": "jeton", "call": {"id": APPEL}, "tool": "create_image",
+        "workflowName": "Krea 2", "autoAllow": false, "series": {"id": "serie-1", "index": 1, "total": 2}});
+    monde.boucle.revue(&revue).await;
+    attendre_la_proposition(&monde, &id, "proposition-2").await;
+    creations.finie.store(true, Ordering::SeqCst);
+    generer(&monde, &id, "proposition-2").await;
+    creations.attendre_qu_elle_soit_suivie().await;
+    monde.boucle.commencer(nouveau("Et demain ?")).await.unwrap();
+    attendre_les_demandes(&monde, 2).await;
+    let (gardes, _) = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (
+            &resultat["status"],
+            &resultat["made"],
+            &resultat["asked"],
+            &resultat["note"]
+        ),
+        (&json!("partial"), &json!(1), &json!(2), &Value::Null),
+        "{resultat}"
+    );
+    assert!(
+        resultat["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Série en cours : 1 image sur 2 est faite")
+    );
+    let confiees = creations.confiees.lock().unwrap();
+    let (confiee, travail) = &confiees[0];
+    assert_eq!((confiees.len(), travail.as_deref()), (1, Some(TRAVAIL)));
+    assert!(
+        confiee.contenus.len() == 1 && confiee.contenus[0].contains(PRISE),
+        "{confiee:?}"
+    );
+    assert_eq!(confiee.demande["series"]["index"], 2);
 }
 
 /// Un message écrit pendant que Moodix annonce ce qu'il propose : il garde son texte et sa place. Il attend la fin de la

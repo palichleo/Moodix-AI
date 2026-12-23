@@ -710,8 +710,9 @@ function persistConversation(conversationId = state.conversationId) {
  * page: the copy of the disk is the newer one).
  * (22/12) `dit: false` : le serveur l'a changée, pas un autre onglet ; relue sans un mot, sauf si rien d'elle n'est encore
  * enregistré d'ici : son enregistrement refusé le dira.
+ * (23/12) `dessinee: false` : cette page a déjà lu sa dernière version, sans la dessiner.
  */
-async function readAgain(id, { dit = true } = {}) {
+async function readAgain(id, { dit = true, dessinee = true } = {}) {
   if (!dit && holderOf(id).historyDirty) return;
   // A work of this page goes on in it (the first save of a message refused): read again once it is over
   // (endWork), what it wrote in the box kept. (22/12) La réponse d'une autre conversation ne la retient pas.
@@ -735,7 +736,7 @@ async function readAgain(id, { dit = true } = {}) {
       record = await (await api(`history/${encodeURIComponent(id)}`)).json();
     if (!shownHere(id) || answering(id)) return;
     // Not written there after all (a creation of another tab only went on in it): this page's copy stands.
-    if (!live && Number.isInteger(known) && record.revision === known) return;
+    if (dessinee && !live && Number.isInteger(known) && record.revision === known) return;
     (state.revisions ??= new Map()).set(id, record.revision);
     const messages = closedCalls(record.messages),
       last = messages.at(-1),
@@ -4555,7 +4556,12 @@ async function suivreLaSuite(talkId) {
     live = await tourVivant(api, talkId);
     if (!live) await new Promise(fin => setTimeout(fin, 200));
   }
-  if (!live) return void state.arrivees.charger(talkId);
+  if (!live) {
+    await state.arrivees.charger(talkId);
+    // (23/12) Plus aucun n'attend : leur réponse, brève, a fini avant d'être trouvée. La conversation est relue avec elle.
+    if (!state.arrivees.de(talkId).length) await readAgain(talkId, { dit: false, dessinee: false });
+    return;
+  }
   const partis = state.arrivees.tousPartis(talkId);
   // (21/12) Dans la page de sa conversation, montrée ou mise de côté (une autre répond peut-être à l'écran).
   if (shownHere(talkId) || asideOf(talkId))

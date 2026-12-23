@@ -243,7 +243,7 @@ export function creationsDuChat({
       });
     } catch (erreur) {
       if (erreur === CONFIEE) {
-        void attendre({ view, appel: request.call, forme: formeDeLaDemande(request), nombre: nombreDe(request), talkId });
+        void attendre({ view, appel: request.call, forme: formeDeLaDemande(request), nombre: nombreDe(request), talkId, depuis: request.series?.index });
         return {};
       }
       fin = { erreur: erreur.message };
@@ -380,7 +380,7 @@ export function creationsDuChat({
           fin = await uneFois();
         } catch (erreur) {
           if (erreur === CONFIEE) {
-            void attendre({ view, appel: request.call, forme: formeDeLaDemande(request), nombre: nombreDe(request), talkId });
+            void attendre({ view, appel: request.call, forme: formeDeLaDemande(request), nombre: nombreDe(request), talkId, depuis: request.series?.index });
             return {};
           }
           // Vous avez écrit autre chose : refusée sans un mot, comme le serveur l'a fait.

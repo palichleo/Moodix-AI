@@ -301,7 +301,11 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   disant, puis attend le modèle rendu (`modele_rendu`, comme après sa propre création). La création, elle, prend `ModeleChat` avant de décharger
   le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Le résultat d'une création de la
   file finie pendant la réponse n'est écrit dans la conversation qu'à la fin de celle-ci ; dans la demande au modèle, il
-  remplace déjà « elle attend son tour » (`Creations::resultats_arrives`, `routes/traces/arrives.rs`, 23/12). Une seconde création
+  remplace déjà « elle attend son tour » (`Creations::resultats_arrives`, `routes/traces/arrives.rs`, 23/12). Un message écrit pendant
+  la création de sa propre conversation a sa réponse tout de suite quand le modèle reste ouvert (`Modeles::repond_pendant_une_creation`) :
+  son tour la laisse à la file en chemin (`PlaceEnFile::confier` avec son travail, une ligne `encours`), finit, et la `pompe` la suit
+  jusqu'à sa fin. Sinon, ou si la file ne la prend pas, il attend dans la boîte ; toujours pour un personnage, un sous-agent et une
+  création payante. Une seconde création
   demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.

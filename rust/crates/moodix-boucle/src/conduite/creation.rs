@@ -8,6 +8,7 @@
 //! `/api/tools/job` comme avant. Fermée, rien ne change : la proposition attend, la création se fait, le résultat est
 //! écrit ici.
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -387,9 +388,10 @@ impl Conduite {
             };
             mots::avec_question(&dans, &question)
         };
-        self.confiable = true;
+        self.confiable = Some(Vec::new());
         self.part = None;
         let premiere = self.une_creation(&mut demande, gardee, Seule::Reglages).await;
+        self.confiable = None;
         // Lue après son accord : l'utilisateur a pu en changer le nombre sur sa carte.
         let serie = demande.get("series").filter(|s| s.is_object()).cloned();
         let mut issue = match premiere {
@@ -407,12 +409,9 @@ impl Conduite {
                 return Err(arret);
             }
         };
-        if issue.confiee {
-            self.repondre_a(&appel, issue.contenu);
-            self.ecrire(EtatTour::Outil, None, true).await?;
-            return Ok(Apres::Fin);
-        }
-        if let Some(serie) = &serie {
+        if let Some(serie) = &serie
+            && !issue.confiee
+        {
             if issue.fiche.is_some() && !issue.refusee && !issue.echouee {
                 issue = match self.suite_de_serie(&demande, serie, issue, gardee, &mettre).await {
                     Ok(issue) => issue,
@@ -437,6 +436,11 @@ impl Conduite {
                 // Faite, mais une erreur a suivi : les autres manquent.
                 issue.reprise = issue.fiche.is_some().then(|| Reprise::de(&demande, true));
             }
+        }
+        if issue.confiee {
+            self.repondre_a(&appel, issue.contenu);
+            self.ecrire(EtatTour::Outil, None, true).await?;
+            return Ok(Apres::Fin);
         }
         self.repondre_a(&appel, mettre(issue.contenu.clone()));
         self.proposer_de_refaire(&appel, issue.refaire.as_ref());
@@ -585,7 +589,10 @@ impl Conduite {
             let mut faite = None;
             let issue = match suivante {
                 Ok(mut proposee) => {
+                    // Reprise en chemin, celles d'avant ne sont plus connues d'ici : elle finit dans ce tour.
+                    self.confiable = (depuis == 1).then(|| contenus.clone());
                     let issue = self.une_creation(&mut proposee, gardee, Seule::Reglages).await;
+                    self.confiable = None;
                     reprise = Reprise::de(&proposee, false);
                     faite = Some(Reprise::de(&proposee, true));
                     issue
@@ -603,6 +610,12 @@ impl Conduite {
                     return Err((rate, serie::contenu_de_serie(&contenus, total, &dit), Box::new(reprise)));
                 }
             };
+            if issue.confiee {
+                return Ok(Issue {
+                    contenu: mettre(serie::contenu_en_cours(&contenus, total, video)),
+                    ..issue
+                });
+            }
             contenus.push(issue.contenu.clone());
             if issue.fiche.is_some()
                 && let Some(faite) = faite
@@ -704,7 +717,7 @@ impl Conduite {
         };
         let mut attendre_la_page = seule;
         // Sa place dans la file, tenue jusqu'à la fin de la création.
-        let (travail, _place) = loop {
+        let (travail, accord, place) = loop {
             let delai = tokio::time::sleep(if attendre_la_page {
                 la_page_d_abord
             } else {
@@ -875,6 +888,7 @@ impl Conduite {
             self.ecrire(EtatTour::Effet, Some(&effet), false)
                 .await
                 .map_err(Rate::Echec)?;
+            let mut accord = accord;
             let mut accepte = self.services.creations.accepter(accord.clone()).await;
             if let Err(probleme) = &accepte
                 && probleme.code == Code::AppelExpire
@@ -883,17 +897,16 @@ impl Conduite {
             {
                 // Expirée pendant qu'elle attendait (la page fermée longtemps) : la même, proposée de nouveau.
                 *demande = nouvelle;
-                let mut encore = accord.clone();
-                encore.proposition = texte(demande, "requestId");
-                encore.jeton = Some(texte(demande, "approvalToken"));
-                accepte = self.services.creations.accepter(encore).await;
+                accord.proposition = texte(demande, "requestId");
+                accord.jeton = Some(texte(demande, "approvalToken"));
+                accepte = self.services.creations.accepter(accord.clone()).await;
             }
             match accepte {
                 Ok(vue) => {
                     if let Some(retour) = retour {
                         let _ = retour.send(Ok(vue.clone()));
                     }
-                    break (vue, place);
+                    break (vue, accord, place);
                 }
                 Err(probleme) => {
                     // Le créateur ne l'a pas lancée : rien n'a été généré.
@@ -926,11 +939,17 @@ impl Conduite {
             }
         };
         let id = texte(&travail, "id");
-        let fini = self.suivre(&id).await;
+        let fini = self.suivre(&id, demande, &accord, gardee, place.as_deref()).await;
         // Qu'elle ait réussi, raté ou été arrêtée : elle a pris ce temps.
         self.vivant.etape_finie(None);
         self.changer(|d| d.creation = None);
-        let fini = fini?;
+        let Some(fini) = fini? else {
+            return Ok(Issue {
+                contenu: mots::en_cours(),
+                confiee: true,
+                ..Issue::default()
+            });
+        };
         let Some(fiche) = fini.get("record").filter(|r| r.is_object()).cloned() else {
             // Elle seule arrêtée, la réponse non : un arrêt, pas un échec que le modèle expliquerait.
             if texte(&fini, "state") == "cancelled" {
@@ -1004,19 +1023,12 @@ impl Conduite {
                             // Un message arrive : la file la fera sans ce tour. L'image suivante d'une série commencée
                             // garde son tour, le message attend ; un personnage à remplacer, fait en plusieurs étapes,
                             // est annulé comme à sa vérification.
-                            if !self.confiable {
+                            let Some(contenus) = self.confiable.clone() else {
                                 self.vivant.etape_finie(None);
                                 return Ok(Tour::Refusee { carte: false });
-                            }
-                            let confiee = Confiee {
-                                demande: demande.clone(),
-                                accord: accord.clone(),
-                                studio: self.dans_le_studio(demande),
-                                gardee,
-                                contenus: Vec::new(),
-                                total: 0,
                             };
-                            if rang_en_serie(demande) <= 1 && place.confier(confiee).await {
+                            let confiee = self.a_confier(demande, accord, gardee, contenus);
+                            if rang_en_serie(demande) <= 1 && place.confier(confiee, None).await {
                                 self.vivant.etape_finie(None);
                                 return Ok(Tour::Confiee);
                             }
@@ -1038,6 +1050,33 @@ impl Conduite {
         }
         place.dire().await;
         Ok(Tour::Venu(Some(place)))
+    }
+
+    /// Cette création, avec tout ce qu'il faut à la file pour la faire sans ce tour.
+    fn a_confier(&self, demande: &Value, accord: &Accord, gardee: bool, contenus: Vec<String>) -> Confiee {
+        Confiee {
+            demande: demande.clone(),
+            accord: accord.clone(),
+            studio: self.dans_le_studio(demande),
+            gardee,
+            contenus,
+            total: 0,
+        }
+    }
+
+    /// Un message écrit pendant qu'elle se fait attend sa réponse, et le modèle peut la donner sans attendre sa fin : ce que
+    /// la file reçoit. Rien : le message attend.
+    async fn a_laisser(&self, demande: &Value, accord: &Accord, gardee: bool) -> Option<Confiee> {
+        if self.famille.is_some()
+            || !self.vivant.message_depose.load(Ordering::SeqCst)
+            || !self.services.modeles.repond_pendant_une_creation()
+        {
+            return None;
+        }
+        // Celles de sa série déjà faites la suivent : la file reconnaît la sienne à leur nombre.
+        let contenus = self.confiable.clone()?;
+        let connues = rang_en_serie(demande).max(1) == contenus.len() as u64 + 1;
+        (connues && self.un_message_attend().await).then(|| self.a_confier(demande, accord, gardee, contenus))
     }
 
     /// L'accord qui était attendu est donné, refusé ou n'est plus attendu : cette attente est une étape finie.
@@ -1099,8 +1138,16 @@ impl Conduite {
         Some(nouvelle)
     }
 
-    /// Suit la création `id` jusqu'à sa fin ; arrêtée par le tour, elle s'arrête et rend la carte d'abord.
-    async fn suivre(&mut self, id: &str) -> Result<Value, Rate> {
+    /// Suit la création `id` jusqu'à sa fin ; arrêtée par le tour, elle s'arrête et rend la carte d'abord. Rien : un message
+    /// attend, elle est laissée à la file, qui la suit à sa place.
+    async fn suivre(
+        &mut self,
+        id: &str,
+        demande: &Value,
+        accord: &Accord,
+        gardee: bool,
+        mut place: Option<&dyn PlaceEnFile>,
+    ) -> Result<Option<Value>, Rate> {
         let annulation = self.vivant.annulation.clone();
         let mut arretee: Option<std::time::Instant> = None;
         loop {
@@ -1116,7 +1163,7 @@ impl Conduite {
                         if etat != "cancelled" {
                             self.part = None;
                         }
-                        return Ok(vue);
+                        return Ok(Some(vue));
                     }
                     if arretee.is_none() {
                         self.part = part_faite(&vue).or(self.part);
@@ -1132,6 +1179,16 @@ impl Conduite {
             }
             if arretee.is_some_and(|depuis| depuis.elapsed() > ARRET_MAX) {
                 return Err(Rate::Arretee);
+            }
+            if arretee.is_none()
+                && let Some(sienne) = place
+                && let Some(confiee) = self.a_laisser(demande, accord, gardee).await
+            {
+                if sienne.confier(confiee, Some(id.to_string())).await {
+                    return Ok(None);
+                }
+                // La file ne la prend pas : elle finit ici, comme si le modèle ne pouvait pas répondre.
+                place = None;
             }
             tokio::time::sleep(PAS).await;
         }

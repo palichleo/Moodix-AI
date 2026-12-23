@@ -8,6 +8,7 @@
 // les coupures d'une création sont passées. Le faux moteur Python fait chaque image : la carte n'est pas touchée.
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -619,6 +620,131 @@ else {
     await fileFinie();
     for (let essai = 0; essai < 100 && !(await place(chat)).includes('denied'); essai++) await pause(100);
     verifier('… retirée de la file : rien n’est créé, la conversation le sait', Boolean(ligne) && (await prises(chat)) === 0 && (await place(chat)).startsWith('user,appel,tool:denied'), `${await prises(chat)} ${await place(chat)}`);
+  }
+  // Un message écrit pendant que la création de sa conversation se fait. Le modèle de cet ordinateur lui a rendu la carte : il
+  // attend sa fin. Un modèle en ligne répond tout de suite, et la file la finit : une image, une série, arrêtée sur son cadre, le
+  // serveur tué.
+  {
+    const placee = async (conversation, voulue, delai = 40000) => {
+      for (const fin = Date.now() + delai; Date.now() < fin && (await place(conversation)) !== voulue; ) await pause(100);
+      return place(conversation);
+    };
+    const etatDuTravail = async () => (await api.lire('/api/tools/job')).corps?.state;
+    const pendant = async (conversation, prompt, serie) => {
+      const { corps: tour } = await api.tour(conversation, 'Une image. ' + image(prompt, serie));
+      if (serie) for (let essai = 0; essai < 300 && (await prises(conversation)) < 1; essai++) await pause(100);
+      await seCree();
+      const { corps: ecrit } = await api.tour(conversation, 'Et en attendant ?');
+      return { tour, ecrit };
+    };
+    const [REPONDU, FAITE] = ['user,appel,tool:queued,user,assistant', 'user,appel,tool:success,user,assistant'];
+    await api.lire('/api/start', {});
+    await pret();
+    await seules(true);
+    {
+      const chat = numero(70);
+      const { ecrit } = await pendant(chat, 'LENT-JUGE A paper lantern');
+      await pause(1500);
+      const [avant, travail] = [await place(chat), await etatDuTravail()];
+      const apres = await placee(chat, FAITE);
+      verifier('un message pendant la création, le modèle hors de la carte : il attend sa fin', Boolean(ecrit?.enAttente) && travail === 'generating' && !avant.includes('user,assistant') && apres === FAITE, `${travail} ${avant} → ${apres}`);
+    }
+    const port = await new Promise(ok => {
+      const libre = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = libre.address();
+        libre.close(() => ok(port));
+      });
+    });
+    const enLigne = spawn(process.execPath, [join(ici, 'faux', 'llama.mjs'), '--offline', '--host', '127.0.0.1', '--port', String(port), '--api-key', 'juge'], { stdio: 'ignore', windowsHide: true });
+    const choisir = async () => {
+      const { corps } = await api.lire('/api/remote/save', { preset: 'custom', name: 'Juge', baseUrl: `http://127.0.0.1:${port}/v1`, model: 'juge', key: 'juge' });
+      return (await api.lire('/api/remote/select', { id: corps?.saved?.id })).statut;
+    };
+    await pause(800);
+    const choisi = await choisir();
+    {
+      const chat = numero(71);
+      const { tour, ecrit } = await pendant(chat, 'LENT-JUGE A brass lantern');
+      const repondu = await placee(chat, REPONDU, 6000);
+      const [travail, ligne, fin] = [await etatDuTravail(), await etats(), (await api.lire(`/api/tours/${tour.id}`)).corps?.etat];
+      verifier('le modèle en ligne répond pendant la création, qui continue', choisi === 200 && Boolean(ecrit?.enAttente) && repondu === REPONDU && travail === 'generating' && ligne === 'encours' && fin === 'fini', `${choisi} ${repondu} ${travail} ${ligne} ${fin}`);
+      const vide = await fileFinie();
+      const faite = await placee(chat, FAITE);
+      verifier('… elle finit une fois, son résultat à sa place', vide && faite === FAITE && (await prises(chat)) === 1 && (await demandees('brass lantern')) === 1, `${faite} ${await prises(chat)} ${await demandees('brass lantern')}`);
+    }
+    {
+      const chat = numero(72);
+      await pendant(chat, 'A tin jug', ['LENT-JUGE A second tin jug', 'A third tin jug'].map(p => p + ', ' + DETAILS));
+      const repondu = await placee(chat, 'user,appel,tool:partial,user,assistant', 6000);
+      const [dit, travail] = [await resultat(chat), await etatDuTravail()];
+      const vide = await fileFinie(120000);
+      const faite = await placee(chat, FAITE);
+      const fini = await resultat(chat);
+      verifier('… à la deuxième image d’une série aussi', repondu.endsWith('tool:partial,user,assistant') && dit.made === 1 && /^Série en cours/.test(dit.message) && travail === 'generating', `${repondu} ${dit.made} ${travail}`);
+      verifier('… et les trois viennent, une fois chacune', vide && faite === FAITE && fini.made === 3 && (await prises(chat)) === 3 && (await demandees('tin jug')) === 3, `${faite} ${fini.made} ${await prises(chat)} ${await demandees('tin jug')}`);
+    }
+    {
+      const chat = numero(73);
+      await pendant(chat, 'LENT-JUGE A torn kite');
+      await placee(chat, REPONDU, 6000);
+      await api.lire('/api/tools/cancel', { jobId: (await api.lire('/api/tools/job')).corps?.id });
+      const arretee = await placee(chat, REPONDU.replace('queued', 'cancelled'));
+      const garde = (await api.lire(`/api/history/${chat}`)).corps?.messages?.[2];
+      verifier('… arrêtée ensuite sur son cadre : elle le dit et se reprend', arretee === REPONDU.replace('queued', 'cancelled') && Boolean(garde?.reprise) && (await prises(chat)) === 0 && (await etats()) === '', `${arretee} ${JSON.stringify(garde?.reprise)} « ${await etats()} »`);
+    }
+    {
+      const chat = numero(74);
+      await pendant(chat, 'LENT-JUGE A wet umbrella');
+      const repondu = await placee(chat, REPONDU, 6000);
+      await tuer();
+      const vide = await fileFinie(120000);
+      const faite = await placee(chat, FAITE);
+      verifier('… le serveur tué juste après : elle se refait seule, une prise', repondu === REPONDU && vide && faite === FAITE && (await prises(chat)) === 1, `${repondu} ${vide} ${faite} ${await prises(chat)}`);
+    }
+    // La vraie page ouverte : la réponse vient sous la création, dont le même cadre va jusqu'à sa prise.
+    if (navigateurPresent()) {
+      await api.lire('/api/start', {});
+      await pret();
+      await choisir();
+      const page = await navigateur(join(racine, 'profil-pendant'));
+      const vu = () =>
+        page.evaluer(`JSON.stringify((() => {
+          const fil = document.querySelector('#messages'), cadres = [...fil.querySelectorAll('.creation-cadre, [data-etat]')].filter(e => ['vide', 'encours', 'faite', 'echec'].includes(e.dataset.etat));
+          const dit = fil.textContent, cadre = cadres[0], question = [...fil.querySelectorAll('*')].find(e => !e.children.length && e.textContent.includes('Et en attendant ?'));
+          return { etats: cadres.map(e => e.dataset.etat), repondu: dit.includes('Et en attendant ?') && dit.split('faux modèle du juge').length > 1, dessous: Boolean(cadre && question && cadre.compareDocumentPosition(question) & 4), croix: Boolean(cadre?.querySelector('button')) };
+        })())`).then(JSON.parse);
+      const attendre = async (juste, delai) => {
+        let dernier = null;
+        for (const fin = Date.now() + delai; Date.now() < fin; await pause(150)) if (juste((dernier = await vu()))) break;
+        return dernier;
+      };
+      const ecrire = async mots => {
+        await page.evaluer(`(() => { const p = document.querySelector('#prompt'); p.value = ${JSON.stringify(mots)}; p.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+        await pause(400);
+        await page.evaluer(`document.querySelector('#chat-form').requestSubmit(); true`);
+      };
+      try {
+        await page.envoyer('Page.navigate', { url: serveur.url });
+        for (let essai = 0; essai < 100 && !(await page.evaluer(`Boolean(document.querySelector('#prompt') && document.readyState === 'complete')`)); essai++) await pause(200);
+        await pause(1500);
+        await ecrire('Une image. ' + image('LENT-JUGE A straw hat'));
+        await seCree();
+        await ecrire('Et en attendant ?');
+        const pendantElle = await attendre(v => v.repondu && v.dessous, 6000);
+        const travail = await etatDuTravail();
+        verifier('la page ouverte : la réponse vient sous la création, son cadre continue et garde sa croix', travail === 'generating' && pendantElle.repondu && pendantElle.dessous && pendantElle.etats.join() === 'encours' && pendantElle.croix, `${travail} ${JSON.stringify(pendantElle)}`);
+        await fileFinie();
+        const apres = await attendre(v => v.etats.join() === 'faite', 15000);
+        verifier('… puis montre sa prise, une fois, à sa place', apres.etats.join() === 'faite' && apres.dessous, JSON.stringify(apres));
+      } finally {
+        await page.fermer();
+      }
+    }
+    await api.lire('/api/remote/select', { id: null });
+    enLigne.kill();
+    await seules(false);
+    await api.lire('/api/start', {});
+    await pret();
   }
   // Une proposition déjà montrée, ses réglages changés, mise dans la file telle quelle ; le serveur tué, elle est refaite.
   {
