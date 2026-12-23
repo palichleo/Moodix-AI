@@ -5,7 +5,7 @@
 //! clé dépense les crédits du compte jusqu'à ce qu'elle y soit supprimée ; les modèles gratuits n'en demandent pas.
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -152,6 +152,9 @@ struct Attente {
     minuterie: AbortHandle,
     /// L'échange en cours : un code ne sert qu'une fois, et une connexion annulée l'arrête.
     echange: Option<Annulation>,
+    /// La page ouverte dans le navigateur, et quand.
+    page: String,
+    ouverte: Instant,
 }
 
 #[derive(Default)]
@@ -213,14 +216,30 @@ impl ConnexionOpenRouter {
         json!({ "pending": etat.attente.is_some(), "error": etat.erreur, "created": etat.faite })
     }
 
+    /// Pour les essais : la page de la connexion qui attend s'est ouverte à cet instant.
+    #[cfg(test)]
+    pub(crate) fn ouverte_a(&self, quand: Instant) {
+        if let Some(attente) = self.etat().attente.as_mut() {
+            attente.ouverte = quand;
+        }
+    }
+
     /// Commence la connexion : une page de Moodix écoute sur localhost le retour du navigateur, la page d'OpenRouter
-    /// s'ouvre. `{ url }` pour les réglages. Demandée deux fois (un double clic) : la même connexion.
+    /// s'ouvre. `{ url }` pour les réglages. Demandée deux fois (un double clic) : la même connexion, que la première
+    /// s'ouvre encore ou vienne de s'ouvrir.
     pub async fn commencer(&self) -> Result<Value, Probleme> {
         let demarrage = {
             let mut tenu = self.demarrage.lock().unwrap_or_else(PoisonError::into_inner);
             match &*tenu {
                 Some(demarrage) => demarrage.clone(),
                 None => {
+                    let a_l_instant = self.etat().attente.as_ref().and_then(|attente| {
+                        (attente.ouverte.elapsed() < super::chatgpt::DOUBLE_CLIC)
+                            .then(|| json!({ "url": attente.page }))
+                    });
+                    if let Some(page) = a_l_instant {
+                        return Ok(page);
+                    }
                     let moi = self.moi.clone();
                     let demarrage = async move {
                         match moi.upgrade() {
@@ -297,6 +316,8 @@ impl ConnexionOpenRouter {
                 retour,
                 minuterie,
                 echange: None,
+                page: adresse.clone(),
+                ouverte: Instant::now(),
             });
             tenu.erreur = String::new();
             tenu.faite = None;

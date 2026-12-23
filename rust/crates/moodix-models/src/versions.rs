@@ -32,7 +32,7 @@ use crate::fichiers::{composant_des_versions, correspond, decrire, familles_de, 
 use crate::registre::{AEnregistrer, Registre};
 use crate::workflows::catalogue::Versions as VersionsDuCatalogue;
 use crate::workflows::regles::verifier;
-use crate::workflows::travail::{DemandeFichier, EchecFichier};
+use crate::workflows::travail::{DemandeFichier, EchecFichier, chemin_reel};
 use crate::workflows::{Workflow, liste_de, objet_de};
 
 /// Les versions d'un workflow dont les réglages sont gardés, au plus (les plus anciennes partent).
@@ -677,9 +677,15 @@ impl VersionsDesModeles {
                 2
             }
         };
+        // Le registre rend le vrai chemin du fichier utilisé, que le dossier des modèles soit ou non atteint par un lien.
+        let utilisee = |chemin: &Path| {
+            utilise.as_ref().is_some_and(|utilise| {
+                meme(chemin, utilise) || chemin_reel(chemin).is_ok_and(|reel| meme(&reel, utilise))
+            })
+        };
         for version in &mut versions {
             let chemin = PathBuf::from(version.get("path").and_then(Value::as_str).unwrap_or_default());
-            version.insert("used".into(), json!(utilise.as_ref().is_some_and(|u| meme(&chemin, u))));
+            version.insert("used".into(), json!(utilisee(&chemin)));
         }
         versions.sort_by(|a, b| {
             rang(a).cmp(&rang(b)).then_with(|| {

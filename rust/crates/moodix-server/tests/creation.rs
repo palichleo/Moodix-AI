@@ -5,9 +5,9 @@
 #![cfg(test)]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
+use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -28,7 +28,7 @@ async fn brute(lance: &Lance, ligne: &str, entetes: &str, corps: &[u8]) -> (u16,
     flux.write_all(tete.as_bytes()).await.unwrap();
     flux.write_all(corps).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(30), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -59,10 +59,7 @@ async fn lancer_sur(donnees: &Path) -> Lance {
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 #[cfg(debug_assertions)]
@@ -218,15 +215,11 @@ async fn une_creation_du_studio_coupee_laisse_sa_trace_au_lancement_suivant() {
         .await
         .unwrap();
     let lance = relancer(lance, dossier.path()).await;
-    let mut lue = Value::Null;
-    for _ in 0..100 {
+    let lue = attendre_que("la conversation reprise", async || {
         let (statut, dite) = demander(&lance, &format!("GET /api/history/{CONVERSATION}"), None).await;
-        if statut == 200 {
-            lue = dite;
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+        if statut == 200 { Ok(dite) } else { Err(dite) }
+    })
+    .await;
     assert_eq!(lue["echec"], "a", "{lue}");
     let resultat: Value = serde_json::from_str(lue["messages"][2]["content"].as_str().unwrap()).unwrap();
     assert_eq!(resultat["status"], "error");

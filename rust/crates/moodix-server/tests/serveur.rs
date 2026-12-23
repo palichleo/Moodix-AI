@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
+use moodix_essais::AU_PLUS;
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -50,7 +51,7 @@ async fn demander(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], corps: &
     texte.push_str(corps);
     flux.write_all(texte.as_bytes()).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -90,10 +91,7 @@ async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 fn cle(lance: &Lance) -> String {
@@ -291,7 +289,7 @@ async fn statut_et_debut(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], c
     flux.write_all(texte.as_bytes()).await.unwrap();
     let mut octets = Vec::new();
     let mut morceau = [0u8; 4096];
-    let fin = tokio::time::Instant::now() + Duration::from_secs(20);
+    let fin = tokio::time::Instant::now() + AU_PLUS;
     loop {
         let reste = fin.saturating_duration_since(tokio::time::Instant::now());
         match tokio::time::timeout(reste.min(Duration::from_secs(3)), flux.read(&mut morceau)).await {
@@ -420,6 +418,25 @@ async fn une_seule_instance_par_dossier_de_donnees() {
     arreter(reprise).await;
 }
 
+/// Arrêté, le serveur garde le dossier des données : une réponse de l'agent que l'arrêt n'attend pas peut encore y
+/// écrire. Rendu avant, le Moodix rouvert aussitôt la reprenait, puis elle écrivait par-dessus.
+#[tokio::test]
+async fn le_dossier_des_donnees_est_rendu_apres_la_derniere_ecriture() {
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+    page(public.path());
+    let lance = lancer_sur(donnees.path(), public.path()).await;
+    let verrou = lance.etat.dossiers.verrou();
+    let libre = || {
+        let fichier = std::fs::OpenOptions::new().write(true).open(&verrou).unwrap();
+        fichier.try_lock().is_ok()
+    };
+    lance.etat.arret.annuler();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
+    assert!(!libre(), "rendu alors que le programme tourne encore");
+    drop(lance.verrou);
+    assert!(libre());
+}
+
 #[tokio::test]
 async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
     let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
@@ -444,7 +461,7 @@ async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
     let mut lu = String::new();
     let mut morceau = [0u8; 4096];
     while !lu.contains("event: file") {
-        let n = tokio::time::timeout(Duration::from_secs(5), flux.read(&mut morceau))
+        let n = tokio::time::timeout(AU_PLUS, flux.read(&mut morceau))
             .await
             .unwrap()
             .unwrap();
@@ -500,9 +517,6 @@ async fn shutdown_arrete_le_serveur_et_verifie_l_instance() {
     drop(place);
     let arret = demander(&lance, "POST /api/shutdown", &entetes, &corps.to_string()).await;
     assert_eq!((arret.statut, arret.json()), (202, json!({ "stopping": true })));
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
     assert!(TcpStream::connect(lance.adresse).await.is_err());
 }

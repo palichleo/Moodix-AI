@@ -27,6 +27,8 @@ use tracing_subscriber::prelude::*;
 
 /// Le port de Moodix quand rien d'autre ne le dit.
 const PORT: u16 = 8787;
+/// Le temps laissé, le serveur arrêté, à ce qui s'écrit encore.
+const FIN_DES_ECRITURES: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[derive(Parser)]
 #[command(
@@ -369,7 +371,8 @@ async fn signal_d_arret() {
     }
 }
 
-async fn servir(port: u16, dossiers: Dossiers, controle: bool) -> Result<(), Probleme> {
+/// Le serveur, jusqu'à son arrêt ; rend le verrou du dossier des données, à lâcher une fois l'exécuteur fermé.
+async fn servir(port: u16, dossiers: Dossiers, controle: bool) -> Result<std::fs::File, Probleme> {
     // `MOODIX_COFFRE` : `memoire` (oublie tout à l'arrêt) ou `fichier` (le juge), jamais celui du système.
     let coffre = ChoixCoffre::de_l_environnement();
     let controle = ReglesControle {
@@ -391,7 +394,8 @@ async fn servir(port: u16, dossiers: Dossiers, controle: bool) -> Result<(), Pro
         () = signal_d_arret() => lance.etat.arret.annuler(),
         () = lance.etat.arret.annulee() => {},
     }
-    lance.fini.await.map_err(Probleme::interne)
+    lance.fini.await.map_err(Probleme::interne)?;
+    Ok(lance.verrou)
 }
 
 /// `moodix garde <pid> -- programme …` (moodix_machine::processus::garde).
@@ -446,8 +450,15 @@ fn serve(
             return ExitCode::FAILURE;
         }
     };
-    match execution.block_on(servir(port, dossiers, controle)) {
-        Ok(()) => ExitCode::SUCCESS,
+    let servi = execution.block_on(servir(port, dossiers, controle));
+    // Ce qui s'écrivait encore finit de s'écrire, puis le dossier des données est rendu. Un travail coincé (un disque
+    // du réseau qui ne répond plus) ne le retient pas.
+    execution.shutdown_timeout(FIN_DES_ECRITURES);
+    match servi {
+        Ok(verrou) => {
+            drop(verrou);
+            ExitCode::SUCCESS
+        }
         Err(probleme) => {
             tracing::error!("{probleme}");
             eprintln!("{}", probleme.texte());

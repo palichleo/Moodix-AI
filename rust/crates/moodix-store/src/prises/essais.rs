@@ -498,11 +498,9 @@ fn un_fichier_tenu_attend_le_passage_suivant_sans_retenir_la_purge() {
         donnees: lieu.dossier.path(),
     };
     let plus_tard = crate::instants::maintenant_ms() + conversations::CORBEILLE_MS + 60_000;
-    let debut = std::time::Instant::now();
     let (purgees, _) = corbeille::purger(&mut lieu.base.tenir(), &lieu.session, &dossiers, plus_tard, false).unwrap();
-    let duree = debut.elapsed();
     assert_eq!(purgees, 4);
-    assert!(duree < std::time::Duration::from_millis(2500), "{duree:?}");
+    assert_eq!(crate::effacement::ATTENTES.get(), 0, "la base attend le fichier tenu");
     drop(tenu);
     for rang in 1..4 {
         assert!(!lieu.sorties().join("image").join(format!("{rang}.png")).exists());

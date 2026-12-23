@@ -128,6 +128,10 @@ fn monde() -> Monde {
     let dossier = tempfile::tempdir().unwrap();
     let modeles = dossier.path().join("diffusion_models");
     fs::create_dir_all(&modeles).unwrap();
+    monde_dans(dossier, modeles)
+}
+
+fn monde_dans(dossier: tempfile::TempDir, modeles: PathBuf) -> Monde {
     let familles = familles();
     let registre = Arc::new(Registre::new(
         familles.clone(),
@@ -169,6 +173,31 @@ fn bref(liste: &Value) -> Vec<(String, String, String, bool)> {
             )
         })
         .collect()
+}
+
+/// Des modèles rangés sur un autre disque, derrière un lien : la version utilisée s'y reconnaît.
+#[test]
+fn la_version_utilisee_se_reconnait_derriere_un_lien() {
+    let dossier = tempfile::tempdir().unwrap();
+    let (ranges, modeles) = (dossier.path().join("ranges"), dossier.path().join("diffusion_models"));
+    fs::create_dir_all(&ranges).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ranges, &modeles).unwrap();
+    // Une jonction : un lien symbolique demande un droit que Windows ne donne pas à tous.
+    #[cfg(windows)]
+    {
+        let jonction = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .args([&modeles, &ranges])
+            .output();
+        assert!(jonction.unwrap().status.success());
+    }
+    let m = monde_dans(dossier, modeles);
+    poids(&m.modeles.join(PROVIDED), &ltx(), "I8", None);
+    assert_eq!(
+        bref(&m.versions.liste(&livre("ltx25"), None).unwrap()),
+        [(PROVIDED.into(), "provided".into(), "direct".into(), true)]
+    );
 }
 
 #[test]

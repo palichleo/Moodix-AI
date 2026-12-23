@@ -4,6 +4,7 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -239,6 +240,21 @@ async fn repondre(compte: &CompteChatGpt, texte: &str) -> Result<String, Echec> 
         .iter()
         .filter_map(|lu| lu.pointer("/choices/0/delta/content").and_then(Value::as_str))
         .collect())
+}
+
+/// Le second clic d'un double clic arrive souvent une fois la première page ouverte : il ne la remplace pas. Plus tard,
+/// c'est une demande neuve.
+#[tokio::test]
+async fn redemandee_a_l_instant_la_connexion_garde_sa_page() {
+    let faux = faux_chatgpt().await;
+    let compte = faux.compte(Arc::new(CoffreEnMemoire::default()));
+    let premiere = compte.se_connecter().await.unwrap();
+    compte.ouverte_a(Instant::now() + Duration::from_secs(3600));
+    assert_eq!(compte.se_connecter().await.unwrap(), premiere);
+    assert_eq!(faux.ouvertes.lock().unwrap().len(), 1);
+    compte.ouverte_a(Instant::now().checked_sub(chatgpt::DOUBLE_CLIC).unwrap());
+    assert_ne!(compte.se_connecter().await.unwrap(), premiere);
+    assert_eq!(faux.ouvertes.lock().unwrap().len(), 2);
 }
 
 #[tokio::test]

@@ -107,7 +107,7 @@ mod essais {
         // Finie, la suivante passe, même si elle attendait déjà.
         let suivante = std::thread::spawn({
             let racine = racine.clone();
-            move || ecrire_dans(&racine, Duration::from_secs(20)).is_ok()
+            move || ecrire_dans(&racine, moodix_essais::AU_PLUS).is_ok()
         });
         std::thread::sleep(Duration::from_millis(50));
         drop(tenu);

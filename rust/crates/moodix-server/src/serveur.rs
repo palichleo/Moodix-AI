@@ -50,6 +50,10 @@ pub struct Lance {
     pub etat: Etat,
     /// Fini quand le serveur s'est arrêté proprement.
     pub fini: JoinHandle<()>,
+    /// Le dossier des données est à lui. À rendre une fois l'exécuteur fermé, pas avant : une réponse de l'agent que
+    /// l'arrêt n'attend pas (une commande, des sous-agents) écrit encore jusque-là, et le Moodix rouvert l'a déjà
+    /// reprise.
+    pub verrou: fs::File,
 }
 
 /// Le temps laissé à ce qui tourne pour finir, à l'arrêt ; puis aux connexions ouvertes.
@@ -296,9 +300,14 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);
     let routeur = routes::routeur(etat.clone());
-    let fini = tokio::spawn(servir(ecoute, routeur, etat.clone(), verrou));
+    let fini = tokio::spawn(servir(ecoute, routeur, etat.clone()));
     tracing::info!("Moodix — http://{adresse}");
-    Ok(Lance { adresse, etat, fini })
+    Ok(Lance {
+        adresse,
+        etat,
+        fini,
+        verrou,
+    })
 }
 
 /// Les demandes que leur page arrête en partant, comme l'ancien serveur (`res.once('close', …)`) : la fenêtre de choix
@@ -372,7 +381,7 @@ fn service_jusqu_au_bout(
     })
 }
 
-async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::File) {
+async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat) {
     let gracieux = GracefulShutdown::new();
     let mut constructeur = http1::Builder::new();
     constructeur.timer(TokioTimer::new()).header_read_timeout(EN_TETES);
@@ -414,7 +423,6 @@ async fn servir(ecoute: TcpListener, routeur: Router, etat: Etat, verrou: fs::Fi
     if let Err(erreur) = fs::remove_file(etat.dossiers.donnees.join("moodix.instance")) {
         tracing::debug!("moodix.instance : {erreur}");
     }
-    drop(verrou);
     tracing::info!("Moodix est arrêté.");
 }
 
@@ -461,25 +469,29 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
 #[cfg(test)]
 mod essais {
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use axum::routing::post;
+    use moodix_essais::{AU_PLUS, attendre_que};
     use tokio::io::AsyncWriteExt;
+    use tokio::sync::Notify;
 
     use super::*;
 
-    /// Une demande lente, lâchée par sa page après 200 ms, va au bout comme avec Node ; une route que sa page arrête en
-    /// partant (la fenêtre de choix d'un fichier) s'arrête ; l'arrêt attend les demandes en cours.
+    /// Une demande lente, lâchée par sa page, va au bout comme avec Node ; une route que sa page arrête en partant (la
+    /// fenêtre de choix d'un fichier, ici jamais fermée) s'arrête ; l'arrêt attend les demandes en cours.
     #[tokio::test]
     async fn une_demande_lachee_va_au_bout_sauf_celles_que_leur_page_arrete() {
-        let finie = Arc::new(AtomicBool::new(false));
-        let choix_fini = Arc::new(AtomicBool::new(false));
-        let (f, c) = (finie.clone(), choix_fini.clone());
+        let (recues, finie) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+        let suite = Arc::new(Notify::new());
+        let (r, f, s) = (recues.clone(), finie.clone(), suite.clone());
+        let choix = recues.clone();
         let routeur = Router::new()
             .route(
                 "/lente",
                 post(move || async move {
-                    tokio::time::sleep(Duration::from_millis(600)).await;
+                    r.fetch_add(1, Ordering::SeqCst);
+                    s.notified().await;
                     f.store(true, Ordering::SeqCst);
                     "ok"
                 }),
@@ -487,9 +499,8 @@ mod essais {
             .route(
                 "/api/files/choose",
                 post(move || async move {
-                    tokio::time::sleep(Duration::from_millis(600)).await;
-                    c.store(true, Ordering::SeqCst);
-                    "ok"
+                    choix.fetch_add(1, Ordering::SeqCst);
+                    std::future::pending::<&str>().await
                 }),
             );
         let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -506,24 +517,32 @@ mod essais {
                 tokio::spawn(connexion);
             }
         });
-        for chemin in ["/lente", "/api/files/choose"] {
+        for (rang, chemin) in ["/lente", "/api/files/choose"].iter().enumerate() {
             let mut client = tokio::net::TcpStream::connect(adresse).await.unwrap();
             client
                 .write_all(format!("POST {chemin} HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n\r\n").as_bytes())
                 .await
                 .unwrap();
-            tokio::time::sleep(Duration::from_millis(200)).await;
+            attendre_que("la demande reçue", async || {
+                let recues = recues.load(Ordering::SeqCst);
+                if recues > rang { Ok(()) } else { Err(recues) }
+            })
+            .await;
             drop(client);
         }
+        attendre_que("la fenêtre de choix arrêtée avec sa page", async || {
+            let restent = taches.len();
+            if restent == 1 {
+                Ok(())
+            } else {
+                Err(format!("{restent} demandes"))
+            }
+        })
+        .await;
+        suite.notify_one();
         taches.close();
-        tokio::time::timeout(Duration::from_secs(5), taches.wait())
-            .await
-            .unwrap();
+        tokio::time::timeout(AU_PLUS, taches.wait()).await.unwrap();
         assert!(finie.load(Ordering::SeqCst), "la demande lâchée va au bout");
-        assert!(
-            !choix_fini.load(Ordering::SeqCst),
-            "la fenêtre de choix s'arrête avec sa page"
-        );
     }
 
     /// Le verrou du dossier tenu par un autre (un serveur qui s'arrête) : rendu un peu après, il est pris ; tenu par
@@ -544,14 +563,14 @@ mod essais {
         };
         // Son port est fermé (aucun moodix.instance qui réponde) : il range ses moteurs, puis rend le verrou.
         let tenu = tenir();
+        let debut = std::time::Instant::now();
         let rendu = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(600));
             drop(tenu);
         });
-        let debut = std::time::Instant::now();
-        let pris = prendre_verrou_a_temps(&dossiers, Duration::from_secs(10)).await;
+        let pris = prendre_verrou_a_temps(&dossiers, AU_PLUS).await;
         assert!(pris.is_ok(), "{:?}", pris.err());
-        assert!(debut.elapsed() >= Duration::from_millis(500));
+        assert!(debut.elapsed() >= Duration::from_millis(600));
         rendu.join().unwrap();
         drop(pris);
         // Tenu jusqu'au bout du délai : la phrase vient, après lui.
@@ -569,9 +588,9 @@ mod essais {
         )
         .unwrap();
         let debut = std::time::Instant::now();
-        let refuse = prendre_verrou_a_temps(&dossiers, Duration::from_secs(10)).await;
+        let refuse = prendre_verrou_a_temps(&dossiers, AU_PLUS).await;
         assert_eq!(refuse.err().map(|p| p.code), Some(Code::InstanceDejaOuverte));
-        assert!(debut.elapsed() < Duration::from_secs(3));
+        assert!(debut.elapsed() < AU_PLUS / 2);
         drop(tenu);
     }
 }

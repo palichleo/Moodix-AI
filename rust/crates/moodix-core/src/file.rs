@@ -461,7 +461,7 @@ mod essais {
     }
 
     async fn bientot<T>(tache: tokio::task::JoinHandle<T>) -> T {
-        tokio::time::timeout(Duration::from_secs(2), tache)
+        tokio::time::timeout(moodix_essais::AU_PLUS, tache)
             .await
             .expect("la tâche finit")
             .expect("sans panique")
@@ -710,7 +710,7 @@ mod essais {
         drop(place);
         let mut vus = Vec::new();
         for _ in 0..2 {
-            match tokio::time::timeout(Duration::from_secs(2), suite.prochain())
+            match tokio::time::timeout(moodix_essais::AU_PLUS, suite.prochain())
                 .await
                 .unwrap()
             {

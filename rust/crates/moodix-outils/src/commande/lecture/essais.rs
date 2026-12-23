@@ -241,20 +241,25 @@ fn un_fichier_nomme_comme_une_option_fait_demander() {
 #[test]
 fn un_nom_de_fichier_coupe_a_ses_espaces_peut_etre_une_option() {
     let temp = tempfile::tempdir().unwrap();
-    let sous = temp.path().join("sous");
+    let haut = temp.path();
+    let sous = haut.join("sous");
     std::fs::create_dir(&sous).unwrap();
     std::fs::write(sous.join("Photo - copie.jpg"), "").unwrap();
-    let lit = |ligne: &str| ne_fait_que_lire(ligne, false, &sous);
     let nues = [
-        "for f in *; do find $f; done",
-        "for f in *.jpg; do wc -c $f; done",
-        "cd ..; for f in sous/*; do wc -c $f; done",
-        "cd ..; for f in */*; do sort a $f; done",
-        "for f in ../sous/*; do [ -f $f ] && ls; done",
+        (sous.as_path(), "for f in *; do find $f; done"),
+        (&sous, "for f in *.jpg; do wc -c $f; done"),
+        (&sous, "for f in ../sous/*; do [ -f $f ] && ls; done"),
+        (haut, "for f in */*; do sort a $f; done"),
+        (haut, "cd sous; for f in *; do wc -c $f; done"),
     ];
-    assert!(nues.iter().all(|ligne| lit(ligne)));
+    let lue = |&(dossier, ligne): &(&Path, &str)| ne_fait_que_lire(ligne, false, dossier);
+    assert!(nues.iter().all(lue));
     std::fs::write(sous.join(".. -delete"), "").unwrap();
-    assert!(!nues.iter().any(|ligne| lit(ligne)));
+    assert!(!nues.iter().any(lue));
+    let lit = |ligne: &str| ne_fait_que_lire(ligne, false, &sous);
+    // Un `cd ..` se suit jusqu'à la racine du disque, dont les noms sont ceux de chaque ordinateur : ici, le refus seul.
+    assert!(!lit("cd ..; for f in sous/*; do wc -c $f; done"));
+    assert!(!lit("cd ..; for f in */*; do sort a $f; done"));
     // Entre guillemets, un nom reste entier ; une commande qui ne craint aucune option ne craint pas celle-là.
     assert!(lit("for f in *; do find \"$f\"; cat $f; done"));
     assert!(!lit("for f in *; do for x in $f; do find \"$x\"; done; done"));

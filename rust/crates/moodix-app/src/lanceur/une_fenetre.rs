@@ -98,16 +98,9 @@ mod essais {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
+    /// Le port du serveur ; celui d'à côté est libre aussi.
     fn port_libre_par_paire() -> u16 {
-        // Le port du serveur et celui d'à côté, libres tous deux.
-        loop {
-            let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = ecoute.local_addr().unwrap().port();
-            drop(ecoute);
-            if port > 1 && TcpListener::bind(("127.0.0.1", port - 1)).is_ok() {
-                return port;
-            }
-        }
+        moodix_essais::ports_libres(2)
     }
 
     #[test]

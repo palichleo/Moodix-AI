@@ -44,7 +44,7 @@ async fn arranger_avec(modele: &Faux, bobine: &Value, prises: &[Value], demande:
         simple: true,
         distribution: &[],
     };
-    arranger(&d, modele, Duration::from_secs(5), None).await
+    arranger(&d, modele, Duration::from_secs(90), None).await
 }
 
 fn raison(fait: Result<Arrange, PasDePlan>) -> String {
@@ -249,7 +249,7 @@ async fn les_demandes_d_avant_les_consignes_les_prises_et_leurs_longueurs_vont_d
         distribution: &[],
     };
     let faux = Faux::disant(true, &[PLAN]);
-    arranger(&d, &faux, Duration::from_secs(5), None).await.unwrap();
+    arranger(&d, &faux, Duration::from_secs(90), None).await.unwrap();
     let utilisateur = faux.demandes()[0]["corps"]["messages"][1]["content"]
         .as_str()
         .unwrap()

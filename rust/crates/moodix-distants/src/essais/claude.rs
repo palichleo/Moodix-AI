@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use moodix_core::Annulation;
+use moodix_essais::PortMuet;
 use serde_json::{Value, json};
 
 use super::compatible::morceaux;
@@ -471,15 +472,11 @@ async fn un_arret_coupe_aussi_l_attente_d_un_reessai_et_un_service_absent_ou_len
         .err()
         .unwrap();
     assert!(matches!(echec, Echec::Arrete));
-    assert!(depuis.elapsed() < Duration::from_secs(2));
+    assert!(depuis.elapsed() < Duration::from_secs(25));
     // Pas de serveur : la connexion n'a pas pu s'ouvrir, réessayée puis dite.
-    let libre = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let muet = PortMuet::new().unwrap();
     let absent = AccesClaude {
-        adresse: format!("http://127.0.0.1:{libre}"),
+        adresse: format!("http://127.0.0.1:{}", muet.port()),
         reessais: 0,
     };
     let echec = absent

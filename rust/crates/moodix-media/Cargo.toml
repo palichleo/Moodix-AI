@@ -25,6 +25,7 @@ uuid.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+moodix-essais.workspace = true
 tempfile.workspace = true
 
 [lints]

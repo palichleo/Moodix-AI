@@ -5,6 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex as Verrou;
 
 use moodix_core::coffre::CoffreEnMemoire;
+use moodix_essais::attendre_que;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -695,14 +696,17 @@ async fn arreter_garde_ce_qui_est_arrive() {
         .await
         .unwrap();
     let partie = moodix_net::chemin_partiel(&banc.fichier_du_modele());
-    for _ in 0..500 {
-        if banc.telechargements.etat().current.contains("connexion coupée") {
-            break;
+    let dit = attendre_que("la coupure dite", async || {
+        let dit = banc.telechargements.etat().current;
+        if dit.contains("connexion coupée") {
+            Ok(dit)
+        } else {
+            Err(dit)
         }
-        tokio::time::sleep(Duration::from_millis(2)).await;
-    }
+    })
+    .await;
     assert_eq!(
-        banc.telechargements.etat().current,
+        dit,
         "krea2_turbo.safetensors : connexion coupée, nouvel essai dans 60 s"
     );
     assert_eq!(

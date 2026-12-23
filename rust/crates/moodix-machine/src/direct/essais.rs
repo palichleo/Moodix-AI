@@ -2,6 +2,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use moodix_essais::attendre_que;
+
 use super::*;
 
 #[test]
@@ -59,31 +61,43 @@ fn rien() -> Lire {
     Arc::new(|_, _, _| Box::pin(async { String::new() }))
 }
 
-async fn laisser_passer() {
-    for _ in 0..20 {
-        tokio::task::yield_now().await;
-    }
-    tokio::time::sleep(Duration::from_millis(20)).await;
+/// Le nvidia-smi lancé : ses arguments, et de quoi lui faire écrire une ligne.
+async fn nvidia_smi_lance(faux: &Faux) -> (Vec<String>, mpsc::UnboundedSender<String>) {
+    attendre_que("nvidia-smi lancé", async || {
+        let envois = faux.envois.lock().unwrap();
+        envois.first().cloned().ok_or(envois.len())
+    })
+    .await
+}
+
+/// Les mesures que la page reçoit, une fois qu'il y en a `combien`. Elle les redemande : elles continuent.
+async fn mesures(direct: &Arc<Direct>, combien: usize) -> Vec<Value> {
+    attendre_que("les mesures", async || {
+        let mesures = direct.direct(0)["samples"].as_array().unwrap().clone();
+        if mesures.len() == combien {
+            Ok(mesures)
+        } else {
+            Err(json!(mesures))
+        }
+    })
+    .await
 }
 
 #[tokio::test]
 async fn mesure_seulement_quand_on_demande_et_s_arrete_apres_la_derniere_question() {
-    let (direct, faux) = direct(Duration::from_millis(150), rien());
+    // Assez long pour que les demandes de l'essai, à la suite, ne laissent jamais les mesures s'arrêter entre elles.
+    let (direct, faux) = direct(Duration::from_secs(5), rien());
     assert!(!direct.en_cours());
     assert_eq!(direct.direct(0)["samples"], json!([]));
-    laisser_passer().await;
-    let (arguments, envoi) = faux.envois.lock().unwrap()[0].clone();
+    let (arguments, envoi) = nvidia_smi_lance(&faux).await;
     assert_eq!(arguments[arguments.len() - 2..], ["-lms", "1000"]);
     envoi.send("9830, 12282, 4, 38, 46".into()).unwrap();
-    laisser_passer().await;
+    mesures(&direct, 1).await;
     faux.heure.store(2000, Ordering::SeqCst);
     *faux.qui.lock().unwrap() = "creation".into();
     envoi.send("640, 12282, 1, 30, 40".into()).unwrap();
-    laisser_passer().await;
-    let vus = direct.direct(0)["samples"].clone();
-    let vus: Vec<(u64, String, f64)> = vus
-        .as_array()
-        .unwrap()
+    let vus: Vec<(u64, String, f64)> = mesures(&direct, 2)
+        .await
         .iter()
         .map(|e| {
             (
@@ -95,8 +109,14 @@ async fn mesure_seulement_quand_on_demande_et_s_arrete_apres_la_derniere_questio
         .collect();
     assert_eq!(vus, [(1000, "ai".into(), 9830.0), (2000, "creation".into(), 640.0)]);
     assert_eq!(direct.direct(1000)["samples"].as_array().unwrap().len(), 1);
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert!(!direct.en_cours());
+    attendre_que("les mesures arrêtées", async || {
+        if direct.en_cours() {
+            Err("elles continuent")
+        } else {
+            Ok(())
+        }
+    })
+    .await;
     assert!(envoi.is_closed(), "nvidia-smi arrêté");
     assert!(direct.verrou().echantillons.is_empty());
 }
@@ -105,12 +125,10 @@ async fn mesure_seulement_quand_on_demande_et_s_arrete_apres_la_derniere_questio
 async fn sans_carte_nvidia_la_memoire_de_l_ordinateur_seule() {
     let (direct, faux) = direct(Duration::from_secs(60), rien());
     direct.toucher();
-    laisser_passer().await;
     // nvidia-smi absent : le canal se ferme.
+    drop(nvidia_smi_lance(&faux).await);
     faux.envois.lock().unwrap().clear();
-    tokio::time::sleep(Duration::from_millis(1300)).await;
-    let echantillons = direct.direct(0)["samples"].clone();
-    let premier = &echantillons[0];
+    let premier = &mesures(&direct, 1).await[0];
     assert!(premier["ramTotal"].as_u64().unwrap() > 0 && premier.get("vramUsed").is_none());
     direct.ajouter(None);
     faux.heure.store(1000 + 6 * 60_000, Ordering::SeqCst);
@@ -213,6 +231,12 @@ async fn chaque_carte_dans_l_ordre_de_nvidia_smi_ou_par_sa_place_avec_un_pilote_
     );
 }
 
+/// `RELECTURE` passe après un relevé raté.
+async fn plus_tard(direct: &Direct) {
+    let mut etat = direct.releve.lock().await;
+    etat.rate = etat.rate.and_then(|quand| quand.checked_sub(RELECTURE));
+}
+
 /// nvidia-smi qui ne répond pas à temps au premier relevé : « aucune carte » n'est pas gardé pour la session, le
 /// relevé est refait, au plus une fois par `relecture` ; réussi, il est gardé.
 #[tokio::test]
@@ -237,7 +261,7 @@ async fn un_releve_rate_est_refait_plus_tard_un_releve_reussi_est_garde() {
             .filter(|d| d.starts_with("nvidia-smi"))
             .count()
     };
-    let (direct, _faux) = direct_avec(Duration::from_secs(15), lire, true, Duration::from_millis(200));
+    let (direct, _faux) = direct_avec(Duration::from_secs(15), lire, true, RELECTURE);
     let rate = direct.releve().await;
     assert_eq!((rate.cartes.len(), rate.definitif), (0, false));
     // Les champs complets, puis ceux d'un pilote ancien : deux questions pour un relevé.
@@ -246,14 +270,14 @@ async fn un_releve_rate_est_refait_plus_tard_un_releve_reussi_est_garde() {
     assert!(direct.infos(None).await["gpus"].as_array().unwrap().is_empty());
     assert_eq!(nvidia(), 2);
     repond.store(true, Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    plus_tard(&direct).await;
     let reussi = direct.releve().await;
     assert_eq!((reussi.cartes.len(), reussi.definitif), (1, true));
     assert_eq!(nvidia(), 3);
     assert_eq!(direct.infos(None).await["gpu"]["name"], "RTX 3090");
     // Gardé pour la session : plus aucune question.
     repond.store(false, Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(250)).await;
+    plus_tard(&direct).await;
     assert_eq!(direct.cartes().await.len(), 1);
     assert_eq!(nvidia(), 3);
 }

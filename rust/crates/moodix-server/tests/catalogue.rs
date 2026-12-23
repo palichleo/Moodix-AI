@@ -7,9 +7,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
+use moodix_essais::AU_PLUS;
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -33,7 +33,7 @@ async fn demander(lance: &Lance, ligne: &str, corps: &[u8]) -> Reponse {
     flux.write_all(tete.as_bytes()).await.unwrap();
     flux.write_all(corps).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();

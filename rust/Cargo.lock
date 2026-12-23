@@ -2634,6 +2634,7 @@ dependencies = [
  "clap",
  "moodix-app",
  "moodix-core",
+ "moodix-essais",
  "moodix-machine",
  "moodix-server",
  "moodix-store",
@@ -2671,6 +2672,7 @@ name = "moodix-app"
 version = "0.7.0-dev"
 dependencies = [
  "moodix-core",
+ "moodix-essais",
  "moodix-machine",
  "rusqlite",
  "serde",
@@ -2715,6 +2717,7 @@ version = "0.7.0-dev"
 dependencies = [
  "fs4",
  "keyring",
+ "moodix-essais",
  "serde",
  "serde_json",
  "tempfile",
@@ -2765,6 +2768,7 @@ dependencies = [
  "hyper-util",
  "moodix-agent",
  "moodix-core",
+ "moodix-essais",
  "moodix-net",
  "moodix-store",
  "rand",
@@ -2792,6 +2796,7 @@ dependencies = [
  "futures-util",
  "hex",
  "moodix-core",
+ "moodix-essais",
  "moodix-machine",
  "moodix-models",
  "moodix-net",
@@ -2814,6 +2819,7 @@ name = "moodix-essais"
 version = "0.7.0-dev"
 dependencies = [
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -2836,6 +2842,7 @@ dependencies = [
  "futures-util",
  "libc",
  "moodix-core",
+ "moodix-essais",
  "serde",
  "serde_json",
  "sysinfo",
@@ -2854,6 +2861,7 @@ dependencies = [
  "jiff 1.1.1",
  "lzma-rs",
  "moodix-core",
+ "moodix-essais",
  "moodix-machine",
  "moodix-net",
  "serde",
@@ -2875,6 +2883,7 @@ dependencies = [
  "hex",
  "indexmap 2.15.0",
  "moodix-core",
+ "moodix-essais",
  "moodix-machine",
  "moodix-net",
  "rand",
@@ -2895,6 +2904,7 @@ dependencies = [
  "futures-util",
  "hex",
  "moodix-core",
+ "moodix-essais",
  "reqwest",
  "rustls",
  "serde_json",
@@ -2914,6 +2924,7 @@ dependencies = [
  "futures-util",
  "jiff 1.1.1",
  "moodix-core",
+ "moodix-essais",
  "moodix-machine",
  "moodix-media",
  "moodix-net",
@@ -2974,6 +2985,7 @@ dependencies = [
  "moodix-core",
  "moodix-distants",
  "moodix-engines",
+ "moodix-essais",
  "moodix-machine",
  "moodix-media",
  "moodix-models",

@@ -9,11 +9,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use moodix_essais::AU_PLUS;
 use moodix_machine::processus::{self, Commande, Lignes};
 
 const ROLE: &str = "MOODIX_ESSAI_ROLE";
-/// Un rôle qui attend ne vit jamais plus longtemps : un essai raté ne laisse rien tourner après lui.
-const VIE_MAX: Duration = Duration::from_secs(60);
+/// Un rôle qui attend ne vit jamais plus longtemps : un essai raté ne laisse rien tourner après lui. C'est plus que
+/// `AU_PLUS` : la mort qu'un essai attend n'est jamais sa fin naturelle.
+const VIE_MAX: Duration = Duration::from_secs(300);
 /// Ce qui suit le nom d'un rôle : le programme d'essais ne lance que l'essai de ce nom, sans rien écrire d'autre.
 const OPTIONS: [&str; 3] = ["--exact", "--nocapture", "-q"];
 
@@ -114,10 +116,7 @@ fn tuer_si_vivant(pid: u32) {
 
 /// Attend la mort de chacun ; tue ceux qui restent (pour ne rien laisser), puis dit lesquels sont morts.
 fn morts(pids: &[u32]) -> Vec<bool> {
-    let morts = pids
-        .iter()
-        .map(|&pid| attendre_mort(pid, Duration::from_secs(10)))
-        .collect();
+    let morts = pids.iter().map(|&pid| attendre_mort(pid, AU_PLUS)).collect();
     for &pid in pids {
         tuer_si_vivant(pid);
     }
@@ -255,7 +254,7 @@ async fn le_gardien_tue_ne_laisse_rien() {
             .unwrap()
             .success()
     );
-    let fin = tokio::time::timeout(Duration::from_secs(10), lance.attendre()).await;
+    let fin = tokio::time::timeout(AU_PLUS, lance.attendre()).await;
     assert_eq!(
         morts(&[gardien, enfant, petit]),
         [true; 3],
@@ -276,7 +275,7 @@ async fn arreter_arrete_l_arbre_entier() {
     assert!(processus::vivant(enfant) && processus::vivant(petit));
     let debut = Instant::now();
     lance.arreter(Duration::from_millis(500)).await.unwrap();
-    assert!(debut.elapsed() < Duration::from_secs(10));
+    assert!(debut.elapsed() < AU_PLUS);
     assert_eq!(morts(&[pid, enfant, petit]), [true; 3], "lancé, enfant, petit-enfant");
 }
 
@@ -291,10 +290,7 @@ async fn ce_qu_un_programme_fini_a_lance_ne_lui_survit_pas() {
     let (enfant, petit) = lire_pids(&mut lignes).await;
     // L'enfant seul est tué, comme s'il finissait de lui-même : son petit-enfant tourne encore.
     tuer_si_vivant(enfant);
-    tokio::time::timeout(Duration::from_secs(10), lance.attendre())
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.attendre()).await.unwrap().unwrap();
     assert_eq!(morts(&[petit]), [true], "petit-enfant");
 }
 
@@ -346,28 +342,30 @@ async fn les_tuyaux_d_un_enfant_ne_fuient_pas_dans_un_autre() {
     if est_un_role() {
         return;
     }
-    let mut taches = Vec::new();
+    let (mut longs, mut courts) = (Vec::new(), Vec::new());
     for numero in 0..20 {
-        taches.push(tokio::spawn(async move {
-            if numero % 2 == 0 {
-                let mut dort = processus::lancer(commande_role("role_dort")).await.unwrap();
-                tokio::time::sleep(Duration::from_secs(4)).await;
-                dort.tuer().await.unwrap();
-                None
-            } else {
+        if numero % 2 == 0 {
+            longs.push(tokio::spawn(processus::lancer(commande_role("role_dort"))));
+        } else {
+            courts.push(tokio::spawn(async {
                 let mut court = processus::lancer(commande_role("role_echo")).await.unwrap();
                 let mut lignes = Lignes::new(court.sortie().unwrap());
-                let debut = Instant::now();
                 while lignes.suivante().await.unwrap().is_some() {}
                 court.attendre().await.unwrap();
-                Some(debut.elapsed())
-            }
-        }));
-    }
-    for tache in taches {
-        if let Some(duree) = tache.await.unwrap() {
-            assert!(duree < Duration::from_secs(3), "sortie fermée après {duree:?}");
+            }));
         }
+    }
+    // Les longs vivent jusqu'à ce que les courts soient tous finis.
+    for court in courts {
+        tokio::time::timeout(AU_PLUS, court)
+            .await
+            .expect("la sortie d'un programme fini reste ouverte")
+            .unwrap();
+    }
+    for long in longs {
+        let mut long = long.await.unwrap().unwrap();
+        assert!(processus::vivant(long.pid()));
+        long.tuer().await.unwrap();
     }
 }
 

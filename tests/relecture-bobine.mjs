@@ -51,7 +51,9 @@ test('(relecture P1) a text is read once for the same Distribution, not at each 
   const recast = recastMontage({ plans }, members);
   const names = castOf(plans[10].todo.prompt, null, members).map(member => member.name);
   assert.deepEqual(names, ['Membre7', 'Membre10', 'Membre3']);
-  const began = performance.now();
+  // (Its own work: a clock would count the others' too, on a machine under load.)
+  const began = process.cpuUsage();
   for (let turn = 0; turn < 10; turn++) recastMontage(recast, members);
-  assert.ok(performance.now() - began < 250, 'ten readings of a bobine of 200 takes in less than 250 ms');
+  const { user, system } = process.cpuUsage(began);
+  assert.ok((user + system) / 1000 < 250, 'ten readings of a bobine of 200 takes in less than 250 ms');
 });

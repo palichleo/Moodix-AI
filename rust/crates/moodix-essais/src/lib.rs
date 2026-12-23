@@ -1,4 +1,5 @@
-//! Ce que les bancs d'essai partagent : un dossier temporaire effacé quand le fil de l'essai se termine.
+//! Ce que les bancs d'essai partagent : un dossier temporaire effacé quand le fil de l'essai se termine, l'attente d'un
+//! état (`attente`), des ports à eux (`port`).
 //!
 //! Un `TempDir` lâché dans le corps d'un essai est effacé trop tôt : `#[tokio::test]` ne coupe les tâches qu'après
 //! le corps, et ce qu'elles tiennent encore (la base, le verrou du serveur) empêche Windows de l'effacer, sans que
@@ -9,6 +10,11 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
+
+mod attente;
+mod port;
+pub use attente::{AU_PLUS, attendre_au_plus, attendre_ici, attendre_que, attendre_vu};
+pub use port::{PortMuet, port_libre, ports_libres};
 
 /// Un dossier d'essai. Le lâcher ne l'efface pas tout de suite : il l'est à la fin du fil de l'essai.
 #[derive(Debug)]
@@ -26,9 +32,19 @@ pub fn dossier() -> io::Result<Dossier> {
 impl From<TempDir> for Dossier {
     fn from(temporaire: TempDir) -> Dossier {
         Dossier {
-            chemin: temporaire.path().to_path_buf(),
+            chemin: vrai_chemin(temporaire.path()),
             temporaire: Some(temporaire),
         }
+    }
+}
+
+/// Le vrai chemin d'un dossier, tel que Moodix l'écrit. Chez GitHub, le dossier temporaire est donné en nom court
+/// (`C:\Users\RUNNER~1\…`) : un essai qui y cherche le sien ne le trouve pas.
+fn vrai_chemin(dossier: &Path) -> PathBuf {
+    let vrai = dossier.canonicalize().unwrap_or_else(|_| dossier.to_path_buf());
+    match vrai.to_str().and_then(|texte| texte.strip_prefix(r"\\?\")) {
+        Some(reste) if reste.as_bytes().get(1) == Some(&b':') => PathBuf::from(reste),
+        Some(_) | None => vrai,
     }
 }
 

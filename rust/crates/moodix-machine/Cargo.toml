@@ -27,4 +27,5 @@ windows-sys.workspace = true
 workspace = true
 
 [dev-dependencies]
+moodix-essais.workspace = true
 tempfile.workspace = true

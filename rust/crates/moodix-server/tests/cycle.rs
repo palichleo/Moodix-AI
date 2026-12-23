@@ -6,10 +6,11 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
+use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_server::{ChoixCoffre, DemandeDeRelance, Lance, Options, ReglesControle, Relanceur, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -61,7 +62,7 @@ async fn demander(lance: &Lance, ligne: &str, cle: Option<&str>, corps: &str) ->
     );
     flux.write_all(texte.as_bytes()).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -89,28 +90,40 @@ impl FluxDeControle {
             flux,
             lu: String::new(),
         };
-        ouvert.lire_jusqu_a("\r\n\r\n", Duration::from_secs(5)).await;
+        ouvert.lire_jusqu_a("\r\n\r\n").await;
         let statut = ouvert.lu.split(' ').nth(1).unwrap().parse().unwrap();
         (statut, ouvert)
     }
 
-    /// Lit jusqu'à voir `attendu` (ou la fin, ou le délai) ; vrai s'il est vu.
-    async fn lire_jusqu_a(&mut self, attendu: &str, delai: Duration) -> bool {
-        let fin = Instant::now() + delai;
+    /// Lit jusqu'à voir `attendu`.
+    async fn lire_jusqu_a(&mut self, attendu: &str) {
+        self.lire_tant_que(|lu| !lu.contains(attendu)).await;
+    }
+
+    async fn lire_tant_que(&mut self, encore: impl Fn(&str) -> bool) {
         let mut morceau = [0u8; 1024];
-        while !self.lu.contains(attendu) {
-            let reste = fin.saturating_duration_since(Instant::now());
-            match tokio::time::timeout(reste, self.flux.read(&mut morceau)).await {
-                Ok(Ok(0)) | Ok(Err(_)) | Err(_) => return false,
-                Ok(Ok(n)) => self.lu.push_str(&String::from_utf8_lossy(&morceau[..n])),
-            }
+        while encore(&self.lu) {
+            let n = tokio::time::timeout(AU_PLUS, self.flux.read(&mut morceau)).await;
+            let n = n
+                .unwrap_or_else(|_| panic!("le flux ne dit plus rien : {}", self.lu))
+                .unwrap();
+            assert!(n > 0, "le flux a fini : {}", self.lu);
+            self.lu.push_str(&String::from_utf8_lossy(&morceau[..n]));
         }
-        true
     }
 }
 
-async fn s_arrete(lance: Lance, delai: Duration) -> bool {
-    tokio::time::timeout(delai, lance.fini).await.is_ok()
+async fn s_arrete(lance: Lance) -> bool {
+    tokio::time::timeout(AU_PLUS, lance.fini).await.is_ok()
+}
+
+/// Le serveur a vu partir le flux qui le conduisait.
+async fn attendre_qu_il_ne_soit_plus_conduit(lance: &Lance) {
+    attendre_que("plus personne ne conduit le serveur", async || {
+        let (_, bref) = demander(lance, "GET /api/bootstrap?brief=1", None, "").await;
+        if bref["controlled"] == false { Ok(()) } else { Err(bref) }
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -130,10 +143,7 @@ async fn un_seul_flux_le_conduit_et_le_perdre_l_arrete() {
             .to_ascii_lowercase()
             .contains("content-type: application/x-ndjson")
     );
-    assert!(
-        flux.lire_jusqu_a("{\"state\":\"running\"}", Duration::from_secs(2))
-            .await
-    );
+    flux.lire_jusqu_a("{\"state\":\"running\"}").await;
     let (_, bref) = demander(&lance, "GET /api/bootstrap?brief=1", None, "").await;
     assert_eq!(bref["controlled"], true);
     let (_, complet) = demander(&lance, "GET /api/bootstrap", None, "").await;
@@ -144,31 +154,32 @@ async fn un_seul_flux_le_conduit_et_le_perdre_l_arrete() {
     assert_eq!(dit["error"], "Une fenêtre contrôle déjà cette application.");
     // Le flux perdu (la fenêtre a planté) : rien ne tourne, personne ne revient, le serveur s'arrête.
     drop(flux);
-    assert!(
-        s_arrete(lance, Duration::from_secs(5)).await,
-        "le serveur sans fenêtre est resté ouvert"
-    );
+    assert!(s_arrete(lance).await, "le serveur sans fenêtre est resté ouvert");
 }
 
 #[tokio::test]
 async fn les_battements_tiennent_le_flux_et_une_courte_coupure_laisse_se_reconnecter() {
     let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
-    let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
+    // Le temps de revenir, même quand la machine fait autre chose.
+    let controle = ReglesControle {
+        reconnexion: Duration::from_secs(5),
+        ..regles(&Arc::default())
+    };
+    let laisse_seul = controle.reconnexion + controle.apres_perte;
+    let lance = lancer_avec(donnees.path(), public.path(), controle).await;
     let cle = lance.etat.jeton.clone();
     let (_, mut flux) = FluxDeControle::ouvrir(&lance, &cle).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    flux.lire_jusqu_a("jamais", Duration::from_millis(50)).await;
-    assert!(flux.lu.matches("running").count() >= 3, "{}", flux.lu);
+    flux.lire_tant_que(|lu| lu.matches("running").count() < 3).await;
     drop(flux);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    attendre_qu_il_ne_soit_plus_conduit(&lance).await;
     let (statut, flux) = FluxDeControle::ouvrir(&lance, &cle).await;
     assert_eq!(statut, 200);
     // Repris à temps : rien ne s'arrête.
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    tokio::time::sleep(laisse_seul + Duration::from_millis(500)).await;
     assert_eq!(demander(&lance, "GET /api/status", Some(&cle), "").await.0, 200);
     drop(flux);
-    assert!(s_arrete(lance, Duration::from_secs(5)).await);
+    assert!(s_arrete(lance).await);
 }
 
 #[tokio::test]
@@ -191,21 +202,24 @@ async fn la_fenetre_qui_plante_n_arrete_pas_une_creation_et_rouverte_retrouve_le
     // Bien plus longtemps que la reconnexion et l'attente sans fenêtre : la création continue, le serveur aussi.
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(demander(&lance, "GET /api/status", Some(&cle), "").await.0, 200);
+    attendre_qu_il_ne_soit_plus_conduit(&lance).await;
     // La fenêtre rouverte le reprend.
     let (statut, flux) = FluxDeControle::ouvrir(&lance, &cle).await;
     assert_eq!(statut, 200);
     drop(flux);
     // La création finie, toujours personne : il s'arrête.
     drop(creation);
-    assert!(s_arrete(lance, Duration::from_secs(5)).await);
+    assert!(s_arrete(lance).await);
 }
 
 #[tokio::test]
 async fn lance_pour_une_fenetre_qui_ne_vient_pas_il_s_arrete() {
     let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
+    // Assez pour lire ce qu'il dit de lui avant qu'il s'arrête.
     let controle = ReglesControle {
         pour_une_fenetre: true,
+        premiere_attente: Duration::from_secs(5),
         ..regles(&Arc::default())
     };
     let lance = lancer_avec(donnees.path(), public.path(), controle).await;
@@ -213,7 +227,7 @@ async fn lance_pour_une_fenetre_qui_ne_vient_pas_il_s_arrete() {
         serde_json::from_str(&std::fs::read_to_string(donnees.path().join("moodix.instance")).unwrap()).unwrap();
     assert_eq!(instance["controle"], true);
     assert_eq!(instance["pid"], std::process::id());
-    assert!(s_arrete(lance, Duration::from_secs(5)).await);
+    assert!(s_arrete(lance).await);
     assert!(!donnees.path().join("moodix.instance").exists());
 }
 
@@ -237,8 +251,8 @@ async fn l_arret_dit_stopped_et_la_relance_dit_restarting() {
         let (statut, _) = demander(&lance, "POST /api/shutdown", Some(&cle), &demande.to_string()).await;
         assert_eq!(statut, 202);
         let attendu = if relance { "restarting" } else { "stopped" };
-        assert!(flux.lire_jusqu_a(attendu, Duration::from_secs(10)).await, "{}", flux.lu);
-        assert!(s_arrete(lance, Duration::from_secs(10)).await);
+        flux.lire_jusqu_a(attendu).await;
+        assert!(s_arrete(lance).await);
     }
 }
 
@@ -296,5 +310,5 @@ async fn la_relance_seulement_si_les_fichiers_ont_change_ou_redemarrer() {
     // Le serveur continue : c'est le relanceur qui l'arrête, quand il ne fait plus rien.
     assert_eq!(demander(&lance, "GET /api/status", Some(&cle), "").await.0, 200);
     lance.etat.arret.annuler();
-    assert!(s_arrete(lance, Duration::from_secs(10)).await);
+    assert!(s_arrete(lance).await);
 }

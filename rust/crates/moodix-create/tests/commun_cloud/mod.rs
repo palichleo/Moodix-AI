@@ -11,6 +11,7 @@ use moodix_core::coffre::{Coffre, CoffreEnMemoire, NomDeCle};
 use moodix_core::file::File;
 use moodix_create::distant::creation::{Generer, Proposer};
 use moodix_create::distant::{Adresses, Distant, Options, table};
+use moodix_essais::attendre_que;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 use serde_json::{Map, Value, json};
@@ -149,15 +150,15 @@ impl Monde {
 
     /// Attend la fin de la création en cours.
     pub async fn fini(&self) -> Value {
-        for _ in 0..3000 {
-            if let Some(travail) = self.distant.travail()
-                && ["done", "error", "cancelled"].contains(&travail["state"].as_str().unwrap_or_default())
-            {
-                return travail;
+        attendre_que("la fin de la création", async || {
+            let travail = self.distant.travail().unwrap_or_default();
+            if matches!(travail["state"].as_str(), Some("done" | "error" | "cancelled")) {
+                Ok(travail)
+            } else {
+                Err(travail)
             }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!("travail jamais fini")
+        })
+        .await
     }
 
     pub async fn resume(&self) -> Value {

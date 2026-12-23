@@ -663,11 +663,16 @@ async fn la_connexion_a_openrouter_puis_son_modele_choisi_dans_la_barre() {
         ),
         (1, json!("paid/model"))
     );
-    // Annulée avant de revenir : sa page n'écoute plus.
     let encore = connexion.commencer().await.unwrap()["url"]
         .as_str()
         .unwrap()
         .to_string();
+    // Le second clic d'un double clic, une fois la page ouverte : la même, ouverte une seule fois.
+    let deja = ouvertes.lock().unwrap().len();
+    connexion.ouverte_a(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+    assert_eq!(connexion.commencer().await.unwrap()["url"], encore);
+    assert_eq!(ouvertes.lock().unwrap().len(), deja);
+    // Annulée avant de revenir : sa page n'écoute plus.
     connexion.annuler();
     assert_eq!(connexion.statut()["pending"], false);
     let parametres: Vec<(String, String)> = url::form_urlencoded::parse(encore.split_once('?').unwrap().1.as_bytes())

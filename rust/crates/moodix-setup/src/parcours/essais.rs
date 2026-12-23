@@ -1,6 +1,5 @@
-use std::time::Duration;
-
 use moodix_core::coffre::ChoixCoffre;
+use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_store::reglages::{self, Cle};
 use serde_json::json;
 
@@ -9,14 +8,15 @@ use crate::essais_communs::{choix, faux_paquet};
 use crate::source::SourcePaquet;
 
 async fn jusqu_a_la_fin(parcours: &Parcours) -> Vue {
-    for _ in 0..200 {
+    attendre_que("l'installation finie", async || {
         let vue = parcours.vue();
         if vue.fini {
-            return vue;
+            Ok(vue)
+        } else {
+            Err(format!("{} %, {:?}", vue.pourcent, vue.journal))
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    panic!("l'installation ne finit pas");
+    })
+    .await
 }
 
 /// Un fichier qui commence comme un GGUF.
@@ -72,10 +72,16 @@ async fn le_modele_choisi_pendant_l_installation_est_pris_et_le_journal_dit_les_
         },
         None,
     );
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    attendre_que("l'autre modèle pris", async || {
+        let config = reglages::lire(&moodix.base, Cle::Config).await.unwrap().unwrap();
+        if config["modelPath"] == autre.to_string_lossy().as_ref() {
+            Ok(())
+        } else {
+            Err(config)
+        }
+    })
+    .await;
     jusqu_a_la_fin(&parcours).await;
-    let config = reglages::lire(&moodix.base, Cle::Config).await.unwrap().unwrap();
-    assert_eq!(config["modelPath"], autre.to_string_lossy().as_ref());
     drop(moodix);
     let restes = parcours.annuler().await;
     assert!(restes.is_empty(), "{restes:?}");
@@ -139,7 +145,7 @@ async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
     // Le faux programme ne sait rien reprendre : la reprise rate, le reste est fait.
     let vue = jusqu_a_la_fin(&parcours).await;
     assert!(vue.programme);
-    parcours.suspendre(Duration::from_secs(5)).await;
+    parcours.suspendre(AU_PLUS).await;
     let disposition = Disposition::depuis_dossier(&choix.emplacements.programme);
     assert!(disposition.installation().is_some(), "rien n'a été retiré");
     let suite = suite::lire(&disposition).expect("ce qui reste est noté");

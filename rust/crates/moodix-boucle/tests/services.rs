@@ -7,7 +7,6 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
@@ -29,6 +28,7 @@ use moodix_distants::chatgpt::{CompteChatGpt, horloge_du_systeme};
 use moodix_distants::claude::AccesClaude;
 use moodix_distants::connexions::Connexions;
 use moodix_distants::modele::ModeleDistant;
+use moodix_essais::{attendre_que, attendre_vu};
 use moodix_outils::commande::Interprete;
 use moodix_outils::image::Images;
 use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
@@ -165,7 +165,7 @@ async fn recevoir(flux: &mut TcpStream) -> Option<Value> {
 }
 
 /// Le faux service : la conversation principale lance deux sous-agents d'une réponse, puis lit une image et un texte
-/// d'une réponse, puis finit. Un sous-agent n'a sa réponse que lorsque l'autre est là aussi (trois secondes au plus).
+/// d'une réponse, puis finit. Un sous-agent n'a sa réponse que lorsque l'autre est là aussi.
 async fn faux_service(service: Service) -> (String, Arc<Mutex<Vu>>) {
     let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", ecoute.local_addr().unwrap());
@@ -207,12 +207,11 @@ async fn faux_service(service: Service) -> (String, Arc<Mutex<Vu>>) {
                         vu.presents += 1;
                         vu.au_plus = vu.au_plus.max(vu.presents);
                     }
-                    for _ in 0..300 {
-                        if vu.lock().unwrap().au_plus >= 2 {
-                            break;
-                        }
-                        tokio::time::sleep(Duration::from_millis(10)).await;
-                    }
+                    attendre_vu("les deux sous-agents chez le service", || {
+                        let ensemble = vu.lock().unwrap().au_plus;
+                        if ensemble >= 2 { Ok(()) } else { Err(ensemble) }
+                    })
+                    .await;
                     vu.lock().unwrap().presents -= 1;
                     flux(service, "Rapport.", &[])
                 };
@@ -382,15 +381,13 @@ async fn un_tour_chez(service: Service) -> Arc<Mutex<Vu>> {
         .await
         .unwrap();
     let id = tour["id"].as_str().unwrap();
-    for _ in 0..1500 {
+    let vue = attendre_que("la fin du tour", async || {
         let vue = boucle.lire(id).await.unwrap();
-        if vue["etat"] == "fini" {
-            assert_eq!(vue["fin"]["complet"], true, "{vue}");
-            return vu;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("le tour ne finit pas : {}", boucle.lire(id).await.unwrap());
+        if vue["etat"] == "fini" { Ok(vue) } else { Err(vue) }
+    })
+    .await;
+    assert_eq!(vue["fin"]["complet"], true, "{vue}");
+    vu
 }
 
 /// Les deux sous-agents d'une réponse ont été chez le service en même temps ; rend les demandes de la principale.

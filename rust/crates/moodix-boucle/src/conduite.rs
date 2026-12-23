@@ -209,20 +209,24 @@ pub struct Vivant {
 const REVUE_MAX: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Vivant {
-    /// Où il en est, pour une page qui revient (`GET /api/tours/{id}`).
+    /// Où il en est, pour une page qui revient (`GET /api/tours/{id}`), lu d'un seul tenant : sur un ordinateur chargé,
+    /// une question déjà posée se montrait encore sous l'étape d'avant.
     pub fn vue(&self) -> Value {
-        let en_cours = self.etape_en_cours();
         let (etat, donnees) = &*self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.vue_de(*etat, donnees, en_cours)
+        self.vue_de(*etat, donnees)
     }
 
-    /// La vue du tour dans cet état : `ms`, ce que la réponse a pris jusqu'ici, comme son bilan le comptera.
-    fn vue_de(&self, etat: EtatTour, donnees: &Donnees, en_cours: Option<Value>) -> Value {
+    /// La vue du tour dans cet état : `ms`, ce que la réponse a pris jusqu'ici, comme son bilan le comptera. Son temps
+    /// est lu avant celui de son étape : l'instant entre les deux passerait sinon pour du travail pendant qu'il vous
+    /// attend.
+    fn vue_de(&self, etat: EtatTour, donnees: &Donnees) -> Value {
+        let ecoule = self.debut.map(|debut| debut.elapsed());
+        let en_cours = self.etape_en_cours();
         let ms = if etat.fini() {
             ms_du_bilan(donnees)
         } else {
             let etapes = donnees.etapes.iter().chain(en_cours.as_ref());
-            crate::bilan::du_tour(self.debut.map(|debut| debut.elapsed()), etapes).ms
+            crate::bilan::du_tour(ecoule, etapes).ms
         };
         vue_du_tour(&self.id, &self.conversation, etat, donnees, en_cours, ms)
     }
@@ -327,13 +331,14 @@ impl Vivant {
     /// L'étape en cours finit : elle rejoint celles du tour. `resume` : ce qu'elle était, quand on ne le sait qu'à
     /// sa fin ; une réflexion se résume par sa première ligne.
     fn etape_finie(&self, resume: Option<&str>) {
+        // Sous le verrou de l'état : qui lit le tour la voit en cours ou finie, jamais ni l'une ni l'autre.
+        let mut etat = self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let ouverte = self
             .etape
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         let Some(ouverte) = ouverte else { return };
-        let mut etat = self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let finie = if ouverte.genre == Genre::Pense && resume.is_none() {
             ouverte.finie(Some(debut_de_pensee(&etat.1.raisonnement)))
         } else {
@@ -1225,7 +1230,7 @@ impl Conduite {
         }
         self.publier(EvenementTour::Etat {
             etat,
-            tour: self.vivant.vue_de(etat, &donnees, self.vivant.etape_en_cours()),
+            tour: self.vivant.vue_de(etat, &donnees),
         });
         Ok(())
     }
@@ -1332,7 +1337,7 @@ impl Conduite {
             let donnees = self.donnees();
             self.publier(EvenementTour::Etat {
                 etat: EtatTour::Echec,
-                tour: self.vivant.vue_de(EtatTour::Echec, &donnees, None),
+                tour: self.vivant.vue_de(EtatTour::Echec, &donnees),
             });
         }
     }

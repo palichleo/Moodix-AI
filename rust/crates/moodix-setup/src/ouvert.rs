@@ -138,7 +138,7 @@ mod essais {
         let Etat::Libre { port, jeton, pid } = etat(ici.path()) else {
             panic!("ouvert, sans rien en cours");
         };
-        assert!(fermer(port, &jeton, pid, Duration::from_secs(10)));
+        assert!(fermer(port, &jeton, pid, moodix_essais::AU_PLUS));
         serveur.join().unwrap();
         assert_eq!(etat(ici.path()), Etat::Ferme);
     }

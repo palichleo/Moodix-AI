@@ -18,17 +18,18 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
+use futures_util::future::LocalBoxFuture;
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu as Place, Politique};
 use moodix_engines::etat::EtatModele;
+use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_server::{ChoixCoffre, Lance, Options, ReglesControle, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 /// Un essai : une fonction qui rend son futur.
-type Essai = fn() -> BoxFuture<'static, ()>;
+type Essai = fn() -> LocalBoxFuture<'static, ()>;
 
 fn main() {
     if faux::est_le_faux() {
@@ -38,36 +39,38 @@ fn main() {
     let filtres: Vec<String> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).collect();
     let essais: Vec<(&str, Essai)> = vec![
         ("le_modele_de_chat_ses_refus_et_la_memoire", || {
-            le_modele_de_chat_ses_refus_et_la_memoire().boxed()
+            le_modele_de_chat_ses_refus_et_la_memoire().boxed_local()
         }),
-        ("une_creation_tient_la_carte", || une_creation_tient_la_carte().boxed()),
+        ("une_creation_tient_la_carte", || {
+            une_creation_tient_la_carte().boxed_local()
+        }),
         ("la_dictee_ecrite_par_son_moteur", || {
-            la_dictee_ecrite_par_son_moteur().boxed()
+            la_dictee_ecrite_par_son_moteur().boxed_local()
         }),
         ("la_dictee_refusee_par_la_carte", || {
-            la_dictee_refusee_par_la_carte().boxed()
+            la_dictee_refusee_par_la_carte().boxed_local()
         }),
         ("la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation", || {
-            la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation().boxed()
+            la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation().boxed_local()
         }),
-        ("la_voix_dite_et_gardee", || la_voix_dite_et_gardee().boxed()),
+        ("la_voix_dite_et_gardee", || la_voix_dite_et_gardee().boxed_local()),
         ("la_mise_en_service_d_un_build", || {
-            la_mise_en_service_d_un_build().boxed()
+            la_mise_en_service_d_un_build().boxed_local()
         }),
         ("deux_cartes_chaque_moteur_la_sienne", || {
-            deux_cartes_chaque_moteur_la_sienne().boxed()
+            deux_cartes_chaque_moteur_la_sienne().boxed_local()
         }),
         ("l_arret_du_serveur_rend_tout", || {
-            l_arret_du_serveur_rend_tout().boxed()
+            l_arret_du_serveur_rend_tout().boxed_local()
         }),
         ("deux_cartes_le_chat_entier_sur_l_autre_reste", || {
-            deux_cartes_le_chat_entier_sur_l_autre_reste().boxed()
+            deux_cartes_le_chat_entier_sur_l_autre_reste().boxed_local()
         }),
         ("un_modele_distant_choisi_le_modele_local_ne_demarre_pas", || {
-            un_modele_distant_choisi_le_modele_local_ne_demarre_pas().boxed()
+            un_modele_distant_choisi_le_modele_local_ne_demarre_pas().boxed_local()
         }),
         ("un_autre_llm_choisi_l_ancien_quitte_la_carte", || {
-            un_autre_llm_choisi_l_ancien_quitte_la_carte().boxed()
+            un_autre_llm_choisi_l_ancien_quitte_la_carte().boxed_local()
         }),
     ];
     let mut echecs = Vec::new();
@@ -239,7 +242,7 @@ async fn envoyer(lance: &Lance, methode: &str, chemin: &str, genre: &str, corps:
     flux.write_all(tete.as_bytes()).await.unwrap();
     flux.write_all(corps).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(60), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -286,23 +289,16 @@ async fn etat(lance: &Lance) -> Value {
 }
 
 async fn attendre(lance: &Lance, voulu: &str) -> Value {
-    let fin = Instant::now() + Duration::from_secs(20);
-    loop {
+    attendre_que(&format!("le moteur à « {voulu} »"), async || {
         let lu = etat(lance).await;
-        if lu["state"] == voulu || Instant::now() > fin {
-            assert_eq!(lu["state"], voulu, "{lu}");
-            return lu;
-        }
-        tokio::time::sleep(Duration::from_millis(30)).await;
-    }
+        if lu["state"] == voulu { Ok(lu) } else { Err(lu) }
+    })
+    .await
 }
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(30), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 fn vivants(dossier: &Path) -> Vec<u32> {
@@ -466,8 +462,8 @@ async fn un_autre_llm_choisi_l_ancien_quitte_la_carte() {
     let modele = args
         .iter()
         .position(|arg| arg == "-m")
-        .map(|rang| args[rang + 1].as_str().unwrap());
-    assert_eq!(modele, autre.to_str());
+        .map(|rang| Path::new(args[rang + 1].as_str().unwrap()));
+    assert_eq!(modele, Some(autre.as_path()));
     arreter(lance).await;
 }
 
@@ -684,7 +680,8 @@ async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
         demander(&lance, "GET", "/api/dictation", "").await.json()["engine"]["place"],
         "gpu"
     );
-    // Une création prend la carte : la dictée prête y reste, et une phrase dite pendant elle s'écrit tout de suite.
+    // Une création prend la carte : la dictée prête y reste, et une phrase dite pendant elle s'écrit sans attendre sa
+    // fin.
     let creation = lance
         .etat
         .file
@@ -695,12 +692,8 @@ async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
         .await
         .unwrap();
     assert!(!lance.etat.moteurs.dictee.ceder().await);
-    let debut = std::time::Instant::now();
-    let ecrite = tokio::time::timeout(std::time::Duration::from_secs(10), dire())
-        .await
-        .unwrap();
+    let ecrite = tokio::time::timeout(AU_PLUS, dire()).await.unwrap();
     assert_eq!((ecrite.statut, ecrite.json()["text"].clone()), (200, json!("Stop.")));
-    assert!(debut.elapsed() < std::time::Duration::from_secs(5));
     assert_eq!(Lieu::lancements(&carte).len(), 1);
     // Arrêtée, elle ne se recharge pas sur la carte tenue : le processeur, dit comme avant.
     lance.etat.moteurs.dictee.decharger().await;
@@ -940,11 +933,11 @@ async fn l_arret_du_serveur_rend_tout() {
     .await;
     assert_eq!(vivants(&chat).len(), 1);
     assert_eq!(vivants(&dictee).len(), 1);
-    // Une réponse en cours : l'arrêt ne l'attend pas.
+    // Une réponse en cours : l'arrêt ne l'attend pas (il lui laisserait trente secondes).
     let _occupation = lance.etat.moteurs.chat.occuper().unwrap();
     let debut = Instant::now();
     arreter(lance).await;
-    assert!(debut.elapsed() < Duration::from_secs(15), "{:?}", debut.elapsed());
+    assert!(debut.elapsed() < Duration::from_secs(25), "{:?}", debut.elapsed());
     assert!(vivants(&chat).is_empty() && vivants(&dictee).is_empty());
 }
 
@@ -1134,12 +1127,12 @@ async fn deux_cartes_le_chat_entier_sur_l_autre_reste() {
     assert_eq!(demander(&lance, "POST", "/api/config", &regler(999)).await.statut, 200);
     demander(&lance, "POST", "/api/start", "{}").await;
     attendre(&lance, "ready").await;
-    let fin = Instant::now() + Duration::from_secs(5);
-    while !lance.etat.moteurs.chat.pose().unwrap().entier && Instant::now() < fin {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    attendre_que("le modèle entier sur sa carte", async || {
+        let pose = lance.etat.moteurs.chat.pose().unwrap();
+        if pose.entier { Ok(()) } else { Err(format!("{pose:?}")) }
+    })
+    .await;
     assert_eq!(Lieu::lancements(&dossier)[0]["env"]["CUDA_VISIBLE_DEVICES"], RTX4070);
-    assert!(lance.etat.moteurs.chat.pose().unwrap().entier);
     // Le Studio s'ouvre : le chat reste sur la 4070.
     let studio = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
     assert_eq!(

@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use moodix_core::disque::Place;
+use moodix_essais::attendre_que;
 
 use super::*;
 
@@ -158,13 +159,11 @@ async fn arretee_elle_dit_ou_elle_en_etait_et_ne_laisse_rien() {
     let m = Monde::new();
     let conversions = m.conversions(GRAND, sans_fin());
     conversions.commencer("w", vec![m.piece("a.gguf", 100)], 0).unwrap();
-    for _ in 0..200 {
-        if conversions.etat().written == 40 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert_eq!(conversions.etat().written, 40, "l'avancement est ce qui est écrit");
+    attendre_que("l'avancement, ce qui est écrit", async || {
+        let ecrit = conversions.etat().written;
+        if ecrit == 40 { Ok(()) } else { Err(ecrit) }
+    })
+    .await;
     conversions.arreter();
     conversions.attendre().await;
     assert_eq!(conversions.etat().state, EtatTache::Cancelled);

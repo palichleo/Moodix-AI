@@ -6,7 +6,7 @@
 //! completions », ce que le reste de Moodix lit.
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -34,6 +34,9 @@ const RESSOURCE: &str = "https://api.openai.com/v1";
 /// Les outils de Moodix, rangés comme cette voie le demande (« group function tools in namespaces »).
 pub const ESPACE: &str = "moodix";
 const DIX_MINUTES: Duration = Duration::from_secs(10 * 60);
+/// Une connexion redemandée avant ce temps est le second clic d'un double clic : la page qui vient de s'ouvrir sert, au
+/// lieu d'une seconde qui rendrait la première inutilisable.
+pub(crate) const DOUBLE_CLIC: Duration = Duration::from_secs(2);
 /// Une trame de réponse plus grande est refusée.
 const TRAME_MAX: usize = 4 * 1024 * 1024;
 /// Les refus qui sont ceux du compte, pas de la demande.
@@ -504,6 +507,9 @@ struct Attente {
     client: String,
     retour: Retour,
     minuterie: AbortHandle,
+    /// La page ouverte dans le navigateur, et quand.
+    page: String,
+    ouverte: Instant,
 }
 
 #[derive(Default)]
@@ -637,15 +643,29 @@ impl CompteChatGpt {
         }))
     }
 
+    /// Pour les essais : la page de la connexion qui attend s'est ouverte à cet instant.
+    #[cfg(test)]
+    pub(crate) fn ouverte_a(&self, quand: Instant) {
+        if let Some(attente) = self.etat().attente.as_mut() {
+            attente.ouverte = quand;
+        }
+    }
+
     /// Commence la connexion : une page de Moodix écoute sur 127.0.0.1 le retour du navigateur, la page de ChatGPT
     /// s'ouvre. `{ url }` pour les réglages, qui la proposent encore si aucun navigateur ne s'est ouvert. Demandée
-    /// deux fois (un double clic) : la même connexion.
+    /// deux fois (un double clic) : la même connexion, que la première s'ouvre encore ou vienne de s'ouvrir.
     pub async fn se_connecter(&self) -> Result<Value, Probleme> {
         let demarrage = {
             let mut tenu = self.demarrage.lock().unwrap_or_else(PoisonError::into_inner);
             match &*tenu {
                 Some(demarrage) => demarrage.clone(),
                 None => {
+                    let a_l_instant = self.etat().attente.as_ref().and_then(|attente| {
+                        (attente.ouverte.elapsed() < DOUBLE_CLIC).then(|| json!({ "url": attente.page }))
+                    });
+                    if let Some(page) = a_l_instant {
+                        return Ok(page);
+                    }
                     let moi = self.moi.clone();
                     let demarrage = async move {
                         match moi.upgrade() {
@@ -749,6 +769,8 @@ impl CompteChatGpt {
                 client,
                 retour,
                 minuterie,
+                page: adresse.clone(),
+                ouverte: Instant::now(),
             });
             tenu.erreur = String::new();
         }

@@ -1,7 +1,8 @@
 //! Le faux llama-server des essais : ce programme d'essais, copié sous le nom `llama-server`, se comporte comme le
 //! vrai sans charger de modèle. Il est réglé par `llama-server.json`, posé à côté de lui :
 //!
-//! - `version` : ce qu'il répond à `--version` (« version: 1 (faux) ») ; `versionDelai` : après combien de ms ;
+//! - `version` : ce qu'il répond à `--version` (« version: 1 (faux) ») ; `versionDelai` : après combien de ms (la
+//!   demande est alors notée dans `versions.jsonl`) ;
 //! - `chargement` : les ms avant qu'il réponde (le modèle qui charge) ;
 //! - `portPris`, `memoire` : ses N premiers lancements disent que le port est pris, que la mémoire manque, et
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
@@ -142,7 +143,10 @@ pub fn principal() {
         std::process::exit(0);
     }
     if args.first().map(String::as_str) == Some("--version") {
-        std::thread::sleep(Duration::from_millis(reglage["versionDelai"].as_u64().unwrap_or(0)));
+        if let Some(delai) = reglage["versionDelai"].as_u64() {
+            noter(&dossier.join("versions.jsonl"), &json!({ "args": args }));
+            std::thread::sleep(Duration::from_millis(delai));
+        }
         // Comme llama-server le dit, sur sa sortie d'erreur.
         eprintln!("{}", reglage["version"].as_str().unwrap_or("version: 1 (faux)"));
         eprintln!("built with rust");
@@ -253,7 +257,8 @@ fn noter(journal: &std::path::Path, ligne: &Value) {
         .append(true)
         .open(journal)
         .unwrap();
-    writeln!(fichier, "{ligne}").unwrap();
+    // D'un coup : l'essai lit ce journal pendant que le faux y écrit.
+    fichier.write_all(format!("{ligne}\n").as_bytes()).unwrap();
 }
 
 fn autorise(cle: &str, entetes: &HeaderMap) -> bool {

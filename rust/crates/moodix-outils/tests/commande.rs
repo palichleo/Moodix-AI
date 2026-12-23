@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code};
+use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_outils::commande::Interprete;
 use moodix_outils::{
     Accord, Boite, Contexte, Demande, FinDeCommande, Genre, Lieu, Limites, Options, Rendu, Workspace, outils_d_agent,
@@ -126,13 +127,13 @@ async fn une_commande_rend_sa_sortie_et_son_code_et_s_arrete_au_bout_de_son_dela
     let muette = lancer(&b, json!({"command":"exit 0"})).await.unwrap();
     assert!(muette.starts_with("(no output, exit code 0, "), "{muette}");
     let debut = Instant::now();
-    let lente = lancer(&b, json!({"command":"sleep 60","timeout":500})).await.unwrap();
+    let lente = lancer(&b, json!({"command":"sleep 300","timeout":500})).await.unwrap();
     assert!(lente.contains("timed out after 1 s and was stopped"), "{lente}");
     assert!(
         lente.contains("Do not run it again blindly: first check the current state"),
         "{lente}"
     );
-    assert!(debut.elapsed().as_secs() < 20);
+    assert!(debut.elapsed() < AU_PLUS);
 }
 
 #[tokio::test]
@@ -293,11 +294,11 @@ async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
     let b = d.boite(50 * 1024);
     // Un programme lancé par la commande écrit son numéro : il doit s'arrêter avec elle.
     let commande = if powershell() {
-        "$p = Start-Process -PassThru -NoNewWindow powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 60'; $p.Id | Out-File -Encoding ascii pid.txt; Start-Sleep 60"
+        "$p = Start-Process -PassThru -NoNewWindow powershell -ArgumentList '-NoProfile','-Command','Start-Sleep 300'; $p.Id | Out-File -Encoding ascii pid.txt; Start-Sleep 300"
     } else if cfg!(windows) {
-        "sleep 60 & cat /proc/$!/winpid > pid.txt; wait"
+        "sleep 300 & cat /proc/$!/winpid > pid.txt; wait"
     } else {
-        "sleep 60 & echo $! > pid.txt; wait"
+        "sleep 300 & echo $! > pid.txt; wait"
     };
     let annulation = Annulation::new();
     let accord = Repond::new(true);
@@ -313,32 +314,24 @@ async fn l_arret_de_l_utilisateur_arrete_la_commande_et_ce_qu_elle_a_lance() {
     let debut = Instant::now();
     let arguments = json!({ "command": commande }).to_string();
     let (fait, pid) = tokio::join!(b.appeler("shell", &arguments, &contexte), async {
-        let mut attente = 0;
-        let pid = loop {
-            if let Some(pid) = fs::read_to_string(&fichier)
-                .ok()
-                .and_then(|t| t.trim().parse::<u32>().ok())
-            {
-                break pid;
-            }
-            attente += 1;
-            assert!(attente < 400, "la commande n'a pas écrit son numéro");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        };
+        let pid = attendre_que("le numéro que la commande écrit", async || {
+            let ecrit = fs::read_to_string(&fichier).unwrap_or_default();
+            ecrit.trim().parse::<u32>().map_err(|_| ecrit)
+        })
+        .await;
         arret.annuler();
         pid
     });
     assert_eq!(fait.unwrap_err().code, Code::OperationAnnulee);
-    assert!(debut.elapsed().as_secs() < 30);
-    let mut vivant = moodix_machine::processus::vivant(pid);
-    for _ in 0..50 {
-        if !vivant {
-            break;
+    assert!(debut.elapsed() < 2 * AU_PLUS);
+    attendre_que("le programme lancé par la commande arrêté", async || {
+        if moodix_machine::processus::vivant(pid) {
+            Err(pid)
+        } else {
+            Ok(())
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        vivant = moodix_machine::processus::vivant(pid);
-    }
-    assert!(!vivant, "le programme {pid} lancé par la commande tourne encore");
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -440,9 +433,9 @@ async fn ce_qu_une_commande_ecrit_se_suit_pendant_qu_elle_tourne_et_le_modele_n_
     let d = Dossier::new();
     let b = d.boite(50 * 1024);
     let commande = if powershell() {
-        "echo un; Start-Sleep 2; echo deux"
+        "echo un; Start-Sleep 5; echo deux"
     } else {
-        "echo un; sleep 2; echo deux"
+        "echo un; sleep 5; echo deux"
     };
     let arguments = json!({ "command": commande }).to_string();
     let (annulation, accord, ecoutee) = (Annulation::new(), Repond::new(true), Ecoutee::default());

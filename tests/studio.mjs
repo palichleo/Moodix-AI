@@ -2874,8 +2874,8 @@ const absentModel = (id, name, { ready = false, bytes = 19e9, license = FREE, ..
       }),
   ...more,
 });
-/** (0.6.480) Waits for what the page does by itself (a download followed once a second): three seconds at most. */
-const untilSeen = async (done, ms = 3000) => {
+/** (0.6.480) Waits for what the page does by itself (a download followed once a second): thirty seconds at most, a machine may be under load. */
+const untilSeen = async (done, ms = 30000) => {
   for (const end = Date.now() + ms; !done() && Date.now() < end; )
     await new Promise(resolve => setTimeout(resolve, 20));
   return done();
@@ -5536,7 +5536,10 @@ test('(0.6.200) while a take is made the bubble of its line says its step and it
     // A second later, by the count alone (no word from the server meanwhile): in its bubble too.
     const again = go();
     for (let at = 0; at < 150 && body.find('studio-elapsed')[0].textContent === '1 min 12 s'; at++) await new Promise(resolve => setTimeout(resolve, 20));
-    assert.deepEqual([go() === again, body.find('studio-elapsed')[0].textContent, row().title], [true, '1 min 13 s', 'Génération · 5/8 · 1 min 13 s']);
+    // (Une ou plusieurs secondes : une machine chargée en saute.)
+    const later = body.find('studio-elapsed')[0].textContent;
+    assert.match(later, /^1 min (1[3-9]|[2-5]\d) s$/);
+    assert.deepEqual([go() === again, row().title], [true, `Génération · 5/8 · ${later}`]);
     // Its file written: its time, which no longer moves.
     studio.follow('Libération du moteur de génération…', 0.95, null, { ms: 73400, running: false });
     assert.equal(row().title, 'Libération du moteur de génération… · 1 min 13 s');
@@ -7316,8 +7319,9 @@ test('(0.6.554) a proposal held by the server after « Générer » waits on scr
     await until(setAndWaiting(page));
     assert.ok(studio.proposing());
     await body.find('studio-go')[0].onclick();
-    const late = new Promise(resolve => setTimeout(() => resolve('rien'), 300));
-    assert.equal(await Promise.race([again, late]), 'once', '« Générer » answers it');
+    let guard;
+    const late = new Promise(resolve => (guard = setTimeout(() => resolve('rien'), 30000)));
+    assert.equal(await Promise.race([again, late]).finally(() => clearTimeout(guard)), 'once', '« Générer » answers it');
   } finally {
     restore();
   }

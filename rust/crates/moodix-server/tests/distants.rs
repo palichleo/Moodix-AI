@@ -6,9 +6,9 @@
 #![cfg(test)]
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
+use moodix_essais::{AU_PLUS, PortMuet, attendre_que};
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -27,7 +27,7 @@ async fn demander(lance: &Lance, ligne: &str, corps: Option<Value>) -> (u16, Val
     );
     flux.write_all(texte.as_bytes()).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(60), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -198,11 +198,8 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
         poster(&lance, "/api/remote/test", editeur(CLE)).await,
         (200, json!({ "ok": true, "said": "OK" }))
     );
-    let libre = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let muet = PortMuet::new().unwrap();
+    let libre = muet.port();
     let (statut, absent) = poster(
         &lance,
         "/api/remote/test",
@@ -352,10 +349,7 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
     let (statut, annule) = poster(&lance, "/api/remote/openrouter/cancel", json!({})).await;
     assert_eq!((statut, annule["openrouter"]["pending"].clone()), (200, json!(false)));
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 /// La clé de la connexion OpenRouter du chat changée puis retirée : les créations cloud de ce compte, qui se payaient
@@ -391,25 +385,27 @@ async fn la_cle_openrouter_changee_coupe_les_creations_cloud() {
     let (statut, allume) = poster(&lance, "/api/cloud/creations", allumer()).await;
     assert_eq!(statut, 200, "{allume}");
     assert_eq!(compte(&allume)["creations"], true);
-    let attendre_coupees = || async {
-        for _ in 0..100 {
-            if compte(&lire(&lance, "/api/cloud").await.1)["creations"] == false {
-                return true;
+    let attendre_coupees = async |pourquoi: &str| {
+        attendre_que(pourquoi, async || {
+            let compte = compte(&lire(&lance, "/api/cloud").await.1);
+            if compte["creations"] == false {
+                Ok(())
+            } else {
+                Err(compte)
             }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        false
+        })
+        .await;
     };
 
     // Une autre clé donnée à la même connexion : coupées.
     let mut nouvelle = connexion("sk-une-autre-cle-0123456789");
     nouvelle["id"] = json!(id);
     assert_eq!(poster(&lance, "/api/remote/save", nouvelle).await.0, 200);
-    assert!(attendre_coupees().await, "une clé changée coupe les créations");
+    attendre_coupees("une clé changée coupe les créations").await;
 
     // Rallumées, puis la connexion retirée : coupées de nouveau.
     assert_eq!(poster(&lance, "/api/cloud/creations", allumer()).await.0, 200);
     assert_eq!(compte(&lire(&lance, "/api/cloud").await.1)["creations"], true);
     assert_eq!(poster(&lance, "/api/remote/remove", json!({ "id": id })).await.0, 200);
-    assert!(attendre_coupees().await, "une clé retirée coupe les créations");
+    attendre_coupees("une clé retirée coupe les créations").await;
 }

@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use moodix_essais::{AU_PLUS, attendre_ici, port_libre};
 use serde_json::json;
 
 use super::controle::{Conduite, Fin};
@@ -125,20 +126,6 @@ fn jamais() -> bool {
     false
 }
 
-/// Un port où personne n'écoute. Hors de la plage que le système donne d'office (49152 et plus sous Windows et Mac,
-/// 32768 et plus sous Linux) : un autre essai qui demande « n'importe quel port » ne peut pas le prendre entre-temps.
-fn port_libre() -> u16 {
-    static SUIVANT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
-    let depart = std::process::id() % 10_000;
-    loop {
-        let rang = SUIVANT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let port = 20_000 + ((depart + u32::from(rang)) % 10_000) as u16;
-        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-            return port;
-        }
-    }
-}
-
 #[test]
 fn un_autre_service_sur_le_port_est_dit_et_rien_n_est_arrete() {
     let faux = Faux::new(|_, flux| json_ecrit(flux, 200, &json!({ "application": "different-service" })));
@@ -152,7 +139,10 @@ fn un_autre_service_sur_le_port_est_dit_et_rien_n_est_arrete() {
 fn un_port_tenu_par_un_programme_muet_est_dit_et_rien_n_est_lance() {
     let faux = Faux::new(|_, _| std::thread::sleep(Duration::from_secs(30)));
     assert_eq!(present(faux.port, Duration::from_millis(300)).unwrap(), Present::Muet);
-    assert_eq!(faux.demandes().len(), 1);
+    attendre_ici("la demande arrivée", || {
+        let demandes = faux.demandes().len();
+        if demandes == 1 { Ok(()) } else { Err(demandes) }
+    });
 }
 
 #[test]
@@ -229,14 +219,15 @@ fn une_instance_occupee_n_est_jamais_arretee() {
 
 #[test]
 fn le_remplacant_part_une_fois_le_processus_de_l_ancienne_fini() {
-    // L'ancienne instance : un vrai processus qui dure deux secondes et demie après son arrêt demandé.
+    // L'ancienne instance : un vrai processus, qui vit encore une seconde après son arrêt demandé.
     let mut processus = if cfg!(windows) {
-        std::process::Command::new("cmd.exe")
-            .args(["/d", "/c", "ping -n 4 127.0.0.1 >nul"])
+        std::process::Command::new("ping")
+            .args(["-n", "600", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap()
     } else {
-        std::process::Command::new("sleep").arg("3").spawn().unwrap()
+        std::process::Command::new("sleep").arg("600").spawn().unwrap()
     };
     let pid = processus.id();
     let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -269,17 +260,19 @@ fn le_remplacant_part_une_fois_le_processus_de_l_ancienne_fini() {
                 std::thread::sleep(Duration::from_millis(20));
             }
             drop(faux);
+            std::thread::sleep(Duration::from_secs(1));
+            processus.kill().unwrap();
+            processus.wait().unwrap();
         }
     });
     let debut = Instant::now();
     remplacer(port, *ancienne, Duration::ZERO).unwrap();
-    attente.join().unwrap();
     assert!(
         !moodix_machine::processus::vivant(pid),
         "remplacée avant la fin de son processus"
     );
     assert!(debut.elapsed() >= Duration::from_secs(1));
-    let _ = processus.wait();
+    attente.join().unwrap();
 }
 
 #[test]
@@ -300,7 +293,7 @@ fn un_serveur_lent_a_ecouter_est_attendu_le_temps_donne() {
     let echec = attendre(&cible, None, Duration::from_millis(300), None, &jamais).unwrap_err();
     assert_eq!(echec.texte(), "Le démarrage de l’application n’a pas pu être confirmé.");
     finie.send(()).unwrap();
-    let trouve = attendre(&cible, None, Duration::from_secs(10), None, &jamais).unwrap();
+    let trouve = attendre(&cible, None, AU_PLUS, None, &jamais).unwrap();
     assert_eq!(trouve.jeton, "jeton");
     drop(lance.join().unwrap());
 }
@@ -325,7 +318,7 @@ fn un_serveur_qui_s_arrete_au_lancement_dit_sa_derniere_ligne() {
         std::process::Command::new("false").spawn().unwrap()
     };
     let _ = fini.wait();
-    let echec = attendre(&cible, None, Duration::from_secs(5), Some(&mut fini), &jamais).unwrap_err();
+    let echec = attendre(&cible, None, AU_PLUS, Some(&mut fini), &jamais).unwrap_err();
     assert_eq!(
         echec.texte(),
         "Moodix est déjà ouvert sur ce dossier de données (D:\\x)."
@@ -384,6 +377,32 @@ fn le_flux_du_controle_coupe_est_perdu_puis_repris_jusqu_a_sa_fin() {
         Conduite::default().conduire(tenu.port, "jeton", &mut || {}),
         Fin::DejaTenu
     );
+}
+
+/// Le flux coupé, puis redemandé avant que le serveur l'ait vu partir : « déjà conduit » deux fois, puis repris. Jamais
+/// coupé d'ici, « déjà conduit » veut dire par un autre, tout de suite.
+#[test]
+fn le_flux_redemande_avant_que_le_serveur_l_ait_vu_partir_est_repris() {
+    let demandes = AtomicUsize::new(0);
+    let faux = Faux::new(move |_, flux| {
+        let rang = demandes.fetch_add(1, Ordering::SeqCst);
+        if rang == 1 || rang == 2 {
+            return json_ecrit(
+                flux,
+                409,
+                &json!({ "error": "Une fenêtre contrôle déjà cette application." }),
+            );
+        }
+        let ligne = if rang == 0 { "running" } else { "stopped" };
+        let _ = write!(
+            flux,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/x-ndjson\r\nConnection: close\r\n\r\n{{\"state\":\"{ligne}\"}}\n"
+        );
+    });
+    let conduite = Conduite::default();
+    assert_eq!(conduite.conduire(faux.port, "jeton", &mut || {}), Fin::Perdu);
+    assert_eq!(conduite.conduire(faux.port, "jeton", &mut || {}), Fin::Arrete);
+    assert_eq!(faux.demandes().len(), 4);
 }
 
 #[test]

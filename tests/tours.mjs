@@ -353,8 +353,12 @@ const creationSansReponse = signaux => ({ request, quitter, prise }) => {
 };
 const PHARE = { requestId: 'r1', call: { id: 'a1' } },
   PROPOSITION = { quoi: 'proposition', demande: PHARE };
-/** `promesse`, ou « bloqué » si elle ne vient pas. */
-const vite = promesse => Promise.race([promesse, new Promise(dire => setTimeout(() => dire('bloqué'), 500))]);
+/** `promesse`, ou « bloqué » si elle ne vient pas. (Trente secondes : sur un ordinateur chargé, chaque tour de la page peut attendre.) */
+const vite = async promesse => {
+  let garde;
+  const bloque = new Promise(dire => (garde = setTimeout(() => dire('bloqué'), 30000)));
+  return Promise.race([promesse, bloque]).finally(() => clearTimeout(garde));
+};
 
 test('(22/12) un message écrit pendant « Créer » : le tour finit sans la réponse, et la page aussi', async () => {
   // La fin du tour attendait derrière la demande, et la demande attendait la fin du tour : « Arrêter » sans fin.

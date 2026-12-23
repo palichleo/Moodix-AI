@@ -2,13 +2,17 @@
 //! « running » toutes les dix secondes, puis comment il finit.
 
 use std::net::{Shutdown, TcpStream};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use super::http::{Flux, Silence};
 
 /// Sans un mot du serveur pendant ce temps (trois battements), le flux est tenu pour perdu.
 const SANS_NOUVELLES: Duration = Duration::from_secs(35);
+/// Le temps laissé au serveur pour voir partir un flux coupé : un battement, et de la marge.
+const VU_PARTI_EN: Duration = Duration::from_secs(15);
+/// Entre deux demandes du flux pendant ce temps.
+const REDEMANDE: Duration = Duration::from_millis(250);
 
 /// Comment le flux a fini.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,10 +33,13 @@ pub enum Fin {
 #[derive(Default)]
 pub struct Conduite {
     coupure: Mutex<Option<TcpStream>>,
+    /// Quand le flux tenu d'ici s'est perdu, tant que le serveur peut encore le croire tenu.
+    perdu: Mutex<Option<Instant>>,
 }
 
 impl Conduite {
     pub fn couper(&self) {
+        self.noter_perdu(None);
         if let Ok(mut coupure) = self.coupure.lock()
             && let Some(flux) = coupure.take()
         {
@@ -40,14 +47,31 @@ impl Conduite {
         }
     }
 
+    fn noter_perdu(&self, quand: Option<Instant>) {
+        *self.perdu.lock().unwrap_or_else(PoisonError::into_inner) = quand;
+    }
+
+    /// Le serveur peut encore prendre notre flux perdu pour celui d'un autre.
+    fn peut_etre_le_notre(&self) -> bool {
+        let perdu = *self.perdu.lock().unwrap_or_else(PoisonError::into_inner);
+        perdu.is_some_and(|quand| quand.elapsed() < VU_PARTI_EN)
+    }
+
     /// Tient le flux jusqu'à sa fin. `ouvert` est appelé une fois le flux accepté.
+    ///
+    /// Redemandé juste après une coupure, un serveur occupé peut ne pas l'avoir vue : il répond « déjà conduit ». Pris
+    /// au mot, Moodix ouvert n'était plus conduit par personne, et le serveur s'arrêtait seul une minute après.
     pub fn conduire(&self, port: u16, jeton: &str, ouvert: &mut dyn FnMut()) -> Fin {
-        let mut flux = match Flux::ouvrir(port, "/api/lifecycle", jeton, SANS_NOUVELLES) {
-            Ok(flux) => flux,
-            Err(Ok(409)) => return Fin::DejaTenu,
-            Err(Ok(_)) => return Fin::Refuse,
-            Err(Err(Silence::Personne | Silence::Muet)) => return Fin::Perdu,
+        let mut flux = loop {
+            match Flux::ouvrir(port, "/api/lifecycle", jeton, SANS_NOUVELLES) {
+                Ok(flux) => break flux,
+                Err(Ok(409)) if self.peut_etre_le_notre() => std::thread::sleep(REDEMANDE),
+                Err(Ok(409)) => return Fin::DejaTenu,
+                Err(Ok(_)) => return Fin::Refuse,
+                Err(Err(Silence::Personne | Silence::Muet)) => return Fin::Perdu,
+            }
         };
+        self.noter_perdu(None);
         if let Ok(mut coupure) = self.coupure.lock() {
             *coupure = flux.coupure();
         }
@@ -67,7 +91,10 @@ impl Conduite {
         match derniere.as_deref() {
             Some("stopped") => Fin::Arrete,
             Some("restarting") => Fin::Relance,
-            Some(_) | None => Fin::Perdu,
+            Some(_) | None => {
+                self.noter_perdu(Some(Instant::now()));
+                Fin::Perdu
+            }
         }
     }
 }

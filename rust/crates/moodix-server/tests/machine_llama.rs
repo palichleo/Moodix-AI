@@ -5,10 +5,10 @@
 #![cfg(test)]
 
 use std::path::Path;
-use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
+use moodix_essais::AU_PLUS;
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -50,7 +50,7 @@ async fn demander(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], corps: &
     texte.push_str(corps);
     flux.write_all(texte.as_bytes()).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -90,10 +90,7 @@ async fn lancer_sur(donnees: &Path, page_dossier: &Path) -> Lance {
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 fn cle(lance: &Lance) -> String {

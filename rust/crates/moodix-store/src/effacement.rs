@@ -250,6 +250,12 @@ fn effacer(source: &Source, lieux: &Lieux<'_>, travaux: &mut Vec<String>) -> Eff
     Effet::Efface
 }
 
+// Les attentes de `retirer` sur ce fil : un essai les compte, une montre dirait aussi que l'ordinateur est occupé.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static ATTENTES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Un fichier retiré, réessayé une seconde environ quand Windows le tient. Faux : toujours tenu.
 fn retirer(chemin: &Path) -> bool {
     for essai in 0..=ESSAIS {
@@ -263,6 +269,8 @@ fn retirer(chemin: &Path) -> bool {
                 if essai == ESSAIS {
                     return false;
                 }
+                #[cfg(test)]
+                ATTENTES.set(ATTENTES.get() + 1);
                 std::thread::sleep(Duration::from_millis(u64::from((25 * (essai + 1)).min(100))));
             }
             Err(erreur) => {

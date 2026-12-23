@@ -112,7 +112,7 @@ fn demande(adresse: &str) -> Demande<'_> {
     Demande {
         adresse,
         accept: "text/html",
-        delai: Duration::from_secs(10),
+        delai: moodix_essais::AU_PLUS,
         max_octets: 1024 * 1024,
     }
 }
@@ -286,7 +286,7 @@ async fn une_page_trop_grosse_s_arrete_net() {
 #[tokio::test]
 async fn un_site_lent_s_arrete_au_delai_et_a_l_arret_de_l_utilisateur() {
     let (port, _) = site(|_| Repondu {
-        attente: Some(Duration::from_secs(5)),
+        attente: Some(Duration::from_secs(600)),
         ..page(200, "tard")
     })
     .await;
@@ -309,7 +309,7 @@ async fn un_site_lent_s_arrete_au_delai_et_a_l_arret_de_l_utilisateur() {
         toile.charger(&demande(&adresse), &annulation).await,
         Err(ErreurWeb::Arrete)
     );
-    assert!(debut.elapsed() < Duration::from_secs(3));
+    assert!(debut.elapsed() < moodix_essais::AU_PLUS);
 }
 
 #[tokio::test]

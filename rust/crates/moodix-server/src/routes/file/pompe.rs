@@ -784,20 +784,19 @@ mod essais {
         // La page figée ou fermée, personne ne redémarrera : elle repart d'elle-même, sans rien qui la réveille (ici sans
         // moteur : elle ne va pas loin, mais elle est partie). La page revenue, la suivante attend de nouveau.
         etat.mises_a_jour.oublier_la_page();
-        let mut partie = false;
-        for _ in 0..40 {
-            tokio::time::sleep(PAS).await;
+        moodix_essais::attendre_que("la création partie", async || {
             let restent = etat
                 .base
                 .faire(|connexion| file_creations::toutes(connexion))
                 .await
                 .unwrap();
-            partie = !matches!(restent.as_slice(), [l] if l.etat == EtatDeLigne::Attend && l.essais == 0);
-            if partie {
-                break;
+            if matches!(restent.as_slice(), [l] if l.etat == EtatDeLigne::Attend && l.essais == 0) {
+                Err("elle attend encore")
+            } else {
+                Ok(())
             }
-        }
-        assert!(partie, "elle attend encore");
+        })
+        .await;
         assert!(!etat.mises_a_jour.annoncee());
         etat.mises_a_jour.annoncer(true);
         assert!(etat.mises_a_jour.annoncee());

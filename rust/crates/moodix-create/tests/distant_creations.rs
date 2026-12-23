@@ -20,6 +20,7 @@ use commun_cloud::{CONVERSATION, accord, adresses, monde, monde_avec};
 use moodix_core::Code;
 use moodix_create::distant::modele::Compte;
 use moodix_create::distant::registre;
+use moodix_essais::{AU_PLUS, attendre_que};
 use serde_json::{Map, Value, json};
 
 fn presque(a: f64, b: f64) -> bool {
@@ -471,12 +472,14 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
     let proposition = monde.video(json!({})).await.unwrap();
     let autre = monde.video(json!({})).await.unwrap();
     monde.generer(&proposition).await.unwrap();
-    for _ in 0..500 {
-        if !faux.travaux().is_empty() {
-            break;
+    attendre_que("la vidéo chez OpenRouter", async || {
+        if faux.travaux().is_empty() {
+            Err("aucun travail")
+        } else {
+            Ok(())
         }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    })
+    .await;
     assert_eq!(
         monde.distant.travail().unwrap()["cloud"]["accountName"],
         json!("OpenRouter")
@@ -523,13 +526,7 @@ async fn deux_generer_simultanes_avec_le_meme_accord_un_seul_envoi() {
     );
     let (un, deux) = tokio::join!(monde.generer(&a), monde.generer(&b));
     assert_eq!(usize::from(un.is_ok()) + usize::from(deux.is_ok()), 1);
-    monde.fini().await;
-    for _ in 0..500 {
-        if monde.distant.travail().unwrap()["state"] == json!("done") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    assert_eq!(monde.fini().await["state"], json!("done"));
     assert_eq!(faux.envois("/api/v1/videos"), 2);
 }
 
@@ -914,17 +911,16 @@ async fn une_attente_trop_longue_une_requete_sans_reponse_arretee_un_refus_du_se
     let avant = faux.recues().len();
     monde.generer(&image).await.unwrap();
     // Arrêtée une fois l'envoi arrivé chez le service, jamais avant.
-    for _ in 0..6000 {
-        let recues = faux.recues();
-        if recues[avant..].iter().any(|recue| recue.methode == "POST") {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
+    attendre_que("l'image demandée au service", async || {
+        let envoyee = faux.recues()[avant..].iter().any(|recue| recue.methode == "POST");
+        envoyee.then_some(()).ok_or("aucun envoi")
+    })
+    .await;
+    // Son délai est de cinq minutes.
     let debut = std::time::Instant::now();
     assert!(monde.distant.arreter(None, None));
     let travail = monde.fini().await;
-    assert!(debut.elapsed() < std::time::Duration::from_secs(5));
+    assert!(debut.elapsed() < AU_PLUS);
     assert_eq!(travail["state"], json!("cancelled"));
     assert_eq!(
         travail["error"],
@@ -1053,8 +1049,16 @@ async fn retrouver_lache_par_la_page_se_redemande() {
     let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(cherche.as_mut().poll(cx))).await;
     assert!(premier.is_pending());
     drop(cherche);
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    let encore = monde.distant.retrouver(id).await.unwrap_err();
+    // Lâchée, elle va au bout toute seule : redemandée d'ici là, elle est « déjà cherchée ».
+    let encore = attendre_que("la fin de la recherche lâchée", async || {
+        let refus = monde.distant.retrouver(id).await.unwrap_err();
+        if refus.code == Code::CloudDejaCherchee {
+            Err(refus)
+        } else {
+            Ok(refus)
+        }
+    })
+    .await;
     assert_eq!(encore.code, Code::CloudPlusARetrouver, "{}", encore.texte());
 }
 

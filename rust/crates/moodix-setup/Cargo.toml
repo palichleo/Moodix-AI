@@ -64,6 +64,7 @@ tauri-winres.workspace = true
 tempfile.workspace = true
 
 [dev-dependencies]
+moodix-essais.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -223,10 +223,9 @@ impl Suite {
 mod essais {
     use super::*;
     use serde_json::json;
-    use std::time::Duration;
 
     async fn recu(suite: &mut Suite) -> Recu {
-        tokio::time::timeout(Duration::from_secs(2), suite.prochain())
+        tokio::time::timeout(moodix_essais::AU_PLUS, suite.prochain())
             .await
             .expect("un événement arrive")
     }

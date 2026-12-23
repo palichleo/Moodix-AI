@@ -8,7 +8,7 @@
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,6 +28,7 @@ use moodix_core::file::{Acces, File, Lieu};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
+use moodix_essais::attendre_que;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 
@@ -253,19 +254,30 @@ fn nouveau(mots: &str) -> Nouveau {
     }
 }
 
-/// Le tour arrivé à cet état. Trente secondes au plus : un garde-fou pour un ordinateur chargé, jamais une mesure.
+/// Le tour arrivé à cet état.
 async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
-    for _ in 0..3000 {
+    attendre_la_vue(boucle, id, &format!("le tour à « {voulu} »"), |vue| {
+        vue["etat"] == voulu
+    })
+    .await
+}
+
+/// La vue du tour `id`, une fois que `est` y reconnaît ce que l'essai attend.
+async fn attendre_la_vue(boucle: &Boucle, id: &str, attendu: &str, est: impl Fn(&Value) -> bool) -> Value {
+    attendre_que(attendu, async || {
         let vue = boucle.lire(id).await.unwrap();
-        if vue["etat"] == voulu {
-            return vue;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!(
-        "le tour n'est jamais arrivé à « {voulu} » : {}",
-        boucle.lire(id).await.unwrap()
-    );
+        if est(&vue) { Ok(vue) } else { Err(vue) }
+    })
+    .await
+}
+
+/// Le modèle a reçu `combien` demandes.
+async fn attendre_les_demandes(monde: &Monde, combien: usize) {
+    attendre_que(&format!("{combien} demandes au modèle"), async || {
+        let recues = monde.modele.recus.lock().unwrap().len();
+        if recues >= combien { Ok(()) } else { Err(recues) }
+    })
+    .await;
 }
 
 async fn messages(monde: &Monde) -> (Vec<Value>, bool) {
@@ -351,9 +363,7 @@ async fn un_tour_ne_se_dit_fini_qu_une_fois_ecrit() {
     let id = vue["id"].as_str().unwrap().to_string();
     attendre_l_etat(&monde.boucle, &id, "modele").await;
     // Le modèle a la demande : plus rien à écrire avant la fin du tour.
-    while monde.modele.recus.lock().unwrap().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    attendre_les_demandes(&monde, 1).await;
     let base = monde.services.base.clone();
     let (tenue, est_tenue) = tokio::sync::oneshot::channel();
     let (lacher, est_lachee) = std::sync::mpsc::channel::<()>();
@@ -372,20 +382,6 @@ async fn un_tour_ne_se_dit_fini_qu_une_fois_ecrit() {
     assert!(messages(&monde).await.1);
 }
 
-/// Le modèle a la demande du tour `id` (trente secondes au plus).
-async fn demande_recue(monde: &Monde, id: &str) {
-    for _ in 0..6000 {
-        if !monde.modele.recus.lock().unwrap().is_empty() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    panic!(
-        "le modèle n'a jamais reçu la demande : {}",
-        monde.boucle.lire(id).await.unwrap()
-    );
-}
-
 /// Les tours encore ouverts dans la base.
 async fn ouverts(monde: &Monde) -> Vec<moodix_store::tours::Ligne> {
     monde
@@ -396,17 +392,24 @@ async fn ouverts(monde: &Monde) -> Vec<moodix_store::tours::Ligne> {
         .unwrap()
 }
 
-/// Les états de tour dits sur le fil depuis le début.
-async fn etats_dits(monde: &Monde) -> Vec<Value> {
+/// Les états de tour dits sur le fil depuis le début, jusqu'à `dernier` : il s'y dit juste après s'être montré.
+async fn etats_dits(monde: &Monde, dernier: &str) -> Vec<Value> {
     let mut suite = monde.services.fil.suivre(Some(0));
     let mut dits = Vec::new();
-    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
-        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
-    {
-        if evenement.donnees["quoi"] == "etat" {
-            dits.push(evenement.donnees.clone());
+    let tous = async {
+        while dits.last().is_none_or(|dit: &Value| dit["etat"] != dernier) {
+            match suite.prochain().await {
+                moodix_core::evenements::Recu::Evenement(evenement) if evenement.donnees["quoi"] == "etat" => {
+                    dits.push(evenement.donnees.clone());
+                }
+                moodix_core::evenements::Recu::Evenement(_) => {}
+                moodix_core::evenements::Recu::Trou => panic!("le fil n'a pas tout gardé"),
+            }
         }
-    }
+    };
+    tokio::time::timeout(moodix_essais::AU_PLUS, tous)
+        .await
+        .unwrap_or_else(|_| panic!("« {dernier} » n'est jamais dit sur le fil"));
     dits
 }
 
@@ -422,7 +425,7 @@ async fn la_conversation_enregistree_ailleurs_pendant_la_reponse_garde_la_repons
     let vue = monde.boucle.commencer(nouveau("Réponds lentement.")).await.unwrap();
     let id = vue["id"].as_str().unwrap().to_string();
     attendre_l_etat(&monde.boucle, &id, "modele").await;
-    demande_recue(&monde, &id).await;
+    attendre_les_demandes(&monde, 1).await;
     let dossier = monde.services.historique_dossier.clone();
     monde
         .services
@@ -455,7 +458,7 @@ async fn la_conversation_enregistree_ailleurs_pendant_la_reponse_garde_la_repons
     assert_eq!(gardes.len(), 2);
     assert_eq!(gardes[1]["content"], "Voici ma réponse.");
     assert!(ouverts(&monde).await.is_empty(), "rien ne reste ouvert");
-    assert!(etats_dits(&monde).await.iter().any(|dit| dit["etat"] == "fini"));
+    etats_dits(&monde, "fini").await;
 }
 
 /// La fin impossible à écrire (ici le projet de la conversation effacé sous le tour, de quoi faire refuser son
@@ -483,14 +486,13 @@ async fn un_tour_dont_la_fin_ne_s_ecrit_pas_finit_quand_meme_et_le_dit() {
     let vue = monde.boucle.commencer(demande).await.unwrap();
     let id = vue["id"].as_str().unwrap().to_string();
     attendre_l_etat(&monde.boucle, &id, "modele").await;
-    demande_recue(&monde, &id).await;
+    attendre_les_demandes(&monde, 1).await;
     projet("DELETE FROM projets WHERE id = ?1").await.unwrap();
     signal.notify_one();
     let echec = attendre_l_etat(&monde.boucle, &id, "echec").await;
     assert_eq!(echec["fin"]["erreur"], "Projet introuvable.");
     assert!(ouverts(&monde).await.is_empty(), "rien ne reste ouvert");
-    let dits = etats_dits(&monde).await;
-    assert_eq!(dits.last().unwrap()["etat"], "echec");
+    let dits = etats_dits(&monde, "echec").await;
     assert_eq!(dits.last().unwrap()["tour"]["fin"]["erreur"], "Projet introuvable.");
 }
 
@@ -809,6 +811,19 @@ struct FaussesCreations {
     file: Option<Arc<AtomicBool>>,
     /// Les propositions acceptées, et les séries dont la suivante est demandée.
     demandees: std::sync::Mutex<Vec<String>>,
+    /// Combien de fois elle a été vue en route.
+    vue_en_route: AtomicUsize,
+}
+
+impl FaussesCreations {
+    /// Le tour sait où elle en est : il l'a vue en route, puis il est revenu la voir.
+    async fn attendre_qu_elle_soit_suivie(&self) {
+        attendre_que("la création suivie par le tour", async || {
+            let vue = self.vue_en_route.load(Ordering::SeqCst);
+            if vue >= 2 { Ok(()) } else { Err(vue) }
+        })
+        .await;
+    }
 }
 
 struct FaussePlace(Arc<AtomicBool>);
@@ -862,6 +877,7 @@ impl Creations for FaussesCreations {
             return None;
         }
         if !self.finie.load(Ordering::SeqCst) {
+            self.vue_en_route.fetch_add(1, Ordering::SeqCst);
             return Some(json!({"id": TRAVAIL, "state": "running", "fraction": 0.42}));
         }
         if self.arretee_seule || self.arretee.load(Ordering::SeqCst) {
@@ -1015,17 +1031,14 @@ async fn un_film_demande(creations: FaussesCreations, mots: &str) -> (Value, Val
     demande.demande.film = true;
     let vue = monde.boucle.commencer(demande).await.unwrap();
     let id = vue["id"].as_str().unwrap().to_string();
-    let mut fini = Value::Null;
-    for _ in 0..3000 {
-        fini = monde.boucle.lire(&id).await.unwrap();
-        if attend && fini["etat"] == "outil" {
-            monde.boucle.arreter(&id).await.unwrap();
-        }
-        if ["fini", "echec", "interrompu"].iter().any(|etat| fini["etat"] == *etat) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
+    if attend {
+        attendre_l_etat(&monde.boucle, &id, "outil").await;
+        monde.boucle.arreter(&id).await.unwrap();
     }
+    let fini = attendre_la_vue(&monde.boucle, &id, "la fin du tour", |vue| {
+        ["fini", "echec", "interrompu"].iter().any(|etat| vue["etat"] == *etat)
+    })
+    .await;
     let (gardes, _) = messages(&monde).await;
     let garde = gardes
         .iter()
@@ -1457,6 +1470,14 @@ async fn un_tour_qui_propose(creations: Arc<FaussesCreations>) -> (Monde, String
     (monde, id)
 }
 
+/// Le tour attend « Générer » de cette proposition-là.
+async fn attendre_la_proposition(monde: &Monde, tour: &str, proposition: &str) -> Value {
+    attendre_la_vue(&monde.boucle, tour, proposition, |vue| {
+        vue["etat"] == "attente" && vue["attente"]["requestId"] == proposition
+    })
+    .await
+}
+
 async fn generer(monde: &Monde, tour: &str, proposition: &str) {
     let accord = Accord {
         proposition: proposition.into(),
@@ -1488,16 +1509,8 @@ async fn un_reglage_change_sur_la_carte_est_celui_que_le_tour_fait() {
     monde.boucle.revue(&ailleurs).await;
     monde.boucle.revue(&revue("entre-deux")).await;
     monde.boucle.revue(&revue("proposition-2")).await;
-    let mut attente = Value::Null;
-    for _ in 0..200 {
-        attente = attendre_l_etat(&monde.boucle, &id, "attente").await["attente"].clone();
-        if attente["requestId"] == "proposition-2" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(attente["requestId"], "proposition-2");
-    assert_eq!(attente["workflowName"], "MOSS Image");
+    let vue = attendre_la_proposition(&monde, &id, "proposition-2").await;
+    assert_eq!(vue["attente"]["workflowName"], "MOSS Image");
     generer(&monde, &id, "proposition-2").await;
     attendre_l_etat(&monde.boucle, &id, "fini").await;
     assert_eq!(
@@ -1546,13 +1559,7 @@ async fn une_creation_refusee_garde_ses_reglages() {
         "workflowName": "Krea 2", "autoAllow": false, "modifs": [{"width": 768, "height": 448}, {"nombre": 2}],
         "series": {"id": "serie-1", "index": 1, "total": 2}});
     monde.boucle.revue(&revue).await;
-    for _ in 0..200 {
-        let vue = attendre_l_etat(&monde.boucle, &id, "attente").await;
-        if vue["attente"]["requestId"] == "proposition-2" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    attendre_la_proposition(&monde, &id, "proposition-2").await;
     monde
         .boucle
         .decider(&id, "proposition-2".into(), Decision::Refuser { carte: false })
@@ -1585,9 +1592,9 @@ async fn une_creation_refusee_garde_ses_reglages() {
 #[tokio::test(flavor = "multi_thread")]
 async fn une_creation_arretee_garde_ou_elle_en_etait() {
     let creations = Arc::new(FaussesCreations::default());
-    let (monde, id) = un_tour_qui_propose(creations).await;
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
     generer(&monde, &id, PROPOSITION).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    creations.attendre_qu_elle_soit_suivie().await;
     monde.boucle.arreter(&id).await.unwrap();
     attendre_l_etat(&monde.boucle, &id, "interrompu").await;
     let (gardes, _) = messages(&monde).await;
@@ -1605,9 +1612,9 @@ async fn une_creation_arretee_trop_tard_garde_sa_prise() {
         trop_tard: true,
         ..FaussesCreations::default()
     });
-    let (monde, id) = un_tour_qui_propose(creations).await;
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
     generer(&monde, &id, PROPOSITION).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    creations.attendre_qu_elle_soit_suivie().await;
     monde.boucle.arreter(&id).await.unwrap();
     attendre_l_etat(&monde.boucle, &id, "interrompu").await;
     let (gardes, _) = messages(&monde).await;
@@ -1691,12 +1698,7 @@ async fn sans_historique_le_modele_relit_la_conversation() {
     let attend = monde.boucle.commencer(sans("Et encore ?", None)).await.unwrap();
     assert!(attend.get("enAttente").is_some(), "{attend}");
     signal.notify_one();
-    for _ in 0..3000 {
-        if monde.modele.recus.lock().unwrap().len() == 3 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    attendre_les_demandes(&monde, 3).await;
     let recus = monde.modele.recus.lock().unwrap().clone();
     let lus = |rang: usize| -> Vec<Value> {
         let messages = recus[rang]["messages"].as_array().cloned().unwrap_or_default();
@@ -1791,7 +1793,7 @@ async fn une_creation_arretee_seule_n_est_pas_un_echec() {
     });
     let (monde, id) = un_tour_qui_propose(creations.clone()).await;
     generer(&monde, &id, PROPOSITION).await;
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    creations.attendre_qu_elle_soit_suivie().await;
     creations.finie.store(true, Ordering::SeqCst);
     attendre_l_etat(&monde.boucle, &id, "fini").await;
     let (gardes, _) = messages(&monde).await;

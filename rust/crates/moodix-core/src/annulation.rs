@@ -61,7 +61,7 @@ mod essais {
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(!attente.is_finished());
         annulation.annuler();
-        tokio::time::timeout(Duration::from_secs(2), attente)
+        tokio::time::timeout(moodix_essais::AU_PLUS, attente)
             .await
             .unwrap()
             .unwrap();

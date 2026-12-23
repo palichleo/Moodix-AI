@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use moodix_core::Annulation;
+use moodix_essais::{AU_PLUS, PortMuet};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -431,7 +432,7 @@ async fn un_arret_coupe_la_demande_tout_de_suite() {
     });
     assert!(matches!(flux.next().await, Some(Err(Echec::Arrete))));
     assert!(flux.next().await.is_none());
-    assert!(depuis.elapsed() < Duration::from_secs(2));
+    assert!(depuis.elapsed() < AU_PLUS);
 }
 
 #[tokio::test]
@@ -458,19 +459,18 @@ async fn trop_lent_ou_absent_est_dit_jamais_comme_une_erreur_locale() {
             .ends_with("ne répond pas à temps : vérifiez la connexion à Internet.")
     );
     // Un serveur qui n'est pas là.
-    let libre = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let absent = connexion("custom", &format!("http://127.0.0.1:{libre}/v1"), "m", "", "");
+    let muet = PortMuet::new().unwrap();
+    let absent = connexion("custom", &format!("http://127.0.0.1:{}/v1", muet.port()), "m", "", "");
     let echec = compatible::demander(&absent, &corps, false, sans_allegement(), &Annulation::new(), None)
         .await
         .err()
         .unwrap();
     assert_eq!(
         echec.probleme().texte(),
-        format!("127.0.0.1:{libre} ne répond pas : le serveur est-il démarré, et son adresse juste ?")
+        format!(
+            "127.0.0.1:{} ne répond pas : le serveur est-il démarré, et son adresse juste ?",
+            muet.port()
+        )
     );
 }
 

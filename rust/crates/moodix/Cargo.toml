@@ -39,6 +39,7 @@ tracing-subscriber.workspace = true
 tauri-winres.workspace = true
 
 [dev-dependencies]
+moodix-essais.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

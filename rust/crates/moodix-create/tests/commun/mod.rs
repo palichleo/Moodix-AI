@@ -90,7 +90,8 @@ pub struct MoteurFaux {
     pub conduite: Mutex<Conduite>,
     pub relache: Notify,
     pub liberations: Mutex<u32>,
-    /// Le temps que le moteur met à se dire prêt (un moteur froid : une quinzaine de secondes).
+    /// Le temps que le moteur met à se dire prêt (un moteur froid : une quinzaine de secondes) ; arrêté, il répond
+    /// aussitôt.
     pub demarrage: Mutex<std::time::Duration>,
     /// Le temps que le moteur met à rendre la carte, et s'il échoue à la rendre.
     pub liberation: Mutex<(std::time::Duration, bool)>,
@@ -132,10 +133,13 @@ impl MoteurFaux {
 }
 
 impl Moteur for MoteurFaux {
-    fn pret<'a>(&'a self, _arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
+    fn pret<'a>(&'a self, arret: &'a Annulation) -> Futur<'a, Result<bool, Probleme>> {
         Box::pin(async {
             let demarrage = *self.demarrage.lock().unwrap();
-            tokio::time::sleep(demarrage).await;
+            tokio::select! {
+                () = tokio::time::sleep(demarrage) => {}
+                () = arret.annulee() => {}
+            }
             Ok(true)
         })
     }
@@ -300,20 +304,47 @@ pub struct Banc {
     pub carte: Arc<std::sync::atomic::AtomicU32>,
 }
 
+impl Banc {
+    /// La fin de la création en cours.
+    pub async fn fini(&self) -> Value {
+        moodix_essais::attendre_que("la fin de la création", async || {
+            let etat = self.createur.etat_dit(false).unwrap_or_default();
+            if matches!(etat["state"].as_str(), Some("done" | "error" | "cancelled")) {
+                Ok(etat)
+            } else {
+                Err(etat)
+            }
+        })
+        .await
+    }
+}
+
 /// Un créateur sur ce dossier (un second lancement prend le même).
 pub fn banc_dans(dossier: &Path) -> Banc {
     banc_avec_chat(dossier, Arc::new(PasDeModeleLocal))
 }
 
+/// Le temps laissé à la page entre deux images d'une série, et à la création suivante avant de rendre la carte.
+const COURT: std::time::Duration = std::time::Duration::from_millis(50);
+
 /// Un créateur sur ce dossier, avec ce modèle de chat.
 pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
-    banc_complet(dossier, chat, None, None)
+    banc_complet(dossier, chat, None, None, COURT)
+}
+
+/// La même chose, avec ce temps laissé à la page entre deux images d'une série.
+pub fn banc_qui_attend_la_suivante(
+    dossier: &Path,
+    chat: Arc<dyn ModeleDeChat>,
+    entre_deux_images: std::time::Duration,
+) -> Banc {
+    banc_complet(dossier, chat, None, None, entre_deux_images)
 }
 
 /// Un créateur sur ce dossier, où les familles de `capacites` sont dites comme elles (les autres prêtes), et où un
 /// workflow qui n'est pas prêt offre `offre` à télécharger.
 pub fn banc_dans_le_monde(dossier: &Path, capacites: Option<Map<String, Value>>, offre: Option<Value>) -> Banc {
-    banc_complet(dossier, Arc::new(PasDeModeleLocal), capacites, offre)
+    banc_complet(dossier, Arc::new(PasDeModeleLocal), capacites, offre, COURT)
 }
 
 fn banc_complet(
@@ -321,6 +352,7 @@ fn banc_complet(
     chat: Arc<dyn ModeleDeChat>,
     dites: Option<Map<String, Value>>,
     offre: Option<Value>,
+    entre_deux_images: std::time::Duration,
 ) -> Banc {
     let donnees = dossier.join("donnees");
     let sorties = dossier.join("sorties");
@@ -377,8 +409,8 @@ fn banc_complet(
                 let carte = carte.clone();
                 Arc::new(move || carte.load(std::sync::atomic::Ordering::SeqCst))
             },
-            garde: std::time::Duration::from_millis(50),
-            entre_deux_images: std::time::Duration::from_millis(50),
+            garde: COURT,
+            entre_deux_images,
         },
         monde.clone(),
     );
@@ -410,23 +442,45 @@ pub fn monde_de(banc: &Banc) -> Arc<MondeFaux> {
     banc.monde.clone()
 }
 
-/// Un modèle de chat de cet ordinateur : il laisse la carte, et met `retour` à revenir ; ce qu'il fait est noté.
+/// Un modèle de chat de cet ordinateur : il laisse la carte, puis y revient ; ce qu'il fait est noté.
 pub struct ChatFaux {
     pub arrete: std::sync::atomic::AtomicBool,
-    pub retour: std::time::Duration,
+    /// Il se charge jusqu'à ce que l'essai le dise revenu ; rien : aussitôt.
+    pub charge: Option<Notify>,
     pub journal: Mutex<Vec<&'static str>>,
     /// Tout entier sur d'autres cartes que celle des créations.
     pub a_part: std::sync::atomic::AtomicBool,
 }
 
 impl ChatFaux {
-    pub fn new(retour: std::time::Duration) -> Self {
+    pub fn new() -> Self {
         ChatFaux {
             arrete: std::sync::atomic::AtomicBool::new(false),
-            retour,
+            charge: None,
             journal: Mutex::new(Vec::new()),
             a_part: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+
+    /// Le même, long à revenir : `charge` dit quand il l'est.
+    pub fn long_a_revenir() -> Self {
+        ChatFaux {
+            charge: Some(Notify::new()),
+            ..ChatFaux::new()
+        }
+    }
+
+    /// Ce qu'il a fait, une fois qu'il l'a fait en entier.
+    pub async fn attendre_le_journal(&self, attendu: &[&'static str]) {
+        moodix_essais::attendre_que(&format!("le modèle de chat : {attendu:?}"), async || {
+            let journal = self.journal();
+            if journal == attendu {
+                Ok(())
+            } else {
+                Err(format!("{journal:?}"))
+            }
+        })
+        .await;
     }
 
     pub fn noter(&self, quoi: &'static str) {
@@ -465,7 +519,9 @@ impl ModeleDeChat for ChatFaux {
                 return Ok(());
             }
             self.noter("revient");
-            tokio::time::sleep(self.retour).await;
+            if let Some(charge) = &self.charge {
+                charge.notified().await;
+            }
             self.arrete.store(false, std::sync::atomic::Ordering::SeqCst);
             self.noter("revenu");
             Ok(())

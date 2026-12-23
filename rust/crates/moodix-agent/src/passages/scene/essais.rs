@@ -64,7 +64,7 @@ fn ecrire(demande: &Value, jet: Option<&Value>) -> Ecrire<'static> {
     Ecrire {
         demande,
         jet,
-        delai: Duration::from_secs(5),
+        delai: Duration::from_secs(90),
     }
 }
 

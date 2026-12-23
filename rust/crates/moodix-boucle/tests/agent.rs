@@ -9,10 +9,11 @@
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use moodix_essais::{AU_PLUS, attendre_que, attendre_vu};
 use serde_json::{Map, Value, json};
 
 use moodix_agent::formulation::Formulation;
@@ -383,22 +384,33 @@ fn nouveau(mots: &str) -> Nouveau {
 }
 
 async fn attendre_l_etat(boucle: &Boucle, id: &str, voulu: &str) -> Value {
-    // Une machine chargée le ralentit : seul le temps où il ne bouge plus compte.
-    let (mut derniere, mut bouge) = (Value::Null, Instant::now());
-    loop {
+    attendre_la_vue(boucle, id, &format!("le tour à « {voulu} »"), |vue| {
+        vue["etat"] == voulu
+    })
+    .await
+}
+
+/// La vue du tour `id`, une fois que `est` y reconnaît ce que l'essai attend.
+async fn attendre_la_vue(boucle: &Boucle, id: &str, attendu: &str, est: impl Fn(&Value) -> bool) -> Value {
+    attendre_que(attendu, async || {
         let vue = boucle.lire(id).await.unwrap();
-        if vue["etat"] == voulu {
-            return vue;
+        if est(&vue) { Ok(vue) } else { Err(vue) }
+    })
+    .await
+}
+
+/// Tout ce que le fil a dit jusqu'ici, dans l'ordre.
+async fn dit_sur_le_fil(monde: &Monde) -> Vec<Value> {
+    let dernier = monde.services.fil.dernier();
+    let mut suite = monde.services.fil.suivre(Some(0));
+    let mut dits = Vec::new();
+    while dits.len() < usize::try_from(dernier).unwrap() {
+        match suite.prochain().await {
+            moodix_core::evenements::Recu::Evenement(evenement) => dits.push(evenement.donnees.clone()),
+            moodix_core::evenements::Recu::Trou => panic!("le fil n'a pas tout gardé"),
         }
-        assert!(
-            vue != derniere || bouge.elapsed() < Duration::from_secs(10),
-            "le tour n'est jamais arrivé à « {voulu} » : {vue}"
-        );
-        if vue != derniere {
-            (derniere, bouge) = (vue, Instant::now());
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    dits
 }
 
 /// La conversation est gardée comme « pas partie ou pas finie ».
@@ -570,15 +582,11 @@ async fn refuser_une_commande_et_une_ecriture_ne_lance_ni_n_ecrit_rien_et_le_mod
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     // La réponse partie, le tour reste un instant « en attente » sans demande, puis montre la suivante un instant avant
     // de l'attendre : elle est attendue dans les deux.
-    let mut vue = monde.boucle.lire(&tour).await.unwrap();
-    for _ in 0..300 {
-        if vue["etat"] == "attente" && vue["attente"]["genre"] == "ecriture" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        vue = monde.boucle.lire(&tour).await.unwrap();
-    }
-    let id = vue["attente"]["id"].as_str().unwrap_or_default().to_string();
+    let vue = attendre_la_vue(&monde.boucle, &tour, "la demande d'écriture", |vue| {
+        vue["etat"] == "attente" && vue["attente"]["genre"] == "ecriture"
+    })
+    .await;
+    let id = vue["attente"]["id"].as_str().unwrap().to_string();
     assert_eq!(vue["attente"]["raison"], "dehors");
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
@@ -895,15 +903,7 @@ async fn une_demande_d_accord_ne_se_montre_que_quand_on_peut_y_repondre() {
         .as_str()
         .unwrap()
         .to_string();
-    let debut = std::time::Instant::now();
-    let vue = loop {
-        let vue = monde.boucle.lire(&tour).await.unwrap();
-        if !vue["attente"].is_null() {
-            break vue;
-        }
-        assert!(debut.elapsed() < Duration::from_secs(30), "jamais demandé : {vue}");
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    };
+    let vue = attendre_la_vue(&monde.boucle, &tour, "la demande", |vue| !vue["attente"].is_null()).await;
     assert_eq!(vue["etat"], "attente", "montrée avant d'être posée");
     let id = vue["attente"]["id"].as_str().unwrap().to_string();
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
@@ -1029,15 +1029,11 @@ async fn chaque_etape_garde_comment_elle_a_fini() {
     // Trois demandes, l'une après l'autre : l'écriture dehors, puis chaque commande.
     let mut repondues = Value::Null;
     for choix in [Choix::Refuser, Choix::Autoriser, Choix::Autoriser] {
-        let debut = std::time::Instant::now();
-        let id = loop {
-            let id = monde.boucle.lire(&tour).await.unwrap()["attente"]["id"].clone();
-            if !id.is_null() && id != repondues {
-                break id;
-            }
-            assert!(debut.elapsed() < Duration::from_secs(30), "jamais demandé");
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        };
+        let id = attendre_la_vue(&monde.boucle, &tour, "la demande suivante", |vue| {
+            !vue["attente"]["id"].is_null() && vue["attente"]["id"] != repondues
+        })
+        .await["attente"]["id"]
+            .clone();
         repondre(&monde, &tour, id.as_str().unwrap(), choix).await.unwrap();
         repondues = id;
     }
@@ -1100,21 +1096,17 @@ async fn la_place_prise_la_page_ne_dit_plus_qu_elle_est_attendue() {
         .as_str()
         .unwrap()
         .to_string();
-    let debut = std::time::Instant::now();
-    while monde.boucle.lire(&tour).await.unwrap()["etape"]["resume"] != "son tour" {
-        assert!(debut.elapsed() < Duration::from_secs(30), "il n'attend pas");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    attendre_la_vue(&monde.boucle, &tour, "il attend son tour", |vue| {
+        vue["etape"]["resume"] == "son tour"
+    })
+    .await;
     drop(place);
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
-    let mut suite = monde.services.fil.suivre(Some(0));
     let mut attendait = false;
     let mut dit = Vec::new();
-    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
-        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
-    {
-        let quoi = evenement.donnees["quoi"].as_str().unwrap_or_default().to_string();
-        let attend = evenement.donnees["tour"]["etape"]["resume"] == "son tour";
+    for donnees in dit_sur_le_fil(&monde).await {
+        let quoi = donnees["quoi"].as_str().unwrap_or_default().to_string();
+        let attend = donnees["tour"]["etape"]["resume"] == "son tour";
         if attendait && !attend && !quoi.is_empty() {
             dit.push(quoi.clone());
         }
@@ -1136,11 +1128,11 @@ async fn une_commande_arretee_avec_le_tour_le_dit() {
         .to_string();
     let (_, id) = attendre_l_accord(&monde, &tour).await;
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
-    let debut = std::time::Instant::now();
-    while !monde.workspace.path().join("parti.txt").exists() {
-        assert!(debut.elapsed() < Duration::from_secs(30), "jamais partie");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    let parti = monde.workspace.path().join("parti.txt");
+    attendre_que("la commande partie", async || {
+        parti.exists().then_some(()).ok_or("aucun fichier")
+    })
+    .await;
     monde.boucle.arreter(&tour).await.unwrap();
     let fin = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     assert_eq!(fin["etapes"][1]["genre"], "commande");
@@ -1369,16 +1361,12 @@ async fn un_crochet_de_git_se_demande_dans_le_workspace_et_toujours_vaut_pour_lu
 
 /// La demande qui suit celle `avant`, dans le même tour.
 async fn une_autre_demande(monde: &Monde, tour: &str, avant: &str) -> (Value, String) {
-    let debut = std::time::Instant::now();
-    loop {
-        let vue = monde.boucle.lire(tour).await.unwrap();
-        if let Some(id) = vue["attente"]["id"].as_str().filter(|id| *id != avant) {
-            let id = id.to_string();
-            return (vue, id);
-        }
-        assert!(debut.elapsed() < Duration::from_secs(20), "pas d'autre demande : {vue}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    let vue = attendre_la_vue(&monde.boucle, tour, "une autre demande", |vue| {
+        vue["attente"]["id"].as_str().is_some_and(|id| id != avant)
+    })
+    .await;
+    let id = vue["attente"]["id"].as_str().unwrap().to_string();
+    (vue, id)
 }
 
 /// Le Workspace du projet, choisi pendant que la réponse travaille.
@@ -2270,15 +2258,10 @@ fn etapes_allege(gardes: &[Value]) -> Vec<Value> {
 
 async fn un_tour_qui_finit(monde: &Monde, mots: &str) -> Value {
     let vue = monde.boucle.commencer(nouveau(mots)).await.unwrap();
-    let id = vue["id"].as_str().unwrap().to_string();
-    for _ in 0..300 {
-        let vue = monde.boucle.lire(&id).await.unwrap();
-        if vue["etat"] == "fini" || vue["etat"] == "echec" {
-            return vue;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("le tour ne finit pas : {}", monde.boucle.lire(&id).await.unwrap());
+    attendre_la_vue(&monde.boucle, vue["id"].as_str().unwrap(), "la fin du tour", |vue| {
+        vue["etat"] == "fini" || vue["etat"] == "echec"
+    })
+    .await
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2796,13 +2779,15 @@ async fn echanges(monde: &Monde) -> Vec<String> {
 
 /// Le faux modèle a reçu sa demande `rang` (la réponse en cours attend la porte).
 async fn attendre_la_demande(monde: &Monde, rang: usize) {
-    for _ in 0..500 {
-        if monde.modele.recus.lock().unwrap().len() > rang {
-            return;
+    attendre_que(&format!("la demande {rang} chez le modèle"), async || {
+        let recues = monde.modele.recus.lock().unwrap().len();
+        if recues > rang {
+            Ok(())
+        } else {
+            Err(format!("{recues} demandes"))
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("le modèle n'a jamais reçu sa demande {rang}");
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2868,14 +2853,17 @@ async fn un_message_ecrit_pendant_la_derniere_reponse_en_lance_une_nouvelle_a_la
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     // La réponse suivante part seule, avec le message en attente.
     attendre_la_demande(&monde, 1).await;
-    for _ in 0..500 {
-        if echanges(&monde).await.len() == 4 {
-            break;
+    let quatre = attendre_que("les quatre messages", async || {
+        let echanges = echanges(&monde).await;
+        if echanges.len() == 4 {
+            Ok(echanges)
+        } else {
+            Err(format!("{echanges:?}"))
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    })
+    .await;
     assert_eq!(
-        echanges(&monde).await,
+        quatre,
         [
             "user : Dessine un phare.",
             "assistant : Voici le phare.",
@@ -2941,7 +2929,7 @@ async fn arreter_pendant_que_la_reponse_finit_ne_laisse_pas_partir_le_message_en
     monde.boucle.commencer(nouveau("Puis la mer.")).await.unwrap();
     monde.modele.porte.notify_one();
     loop {
-        let recu = tokio::time::timeout(Duration::from_secs(30), suite.prochain()).await;
+        let recu = tokio::time::timeout(AU_PLUS, suite.prochain()).await;
         let Ok(moodix_core::evenements::Recu::Evenement(evenement)) = recu else {
             panic!("la réponse n'a jamais fini de s'écrire");
         };
@@ -2950,11 +2938,10 @@ async fn arreter_pendant_que_la_reponse_finit_ne_laisse_pas_partir_le_message_en
         }
     }
     monde.boucle.arreter(&tour).await.unwrap();
-    let debut = std::time::Instant::now();
-    while !["fini", "interrompu"].contains(&monde.boucle.lire(&tour).await.unwrap()["etat"].as_str().unwrap()) {
-        assert!(debut.elapsed() < Duration::from_secs(30), "il ne finit pas");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    attendre_la_vue(&monde.boucle, &tour, "la fin du tour", |vue| {
+        ["fini", "interrompu"].contains(&vue["etat"].as_str().unwrap())
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(
         monde.modele.recus.lock().unwrap().len(),
@@ -2974,15 +2961,11 @@ fn nouveau_dans(conversation: &str, mots: &str) -> Nouveau {
 }
 
 /// Le tour attend la fin d'une création : son étape en cours le dit.
-async fn attend_la_creation(monde: &Monde, tour: &str) -> bool {
-    for _ in 0..300 {
-        let vue = monde.boucle.lire(tour).await.unwrap();
-        if vue["etape"]["genre"] == "attend" && vue["etape"]["resume"] == "la fin de la création" {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    false
+async fn attend_la_creation(monde: &Monde, tour: &str) {
+    attendre_la_vue(&monde.boucle, tour, "il attend la fin de la création", |vue| {
+        vue["etape"]["genre"] == "attend" && vue["etape"]["resume"] == "la fin de la création"
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3002,8 +2985,8 @@ async fn pendant_une_creation_qui_prend_la_carte_deux_conversations_attendent_pu
         .unwrap()
         .to_string();
     // Les deux le disent, et rien n'est demandé au modèle.
-    assert!(attend_la_creation(&monde, &a).await);
-    assert!(attend_la_creation(&monde, &b).await);
+    attend_la_creation(&monde, &a).await;
+    attend_la_creation(&monde, &b).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(monde.modele.recus.lock().unwrap().is_empty());
     // La création finie : elles reprennent seules et finissent, sans rien perdre.
@@ -3033,7 +3016,7 @@ async fn une_reponse_en_plein_travail_attend_la_fin_de_la_creation_a_son_passage
     // La création commence pendant que le modèle répond : sa réponse finit (jamais coupée), la suivante attend.
     monde.modele.creation.store(true, std::sync::atomic::Ordering::SeqCst);
     monde.modele.porte.notify_one();
-    assert!(attend_la_creation(&monde, &tour).await);
+    attend_la_creation(&monde, &tour).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
     assert_ne!(monde.boucle.lire(&tour).await.unwrap()["etat"], "fini");
@@ -3052,7 +3035,7 @@ async fn arreter_pendant_la_pause_arrete_la_reponse() {
         .as_str()
         .unwrap()
         .to_string();
-    assert!(attend_la_creation(&monde, &tour).await);
+    attend_la_creation(&monde, &tour).await;
     monde.boucle.arreter(&tour).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     assert!(monde.modele.recus.lock().unwrap().is_empty());
@@ -3377,11 +3360,11 @@ async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_so
         vec![texte("Le sous-agent l'a lu."), fin("stop")],
     ]);
     regler(&monde, "toujours-demander").await;
+    let depart = std::time::Instant::now();
     let tour = monde.boucle.commencer(nouveau("Délègue la lecture.")).await.unwrap()["id"]
         .as_str()
         .unwrap()
         .to_string();
-    let depart = std::time::Instant::now();
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["qui"], "Trouver les exports");
     assert_eq!(vue["attente"]["genre"], "lecture");
@@ -3404,11 +3387,7 @@ async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_so
     assert_eq!(etapes[1]["resume"], "Trouver les exports");
     let [attendu, delegue] = [0, 1].map(|rang| etapes[rang]["ms"].as_u64().unwrap());
     assert!(attendu >= 400);
-    // `avant` : ce que le tour avait déjà pris, plus large que ce que le chronomètre de l'essai a manqué.
-    assert!(
-        attendu + delegue <= avant + ecoule,
-        "{attendu} + {delegue} sur {avant} + {ecoule}"
-    );
+    assert!(attendu + delegue <= ecoule, "{attendu} + {delegue} sur {ecoule}");
     assert_eq!(resultats_relus(&monde, 2), ["1: loin\n\n(End - 1 lines in total)"]);
 }
 
@@ -3466,18 +3445,19 @@ async fn un_travaille_l_autre_a_fini() -> (Monde, String) {
         .unwrap()
         .to_string();
     attendre_la_demande(&monde, 3).await;
-    let debut = std::time::Instant::now();
-    loop {
+    attendre_que("un seul sous-agent encore au travail", async || {
         let mut vivants = 0;
         for enfant in sous_agents(&monde).await {
             vivants += usize::from(monde.boucle.de_la_conversation(&enfant).await.is_some());
         }
         if vivants == 1 {
-            return (monde, tour);
+            Ok(())
+        } else {
+            Err(format!("{vivants} travaillent"))
         }
-        assert!(debut.elapsed() < Duration::from_secs(10), "{vivants} travaillent");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    })
+    .await;
+    (monde, tour)
 }
 
 const RAPPORT_FINI: &str =
@@ -3519,27 +3499,37 @@ async fn interrompre_dit_arrete_chaque_sous_agent_qui_travaillait() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn apres_un_redemarrage_chaque_sous_agent_dit_ce_qu_il_est_devenu() {
-    let (monde, _) = un_travaille_l_autre_a_fini().await;
-    // Un autre Moodix sur la même base, comme après un redémarrage.
-    let neuve = Boucle::new(monde.services.clone());
-    assert_eq!(neuve.au_lancement().await.unwrap(), 2);
-    let gardes = resultats_gardes(&monde).await;
-    assert_eq!(gardes.len(), 2, "{gardes:?}");
-    assert!(gardes.iter().any(|r| r.contains(RAPPORT_FINI)), "{gardes:?}");
-    let coupe = gardes
-        .iter()
-        .find(|r| r.contains("Interrupted before it finished. To continue its work"))
-        .unwrap_or_else(|| panic!("{gardes:?}"));
-    // Le numéro donné est bien celui d'un de ses sous-agents : il se reprend.
-    let enfants = sous_agents(&monde).await;
-    assert!(
-        enfants
+#[test]
+fn apres_un_redemarrage_chaque_sous_agent_dit_ce_qu_il_est_devenu() {
+    let executeur = || {
+        tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    };
+    // Le premier Moodix est coupé net, avec son exécuteur : plus rien de lui n'écrit quand l'autre s'ouvre sur sa base.
+    let premier = executeur();
+    let (monde, _) = premier.block_on(un_travaille_l_autre_a_fini());
+    premier.shutdown_timeout(AU_PLUS);
+    executeur().block_on(async {
+        let neuve = Boucle::new(monde.services.clone());
+        assert_eq!(neuve.au_lancement().await.unwrap(), 2);
+        let gardes = resultats_gardes(&monde).await;
+        assert_eq!(gardes.len(), 2, "{gardes:?}");
+        assert!(gardes.iter().any(|r| r.contains(RAPPORT_FINI)), "{gardes:?}");
+        let coupe = gardes
             .iter()
-            .any(|id| coupe.starts_with(&format!("<task id=\"{id}\""))),
-        "{coupe}"
-    );
+            .find(|r| r.contains("Interrupted before it finished. To continue its work"))
+            .unwrap_or_else(|| panic!("{gardes:?}"));
+        // Le numéro donné est bien celui d'un de ses sous-agents : il se reprend.
+        let enfants = sous_agents(&monde).await;
+        assert!(
+            enfants
+                .iter()
+                .any(|id| coupe.starts_with(&format!("<task id=\"{id}\""))),
+            "{coupe}"
+        );
+    });
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3599,7 +3589,7 @@ fn plusieurs_task(noms: &[&str]) -> Vec<Value> {
     vec![appels(&liste), fin("tool_calls")]
 }
 
-/// « Interrompre » pendant que `combien` sous-agents travaillent ; ce qui tourne encore trois secondes après.
+/// « Interrompre » pendant que `combien` sous-agents travaillent ; ce qui ne s'arrête jamais.
 async fn encore_vivants_apres_l_arret(combien: usize, en_ligne: bool) -> Vec<String> {
     let mut reponses = vec![plusieurs_task(&["un", "deux", "trois"][..combien])];
     reponses.extend((0..combien).map(|_| vec![attendre(), texte("Jamais."), fin("stop")]));
@@ -3612,12 +3602,7 @@ async fn encore_vivants_apres_l_arret(combien: usize, en_ligne: bool) -> Vec<Str
         .unwrap()
         .to_string();
     attendre_la_demande(&monde, if en_ligne { combien } else { 1 }).await;
-    for _ in 0..200 {
-        if sous_agents(&monde).await.len() == combien {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    attendre_les_sous_agents(&monde, combien).await;
     monde.boucle.arreter(&tour).await.unwrap();
     let debut = std::time::Instant::now();
     loop {
@@ -3631,7 +3616,7 @@ async fn encore_vivants_apres_l_arret(combien: usize, en_ligne: bool) -> Vec<Str
                 encore.push(format!("un sous-agent : {}", vue["etat"]));
             }
         }
-        if encore.is_empty() || debut.elapsed() > Duration::from_secs(3) {
+        if encore.is_empty() || debut.elapsed() > AU_PLUS {
             return encore;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -3679,6 +3664,33 @@ async fn sous_agents(monde: &Monde) -> Vec<String> {
         .unwrap()
 }
 
+/// `combien` sous-agents sont lancés (leur conversation existe).
+async fn attendre_les_sous_agents(monde: &Monde, combien: usize) {
+    attendre_que(&format!("{combien} sous-agents lancés"), async || {
+        let lances = sous_agents(monde).await;
+        if lances.len() == combien {
+            Ok(())
+        } else {
+            Err(format!("{lances:?}"))
+        }
+    })
+    .await;
+}
+
+/// La vue de la conversation `enfant`, son tour vivant, une fois que `est` y reconnaît ce que l'essai attend.
+async fn attendre_l_enfant(monde: &Monde, enfant: &str, attendu: &str, est: impl Fn(&Value) -> bool) -> Value {
+    attendre_que(attendu, async || {
+        let vue = monde.boucle.de_la_conversation(enfant).await.unwrap_or_default();
+        if est(&vue) { Ok(vue) } else { Err(vue) }
+    })
+    .await
+}
+
+/// La conversation `enfant` n'a plus de tour vivant.
+async fn attendre_son_arret(monde: &Monde, enfant: &str) {
+    attendre_l_enfant(monde, enfant, "le sous-agent arrêté", Value::is_null).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn deux_sous_agents_d_une_meme_reponse_partent_ensemble_et_leurs_rapports_reviennent_ensemble() {
     let deux = |a: &str, b: &str| {
@@ -3708,13 +3720,7 @@ async fn deux_sous_agents_d_une_meme_reponse_partent_ensemble_et_leurs_rapports_
         .to_string();
     attendre_la_demande(&monde, 1).await;
     // Le premier répond encore : le second est déjà lancé (sa conversation existe).
-    for _ in 0..200 {
-        if sous_agents(&monde).await.len() == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(sous_agents(&monde).await.len(), 2);
+    attendre_les_sous_agents(&monde, 2).await;
     monde.modele.porte.notify_one();
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(fini["texte"], "Les deux ont répondu.");
@@ -3745,15 +3751,10 @@ async fn l_accord_d_un_sous_agent_se_demande_dans_la_conversation_principale_ave
     assert_eq!(vue["attente"]["detail"], COMMANDE);
     // Dans sa vue, le sous-agent attend votre accord lui aussi : sa commande ne paraît pas lancée.
     let enfant = sous_agents(&monde).await.pop().unwrap();
-    let debut = std::time::Instant::now();
-    let sien = loop {
-        let sien = monde.boucle.de_la_conversation(&enfant).await.unwrap();
-        if sien["etape"]["genre"] == "attend" {
-            break sien;
-        }
-        assert!(debut.elapsed() < Duration::from_secs(30), "il ne le dit pas : {sien}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    };
+    let sien = attendre_l_enfant(&monde, &enfant, "il attend votre accord", |sien| {
+        sien["etape"]["genre"] == "attend"
+    })
+    .await;
     assert_eq!(sien["etape"]["accord"], true);
     assert_eq!(sien["etape"]["resume"], COMMANDE);
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
@@ -3769,15 +3770,8 @@ async fn l_accord_d_un_sous_agent_se_demande_dans_la_conversation_principale_ave
             .filter_map(|e| e["genre"].as_str().map(str::to_string))
             .collect()
     };
-    let mut suite = monde.services.fil.suivre(Some(0));
     let mut du_sous_agent = Vec::new();
-    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
-        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
-    {
-        let dit = &evenement.donnees;
-        if dit["quoi"] != "etat" {
-            continue;
-        }
+    for dit in dits(&monde, "etat").await {
         if dit["conversationId"] == CONVERSATION {
             assert!(!genres(&dit["tour"]).contains(&"commande".to_string()), "{dit}");
         } else {
@@ -3812,9 +3806,11 @@ async fn la_question_d_un_sous_agent_arrete_s_efface_et_celle_du_suivant_vient()
         .to_string();
     let (vue, premiere) = attendre_l_accord(&monde, &tour).await;
     // Les deux ont demandé : la seconde question attend derrière la première.
-    attendre_la_demande(&monde, 2).await;
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    attendre_les_sous_agents(&monde, 2).await;
     let enfants = sous_agents(&monde).await;
+    for enfant in &enfants {
+        attendre_l_enfant(&monde, enfant, "sa commande demandée", |sien| sien["etat"] == "effet").await;
+    }
     let mut arrete = None;
     for enfant in &enfants {
         let consigne = monde.modele.recus.lock().unwrap().iter().any(|r| {
@@ -3844,16 +3840,8 @@ async fn la_question_d_un_sous_agent_arrete_s_efface_et_celle_du_suivant_vient()
         .await
         .unwrap();
     // Sa question part d'elle-même, celle de l'autre la remplace.
-    let debut = std::time::Instant::now();
-    let suivante = loop {
-        let vue = monde.boucle.lire(&tour).await.unwrap();
-        if let Some(id) = vue["attente"]["id"].as_str().filter(|id| *id != premiere) {
-            assert_ne!(vue["attente"]["qui"], Value::Null);
-            break id.to_string();
-        }
-        assert!(debut.elapsed() < Duration::from_secs(10), "elle reste posée : {vue}");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    };
+    let (vue, suivante) = une_autre_demande(&monde, &tour, &premiere).await;
+    assert_ne!(vue["attente"]["qui"], Value::Null);
     repondre(&monde, &tour, &suivante, Choix::Autoriser).await.unwrap();
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(fini["texte"], "Un seul a écrit.");
@@ -3880,16 +3868,11 @@ async fn un_sous_agent_a_la_limite(suite: Vec<Vec<Value>>) -> (Monde, String, St
     let id = vue["attente"]["id"].as_str().unwrap().to_string();
     // Lui attend votre accord : son bloc le montre, sa conversation ne pose rien.
     let enfant = sous_agents(&monde).await.pop().unwrap();
-    let debut = std::time::Instant::now();
-    loop {
-        let sien = monde.boucle.de_la_conversation(&enfant).await.unwrap();
+    attendre_l_enfant(&monde, &enfant, "il attend votre accord", |sien| {
         assert_eq!(sien["attente"], Value::Null);
-        if sien["etape"]["accord"] == true {
-            break;
-        }
-        assert!(debut.elapsed() < Duration::from_secs(10), "il ne le dit pas : {sien}");
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+        sien["etape"]["accord"] == true
+    })
+    .await;
     (monde, tour, id)
 }
 
@@ -3911,9 +3894,8 @@ async fn arreter_a_la_limite_d_un_sous_agent_arrete_toute_la_reponse() {
     repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     let vue = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     assert_eq!(vue["fin"]["erreur"], Value::Null);
-    tokio::time::sleep(Duration::from_millis(300)).await;
     let enfant = sous_agents(&monde).await.pop().unwrap();
-    assert!(monde.boucle.de_la_conversation(&enfant).await.is_none());
+    attendre_son_arret(&monde, &enfant).await;
     assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
 }
 
@@ -3923,21 +3905,10 @@ async fn un_sous_agent_arrete_a_la_limite_rend_la_main_a_la_conversation_princip
     let enfant = sous_agents(&monde).await.pop().unwrap();
     monde.boucle.arreter(&tour_de(&monde, &enfant).await).await.unwrap();
     // La limite vaut pour toute la réponse : la conversation principale la demande pour elle, son appel rendu.
-    let debut = std::time::Instant::now();
-    while monde.boucle.de_la_conversation(&enfant).await.is_some() {
-        assert!(debut.elapsed() < Duration::from_secs(10), "il ne s'arrête pas");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    attendre_son_arret(&monde, &enfant).await;
     // Sa question à lui s'efface avant que la conversation principale pose la sienne : entre les deux, le tour est encore
     // « en attente », sans question ou avec l'ancienne. C'est la nouvelle qui est attendue.
-    let vue = loop {
-        let vue = monde.boucle.lire(&tour).await.unwrap();
-        if vue["attente"]["id"].as_str().is_some_and(|id| id != premiere) {
-            break vue;
-        }
-        assert!(debut.elapsed() < Duration::from_secs(20), "elle ne la pose pas : {vue}");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    };
+    let (vue, _) = une_autre_demande(&monde, &tour, &premiere).await;
     assert_eq!(vue["etat"], "attente");
     assert_eq!(vue["attente"]["kind"], "continuer");
 }
@@ -3960,16 +3931,10 @@ async fn un_sous_agent_ecrit_en_route_et_son_message_vient_avec_son_rapport() {
         "{rapport}"
     );
     // Montré aussitôt dans la conversation principale, avec son nom.
-    let mut suite = monde.services.fil.suivre(Some(0));
-    let mut vu = None;
-    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
-        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
-    {
-        if evenement.donnees["quoi"] == "message-du-sous-agent" {
-            vu = Some(evenement.donnees.clone());
-        }
-    }
-    let vu = vu.expect("le message est dit sur le fil");
+    let vu = dits(&monde, "message-du-sous-agent")
+        .await
+        .pop()
+        .expect("le message est dit sur le fil");
     assert_eq!(vu["conversationId"], CONVERSATION);
     assert_eq!(vu["qui"], "Trouver les exports");
     assert_eq!(vu["texte"], "J'ai trouvé un export en double.");
@@ -4081,7 +4046,9 @@ async fn un_message_en_attente_et_la_base_refuse(refus: &str, reponses: Vec<Vec<
 #[tokio::test(flavor = "multi_thread")]
 async fn une_reponse_qui_ne_commence_pas_remet_son_message_en_attente() {
     let (monde, tour) = un_message_en_attente_et_la_base_refuse(
-        "CREATE TRIGGER plein BEFORE INSERT ON tours WHEN NEW.etat = 'recu' BEGIN SELECT RAISE(ABORT, 'disque plein'); END;",
+        "CREATE TRIGGER plein BEFORE INSERT ON tours WHEN NEW.etat = 'recu' BEGIN SELECT RAISE(ABORT, 'disque plein'); END;
+         CREATE TABLE remis (id INTEGER);
+         CREATE TRIGGER remis AFTER UPDATE ON arrivees WHEN NEW.etat = 'attente' BEGIN INSERT INTO remis VALUES (NEW.id); END;",
         vec![
             vec![attendre(), texte("Voici le phare."), fin("stop")],
             vec![texte("Et voici la mer."), fin("stop")],
@@ -4089,7 +4056,16 @@ async fn une_reponse_qui_ne_commence_pas_remet_son_message_en_attente() {
     )
     .await;
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    attendre_que("le message pris, puis remis", async || {
+        let remis = monde
+            .services
+            .base
+            .avec(|c| c.query_row("SELECT count(*) FROM remis", [], |ligne| ligne.get::<_, i64>(0)))
+            .await
+            .unwrap();
+        if remis > 0 { Ok(()) } else { Err("pas encore remis") }
+    })
+    .await;
     // Il attend encore, et la conversation ne l'a pas gardé à moitié.
     assert_eq!(en_attente(&monde).await, ["Puis la mer."]);
     assert_eq!(
@@ -4167,16 +4143,10 @@ async fn un_sous_agent_qui_demarre_est_annonce_et_se_retrouve_apres_un_rechargem
     ]);
     un_tour(&monde, "Cherche.").await;
     let enfant = sous_agents(&monde).await.pop().unwrap();
-    let mut suite = monde.services.fil.suivre(Some(0));
-    let mut annonce = None;
-    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
-        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
-    {
-        if evenement.donnees["quoi"] == "sous-agent" {
-            annonce = Some(evenement.donnees.clone());
-        }
-    }
-    let annonce = annonce.expect("annoncé sur le fil de la conversation principale");
+    let annonce = dits(&monde, "sous-agent")
+        .await
+        .pop()
+        .expect("annoncé sur le fil de la conversation principale");
     assert_eq!(annonce["conversationId"], CONVERSATION);
     assert_eq!(annonce["conversation"], enfant.as_str());
     assert_eq!(annonce["nom"], "Trouver les exports");
@@ -4208,16 +4178,9 @@ async fn un_sous_agent_qui_demarre_est_annonce_et_se_retrouve_apres_un_rechargem
 
 /// Ce que le fil a dit d'un `quoi`, dans l'ordre.
 async fn dits(monde: &Monde, quoi: &str) -> Vec<Value> {
-    let mut suite = monde.services.fil.suivre(Some(0));
-    let mut vus = Vec::new();
-    while let Ok(moodix_core::evenements::Recu::Evenement(evenement)) =
-        tokio::time::timeout(Duration::from_millis(50), suite.prochain()).await
-    {
-        if evenement.donnees["quoi"] == quoi {
-            vus.push(evenement.donnees.clone());
-        }
-    }
-    vus
+    let mut dits = dit_sur_le_fil(monde).await;
+    dits.retain(|dit| dit["quoi"] == quoi);
+    dits
 }
 
 /// Les étapes gardées, sans leurs durées.
@@ -4307,15 +4270,11 @@ async fn la_sortie_d_une_commande_se_dit_pendant_qu_elle_tourne_et_rien_de_plus_
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["etape"]["appel"], "call_0", "l'attente dit l'appel qui l'attend");
     repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
-    let debut = std::time::Instant::now();
-    let etape = loop {
-        let etape = monde.boucle.lire(&tour).await.unwrap()["etape"].clone();
-        if etape.get("sortie").is_some() {
-            break etape;
-        }
-        assert!(debut.elapsed() < Duration::from_secs(20), "rien n'est dit");
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    };
+    let etape = attendre_la_vue(&monde.boucle, &tour, "ce que la commande écrit", |vue| {
+        vue["etape"].get("sortie").is_some()
+    })
+    .await["etape"]
+        .clone();
     assert_eq!(etape["genre"], "commande");
     assert_eq!(etape["appel"], "call_0");
     assert_eq!(etape["sortie"], "début\n");
@@ -4649,9 +4608,8 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
     );
 }
 
-/// Un faux site dont une page ne vient que lorsque `attendues` sont demandées en même temps (trois secondes au plus) ;
-/// `/jamais` ne vient pas. Rend son port, le plus de pages demandées à la fois, et si `temoin` existait quand il a
-/// répondu.
+/// Un faux site dont une page ne vient que lorsque `attendues` sont demandées en même temps ; `/jamais` ne vient pas.
+/// Rend son port, le plus de pages demandées à la fois, et si `temoin` existait quand il a répondu.
 async fn site_qui_attend(attendues: usize, temoin: std::path::PathBuf) -> (u16, Arc<Mutex<(usize, bool)>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -4680,12 +4638,11 @@ async fn site_qui_attend(attendues: usize, temoin: std::path::PathBuf) -> (u16, 
                 if chemin == "/jamais" {
                     std::future::pending::<()>().await;
                 }
-                for _ in 0..300 {
-                    if vu.lock().unwrap().0 >= attendues {
-                        break;
-                    }
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                attendre_vu("les pages demandées ensemble", || {
+                    let ensemble = vu.lock().unwrap().0;
+                    if ensemble >= attendues { Ok(()) } else { Err(ensemble) }
+                })
+                .await;
                 vu.lock().unwrap().1 |= temoin.exists();
                 presentes.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
                 let corps = format!("<html><head><title>{chemin}</title></head><body><p>Bonjour.</p></body></html>");
@@ -4801,18 +4758,9 @@ async fn les_accords_de_lectures_ensemble_se_demandent_un_par_un_dans_l_ordre() 
     assert_eq!(vue["attente"]["detail"], "site.test");
     // « Toujours autoriser » vaut pour la troisième page, qui attendait déjà : elle n'est pas redemandée.
     repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
-    let mut attente = Value::Null;
-    for _ in 0..300 {
-        attente = monde.boucle.lire(&tour).await.unwrap()["attente"].clone();
-        if attente["id"].as_str().is_some_and(|sienne| sienne != id) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(attente["detail"], "autre.test");
-    repondre(&monde, &tour, attente["id"].as_str().unwrap(), Choix::Refuser)
-        .await
-        .unwrap();
+    let (vue, id) = une_autre_demande(&monde, &tour, &id).await;
+    assert_eq!(vue["attente"]["detail"], "autre.test");
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     let resultats = resultats_relus(&monde, 1);
     assert_eq!(resultats.len(), 4);
@@ -4845,14 +4793,13 @@ async fn interrompre_au_milieu_de_lectures_ensemble_garde_celles_qui_sont_finies
         .as_str()
         .unwrap()
         .to_string();
-    for _ in 0..300 {
-        if vu.lock().unwrap().0 == 1 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    // La lecture du fichier, partie en même temps, a le temps de finir.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    attendre_que("la page demandée", async || {
+        let demandees = vu.lock().unwrap().0;
+        if demandees == 1 { Ok(()) } else { Err(demandees) }
+    })
+    .await;
+    // La lecture du fichier, partie en même temps, finit bien avant ; rien d'ici ne le montre.
+    tokio::time::sleep(Duration::from_secs(2)).await;
     monde.boucle.arreter(&tour).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
     assert!(!monde.workspace.path().join("apres.txt").exists());

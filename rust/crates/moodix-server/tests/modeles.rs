@@ -5,9 +5,9 @@
 #![cfg(test)]
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
+use moodix_essais::AU_PLUS;
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -29,7 +29,7 @@ async fn demander(lance: &Lance, ligne: &str, corps: Option<Value>) -> (u16, Val
     );
     flux.write_all(texte.as_bytes()).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(20), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -57,10 +57,7 @@ async fn lancer_sur(donnees: &Path, modeles: &Path) -> Lance {
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 fn gguf(dossier: &Path, nom: &str) -> String {

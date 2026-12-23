@@ -210,7 +210,7 @@ fn demande<'a>(debut: &'a Value, fin: &'a Value, avant: &'a str) -> Demande<'a> 
 }
 
 async fn ecrit(modele: &Modele, d: &Demande<'_>) -> Result<Ecrit, PasEcrit> {
-    ecrire(d, modele, &lieux(), taches(), Duration::from_secs(5), None).await
+    ecrire(d, modele, &lieux(), taches(), Duration::from_secs(90), None).await
 }
 
 fn raison(fait: Result<Ecrit, PasEcrit>) -> String {

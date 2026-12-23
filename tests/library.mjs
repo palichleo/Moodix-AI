@@ -182,11 +182,13 @@ test('(0.6.621, maquette « l-archives ») the sheet: rows from one edge to the 
     assert.ok(near >= (lines.length - 1) * 0.97, `${near} rangées sur ${lines.length - 1} à 15 % de 160 px`);
     assert.equal(height, lines.at(-1).top + 160);
   }
-  // 10 000 takes in a few milliseconds (less than 150 here, on a machine under load).
+  // 10 000 takes in a few milliseconds (less than 150 here) of its own work: a clock would count the others' too, on a
+  // machine under load.
   const lots = Array.from({ length: 10000 }, () => ({ ratio: ratios[Math.floor(random() * ratios.length)] })),
-    started = performance.now();
+    started = process.cpuUsage();
   justify(lots, 1576);
-  assert.ok(performance.now() - started < 150);
+  const { user, system } = process.cpuUsage(started);
+  assert.ok((user + system) / 1000 < 150, `${(user + system) / 1000} ms`);
   // Each take its place among them all (for a screen reader), and where it is.
   const sheet = layoutSheet(items(1, 1, 1, 1, 1, 1, 1), 1000),
     found = sheet.byKey.get('k6');

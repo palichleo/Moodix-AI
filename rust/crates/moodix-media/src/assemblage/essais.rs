@@ -591,7 +591,8 @@ fn travail<'a>(ffmpeg: &'a Ffmpeg, vrai: &'a Vrai, annulation: &'a Annulation) -
         travail: &vrai.travail,
         annulation,
         priorite_basse: true,
-        delai: Some(Duration::from_secs(120)),
+        // À la plus basse priorité, un ordinateur occupé laisse très peu à FFmpeg.
+        delai: Some(Duration::from_secs(20 * 60)),
         processeur_seul: false,
     }
 }
@@ -853,7 +854,7 @@ async fn un_film_arrete_ne_laisse_rien_et_un_son_doit_en_etre_un() {
     .unwrap_err();
     tache.await.unwrap();
     assert_eq!(refus.code, Code::TravailArrete);
-    assert!(debut.elapsed() < Duration::from_secs(10), "arrêté aussitôt");
+    assert!(debut.elapsed() < moodix_essais::AU_PLUS, "arrêté aussitôt");
     assert!(!sortie.exists());
     let restes: Vec<_> = fs::read_dir(&vrai.racine)
         .unwrap()

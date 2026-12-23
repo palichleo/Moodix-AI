@@ -18,9 +18,11 @@
 use std::ffi::OsString;
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 use std::time::Duration;
 
 use futures_util::future::{BoxFuture, Either};
@@ -31,12 +33,15 @@ use moodix_engines::python::etat::EtatMoteur;
 use moodix_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande};
 use moodix_engines::python::protocole::Methode;
 use moodix_engines::python::{MoteurPython, OptionsMoteurPython};
+use moodix_essais::{AU_PLUS, attendre_vu};
 use moodix_machine::commande::Reponse;
 use moodix_machine::processus::{self, Commande};
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
 const MODE: &str = "MOODIX_FAUX_MODE";
+/// Le plus long qu'un essai peut durer, ses propres attentes comprises.
+const ESSAI: Duration = Duration::from_secs(300);
 
 // ---- Le faux moteur ----
 
@@ -171,7 +176,7 @@ fn moteur(mode: &'static str) -> Moteur {
     let poignee = if mode == "silence" {
         Duration::from_millis(500)
     } else {
-        Duration::from_secs(20)
+        AU_PLUS
     };
     moteur_avec(mode, poignee, Arc::new(AtomicBool::new(false)))
 }
@@ -214,14 +219,21 @@ fn annulable(annulation: &Annulation) -> OptionsDemande {
     }
 }
 
-async fn attendre_mort(pid: u32) -> bool {
-    for _ in 0..200 {
-        if !processus::vivant(pid) {
-            return true;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    false
+/// La demande est déposée ; sa réponse s'attend ensuite, avec ce qui est rendu.
+async fn deposer<F: Future>(demande: F) -> Pin<Box<F>> {
+    let mut demande = Box::pin(demande);
+    let premier = std::future::poll_fn(|cx| Poll::Ready(demande.as_mut().poll(cx))).await;
+    assert!(premier.is_pending(), "elle attend sa réponse");
+    demande
+}
+
+/// Le moteur a commencé sa longue tâche.
+async fn attendre_occupe(moteur: &Moteur) {
+    attendre_vu("le moteur au travail", || {
+        let etat = moteur.etat();
+        if etat.busy { Ok(()) } else { Err(format!("{etat:?}")) }
+    })
+    .await;
 }
 
 async fn poignee_progression_liberation_et_fermeture() {
@@ -253,7 +265,10 @@ async fn poignee_progression_liberation_et_fermeture() {
         (etat.state, etat.error.as_str()),
         (EtatMoteur::Stopped, "Le moteur Python est fermé.")
     );
-    assert!(attendre_mort(lui).await, "le moteur fermé ne tourne plus");
+    attendre_vu("le moteur fermé ne tourne plus", || {
+        if processus::vivant(lui) { Err(lui) } else { Ok(()) }
+    })
+    .await;
 }
 
 async fn une_creation_arretee_rend_la_carte_avant_de_repondre() {
@@ -269,7 +284,7 @@ async fn une_creation_arretee_rend_la_carte_avant_de_repondre() {
                 .await
         })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    attendre_occupe(&moteur).await;
     annulation.annuler();
     let refus = creation.await.unwrap().unwrap_err();
     assert_eq!(refus.code, Code::GenerationArretee);
@@ -330,12 +345,20 @@ async fn les_echecs_au_demarrage_disent_leur_raison() {
 }
 
 async fn fermer_pendant_la_poignee_arrete_le_demarrage() {
-    let moteur = moteur_avec("silence", Duration::from_secs(20), Arc::new(AtomicBool::new(false)));
+    let moteur = moteur_avec("silence", AU_PLUS, Arc::new(AtomicBool::new(false)));
     let demarrage = {
         let moteur = moteur.clone();
         tokio::spawn(async move { moteur.demarrer(demarrage()).await })
     };
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    attendre_vu("le démarrage commencé", || {
+        let etat = moteur.etat();
+        if etat.state == EtatMoteur::Starting {
+            Ok(())
+        } else {
+            Err(format!("{etat:?}"))
+        }
+    })
+    .await;
     moteur.fermer().await;
     let refus = demarrage.await.unwrap().unwrap_err();
     assert_eq!(refus.code, Code::PythonFerme);
@@ -369,14 +392,14 @@ async fn une_demande_derriere_une_longue_attend_son_tour() {
     let lui = pid(&moteur).await;
     let film = Box::pin(moteur.demander(
         Methode::Assemble,
-        json!({ "attente": 700 }),
+        json!({ "attente": 5000 }),
         OptionsDemande {
-            delai: Some(Duration::from_secs(30)),
+            delai: Some(AU_PLUS),
             ..OptionsDemande::default()
         },
     ));
-    // Une libération de 400 ms derrière un film de 700 ms : son délai court du moment où le moteur l'a.
-    let liberation = Box::pin(moteur.liberer(None, Some(Duration::from_millis(400))));
+    // Une libération de 4 s derrière un film de 5 s : son délai court du moment où le moteur l'a.
+    let liberation = Box::pin(moteur.liberer(None, Some(Duration::from_secs(4))));
     // Une même tâche les demande et les attend toutes deux, le film regardé en premier à chaque réveil : la
     // libération ne passe devant que si sa réponse est vraiment venue avant celle du film.
     let Either::Left((film, liberation)) = futures_util::future::select(film, liberation).await else {
@@ -391,7 +414,7 @@ async fn une_demande_derriere_une_longue_attend_son_tour() {
         ..OptionsDemande::default()
     };
     let refus = moteur
-        .demander(Methode::Preflight, json!({ "attente": 2000 }), options)
+        .demander(Methode::Preflight, json!({ "attente": 60000 }), options)
         .await
         .unwrap_err();
     assert_eq!(refus.texte(), "Le moteur Python a dépassé le délai.");
@@ -405,10 +428,9 @@ async fn un_film_occupe_le_moteur() {
     assert!(!moteur.etat().busy);
     let film = {
         let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 300 }))).await })
+        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 3000 }))).await })
     };
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(moteur.etat().busy);
+    attendre_occupe(&moteur).await;
     let refus = demander(&moteur, (Methode::Generate, json!({}))).await.unwrap_err();
     assert_eq!(refus.texte(), "Le moteur de génération exécute déjà une tâche.");
     film.await.unwrap().unwrap();
@@ -427,18 +449,13 @@ async fn une_demande_arretee_dans_la_file_la_quitte() {
     let lui = pid(&moteur).await;
     let film = {
         let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 500 }))).await })
+        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 3000 }))).await })
     };
-    tokio::time::sleep(Duration::from_millis(30)).await;
+    attendre_occupe(&moteur).await;
     let annulation = Annulation::new();
-    let verification = {
-        let moteur = moteur.clone();
-        let options = annulable(&annulation);
-        tokio::spawn(async move { moteur.demander(Methode::Preflight, json!({}), options).await })
-    };
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    let verification = deposer(moteur.demander(Methode::Preflight, json!({}), annulable(&annulation))).await;
     annulation.annuler();
-    assert_eq!(verification.await.unwrap().unwrap_err().code, Code::GenerationArretee);
+    assert_eq!(verification.await.unwrap_err().code, Code::GenerationArretee);
     assert_eq!(film.await.unwrap().unwrap()["method"], "assemble");
     assert_eq!(pid(&moteur).await, lui, "le moteur n'a pas été arrêté");
     let vus = demander(&moteur, avec(json!({ "essai": "vus" }))).await.unwrap();
@@ -460,16 +477,12 @@ async fn ce_qui_attendait_va_au_moteur_qui_revient() {
                 .await
         })
     };
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let film = {
-        let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 10 }))).await })
-    };
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    attendre_occupe(&moteur).await;
+    let film = deposer(demander(&moteur, (Methode::Assemble, json!({ "attente": 10 })))).await;
     annulation.annuler();
     assert_eq!(creation.await.unwrap().unwrap_err().code, Code::GenerationArretee);
-    let film = tokio::time::timeout(Duration::from_secs(20), film).await.unwrap();
-    assert_eq!(film.unwrap().unwrap()["method"], "assemble");
+    let film = tokio::time::timeout(AU_PLUS, film).await.unwrap();
+    assert_eq!(film.unwrap()["method"], "assemble");
     assert_ne!(pid(&moteur).await, ancien);
     // Le moteur neuf a reçu le film, jamais la création.
     let vus = demander(&moteur, avec(json!({ "essai": "vus" }))).await.unwrap();
@@ -483,20 +496,16 @@ async fn la_fermeture_repond_a_tout() {
         let moteur = moteur.clone();
         tokio::spawn(async move { demander(&moteur, (Methode::Assemble, json!({ "attente": 60000 }))).await })
     };
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let derriere = {
-        let moteur = moteur.clone();
-        tokio::spawn(async move { moteur.liberer(None, None).await })
-    };
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    attendre_occupe(&moteur).await;
+    let derriere = deposer(moteur.liberer(None, None)).await;
     moteur.fermer().await;
     assert!(film.await.unwrap().is_err());
-    assert!(derriere.await.unwrap().is_err());
+    assert!(derriere.await.is_err());
     assert!(!moteur.etat().busy);
 
     // Aucun moteur ne revient pour eux quand celui arrêté exprès ne peut pas repartir.
     let perdu = Arc::new(AtomicBool::new(false));
-    let moteur = moteur_avec("normal", Duration::from_secs(20), perdu.clone());
+    let moteur = moteur_avec("normal", AU_PLUS, perdu.clone());
     moteur.demarrer(demarrage()).await.unwrap();
     let annulation = Annulation::new();
     let creation = {
@@ -508,33 +517,21 @@ async fn la_fermeture_repond_a_tout() {
                 .await
         })
     };
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let attend = {
-        let moteur = moteur.clone();
-        tokio::spawn(async move { moteur.liberer(None, None).await })
-    };
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    attendre_occupe(&moteur).await;
+    let attend = deposer(moteur.liberer(None, None)).await;
     perdu.store(true, Ordering::SeqCst);
     annulation.annuler();
     assert_eq!(creation.await.unwrap().unwrap_err().code, Code::GenerationArretee);
-    let refus = tokio::time::timeout(Duration::from_secs(10), attend)
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap_err();
+    let refus = tokio::time::timeout(AU_PLUS, attend).await.unwrap().unwrap_err();
     assert_eq!(refus.code, Code::PythonIndisponible);
     assert!(!moteur.etat().recovering);
     moteur.fermer().await;
 
     // Ni quand le moteur s'arrête de lui-même.
     let moteur = demarre("normal").await;
-    let mourant = {
-        let moteur = moteur.clone();
-        tokio::spawn(async move { demander(&moteur, avec(json!({ "essai": "mourir", "attente": 300 }))).await })
-    };
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let apres = moteur.liberer(None, None).await;
-    for refus in [mourant.await.unwrap().unwrap_err(), apres.unwrap_err()] {
+    let mourant = deposer(demander(&moteur, avec(json!({ "essai": "mourir", "attente": 2000 })))).await;
+    let apres = deposer(moteur.liberer(None, None)).await;
+    for refus in [mourant.await.unwrap_err(), apres.await.unwrap_err()] {
         assert!(
             refus.texte().starts_with("Le moteur Python s’est arrêté (3)."),
             "{}",
@@ -627,7 +624,7 @@ async fn la_creation_suivante_attend_que_la_carte_soit_rendue() {
                 .await
         })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    attendre_occupe(service.moteur()).await;
     let b = {
         let service = service.clone();
         tokio::spawn(async move {
@@ -635,14 +632,20 @@ async fn la_creation_suivante_attend_que_la_carte_soit_rendue() {
             (reponse, processus::vivant(premier))
         })
     };
-    tokio::time::sleep(Duration::from_millis(100)).await;
     // B attend sa place : la carte est à A.
-    let vue = file.vue();
-    assert_eq!(vue.len(), 2);
+    let vue = attendre_vu("les deux créations dans la file", || {
+        let vue = file.vue();
+        if vue.len() == 2 {
+            Ok(vue)
+        } else {
+            Err(format!("{vue:?}"))
+        }
+    })
+    .await;
     assert_eq!(serde_json::to_value(&vue[1]).unwrap()["etat"], json!("attente"));
     annulation.annuler();
     assert_eq!(a.await.unwrap().unwrap_err().code, Code::GenerationArretee);
-    let (reponse, premier_vivant) = tokio::time::timeout(Duration::from_secs(30), b).await.unwrap().unwrap();
+    let (reponse, premier_vivant) = tokio::time::timeout(AU_PLUS, b).await.unwrap().unwrap();
     assert_eq!(reponse.unwrap()["params"]["seed"], json!(7));
     assert!(
         !premier_vivant,
@@ -852,8 +855,7 @@ fn main() -> ExitCode {
         if filtre.as_deref().is_some_and(|filtre| !nom.contains(filtre)) {
             continue;
         }
-        let resultat =
-            runtime.block_on(async { tokio::time::timeout(Duration::from_secs(90), tokio::spawn(essai())).await });
+        let resultat = runtime.block_on(async { tokio::time::timeout(ESSAI, tokio::spawn(essai())).await });
         match resultat {
             Ok(Ok(())) => {
                 passes += 1;
@@ -865,7 +867,7 @@ fn main() -> ExitCode {
             }
             Err(_) => {
                 echecs += 1;
-                println!("essai {nom} ... ÉCHEC : plus de 90 s");
+                println!("essai {nom} ... ÉCHEC : plus de {} s", ESSAI.as_secs());
             }
         }
     }

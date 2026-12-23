@@ -23,6 +23,7 @@ use moodix_engines::llama::carte::EtatCarte;
 use moodix_engines::llama::constats::Constats;
 use moodix_engines::llama::retenues::Retenues;
 use moodix_engines::llama::{Lancement, Moteur, Options};
+use moodix_essais::{AU_PLUS, attendre_vu};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
 use moodix_models::reglages::Mtp;
@@ -255,26 +256,41 @@ impl Lieu {
 
 /// Chaque carte est lue une fois avant le lancement, et une fois quand le modèle est prêt (déborde-t-elle ?).
 async fn lues_avant_et_apres(lues: &AtomicUsize, cartes: usize) {
-    let fin = Instant::now() + Duration::from_secs(3);
-    while lues.load(Ordering::SeqCst) < 2 * cartes && Instant::now() < fin {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    attendre_vu("chaque carte lue avant et après", || {
+        let lues = lues.load(Ordering::SeqCst);
+        if lues >= 2 * cartes { Ok(()) } else { Err(lues) }
+    })
+    .await;
     assert_eq!(lues.load(Ordering::SeqCst), 2 * cartes);
 }
 
-async fn attendre_etat(moteur: &Moteur, voulu: impl Fn(EtatModele) -> bool, delai: Duration) -> EtatModele {
-    let fin = Instant::now() + delai;
-    loop {
+async fn attendre_etat(moteur: &Moteur, voulu: impl Fn(EtatModele) -> bool) -> EtatModele {
+    attendre_vu("l'état voulu du modèle", || {
         let etat = moteur.etat_seul();
-        if voulu(etat) || Instant::now() > fin {
-            return etat;
+        if voulu(etat) {
+            Ok(etat)
+        } else {
+            Err(format!("{etat:?} {:?}", moteur.journal()))
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    })
+    .await
+}
+
+/// Ce que le moteur dit sous le modèle, une fois que c'est ce qui est attendu.
+async fn attendre_l_avis(moteur: &Moteur, voulu: impl Fn(&str) -> bool) -> String {
+    attendre_vu("l'avis du moteur", || {
+        let avis = moteur.etat().notice;
+        if voulu(&avis) {
+            Ok(avis)
+        } else {
+            Err(format!("« {avis} »"))
+        }
+    })
+    .await
 }
 
 async fn pret(moteur: &Moteur) {
-    let etat = attendre_etat(moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
+    let etat = attendre_etat(moteur, |etat| etat != EtatModele::Loading).await;
     assert_eq!(etat, EtatModele::Ready, "{:?} {:?}", moteur.erreur(), moteur.journal());
 }
 
@@ -321,7 +337,7 @@ async fn lancement_arguments_et_arret() {
     assert_eq!(adresse.base, format!("http://127.0.0.1:{port}"));
     let debut = Instant::now();
     moteur.arreter().await;
-    assert!(debut.elapsed() < Duration::from_secs(5));
+    assert!(debut.elapsed() < AU_PLUS);
     assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
     assert!(!moteur.tourne());
     plus_rien(&lieu);
@@ -353,15 +369,19 @@ async fn deux_demarrages_a_la_fois() {
 }
 
 async fn arret_pendant_le_chargement() {
-    let lieu = Lieu::new("chargement", json!({ "chargement": 10000 }));
+    let lieu = Lieu::new("chargement", json!({ "chargement": 600_000 }));
     let moteur = lieu.moteur();
     moteur.demarrer(lieu.lancement()).await.unwrap();
     // Le programme tourne et charge encore.
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    attendre_vu("le programme lancé", || {
+        let lancements = lieu.lancements().len();
+        if lancements == 1 { Ok(()) } else { Err(lancements) }
+    })
+    .await;
     assert_eq!(moteur.etat_seul(), EtatModele::Loading);
     let debut = Instant::now();
     moteur.arreter().await;
-    assert!(debut.elapsed() < Duration::from_secs(5), "{:?}", debut.elapsed());
+    assert!(debut.elapsed() < AU_PLUS, "{:?}", debut.elapsed());
     assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
     assert_eq!(moteur.erreur(), "");
     plus_rien(&lieu);
@@ -370,17 +390,26 @@ async fn arret_pendant_le_chargement() {
 }
 
 async fn arret_pendant_la_version() {
-    let lieu = Lieu::new("version", json!({ "versionDelai": 2000 }));
+    let lieu = Lieu::new("version", json!({ "versionDelai": 600_000 }));
     let moteur = lieu.moteur();
     let demarrage = {
         let moteur = moteur.clone();
         let lancement = lieu.lancement();
         tokio::spawn(async move { moteur.demarrer(lancement).await })
     };
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    let demandee = lieu.dossier.join("versions.jsonl");
+    attendre_vu("sa version demandée", || {
+        if demandee.exists() {
+            Ok(())
+        } else {
+            Err(demandee.display())
+        }
+    })
+    .await;
+    // Elle est attendue quinze secondes au plus : l'arrêt ne les attend pas.
     let debut = Instant::now();
     moteur.arreter().await;
-    assert!(debut.elapsed() < Duration::from_secs(2));
+    assert!(debut.elapsed() < Duration::from_secs(12), "{:?}", debut.elapsed());
     let refus = demarrage.await.unwrap().unwrap_err();
     assert_eq!(refus.texte(), "Démarrage interrompu.");
     assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
@@ -447,8 +476,7 @@ async fn plantage_en_pleine_reponse() {
     let (recu, entiere) = demander(&moteur, "plante").await;
     assert!(!entiere, "la réponse n'est pas allée à sa fin");
     assert!(recu.contains("Je commence"));
-    let etat = attendre_etat(&moteur, |etat| etat == EtatModele::Error, Duration::from_secs(5)).await;
-    assert_eq!(etat, EtatModele::Error);
+    attendre_etat(&moteur, |etat| etat == EtatModele::Error).await;
     assert_eq!(
         moteur.erreur(),
         "Le moteur s’est arrêté (code 3). Consultez les journaux."
@@ -472,21 +500,18 @@ async fn arret_sans_attendre_la_reponse() {
         let moteur = moteur.clone();
         tokio::spawn(async move { demander(&moteur, "lent").await })
     };
-    let debut = Instant::now();
-    while !moteur.occupe() && debut.elapsed() < Duration::from_secs(5) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    attendre_vu("le modèle qui répond", || {
+        if moteur.occupe() { Ok(()) } else { Err("il attend") }
+    })
+    .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(moteur.etat().busy);
     let debut = Instant::now();
     moteur.arreter().await;
-    assert!(debut.elapsed() < Duration::from_secs(5), "{:?}", debut.elapsed());
+    assert!(debut.elapsed() < AU_PLUS, "{:?}", debut.elapsed());
     assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
     plus_rien(&lieu);
-    let (_, entiere) = tokio::time::timeout(Duration::from_secs(5), reponse)
-        .await
-        .unwrap()
-        .unwrap();
+    let (_, entiere) = tokio::time::timeout(AU_PLUS, reponse).await.unwrap().unwrap();
     assert!(!entiere);
     assert!(!moteur.occupe());
 }
@@ -513,7 +538,7 @@ async fn modele_illisible() {
     );
     let moteur = lieu.moteur();
     moteur.demarrer(lieu.lancement()).await.unwrap();
-    let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(10)).await;
+    let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
     assert_eq!(etat, EtatModele::Error);
     assert_eq!(
         moteur.erreur(),
@@ -625,7 +650,7 @@ async fn le_refus_dit_ce_qu_est_le_fichier() {
         let lieu = Lieu::new("refus", json!({ "sortie": { "code": 1, "dit": dit } }));
         let moteur = lieu.moteur();
         moteur.demarrer(lieu.lancement()).await.unwrap();
-        attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(10)).await;
+        attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
         assert_eq!(moteur.erreur(), attendu);
         plus_rien(&lieu);
     }
@@ -652,10 +677,15 @@ async fn ce_que_le_modele_a_montre_est_garde() {
     let moteur = lieu.moteur();
     moteur.demarrer(lieu.lancement()).await.unwrap();
     pret(&moteur).await;
-    let fin = Instant::now() + Duration::from_secs(3);
-    while constats(&lieu).first().is_none_or(|constat| constat["proposes"] == 0) && Instant::now() < fin {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    attendre_vu("les mots devinés gardés", || {
+        let constats = constats(&lieu);
+        if constats.first().is_some_and(|constat| constat["proposes"] != 0) {
+            Ok(())
+        } else {
+            Err(format!("{constats:?}"))
+        }
+    })
+    .await;
     moteur.arreter().await;
     let constats = constats(&lieu);
     assert_eq!(constats.len(), 1);
@@ -685,11 +715,7 @@ async fn une_carte_pleine_est_dite_et_garde_plus_de_place() {
         })
     };
     let avis_de = |moteur: Arc<Moteur>| async move {
-        let fin = Instant::now() + Duration::from_secs(3);
-        while !moteur.etat().notice.contains("pleine") && Instant::now() < fin {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let avis = moteur.etat().notice;
+        let avis = attendre_l_avis(&moteur, |avis| avis.contains("pleine")).await;
         moteur.arreter().await;
         avis
     };
@@ -708,11 +734,15 @@ async fn une_carte_pleine_est_dite_et_garde_plus_de_place() {
     let moteur = lieu.moteur_avec(carte_de(12282.0));
     moteur.demarrer(lieu.lancement_dense()).await.unwrap();
     pret(&moteur).await;
-    let fin = Instant::now() + Duration::from_secs(3);
-    while constats(&lieu)[0]["crans"] != 1 && Instant::now() < fin {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(constats(&lieu)[0]["crans"], 1);
+    attendre_vu("une marge rendue", || {
+        let constats = constats(&lieu);
+        if constats.first().is_some_and(|constat| constat["crans"] == 1) {
+            Ok(())
+        } else {
+            Err(format!("{constats:?}"))
+        }
+    })
+    .await;
     assert_eq!(moteur.etat().notice, "");
     moteur.arreter().await;
     let mut a_la_main = lieu.lancement_dense();
@@ -896,7 +926,7 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         assert_eq!(arguments_de(&lance).contains("--spec-type"), devine);
         if devine {
             demander(&moteur, "plante").await;
-            attendre_etat(&moteur, |etat| etat == EtatModele::Error, Duration::from_secs(5)).await;
+            attendre_etat(&moteur, |etat| etat == EtatModele::Error).await;
         }
         moteur.arreter().await;
     }
@@ -1066,7 +1096,7 @@ async fn memoire_insuffisante_toujours() {
     lancement.modele = modele.to_string_lossy().into_owned();
     lancement.couches_gpu = 999;
     moteur.demarrer(lancement).await.unwrap();
-    let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
+    let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
     assert_eq!(etat, EtatModele::Error);
     assert_eq!(lieu.lancements().len(), 3);
     assert_eq!(moteur.erreur(), MANQUE);
@@ -1127,9 +1157,12 @@ fn sur_la_4070() -> Option<Peripheriques> {
     })
 }
 
+/// Le temps laissé à la pose pour se dire entière quand elle ne doit pas l'être.
+const PAS_ENTIER: Duration = Duration::from_secs(2);
+
 /// Ce que la pose dit, une fois la ligne de llama.cpp lue (elle arrive en chargeant, lue au fil de l'eau).
-async fn entier_apres(moteur: &Moteur) -> bool {
-    let fin = Instant::now() + Duration::from_secs(2);
+async fn entier_apres(moteur: &Moteur, patience: Duration) -> bool {
+    let fin = Instant::now() + patience;
     loop {
         let entier = moteur.pose().unwrap().entier;
         if entier || Instant::now() > fin {
@@ -1151,7 +1184,7 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     let moteur = lieu.moteur_sur(carte_de_12_go(), sur_la_4070(), lues.clone());
     moteur.demarrer(lancement.clone()).await.unwrap();
     pret(&moteur).await;
-    assert!(entier_apres(&moteur).await, "{:?}", moteur.journal());
+    assert!(entier_apres(&moteur, AU_PLUS).await, "{:?}", moteur.journal());
     assert_eq!(moteur.pose().unwrap().cartes, Some(vec![RTX4070.to_string()]));
     lues_avant_et_apres(&lues, 1).await;
     // Arrêté, la pose reste : une création la lit encore pour un redémarrage pendant elle.
@@ -1162,7 +1195,7 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     vingt.couches_gpu = 20;
     moteur.demarrer(vingt).await.unwrap();
     pret(&moteur).await;
-    assert!(!entier_apres(&moteur).await);
+    assert!(!entier_apres(&moteur, PAS_ENTIER).await);
     moteur.arreter().await;
     // Ses fichiers plus gros que ce qui est libre sur sa carte : pas entier, même si llama.cpp dit tout y avoir mis.
     let pleine = lieu.moteur_sur(
@@ -1176,14 +1209,14 @@ async fn sans_profil_entier_sur_sa_carte_quand_llama_le_dit() {
     );
     pleine.demarrer(lancement.clone()).await.unwrap();
     pret(&pleine).await;
-    assert!(!entier_apres(&pleine).await);
+    assert!(!entier_apres(&pleine, PAS_ENTIER).await);
     pleine.arreter().await;
     // Un ordinateur d'une carte : rien n'est donné, la carte est lue pour la marge seule, rien n'est dit entier.
     let une = Arc::new(AtomicUsize::new(0));
     let seule = lieu.moteur_sur(carte_de_12_go(), None, une.clone());
     seule.demarrer(lancement).await.unwrap();
     pret(&seule).await;
-    assert!(!entier_apres(&seule).await);
+    assert!(!entier_apres(&seule, PAS_ENTIER).await);
     lues_avant_et_apres(&une, 1).await;
     seule.arreter().await;
     plus_rien(&lieu);
@@ -1197,7 +1230,7 @@ async fn sans_profil_la_memoire_de_la_carte_manque() {
     let mut lancement = lieu.lancement();
     lancement.couches_gpu = 999;
     let attendre_l_erreur = |moteur: Arc<Moteur>| async move {
-        let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
+        let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
         assert_eq!(etat, EtatModele::Error);
         moteur.erreur()
     };
@@ -1592,11 +1625,7 @@ async fn dense_trop_gros_laisse_a_llama_avec_la_marge() {
     let moteur = ancien.moteur_avec(carte_de(8192.0));
     moteur.demarrer(ancien.lancement_dense()).await.unwrap();
     pret(&moteur).await;
-    let fin = Instant::now() + Duration::from_secs(2);
-    while moteur.etat().notice.is_empty() && Instant::now() < fin {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert_eq!(moteur.etat().notice, EN_PARTIE);
+    assert_eq!(attendre_l_avis(&moteur, |avis| !avis.is_empty()).await, EN_PARTIE);
     moteur.arreter().await;
 
     // Une carte que personne n'a mesurée, ou aucune : llama.cpp ajuste avec sa propre marge.
@@ -1722,7 +1751,7 @@ async fn dense_ce_qui_reste_lance_comme_demande() {
 async fn jusqu_au_bout(lieu: &Lieu, moteur: &Arc<Moteur>, lancement: Lancement) -> (Vec<Value>, String) {
     let avant = lieu.lancements().len();
     moteur.demarrer(lancement).await.unwrap();
-    attendre_etat(moteur, |etat| etat != EtatModele::Loading, Duration::from_secs(20)).await;
+    attendre_etat(moteur, |etat| etat != EtatModele::Loading).await;
     let avis = moteur.etat().notice;
     (lieu.lancements().split_off(avant), avis)
 }
@@ -1899,17 +1928,19 @@ async fn dense_entier_d_apres_le_compte_de_son_moteur() {
 
 /// Un arrêt demandé pendant que la relance se prépare : rien d'autre n'est lancé.
 async fn arret_entre_deux_relances() {
-    let lieu = Lieu::new("arret-relance", json!({ "memoire": 99, "ajustementDelai": 20000 })).avec_fit_params();
+    let lieu = Lieu::new("arret-relance", json!({ "memoire": 99, "ajustementDelai": 600_000 })).avec_fit_params();
     let moteur = lieu.moteur_avec(carte_de(8192.0));
     moteur.demarrer(lieu.lancement_dense()).await.unwrap();
-    let fin = Instant::now() + Duration::from_secs(20);
-    while lieu.ajustements().len() < 2 && Instant::now() < fin {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    attendre_vu("la relance qui se prépare", || {
+        let ajustements = lieu.ajustements().len();
+        if ajustements >= 2 { Ok(()) } else { Err(ajustements) }
+    })
+    .await;
     assert_eq!(lieu.ajustements().len(), 2);
+    // Son calcul est attendu trente secondes au plus : l'arrêt ne les attend pas.
     let debut = Instant::now();
     moteur.arreter().await;
-    assert!(debut.elapsed() < Duration::from_secs(5));
+    assert!(debut.elapsed() < Duration::from_secs(25), "{:?}", debut.elapsed());
     assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
     assert_eq!(moteur.erreur(), "");
     assert_eq!(lieu.lancements().len(), 1);

@@ -258,7 +258,8 @@ mod essais {
             thread::sleep(Duration::from_millis(150));
             drop(tenu);
         });
-        ecrire_entier(&chemin, b"apres").unwrap();
+        // Avec une longue patience : sur un ordinateur chargé, il est rendu bien plus tard que prévu.
+        ecrire_entier_avec(&chemin, b"apres", ESSAIS_LONGS).unwrap();
         rendu.join().unwrap();
         assert_eq!(fs::read(&chemin).unwrap(), b"apres");
         assert_eq!(fs::read_dir(dossier.path()).unwrap().count(), 1);

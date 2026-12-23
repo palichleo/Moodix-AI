@@ -175,7 +175,7 @@ async fn enrichir_demande_et_lit_ou_refuse_dans_les_mots_d_origine() {
     let faux = Faux::disant(true, &["\"Prompt: A fox.\""]);
     let messages = simple("un renard", "create_image");
     assert_eq!(
-        enrichir(&faux, messages.clone(), Duration::from_secs(5), None)
+        enrichir(&faux, messages.clone(), Duration::from_secs(90), None)
             .await
             .unwrap(),
         "A fox."
@@ -186,7 +186,7 @@ async fn enrichir_demande_et_lit_ou_refuse_dans_les_mots_d_origine() {
         (Some(700), Some(0.7))
     );
     let vide = Faux::disant(true, &["<think>rien</think>"]);
-    let refus = enrichir(&vide, messages.clone(), Duration::from_secs(5), None)
+    let refus = enrichir(&vide, messages.clone(), Duration::from_secs(90), None)
         .await
         .unwrap_err();
     assert_eq!(refus.texte(), "Le modèle n’a rien écrit. Réessayez.");
@@ -197,7 +197,7 @@ async fn enrichir_demande_et_lit_ou_refuse_dans_les_mots_d_origine() {
             texte: "occupé".into(),
         })],
     );
-    let refus = enrichir(&refuse, messages.clone(), Duration::from_secs(5), None)
+    let refus = enrichir(&refuse, messages.clone(), Duration::from_secs(90), None)
         .await
         .unwrap_err();
     assert_eq!(

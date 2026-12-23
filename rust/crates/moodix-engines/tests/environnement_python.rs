@@ -503,9 +503,9 @@ async fn un_systeme_sans_preparation_et_un_uv_pas_sur_echouent_avant() {
 #[tokio::test]
 async fn une_commande_annulee_est_arretee_et_une_deja_annulee_ne_part_pas() {
     let (programme, arguments): (&str, &[&str]) = if cfg!(windows) {
-        ("ping", &["-n", "30", "127.0.0.1"])
+        ("ping", &["-n", "300", "127.0.0.1"])
     } else {
-        ("sleep", &["30"])
+        ("sleep", &["300"])
     };
     let annulation = Annulation::new();
     let appel = Appel {
@@ -521,7 +521,7 @@ async fn une_commande_annulee_est_arretee_et_une_deja_annulee_ne_part_pas() {
     annulation.annuler();
     let refus = tache.await.unwrap().unwrap_err();
     assert_eq!(refus.code, Code::OperationAnnulee);
-    assert!(debut.elapsed() < Duration::from_secs(10));
+    assert!(debut.elapsed() < moodix_essais::AU_PLUS);
     assert_eq!(executer(appel).await.unwrap_err().code, Code::OperationAnnulee);
 }
 

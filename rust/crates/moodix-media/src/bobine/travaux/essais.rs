@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use moodix_essais::{AU_PLUS, attendre_que};
+
 use super::*;
 use crate::bobine::Source;
 
@@ -204,6 +206,10 @@ const DELAIS: Delais = Delais {
 };
 
 fn banc_dans(garde: tempfile::TempDir) -> Banc {
+    banc_aux_delais(garde, DELAIS)
+}
+
+fn banc_aux_delais(garde: tempfile::TempDir, delais: Delais) -> Banc {
     let sorties = garde.path().join("sorties");
     fs::create_dir_all(&sorties).unwrap();
     let faux = Faux(Arc::new(Interieur {
@@ -215,7 +221,7 @@ fn banc_dans(garde: tempfile::TempDir) -> Banc {
         sorties.clone(),
         Some(garde.path().join("reel-exports.json")),
         File::new(None),
-        DELAIS,
+        delais,
     );
     Banc {
         _garde: garde,
@@ -231,18 +237,28 @@ fn banc() -> Banc {
 
 impl Banc {
     async fn attendre_repos(&self) {
-        let debut = std::time::Instant::now();
-        loop {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        attendre_que("les bobines au repos", async || {
             let etat = self.bobines.verrou();
-            let au_repos =
-                !etat.tourne && etat.file.is_empty() && etat.bobines.values().all(|suivie| !suivie.attend_son_delai);
-            drop(etat);
-            if au_repos {
-                return;
+            if !etat.tourne && etat.file.is_empty() && etat.bobines.values().all(|suivie| !suivie.attend_son_delai) {
+                Ok(())
+            } else {
+                Err(format!("{etat:?}"))
             }
-            assert!(debut.elapsed() < Duration::from_secs(10), "jamais au repos");
-        }
+        })
+        .await;
+    }
+
+    /// Les films demandés, une fois que ce sont `prises`.
+    async fn attendre_les_films(&self, prises: &[Vec<u64>]) {
+        attendre_que("les films demandés", async || {
+            let demandes = self.faux.prises_des_films();
+            if demandes == prises {
+                Ok(())
+            } else {
+                Err(format!("{demandes:?}"))
+            }
+        })
+        .await;
     }
 
     /// Un changement gardé : demandé, puis fait une fois les changements arrêtés.
@@ -489,7 +505,9 @@ async fn une_prise_introuvable_est_dite_les_autres_fichiers_sont_faits() {
 
 #[tokio::test]
 async fn des_changements_proches_sont_faits_une_fois_sur_le_dernier() {
-    let banc = banc();
+    // Assez long pour que les trois changements se suivent toujours de plus près.
+    let attente = Duration::from_secs(3);
+    let banc = banc_aux_delais(tempfile::tempdir().unwrap(), Delais { attente, ..DELAIS });
     for plans in [vec![video(1, 12)], vec![video(1, 12), video(2, 13)], vec![video(1, 14)]] {
         banc.faux
             .0
@@ -528,11 +546,13 @@ async fn une_creation_d_abord_et_celle_qui_commence_arrete_les_fichiers() {
         bobine(vec![video(1, 12), video(2, 13)], vec![]),
     );
     banc.bobines.demander("inbox", &bobine_id());
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(banc.faux.prises_des_films(), [vec![13]]);
+    banc.attendre_les_films(&[vec![13]]).await;
     banc.faux.0.occupe.store(true, Ordering::SeqCst);
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(banc.bobines.etat(&bobine_id())["state"], json!("waiting"));
+    attendre_que("les fichiers arrêtés", async || {
+        let etat = banc.bobines.etat(&bobine_id());
+        if etat["state"] == "waiting" { Ok(()) } else { Err(etat) }
+    })
+    .await;
     banc.faux.0.retenir.store(false, Ordering::SeqCst);
     banc.faux.0.occupe.store(false, Ordering::SeqCst);
     banc.attendre_repos().await;
@@ -553,10 +573,8 @@ async fn l_application_qui_se_ferme_arrete_le_fichier_en_cours_et_le_prochain_la
         .unwrap()
         .insert(format!("inbox/{}", bobine_id()), bobine(vec![video(1, 12)], vec![]));
     banc.bobines.demander("inbox", &bobine_id());
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    tokio::time::timeout(Duration::from_secs(5), banc.bobines.fermer())
-        .await
-        .unwrap();
+    banc.attendre_les_films(&[vec![12]]).await;
+    tokio::time::timeout(AU_PLUS, banc.bobines.fermer()).await.unwrap();
     assert!(
         !banc.sorties.join("bobines").join(EN_COURS).exists(),
         "ses fichiers provisoires partent"
@@ -576,15 +594,17 @@ async fn l_application_qui_se_ferme_arrete_le_fichier_en_cours_et_le_prochain_la
     banc.faux.0.retenir.store(false, Ordering::SeqCst);
     suivant.demarrer();
     assert!(!banc.sorties.join("bobines").join(EN_COURS).exists());
-    let debut = std::time::Instant::now();
-    while !banc.sorties.join("bobines").join(DOSSIER).join("Prise 12.mp4").exists() {
-        assert!(debut.elapsed() < Duration::from_secs(5));
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    suivant.calme().await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let attente: Value = serde_json::from_slice(&fs::read(chemin.join("reel-exports.json")).unwrap()).unwrap();
-    assert_eq!(attente["pending"], json!({}));
+    attendre_que("la bobine en attente faite", async || {
+        let attente = fs::read(chemin.join("reel-exports.json")).unwrap_or_default();
+        let attente: Value = serde_json::from_slice(&attente).unwrap_or_default();
+        if attente["pending"] == json!({}) {
+            Ok(())
+        } else {
+            Err(attente)
+        }
+    })
+    .await;
+    assert!(banc.sorties.join("bobines").join(DOSSIER).join("Prise 12.mp4").exists());
 }
 
 #[tokio::test]

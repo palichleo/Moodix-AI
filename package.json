@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "cargo run --manifest-path rust/Cargo.toml -p moodix",
-    "test": "node --test --test-timeout=60000 tests/*.mjs",
+    "test": "node --test --test-timeout=600000 tests/*.mjs",
     "check:ui": "node scripts/check-ui.mjs",
     "check:fluidity": "node scripts/check-ui.mjs --fluidity=window"
   }

@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use moodix_core::chemins::Dossiers;
+use moodix_essais::AU_PLUS;
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use moodix_store::prises::{self, Session};
 use moodix_store::{Base, conversations};
@@ -51,7 +52,7 @@ async fn demander(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], corps: &
     flux.write_all(texte.as_bytes()).await.unwrap();
     flux.write_all(corps).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(60), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -103,10 +104,7 @@ async fn lancer_sur(donnees: &Path) -> (Lance, moodix_essais::Dossier) {
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 const CONV: &str = "11111111-2222-4333-8444-555555555555";

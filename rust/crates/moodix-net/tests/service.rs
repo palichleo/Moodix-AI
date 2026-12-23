@@ -214,7 +214,7 @@ async fn une_reponse_qui_ne_vient_pas_s_arrete_au_delai_ou_a_l_arret() {
     .unwrap_err();
     assert_eq!(refus, ErreurService::Delai);
     assert!(refus.a_pu_partir());
-    assert!(debut.elapsed() < Duration::from_secs(5));
+    assert!(debut.elapsed() < moodix_essais::AU_PLUS);
     let annulation = Annulation::new();
     let arret = annulation.clone();
     tokio::spawn(async move {
@@ -226,9 +226,8 @@ async fn une_reponse_qui_ne_vient_pas_s_arrete_au_delai_ou_a_l_arret() {
         .unwrap_err();
     assert_eq!(refus, ErreurService::Arrete);
     // Une connexion jamais établie : rien n'est parti.
-    let ferme = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let adresse = format!("http://{}", ferme.local_addr().unwrap());
-    drop(ferme);
+    let muet = moodix_essais::PortMuet::new().unwrap();
+    let adresse = format!("http://127.0.0.1:{}", muet.port());
     let refus = appeler(Appel::envoyer(format!("{adresse}/videos"), json!({})), None)
         .await
         .unwrap_err();

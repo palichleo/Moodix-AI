@@ -10,10 +10,11 @@ mod commun;
 
 use std::time::Duration;
 
-use commun::{Banc, Conduite, banc_dans, workflow_de};
+use commun::{Banc, ChatFaux, Conduite, banc_dans, workflow_de};
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use moodix_create::demande::Contexte;
 use moodix_create::execution::Acceptation;
+use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_store::{en_cours, prises};
 use serde_json::{Value, json};
 
@@ -60,17 +61,26 @@ fn accepter(proposee: &Value, onglet: &str) -> Acceptation {
     }
 }
 
-/// Sa fin, attendue une minute : ce n'est qu'un garde-fou contre un essai figé, pas une mesure.
+/// Sa fin.
 async fn attendre(banc: &Banc) -> Value {
-    for _ in 0..6000 {
-        if let Some(etat) = banc.createur.etat_dit(false)
-            && matches!(etat["state"].as_str(), Some("done" | "error" | "cancelled"))
-        {
-            return etat;
+    banc.fini().await
+}
+
+/// Le moteur a reçu un travail.
+async fn attendre_le_moteur(banc: &Banc) {
+    attendre_que("un travail chez le moteur", async || {
+        if banc.moteur.recus().is_empty() {
+            Err("aucun")
+        } else {
+            Ok(())
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("la création ne finit pas : {:?}", banc.createur.etat_dit(false));
+    })
+    .await;
+}
+
+/// La place du modèle de chat dans la file, telle qu'une réponse la prend.
+fn place_du_chat() -> Demande {
+    Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Seul)], true)
 }
 
 async fn en_cours(banc: &Banc) -> Vec<en_cours::EnCours> {
@@ -167,7 +177,7 @@ async fn une_acceptation_lachee_par_la_page_va_au_bout_et_rend_la_carte() {
     assert_eq!(banc.moteur.recus().len(), 1);
     assert!(!banc.createur.active(), "la carte est rendue");
     assert!(banc.file.en_cours().is_empty(), "{:?}", banc.file.en_cours());
-    tokio::time::timeout(Duration::from_secs(5), banc.createur.fermer())
+    tokio::time::timeout(AU_PLUS, banc.createur.fermer())
         .await
         .expect("l'application s'arrête");
 }
@@ -194,15 +204,16 @@ async fn reprendre_la_carte_lache_par_la_page_va_au_bout() {
     let premier = std::future::poll_fn(|cx| std::task::Poll::Ready(reprise.as_mut().poll(cx))).await;
     assert!(premier.is_pending());
     drop(reprise);
-    for _ in 0..200 {
-        if !banc.createur.active() {
-            break;
+    attendre_que("la carte rendue", async || {
+        if banc.createur.active() {
+            Err(banc.createur.etat_dit(false).unwrap_or_default())
+        } else {
+            Ok(())
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(!banc.createur.active(), "{:?}", banc.createur.etat_dit(false));
+    })
+    .await;
     assert!(banc.file.en_cours().is_empty(), "{:?}", banc.file.en_cours());
-    tokio::time::timeout(Duration::from_secs(5), banc.createur.fermer())
+    tokio::time::timeout(AU_PLUS, banc.createur.fermer())
         .await
         .expect("l'application s'arrête");
 }
@@ -215,9 +226,7 @@ async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
     let proposee = proposer_une_image(&banc, 3).await;
     let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
     let travail = partie["id"].as_str().unwrap().to_string();
-    while banc.moteur.recus().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    attendre_le_moteur(&banc).await;
     assert!(banc.createur.active());
     assert_eq!(en_cours(&banc).await.len(), 1, "gardée avant le moteur");
     banc.createur.arreter(None, Some(&travail)).unwrap();
@@ -255,9 +264,7 @@ async fn la_prise_est_rangee_meme_si_sa_conversation_est_partie() {
     *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
     let proposee = proposer_une_image(&banc, 5).await;
     banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
-    while banc.moteur.recus().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    attendre_le_moteur(&banc).await;
     // La conversation est supprimée pendant la création (ce que le serveur dit à la création).
     banc.createur.oublier_conversation(CONVERSATION);
     banc.moteur.relache.notify_one();
@@ -282,10 +289,7 @@ async fn une_prise_faite_quand_le_serveur_est_tue_est_retrouvee_au_lancement() {
         let proposee = proposer_une_image(&banc, 9).await;
         let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
         id_de_la_prise = partie["id"].as_str().unwrap().to_string();
-        while banc.moteur.recus().is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        attendre_le_moteur(&banc).await;
         // Le serveur est tué : rien d'autre ne se fait (ni rangement, ni arrêt).
         assert_eq!(en_cours(&banc).await.len(), 1);
         drop(banc);
@@ -327,9 +331,7 @@ async fn une_creation_que_le_moteur_n_a_pas_faite_est_oubliee_au_lancement() {
         *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
         let proposee = proposer_une_image(&banc, 10).await;
         banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
-        while banc.moteur.recus().is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
+        attendre_le_moteur(&banc).await;
         drop(banc);
     }
     let relance = banc_dans(dossier.path());
@@ -521,10 +523,7 @@ async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
     *banc.moteur.conduite.lock().unwrap() = Conduite::EcritPuisSeTait;
     let proposee = proposer_une_image(&banc, 22).await;
     let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
-    while banc.moteur.recus().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(20)).await;
+    attendre_le_moteur(&banc).await;
     banc.createur.arreter(None, partie["id"].as_str()).unwrap();
     let fini = attendre(&banc).await;
     assert_eq!(fini["state"], "done", "{fini}");
@@ -540,13 +539,8 @@ async fn arreter_apres_le_fichier_entier_range_la_prise_sinon_rien() {
     assert!(en_cours(&banc).await.is_empty());
 }
 
-/// Entre deux images d'une série du Chat, la page tarde : le modèle de chat revient. L'image suivante demandée pendant
-/// ce retour l'attend (`await this.returning`), au lieu de lui reprendre la carte pendant qu'il se charge.
-#[tokio::test]
-async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
-    let dossier = moodix_essais::dossier().unwrap();
-    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::from_millis(300)));
-    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+/// La première image d'une série de deux, faite dans le Chat ; le numéro de sa série.
+async fn premiere_image_d_une_serie(banc: &Banc) -> String {
     let premiere = banc
         .createur
         .proposer(
@@ -562,7 +556,6 @@ async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
         )
         .await
         .unwrap();
-    let serie = premiere["series"]["id"].as_str().unwrap().to_string();
     banc.createur
         .accepter(Acceptation {
             studio: false,
@@ -570,18 +563,50 @@ async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
         })
         .await
         .unwrap();
-    assert_eq!(attendre(&banc).await["state"], "done");
-    assert_eq!(
-        chat.journal(),
-        vec!["cédé"],
-        "il reste hors de la carte entre deux images"
-    );
-    // Plus de 50 ms sans image suivante : il revient (300 ms).
-    tokio::time::sleep(Duration::from_millis(150)).await;
-    assert_eq!(chat.journal(), vec!["cédé", "revient"]);
+    assert_eq!(attendre(banc).await["state"], "done");
+    premiere["series"]["id"].as_str().unwrap().to_string()
+}
+
+/// Entre deux images d'une série du Chat, le modèle de chat reste hors de la carte : la suivante va venir.
+#[tokio::test]
+async fn entre_deux_images_d_une_serie_le_modele_de_chat_reste_hors_de_la_carte() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let chat = std::sync::Arc::new(ChatFaux::new());
+    let une_heure = Duration::from_secs(60 * 60);
+    let banc = commun::banc_qui_attend_la_suivante(dossier.path(), chat.clone(), une_heure);
+    let serie = premiere_image_d_une_serie(&banc).await;
+    // La première est faite pour de bon : plus rien d'elle ne tourne.
+    attendre_que("la place du modèle de chat rendue", async || {
+        let prise = banc.file.prendre(place_du_chat(), Politique::SiLibre).await;
+        prise.map(drop).map_err(|refus| format!("{refus:?}"))
+    })
+    .await;
+    assert_eq!(chat.journal(), ["cédé"]);
     banc.createur.suivante(&serie).await.unwrap();
-    chat.noter("suivante");
-    assert_eq!(chat.journal(), vec!["cédé", "revient", "revenu", "suivante"]);
+    assert_eq!(chat.journal(), ["cédé"]);
+}
+
+/// La page tarde : il revient. L'image suivante demandée pendant ce retour l'attend (`await this.returning`), au lieu
+/// de lui reprendre la carte pendant qu'il se charge.
+#[tokio::test]
+async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let chat = std::sync::Arc::new(ChatFaux::long_a_revenir());
+    let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
+    let serie = premiere_image_d_une_serie(&banc).await;
+    chat.attendre_le_journal(&["cédé", "revient"]).await;
+    let suivante = async {
+        banc.createur.suivante(&serie).await.unwrap();
+        chat.noter("suivante");
+    };
+    let retour = async {
+        // Le temps qu'elle soit demandée, et de voir qu'elle l'attend.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(chat.journal(), ["cédé", "revient"]);
+        chat.charge.as_ref().unwrap().notify_one();
+    };
+    tokio::join!(suivante, retour);
+    assert_eq!(chat.journal(), ["cédé", "revient", "revenu", "suivante"]);
 }
 
 /// Deux cartes (le bloc des cartes graphiques) : la création tient la sienne dans la file, et le modèle de chat tout
@@ -590,7 +615,7 @@ async fn l_image_suivante_d_une_serie_attend_le_modele_de_chat_qui_revient() {
 #[tokio::test]
 async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
     let dossier = moodix_essais::dossier().unwrap();
-    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let chat = std::sync::Arc::new(ChatFaux::new());
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
     // Partagé, ou dans le doute : comme avant.
     let proposee = proposer_une_image(&banc, 51).await;
@@ -636,10 +661,10 @@ async fn sur_deux_cartes_la_creation_tient_la_sienne_et_le_chat_reste() {
 #[tokio::test]
 async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu_a_sa_fin() {
     let dossier = moodix_essais::dossier().unwrap();
-    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let chat = std::sync::Arc::new(ChatFaux::new());
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
-    *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(300);
-    let place_du_chat = || Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Seul)], true);
+    // La création se fait jusqu'à ce que l'essai la relâche.
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
     // Une réponse du chat s'écrit quand la création est acceptée.
     let reponse = banc.file.prendre(place_du_chat(), Politique::SiLibre).await.unwrap();
     let proposee = proposer_une_image(&banc, 61).await;
@@ -651,13 +676,8 @@ async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu
         chat.journal()
     );
     drop(reponse);
-    for _ in 0..200 {
-        if !chat.journal().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert_eq!(chat.journal(), vec!["cédé"]);
+    attendre_le_moteur(&banc).await;
+    assert_eq!(chat.journal(), ["cédé"]);
     // Pendant la création, une réponse attend sa place.
     let tenues: Vec<Lieu> = banc
         .file
@@ -668,15 +688,11 @@ async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu
         .collect();
     assert!(tenues.contains(&Lieu::ModeleChat), "{tenues:?}");
     assert!(banc.file.prendre(place_du_chat(), Politique::SiLibre).await.is_err());
+    banc.moteur.relache.notify_one();
     assert_eq!(attendre(&banc).await["state"], "done");
-    // Finie, le modèle de chat rendu : la place est libre.
-    for _ in 0..200 {
-        if banc.file.prendre(place_du_chat(), Politique::SiLibre).await.is_ok() {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("la place du modèle de chat n'est jamais rendue");
+    // Finie, le modèle de chat rendu : une réponse a sa place.
+    let place = banc.file.prendre(place_du_chat(), Politique::Attendre);
+    assert!(tokio::time::timeout(AU_PLUS, place).await.unwrap().is_ok());
 }
 
 /// « Arrêter » juste après « Toujours » (la création acceptée, son réglage gardé, la carte pas encore prise) : le modèle
@@ -684,7 +700,7 @@ async fn une_creation_attend_la_reponse_en_cours_et_tient_la_place_du_chat_jusqu
 #[tokio::test]
 async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
     let dossier = moodix_essais::dossier().unwrap();
-    let chat = std::sync::Arc::new(commun::ChatFaux::new(Duration::ZERO));
+    let chat = std::sync::Arc::new(ChatFaux::new());
     let banc = commun::banc_avec_chat(dossier.path(), chat.clone());
     let proposee = proposer_une_image(&banc, 31).await;
     *banc.monde.lecture.lock().unwrap() = Duration::from_millis(100);
@@ -717,16 +733,20 @@ async fn arreter_avant_la_carte_ne_decharge_jamais_le_modele_de_chat() {
 async fn arretee_pendant_la_verification_du_moteur_est_dite_arretee() {
     let dossier = moodix_essais::dossier().unwrap();
     let banc = banc_dans(dossier.path());
-    *banc.moteur.demarrage.lock().unwrap() = Duration::from_millis(200);
+    // Il ne se dit jamais prêt avant l'arrêt.
+    *banc.moteur.demarrage.lock().unwrap() = Duration::from_secs(60 * 60);
     let proposee = proposer_une_image(&banc, 41).await;
-    let createur = banc.createur.clone();
-    let id = proposee["requestId"].as_str().unwrap().to_string();
-    let arret = tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        createur.arreter(Some(&id), None).unwrap();
-    });
-    let refus = banc.createur.accepter(accepter(&proposee, "")).await.unwrap_err();
-    arret.await.unwrap();
+    let id = proposee["requestId"].as_str().unwrap();
+    let arret = async {
+        attendre_que("la vérification du moteur", async || {
+            let etat = banc.createur.etat_dit(false).unwrap_or_default();
+            if etat["state"] == "checking" { Ok(()) } else { Err(etat) }
+        })
+        .await;
+        banc.createur.arreter(Some(id), None).unwrap();
+    };
+    let (acceptee, ()) = tokio::join!(banc.createur.accepter(accepter(&proposee, "")), arret);
+    let refus = acceptee.unwrap_err();
     assert_eq!(refus.texte(), "Génération arrêtée.");
     let etat = banc.createur.etat_dit(false).unwrap();
     assert_eq!(
@@ -923,9 +943,7 @@ async fn arreter_une_image_arrete_sa_serie() {
         .unwrap();
     let serie = premiere["series"]["id"].as_str().unwrap().to_string();
     let partie = banc.createur.accepter(accepter(&premiere, "")).await.unwrap();
-    while banc.moteur.recus().is_empty() {
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
+    attendre_le_moteur(&banc).await;
     banc.createur.arreter(None, partie["id"].as_str()).unwrap();
     assert_eq!(attendre(&banc).await["state"], "cancelled");
     let fin = banc.createur.suivante(&serie).await.unwrap_err();

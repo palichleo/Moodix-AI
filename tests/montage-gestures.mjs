@@ -129,9 +129,9 @@ function walk(seed, runs, steps) {
         assert.ok(plan.at >= last - 1e-6, `${where} : une prise passe sur la précédente`);
         last = plan.at + plan.to - plan.from;
       }
-      // Chaque état est vérifié, plusieurs à la fois pour ne pas relancer Rust à chaque geste.
+      // Chaque état est vérifié, des milliers à la fois : sur une machine chargée, chaque programme relancé attend son tour.
       samples.push({ montage: structuredClone(montage), where });
-      if (samples.length === 250) validateMontages(samples.splice(0));
+      if (samples.length === 4000) validateMontages(samples.splice(0));
       done++;
     }
   }

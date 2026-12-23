@@ -5,8 +5,6 @@
 
 mod commun;
 
-use std::time::Duration;
-
 use commun::{Banc, Conduite, banc_dans, workflow_de};
 use moodix_create::demande::Contexte;
 use moodix_create::execution::Acceptation;
@@ -60,15 +58,7 @@ async fn creer(banc: &Banc, proposee: &Value) -> Value {
         })
         .await
         .unwrap();
-    for _ in 0..6000 {
-        if let Some(etat) = banc.createur.etat_dit(false)
-            && matches!(etat["state"].as_str(), Some("done" | "error" | "cancelled"))
-        {
-            return etat;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("la création ne finit pas");
+    banc.fini().await
 }
 
 fn ligne<'a>(vue: &'a Value, cle: &str) -> Option<&'a Value> {

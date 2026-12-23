@@ -101,7 +101,7 @@ async fn serveur(repondre: impl Fn(&Recue) -> Reponse + Send + Sync + 'static) -
                 if let Some(pause) = reponse.attendre_apres {
                     let _ = flux.write_all(&reponse.corps[..pause]).await;
                     let _ = flux.flush().await;
-                    tokio::time::sleep(Duration::from_secs(30)).await;
+                    tokio::time::sleep(Duration::from_secs(600)).await;
                     return;
                 }
                 let _ = flux.write_all(&reponse.corps[..fin]).await;
@@ -329,7 +329,7 @@ async fn l_annulation_garde_ce_qui_est_arrive() {
         },
         &annulation,
     );
-    let refus = tokio::time::timeout(Duration::from_secs(10), resultat)
+    let refus = tokio::time::timeout(moodix_essais::AU_PLUS, resultat)
         .await
         .unwrap()
         .unwrap_err();

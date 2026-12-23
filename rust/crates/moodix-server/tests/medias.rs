@@ -8,10 +8,15 @@ use std::path::Path;
 use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
+use moodix_core::file::Genre;
+use moodix_essais::{AU_PLUS, attendre_au_plus, attendre_que};
 use moodix_server::{Lance, Options, lancer};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
+
+/// Le plus long qu'un film d'essai se fait attendre : encodé à la plus basse priorité, il passe après tout le reste.
+const FILM: Duration = Duration::from_secs(20 * 60);
 
 struct Reponse {
     statut: u16,
@@ -47,7 +52,7 @@ async fn demander(lance: &Lance, ligne: &str, entetes: &[(&str, &str)], corps: &
     flux.write_all(texte.as_bytes()).await.unwrap();
     flux.write_all(corps).await.unwrap();
     let mut octets = Vec::new();
-    tokio::time::timeout(Duration::from_secs(30), flux.read_to_end(&mut octets))
+    tokio::time::timeout(AU_PLUS, flux.read_to_end(&mut octets))
         .await
         .unwrap()
         .unwrap();
@@ -107,10 +112,7 @@ async fn lancer_dans(donnees: &Path) -> Lance {
 
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
-    tokio::time::timeout(Duration::from_secs(10), lance.fini)
-        .await
-        .unwrap()
-        .unwrap();
+    tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
 #[tokio::test]
@@ -516,21 +518,16 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
     )
     .await;
     assert_eq!(demandee.statut, 202);
-    let mut etat = Value::Null;
-    for _ in 0..600 {
-        etat = demander(
-            &lance,
-            &format!("GET /api/montages/autoexport?project=inbox&id={bobine_id}"),
-            &[],
-            b"",
-        )
-        .await
-        .json();
+    let etat = attendre_au_plus(FILM, "l'assemblage de la bobine", async || {
+        let chemin = format!("GET /api/montages/autoexport?project=inbox&id={bobine_id}");
+        let etat = demander(&lance, &chemin, &[], b"").await.json();
         if etat["state"] == "idle" && !etat["assembly"].is_null() {
-            break;
+            Ok(etat)
+        } else {
+            Err(etat)
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
+    })
+    .await;
     let film = etat["assembly"]["file"]
         .as_str()
         .unwrap_or_else(|| panic!("l'assemblage de la bobine : {etat}"));
@@ -613,17 +610,18 @@ async fn les_fichiers_d_une_bobine_et_ses_exports() {
     )
     .await
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(60)).await;
+    attendre_que("l'export commencé", async || {
+        let en_cours = lance.etat.file.en_cours();
+        let commence = en_cours.iter().any(|(genre, _)| *genre == Genre::ExportBobine);
+        if commence { Ok(()) } else { Err(format!("{en_cours:?}")) }
+    })
+    .await;
     drop(flux);
-    let mut gardes = 1;
-    for _ in 0..300 {
-        gardes = films();
-        if gardes == 2 {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert_eq!(gardes, 2, "le film d'un export lâché par la page est gardé");
+    attendre_au_plus(FILM, "le film d'un export lâché par la page", async || {
+        let gardes = films();
+        if gardes == 2 { Ok(()) } else { Err(gardes) }
+    })
+    .await;
     let provisoires: Vec<_> = std::fs::read_dir(donnees.join("output").join("video"))
         .unwrap()
         .flatten()

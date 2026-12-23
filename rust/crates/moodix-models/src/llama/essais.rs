@@ -4,6 +4,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex as Verrou;
 
+#[cfg(windows)]
+use moodix_essais::attendre_vu;
 use moodix_machine::detection::{CarteVue, Fabricant};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -491,24 +493,25 @@ async fn un_fichier_tenu_un_instant_prend_sa_place_une_fois_rendu() {
     });
     let builds = Builds::new(racine.path().to_path_buf(), "http://127.0.0.1:9".into(), outils);
     builds.poser(&[("step", json!("Décompression (CUDA 13.4)…"))]);
-    let rendu = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(400));
-        drop(tenu);
-    });
-    let attente = {
+    // Rendu une fois l'attente dite.
+    let rendu = {
         let builds = builds.clone();
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            builds.etat()["step"].clone()
+            attendre_vu("l'attente dite", || {
+                let etape = builds.etat()["step"].clone();
+                if etape == "Installation de llama.cpp : en attente que Windows libère ses fichiers…" {
+                    Ok(())
+                } else {
+                    Err(etape)
+                }
+            })
+            .await;
+            drop(tenu);
         })
     };
     let vers = racine.path().join("place.dll");
     builds.deplacer(&de, &vers, &Annulation::new()).await.unwrap();
-    rendu.join().unwrap();
-    assert_eq!(
-        attente.await.unwrap(),
-        json!("Installation de llama.cpp : en attente que Windows libère ses fichiers…")
-    );
+    rendu.await.unwrap();
     assert_eq!(builds.etat()["step"], json!("Décompression (CUDA 13.4)…"));
     assert_eq!(std::fs::read(&vers).unwrap(), b"bibliotheque");
 }
