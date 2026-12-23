@@ -19,14 +19,19 @@ fn au_signal(ecrite: Ecrite) -> (Arc<tokio::sync::Notify>, Ecrite) {
     (signal.clone(), Ecrite::Apres(signal, morceaux))
 }
 
-/// Le message, sa réponse et rien d'autre à la suite de la première.
-async fn a_sa_reponse(monde: &Monde) {
-    let gardes = attendre_que("la réponse au message", async || {
+/// La conversation, la réponse au message écrite.
+async fn avec_sa_reponse(monde: &Monde) -> Vec<Value> {
+    attendre_que("la réponse au message", async || {
         let (gardes, _) = messages(monde).await;
         let repondu = gardes.iter().any(|m| m["content"] == REPONSE);
         if repondu { Ok(gardes) } else { Err(json!(gardes)) }
     })
-    .await;
+    .await
+}
+
+/// Le message, sa réponse et rien d'autre à la suite de la première.
+async fn a_sa_reponse(monde: &Monde) {
+    let gardes = avec_sa_reponse(monde).await;
     assert_eq!(gardes[4]["content"], "Tokyo.", "{gardes:?}");
     assert_eq!(gardes[5]["content"], AUTRE, "{gardes:?}");
     assert_eq!(gardes[6]["content"], REPONSE, "{gardes:?}");
@@ -64,10 +69,12 @@ async fn un_message_n_attend_pas_un_passage_cache_qui_ne_s_arrete_pas() {
     assert_eq!(demandes(&monde), 4);
 }
 
-/// Un message refuse la proposition qui attendait ; son tour finit, une autre suite était due et commence avant lui.
+/// Un message refuse la proposition qui attendait ; son tour finit, une autre suite était due et part au même moment que
+/// lui : elle a déjà demandé le modèle, ou pas encore.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_message_passe_devant_la_suite_que_son_refus_fait_partir() {
-    let monde = faite(vec![seconde(), Ecrite::Jamais, dit(REPONSE), dit("rien")]).await;
+    let monde = faite(vec![seconde(), Ecrite::Jamais]).await;
+    *monde.modele.gardee.lock().unwrap() = Some((AUTRE, dit(REPONSE)));
     attendre_que("la seconde image proposée", async || {
         let tour = monde.boucle.de_la_conversation(CONVERSATION).await.unwrap_or_default();
         if tour["etat"] == "attente" { Ok(()) } else { Err(tour) }
@@ -75,7 +82,7 @@ async fn un_message_passe_devant_la_suite_que_son_refus_fait_partir() {
     .await;
     let vue = monde.boucle.commencer(nouveau(AUTRE)).await.unwrap();
     assert!(vue.get("enAttente").is_none(), "{vue}");
-    repondu(&monde, REPONSE).await;
+    avec_sa_reponse(&monde).await;
 }
 
 /// Un message resté en attente (sa réponse d'avant a échoué) : le passage caché ne le prend pas pour le taire.

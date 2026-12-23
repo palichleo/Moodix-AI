@@ -238,13 +238,19 @@ impl Lieu {
         }
     }
 
-    /// Ce que chaque lancement du faux a reçu : `{ args, env, pid }`.
+    /// Ce que chaque lancement du faux a reçu : `{ args, env, pid }`, sans ceux dont un essai voisin avait pris le port.
     fn lancements(&self) -> Vec<Value> {
-        std::fs::read_to_string(self.dossier.join("lancements.jsonl"))
-            .unwrap_or_default()
-            .lines()
-            .map(|ligne| serde_json::from_str(ligne).unwrap())
-            .collect()
+        let lire = |nom: &str| -> Vec<Value> {
+            let ecrit = std::fs::read_to_string(self.dossier.join(nom)).unwrap_or_default();
+            ecrit
+                .lines()
+                .map(|ligne| serde_json::from_str(ligne).unwrap())
+                .collect()
+        };
+        let mut lances = lire("lancements.jsonl");
+        let pris = lire(faux::PORTS_PRIS);
+        lances.retain(|lance| !pris.contains(&lance["pid"]));
+        lances
     }
 
     fn moteur(&self) -> Arc<Moteur> {
@@ -2167,8 +2173,9 @@ async fn une_carte_ou_deux_se_mesure_a_l_usage() {
     ];
     join_all(cas.map(async |(nom, reglage, attendues, dit)| {
         let lieu = Lieu::new(nom, reglage);
-        assert_eq!(les_cartes_recues(&lieu, 6, 0.0, false).await, attendues, "{nom}");
+        let recues = les_cartes_recues(&lieu, 6, 0.0, false).await;
         let journal = journal(&lieu);
+        assert_eq!(recues, attendues, "{nom} : {journal}");
         assert_eq!(journal.matches("Essai, pendant l’usage ordinaire").count(), 1, "{nom}");
         assert_eq!(journal.matches("Ce modèle reste ").count(), 1, "{nom}");
         assert!(journal.contains(&format!("Ce modèle reste {dit}")), "{nom} : {journal}");

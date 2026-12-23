@@ -71,17 +71,30 @@ pub(super) fn reussie() -> Value {
     json!({"status": "success", "run_id": PRISE, "takes": [1]})
 }
 
+/// Cette réponse est dans la conversation, et la boucle au repos.
 pub(super) async fn repondu(monde: &Monde, mots: &str) -> Vec<Value> {
-    attendre_que(mots, async || {
+    let gardes = attendre_que(mots, async || {
         let (gardes, incomplete) = messages(monde).await;
         let fini = !incomplete && gardes.last().is_some_and(|m| m["content"] == mots);
         if fini { Ok(gardes) } else { Err(json!(gardes)) }
     })
-    .await
+    .await;
+    au_repos(monde).await;
+    gardes
 }
 
 pub(super) fn demandes(monde: &Monde) -> usize {
     monde.modele.recus.lock().unwrap().len()
+}
+
+/// Plus aucune tâche ne tient les services, sauf ce monde et sa boucle. Une réponse s'écrit dans la conversation avant de
+/// relire la boîte d'arrivée et ce qui doit la suivre : ce qu'un essai y changerait entre les deux, elle le prendrait.
+async fn au_repos(monde: &Monde) {
+    attendre_que("la boucle au repos", async || {
+        let tenus = Arc::strong_count(&monde.services);
+        if tenus == 2 { Ok(()) } else { Err(tenus) }
+    })
+    .await;
 }
 
 /// Rien d'autre n'est demandé au modèle, et aucune réponse ne tourne.

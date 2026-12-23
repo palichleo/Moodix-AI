@@ -415,6 +415,16 @@ impl Coffre for CoffreEnMemoire {
 mod essais {
     use super::*;
 
+    /// Ce que l'essai du vrai coffre y a mis s'efface même quand il rate : ce coffre est celui de l'utilisateur, et il se
+    /// remplit.
+    struct Efface<'a>(&'a CoffreSysteme);
+
+    impl Drop for Efface<'_> {
+        fn drop(&mut self) {
+            let _ = self.0.effacer(NomDeCle::ChatGpt);
+        }
+    }
+
     /// Le VRAI coffre du système, sous un service à part, effacé à la fin : un coffre en mémoire n'a pas ses limites, et
     /// la connexion ChatGPT échouait chez l'utilisateur sans qu'aucun essai ne le voie. (Sans coffre, rien à essayer.)
     #[test]
@@ -425,6 +435,7 @@ mod essais {
         let coffre = CoffreSysteme {
             service: format!("Moodix-essai-{}", Uuid::new_v4().simple()),
         };
+        let _efface = Efface(&coffre);
         let presentes = |nom: &str, avant: &str| {
             let (tirage, nombre) = decoupage(avant).unwrap();
             (0..nombre)

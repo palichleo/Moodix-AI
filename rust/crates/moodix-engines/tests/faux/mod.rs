@@ -49,6 +49,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde_json::{Value, json};
 
+/// Les lancements arrêtés parce qu'un essai voisin avait pris leur port, par leur numéro : Moodix en relance un autre.
+pub const PORTS_PRIS: &str = "ports-pris.jsonl";
+
 pub fn est_le_faux() -> bool {
     std::env::current_exe()
         .ok()
@@ -264,6 +267,13 @@ pub fn principal() {
         .build()
         .unwrap();
     runtime.block_on(async move {
+        // Son port tout de suite, sans encore y écouter : pendant qu'il charge, un essai voisin ne le prend pas.
+        let prise = tokio::net::TcpSocket::new_v4().unwrap();
+        if prise.bind(([127, 0, 0, 1], port).into()).is_err() {
+            noter(&dossier.join(PORTS_PRIS), &json!(std::process::id()));
+            eprintln!("main: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: {port}");
+            std::process::exit(1);
+        }
         tokio::time::sleep(Duration::from_millis(chargement)).await;
         let routes = Router::new()
             .route(
@@ -284,8 +294,7 @@ pub fn principal() {
             .route("/slots/0", post(slot))
             .with_state(conversation);
         let routes = routes.merge(sons).merge(slots);
-        let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
-        axum::serve(ecoute, routes).await.unwrap();
+        axum::serve(prise.listen(1024).unwrap(), routes).await.unwrap();
     });
 }
 

@@ -52,6 +52,8 @@ enum Ecrite {
 #[derive(Default)]
 struct FauxModele {
     reponses: Mutex<Vec<Ecrite>>,
+    /// La réponse à ce message : un passage qui demande avant lui n'en prend pas la place.
+    gardee: Mutex<Option<(&'static str, Ecrite)>>,
     recus: Mutex<Vec<Value>>,
     /// Il voit les images.
     voit: AtomicBool,
@@ -75,14 +77,24 @@ impl Fournisseur for FauxModele {
 
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         self.recus.lock().unwrap().push(demande.corps.clone());
-        let ecrite = {
+        let dernier = demande.corps["messages"]
+            .as_array()
+            .and_then(|messages| messages.last())
+            .map(Value::to_string)
+            .unwrap_or_default();
+        let gardee = self
+            .gardee
+            .lock()
+            .unwrap()
+            .take_if(|(message, _)| dernier.contains(*message));
+        let ecrite = gardee.map(|(_, ecrite)| ecrite).unwrap_or_else(|| {
             let mut reponses = self.reponses.lock().unwrap();
             if reponses.is_empty() {
                 Ecrite::Morceaux(vec![])
             } else {
                 reponses.remove(0)
             }
-        };
+        });
         async move {
             match ecrite {
                 Ecrite::Morceaux(morceaux) => {
