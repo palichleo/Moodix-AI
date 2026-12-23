@@ -606,10 +606,26 @@ impl Catalogue {
                 liste.push(Value::Object(sortie));
                 continue;
             }
+            let capacite = capacites.get(workflow.pipeline());
+            let vraie = |cle: &str| capacite.and_then(|c| c.get(cle)) == Some(&Value::Bool(true));
+            // Pourquoi le moteur ne fait pas cette famille ici, sous le nom de ce workflow.
+            let dite = || {
+                let etiquette = famille(familles, workflow.pipeline())
+                    .ok()
+                    .and_then(|m| m.get("label"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
+                capacite
+                    .and_then(|c| c.get("reason"))
+                    .and_then(Value::as_str)
+                    .map(|dite| raison_nommee(dite, etiquette, workflow.nom()))
+                    .filter(|dite| !dite.is_empty())
+            };
             let mut pret = false;
             let mut raison = Probleme::new(Code::MoteurIndisponibleFamille).texte();
-            // Ce qui manque ici quels que soient les fichiers (une carte d'une marque) : grisé avec sa raison.
-            let mut materiel = false;
+            // Ce qui manque ici quels que soient les fichiers (une carte d'une marque) : grisé avec sa raison, et dit avant
+            // les fichiers absents, que l'on téléchargerait pour rien.
+            let mut materiel = vraie("hardware");
             // Seulement un fichier qui manque : un workflow livré propose alors de le télécharger.
             let mut fichier_manquant = false;
             // Seulement le moteur d'une installation neuve, que « Télécharger » apporte comme un fichier.
@@ -618,30 +634,17 @@ impl Catalogue {
             match verifier_fichiers(&workflow, fichiers, familles) {
                 Ok(trouves) => {
                     automatiques = trouves;
-                    let capacite = capacites.get(workflow.pipeline());
                     // Qu'il puisse être fait ici, proposé à Moodix AI ou non : « Proposé à Moodix AI » le retire
                     // seulement des outils de l'assistant, jamais du Studio.
-                    pret = capacite == Some(&Value::Bool(true))
-                        || capacite.and_then(|c| c.get("ready")) == Some(&Value::Bool(true));
-                    if !pret {
-                        let etiquette = famille(familles, workflow.pipeline())
-                            .ok()
-                            .and_then(|m| m.get("label"))
-                            .and_then(Value::as_str)
-                            .unwrap_or_default();
-                        if let Some(dite) = capacite
-                            .and_then(|c| c.get("reason"))
-                            .and_then(Value::as_str)
-                            .map(|dite| raison_nommee(dite, etiquette, workflow.nom()))
-                            .filter(|dite| !dite.is_empty())
-                        {
-                            raison = dite;
-                        }
-                        materiel = capacite.and_then(|c| c.get("hardware")) == Some(&Value::Bool(true));
-                        moteur_manquant =
-                            capacite.and_then(|c| c.get("engine")) == Some(&Value::Bool(true)) && workflow.active();
+                    pret = capacite == Some(&Value::Bool(true)) || vraie("ready");
+                    if pret {
+                        materiel = false;
+                    } else {
+                        raison = dite().unwrap_or(raison);
+                        moteur_manquant = vraie("engine") && workflow.active();
                     }
                 }
+                Err(_) if materiel => raison = dite().unwrap_or(raison),
                 Err(refuses) => {
                     raison = refuses.probleme.texte();
                     fichier_manquant = refuses.manquant && workflow.active();

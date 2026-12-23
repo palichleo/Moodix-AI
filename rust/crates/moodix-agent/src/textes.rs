@@ -21,6 +21,8 @@ pub struct Consignes {
     /// La consigne d'un grand modèle, à la place de cette ligne (CAPABLE_SYSTEM).
     pub consigne_capable: String,
     /// Ajoutée pour un modèle qui ne voit pas les images (BLIND).
+    /// Pourquoi cet ordinateur ne crée rien (`{raison}`), quand le modèle n'a donc aucun outil pour créer.
+    pub rien_ici: String,
     pub aveugle: String,
     pub carte_capable: String,
     pub studio_capable: String,

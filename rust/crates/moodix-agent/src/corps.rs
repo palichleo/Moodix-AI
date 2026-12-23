@@ -352,6 +352,23 @@ fn entree_de_sortie(creation: &Value) -> Value {
     Value::Object(objet)
 }
 
+/// Rien ne se crée ici et aucun compte en ligne ne le fait : le modèle n'a aucun outil pour créer, il dit pourquoi. La
+/// même phrase à chaque demande, donc avec les consignes.
+fn dire_que_rien_ne_se_cree(messages: &mut [Value], contexte: &Contexte<'_>) {
+    let en_ligne = contexte
+        .table
+        .is_some_and(|etat| crate::directeur::cree_en_ligne(&etat.entrees));
+    if contexte.creations_offertes
+        && !en_ligne
+        && let Some(raison) = contexte.catalogue.impossible_ici()
+        && let Some(systeme) = messages.first_mut().filter(|m| m["role"] == "system")
+        && let Some(dites) = systeme["content"].as_str()
+    {
+        let phrase = crate::textes::consignes().rien_ici.replace("{raison}", raison);
+        systeme["content"] = json!(format!("{dites}\n\n{phrase}"));
+    }
+}
+
 /// `includeTools(payload, body)` : les messages tels que le modèle les lit et les outils offerts, écrits dans
 /// `charge` (`messages`, `tools`, `tool_choice`, `parallel_tool_calls`).
 pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
@@ -367,6 +384,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     let messages_page = liste(Some(demande), "messages");
     let citees = moodix_store::references::cites::numeros_cites(messages_page);
     let mut messages: Vec<Value> = liste(Some(charge), "messages").to_vec();
+    dire_que_rien_ne_se_cree(&mut messages, contexte);
     messages = if capable {
         messages_capables(&messages, contexte.vision)
     } else {

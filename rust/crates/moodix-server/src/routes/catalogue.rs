@@ -273,6 +273,11 @@ fn capacites(etat: &Etat, active: bool) -> Capacites {
             capacites.insert(nom.clone(), Value::Object(capacite));
         }
     }
+    if etat.moteur_python.impossible().is_some() {
+        for capacite in capacites.values_mut().filter_map(Value::as_object_mut) {
+            capacite.insert("hardware".into(), json!(true));
+        }
+    }
     capacites
 }
 

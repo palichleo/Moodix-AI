@@ -714,6 +714,21 @@ fn ce_qui_manque_ici_est_dit_sous_le_nom_du_modele() {
     assert_eq!(liste[0]["ready"], false);
     assert_eq!(liste[0]["unavailableKind"], "hardware");
     assert_eq!(liste[0]["unavailableReason"], dite("Krea 2"));
+    // Ses fichiers absents en plus : la même raison, rien à télécharger pour une machine qui n'en ferait rien.
+    let (liste, _) = catalogue
+        .liste(
+            &familles,
+            &Etat::default(),
+            None,
+            &Faux {
+                absents: vec!["vae"],
+                ..Faux::default()
+            },
+            capacites.as_object().unwrap(),
+        )
+        .unwrap();
+    assert_eq!(liste[0]["unavailableKind"], "hardware");
+    assert_eq!(liste[0]["unavailableReason"], dite("Krea 2"));
     // Un fichier qui manque : dit dans les mots de l'utilisateur, et proposé au téléchargement.
     let (liste, _) = catalogue
         .liste(

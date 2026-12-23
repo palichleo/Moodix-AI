@@ -637,6 +637,13 @@ fn outil_cloud(verbe: &str, nuages: &[&Value], disponibles: Option<&Value>, capa
     }))
 }
 
+/// Un modèle en ligne, prêt et proposé, crée à la place de cet ordinateur.
+pub fn cree_en_ligne(entrees: &[Value]) -> bool {
+    entrees
+        .iter()
+        .any(|e| vaut(Some(e), "where", "cloud") && vrai(champ(Some(e), "offered")) && vrai(champ(Some(e), "ready")))
+}
+
 /// Les outils tels que Moodix AI les reçoit, d'après la table (`adaptTools`) : changés en place, la longueur d'un
 /// clip avec eux. `entrees` : la table, mots de l'utilisateur appliqués ; `defauts` : `{usage: {id, explicit}}`.
 pub fn adapter(

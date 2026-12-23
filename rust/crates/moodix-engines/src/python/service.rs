@@ -293,8 +293,8 @@ impl MoteurPython {
         self.0.materiel.get().copied().unwrap_or(Materiel::Possible)
     }
 
-    /// Un Python de l'utilisateur passe outre : il est ce qu'il a choisi.
-    fn impossible(&self) -> Option<Code> {
+    /// Pourquoi rien ne se crée sur cette machine. Un Python de l'utilisateur passe outre : il est ce qu'il a choisi.
+    pub fn impossible(&self) -> Option<Code> {
         match (self.materiel_connu(), self.reglages().python.is_some()) {
             (Materiel::Impossible(code), false) => Some(code),
             (Materiel::Impossible(_) | Materiel::Possible, true) | (Materiel::Possible, false) => None,

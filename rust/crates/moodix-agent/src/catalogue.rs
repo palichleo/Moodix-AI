@@ -447,6 +447,17 @@ impl Catalogue<'_> {
             .any(|place| vrai(champ(Some(place), "required")))
     }
 
+    /// Pourquoi cet ordinateur ne crée rien, quels que soient les fichiers (pas de carte NVIDIA) ; rien quand un workflow
+    /// s'y fait, ou s'y ferait une fois téléchargé.
+    pub(crate) fn impossible_ici(&self) -> Option<&str> {
+        let sans_materiel = |w: &&Value| vaut(Some(w), "unavailableKind", "hardware");
+        let premier = self.workflows.iter().find(sans_materiel)?;
+        self.workflows
+            .iter()
+            .all(|w| !vrai(champ(Some(w), "ready")) && (sans_materiel(&w) || !vrai(champ(Some(w), "builtin"))))
+            .then(|| texte(Some(premier), "unavailableReason"))?
+    }
+
     /// `workflow.ready && workflow.enabled !== false`.
     pub(crate) fn propose(workflow: &Value) -> bool {
         vrai(champ(Some(workflow), "ready")) && champ(Some(workflow), "enabled") != Some(&Value::Bool(false))
