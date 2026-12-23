@@ -106,6 +106,9 @@ codes! {
     AucunDossierAOuvrir => "aucun-dossier-a-ouvrir", 400;
     DossierNonOuvrable => "dossier-non-ouvrable", 400;
     DossierAbsent => "dossier-absent", 404;
+    CheminNonOuvrable => "chemin-non-ouvrable", 400;
+    CheminIntrouvable => "chemin-introuvable", 404;
+    CheminAmbigu => "chemin-ambigu", 409;
     LienNonOuvrable => "lien-non-ouvrable", 400;
     RaccourciSansProgramme => "raccourci-sans-programme", 409;
     RaccourciEchoue => "raccourci-echoue", 502;

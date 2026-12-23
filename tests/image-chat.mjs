@@ -222,7 +222,7 @@ test('(21/12) a picture sent says its number in the project, never its place in 
       },
       setAttribute() {},
     }),
-    context = { node, state: {}, $: () => node('div'), markReferences: body => body };
+    context = { node, state: {}, $: () => node('div'), markReferences: body => body, vignette: img => img };
   const from = source.indexOf('function userMessage(');
   runInNewContext(source.slice(from, source.indexOf('/**', from)) + '\nthis.userMessage = userMessage;', context);
   const article = context.userMessage('Mélange #ref5 et #ref2.', [{ url: 'a', ref: '#ref5' }, { url: 'b', ref: '#ref2' }, { url: 'c' }]);

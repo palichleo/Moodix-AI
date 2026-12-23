@@ -306,3 +306,8 @@ test('ce que le tour a laissé en route : la commande coupée est dite arrêtée
   assert.deepEqual(ancienne.map(etape => [etape.genre, etape.resume, etape.issue ?? '']), [['commande', 'ls', ''], ['commande', 'rm a', 'refuse'], ['cherche', '*.rs', '']]);
   assert.ok(ancienne.every(etape => etape.ms === null), 'son temps n’est pas connu : rien n’est inventé');
 });
+
+test('une référence ou une prise regardée se dit « Regardé », un fichier « Lu »', () => {
+  for (const resume of ['#ref1', '#img2, #ref3', 'PRISE 3, PRISE 4', 'Prise · Z-Image', 'Prise']) assert.equal(dite({ genre: 'lit', ms: 900, resume })[1], 'Regardé', resume);
+  for (const resume of ['notes.md', 'Prises.txt', '#refs']) assert.equal(dite({ genre: 'lit', ms: 900, resume })[1], 'Lu', resume);
+});

@@ -92,6 +92,8 @@ import { filmsDuChat } from './chat/film/films.mjs';
 import { accepterLePrix } from './prix.mjs';
 import { castWord, memberOfTake } from './distribution-model.mjs';
 import { setupExternalLinks } from './external-links.mjs';
+import { setupChemins } from './chat/chemins.mjs';
+import { vignette } from './chat/agrandir.mjs';
 import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } from './session-copies.mjs';
 // Le serveur conduit chaque tour du chat. La page écoute ses événements.
 import { setupFil } from './fil.mjs';
@@ -3066,7 +3068,7 @@ function renderAttachments() {
       renderAttachments();
       updateControls();
     };
-    box.append(preview);
+    box.append(vignette(preview, { ref: image.ref, nom: image.name, original: image.view || image.url }));
     if (image.ref) box.append(node('span', 'attachment-badge', image.ref));
     box.append(remove);
     $('attachments').append(box);
@@ -3247,7 +3249,7 @@ function userMessage(text, images, videos = [], host = null) {
       // Each under its label, « #ref5 »: a file joined to a message is a reference of the project, and this is the
       // number the message and the box write (21/12; its place in the message said another's). Not kept: none said.
       const figure = node('figure', 'message-ref');
-      figure.append(img);
+      figure.append(vignette(img, { ref: image.ref, nom: image.name }));
       if (image.ref) figure.append(node('figcaption', '', image.ref));
       previews.append(figure);
     }
@@ -4913,6 +4915,14 @@ setupExternalLinks({
   root: document,
   inWindow: () => Boolean(document.documentElement.dataset.fenetre),
   open: href => api('links/open', { url: href }),
+  failed: notice,
+});
+// Un chemin dans une réponse : son dossier s'ouvre (chat/chemins.mjs).
+setupChemins({
+  root: document,
+  demander: async (chemin, ouvrir) =>
+    (await api('chemins/dossier', { chemin, ouvrir, conversation: state.conversationId ?? '' })).json(),
+  montrer: element => helpTips.show(element),
   failed: notice,
 });
 // (0.6.683) Whether the page « Modèles » is set up (workflowsUI, further down): its sub-pages tell it when shown.

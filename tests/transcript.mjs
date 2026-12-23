@@ -114,21 +114,10 @@ test('nothing is said of a call whose result is shown or explained right after',
   assert.equal(callNote(call('create_video'), result({ status: 'waiting_for_user', message: '…' })), '');
 });
 
-test('looking at an earlier creation or at a resource is one discreet line', () => {
-  assert.equal(
-    callNote(call('local_read_output'), result({ status: 'loaded', run_id: 'r1' })),
-    'A regardé une création précédente.',
-  );
-  assert.equal(
-    callNote(call('local_read_output'), result({ status: 'already_loaded', run_id: 'r1' })),
-    'A regardé une création précédente.',
-  );
-  assert.equal(
-    callNote(call('local_read_resource'), result({ status: 'loaded', resources: [] })),
-    'A regardé une ressource de la bibliothèque.',
-  );
-  // A reading that showed nothing (an invalid call, a note before a generation) says nothing.
-  assert.equal(callNote(call('local_read_resource'), result({ status: 'nothing_generated' })), '');
+test('looking at an earlier creation or at a resource leaves nothing in the reply: the trace says it', () => {
+  for (const name of ['local_read_output', 'local_read_resource'])
+    for (const status of ['loaded', 'already_loaded', 'nothing_generated'])
+      assert.equal(callNote(call(name), result({ status, run_id: 'r1' })), '');
   assert.equal(callNote(call('local_read_output'), undefined), '');
 });
 

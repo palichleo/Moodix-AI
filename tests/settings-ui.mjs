@@ -172,6 +172,8 @@ async function settingsUI({
     setupGlassSelects() {},
     // (0.6.783) The links that leave Moodix (external-links.mjs): nothing of these tests.
     setupExternalLinks() {},
+    setupChemins() {},
+    vignette: image => image,
     setupModelChoice: () => ({ render() {}, refresh: async () => {} }),
     // (20/12) The chapters of the conversation (chat/chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),

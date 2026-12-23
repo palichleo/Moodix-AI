@@ -35,6 +35,9 @@ const PAS_VOUS = ['son tour', 'la fin de la création'];
 export const estConnu = genre => Object.hasOwn(GENRES, genre ?? '');
 /** Un fichier image que le modèle regarde. */
 export const estUneImage = etape => etape?.genre === 'lit' && !etape.web && IMAGE.test(etape.resume ?? '');
+/** Des références (« #ref1 ») ou des prises (« PRISE 3 », « Prise · son modèle ») qu'il regarde. */
+const REGARDEES = /^(?:#(?:ref|img|vid)\d+|PRISE \d+|Prise(?: ·|$))/;
+const estRegardee = etape => etape.genre === 'lit' && !etape.web && REGARDEES.test(etape.resume ?? '');
 
 /** Une durée : « < 1 s », « 4 s », « 1 min 12 ». */
 export function dureeDite(ms) {
@@ -200,7 +203,7 @@ function boutDit(etape) {
  */
 export function ligneDite(etape) {
   const [icone, fais, fait, faire] = GENRES[etape.genre],
-    [regarde, regarde2, regarder] = estUneImage(etape) ? REGARDE : [fais, fait, faire],
+    [regarde, regarde2, regarder] = estUneImage(etape) || estRegardee(etape) ? REGARDE : [fais, fait, faire],
     signe = etape.genre === 'attend' ? (vousAttend(etape) ? 'a-vous' : 'a-venir') : (SIGNES[etape.issue] ?? '');
   return {
     icone: signe ? '' : etape.web || etape.recherche ? 'web' : icone,

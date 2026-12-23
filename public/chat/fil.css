@@ -114,7 +114,11 @@
   box-shadow: inset 0 0 0 1px rgba(238, 232, 222, 0.12);
   pointer-events: none;
 }
-.message-ref > :is(img, video) {
+.message-ref > .voir {
+  display: block;
+}
+.message-ref > :is(video, .voir),
+.message-ref > .voir > img {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -132,6 +136,57 @@
   font: 400 11px / 1.5 var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Un chemin dans une réponse : comme le code autour, souligné sous le pointeur (chemins.mjs). */
+.chemin {
+  cursor: pointer;
+}
+.chemin:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-decoration-color: rgba(238, 232, 222, 0.45);
+  text-underline-offset: 3px;
+}
+
+/* La vignette se clique : son contour du clavier reste dedans (elle coupe ce qui dépasse). */
+:is(.message-ref, .attachment) > .voir {
+  cursor: zoom-in;
+}
+:is(.message-ref, .attachment) > .voir:focus-visible {
+  outline-offset: -3px;
+}
+/* L'image agrandie (agrandir.mjs) : entière, au plus grand que la fenêtre le permet, trois fois ses pixels au plus. */
+dialog.agrandie[open] {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: rgba(5, 5, 5, 0.9);
+  cursor: zoom-out;
+}
+dialog.agrandie > img {
+  width: min(100vw - 64px, (100dvh - 128px) * var(--l, 1) / var(--h, 1), var(--l, 1) * 3px);
+  border-radius: 10px;
+}
+.agrandie > p {
+  max-width: calc(100vw - 64px);
+  overflow: hidden;
+  color: var(--gris-1);
+  font: 400 var(--t-petit) / 1.5 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agrandie > button {
+  position: absolute;
+  top: 16px;
+  right: 16px;
 }
 
 /* La réponse de Moodix : sa ligne, puis ses mots, nus. */

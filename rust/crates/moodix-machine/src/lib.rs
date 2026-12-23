@@ -5,6 +5,7 @@
 //! - `cartes`, `affectation` : les cartes graphiques nommées, les choix de l'utilisateur, où chaque moteur tourne
 //!   et ce qu'il reçoit pour cela (public/graphics-cards.mjs, lib/gpu-devices.mjs).
 //!
+//! - `chemins` : le dossier où mène un chemin écrit dans une réponse.
 //! - `commande` : demander quelque chose à un programme du système, borné dans le temps.
 //! - `detection`, `composants` : la machine pour le choix de llama.cpp (`detectDevice`), les versions de ce sur
 //!   quoi Moodix tourne (lib/components.mjs).
@@ -18,6 +19,7 @@
 
 pub mod affectation;
 pub mod cartes;
+pub mod chemins;
 pub mod commande;
 pub mod composants;
 pub mod detection;

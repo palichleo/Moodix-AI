@@ -1,6 +1,19 @@
+import { estUnChemin } from './chat/chemins.mjs';
+
 const escaped = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = text => text.replace(/[&<>"']/g, character => escaped[character]);
 const word = character => Boolean(character && /[\p{L}\p{N}]/u.test(character));
+/** Ce qui marque un chemin d'un clic (chat/chemins.mjs). */
+const CHEMIN = ' class="chemin" role="link" tabindex="0"';
+
+/** La destination d'un lien quand elle est un chemin de l'ordinateur, ou null. */
+function localPath(destination) {
+  let path = destination.trim().replace(/^<([^<>]*)>$/, '$1');
+  try {
+    path = decodeURI(path);
+  } catch {}
+  return estUnChemin(path) ? path : null;
+}
 
 const copyButton = kind =>
   '<button type="button" class="copy-button" data-copy-' +
@@ -33,7 +46,8 @@ function inline(source, depth = 0) {
       const marker = source.slice(i).match(/^`+/)[0];
       const end = source.indexOf(marker, i + marker.length);
       if (end !== -1) {
-        html += `<code>${escapeHtml(source.slice(i + marker.length, end).replace(/\n/g, ' '))}</code>`;
+        const code = source.slice(i + marker.length, end).replace(/\n/g, ' ');
+        html += `<code${estUnChemin(code) ? CHEMIN : ''}>${escapeHtml(code)}</code>`;
         i = end + marker.length;
         continue;
       }
@@ -45,10 +59,14 @@ function inline(source, depth = 0) {
       const image = source[i] === '!';
       const match = source.slice(i + Number(image)).match(/^\[([^\[\]\n]*)\]\(([^()\n]*)\)/);
       if (match) {
-        const label = inline(match[1], depth + 1);
-        const href = safeLink(match[2]);
-        html +=
-          image || !href
+        let label = inline(match[1], depth + 1);
+        const href = safeLink(match[2]),
+          path = !image && !href ? localPath(match[2]) : null;
+        // (Un chemin dans le texte d'un lien : le lien seul se clique.)
+        if (href || path) label = label.replaceAll(CHEMIN, '');
+        html += path
+          ? `<a${CHEMIN} data-chemin="${escapeHtml(path)}">${label}</a>`
+          : image || !href
             ? label
             : `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
         i += match[0].length + Number(image);

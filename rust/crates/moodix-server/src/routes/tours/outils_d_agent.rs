@@ -39,6 +39,16 @@ fn depart(etat: &Etat) -> PathBuf {
     maison().unwrap_or_else(|| etat.dossiers.donnees.clone())
 }
 
+/// D'où part l'agent dans `projet` : son Workspace `choisi`, sinon les travaux (projet par défaut) ou tout
+/// l'ordinateur depuis le dossier personnel.
+pub(crate) fn depart_de(etat: &Etat, projet: &str, choisi: Option<String>) -> PathBuf {
+    match choisi {
+        Some(dossier) => PathBuf::from(dossier),
+        None if projet == INBOX => travaux(etat),
+        None => depart(etat),
+    }
+}
+
 /// Les travaux du projet par défaut, un dossier chacun, dans le dossier des données.
 pub(crate) fn travaux(etat: &Etat) -> PathBuf {
     etat.dossiers.donnees.join(dossiers::DOSSIER)

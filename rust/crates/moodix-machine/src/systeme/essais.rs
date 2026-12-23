@@ -119,6 +119,13 @@ fn seuls_les_dossiers_des_modeles_s_ouvrent() {
 }
 
 #[test]
+fn le_dossier_est_toujours_entre_guillemets() {
+    assert_eq!(entre_guillemets(Path::new(r"F:\a,b\c")), r#""F:\a,b\c""#);
+    // La racine d'un disque : sa barre finale échapperait le guillemet.
+    assert_eq!(entre_guillemets(Path::new(r"F:\")), r"F:\");
+}
+
+#[test]
 fn un_lien_du_web_seulement() {
     assert_eq!(
         lien_ouvrable("https://huggingface.co/Lightricks/LTX-2").unwrap(),

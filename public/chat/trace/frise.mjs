@@ -2,6 +2,7 @@
  * La frise d'une réponse : un trait par étape, large comme son temps. Gris : il pense ; blanc : il agit ; ivoire plein : il
  * crée ; pointillé : il vous attend ; coupé : raté. Celui qui se fait est vivant et s'allonge, un trait pâle dit qu'il
  * reste à venir. La bulle d'un trait dit son étape.
+ * `--etapes` dit leur nombre : la feuille y accorde l'écart et la largeur d'un trait, sans rien mesurer.
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { vif } from '../../vivant/vif.mjs';
@@ -35,6 +36,7 @@ export function frise() {
       if (vivant) poser(etapes.length, 'reste', Math.max(2000, etapes.reduce((somme, etape) => somme + (etape.ms ?? 0), 0) / 4));
       const voulus = etapes.length + (vivant ? 1 : 0);
       while (element.children.length > voulus) element.lastElementChild.remove();
+      element.style?.setProperty?.('--etapes', String(Math.max(1, voulus)));
     },
   };
 }

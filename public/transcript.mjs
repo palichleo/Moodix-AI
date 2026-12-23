@@ -22,10 +22,6 @@ const MADE = {
   // (0.6.555) An object in 3D made in the Studio: its take is named « Objet 3D · Prise 3 » (no prompt).
   create_object: 'Objet 3D',
 };
-const LOOKED = {
-  local_read_output: 'A regardé une création précédente.',
-  local_read_resource: 'A regardé une ressource de la bibliothèque.',
-};
 /** « prise 2 », « prises 2, 3 et 5 ». */
 const takesSaid = takes =>
   `prise${takes.length > 1 ? 's' : ''} ` +
@@ -259,7 +255,8 @@ export function callNote(call, result) {
   try {
     if (result?.role === 'tool' && result.tool_call_id === call.id) data = JSON.parse(result.content);
   } catch {}
-  if (name.startsWith('local_')) return data && /loaded$/.test(data.status ?? '') ? (LOOKED[name] ?? '') : '';
+  // Ce qu'il a regardé est dit par la trace (« Regardé · #ref1 »), pas dans la réponse.
+  if (name.startsWith('local_')) return '';
   if (aboutTakes(call) && data?.status !== 'error') return ABOUT_TAKES[name](data ?? {});
   const made = MADE[name] ?? 'Génération';
   if (!data) return `${made} : génération interrompue.`;

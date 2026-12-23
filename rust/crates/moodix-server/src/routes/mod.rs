@@ -8,6 +8,7 @@ mod bobines;
 pub mod capacites;
 pub mod cartes;
 pub mod catalogue;
+mod chemins;
 mod cloud;
 pub mod conversion;
 mod copies;
@@ -51,6 +52,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(references::routes())
         .merge(bobines::routes())
         .merge(vignettes::routes())
+        .merge(chemins::routes())
         .merge(machine::routes())
         .merge(llama::routes())
         .merge(modeles::routes())

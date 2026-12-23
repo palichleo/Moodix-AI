@@ -67,6 +67,11 @@
   border-radius: var(--r-bouton);
   background: #060606;
 }
+.attachment > .voir {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .attachment img {
   width: 100%;
   height: 100%;
@@ -89,7 +94,7 @@
   background: var(--etiquette);
   font: 400 11px/1.5 var(--mono);
 }
-.attachment > button {
+.attachment > button:not(.voir) {
   position: absolute;
   z-index: 1;
   top: 4px;
@@ -103,8 +108,8 @@
   opacity: 0;
   transition: opacity var(--d-couleur);
 }
-.attachment:hover > button,
-.attachment > button:focus-visible {
+.attachment:hover > button:not(.voir),
+.attachment > button:not(.voir):focus-visible {
   opacity: 1;
 }
 

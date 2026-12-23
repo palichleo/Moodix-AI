@@ -290,8 +290,13 @@ pub fn verifier_choix(genre: Genre, choisi: &str, plateforme: &str) -> Result<Op
 /// Lance un programme du système qui doit survivre à Moodix (l'explorateur, le navigateur), sans l'attendre.
 fn ouvrir_avec(programme: &str, arguments: &[&str]) -> std::io::Result<()> {
     let mut commande = std::process::Command::new(programme);
+    commande.args(arguments);
+    lancer_seul(commande)
+}
+
+/// Lancé sans entrée ni sortie, relevé à sa fin.
+fn lancer_seul(mut commande: std::process::Command) -> std::io::Result<()> {
     commande
-        .args(arguments)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -323,18 +328,45 @@ pub fn ouvrir_dossier(chemin: &str, permis: &[PathBuf]) -> Result<PathBuf, Probl
     if !demande.is_dir() {
         return Err(Probleme::new(Code::DossierAbsent));
     }
-    let programme = if cfg!(windows) {
-        "explorer.exe"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    // Un échec de l'explorateur n'est pas dit (l'ancien code ne le disait pas non plus).
-    if let Err(erreur) = ouvrir_avec(programme, &[&demande.to_string_lossy()]) {
-        tracing::warn!("{programme} : {erreur}");
-    }
+    montrer_le_dossier(&demande)?;
     Ok(demande)
+}
+
+/// Montre un dossier qui existe dans l'explorateur du système : jamais un fichier, jamais une commande.
+pub fn montrer_le_dossier(dossier: &Path) -> Result<(), Probleme> {
+    if !dossier.is_dir() {
+        return Err(Probleme::new(Code::DossierAbsent));
+    }
+    // Un échec de l'explorateur n'est pas dit (l'ancien code ne le disait pas non plus).
+    #[cfg(windows)]
+    let ouvert = {
+        use std::os::windows::process::CommandExt as _;
+        let mut commande = std::process::Command::new("explorer.exe");
+        commande.raw_arg(entre_guillemets(dossier));
+        lancer_seul(commande)
+    };
+    #[cfg(not(windows))]
+    let ouvert = ouvrir_avec(
+        if cfg!(target_os = "macos") { "open" } else { "xdg-open" },
+        &[&dossier.to_string_lossy()],
+    );
+    if let Err(erreur) = ouvert {
+        tracing::warn!("explorateur : {erreur}");
+    }
+    Ok(())
+}
+
+/// L'argument de l'Explorateur, toujours entre guillemets : sans eux, il coupe un chemin sans espace à la virgule.
+/// Un chemin Windows ne contient pas de guillemet. La racine d'un disque (« F:\ ») reste nue : sa barre finale
+/// échapperait le guillemet qui la suit.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn entre_guillemets(dossier: &Path) -> String {
+    let texte = dossier.to_string_lossy().replace('"', "");
+    if texte.ends_with('\\') {
+        texte
+    } else {
+        format!("\"{texte}\"")
+    }
 }
 
 /// Le lien d'une page du web à ouvrir dans le navigateur : http ou https, sans identifiants ; jamais un fichier ni

@@ -2621,6 +2621,208 @@ try {
   }
 
   /**
+   * (23/12) Quatre retours sur le Chat : la frise garde ses ratés visibles à tout nombre d'étapes ; une référence regardée
+   * se dit dans la trace, pas dans la réponse ; un chemin dit son dossier et se clique (l'ouverture est remplacée dans la
+   * page : aucune fenêtre ne s'ouvre) ; une référence envoyée s'agrandit. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
+   */
+  async function retoursDuChat() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const gardait = await keptForAStep(true);
+    let vu = '';
+    const detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]),
+      photo = async (nom, clip) => {
+        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        await wait(300);
+        const { data } = await send('Page.captureScreenshot', { format: 'png', ...(clip ? { clip } : {}) });
+        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from(data, 'base64'));
+      };
+    const source = fileURLToPath(new URL('../public/markdown.mjs', import.meta.url)).replaceAll('\\', '/'),
+      dossier = fileURLToPath(new URL('../public', import.meta.url)).replace(/[\\/]$/, ''),
+      image = await js(`(() => { const toile = document.createElement('canvas'); toile.width = 157; toile.height = 103; const c = toile.getContext('2d');
+        c.fillStyle = '#345'; c.fillRect(0, 0, 157, 103); c.fillStyle = '#eee8de'; c.fillRect(20, 20, 60, 40); return toile.toDataURL('image/png'); })()`);
+    // L'original de l'image jointe, gardé d'abord comme la page le garde.
+    const appel = 'call_ref',
+      id = randomUUID(),
+      { token } = await (await fetch(app.url + '/api/bootstrap?brief=1')).json(),
+      jointe = await (await fetch(app.url + '/api/attachments', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'image/png', 'X-Conversation-Id': id }, body: Buffer.from(image.split(',')[1], 'base64') })).json();
+    await development('history/save', {
+      id,
+      incomplete: false,
+      projectId: 'inbox',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Regarde #ref1.' }, { type: 'image_url', file: jointe.file, image_url: { url: image }, ref: '#ref1' }] },
+        {
+          role: 'assistant',
+          content: 'L’image est là : `' + source + '`. Un type, `text/html`, et un absent : `F:/inexistant-moodix/rien/x.png`.',
+          tool_calls: [{ id: appel, type: 'function', function: { name: 'local_read_resource', arguments: '{"ids":["a"]}' } }],
+          etapes: [{ genre: 'lit', ms: 900, resume: '#ref1', appel }, { genre: 'commande', ms: 400, resume: 'npm test', issue: 'echec', code: 1 }],
+          bilan: { ms: 2000 },
+        },
+        { role: 'tool', tool_call_id: appel, content: '{"status":"loaded","resources":[]}' },
+      ],
+    });
+    const listeDernier = `[...document.querySelectorAll('#messages > article.message.assistant')].at(-1)`;
+    await run(
+      'retours : la référence regardée se dit dans la trace, pas dans la réponse',
+      async () => {
+        if (!(await reloaded())) return false;
+        await click('#chat-open');
+        await newTalkIn('Default project');
+        await wait(400);
+        await newTalkCame();
+        if (!(await until(() => js(`Boolean(document.querySelector('.resume-item'))`), 5000))) return false;
+        await wait(600);
+        // Un aller et retour au Studio : les cartes se redessinent, la page prête.
+        await click('#studio-open');
+        await wait(1200);
+        await click('#chat-open');
+        if (!(await until(() => js(`document.querySelector('.resume-item')?.disabled === false`), 5000))) { console.log('DEBUG', await js(`document.querySelector('#notice-text')?.textContent + ' | ' + document.body.innerText.slice(0, 300)`)); return false; }
+        await wait(600);
+        if (!(await tap('.resume-item'))) return false;
+        if (!(await until(() => js(`Boolean(${listeDernier}?.querySelector('.tete'))`), 5000))) { await photo('debug'); return false; }
+        return js(`(${listeDernier}.querySelector(':scope > .tete').click(), true)`);
+      },
+      async () => {
+        vu = await js(`(() => { const article = ${listeDernier};
+          if (!article) return 'pas de réponse : ' + [document.getElementById('notice-text')?.textContent, document.querySelectorAll('.resume-item').length, document.querySelector('#messages')?.textContent.slice(0, 80), [...document.querySelectorAll('.resume-item')].map(un => un.textContent).join('/')].join(' ; ');
+          return [article.querySelector('.message-body').textContent.includes('A regardé'), article.textContent.includes('A regardé'),
+            [...article.querySelectorAll(':scope > .trace > .etape')].map(l => l.querySelector('.ligne-verbe').textContent + ' · ' + l.querySelector('.ligne-objet').textContent).join(' | ')].join(' ; '); })()`);
+        return vu === 'false ; false ; Regardé · #ref1 | Lancé · npm test';
+      },
+      { within: 5000 },
+    );
+    detail('retours : trace');
+    await photo('trace');
+    await run(
+      'retours : un chemin dit son dossier, un absent redevient un code, un type reste un code',
+      async () => {
+        await js(`(() => { window.__ouverts = []; const vrai = window.fetch; window.__fetch = vrai;
+          window.fetch = (url, options) => { if (String(url).endsWith('chemins/dossier') && JSON.parse(options.body).ouvrir) {
+              window.__ouverts.push(JSON.parse(options.body).chemin); return Promise.resolve(Response.json({ dossier: 'x' })); }
+            return vrai(url, options); };
+          const codes = [...${listeDernier}.querySelectorAll('.message-body code.chemin')];
+          codes.forEach(code => code.focus()); codes[0]?.focus(); return true; })()`);
+        return true;
+      },
+      async () => {
+        vu = await js(`JSON.stringify([...${listeDernier}.querySelectorAll('.message-body code')].map(code => [code.classList.contains('chemin'), code.dataset.tip ?? '']))`);
+        const lus = JSON.parse(vu);
+        return lus.length === 3 && lus[0][0] && lus[0][1] === 'Ouvrir ' + dossier && !lus[1][0] && !lus[1][1] && !lus[2][0] && lus[2][1] === 'Rien à ce chemin sur cet ordinateur.';
+      },
+      { within: 5000, allowed: /\/api\/chemins\/dossier$/ },
+    );
+    detail('retours : chemin survolé');
+    await photo('chemin');
+    await run(
+      'retours : un clic et Entrée demandent d’ouvrir le dossier',
+      async () => {
+        await tap('#messages code.chemin');
+        await js(`${listeDernier}.querySelector('code.chemin').focus()`);
+        await press('Enter', 'Enter', 13, '\r');
+        return true;
+      },
+      async () => (vu = await js(`JSON.stringify(window.__ouverts)`)) === JSON.stringify([source, source]),
+      { within: 3000 },
+    );
+    detail('retours : chemin cliqué');
+    await js(`(window.fetch = window.__fetch, true)`);
+    await run(
+      'retours : la référence envoyée s’agrandit, trois fois ses pixels au plus',
+      () => tap('#messages .message-ref > .voir'),
+      async () => {
+        vu = await js(`(() => { const fenetre = document.querySelector('dialog.agrandie[open]'), image = fenetre?.querySelector('img'), boite = image?.getBoundingClientRect();
+          return fenetre ? [Math.round(boite.width), Math.round(boite.height), getComputedStyle(image).borderRadius, fenetre.querySelector('p').textContent, document.body.dataset.take ?? ''].join(' ; ') : 'fermée'; })()`);
+        return vu === '471 ; 309 ; 10px ; #ref1 · Image enregistrée 1 · 157 × 103 ; ';
+      },
+      { within: 3000 },
+    );
+    detail('retours : agrandie');
+    await photo('agrandie');
+    await run(
+      'retours : Échap la ferme et le clavier revient sur la vignette ; un clic la ferme aussi',
+      async () => {
+        await press('Escape', 'Escape', 27);
+        if (!(await until(() => js(`!document.querySelector('dialog.agrandie') && document.activeElement?.matches('.message-ref > .voir')`), 3000))) return false;
+        await press('Enter', 'Enter', 13, '\r');
+        if (!(await until(() => js(`Boolean(document.querySelector('dialog.agrandie[open]'))`), 3000))) return false;
+        await photo('agrandie au clavier');
+        return tap('dialog.agrandie > img');
+      },
+      () => js(`!document.querySelector('dialog.agrandie')`),
+      { within: 3000 },
+    );
+    await photo('message envoyé');
+    await run(
+      'retours : une image jointe, pas encore envoyée, s’agrandit aussi ; sa croix la retire toujours',
+      async () => {
+        // « Modifier » remet le message dans la saisie, son image jointe avec lui.
+        if (!(await click('#messages .message-actions [aria-label^="Modifier"]'))) return false;
+        if (!(await until(() => js(`Boolean(document.querySelector('#attachments .attachment > .voir'))`), 5000))) return false;
+        if (!(await tap('#attachments .attachment > .voir'))) return false;
+        if (!(await until(() => js(`Boolean(document.querySelector('dialog.agrandie[open] > img')?.naturalWidth)`), 3000))) return false;
+        await photo('jointe agrandie');
+        await press('Escape', 'Escape', 27);
+        return true;
+      },
+      async () => {
+        vu = await js(`(() => { const boite = document.querySelector('#attachments .attachment'), voir = boite?.querySelector(':scope > .voir'), croix = boite?.querySelector(':scope > button:not(.voir)');
+          if (!voir || !croix) return 'pas de vignette';
+          const lu = [Math.round(voir.getBoundingClientRect().width), Math.round(voir.getBoundingClientRect().height), croix.getBoundingClientRect().width, Boolean(document.querySelector('dialog.agrandie'))].join(' ; ');
+          // (La croix ne se presse qu'une fois tout le reste vrai.)
+          if (lu !== '96 ; 62 ; 22 ; false') return lu;
+          croix.click(); return lu + ' ; ' + document.querySelectorAll('#attachments .attachment').length; })()`);
+        return vu === '96 ; 62 ; 22 ; false ; 0';
+      },
+      { within: 3000 },
+    );
+    detail('retours : jointe');
+    // La frise, à 400 px : des étapes de tous les genres, des ratés seuls et quatre de suite, finie et en cours.
+    await run(
+      'retours : la frise garde chaque raté visible, de 6 à 200 étapes',
+      () =>
+        js(`(async () => {
+          const { frise } = await import('/chat/trace/frise.mjs');
+          const banc = document.createElement('div'); banc.id = 'banc-frise';
+          banc.style.cssText = 'position:fixed;left:0;top:0;z-index:99999;width:400px;padding:12px;background:#0b0b0b';
+          const genres = ['pense', 'lit', 'ecrit', 'commande', 'genere', 'attend', 'cherche'];
+          for (const nombre of [6, 40, 66, 106, 200]) for (const vivant of [false, true]) {
+            const etapes = Array.from({ length: nombre }, (_, i) => {
+              const rate = i === nombre - 3 || (nombre > 8 && i % 17 === 5) || (nombre > 8 && i >= nombre - 12 && i < nombre - 8) || (nombre === 6 && i === 1);
+              return { genre: genres[i % genres.length], ms: 400 + (i * 137) % 900, resume: 'x', nombre: 1, ...(rate ? { issue: ['echec', 'refuse', 'arrete', 'delai'][i % 4] } : {}), ...(vivant && i === nombre - 1 ? { vivante: true } : {}) };
+            });
+            const une = frise(), titre = document.createElement('div');
+            titre.textContent = nombre + (vivant ? ' en cours' : ' finie'); titre.style.cssText = 'font:11px monospace;color:#888';
+            une.element.dataset.nombre = nombre;
+            banc.append(titre, une.element);
+            une.dire(etapes, vivant);
+          }
+          document.body.append(banc);
+          return true; })()`),
+      async () => {
+        vu = await js(`JSON.stringify([...document.querySelectorAll('#banc-frise .frise')].map(f => {
+          const rates = [...f.querySelectorAll('[data-trait="rate"]')].map(t => t.getBoundingClientRect()), bord = f.getBoundingClientRect();
+          const boites = [...f.children].map(t => t.getBoundingClientRect());
+          return [Number(f.dataset.nombre), bord.width, boites.length, boites[boites.length - 1].left - boites[boites.length - 2].right, Math.min(...boites.map(b => b.width)), Math.min(...rates.map(r => r.width)), rates.filter(r => r.left >= bord.left - 0.5).length, rates.length];
+        }))`);
+        const borne = valeur => Math.max(1, Math.min(3, Math.floor(valeur)));
+        return JSON.parse(vu).every(([n, large, traits, ecart, mince, rate, vus, tous]) => {
+          const trait = borne(large / traits / 2);
+          return Math.abs(ecart - borne(large / traits / 3.3)) < 0.05 && mince >= trait - 0.05 && rate >= 3 * trait + 1 - 0.05 && (n === 200 || vus === tous);
+        });
+      },
+    );
+    detail('retours : frise');
+    await photo('frise', { x: 0, y: 0, width: 424, height: 320, scale: 4 });
+    await js(`(document.getElementById('banc-frise')?.remove(), true)`);
+    if (!(await putBack(gardait))) problems.push(['retours du Chat', 'nettoyage', 'la page ne s’est pas rouverte']);
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    laidOut = disposee;
+  }
+
+  /**
    * (22/12) Les sous-agents dans la conversation principale, à 1280 × 720 : la réponse de Moodix (imitée, retenue) en
    * lance un ; sa ligne (son signe, son nom, ce qu'il fait, son temps) passe d'« À venir » à « En cours » puis à « Fait »,
    * comme son propre tour le dit sur le fil ; ce qu'il écrit à Moodix se lit aussitôt dessous ; un clic entre dans sa
@@ -14054,6 +14256,8 @@ try {
   await messagePendantLeTravail();
   // A sub-agent launched by Moodix: its line, its states, what it writes, its conversation, Échap, the trace.
   await sousAgents();
+  // The path, the looked-at reference, the sent picture, the frieze of failures.
+  await retoursDuChat();
   // What Moodix does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
   await traceDeLaReponse();
   await send('Fetch.disable');

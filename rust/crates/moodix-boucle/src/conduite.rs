@@ -2325,7 +2325,13 @@ impl Conduite {
             .and_then(|lue| lue.metadonnees.get("workflow"))
             .and_then(Value::as_str)
             .unwrap_or_default();
-        self.vivant.etape_finie(Some(faite_par));
+        // « Prise » : la page dit qu'il l'a regardée, pas lue.
+        let dite = if faite_par.is_empty() {
+            "Prise".to_string()
+        } else {
+            format!("Prise · {faite_par}")
+        };
+        self.vivant.etape_finie(Some(&dite));
         match lue {
             Ok(lue) => {
                 self.resultat(appel, lue.metadonnees.clone());
