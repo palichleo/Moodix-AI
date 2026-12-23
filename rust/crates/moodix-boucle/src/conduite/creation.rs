@@ -507,6 +507,12 @@ impl Conduite {
         self.silencieux = issue.fiche.is_some() && !issue.echouee;
         self.apres_creation = true;
         self.vue_suivante(EtatTour::Outil).await?;
+        // Un message écrit pendant la création ouvre la réponse suivante (`relancer`) : celle-ci finit sur sa prise, la
+        // question vient dessous.
+        if self.famille.is_none() && self.un_message_attend().await {
+            self.publier(EvenementTour::Silence {});
+            return Ok(Apres::Fin);
+        }
         Ok(Apres::Suite)
     }
 

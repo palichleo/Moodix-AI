@@ -338,6 +338,33 @@ test('(21/12) an answer followed in a conversation set aside is read again there
   }
 });
 
+test('(23/12) une question écrite pendant une image, la page rechargée : sous l’image, une fois, jamais rendue à la saisie', async () => {
+  const image = [
+    { role: 'user', content: 'Crée une image.' },
+    { role: 'assistant', content: '', tool_calls: [{ id: 'i' }] },
+    { role: 'tool', tool_call_id: 'i', content: '{"status":"success"}' },
+  ];
+  // Relue avant, puis après que la réponse suivante l'a écrite.
+  for (const suite of [[], [{ role: 'user', content: 'Parti de A' }]]) {
+    const page = await pageOfAsides({
+      stored: { A: record('A', 'a') },
+      lives: { A: { id: 't-A2', etat: 'contexte' } },
+      reprendre: async ({ conversationId, debut, fin, relire }) => {
+        debut();
+        fin();
+        await relire(conversationId, { arrete: false, fin: { etat: 'fini' } });
+      },
+      kept: { A: { messages: [...image, ...suite], incomplete: suite.length > 0, revision: 4 } },
+    });
+    const { state, fields, seen } = page;
+    state.arrivees.waiting.add('A');
+    await page.follow('A', { id: 't-A' });
+    assert.deepEqual(plain([state.messages, state.archiveSnapshot, fields.prompt.value]), [image, { messages: image, incomplete: false }, '']);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([fields.messages.childNodes.at(-1).childNodes[0].name, seen.followed.map(([, tour]) => tour.id)], ['Parti de A', ['t-A2']]);
+  }
+});
+
 test('un tour suivi qui échoue sans un mot : son message reste dans le fil, et la page dit pourquoi', async () => {
   const messages = [{ role: 'user', content: 'Note mes idées.' }];
   const page = await pageOfAsides({

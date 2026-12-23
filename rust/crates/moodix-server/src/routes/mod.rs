@@ -31,7 +31,7 @@ mod references;
 mod reglage_agent;
 pub mod systeme;
 pub mod tours;
-mod traces;
+pub(crate) mod traces;
 mod travaux;
 mod vignettes;
 pub mod web;

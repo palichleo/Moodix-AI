@@ -18,6 +18,8 @@ use serde_json::{Map, Value, json};
 use super::a_reprendre;
 use crate::etat::Etat;
 
+pub mod arrives;
+
 /// Le pas du suivi.
 const PAS: Duration = Duration::from_millis(250);
 
@@ -380,6 +382,8 @@ async fn resultat_de(etat: &Etat, trace: &Trace, fin: Option<&Value>) -> Option<
 /// Écrit une création dans sa conversation, une réponse en cours finie d'abord, et le dit à la page.
 async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, ecriture: Ecriture) {
     let gardee = trace.id != 0;
+    // Son résultat, que le modèle lit dès maintenant si une réponse la fait attendre ; lâché une fois écrit.
+    let mut tenu = None;
     let (resume, ajoutee) = loop {
         let Some(etat) = Etat::depuis(faible) else { return };
         if !gardee {
@@ -398,7 +402,11 @@ async fn ecrire(faible: &std::sync::Weak<crate::etat::Interieur>, trace: Trace, 
             .await;
         match rangee {
             Ok(Rangement::Ecrite { resume, ajoutee }) => break (resume, ajoutee),
-            Ok(Rangement::Attend) => {}
+            Ok(Rangement::Attend) => {
+                if let (None, Ecriture::Fin(resultat)) = (&tenu, &ecriture) {
+                    tenu = Some(etat.arrives.tenir(&trace, &resultat.contenu));
+                }
+            }
             Ok(Rangement::Partie | Rangement::Deja) => return,
             // Gardée : elle s'écrira au prochain lancement.
             Err(probleme) => return tracing::warn!("trace d’une création non écrite : {probleme}"),
@@ -437,4 +445,89 @@ pub(super) fn publier(etat: &Etat, conversation: &str, resume: &Value, change: &
     });
     dit[change] = valeur;
     etat.fil.publier(Genre::Conversation, dit);
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    use crate::serveur::{ChoixCoffre, Options, lancer};
+    use moodix_core::chemins::Dossiers;
+    use moodix_essais::attendre_que;
+    use moodix_store::{conversations, instants, tours};
+
+    const CONVERSATION: &str = "11111111-2222-4333-8444-777777777777";
+
+    /// Une vidéo de la file finie pendant qu'une réponse se fait dans sa conversation : la boucle a son résultat tout de
+    /// suite, la conversation à la fin de la réponse, et il n'en reste rien ailleurs.
+    #[tokio::test]
+    async fn un_resultat_arrive_pendant_une_reponse_est_lu_avant_d_etre_ecrit() {
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+        std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let lance = lancer(Options {
+            port: 0,
+            dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+            coffre: ChoixCoffre::Memoire,
+            controle: Default::default(),
+        })
+        .await
+        .unwrap();
+        let etat = &lance.etat;
+        let trace = Trace {
+            id: 0,
+            conversation: CONVERSATION.into(),
+            projet: moodix_store::projets::INBOX.into(),
+            lieu: Lieu::Studio,
+            existait: false,
+            media: "video".into(),
+            prompt: "Un phare".into(),
+            appel: json!({ "id": "a", "type": "function", "function": { "name": "create_video", "arguments": "{}" } }),
+            du_chat: false,
+        };
+        let trace = garder(etat, trace).await.unwrap();
+        ecrire(&etat.faible(), trace.clone(), Ecriture::Attente(en_attente())).await;
+        let tour = |fini: bool| tours::Ligne {
+            id: "22222222-2222-4222-8222-222222222222".into(),
+            conversation: CONVERSATION.into(),
+            etat: if fini { "fini" } else { "modele" }.into(),
+            cree_le: instants::maintenant(),
+            modifie_le: String::new(),
+            en_cours: None,
+            json: json!({}),
+        };
+        let (ouvert, fini) = (tour(false), tour(true));
+        etat.base
+            .faire(move |connexion| tours::ecrire(connexion, &ouvert))
+            .await
+            .unwrap();
+        let ratee = mots::echouee_avant("La carte a manqué de mémoire.");
+        let ecriture = tokio::spawn({
+            let (faible, trace, ratee) = (etat.faible(), trace.clone(), ratee.clone());
+            async move { ecrire(&faible, trace, Ecriture::Fin(ratee.into())).await }
+        });
+        let creations = etat.boucle().services().creations.clone();
+        let arrives = attendre_que("le résultat arrivé", async || {
+            let arrives = creations.resultats_arrives(CONVERSATION);
+            if arrives.is_empty() { Err("rien") } else { Ok(arrives) }
+        })
+        .await;
+        assert_eq!(arrives, [("a".to_string(), ratee.clone())]);
+        assert!(creations.resultats_arrives("ailleurs").is_empty());
+        let garde = async || {
+            let historique = etat.dossiers.historique.clone();
+            let lue = etat
+                .base
+                .faire(move |connexion| conversations::lire(connexion, &historique, CONVERSATION))
+                .await
+                .unwrap();
+            lue["messages"][2]["content"].clone()
+        };
+        assert_eq!(garde().await, json!(mots::en_file()));
+        etat.base
+            .faire(move |connexion| tours::ecrire(connexion, &fini))
+            .await
+            .unwrap();
+        ecriture.await.unwrap();
+        assert_eq!(garde().await, json!(ratee));
+        assert!(creations.resultats_arrives(CONVERSATION).is_empty());
+    }
 }

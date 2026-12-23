@@ -4,7 +4,7 @@
 //! geste. Celle qui s'écrivait quand la création a commencé finit d'abord : la création attend sa place dans la file
 //! (`moodix-create`, `place_du_chat`). Un modèle distant, ou local tout entier sur une autre carte, ne s'arrête pas.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Arret, Conduite};
 use crate::tour::EtatTour;
@@ -21,6 +21,7 @@ impl Conduite {
             return Ok(());
         }
         let annulation = self.vivant.annulation.clone();
+        let sans_resultat = self.sans_resultat();
         self.vivant
             .etape_commence(Genre::Attend, &textes::texte(Code::BoucleAttendCreation, &[]));
         self.ecrire(EtatTour::Contexte, None, false).await?;
@@ -34,7 +35,10 @@ impl Conduite {
             }
         }
         self.vivant.etape_finie(None);
-        self.modele_rendu().await
+        let finie = Instant::now();
+        self.modele_rendu().await?;
+        self.laisser_arriver(sans_resultat, finie).await;
+        Ok(())
     }
 
     /// Après une création qui a pris sa carte, le modèle de chat local revient : attendu comme après une création du

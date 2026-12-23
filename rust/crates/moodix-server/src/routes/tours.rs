@@ -288,6 +288,11 @@ impl Creations for CreationsDuServeur {
         .boxed()
     }
 
+    fn resultats_arrives(&self, conversation: &str) -> Vec<(String, String)> {
+        self.etat()
+            .map_or_else(|_| Vec::new(), |etat| etat.arrives.de(conversation))
+    }
+
     fn ecrire_la_scene(
         &self,
         arguments: Value,

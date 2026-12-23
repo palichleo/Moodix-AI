@@ -266,6 +266,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         essais_de_nom: std::sync::Mutex::default(),
         derniere_creation: std::sync::Mutex::default(),
         a_creer: routes::file::billets::ACreer::default(),
+        arrives: std::sync::Arc::default(),
         dossiers,
         base,
         page,

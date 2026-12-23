@@ -290,7 +290,9 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   `/api/chat`). `Modeles::creation_tient_le_chat` (`cartes::creation_tient_le_chat` : une création d'ici, pas une
   payante, un modèle local, pas à part) : vrai, la réponse attend sa fin au début et avant chaque passage, en le
   disant, puis attend le modèle rendu (`modele_rendu`, comme après sa propre création). La création, elle, prend `ModeleChat` avant de décharger
-  le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Une seconde création
+  le modèle (`place_du_chat`, `moodix-create`) : la réponse qui s'écrit finit d'abord. Le résultat d'une création de la
+  file finie pendant la réponse n'est écrit dans la conversation qu'à la fin de celle-ci ; dans la demande au modèle, il
+  remplace déjà « elle attend son tour » (`Creations::resultats_arrives`, `routes/traces/arrives.rs`, 23/12). Une seconde création
   demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.
@@ -352,6 +354,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   `{conversationId, message}` et `/retirer` `{conversationId}` ; parti : `arrivee-deja-partie` (409). Au lancement,
   un message pris mais jamais écrit redevient en attente ; une réponse qui ne commence pas, ou dont l'écriture échoue,
   l'y remet aussi. Pensée pour servir aussi aux sous-agents (`origine`).
+  Après une création du tour, faite ou ratée (23/12), un message qui attend ouvre la réponse suivante : le tour finit sur
+  sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
   La page (`public/chat/attente.mjs`, maquette du 22/12) : écrit pendant que le serveur répond dans la conversation
   montrée (texte seul, rien n'y étant proposé), le message part aussitôt et attend au bout du fil, en bulle estompée :
   Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, au-dessus de ce que

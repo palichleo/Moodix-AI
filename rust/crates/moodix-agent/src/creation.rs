@@ -70,6 +70,11 @@ pub fn en_file() -> String {
     }))
 }
 
+/// Ce résultat est encore celui d'`en_file` : le sien n'est pas venu.
+pub fn est_en_file(contenu: &str) -> bool {
+    contenu.starts_with(r#"{"status":"queued""#)
+}
+
 /// Une génération qui n'a rien produit (`follow`, sans prise). `agent` : la capacité Agent allumée, dont les outils
 /// restent offerts après l'échec ; la note le dit au modèle au lieu de lui dire qu'il n'a plus aucun outil.
 pub fn echouee(erreur: &str, agent: bool) -> String {

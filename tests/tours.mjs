@@ -104,6 +104,19 @@ test('un message déclenche un seul tour, même si le serveur échoue après le 
   }
 });
 
+test('(23/12) une question attend pendant l’image : le tour finit sur elle sans un mot, son dernier bloc se tait', async () => {
+  const blocs = [],
+    livres = [];
+  const { poses, demandes } = await tour([{ quoi: 'suite', note: '' }, { quoi: 'silence' }, fin], {
+    assistantMessage: avant => (blocs.push(avant), { ...avant }),
+    livres: dits => livres.push(dits),
+  });
+  // La question n'est pas posée au-dessus de l'image par ce tour : la suite la montre dessous (suivreLaSuite).
+  assert.deepEqual([blocs.length, livres.length, demandes.length], [1, 0, 1]);
+  const { view, complete, output } = poses.at(-1);
+  assert.deepEqual([view.silent, complete, output], [true, true, '']);
+});
+
 test('« En attente » laisse place à la réponse dès que le modèle répond, pas avant', async () => {
   const contexte = { quoi: 'etat', etat: 'contexte', tour: {} },
     modele = { quoi: 'etat', etat: 'modele', tour: {} },

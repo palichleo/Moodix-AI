@@ -117,6 +117,11 @@ pub trait Creations: Send + Sync {
         messages: Vec<Value>,
         conversation: String,
     ) -> BoxFuture<'_, Result<Value, String>>;
+    /// Les résultats de créations de cette conversation arrivés pendant qu'une réponse s'y fait, `(appel, contenu)`, le
+    /// plus récent en dernier : écrits à la fin de cette réponse, mais lus par le modèle dès maintenant.
+    fn resultats_arrives(&self, _conversation: &str) -> Vec<(String, String)> {
+        Vec::new()
+    }
     /// Les copies réduites d'une prise d'une session d'avant, refaites d'après ses fichiers (`remakeOutputCopy`).
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()>;
     /// Les copies réduites d'une prise pour le modèle (faites par la page, sinon ici) : rien quand il n'y en a pas.

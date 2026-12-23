@@ -4715,6 +4715,13 @@ async function followServerTurn(id, tour, views = null) {
       relire: async (conversationId, { arrete = false, fin = {} } = {}) => {
         const kept = await conversationGardee(api, conversationId);
         (state.revisions ??= new Map()).set(conversationId, kept.revision);
+        // (23/12) Finie avec des messages en attente : la réponse qu'ils lancent les a peut-être déjà écrits. Ils ne
+        // reviennent pas dans la saisie, et suivreLaSuite les montre.
+        if (fin.etat === 'fini')
+          for (let reste = state.arrivees?.de(conversationId).length ?? 0; reste && kept.messages.at(-1)?.role === 'user'; reste--) {
+            kept.messages.pop();
+            kept.incomplete = false;
+          }
         // (21/12) Montrée, ou mise de côté pendant qu'une autre est à l'écran : ses messages sont ceux du serveur. Ni
         // l'une ni l'autre : relue à son ouverture.
         const talk = holderOf(conversationId),

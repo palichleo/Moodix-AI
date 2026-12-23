@@ -14,6 +14,7 @@ mod pause;
 mod personnage;
 pub(crate) mod regard;
 mod reponses;
+mod resultats;
 mod sous_agents;
 
 use std::collections::HashSet;
@@ -1451,6 +1452,8 @@ impl Conduite {
             };
             // Sa place venue juste après une création qui a pris la carte : le modèle revient d'abord.
             self.modele_rendu().await?;
+            // Ce qui est arrivé pendant ces attentes se lit aussi.
+            self.dire_les_resultats(&mut demande);
             let mut lectures = compteurs.lectures_comptees;
             let mut repete = compteurs.repete.clone();
             let mut relais = RelaisDuFil {
@@ -1953,7 +1956,9 @@ impl Conduite {
         }
         demande.insert("conversationId".into(), json!(self.vivant.conversation));
         demande.insert("turnId".into(), json!(self.vivant.id));
-        Value::Object(demande)
+        let mut demande = Value::Object(demande);
+        self.dire_les_resultats(&mut demande);
+        demande
     }
 
     /// Le résultat d'un appel, après lui (`JSON.stringify`).

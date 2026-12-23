@@ -81,6 +81,8 @@ pub struct Interieur {
     pub derniere_creation: Mutex<crate::routes::creation::DerniereCreation>,
     /// La file des créations : ce qu'elle tient en mémoire (`moodix_store::file_creations` a le reste).
     pub a_creer: crate::routes::file::billets::ACreer,
+    /// Les résultats de créations que leur conversation attend de recevoir, une réponse s'y faisant.
+    pub(crate) arrives: Arc<crate::routes::traces::arrives::Arrives>,
 }
 
 impl Etat {

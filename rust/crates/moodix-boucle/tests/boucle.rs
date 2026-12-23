@@ -49,6 +49,8 @@ struct FauxModele {
     recus: Mutex<Vec<Value>>,
     /// Il voit les images.
     voit: AtomicBool,
+    /// Une création tient sa carte (`Modeles::creation_tient_le_chat`).
+    creation: AtomicBool,
 }
 
 impl Fournisseur for FauxModele {
@@ -142,6 +144,10 @@ impl Modeles for FauxModeles {
 
     fn pret(&self) -> bool {
         true
+    }
+
+    fn creation_tient_le_chat(&self) -> bool {
+        self.0.creation.load(Ordering::SeqCst)
     }
 
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>> {
@@ -813,6 +819,9 @@ struct FaussesCreations {
     demandees: std::sync::Mutex<Vec<String>>,
     /// Combien de fois elle a été vue en route.
     vue_en_route: AtomicUsize,
+    /// Les résultats arrivés pendant une réponse, et combien de fois elle les demande avant qu'ils ne soient là.
+    arrives: Vec<(String, String)>,
+    pas_encore: AtomicUsize,
 }
 
 impl FaussesCreations {
@@ -856,6 +865,17 @@ impl Creations for FaussesCreations {
     }
 
     fn refuser(&self, _: &str) {}
+
+    fn resultats_arrives(&self, conversation: &str) -> Vec<(String, String)> {
+        assert_eq!(conversation, CONVERSATION);
+        let encore = self
+            .pas_encore
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+        if encore.is_ok() {
+            return Vec::new();
+        }
+        self.arrives.clone()
+    }
 
     fn connue(&self, proposition: &str) -> bool {
         proposition == PROPOSITION
@@ -1547,6 +1567,91 @@ async fn une_taille_plus_petite_se_garde_a_cote_du_resultat_jamais_pour_le_model
         recus.iter().all(|recu| !recu.to_string().contains("refaire")),
         "jamais lue"
     );
+}
+
+/// Un message écrit pendant que la création du tour se fait, faite ou ratée : ce tour finit sur elle, et le message ouvre
+/// la réponse suivante. Rien n'est perdu, et la conversation garde l'ordre vu à l'écran.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_ecrit_pendant_une_creation_a_sa_reponse_apres_elle() {
+    for sans_memoire in [false, true] {
+        let creations = Arc::new(FaussesCreations {
+            sans_memoire,
+            ..FaussesCreations::default()
+        });
+        let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+        generer(&monde, &id, PROPOSITION).await;
+        creations.attendre_qu_elle_soit_suivie().await;
+        let question = "Quelle est la capitale du Japon ?";
+        let depose = monde.boucle.commencer(nouveau(question)).await.unwrap();
+        assert_eq!(depose["enAttente"]["message"]["content"], question, "{depose}");
+        creations.finie.store(true, Ordering::SeqCst);
+        let gardes = attendre_que("la réponse à la question", async || {
+            let (gardes, _) = messages(&monde).await;
+            let repondu = gardes.last().is_some_and(|m| m["content"] == "Voilà.");
+            if repondu { Ok(gardes) } else { Err(json!(gardes)) }
+        })
+        .await;
+        let dits: Vec<&str> = gardes.iter().filter_map(|m| m["role"].as_str()).collect();
+        assert_eq!(dits, ["user", "assistant", "tool", "user", "assistant"], "{gardes:?}");
+        let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(resultat["status"], if sans_memoire { "error" } else { "success" });
+        assert_eq!(gardes[3]["content"], question);
+        // Le modèle n'est rappelé que pour elle, et c'est une autre réponse qui la donne.
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+        let premiere = monde.boucle.lire(&id).await.unwrap();
+        assert_eq!((&premiere["etat"], &premiere["texte"]), (&json!("fini"), &json!("")));
+    }
+}
+
+/// Une création de la file finie pendant qu'une réponse l'attendait : le modèle lit son résultat, laissé arriver un
+/// instant ; la conversation garde « elle attend son tour » jusqu'à la fin de la réponse, où le serveur l'écrit.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_modele_lit_le_resultat_arrive_pendant_que_la_reponse_attendait() {
+    let video =
+        |id: &str| json!({"id": id, "type": "function", "function": {"name": "create_video", "arguments": "{}"}});
+    let en_file = moodix_agent::creation::en_file();
+    let ratee = r#"{"status":"error","message":"La carte a manqué de mémoire."}"#;
+    let monde = monde_avec(
+        moodix_essais::dossier().unwrap(),
+        vec![Ecrite::Morceaux(vec![texte("Tokyo."), fin("stop")])],
+        Vec::new(),
+        Arc::new(FaussesCreations {
+            arrives: vec![("video-1".into(), ratee.into())],
+            pas_encore: AtomicUsize::new(3),
+            ..FaussesCreations::default()
+        }),
+    );
+    garder(
+        &monde,
+        json!([
+            {"role": "user", "content": "Anime-les."},
+            {"role": "assistant", "content": "", "tool_calls": [video("video-1"), video("video-2")]},
+            {"role": "tool", "tool_call_id": "video-1", "content": en_file},
+            {"role": "tool", "tool_call_id": "video-2", "content": en_file},
+        ]),
+    )
+    .await;
+    monde.modele.creation.store(true, Ordering::SeqCst);
+    let vue = monde
+        .boucle
+        .commencer(nouveau("Quelle est la capitale du Japon ?"))
+        .await
+        .unwrap();
+    let id = vue["id"].as_str().unwrap().to_string();
+    attendre_la_vue(&monde.boucle, &id, "la réponse en pause", |vue| {
+        vue["etape"]["genre"] == "attend"
+    })
+    .await;
+    monde.modele.creation.store(false, Ordering::SeqCst);
+    attendre_l_etat(&monde.boucle, &id, "fini").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let lu = |appel: &str| {
+        let messages = recus[0]["messages"].as_array().unwrap();
+        messages.iter().find(|m| m["tool_call_id"] == appel).unwrap()["content"].clone()
+    };
+    assert_eq!((lu("video-1"), lu("video-2")), (json!(ratee), json!(en_file)));
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes[2]["content"], en_file, "{gardes:?}");
 }
 
 /// Refusée : ce que l'utilisateur avait changé sur la carte reste à côté du résultat, jamais lu par le

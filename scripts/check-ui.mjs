@@ -1229,7 +1229,7 @@ try {
       view = (etat, more = {}) => ({ id, conversationId, etat, texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, ...more }),
       etat = (name, more) => say({ quoi: 'etat', etat: name, tour: view(name, more) }),
       kept = await development('history/' + encodeURIComponent(conversationId)),
-      messages = [...(kept?.messages ?? []), asked.message];
+      messages = [...(kept?.messages ?? []), ...(asked.avant ?? []), asked.message];
     // As the turn writes the conversation (moodix-boucle, `ecrire`): its project, its instructions, unfinished until its end.
     const save = async incomplete => {
       const now = await development('history/' + encodeURIComponent(conversationId));
@@ -1300,6 +1300,26 @@ try {
         const answer = answered();
         await say({ quoi: 'appel', demande: request });
         const result = content => messages.push({ role: 'tool', tool_call_id: request.call.id, content });
+        if (simulated.creee) {
+          // (23/12) A creation made without a proposal, its result given by the step (`creee`, a promise): what was written
+          // meanwhile opens the next answer (moodix-boucle, conduite/creation.rs, then `relancer`), held until the page follows it.
+          result(await simulated.creee);
+          simulated.creee = null;
+          await save(true);
+          await etat('outil');
+          await say({ quoi: 'suite', note: '' });
+          const partis = attentes.filter(attente => attente.conversationId === conversationId);
+          if (!partis.length) continue;
+          attentes.splice(0, attentes.length, ...attentes.filter(attente => !partis.includes(attente)));
+          await say({ quoi: 'silence' });
+          await save(false);
+          await etat('fini', { fin: done });
+          const suivant = 'tour-verif-' + ++toursMade,
+            nouveaux = partis.map(attente => attente.message);
+          tours.set(suivant, { answer: null, conversationId, relance: view('contexte', { id: suivant }) });
+          void imitateTour(suivant, { ...asked, avant: nouveaux.slice(0, -1), message: nouveaux.at(-1) });
+          return;
+        }
         if (request.kind === 'film' && asked.film) {
           // conduite/film.rs : chaque plan est gardé dans une bobine neuve du projet, puis dit ; la conversation sait dès le
           // premier où est le film. La bobine est une vraie, au serveur.
@@ -1408,6 +1428,17 @@ try {
     if (request.method === 'GET' && path === '/api/arrivees') {
       const conversation = new URL(request.url).searchParams.get('conversation');
       await answer(JSON.stringify({ arrivees: attentes.filter(a => a.conversationId === conversation) }), 200);
+      return true;
+    }
+    if (request.method === 'GET') {
+      // The answer that waiting messages began (above): the page asks for it, then follows it.
+      const conversation = new URL(request.url).searchParams.get('conversation'),
+        relances = [...tours.values()].map(tour => tour.relance).filter(Boolean),
+        parConversation = relances.find(relance => relance.conversationId === conversation),
+        parId = relances.find(relance => path === '/api/tours/' + relance.id);
+      if (!parConversation && !parId) return false;
+      if (parId) simulated.suivi = true;
+      await answer(JSON.stringify(parId ?? { tour: parConversation }), 200);
       return true;
     }
     if (request.method === 'POST' && path === '/api/tours') {
@@ -2157,6 +2188,39 @@ try {
         })()`),
       { within: 8000 },
     );
+    // (23/12) Écrite pendant une image : elle finit la réponse, la question vient sous elle, sa réponse dessous.
+    let faite,
+      repondre = null;
+    simulated.creee = new Promise(resolve => (faite = resolve));
+    simulated.replies.push(
+      stream([{ choices: [{ delta: { content: 'Voici votre phare.' } }] }, { local_tool_request: { call: { id: 'call_image', type: 'function', function: { name: 'create_image', arguments: '{}' } } } }]),
+      stream([{ choices: [{ delta: { content: 'C’est Tokyo.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+    );
+    const derniers = () =>
+      js(`[...document.querySelectorAll('#messages > article.message')].slice(-4).map(m => (m.classList.contains('user') ? 'vous : ' : 'moodix : ') +
+        (['Crée un phare.', 'Voici votre phare.', 'Quelle est la capitale du Japon ?', 'C’est Tokyo.'].find(mots => m.textContent.includes(mots)) ?? m.textContent)).join(' | ')`);
+    await run(
+      'message en attente : écrit pendant une image, il vient sous elle, et sa réponse dessous',
+      async () => {
+        await ecrire('Crée un phare.');
+        if (!(await click('#send'))) return false;
+        if (!(await until(() => js(`document.getElementById('messages').lastElementChild.textContent.includes('Voici votre phare.')`), 8000))) return false;
+        await ecrire('Quelle est la capitale du Japon ?');
+        await entree();
+        if (!(await attendent(1))) return false;
+        simulated.retenir = new Promise(resolve => (repondre = resolve));
+        faite(JSON.stringify({ status: 'error', message: 'Ratée.' }));
+        // (La page suit la réponse que la question a ouverte : elle peut venir.)
+        if (!(await until(async () => simulated.suivi === true, 8000))) return false;
+        repondre();
+        return true;
+      },
+      async () =>
+        (await derniers()) === 'vous : Crée un phare. | moodix : Voici votre phare. | vous : Quelle est la capitale du Japon ? | moodix : C’est Tokyo.' &&
+        (await js(`document.getElementById('en-attente').hidden && document.documentElement.dataset.generating !== 'true' && document.getElementById('prompt').value === ''`)),
+      { within: 8000 },
+    );
+    if (!results.at(-1)?.[1]) problems.push(['message en attente', 'ordre', await derniers()]);
     simulated.retenir = new Promise(() => {});
     await run(
       'message en attente : « Interrompre » le rend à la saisie, après le message pas parti et avant ce qui s’écrit',

@@ -92,6 +92,8 @@ impl Conduite {
             self.messages.push(message_de(arrivee));
             self.a_effacer.push(arrivee.id);
         }
+        // Après une création, le modèle est rappelé sans rien montrer : jamais pour répondre à quelqu'un.
+        self.silencieux = false;
         self.regarder_encore().await;
         self.publier(EvenementTour::Livres {
             arrivees: pris.iter().map(Arrivee::json).collect(),
@@ -100,23 +102,30 @@ impl Conduite {
         Ok(())
     }
 
+    /// Un message attend dans la boîte de la conversation.
+    pub(super) async fn un_message_attend(&self) -> bool {
+        let conversation = self.vivant.conversation.clone();
+        let attendent = self
+            .services
+            .base
+            .faire(move |connexion| arrivees::en_attente(connexion, &conversation))
+            .await;
+        match attendent {
+            Ok(attendent) => !attendent.is_empty(),
+            Err(probleme) => {
+                tracing::warn!("Boîte d'arrivée illisible : {probleme}");
+                false
+            }
+        }
+    }
+
     /// Un sous-agent a dit ses derniers mots. Vrai : sa boîte est fermée, il finit (ce qui lui est écrit ensuite est
     /// refusé, jamais mis en attente pour personne). Faux : un message y attend, écrit pendant ces mots ; il lui
     /// répond avant de finir. Sous le verrou des dépôts : aucun message ne passe entre les deux.
     pub(super) async fn clore(&self) -> bool {
         let _depots = self.vivants.lock().await;
-        if !self.vivant.annulation.est_annulee() {
-            let conversation = self.vivant.conversation.clone();
-            let attendent = self
-                .services
-                .base
-                .faire(move |connexion| arrivees::en_attente(connexion, &conversation))
-                .await;
-            match attendent {
-                Ok(attendent) if attendent.is_empty() => {}
-                Ok(_) => return false,
-                Err(probleme) => tracing::warn!("Boîte d'arrivée illisible : {probleme}"),
-            }
+        if !self.vivant.annulation.est_annulee() && self.un_message_attend().await {
+            return false;
         }
         self.vivant.close.store(true, Ordering::SeqCst);
         true
