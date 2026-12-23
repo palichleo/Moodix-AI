@@ -45,6 +45,8 @@ class PassTests(unittest.TestCase):
         size = lambda width, height, components=with_upscaler: first_pass_size(
             {'width': width, 'height': height}, components
         )
+        # The final size of the shipped workflow, and the same upright.
+        self.assertEqual(size(1600, 896), (800, 448))
         self.assertEqual(size(896, 1600), (448, 800))
         self.assertEqual(size(1024, 576), (512, 288))
         # An odd latent size rounds the half up: the doubled result is cropped back.

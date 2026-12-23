@@ -110,8 +110,10 @@ test('the format of any size, the nearest for a ratio none has; whether a model 
 });
 
 test('the sizes of the shipped workflows are recognised', () => {
-  assert.equal(formatOf(384, 256).id, '3:2'); // LTX draft
-  assert.equal(formatOf(896, 1600).id, '9:16'); // LTX final
+  assert.equal(formatOf(384, 256).id, '3:2'); // LTX template
+  assert.equal(formatOf(512, 288).id, '16:9'); // LTX 2.5 draft
+  assert.equal(formatOf(1600, 896).id, '16:9'); // LTX 2.5 final
+  assert.equal(formatOf(896, 1600).id, '9:16'); // the same, upright
   assert.equal(formatOf(768, 448).id, '16:9'); // MiniMax draft
   assert.equal(formatOf(1344, 768).id, '16:9'); // MiniMax final
   assert.equal(formatOf(1024, 1024).id, '1:1');
@@ -158,7 +160,8 @@ test('(0.6.518) the named resolutions', () => {
   assert.deepEqual(sizes('16:9', krea), ['1344x768', '1920x1088', '2560x1440']);
   // The named resolution a size is near, whatever the model (the size a model starts from).
   assert.equal(nearestResolution({ width: 768, height: 448 }), '480p');
-  assert.equal(nearestResolution({ width: 288, height: 512 }), null, 'the draft of LTX 2.5 is below them all');
+  assert.equal(nearestResolution({ width: 512, height: 288 }), null, 'the draft of LTX 2.5 is below them all');
+  assert.equal(nearestResolution({ width: 288, height: 512 }), null, 'upright too');
   assert.equal(nearestResolution({ width: 1024, height: 1024 }, 'image'), '1K');
   // (0.6.865) Said everywhere by its pixels, images and videos; the usual name of a video size beside, when it is one.
   assert.deepEqual(

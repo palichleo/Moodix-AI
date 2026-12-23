@@ -1639,7 +1639,7 @@ test('a video model: the size of its draft and of its final on a line each, what
     'Suivre le son',
   ]);
   const size = stage => ['width', 'height'].map(key => f.$(`native-profile-${stage}-${key}`).value);
-  assert.deepEqual([size('draft'), size('final')], [[288, 512], [896, 1600]]);
+  assert.deepEqual([size('draft'), size('final')], [[512, 288], [1600, 896]]);
   // Eight steps, the only value a distilled model takes: greyed, with why in the place of its base.
   const steps = f.$('native-value-steps');
   assert.deepEqual([steps.value, steps.disabled, steps.dataset.unavailable], [8, true, 'true']);
@@ -1661,7 +1661,7 @@ test('a video model: the size of its draft and of its final on a line each, what
   typed(f.$('native-value-fps'), '30');
   typed(f.$('native-profile-final-width'), '1024');
   const sizeBack = f.$('native-profile-final-width').parent.children.find(child => child.className === 'set-base');
-  assert.deepEqual([sizeBack.hidden, sizeBack.children[1].textContent], [false, 'Valeur de base : 896 × 1600']);
+  assert.deepEqual([sizeBack.hidden, sizeBack.children[1].textContent], [false, 'Valeur de base : 1600 × 896']);
   assert.equal(await f.ui.saveEditor(), true, f.$('native-workflow-error').textContent);
   const saved = lastSave(f);
   assert.deepEqual(saved.profiles, {

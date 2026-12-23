@@ -968,6 +968,50 @@ fn les_copies_laissees_par_d_anciennes_versions() {
 }
 
 #[test]
+fn ltx_est_livre_en_largeur_et_ses_copies_non_modifiees_suivent() {
+    // En hauteur, LTX 2.5 perd souvent la demande (mesuré à 288 × 512, 320 × 576 et 384 × 672) : le workflow livré est
+    // en largeur. Une copie de sa version d'avant, jamais modifiée, part ; une copie modifiée garde sa hauteur.
+    let familles = familles();
+    let ltx = livre("eaec4e2f");
+    let id = ltx["id"].as_str().unwrap().to_string();
+    let taille = |de: &Value| (de["width"].clone(), de["height"].clone());
+    assert_eq!(
+        taille(&ltx["profiles"]["draft"]["parameters"]),
+        (json!(512), json!(288))
+    );
+    assert_eq!(
+        taille(&ltx["profiles"]["final"]["parameters"]),
+        (json!(1600), json!(896))
+    );
+    let mut avant = ltx.clone();
+    for (version, largeur, hauteur) in [("draft", 288, 512), ("final", 896, 1600)] {
+        avant["profiles"][version]["parameters"]["width"] = json!(largeur);
+        avant["profiles"][version]["parameters"]["height"] = json!(hauteur);
+    }
+    avant["parameters"]["width"]["value"] = json!(896);
+    avant["parameters"]["height"]["value"] = json!(1600);
+
+    let dossier = tempfile::tempdir().unwrap();
+    let copie = dossier.path().join(format!("{id}.json"));
+    let catalogue = Catalogue::new(dossier.path(), Some(&racine().join("runner/workflows")));
+    let historique = racine().join("runner/workflow-history.json");
+    fs::write(&copie, avant.to_string()).unwrap();
+    let adoption = catalogue.adopter_livres(&familles, None, Some(&historique)).unwrap();
+    assert_eq!(adoption.retirees, [id.as_str()]);
+    assert!(!copie.exists());
+
+    avant["profiles"]["draft"]["parameters"]["fps"] = json!(30);
+    fs::write(&copie, avant.to_string()).unwrap();
+    let adoption = catalogue.adopter_livres(&familles, None, Some(&historique)).unwrap();
+    assert_eq!(adoption.gardees, [id.as_str()]);
+    let gardee: Value = serde_json::from_slice(&fs::read(&copie).unwrap()).unwrap();
+    assert_eq!(
+        taille(&gardee["profiles"]["draft"]["parameters"]),
+        (json!(288), json!(512))
+    );
+}
+
+#[test]
 fn le_catalogue_garde_quand_chaque_partie_a_change() {
     let mut apres = fixture();
     apres["parameters"]["steps"]["value"] = json!(6);
