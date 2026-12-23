@@ -16,6 +16,7 @@
 //! - `telechargements` : les fichiers des modèles livrés (lib/model-downloads.mjs).
 //! - `bibliotheque` : « Vos LLM » (lib/models.mjs, lib/relocate.mjs).
 //! - `besoin` : la mémoire qu'un modèle demande à ses cartes, comptée par son moteur.
+//! - `leger` : ouvrir un modèle sans que l'ordinateur en garde une copie en mémoire vive.
 //! - `copies` : les copies de modèles des versions d'avant, que Moodix n'ouvre plus.
 //!
 //! - `llama` : les builds officiels de llama.cpp, choisis, téléchargés, vérifiés, essayés (lib/llama-builds.mjs).
@@ -36,6 +37,7 @@ pub mod faits;
 pub mod familles;
 pub mod fichiers;
 pub mod gguf;
+pub mod leger;
 pub mod llama;
 pub mod moe;
 pub mod noms;

@@ -39,6 +39,7 @@ use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
 use moodix_models::besoin::Mesures;
 use moodix_models::gguf::Disposition;
+use moodix_models::leger::{Ordinaire, Ou};
 use moodix_models::moe::TypeContexte;
 use moodix_models::moe::octets_projecteur;
 use moodix_models::placement::{MIO, Memoire, Savoir, marge_de_carte};
@@ -420,7 +421,7 @@ impl Moteur {
         self.verrou().enfant.is_some()
     }
 
-    /// Le contexte avec lequel le modèle tourne, quand son placement a dû réduire celui demandé.
+    /// Le contexte avec lequel le modèle tourne, celui de ses réglages quand il a été lancé.
     pub fn contexte(&self) -> Option<u32> {
         self.verrou().contexte
     }
@@ -711,7 +712,8 @@ impl Moteur {
                         && disposition.as_ref().is_some_and(moodix_models::gguf::mtp::present)
                 }
             };
-        let aide = if a_ajuster || mtp_voulu || (compte.is_some() && lancement.couches_gpu > 0) {
+        let sur_carte = lancement.couches_gpu > 0;
+        let aide = if mtp_voulu || (sur_carte && (lancement.chat || compte.is_some())) {
             tokio::select! {
                 aide = self.options.sondes.aide(Path::new(&lancement.moteur), &variables) => aide,
                 () = arret.annulee() => return Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
@@ -733,12 +735,16 @@ impl Moteur {
         // Automatique : ce que Moodix essaie de lui-même ne se dit pas.
         let sans_mtp = sans_mtp.filter(|_| lancement.options.mtp == Mtp::Always);
         let avis_moteur = joindre([avis_moteur, sans_mtp.map(|code| Probleme::new(code).texte())]);
-        let savoir = aide.map_or_else(Savoir::default, |aide| Savoir {
-            cache: aide.connait("--moe-cache-mib"),
-            // La façon de charger que l'utilisateur a donnée reste.
-            reserve: cuda
+        let savoir = aide.map_or_else(Savoir::default, |aide| {
+            // La façon de charger que l'utilisateur a donnée reste. Un Mac n'a qu'une mémoire : sa carte y lit le fichier.
+            let allege = cfg!(not(target_os = "macos"))
                 && lire_variable("LLAMA_ARG_LOAD_MODE").is_none()
-                && aide.connait_valeur("--load-mode", "none"),
+                && aide.connait_valeur("--load-mode", "none");
+            Savoir {
+                cache: aide.connait("--moe-cache-mib"),
+                reserve: cuda && allege,
+                allege,
+            }
         });
         // Ce que le modèle demande à ses cartes, compté par son moteur ; sinon, nos formules.
         let cartes = peripheriques.as_ref().filter(|p| !p.cpu).map_or(1, |p| p.cards.len());
@@ -913,10 +919,11 @@ impl Moteur {
         if automatique && mtp.is_some() && !placement.entier {
             (mtp, placement) = (None, placer(0.0));
         }
-        // Le contexte demandé et la carte passent avant eux.
-        if mtp.is_some() && (placement.contexte.is_some() || placement.couches_gpu == Some(0)) {
+        // La conversation et le modèle passent avant eux sur la carte.
+        if mtp.is_some() && (placement.conversation_en_vive || placement.couches_gpu == Some(0)) {
             let sans = placer(0.0);
-            if (sans.contexte, sans.couches_gpu) != (placement.contexte, placement.couches_gpu) {
+            if (sans.conversation_en_vive, sans.couches_gpu) != (placement.conversation_en_vive, placement.couches_gpu)
+            {
                 (mtp, placement) = (None, sans);
                 sans_place = Some(Probleme::new(Code::MoteurMtpSansPlace).texte());
             }
@@ -933,8 +940,37 @@ impl Moteur {
             .as_ref()
             .map(|(_, cle)| cle.clone())
             .unwrap_or_default();
-        let taille = placement.contexte.unwrap_or(lancement.contexte);
         let couches = placement.couches_gpu.unwrap_or(lancement.couches_gpu);
+        // Un modèle que Moodix compte l'a déjà dans son placement.
+        if contexte.compte.is_none() && couches > 0 {
+            let vues = if plusieurs {
+                cartes.clone()
+            } else {
+                let vue = |carte: EtatCarte| Memoire {
+                    totale: carte.totale,
+                    libre: carte.libre,
+                };
+                carte.map(vue).into_iter().collect()
+            };
+            let ordinaire = Ordinaire {
+                fichiers: contexte.fichiers,
+                mesure: contexte
+                    .mesures
+                    .de(lancement.options.kv_cache.genre().unwrap_or(TypeContexte::F16)),
+                ou: if placement.ajuste {
+                    Ou::Ajuste {
+                        cartes: &vues,
+                        marges: f64::from(1 + essai) + crans,
+                    }
+                } else {
+                    Ou::Donne {
+                        couches,
+                        blocs: contexte.blocs,
+                    }
+                },
+            };
+            placement.args.extend(ordinaire.alleger(contexte.savoir, ram, essai));
+        }
         // Des couches choisies à la main : le modèle est entier quand elles y sont toutes et que sa carte les tient.
         let mesure = contexte
             .mesures
@@ -954,7 +990,7 @@ impl Moteur {
             modele: &contexte.modele,
             port,
             cle: &cle,
-            contexte: taille,
+            contexte: lancement.contexte,
             couches_gpu: couches,
             threads: lancement.threads,
             threads_batch: lancement.threads_batch,
@@ -1033,7 +1069,7 @@ impl Moteur {
                 let demande = self.options.sondes.couches_sur_la_carte(
                     Path::new(&lancement.moteur),
                     &contexte.modele,
-                    taille,
+                    lancement.contexte,
                     &contexte.remplacement,
                     &prevues,
                 );
@@ -1070,7 +1106,7 @@ impl Moteur {
         {
             let mut interieur = self.verrou();
             interieur.adresse = Some((port, cle));
-            interieur.contexte = Some(taille);
+            interieur.contexte = Some(lancement.contexte);
             interieur.pose = Some(Pose {
                 cle: cle_placee(
                     &lancement.modele,

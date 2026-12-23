@@ -780,11 +780,14 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
   leurs tenseurs, les autres laissés à `--fit` avec la marge de Moodix ; à un manque de mémoire, un cran plus bas, deux
   fois au plus (des couches choisies à la main sont suivies telles quelles). Ce qu'un moteur sait faire lui est demandé
   (`sonde.rs`), jamais déduit de sa version. La dictée et la voix comptent au contraire sur le refus de la carte.
-- Les experts laissés au processeur sont copiés dans une mémoire vive réservée (`--load-mode none`) quand elle les tient
-  avec 4 Go de plus et que le moteur sait le faire. Avec elle, la carte garde aussi les plus demandés (`moe/cache.rs`),
-  à une ou plusieurs cartes ; jamais sans elle à plusieurs : la vitesse serait divisée par deux. Le contexte est gardé
-  en 16 bits, ou en 8 quand la carte tient ainsi une couche d'experts de plus ; jamais en 4. Il n'est réduit qu'en
-  dernier, et c'est dit.
+- Le contexte réglé n'est jamais changé au lancement. Quand la place manque sur la carte, dans l'ordre (`moe/conversation.rs`) :
+  la conversation en 8 bits (jamais en 4), les experts en mémoire vive, le projecteur au processeur, la conversation en
+  mémoire vive (`--no-kv-offload`, et c'est dit), le processeur seul.
+- Dès qu'une part d'un modèle de chat va sur une carte, il est ouvert sans copie en mémoire vive (`--load-mode none`,
+  `leger.rs`) : 19 Go rendus avec Qwen 4. Pas quand le moteur ne sait pas le faire, que `LLAMA_ARG_LOAD_MODE` est donnée,
+  que la mémoire vive ne tient pas ce qui y reste avec 4 Go de plus, ou après deux manques de mémoire.
+- Les experts laissés au processeur sont alors dans une mémoire réservée, et la carte garde aussi les plus demandés
+  (`moe/cache.rs`), à une ou plusieurs cartes ; jamais sans elle à plusieurs : la vitesse serait divisée par deux.
 - Un modèle est ouvert depuis son fichier, jamais depuis une copie. Refusé pendant sa lecture, il est relancé une fois
   avec les valeurs gênantes de son en-tête remplacées (`--override-kv`). Ce qu'est un GGUF se lit dans son en-tête
   (`gguf/nature.rs`), pas dans son nom.

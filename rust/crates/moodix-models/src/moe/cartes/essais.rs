@@ -124,7 +124,7 @@ fn deux_cartes_inegales() {
     let sur_processeur: usize = valeur(&placement, "--n-cpu-moe").unwrap().parse().unwrap();
     assert!((1..20).contains(&sur_processeur), "{placement:?}");
     // Le contexte n'est pas touché, et rien n'est dit lent : la mémoire vive tient ces experts.
-    assert_eq!(placement.contexte, None);
+    assert!(!placement.conversation_en_vive);
     assert_eq!(placement.avis.as_deref(), Some(""));
     assert!(
         !placement.args.contains(&"--lazy-mode".to_string()),
@@ -225,7 +225,11 @@ fn les_experts_dans_une_memoire_vive_reservee() {
                 totale: 32.0 * GIO,
                 libre: libre * GIO,
             }),
-            savoir: Savoir { cache: false, reserve },
+            savoir: Savoir {
+                cache: false,
+                reserve,
+                allege: reserve,
+            },
             mesures: Mesures::default(),
             essai,
             ..materiel(65536, 3.1 * GIO)
@@ -249,22 +253,34 @@ fn les_experts_dans_une_memoire_vive_reservee() {
         None,
         "deux manques de mémoire"
     );
-    // Tout tient sur les cartes : rien à réserver.
-    let petit = Materiel {
-        savoir: COMPLET,
-        mesures: Mesures::default(),
-        ..materiel(8192, 0.0)
+    // Tout tient sur les cartes : chargé sans copie en mémoire vive, avec un moteur qui sait le faire, même quand il en
+    // reste trop peu pour des experts ; pas après deux manques de mémoire.
+    let petit = |allege: bool, libre: f64, essai: u32| {
+        let machine = Materiel {
+            ram: Some(Memoire {
+                totale: 32.0 * GIO,
+                libre: libre * GIO,
+            }),
+            savoir: Savoir {
+                allege,
+                ..Savoir::default()
+            },
+            essai,
+            ..materiel(8192, 0.0)
+        };
+        let place = placer(&modele(40, 0, 400, &[]), &machine, &cartes);
+        assert!(place.entier && !place.dit.contains("réservée"), "{place:?}");
+        valeur(&place, "--load-mode") == Some("none")
     };
-    assert_eq!(
-        valeur(&placer(&modele(40, 0, 400, &[]), &petit, &cartes), "--load-mode"),
-        None
-    );
+    assert!(petit(true, 24.0, 0) && petit(true, 4.0, 1));
+    assert!(!petit(false, 24.0, 0) && !petit(true, 24.0, 2) && !petit(true, 2.0, 0));
 }
 
 /// Un moteur qui sait garder un cache d'experts et réserver la mémoire vive.
 const COMPLET: Savoir = Savoir {
     cache: true,
     reserve: true,
+    allege: true,
 };
 
 fn nombre(placement: &Placement, nom: &str) -> usize {
@@ -320,8 +336,8 @@ fn le_cache_d_experts_tient_sur_toute_machine() {
                     };
                     let en_vive: f64 = parts.experts[..sur_processeur].iter().sum();
                     let reserve = valeur(&placement, "--load-mode") == Some("none");
-                    if reserve {
-                        assert!(en_vive > 0.0 && essai < 2, "{ou}");
+                    if reserve && en_vive > 0.0 {
+                        assert!(essai < 2, "{ou}");
                         let garde = (4.0 * GIO).max(totale * GIO / 10.0);
                         assert!(en_vive + parts.jetons <= libre * GIO - garde, "{ou}");
                     }
@@ -433,27 +449,41 @@ fn le_contexte_en_8_bits_avant_des_experts_en_memoire_vive() {
     assert!(large.entier);
 }
 
-/// Un contexte que les cartes ne tiennent pas, même sans experts : la moitié, et c'est dit, avant le processeur seul.
+/// Une conversation que les cartes ne tiennent pas, même sans experts : gardée en mémoire vive, et c'est dit, avant le
+/// processeur seul. Le contexte demandé reste.
 #[test]
-fn le_contexte_reduit_en_dernier_est_dit() {
+fn la_conversation_quitte_les_cartes_avant_le_modele() {
     let mut long = gros();
     long.metadonnees
         .insert("faux_moe.attention.head_count_kv".into(), json!(8));
     let cartes = [carte(8192.0, 7600.0), carte(8192.0, 7600.0)];
-    let reduit = placer(&long, &materiel(1_048_576, 0.0), &cartes);
-    let jetons = reduit.contexte.expect("un contexte plus petit");
+    let sortie = placer(&long, &materiel(1_048_576, 0.0), &cartes);
+    assert!(sortie.conversation_en_vive && !sortie.entier, "{sortie:?}");
+    assert!(sortie.args.contains(&"--no-kv-offload".to_string()));
+    assert_eq!(valeur(&sortie, "--cache-type-k"), Some("q8_0"));
     assert!(
-        jetons < 1_048_576 && valeur(&reduit, "--cache-type-k") == Some("q8_0"),
-        "{reduit:?}"
+        sortie.dit.contains(", contexte en 8 bits en mémoire vive"),
+        "{}",
+        sortie.dit
     );
-    let avis = reduit.avis.unwrap();
+    // Les cartes ne portent plus que le modèle : elles en gardent plus d'experts qu'avec elle.
+    let comptes = split(&sortie);
+    let couches = [comptes[0], comptes[1] - 2];
+    let n = nombre(&sortie, "--n-cpu-moe");
+    for (tenue, carte) in charges(&long, &couches, n).iter().zip(&cartes) {
+        assert!(
+            *tenue < carte.libre - marge_de_carte(carte.totale) - MOTEUR,
+            "{tenue} {sortie:?}"
+        );
+    }
     assert!(
-        avis.contains("Le contexte est réduit de 1\u{202F}048\u{202F}576 à "),
-        "{avis}"
+        sortie
+            .avis
+            .unwrap()
+            .starts_with("La carte graphique n’a pas la place de cette conversation")
     );
-    let entier = placer(&long, &materiel(32768, 0.0), &cartes);
-    assert_eq!(entier.contexte, None);
-    assert!(!entier.avis.unwrap().contains("contexte"));
+    let court = placer(&long, &materiel(32768, 0.0), &cartes);
+    assert!(!court.conversation_en_vive && !court.avis.unwrap().contains("conversation"));
 }
 
 /// La répartition seule : à la même part de la place de chaque carte, sinon chacune au plus.

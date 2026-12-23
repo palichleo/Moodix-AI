@@ -133,6 +133,7 @@ impl Moteur {
             savoir: Savoir {
                 cache: true,
                 reserve: true,
+                allege: true,
             },
             mesures,
             conversation: config.options.kv_cache.genre(),

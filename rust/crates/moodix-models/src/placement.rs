@@ -1,6 +1,6 @@
 //! Où mettre les poids d'un LLM : sur la carte, en mémoire vive, ou laissés au choix de llama.cpp. La forme de la
-//! réponse est celle que l'ancien code donnait (`{ args, said, notice, expected, contextSize, gpuLayers, whole,
-//! fit }`), lue par le lancement du moteur (étape 4) et par la page.
+//! réponse est celle que l'ancien code donnait (`{ args, said, notice, expected, gpuLayers, whole, fit }`), lue par le
+//! lancement du moteur (étape 4) et par la page.
 
 use serde_json::{Map, Value, json};
 
@@ -29,6 +29,8 @@ pub struct Savoir {
     pub cache: bool,
     /// Les copier dans une mémoire vive réservée, où une carte CUDA les prend elle-même (`--load-mode none`).
     pub reserve: bool,
+    /// Ouvrir un modèle sans en garder une copie en mémoire vive (`--load-mode none`, sur toute carte ; `leger`).
+    pub allege: bool,
 }
 
 impl Default for Savoir {
@@ -37,6 +39,7 @@ impl Default for Savoir {
         Savoir {
             cache: true,
             reserve: false,
+            allege: false,
         }
     }
 }
@@ -73,8 +76,8 @@ pub struct Placement {
     pub avis: Option<String>,
     /// Les octets qu'il devrait prendre sur la carte (la progression du chargement).
     pub attendu: Option<f64>,
-    /// Un contexte réduit pour tenir sur la carte.
-    pub contexte: Option<u32>,
+    /// La conversation est gardée en mémoire vive, faute de place sur la carte.
+    pub conversation_en_vive: bool,
     /// Plus aucune couche sur la carte.
     pub couches_gpu: Option<i64>,
     /// Tout le modèle sur la carte.
@@ -109,9 +112,6 @@ impl Placement {
         }
         if let Some(attendu) = self.attendu {
             objet.insert("expected".into(), nombre(attendu));
-        }
-        if let Some(contexte) = self.contexte {
-            objet.insert("contextSize".into(), json!(contexte));
         }
         if let Some(couches) = self.couches_gpu {
             objet.insert("gpuLayers".into(), json!(couches));
@@ -169,13 +169,12 @@ mod essais {
             dit: "x".into(),
             avis: Some(String::new()),
             attendu: Some(12.0),
-            contexte: Some(8192),
             entier: true,
             ..Placement::default()
         };
         assert_eq!(
             placement.en_json().to_string(),
-            r#"{"args":["--lazy-mode","on"],"said":"x","notice":"","expected":12,"contextSize":8192,"whole":true}"#
+            r#"{"args":["--lazy-mode","on"],"said":"x","notice":"","expected":12,"whole":true}"#
         );
     }
 }

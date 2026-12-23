@@ -10,9 +10,10 @@
 //! tampons) sont celles de llama.cpp pour cette architecture, retrouvées à 1 % près par le compte ci-dessous.
 
 use crate::besoin::{Mesure, Mesures};
-use crate::contexte;
 use crate::gguf::Disposition;
+use crate::leger;
 use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, marge_de_carte, milliers};
+use conversation::Gardee;
 use moodix_core::{Code, Probleme};
 
 /// Le type d'un contexte gardé.
@@ -52,8 +53,6 @@ impl TypeContexte {
 
 /// Ce que le moteur prend sur la carte à côté du modèle ; mesuré de 100 à 210 Mio avec CUDA.
 pub(crate) const MOTEUR: f64 = 256.0 * MIO;
-/// Le plus petit contexte où ce placement descend avant de quitter la carte : celui de tous les LLM.
-const PLUS_PETIT_CONTEXTE: f64 = contexte::MIN as f64;
 
 /// Les parties du modèle, en octets.
 #[derive(Debug, Clone, PartialEq)]
@@ -294,55 +293,6 @@ pub fn octets_projecteur(taille: f64) -> f64 {
     }
 }
 
-/// Le contexte gardé en 16 bits, ou en 8 quand il ne tient pas en 16, ou quand cela garde au moins une couche
-/// d'experts de plus sur la carte (`hors` : les octets d'experts qui n'y sont pas). Après un manque de mémoire, en 8
-/// d'abord : un nouvel essai ne prend jamais plus que le précédent. Celui que l'utilisateur a choisi est suivi.
-fn choisir_type<T>(
-    parties: &Parties,
-    materiel: &Materiel,
-    essayer: impl Fn(TypeContexte) -> Option<T>,
-    hors: impl Fn(&T) -> f64,
-) -> Option<T> {
-    if let Some(voulu) = materiel.conversation {
-        return essayer(voulu);
-    }
-    if materiel.essai > 0 {
-        return essayer(TypeContexte::Q8_0);
-    }
-    let couche = parties
-        .experts
-        .iter()
-        .copied()
-        .filter(|octets| *octets > 0.0)
-        .fold(f64::INFINITY, f64::min);
-    match (essayer(TypeContexte::F16), essayer(TypeContexte::Q8_0)) {
-        (Some(large), Some(compact)) => {
-            let tout = hors(&compact) == 0.0 && hors(&large) > 0.0;
-            Some(if tout || hors(&large) - hors(&compact) >= couche {
-                compact
-            } else {
-                large
-            })
-        }
-        (large, compact) => large.or(compact),
-    }
-}
-
-/// Le contexte demandé, ou, quand il ne tient pas même avec tous les experts en mémoire vive, la moitié, jusqu'au plus
-/// petit.
-fn contexte_qui_tient<T>(demande: f64, essayer: impl Fn(f64) -> Option<T>) -> Option<T> {
-    let mut jetons = demande;
-    loop {
-        if let Some(trouve) = essayer(jetons) {
-            return Some(trouve);
-        }
-        if jetons <= PLUS_PETIT_CONTEXTE {
-            return None;
-        }
-        jetons = PLUS_PETIT_CONTEXTE.max((jetons / 2.0 / 1024.0).floor() * 1024.0);
-    }
-}
-
 fn gigaoctets(octets: f64) -> f64 {
     arrondi(octets / GIO).max(1.0)
 }
@@ -354,31 +304,22 @@ fn lent(manque: f64) -> String {
     )
 }
 
-/// La mémoire vive que ce lancement a pour le modèle : libre, moins ce qui en reste aux autres. Celle qui est
-/// réservée ne peut plus être reprise : il en reste 4 Go au moins, comme llama.cpp en laisse (`--moe-cache-fit`).
+/// La mémoire vive que ce lancement a pour le modèle (`leger::vive`).
 fn vive(materiel: &Materiel, reserve: bool) -> f64 {
-    let garde = if reserve { 4.0 * GIO } else { 2.0 * GIO };
-    materiel
-        .ram
-        .map_or(f64::INFINITY, |ram| ram.libre - garde.max(ram.totale / 10.0))
+    leger::vive(materiel.ram, reserve)
 }
 
-/// Ce lancement peut-il réserver `hote` octets de mémoire vive ? Pas quand son moteur ne sait pas le faire, qu'elle
-/// n'est pas connue, ou après deux manques de mémoire.
+/// Le chargement de ce lancement est-il allégé, avec `hote` octets en mémoire vive ? `calcules` : des experts en sont.
+fn allegeable(materiel: &Materiel, hote: f64, calcules: bool) -> bool {
+    leger::permis(materiel.savoir, materiel.ram, materiel.essai, hote, calcules)
+}
+
+/// Les experts de la mémoire vive y sont-ils réservés pour la carte, au lieu d'être lus dans le fichier à la demande ?
+/// Mesuré le 22/12 avec NemoChonk 95B, 9 Gio d'experts en mémoire vive : elle garde 8 Go libres au lieu de 0,2, une demande
+/// de 1 500 jetons est lue trois fois plus vite, et la première réponse va aussi vite que les suivantes. Une table lue sur
+/// le disque (`--lazy-mode on`) le reste.
 fn reservable(materiel: &Materiel, hote: f64) -> bool {
-    materiel.savoir.reserve && materiel.ram.is_some() && materiel.essai < 2 && hote <= vive(materiel, true)
-}
-
-/// `--load-mode none` : les experts de la mémoire vive y sont copiés et réservés pour la carte, au lieu d'être lus dans
-/// le fichier à la demande. Mesuré le 22/12 avec NemoChonk 95B, 9 Gio d'experts en mémoire vive : elle garde 8 Go
-/// libres au lieu de 0,2, une demande de 1 500 jetons est lue trois fois plus vite, et la première réponse va aussi
-/// vite que les suivantes. Une table lue sur le disque (`--lazy-mode on`) le reste.
-fn reserver(reserve: bool) -> Vec<String> {
-    if reserve {
-        vec!["--load-mode".into(), "none".into()]
-    } else {
-        Vec::new()
-    }
+    materiel.savoir.reserve && allegeable(materiel, hote, true)
 }
 
 /// `--cache-ram` : ce qui reste de mémoire vive (`reste`) pour les conversations gardées à côté de celle en cours
@@ -416,8 +357,7 @@ enum Voie {
 }
 
 struct Plan {
-    jetons: f64,
-    genre: TypeContexte,
+    conversation: Gardee,
     vu: bool,
     sur_carte: f64,
     voie: Voie,
@@ -457,14 +397,12 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
         );
     };
     let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
-    let plan = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
-        choisir_type(
-            &parties,
-            materiel,
-            |genre| poser(&parties, materiel, budget, jetons, genre),
-            |plan| plan.hors,
-        )
-    });
+    let plan = conversation::choisir(
+        &parties,
+        materiel,
+        |gardee| poser(&parties, materiel, budget, gardee),
+        |plan| plan.hors,
+    );
     match plan {
         Some(plan) => dire(&plan, &parties, materiel),
         // Trop petite pour le modèle lui-même.
@@ -475,11 +413,16 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
     }
 }
 
-/// Le processeur seul : tout en mémoire vive, sauf la table.
 /// Le placement que personne ne peut compter : laissé à llama.cpp ; après un manque de mémoire, sans les experts sur les
 /// cartes (ni leur retour pour lire un message : `--no-op-offload`), puis sans les cartes.
 fn a_l_aveugle(parties: &Parties, materiel: &Materiel, dit: &str) -> Placement {
     let mut args = lecture_a_la_demande(parties);
+    // Personne ne sait ce que les cartes tiendront : la mémoire vive doit pouvoir tenir tout ce qui peut y rester.
+    let experts: f64 = parties.experts.iter().sum();
+    let hote = parties.jetons + materiel.projecteur + experts + if materiel.essai == 0 { parties.base } else { 0.0 };
+    if materiel.essai < 2 {
+        args.extend(leger::arguments(allegeable(materiel, hote, true)));
+    }
     match materiel.essai {
         0 => Placement {
             args,
@@ -503,6 +446,7 @@ fn a_l_aveugle(parties: &Parties, materiel: &Materiel, dit: &str) -> Placement {
     }
 }
 
+/// Le processeur seul : tout en mémoire vive, sauf la table.
 fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
     let contexte = f64::from(materiel.contexte);
     let libre = vive(materiel, false);
@@ -539,8 +483,9 @@ fn processeur_seul(parties: &Parties, materiel: &Materiel) -> Placement {
 }
 
 /// Le modèle sur une carte qui a `budget` octets pour lui ; rien quand elle ne le tient pas, même sans ses experts.
-fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre: TypeContexte) -> Option<Plan> {
-    let fixe = parties.base + octets_contexte(parties, jetons, genre) + octets_calcul(parties, jetons, genre);
+fn poser(parties: &Parties, materiel: &Materiel, budget: f64, conversation: Gardee) -> Option<Plan> {
+    let jetons = f64::from(materiel.contexte);
+    let fixe = parties.base + conversation.sur_carte(parties, jetons) + conversation.calcul(parties, jetons);
     if fixe > budget {
         return None;
     }
@@ -555,11 +500,10 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre
         _ => 0.0,
     };
     let reste = ((budget - fixe - place_projecteur) * part).max(0.0);
-    let autre = parties.jetons + if vu { 0.0 } else { materiel.projecteur };
+    let autre = parties.jetons + conversation.sur_hote(parties, jetons) + if vu { 0.0 } else { materiel.projecteur };
     // `en_vive` : les experts en mémoire vive ; `tenus` : ceux d'entre eux que la carte garde aussi.
     let plan = |voie: Voie, en_vive: f64, tenus: f64| Plan {
-        jetons,
-        genre,
+        conversation,
         vu,
         sur_carte: fixe + place_projecteur + MOTEUR + experts - en_vive + tenus,
         voie,
@@ -605,15 +549,17 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, jetons: f64, genre
 /// Les arguments de ce plan, et ce qui en est dit.
 fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     let mut args = lecture_a_la_demande(parties);
-    args.extend(garde(plan.genre));
+    args.extend(plan.conversation.arguments());
     let (sur_processeur, taille) = match plan.voie {
         Voie::Carte => (0, 0.0),
         Voie::Cache { sur_processeur, taille } => (sur_processeur, taille),
         Voie::Couches(sur_processeur) => (sur_processeur, 0.0),
     };
-    let reserve = plan.voie != Voie::Carte && reservable(materiel, plan.hote);
+    let des_experts = plan.voie != Voie::Carte;
+    let reserve = des_experts && reservable(materiel, plan.hote);
     let (experts, mut dit) = placer_les_experts(parties, sur_processeur, taille, reserve);
     args.extend(experts);
+    args.extend(leger::arguments(allegeable(materiel, plan.hote, des_experts)));
     if dit.is_empty() {
         dit = "tout le modèle sur la carte".into();
     }
@@ -622,7 +568,7 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     }
     let reste = vive(materiel, reserve) - plan.hote;
     args.extend(cache_conversations(reste));
-    dit.push_str(&dire_le_contexte(materiel, plan.jetons, plan.genre));
+    dit.push_str(&plan.conversation.dite());
     if materiel.projecteur > 0.0 {
         dit.push_str(if plan.vu {
             ", projecteur sur la carte"
@@ -636,12 +582,12 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     Placement {
         args,
         dit,
-        avis: Some(avis(materiel, plan.jetons, -reste)),
+        avis: Some(avis(plan.conversation, -reste)),
         attendu: Some(plan.sur_carte),
-        contexte: (plan.jetons != f64::from(materiel.contexte)).then_some(plan.jetons as u32),
-        // Tout sur la carte : rien de ses poids dans la mémoire vive qu'une création demanderait.
-        entier: plan.voie == Voie::Carte,
-        hors: reserve.then(|| plan.hors / parties.experts.iter().sum::<f64>()),
+        conversation_en_vive: plan.conversation.en_vive,
+        // Tout sur la carte : rien de lui dans la mémoire vive qu'une création demanderait.
+        entier: !des_experts && !plan.conversation.en_vive,
+        hors: (reserve && !plan.conversation.en_vive).then(|| plan.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }
 }
@@ -681,7 +627,6 @@ fn placer_les_experts(parties: &Parties, sur_processeur: usize, taille: f64, res
             milliers(mio)
         ));
     }
-    args.extend(reserver(reserve));
     (args, dit)
 }
 
@@ -694,34 +639,21 @@ fn experts_sur_processeur(couches: &[usize]) -> Vec<String> {
     ]
 }
 
-fn dire_le_contexte(materiel: &Materiel, jetons: f64, genre: TypeContexte) -> String {
-    let reduit = if jetons == f64::from(materiel.contexte) {
-        String::new()
-    } else {
-        format!("réduit à {} tokens ", milliers(jetons))
-    };
-    format!(", contexte {reduit}en {}", genre.bits())
-}
-
-/// Ce que l'utilisateur apprend : la mémoire vive qui manque (`manque` positif), et un contexte plus petit que le sien.
-fn avis(materiel: &Materiel, jetons: f64, manque: f64) -> String {
+/// Ce que l'utilisateur apprend : sa conversation hors de la carte, et la mémoire vive qui manque (`manque` positif).
+fn avis(conversation: Gardee, manque: f64) -> String {
     let mut dits = Vec::new();
+    if conversation.en_vive {
+        dits.push(Probleme::new(Code::MoteurConversationEnVive).texte());
+    }
     if manque > 0.0 {
         dits.push(lent(manque));
-    }
-    if jetons != f64::from(materiel.contexte) {
-        dits.push(
-            Probleme::new(Code::MoteurContexteReduit)
-                .avec("demande", milliers(f64::from(materiel.contexte)))
-                .avec("reduit", milliers(jetons))
-                .texte(),
-        );
     }
     dits.join(" ")
 }
 
 mod cache;
 pub mod cartes;
+mod conversation;
 
 #[cfg(test)]
 mod essais;

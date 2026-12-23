@@ -291,7 +291,11 @@ fn une_carte_et_son_cache_dans_une_memoire_vive_reservee() {
                 projecteur: PROJECTEUR,
                 couches_gpu: 999,
                 essai: 0,
-                savoir: Savoir { cache, reserve: true },
+                savoir: Savoir {
+                    cache,
+                    reserve: true,
+                    allege: true,
+                },
                 mesures: Mesures::default(),
                 conversation: None,
             };
@@ -339,7 +343,11 @@ fn la_memoire_vive_est_reservee_quand_elle_tient_les_experts() {
                 projecteur: PROJECTEUR,
                 couches_gpu: 999,
                 essai: 0,
-                savoir: Savoir { cache: false, reserve },
+                savoir: Savoir {
+                    cache: false,
+                    reserve,
+                    allege: reserve,
+                },
                 mesures: Mesures::default(),
                 conversation: None,
             };
@@ -358,14 +366,20 @@ fn la_memoire_vive_est_reservee_quand_elle_tient_les_experts() {
             assert_eq!(sans(&avant.args), sans(&plan.args), "{ou}");
             assert!(!avant.args.contains(&"--load-mode".to_string()));
             let reserve = plan.args.windows(2).any(|deux| deux == ["--load-mode", "none"]);
-            assert_eq!(reserve, plan.dit.contains("mémoire vive réservée"), "{ou}");
+            let des_experts = plan.args.iter().any(|arg| arg.ends_with("cpu-moe"));
+            assert_eq!(
+                reserve && des_experts,
+                plan.dit.contains("mémoire vive réservée"),
+                "{ou}"
+            );
             assert_eq!(plan.args[..2], ["--lazy-mode", "on"], "{ou}");
             vus[usize::from(reserve)] += 1;
             if libre <= 6.0 {
                 assert!(!reserve, "{ou}");
             }
+            // Assez de mémoire vive : allégé partout, le modèle entier sur la carte compris.
             if libre >= 50.0 {
-                assert_eq!(reserve, plan.args.iter().any(|arg| arg.ends_with("cpu-moe")), "{ou}");
+                assert!(reserve, "{ou}");
             }
         }
     }
@@ -425,7 +439,7 @@ fn le_placement_selon_la_carte_et_la_ram() {
         long.args[..6],
         ["--lazy-mode", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0"]
     );
-    assert_eq!(long.contexte, None);
+    assert!(!long.conversation_en_vive);
     let serre = p(carte(12288.0, 11300.0), ram(15.9, 11.0));
     assert_eq!(
         serre.args,
@@ -480,7 +494,22 @@ fn le_placement_selon_la_carte_et_la_ram() {
     assert_eq!(minuscule.couches_gpu, Some(0));
     assert!(minuscule.avis.unwrap().contains("processeur seul"));
     let quatre = p(carte(4096.0, 3500.0), ram(31.8, 22.0));
-    assert!(quatre.args.iter().any(|a| a == "--cpu-moe") && quatre.args.iter().any(|a| a == "--no-mmproj-offload"));
+    // Son contexte reste entier, en mémoire vive : la carte garde ce que le modèle demande toujours.
+    assert_eq!(
+        quatre.args[2..],
+        [
+            "--cache-type-k",
+            "q8_0",
+            "--cache-type-v",
+            "q8_0",
+            "--no-kv-offload",
+            "--n-cpu-moe",
+            "39",
+            "--no-mmproj-offload",
+            "--cache-ram",
+            "1024"
+        ]
+    );
     assert!(!quatre.args.iter().any(|a| a == "--moe-cache-mib"));
     assert_eq!(
         p(None, ram(31.8, 22.0)).en_json(),
@@ -501,7 +530,7 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
     let parts = parties(&lue).unwrap();
     for contexte in [8192, 65536, 262_144] {
         for memoire in [8.0, 16.0, 32.0, 64.0, 128.0] {
-            let mut avant = (0, 0.0);
+            let mut avant = (true, f64::INFINITY);
             for totale in (3072..=49152).step_by(1024) {
                 let totale = f64::from(totale);
                 let libre = totale - 800.0;
@@ -531,8 +560,8 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
                     a("--cpu-moe") && plan.dit.contains("gardés"),
                     "{ou}"
                 );
-                // Une carte plus grande ne tient jamais un contexte plus petit, ni, au même contexte, moins d'experts et
-                // de projecteur.
+                // Une carte plus grande ne perd jamais la conversation, ni, la conversation à la même place, des experts ou
+                // le projecteur.
                 let suivant = |nom: &str| {
                     let rang = plan.args.iter().position(|arg| arg == nom)?;
                     plan.args[rang + 1].parse::<usize>().ok()
@@ -549,11 +578,13 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
                     0.0
                 };
                 let hors = parts.experts[..en_vive].iter().sum::<f64>() - tenus + projecteur;
-                let jetons = plan.contexte.unwrap_or(contexte);
-                assert!(jetons > avant.0 || (jetons == avant.0 && hors <= avant.1), "{ou}");
-                avant = (jetons, hors);
+                let en_vive = plan.conversation_en_vive;
+                assert!(avant.0 || !en_vive, "{ou}");
+                assert!(en_vive != avant.0 || hors <= avant.1, "{ou}");
+                avant = (en_vive, hors);
+                assert_eq!(a("--no-kv-offload"), en_vive, "{ou}");
                 if totale >= 8192.0 {
-                    assert_eq!(plan.contexte, None, "{ou}");
+                    assert!(!en_vive, "{ou}");
                 }
                 let second = placer(&lue, &materiel(1));
                 let troisieme = placer(&lue, &materiel(2));
@@ -570,21 +601,130 @@ fn le_placement_tient_sur_toute_carte_et_prend_moins_apres_un_manque_de_memoire(
             }
         }
     }
-    let reduit = place(&lue, carte(4096.0, 3500.0), ram(32.0, 22.0), 262_144, 0.0, 999);
-    assert_eq!(reduit.contexte, Some(32768));
-    assert!(reduit.dit.contains("contexte réduit à 32\u{202F}768 tokens en 8 bits"));
-    assert_eq!(
-        reduit.avis.as_deref(),
-        Some(
-            "Le contexte est réduit de 262\u{202F}144 à 32\u{202F}768 tokens : ce modèle ne tient pas autrement sur la carte \
-             graphique."
-        )
+}
+
+/// Le contexte demandé n'est jamais changé. Quand la place manque de plus en plus : la conversation en 8 bits, les experts
+/// hors de la carte, le projecteur au processeur, la conversation en mémoire vive, et le processeur seul en dernier.
+#[test]
+fn ce_qui_quitte_la_carte_quand_la_place_manque_jamais_le_contexte() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "qwen4.gguf", Vec::new())).unwrap();
+    let parts = parties(&lue).unwrap();
+    for (contexte, conversation) in [
+        (262_144, None),
+        (1_048_576, None),
+        (262_144, Some(TypeContexte::F16)),
+        (262_144, Some(TypeContexte::Q4_0)),
+    ] {
+        let mut avant = 0;
+        let mut vues = [0; 6];
+        for libre in (1024..=65536).rev().step_by(256) {
+            let materiel = Materiel {
+                carte: carte(65536.0, f64::from(libre)),
+                ram: ram(64.0, 48.0),
+                contexte,
+                projecteur: PROJECTEUR,
+                couches_gpu: 999,
+                essai: 0,
+                savoir: Savoir {
+                    cache: true,
+                    reserve: true,
+                    allege: true,
+                },
+                mesures: Mesures::default(),
+                conversation,
+            };
+            let plan = placer(&lue, &materiel);
+            let ou = format!("{contexte}, {conversation:?}, {libre} Mio : {plan:?}");
+            let a = |nom: &str| plan.args.iter().any(|arg| arg == nom);
+            let en_vive = a("--no-kv-offload");
+            assert_eq!(en_vive, plan.conversation_en_vive, "{ou}");
+            let marche = if plan.couches_gpu == Some(0) {
+                5
+            } else if en_vive {
+                4
+            } else if a("--no-mmproj-offload") {
+                3
+            } else if a("--cpu-moe") || a("--n-cpu-moe") {
+                2
+            } else {
+                usize::from(a("--cache-type-k"))
+            };
+            assert!(marche >= avant, "{ou}");
+            avant = marche;
+            vues[marche] += 1;
+            if let Some(voulu) = conversation.filter(|voulu| *voulu != TypeContexte::F16) {
+                assert!(a(voulu.nom()), "le type choisi reste : {ou}");
+            }
+            assert!(
+                !(marche == 1 || marche == 4) || conversation.is_some() || a("q8_0"),
+                "{ou}"
+            );
+            // Ce que la carte tient reste sous sa marge.
+            if marche < 5 {
+                assert!(
+                    plan.attendu.unwrap() <= f64::from(libre) * MIO - marge_de_carte(65536.0 * MIO),
+                    "{ou}"
+                );
+            }
+            // Dit, et le modèle n'est plus entier sur la carte : une création le ferait partir.
+            if marche == 4 {
+                assert!(plan.dit.contains(" bits en mémoire vive"), "{ou}");
+                assert!(!plan.entier && plan.hors.is_none(), "{ou}");
+                assert_eq!(plan.avis.as_deref(), Some(EN_VIVE), "{ou}");
+                let genre = conversation.unwrap_or(TypeContexte::Q8_0);
+                let sur_carte = parts.base
+                    + octets_contexte(&parts, f64::from(contexte), genre)
+                    + octets_calcul(&parts, f64::from(contexte), genre);
+                assert!(
+                    sur_carte > f64::from(libre) * MIO - marge_de_carte(65536.0 * MIO) - MOTEUR,
+                    "{ou}"
+                );
+            } else if marche < 4 {
+                assert_eq!(plan.avis.as_deref(), Some(""), "{ou}");
+            }
+        }
+        assert!(vues[2..].iter().all(|vues| *vues > 0), "{vues:?}");
+        assert_eq!(vues[1] > 0, conversation != Some(TypeContexte::F16), "{vues:?}");
+    }
+}
+
+const EN_VIVE: &str = "La carte graphique n’a pas la place de cette conversation : elle est gardée en mémoire vive, et ce \
+                       modèle répondra plus lentement.";
+
+/// La conversation en mémoire vive y prend sa place à elle : les experts et le cache en réservent d'autant moins, et ce
+/// qui manque est dit.
+#[test]
+fn la_conversation_en_memoire_vive_y_est_comptee() {
+    let dossier = tempfile::tempdir().unwrap();
+    let lue = lire(&modele(dossier.path(), "qwen4.gguf", Vec::new())).unwrap();
+    let place = |libre: f64| {
+        let materiel = Materiel {
+            carte: carte(24576.0, 6000.0),
+            ram: ram(64.0, libre),
+            contexte: 262_144,
+            projecteur: 0.0,
+            couches_gpu: 999,
+            essai: 0,
+            savoir: Savoir {
+                cache: true,
+                reserve: true,
+                allege: true,
+            },
+            mesures: Mesures::default(),
+            conversation: None,
+        };
+        placer(&lue, &materiel)
+    };
+    let (large, serre) = (place(48.0), place(18.0));
+    assert!(large.conversation_en_vive && serre.conversation_en_vive);
+    assert!(large.args.contains(&"--load-mode".to_string()), "{large:?}");
+    assert!(!serre.args.contains(&"--load-mode".to_string()), "{serre:?}");
+    let avis = serre.avis.unwrap();
+    assert!(
+        avis.starts_with(EN_VIVE) && avis.ends_with("Go de mémoire vive."),
+        "{avis}"
     );
-    // Réduit en dernier : le double ne tenait pas, même en 8 bits et sans experts sur la carte.
-    let double = parts.base
-        + octets_contexte(&parts, 65536.0, TypeContexte::Q8_0)
-        + octets_calcul(&parts, 65536.0, TypeContexte::Q8_0);
-    assert!(double > 3500.0 * MIO - 512.0 * MIO - MOTEUR);
 }
 
 /// Le contexte passe en 8 bits quand il garde ainsi au moins une couche d'experts de plus sur la carte, jamais en 4 ; il
@@ -602,6 +742,7 @@ fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
                 Savoir {
                     cache: true,
                     reserve: true,
+                    allege: true,
                 },
             ] {
                 let materiel = Materiel {
@@ -626,10 +767,10 @@ fn le_contexte_en_8_bits_avant_les_experts_en_memoire_vive() {
                 }
                 if compact {
                     vus[1] += 1;
-                    assert!(plan.contexte.is_some() || gain > 0.0, "{ou}");
+                    assert!(plan.conversation_en_vive || gain > 0.0, "{ou}");
                 }
                 // Moins d'une demi-couche à gagner : le contexte reste en 16 bits, sauf si tout tient ainsi.
-                if gain < 200.0 * MIO && !plan.entier && plan.contexte.is_none() {
+                if gain < 200.0 * MIO && !plan.entier && !plan.conversation_en_vive {
                     assert!(!compact, "{ou}");
                 }
             }
@@ -806,7 +947,11 @@ fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
             essai: 0,
             plusieurs: false,
             dense: None,
-            savoir: Savoir { cache, reserve: cache },
+            savoir: Savoir {
+                cache,
+                reserve: cache,
+                allege: cache,
+            },
             mesures: Mesures::default(),
             conversation: None,
         };

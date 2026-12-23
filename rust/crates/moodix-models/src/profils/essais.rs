@@ -257,7 +257,7 @@ fn un_modele_dense_est_laisse_a_un_moteur_qui_sait_ajuster() {
         blocs: Some(32),
     });
     let laisse = placer(None, &[], &dense);
-    assert!(laisse.ajuste && laisse.args.is_empty() && laisse.contexte.is_none() && laisse.couches_gpu.is_none());
+    assert!(laisse.ajuste && laisse.args.is_empty() && laisse.couches_gpu.is_none());
     assert_eq!(
         couches_mises("load_tensors: offloaded 20/33 layers to GPU"),
         Some((20, 33))

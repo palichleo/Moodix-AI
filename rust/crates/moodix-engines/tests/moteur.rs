@@ -96,6 +96,9 @@ fn main() {
         ("experts_dans_une_memoire_vive_reservee", || {
             experts_dans_une_memoire_vive_reservee().boxed()
         }),
+        ("le_chargement_allege_de_tout_modele_qui_va_sur_une_carte", || {
+            le_chargement_allege_de_tout_modele_qui_va_sur_une_carte().boxed()
+        }),
         ("deux_cartes_la_plus_libre_d_abord", || {
             deux_cartes_la_plus_libre_d_abord().boxed()
         }),
@@ -1391,12 +1394,13 @@ const RESERVE: &str = "\
                                         - none: no special loading mode
 ";
 
-/// Les experts de la mémoire vive y sont réservés pour la carte quand le moteur dit savoir le faire ; un build sans
-/// CUDA, un moteur qui n'a pas cette façon de charger ou qui ne dit pas son aide : comme avant.
+/// Les experts de la mémoire vive y sont réservés pour la carte quand le moteur dit savoir le faire. Un build sans CUDA
+/// s'allège aussi, sans rien réserver ; un moteur qui n'a pas cette façon de charger ou qui ne dit pas son aide : comme
+/// avant.
 async fn experts_dans_une_memoire_vive_reservee() {
     for (build, aide, attendu) in [
         ("b200-cuda-13.5", json!(RESERVE), true),
-        ("b200-vulkan", json!(RESERVE), false),
+        ("b200-vulkan", json!(RESERVE), true),
         (
             "b100-cuda-13.5",
             json!("-fit,  --fit [on|off]    whether to adjust"),
@@ -1417,11 +1421,51 @@ async fn experts_dans_une_memoire_vive_reservee() {
         assert!(args.iter().any(|arg| arg.ends_with("cpu-moe")), "{build} : {args:?}");
         let reserve = args.windows(2).any(|deux| deux == ["--load-mode", "none"]);
         assert_eq!(reserve, attendu, "{build} : {args:?}");
+        let dit = moteur
+            .journal()
+            .iter()
+            .any(|ligne| ligne.contains("mémoire vive réservée"));
+        assert_eq!(dit, build == "b200-cuda-13.5", "{build}");
         let cache = args.contains(&"--moe-cache-mib");
         assert_eq!(cache, !build.starts_with("b100"), "{build} : {args:?}");
         moteur.arreter().await;
         plus_rien(&lieux[0]);
     }
+}
+
+/// Un modèle ordinaire s'ouvre sans copie en mémoire vive dès qu'une part va sur une carte : laissé à llama.cpp, ou avec
+/// des couches choisies à la main ; pas après deux manques de mémoire. Le processeur seul, la dictée, un moteur qui ne sait
+/// pas le faire : comme avant.
+async fn le_chargement_allege_de_tout_modele_qui_va_sur_une_carte() {
+    let aide = format!("-fit,  --fit [on|off]    whether to adjust\n{RESERVE}");
+    let allege = |lance: &Value| arguments_de(lance).contains(" --load-mode none");
+    let lieu = Lieu::new("allege", json!({ "couches": 33, "aide": aide }));
+    let moteur = lieu.moteur_avec(carte_de(24576.0));
+    for (couches, chat, attendu) in [
+        (999, true, true),
+        (20, true, true),
+        (0, true, false),
+        (999, false, false),
+    ] {
+        let lancement = Lancement {
+            couches_gpu: couches,
+            chat,
+            ..lieu.lancement_dense()
+        };
+        let (lance, _) = lancer_et_lire(&lieu, &moteur, lancement).await;
+        assert_eq!(allege(&lance), attendu, "{couches} {chat} : {lance}");
+    }
+    plus_rien(&lieu);
+    let lieu = Lieu::new("allege-manque", json!({ "memoire": 2, "aide": aide }));
+    let moteur = lieu.moteur_avec(carte_de(12282.0));
+    let (lances, _) = jusqu_au_bout(&lieu, &moteur, lieu.lancement_dense()).await;
+    assert_eq!(lances.iter().map(allege).collect::<Vec<_>>(), [true, true, false]);
+    moteur.arreter().await;
+    plus_rien(&lieu);
+    let lieu = Lieu::new("allege-ancien", json!({ "couches": 33 }));
+    let (lance, _) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lieu.lancement_dense()).await;
+    assert!(!allege(&lance));
+    plus_rien(&lieu);
 }
 
 const RTX3090: &str = "GPU-3090aaaa-0000-0000-0000-000000000000";

@@ -12,11 +12,11 @@
 //! L'ordre des cartes est celui qui est donné : le lancement met la plus libre en premier (CUDA_VISIBLE_DEVICES).
 
 use super::{
-    MOTEUR, NOUVEL_ESSAI, Parties, TypeContexte, avis, cache, cache_conversations, choisir_type, contexte_qui_tient,
-    dire_le_contexte, entier, garde, lecture_a_la_demande, octets_calcul, octets_contexte, octets_projecteur, parties,
-    placer_les_experts, processeur_seul, reservable, vive,
+    MOTEUR, NOUVEL_ESSAI, Parties, allegeable, avis, cache, cache_conversations, conversation, entier,
+    lecture_a_la_demande, octets_projecteur, parties, placer_les_experts, processeur_seul, reservable, vive,
 };
 use crate::gguf::Disposition;
+use crate::leger;
 use crate::placement::{Materiel, Memoire, Placement, marge_de_carte};
 
 /// Les couches de chaque carte, quand tout tient ; rien sinon. `places` : ce que chaque carte peut tenir de couches
@@ -68,14 +68,12 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]
     // Les couches que llama.cpp compte, celles qui devinent les jetons suivants comprises.
     let blocs = (entier(disposition, "block_count") as usize).max(parties.couches);
     let devine = blocs - parties.couches;
-    let trouve = contexte_qui_tient(f64::from(materiel.contexte), |jetons| {
-        choisir_type(
-            &parties,
-            materiel,
-            |genre| essayer(&parties, materiel, cartes, devine, jetons, genre),
-            |trouve| trouve.hors,
-        )
-    });
+    let trouve = conversation::choisir(
+        &parties,
+        materiel,
+        |gardee| essayer(&parties, materiel, cartes, devine, gardee),
+        |trouve| trouve.hors,
+    );
     match trouve {
         Some(trouve) => finir(trouve, &parties, materiel, devine),
         // Trop petites pour le modèle lui-même.
@@ -88,8 +86,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]
 
 /// Ce qu'un essai a trouvé : les couches de chaque carte, les experts gardés en mémoire vive, le projecteur.
 struct Trouve {
-    jetons: f64,
-    genre: TypeContexte,
+    conversation: conversation::Gardee,
     comptes: Vec<usize>,
     sur_processeur: usize,
     /// La taille du cache d'experts, sur toutes les cartes (0 : aucun).
@@ -105,19 +102,20 @@ fn essayer(
     materiel: &Materiel,
     cartes: &[Memoire],
     devine: usize,
-    jetons: f64,
-    genre: TypeContexte,
+    conversation: conversation::Gardee,
 ) -> Option<Trouve> {
+    let jetons = f64::from(materiel.contexte);
     let attention = parties.attentions.iter().filter(|a| **a).count().max(1) as f64;
     let sans = (parties.couches as f64 - attention).max(1.0);
-    let contexte_total = octets_contexte(parties, jetons, genre) - parties.etat;
+    let etat = if conversation.en_vive { 0.0 } else { parties.etat };
+    let contexte_total = conversation.sur_carte(parties, jetons) - etat;
     let fixes: Vec<f64> = (0..parties.couches)
         .map(|rang| {
             parties.fixes[rang]
                 + if parties.attentions[rang] {
                     contexte_total / attention
                 } else {
-                    parties.etat / sans
+                    etat / sans
                 }
         })
         .collect();
@@ -127,7 +125,7 @@ fn essayer(
         sortie: parties.sortie,
         en_plus: 1 + devine,
     };
-    let calcul = octets_calcul(parties, jetons, genre);
+    let calcul = conversation.calcul(parties, jetons);
     let projecteur = octets_projecteur(materiel.projecteur);
     // Après un lancement qui a manqué de mémoire : une marge double, puis triple.
     let marge = |carte: &Memoire| marge_de_carte(carte.totale) * (1.0 + f64::from(materiel.essai.min(2)));
@@ -144,7 +142,8 @@ fn essayer(
     // Le projecteur sur la carte quand il tient ; sinon en mémoire vive (comme sur une seule carte).
     for vu in [projecteur > 0.0 && materiel.essai < 2, false] {
         let places = places(vu);
-        let autre = parties.jetons + if vu { 0.0 } else { materiel.projecteur };
+        let autre =
+            parties.jetons + conversation.sur_hote(parties, jetons) + if vu { 0.0 } else { materiel.projecteur };
         let entieres = (0..=parties.couches).find_map(|sur_processeur| {
             repartir(&couches.poids(sur_processeur), &places, parties.sortie).map(|comptes| (sur_processeur, comptes))
         });
@@ -157,8 +156,7 @@ fn essayer(
                 .and_then(|vive| cache::chercher(&couches, &places, vive));
             return Some(match cache {
                 Some(cache) => Trouve {
-                    jetons,
-                    genre,
+                    conversation,
                     comptes: cache.comptes,
                     sur_processeur: cache.sur_processeur,
                     cache: cache.taille,
@@ -167,8 +165,7 @@ fn essayer(
                     hors: cache.hote - cache.tenus,
                 },
                 None => Trouve {
-                    jetons,
-                    genre,
+                    conversation,
                     comptes,
                     sur_processeur,
                     cache: 0.0,
@@ -187,7 +184,7 @@ fn essayer(
 
 fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) -> Placement {
     let mut args = lecture_a_la_demande(parties);
-    args.extend(garde(trouve.genre));
+    args.extend(trouve.conversation.arguments());
     // La sortie compte comme une couche de plus, sur la dernière carte, avec les couches qui devinent les jetons
     // suivants (laissées de côté par le moteur).
     let mut split = trouve.comptes.clone();
@@ -203,9 +200,11 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
         trouve.comptes.len(),
         liste(&trouve.comptes)
     );
-    let reserve = trouve.sur_processeur > 0 && reservable(materiel, trouve.hote);
+    let des_experts = trouve.sur_processeur > 0;
+    let reserve = des_experts && reservable(materiel, trouve.hote);
     let (experts, dits) = placer_les_experts(parties, trouve.sur_processeur, trouve.cache, reserve);
     args.extend(experts);
+    args.extend(leger::arguments(allegeable(materiel, trouve.hote, des_experts)));
     if !dits.is_empty() {
         dit.push_str(&format!(", {dits}"));
     }
@@ -214,7 +213,7 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
     }
     let reste = vive(materiel, reserve) - trouve.hote;
     args.extend(cache_conversations(reste));
-    dit.push_str(&dire_le_contexte(materiel, trouve.jetons, trouve.genre));
+    dit.push_str(&trouve.conversation.dite());
     if materiel.projecteur > 0.0 {
         dit.push_str(if trouve.vu {
             ", projecteur sur la première carte"
@@ -228,10 +227,10 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
     Placement {
         args,
         dit,
-        avis: Some(avis(materiel, trouve.jetons, -reste)),
-        contexte: (trouve.jetons != f64::from(materiel.contexte)).then_some(trouve.jetons as u32),
-        entier: trouve.sur_processeur == 0,
-        hors: reserve.then(|| trouve.hors / parties.experts.iter().sum::<f64>()),
+        avis: Some(avis(trouve.conversation, -reste)),
+        conversation_en_vive: trouve.conversation.en_vive,
+        entier: !des_experts && !trouve.conversation.en_vive,
+        hors: (reserve && !trouve.conversation.en_vive).then(|| trouve.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }
 }

@@ -347,8 +347,7 @@ pub fn suffisent(compte: Option<&Disposition>, totales: &[f64], lancement: &Lanc
             ..*lancement
         },
     );
-    placement.contexte.is_none()
-        && placement.couches_gpu != Some(0)
+    placement.couches_gpu != Some(0)
         && (placement.entier || (!plusieurs && placement.hors.is_some_and(|hors| hors <= PART_SEULE)))
 }
 
