@@ -104,6 +104,8 @@ export function setupAssets({
     viewOutput: (record, index, blob, around) => mediaWindow.view(record, index, blob, around),
     /** The take its window shows, or null. */
     shownTake: () => mediaWindow.shown(),
+    /** (23/12) Un mot de la page, redit dans la vue des prises quand elle la couvre. */
+    dire: texte => mediaWindow.dire(texte),
     /** (23/12) Les versions des maquettes de cette conversation ont changé : la vue les suit, si elle en montre une. */
     maquettesChangees: conversation => mediaWindow.maquettesChangees(conversation),
     /** La conversation à l'écran est celle-ci : la maquette d'une autre se ferme. */

@@ -4,7 +4,6 @@
  * fichier peut revenir à cette version, son code se lit, et Infos dit ce qui n'y va pas.
  */
 import { etiquette, nomDit } from '../chat/apercu/mots.mjs';
-import { avisDansLaVue } from './avis.mjs';
 import { cadreDeLaMaquette } from './maquette-cadre.mjs';
 import { codeDeLaMaquette } from './maquette-code.mjs';
 import { boiteDeMaquette, celuiDe, ecransDe } from './maquette-ecrans.mjs';
@@ -16,12 +15,10 @@ export const etiquetteDeLaPrise = ({ maquette }) => etiquette(maquette.nom, maqu
 
 /**
  * `versions` (chat/apercu/versions.mjs) ; `echelle()` : celle de la scène ; `cadrer(ecran)` : la fenêtre donne au cadre la place
- * de cet écran ; `titre(texte)` : celui du panneau.
+ * de cet écran ; `titre(texte)` : celui du panneau ; `notice(texte)` ; `reculer()` : ce que fait Échap dans la vue.
  */
-export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre }) {
-  const avis = avisDansLaVue({ hote: $('original-dialog') }),
-    notice = avis.dire,
-    cadre = cadreDeLaMaquette({ frame: $('media-frame'), quandChange: () => ici && dire() }),
+export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre, notice, reculer }) {
+  const cadre = cadreDeLaMaquette({ frame: $('media-frame'), quandChange: () => ici && dire(), surEchap: reculer }),
     code = codeDeLaMaquette({ zone: $('media-zone'), notice }),
     infos = infosDeLaMaquette({ corps: $('media-panel-body') }),
     bande = bandeDeLaMaquette({
@@ -115,8 +112,6 @@ export function maquettesDansLaVue({ $, versions, echelle, cadrer, titre }) {
     fermerLeCode: () => Boolean(ici) && fermerLeCode(),
     /** (La main vient sur la bande.) Le fichier a pu changer depuis. */
     relire: () => ici && void versions.lire(ici.record.conversationId).catch(() => {}),
-    /** La vue se ferme : rien n'y reste dit. */
-    quitter: avis.fermer,
     fermer() {
       code.fermer();
       cadre.fermer();

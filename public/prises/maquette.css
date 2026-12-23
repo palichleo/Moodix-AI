@@ -114,11 +114,6 @@
   background: rgba(236, 230, 221, 0.3);
 }
 
-/* Ce que la vue dit (avis.mjs) : revenue, copié, une demande refusée. */
-#original-dialog > .prise-avis {
-  padding: 8px 16px;
-}
-
 /* Le fil : une version qui n'a pas d'image dit son rang. */
 #original-dialog .media-fil-version {
   font: 400 11px / 1 var(--mono);

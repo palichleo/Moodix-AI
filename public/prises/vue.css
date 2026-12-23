@@ -2,6 +2,11 @@
    les actions, Refaire et Télécharger. La scène, le fil et le cadre de l'image : scene.css, fil.css et cadre.css. */
 
 /* La carte : à plat, un filet ; sa lumière reste celle de la fenêtre. */
+/* Un mot dit pendant que la vue couvre la page (avis.mjs) : la forme de ceux de la page, sans leur croix. */
+#media-dit {
+  margin: 0;
+  padding-right: 16px;
+}
 #original-dialog.media-window .take-card {
   border-radius: var(--r-bloc);
   background: #10100f;

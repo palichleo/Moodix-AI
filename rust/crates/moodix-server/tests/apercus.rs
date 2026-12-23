@@ -385,6 +385,51 @@ async fn une_page_ouverte_verifie_la_maquette_et_garde_son_image() {
 }
 
 #[tokio::test]
+async fn effacee_pour_de_bon_une_conversation_emporte_ses_versions_la_corbeille_les_garde() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let mut images = Vec::new();
+    for conversation in [CONV, AUTRE] {
+        let enregistree = json!({"id": conversation, "messages": [{"role": "user", "content": "Une page"}]});
+        let reponse = api(&lance, "POST /api/history/save", enregistree).await;
+        assert_eq!(reponse.statut, 200, "{}", reponse.corps);
+        let vitrine = VitrineDuServeur::new(&lance.etat, conversation);
+        let gardee = montrer(&vitrine, &dossier.path().join("a.html"), "<p>a</p>").await;
+        let vu = json!({"etat": "vue", "releve": {"hauteur": 800, "defauts": []}, "image": PNG, "erreur": ""});
+        let annulation = Annulation::new();
+        let (_, regard) = tokio::join!(page_ouverte(&lance, vu), async {
+            while !lance.etat.fil.est_suivi() {
+                tokio::task::yield_now().await;
+            }
+            vitrine.regarder(gardee, ECRAN, &annulation).await
+        });
+        images.push(regard.unwrap().image.unwrap());
+    }
+    let sien = images[0].parent().unwrap().to_path_buf();
+    let adresse = versions(&lance).await[0]["adresse"].as_str().unwrap().to_string();
+    let corbeille = api(&lance, "POST /api/history/delete", json!({"id": CONV, "confirm": true})).await;
+    assert_eq!(corbeille.json()["trashed"], true);
+    assert_eq!(versions(&lance).await.len(), 1);
+    assert!(images[0].is_file());
+
+    let effacee = api(&lance, "POST /api/history/erase", json!({"id": CONV, "confirm": true})).await;
+    assert_eq!(effacee.json()["erased"], true, "{}", effacee.corps);
+    assert!(
+        !sien.parent().unwrap().exists(),
+        "ses versions, leurs images, et son dossier"
+    );
+    assert!(versions(&lance).await.is_empty());
+    let cadre = [("Sec-Fetch-Dest", "iframe")];
+    assert_eq!(
+        demander(&lance, &format!("GET {adresse}"), &cadre, "").await.statut,
+        404
+    );
+    // Celles d'une autre conversation, et le fichier de l'utilisateur, ne bougent pas.
+    assert!(images[1].is_file() && dossier.path().join("a.html").is_file());
+    arreter(lance).await;
+}
+
+#[tokio::test]
 async fn sans_page_ou_devant_une_boucle_la_raison_est_exacte_et_rien_n_attend() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;

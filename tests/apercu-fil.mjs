@@ -214,6 +214,28 @@ test('la maquette vivante : une seule, sa taille change sans la rouvrir, arrêt�
   assert.equal(frame.children.length, 0);
 });
 
+test('Échap tapé dans la maquette recule d’un pas dans la vue ; rien d’autre qu’elle ne dit n’a d’effet', t => {
+  poserPage(t);
+  const frame = document.createElement('div'),
+    element = document.createElement('iframe');
+  let quoi = null,
+    fois = 0;
+  const cadre = cadreDeLaMaquette({ frame, surEchap: () => fois++, ouvrir: demande => ((quoi = demande), { element, fermer() {} }) });
+  cadre.montrer({ nom: 'a.html', adresse: '/apercu/1/', etat: 'affichee' }, 'c1/1', { largeur: 1280, hauteur: 800 }, 1);
+  const { surMessage } = quoi;
+  // Le clavier n'est pas chez elle : ce message, elle l'a écrit elle-même.
+  surMessage({ quoi: 'echap' });
+  assert.equal(fois, 0);
+  document.activeElement = element;
+  for (const autre of ['touche', 'fermer', 'dessin', undefined]) surMessage({ quoi: autre, key: 'Enter' });
+  assert.equal(fois, 0);
+  surMessage({ quoi: 'echap' });
+  assert.equal(fois, 1);
+  cadre.fermer();
+  surMessage({ quoi: 'echap' });
+  assert.equal(fois, 1);
+});
+
 test('la fenêtre cachée : rien ne s’ouvre, la maquette attend son retour', t => {
   poserPage(t);
   const ecoutes = new Set(),
@@ -273,11 +295,10 @@ test('la bande : trois tailles, « Revenir » grisé avec sa raison, « Relancer
 
 test('ce que la vue dit se voit dans la vue, et s’en va seul', t => {
   poserPage(t);
-  const hote = document.createElement('div'),
+  const element = document.createElement('p'),
     gestes = [],
-    avis = avisDansLaVue({ hote, plusTard: geste => gestes.push(geste), annuler: () => {} }),
-    vu = () => (hote.children[0].hidden ? '' : hote.textContent);
-  assert.equal(vu(), '');
+    avis = avisDansLaVue({ element, plusTard: geste => gestes.push(geste), annuler: () => {} }),
+    vu = () => (element.hidden ? '' : element.textContent);
   avis.dire('Un.');
   avis.dire('Deux.');
   assert.equal(vu(), 'Deux.');

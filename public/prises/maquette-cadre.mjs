@@ -8,8 +8,11 @@ import { bouton } from '../composants/bouton.mjs';
 import { noeud } from '../composants/noeud.mjs';
 import { signe } from '../composants/signe.mjs';
 
-/** `frame` : le cadre de la prise ; `quandChange()` : ouverte ou arrêtée ; `ouvrir` : cadre.mjs. */
-export function cadreDeLaMaquette({ frame, quandChange = () => {}, ouvrir = ouvrirUneMaquette }) {
+/**
+ * `frame` : le cadre de la prise ; `quandChange()` : ouverte ou arrêtée ; `surEchap()` : Échap, tapé dans la maquette ; `ouvrir` :
+ * cadre.mjs.
+ */
+export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = () => {}, ouvrir = ouvrirUneMaquette }) {
   let ici = null;
   /** Moodix revient à l'écran : celle qui l'attendait s'ouvre. */
   function revenue() {
@@ -63,6 +66,8 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, ouvrir = ouvr
       titre: '',
       rouvrir,
       surPret: () => hote.classList.add('prete'),
+      // Tout ce qu'elle peut demander, et seulement quand le clavier est chez elle : elle peut avoir écrit ce message elle-même.
+      surMessage: ({ quoi }) => quoi === 'echap' && ici === sienne && document.activeElement === ici.cadre?.element && surEchap(),
       surArret: raison => ici === sienne && dire(ARRETS[raison] ?? ARRETS.boucle, { rouvrir: raison !== 'figees' }),
     });
     if (!ici.cadre) return dire(maquette.erreur || ARRETS.boucle);

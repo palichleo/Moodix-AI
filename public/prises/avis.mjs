@@ -1,25 +1,23 @@
 /** Un mot dit dans la vue des prises : elle couvre la page, donc son avis aussi (fenetre/annonce.css). Il s'en va seul. */
-import { noeud } from '../composants/noeud.mjs';
-
 const DUREE = 6000;
 
-/** `hote` : la fenêtre de la vue. Rend `{ dire(texte), fermer() }`. */
-export function avisDansLaVue({ hote, plusTard = globalThis.setTimeout, annuler = globalThis.clearTimeout }) {
-  const element = noeud('div', { classe: 'neuf avis prise-avis', role: 'status', hidden: true });
+/** `element` : `#media-dit` ; un lecteur d'écran l'annonce. Rend `{ dire(texte), fermer() }`. */
+export function avisDansLaVue({ element, plusTard = globalThis.setTimeout, annuler = globalThis.clearTimeout }) {
   let fin = 0;
-  hote.append(element);
   function fermer() {
     annuler(fin);
     element.hidden = true;
-    element.replaceChildren();
+    element.textContent = '';
   }
   return {
     fermer,
     dire(texte) {
       fermer();
-      element.append(noeud('span', { texte }));
+      element.textContent = texte;
       element.hidden = false;
       fin = plusTard(fermer, DUREE);
+      // (Dans un essai, elle ne retient pas le programme.)
+      fin?.unref?.();
     },
   };
 }

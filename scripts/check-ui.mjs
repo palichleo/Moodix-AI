@@ -1928,6 +1928,47 @@ try {
         js(`document.querySelector('#media-bar-middle [data-action="revenir"]').getAttribute('aria-disabled') === 'true'`),
       { within: 4000, allowed: /exemple\.invalid|Content Security Policy|absente/ },
     );
+    const touche = async (key, code) => {
+        for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code });
+      },
+      dansLaMaquette = async () => {
+        // (La scène a fini de glisser : elle est au milieu.)
+        if (!(await until(() => js(`(() => { const b = ${vivante}?.getBoundingClientRect(); return Boolean(b) && Math.abs(b.x + b.width / 2 - innerWidth / 2) < 2; })()`), 3000))) return false;
+        const { x, y } = await js(`(() => { const b = ${vivante}.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height * 0.8 }; })()`);
+        for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: 1 });
+        return until(() => js(`document.activeElement === ${vivante}`), 2000);
+      };
+    await run(
+      'Maquette : Échap ferme la vue, même après un clic dedans ; aucune autre touche n’en sort',
+      async () => {
+        if ((await dansLaMaquette()) !== true) return false;
+        await touche('ArrowLeft', 37);
+        await wait(300);
+        if (!(await js(`document.getElementById('original-dialog').open && /v1/.test(document.querySelector('.take-card.is-here .take-card-number').textContent)`))) return false;
+        return touche('Escape', 27).then(() => true);
+      },
+      () => js(`!document.getElementById('original-dialog').open && !document.querySelector('iframe')`),
+      { within: 3000 },
+    );
+    await js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`);
+    // La largeur que la page a pour se dessiner, dite par une erreur qu'elle fait exprès.
+    const longue = '<!doctype html><body style="margin:0;height:4000px"><script>onload = () => { throw "large de " + document.documentElement.clientWidth; }</script>';
+    let telephone, ordinateur;
+    await run(
+      'Maquette : la barre de défilement ne prend rien à un téléphone, un ordinateur garde la sienne',
+      async () => {
+        await writeFile(join(dossier, 'longue.html'), longue);
+        const mesurer = async size => (await development('essai/apercu', { conversationId, dossier, appel: { path: 'longue.html', size } })).texte;
+        telephone = await mesurer('390x844');
+        ordinateur = await mesurer('1280x800');
+      },
+      async () => {
+        const bonne = /large de 390\b/.test(telephone) && /large de 12[67]\d\b/.test(ordinateur);
+        if (!bonne) problems.push([step, 'largeur', telephone + ' / ' + ordinateur]);
+        return bonne;
+      },
+      { allowed: /large de/ },
+    );
     await run(
       'Maquette : une autre conversation s’ouvre, elle se ferme, plus rien ne tourne',
       () => newTalk(),
@@ -1949,7 +1990,7 @@ try {
     if (allowed) allowances.push([name, allowed]);
     const shown = soon ? early : expected ? await (within ? until(expected, within) : expected()) : true;
     // An unexpected error said to the user (app.js) is one too.
-    const said = await js(`document.getElementById('notice')?.hidden === false ? document.getElementById('notice-text').textContent : ''`);
+    const said = await js(`['notice', 'media-dit'].filter(id => document.getElementById(id)?.hidden === false).map(id => document.getElementById(id).textContent).join(' ')`);
     if (/inattendue/i.test(said)) problems.push([name, 'notice', said]);
     // A video given the browser's controls during the step, were it for an instant.
     for (const video of (await js(`window.__browserControls?.splice(0) ?? []`)) ?? [])

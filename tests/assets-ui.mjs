@@ -319,7 +319,7 @@ test('(0.6.915) the tabs of the panel: Infos, and « Personnage » while the ima
   );
   bar().place.onclick();
   await tick();
-  assert.equal(notices.at(-1), 'C’est déjà un personnage.');
+  assert.equal($('media-dit').textContent, 'C’est déjà un personnage.');
   // « Personnage » pressed again: the panel opens on its sheet; it is not undone.
   bar().person.onclick();
   await tick();
@@ -1436,7 +1436,7 @@ test('(0.6.612) the bar of the actions: (0.6.914) icon and name each, Refaire at
   assert.equal(buttons[2].marks.has('is-off'), true);
   buttons[2].onclick();
   await tick();
-  assert.equal(notices.at(-1), 'Aucun modèle ne sait montrer une image sous un autre angle.');
+  assert.equal($('media-dit').textContent, 'Aucun modèle ne sait montrer une image sous un autre angle.');
   // Upscale opens its page (the Studio): the window gives the take, its output and the action.
   buttons[3].onclick();
   await tick();
@@ -1614,7 +1614,7 @@ test('(0.6.612) Refaire from the window: its round fills, its take heads the fil
   assert.equal(live().hidden, false);
   remake.onclick();
   await tick();
-  assert.equal(notices.at(-1), 'Nouvelle prise en cours.');
+  assert.equal($('media-dit').textContent, 'Nouvelle prise en cours.');
   assert.equal(asked.length, 1, 'one making at a time');
   // (0.6.613) What it gave: the take being made, in the colours of Flux, at the right of the chain.
   const given = () => chainOf($).given;
@@ -1667,7 +1667,7 @@ test('(0.6.612) Refaire from the window, and a refusal said in the bubble of the
   remake().onclick();
   await tick();
   await tick();
-  assert.equal(notices.at(-1), refusal);
+  assert.equal($('media-dit').textContent, refusal);
   $('original-dialog').close();
 });
 
@@ -1827,7 +1827,7 @@ test('(0.6.613) the star, « J’aime » and « Je n’aime pas »: kept with th
   refuse = true;
   star.onclick();
   await tick();
-  assert.deepEqual([pressed()[0], take.outputs[0].favorite, notices.at(-1)], [
+  assert.deepEqual([pressed()[0], take.outputs[0].favorite, $('media-dit').textContent], [
     'true',
     true,
     'Attendez la fin de l’opération en cours.',

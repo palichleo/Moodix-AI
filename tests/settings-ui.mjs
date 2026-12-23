@@ -160,7 +160,7 @@ async function settingsUI({
     outputActions: () => () => null,
     // (0.6.906) What the microphone of the bar holds, put by the tiles' own piece (take-tile.mjs).
     put: (parent, elements) => parent.replaceChildren(...elements),
-    setupAssets: () => ({ setBusy() {}, pause() {}, hasDraft: () => false, quitterLaMaquette() {}, maquettesChangees() {} }),
+    setupAssets: () => ({ setBusy() {}, pause() {}, hasDraft: () => false, quitterLaMaquette() {}, maquettesChangees() {}, dire() {} }),
     maquettesDuChat: () => ({ versions: { ecouter() {} } }),
     setupStudio: () => ({ open: async () => {}, render() {}, busy: () => false, fileChanged() {}, letGo() {}, watch() {}, busyChanged() {} }),
     demander,

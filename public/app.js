@@ -217,6 +217,8 @@ async function accepterLeContexte(contexte) {
 function notice(message) {
   $('notice-text').textContent = message;
   $('notice').hidden = !message;
+  // La vue des prises couvre la page : le mot s'y dit aussi, et reste ici pour qui la ferme.
+  if (message) state.direDansLaVue?.(message);
 }
 
 // The page learns its token from its first request, which takes up to several seconds while the
@@ -5074,6 +5076,7 @@ state.maquettes = maquettesDuChat({
   quandBouge: () => scrollToBottom(),
 });
 state.maquettes.versions.ecouter(conversation => assetsUI.maquettesChangees(conversation));
+state.direDansLaVue = message => assetsUI.dire(message);
 const assetsUI = setupAssets({
   api,
   state,

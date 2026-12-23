@@ -3,6 +3,7 @@
  * page parente, seulement des messages. La page de Moodix ne croit que les champs qu'elle attend, et le serveur les relit.
  *   { quoi: 'vie' }                     sa réponse au même message de la page : la maquette ne tourne pas sans fin
  *   { quoi: 'dessin', demande, … }      ce qui ne va pas, et son image, quand la page le demande (`dessine`)
+ *   { quoi: 'echap' }                   Échap, tapé dans la maquette, qui ne s'en sert pas : aucune autre touche ne sort d'ici
  */
 (() => {
   'use strict';
@@ -49,6 +50,22 @@
     },
     true,
   );
+
+  // Échap rend la main à Moodix, même après un clic ici ; la maquette qui s'en sert (`preventDefault`) le garde.
+  addEventListener(
+    'keydown',
+    evenement => {
+      if (evenement.key !== 'Escape' || !evenement.isTrusted || evenement.isComposing || evenement.repeat) return;
+      setTimeout(() => evenement.defaultPrevented || dire({ quoi: 'echap' }));
+    },
+    true,
+  );
+  // Sur un téléphone ou une tablette, la barre de défilement se pose sur la page sans lui prendre de largeur. Un ordinateur garde
+  // la sienne. (820 : la largeur de la tablette, `Ecran`.) L'image suit la même règle (`photo`).
+  const SANS_BARRE = '@media (max-width:820px){*{scrollbar-width:none!important}}',
+    tactile = new CSSStyleSheet();
+  tactile.replaceSync(SANS_BARRE);
+  document.adoptedStyleSheets = [tactile];
 
   const erreurs = [],
     manquants = new Map(),
@@ -298,7 +315,7 @@
     }
     for (const script of copie.querySelectorAll('script')) script.remove();
     const fige = document.createElement('style');
-    fige.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';
+    fige.textContent = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}' + SANS_BARRE;
     copie.querySelector('head')?.append(fige);
     // Dans le SVG, la page n'est plus la racine : son fond ne s'étend plus à tout l'écran de lui-même.
     const s = getComputedStyle(racine),

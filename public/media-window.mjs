@@ -41,6 +41,7 @@ import { remakeHeld } from './take-remake.mjs';
 import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-tile.mjs';
 import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
+import { avisDansLaVue } from './prises/avis.mjs';
 import { DESSINS } from './prises/dessins.mjs';
 import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
 import { etiquetteDeLaPrise, maquettesDansLaVue, nomDeLaPrise } from './prises/maquette.mjs';
@@ -246,7 +247,8 @@ export function setupMediaWindow({
   api,
   node,
   icon = () => node('span'),
-  notice = () => {},
+  // Un mot dit par la page. La vue ouverte la couvre : il se dit alors dedans (`notice`, ci-dessous).
+  notice: auDehors = () => {},
   state = {},
   // Where a take was made ({ project, title, projectId, open }), null when unknown.
   describe = () => null,
@@ -273,6 +275,8 @@ export function setupMediaWindow({
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
+  const avis = avisDansLaVue({ element: $('media-dit') });
+  const notice = texte => (dialog.open ? avis.dire(texte) : auDehors(texte));
   let viewVersion = 0,
     opener = null,
     viewController = null,
@@ -898,7 +902,7 @@ export function setupMediaWindow({
   });
   dialog.addEventListener('close', clean);
   dialog.addEventListener('close', forget);
-  dialog.addEventListener('close', () => maquettes?.quitter());
+  dialog.addEventListener('close', avis.fermer);
   // (Au clavier) La prise fermée, la main revient à ce qui l'avait avant elle (sa tuile), sauf si autre chose l'a
   // prise entre-temps : le navigateur ne le fait pas seul pour cette fenêtre, et Tab repartait du haut de la page.
   dialog.addEventListener('close', () => {
@@ -914,6 +918,11 @@ export function setupMediaWindow({
     castKey = '';
     if (castOn) cast?.close();
   });
+  /** Échap : l'image à 100 % redevient entière, le code d'une maquette se ferme, sinon la vue. */
+  function reculer() {
+    if (zoom) unzoom();
+    else if (!maquettes?.fermerLeCode()) dialog.close();
+  }
   dialog.addEventListener('keydown', event => {
     // (0.6.911) Échap closes it (no longer a modal dialog: the browser does not), or with the image at 100 %, makes it
     // whole again. The focus in the bar above it (Moodix AI): app.js.
@@ -921,7 +930,7 @@ export function setupMediaWindow({
       event.preventDefault();
       // Dans un champ de la fiche, Échap le quitte seulement (ce qui est écrit est gardé) : la prise reste.
       if (/^(INPUT|TEXTAREA)$/.test(event.target?.tagName ?? '')) return void dialog.focus?.({ preventScroll: true });
-      return void (zoom ? unzoom() : maquettes?.fermerLeCode() || dialog.close());
+      return reculer();
     }
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
     if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
@@ -1444,6 +1453,8 @@ export function setupMediaWindow({
     ? maquettesDansLaVue({
         $,
         versions,
+        notice,
+        reculer,
         echelle: () => placed?.scale ?? 1,
         cadrer: ({ largeur, hauteur }) => void frameAt(largeur, hauteur, 'maquette'),
         titre: (nom, entier) => {
@@ -2491,6 +2502,10 @@ export function setupMediaWindow({
     /** The take shown, or null: { record, index, media }. */
     shown: () => (dialog.open && shown?.media !== 'maquette' ? shown : null),
     maquettesChangees,
+    /** Un mot de la page, redit dans la vue quand elle la couvre. */
+    dire: texte => {
+      if (dialog.open) avis.dire(texte);
+    },
     /** Une autre conversation est à l'écran : sa maquette ne reste pas par-dessus. */
     quitterLaMaquette: conversation => {
       if (dialog.open && shown?.media === 'maquette' && shown.record.conversationId !== conversation) dialog.close();
