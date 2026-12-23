@@ -359,3 +359,42 @@ test('5 · as soon as the page opens, the pill says the name of the model and it
 
 // ——— (0.6.842, Léo le 05/12) Un LLM qui ne peut plus servir : grisé avec sa raison ; le modèle dans la petite fenêtre ———
 
+
+test('(23/12) un service lent : sa liste de modèles n’entre pas dans la page d’un autre serveur ouverte entre-temps', async () => {
+  const { $, node, icon } = fakePage();
+  const server = {
+    connections: [],
+    active: null,
+    presets: { ollama: { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', key: false } },
+    chatgpt: {},
+    openrouter: { pending: false, error: '' },
+    claude: { library: 'ready', error: '' },
+  };
+  let answer;
+  const remote = setupRemoteModels({
+    $,
+    api: async path => {
+      if (path === 'remote') return Response.json(server);
+      if (path === 'remote/models') {
+        await new Promise(done => (answer = done));
+        return Response.json({ models: [] });
+      }
+      throw Error('unexpected ' + path);
+    },
+    node,
+    icon,
+    demander: async () => true,
+  });
+  await remote.load();
+  $('add-api').onclick();
+  $('api-list').onclick();
+  await settled();
+  $('api-cancel').onclick();
+  $('add-api').onclick();
+  const said = () => $('api-status').textContent;
+  const before = said();
+  answer();
+  await settled();
+  // La réponse vide de l'ancien serveur ne dit rien sur le nouveau.
+  assert.equal(said(), before);
+});

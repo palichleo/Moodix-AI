@@ -639,3 +639,20 @@ test('(22/12, la maquette) la recherche, toujours en tête : cet ordinateur, pui
   await settled();
   assert.deepEqual([champ.value, ui.texts()[0]], ['', 'Récents']);
 });
+
+test('(23/12) l’adresse d’un service changée : la liste rapide relit ses modèles', async () => {
+  const connections = CONNECTIONS.map(item => ({ ...item }));
+  const ui = monter({ connections });
+  const reads = () => ui.asked.filter(([route, body]) => route === 'remote/models' && body.id === connections[0].id).length;
+  const open = async () => {
+    ui.ids['model-choice'].onclick();
+    await settled();
+    ui.control.close();
+  };
+  await open();
+  await open();
+  assert.equal(reads(), 1);
+  connections[0].baseUrl = 'http://127.0.0.1:9/v1';
+  await open();
+  assert.equal(reads(), 2);
+});

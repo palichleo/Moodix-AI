@@ -227,13 +227,15 @@ export function setupRemoteModels({
   async function act(task, { working = '', where = null } = {}) {
     if (off) return false;
     setBusy(true);
+    const asked = editing;
     if (where) delete errors[where];
     else if (working) say(working);
     try {
       return await task();
     } catch (error) {
       if (where) errors[where] = error.message;
-      else say(error.message, true);
+      // (La page quittée pendant l'attente : son refus n'est pas celui du serveur ouvert maintenant.)
+      else if (editing === asked) say(error.message, true);
       return false;
     } finally {
       setBusy(false);
@@ -249,7 +251,10 @@ export function setupRemoteModels({
   const listModels = async () => {
     const listed = await act(
       async () => {
-        const { models } = await (await api('remote/models', draft())).json();
+        const asked = editing,
+          { models } = await (await api('remote/models', draft())).json();
+        // Un service lent : sa liste arrivée après sa page n'entre pas dans celle d'un autre serveur.
+        if (editing !== asked) return false;
         fillModels(models);
         say(models.length ? '' : 'Ce service ne liste pas ses modèles : écrivez le nom exact.');
         return models.length > 0;
@@ -263,7 +268,9 @@ export function setupRemoteModels({
   const test = () =>
     act(
       async () => {
-        const { said } = await (await api('remote/test', draft())).json();
+        const asked = editing,
+          { said } = await (await api('remote/test', draft())).json();
+        if (editing !== asked) return false;
         say(`Connexion réussie${said ? ` : le modèle répond « ${said} »` : ''}.`);
         return true;
       },

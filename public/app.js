@@ -2115,10 +2115,10 @@ function applyModelLibrary(library) {
     option.value = item.id;
     select.append(option);
   }
-  const selected =
-    state.detectedModels.find(
-      item => item.modelPath === current.modelPath && item.projectorPath === current.projectorPath,
-    ) || state.detectedModels[0];
+  // Aucun LLM choisi (rien encore, ou celui en usage retiré) : aucun rond, comme la saisie du Chat (« Aucun LLM »).
+  const selected = state.detectedModels.find(
+    item => item.modelPath === current.modelPath && item.projectorPath === current.projectorPath,
+  );
   select.value = selected?.id || '';
   loadModelDraft(selected);
   $('model-paths').open = false;

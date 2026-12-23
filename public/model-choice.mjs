@@ -494,22 +494,24 @@ export function setupModelChoice({
    * its options, already read with the page.
    */
   async function readService(connection, { again = false } = {}) {
-    const known = listed.get(connection.id);
-    if (known && !known.error && !again) return;
+    const known = listed.get(connection.id),
+      // Son adresse changée dans les Paramètres : la liste lue était celle de l'autre serveur.
+      from = connection.baseUrl;
+    if (known && !known.error && !again && known.from === from) return;
     const active = getStatus()?.remote?.id === connection.id;
     if (active && !again && options?.models?.length && of === connection.id) {
-      listed.set(connection.id, { models: options.models });
+      listed.set(connection.id, { from, models: options.models });
       return draw();
     }
-    listed.set(connection.id, { loading: true, models: [] });
+    listed.set(connection.id, { from, loading: true, models: [] });
     try {
       // The service in use: its options (its models, its levels) ; another: its models alone.
       const models = active
         ? ((await refresh()) ?? options)?.models
         : (await (await api('remote/models', connection)).json()).models;
-      listed.set(connection.id, { models: Array.isArray(models) ? models : [] });
+      listed.set(connection.id, { from, models: Array.isArray(models) ? models : [] });
     } catch (error) {
-      listed.set(connection.id, { models: [], error: error.message });
+      listed.set(connection.id, { from, models: [], error: error.message });
     }
     draw();
   }

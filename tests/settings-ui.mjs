@@ -1917,3 +1917,15 @@ test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a versio
   assert.deepEqual([ui.$('python-state').textContent, ui.$('python-state').dataset.state], ['Indisponible', 'problem']);
   assert.match(ui.$('python-said').dataset.tip, /Python introuvable/);
 });
+
+test('(23/12) aucun LLM choisi : aucun rond dans « Vos LLM », et renommer un LLM trouvé ne le choisit pas', async () => {
+  const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' };
+  const ui = await settingsUI();
+  await ui.open();
+  ui.state.config = { ...ui.state.config, modelPath: '', projectorPath: '' };
+  ui.applyModelLibrary({ models: [], detected: [one], errors: [] });
+  assert.equal(ui.$('detected-model').value, '');
+  const [line] = ui.$('llm-list').children.filter(row => /\bllm-row\b/.test(row.className));
+  assert.ok(!/is-chosen/.test(line.className));
+  assert.deepEqual(line.children.map(part => part.className), ['llm-pick', 'llm-edit llm-settings']);
+});
