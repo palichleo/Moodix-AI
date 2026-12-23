@@ -117,10 +117,10 @@ impl Moteurs {
             let donnees: moodix_engines::llama::Cartes = Arc::new(move || {
                 let cartes = cartes.clone();
                 Box::pin(async move {
-                    if voix {
-                        cartes.voix().await
-                    } else {
-                        cartes.peripheriques(ligne).await
+                    match ligne {
+                        _ if voix => cartes.voix().await,
+                        Ligne::Llm => cartes.a_l_ouverture().await,
+                        Ligne::Generation | Ligne::Dictation => cartes.peripheriques(ligne).await,
                     }
                 })
             });

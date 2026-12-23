@@ -66,6 +66,9 @@ fn main() {
         ("l_arret_du_serveur_rend_tout", || {
             l_arret_du_serveur_rend_tout().boxed_local()
         }),
+        ("deux_cartes_une_carte_pleine_ne_suffit_pas", || {
+            deux_cartes_une_carte_pleine_ne_suffit_pas().boxed_local()
+        }),
         ("deux_cartes_une_image_se_fait_a_cote_du_chat", || {
             deux_cartes_une_image_se_fait_a_cote_du_chat().boxed_local()
         }),
@@ -1264,6 +1267,38 @@ async fn deux_cartes_le_chat_entier_sur_l_autre_reste() {
     );
     arreter(lance).await;
     assert!(vivants(&dossier).is_empty());
+}
+
+/// En Automatique, la grande carte suffit au modèle ; un autre programme la remplit : il s'ouvre sur l'autre. La carte
+/// rendue, il y revient à l'ouverture suivante, pas avant.
+async fn deux_cartes_une_carte_pleine_ne_suffit_pas() {
+    let lieu = Lieu::new("carte-pleine");
+    let lance = lieu.lancer().await;
+    let cartes = &lance.etat.moteurs.cartes;
+    let dossier = chat_sur_la_carte(&lance, &lieu).await;
+    // Deux Mio de modèle, dont l'en-tête ne se lit pas : ses cartes se choisissent à la taille.
+    let mut octets = b"GGUF\x03\0\0\0".to_vec();
+    octets.resize(2 << 20, 0xff);
+    std::fs::write(lieu.modeles.join("modele.gguf"), octets).unwrap();
+    cartes.poser_un_releve(vec![
+        carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0),
+        carte(RTX3090, "NVIDIA GeForce RTX 3090", 24576.0),
+    ]);
+    let memoire = |totale: f64, libre: f64| moodix_engines::llama::carte::EtatCarte {
+        totale: totale * MIO,
+        libre: libre * MIO,
+        prise: (totale - libre) * MIO,
+    };
+    cartes.poser_une_memoire(RTX4070, memoire(12282.0, 11900.0));
+    cartes.poser_une_memoire(RTX3090, memoire(24576.0, 1.0));
+    let pleine = lancer_le_chat(&lance, &dossier).await;
+    assert_eq!(pleine["env"]["CUDA_VISIBLE_DEVICES"], RTX4070, "{pleine}");
+    cartes.poser_une_memoire(RTX3090, memoire(24576.0, 23000.0));
+    let encore = cartes.peripheriques(moodix_machine::cartes::Ligne::Llm).await.unwrap();
+    assert_eq!(encore.cards, [RTX4070], "rien ne change entre deux ouvertures");
+    let rendue = lancer_le_chat(&lance, &dossier).await;
+    assert_eq!(rendue["env"]["CUDA_VISIBLE_DEVICES"], RTX3090, "{rendue}");
+    arreter(lance).await;
 }
 
 /// Deux cartes, tout en Automatique, le modèle de chat ouvert sur la grande : une image prend la petite, une vidéo la

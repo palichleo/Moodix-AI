@@ -6,7 +6,7 @@ use std::path::Path;
 
 use moodix_models::besoin::Mesures;
 use moodix_models::moe::TypeContexte;
-use moodix_models::placement::Savoir;
+use moodix_models::placement::{Memoire, Savoir};
 use moodix_models::profils::{self, Dense, Lancement};
 use serde_json::{Value, json};
 
@@ -21,7 +21,7 @@ const ENSEMBLES: usize = 5;
 pub type Groupes = Vec<Vec<String>>;
 
 /// Les groupes de `cartes` à essayer.
-fn ensembles(cartes: &[(String, f64)]) -> Vec<Vec<&(String, f64)>> {
+fn ensembles(cartes: &[(String, Memoire)]) -> Vec<Vec<&(String, Memoire)>> {
     let masques: Vec<u32> = if cartes.len() <= ENSEMBLES {
         (1..1u32 << cartes.len()).collect()
     } else {
@@ -40,18 +40,19 @@ fn ensembles(cartes: &[(String, f64)]) -> Vec<Vec<&(String, f64)>> {
         .collect()
 }
 
-fn identifiants(groupe: &[&(String, f64)]) -> Vec<String> {
+fn identifiants(groupe: &[&(String, Memoire)]) -> Vec<String> {
     groupe.iter().map(|(id, _)| id.clone()).collect()
 }
 
 /// Un modèle dont l'en-tête ne dit rien : les cartes qui tiennent au moins ses fichiers.
-fn par_la_taille(modele: &str, cartes: &[(String, f64)]) -> Option<Groupes> {
+fn par_la_taille(modele: &str, cartes: &[(String, Memoire)]) -> Option<Groupes> {
     let octets: u64 = moodix_models::gguf::morceaux(Path::new(modele))
         .iter()
         .filter_map(|morceau| std::fs::metadata(morceau).ok())
         .map(|infos| infos.len())
         .sum();
-    let tient = |groupe: &Vec<&(String, f64)>| groupe.iter().map(|(_, totale)| totale).sum::<f64>() >= octets as f64;
+    let tient =
+        |groupe: &Vec<&(String, Memoire)>| groupe.iter().map(|(_, carte)| carte.libre).sum::<f64>() >= octets as f64;
     (octets > 0).then(|| {
         let groupes = ensembles(cartes).into_iter().filter(tient);
         groupes.map(|groupe| identifiants(&groupe)).collect()
@@ -59,7 +60,7 @@ fn par_la_taille(modele: &str, cartes: &[(String, f64)]) -> Option<Groupes> {
 }
 
 impl Moteur {
-    /// Un modèle va s'ouvrir : ses cartes se choisissent sur la mémoire vive de maintenant.
+    /// Un modèle va s'ouvrir : ses cartes se choisissent sur la mémoire de maintenant.
     pub(super) fn recompter_les_cartes(&self) {
         self.suffisants
             .lock()
@@ -67,15 +68,19 @@ impl Moteur {
             .clear();
     }
 
-    /// Les groupes de `cartes` (identifiant, mémoire) qui suffisent ; rien : personne ne peut le dire. Décidé une fois par
-    /// réglage et par lancement : la réponse ne change pas sous un modèle qui tourne.
-    pub fn cartes_qui_suffisent(&self, config: &ConfigLlm, cartes: &[(String, f64)]) -> Option<Groupes> {
+    /// Les groupes de `cartes` (identifiant, mémoire telle qu'elle était à la dernière ouverture) qui suffisent ; rien :
+    /// personne ne peut le dire. Décidé une fois par réglage et par lancement : la réponse ne change pas sous un modèle qui
+    /// tourne.
+    pub fn cartes_qui_suffisent(&self, config: &ConfigLlm, cartes: &[(String, Memoire)]) -> Option<Groupes> {
         let octets = |chemin: &str| std::fs::metadata(chemin).map_or(0, |infos| infos.len());
         let cle = json!([
             config,
             octets(&config.model_path),
             octets(&config.projector_path),
             cartes
+                .iter()
+                .map(|(id, carte)| (id, carte.totale, carte.libre))
+                .collect::<Vec<_>>()
         ])
         .to_string();
         let deja = || {
@@ -93,7 +98,7 @@ impl Moteur {
         groupes
     }
 
-    fn compter(&self, config: &ConfigLlm, cartes: &[(String, f64)]) -> Option<Groupes> {
+    fn compter(&self, config: &ConfigLlm, cartes: &[(String, Memoire)]) -> Option<Groupes> {
         let modele = moodix_models::gguf::morceaux(Path::new(&config.model_path))
             .into_iter()
             .next()?;
@@ -130,6 +135,7 @@ impl Moteur {
             couches_gpu: super::TOUTES_LES_COUCHES,
             essai: 0,
             plusieurs: false,
+            tete: 0.0,
             dense: compte.is_none().then_some(Dense { ajuste: true, blocs }),
             savoir: Savoir {
                 cache: true,
@@ -139,9 +145,9 @@ impl Moteur {
             mesures,
             conversation: config.options.kv_cache.genre(),
         };
-        let suffit = |groupe: &Vec<&(String, f64)>| {
-            let totales: Vec<f64> = groupe.iter().map(|(_, totale)| *totale).collect();
-            profils::suffisent(compte.as_ref(), &totales, &lancement)
+        let suffit = |groupe: &Vec<&(String, Memoire)>| {
+            let siennes: Vec<Memoire> = groupe.iter().map(|(_, carte)| *carte).collect();
+            profils::suffisent(compte.as_ref(), &siennes, &lancement)
         };
         let groupes = ensembles(cartes).into_iter().filter(suffit);
         Some(groupes.map(|groupe| identifiants(&groupe)).collect())

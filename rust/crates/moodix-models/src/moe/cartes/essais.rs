@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Map, json};
 
-use super::*;
+use super::{Placement, *};
 use crate::besoin::Mesures;
 use crate::placement::{GIO, MIO, Savoir};
 
@@ -85,6 +85,11 @@ fn split(placement: &Placement) -> Vec<usize> {
         .split(',')
         .map(|n| n.parse().unwrap())
         .collect()
+}
+
+/// Le placement, sans tête MTP.
+fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]) -> Placement {
+    super::placer(disposition, materiel, cartes, 0.0)
 }
 
 /// Ce que chaque carte tient, recompté ici sans le placement : ses couches (et leurs experts au-delà des N premières),
@@ -194,6 +199,118 @@ fn des_cartes_trop_petites() {
     let placement = placer(&gros(), &materiel(65536, 0.0), &cartes);
     assert_eq!(placement.couches_gpu, Some(0));
     assert!(placement.dit.starts_with("sur le processeur seul"), "{}", placement.dit);
+}
+
+/// Une carte qu'un autre programme remplit n'empêche pas de se servir de celle qui est libre : le modèle s'y met comme si
+/// elle était seule.
+#[test]
+fn une_carte_pleine_laisse_la_carte_libre_servir() {
+    let (libre, pleine) = (carte(12282.0, 11900.0), carte(24576.0, 900.0));
+    for contexte in [32_768, 262_144] {
+        let demande = materiel(contexte, 900.0 * MIO);
+        let seule = super::super::placer(
+            &gros(),
+            &Materiel {
+                carte: Some(libre),
+                ..demande
+            },
+        );
+        assert_eq!(seule.couches_gpu, None, "{seule:?}");
+        for pleines in 1..4 {
+            let mut cartes = vec![libre];
+            cartes.extend(vec![pleine; pleines]);
+            let placement = placer(&gros(), &demande, &cartes);
+            assert_eq!(
+                (placement.couches_gpu, &placement.args),
+                (None, &seule.args),
+                "{placement:?}"
+            );
+            assert_eq!(placement.cartes, Some(1));
+            assert_eq!(placement.suite, seule.suite);
+            assert!(
+                placement.dit.ends_with(match pleines {
+                    1 => ", sans la carte la moins libre",
+                    2 => ", sans les 2 cartes les moins libres",
+                    _ => ", sans les 3 cartes les moins libres",
+                }),
+                "{}",
+                placement.dit
+            );
+        }
+    }
+    // Deux libres et une pleine : comme les deux libres.
+    let libres = [carte(24576.0, 23264.0), libre];
+    let demande = materiel(65536, 0.0);
+    let trois = placer(&gros(), &demande, &[libres[0], libres[1], carte(8192.0, 700.0)]);
+    assert_eq!(trois.args, placer(&gros(), &demande, &libres).args);
+    assert_eq!(trois.cartes, Some(2));
+}
+
+/// Les octets d'experts qu'un placement laisse hors des cartes, cache compris ; tout le modèle, au processeur seul.
+fn hors(placement: &Placement) -> f64 {
+    let experts = parties(&gros()).unwrap().experts;
+    if placement.couches_gpu == Some(0) {
+        return f64::INFINITY;
+    }
+    let sur_processeur = if placement.args.iter().any(|arg| arg == "--cpu-moe") {
+        experts.len()
+    } else {
+        nombre(placement, "--n-cpu-moe")
+    };
+    let hote = experts[..sur_processeur].iter().sum::<f64>();
+    cache::manque(hote, (nombre(placement, "--moe-cache-mib") as f64 * MIO).min(hote))
+}
+
+/// Quoi que d'autres programmes prennent d'une carte, la donner au modèle ne le ralentit jamais : il ne lui manque pas plus
+/// d'experts que sans elle, et elle n'est gardée que quand elle en tient.
+#[test]
+fn une_carte_de_plus_ne_rend_jamais_le_modele_plus_lent() {
+    let mut gardees = [0, 0];
+    for (totale, savoir) in [
+        (24576.0, COMPLET),
+        (24576.0, Savoir::default()),
+        (8192.0, COMPLET),
+        (8192.0, Savoir::default()),
+    ] {
+        for pas in 0..46 {
+            let demande = Materiel {
+                savoir,
+                ram: Some(Memoire {
+                    totale: 64.0 * GIO,
+                    libre: 48.0 * GIO,
+                }),
+                ..materiel(65536, 900.0 * MIO)
+            };
+            let libre = carte(12282.0, 11900.0);
+            let autre = carte(totale, f64::from(pas) * 256.0);
+            let seule = super::super::placer(
+                &gros(),
+                &Materiel {
+                    carte: Some(libre),
+                    ..demande
+                },
+            );
+            let deux = placer(&gros(), &demande, &[libre, autre]);
+            let ou = format!("{autre:?} : {deux:?} contre {seule:?}");
+            assert!(hors(&deux) <= hors(&seule), "{ou}");
+            gardees[usize::from(deux.cartes.is_none())] += 1;
+            if deux.cartes.is_none() {
+                assert!(hors(&deux) < hors(&seule), "{ou}");
+            }
+        }
+    }
+    assert!(gardees[0] > 20 && gardees[1] > 20, "{gardees:?}");
+}
+
+/// La tête MTP va sur la dernière carte gardée : la carte laissée ne compte pas pour elle.
+#[test]
+fn la_tete_mtp_va_sur_la_derniere_carte_gardee() {
+    let (libre, pleine) = (carte(12282.0, 11900.0), carte(24576.0, 900.0));
+    let demande = materiel(65536, 0.0);
+    let avec = super::placer(&gros(), &demande, &[libre, pleine], 2.0 * GIO);
+    let moins = carte(12282.0, 11900.0 - 2048.0);
+    assert_eq!(avec.args, placer(&gros(), &demande, &[moins, pleine]).args);
+    assert!(hors(&avec) > hors(&placer(&gros(), &demande, &[libre, pleine])));
 }
 
 /// Après un manque de mémoire, la marge de chaque carte double : plus d'experts en mémoire vive.

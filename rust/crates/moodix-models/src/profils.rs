@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::besoin::Mesures;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe::{self, TypeContexte};
-use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte};
+use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte, utiles};
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
 pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
@@ -126,6 +126,8 @@ pub struct Lancement {
     pub essai: u32,
     /// Le modèle voit plusieurs cartes : llama.cpp le répartit lui-même.
     pub plusieurs: bool,
+    /// Ce que la tête MTP prend sur la dernière des cartes que le modèle garde ; déjà retiré de `carte_libre`.
+    pub tete: f64,
     /// Rien : un modèle que Moodix compte, des couches choisies à la main, le processeur seul, la dictée, la voix.
     pub dense: Option<Dense>,
     /// Ce que son llama.cpp sait faire des experts d'un modèle que Moodix compte.
@@ -202,7 +204,7 @@ fn placer_seul(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lan
         return moe::placer(disposition, &materiel(lancement.carte));
     }
     if cartes.len() > 1 {
-        return moe::cartes::placer(disposition, &materiel(None), cartes);
+        return moe::cartes::placer(disposition, &materiel(None), cartes, lancement.tete);
     }
     // Plusieurs cartes que personne n'a pu mesurer : llama.cpp les remplit lui-même.
     let reste = moe::placer(disposition, &materiel(None));
@@ -225,8 +227,34 @@ fn processeur_seul() -> Placement {
 
 /// Un modèle dense du chat. Avec `--fit`, llama.cpp met sur le processeur ce qui ne tient pas ; après un manque de
 /// mémoire il reçoit une marge plus grande (moodix-engines), et le projecteur va sur le processeur au dernier essai.
-/// Sans : la moitié des couches, puis le processeur seul.
+/// Sans : la moitié des couches, puis le processeur seul. Une carte qui n'en tiendrait pas une couche ne reçoit rien.
 fn placer_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Placement {
+    let nombre = utiles(
+        cartes,
+        f64::from(1 + lancement.essai),
+        moe::MOTEUR + une_couche(dense, lancement) + lancement.tete,
+    );
+    let mut gardees = cartes[..nombre].to_vec();
+    if let Some(derniere) = gardees.last_mut() {
+        derniere.libre = (derniere.libre - lancement.tete).max(0.0);
+    }
+    let placement = placer_dense_sur(dense, &gardees, lancement);
+    Placement {
+        cartes: (nombre < cartes.len() && placement.couches_gpu != Some(0)).then_some(nombre),
+        ..placement
+    }
+}
+
+/// Ce qu'une couche d'un modèle dense demande à sa carte, tampons compris, d'après son moteur ; 0 quand il ne le dit pas.
+fn une_couche(dense: Dense, lancement: &Lancement) -> f64 {
+    let genre = lancement.conversation.unwrap_or(TypeContexte::Q8_0);
+    let mesure = lancement.mesures.de(genre).zip(dense.blocs);
+    mesure.map_or(0.0, |(mesure, blocs)| {
+        (mesure.poids + mesure.contexte) / (f64::from(blocs) + 1.0) + mesure.calcul
+    })
+}
+
+fn placer_dense_sur(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Placement {
     if dense.ajuste {
         let (genre, entier) = garder_dense(dense, cartes, lancement);
         let mut args = moe::garde(genre);
@@ -323,19 +351,39 @@ const AUTRES: f64 = GIO;
 /// tout le modèle (22/12) ; avec 21 %, 107 contre 102 (23/12). Un long texte neuf se lit trois fois moins vite (1 400 mots
 /// par seconde contre 4 100).
 const PART_SEULE: f64 = 0.25;
+/// La même part, quand un autre programme tient une place de la carte que personne n'attendait : jusque-là, les autres
+/// cartes n'iraient guère plus vite, et les images gardent la leur. Mesuré le 23/12, 18 Go libres sur 24 et 48 % hors de la
+/// carte : 90 mots par seconde sur une carte, de 79 à 100 sur deux.
+const PART_SEULE_PRISE: f64 = 2.0 * PART_SEULE;
 
-/// Ces cartes suffisent-elles à ce modèle, vides ? `lancement` : ce qui lui est demandé ; ses cartes n'y comptent pas.
-/// Il y tient entier, ou ce qui en reste en mémoire vive ne le ralentit pas. Compté sur ce que les cartes ont en tout, et
-/// sur la mémoire vive libre, la moitié de toute au plus : quand elle ne tient pas ce qui reste, le modèle va trois fois
-/// moins vite (mesuré le 23/12), et plusieurs cartes valent mieux.
-pub fn suffisent(compte: Option<&Disposition>, totales: &[f64], lancement: &Lancement) -> bool {
-    let mut cartes: Vec<Memoire> = totales
+/// Ces cartes suffisent-elles à ce modèle ? `lancement` : ce qui lui est demandé ; ses cartes n'y comptent pas. Il y tient
+/// entier, ou ce qui en reste en mémoire vive ne le ralentit pas. Compté sur ce que les cartes ont en tout, puis sur ce
+/// qu'elles ont de libre quand un autre programme en tient, et sur la mémoire vive libre, la moitié de toute au plus :
+/// quand elle ne tient pas ce qui reste, le modèle va trois fois moins vite (mesuré le 23/12), et plusieurs cartes valent
+/// mieux.
+pub fn suffisent(compte: Option<&Disposition>, cartes: &[Memoire], lancement: &Lancement) -> bool {
+    let vides: Vec<Memoire> = cartes
         .iter()
-        .map(|&totale| Memoire {
-            totale,
-            libre: (totale - AUTRES).max(0.0),
+        .map(|carte| Memoire {
+            totale: carte.totale,
+            libre: (carte.totale - AUTRES).max(0.0),
         })
         .collect();
+    let prises: Vec<Memoire> = cartes
+        .iter()
+        .zip(&vides)
+        .map(|(carte, vide)| Memoire {
+            totale: carte.totale,
+            libre: carte.libre.min(vide.libre),
+        })
+        .collect();
+    let pareilles = prises == vides;
+    tiennent(compte, vides, lancement, PART_SEULE)
+        && (pareilles || tiennent(compte, prises, lancement, PART_SEULE_PRISE))
+}
+
+/// Ce modèle tient-il entier sur ces cartes, ou, sur une seule, avec `part` de ses experts au plus en mémoire vive ?
+fn tiennent(compte: Option<&Disposition>, mut cartes: Vec<Memoire>, lancement: &Lancement, part: f64) -> bool {
     cartes.sort_by(|a, b| b.libre.total_cmp(&a.libre));
     let Some(premiere) = cartes.first().copied() else {
         return false;
@@ -357,7 +405,7 @@ pub fn suffisent(compte: Option<&Disposition>, totales: &[f64], lancement: &Lanc
         },
     );
     placement.couches_gpu != Some(0)
-        && (placement.entier || (!plusieurs && placement.hors.is_some_and(|hors| hors <= PART_SEULE)))
+        && (placement.entier || (!plusieurs && placement.hors.is_some_and(|hors| hors <= part)))
 }
 
 /// llama.cpp dit-il que la mémoire de la carte ou de l'ordinateur manque ?

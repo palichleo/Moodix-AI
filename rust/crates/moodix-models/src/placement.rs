@@ -87,6 +87,14 @@ impl Suite {
     }
 }
 
+/// Combien des premières de ces cartes (la plus libre d'abord) tiennent `octets` de plus que leurs `marges` : après
+/// elles, une carte prise par d'autres programmes ne servirait à rien. Une au moins.
+pub(crate) fn utiles(cartes: &[Memoire], marges: f64, octets: f64) -> usize {
+    let tient = |carte: &Memoire| carte.libre - marge_de_carte(carte.totale) * marges > octets;
+    let derniere = cartes.iter().rposition(tient).unwrap_or(0);
+    (derniere + 1).min(cartes.len())
+}
+
 /// Le placement d'un modèle.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Placement {
@@ -104,6 +112,8 @@ pub struct Placement {
     pub suite: Option<Suite>,
     /// Plus aucune couche sur la carte.
     pub couches_gpu: Option<i64>,
+    /// Il ne prend que tant des cartes données, les premières ; les autres ne doivent rien recevoir. Rien : toutes.
+    pub cartes: Option<usize>,
     /// Tout le modèle sur la carte.
     pub entier: bool,
     /// La part des experts qui n'est pas sur la carte, quand la carte les prend elle-même dans une mémoire réservée.

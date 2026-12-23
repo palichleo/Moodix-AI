@@ -919,20 +919,19 @@ impl Moteur {
             } else {
                 None
             };
-        let (ordre, cartes) = if plusieurs && (contexte.compte.is_some() || ajustable) && lancement.couches_gpu > 0 {
-            self.cartes_mesurees(contexte.peripheriques.as_ref()).await
-        } else {
-            (None, Vec::new())
-        };
+        let (mut ordre, mut cartes) =
+            if plusieurs && (contexte.compte.is_some() || ajustable) && lancement.couches_gpu > 0 {
+                self.cartes_mesurees(contexte.peripheriques.as_ref()).await
+            } else {
+                (Vec::new(), Vec::new())
+            };
         let ram = (self.options.lire_memoire)();
         // `prise` : ce que la tête MTP prend sur la carte de la dernière couche, où llama.cpp la met.
+        let mesurees = cartes.clone();
         let demander = |prise: f64| {
-            let mut cartes = cartes.clone();
+            let mut cartes = mesurees.clone();
             for carte in &mut cartes {
                 carte.libre = (carte.libre - retrait(carte.totale)).max(0.0);
-            }
-            if let Some(derniere) = cartes.last_mut() {
-                derniere.libre = (derniere.libre - prise).max(0.0);
             }
             let demande = LancementProfil {
                 carte: carte.map(|c| c.totale),
@@ -943,6 +942,7 @@ impl Moteur {
                 couches_gpu: lancement.couches_gpu,
                 essai,
                 plusieurs,
+                tete: prise,
                 dense: contexte.dense,
                 savoir: contexte.savoir,
                 mesures: contexte.mesures,
@@ -982,6 +982,15 @@ impl Moteur {
             let (cartes, demande) = demander(mtp.map_or(0.0, |(_, prise)| prise));
             moodix_models::propose::contexte(contexte.compte.as_ref(), &cartes, &demande).filter(|_| lancement.chat)
         };
+        // Les cartes qu'il laisse ne reçoivent rien, pas même la place qu'un programme y prend en les ouvrant.
+        if let Some(gardees) = placement.cartes {
+            ordre.truncate(gardees);
+            cartes.truncate(gardees);
+        }
+        let siennes = demandees.clone().map(|mut cartes| {
+            cartes.retain(|id| ordre.is_empty() || ordre.contains(id));
+            cartes
+        });
         let propose_dit = propose.map(|jetons| {
             Probleme::new(Code::MoteurContextePropose)
                 .avec("contexte", milliers(f64::from(jetons)))
@@ -1090,8 +1099,8 @@ impl Moteur {
             environnement::poser(&mut variables, "LLAMA_ARG_FIT", "on");
         }
         // Les cartes dans l'ordre que le placement a compté : la plus libre d'abord.
-        if let Some(ordre) = &ordre {
-            environnement::poser(&mut variables, "CUDA_VISIBLE_DEVICES", ordre);
+        if !ordre.is_empty() {
+            environnement::poser(&mut variables, "CUDA_VISIBLE_DEVICES", &ordre.join(","));
         }
         // La marge que llama.cpp laisse sur chaque carte, dans cet ordre : celle de Moodix, pas son Gio. Une carte que
         // personne n'a mesurée garde le sien ; celle que l'utilisateur a donnée reste.
@@ -1184,7 +1193,7 @@ impl Moteur {
                     lancement.couches_gpu,
                     demandees.as_deref(),
                 ),
-                cartes: demandees.clone(),
+                cartes: siennes.clone(),
                 entier: couches > 0 && (placement.entier || entier_a_la_main),
                 reserve: couches > 0 && placement.hors.is_some(),
                 couches_gpu: couches,
@@ -1192,6 +1201,7 @@ impl Moteur {
             interieur.avis.clone_from(&avis);
             interieur.contexte_propose = propose;
             interieur.constat = Suivi::new(if devine { avec } else { sans });
+            interieur.constat.sans_une_carte = placement.cartes.is_some();
             interieur.progression = None;
             interieur.entier_si_dit = None;
             interieur.partie_si_dit = None;
@@ -1252,7 +1262,7 @@ impl Moteur {
                 let constat = moteur.verrou().constat.cle.clone();
                 moteur.options.constats.ouvert(&constat, &fichier, &programme);
                 if chat {
-                    moteur.regarder_la_carte(id, demandees, a_la_main).await;
+                    moteur.regarder_la_carte(id, siennes, a_la_main).await;
                 }
             }
         });
@@ -1264,9 +1274,10 @@ impl Moteur {
             .clone()
             .filter(|_| veiller && couches > 0 && lecture_vue)
         {
-            let lues = match &ordre {
-                Some(ordre) => ordre.split(',').map(|id| Some(id.to_string())).collect(),
-                None => vec![carte_donnee.clone()],
+            let lues = if ordre.is_empty() {
+                vec![carte_donnee.clone()]
+            } else {
+                ordre.into_iter().map(Some).collect()
             };
             let (moteur, pid) = (self.clone(), enfant.pid());
             let tuer = tuer.clone();
@@ -1290,27 +1301,26 @@ impl Moteur {
     /// La mémoire de chaque carte du modèle, la plus libre d'abord, et l'ordre où llama.cpp doit les voir
     /// (`CUDA_VISIBLE_DEVICES`) ; rien quand une carte ne se lit pas ou ne se nomme pas par son UUID : llama.cpp les
     /// remplit alors lui-même.
-    async fn cartes_mesurees(&self, peripheriques: Option<&Peripheriques>) -> (Option<String>, Vec<Memoire>) {
+    async fn cartes_mesurees(&self, peripheriques: Option<&Peripheriques>) -> (Vec<String>, Vec<Memoire>) {
         let Some(peripheriques) = peripheriques.filter(|p| p.cards.len() > 1) else {
-            return (None, Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let mut lues = Vec::new();
         for id in &peripheriques.cards {
             match (est_un_uuid(id), (self.options.lire_carte)(Some(id.clone())).await) {
                 (true, Some(carte)) => lues.push((id.clone(), carte)),
-                _ => return (None, Vec::new()),
+                _ => return (Vec::new(), Vec::new()),
             }
         }
         lues.sort_by(|a, b| b.1.libre.total_cmp(&a.1.libre));
-        let ordre = lues.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>().join(",");
-        let cartes = lues
-            .iter()
-            .map(|(_, carte)| Memoire {
+        let vue = |(id, carte): (String, EtatCarte)| {
+            let memoire = Memoire {
                 totale: carte.totale,
                 libre: carte.libre,
-            })
-            .collect();
-        (Some(ordre), cartes)
+            };
+            (id, memoire)
+        };
+        lues.into_iter().map(vue).unzip()
     }
 
     /// Ce que le programme `id` écrit, dans le journal ; lu au fil de l'eau pour ce qu'il dit de ses couches.

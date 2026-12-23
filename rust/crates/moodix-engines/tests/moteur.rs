@@ -117,6 +117,12 @@ fn main() {
         ("deux_cartes_la_plus_libre_d_abord", || {
             deux_cartes_la_plus_libre_d_abord().boxed()
         }),
+        ("une_carte_pleine_ne_recoit_rien", || {
+            une_carte_pleine_ne_recoit_rien().boxed()
+        }),
+        ("dense_une_carte_pleine_ne_recoit_rien", || {
+            dense_une_carte_pleine_ne_recoit_rien().boxed()
+        }),
         ("dense_trop_gros_laisse_a_llama_avec_la_marge", || {
             dense_trop_gros_laisse_a_llama_avec_la_marge().boxed()
         }),
@@ -1805,6 +1811,89 @@ async fn deux_cartes_la_plus_libre_d_abord() {
         moteur.journal()
     );
     moteur.arreter().await;
+    plus_rien(&lieu);
+}
+
+/// La 4070 libre, et la 3090 qu'un autre programme remplit.
+fn la_grande_carte_est_pleine() -> Arc<Moteur> {
+    let deux = Peripheriques {
+        cpu: false,
+        cards: vec![RTX3090.into(), RTX4070.into()],
+        env: Vec::new(),
+        card: None,
+        several: true,
+    };
+    Moteur::new(Options {
+        cartes: Some(Arc::new(move || {
+            let deux = deux.clone();
+            Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
+        })),
+        lire_carte: Arc::new(|carte: Option<String>| {
+            let pleine = carte.as_deref() == Some(RTX3090);
+            Box::pin(async move {
+                Some(if pleine {
+                    EtatCarte {
+                        totale: 24576.0 * 1024.0 * 1024.0,
+                        libre: 300.0 * 1024.0 * 1024.0,
+                        prise: 24276.0 * 1024.0 * 1024.0,
+                    }
+                } else {
+                    carte_de_12_go().unwrap()
+                })
+            })
+        }),
+        lire_memoire: Arc::new(|| Memoire {
+            totale: 32.0 * GIO,
+            libre: 24.0 * GIO,
+        }),
+        ..Options::systeme()
+    })
+}
+
+/// Une carte qu'un autre programme remplit : le modèle s'ouvre sur l'autre, et celle-là ne reçoit rien, pas même un
+/// contexte CUDA. Elle n'est plus aux yeux de personne une carte du modèle, et n'est pas dite pleine à cause de lui.
+async fn une_carte_pleine_ne_recoit_rien() {
+    let lieu = Lieu::new("carte-pleine", json!({ "version": "version: 13010 (faux)" }));
+    let moteur = la_grande_carte_est_pleine();
+    let mut lancement = lieu.lancement();
+    lancement.modele = qwen4(&lieu.dossier).to_string_lossy().into_owned();
+    lancement.couches_gpu = 999;
+    lancement.contexte = 65536;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    // La carte est relue une fois le modèle prêt.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let lances = lieu.lancements();
+    assert_eq!(lances.len(), 1);
+    assert_eq!(lances[0]["env"]["CUDA_VISIBLE_DEVICES"], RTX4070);
+    let args = arguments_de(&lances[0]);
+    assert!(
+        args.contains("--n-gpu-layers 999") && args.contains("--n-cpu-moe") && !args.contains("--tensor-split"),
+        "{args}"
+    );
+    let pose = moteur.pose().unwrap();
+    assert_eq!((pose.cartes, pose.couches_gpu), (Some(vec![RTX4070.to_string()]), 999));
+    let journal = moteur.journal();
+    assert!(
+        journal
+            .iter()
+            .any(|ligne| ligne.starts_with("Qwen4 : ") && ligne.ends_with(", sans la carte la moins libre.")),
+        "{journal:?}"
+    );
+    let pleine = moodix_core::Probleme::new(moodix_core::Code::MoteurCartePleine).texte();
+    assert!(!moteur.etat().notice.contains(&pleine), "{}", moteur.etat().notice);
+    moteur.arreter().await;
+    plus_rien(&lieu);
+}
+
+/// Le même, pour un modèle dense que llama.cpp ajuste : la marge de sa seule carte.
+async fn dense_une_carte_pleine_ne_recoit_rien() {
+    let lieu = Lieu::new("dense-carte-pleine", json!({ "couches": 33 })).avec_fit_params();
+    let moteur = la_grande_carte_est_pleine();
+    let (lance, avis) = lancer_et_lire(&lieu, &moteur, lieu.lancement_dense()).await;
+    assert_eq!(lance["env"]["CUDA_VISIBLE_DEVICES"], RTX4070);
+    assert_eq!(lance["env"]["LLAMA_ARG_FIT_TARGET"], "614");
+    assert_eq!(avis, "");
     plus_rien(&lieu);
 }
 

@@ -12,7 +12,7 @@
 use crate::besoin::{Mesure, Mesures};
 use crate::gguf::Disposition;
 use crate::leger;
-use crate::placement::{GIO, MIO, Materiel, Placement, arrondi, marge_de_carte, milliers};
+use crate::placement::{GIO, MIO, Materiel, Memoire, Placement, arrondi, marge_de_carte, milliers};
 use conversation::Gardee;
 use moodix_core::{Code, Probleme};
 
@@ -364,6 +364,8 @@ struct Plan {
     hote: f64,
     /// Les octets d'experts que la carte ne tient pas.
     hors: f64,
+    /// Ceux qui lui manquent vraiment (`cache::manque`).
+    manque: f64,
 }
 
 /// `--lazy-mode on` : la table d'un modèle qui en a une (`per_layer_token_embd`) est lue sur le disque, jamais
@@ -396,14 +398,7 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
             "placement laissé à llama.cpp (mémoire de la carte inconnue)",
         );
     };
-    let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
-    let plan = conversation::choisir(
-        &parties,
-        materiel,
-        |gardee| poser(&parties, materiel, budget, gardee),
-        |plan| plan.hors,
-    );
-    match plan {
+    match sur_une_carte(&parties, materiel, carte) {
         Some(plan) => dire(&plan, &parties, materiel),
         // Trop petite pour le modèle lui-même.
         None => Placement {
@@ -411,6 +406,16 @@ pub fn placer(disposition: &Disposition, materiel: &Materiel) -> Placement {
             ..processeur_seul(&parties, materiel)
         },
     }
+}
+
+fn sur_une_carte(parties: &Parties, materiel: &Materiel, carte: Memoire) -> Option<Plan> {
+    let budget = carte.libre - marge_de_carte(carte.totale) - MOTEUR;
+    conversation::choisir(
+        parties,
+        materiel,
+        |gardee| poser(parties, materiel, budget, gardee),
+        |plan| plan.hors,
+    )
 }
 
 /// Le placement que personne ne peut compter : laissé à llama.cpp ; après un manque de mémoire, sans les experts sur les
@@ -509,6 +514,7 @@ fn poser(parties: &Parties, materiel: &Materiel, budget: f64, conversation: Gard
         voie,
         hote: en_vive + autre,
         hors: en_vive - tenus,
+        manque: cache::manque(en_vive, tenus),
     };
     if reste >= experts {
         return Some(plan(Voie::Carte, 0.0, 0.0));

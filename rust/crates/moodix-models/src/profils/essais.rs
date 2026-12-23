@@ -97,6 +97,7 @@ fn lancement(carte: Option<f64>, contexte: u32, projecteur: f64, couches: i64) -
         couches_gpu: couches,
         essai: 0,
         plusieurs: false,
+        tete: 0.0,
         dense: None,
         savoir: Savoir::default(),
         mesures: Mesures::default(),
@@ -333,13 +334,51 @@ fn un_modele_dense_garde_sa_conversation_en_8_bits_quand_la_carte_y_gagne() {
     assert!(!placer(None, &[], &muet).entier && placer(None, &[], &muet).args.is_empty());
 }
 
-/// Les cartes qui suffisent, sur ce que chacune a en tout : une seule quand elle tient le modèle, plusieurs sinon.
+/// Un modèle dense sur deux cartes : celle qui n'en tiendrait pas une couche ne reçoit rien, avec ou sans le compte de son
+/// moteur ; une carte qui en tient quelques-unes sert.
+#[test]
+fn un_modele_dense_laisse_une_carte_pleine() {
+    let place = |cartes: &[Memoire], muet: bool| {
+        let mut demande = Lancement {
+            plusieurs: true,
+            ..dense_compte(0.0)
+        };
+        if muet {
+            demande.mesures = Mesures::default();
+        }
+        placer(None, cartes, &demande)
+    };
+    for muet in [false, true] {
+        let seule = place(&[prise(12.0, 11.6), prise(24.0, 1.0)], muet);
+        assert_eq!((seule.cartes, seule.ajuste), (Some(1), true), "{seule:?}");
+        assert_eq!(seule.entier, !muet, "elle le tient entier");
+        assert_eq!(place(&[prise(12.0, 11.6), prise(24.0, 6.0)], muet).cartes, None);
+        let deux = place(&[prise(12.0, 11.6), prise(8.0, 7.5), prise(24.0, 1.0)], muet);
+        assert_eq!(deux.cartes, Some(2), "{deux:?}");
+        // Toutes pleines : la moins prise reste donnée à llama.cpp.
+        assert_eq!(place(&[prise(12.0, 0.5), prise(24.0, 0.4)], muet).cartes, Some(1));
+    }
+}
+
+/// Une carte dont `libre` Go sont libres.
+fn prise(totale: f64, libre: f64) -> Memoire {
+    Memoire {
+        totale: totale * GIO,
+        libre: libre * GIO,
+    }
+}
+
+/// Les cartes qui suffisent, sur ce que chacune a en tout : une seule quand elle tient le modèle, plusieurs sinon. Une
+/// carte qu'un autre programme remplit n'en est plus.
 #[test]
 fn les_cartes_qui_suffisent_a_un_modele_dense() {
+    let telles = |cartes: &[Memoire]| suffisent(None, cartes, &dense_compte(0.0));
     let suffit = |cartes: &[f64]| {
-        let totales: Vec<f64> = cartes.iter().map(|carte| carte * GIO).collect();
-        suffisent(None, &totales, &dense_compte(0.0))
+        let vides: Vec<Memoire> = cartes.iter().map(|carte| prise(*carte, *carte)).collect();
+        telles(&vides)
     };
+    assert!(telles(&[prise(24.0, 14.0)]) && !telles(&[prise(24.0, 1.0)]));
+    assert!(telles(&[prise(24.0, 1.0), prise(12.0, 12.0)]));
     assert!(suffit(&[24.0]) && suffit(&[12.0]));
     assert!(!suffit(&[8.0]));
     assert!(suffit(&[8.0, 8.0]) && suffit(&[4.0, 6.0, 8.0]));

@@ -820,7 +820,12 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
 - La mémoire d'un modèle est comptée par son moteur (`llama-fit-params`, `besoin.rs`) ; nos formules ne servent que
   s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`).
 - En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en
-  dernier. Jusqu'à 15 % des experts hors d'une carte seule, elle reste plus rapide que deux.
+  dernier. Jusqu'à 25 % des experts hors d'une carte seule, elle reste plus rapide que deux. Une carte qu'un autre programme
+  remplit à l'ouverture n'en est plus (`a_l_ouverture`, `profils::suffisent`) ; la réponse vaut jusqu'à la suivante.
+- Sur les cartes qu'il reçoit, un modèle est compté avec toutes, puis sans la moins libre, jusqu'à la meilleure seule ; le
+  meilleur compte est gardé (`moe/cartes.rs`), le processeur seul en dernier. Un modèle dense laisse une carte qui n'en
+  tiendrait pas une couche. Une carte laissée ne reçoit rien (`CUDA_VISIBLE_DEVICES`), et n'est plus la sienne pour les
+  créations (`Pose::cartes`).
 
 ### Les pièges déjà payés
 

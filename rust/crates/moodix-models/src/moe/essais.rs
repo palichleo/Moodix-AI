@@ -912,7 +912,7 @@ fn une_boucle_de_couches_garde_ses_experts_sur_la_carte() {
             mesures: Mesures::default(),
             conversation: None,
         };
-        cartes::placer(&lue, &materiel, &deux)
+        cartes::placer(&lue, &materiel, &deux, 0.0)
     };
     assert!(essai(0).ajuste && !essai(0).args.contains(&"--tensor-split".to_string()));
     assert!(!essai(1).ajuste && essai(1).args.contains(&"--cpu-moe".to_string()));
@@ -955,7 +955,11 @@ fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
     let dossier = tempfile::tempdir().unwrap();
     let lue = lire(&modele(dossier.path(), "seule.gguf", vec![])).unwrap();
     let suffit_avec = |cartes: &[u32], cache: bool, vive: f64| {
-        let totales: Vec<f64> = cartes.iter().map(|carte| f64::from(*carte) * GIO).collect();
+        let vide = |carte: &u32| Memoire {
+            totale: f64::from(*carte) * GIO,
+            libre: f64::from(*carte) * GIO,
+        };
+        let cartes: Vec<Memoire> = cartes.iter().map(vide).collect();
         let demande = crate::profils::Lancement {
             carte: None,
             carte_libre: None,
@@ -965,6 +969,7 @@ fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
             couches_gpu: 999,
             essai: 0,
             plusieurs: false,
+            tete: 0.0,
             dense: None,
             savoir: Savoir {
                 cache,
@@ -974,7 +979,7 @@ fn une_carte_seule_suffit_quand_elle_tient_presque_tout() {
             mesures: Mesures::default(),
             conversation: None,
         };
-        crate::profils::suffisent(Some(&lue), &totales, &demande)
+        crate::profils::suffisent(Some(&lue), &cartes, &demande)
     };
     let suffit = |cartes: &[u32], cache: bool| suffit_avec(cartes, cache, 48.0);
     let la_plus_petite = |cache: bool| (8..48).find(|taille| suffit(&[*taille], cache)).unwrap();

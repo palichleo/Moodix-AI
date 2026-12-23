@@ -9,7 +9,9 @@
 //! entières tant que sa place le permet, sa part de la conversation gardée (les couches d'attention qu'elle tient) et
 //! ses tampons de calcul ; la première a aussi le projecteur de vision.
 //!
-//! L'ordre des cartes est celui qui est donné : le lancement met la plus libre en premier (CUDA_VISIBLE_DEVICES).
+//! L'ordre des cartes est celui qui est donné : le lancement met la plus libre en premier (CUDA_VISIBLE_DEVICES). Une carte
+//! qu'un autre programme remplit rendrait le partage impossible, ou moins bon : le modèle est compté aussi sans la moins
+//! libre, puis sans la suivante, jusqu'à la meilleure seule, et le meilleur compte est gardé (`Placement::cartes`).
 
 use super::{
     MOTEUR, NOUVEL_ESSAI, Parties, allegeable, avis, cache, cache_conversations, conversation, entier,
@@ -17,7 +19,7 @@ use super::{
 };
 use crate::gguf::Disposition;
 use crate::leger;
-use crate::placement::{Materiel, Memoire, Placement, Suite, marge_de_carte};
+use crate::placement::{Materiel, Memoire, Placement, Suite, marge_de_carte, utiles};
 
 /// Les couches de chaque carte, quand tout tient ; rien sinon. `places` : ce que chaque carte peut tenir de couches
 /// (sa place libre, moins ce qu'elle porte d'autre) ; la dernière tient aussi `sortie`.
@@ -53,35 +55,108 @@ fn remplir(poids: &[f64], places: &[f64], sortie: f64, visee: impl Fn(f64) -> f6
     None
 }
 
-/// Le placement sur `cartes` (au moins deux), dans l'ordre où llama.cpp les voit.
-pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire]) -> Placement {
+/// Ce que vaut un placement, pour en comparer deux.
+struct Valeur {
+    conversation_en_vive: bool,
+    /// Les octets d'experts qui manquent aux cartes (`cache::manque`).
+    manque: f64,
+    projecteur_en_vive: bool,
+}
+
+impl Valeur {
+    /// Vaut-il mieux que `large`, qui prend une carte de plus ? À égalité, une carte de moins va plus vite (rien n'y passe
+    /// de l'une à l'autre) ; un modèle qui tient entier garde les cartes qui lui sont données.
+    fn passe(&self, large: &Valeur) -> bool {
+        if self.conversation_en_vive != large.conversation_en_vive {
+            return large.conversation_en_vive;
+        }
+        self.manque < large.manque
+            || (self.manque == large.manque
+                && self.manque > 0.0
+                && (large.projecteur_en_vive || !self.projecteur_en_vive))
+    }
+}
+
+/// Le placement sur `cartes` (au moins deux), dans l'ordre où llama.cpp les voit, ou sur les premières seulement. `tete` :
+/// ce que la tête MTP prend sur la dernière qu'il garde.
+pub fn placer(disposition: &Disposition, materiel: &Materiel, cartes: &[Memoire], tete: f64) -> Placement {
     let Some(parties) = parties(disposition).map(|parties| parties.mesurees(materiel)) else {
         return Placement::vide();
     };
     if materiel.couches_gpu <= 0 || cartes.len() < 2 {
         return super::placer(disposition, materiel);
     }
-    // Une boucle de couches ne se partage pas entre des cartes d'après ces comptes.
+    // Une boucle de couches ne se partage pas entre des cartes d'après ces comptes : seules celles qui n'en tiendraient pas
+    // une couche sont laissées.
     if !parties.ordre.is_empty() {
-        return super::a_l_aveugle(&parties, materiel, super::PLUSIEURS);
+        let couche = (parties.base + parties.experts.iter().sum::<f64>()) / parties.couches as f64;
+        let gardees = utiles(cartes, f64::from(1 + materiel.essai), MOTEUR + couche + tete);
+        let placement = super::a_l_aveugle(&parties, materiel, super::PLUSIEURS);
+        return laisser(placement, cartes.len(), gardees);
     }
     // Les couches que llama.cpp compte, celles qui devinent les jetons suivants comprises.
     let blocs = (entier(disposition, "block_count") as usize).max(parties.couches);
     let devine = blocs - parties.couches;
-    let trouve = conversation::choisir(
-        &parties,
-        materiel,
-        |gardee| essayer(&parties, materiel, cartes, devine, gardee),
-        |trouve| trouve.hors,
-    );
-    match trouve {
-        Some(trouve) => finir(trouve, &parties, materiel, devine),
+    let mut meilleur: Option<(Valeur, Placement)> = None;
+    for nombre in (1..=cartes.len()).rev() {
+        let mut gardees = cartes[..nombre].to_vec();
+        if let Some(derniere) = gardees.last_mut() {
+            derniere.libre = (derniere.libre - tete).max(0.0);
+        }
+        let Some((valeur, placement)) = sur(&parties, materiel, &gardees, devine) else {
+            continue;
+        };
+        if meilleur.as_ref().is_none_or(|(large, _)| valeur.passe(large)) {
+            meilleur = Some((valeur, laisser(placement, cartes.len(), nombre)));
+        }
+    }
+    meilleur.map_or_else(
         // Trop petites pour le modèle lui-même.
-        None => Placement {
+        || Placement {
             couches_gpu: Some(0),
             ..processeur_seul(&parties, materiel)
         },
+        |(_, placement)| placement,
+    )
+}
+
+/// Le placement sur toutes ces cartes, et ce qu'il vaut ; rien quand elles ne tiennent pas le modèle.
+fn sur(parties: &Parties, materiel: &Materiel, cartes: &[Memoire], devine: usize) -> Option<(Valeur, Placement)> {
+    let avec_projecteur = materiel.projecteur > 0.0;
+    if let [seule] = cartes {
+        let plan = super::sur_une_carte(parties, materiel, *seule)?;
+        let valeur = Valeur {
+            conversation_en_vive: plan.conversation.en_vive,
+            manque: plan.manque,
+            projecteur_en_vive: avec_projecteur && !plan.vu,
+        };
+        return Some((valeur, super::dire(&plan, parties, materiel)));
     }
+    let trouve = conversation::choisir(
+        parties,
+        materiel,
+        |gardee| essayer(parties, materiel, cartes, devine, gardee),
+        |trouve| trouve.hors,
+    )?;
+    let valeur = Valeur {
+        conversation_en_vive: trouve.conversation.en_vive,
+        manque: trouve.manque,
+        projecteur_en_vive: avec_projecteur && !trouve.vu,
+    };
+    Some((valeur, finir(trouve, parties, materiel, devine)))
+}
+
+/// Ce placement ne prend que les `gardees` premières cartes sur `toutes`.
+fn laisser(mut placement: Placement, toutes: usize, gardees: usize) -> Placement {
+    let laissees = toutes - gardees;
+    if laissees > 0 && placement.couches_gpu != Some(0) {
+        placement.cartes = Some(gardees);
+        placement.dit.push_str(&match laissees {
+            1 => ", sans la carte la moins libre".to_string(),
+            laissees => format!(", sans les {laissees} cartes les moins libres"),
+        });
+    }
+    placement
 }
 
 /// Ce qu'un essai a trouvé : les couches de chaque carte, les experts gardés en mémoire vive, le projecteur.
@@ -95,6 +170,8 @@ struct Trouve {
     hote: f64,
     /// Les octets d'experts que les cartes ne tiennent pas.
     hors: f64,
+    /// Ceux qui leur manquent vraiment (`cache::manque`).
+    manque: f64,
 }
 
 /// Ce que la conversation prend sur la carte de chaque couche.
@@ -168,6 +245,7 @@ fn essayer(
                     vu,
                     hote: cache.hote + autre,
                     hors: cache.hote - cache.tenus,
+                    manque: cache::manque(cache.hote, cache.tenus),
                 },
                 None => Trouve {
                     conversation,
@@ -177,6 +255,7 @@ fn essayer(
                     vu,
                     hote: experts + autre,
                     hors: experts,
+                    manque: experts,
                 },
             });
         }

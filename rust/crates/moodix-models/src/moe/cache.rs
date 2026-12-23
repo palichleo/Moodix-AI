@@ -70,11 +70,15 @@ pub(super) struct Cache {
     pub tenus: f64,
 }
 
+/// Les experts qui manquent à la carte, sur `hote` octets en mémoire vive : plus rares à mesure que le cache en tient une
+/// plus grande part (`tenus`), les plus demandés y sont déjà.
+pub(super) fn manque(hote: f64, tenus: f64) -> f64 {
+    if hote > 0.0 { (hote - tenus).powi(2) / hote } else { 0.0 }
+}
+
 impl Cache {
-    /// Les experts qui manquent à la carte, plus rares à mesure que le cache en tient une plus grande part : les plus
-    /// demandés y sont déjà.
     fn cout(&self) -> f64 {
-        (self.hote - self.tenus).powi(2) / self.hote
+        manque(self.hote, self.tenus)
     }
 }
 

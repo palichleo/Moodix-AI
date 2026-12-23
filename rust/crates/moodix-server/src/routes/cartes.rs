@@ -7,6 +7,7 @@
 //! Un ordinateur d'une carte (ou sans) : aucun moteur ne reçoit rien, tout se lance comme avant, à l'octet ; la file
 //! prend `Carte(0)`.
 
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use moodix_engines::reglages::ConfigLlm;
 use moodix_machine::affectation::creation::Choisie;
 use moodix_machine::affectation::{Entrees, Peripheriques, Plan, Planificateur, a_part};
 use moodix_machine::cartes::{self, AUTO, CarteLue, Ligne, Llm};
+use moodix_models::placement::Memoire;
 use moodix_store::reglages::{self, Cle};
 use serde_json::Value;
 
@@ -38,10 +40,15 @@ pub struct Affectation {
     lecture: tokio::sync::Mutex<()>,
     /// La carte que la création en cours a prise (creation.rs) ; elle ne vaut que pendant une création.
     choisie: RwLock<Option<Choisie>>,
+    /// Ce que chaque carte avait de libre quand le modèle de chat s'est ouvert pour la dernière fois.
+    libres: RwLock<HashMap<String, f64>>,
     /// Pour les essais seulement : la carte du moteur des créations, et la mémoire que les moteurs lisent sur leur
     /// carte, posées (aucun moteur des créations ni nvidia-smi dans les essais).
     #[cfg(debug_assertions)]
     posees: RwLock<(Option<String>, Option<moodix_engines::llama::carte::EtatCarte>)>,
+    /// Pour les essais seulement : la mémoire d'une carte à elle.
+    #[cfg(debug_assertions)]
+    memoires: RwLock<HashMap<String, moodix_engines::llama::carte::EtatCarte>>,
 }
 
 impl Affectation {
@@ -99,6 +106,20 @@ impl Affectation {
         *self.posees.write().unwrap_or_else(PoisonError::into_inner) = (generation, memoire);
     }
 
+    /// Pour les essais seulement : la mémoire de cette carte-là.
+    #[cfg(debug_assertions)]
+    pub fn poser_une_memoire(&self, carte: &str, memoire: moodix_engines::llama::carte::EtatCarte) {
+        let mut memoires = self.memoires.write().unwrap_or_else(PoisonError::into_inner);
+        memoires.insert(carte.to_string(), memoire);
+    }
+
+    #[cfg(debug_assertions)]
+    fn posee(&self, carte: Option<&str>) -> Option<moodix_engines::llama::carte::EtatCarte> {
+        let memoires = self.memoires.read().unwrap_or_else(PoisonError::into_inner);
+        let sienne = carte.and_then(|carte| memoires.get(carte).copied());
+        sienne.or_else(|| self.posees.read().unwrap_or_else(PoisonError::into_inner).1)
+    }
+
     /// Ce qu'un moteur lit de la mémoire de sa carte (nvidia-smi ; posé dans les essais).
     pub fn lecture_de_carte(self: &Arc<Self>) -> moodix_engines::llama::carte::LireCarte {
         let systeme = moodix_engines::llama::carte::carte_systeme();
@@ -106,9 +127,7 @@ impl Affectation {
         {
             let lui = Arc::downgrade(self);
             Arc::new(move |carte| {
-                let posee = lui
-                    .upgrade()
-                    .and_then(|lui| lui.posees.read().unwrap_or_else(PoisonError::into_inner).1);
+                let posee = lui.upgrade().and_then(|lui| lui.posee(carte.as_deref()));
                 match posee {
                     Some(memoire) => Box::pin(async move { Some(memoire) }),
                     None => systeme(carte),
@@ -171,6 +190,21 @@ impl Affectation {
         Some((planificateur, plan))
     }
 
+    /// Les cartes du modèle de chat qui s'ouvre, comptées sur ce qu'elles ont de libre maintenant : une carte qu'un autre
+    /// programme remplit ne lui suffit pas. La réponse vaut jusqu'à la prochaine ouverture.
+    pub async fn a_l_ouverture(&self) -> Option<Peripheriques> {
+        let planificateur = self.planificateur(&self.etat()?).await;
+        if !planificateur.rien_a_choisir() {
+            let lues = planificateur.cartes().iter().map(|carte| async move {
+                let lue = self.memoire_de(&carte.id).await?;
+                Some((carte.id.clone(), lue.libre))
+            });
+            let lues = futures_util::future::join_all(lues).await;
+            *self.libres.write().unwrap_or_else(PoisonError::into_inner) = lues.into_iter().flatten().collect();
+        }
+        self.peripheriques(Ligne::Llm).await
+    }
+
     /// Ce avec quoi le moteur de la ligne est lancé (rien : comme avant).
     pub async fn peripheriques(&self, ligne: Ligne) -> Option<Peripheriques> {
         let (planificateur, plan) = self.plan().await?;
@@ -195,7 +229,7 @@ impl Affectation {
     /// Ce que nvidia-smi dit de la mémoire de cette carte (posé dans les essais).
     async fn memoire_de(&self, carte: &str) -> Option<moodix_engines::llama::carte::EtatCarte> {
         #[cfg(debug_assertions)]
-        if let Some(posee) = self.posees.read().unwrap_or_else(PoisonError::into_inner).1 {
+        if let Some(posee) = self.posee(Some(carte)) {
             return Some(posee);
         }
         moodix_engines::llama::carte::carte_systeme()(Some(carte.to_string())).await
@@ -328,10 +362,23 @@ fn planificateur(lues: &[CarteLue]) -> Arc<Planificateur> {
 }
 
 async fn qui_suffisent(etat: &Etat, planificateur: &Planificateur, config: ConfigLlm) -> Option<Vec<Vec<String>>> {
-    let presentes: Vec<(String, f64)> = planificateur
+    let libres = etat
+        .moteurs
+        .cartes
+        .libres
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let presentes: Vec<(String, Memoire)> = planificateur
         .cartes()
         .iter()
-        .map(|carte| (carte.id.clone(), carte.memory))
+        .map(|carte| {
+            let memoire = Memoire {
+                totale: carte.memory,
+                libre: libres.get(&carte.id).copied().unwrap_or(carte.memory),
+            };
+            (carte.id.clone(), memoire)
+        })
         .collect();
     // Une seule carte n'a rien à choisir.
     if presentes.len() < 2 || config.model_path.is_empty() {

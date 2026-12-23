@@ -48,6 +48,7 @@ fn lancement(libre: f64, contexte: u32) -> Lancement {
         couches_gpu: 999,
         essai: 0,
         plusieurs: false,
+        tete: 0.0,
         dense: None,
         savoir: Savoir {
             cache: true,

@@ -47,6 +47,8 @@ pub struct Suivi {
     pub cle: String,
     /// Sa carte est pleine : ses vitesses ne sont pas celles de ce réglage.
     pub deborde: bool,
+    /// Il s'est ouvert sans une des cartes de ce réglage, prise par un autre programme : pareil.
+    pub sans_une_carte: bool,
     /// Ce que la réponse en cours a lu : jetons, secondes.
     lu: (f64, f64),
     /// Les jetons par seconde qu'il a lus au mieux depuis ce lancement, même quand la réponse, trop courte, ne compte pas.
@@ -70,7 +72,7 @@ impl Suivi {
         {
             self.lecture = Some(self.lecture.map_or(par_s, |vue| vue.max(par_s)));
         }
-        if self.deborde {
+        if self.deborde || self.sans_une_carte {
             return None;
         }
         match mesure {
@@ -271,8 +273,10 @@ mod essais {
                     constats.garder("a", note);
                 }
             }
-            suivi.deborde = true;
-            assert_eq!(suivi.noter(Mesure::Ecrits { jetons: 400.0, par_s }), None);
+            for (deborde, sans_une_carte) in [(true, false), (false, true)] {
+                (suivi.deborde, suivi.sans_une_carte) = (deborde, sans_une_carte);
+                assert_eq!(suivi.noter(Mesure::Ecrits { jetons: 400.0, par_s }), None);
+            }
             // La lecture d'avant une réponse trop courte dit quand même sa vitesse.
             assert_eq!(suivi.lecture, Some(2000.0));
         }
