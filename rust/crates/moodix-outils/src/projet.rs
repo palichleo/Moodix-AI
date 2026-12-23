@@ -13,6 +13,7 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+use crate::octets;
 use crate::taille::taille_dite;
 
 /// Les noms lus, dans cet ordre : le premier qui dit quelque chose.
@@ -59,7 +60,7 @@ fn lire_dedans(racine: &Path, chemin: &Path) -> Option<Debut> {
         octets.truncate(fin);
     }
     let reste = taille.saturating_sub(octets.len() as u64);
-    let texte = String::from_utf8_lossy(&octets)
+    let texte = octets::texte(&octets)
         .trim_start_matches('\u{feff}')
         .replace("\r\n", "\n");
     let coupe = (!entier).then(|| (texte.lines().count(), reste));

@@ -79,9 +79,16 @@ async fn accord_de_lecture(
         .await
 }
 
-/// La part simple d'un `.gitignore` : des noms, des motifs et des chemins ancrés. Les négations et les
-/// `.gitignore` des sous-dossiers ne sont pas lus.
-struct Ignores(Vec<(Motif, bool)>);
+/// La part simple d'un `.gitignore` : des noms, des motifs, des chemins ancrés et leurs exceptions (`!`). Les `.gitignore`
+/// des sous-dossiers ne sont pas lus.
+struct Ignores(Vec<Regle>);
+
+struct Regle {
+    motif: Motif,
+    dossier_seul: bool,
+    /// `!` : ce qu'une règle d'avant ignorait ne l'est plus.
+    exception: bool,
+}
 
 impl Ignores {
     fn charger(base: &Path) -> Self {
@@ -90,14 +97,16 @@ impl Ignores {
             texte
                 .lines()
                 .map(str::trim)
-                .filter(|ligne| !ligne.is_empty() && !ligne.starts_with('#') && !ligne.starts_with('!'))
+                .filter(|ligne| !ligne.is_empty() && !ligne.starts_with('#'))
                 .filter_map(|ligne| {
+                    let (ligne, exception) = ligne.strip_prefix('!').map_or((ligne, false), |reste| (reste, true));
                     let corps = ligne.trim_end_matches('/');
                     // Une règle que le motif ne sait pas lire n'ignore rien.
-                    Some((
-                        Motif::new(corps.trim_start_matches('/'), corps.contains('/')).ok()?,
-                        ligne.ends_with('/'),
-                    ))
+                    Some(Regle {
+                        motif: Motif::new(corps.trim_start_matches('/'), corps.contains('/')).ok()?,
+                        dossier_seul: ligne.ends_with('/'),
+                        exception,
+                    })
                 })
                 .collect(),
         )
@@ -107,10 +116,13 @@ impl Ignores {
         let nom = relatif.rsplit('/').next().unwrap_or(relatif);
         nom == ".git"
             || nom == "node_modules"
+            // Comme git : la dernière règle qui le nomme décide.
             || self
                 .0
                 .iter()
-                .any(|(regle, dossier_seul)| (dossier || !dossier_seul) && regle.correspond(relatif))
+                .rev()
+                .find(|regle| (dossier || !regle.dossier_seul) && regle.motif.correspond(relatif))
+                .is_some_and(|regle| !regle.exception)
     }
 }
 

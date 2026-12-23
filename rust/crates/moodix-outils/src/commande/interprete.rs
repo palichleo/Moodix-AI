@@ -18,11 +18,15 @@ pub struct Interprete {
 /// deviendrait `\'`, et la commande lancée ne serait plus celle qui a été montrée. Une suite de barres est donc doublée,
 /// moins une quand leur nombre est impair : pair ou impair, il le reste, même si Git Bash n'y touchait plus.
 fn pour_git_bash(ligne: &str) -> String {
-    // Sans espace, la ligne lui est donnée sans guillemets, et telle quelle.
-    if !cfg!(windows) || !ligne.contains([' ', '\t']) {
+    if !cfg!(windows) {
         return ligne.to_owned();
     }
-    let mut donnee = String::with_capacity(ligne.len());
+    let mut donnee = String::with_capacity(ligne.len() + 1);
+    // Sans espace, la ligne lui serait donnée sans guillemets : il la couperait à ses sauts de ligne, lui ôterait ses
+    // apostrophes et suivrait ses motifs de noms. Une espace devant ne change rien à ce qu'elle fait.
+    if !ligne.contains([' ', '\t']) {
+        donnee.push(' ');
+    }
     let mut barres = 0;
     for c in ligne.chars() {
         if c == '\\' {

@@ -17,6 +17,7 @@ use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::Lignes;
 use crate::lire::lire_texte;
+use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::{Lieu, Workspace};
 use correspondances::{numerotees, occurrences, occurrences_par_lignes, occurrences_typographiques, piste};
@@ -90,11 +91,13 @@ impl Modifier {
             Some((raison, _)) if !lisible => Echec::new(raison),
             Some(_) | None => echec,
         };
-        let (absolu, contenu) = lire_texte(&self.workspace, &saisie.path).map_err(dit)?;
+        let (absolu, _) = lire_texte(&self.workspace, &saisie.path).map_err(dit)?;
+        let rate = |erreur: &dyn std::fmt::Display| Echec(format!("Unable to write {}: {erreur}", saisie.path));
+        let lus = fs::read(&absolu).map_err(|erreur| rate(&erreur))?;
+        let contenu = octets::texte(&lus);
         if empreintes.a_change(&absolu, &contenu) {
             return Err(a_relire(&self.workspace.afficher(&absolu)));
         }
-        let crlf = contenu.contains("\r\n");
         let vue = contenu.replace("\r\n", "\n");
         let cherche = saisie.old_string.replace("\r\n", "\n");
         let remplace = saisie.new_string.replace("\r\n", "\n");
@@ -134,22 +137,19 @@ impl Modifier {
                 saisie.path
             )));
         }
+        let ecrit = octets::remplacer(&lus, &trouvees, &remplace)
+            .map_err(|c| rate(&format!("the file is encoded in Windows-1252, which has no '{c}'")))?;
         // Demandée une fois le passage trouvé (un passage manqué ne dérange personne), dans le Workspace aussi.
         if !accorde {
-            let ecrit = Ecrit::changement(&vue, &trouvees, &remplace);
-            contexte.obtenir(demande(&absolu, ecrit)).await?;
+            let montre = Ecrit::changement(&vue, &trouvees, &remplace);
+            contexte.obtenir(demande(&absolu, montre)).await?;
         }
-        let ecrit = if crlf {
-            resultat.replace('\n', "\r\n")
-        } else {
-            resultat.clone()
-        };
         // Le temps de l'accord, le fichier a pu changer : la modification est faite sur l'ancien, elle l'effacerait.
         let _seul = seul_a_ecrire();
-        if lire_texte(&self.workspace, &saisie.path)?.1 != contenu {
+        if fs::read(&absolu).map_err(|erreur| rate(&erreur))? != lus {
             return Err(a_relire(&self.workspace.afficher(&absolu)));
         }
-        fs::write(&absolu, ecrit).map_err(|erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path)))?;
+        octets::ecrire(&absolu, &ecrit).map_err(|erreur| rate(&erreur))?;
         empreintes.noter(&absolu, &resultat);
         // Le passage changé, numéroté comme à la lecture, épargne une relecture.
         let premiere = vue[..trouvees[0].start].split('\n').count();

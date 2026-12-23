@@ -13,6 +13,7 @@ use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::octets;
 use crate::outil::Echec;
 use crate::workspace::plus_proche_reel;
 
@@ -73,8 +74,7 @@ impl Empreintes {
 
     /// La même question, le fichier lu sur le disque. Absent ou illisible, il n'y a rien à protéger.
     pub(crate) fn a_change_sur_le_disque(&self, chemin: &Path) -> bool {
-        self.connait(chemin)
-            && fs::read(chemin).is_ok_and(|octets| self.a_change(chemin, &String::from_utf8_lossy(&octets)))
+        self.connait(chemin) && fs::read(chemin).is_ok_and(|octets| self.a_change(chemin, &octets::texte(&octets)))
     }
 }
 

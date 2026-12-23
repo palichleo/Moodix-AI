@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
 use crate::image::{Images, est_une_image};
+use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::taille::{MAX_LIGNES, taille_dite};
 use crate::workspace::Workspace;
@@ -98,7 +99,7 @@ pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBu
         return Err(Echec(format!("Cannot read binary file: {saisi}")));
     }
     let octets = fs::read(&absolu).map_err(illisible)?;
-    Ok((absolu, Contenu::Texte(String::from_utf8_lossy(&octets).into_owned())))
+    Ok((absolu, Contenu::Texte(octets::texte(&octets))))
 }
 
 /// Le texte d'un fichier, pour qui ne sait pas faire d'une image autre chose qu'un fichier binaire.

@@ -1,6 +1,7 @@
 //! Écrire un fichier entier (Agentix, `tools/write.rs`). L'accord est demandé avant d'écrire, où que ce soit : le
 //! niveau du fournisseur dit s'il faut vous le demander.
 
+use std::borrow::Cow;
 use std::fs;
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use crate::accord::{Contexte, Demande, Genre};
 use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::{self, Lignes};
+use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::{Lieu, Workspace};
 
@@ -24,6 +26,25 @@ pub struct Ecrire {
 struct Saisie {
     path: String,
     content: String,
+}
+
+/// `contenu` avec la marque de début (BOM) et les fins de ligne du fichier qu'il remplace : la lecture ne les montre pas au
+/// modèle, qui ne peut pas les garder lui-même. Un script qui nomme son interprète (`#!`) ne marche qu'avec les siennes.
+fn comme_avant<'a>(avant: Option<&str>, contenu: &'a str) -> Cow<'a, str> {
+    let Some(avant) = avant.filter(|_| !contenu.starts_with("#!")) else {
+        return Cow::Borrowed(contenu);
+    };
+    let marque = avant.starts_with('\u{feff}') && !contenu.starts_with('\u{feff}');
+    let crlf = octets::en_crlf(avant) && !contenu.contains("\r\n");
+    if !marque && !crlf {
+        return Cow::Borrowed(contenu);
+    }
+    let lignes = if crlf {
+        contenu.replace('\n', "\r\n")
+    } else {
+        contenu.to_owned()
+    };
+    Cow::Owned(if marque { format!("\u{feff}{lignes}") } else { lignes })
 }
 
 impl Ecrire {
@@ -79,8 +100,9 @@ impl Ecrire {
         if let Some(parent) = absolu.parent() {
             fs::create_dir_all(parent).map_err(rate)?;
         }
-        fs::write(absolu, &saisie.content).map_err(rate)?;
-        empreintes.noter(absolu, &saisie.content);
+        let contenu = comme_avant(avant.as_ref().ok().and_then(Option::as_deref), &saisie.content);
+        octets::ecrire(absolu, contenu.as_bytes()).map_err(rate)?;
+        empreintes.noter(absolu, &contenu);
         let nombre = saisie.content.lines().count();
         Ok(Rendu::Ecriture {
             texte: format!(
@@ -89,7 +111,7 @@ impl Ecrire {
                 self.workspace.afficher(absolu),
                 if nombre == 1 { "" } else { "s" }
             ),
-            lignes: avant.ok().map(|avant| Lignes::entre(avant.as_deref(), &saisie.content)),
+            lignes: avant.ok().map(|avant| Lignes::entre(avant.as_deref(), &contenu)),
         })
     }
 }

@@ -119,6 +119,8 @@ export function extraitsDe(resultat) {
   return new Map([...extraits].map(([adresse, lignes]) => [adresse, lignes.join('\n').trim()]));
 }
 
+/** Les couleurs qu'une commande écrit pour un terminal (ESC, puis `[31m`…). */
+const COULEURS = /\x1b\[[0-9;:?]*[A-Za-z]/g;
 const ERREUR = /\b(?:error|erreur|exception|traceback|fatal|panicked)\b/i;
 const DEDANS = {
   pense: etape => {
@@ -128,7 +130,7 @@ const DEDANS = {
   allege: etape => (etape.compact ? [{ sorte: 'jauge', compact: etape.compact, vivante: Boolean(etape.vivante) }] : []),
   commande(etape) {
     const commande = texteDe(argumentsLus(etape.contenu), 'command', 'cmd', 'script') || etape.resume,
-      resultat = etape.contenu?.resultat ?? etape.sortie ?? '',
+      resultat = String(etape.contenu?.resultat ?? etape.sortie ?? '').replace(COULEURS, ''),
       // Une commande qui a tourné finit par son code de sortie : « Error: » en tête est alors ce qu'elle a écrit.
       erreur = /\[exit code [^\]]*\]\s*$/.test(resultat) ? null : erreurDe(etape.contenu?.resultat),
       rate = Boolean(etape.issue) && etape.issue !== 'arrete';

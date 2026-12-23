@@ -1,7 +1,7 @@
 /** Ce que Moodix vous demande, au bout du fil (public/chat/demandes/). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { demandesDAccord, objetDe, phraseDe, quiDemande, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
+import { demandesDAccord, ecritDe, objetDe, phraseDe, quiDemande, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
 import { blocDeDemande } from '../public/chat/demandes/bloc.mjs';
 import { blocageDit, blocDuBlocage } from '../public/chat/demandes/blocage.mjs';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
@@ -26,6 +26,11 @@ function monter(t, { repondre, montree, notice, choisirUnDossier } = {}) {
     accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), choisirUnDossier, notice });
   return { racine, file, accords, envoyes };
 }
+
+test('un signe caché ou qui retourne les lettres se lit dans la demande', () => {
+  assert.deepEqual(objetDe({ ...COMMANDE, detail: 'rm \u202etxt.a\u202c \u001b[8mb\tc' }).lignes, ['rm ‹U+202E›txt.a‹U+202C› ‹U+001B›[8mb\tc']);
+  assert.deepEqual(ecritDe({ ecrit: { texte: '+ a\u2066b\n+ été 👩‍💻', reste: 0 } }).lignes, ['+ a‹U+2066›b', '+ été 👩‍💻']);
+});
 
 test('chaque demande dit ce qu’il veut faire, sur quoi, et pourquoi il le demande', () => {
   assert.deepEqual(objetDe(COMMANDE), { verbe: 'Lancer', lignes: ['npm test'], mono: true });

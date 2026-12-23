@@ -191,6 +191,13 @@ fn un_chemin_du_reseau_se_demande() {
         "cd / && ls \"$PWD/espion.test/x\"",
         "ls '/proc/sys/GLOBAL??/UNC/espion.test/x'",
         "cat /dev/clipboard",
+        "cat /usr/../dev/clipboard",
+        "cat ../../../../../../../../../dev/clipboard",
+        "cat /dev/clip*",
+        "cd /dev && cat clipboard",
+        "cd / && cat d*/clipboard",
+        "for d in /usr/../dev; do cat $d/clipboard; done",
+        "ls '/usr/../proc/sys/GLOBAL??'/U*C/espion.test/x",
     ] {
         assert!(!lit(ligne), "devrait se demander : {ligne}");
     }

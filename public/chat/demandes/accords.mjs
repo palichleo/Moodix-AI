@@ -35,18 +35,25 @@ export function titreDe(demande) {
 const VERBES = { commande: 'Lancer', web: 'Lire', lecture: 'Lire', recherche: 'Chercher' };
 /** Les icônes de la trace (trace/etapes.mjs), pour un sous-agent : sa ligne porte déjà le signe « À vous ». */
 const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web' };
+/**
+ * Les signes qui ne se voient pas ou retournent l'ordre des lettres, dits par leur numéro : ce qui se lit est ce qui sera
+ * fait. (La tabulation reste.)
+ */
+const CACHES = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
+const visible = ligne => ligne.replace(CACHES, signe => (signe === '\t' ? signe : `‹U+${signe.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}›`));
+
 /** Ce qu'il veut faire, et sur quoi : `{verbe, lignes, mono}`. Rien n'y est résumé. */
 export function objetDe(demande) {
   // D'une page, l'adresse entière : le site seul ne dit pas ce qui est lu.
   const objet = String((demande.genre === 'web' && demande.adresse) || demande.detail || '').replace(/\s+$/, '');
-  return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/), mono: demande.genre !== 'recherche' };
+  return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: demande.genre !== 'recherche' };
 }
 
 /** Ce qui sera écrit, d'après le serveur (`write` : le contenu ; `edit` : « - » ôtées, « + » ajoutées) ; rien sinon. */
 export function ecritDe({ ecrit, outil }) {
   if (!ecrit) return null;
   const vide = outil === 'edit' ? '(aucune ligne visible ne change)' : '(rien : le fichier sera vide)';
-  return { lignes: ecrit.texte ? ecrit.texte.split('\n') : [vide], reste: Number(ecrit.reste) || 0 };
+  return { lignes: ecrit.texte ? ecrit.texte.split('\n').map(visible) : [vide], reste: Number(ecrit.reste) || 0 };
 }
 
 /** Pourquoi il le demande. */

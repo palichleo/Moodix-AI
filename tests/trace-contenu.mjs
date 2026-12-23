@@ -31,6 +31,11 @@ test('une commande : ce qui a été lancé, puis ce qu’elle a écrit ; ratée,
     ['discret', 'code de sortie 2'],
   ]);
   assert.deepEqual(lignes(lue({ genre: 'commande', issue: 'arrete' }, { command: 'npm start' }, 'Error: Command stopped by the user.')).slice(1), [['discret', 'Arrêtée par vous.']]);
+  // Ses couleurs de terminal ne se lisent pas.
+  assert.deepEqual(lignes(lue({ genre: 'commande', issue: 'echec', code: 1 }, { command: 'x' }, '\u001b[1;31mraté\u001b[0m [1m]\n[exit code 1, 0.1 s]')).slice(1), [
+    ['', 'raté [1m]'],
+    ['discret', 'code de sortie 1'],
+  ]);
   // Elle tourne : ce que le serveur en a déjà entendu ; son appel n'est pas encore gardé.
   assert.deepEqual(contenuDit({ genre: 'commande', ms: 1, resume: 'npm test', appel: 'a', vivante: true, sortie: 'ok 1\nok 2' }), [
     { sorte: 'journal', lignes: [['fort', '$ npm test'], ['', 'ok 1'], ['', 'ok 2']] },

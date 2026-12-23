@@ -9,6 +9,7 @@
 //! - `mots` et `boucles` : ce que chaque mot peut devenir, ses variables remplacées par leurs valeurs. Une option qui
 //!   efface, écrite en deux morceaux, est encore cette option.
 //! - `options` : ce qui écrit, efface ou lance autre chose dans une commande qui lit, et les chemins du réseau.
+//! - `git_bash` : ce que Git Bash montre comme des fichiers et qui n'en est pas (le presse-papiers, `/proc`).
 //! - `dossiers` et `depot` : où la ligne passe, et ce qui y changerait son sens : un fichier dont le nom est une option, un
 //!   dépôt git dont la configuration lance un programme.
 //!
@@ -17,6 +18,7 @@
 mod boucles;
 mod depot;
 mod dossiers;
+mod git_bash;
 mod jetons;
 mod mots;
 mod options;
@@ -205,6 +207,13 @@ fn lire(ligne: &str, powershell: bool, dossier: &Path) -> Option<Lecture> {
         if !powershell {
             valeurs.ouvertes.passer(&commande.mots);
         }
+    }
+    let boucle = commandes.iter().flat_map(|commande| &commande.mots);
+    let boucle = boucle
+        .filter_map(|mot| mot.nu())
+        .any(|mot| ["for", "while", "until"].contains(&mot));
+    if cfg!(windows) && !powershell && git_bash::y_mene(dossier, &lecture.cd, boucle) {
+        return None;
     }
     if coupe {
         lecture.coupes = boucles::motifs(&commandes, &valeurs)?;

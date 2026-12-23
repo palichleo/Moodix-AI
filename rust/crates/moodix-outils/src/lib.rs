@@ -11,6 +11,7 @@
 //! - `dossiers` : où l'agent range ce qu'il fabrique dans le projet par défaut, un dossier par travail.
 //! - `projet` : les consignes qu'un projet donne lui-même (`AGENTS.md`, `CLAUDE.md` à la racine de son Workspace).
 //! - `empreintes` : ce que chaque conversation a lu des fichiers ; une écriture sur un fichier changé depuis est refusée.
+//! - `octets` : le texte d'un fichier, ses accents et ses fins de ligne, et une écriture qui ne le perd jamais.
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
@@ -42,6 +43,7 @@ mod lances;
 pub mod lignes;
 pub mod lire;
 pub mod modifier;
+mod octets;
 pub mod outil;
 pub mod plan;
 pub mod projet;

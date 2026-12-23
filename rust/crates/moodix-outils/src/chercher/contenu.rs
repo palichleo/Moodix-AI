@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::{depart, limite, motif::Motif, parcourir};
 use crate::accord::Contexte;
+use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::taille::{Limites, coupure_avant, taille_dite};
 use crate::workspace::Workspace;
@@ -155,7 +156,7 @@ fn chercher(
             return true;
         }
         let mut entete = false;
-        for (rang, ligne) in String::from_utf8_lossy(&octets).lines().enumerate() {
+        for (rang, ligne) in octets::texte(&octets).lines().enumerate() {
             let Some(trouvee) = expression.find(ligne) else {
                 continue;
             };

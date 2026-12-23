@@ -1061,3 +1061,92 @@ async fn une_ecriture_dit_a_l_application_les_lignes_changees_et_au_modele_les_m
     let sortie = b.appeler("edit", &ratee, &contexte).await.unwrap();
     assert!(sortie.echoue && matches!(sortie.rendu, Rendu::Texte(_)));
 }
+
+#[tokio::test]
+async fn une_modification_ne_touche_que_son_passage() {
+    let d = Dossier::new(&[
+        ("latin.txt", b"caf\xe9 un\r\nd\xe9j\xe0 deux\r\n"),
+        ("mixte.txt", b"un\ndeux\r\ntrois\nquatre\n"),
+    ]);
+    let b = d.boite(8192, None);
+    let octets = |nom: &str| fs::read(d.travail().join(nom)).unwrap();
+    let modifier =
+        |nom: &str, ancien: &str, nouveau: &str| json!({"path": nom, "oldString": ancien, "newString": nouveau});
+    // Un vieux fichier de Windows : ses accents se lisent, se cherchent, et restent les siens.
+    let lu = appeler(&b, "read", json!({"path":"latin.txt"})).await.unwrap();
+    assert!(lu.starts_with("1: café un\n2: déjà deux\n"), "{lu}");
+    let trouve = appeler(&b, "grep", json!({"pattern":"café"})).await.unwrap();
+    assert!(trouve.contains("1: café un"), "{trouve}");
+    appeler(&b, "edit", modifier("latin.txt", "déjà deux", "été"))
+        .await
+        .unwrap();
+    assert_eq!(octets("latin.txt"), b"caf\xe9 un\r\n\xe9t\xe9\r\n");
+    // Ce qu'il ne sait pas écrire est dit, et rien n'est écrit.
+    let refus = appeler(&b, "edit", modifier("latin.txt", "un", "→")).await.unwrap_err();
+    assert!(refus.contains('→') && refus.contains("latin.txt"), "{refus}");
+    assert_eq!(octets("latin.txt"), b"caf\xe9 un\r\n\xe9t\xe9\r\n");
+    // Des fins de ligne mêlées : celles des autres lignes ne changent pas.
+    appeler(&b, "edit", modifier("mixte.txt", "trois", "3")).await.unwrap();
+    assert_eq!(octets("mixte.txt"), b"un\ndeux\r\n3\nquatre\n");
+}
+
+#[tokio::test]
+async fn un_fichier_reecrit_garde_sa_marque_et_ses_fins_de_ligne() {
+    let d = Dossier::new(&[
+        ("a.bat", "\u{feff}echo a\r\necho b\r\n".as_bytes()),
+        ("lf.txt", b"a\nb\n"),
+        ("a.sh", b"#!/bin/sh\r\necho a\r\n"),
+    ]);
+    let b = d.boite(8192, None);
+    for (nom, contenu, attendu) in [
+        ("a.bat", "echo c\necho d\n", "\u{feff}echo c\r\necho d\r\n"),
+        ("lf.txt", "c\n", "c\n"),
+        // Un script de shell ne marche qu'avec des `\n`.
+        ("a.sh", "#!/bin/sh\necho b\n", "#!/bin/sh\necho b\n"),
+        ("neuf.txt", "a\nb\n", "a\nb\n"),
+    ] {
+        appeler(&b, "write", json!({"path": nom, "content": contenu}))
+            .await
+            .unwrap();
+        assert_eq!(d.lire(nom), attendu, "{nom}");
+        // Ce que l'outil vient d'écrire n'est pas « changé par un autre ».
+        appeler(&b, "write", json!({"path": nom, "content": contenu}))
+            .await
+            .unwrap();
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn une_ecriture_refusee_laisse_le_fichier_entier() {
+    let d = Dossier::new(&[("a.txt", b"precieux\n")]);
+    let b = d.boite(8192, None);
+    let tenu = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(d.travail().join("a.txt"))
+        .unwrap();
+    tenu.lock().unwrap();
+    for contenu in ["neuf\n", "bien plus long que ce qui est dans le fichier\n"] {
+        let refus = appeler(&b, "write", json!({"path":"a.txt","content":contenu}))
+            .await
+            .unwrap_err();
+        assert!(refus.starts_with("Unable to write a.txt"), "{refus}");
+    }
+    tenu.unlock().unwrap();
+    assert_eq!(d.lire("a.txt"), "precieux\n");
+}
+
+#[tokio::test]
+async fn les_exceptions_du_gitignore_se_cherchent() {
+    let d = Dossier::new(&[
+        (".gitignore", b"/*\n!/src\n*.log\n!garde.log\n"),
+        ("src/a.rs", b"cible\n"),
+        ("src/b.log", b"cible\n"),
+        ("src/garde.log", b"cible\n"),
+        ("sorties/c.txt", b"cible\n"),
+    ]);
+    let b = d.boite(8192, None);
+    let trouve = appeler(&b, "grep", json!({"pattern":"cible"})).await.unwrap();
+    assert_eq!(trouve, "src/a.rs:\n  1: cible\n\nsrc/garde.log:\n  1: cible");
+}

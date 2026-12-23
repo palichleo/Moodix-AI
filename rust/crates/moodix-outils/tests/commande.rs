@@ -470,3 +470,22 @@ async fn ce_qu_une_commande_ecrit_se_suit_pendant_qu_elle_tourne_et_le_modele_n_
         .unwrap();
     assert_eq!(sortie.rendu.texte(), seule);
 }
+
+#[tokio::test]
+async fn une_ligne_sans_espace_est_lancee_telle_que_montree() {
+    let d = Dossier::new();
+    let b = d.boite(50 * 1024);
+    if Interprete::detecter().est_powershell() {
+        return;
+    }
+    fs::write(d.travail().join("a.txt"), "").unwrap();
+    for (commande, attendu) in [
+        ("pwd>/dev/null\nls", "a.txt\nsous"),
+        ("cat<<'FIN'\n$HOME\nFIN", "$HOME"),
+        ("echo;echo\\*", "echo*"),
+    ] {
+        let rendu = lancer_avec(&b, json!({ "command": commande }), &Repond::new(true)).await;
+        let rendu = rendu.unwrap_or_else(|erreur| erreur);
+        assert!(rendu.contains(attendu), "{commande} : {rendu}");
+    }
+}

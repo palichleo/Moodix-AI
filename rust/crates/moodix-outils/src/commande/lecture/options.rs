@@ -1,8 +1,7 @@
 //! Les arguments d'une commande qui lit : ceux qui la feraient écrire, effacer ou lancer autre chose, et ceux qui la
 //! feraient sortir de l'ordinateur (un chemin du réseau).
 
-use std::path::Path;
-
+use super::git_bash;
 use super::mots::{MOTIF, Mot, Valeurs};
 
 /// Les commandes qui ne touchent pas à leurs arguments : un texte à écrire, ou un chemin à couper.
@@ -225,10 +224,7 @@ pub(super) fn hors_des_fichiers(mot: &str) -> bool {
         return false;
     }
     let reseau = |partie: &str| ["unc", "mup"].iter().any(|nom| partie.eq_ignore_ascii_case(nom));
-    let montres = ["/proc", "/dev/clipboard"]
-        .iter()
-        .any(|debut| Path::new(mot).starts_with(debut));
-    if montres || mot.starts_with("~+") || mot.split(['/', '\\']).any(reseau) {
+    if git_bash::montre(mot) || mot.starts_with("~+") || mot.split(['/', '\\']).any(reseau) {
         return true;
     }
     let signes: Vec<char> = mot.chars().collect();

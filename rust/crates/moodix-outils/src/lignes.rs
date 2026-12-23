@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::Path;
 
+use crate::octets;
+
 /// Les lignes ajoutées et retirées d'un fichier.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Lignes {
@@ -23,7 +25,7 @@ pub(crate) fn avant(chemin: &Path) -> Result<Option<String>, ()> {
     match fs::metadata(chemin) {
         Err(erreur) if erreur.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Ok(infos) if infos.len() <= AVANT_MAX => fs::read(chemin)
-            .map(|octets| Some(String::from_utf8_lossy(&octets).into_owned()))
+            .map(|octets| Some(octets::texte(&octets)))
             .map_err(|_| ()),
         Ok(_) | Err(_) => Err(()),
     }
