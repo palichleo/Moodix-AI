@@ -235,7 +235,7 @@ function codeRanges(text, open) {
 }
 
 /** (20/12) Les outils de l'agent (moodix-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
-export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'shell', 'webfetch', 'websearch', 'task']);
+export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'shell', 'webfetch', 'websearch', 'task', 'preview']);
 /** (20/12) Le plan de travail du modèle (moodix-outils, `todowrite`) : montré à part, il ne laisse pas de ligne non plus. */
 export const PLAN_TOOL = 'todowrite';
 /**

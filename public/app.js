@@ -95,6 +95,7 @@ import { fillCopies, forgetCopies, needsCopies, rememberCopy, withoutCopies } fr
 // Le serveur conduit chaque tour du chat. La page écoute ses événements.
 import { setupFil } from './fil.mjs';
 import { verifierLesMaquettes } from './chat/apercu/dessin.mjs';
+import { maquettesDuChat } from './chat/apercu/maquettes.mjs';
 import { conversationGardee, reprendreLeTour, suivreLesAvis, tourParLeServeur, tourVivant, vueDuTourEnCours } from './tours.mjs';
 
 const $ = id => document.getElementById(id);
@@ -587,6 +588,8 @@ async function changePreferences(patch) {
 /** The conversation open last, kept by the browser: its project is the one of the next launch. */
 const LAST_CONVERSATION = 'moodix.lastConversation';
 function rememberConversation(id) {
+  // Une maquette ouverte vit avec la sienne.
+  assetsUI.quitterLaMaquette(id);
   try {
     if (id) localStorage.setItem(LAST_CONVERSATION, id);
     else localStorage.removeItem(LAST_CONVERSATION);
@@ -815,6 +818,7 @@ async function putInBin(target) {
       $('messages').replaceChildren();
       $('welcome').hidden = false;
       setConversationTitle(UNTITLED);
+      assetsUI.quitterLaMaquette(null);
       state.studio?.conversationChanged?.();
     }
     renderHistory();
@@ -1077,6 +1081,8 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
             resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
           })),
         });
+      // Ses maquettes, après les mots du message qui les a montrées, comme pendant la réponse.
+      for (const appel of message.tool_calls ?? []) view.maquettes.placer(appel.id);
       if (incomplete && index === messages.length - 1) view.note.textContent = 'Réponse partielle restaurée.';
     }
   }
@@ -3363,7 +3369,9 @@ const outilsDeTrace = conversation => ({
  */
 function assistantMessage(parent = null, { host = null, nom = 'Moodix', aLaMain = false, talkId = state.vueSousAgent?.conversation() ?? state.conversationId } = {}) {
   const article = parent?.article ?? noeud('article', { classe: aLaMain ? 'message assistant a-la-main' : 'message assistant', 'aria-label': aLaMain ? 'Création lancée à la main' : 'Réponse du modèle' }),
-    trace = parent?.trace ?? traceDeReponse({ nom, outils: outilsDeTrace(talkId) }),
+    // Les maquettes qu'elle montre (chat/apercu/) : un bloc par fichier, là où elle l'a montré en dernier.
+    maquettes = parent?.maquettes ?? state.maquettes.deReponse({ conversation: talkId, poser: bloc => trace.seule.before(bloc) }),
+    trace = parent?.trace ?? traceDeReponse({ nom, outils: { ...outilsDeTrace(talkId), maquettes: maquettes.dire } }),
     body = noeud('div', { classe: 'message-body' }),
     note = noeud('div', { classe: 'message-note' }),
     // The cards of a step go under its words (17/11: a video proposed after a reference was read stood above the text
@@ -3375,7 +3383,7 @@ function assistantMessage(parent = null, { host = null, nom = 'Moodix', aLaMain 
     (host ?? $('messages')).append(article);
   }
   trace.seule.before(body, note, generations);
-  return { article, trace, body, note, generations, placer: bloc => trace.seule.before(bloc) };
+  return { article, trace, maquettes, body, note, generations, placer: bloc => trace.seule.before(bloc) };
 }
 
 /** The creations of the project of the conversation open, the newest first (as the Studio reads them). */
@@ -5058,6 +5066,14 @@ document.addEventListener?.('keydown', event => {
 });
 // What is written in a new conversation: its tab no longer gives its place to a conversation opened from the panel.
 $('prompt').addEventListener('input', () => tabsUI.ecrit($('prompt').value));
+// Les maquettes du Chat (chat/apercu/) : leur image dans le fil, vivantes dans la vue des prises.
+state.maquettes = maquettesDuChat({
+  api,
+  voir: (record, index, blob, autour) => assetsUI.viewOutput(record, index, blob, autour),
+  notice,
+  quandBouge: () => scrollToBottom(),
+});
+state.maquettes.versions.ecouter(conversation => assetsUI.maquettesChangees(conversation));
 const assetsUI = setupAssets({
   api,
   state,
@@ -5066,6 +5082,7 @@ const assetsUI = setupAssets({
   notice,
   onChange: () => contextMeter.schedule(),
   onBusy: () => updateControls(),
+  versions: state.maquettes.versions,
   // (0.6.602) A take opened in the Archives is what the user looks at: the context of what is said to Moodix AI.
   // (0.6.811) The one its window shows, reached by ‹ › too (the first one opened stayed the one looked at).
   // (0.6.841) Opened from the Studio (a click on a take of its Prises) or from the Chat (the card of a creation)

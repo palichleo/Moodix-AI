@@ -18,7 +18,7 @@ const SORTIE_MAX = 64_000;
 /**
  * `outils` : `dossier()` (celui où Moodix travaille), `lire(appel)` (le contenu d'un appel gardé au serveur),
  * `iconeDuSite(site)`, `ouvrirExa()`, `dire(erreur)`, `sousAgent(appel)` (ce qu'elle montre d'un sous-agent : sa ligne, ses
- * messages) et `quandChange()`. `now` et `every` : l'horloge.
+ * messages), `maquettes(etapes, vivante)` (celles que la réponse montre, dans ses blocs) et `quandChange()`. `now` et `every` : l'horloge.
  */
 export function traceDeReponse({
   nom,
@@ -95,12 +95,14 @@ export function traceDeReponse({
   function dessiner() {
     const dossier = outils.dossier?.() ?? '',
       fait = avecSonChemin(courante(), dossier),
-      etapes = regroupees([...faites().map(etape => avecSonChemin(etape, dossier)), ...(fait ? [fait] : [])]),
+      toutes = [...faites().map(etape => avecSonChemin(etape, dossier)), ...(fait ? [fait] : [])],
+      etapes = regroupees(toutes),
       ouvrable = etapes.some(etape => aSaLigne(etape) || etape.genre === 'delegue');
     tete.frise.dire(etapes.filter(etape => etape.genre !== 'delegue' || etape.ms !== null), vivant);
     tete.dire({ vivante: vivant && !attendue(), ouvrable, ouverte, ms: temps() });
     bloc.hidden = !(ouverte && ouvrable);
     if (!bloc.hidden) dessinerLaTrace(etapes);
+    outils.maquettes?.(toutes.filter(etape => etape.genre === 'montre'), vivant);
     // La ligne seule : pas en plus de la trace, ni d'une création ou de sous-agents, qui se montrent déjà.
     const montre = vivant && !ouverte && fait && aSaLigne(fait) && fait.genre !== 'genere' && !ditParSonCadre(fait);
     seule.element.hidden = !montre;

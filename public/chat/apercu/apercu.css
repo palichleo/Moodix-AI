@@ -1,0 +1,72 @@
+/*
+ * Les maquettes dans le fil (bloc.mjs) : le cadre d'une image créée (creations/creations.css), avec leur nom et leur version
+ * dessous. Seul le nom du fichier se coupe : « Maquette » et la version se lisent toujours.
+ */
+.creations.maquettes {
+  flex-flow: column nowrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.maquette-nom {
+  display: flex;
+  max-width: 100%;
+  color: var(--gris-1);
+  font-size: var(--t-petit);
+  line-height: 1.5;
+  white-space: pre;
+}
+.maquette-nom > span {
+  flex: none;
+}
+.maquette-nom > .maquette-fichier {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: pre;
+}
+/* Elle s'agrandit : dit au survol et au clavier, en bas à droite (le haut d'une page a son logo et son menu). */
+.maquette-plein {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 4;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-petit);
+  background: var(--panneau);
+  color: var(--ivoire);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+  place-items: center;
+  pointer-events: none;
+}
+.creation-image:not(:disabled):is(:hover, :focus-visible) ~ .maquette-plein {
+  opacity: 1;
+}
+/* Elle est prête d'un coup : rien ne se compte. */
+.maquettes .creation[data-etat='faite'] .pourcentage {
+  display: none;
+}
+/* Rien à voir encore : une phrase à la place de l'image. Le cadre entier s'ouvre. */
+.maquette-dite {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  padding: 20px 27px;
+  color: var(--ivoire);
+  font-size: var(--t-base);
+  line-height: 1.45;
+  pointer-events: none;
+}
+.maquette-dite > .bouton {
+  pointer-events: auto;
+}
+/* Une page est lue depuis son haut : son image aussi. */
+.maquettes .creation-image > img {
+  object-position: top;
+}

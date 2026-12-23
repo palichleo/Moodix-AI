@@ -301,6 +301,53 @@ async fn revenir_a_une_version_remet_le_fichier_et_ne_perd_rien() {
 }
 
 #[tokio::test]
+async fn le_code_d_une_version_se_lit_et_seul_le_dossier_qu_elle_a_garde_s_ouvre() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    // (Effacé ensuite : l'essai n'ouvre jamais l'explorateur.)
+    let parti = dossier.path().join("parti");
+    std::fs::create_dir(&parti).unwrap();
+    let html = "<!doctype html>\n<script>alert('é')</script>";
+    montrer(&vitrine, &parti.join("accueil.html"), html).await;
+    std::fs::remove_dir_all(&parti).unwrap();
+
+    let code = api(&lance, &format!("GET /api/apercus/{CONV}/1/code"), json!({})).await;
+    assert_eq!(code.statut, 200, "{}", code.corps);
+    // Le fichier tel quel : ni le script de Moodix, ni ses numéros de ligne.
+    assert_eq!(code.json()["code"], html);
+    // Du texte, jamais une page à la place de Moodix.
+    assert!(code.entete("content-type").unwrap().starts_with("application/json"));
+
+    let absent = api(
+        &lance,
+        &format!("POST /api/apercus/{CONV}/1/dossier"),
+        json!({"path": "C:\\"}),
+    )
+    .await;
+    assert_eq!(
+        (absent.statut, absent.json()["code"].clone()),
+        (404, json!("dossier-absent")),
+        "{}",
+        absent.corps
+    );
+    for ligne in [
+        format!("GET /api/apercus/{CONV}/9/code"),
+        format!("POST /api/apercus/{CONV}/9/dossier"),
+        format!("GET /api/apercus/{AUTRE}/1/code"),
+    ] {
+        assert_eq!(api(&lance, &ligne, json!({})).await.statut, 404, "{ligne}");
+    }
+    for ligne in [
+        format!("GET /api/apercus/{CONV}/1/code"),
+        format!("POST /api/apercus/{CONV}/1/dossier"),
+    ] {
+        assert_eq!(demander(&lance, &ligne, &[], "{}").await.statut, 401, "{ligne}");
+    }
+    arreter(lance).await;
+}
+
+#[tokio::test]
 async fn une_page_ouverte_verifie_la_maquette_et_garde_son_image() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;

@@ -10,6 +10,7 @@ import { noeud } from '../public/composants/noeud.mjs';
 import { estUnSousAgent } from '../public/chat/sous-agents.mjs';
 import { tourGarde } from '../public/chat/trace/appels.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
+import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
 import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { creationGardee } from '../public/chat/creations/relecture.mjs';
 import { suitesDesCreations } from '../public/chat/creations/suites.mjs';
@@ -26,7 +27,7 @@ const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf
  * `runs` : each take put back, with the answer it is in; `failures` : each creation that failed, and why.
  * (What each call kept is read by the real chat/creations/relecture.mjs; its drawing: tests/creations.mjs.)
  */
-function readBack(t, messages, options = {}, outils = {}, { films = { relire: () => false, aSaPrise: () => false }, status = {} } = {}) {
+function readBack(t, messages, options = {}, outils = {}, { films = { relire: () => false, aSaPrise: () => false }, status = {}, versions = [] } = {}) {
   const { $ } = poserPage(t),
     runs = [],
     failures = [],
@@ -47,6 +48,7 @@ function readBack(t, messages, options = {}, outils = {}, { films = { relire: ()
       state: {
         conversationId: 'saved',
         status,
+        maquettes: maquettesDuChat({ api: async () => ({ json: async () => ({ versions }) }) }),
         creations: {
           relire({ view, appel, resultat, vivante }) {
             relues.push([appel.id, vivante]);
@@ -231,6 +233,29 @@ test('(21/12) a picture sent says its number in the project, never its place in 
 });
 
 const shell = (id, command) => ({ id, type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command }) } });
+
+test('(23/12) une maquette relue reprend sa place, sous les mots du message qui l’a montrée en dernier', async t => {
+  const montre = (id, version) => ({ genre: 'montre', ms: 40, resume: 'a.html', appel: id, apercu: { etat: 'affichee', nom: 'a.html', numero: version, version, largeur: 1280, hauteur: 800, defauts: 0 } }),
+    appel = id => ({ id, type: 'function', function: { name: 'preview', arguments: '{"path":"a.html"}' } }),
+    { replies, failures } = readBack(
+      t,
+      [
+        { role: 'user', content: 'Une page.' },
+        { role: 'assistant', content: 'La voici.', tool_calls: [appel('un')], etapes: [montre('un', 1)] },
+        { role: 'tool', tool_call_id: 'un', content: 'a.html (version 1, 1280x800) is shown to the user.' },
+        { role: 'assistant', content: 'Je corrige.', tool_calls: [appel('deux')], etapes: [montre('deux', 2)] },
+        { role: 'tool', tool_call_id: 'deux', content: 'a.html (version 2, 1280x800) is shown to the user.' },
+        { role: 'assistant', content: 'C’est fait.', etapes: [], bilan: { ms: 900 } },
+      ],
+      {},
+      {},
+      { versions: [1, 2].map(numero => ({ numero, version: numero, nom: 'a.html', chemin: 'C:\\a.html', images: { '1280x800': '/image/' + numero } })) },
+    );
+  await attendre();
+  const suite = replies[0].children.filter(child => /message-body|maquettes/.test(child.className) && child.textContent).map(child => (/maquettes/.test(child.className) ? child.querySelector('.maquette-nom').textContent : child.textContent));
+  assert.deepEqual(suite, ['La voici.', 'Je corrige.', 'Maquette · a.html · v2', 'C’est fait.']);
+  assert.deepEqual(failures, []);
+});
 
 test('(21/12) a conversation read back keeps in its trace each step its agent ran, with what it did; its words stay alone in the thread', t => {
   const { replies, failures } = readBack(t, [

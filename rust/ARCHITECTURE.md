@@ -509,6 +509,10 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée
   sans être vérifiée, et le modèle le lit. Il n'en reçoit l'image qu'avec `look`. Le relevé vient d'une page où tourne le script de la
   maquette : seuls les champs attendus sont lus, chaque texte tenu sur une ligne et coupé ; rien n'y accorde quoi que ce soit.
+- À l'écran, le fil n'a que l'image fixe de la dernière version, un bloc par fichier et par réponse (`public/chat/apercu/bloc.mjs`). La
+  maquette vivante s'ouvre dans la vue des prises (`public/prises/maquette.mjs`), une seule à la fois : ce n'est pas une prise, elle
+  n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. `GET …/{numero}/code` rend le
+  fichier gardé, `POST …/{numero}/dossier` ouvre le dossier que la version a noté, jamais un chemin donné par la page.
 - Une maquette qui tourne sans fin (`public/chat/apercu/cadre.mjs`) : le navigateur fait tourner toutes les maquettes ensemble, à part
   de la page. Muette cinq secondes, elle est fermée et notée : elle ne se rouvre pas seule. Un cadre vide (`/apercu/vide`) ouvert puis
   fermé fait lâcher au navigateur celle qui boucle ; attendre sans lui ne suffit pas (mesuré avec Chromium 159).

@@ -42,6 +42,8 @@ import { keepMark, marked, put, sameTake, screenKind, watchMarks } from './take-
 import { BOX, MINI, SHIFT, boxFit, setupScene, windowLayout } from './take-scene.mjs';
 import { prepareTakeLight, showTakeLight } from './room.mjs';
 import { DESSINS } from './prises/dessins.mjs';
+import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
+import { etiquetteDeLaPrise, maquettesDansLaVue, nomDeLaPrise } from './prises/maquette.mjs';
 
 /** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
 const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
@@ -113,7 +115,7 @@ export function roleWord(role, media, pipeline = '') {
   if (role === 'source_video' && ['rife', 'realesrgan_video'].includes(pipeline)) return 'Vidéo de départ';
   return ROLE_WORDS[role] ?? 'Entrée';
 }
-const mediaOf = record => (['video', 'audio', 'object'].includes(record?.mediaType) ? record.mediaType : 'image');
+const mediaOf = record => (['video', 'audio', 'object', 'maquette'].includes(record?.mediaType) ? record.mediaType : 'image');
 /**
  * (0.6.613) What a take made from the one shown is, by the role the shown one played in it (« A donné », plan § 6):
  * « Animée », « Suite », « Upscale »…
@@ -265,6 +267,9 @@ export function setupMediaWindow({
   // (0.6.926) `word(record, index)`: what the take is in the Distribution of its own project (« character », « place »,
   // « sheet », ''), for the pictogram before its number, as its tile says it.
   cast = null,
+  // (23/12) Les versions des maquettes du Chat (chat/apercu/versions.mjs) : une maquette s'ouvre dans la même vue, ses autres
+  // versions autour d'elle (prises/maquette.mjs). Ce n'est pas une prise : rien ne la note, ne la suit ni ne la refait.
+  versions = null,
 }) {
   const $ = id => document.getElementById(id);
   const dialog = $('original-dialog');
@@ -356,6 +361,8 @@ export function setupMediaWindow({
     const box = $('media-box');
     box.classList?.add('is-sizing');
     layout();
+    for (const parts of scene.cards()) if (parts.maquette) layStill(parts.still, 'maquette', 0, parts.maquette);
+    maquettes?.placer();
     void box.offsetWidth;
     box.classList?.remove('is-sizing');
   });
@@ -434,9 +441,12 @@ export function setupMediaWindow({
       height = output.height ?? record.parameters?.height;
     return width > 0 && height > 0 ? width / height : 0;
   }
+  /** La place de ce média dans sa boîte ; `ecran` : celui d'une maquette, qui ne s'agrandit jamais. */
+  const boxOf = (media, ratio, ecran) =>
+    media === 'object' ? OBJECT_BOX : media === 'maquette' ? boiteDeMaquette(ecran, placed?.scale) : boxFit(ratio);
   /** Lays the still of a card at its place in the box: a picture at its format, an object as the maquette has it. */
-  function layStill(still, media, ratio) {
-    const box = media === 'object' ? OBJECT_BOX : boxFit(ratio);
+  function layStill(still, media, ratio, ecran) {
+    const box = boxOf(media, ratio, ecran);
     still.style.left = box.x + 'px';
     still.style.top = box.y + 'px';
     still.style.width = box.width + 'px';
@@ -447,10 +457,12 @@ export function setupMediaWindow({
     const media = mediaOf(entry.record),
       still = stillOf(entry);
     parts.card.dataset.media = media;
-    parts.card.setAttribute('aria-label', 'Aller à la ' + barName(entry).toLowerCase());
+    const vers = 'Aller à la ' + barName(entry).replace(/^./, debut => debut.toLowerCase());
+    parts.card.setAttribute('aria-label', vers);
     // (0.6.920) No bubble: its number is on it (« Prise 88 » under the pointer said nothing more).
-    parts.hit.setAttribute('aria-label', 'Aller à la ' + barName(entry).toLowerCase());
-    layStill(parts.still, media, ratioOf(entry));
+    parts.hit.setAttribute('aria-label', vers);
+    parts.maquette = entry.record.maquette?.ecran ?? null;
+    layStill(parts.still, media, ratioOf(entry), parts.maquette);
     parts.still.onload = () => {
       if (parts.key === entry.key && media !== 'object' && !ratioOf(entry) && parts.still.naturalWidth)
         layStill(parts.still, media, parts.still.naturalWidth / parts.still.naturalHeight);
@@ -469,7 +481,7 @@ export function setupMediaWindow({
    * and its picture at its format, no word; its name in its bubble. Pressed, that take comes to the front (onMini).
    */
   function miniOf(parts, entry) {
-    const pair = cast?.pair?.(entry.record, entry.index),
+    const pair = entry.record.maquette ? null : cast?.pair?.(entry.record, entry.index),
       other = pair ? entryOf(pair.record, pair.index) : null;
     parts.mini.hidden = !other;
     parts.miniKey = other?.key ?? '';
@@ -505,6 +517,10 @@ export function setupMediaWindow({
    * image alone has none. A take without a number has none.
    */
   function numberOf(parts, entry) {
+    if (entry.record.maquette) {
+      parts.number.hidden = false;
+      return void parts.number.replaceChildren(...etiquetteDeLaPrise(entry.record));
+    }
     const take = entry.record.outputs?.[entry.index]?.take,
       kind = cast?.word?.(entry.record, entry.index) || cast?.mark?.(entry.record, entry.index)?.kind;
     parts.number.hidden = !Number.isInteger(take);
@@ -570,7 +586,8 @@ export function setupMediaWindow({
   }
   function lightOf(parts, entry, media) {
     let canvas = parts.light.querySelector?.('canvas');
-    if (media === 'audio' || media === 'object') return void canvas?.remove?.();
+    // (Une maquette : sa carte reste sombre, on voit où elle finit, même toute blanche.)
+    if (['audio', 'object', 'maquette'].includes(media)) return void canvas?.remove?.();
     if (!canvas) {
       canvas = node('canvas', 'take-card-canvas');
       canvas.setAttribute('aria-hidden', 'true');
@@ -719,7 +736,8 @@ export function setupMediaWindow({
     return { project, runs, takes, order };
   }
   // ------------------------------------------------------------------ the fil (0.6.913) and the thread (0.6.921)
-  const barName = entry => (Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création');
+  const barName = entry =>
+    entry.record?.maquette ? nomDeLaPrise(entry.record) : Number.isInteger(entry.take) ? 'Prise ' + entry.take : 'Une création';
   /** The small squares of the fil in the page, by the key of their take. */
   let filDrawn = new Map();
   /**
@@ -766,6 +784,8 @@ export function setupMediaWindow({
     element.dataset.key = entry.key;
     if (entry.making) element.classList?.add('is-making');
     else if (mediaOf(entry.record) === 'audio') element.append(icon('wave'));
+    // (Une version sans image : son rang.)
+    else if (entry.record.maquette && !stillOf(entry)) element.append(node('span', 'media-fil-version', `v${entry.record.maquette.version}`));
     else {
       const picture = node('img', 'media-fil-picture'),
         still = stillOf(entry, { light: true });
@@ -791,6 +811,7 @@ export function setupMediaWindow({
    * thread, until its take is listed in its place. Not a take: the turns pass it by.
    */
   function placeMaking() {
+    if (shown?.media === 'maquette') return;
     const before = thread.entries.findIndex(entry => entry.making),
       entries = before < 0 ? thread.entries : thread.entries.filter(entry => !entry.making),
       head = making ? entries.findIndex(entry => entry.record.conversationId === making.conversationId) : -1;
@@ -835,7 +856,7 @@ export function setupMediaWindow({
   dialog.addEventListener?.(
     'wheel',
     event => {
-      if (event.defaultPrevented || event.target?.closest?.('#media-panel, .object-viewer')) return;
+      if (event.defaultPrevented || event.target?.closest?.('#media-panel, .object-viewer, .maquette-code')) return;
       event.preventDefault?.();
       const notches = (event.wheelDeltaY ?? 0) / 120;
       if (Number.isInteger(notches) && notches) {
@@ -877,6 +898,7 @@ export function setupMediaWindow({
   });
   dialog.addEventListener('close', clean);
   dialog.addEventListener('close', forget);
+  dialog.addEventListener('close', () => maquettes?.quitter());
   // (Au clavier) La prise fermée, la main revient à ce qui l'avait avant elle (sa tuile), sauf si autre chose l'a
   // prise entre-temps : le navigateur ne le fait pas seul pour cette fenêtre, et Tab repartait du haut de la page.
   dialog.addEventListener('close', () => {
@@ -899,12 +921,12 @@ export function setupMediaWindow({
       event.preventDefault();
       // Dans un champ de la fiche, Échap le quitte seulement (ce qui est écrit est gardé) : la prise reste.
       if (/^(INPUT|TEXTAREA)$/.test(event.target?.tagName ?? '')) return void dialog.focus?.({ preventScroll: true });
-      return void (zoom ? unzoom() : dialog.close());
+      return void (zoom ? unzoom() : maquettes?.fermerLeCode() || dialog.close());
     }
     // The space plays the clip or the sound shown, or pauses it, the window itself in hand (0.6.97).
     if (event.key === ' ' && event.target === dialog && player.toggle()) return void event.preventDefault();
     const typing = /^(INPUT|TEXTAREA|SELECT|VIDEO)$/.test(event.target?.tagName ?? ''),
-      own = event.target?.closest?.('.media-wave, .object-viewer');
+      own = event.target?.closest?.('.media-wave, .object-viewer, .maquette-code');
     if (typing || own || event.altKey || event.ctrlKey || event.metaKey) return;
     // (0.6.613) A clip one picture at a time: « , » back, « . » forward.
     if ((event.key === ',' || event.key === '.') && stepFrame(event.key === ',' ? -1 : 1))
@@ -924,6 +946,10 @@ export function setupMediaWindow({
   // ------------------------------------------------------------------ cleaning between two takes
   function clean() {
     player.detach();
+    maquettes?.fermer();
+    // (Une maquette vue sur un autre écran que le sien reprend le sien : c'est celui de son image.)
+    const avant = scene.here();
+    if (avant?.maquette) layStill(avant.still, 'maquette', 0, avant.maquette);
     // (0.6.613) The image of the take before, at 100 %: whole again.
     unzoom();
     viewVersion++;
@@ -971,7 +997,9 @@ export function setupMediaWindow({
    */
   function frameAt(width, height, media) {
     const frame = $('media-frame'),
-      box = media === 'object' ? OBJECT_BOX : boxFit(width > 0 && height > 0 ? width / height : 0);
+      ratio = width > 0 && height > 0 ? width / height : 0,
+      ecran = { largeur: width, hauteur: height },
+      box = boxOf(media, ratio, ecran);
     for (const [name, value] of [
       ['--frame-left', box.x],
       ['--frame-top', box.y],
@@ -982,7 +1010,7 @@ export function setupMediaWindow({
       for (const element of [frame, $('media-zone')]) element.style?.setProperty?.(name, value + 'px');
     // (Its card, if it has its picture, lays it at the same place: the same take, read further.)
     const here = scene.here();
-    if (here?.key === shown?.key && media !== 'object') layStill(here.still, media, width > 0 && height > 0 ? width / height : 0);
+    if (here?.key === shown?.key && media !== 'object') layStill(here.still, media, ratio, ecran);
     return box;
   }
   /** (0.6.598) A take without any picture yet: the frame in the gradient of its colours until the original comes. */
@@ -1357,7 +1385,7 @@ export function setupMediaWindow({
       $('media-more-toggle').classList?.remove('is-moving');
     }
     shown = { record, index, key: entry.key, media };
-    onShown(record, index);
+    if (media !== 'maquette') onShown(record, index);
     const opening = !dialog.open;
     if (opening) {
       opener = globalThis.document?.activeElement ?? null;
@@ -1369,6 +1397,8 @@ export function setupMediaWindow({
     }
     $('media-box').dataset.media = media;
     $('media-error').textContent = '';
+    if (media === 'maquette') return showMaquette(entry, { opening, by });
+    nommerLaVue('Les prises autour de celle-ci', 'Actions sur cette prise');
     // The panel: its number, its prompt, its tiles, what it was made from.
     head(output);
     const words = hasPrompt(record, media) ? layoutCaption(record.prompt) || '' : '';
@@ -1404,6 +1434,56 @@ export function setupMediaWindow({
     else showVideo(record, output, known, version);
     ahead();
     return done;
+  }
+  // ------------------------------------------------------------------ une maquette (23/12, prises/maquette.mjs)
+  function nommerLaVue(fil, bande) {
+    $('media-fil').setAttribute('aria-label', fil);
+    $('media-take-actions').setAttribute('aria-label', bande);
+  }
+  const maquettes = versions
+    ? maquettesDansLaVue({
+        $,
+        versions,
+        echelle: () => placed?.scale ?? 1,
+        cadrer: ({ largeur, hauteur }) => void frameAt(largeur, hauteur, 'maquette'),
+        titre: (nom, entier) => {
+          $('media-panel-title').textContent = nom;
+          $('media-panel').setAttribute('aria-label', 'À propos de la maquette');
+          $('original-name').textContent = entier;
+        },
+      })
+    : null;
+  function showMaquette(entry, { opening, by }) {
+    nommerLaVue('Les versions de cette maquette', 'Actions sur cette maquette');
+    // (Ouverte du petit chat, par-dessus une prise : ce que la vue disait d'elle s'en va.)
+    given = givenRing = null;
+    castKey = '';
+    if (castOn) cast?.close();
+    actionButtons = [];
+    paintCast();
+    $('media-panel-body').scrollTop = 0;
+    $('media-take-actions').onpointerenter = () => maquettes.relire();
+    threadFor(entry.record, entry.index);
+    layScene(opening ? 0 : by, { instant: opening });
+    roomLight(entry);
+    // (Dans sa carte, et plus avant : changer un cadre de place le recharge.)
+    maquettes.montrer(entry.record);
+    ahead();
+  }
+  /** Les versions de la conversation `id` ont changé : le fil et la bande suivent ; qui regardait la dernière voit la nouvelle. */
+  function maquettesChangees(id) {
+    if (!dialog.open || shown?.media !== 'maquette' || shown.record.conversationId !== id) return;
+    const next = givenThread(),
+      at = next?.entries.findIndex(entry => entry.key === shown.key) ?? -1;
+    if (at < 0) return;
+    const [neuve] = next.entries,
+      laDerniere = thread.at === 0 && at > 0 && neuve.record.maquette.origine === 'montree';
+    thread = { ...next, at };
+    if (laDerniere) return void show(neuve, undefined, { by: -1 });
+    shown = { ...shown, record: next.entries[at].record };
+    drawFil();
+    layScene();
+    maquettes.redire(shown.record);
   }
   /**
    * (0.6.921, son idée du 14/12) The thread of the take shown, as one line, the newest at the left: the fil shows nine
@@ -2409,7 +2489,12 @@ export function setupMediaWindow({
   return {
     view,
     /** The take shown, or null: { record, index, media }. */
-    shown: () => (dialog.open ? shown : null),
+    shown: () => (dialog.open && shown?.media !== 'maquette' ? shown : null),
+    maquettesChangees,
+    /** Une autre conversation est à l'écran : sa maquette ne reste pas par-dessus. */
+    quitterLaMaquette: conversation => {
+      if (dialog.open && shown?.media === 'maquette' && shown.record.conversationId !== conversation) dialog.close();
+    },
     /** (0.6.897) The take shown made a character or a place (« En faire un personnage » on its tile): its sheet opens. */
     cast: kind => {
       if (!cast || !dialog.open || !shown || castOn) return;

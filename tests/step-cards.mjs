@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { placeVide } from '../public/chat/creations/cadres.mjs';
 import { noeud } from '../public/composants/noeud.mjs';
+import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
@@ -15,6 +16,7 @@ const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf
 function page(t, state = { conversationId: 'c1' }) {
   const { $ } = poserPage(t),
     lues = [];
+  state.maquettes = maquettesDuChat({});
   const assistantMessage = new Function(
     'noeud',
     'placeVide',

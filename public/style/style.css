@@ -44,6 +44,7 @@
 @import url('../prises/infos.css') layer(lieux);
 @import url('../prises/lecteur.css') layer(lieux);
 @import url('../prises/personnage.css') layer(lieux);
+@import url('../prises/maquette.css') layer(lieux);
 @import url('../fenetre/fenetre.css') layer(lieux);
 @import url('../fenetre/projets.css') layer(lieux);
 @import url('../fenetre/mise-a-jour.css') layer(lieux);
@@ -69,6 +70,7 @@
 @import url('../chat/reperes.css') layer(lieux);
 @import url('../chat/creations/creations.css') layer(lieux);
 @import url('../chat/film/film.css') layer(lieux);
+@import url('../chat/apercu/apercu.css') layer(lieux);
 @import url('../parametres/parametres.css') layer(lieux);
 @import url('../studio/format.css') layer(lieux);
 @import url('../studio/file.css') layer(lieux);

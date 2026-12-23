@@ -1,0 +1,186 @@
+/*
+ * Une maquette dans la vue des prises (maquette.mjs). La scène, la carte, le fil et la bande sont ceux d'une prise. Elle commence
+ * sous son nom et finit avant le bord de la carte : rien de ce qu'elle dessine ne passe pour un bouton de Moodix.
+ */
+
+/* Son nom, en haut de la carte : « Maquette accueil.html v2 ». Il ne la touche jamais (maquette-ecrans.mjs). */
+#original-dialog.media-window .take-card[data-media='maquette'] .take-card-number {
+  max-width: 60%;
+}
+#original-dialog.media-window .take-card[data-media='maquette'] .take-card-number > span::before {
+  content: none;
+}
+#original-dialog.media-window .take-card-number > .maquette-fichier {
+  min-width: 0;
+  color: var(--gris-1);
+  line-height: 1.5;
+}
+#original-dialog.media-window .take-card-number > :is(:nth-child(2), .maquette-version) {
+  flex: none;
+}
+
+/* Vivante : dessinée à la taille de son écran, puis réduite. (L'échelle de la scène est défaite : elle ne change pas la taille
+   que la page croit avoir.) */
+.maquette-hote {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  background: #fff;
+  opacity: 0;
+  transform-origin: 0 0;
+  zoom: calc(1 / var(--scene-scale, 1));
+}
+.maquette-hote.prete {
+  opacity: 1;
+}
+
+/* Arrêtée : sa raison à sa place, comme une création ratée dans le fil. */
+.maquette-arret {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 32px;
+  background: #060606;
+  color: var(--ivoire);
+  font-size: var(--t-base);
+  line-height: 1.45;
+  zoom: calc(1 / var(--scene-scale, 1));
+}
+.maquette-arret > .signe {
+  width: 14px;
+  height: 14px;
+}
+.maquette-arret > .bouton {
+  margin-top: 8px;
+}
+
+/* Son code, par-dessus elle : à sa taille de lecture, ses lignes numérotées. */
+.maquette-code {
+  position: absolute;
+  /* (Le bord de la carte est à la mesure de la scène, son nom à celle de l'écran : maquette-ecrans.mjs.) */
+  inset: 46px calc(24px * var(--scene-scale, 1)) calc(24px * var(--scene-scale, 1));
+  z-index: 7;
+  background: var(--panneau);
+  box-shadow: inset 0 0 0 1px var(--bord);
+  zoom: calc(1 / var(--scene-scale, 1));
+}
+.maquette-code-texte {
+  display: flex;
+  gap: 20px;
+  height: 100%;
+  padding: 16px 20px;
+  overflow: auto;
+  font: 400 var(--t-mono) / 1.65 var(--mono);
+  tab-size: 2;
+}
+.maquette-code-texte > pre {
+  height: max-content;
+  margin: 0;
+  color: var(--texte);
+  font: inherit;
+  white-space: pre;
+}
+.maquette-code-texte > .maquette-lignes {
+  flex: none;
+  color: var(--gris-2);
+  text-align: right;
+  opacity: 0.6;
+  user-select: none;
+}
+.bouton.maquette-copier {
+  position: absolute;
+  top: 12px;
+  right: 22px;
+}
+
+/* La bande : ni avis ni téléchargement, ce n'est pas une prise gardée. */
+#original-dialog.media-window .media-box[data-media='maquette'] :is(.media-avis, #media-download) {
+  display: none;
+}
+#original-dialog.media-window .media-box[data-media='maquette'] .media-bar-start {
+  margin-right: 0;
+}
+.maquette-forme {
+  display: block;
+}
+#original-dialog.media-window .media-action[aria-pressed='true'] .maquette-forme {
+  border-color: var(--ivoire);
+  background: rgba(236, 230, 221, 0.3);
+}
+
+/* Ce que la vue dit (avis.mjs) : revenue, copié, une demande refusée. */
+#original-dialog > .prise-avis {
+  padding: 8px 16px;
+}
+
+/* Le fil : une version qui n'a pas d'image dit son rang. */
+#original-dialog .media-fil-version {
+  font: 400 11px / 1 var(--mono);
+}
+
+/* Infos : ce qui se dit d'une prise laisse la place à ce qui se dit d'elle. */
+.maquette-infos {
+  display: none;
+}
+#original-dialog.media-window .media-box[data-media='maquette'] .media-panel-body > :not(.maquette-infos) {
+  display: none;
+}
+#original-dialog.media-window .media-box[data-media='maquette'] .maquette-infos {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+#original-dialog.media-window .media-box[data-media='maquette'] .media-panel-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.maquette-releve {
+  color: var(--texte);
+  line-height: 1.5;
+}
+.maquette-releve-titre {
+  margin: 0 0 8px;
+  color: var(--ivoire);
+  font-weight: 500;
+}
+.maquette-releve > ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.maquette-releve li {
+  overflow-wrap: anywhere;
+}
+/* (Chaque ligne du relevé est faite pour en suivre une autre : ici, elle commence.) */
+.maquette-releve li::first-letter {
+  text-transform: uppercase;
+}
+.maquette-releve .discret {
+  color: var(--gris-1);
+}
+.maquette-infos > dl {
+  margin: 0;
+}
+.maquette-chemin {
+  padding: 9px 0;
+  border-top: 1px solid var(--fil);
+}
+.maquette-chemin > dt {
+  color: var(--gris-1);
+}
+.maquette-chemin > dd {
+  margin: 4px 0 0;
+  color: var(--texte);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}

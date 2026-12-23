@@ -5,6 +5,8 @@
 //! - `GET /apercu/{conversation}/{numero}/{largeur}x{hauteur}.png?key=` : son image, prise par la page.
 //! - `GET /api/apercus/{conversation}` : ses versions, avec leurs adresses.
 //! - `POST /api/apercus/{conversation}/{numero}/revenir` : le fichier d'origine remis comme cette version.
+//! - `GET /api/apercus/{conversation}/{numero}/code`, `POST /api/apercus/{conversation}/{numero}/dossier` : son code à lire, et le
+//!   dossier de son fichier ouvert (`gestes`).
 //! - `POST /api/apercus/dessins/{id}/prendre`, puis `POST /api/apercus/dessins/{id}` : une page ouvre la maquette que le modèle
 //!   demande à vérifier (événement `apercu` du fil), et rend ce qu'elle a vu (`dessins`).
 
@@ -27,6 +29,7 @@ use crate::securite::{cle_media, cle_media_valide};
 
 mod copie;
 pub mod dessins;
+mod gestes;
 
 /// Ce qu'une maquette peut faire : tourner, et rien d'autre. Ni réseau, ni fenêtre, ni formulaire, ni page parente ; elle ne
 /// s'ouvre que dans un cadre de Moodix.
@@ -41,6 +44,11 @@ pub fn routes() -> Router<Etat> {
         .route("/apercu/{conversation}/{numero}/{image}", route_get(image))
         .route("/api/apercus/{conversation}", route_get(lister))
         .route("/api/apercus/{conversation}/{numero}/revenir", route_post(revenir))
+        .route("/api/apercus/{conversation}/{numero}/code", route_get(gestes::code))
+        .route(
+            "/api/apercus/{conversation}/{numero}/dossier",
+            route_post(gestes::dossier),
+        )
         .route("/api/apercus/dessins/{id}/prendre", route_post(prendre))
         .route("/api/apercus/dessins/{id}", route_post(rendre))
 }

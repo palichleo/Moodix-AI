@@ -1847,6 +1847,93 @@ try {
           return Boolean(bonne) && arretee === null;
         })()`),
     );
+    // Ce que l'utilisateur en voit : une conversation gardée, avec ces étapes.
+    const accueil = `<!doctype html><html lang="fr"><title>Accueil</title><body style="margin:0;background:#fff;color:#111"><h1 id="t">Accueil corrigé</h1></body></html>`,
+      premiere = vue,
+      seconde = await montrer('accueil.html', accueil),
+      montree = (rang, { apercu, texte }) => {
+        const id = 'call_montre' + rang;
+        return [
+          {
+            ...{ role: 'assistant', content: 'Maquette ' + rang },
+            tool_calls: [{ id, type: 'function', function: { name: 'preview', arguments: JSON.stringify({ path: apercu.nom }) } }],
+            etapes: [{ genre: 'montre', resume: apercu.nom, ms: 40, appel: id, apercu }],
+          },
+          { role: 'tool', tool_call_id: id, content: texte },
+        ];
+      },
+      TITRE = 'Des maquettes à regarder',
+      vivante = `document.querySelector('#media-frame .maquette-hote.prete > iframe')`;
+    await development('history/save', {
+      id: conversationId,
+      messages: [{ role: 'user', content: TITRE }, ...montree(1, premiere), ...montree(2, seconde), { role: 'assistant', content: 'Les voici.' }],
+      incomplete: false,
+    });
+    await run(
+      'Maquettes dans le fil : une image par fichier, une arrêtée, rien de vivant',
+      async () => {
+        await send('Page.reload');
+        await wait(2000);
+        return talkInPanel(TITRE);
+      },
+      () =>
+        js(`(() => {
+          const blocs = [...document.querySelectorAll('#messages .maquettes')], [boucle, accueil] = blocs, image = accueil?.querySelector('.creation-image img');
+          return blocs.length === 2 && /boucle\\.html.*v1/.test(boucle.textContent) && /sans fin/.test(boucle.textContent) && /Rouvrir/.test(boucle.textContent)
+            && /Maquette.*accueil\\.html.*v2/.test(accueil.textContent) && Boolean(image?.naturalWidth) && !document.querySelector('iframe')
+            && !/restée sans réponse/.test(document.getElementById('messages').textContent);
+        })()`),
+      { within: 6000 },
+    );
+    await run(
+      'Maquette dans la vue des prises : vivante, sous son nom, ses versions autour',
+      () => js(`[...document.querySelectorAll('#messages .maquettes')].at(-1).querySelector('.creation-image').click(); true`),
+      () =>
+        js(`(() => {
+          const cadre = ${vivante}, nom = document.querySelector('.take-card.is-here .take-card-number');
+          if (!cadre || !nom) return false;
+          const a = cadre.getBoundingClientRect(), b = nom.getBoundingClientRect(), carte = document.querySelector('.take-card.is-here').getBoundingClientRect();
+          return cadre.getAttribute('sandbox') === 'allow-scripts' && document.querySelectorAll('iframe').length === 1 && /Maquette.*accueil\\.html.*v2/.test(nom.textContent)
+            && a.top >= b.bottom - 1 && a.left >= carte.left && a.right <= carte.right + 1 && a.bottom <= carte.bottom + 1
+            && document.querySelectorAll('#media-fil-takes .media-fil-take').length === 2;
+        })()`),
+      { within: 6000 },
+    );
+    await run(
+      'Maquette : l’écran d’un téléphone, sans la rouvrir',
+      () => js(`window.__cadre = ${vivante}; document.querySelector('#media-bar-middle [data-action="telephone"]').click(); true`),
+      () => js(`window.__cadre === ${vivante} && window.__cadre.offsetWidth === 390 && window.__cadre.offsetHeight === 844`),
+      { within: 3000 },
+    );
+    await run(
+      'Maquette : son code, qu’Échap ferme d’abord',
+      () => click('#media-bar-middle [data-action="code"]'),
+      async () => {
+        if (!(await js(`/Accueil corrigé/.test(document.querySelector('.maquette-code')?.textContent ?? '')`))) return false;
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        return js(`!document.querySelector('.maquette-code') && document.getElementById('original-dialog').open`);
+      },
+      { within: 3000 },
+    );
+    await run(
+      'Maquette : revenir à la version 1, le fichier la reprend',
+      async () => {
+        await js(`[...document.querySelectorAll('#media-fil-takes .media-fil-take')].at(-1).click(); true`);
+        if (!(await until(() => js(`/v1/.test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '')`), 4000))) return false;
+        return click('#media-bar-middle [data-action="revenir"]');
+      },
+      async () =>
+        /Commencer maintenant/.test(await readFile(join(dossier, 'accueil.html'), 'utf8')) &&
+        js(`document.querySelector('#media-bar-middle [data-action="revenir"]').getAttribute('aria-disabled') === 'true'`),
+      { within: 4000, allowed: /exemple\.invalid|Content Security Policy|absente/ },
+    );
+    await run(
+      'Maquette : une autre conversation s’ouvre, elle se ferme, plus rien ne tourne',
+      () => newTalk(),
+      () => js(`!document.querySelector('iframe') && !document.body.dataset.take && !document.getElementById('original-dialog').open`),
+      { within: 3000 },
+    );
   }
   async function run(name, action, expected, { allowed = null, within = 0, soon = false } = {}) {
     step = name;

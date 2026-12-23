@@ -114,6 +114,7 @@ export function vueSousAgent({
       vues.set(rang, vue);
       const texte = spokenText(message.content);
       if (texte) ui.texte?.(vue.body, texte);
+      for (const appel of message.tool_calls ?? []) vue.maquettes?.placer(appel.id);
     }
     return vues;
   }
