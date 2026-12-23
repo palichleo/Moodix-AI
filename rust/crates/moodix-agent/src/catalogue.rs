@@ -188,6 +188,11 @@ pub struct Disponibles {
     pub takes: Vec<Value>,
 }
 
+/// Ce projet n'a-t-il encore rien à nommer ?
+pub fn rien_encore(disponibles: &Value) -> bool {
+    Disponibles::depuis(Some(disponibles)).is_some_and(|ce_qu_il_a| ce_qu_il_a.aucune())
+}
+
 impl Disponibles {
     /// Rien à nommer encore : ni prise, ni référence, ni image jointe.
     fn aucune(&self) -> bool {

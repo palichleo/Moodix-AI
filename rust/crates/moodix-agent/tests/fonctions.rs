@@ -229,3 +229,51 @@ fn une_source_du_mauvais_genre_est_refusee_avec_celui_qu_il_faut() {
     assert!(refus("create_image", "source", "video").contains("attend une image pour source, et c’est une vidéo."));
     assert!(!refus("interpolate", "source", "video").contains("attend une"));
 }
+
+/// Un modèle local a toujours les trois outils des prises quand son projet en a ; sinon, ils viennent quand le message
+/// s'y prête. Dans les deux cas, ils ne servent qu'à ce moment-là.
+#[test]
+fn les_outils_des_prises_ne_servent_que_quand_le_message_s_y_prete() {
+    use moodix_agent::avis::{demande_d_avis, outil_avis};
+    use moodix_agent::remarques::{demande_sur_prises, outils_des_prises};
+    let message = |mots: &str| [json!({"role": "user", "content": mots})];
+    let remarques = r#"{"items":[{"take":5,"understood":"plus claire"}]}"#;
+    let choix = r#"{"question":"Laquelle garder ?","takes":[5,6]}"#;
+    let prises = [json!({"take": 5, "id": "a", "index": 0, "conversationId": "c"})];
+    for (mots, nommees, avis) in [
+        ("Bonjour", 0, false),
+        ("J’adore la prise 5", 0, false),
+        ("[Prise 5] Plus claire", 1, false),
+        ("[Prise 5] Plus claire. [Prise 6] Plus sombre.", 2, false),
+        ("Mets la prise 5 en favori", 0, true),
+    ] {
+        let message = message(mots);
+        assert_eq!(outils_des_prises(&message, false, true).len(), 2, "{mots}");
+        assert!(outil_avis(&message, false, true).is_some(), "{mots}");
+        for capable in [false, true] {
+            assert_eq!(outils_des_prises(&message, capable, false).len(), nommees, "{mots}");
+            assert_eq!(outil_avis(&message, capable, false).is_some(), avis, "{mots}");
+        }
+        let passe = |nom: &str, arguments: &str| demande_sur_prises(nom, Some(arguments), &message).unwrap().is_ok();
+        assert_eq!(passe("confirm_remarks", remarques), nommees >= 2, "{mots}");
+        assert_eq!(passe("ask_between", choix), nommees >= 1, "{mots}");
+        let pose = demande_d_avis(r#"{"takes":[5],"mark":"favorite"}"#, &message, &prises, &[]);
+        assert_eq!(pose.is_ok(), avis, "{mots}");
+    }
+}
+
+#[test]
+fn une_prise_nommee_que_le_projet_n_a_pas_se_dit_avec_le_message() {
+    let prises = [json!({"take": 1}), json!({"take": 2, "trashed": true})];
+    let dit = |mots: &str| {
+        moodix_agent::prises::nommees_absentes(&[json!({"role": "user", "content": mots})], &prises).unwrap_or_default()
+    };
+    assert_eq!(dit("Anime la prise 1"), "");
+    assert_eq!(dit("Anime la prise 2"), "", "à la corbeille, elle est encore là");
+    assert_eq!(dit("Fais 7 images"), "");
+    assert_eq!(dit("Anime la prise 7"), "La prise 7 n’existe pas dans ce projet.");
+    assert_eq!(
+        dit("Compare les prises 1, 7 et 9"),
+        "Les prises 7 et 9 n’existent pas dans ce projet."
+    );
+}

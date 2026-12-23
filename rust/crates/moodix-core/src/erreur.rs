@@ -576,10 +576,13 @@ codes! {
     AgentLireUneAHuit => "agent-lire-une-a-huit", 400;
     AgentAvisInvalide => "agent-avis-invalide", 400;
     AgentAvisDejaAinsi => "agent-avis-deja-ainsi", 400;
+    AgentAvisPasDemande => "agent-avis-pas-demande", 400;
     AgentRemarquesDejaRepondues => "agent-remarques-deja-repondues", 400;
+    AgentRemarquesSansPrises => "agent-remarques-sans-prises", 400;
     AgentRemarquesVides => "agent-remarques-vides", 400;
     AgentChoixInvalide => "agent-choix-invalide", 400;
     AgentChoixDejaRepondu => "agent-choix-deja-repondu", 400;
+    AgentChoixSansPrise => "agent-choix-sans-prise", 400;
     AgentFilmSansDemande => "agent-film-sans-demande", 400;
     AgentOutilIndisponible => "agent-outil-indisponible", 502;
     AgentReglageInvalide => "agent-reglage-invalide", 400;

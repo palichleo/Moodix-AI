@@ -188,10 +188,22 @@ pub fn avis_demandes(messages: &[Value]) -> Vec<Avis> {
 pub const OUTIL_AVIS: &str = "mark_takes";
 const PRISES_MAX: usize = 50;
 
-/// L'outil qui pose ou retire un avis, quand le dernier message le demande (`markToolFor`).
-pub fn outil_avis(messages: &[Value], capable: bool) -> Option<Value> {
-    let dernier = messages.iter().rev().find(|m| ecrit_par_l_utilisateur(m))?;
-    if !trouve(pose_un_avis(), &a_plat(dernier)) {
+/// Le dernier message demande-t-il de poser ou de retirer un avis ?
+fn pose_demandee(messages: &[Value]) -> bool {
+    let dernier = messages.iter().rev().find(|m| ecrit_par_l_utilisateur(m));
+    dernier.is_some_and(|dernier| trouve(pose_un_avis(), &a_plat(dernier)))
+}
+
+/// Ce que l'interface dit à un modèle local, juste avant un message qui demande de poser ou de retirer un avis.
+pub fn avis_a_poser(messages: &[Value]) -> Option<String> {
+    pose_demandee(messages)
+        .then(|| "Le message demande de poser ou de retirer un avis : seul un appel de mark_takes le fait.".to_string())
+}
+
+/// L'outil qui pose ou retire un avis (`markToolFor`) : quand le dernier message le demande, ou `toujours`, comme les
+/// outils des prises (`remarques::outils_des_prises`).
+pub fn outil_avis(messages: &[Value], capable: bool, toujours: bool) -> Option<Value> {
+    if !toujours && !pose_demandee(messages) {
         return None;
     }
     let description = if capable {
@@ -240,8 +252,17 @@ impl DemandeDAvis {
     }
 }
 
-/// `markRequest(call, takes, erased)` : `prises`, celles du projet ; `effacees`, les numéros effacés pour de bon.
-pub fn demande_d_avis(arguments: &str, prises: &[Value], effacees: &[i64]) -> Result<DemandeDAvis, Probleme> {
+/// `markRequest(call, takes, erased)` : `prises`, celles du projet ; `effacees`, les numéros effacés pour de bon. Un avis
+/// que le dernier message ne demande pas n'est jamais posé.
+pub fn demande_d_avis(
+    arguments: &str,
+    messages: &[Value],
+    prises: &[Value],
+    effacees: &[i64],
+) -> Result<DemandeDAvis, Probleme> {
+    if !pose_demandee(messages) {
+        return Err(Probleme::new(Code::AgentAvisPasDemande));
+    }
     let lus = crate::json::lire(arguments);
     let mut numeros: Vec<&Value> = Vec::new();
     for numero in crate::valeur::liste(lus.as_ref(), "takes") {

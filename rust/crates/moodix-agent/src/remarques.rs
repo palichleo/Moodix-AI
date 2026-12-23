@@ -29,7 +29,7 @@ pub fn prises_nommees(texte: &str) -> Vec<f64> {
 }
 
 /// Les mots du dernier message de l'utilisateur (`lastWords`).
-fn derniers_mots(messages: &[Value]) -> String {
+pub(crate) fn derniers_mots(messages: &[Value]) -> String {
     let dit = messages.iter().rev().find(|m| ecrit_par_l_utilisateur(m));
     match dit.and_then(|m| champ(Some(m), "content")) {
         Some(Value::String(texte)) => texte.clone(),
@@ -43,17 +43,37 @@ fn derniers_mots(messages: &[Value]) -> String {
     }
 }
 
-/// Les outils offerts pour le dernier message (`takeToolsFor`).
-pub fn outils_des_prises(messages: &[Value], capable: bool) -> Vec<Value> {
-    let prises = prises_nommees(&derniers_mots(messages));
+/// Le dernier message nomme-t-il assez de prises pour l'un de ces outils ? Deux pour les remarques, une pour le choix.
+fn a_propos(messages: &[Value], nom: &str) -> bool {
+    prises_nommees(&derniers_mots(messages)).len() >= if nom == OUTIL_REMARQUES { 2 } else { 1 }
+}
+
+/// Les outils offerts (`takeToolsFor`) : quand le dernier message s'y prête, ou `toujours`, à un modèle local dont le
+/// projet a des prises. Les outils commencent sa demande : une liste qui suivait le message lui faisait tout relire à
+/// chaque prise citée. Le moment est vérifié à l'appel (`demande_sur_prises`).
+pub fn outils_des_prises(messages: &[Value], capable: bool, toujours: bool) -> Vec<Value> {
     let mut outils = Vec::new();
-    if prises.len() >= 2 {
+    if toujours || a_propos(messages, OUTIL_REMARQUES) {
         outils.push(outil_remarques(capable));
     }
-    if !prises.is_empty() {
+    if toujours || a_propos(messages, OUTIL_CHOIX) {
         outils.push(outil_choix(capable));
     }
     outils
+}
+
+/// Ce que l'interface dit à un modèle local, juste avant un message qui nomme plusieurs prises.
+pub fn plusieurs_nommees(messages: &[Value]) -> Option<String> {
+    let numeros: Vec<String> = prises_nommees(&derniers_mots(messages))
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let (derniere, avant) = numeros.split_last().filter(|(_, avant)| !avant.is_empty())?;
+    Some(format!(
+        "Le message nomme les prises {} et {derniere}. S’il dit quoi y changer, ton premier appel est confirm_remarks, avec \
+         une ligne pour chacune.",
+        avant.join(", ")
+    ))
 }
 
 pub fn outil_remarques(capable: bool) -> Value {
@@ -242,6 +262,9 @@ pub fn demande_sur_prises(
     let lus = arguments_de(arguments);
     let repondus = appels_repondus(messages, nom);
     if nom == OUTIL_REMARQUES {
+        if !a_propos(messages, nom) {
+            return Some(Err(Probleme::new(Code::AgentRemarquesSansPrises)));
+        }
         if !repondus.is_empty() {
             return Some(Err(Probleme::new(Code::AgentRemarquesDejaRepondues)));
         }
@@ -266,6 +289,9 @@ pub fn demande_sur_prises(
         return Some(Ok(DemandeSurPrises::Remarques(remarques)));
     }
     if nom == OUTIL_CHOIX {
+        if !a_propos(messages, nom) {
+            return Some(Err(Probleme::new(Code::AgentChoixSansPrise)));
+        }
         let question = coupe(&chaine(champ(Some(&lus), "question")), 200);
         let prises = prises_de(&lus);
         if moodix_store::js::longueur(&question) < 3 || prises.len() != 2 || prises[0] == prises[1] {

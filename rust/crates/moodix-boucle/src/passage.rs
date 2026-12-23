@@ -848,7 +848,7 @@ async fn interpreter(lu: Lecture<'_>, appel: &Appel) -> Result<Option<Demande>, 
                     Ok((prises, effacees))
                 })
                 .await?;
-            match avis::demande_d_avis(&arguments, &prises.0, &prises.1) {
+            match avis::demande_d_avis(&arguments, lu.page, &prises.0, &prises.1) {
                 Ok(demande) => Ok(Some(Demande::Avis {
                     json: demande.json(&natif),
                     appel: natif,

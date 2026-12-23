@@ -45,6 +45,24 @@ pub fn absente(numero: &Value, prises: &[Value], effacees: &[i64]) -> Probleme {
     probleme.avec("numero", crate::valeur::dit(Some(numero)))
 }
 
+/// Ce que l'interface dit à un modèle local, juste avant un message qui nomme une prise que ce projet n'a pas : Qwen 4,
+/// sans cette ligne, en lançait la vidéo sept fois sur dix au lieu de le dire.
+pub fn nommees_absentes(messages: &[Value], prises: &[Value]) -> Option<String> {
+    let la = |numero: i64| prises.iter().any(|p| entier(champ(Some(p), "take")) == Some(numero));
+    let absentes: Vec<String> = crate::citees::cites_dans(&crate::remarques::derniers_mots(messages))
+        .iter()
+        .filter(|cite| cite.genre == crate::citees::Genre::Prise && !la(cite.numero))
+        .map(|cite| cite.numero.to_string())
+        .collect();
+    match absentes.split_last()? {
+        (seule, []) => Some(format!("La prise {seule} n’existe pas dans ce projet.")),
+        (derniere, avant) => Some(format!(
+            "Les prises {} et {derniere} n’existent pas dans ce projet.",
+            avant.join(", ")
+        )),
+    }
+}
+
 /// `takesToOutputs` : les sources d'un appel nommées par leur numéro, faites la prise qu'elles désignent.
 /// `prises` : celles du projet `{take, id, index, conversationId}` ; `effacees` : les numéros effacés pour de bon.
 pub fn prises_en_sorties(

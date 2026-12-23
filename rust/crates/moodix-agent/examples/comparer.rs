@@ -97,7 +97,7 @@ fn phrase(cas: &Value) -> String {
     let film = film::demande_de_film("", &messages, false).map_or(Value::Null, |d| d.json(&Value::Null));
     ecrire(&json!({
         "marks": avis_demandes(&messages).iter().map(|a: &Avis| a.nom()).collect::<Vec<_>>(),
-        "markTool": outil_avis(&messages, false).is_some(),
+        "markTool": outil_avis(&messages, false, false).is_some(),
         "images": images::images_demandees(&messages),
         "reel": film::demande_de_bobine(&messages),
         "film": film,
@@ -105,7 +105,7 @@ fn phrase(cas: &Value) -> String {
         "cited": cites,
         "refs": moodix_store::references::cites::numeros_cites(&messages),
         "named": remarques::prises_nommees(&dernier).iter().map(|n| moodix_agent::json::nombre(*n)).collect::<Vec<_>>(),
-        "takeTools": remarques::outils_des_prises(&messages, false).len(),
+        "takeTools": remarques::outils_des_prises(&messages, false, false).len(),
     }))
 }
 

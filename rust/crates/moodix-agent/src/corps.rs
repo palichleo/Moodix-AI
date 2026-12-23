@@ -7,7 +7,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::avis::{Avis, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
+use crate::avis::{Avis, avis_a_poser, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
 use crate::catalogue::Catalogue;
 use crate::formulation::{Formulation, contexte_des_prises, ecran, messages_capables, resultats_locaux};
 use crate::images::images_demandees_dites;
@@ -460,6 +460,11 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             &numeros_marques,
         ));
         lignes.extend(images_demandees_dites(messages_page));
+        if !contexte.prises.is_empty() {
+            lignes.extend(crate::remarques::plusieurs_nommees(messages_page));
+            lignes.extend(avis_a_poser(messages_page));
+            lignes.extend(crate::prises::nommees_absentes(messages_page, contexte.prises));
+        }
         if !lignes.is_empty()
             && let Some(rang) = ecrit.filter(|rang| *rang < messages.len())
         {
@@ -508,10 +513,10 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
         if video {
             definitions.push(crate::film::outil_film(capable, faites.clips.as_ref()));
         }
-        definitions.extend(crate::remarques::outils_des_prises(messages_page, capable));
-        if let Some(outil) = outil_avis(messages_page, capable) {
-            definitions.push(outil);
-        }
+        // Un modèle local les a dès que le projet a quelque chose, comme les autres outils qui en parlent.
+        let toujours = !capable && !crate::catalogue::rien_encore(&disponibles);
+        definitions.extend(crate::remarques::outils_des_prises(messages_page, capable, toujours));
+        definitions.extend(outil_avis(messages_page, capable, toujours));
     }
     let plafond = plafond_des_lectures(demande);
     let lectures_permises =

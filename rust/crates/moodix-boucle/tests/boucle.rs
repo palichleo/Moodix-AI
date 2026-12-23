@@ -1504,6 +1504,67 @@ async fn le_debut_de_la_demande_ne_change_pas_quand_la_conversation_a_de_nouvell
     assert!(dernier.contains("images 5, 7 ; vidéos 6."), "{dernier}");
 }
 
+/// Citer une prise, en citer deux, demander un favori : les outils restent les mêmes avant, pendant et après. Ce que le
+/// message change se dit juste avant lui ; un petit outil appelé sans qu'il le demande est refusé, et rien ne change.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_prise_citee_ne_change_pas_les_outils() {
+    let monde = monde(Vec::new());
+    monde.modele.voit.store(true, Ordering::SeqCst);
+    une_image_du_studio(&monde).await;
+    for mots in [
+        "Bonjour",
+        "[Prise 5] Mets-la de nuit",
+        "Merci !",
+        "[Prise 5] Plus claire. [Prise 6] Plus sombre.",
+        "Merci !",
+        "Mets la prise 5 en favori",
+        "Merci !",
+    ] {
+        let vu = dire(&monde, nouveau(mots)).await.to_string();
+        assert_eq!(
+            vu.contains("nomme les prises 5 et 6."),
+            mots.contains("[Prise 6]"),
+            "{vu}"
+        );
+        assert_eq!(
+            vu.contains("poser ou de retirer un avis"),
+            mots.contains("favori"),
+            "{vu}"
+        );
+        assert_eq!(
+            vu.contains("La prise 6 n’existe pas dans ce projet."),
+            mots.contains("[Prise 6]"),
+            "{vu}"
+        );
+    }
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 7);
+    let outils = recus[0]["tools"].to_string();
+    for nom in ["confirm_remarks", "ask_between", "mark_takes", "local_read_output"] {
+        assert!(outils.contains(&format!(r#""name":"{nom}""#)), "{nom} : {outils}");
+    }
+    for (rang, recu) in recus.iter().enumerate() {
+        assert_eq!(recu["tools"].to_string(), outils, "les outils, demande {rang}");
+        assert_eq!(
+            recu["messages"][0], recus[0]["messages"][0],
+            "les consignes, demande {rang}"
+        );
+    }
+    // Un avis que le message ne demande pas.
+    *monde.modele.reponses.lock().unwrap() = vec![
+        Ecrite::Morceaux(vec![
+            appel("mark_takes", &json!({"takes": [5], "mark": "favorite"})),
+            fin("tool_calls"),
+        ]),
+        Ecrite::Morceaux(vec![texte("Avec plaisir."), fin("stop")]),
+    ];
+    let vue = monde.boucle.commencer(nouveau("Elle est très belle.")).await.unwrap();
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    let (gardes, _) = messages(&monde).await;
+    let refus = gardes[gardes.len() - 2]["content"].to_string();
+    assert!(refus.contains("n’a pas demandé de changer un avis"), "{refus}");
+}
+
 fn liste_de(valeur: &Value) -> &[Value] {
     valeur.as_array().map_or(&[], Vec::as_slice)
 }
