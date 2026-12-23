@@ -129,10 +129,6 @@ pub trait Creations: Send + Sync {
     /// Plusieurs prises sur une image, chacune sous son numéro (`contactSheet`) : `(« PRISE n », sa copie)`. Rien
     /// quand elle ne se dessine pas.
     fn planche(&self, prises: Vec<(String, String)>) -> BoxFuture<'_, Option<String>>;
-    /// Ce qui a été créé depuis le message précédent est montré au modèle avec le suivant (`conduite::regard`).
-    fn montre_ce_qui_est_cree(&self) -> bool {
-        false
-    }
     /// Le workflow livré de ce verbe auquel il ne manque qu'un fichier, quand aucun prêt ne le fait (`lackingFile`) :
     /// la carte de son téléchargement, dite avant que rien ne soit fait pour lui.
     fn fichier_manquant<'a>(&'a self, appel: &'a Value) -> BoxFuture<'a, Result<Option<Value>, Probleme>>;

@@ -806,7 +806,7 @@ async fn commencer_dedans(
     messages.extend(boite.avant.iter().map(arrivees::message_de));
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
-    let vu_depuis = if famille.is_none() && services.creations.montre_ce_qui_est_cree() {
+    let vu_depuis = if famille.is_none() {
         regard::depuis(&services.base, &conversation, nouveau.regenerer).await?
     } else {
         None
@@ -1431,7 +1431,8 @@ impl Conduite {
             });
             let mut demande = self.demande_au_modele(&compteurs, muet, distant);
             if let Some(regard) = &self.regard {
-                regard.poser(&mut demande, vue.vision);
+                // Rien ne part de cette machine sans que l'utilisateur l'ait joint : à un modèle en ligne, les mots.
+                regard.poser(&mut demande, vue.vision && vue.local);
             }
             // Les images que le modèle peut encore aller chercher dans ce message : autant que la place sous le seuil
             // de l'allègement en laisse.

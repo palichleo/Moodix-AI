@@ -3,8 +3,10 @@
 //! juste après une création.
 //!
 //! Le bloc n'est que dans la demande envoyée au modèle : ni la conversation gardée ni l'écran ne le portent, et le
-//! message d'après ne le relit pas (la prise se relit toujours par `local_read_output`). Éteint tant que
-//! `Creations::montre_ce_qui_est_cree` dit non.
+//! message d'après ne le relit pas (la prise se relit toujours par `local_read_output`).
+//!
+//! Un modèle en ligne n'en reçoit que les mots (numéro, sorte, modèle, taille), comme celui qui ne voit pas les images :
+//! aucune copie ne part d'elle-même chez un service. Il peut demander à voir une prise, par `local_read_output`.
 
 use moodix_core::Probleme;
 use moodix_store::{Base, instants, prises, tours};
@@ -145,8 +147,8 @@ fn joint_d_une_prise(media: &str, images: usize, temps: &[Value]) -> String {
 
 impl Regard {
     /// Le bloc, tel que le modèle le lit : ce que c'est, sans rien lui demander.
-    fn texte(&self, voit: bool) -> String {
-        let joint = if voit && !self.joint.is_empty() {
+    fn texte(&self, copies: bool) -> String {
+        let joint = if copies && !self.joint.is_empty() {
             format!(" {}", self.joint)
         } else {
             String::new()
@@ -159,17 +161,17 @@ impl Regard {
 
     /// Le bloc posé dans la demande envoyée au modèle : un message à part, juste avant celui de l'utilisateur
     /// (`juge/banc/regard.mjs` : après ses mots, ou dans son message, le modèle agit moins bien) ; le modèle local le
-    /// reçoit dans le résultat de la création (`dans_le_resultat`). Un modèle qui ne voit pas les images n'en reçoit que
-    /// le texte.
-    pub fn poser(&self, demande: &mut Value, voit: bool) {
+    /// reçoit dans le résultat de la création (`dans_le_resultat`). Sans `copies` (il ne voit pas les images, ou il est
+    /// en ligne), il n'en reçoit que le texte.
+    pub fn poser(&self, demande: &mut Value, copies: bool) {
         let Some(messages) = demande.get_mut("messages").and_then(Value::as_array_mut) else {
             return;
         };
         let Some(rang) = messages.iter().rposition(moodix_agent::valeur::ecrit_par_l_utilisateur) else {
             return;
         };
-        let mut parties = vec![json!({"type": "text", "text": self.texte(voit)})];
-        if voit {
+        let mut parties = vec![json!({"type": "text", "text": self.texte(copies)})];
+        if copies {
             parties.extend(
                 self.images
                     .iter()
@@ -212,7 +214,7 @@ pub(crate) fn dans_le_resultat(corps: &Value) -> Option<Value> {
 impl Conduite {
     /// Un message écrit pendant la réponse vient d'arriver : il montre ce qui a été créé depuis celui d'avant.
     pub(super) async fn regarder_encore(&mut self) {
-        if self.famille.is_some() || !self.services.creations.montre_ce_qui_est_cree() {
+        if self.famille.is_some() {
             return;
         }
         let depuis = self.donnees().message_le.unwrap_or_else(|| self.cree_le.clone());

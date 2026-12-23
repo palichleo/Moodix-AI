@@ -49,6 +49,8 @@ struct FauxModele {
     recus: Mutex<Vec<Value>>,
     /// Il voit les images.
     voit: AtomicBool,
+    /// Il répond en ligne.
+    distant: AtomicBool,
     /// Une création tient sa carte (`Modeles::creation_tient_le_chat`).
     creation: AtomicBool,
 }
@@ -113,12 +115,13 @@ impl Modeles for FauxModeles {
     fn actuel(&self) -> BoxFuture<'_, Result<ModeleActuel, Probleme>> {
         let modele: Arc<dyn Fournisseur> = self.0.clone();
         let vision = self.0.voit.load(Ordering::SeqCst);
+        let local = !self.distant();
         async move {
             Ok((
                 modele,
                 VueDuModele {
                     formulation: Formulation::de(None),
-                    local: true,
+                    local,
                     vision,
                     max_sortie: json!(4096),
                     fenetre: None,
@@ -139,7 +142,7 @@ impl Modeles for FauxModeles {
     }
 
     fn distant(&self) -> bool {
-        false
+        self.0.distant.load(Ordering::SeqCst)
     }
 
     fn pret(&self) -> bool {
@@ -802,8 +805,6 @@ struct FaussesCreations {
     coupe: bool,
     /// Le film attend que l'utilisateur l'arrête, avant son premier plan.
     attend: bool,
-    /// Ce qui a été créé depuis le message précédent est montré avec le suivant.
-    montre: bool,
     /// La création rate : la mémoire de la carte n'a pas suffi.
     sans_memoire: bool,
     /// La création s'arrête seule (« Arrêter » de sa carte), pas la réponse.
@@ -885,10 +886,6 @@ impl Creations for FaussesCreations {
 
     fn connue(&self, proposition: &str) -> bool {
         proposition == PROPOSITION
-    }
-
-    fn montre_ce_qui_est_cree(&self) -> bool {
-        self.montre
     }
 
     fn retenir(&self, _: &str) {}
@@ -1416,11 +1413,7 @@ async fn dire(monde: &Monde, message: Nouveau) -> Value {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_le_suivant() {
-    let creations = Arc::new(FaussesCreations {
-        montre: true,
-        ..FaussesCreations::default()
-    });
-    let monde = monde_avec(moodix_essais::dossier().unwrap(), Vec::new(), Vec::new(), creations);
+    let monde = monde(Vec::new());
     monde.modele.voit.store(true, Ordering::SeqCst);
     assert_eq!(dire(&monde, nouveau("Bonjour")).await, json!(["Bonjour"]));
     une_image_du_studio(&monde).await;
@@ -1448,27 +1441,41 @@ async fn ce_qui_a_ete_cree_depuis_le_message_precedent_est_montre_une_fois_avec_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots_et_eteint_rien_ne_part() {
-    for montre in [true, false] {
-        let creations = Arc::new(FaussesCreations {
-            montre,
-            ..FaussesCreations::default()
-        });
-        let monde = monde_avec(moodix_essais::dossier().unwrap(), Vec::new(), Vec::new(), creations);
-        dire(&monde, nouveau("Bonjour")).await;
-        une_image_du_studio(&monde).await;
-        let vu = dire(&monde, nouveau("Merci !")).await;
-        if montre {
-            assert_eq!(vu.as_array().unwrap().len(), 2, "{vu}");
-            assert_eq!(vu[0].as_array().unwrap().len(), 1, "{vu}");
-            assert!(
-                !vu.to_string().contains("jointe") && vu.to_string().contains("PRISE 5"),
-                "{vu}"
-            );
-        } else {
-            assert_eq!(vu, json!(["Merci !"]));
-        }
-    }
+async fn un_modele_en_ligne_n_en_recoit_que_les_mots_meme_s_il_voit() {
+    let monde = monde(Vec::new());
+    monde.modele.voit.store(true, Ordering::SeqCst);
+    monde.modele.distant.store(true, Ordering::SeqCst);
+    dire(&monde, nouveau("Bonjour")).await;
+    une_image_du_studio(&monde).await;
+    let vu = dire(&monde, nouveau("Merci !")).await;
+    assert_eq!(vu[0].as_array().unwrap().len(), 1, "{vu}");
+    assert!(vu.to_string().contains("PRISE 5, image, Krea 2, 1280 × 720"), "{vu}");
+    // Rien de toute la demande n'est une image, ni n'en annonce une.
+    let recu = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
+    assert!(
+        !recu.contains("image_url") && !recu.contains(COPIE) && !recu.contains("jointe"),
+        "{recu}"
+    );
+    // Le même message, régénéré par un modèle d'ici : il voit la copie.
+    monde.modele.distant.store(false, Ordering::SeqCst);
+    let mut regenerer = nouveau("");
+    regenerer.regenerer = true;
+    let vu = dire(&monde, regenerer).await;
+    assert_eq!(vu[0][1]["image_url"]["url"], COPIE, "{vu}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots() {
+    let monde = monde(Vec::new());
+    dire(&monde, nouveau("Bonjour")).await;
+    une_image_du_studio(&monde).await;
+    let vu = dire(&monde, nouveau("Merci !")).await;
+    assert_eq!(vu.as_array().unwrap().len(), 2, "{vu}");
+    assert_eq!(vu[0].as_array().unwrap().len(), 1, "{vu}");
+    assert!(
+        !vu.to_string().contains("jointe") && vu.to_string().contains("PRISE 5"),
+        "{vu}"
+    );
 }
 
 const PROMPT: &str = "A tall white lighthouse stands on a rocky cliff at dusk, its beam drawn as one flat shape across a warm orange sky. Below it a calm dark sea meets a very low horizon. Wide shot, soft film grain, flat warm colours, round lettering, in the style of a seventies travel poster.";
