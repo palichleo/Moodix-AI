@@ -22,7 +22,7 @@
 import { FORMATS } from './formats.mjs';
 import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
-import { missingThumbnail, thumbnailOf } from './thumbnails.mjs';
+import { missingThumbnail, surVignette, thumbnailOf, vignetteFaite } from './thumbnails.mjs';
 import { creationEnCours, imageDeDepart } from './studio/encours.mjs';
 import { completeStrip, filmStrip, posterOf } from './reel-pictures.mjs';
 import { SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
@@ -495,6 +495,8 @@ export function setupMontage({
     // How wide the track of the takes is on the screen, in pixels, as last measured (paintFilms): what the marks of the
     // ruler and the pictures of the takes are laid by. 0 before it was measured.
     laneWidth = 0,
+    // La hauteur de leurs images à l'écran ; 0 tant que la bobine est repliée.
+    laneSide = 0,
     // (A window resized: measured again a moment after.)
     resized = null;
   const inSeries = () => filling?.stage === 'running' || filling?.stage === 'paused';
@@ -791,6 +793,7 @@ export function setupMontage({
     const output = record?.outputs?.[record.outputIndex ?? 0] ?? {};
     // (0.6.528) An object in 3D: its picture, never its GLB.
     if (record?.mediaType === 'object') return objectPicture(output);
+    vignetteFaite(record, record?.outputIndex ?? 0);
     return output.thumbUrl || (record?.mediaType === 'video' || record?.mediaType === 'audio' ? '' : output.originalUrl) || '';
   };
   const button = (className, text, onclick, glyph, tip = '') => {
@@ -4176,6 +4179,12 @@ export function setupMontage({
 
   // The timeline ----------------------------------------------------------------------------------
   /** (0.6.148, captures 80 et 81) The small bar above the take or the sound chosen: icons, their words on hover. */
+  /** Une vignette faite ailleurs dans la page (le Chat, les Archives) : son plan la montre aussitôt. */
+  let sourd = null;
+  const surUneVignette = ({ conversationId, runId, index }) => {
+    const celle_ci = source => source?.runId === runId && source.conversationId === conversationId && (source.output ?? 0) === index;
+    if (montage?.plans.some(plan => [plan.source, plan.photos?.start, plan.photos?.end].some(celle_ci))) update();
+  };
   // The film of the takes on the timeline (0.6.459, Bobine Pro, B01) ----------------------------------------------------
   /** The address of the film of the output of a take, without its key: what its film is kept by; '' without one. */
   const filmKey = output => (typeof output?.filmUrl === 'string' ? output.filmUrl.split('?')[0] : '');
@@ -4272,14 +4281,18 @@ export function setupMontage({
     );
   }
   /**
-   * Once the timeline is on the page: how wide its track of the takes is, and when that changed (its first time, the
-   * window resized, the timeline zoomed), its ruler and the pictures of its takes laid again for it.
+   * Once the timeline is on the page: how wide its track of the takes is, how high their pictures, and when that changed
+   * (its first time, the window resized, the timeline zoomed, la bobine ouverte ou tirée), its ruler and the pictures of
+   * its takes laid again for it.
    */
   function paintFilms() {
     const width = live.lane?.isConnected === false ? 0 : (live.lane?.getBoundingClientRect?.()?.width ?? 0);
-    if (!(width > 0) || Math.abs(width - laneWidth) < 0.5) return;
-    laneWidth = width;
-    sayRuler();
+    if (!(width > 0)) return;
+    const side = Math.round(live.paints?.find(({ frames }) => frames)?.frames.getBoundingClientRect?.()?.height || laneSide),
+      meme = Math.abs(width - laneWidth) < 0.5;
+    if (meme && side === laneSide) return;
+    [laneWidth, laneSide] = [width, side];
+    if (!meme) sayRuler();
     for (const entry of live.paints ?? []) paintPiece(entry);
   }
   /** The window resized: the timeline measured again a moment after. */
@@ -5775,6 +5788,8 @@ export function setupMontage({
   /** (0.6.600) How many takes « Créer » makes for every take to create of the bobine (their parts counted). */
   const toCreate = () => creatable().reduce((sum, item) => sum + item.parts, 0);
   return {
+    /** La bobine ouverte, repliée ou tirée (studio/bords.mjs) : ses images refaites à sa taille. */
+    mesurer: paintFilms,
     /** The page of the bobine, drawn for the project. */
     desk() {
       root = node('div', 'studio-desk bobine-desk');
@@ -5784,6 +5799,8 @@ export function setupMontage({
       // (0.6.459) The window resized, the timeline is measured again; the films not read last time are asked again.
       page?.removeEventListener?.('resize', onResize);
       page?.addEventListener?.('resize', onResize);
+      sourd?.();
+      sourd = surVignette(surUneVignette);
       for (const [key, known] of films) if (known.failed) films.delete(key);
       // (A press anywhere on the desk gives it the keys.)
       root.tabIndex = -1;
@@ -6146,6 +6163,8 @@ export function setupMontage({
       wand = false;
       page?.removeEventListener?.('keydown', pageKeys);
       page?.removeEventListener?.('resize', onResize);
+      sourd?.();
+      sourd = null;
       if (resized !== null) timers.clear(resized);
       resized = null;
       closePieces();

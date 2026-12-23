@@ -75,6 +75,7 @@ class Element {
     this.append(...enfants);
   }
   after(...enfants) {
+    for (const enfant of enfants) enfant.remove?.();
     const parent = this.parentElement, suite = parent.children.slice(parent.children.indexOf(this) + 1);
     parent.children.length -= suite.length;
     parent.append(...enfants);

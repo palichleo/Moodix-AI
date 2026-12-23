@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import { vueDuTourEnCours } from '../public/tours.mjs';
+import { poserLesLivres } from '../public/chat/attente.mjs';
 
 /**
  * (21/12) A node of the page as the conversations set aside move them: appended, it leaves its parent; a fragment
@@ -27,6 +28,12 @@ class Box {
     for (const child of this.childNodes) child.parentNode = null;
     this.childNodes = [];
     this.append(...items);
+  }
+  after(...items) {
+    const parent = this.parentNode;
+    for (const item of items) item.parentNode?.childNodes.splice(item.parentNode.childNodes.indexOf(item), 1);
+    for (const item of items) item.parentNode = parent;
+    parent.childNodes.splice(parent.childNodes.indexOf(this) + 1, 0, ...items);
   }
   before(item) {
     if (item.parentNode) item.parentNode.childNodes.splice(item.parentNode.childNodes.indexOf(item), 1);
@@ -134,6 +141,12 @@ async function pageOfAsides({ enregistrer = null, saveHistory = true, stored = {
     node: (tag, className, text) => new Box(text ?? tag),
     markReferences: body => body,
     texteEnAttente: message => message.content,
+    poserLesLivres,
+    assistantMessage: (parent, { host }) => {
+      const article = new Box('next');
+      host.append(article);
+      return { article };
+    },
   };
   runInNewContext(
     [
@@ -400,6 +413,10 @@ test('(21/12) the messages that waited at the server go into the page of their c
     [said(state.asides.get('A').nodes), said(fields.messages), seen.left],
     [['a1', 'Et la nuit ?', 'a-block'], ['c1'], ['m1']],
   );
+
+  // Moodix already kept something in A's block: the message goes under it, what follows in a new block, in A's page.
+  const next = page.toursUI.livres({ view: { article: block }, talkId: 'A', arrivees: waited('m3', 'Et le jour ?'), coupe: true });
+  assert.deepEqual([said(state.asides.get('A').nodes).slice(-3), next.article.parentNode === state.asides.get('A').nodes], [['a-block', 'Et le jour ?', 'next'], true]);
   // A's answer over, those still waiting begin the next: drawn in A's page, the answer followed there.
   await page.suivreLaSuite('A');
   assert.deepEqual(
@@ -408,5 +425,5 @@ test('(21/12) the messages that waited at the server go into the page of their c
   );
   // A conversation neither shown nor set aside: drawn nowhere here (read again once it is opened).
   page.toursUI.livres({ view: null, talkId: 'Z', arrivees: waited('m2', 'Ailleurs') });
-  assert.deepEqual([said(fields.messages), seen.left], [['c1'], ['m1', 'm2']]);
+  assert.deepEqual([said(fields.messages), seen.left], [['c1'], ['m1', 'm3', 'm2']]);
 });

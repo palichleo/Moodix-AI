@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { blank, healThumbnail, thumbnailOf } from '../public/thumbnails.mjs';
+import { blank, healThumbnail, surVignette, thumbnailOf } from '../public/thumbnails.mjs';
 
 const conversation = 'a1111111-1111-4111-8111-111111111111',
   other = 'b2222222-2222-4222-8222-222222222222',
@@ -182,9 +182,10 @@ test('(0.6.598) a take without a thumbnail has one made from its file off the pa
     thumbUrl: '/media/thumbs/new',
     colors: Array(4).fill('#5a5a5a'),
   });
-  // Once: it has one now, and an output tried is not tried again this session.
-  image.outputs[0].thumbUrl = undefined;
-  assert.equal(await missingThumbnail(api, image, 0), null);
+  // Once: the same take read elsewhere in the page (another record of it) receives the one made, nothing is sent again.
+  const ailleurs = record(image.id);
+  assert.equal(await missingThumbnail(api, ailleurs, 0), '/media/thumbs/new');
+  assert.deepEqual([ailleurs.outputs[0].thumbUrl, ailleurs.outputs[0].colors, sent.length], ['/media/thumbs/new', Array(4).fill('#5a5a5a'), 1]);
   // A clip: its first frame (black at first, a little further a picture).
   const clip = record('c1010101-1010-4010-8010-101010101010', { mediaType: 'video' });
   // La prise et la bobine qui la contient deviennent visibles ensemble.
@@ -222,4 +223,19 @@ test('(0.6.598) the colors of a thumbnail kept without them are sent once, alone
   assert.equal(await sendColors(api, { ...record, id: 'other', outputs: [{}] }, 0, colors), false, 'no thumbnail');
   const body = { conversationId: conversation, runId: record.id, index: 0, colors };
   assert.deepEqual(sent, [['gallery/thumbnail-colors', body]]);
+});
+
+test('(23/12) une vignette faite à un endroit de la page est dite aux autres, une seule fois envoyée', async t => {
+  const { sent, api } = browser(t),
+    fiche = () => ({ id: 'f1313131-1313-4313-8313-131313131313', conversationId: conversation, provider: 'native', mediaType: 'video', outputs: [{ originalUrl: '/x' }] }),
+    dites = [],
+    arreter = surVignette(dite => dites.push(dite)),
+    [chat, studio] = [fiche(), fiche()];
+  await thumbnailOf(api, chat, 0, { light: 90, videoWidth: 640, videoHeight: 360 });
+  assert.deepEqual(dites, [{ conversationId: conversation, runId: chat.id, index: 0 }]);
+  await thumbnailOf(api, studio, 0, { light: 90, videoWidth: 640, videoHeight: 360 });
+  assert.deepEqual([studio.outputs[0].thumbUrl, sent.length, dites.length], [chat.outputs[0].thumbUrl, 1, 1]);
+  arreter();
+  await thumbnailOf(api, { ...fiche(), id: 'f1313131-1313-4313-8313-131313131314' }, 0, { light: 90, videoWidth: 640, videoHeight: 360 });
+  assert.deepEqual([sent.length, dites.length], [2, 1]);
 });

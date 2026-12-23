@@ -18,6 +18,19 @@ export function texteDe(message) {
     .map(partie => partie.text ?? '')
     .join('\n');
 }
+/**
+ * Des messages en attente partis pendant le travail rejoignent la conversation, dans `hote` (`dire(texte)` les y dessine,
+ * au bout). Moodix n'a encore rien gardé dans son bloc `view` : au-dessus de lui. Sinon (`coupe`), dessous, et ce qu'il
+ * écrit ensuite va sous eux : un bloc neuf, que `suivant()` fait, rendu.
+ */
+export function poserLesLivres(hote, { view, arrivees, coupe }, dire, suivant) {
+  const articles = arrivees.map(arrivee => dire(texteDe(arrivee.message))),
+    neuf = coupe ? suivant() : null;
+  if (view?.article?.parentNode !== hote) return neuf;
+  if (coupe) view.article.after(...articles, neuf.article);
+  else for (const article of articles) view.article.before(article);
+  return neuf;
+}
 /** Celui d'une réponse déjà lancée au serveur : il n'est plus dans la boîte, il rejoint la conversation dans un instant. */
 const dejaParti = arrivee => String(arrivee.id).startsWith('tour-');
 

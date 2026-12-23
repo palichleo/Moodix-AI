@@ -65,7 +65,7 @@ import { blocageDit } from './chat/demandes/blocage.mjs';
 import { demandesDuChat } from './chat/demandes/demandes.mjs';
 import { estUnSousAgent, registreDesSousAgents } from './chat/sous-agents.mjs';
 import { vueSousAgent } from './chat/vue-sous-agent.mjs';
-import { messagesEnAttente, texteDe as texteEnAttente } from './chat/attente.mjs';
+import { messagesEnAttente, poserLesLivres, texteDe as texteEnAttente } from './chat/attente.mjs';
 import { seraitPerdu } from './fenetre/depart.mjs';
 import { traceDeReponse } from './chat/trace/trace.mjs';
 import { tourGarde } from './chat/trace/appels.mjs';
@@ -4615,17 +4615,14 @@ const toursUI = {
   plan: ({ tourId, talkId, taches }) =>
     taches?.length ? state.plan?.montrer({ tourId, talkId, taches }) : state.plan?.retirer(tourId),
   // (21/12) Des messages en attente partis au modèle pendant la réponse : leur pastille s'en va, et ils rejoignent la
-  // conversation au-dessus du bloc que Moodix écrit ensuite.
-  livres: ({ view, talkId, arrivees }) => {
+  // conversation au-dessus de ce que Moodix écrit ensuite (`coupe` : un bloc neuf, rendu).
+  livres: ({ view, talkId, arrivees, coupe }) => {
     state.arrivees?.partis(arrivees.map(arrivee => arrivee.id));
     // (21/12) Dans la page de sa conversation, montrée ou mise de côté ; ni l'une ni l'autre : relue à son retour.
     if (!shownHere(talkId) && !asideOf(talkId)) return;
-    const host = messagesOf(talkId);
-    for (const arrivee of arrivees) {
-      const article = userMessage(texteEnAttente(arrivee.message), [], [], host);
-      // Au-dessus du bloc que Moodix écrit ensuite, où que soit sa page (mise de côté, elle n'est pas « connected »).
-      if (view?.article?.parentNode === host) view.article.before(article);
-    }
+    // (Où que soit sa page : mise de côté, elle n'est pas « connected ».)
+    const hote = messagesOf(talkId);
+    return poserLesLivres(hote, { view, arrivees, coupe }, texte => userMessage(texte, [], [], hote), () => assistantMessage(null, { host: hote, talkId }));
   },
   // (21/12) Un sous-agent démarre dans la réponse : sa ligne, là où elle en est (chat/sous-agents.mjs).
   sousAgent: ({ view, talkId, evenement }) => {
@@ -4699,6 +4696,7 @@ async function followServerTurn(id, tour, views = null) {
       tour,
       // What the conversation already keeps of this turn is drawn: it goes on there, under the same name.
       vue: vueDuTourEnCours(views, holderOf(id).messages),
+      messages: views ? holderOf(id).messages : [],
       signal: controller.signal,
       debut: () => {
         registered = beginTurn(id, controller);
@@ -6514,19 +6512,16 @@ function reponseDuSousAgent(host, parent, name) {
  * qui partent ; ni zone des accords (ses demandes passent par la conversation principale), ni plan. `quitter` : la vue
  * fermée, il n'est plus suivi, sans s'arrêter.
  */
-function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire, vue }) {
+function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire, vue, messages }) {
   const ui = {
     ...toursUI,
     assistantMessage: parent => reponseDuSousAgent(hote, parent, nom),
     accord: () => {},
     plan: () => {},
     shownHere: () => false,
-    livres: ({ view, arrivees }) => {
+    livres: ({ view, arrivees, coupe }) => {
       state.arrivees?.partis(arrivees.map(arrivee => arrivee.id));
-      for (const arrivee of arrivees) {
-        const article = userMessage(texteEnAttente(arrivee.message), [], [], hote);
-        if (view?.article?.parentNode === hote) view.article.before(article);
-      }
+      return poserLesLivres(hote, { view, arrivees, coupe }, texte => userMessage(texte, [], [], hote), () => reponseDuSousAgent(hote, null, nom));
     },
   };
   return reprendreLeTour({
@@ -6536,6 +6531,7 @@ function suivreLeSousAgent({ conversationId, tour, hote, nom, quitter, relire, v
     conversationId,
     tour,
     vue,
+    messages,
     quitter,
     relire: () => relire(),
     debut: () => {},

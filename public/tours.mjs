@@ -12,6 +12,7 @@ import { CALL_WRITTEN, callAt, closedCalls, spokenText } from './transcript.mjs'
 import { fillCopies } from './session-copies.mjs';
 import { thinkingLevel } from './model-choice.mjs';
 import { saidMark } from './take-tile.mjs';
+import { departDuBloc } from './chat/trace/etapes.mjs';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
 /** Le modèle est chargé : il répond, ou le tour en est plus loin. */
@@ -108,6 +109,50 @@ function laCreationDuTour() {
   };
 }
 
+/**
+ * Les blocs d'un tour, coupés là où la conversation relue les coupe : un message livré pendant le travail ouvre un bloc dès
+ * que Moodix a gardé quelque chose dans celui d'avant. `depart` : un tour repris en route (`departDuBloc`).
+ */
+function blocsDuTour({ debut = 0, posees = debut, garde = false } = {}) {
+  // Le temps passé dans les blocs d'avant ; rien : pas su (la page rechargée au milieu).
+  let avant = debut ? null : 0,
+    dernier = null;
+  const coupes = new Map(),
+    depuis = ms => (avant === null || !Number.isFinite(ms) ? undefined : Math.max(0, ms - avant)),
+    dessiner = (view, etat, tour) =>
+      dessinerLesEtapes(view, etat, {
+        ...tour,
+        etapes: tour?.etapes?.slice(debut),
+        ms: depuis(tour?.ms),
+        bilan: tour?.bilan && { ...tour.bilan, ms: depuis(tour.bilan.ms) },
+      });
+  return {
+    /** Chaque événement dès qu'il arrive, dans l'ordre. */
+    entendre(evenement) {
+      if (evenement.quoi === 'etat') dernier = evenement;
+      // Ses étapes viennent d'être posées sur un message de Moodix (moodix-boucle, `Carnet::poser`).
+      if (evenement.quoi === 'suite' || (evenement.quoi === 'etat' && evenement.etat === 'outil')) {
+        garde = true;
+        posees = dernier?.tour?.etapes?.length ?? posees;
+      }
+      if (evenement.quoi !== 'livres' || !garde) return;
+      coupes.set(evenement, [debut, posees]);
+      [debut, avant, garde] = [posees, dernier?.tour?.ms ?? null, false];
+    },
+    dessiner,
+    /** Des messages livrés : ils rejoignent la conversation ; rend le bloc où va la suite. */
+    livrer(ui, { view, talkId, evenement }) {
+      const bornes = coupes.get(evenement),
+        neuf = ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [], coupe: Boolean(bornes) });
+      if (!bornes || !neuf) return view;
+      view.trace.finir(dernier?.tour?.etapes?.slice(...bornes));
+      if (dernier) dessiner(neuf, dernier.etat, dernier.tour);
+      ui.scrollToBottom();
+      return neuf;
+    },
+  };
+}
+
 /** Les étapes du tour sur sa ligne et dans sa trace (chat/trace/trace.mjs), telles que cet état les dit. */
 function dessinerLesEtapes(view, etat, tour) {
   if (!FINIS.includes(etat)) return view.trace.montrer(tour?.etapes, etapeDite({ ...tour, etat }), tour?.ms);
@@ -179,7 +224,8 @@ export async function tourParLeServeur(t) {
     retour = null,
     demandee;
   const question = questionSurVosPrises({ api, ui }),
-    creation = laCreationDuTour();
+    creation = laCreationDuTour(),
+    blocs = blocsDuTour();
   // Le texte entier de chaque réflexion du tour va à sa ligne de la trace, une fois chacune.
   let gardee = '';
   const penseeFinie = () => {
@@ -209,9 +255,10 @@ export async function tourParLeServeur(t) {
   // attendre leur tour dans la file. Une question ou une création y retient les événements suivants jusqu'à sa réponse,
   // et c'est pendant ce temps-là que la frise doit dire « il attend », ou que le tour finit sans cette réponse.
   const etapesDites = evenement => {
+    blocs.entendre(evenement);
     if (evenement.quoi === 'sortie') return view.trace.sortie(evenement.appel, evenement.texte);
     if (evenement.quoi !== 'etat') return;
-    dessinerLesEtapes(view, evenement.etat, evenement.tour);
+    blocs.dessiner(view, evenement.etat, evenement.tour);
     suivreLAccord(ui, { id, talkId, etat: evenement.etat, tour: evenement.tour });
     question.suivre(evenement.etat);
     creation.suivre(evenement.etat, evenement.tour);
@@ -243,7 +290,7 @@ export async function tourParLeServeur(t) {
     }
     // (Sa fin est arrivée par le fil pendant qu'on le relisait.)
     if (clos || typeof vue?.texte !== 'string') return;
-    dessinerLesEtapes(view, vue.etat, vue);
+    blocs.dessiner(view, vue.etat, vue);
     suivreLAccord(ui, { id, talkId, etat: vue.etat, tour: vue });
     question.suivre(vue.etat);
     creation.suivre(vue.etat, vue);
@@ -375,7 +422,8 @@ export async function tourParLeServeur(t) {
       case 'livres':
         // (21/12) Des messages écrits pendant la réponse partent au modèle : ils rejoignent la conversation, au-dessus
         // de ce que Moodix écrit ensuite.
-        ui.livres?.({ view, talkId, arrivees: evenement.arrivees ?? [] });
+        view = blocs.livrer(ui, { view, talkId, evenement });
+        poser();
         return;
       case 'sous-agent':
         // (21/12) Un sous-agent démarre : sa ligne, là où la réponse en est (chat/sous-agents.mjs).
@@ -562,14 +610,16 @@ export function vueDuTourEnCours(vues, messages) {
  * posée de nouveau ; `signal` l'arrête, comme « Interrompre » sur la page qui l'a envoyé. À sa fin, `relire` montre
  * la conversation telle que le serveur l'a gardée (`arrete` : arrêtée ici). (21/12) `quitter` cesse de le suivre sans
  * l'arrêter (la vue d'un sous-agent fermée) : rien n'est relu ; `fin` : comment il a fini (`{etat, erreur…}`). `vue` (`vueDuTourEnCours`) : la réponse où ce qu'il a
- * déjà fait est dessiné ; la suite y va, sous le même nom, avec la même frise.
+ * déjà fait est dessiné, d'après `messages` ; la suite y va, sous le même nom, avec la même frise.
  */
-export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, quitter, relire, debut, fin, vue = null }) {
+export async function reprendreLeTour({ api, fil, ui, conversationId, tour, signal, quitter, relire, debut, fin, vue = null, messages = [] }) {
   const id = tour.id;
   // (21/12) Dans la page de sa conversation, même mise de côté pendant qu'une autre est montrée.
   let view = ui.assistantMessage(vue, conversationId),
     output = tour.texte ?? '',
     reasoning = tour.raisonnement ?? '';
+  const blocs = blocsDuTour(departDuBloc(messages, tour.etapes));
+  blocs.entendre({ quoi: 'etat', etat: tour.etat, tour });
   debut(id);
   let gardee = '';
   const penseeFinie = () => {
@@ -590,7 +640,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     charge = null;
   };
   if (tour.note) view.note.textContent = tour.note;
-  dessinerLesEtapes(view, tour.etat, tour);
+  blocs.dessiner(view, tour.etat, tour);
   suivreLePlan(ui, { id, talkId: conversationId, etat: tour.etat, tour });
   render();
   if (tour.etat === 'contexte' && ui.modeleSeCharge?.()) modeleAttendu();
@@ -643,6 +693,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   const termine = new Promise(resolve => (finir = resolve));
   const arret = fil.ecouter('tour', evenement => {
     if (evenement.id !== id) return;
+    blocs.entendre(evenement);
     switch (evenement.quoi) {
       case 'attend-modele':
         modeleAttendu(evenement.apres);
@@ -675,7 +726,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         output = reasoning = '';
         return;
       case 'livres':
-        ui.livres?.({ view, talkId: conversationId, arrivees: evenement.arrivees ?? [] });
+        view = blocs.livrer(ui, { view, talkId: conversationId, evenement });
         return;
       case 'sous-agent':
         ui.sousAgent?.({ view, talkId: conversationId, evenement });
@@ -708,7 +759,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         if (MODELE_LA.includes(evenement.etat)) modeleRevenu();
         render();
         finie = evenement.tour;
-        dessinerLesEtapes(view, evenement.etat, evenement.tour);
+        blocs.dessiner(view, evenement.etat, evenement.tour);
         suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
         question.suivre(evenement.etat);
         creation.suivre(evenement.etat, evenement.tour);
@@ -738,7 +789,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         if (!output.startsWith(vue.texte ?? '')) output = vue.texte;
         if (!reasoning.startsWith(vue.raisonnement ?? '')) reasoning = vue.raisonnement;
         render();
-        dessinerLesEtapes(view, vue.etat, vue);
+        blocs.dessiner(view, vue.etat, vue);
         suivreLAccord(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue });
         suivreLePlan(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue });
         if (questionManquee(vue, demandee)) {

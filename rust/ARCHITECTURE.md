@@ -358,8 +358,9 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
   La page (`public/chat/attente.mjs`, maquette du 22/12) : écrit pendant que le serveur répond dans la conversation
   montrée (texte seul, rien n'y étant proposé), le message part aussitôt et attend au bout du fil, en bulle estompée :
-  Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, au-dessus de ce que
-  Moodix répond ensuite. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
+  Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, sous ce que
+  Moodix avait montré et au-dessus de ce qu'il fait ensuite, dans un bloc neuf, comme elle sera relue (23/12,
+  `blocsDuTour`, public/tours.mjs). Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
   (`suivreLaSuite`, `followServerTurn`). Contrôle d'interface : `messageEnAttente` (réponse imitée).
 - Les sous-agents (21/12, sous-agents-plan.md, option A ; `moodix-outils/src/sous_agent.rs`,
   `moodix-boucle/src/conduite/sous_agents.rs`, base au format 5) : l'Agent allumé, la conversation principale reçoit

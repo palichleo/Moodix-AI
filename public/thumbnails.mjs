@@ -18,6 +18,25 @@ const pendingPictures = new WeakMap();
 const tinted = new Set();
 let tinting = Promise.resolve();
 const COLOR = /^#[0-9a-f]{6}$/;
+// Celles faites par cette page, par sortie : la même prise lue ailleurs (le Chat, le Studio, la bobine) la reçoit aussi.
+const faites = new Map();
+const auditeurs = new Set();
+/** `dire({ conversationId, runId, index })` à chaque vignette neuve de cette page ; rend de quoi ne plus l'écouter. */
+export function surVignette(dire) {
+  auditeurs.add(dire);
+  return () => auditeurs.delete(dire);
+}
+/** La vignette que cette page a faite pour cette sortie, posée sur `output` ; vrai quand il y en a une. */
+export function vignetteFaite(record, index) {
+  const output = record?.outputs?.[index],
+    faite = output && !output.thumbUrl ? faites.get(`${record.conversationId}/${record.id}/${index}`) : null;
+  if (faite) Object.assign(output, faite);
+  return Boolean(faite);
+}
+function garder(where, id, thumbUrl, colors) {
+  faites.set(id, { thumbUrl, colors });
+  for (const dire of [...auditeurs]) dire(where);
+}
 
 /** True when nothing is drawn on the canvas, or only black. */
 export function blank(context, width, height) {
@@ -142,11 +161,13 @@ async function keep(api, where, media, options) {
 /** A thumbnail for an output of a gallery record that has none; its `thumbUrl` is set once the server keeps it. */
 export async function thumbnailOf(api, record, index, media) {
   const output = record?.outputs?.[index];
-  if (!output || output.thumbUrl || record.provider !== 'native') return;
-  const kept = await keep(api, { conversationId: record.conversationId, runId: record.id, index }, media);
+  if (!output || output.thumbUrl || record.provider !== 'native' || vignetteFaite(record, index)) return;
+  const where = { conversationId: record.conversationId, runId: record.id, index },
+    kept = await keep(api, where, media);
   if (!kept) return;
   output.thumbUrl = kept.url;
   output.colors = kept.colors;
+  garder(where, `${record.conversationId}/${record.id}/${index}`, kept.url, kept.colors);
 }
 
 const event = (target, names, wait) =>
@@ -272,6 +293,7 @@ async function makeThumbnail(api, record, index) {
   if (!output || kept || record.provider !== 'native' || !from) return null;
   if (!['image', 'video', 'object', undefined].includes(record.mediaType) || !globalThis.document?.createElement)
     return null;
+  if (vignetteFaite(record, index)) return output.thumbUrl;
   const id = `${record.conversationId}/${record.id}/${index}`;
   if (tried.has(id) || sent.has(id) || hidden()) return null;
   tried.add(id);
@@ -299,5 +321,6 @@ async function makeThumbnail(api, record, index) {
   if (!url) return null;
   output.thumbUrl = url;
   output.colors = made.colors;
+  garder(where, id, url, made.colors);
   return url;
 }

@@ -10963,7 +10963,7 @@ export function setupStudio({
   );
   // Les prises et la bobine se tirent par leur bord ; une petite fenêtre les serre (studio/bords.mjs).
   const page = $('atelier');
-  edges = page?.clientWidth === undefined ? null : bordsDuStudio({ racine: page, prises: page, bobine: page });
+  edges = page?.clientWidth === undefined ? null : bordsDuStudio({ racine: page, prises: page, bobine: page, change: () => montage.mesurer() });
   page?.classList?.add?.('atelier-neuf');
   // The modes of the Studio are there from the start.
   kinds();

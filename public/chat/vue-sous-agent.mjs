@@ -131,6 +131,7 @@ export function vueSousAgent({
         tour,
         // Ce que sa conversation garde déjà de ce tour est dessiné : la suite continue là.
         vue: vueDuTourEnCours(vues, messages),
+        messages,
         hote: fil,
         nom: fiche.nom,
         quitter: signal,

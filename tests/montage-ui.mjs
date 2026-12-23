@@ -6190,3 +6190,28 @@ test('the Distribution read leaves the Prises as they are (0.6.750): (0.6.897) t
   f.ui.castChanged();
   assert.deepEqual(tiles().map(tile => tile.dataset.cast ?? ''), ['', '', '', '']);
 });
+
+test('(23/12) la bobine repliée puis ouverte montre les images de chaque plan ; plus haute, elle les refait à sa taille', async () => {
+  // (Vu sur la vraie carte : un film fait dans le Chat, la bobine ouverte ensuite, ses plans noirs.)
+  const prise = take(41, 'video', { parameters: { frames: 160, fps: 16 }, outputs: [{ take: 41, originalUrl: '/media/41', thumbUrl: '/thumb/41', filmUrl: '/media/films/41?key=k' }] }),
+    { getBoundingClientRect } = Fake.prototype;
+  let haut = 0;
+  Fake.prototype.getBoundingClientRect = function () {
+    return this.className?.includes?.('montage-piece-frames') ? { width: haut ? 300 : 0, height: haut } : { ...getBoundingClientRect.call(this), ...(haut ? {} : { width: 0, height: 0 }) };
+  };
+  try {
+    const f = await setup({ base: false, extra: [prise], takeFilm: async () => ({ rate: 12, sound: false, levels: [], frames: 20, stripUrl: '/media/strips/41?key=s' }) }).open();
+    f.get('montage-take').find(item => item.dataset.id === id(41)).ondblclick();
+    await settle();
+    const cases = () => find(f.plans()[0], 'montage-piece-frame').map(cell => [cell.style.width, cell.style.backgroundImage]);
+    assert.deepEqual(cases(), []);
+    haut = 100;
+    f.ui.mesurer();
+    assert.deepEqual(cases()[0], ['100px', 'url("/media/strips/41?key=s")']);
+    haut = 60;
+    f.ui.mesurer();
+    assert.deepEqual(cases()[0], ['60px', 'url("/media/strips/41?key=s")']);
+  } finally {
+    Fake.prototype.getBoundingClientRect = getBoundingClientRect;
+  }
+});

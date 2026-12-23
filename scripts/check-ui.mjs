@@ -1226,7 +1226,9 @@ try {
     const tour = tours.get(id),
       conversationId = asked.conversationId,
       say = evenement => development('essai/fil', { tour: id, conversationId, evenement }),
-      view = (etat, more = {}) => ({ id, conversationId, etat, texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, ...more }),
+      // (23/12) The steps of a work of the agent (`request.etapes`), said by every state that follows.
+      faites = [],
+      view = (etat, more = {}) => ({ id, conversationId, etat, texte: '', raisonnement: '', note: '', attente: null, creation: null, fin: null, ...(faites.length ? { etapes: [...faites], ms: 1000 * faites.length } : {}), ...more }),
       etat = (name, more) => say({ quoi: 'etat', etat: name, tour: view(name, more) }),
       kept = await development('history/' + encodeURIComponent(conversationId)),
       messages = [...(kept?.messages ?? []), ...(asked.avant ?? []), asked.message];
@@ -1300,6 +1302,18 @@ try {
         const answer = answered();
         await say({ quoi: 'appel', demande: request });
         const result = content => messages.push({ role: 'tool', tool_call_id: request.call.id, content });
+        if (request.etapes) {
+          // (23/12) A tool of the agent: its steps go on the message that called it; the next answer waits for the step
+          // (`apresLOutil`, one promise a tool).
+          messages.at(-1).etapes = request.etapes;
+          faites.push(...request.etapes);
+          result('1: x');
+          await save(true);
+          await etat('outil');
+          await say({ quoi: 'suite', note: '' });
+          simulated.retenir = simulated.apresLOutil.shift();
+          continue;
+        }
         if (simulated.creee) {
           // (23/12) A creation made without a proposal, its result given by the step (`creee`, a promise): what was written
           // meanwhile opens the next answer (moodix-boucle, conduite/creation.rs, then `relancer`), held until the page follows it.
@@ -1679,6 +1693,8 @@ try {
    * had it on 17/11, the cards of a proposal before them: each screen had to think of it.
    */
   const RAW_LISTS = `(() => {
+    // (La page se recharge encore : rien n'y est dessiné.)
+    if (!document.body) return [];
     const seen = element => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
     const look = style => [style.backgroundColor, style.borderTopStyle, style.borderTopWidth].join(' ');
     const bare = document.createElement('button');
@@ -2017,8 +2033,9 @@ try {
     await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
     await run(
       'démarrage : moins d’animations',
-      () => send('Page.reload').then(() => wait(100)),
-      asked(`document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
+      // (La page d'avant répondrait déjà oui : la neuve seule compte.)
+      () => js(`window.pageDAvant = true`).then(() => send('Page.reload')).then(() => wait(100)),
+      asked(`!window.pageDAvant && document.title.includes(' · vol place') && !document.querySelector('moodix-scene') &&
         !document.documentElement.dataset.scene && ${shown('.composer-region')}`),
       { within: 8000 },
     );
@@ -2242,6 +2259,111 @@ try {
     await ecrire('');
     simulated = null;
     await send('Fetch.disable');
+    laidOut = disposee;
+  }
+
+  /**
+   * (23/12) Un message écrit pendant le travail de l'agent : il se place entre ce que Moodix avait montré et ce qu'il fait
+   * ensuite, chaque bloc avec ses étapes ; la page rechargée montre la même suite. Avec MOODIX_CHECK_SHOTS=<dossier>, une
+   * image pendant, et une après rechargement.
+   */
+  async function messagePendantLeTravail() {
+    const disposee = laidOut;
+    laidOut = false;
+    const gardait = await keptForAStep(true),
+      portes = [],
+      lit = (fichier, mots, rang) =>
+        stream([
+          { choices: [{ delta: { content: mots } }] },
+          {
+            local_tool_request: {
+              kind: 'agent',
+              call: { id: 'call_lit' + rang, type: 'function', function: { name: 'read', arguments: JSON.stringify({ path: fichier }) } },
+              etapes: [{ genre: 'pense', ms: 1000 + rang, resume: 'Je regarde ' + fichier + '.' }, { genre: 'lit', ms: 300 + rang, resume: fichier, appel: 'call_lit' + rang }],
+            },
+          },
+        ]);
+    let vu = '';
+    // Chaque message ; de Moodix, ses mots et les lignes de sa trace, qu'on ouvre le temps de les lire.
+    const suite = () =>
+        js(`[...document.querySelectorAll('#messages > article.message')].map(article => {
+          if (article.classList.contains('user')) return 'vous : ' + article.querySelector('.message-body').textContent.trim();
+          const tete = article.querySelector(':scope > .tete'), ouvrir = () => tete.disabled || tete.click();
+          ouvrir();
+          const lignes = [...article.querySelectorAll(':scope > .trace > .etape')].map(ligne => ligne.querySelector('.ligne-objet').textContent);
+          ouvrir();
+          return 'moodix : ' + [...article.querySelectorAll(':scope > .message-body')].map(body => body.textContent.trim()).filter(Boolean).join(' / ') + ' [' + lignes.join(', ') + ']';
+        }).join('\\n')`),
+      photo = async nom => {
+        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        await wait(400);
+        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      },
+      detail = nom => results.at(-1)?.[1] || problems.push([nom, 'détail', vu]);
+    const AVANT = 'vous : Convertis les images.\nmoodix : Je lis le script. [Je regarde a.rs., a.rs]\nvous : Ajoute aussi l’AVIF.\nmoodix : Je regarde l’AVIF.',
+      APRES = AVANT + ' / C’est fait, avec l’AVIF. [Je regarde b.rs., b.rs]';
+    await run(
+      'message pendant le travail : entre ce que Moodix avait montré et ce qu’il fait ensuite',
+      async () => {
+        if (!(await reloaded())) return false;
+        simulated = {
+          retenir: null,
+          apresLOutil: [0, 1].map(() => new Promise(resolve => portes.push(resolve))),
+          replies: [
+            lit('a.rs', 'Je lis le script.', 1),
+            lit('b.rs', 'Je regarde l’AVIF.', 2),
+            stream([{ choices: [{ delta: { content: 'C’est fait, avec l’AVIF.' } }] }, { choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+          ],
+          silence: stream([{ choices: [{ delta: {}, finish_reason: 'stop' }] }]),
+        };
+        await send('Fetch.enable', {
+          patterns: [
+            { urlPattern: '*/api/tours*', requestStage: 'Request' },
+            { urlPattern: '*/api/arrivees*', requestStage: 'Request' },
+            { urlPattern: '*/api/status*', requestStage: 'Response' },
+          ],
+        });
+        await click('#chat-open');
+        await newTalkIn('Default project');
+        await wait(400);
+        await newTalkCame();
+        const ecrire = texte =>
+          js(`(() => { const p = document.getElementById('prompt'); p.value = ${JSON.stringify(texte)}; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        await ecrire('Convertis les images.');
+        if (!(await click('#send'))) return false;
+        if (!(await until(() => js(`document.getElementById('messages').lastElementChild?.querySelectorAll('.frise [data-trait="agit"]').length === 1`), 8000))) return false;
+        await ecrire('Ajoute aussi l’AVIF.');
+        await js(`document.getElementById('chat-form').requestSubmit()`);
+        if (!(await until(() => js(`document.querySelectorAll('#en-attente .attend').length === 1`), 5000))) return false;
+        portes[0]();
+        return until(() => js(`document.getElementById('messages').textContent.includes('Je regarde l’AVIF.')`), 8000);
+      },
+      async () => (vu = await suite()) === AVANT + ' [Je regarde b.rs., b.rs]',
+      { within: 8000 },
+    );
+    detail('message pendant le travail');
+    await photo('message pendant le travail');
+    await run(
+      'message pendant le travail : la réponse finie, puis la page rechargée, la même suite',
+      async () => {
+        portes[1]();
+        if (!(await until(() => js(`document.documentElement.dataset.generating !== 'true' && document.getElementById('messages').textContent.includes('C’est fait')`), 8000))) return false;
+        if ((vu = await suite()) !== APRES) return false;
+        // « Régénérer » : sous le dernier bloc seulement.
+        const gestes = await js(`[...document.querySelectorAll('#messages > article.message')].map(article => Number(Boolean(article.querySelector('[aria-label="Régénérer la réponse"]')))).join('')`);
+        if (gestes !== '0001') return (vu = 'Régénérer : ' + gestes) && false;
+        // (Rechargée, la page s'ouvre sur une conversation neuve : celle-ci a son onglet.)
+        if (!(await reloaded())) return false;
+        return js(`(() => { const onglet = [...document.querySelectorAll('#bar-tabs .onglet-corps')].findLast(corps => corps.textContent.includes('Convertis les images')); onglet?.click(); return Boolean(onglet); })()`);
+      },
+      async () => (vu = await suite()) === APRES,
+      { within: 8000 },
+    );
+    detail('message pendant le travail, relu');
+    await photo('message pendant le travail, relu');
+    simulated = null;
+    await send('Fetch.disable');
+    if (!(await putBack(gardait))) problems.push(['message pendant le travail', 'nettoyage', 'la page ne s’est pas rouverte']);
     laidOut = disposee;
   }
 
@@ -13227,6 +13349,8 @@ try {
   await emptyScreens();
   // A message written while Moodix answers waits at the end of the thread, is taken back, withdrawn, then leaves.
   await messageEnAttente();
+  // Written while the agent works: between what was shown and what follows, live as read again.
+  await messagePendantLeTravail();
   // A sub-agent launched by Moodix: its line, its states, what it writes, its conversation, Échap, the trace.
   await sousAgents();
   // What Moodix does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
