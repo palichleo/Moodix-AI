@@ -959,6 +959,19 @@ test('the bobine is read in the preview: the head moves, each take is shown in i
   }
 });
 
+test('le film se lit encore quand les prises sont relues (une prise finie ailleurs, l’export fini)', async () => {
+  const f = await setup({ width: 2000 }).open();
+  f.get('montage-take')[1].ondblclick();
+  const [frame] = f.get('montage-frame'),
+    video = frame.children[2];
+  f.ui.play();
+  await f.later({ ms: 500 });
+  f.ui.refreshed();
+  assert.deepEqual([f.ui.state().playing, video.paused, f.get('montage-frame')[0] === frame], [true, false, true]);
+  await f.later({ ms: 500 });
+  assert.equal(f.ui.state().head, 1);
+});
+
 test('« Exporter » keeps the bobine, asks for its film and says the take it became (0.6.137, 0.6.148)', async () => {
   const f = await setup().open();
   f.get('montage-take')[0].ondblclick();

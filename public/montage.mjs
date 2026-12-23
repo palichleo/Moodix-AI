@@ -5316,7 +5316,8 @@ export function setupMontage({
       // (0.6.463) The preview on the whole screen stays where it is, and the film goes on: taken off the page, it left
       // the full screen and stopped (a format chosen in its row, Ctrl + Z on it, a take that began or ended).
       // (0.6.868) The same when the film only takes another shape (settle).
-      kept = Boolean(parts?.screen) && (reshaped || fullOf() === parts.screen) && Boolean(root.replaceChild) && Boolean(parts.screen.isConnected ?? true);
+      // Ni quand le film se lit : une prise finie ailleurs, ou l'export fini, l'arrêtait net.
+      kept = Boolean(parts?.screen) && (reshaped || Boolean(playing) || fullOf() === parts.screen) && Boolean(root.replaceChild) && Boolean(parts.screen.isConnected ?? true);
     if (kept) {
       for (const [name, make] of [
         ['takes', takes],
