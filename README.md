@@ -1,175 +1,109 @@
 # Moodix
 
-A local assistant that chats, looks at images, and creates images, videos, music and sound effects on your own computer. A language model talks with you, decides when a creation is useful and drives the generation engines through real tool calls. The assistant itself is called **Moodix AI**.
+Une application Windows qui crée des images, des vidéos, des sons, des objets 3D et des films sur votre ordinateur, avec un modèle de chat qui conduit et un agent qui travaille sur vos fichiers.
 
-![The chat: an image asked for in one sentence, made by Moodix AI and shown in the conversation](docs/captures/chat.jpg)
+## Ce que Moodix fait
 
-By default nothing you write or create leaves your computer: no remote API, no telemetry, no web assets. The application only asks GitHub for its own latest version and for the list of llama.cpp builds. You may choose a remote chat model instead (see [Remote chat model](#remote-chat-model-optional)); then, and only then, what you write is sent to that service. Generation always stays on your computer.
+**Le Chat crée.** Vous demandez en français. L'assistant, Moodix AI, propose la création avec son modèle, son format, sa taille et sa durée. Vous pouvez les changer avant de lancer. Une création refusée ou ratée garde ses réglages.
 
-Moodix uses French labels. The desktop window and local server are a single Rust program. This branch is for private testing.
+**Le Studio, pour créer à la main.** Vidéo, image, son ou objet 3D. Vous écrivez le prompt, donnez les images de départ, réglez le modèle. Les créations attendent leur tour dans une file. Une prise peut être modifiée, animée, agrandie, et une vidéo rendue plus fluide.
 
-- **Windows testers** can use the installer supplied by the maintainer. Once a test release is published, its installer will appear under **Releases**.
-- **Developers** can browse the sources under **Code** on `moodix-rust`. See [Development](#development) to build them.
+**Un film, plan par plan.** Un film demandé au Chat s'écrit dans une bobine. Chaque plan a son texte, sa durée et ses réglages. Un plan raté se refait seul. La bobine se lit et s'exporte en un film.
 
-## What it does
+**La caméra.** On la pousse sur un plateau, à la souris ou aux flèches. Cela règle le mouvement d'une vidéo ou l'angle d'une image. Il faut un modèle qui le permet.
 
-The top bar has three tabs, and the gear icon opens **Paramètres** (settings).
+**Les Archives.** Toutes vos prises, avec des filtres et une recherche par prompt, numéro, modèle, conversation ou bobine.
 
-- **Chat**: talk with Moodix AI, attach images or videos, and let it create. Images are made at once; every video and every sound waits on a proposal card until you agree.
-- **Studio**: create by hand. Choose **Image**, **Vidéo** or **Son**, write the prompt, add an image to modify, start, end and subject images, or a video and the character to put in it, set the format, resolution, duration, LoRAs and seed, then **Générer**. Each result joins the strip of takes at the bottom (**Sortie**), where a video can be continued (**Prolonger**) and an image modified (**Modifier**) or animated (**Animer**).
-- **Montage**, the fourth mode of the Studio: the takes of the project laid on a timeline by hand. Drag a take to the timeline or double-click it to lay it at the end (videos and images on **Plans**, sounds on **Musique** or **Bruitages**); pull the edges of a plan to keep only a part of its take, drag a plan to another place or a sound to another moment (it stops on a cut of the film when it is near one), drag along the ruler to move through the film; choose a plan to frame it (**Ajuster** or **Remplir**) or set its sound; read the montage on the screen (the space bar reads and pauses it); **Exporter le film** assembles it (no model, no graphics card) and adds the film to the takes of the project. Above the plans, **Repères** holds the photos the film goes by: drag an image of the project there and a **plan to make** appears, a clip that starts on the photo (laid at the start of a plan) or arrives on it (laid at its end, or after the end of the film); laid above a video, the photo cuts it there, and the film goes on from the photo with a new clip. Pull the end of a video beyond its take and its **continuation to make** appears, joined to it, while what follows comes later in the film: write what happens next, and **Prolonger** continues the video as the Studio does. **Combler les trous** creates every plan to make, one after the other: what will be made is shown first, each plan with its model and the whole with the time such creations took on this computer before, and nothing is made until **Lancer**; the series can be paused after the plan being made, or stopped at once. A plan is made at the size of its film. **Agent** has Moodix AI write what happens in the plans that have no text yet, from their photos (it takes a chat model that sees images), one plan at a time, then shows what will be created: what you wrote yourself is left as it is, and nothing is made until **Lancer**. A plan to make has a length, a text and its photos; **Créer ce plan** has it made by the video model as any take of the Studio is, followed on the timeline; a film is exported once none of its plans is still to make. A montage is kept with its project; the takes it shows are never changed.
-- **Pellicule**: every creation, by day, filtered by project, by conversation and by kind (images, videos, sounds).
+**Un agent sur vos fichiers.** Moodix AI peut lire, chercher, écrire et modifier des fichiers, lancer des commandes, chercher sur le web et confier une partie du travail à des sous-agents. Dans le dossier d'un projet, il suit son fichier `AGENTS.md`, ou `CLAUDE.md`. Chaque étape se relit : ce qui a été demandé et ce qui a été reçu.
 
-A take, wherever it is shown, can also be upscaled (**Agrandir et affiner**) and a video given in-between frames (**Interpoler**).
+## Installer
 
-<p>
-  <img src="docs/captures/studio.jpg" alt="The Studio: prompt and references on the left, the take in the middle, the settings on the right, the strip of takes at the bottom" width="49%">
-  <img src="docs/captures/pellicule.jpg" alt="The Pellicule: every creation of a project, by day" width="49%">
-</p>
+1. Téléchargez `Installer-Moodix-<version>-windows-x86_64.exe` sur la [page de la dernière version](../../releases/latest). Il pèse environ 45 Mo.
+2. Lancez-le. Il propose un dossier, installe, et télécharge les moteurs utiles à votre ordinateur (plusieurs Go avec une carte NVIDIA). Coupé, il reprend où il en était.
+3. Windows peut afficher « Windows a protégé votre ordinateur », car le programme n'est pas signé par un certificat Windows. Cliquez sur « Informations complémentaires », puis « Exécuter quand même ».
 
-Conversations can be grouped into projects; the project and the conversation are chosen on the line under the top bar (« Sans projet / Nouvelle conversation »), in the Chat and in the Studio alike. **Paramètres › Interface** sets the background, its grain and its lighting.
+Pour vérifier le fichier avant de le lancer, dans PowerShell :
 
-## Getting started
+```powershell
+Get-FileHash .\Installer-Moodix-<version>-windows-x86_64.exe -Algorithm SHA256
+```
 
-Requirements:
+Comparez le résultat (sans tenir compte des majuscules) avec l'empreinte donnée sur la page de la version, sous « Vérifier le fichier ».
 
-- **Windows x64** for the current desktop test build.
-- A **llama-server** (llama.cpp) to run a local chat model: your own build, or the official one for your computer, which Moodix offers to install on the first launch (card « Avant le premier message ») and in **Paramètres › Mise à jour › Composants**. NVIDIA/CUDA is optional for chat: the model can run on the processor.
-- For generation: Windows or Linux x64 with an NVIDIA graphics card for images and videos. Without one, these models are shown greyed with the reason. Real-ESRGAN upscaling, interpolation, music and sound effects also run on the processor; SeedVR2 upscaling needs the card. The first time generation is prepared, a private Python environment (several GB) is downloaded into `data/runtime/`; your system Python is left untouched.
+### La machine qu'il faut
 
-Run the Windows installer and open Moodix from its shortcut. For an existing Rust installation, close Moodix first and choose **Mettre à jour** in the new installer.
+- **Windows 64 bits.** La fenêtre utilise WebView2, le composant de Microsoft Edge.
+- **Images, vidéos et objets 3D : une carte NVIDIA.** La création est essayée sur une RTX 4070 SUPER (12 Go) et une RTX 3090 (24 Go). Aucun minimum de mémoire n'est établi : cela dépend du modèle et de la taille demandée.
+- **Sans carte NVIDIA :** le chat peut tourner sur le processeur, ainsi que la musique, les bruitages, l'agrandissement Real-ESRGAN et l'interpolation.
+- **Cartes AMD et Intel :** pas de création d'images ni de vidéos. Le chat avec ces cartes n'a pas été essayé.
+- **Linux et Mac :** pas d'installeur publié. Sous Linux, la création n'a pas été essayée sur une vraie carte. Sur un vrai Mac, rien n'a été essayé.
+- **Place sur le disque :** plusieurs Go pour les bibliothèques de création, puis les modèles, souvent de 5 à 60 Go chacun.
 
-## Chat model
+### Mettre à jour
 
-Open **Paramètres › Moodix AI**:
+Les mises à jour se font dans l'application : « Mettre à jour », en bas à gauche des Paramètres. Une barre montre l'avancée. Moodix attend la fin d'une création, redémarre et revient où vous étiez. Il n'accepte qu'une version signée. Une version qui ne sait pas encore se mettre à jour seule le dit sur sa page : la suivante s'installe avec son installeur, par-dessus, sans rien perdre.
 
-- **Vos LLM** lists the local GGUF models found under `models/LLMs/` (one folder per model, whose name becomes its display name) and the remote providers. **Ajouter un LLM local** adds a model by path. A matching `mmproj` vision projector, in the folder of the model or in `models/vision/<name>/`, lets the model read images. Use a model and chat template that support **native tool calls**: a creation only starts from a real tool call, never from text that imitates one.
-- **Consignes globales** (up to 16,000 characters): context and preferences given to the model at the start of each new chat.
-- **Moteur et calcul**: the llama.cpp engine, **Contexte total** (what the model keeps in memory during a conversation), **Sortie maximale** (the length of a reply) and **Calcul** (the share of the model placed on the graphics card).
+## Les modèles
 
-The engine starts with `--jinja`, offline. Some Qwen3.5 GGUF exports declare an MTP layer without its tensors; Moodix detects this and uses an in-memory metadata fix, or a compatibility copy in `data/model-cache` when needed. The original file is never modified.
+Aucun modèle n'est fourni. Pour un modèle que Moodix connaît, il propose de télécharger les fichiers manquants chez leur éditeur. Rien ne part sans votre clic, et une licence qui pose des conditions est montrée avant.
 
-### Remote chat model (optional)
-
-An account is connected in one place, **Paramètres › Cloud** (*Ajouter un compte*, or the page of the account): its key or its sign-in, *Se déconnecter*, *Changer la clé*. Once connected, it brings its LLM into **Paramètres › Moodix AI › Vos LLM**, where it is chosen for the chat; the model and its reflection are chosen in the bar of the chat.
-
-- **ChatGPT** · *Continuer avec ChatGPT*: your ChatGPT Plus or Pro plan, without an API key. This follows OpenAI's [ChatGPT plan usage for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source): the sign-in page of OpenAI opens in your browser, Moodix registers itself in your account, and its usage counts against your plan (manage it in ChatGPT › Settings › Usage). Free ChatGPT accounts are not eligible.
-- **Claude** · *Installer*, then *Associer une clé*: an API key of your [Claude Console](https://console.anthropic.com), paid per use. Anthropic does not let applications sign in with a Claude.ai account nor use Claude Pro or Max plans, so a key is the only way. *Installer* puts Anthropic's official library (`@anthropic-ai/sdk`, about 17 MB) into `node_modules/` with npm, at the version locked in `package-lock.json`.
-- **OpenRouter** · *Se connecter*: an OpenRouter connection without copying a key, following OpenRouter's [OAuth PKCE flow](https://openrouter.ai/docs/guides/overview/auth/oauth). Once you accept, OpenRouter creates an API key of your account labelled « Moodix », which comes back to a page of Moodix on `localhost` and is kept on this computer. That key spends your OpenRouter credits when you choose a paid model; models ending in `:free` need none (OpenRouter limits them to a number of requests a day). Delete the key in your OpenRouter account (Keys) to revoke it: signing out only erases it from this computer.
-- **Un serveur à une adresse** (**Paramètres › Moodix AI › Ajouter un LLM**): any server that speaks the OpenAI chat completions protocol, with presets for OpenAI, Mistral and Groq (by key), and for the local servers Ollama and LM Studio (which need no key). Fill in the address, the key if the service asks for one, and the exact model name; **Tester la connexion** asks the model one word. Tick **Ce modèle voit les images** when it reads images.
-
-In the bar of the chat, two buttons stand beside the attachment button. The first shows the model: with a remote provider, it lists its models (with a search field when there are many). The second is its reflection: the efforts the chosen model takes (*Faible*, *Moyenne*, *Élevée*…), kept as your last choice; with a local model, *Avec réflexion* or *Sans réflexion*.
-
-ChatGPT, Claude and OpenRouter are spoken to as large models: a consigne that says what Moodix is, tools described as contracts (`lib/tasks-capable.json`: a video is proposed at once, its card is where you agree), and the results of the tools reduced to facts. Local models and other services keep the wording written for a small model, unchanged to the character (`tests/model-wording.mjs`).
-
-Choosing a provider chooses it for the chat; **Distant** then shows beside its name in the top bar (not for a server on this computer, such as Ollama or LM Studio). Your messages, the images you attach and the references shown to the model go to that provider; conversations, references and creations stay in this folder. Keys and ChatGPT tokens are kept in `data/` (`remote-llm-keys.json`, `chatgpt-account.json`), never sent back to the page nor written in a log. With a remote model the graphics card is left entirely to generation. Choosing a local model in the list brings the chat back to llama.cpp.
-
-## Chat
-
-- Enter sends, Shift+Enter inserts a new line. The local model starts with the application; a message sent meanwhile waits for it.
-- Attach PNG/JPEG images or MP4/WebM videos with the button, by drag and drop or by pasting; up to 64 images per message. An attached file is kept as a reference of the project and named in the message (« #ref3 »), so you can point the assistant to it.
-- Mark your takes with the star (**Favoris**), **J’aime** or **Je n’aime pas**, then speak of them: « anime mon favori », « une image dans le style de celles que j’aime », « un film avec mes favoris ». « mets la prise 2 dans mes favoris » sets the mark for you. The assistant learns which takes of the project you marked only when your message speaks of it. The **Bobine** leaves out the takes you do not like and uses your favourites first.
-- Ask for takes in your **Bobine**: « pose trois prises dans la bobine : un phare, une tempête, le calme », « la suite de ma bobine », « invente un scénario en cinq plans ». They are laid empty, each with its prompt and, when the project has some, its start and end images; nothing is generated until you press **Créer**.
-- A thin gauge under the message box shows the context already used by the conversation. It appears when you point at the box, and stays once the context is nearly full; hover it for details.
-
-When Moodix AI creates:
-
-1. the request is checked against the workflow. An image starts at once. A video or a sound is shown on a proposal card, where the prompt, inputs, duration, format, resolution and seed can be changed in place; it waits there until you press **Générer**, and **Annuler** drops it;
-2. a local chat model and its projector are unloaded to free the graphics card;
-3. the Python worker runs the job, then confirms that video memory was released;
-4. the chat model is reloaded and the result appears in the chat, the Studio strip and the Pellicule.
-
-Several images in one message (« fais 10 images de ce style », « trois variantes ») are one call: the assistant prepares every prompt at once (up to 20 images), and Moodix makes them one after another with the same inputs and settings. A series stops at an image that fails or that you refuse, and when you stop the message. A message makes at most 100 generations, a limit set by the server.
-
-After a creation the assistant receives its settings, not its pixels, unless you ask it to look; **Paramètres › Génération** can also have it look at every image or every video: it says what it sees and what it would change, and never makes another one by itself. Originals are written to `output/image/`, `output/video/` and `output/son/`, under names that sort by date (`2026-11-17_14-32-05_krea-2_a3f9.png`); creations made by earlier versions stay in `output/` itself. Deleting a conversation takes its creations out of the Pellicule but never deletes these files.
-
-## Generation
-
-Generation is on by default (**Paramètres › Génération › Activer la génération locale**). Its private Python environment is prepared the first time it is needed, or from **Paramètres › Mise à jour › Composants › Vérifier l’environnement**; the progress is shown there and the chat stays available meanwhile. Two boxes of the same section decide whether what Moodix AI sets up in the Studio starts by itself or waits for **Générer**: images (off by default) and videos (on by default, once you have agreed in writing to what it proposed). A sound always waits.
-
-Workflows shipped with Moodix:
-
-| Workflow | Creates |
+| Sorte | Modèles pris en charge |
 | --- | --- |
-| Krea 2 | Images: photos, illustrations, edits of an existing image (default image model) |
-| MOSS Image | Images with layouts and written text (posters) |
-| LTX 2.5 | Videos with sound: from text, between a start and an end image, with reference subjects, or continuing a video |
-| MiniMax H3 Omni | Videos of 5 to 15 seconds with synchronized sound: from text, keeping the subjects of one to three reference images, or continuing a video |
-| Wan 2.1 SCAIL-2 | Replaces a person of a video with the character of an image, keeping the motion, framing, set and sound |
-| Wan 2.2 | Animates an image: a silent video of 2 to 5 seconds that starts on it, in four steps with its two step LoRAs (Lightning). Made when asked for by name; LTX 2.5 stays the model of a video that starts on an image |
-| Musique (ACE-Step 1.5 XL) | Songs with sung lyrics or instrumentals, 10 seconds to 10 minutes |
-| Bruitages (MOSS-SoundEffect v2) | Sound effects and ambiences, 1 to 30 seconds |
-| Upscale SeedVR2 | Image upscaling and restoration (default upscaler) |
-| Upscale rapide (Real-ESRGAN ×4) | Quick image upscaling |
-| Upscale vidéo (Real-ESRGAN ×2) | Video upscaling, keeping the sound |
-| Interpoler (RIFE 4.26) | In-between frames: smoother motion or slow motion |
+| Images | Krea 2, MOSS Image, Qwen-Image-Edit |
+| Vidéos | LTX 2.5, MiniMax H3, pi H3, Wan 2.2, Wan 2.2 Caméra, Wan 2.1 SCAIL-2 (remplacer un personnage) |
+| Sons | ACE-Step 1.5 (musique), MOSS-SoundEffect v2 (bruitages) |
+| Objets 3D | TRELLIS, TRELLIS.2 |
+| Agrandir, fluidifier | SeedVR2, Real-ESRGAN, RIFE |
+| Chat | vos modèles au format GGUF, avec llama.cpp. L'assistant a besoin d'un modèle qui sait appeler des outils. |
 
-**One engine.** Every workflow runs on Moodix's own Python engine (`runner/`), **MOSS Image** included since 0.6.124: no other program has to run beside Moodix. See [runner/README.md](runner/README.md) for the engine.
+Chaque modèle garde sa licence. Certaines limitent l'usage commercial ou les pays. MiniMax H3 n'est pas licencié dans l'Union européenne, au Royaume-Uni, en Corée du Sud ni aux États-Unis. Lisez le [tableau des licences](THIRD_PARTY_NOTICES.md#models).
 
-**Models** are set in **Paramètres › Modèles**: one line a model, the version it uses, whether the assistant may choose it (its switch, under « Moodix AI »), its versions under the chevron, and **Réglages** for its page. Each model is a small JSON file (a workflow): the shipped ones live in `runner/workflows/` and come with every download and update; what you change of one is saved in `workflow/`, which updates never touch, and **Rétablir les réglages de Moodix** takes the shipped one back. The page of a model has three parts:
+## Vos données
 
-- **Proposé à Moodix AI** (on by default): the assistant may choose this model, from the sentence you write there (« Il le choisit pour »). It then writes the prompt and chooses what is part of a request: the size or the format, the length, a draft or a final, the denoise of an image to modify. Off, the model is still yours in the Studio.
-- **Fichiers**: one line a file, with **Parcourir** and **Détecter** (the file found by itself in the models folder); where it comes from is under its « ? ».
-- **Réglages**: one line a setting (steps, guidance, shift, frames a second…), at the value Moodix gives it. They are yours alone: the assistant never changes them, and you may change one for a single creation in the Studio. A value you changed says « Valeur de base » beside it, and **Remettre les valeurs de base** takes them all back. A LoRA you add is always on, off, or left to the assistant's choice.
+**Sur l'ordinateur :** les créations, les conversations et les réglages. Avec un modèle de chat local et des créations locales, vos demandes sont traitées sur place. Le serveur de Moodix n'écoute que sur `127.0.0.1`.
 
-## Models
+**Ce que Moodix va chercher en ligne :** ses mises à jour, les moteurs et bibliothèques à installer, et les modèles que vous demandez à télécharger.
 
-Git ignores weights, and the app never moves them. For a shipped workflow whose files are missing, the app offers to download them from their publisher (Hugging Face, or GitHub for Real-ESRGAN): nothing is downloaded before you ask, and a license that sets conditions is shown first and must be accepted (« J’ai lu, télécharger »). Files behind a license gate need your own Hugging Face account and a read token (**Paramètres › Cloud › Hugging Face**), which stays on this computer. Every model keeps its own license, and some restrict commercial use or the countries where the model may be used (MiniMax H3 is not licensed in the European Union, the United Kingdom, South Korea and the United States): see the [table of model licenses](THIRD_PARTY_NOTICES.md#models). Each folder under `models/` contains a short placement guide.
+**Ce qui peut partir, selon vos choix :**
 
-| Folder | Contents |
-| --- | --- |
-| `models/LLMs/<name>/` | One chat GGUF per folder (the folder name becomes its display name) |
-| `models/vision/<name>/` | Matching `mmproj` vision projector for the chat model |
-| `models/diffusion_models/` | Image and video generation models |
-| `models/text_encoders/` | Generation text encoders, and their tokenizer folders |
-| `models/vae/` | Image, video and audio VAEs |
-| `models/loras/` | LoRAs |
-| `models/upscale_models/` | Image and video upscalers (Real-ESRGAN) |
-| `models/latent_upscale_models/` | Latent upscalers (LTX 2.5) |
-| `models/frame_interpolation/` | Frame interpolation models (RIFE) |
-| `models/diffusers/` | Model folders (ACE-Step, MOSS-SoundEffect) |
-| `models/clip_vision/`, `models/checkpoints/` | Other components some workflows need (SCAIL-2) |
+- Un chat distant (ChatGPT, Claude, OpenRouter ou un autre service compatible) reçoit vos messages, les images jointes ou montrées au modèle, les consignes du projet (`AGENTS.md`) et ce que l'agent lit dans vos fichiers.
+- La création en ligne (OpenRouter, Runware) reçoit la demande. Elle est payante. Elle n'a été essayée que contre de faux services.
+- La recherche web de l'agent passe par le service Exa. Une clé Exa est facultative.
+- Les pages que l'agent lit et les commandes qu'il lance peuvent aussi accéder au réseau.
 
-The generation folders carry the names ComfyUI gives its own. **Paramètres › Modèles › Dossier des modèles** takes one path: leave it empty for this `models/` folder, or point it to the `models` folder of a ComfyUI, which is read the same way. A model that fixes no file for a component takes, in the folder of that kind, the file that fits it, whatever its name; a file chosen on the page of the model always comes first. Separate folders are only needed when a kind of file is kept elsewhere: **Paramètres › Génération › Dossiers à part** has a line for each kind, where **Détecter** takes the one of the models folder back.
+Les clés et les comptes sont gardés dans le coffre du système.
 
-## History and data
+**Ce qui demande votre accord.** Vous choisissez un niveau pour chaque fournisseur de chat :
 
-**Paramètres › Application › Préférences** decides whether conversations are kept (on by default). Moodix keeps conversation history in a local database. Turning history off stops new saves and leaves existing conversations intact. The generation journal in the conversations folder records timings and failures.
+- « Toujours demander » : seule la lecture dans le dossier du projet est libre. C'est le réglage de départ d'un service distant.
+- « Dans le Workspace » : lire est libre, écrire l'est dans le dossier du projet, une commande qui modifie demande. C'est le réglage de départ d'un modèle local.
+- « Tout autoriser » : l'agent ne demande plus rien. À choisir en connaissance de cause.
 
-## Updates
+Pour les créations locales, rien ne part sans votre clic (« Créer », « Autoriser »), sauf si vous choisissez « Tout autoriser ». Une création en ligne demande toujours, avec son prix.
 
-The current private test builds are updated manually through the Windows installer. Automatic updates require a trusted public key in the application. Instructions for maintainers are in [rust/outils/CLES.md](rust/outils/CLES.md).
+## Venir de l'ancienne version
 
-## Security
+L'ancienne version, écrite en Node, ne passe pas toute seule à celle-ci. Lancez l'installeur. Il cherche l'ancien dossier par le raccourci « Moodix » et montre ce qu'il contient. S'il ne le trouve pas : « Changer », puis « Ancien Moodix ».
 
-The server listens only on `127.0.0.1`. Control routes check host, origin and a session token. Remote image URLs are rejected. Only one generation runs at a time.
+Un dossier mis à jour par `git pull` n'a plus l'ancien programme. Vos conversations, créations et modèles y sont toujours : l'installeur les reprend. Pour garder l'ancien, dans ce dossier : `git fetch --tags`, puis `git checkout v0.6.947`.
 
-## Development
+Il reprend les conversations, les prises, les références, les bobines, les réglages, les corbeilles et les clés. L'ancien dossier n'est pas modifié. Les créations et les pièces jointes sont copiées : prévoyez la place. Vos modèles peuvent rester dans l'ancien dossier.
 
-Use a recent stable Rust toolchain, Node.js 22 or later for checks and packaging, and the Visual Studio C++ build tools on Windows. The desktop program runs without Node.js.
+## Compiler soi-même
+
+Il faut Rust stable (1.92 au moins), Node.js 22 et les outils de compilation C++ de Visual Studio. Depuis la racine du dépôt :
 
 ```sh
-git config core.hooksPath .githooks
 cargo run --manifest-path rust/Cargo.toml -p moodix
 cargo test --manifest-path rust/Cargo.toml --workspace
 node --test tests/*.mjs
-npm run check:ui
 node rust/outils/fabriquer.mjs
 ```
 
-The installer is written to `rust/target/paquet/`. The pre-commit hook checks the interface in a headless browser against an isolated Rust server and runs the installer tests. [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md#12-compiler-et-essayer) (in French) has the full list of checks and what to know before changing the code.
+La dernière commande fabrique l'installeur dans `rust/target/paquet/`. Les choix techniques sont dans [rust/ARCHITECTURE.md](rust/ARCHITECTURE.md).
 
-## Troubleshooting
+## Licence et crédits
 
-- **The chat model does not start:** **Paramètres › Application › Diagnostic** shows the engine's last messages. An unknown option or architecture usually means an outdated llama.cpp build: install the official one from **Paramètres › Mise à jour › Composants**.
-- **Out of memory:** stop the model, reduce **Contexte total**, or lower **Calcul** to place less of the model on the graphics card.
-- **A creation is not offered:** check that generation is enabled, its environment is ready, at least one model is ready in **Paramètres › Modèles**, and the chat model supports native tool calls.
-- **MOSS Image unavailable:** one of its four files is missing (model, Qwen3.5 text encoder, its tokenizer folder, FLUX.2 VAE): **Paramètres › Modèles** offers the download, or says which file it could not read.
-- **Port in use:** another instance may be using 8787.
+Moodix est publié sous [PolyForm Noncommercial 1.0.0](LICENSE) : usage, modification et partage libres pour tout usage non commercial. Un usage commercial demande une autorisation. Ce n'est pas une licence « open source » au sens de l'OSI.
 
-## References and licensing
-
-- [llama.cpp](https://github.com/ggml-org/llama.cpp) and its [server documentation](https://github.com/ggml-org/llama.cpp/tree/master/tools/server)
-- [Source distribution notes](DISTRIBUTION.md) and [third-party components](THIRD_PARTY_NOTICES.md)
-
-Moodix is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE): you may download, use, modify and share it for any noncommercial purpose. Commercial use requires separate permission. Engines, Python libraries, models and projectors are supplied separately and keep their own licenses. What you may do with a generated image, video or sound depends on the license of the model that made it, not on Moodix's: the [third-party components](THIRD_PARTY_NOTICES.md#models) list each one with its limits (revenue thresholds, excluded countries, mentions to show).
+Les moteurs, bibliothèques, polices et modèles gardent leurs licences : voir [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Le chat local utilise [llama.cpp](https://github.com/ggml-org/llama.cpp).
