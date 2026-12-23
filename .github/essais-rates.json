@@ -13,7 +13,7 @@
     {
       "owner": "essai-rate-dit",
       "severity": "error",
-      "pattern": [{ "regexp": "^thread '.+' .*panicked at .+:\\d+:\\d+:$" }, { "regexp": "^(.+)$", "message": 1 }]
+      "pattern": [{ "regexp": "^((?:assertion|called|attempt|index|explicit panic) .+)$", "message": 1 }]
     },
     {
       "owner": "essai-rate-cargo",

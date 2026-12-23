@@ -177,6 +177,16 @@ async fn la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots() {
     arreter(lance).await;
 }
 
+/// Dès son prochain lancement, un ordinateur qui peut créer, qu'il ait une carte NVIDIA ou non (la machine de GitHub n'en a
+/// pas) : le Python que l'utilisateur a choisi passe outre.
+async fn qui_peut_creer(lance: &Lance) {
+    use moodix_store::reglages::{self, Cle};
+    let choisi = json!({ "pythonPath": "un-python-choisi" });
+    reglages::ecrire(&lance.etat.base, Cle::Generation, &choisi)
+        .await
+        .unwrap();
+}
+
 /// Une création lancée à la main dans le Studio, Moodix fermé avant sa fin : au lancement suivant, sa conversation dit
 /// qu'elle a raté, la liste aussi, et elle se relance.
 #[tokio::test]
@@ -214,6 +224,7 @@ async fn une_creation_du_studio_coupee_laisse_sa_trace_au_lancement_suivant() {
         })
         .await
         .unwrap();
+    qui_peut_creer(&lance).await;
     let lance = relancer(lance, dossier.path()).await;
     let lue = attendre_que("la conversation reprise", async || {
         let (statut, dite) = demander(&lance, &format!("GET /api/history/{CONVERSATION}"), None).await;
@@ -249,6 +260,7 @@ async fn une_creation_ratee_se_relance_par_son_appel_apres_un_redemarrage() {
     let corps = json!({ "id": CONVERSATION, "projectId": "inbox", "messages": messages });
     let (statut, dite) = demander(&lance, "POST /api/history/save", Some(corps)).await;
     assert_eq!(statut, 200, "{dite}");
+    qui_peut_creer(&lance).await;
     let lance = relancer(lance, dossier.path()).await;
     let relance = |conversation: &str, appel: &str| json!({ "conversationId": conversation, "callId": appel });
     let (statut, proposee) = demander(&lance, "POST /api/tools/again", Some(relance(CONVERSATION, "a"))).await;
