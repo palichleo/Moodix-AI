@@ -43,6 +43,8 @@ export function cadreDeCreation(forme = {}) {
     image,
     ouvrir,
     gestes,
+    /** Son métal pendant qu'elle se fait (mener.mjs). */
+    avancee: null,
     media: 'image',
     /** Sa forme : elle change avec un réglage de la demande, ou une fois la prise faite. */
     former(forme) {

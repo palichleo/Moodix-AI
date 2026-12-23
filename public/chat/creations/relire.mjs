@@ -12,10 +12,11 @@ const absente = erreur => (/^Cette prise /.test(erreur) ? erreur : `Original ind
 
 /**
  * `api` ; `poserLaPrise` (prise.mjs) ; `noter(place, phrase, sur)`, `rater(place, cadre, erreur, sur)` (creations.mjs) ;
- * `attendre({ view, appel, forme, nombre, talkId, depuis })` : elle attend dans la file, on l'y suit ; `perdues()` : `Map(appel →
- * phrase)`, les créations payantes perdues de vue quand Moodix s'est arrêté.
+ * `attendre({ view, appel, forme, nombre, talkId, depuis })` : elle attend dans la file, on l'y suit ; `rejoindre({ view, appel,
+ * nombre })` : cette page l'y suivait déjà, ses cadres viennent dans `view` ; `perdues()` : `Map(appel → phrase)`, les créations
+ * payantes perdues de vue quand Moodix s'est arrêté.
  */
-export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues = async () => new Map() }) {
+export function relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre, perdues = async () => new Map() }) {
   /** Les prises de chaque conversation qui se dessine : lues une fois pour toutes ses créations. */
   const lectures = new Map();
   function prisesDe(talkId) {
@@ -79,6 +80,7 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
       const arretee = () => noter(place, serieDite(forme.media, prises.length, nombre), sur);
       if (erreur) rater(place, ajouter(place, forme), erreur, { ...sur, plus: refaire });
       // La suivante est peut-être dans la file : alors elle n'est pas arrêtée, on l'y suit.
+      else if (enRoute && rejoindre({ view, appel, nombre })) return true;
       else if (enRoute) void placeDe(api, appel.id).then(la => (la ? attendre({ view, appel, forme, nombre, talkId, depuis: prises.length + 1 }) : arretee()));
       else arretee();
     } else if (etat === 'ratee') {
@@ -88,7 +90,7 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
     else if (etat === 'arretee') {
       view.arretDit = true;
       noter(place, finDite(forme.media, 'arrêté', { part }), sur);
-    } else if (etat === 'attend') attendre({ view, appel, forme, nombre, talkId });
+    } else if (etat === 'attend') void (rejoindre({ view, appel, nombre }) || attendre({ view, appel, forme, nombre, talkId }));
     else if (etat === 'sans-reponse') {
       // D'une version d'avant, elle a pu se faire sans que sa conversation le sache.
       void prisesDe(talkId).then(async lues => {

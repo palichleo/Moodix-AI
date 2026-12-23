@@ -1163,6 +1163,9 @@ impl Conduite {
             match vue {
                 Some(vue) if texte(&vue, "id") == id => {
                     let etat = texte(&vue, "state");
+                    if arretee.is_none() {
+                        self.part = part_faite(&vue).or(self.part);
+                    }
                     if matches!(etat.as_str(), "done" | "error" | "cancelled") {
                         // Arrêtée trop tard, sa prise est faite : elle se dit comme telle, et le tour s'arrête ensuite.
                         if arretee.is_some() && !vue.get("record").is_some_and(Value::is_object) {
@@ -1172,9 +1175,6 @@ impl Conduite {
                             self.part = None;
                         }
                         return Ok(Some(vue));
-                    }
-                    if arretee.is_none() {
-                        self.part = part_faite(&vue).or(self.part);
                     }
                 }
                 Some(_) | None => {

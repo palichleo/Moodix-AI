@@ -417,7 +417,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   `blocsDuTour`, public/tours.mjs). Le bloc d'avant garde son bilan (`suite` : la réponse continue plus bas), dit avec
   `livres` ; le dernier garde le sien (`bloc` du tour), et le `bilan` du tour reste celui du tour entier. Rien n'est
   livré entre une proposition annoncée et les mots qui l'annoncent. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
-  (`suivreLaSuite`, `followServerTurn`). Contrôle d'interface : `messageEnAttente` (réponse imitée).
+  (`suivreLaSuite`, `followServerTurn`) ; finie avant d'être trouvée, la conversation est redessinée. Une création qui s'y fait
+  garde alors ses cadres, qui passent dans la nouvelle réponse (`rejoindre`, public/chat/creations). Contrôle d'interface : `messageEnAttente` (réponse imitée).
 - Les sous-agents (21/12, sous-agents-plan.md, option A ; `moodix-outils/src/sous_agent.rs`,
   `moodix-boucle/src/conduite/sous_agents.rs`, base au format 5) : l'Agent allumé, la conversation principale reçoit
   l'outil `task` (texte de l'ancien `task` d'OpenCode, genres `explore` et `general`). Un appel lance un tour dans une
@@ -801,7 +802,8 @@ routes et les phrases ne changent pas.
   (`Genre::Creation` : `Carte(c)` seul et `MoteurCreation` seul, annulable) à l'accord et la garde jusqu'à la carte
   rendue : c'est `active`. La carte pas rendue (libération ratée), la place reste tenue jusqu'à « Reprendre »
   (`recover`) : c'est `gpuBlocked`. Le moteur génère sous cette place (`MoteurPython::generer`), il n'en reprend pas
-  une seconde. Le dernier travail reste lisible (`/api/tools/job`) jusqu'au suivant.
+  une seconde. Le dernier travail reste lisible (`/api/tools/job`) jusqu'au suivant. Arrêté, il retient où il en était à cet
+  instant (`part`, 23/12) : ceux qui le suivent (le tour, la file, la trace, la page) ne le regardent que de temps en temps.
 - **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne

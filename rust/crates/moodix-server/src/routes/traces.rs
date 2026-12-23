@@ -141,10 +141,10 @@ async fn suivre(etat: &Etat, depart: Depart, vue: &Value) -> Result<(), Probleme
             let Some(vue) = travail_de(&etat, &travail) else {
                 break None;
             };
+            part = part_faite(&vue).or(part);
             if matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
                 break Some(vue);
             }
-            part = part_faite(&vue).or(part);
             drop(etat);
             tokio::time::sleep(PAS).await;
         };

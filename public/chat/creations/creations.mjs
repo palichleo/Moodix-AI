@@ -8,7 +8,7 @@
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { madeHeld, overOf } from '../../creation-mots.mjs';
-import { ajouter, cadresDe, placer, vider } from './cadres.mjs';
+import { ajouter, cadresDe, deplacer, laPlace, placer, vider } from './cadres.mjs';
 import { demandeDuPersonnage, nombreDe, verbeDe } from './demande.mjs';
 import { quiDemande, sousLeCadre } from './demander.mjs';
 import { mener } from './mener.mjs';
@@ -72,8 +72,9 @@ export function creationsDuChat({
   notice = () => {},
 }) {
   /**
-   * Les appels que cette page suit : leur résultat, écrit ensuite, est déjà à l'écran. `appel → { oubli, total, finie, lacher }` :
-   * de quoi ne plus la suivre, celles de sa série, si elle est allée au bout ici, et ce qui la retire du fil sur-le-champ.
+   * Les appels que cette page suit : leur résultat, écrit ensuite, est déjà à l'écran. `appel → { oubli, total, finie, lacher,
+   * place }` : de quoi ne plus la suivre, celles de sa série, si elle est allée au bout ici, ce qui la retire du fil sur-le-champ,
+   * et sa place, quand elle se suit sans sa réponse.
    */
   const suivis = new Map(),
     /** Celles qu'une réponse a laissées sans leur fin : `appel → { place, dite }`, `dite` : la page les a dites arrêtées. */
@@ -81,7 +82,7 @@ export function creationsDuChat({
     commun = { api, poserLaPrise, titreDe },
     demander = quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }),
     { noter, rater } = suitesDesCreations({ api, notice, aLaMain }),
-    relire = relecture({ api, poserLaPrise, noter, rater, attendre, perdues });
+    relire = relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre, perdues });
 
   function preparer(place, cle, request) {
     return placer(place, cle, { forme: formeDeLaDemande(request), nombre: nombreDe(request), mots: motsDeLaSerie(request) });
@@ -105,8 +106,9 @@ export function creationsDuChat({
   const celleDe = (cadres, { series }) => cadres[Math.min(cadres.length, series?.index ?? 1) - 1];
 
   /** La fin d'une création, dite là où elle s'est faite. Rend `{ record, stopped, failed, error }`. */
-  function conclure({ view = {}, place, cle, cadre, request, talkId, fin }) {
-    const { media } = formeDeLaDemande(request),
+  function conclure({ view = {}, place: sienne, cle, cadre, request, talkId, fin }) {
+    const place = laPlace(sienne),
+      { media } = formeDeLaDemande(request),
       { series: { index = 1, total = 1 } = {}, deja = 0 } = request,
       faites = deja + index - 1,
       sur = { appel: appelDe(request), talkId },
@@ -151,6 +153,7 @@ export function creationsDuChat({
     }
     const sien = suivreIci(cle);
     sien.lacher = () => retrait.abort();
+    sien.place = place;
     let cadres = preparer(place, cle, request),
       une = request,
       fin;
@@ -271,6 +274,7 @@ export function creationsDuChat({
   async function attendre({ view, appel, forme, nombre, talkId, depuis = 1 }) {
     const sien = suivreIci(appel.id, new AbortController());
     sien.total = nombre;
+    sien.place = view.generations;
     for (let index = depuis; index <= sien.total; index++) {
       const request = { call: appel, cadre: forme, ...(sien.total > 1 ? { series: { index, total: sien.total } } : {}) },
         { record, serie } = await suivre({ view, request, talkId, signal: sien.oubli.signal, seule: true, enFile: true });
@@ -278,6 +282,17 @@ export function creationsDuChat({
       sien.total = Math.max(sien.total, serie?.total ?? 1);
     }
     sien.finie = true;
+  }
+  /**
+   * Sa conversation redessinée pendant qu'elle se fait ici : ses mêmes cadres vont dans `view`, et rien ne recommence. Faux :
+   * cette page ne la suit pas d'elle-même, elle est à suivre.
+   */
+  function rejoindre({ view, appel, nombre }) {
+    const sien = suivis.get(appel.id);
+    if (!sien?.place || sien.finie || !deplacer(sien.place, view.generations, appel.id)) return false;
+    view.generation = true;
+    sien.total = Math.max(sien.total, nombre);
+    return true;
   }
 
   return {

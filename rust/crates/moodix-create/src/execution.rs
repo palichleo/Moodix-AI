@@ -283,6 +283,7 @@ impl Createur {
                 fin: None,
                 vue: Some(vue),
                 annulation,
+                part_a_l_arret: None,
                 place: Some(place),
                 place_de_la_plus_grande: None,
                 bloque: false,
@@ -1568,8 +1569,8 @@ impl Createur {
         {
             etat.series.retain(|s| s.id != serie);
         }
-        if let Some(t) = etat.travail.as_ref() {
-            t.annulation.annuler();
+        if let Some(t) = etat.travail.as_mut() {
+            t.arreter();
         }
         drop(etat);
         Ok(self.etat_dit(false))

@@ -564,11 +564,10 @@ async fn suivre(etat: &Etat, ligne: &Ligne, appel: &str, travail: &str) -> bool 
         let Some(mut vue) = traces::travail_de(etat, travail) else {
             break Value::Null;
         };
-        if !matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
-            if let Some(faite) = part_faite(&vue) {
-                part = moodix_core::json::nombre(faite);
-            }
-        } else {
+        if let Some(faite) = part_faite(&vue) {
+            part = moodix_core::json::nombre(faite);
+        }
+        if matches!(vue["state"].as_str(), Some("done" | "error" | "cancelled")) {
             if vue["state"] == "cancelled" {
                 vue["part"] = part;
             }

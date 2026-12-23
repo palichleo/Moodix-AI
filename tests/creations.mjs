@@ -591,7 +591,8 @@ test('(23/12) laissée à la file pendant qu’elle se fait, pour répondre à u
   s.travail = enCours();
   const fin = tour(view, demande({ autoAllow: true }), { quitter: quitter.signal });
   await passer(600);
-  const [cadre] = cadres(view);
+  const [cadre] = cadres(view),
+    [metal, , pourcentage] = enRoute(cadre);
   assert.deepEqual(etats(view), ['encours']);
   // La file la tient, sa réponse finit ; la suivante commence dessous.
   s.file = [{ id: 'f1', callId: 'appel1', etat: 'encours' }];
@@ -601,10 +602,15 @@ test('(23/12) laissée à la file pendant qu’elle se fait, pour répondre à u
   creations.finir(view);
   creations.recu('appel1', resultat(appel(), { status: 'queued' }));
   assert.deepEqual([cadres(view), etats(view), creations.suit('appel1')], [[cadre], ['encours'], true]);
+  // Son avancée continue là où elle en était : le même métal, le même pourcentage, et maintenant sa croix.
+  assert.ok(metal && pourcentage);
+  assert.deepEqual(enRoute(cadre), [metal, cadre.querySelector('.creation-arret'), pourcentage]);
+  assert.ok(cadre.querySelector('.creation-arret'));
   s.travail = travail();
   s.file = [];
   await passer(1000);
   assert.deepEqual([cadres(view), etats(view)], [[cadre], ['faite']]);
+  assert.equal(cadre.querySelector('canvas.metal'), null);
 });
 
 test('(23/12) une série laissée à la file à sa deuxième image : la suite vient dans ses cadres, la première reste', async t => {
@@ -729,6 +735,89 @@ test('(22/12) la conversation rouverte pendant qu’une création s’y fait : s
   await passer(600);
   assert.deepEqual([etats(avant), etats(apres)], [[], ['faite']]);
   assert.equal(creations.recu('appel1', resultat(appel(), { status: 'success', run_id: 'p1' })), true);
+});
+
+/** Son métal, sa croix, et où elle en est. */
+const enRoute = cadre => [cadre.querySelector('canvas.metal'), cadre.querySelector('.creation-arret'), cadre.querySelector('.pourcentage')];
+test('(23/12) la conversation redessinée pendant qu’une création s’y fait : le même cadre y passe, sans repartir de rien', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire, creations, evenements } = monter(t),
+    [avant, apres, encore] = [reponse(), reponse(), reponse()],
+    attend = resultat(appel(), { status: 'queued' });
+  s.travail = enCours();
+  relire(avant, appel(), attend);
+  await passer();
+  const [cadre] = cadres(avant),
+    vivant = enRoute(cadre);
+  assert.ok(vivant.every(Boolean));
+  // Redessinée deux fois, avant que le serveur n'ait rien redit : il se fait toujours, sous le même métal, avec sa croix.
+  for (const [ancienne, view] of [
+    [avant, apres],
+    [apres, encore],
+  ]) {
+    relire(view, appel(), attend);
+    assert.deepEqual([cadres(ancienne), cadres(view), etats(view)], [[], [cadre], ['encours']]);
+    assert.deepEqual(enRoute(cadre), vivant);
+  }
+  await passer(600);
+  assert.equal(evenements.filter(({ type }) => type === 'start').length, 1, 'suivie une seule fois');
+  vivant[1].click();
+  await souffle();
+  assert.deepEqual(s.partis('tools/cancel'), [{ jobId: 'job1' }]);
+  s.travail = enCours({ state: 'cancelled', phase: 'fin', fraction: 1, part: 0.47 });
+  await passer(600);
+  // Sa fin se dit dans la réponse à l'écran, avec la part que le serveur a retenue.
+  assert.deepEqual([cadres(encore), phrase(encore), ligne(avant), ligne(apres)], [[], 'Image arrêtée à 47\u00a0%.', null, null]);
+  assert.equal(creations.recu('appel1', resultat(appel(), { status: 'cancelled' })), false);
+});
+
+test('(23/12) redessinée au milieu d’une série : la prise faite se relit, l’image qui se fait garde son cadre, les autres viennent', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire } = monter(t),
+    [avant, apres] = [reponse(), reponse()],
+    un = appel('appel1', { prompt: 'Un phare', series: ['Un port', 'Une île'] }),
+    au = (index, plus) => ({ ...travail({ id: 'job' + index, record: prise('p' + index, index) }), ...plus, proposal: { series: { index, total: 3 } } }),
+    seFait = index => au(index, { state: 'generating', phase: 'creation', fraction: 0.3, record: null });
+  s.file = [{ id: 'f1', callId: 'appel1', etat: 'encours' }];
+  s.travail = seFait(1);
+  relire(avant, un, resultat(un, { status: 'queued' }));
+  await passer();
+  s.travail = au(1);
+  await passer(600);
+  s.travail = seFait(2);
+  await passer(1000);
+  assert.deepEqual(etats(avant), ['faite', 'encours', 'vide']);
+  const [, seconde, troisieme] = cadres(avant);
+  relire(apres, un, resultat(un, { status: 'partial', asked: 3, made: 1, message: 'Série en cours : 1 sur 3.', images: [{ run_id: 'p1' }] }));
+  assert.deepEqual(cadres(apres).slice(1), [seconde, troisieme]);
+  assert.equal(etats(apres)[1], 'encours');
+  s.travail = au(2);
+  await passer(600);
+  s.travail = seFait(3);
+  await passer(1000);
+  s.travail = au(3);
+  s.file = [];
+  await passer(600);
+  assert.deepEqual([cadres(apres).slice(1), etats(apres).slice(1)], [[seconde, troisieme], ['faite', 'faite']]);
+});
+
+test('(23/12) lancée d’une prise, sa conversation redessinée : le même cadre, et sa fin sous lui', async t => {
+  const passer = horloge(t),
+    { s, reponse, relire, creations, attendue } = monter(t),
+    [avant, apres] = [reponse(), reponse()];
+  s.travail = enCours({ callId: 'action9' });
+  const fin = creations.dUnePrise({ view: avant, talkId: 'c1', forme: { media: 'video' }, proposer: async () => proposee() });
+  await souffle();
+  leBouton(attendue() ?? avant.message, 'Créer').click();
+  await passer();
+  const [cadre] = cadres(avant);
+  assert.deepEqual(etats(avant), ['encours']);
+  relire(apres, appel('action9'), resultat(appel('action9'), { status: 'queued' }));
+  assert.deepEqual([cadres(avant), cadres(apres), etats(apres)], [[], [cadre], ['encours']]);
+  s.travail = travail({ callId: 'action9', state: 'error', record: null, error: 'Trop peu de mémoire.' });
+  await passer(600);
+  assert.equal((await fin).failed, true);
+  assert.deepEqual([cadres(avant), etats(apres)], [[], ['ratee']]);
 });
 
 test('(22/12) lancée d’une prise, retirée de la file avant de se faire : son cadre s’en va tout de suite', async t => {

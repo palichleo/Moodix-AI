@@ -257,6 +257,46 @@ async fn une_creation_arretee_rend_la_carte_sans_fichier_ni_prise() {
     assert_eq!(attendre(&banc).await["state"], "done");
 }
 
+/// Arrêtée à l'instant où son avancée bouge : sa fin dit cette part, sans qu'on ait eu à la regarder entre-temps.
+#[tokio::test]
+async fn une_creation_arretee_dit_ou_elle_en_etait_a_cet_instant() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Attend;
+    let proposee = proposer_une_image(&banc, 5).await;
+    let partie = banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    let en_route = attendre_que("sa première étape", async || {
+        let vue = banc.createur.etat_dit(false).unwrap_or_default();
+        if vue["phase"] == "creation" { Ok(vue) } else { Err(vue) }
+    })
+    .await;
+    assert!(en_route.get("part").is_none(), "pas arrêtée : {en_route}");
+    let arretee = banc
+        .createur
+        .arreter(None, partie["id"].as_str())
+        .unwrap()
+        .unwrap_or_default();
+    let fini = attendre(&banc).await;
+    assert_eq!(fini["state"], "cancelled", "{fini}");
+    assert!(
+        fini["part"].as_f64().is_some_and(|part| part > 0.0 && part < 1.0),
+        "{fini}"
+    );
+    assert_eq!(fini["part"], arretee["part"], "elle ne bouge plus");
+
+    // Arrêtée pendant qu'elle se prépare : rien n'est fait, elle ne dit rien.
+    *banc.monde.lecture.lock().unwrap() = Duration::from_millis(100);
+    let seconde = proposer_une_image(&banc, 6).await;
+    let partie = banc.createur.accepter(accepter(&seconde, "")).await.unwrap();
+    banc.createur.arreter(None, partie["id"].as_str()).unwrap();
+    let fini = attendre(&banc).await;
+    assert_eq!(
+        (&fini["state"], fini.get("part")),
+        (&json!("cancelled"), None),
+        "{fini}"
+    );
+}
+
 #[tokio::test]
 async fn la_prise_est_rangee_meme_si_sa_conversation_est_partie() {
     let dossier = moodix_essais::dossier().unwrap();

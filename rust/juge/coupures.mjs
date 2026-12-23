@@ -713,7 +713,9 @@ else {
     for (const [chat, objet, tue] of [[numero(76), 'copper pan', false], [numero(77), 'copper lid', true]]) {
       await api.lire('/api/start', {});
       await pret();
-      // Accepté même pendant que la suite d'avant (la 74) se cherche : refusé, ces messages partiraient sans clé.
+      // Accepté même pendant que la suite d'avant (la 74) se cherche, que rien ne montre : refusé, ces messages partiraient
+      // sans clé. (Une réponse qui se montre encore, elle, le refuse : sa fin d'abord.)
+      for (let essai = 0; essai < 100 && (await api.lire('/api/tours')).corps?.tours?.length; essai++) await pause(200);
       const choisi = await choisir();
       await pendant(chat, `LENT-JUGE A ${objet}`, undefined, puis(`A polished ${objet}`));
       const repondu = await placee(chat, REPONDU, 6000);
@@ -725,7 +727,7 @@ else {
       const apres = await placee(chat, SUIVIE, 120000);
       verifier(tue ? '… le serveur tué avant la fin de la première aussi' : '… laissée à la file, ce qui devait la suivre part quand elle finit', choisi === 200 && repondu === REPONDU && apres === SUIVIE && (await prises(chat)) === 2 && (await demandees('polished ' + objet)) === 1, `${choisi} ${repondu} ${apres} ${await prises(chat)} ${await demandees('polished ' + objet)}`);
     }
-    // La vraie page ouverte : la réponse vient sous la création, dont le même cadre va jusqu'à sa prise ; ce qui devait la
+    // La vraie page ouverte : la réponse vient sous la création, dont le même cadre continue sans repartir ; ce qui devait la
     // suivre vient ensuite, sous un bloc à lui.
     if (navigateurPresent()) {
       await api.lire('/api/start', {});
@@ -736,7 +738,7 @@ else {
         page.evaluer(`JSON.stringify((() => {
           const fil = document.querySelector('#messages'), cadres = [...fil.querySelectorAll('.creation-cadre, [data-etat]')].filter(e => ['vide', 'encours', 'faite', 'echec'].includes(e.dataset.etat));
           const dit = fil.textContent, cadre = cadres[0], question = [...fil.querySelectorAll('*')].find(e => !e.children.length && e.textContent.includes('Et en attendant ?'));
-          return { etats: cadres.map(e => e.dataset.etat), repondu: dit.includes('Et en attendant ?') && dit.split('faux modèle du juge').length > 1, reponses: dit.split('faux modèle du juge').length - 1, suite: Boolean(cadres[1] && question && question.compareDocumentPosition(cadres[1]) & 4), dessous: Boolean(cadre && question && cadre.compareDocumentPosition(question) & 4), croix: Boolean(cadre?.querySelector('button')) };
+          return { etats: cadres.map(e => e.dataset.etat), repondu: dit.includes('Et en attendant ?') && dit.split('faux modèle du juge').length > 1, reponses: dit.split('faux modèle du juge').length - 1, meme: Boolean(cadre) && cadre === window.sonCadre && cadre.querySelector('.metal') === window.sonMetal, suite: Boolean(cadres[1] && question && question.compareDocumentPosition(cadres[1]) & 4), dessous: Boolean(cadre && question && cadre.compareDocumentPosition(question) & 4), croix: Boolean(cadre?.querySelector('button')) };
         })())`).then(JSON.parse);
       const attendre = async (juste, delai) => {
         let dernier = null;
@@ -754,10 +756,12 @@ else {
         await pause(1500);
         await ecrire('Une image. ' + puis('LENT-JUGE A felt hat') + image('LENT-JUGE A straw hat'));
         await seCree();
+        await page.evaluer(`window.sonMetal = (window.sonCadre = document.querySelector('#messages figure.creation')).querySelector('.metal'); true`);
         await ecrire('Et en attendant ?');
-        const pendantElle = await attendre(v => v.repondu && v.dessous, 6000);
+        // (Sa croix vient quand la file la tient : la réponse peut s'écrire juste avant.)
+        const pendantElle = await attendre(v => v.repondu && v.dessous && v.croix, 6000);
         const travail = await etatDuTravail();
-        verifier('la page ouverte : la réponse vient sous la création, son cadre continue et garde sa croix', travail === 'generating' && pendantElle.repondu && pendantElle.dessous && pendantElle.etats.join() === 'encours' && pendantElle.croix, `${travail} ${JSON.stringify(pendantElle)}`);
+        verifier('la page ouverte : la réponse vient sous la création, son cadre continue et garde sa croix', travail === 'generating' && pendantElle.repondu && pendantElle.dessous && pendantElle.etats.join() === 'encours' && pendantElle.meme && pendantElle.croix, `${travail} ${JSON.stringify(pendantElle)}`);
         await fileFinie();
         const apres = await attendre(v => v.etats[0] === 'faite', 15000);
         verifier('… puis montre sa prise, une fois, à sa place', apres.etats[0] === 'faite' && apres.dessous, JSON.stringify(apres));
@@ -1294,11 +1298,14 @@ if (MODELES) {
   verifier('… et elle se relance', encore.statut === 200 && encore.corps?.requestId, String(encore.statut));
   const arretee = numero(12);
   const { corps: travail } = await lancer(arretee, 'LENT-JUGE A red bicycle');
-  for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.state !== 'generating'; essai++) await pause(200);
-  await api.lire('/api/tools/cancel', { jobId: travail?.id });
+  // Dès que l'image elle-même commence (tant que le modèle se charge, elle n'en est nulle part).
+  for (let essai = 0; essai < 100 && (await api.lire('/api/tools/job')).corps?.phase !== 'creation'; essai++) await pause(200);
+  const { corps: arret } = await api.lire('/api/tools/cancel', { jobId: travail?.id });
   await finDeCreation();
   const lueArretee = await ecrite(arretee);
-  verifier('… arrêtée : elle le dit, et où elle en était', roles(lueArretee) === TROIS && (await resultat(arretee)).status === 'cancelled' && lueArretee.messages[2].part > 0 && !lueArretee.echec && (await prises(arretee)) === 0, `${roles(lueArretee)} ${(await resultat(arretee)).status} ${lueArretee?.messages?.[2]?.part}`);
+  // Relue de la base, une part peut changer à son seizième chiffre : c'est la même.
+  const memePart = Math.abs(lueArretee?.messages?.[2]?.part - arret?.part) < 1e-9;
+  verifier('… arrêtée : elle le dit, et où elle en était', roles(lueArretee) === TROIS && (await resultat(arretee)).status === 'cancelled' && lueArretee.messages[2].part > 0 && memePart && !lueArretee.echec && (await prises(arretee)) === 0, `${roles(lueArretee)} ${(await resultat(arretee)).status} ${lueArretee?.messages?.[2]?.part} ${arret?.part}`);
   const coupee = numero(13);
   await pret();
   await lancer(coupee, 'LENT-JUGE A blue bicycle');

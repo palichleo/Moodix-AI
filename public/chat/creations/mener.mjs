@@ -13,19 +13,20 @@ const imageDe = record => petiteImage(record) || (record.mediaType ? '' : (recor
  * `partir()` : la lance, et rend son travail (suivi.mjs) ; `signal` : arrêtée avec la réponse ; `finie()` : cette réponse est
  * finie ; `arreter(travail)` : par la croix de son cadre ; `dire(ou)` : où elle en est, pour qui la suit aussi. Rend `{ record,
  * erreur, refaire, arretee, part, retiree, perdue, serie }` : `retiree` de la file avant de se faire ; `perdue` de vue sans avoir
- * dit sa fin ; `serie` : celle dont elle est.
+ * dit sa fin ; `serie` : celle dont elle est. `CONFIEE` : laissée à la file en chemin, son métal reste sur son cadre
+ * (`cadre.avancee`), et continue avec qui la suit ensuite.
  */
 export async function mener({ api, place, cadre, request, talkId, signal, finie, partir, arreter = null, dire = () => {}, poserLaPrise, titreDe }) {
-  let metal = null,
-    travail = null,
+  let travail = null,
     part = 0,
-    croix = false;
+    croix = false,
+    confiee = false;
   const attente = setTimeout(async () => {
     const dit = await apresQuoi(api, talkId, titreDe);
-    if (!metal && cadre.element.dataset.etat === 'vide') cadre.dire(dit, 'derriere');
+    if (!cadre.avancee && cadre.element.dataset.etat === 'vide') cadre.dire(dit, 'derriere');
   }, ATTENTE);
   // Elle s'en va tout de suite de la page ; le serveur l'arrête de son côté.
-  const couper = () => metal?.arreter();
+  const couper = () => cadre.avancee?.arreter();
   signal.addEventListener('abort', couper, { once: true });
   if (arreter)
     cadre.arreter(() => {
@@ -39,7 +40,7 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
     if (travail === RETIREE) return { record: null, erreur: '', retiree: true };
     if (!travail) return { record: null, erreur: croix ? '' : PAS_PARTIE, arretee: croix, perdue: !croix, part };
     cadre.etat('encours');
-    metal = avancee(cadre.cadre, { image: cadre.image });
+    const metal = (cadre.avancee ??= avancee(cadre.cadre, { image: cadre.image }));
     const fin = await jusquALaFin(api, travail, {
       request,
       talkId,
@@ -53,18 +54,21 @@ export async function mener({ api, place, cadre, request, talkId, signal, finie,
     });
     if (fin === CONFIEE) throw CONFIEE;
     cadre.arreter();
-    if (!fin.record) metal.arreter();
-    else {
+    if (fin.record) {
       await metal.finir(imageDe(fin.record));
       const faits = (fin.record.outputs ?? [{}]).map((_, rang) => (rang ? ajouter(place) : cadre));
       faits.forEach((un, rang) => poserLaPrise(un, fin.record, rang));
     }
-    return { ...fin, part, serie: travail.proposal?.series ?? null };
+    return { ...fin, part: fin.part ?? part, serie: travail.proposal?.series ?? null };
   } catch (erreur) {
-    metal?.arreter();
     if (signal.aborted || croix) return { record: null, erreur: '', arretee: true, part };
+    confiee = erreur === CONFIEE;
     throw erreur;
   } finally {
+    if (!confiee) {
+      cadre.avancee?.arreter();
+      cadre.avancee = null;
+    }
     clearTimeout(attente);
     cadre.arreter();
     signal.removeEventListener('abort', couper);

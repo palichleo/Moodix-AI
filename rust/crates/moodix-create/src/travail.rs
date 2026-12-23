@@ -58,15 +58,22 @@ impl EtatTravail {
     }
 }
 
-/// La part à retenir d'une création qu'on arrête, lue de `status` : celle de la création elle-même. Le chargement, la
-/// carte rendue et le modèle de chat relancé ne comptent pas.
+/// La part à retenir d'une création qu'on arrête, lue de `status` : celle qu'elle dit depuis son arrêt (`part`), sinon
+/// celle de la création elle-même. Le chargement, la carte rendue, le modèle de chat relancé et la fin ne comptent pas.
 pub fn part_faite(vue: &Value) -> Option<f64> {
-    let apres = [EtatTravail::Rendu.nom(), EtatTravail::Relance.nom()]
-        .iter()
-        .any(|etat| vue["state"] == *etat);
-    vue["fraction"]
+    let apres = [
+        EtatTravail::Rendu,
+        EtatTravail::Relance,
+        EtatTravail::Faite,
+        EtatTravail::Echouee,
+        EtatTravail::Arretee,
+    ]
+    .iter()
+    .any(|etat| vue["state"] == etat.nom());
+    let en_creation = !apres && vue["phase"] != Phase::Chargement.nom();
+    vue["part"]
         .as_f64()
-        .filter(|_| !apres && vue["phase"] != Phase::Chargement.nom())
+        .or_else(|| vue["fraction"].as_f64().filter(|_| en_creation))
 }
 
 /// L'image que le moteur a jusqu'ici, et son numéro.
@@ -107,6 +114,8 @@ pub struct Travail {
     pub fin: Option<Instant>,
     pub vue: Option<Value>,
     pub annulation: Annulation,
+    /// Où elle en était quand on l'a arrêtée : qui la suit ne la regarde que de temps en temps.
+    pub part_a_l_arret: Option<f64>,
     /// La place dans la file : rendue avec la carte ; gardée tant que la carte ne l'est pas (`gpuBlocked`).
     pub place: Option<Place>,
     /// Celle de la plus grande carte, quand la première n'a pas suffi.
@@ -131,6 +140,14 @@ impl Travail {
     /// Elle tient la carte (`active`) : elle se fait, ou sa carte n'a pas été rendue.
     pub fn active(&self) -> bool {
         self.bloque || self.en_cours()
+    }
+
+    /// « Arrêter » : où elle en est à cet instant se retient, pour le dire (`part`).
+    pub fn arreter(&mut self) {
+        if self.en_cours() && !self.annulation.est_annulee() {
+            self.part_a_l_arret = part_faite(&self.etat_dit(false));
+        }
+        self.annulation.annuler();
     }
 
     /// Une étape atteinte, dite à l'horloge.
@@ -162,6 +179,9 @@ impl Travail {
         dit.insert("phase".into(), json!(self.phase().nom()));
         let part = self.horloge.as_mut().map(|h| h.part(self.etat.moment()));
         dit.insert("fraction".into(), part.map_or(Value::Null, moodix_core::json::nombre));
+        if let Some(part) = self.part_a_l_arret {
+            dit.insert("part".into(), moodix_core::json::nombre(part));
+        }
         if let Some(erreur) = &self.erreur {
             dit.insert("error".into(), json!(erreur));
         }
@@ -230,5 +250,10 @@ mod essais_de_la_part {
         ] {
             assert_eq!(part_faite(&vue(state, phase)), None, "{state} {phase}");
         }
+        // Finie, seule compte celle de l'instant où on l'a arrêtée.
+        let mut finie = vue("cancelled", "fin");
+        assert_eq!(part_faite(&finie), None);
+        finie["part"] = json!(0.42);
+        assert_eq!(part_faite(&finie), Some(0.42));
     }
 }
