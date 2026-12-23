@@ -1436,7 +1436,6 @@ function updateControls() {
   $('restart-app').disabled = $('shutdown-app').disabled;
   // (0.6.911, Léo le 14/12) The model is no longer started or stopped from the top bar: « Démarrer » / « Arrêter » of
   // Paramètres › Application › Ordinateur et moteurs, and a message sent starts it (model-ready.mjs).
-  $('settings-stop').textContent = running ? 'Arrêter' : 'Démarrer';
   engineControls({ running });
   // (22/12) La saisie est libre tant que Moodix ne répond pas dans cette conversation : une création qui se fait, ici ou
   // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour.
@@ -1727,6 +1726,8 @@ function llamaSaid() {
   engineSaid('llama-said', [
     [state.connected ? labels[s.state] || '' : 'Connexion interrompue'],
     [state.config?.enginePath || 'Aucun moteur choisi', 'mono'],
+    // (Un modèle que cette version ne sait pas ouvrir tourne avec une autre : c'est dit.)
+    [s.notice || ''],
     [wrong && (row.detail || COMPONENT_STATES[row.state]), 'warn'],
     [state.llamaWords || ''],
   ]);
@@ -1786,7 +1787,7 @@ function greyed(button, reason) {
 const isGreyed = button => button?.getAttribute?.('aria-disabled') === 'true';
 /**
  * (0.6.802) The buttons of « Ordinateur et moteurs ». Before, the whole group was locked as soon as the LLM ran:
- * « Arrêter », which shows only then, could never be pressed, and « Localiser le mien » was greyed without a word.
+ * « Localiser le mien » was greyed without a word.
  * Each is greyed for what really holds it, and says it.
  */
 function engineControls({ running }) {
@@ -1804,15 +1805,7 @@ function engineControls({ running }) {
               : state.operation || state.generationSettingsWorking
                 ? 'Une autre opération est en cours. Attendez un instant.'
                 : '';
-  // (0.6.911) « Démarrer » too, the model stopped: nothing to start without a LLM registered.
-  greyed(
-    $('settings-stop'),
-    work ||
-      (!running && !s.remote && !(state.config.enginePath && state.config.modelPath)
-        ? 'Aucun LLM enregistré : ajoutez-en un dans Moodix AI.'
-        : ''),
-  );
-  // (« Arrêter le LLM », in the page of a LLM of Moodix AI: the same button, the same reasons.)
+  // « Arrêter le LLM », in the page of a LLM of Moodix AI. (Il se lance avec le message suivant : rien à démarrer.)
   greyed($('llm-stop'), work);
   // « Arrêter » on the line of the local LLM chosen, in « Vos LLM »: always there with it, greyed once it is stopped.
   state.llmStopGreyed = work || (running ? '' : 'Déjà arrêté : votre prochain message le relance.');
@@ -1822,7 +1815,7 @@ function engineControls({ running }) {
     $('engine-locate'),
     work ||
       (running
-        ? 'Arrêtez d’abord le LLM : son moteur ne change pas pendant qu’il tourne.'
+        ? 'Arrêtez d’abord le LLM, dans Moodix AI : son moteur ne change pas pendant qu’il tourne.'
         : state.settingsLoading || state.settingsReady === false
           ? 'Les réglages se chargent.'
           : ''),
@@ -2204,7 +2197,7 @@ function renderLLMList() {
       stop.type = 'button';
       stop.title = 'Arrêter ce modèle et rendre la mémoire qu’il tient';
       stop.setAttribute('aria-label', 'Arrêter ' + name);
-      stop.onclick = () => (isGreyed(stop) ? undefined : toggleEngine(true));
+      stop.onclick = () => (isGreyed(stop) ? undefined : stopEngine());
       row.classList.add('has-stop');
       row.append(stop);
       state.llmLineStop = stop;
@@ -2617,7 +2610,7 @@ async function saveLLM() {
       (chosen.modelPath !== (state.config.modelPath || '') ||
         chosen.projectorPath !== (state.config.projectorPath || ''));
   if (chosen && chosen.id !== 'current' && differs) {
-    // The model may stop and start again: the settings wait for it, as for « Démarrer ».
+    // The model may stop and start again: the settings wait for it.
     state.operation = true;
     updateControls();
     try {
@@ -3029,18 +3022,14 @@ async function restartApplication({ confirmed = false } = {}) {
   }
 }
 
-/**
- * « Démarrer » / « Arrêter » of Paramètres › Application › Ordinateur et moteurs (greyed without a LLM to start:
- * engineControls); `stopOnly`: « Arrêter le LLM » of the page of a LLM.
- */
-async function toggleEngine(stopOnly = false) {
+/** « Arrêter » of « Vos LLM » and of the page of a LLM : it leaves the card, the next message starts it again. */
+async function stopEngine() {
   if (state.operation) return;
-  const running = ['loading', 'ready', 'stopping'].includes(state.status.state);
   state.operation = true;
   updateControls();
   try {
-    state.status = await (await api(running || stopOnly ? 'stop' : 'start', {})).json();
-    if (running) $('config-error').hidden = true;
+    state.status = await (await api('stop', {})).json();
+    $('config-error').hidden = true;
     notice('');
   } catch (error) {
     notice(error.message);
@@ -6261,7 +6250,7 @@ $('compute-segments').addEventListener('click', () => queueMicrotask(() => keepL
 $('llm-name').addEventListener('input', () => {
   if ($('llm-page-title')) $('llm-page-title').textContent = $('llm-name').value.trim() || 'Nouveau LLM';
 });
-$('llm-stop').onclick = () => (isGreyed($('llm-stop')) ? undefined : toggleEngine(true));
+$('llm-stop').onclick = () => (isGreyed($('llm-stop')) ? undefined : stopEngine());
 $('api-remove').onclick = async () => {
   const item = state.addressItem;
   if (!item || (await state.remoteUI?.remove(item.id)) === false) return;
@@ -6340,7 +6329,6 @@ $('restart-app').onclick = restartApplication;
 // (0.6.800) No « Enregistrer »: nothing is submitted (Entrée in a field keeps that field, settings-autosave.mjs).
 $('settings-form').onsubmit = event => event.preventDefault();
 // (0.6.802) Greyed, a button of « Ordinateur et moteurs » only says why (its bubble).
-$('settings-stop').onclick = () => (isGreyed($('settings-stop')) ? undefined : toggleEngine());
 $('memory-free').onclick = () => freeMemory();
 // « Vérifier l'environnement » (native-workflow-ui.mjs writes its answer for screen readers, in #generation-status):
 // its line says it in one word, its bubble in full.

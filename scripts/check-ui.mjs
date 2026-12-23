@@ -11529,7 +11529,7 @@ try {
         const page = document.querySelector('#settings-panel-application .engines-settings'),
           buttons = [...page.querySelectorAll('button'), document.getElementById('memory-free')].filter(button => button.getClientRects().length),
           off = buttons.filter(button => button.disabled || button.getAttribute('aria-disabled') === 'true');
-        return document.getElementById('engine-fields').disabled === false && document.getElementById('settings-stop').textContent === 'Démarrer' &&
+        return document.getElementById('engine-fields').disabled === false && ![...page.querySelectorAll('button')].some(button => /^(?:Démarrer|Arrêter)$/.test(button.textContent)) &&
           off.every(button => !button.disabled && (button.dataset.tip || '').length > 8) &&
           ['engine-locate', 'memory-free'].every(id => document.getElementById(id).getAttribute('aria-disabled') === 'false') &&
           document.getElementById('memory-free').textContent === 'Libérer la mémoire';
@@ -11598,12 +11598,7 @@ try {
       return ways === wanted;
     });
     await run('Paramètres : de retour dans Application', () => js(`(document.getElementById('settings-tab-application').click(), true)`), () =>
-      js(`document.getElementById('settings-panel-application').dataset.page === '' && document.getElementById('settings-stop').getClientRects().length > 0`), { within: 1500 });
-    // (0.6.911) The model is started here, no longer from the bar. The LLM registered here has no files: its start is
-    // refused (400), and the page says so.
-    // (23/12) Until its answer is said: under load it came after this step, and was counted against the next one.
-    await run('Application : « Démarrer »', async () => (await click('#settings-stop')) &&
-      until(() => js(`document.getElementById('notice')?.hidden === false && document.getElementById('notice-text').textContent.includes('llama-server')`), 5000), null, { allowed: /\/api\/start$/ });
+      js(`document.getElementById('settings-panel-application').dataset.page === '' && document.getElementById('engine-locate').getClientRects().length > 0`), { within: 1500 });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {

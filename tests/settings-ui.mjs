@@ -693,7 +693,7 @@ test('a generation settings operation locks the model fields and the engine star
   ui.workflowOptions.onSettingsBusyChange(true);
   assert.equal(ui.$('config-fields').disabled, true);
   assert.deepEqual(
-    [ui.$('settings-stop').getAttribute('aria-disabled'), ui.$('settings-stop').dataset.tip],
+    [ui.$('engine-locate').getAttribute('aria-disabled'), ui.$('engine-locate').dataset.tip],
     ['true', 'Une autre opération est en cours. Attendez un instant.'],
   );
   // (« Détecter » looks for a folder: its field is written when it is over.)
@@ -1739,36 +1739,25 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Dém
       ui.updateControls();
     };
   ui.$('engine-locate').dataset.tip = 'Utiliser votre propre llama-server';
-  // Stopped: « Localiser le mien » and « Libérer la mémoire » in reach; (0.6.911) « Démarrer » in the place of
-  // « Arrêter », the model being no longer started from the bar.
+  // Stopped: « Localiser le mien » and « Libérer la mémoire » in reach.
   status();
-  assert.equal(ui.$('settings-stop').textContent, 'Démarrer');
-  assert.deepEqual(off('settings-stop'), ['false', '']);
   assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
   assert.deepEqual(off('memory-free'), ['false', '']);
-  // Without a LLM registered, nothing to start: said in its bubble.
-  const { modelPath } = ui.state.config;
-  ui.state.config.modelPath = '';
-  status();
-  assert.deepEqual(off('settings-stop'), ['true', 'Aucun LLM enregistré : ajoutez-en un dans Moodix AI.']);
-  ui.state.config.modelPath = modelPath;
-  // The LLM runs: « Arrêter » can be pressed; « Localiser le mien » says what it waits for.
+  // The LLM runs: « Localiser le mien » says what it waits for, and where to stop it.
   status({ state: 'ready' });
-  assert.equal(ui.$('settings-stop').textContent, 'Arrêter');
-  assert.deepEqual(off('settings-stop'), ['false', '']);
   assert.deepEqual(off('engine-locate'), [
     'true',
-    'Arrêtez d’abord le LLM : son moteur ne change pas pendant qu’il tourne.',
+    'Arrêtez d’abord le LLM, dans Moodix AI : son moteur ne change pas pendant qu’il tourne.',
   ]);
   assert.deepEqual(off('memory-free'), ['false', '']);
   // The group itself is never locked: nothing in it is greyed without its own reason.
   assert.equal(ui.$('engine-fields').disabled, false);
   // A creation, then an answer under way: each button says it.
   status({ state: 'ready', toolJob: { id: 'creation' } });
-  for (const id of ['settings-stop', 'engine-locate', 'memory-free', 'generation-test'])
+  for (const id of ['llm-stop', 'engine-locate', 'memory-free', 'generation-test'])
     assert.deepEqual(off(id), ['true', 'Attendez la fin de la création en cours.'], id);
   status({ state: 'ready', busy: true });
-  for (const id of ['settings-stop', 'engine-locate', 'memory-free', 'generation-test'])
+  for (const id of ['llm-stop', 'engine-locate', 'memory-free', 'generation-test'])
     assert.deepEqual(off(id), ['true', 'Attendez la fin de la réponse en cours.'], id);
   // (0.6.826) « Vérifier l'environnement », greyed with its reason too (it was locked without a word): pressed
   // then, nothing is asked of the line; in reach again, its own check says so while it runs.
@@ -1788,17 +1777,16 @@ test('(0.6.802) « Arrêter » is in reach while the LLM runs, (0.6.911) « Dém
   status();
   assert.deepEqual(off('engine-locate'), ['false', 'Utiliser votre propre llama-server']);
   assert.deepEqual(off('memory-free'), ['false', '']);
-  // Greyed, « Arrêter » does nothing; in reach, it stops the LLM; « Démarrer » starts it.
+  // (23/12, Léo) The line of llama.cpp starts and stops nothing: « Arrêter » is where the LLM is, in Moodix AI. Greyed,
+  // it does nothing; in reach, it stops the LLM.
   status({ state: 'ready', toolJob: { id: 'creation' } });
   const before = ui.calls.length;
-  await ui.$('settings-stop').onclick();
+  await ui.$('llm-stop').onclick();
   assert.deepEqual(ui.calls.slice(before).map(call => call.route), []);
   status({ state: 'ready' });
-  await ui.$('settings-stop').onclick();
+  await ui.$('llm-stop').onclick();
   assert.equal(ui.calls.slice(before)[0]?.route, 'stop');
-  status();
-  await ui.$('settings-stop').onclick();
-  assert.ok(ui.calls.slice(before).some(call => call.route === 'start'));
+  assert.ok(!ui.calls.slice(before).some(call => call.route === 'start'));
 });
 
 test('« Arrêter » is on the line of the local LLM chosen only, at the left of its settings; greyed once it is stopped', async () => {

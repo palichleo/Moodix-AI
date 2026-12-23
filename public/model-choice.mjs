@@ -89,6 +89,14 @@ export function shortName(name, quant = '') {
     return whole;
   return whole.slice(0, end - 1).replace(/[-_. ]+$/, '') || whole;
 }
+/**
+ * Les LLM de cet ordinateur, les mêmes que « Vos LLM » (Paramètres › Moodix AI) : ceux déjà choisis une fois, puis ceux
+ * trouvés dans leurs dossiers (`trouve`). (23/12, Léo : un modèle neuf était dans les Paramètres, pas ici.)
+ */
+const surCetOrdinateur = ({ models, detected = [] }) => [
+  ...models,
+  ...detected.filter(item => !models.some(saved => saved.id === item.id)).map(item => ({ ...item, trouve: true })),
+];
 /** The same model: a local one by its profile, a remote one by its connection and its model. */
 const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'local' || a.model === b.model);
 
@@ -539,6 +547,11 @@ export function setupModelChoice({
     working_(async () => {
       const left = current();
       if (getStatus()?.remote) onStatus((await (await api('remote/select', { id: null })).json()).status);
+      // Trouvé dans un dossier : gardé d'abord, comme par « Vos LLM ».
+      if (local.trouve) {
+        await api('models/add', { name: local.name, modelPath: local.modelPath, projectorPath: local.projectorPath });
+        local.trouve = false;
+      }
       const selected = await (await api('models/select', { id: local.id })).json();
       onLocal(selected);
       onStatus(selected.status);
@@ -645,7 +658,7 @@ export function setupModelChoice({
       api('models')
         .then(response => response.json())
         .then(library => {
-          if (Array.isArray(library?.models)) locals = library.models;
+          if (Array.isArray(library?.models)) locals = surCetOrdinateur(library);
           draw();
         })
         .catch(() => {}),

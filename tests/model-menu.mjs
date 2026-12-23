@@ -136,7 +136,8 @@ const ROUTER_MODELS = [
 ];
 
 /** Le menu dans une page à lui ; `api` répond comme le serveur. */
-function monter({ status = { state: 'ready', remote: null, busy: false }, locals = LOCALS, localPath = locals[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0 } = {}) {
+function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0 } = {}) {
+  const locals = [...gardes];
   const page = new FakeNode(null, '#document');
   page.page = page;
   page.activeElement = null;
@@ -159,7 +160,11 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
   const api = async (route, body) => {
     asked.push([route, body]);
     if (route === 'remote') return Response.json({ connections, active: current.remote?.id ?? null });
-    if (route === 'models') return Response.json({ models: locals });
+    if (route === 'models') return Response.json({ models: locals, detected: trouves });
+    if (route === 'models/add') {
+      locals.push(trouves.find(item => item.modelPath === body.modelPath));
+      return Response.json({ models: locals });
+    }
     if (route === 'remote/models') {
       // Un service lent (`hold` : ce qu'il attend), ou qui refuse ses `refuse` premières lectures.
       await hold?.();
@@ -303,6 +308,27 @@ test('une seule fenêtre : RÉCENTS (celui en usage d’abord), SUR CET ORDINATE
   await settled();
   assert.ok(!seul.texts().includes('Gratuit'));
   assert.deepEqual(seul.texts().slice(-2), ['Cloud', 'Aucun service connecté : Paramètres › Moodix AI.']);
+});
+
+test('(Léo le 23/12) un LLM trouvé dans un dossier est dans la liste, comme dans les Paramètres ; choisi, il est gardé puis pris', async () => {
+  const neuf = { id: 'neuf', name: 'NemoChonk-Nano-95B-IQ3_XXS', modelPath: 'F:\\LLMs\\NemoChonk-Nano-95B-IQ3_XXS.gguf', projectorPath: '' };
+  const ui = monter({ trouves: [neuf, { ...LOCALS[0] }] });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  // Chacun une fois, celui déjà gardé compris.
+  const locaux = [...ui.root.walk()].map(noeud => noeud.dataset.key ?? '').filter(cle => cle.startsWith('local:'));
+  assert.deepEqual(locaux, [...LOCALS.map(item => 'local:' + item.id), 'local:neuf']);
+  ui.key('local:neuf').onclick();
+  await settled();
+  assert.deepEqual(
+    ui.asked.filter(([route]) => /^models\/(add|select)$/.test(route)),
+    [
+      ['models/add', { name: neuf.name, modelPath: neuf.modelPath, projectorPath: '' }],
+      ['models/select', { id: 'neuf' }],
+    ],
+  );
+  assert.equal(ui.key('local:neuf').getAttribute('aria-checked'), 'true');
+  assert.equal(ui.path(), neuf.modelPath);
 });
 
 test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la carte, il devient récent, la fenêtre reste ouverte', async () => {
