@@ -7,7 +7,8 @@
 //! - `portPris`, `memoire` : ses N premiers lancements disent que le port est pris, que la mémoire manque, et
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
 //! - `erreurCarte` : ses N premiers lancements s'arrêtent sur une erreur de la carte, comme ggml-cuda la dit ;
-//! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
+//! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON). Il tient à côté, tant qu'il vit,
+//!   le verrou de `vivant-<pid>` (voir `tourne`).
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
 //!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
@@ -171,6 +172,7 @@ pub fn principal() {
     let journal = reglage["journal"].as_str().map(PathBuf::from);
     let mut rang = 0;
     if let Some(journal) = &journal {
+        se_dire_vivant(journal);
         noter(
             journal,
             &json!({ "args": args, "env": variables, "pid": std::process::id() }),
@@ -287,6 +289,24 @@ pub fn principal() {
 }
 
 /// Une ligne de plus dans un journal du faux.
+/// Le verrou que le faux tient à côté de son journal : le système le rend à sa mort.
+fn temoin(journal: &std::path::Path, pid: u32) -> PathBuf {
+    journal.with_file_name(format!("vivant-{pid}"))
+}
+
+fn se_dire_vivant(journal: &std::path::Path) {
+    let fichier = std::fs::File::create(temoin(journal, std::process::id())).unwrap();
+    fichier.lock().unwrap();
+    std::mem::forget(fichier);
+}
+
+/// Le faux noté `pid` au journal de `dossier` tourne-t-il encore ? Son numéro ne le dit pas : Windows le redonne vite
+/// à un autre programme, surtout quand les essais en lancent ensemble.
+pub fn tourne(dossier: &std::path::Path, pid: u32) -> bool {
+    let fichier = std::fs::File::open(temoin(&dossier.join("lancements.jsonl"), pid)).unwrap();
+    fichier.try_lock().is_err()
+}
+
 fn noter(journal: &std::path::Path, ligne: &Value) {
     let mut fichier = std::fs::OpenOptions::new()
         .create(true)

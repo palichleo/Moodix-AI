@@ -33,7 +33,7 @@ use moodix_engines::python::etat::EtatMoteur;
 use moodix_engines::python::moteur::{Demarrage, Moteur, Options, OptionsDemande};
 use moodix_engines::python::protocole::Methode;
 use moodix_engines::python::{MoteurPython, OptionsMoteurPython};
-use moodix_essais::{AU_PLUS, attendre_vu};
+use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use moodix_machine::commande::Reponse;
 use moodix_machine::processus::{self, Commande};
 use serde_json::{Value, json};
@@ -824,7 +824,7 @@ async fn une_autre_carte_choisie_pendant_le_demarrage() {
     service.fermer().await;
 }
 
-type Essai = fn() -> BoxFuture<'static, ()>;
+type Futur = fn() -> BoxFuture<'static, ()>;
 
 fn main() -> ExitCode {
     if let Ok(mode) = std::env::var(MODE) {
@@ -844,11 +844,7 @@ fn main() -> ExitCode {
     }
     // Sous Linux et Mac, ce programme garde aussi ses faux moteurs (`moodix garde` dans Moodix).
     processus::definir_gardien(std::env::current_exe().unwrap(), vec!["garde".into()]);
-    let filtre = arguments.iter().skip(1).find_map(|argument| {
-        let argument = argument.to_str()?;
-        (!argument.starts_with('-')).then(|| argument.to_owned())
-    });
-    let essais: [(&str, Essai); 14] = [
+    let essais: [(&'static str, Futur); 14] = [
         ("poignee_progression_liberation_et_fermeture", || {
             Box::pin(poignee_progression_liberation_et_fermeture())
         }),
@@ -888,36 +884,24 @@ fn main() -> ExitCode {
             Box::pin(une_autre_carte_choisie_pendant_le_demarrage())
         }),
     ];
+    jouer_les_essais(
+        essais
+            .into_iter()
+            .map(|(nom, essai)| Essai::new(nom, move || jouer(nom, essai)))
+            .collect(),
+    )
+}
+
+/// Un essai sur son exécuteur, arrêté s'il dure plus que `ESSAI`.
+fn jouer(nom: &str, essai: Futur) -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .thread_name(nom)
         .enable_all()
         .build()
         .unwrap();
-    let mut echecs = 0;
-    let mut passes = 0;
-    for (nom, essai) in essais {
-        if filtre.as_deref().is_some_and(|filtre| !nom.contains(filtre)) {
-            continue;
-        }
-        let resultat = runtime.block_on(async { tokio::time::timeout(ESSAI, tokio::spawn(essai())).await });
-        match resultat {
-            Ok(Ok(())) => {
-                passes += 1;
-                println!("essai {nom} ... ok");
-            }
-            Ok(Err(panique)) => {
-                echecs += 1;
-                println!("essai {nom} ... ÉCHEC : {panique}");
-            }
-            Err(_) => {
-                echecs += 1;
-                println!("essai {nom} ... ÉCHEC : plus de {} s", ESSAI.as_secs());
-            }
-        }
-    }
-    println!("{passes} passés, {echecs} en échec");
-    if echecs == 0 {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::FAILURE
+    match runtime.block_on(async { tokio::time::timeout(ESSAI, tokio::spawn(essai())).await }) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(panique)) => Err(panique.to_string()),
+        Err(_) => Err(format!("plus de {} s", ESSAI.as_secs())),
     }
 }

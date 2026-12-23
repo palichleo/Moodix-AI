@@ -12,12 +12,13 @@
 mod faux;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
+use futures_util::future::{BoxFuture, join_all};
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::carte::EtatCarte;
 use moodix_engines::llama::constats::Constats;
@@ -26,22 +27,21 @@ use moodix_engines::llama::part::Parts;
 use moodix_engines::llama::retenues::Retenues;
 use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
 use moodix_engines::reglages::ConfigLlm;
-use moodix_essais::{AU_PLUS, attendre_vu};
+use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
 use moodix_models::reglages::Mtp;
 use serde_json::{Value, json};
 
 /// Un essai : une fonction qui rend son futur.
-type Essai = fn() -> BoxFuture<'static, ()>;
+type Futur = fn() -> BoxFuture<'static, ()>;
 
-fn main() {
+fn main() -> ExitCode {
     if faux::est_le_faux() {
         faux::principal();
-        return;
+        return ExitCode::SUCCESS;
     }
-    let filtres: Vec<String> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).collect();
-    let essais: Vec<(&str, Essai)> = vec![
+    let essais: Vec<(&'static str, Futur)> = vec![
         ("lancement_arguments_et_arret", || {
             lancement_arguments_et_arret().boxed()
         }),
@@ -164,28 +164,23 @@ fn main() {
             des_couches_choisies_a_la_main_ne_sont_pas_relancees().boxed()
         }),
     ];
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let mut echecs = Vec::new();
-    let mut joues = 0;
-    for (nom, essai) in essais {
-        if !filtres.is_empty() && !filtres.iter().any(|filtre| nom.contains(filtre.as_str())) {
-            continue;
-        }
-        joues += 1;
-        let resultat = std::panic::catch_unwind(|| runtime.block_on(essai()));
-        println!("essai {nom} ... {}", if resultat.is_ok() { "ok" } else { "ÉCHEC" });
-        if resultat.is_err() {
-            echecs.push(nom);
-        }
-    }
-    println!("{} essais, {} échecs", joues, echecs.len());
-    if !echecs.is_empty() {
-        eprintln!("échoués : {echecs:?}");
-        std::process::exit(1);
-    }
+    jouer_les_essais(
+        essais
+            .into_iter()
+            // Chaque essai sur son fil et son exécuteur, comme `#[tokio::test]`.
+            .map(|(nom, essai)| {
+                Essai::new(nom, move || {
+                    let runtime = tokio::runtime::Builder::new_multi_thread()
+                        .thread_name(nom)
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    runtime.block_on(essai());
+                    Ok(())
+                })
+            })
+            .collect(),
+    )
 }
 
 /// Un dossier d'essai, avec le faux llama-server copié dedans et réglé par `reglage`.
@@ -343,7 +338,7 @@ async fn pret(moteur: &Moteur) {
 fn plus_rien(lieu: &Lieu) {
     for lancement in lieu.lancements() {
         let pid = u32::try_from(lancement["pid"].as_u64().unwrap()).unwrap();
-        assert!(!moodix_machine::processus::vivant(pid), "le faux {pid} tourne encore");
+        assert!(!faux::tourne(&lieu.dossier, pid), "le faux {pid} tourne encore");
     }
 }
 
@@ -930,7 +925,8 @@ async fn les_mots_devines_essayes_d_eux_memes() {
     // Tel que Moodix est livré : jamais essayé, même quand il ferait gagner.
     let mut trop_gros = regle(120.0);
     trop_gros["mesure"] = json!({ "f16": ["CUDA0 27000 3500 300"], "q8_0": ["CUDA0 27000 1860 300"] });
-    for (nom, reglage, attendus) in [
+    // Six cas, chacun dans son lieu : ensemble, leurs quarante lancements ne font plus la queue.
+    let cas = [
         ("mtp-livre", regle(120.0), [false; 6]),
         ("mtp-gagne", regle(120.0), [false, true, false, true, true, true]),
         ("mtp-egal", regle(102.0), [false, true, false, true, false, false]),
@@ -939,7 +935,8 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         ("mtp-processeur", trop_gros, [false; 6]),
         // Refusé au deuxième lancement : relancé sans aussitôt, et plus jamais essayé.
         ("mtp-jamais", refus, [false, true, false, false, false, false]),
-    ] {
+    ];
+    join_all(cas.map(async |(nom, reglage, attendus)| {
         let mut lieu = Lieu::new(nom, reglage).avec_fit_params();
         lieu.mtp_essaye = nom != "mtp-livre";
         std::fs::write(&lieu.modele, modele_mtp(TETE_MTP)).unwrap();
@@ -956,7 +953,8 @@ async fn les_mots_devines_essayes_d_eux_memes() {
             .collect();
         assert_eq!(devines, attendus, "{nom}");
         plus_rien(&lieu);
-    }
+    }))
+    .await;
     // Il s'arrête en pleine réponse pendant un essai : le suivant est lancé sans, et ceux d'après aussi.
     let mut lieu = Lieu::new("mtp-tombe", regle(120.0)).avec_fit_params();
     lieu.mtp_essaye = true;

@@ -1,5 +1,5 @@
 //! Ce que les bancs d'essai partagent : un dossier temporaire effacé quand le fil de l'essai se termine, l'attente d'un
-//! état (`attente`), des ports à eux (`port`).
+//! état (`attente`), des ports à eux (`port`), le harnais des programmes à leur propre `main` (`ensemble`).
 //!
 //! Un `TempDir` lâché dans le corps d'un essai est effacé trop tôt : `#[tokio::test]` ne coupe les tâches qu'après
 //! le corps, et ce qu'elles tiennent encore (la base, le verrou du serveur) empêche Windows de l'effacer, sans que
@@ -12,8 +12,10 @@ use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
 mod attente;
+mod ensemble;
 mod port;
 pub use attente::{AU_PLUS, attendre_au_plus, attendre_ici, attendre_que, attendre_vu};
+pub use ensemble::{Essai, jouer_les_essais};
 pub use port::{PortMuet, port_libre, ports_libres};
 
 /// Un dossier d'essai. Le lâcher ne l'efface pas tout de suite : il l'est à la fin du fil de l'essai.

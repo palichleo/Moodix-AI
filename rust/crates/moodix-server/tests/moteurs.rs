@@ -15,6 +15,7 @@
 mod faux;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use futures_util::FutureExt;
@@ -22,22 +23,21 @@ use futures_util::future::LocalBoxFuture;
 use moodix_core::chemins::Dossiers;
 use moodix_core::file::{Acces, Demande, Genre, Lieu as Place, Politique};
 use moodix_engines::etat::EtatModele;
-use moodix_essais::{AU_PLUS, attendre_que};
+use moodix_essais::{AU_PLUS, Essai, attendre_que, jouer_les_essais};
 use moodix_server::{ChoixCoffre, Lance, Options, ReglesControle, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 /// Un essai : une fonction qui rend son futur.
-type Essai = fn() -> LocalBoxFuture<'static, ()>;
+type Futur = fn() -> LocalBoxFuture<'static, ()>;
 
-fn main() {
+fn main() -> ExitCode {
     if faux::est_le_faux() {
         faux::principal();
-        return;
+        return ExitCode::SUCCESS;
     }
-    let filtres: Vec<String> = std::env::args().skip(1).filter(|arg| !arg.starts_with('-')).collect();
-    let essais: Vec<(&str, Essai)> = vec![
+    let essais: Vec<(&'static str, Futur)> = vec![
         ("le_modele_de_chat_ses_refus_et_la_memoire", || {
             le_modele_de_chat_ses_refus_et_la_memoire().boxed_local()
         }),
@@ -88,33 +88,24 @@ fn main() {
             un_autre_llm_choisi_l_ancien_quitte_la_carte().boxed_local()
         }),
     ];
-    let mut echecs = Vec::new();
-    let mut joues = 0;
-    for (nom, essai) in essais {
-        if !filtres.is_empty() && !filtres.iter().any(|filtre| nom.contains(filtre.as_str())) {
-            continue;
-        }
-        joues += 1;
-        // Chaque essai sur son fil et son exécuteur, comme `#[tokio::test]` : ce que le serveur laisse tourner est
-        // coupé avec eux, et son dossier effacé ensuite.
-        let resultat = std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_multi_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            runtime.block_on(essai())
-        })
-        .join();
-        println!("essai {nom} ... {}", if resultat.is_ok() { "ok" } else { "ÉCHEC" });
-        if resultat.is_err() {
-            echecs.push(nom);
-        }
-    }
-    println!("{} essais, {} échecs", joues, echecs.len());
-    if !echecs.is_empty() {
-        eprintln!("échoués : {echecs:?}");
-        std::process::exit(1);
-    }
+    jouer_les_essais(
+        essais
+            .into_iter()
+            // Chaque essai sur son fil et son exécuteur, comme `#[tokio::test]` : ce que le serveur laisse tourner est
+            // coupé avec eux, et son dossier effacé ensuite.
+            .map(|(nom, essai)| {
+                Essai::new(nom, move || {
+                    let runtime = tokio::runtime::Builder::new_multi_thread()
+                        .thread_name(nom)
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    runtime.block_on(essai());
+                    Ok(())
+                })
+            })
+            .collect(),
+    )
 }
 
 const PROGRAMME: &str = if cfg!(windows) {
@@ -320,7 +311,7 @@ fn vivants(dossier: &Path) -> Vec<u32> {
     Lieu::lancements(dossier)
         .iter()
         .map(|lancement| u32::try_from(lancement["pid"].as_u64().unwrap()).unwrap())
-        .filter(|pid| moodix_machine::processus::vivant(*pid))
+        .filter(|pid| faux::tourne(dossier, *pid))
         .collect()
 }
 
