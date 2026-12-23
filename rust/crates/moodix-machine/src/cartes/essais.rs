@@ -58,41 +58,23 @@ fn ailleurs(place: &str) -> Llm {
     }
 }
 
-fn contexte(cartes: &[CarteLue], llm: Llm, dictee_sur_carte: bool) -> Contexte {
+fn contexte(cartes: &[CarteLue], llm: Llm) -> Contexte {
     Contexte {
         cartes: cartes_nommees(cartes),
         llm,
-        dictee: Dictee {
-            place: if dictee_sur_carte { "gpu" } else { "cpu" }.into(),
-            carte_disponible: Some(true),
-            libre: None,
-        },
         generation_ailleurs: false,
     }
 }
 
-fn p(generation: &[&str], llm: &[&str], dictee: &[&str]) -> Placement {
+fn p(generation: &[&str], llm: &[&str]) -> Placement {
     let v = |liste: &[&str]| liste.iter().map(|s| (*s).to_string()).collect();
     Placement {
         generation: v(generation),
         llm: v(llm),
-        dictation: v(dictee),
     }
 }
 
 const GIB: f64 = 1024.0 * MIO;
-
-#[test]
-fn la_dictee_en_automatique_va_ou_il_y_a_la_place() {
-    let mut contexte = contexte(&[rtx3090(), rtx4070()], Llm::default(), false);
-    contexte.dictee.place = "auto".into();
-    assert_eq!(automatique(&contexte).dictation, [PROCESSEUR]);
-    contexte.dictee.libre = Some("GPU-4070".into());
-    assert_eq!(automatique(&contexte).dictation, ["GPU-4070"]);
-    // Une carte partie depuis.
-    contexte.dictee.libre = Some("GPU-4090".into());
-    assert_eq!(automatique(&contexte).dictation, [PROCESSEUR]);
-}
 
 #[test]
 fn les_cartes_sont_nommees_court_et_les_pareilles_numerotees() {
@@ -127,14 +109,14 @@ fn les_cartes_sont_nommees_court_et_les_pareilles_numerotees() {
 fn les_choix_gardes() {
     assert_eq!(
         serde_json::to_value(choix(&Value::Null)).unwrap(),
-        json!({ "generation": "auto", "llm": "auto", "dictation": "auto", "cards": {} })
+        json!({ "generation": "auto", "llm": "auto", "cards": {} })
     );
     assert_eq!(
         serde_json::to_value(choix(
-            &json!({ "generation": "cpu", "llm": "all", "dictation": "<script>", "extra": 1, "cards": [] })
+            &json!({ "generation": "cpu", "llm": "all", "dictation": "GPU-3090", "extra": 1, "cards": [] })
         ))
         .unwrap(),
-        json!({ "generation": "cpu", "llm": "all", "dictation": "auto", "cards": {} })
+        json!({ "generation": "cpu", "llm": "all", "cards": {} })
     );
     assert_eq!(
         serde_json::to_value(choix(&json!({
@@ -143,7 +125,7 @@ fn les_choix_gardes() {
         })))
         .unwrap(),
         json!({
-            "generation": "GPU-3090", "llm": "GPU-9999", "dictation": "auto",
+            "generation": "GPU-3090", "llm": "GPU-9999",
             "cards": { "GPU-3090": { "name": "RTX 3090", "memory": 25769803776u64 }, "GPU-9999": { "name": "Carte graphique", "memory": 0 } }
         })
     );
@@ -154,24 +136,24 @@ fn les_choix_gardes() {
 fn automatique_deux_cartes_et_un_llm_local() {
     let deux = [rtx3090(), rtx4070()];
     assert_eq!(
-        automatique(&contexte(&deux, Llm::default(), false)),
-        p(&["GPU-3090"], &["GPU-4070"], &["cpu"])
+        automatique(&contexte(&deux, Llm::default())),
+        p(&["GPU-3090"], &["GPU-4070"])
     );
     assert_eq!(
-        automatique(&contexte(&[rtx4070(), rtx3090()], Llm::default(), false)).generation,
+        automatique(&contexte(&[rtx4070(), rtx3090()], Llm::default())).generation,
         ["GPU-3090"]
     );
     assert_eq!(
-        automatique(&contexte(&deux, local(999.0, 18.0 * GIB), false)).llm,
+        automatique(&contexte(&deux, local(999.0, 18.0 * GIB))).llm,
         ["GPU-3090"]
     );
     assert_eq!(
-        automatique(&contexte(&deux, local(999.0, 30.0 * GIB), false)).llm,
+        automatique(&contexte(&deux, local(999.0, 30.0 * GIB))).llm,
         ["GPU-3090", "GPU-4070"]
     );
     assert_eq!(
-        automatique(&contexte(&deux, local(0.0, 0.0), false)),
-        p(&["GPU-3090"], &["cpu"], &["cpu"])
+        automatique(&contexte(&deux, local(0.0, 0.0))),
+        p(&["GPU-3090"], &["cpu"])
     );
 }
 
@@ -180,7 +162,7 @@ fn automatique_deux_cartes_et_un_llm_local() {
 #[test]
 fn automatique_trois_cartes_le_moins_qui_suffisent() {
     let trois = [rtx4090(), rtx4070(), gtx1080()];
-    let llm = |besoin: f64| automatique(&contexte(&trois, local(999.0, besoin * GIB), false)).llm;
+    let llm = |besoin: f64| automatique(&contexte(&trois, local(999.0, besoin * GIB))).llm;
     assert_eq!(llm(9.0), ["GPU-1080"]);
     assert_eq!(llm(11.5), ["GPU-4070"]);
     assert_eq!(llm(20.0), ["GPU-4070", "GPU-1080"]);
@@ -191,53 +173,20 @@ fn automatique_trois_cartes_le_moins_qui_suffisent() {
 }
 
 #[test]
-fn automatique_un_llm_ailleurs_une_carte_une_ancienne_aucune_et_la_dictee() {
+fn automatique_un_llm_ailleurs_une_carte_une_ancienne_aucune() {
     let deux = [rtx3090(), rtx4070()];
     for place in ["cloud", "address"] {
-        assert_eq!(
-            automatique(&contexte(&deux, ailleurs(place), false)),
-            p(&["GPU-3090"], &[], &["cpu"])
-        );
+        assert_eq!(automatique(&contexte(&deux, ailleurs(place))), p(&["GPU-3090"], &[]));
     }
     assert_eq!(
-        automatique(&contexte(&[rtx4070()], Llm::default(), false)),
-        p(&["GPU-4070"], &["GPU-4070"], &["cpu"])
+        automatique(&contexte(&[rtx4070()], Llm::default())),
+        p(&["GPU-4070"], &["GPU-4070"])
     );
     assert_eq!(
-        automatique(&contexte(&[rtx4070(), gtx1080()], Llm::default(), false)),
-        p(&["GPU-4070"], &["GPU-1080"], &["cpu"])
+        automatique(&contexte(&[rtx4070(), gtx1080()], Llm::default())),
+        p(&["GPU-4070"], &["GPU-1080"])
     );
-    assert_eq!(
-        automatique(&contexte(&[], Llm::default(), false)),
-        p(&["cpu"], &["cpu"], &["cpu"])
-    );
-    assert_eq!(
-        automatique(&contexte(&deux, Llm::default(), true)).dictation,
-        ["GPU-4070"]
-    );
-    assert_eq!(
-        automatique(&contexte(&deux, local(999.0, 18.0 * GIB), true)).dictation,
-        ["GPU-3090"]
-    );
-    assert_eq!(
-        automatique(&contexte(&[rtx4090(), rtx3090(), rtx4070()], ailleurs("cloud"), true)).dictation,
-        ["GPU-4070"]
-    );
-    assert_eq!(
-        automatique(&contexte(&deux, local(0.0, 0.0), true)).dictation,
-        ["GPU-4070"]
-    );
-    assert_eq!(
-        automatique(&contexte(&deux, local(999.0, 30.0 * GIB), true)).dictation,
-        ["GPU-4070"]
-    );
-    assert_eq!(
-        automatique(&contexte(&[rtx4070()], Llm::default(), true)).dictation,
-        ["GPU-4070"]
-    );
-    let mut sans_llama = contexte(&[rtx3090()], Llm::default(), true);
-    sans_llama.dictee.carte_disponible = Some(false);
-    assert_eq!(automatique(&sans_llama).dictation, ["cpu"]);
+    assert_eq!(automatique(&contexte(&[], Llm::default())), p(&["cpu"], &["cpu"]));
 }
 
 #[test]
@@ -263,12 +212,12 @@ fn la_generation_ailleurs_par_defaut() {
     );
     let nuage = |llm: Llm, cartes: &[CarteLue]| Contexte {
         generation_ailleurs: true,
-        ..contexte(cartes, llm, false)
+        ..contexte(cartes, llm)
     };
     let deux = [rtx3090(), rtx4070()];
     assert_eq!(
         automatique(&nuage(Llm::default(), &deux)),
-        p(&[], &["GPU-3090", "GPU-4070"], &["cpu"])
+        p(&[], &["GPU-3090", "GPU-4070"])
     );
     assert_eq!(
         automatique(&nuage(local(999.0, 30.0 * GIB), &deux)).llm,
@@ -283,21 +232,15 @@ fn la_generation_ailleurs_par_defaut() {
 
 #[test]
 fn ou_tourne_chaque_moteur() {
-    let deux = contexte(&[rtx3090(), rtx4070()], Llm::default(), false);
+    let deux = contexte(&[rtx3090(), rtx4070()], Llm::default());
     let c = |valeur: Value| choix(&valeur);
+    assert_eq!(placement(&deux, &Choix::default()), p(&["GPU-3090"], &["GPU-4070"]));
     assert_eq!(
-        placement(&deux, &Choix::default()),
-        p(&["GPU-3090"], &["GPU-4070"], &["cpu"])
-    );
-    assert_eq!(
-        placement(&deux, &c(json!({ "llm": "all", "dictation": "GPU-3090" }))),
-        p(&["GPU-3090"], &["GPU-3090", "GPU-4070"], &["GPU-3090"])
+        placement(&deux, &c(json!({ "llm": "all" }))),
+        p(&["GPU-3090"], &["GPU-3090", "GPU-4070"])
     );
     assert_eq!(placement(&deux, &c(json!({ "llm": "GPU-3090" }))).llm, ["GPU-3090"]);
-    assert_eq!(
-        placement(&deux, &c(json!({ "llm": "cpu", "dictation": "cpu" }))).llm,
-        ["cpu"]
-    );
+    assert_eq!(placement(&deux, &c(json!({ "llm": "cpu" }))).llm, ["cpu"]);
     assert_eq!(
         placement(&deux, &c(json!({ "generation": "GPU-4070" }))).generation,
         ["GPU-4070"]
@@ -312,19 +255,16 @@ fn ou_tourne_chaque_moteur() {
     );
     assert_eq!(
         placement(
-            &contexte(&[rtx4070(), gtx1080()], Llm::default(), false),
+            &contexte(&[rtx4070(), gtx1080()], Llm::default()),
             &c(json!({ "generation": "GPU-1080" }))
         )
         .generation,
         ["GPU-4070"]
     );
     assert!(
-        placement(
-            &contexte(&[rtx3090(), rtx4070()], ailleurs("cloud"), false),
-            &Choix::default()
-        )
-        .llm
-        .is_empty()
+        placement(&contexte(&[rtx3090(), rtx4070()], ailleurs("cloud")), &Choix::default())
+            .llm
+            .is_empty()
     );
     let nuage = Contexte {
         generation_ailleurs: true,
@@ -332,12 +272,12 @@ fn ou_tourne_chaque_moteur() {
     };
     assert_eq!(placement(&nuage, &Choix::default()).generation, ["GPU-3090"]);
     assert_eq!(
-        placement(&contexte(&[rtx4070()], Llm::default(), false), &Choix::default()),
-        p(&["GPU-4070"], &["GPU-4070"], &["cpu"])
+        placement(&contexte(&[rtx4070()], Llm::default()), &Choix::default()),
+        p(&["GPU-4070"], &["GPU-4070"])
     );
     assert_eq!(
-        placement(&contexte(&[], Llm::default(), false), &Choix::default()),
-        p(&["cpu"], &["cpu"], &["cpu"])
+        placement(&contexte(&[], Llm::default()), &Choix::default()),
+        p(&["cpu"], &["cpu"])
     );
 }
 
@@ -345,27 +285,25 @@ fn ou_tourne_chaque_moteur() {
 /// tests/graphics-cards.mjs).
 #[test]
 fn l_automatique_suit_les_choix_faits_a_la_main() {
-    let deux = contexte(&[rtx3090(), rtx4070()], Llm::default(), true);
+    let deux = contexte(&[rtx3090(), rtx4070()], Llm::default());
     let c = |valeur: Value| choix(&valeur);
     // Toutes les lignes en Automatique : ce que `automatique` prend, au même octet.
     assert_eq!(placement(&deux, &Choix::default()), automatique(&deux));
-    // La génération mise sur la 4070 : le LLM en Automatique prend l'autre carte, la dictée le suit.
+    // La génération mise sur la 4070 : le LLM en Automatique prend l'autre carte.
     assert_eq!(
         placement(&deux, &c(json!({ "generation": "GPU-4070" }))),
-        p(&["GPU-4070"], &["GPU-3090"], &["GPU-3090"])
+        p(&["GPU-4070"], &["GPU-3090"])
     );
-    // Le LLM mis sur la 3090, la génération sur la 4070 : la dictée suit le LLM où il est vraiment.
+    // Le LLM mis sur la 3090, la génération sur la 4070.
     assert_eq!(
         placement(&deux, &c(json!({ "generation": "GPU-4070", "llm": "GPU-3090" }))),
-        p(&["GPU-4070"], &["GPU-3090"], &["GPU-3090"])
+        p(&["GPU-4070"], &["GPU-3090"])
     );
     // Le LLM mis à la main sur la carte que la génération prendrait : la génération passe d'abord, elle la garde.
     assert_eq!(
         placement(&deux, &c(json!({ "llm": "GPU-3090" }))),
-        p(&["GPU-3090"], &["GPU-3090"], &["GPU-3090"])
+        p(&["GPU-3090"], &["GPU-3090"])
     );
-    // Le LLM au processeur : la dictée en Automatique prend la plus petite carte.
-    assert_eq!(placement(&deux, &c(json!({ "llm": "cpu" }))).dictation, ["GPU-4070"]);
     // La génération ailleurs par défaut mais mise à la main sur une carte : le LLM prend l'autre.
     let nuage = Contexte {
         generation_ailleurs: true,

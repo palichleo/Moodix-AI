@@ -1,9 +1,8 @@
 /**
  * (0.6.452) Paramètres › Moodix AI › Dictée (claude_design/maquettes-dictee, D12 and D13, approved on 26/11): its
  * model, downloaded or taken away at once (« Télécharger » with its licence, « Retirer » asked first); the microphone
- * of this browser and its trial (its level only: nothing is played back, nothing is kept); the language; where it runs
- * (« Carte graphique » greyed with its reason when no build of llama.cpp for a card is installed); the words to write
- * well. (0.6.800) Those four are kept as they change (`onChange`: the settings save themselves): a choice at once,
+ * of this browser and its trial (its level only: nothing is played back, nothing is kept); the language; the words to write
+ * well. (Léo, 23/12) Where it runs is no setting: said once loaded. (0.6.800) Those are kept as they change (`onChange`: the settings save themselves): a choice at once,
  * the words once their field is left.
  */
 import { demander as poser } from './composants/question.mjs';
@@ -15,24 +14,13 @@ const LANGUAGES = [
   ['en', 'Anglais'],
   ['auto', 'Automatique'],
 ];
-const PLACES = [
-  ['auto', 'Automatique'],
-  ['cpu', 'Processeur'],
-  ['gpu', 'Carte graphique'],
-];
-/** Under « Où »: why the words do not show while one speaks, and what would show them. */
-export function whereLine(place, card) {
-  if (place === 'gpu') return 'Vos mots apparaissent pendant que vous parlez';
-  if (place === 'auto' && card?.available)
-    return 'Sur la carte graphique quand elle a la place : vos mots apparaissent alors pendant que vous parlez';
-  const late = 'Au processeur, vos mots arrivent à la fin.';
-  return card?.available
-    ? `${late} Sur la carte graphique, pendant que vous parlez.`
-    : `${late} ${card?.reason ?? ''}`.trim();
+/** Where it runs once loaded, read only: it finds its place by itself at each use (« sur la RTX 4070 SUPER »). */
+export function whereLine(engine) {
+  if (!engine?.place || engine.state === 'loading') return '';
+  if (engine.place !== 'gpu') return 'au processeur';
+  const card = engine.card || 'carte graphique';
+  return (/^[aeiou]/i.test(card) ? 'sur l’' : 'sur la ') + card;
 }
-// The card measured by the study, the processor alone by Moodix (26/11, 0.6.453: 2.1 s for a sentence of 8 to 10 s).
-export const CARD_TIP =
-  'Une phrase en 0,3 s au lieu de 2 s, mais 3,6 Go de la carte en moins pour le chat et les générations.';
 const FIRST_INSTALL = 'Installez d’abord le modèle.';
 const REMOVE_WORDS = (size, own) =>
   own
@@ -51,7 +39,7 @@ export function meterSegments(level) {
 
 /**
  * (0.6.658) The line of the dictation in Paramètres › Moodix AI: its model, then in a few words what its settings say
- * (« Français · Processeur · Micro par défaut de Windows »); before its model is there, what the line « Modèle » says.
+ * (« Français · Micro par défaut de Windows »); before its model is there, what the line « Modèle » says.
  */
 export function dictationLine(status, current, micName) {
   const name = status?.model?.name || 'Qwen3-ASR 1.7B';
@@ -60,10 +48,8 @@ export function dictationLine(status, current, micName) {
     const said = modelLine(status);
     return { name, said: said.startsWith(name) ? said.slice(name.length).replace(/^[,·]?\s*(·\s*)?/, '') : said };
   }
-  const language = Object.fromEntries(LANGUAGES)[current?.language ?? 'fr'] ?? 'Français',
-    // « Automatique » alone would be read as the language.
-    place = (current?.place ?? 'auto') === 'auto' ? 'Place automatique' : (Object.fromEntries(PLACES)[current.place] ?? 'Processeur');
-  return { name, said: [language, place, micName].filter(Boolean).join(' · ') };
+  const language = Object.fromEntries(LANGUAGES)[current?.language ?? 'fr'] ?? 'Français';
+  return { name, said: [language, micName].filter(Boolean).join(' · ') };
 }
 
 /** What the line « Modèle » says: to download (its size), downloading (how far), installed. */
@@ -77,7 +63,7 @@ export function modelLine(status) {
       share = total ? Math.floor((received / total) * 100) : 0;
     return `Téléchargement : ${share} % · ${sizeText(received)} sur ${sizeText(total)}`;
   }
-  if (status?.installed) return `${name} · installé · ${sizeText(model.bytes)}`;
+  if (status?.installed) return [name, 'installé', sizeText(model.bytes), whereLine(status.engine)].filter(Boolean).join(' · ');
   // Its size unknown (the server not read): never « 1 Mo à télécharger ».
   // Its model there, only a llama.cpp is missing: its size is not known before GitHub is asked.
   if (model.bytes && model.left === 0) return `${name}, d’Alibaba · llama.cpp à télécharger · ${licenseName(model.license)}`;
@@ -106,7 +92,7 @@ export function setupDictationSettings({
     said = '';
   const section = $('dictation-settings');
   if (!section)
-    return { load: async () => {}, draft: () => null, where: () => null, dirty: () => false, save: async () => {}, revert() {}, close() {} };
+    return { load: async () => {}, draft: () => null, dirty: () => false, save: async () => {}, revert() {}, close() {} };
 
   const readMic = () => {
     try {
@@ -150,7 +136,6 @@ export function setupDictationSettings({
     );
   }
   segments($('dictation-language'), LANGUAGES, language => change({ language }));
-  segments($('dictation-place'), PLACES, place => change({ place }));
   $('dictation-words').oninput = () => {
     if (current) current.words = $('dictation-words').value;
   };
@@ -195,17 +180,6 @@ export function setupDictationSettings({
     tip(tryIt, installed || trial ? '' : FIRST_INSTALL);
     for (const choice of $('dictation-language').children)
       choice.setAttribute('aria-checked', String(choice.dataset.value === (current?.language ?? 'fr')));
-    const card = status?.card ?? { available: false, reason: '' };
-    for (const choice of $('dictation-place').children) {
-      choice.setAttribute('aria-checked', String(choice.dataset.value === (current?.place ?? 'auto')));
-      if (choice.dataset.value !== 'gpu') continue;
-      // Greyed, not hidden: why it cannot run there, under the pointer.
-      const off = !card.available && current?.place !== 'gpu';
-      if (off) choice.setAttribute('aria-disabled', 'true');
-      else choice.removeAttribute('aria-disabled');
-      choice.title = card.available ? CARD_TIP : card.reason || CARD_TIP;
-    }
-    if ($('dictation-where') && current) $('dictation-where').textContent = whereLine(current.place, card);
     if (current && $('dictation-words').value !== current.words) $('dictation-words').value = current.words;
     // (0.6.658) The line of Moodix AI: what the sub-page holds, in a few words.
     if ($('dictation-line-name')) {
@@ -225,9 +199,9 @@ export function setupDictationSettings({
       // The level of the microphone, only while it is tried.
       $('dictation-meter').hidden = !trial;
     }
-    // What the engine of the dictation says of itself (a card refused, a generation holds it), or what failed here.
+    // What the engine of the dictation says of itself (its engine did not start), or what failed here.
     const engine = status?.engine ?? {},
-      line = said || (status?.job?.state === 'error' ? status.job.error : '') || engine.error || engine.note || '';
+      line = said || (status?.job?.state === 'error' ? status.job.error : '') || engine.error || '';
     $('dictation-state').textContent = line;
     $('dictation-state').hidden = !line;
   }
@@ -274,7 +248,7 @@ export function setupDictationSettings({
       paint();
       return;
     }
-    saved = { language: status.settings.language, place: status.settings.place, words: status.settings.words };
+    saved = { language: status.settings.language, words: status.settings.words };
     current = { ...saved };
     savedMic = mic = readMic();
     paint();
@@ -393,15 +367,6 @@ export function setupDictationSettings({
     load,
     /** What it holds in hand (the tests read it); null before it is read. */
     draft: () => (current ? { ...current, mic } : null),
-    /**
-     * (Cartes graphiques) Where the dictation runs, as its page sets it, and whether a card can take it (a llama.cpp
-     * made for one): null before it is read. Read by Application › Cartes graphiques, which changes nothing of it.
-     */
-    // `now`: the card it is on (true: the only one), read by the block of the cards when its place is « Automatique ».
-    where: () =>
-      current && status
-        ? { place: current.place, card: status.card ?? null, now: status.engine?.place === 'gpu' && (status.engine.card || true) }
-        : null,
     dirty: () => Boolean(current && saved && (!same(current, saved) || mic !== savedMic)),
     async save() {
       if (!current || !saved) return;
@@ -412,7 +377,7 @@ export function setupDictationSettings({
       if (same(current, saved)) return;
       const sent = { ...current };
       status = await (await api('dictation/settings', sent)).json();
-      saved = { language: status.settings.language, place: status.settings.place, words: status.settings.words };
+      saved = { language: status.settings.language, words: status.settings.words };
       // What changed while it was being kept (another choice, a word more) stays in hand, and is kept after it.
       if (same(current, sent)) current = { ...saved };
       paint();

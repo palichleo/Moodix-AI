@@ -2,7 +2,7 @@
  * Paramètres › Application › Cartes graphiques, on the page (the reckoning: graphics-cards.mjs). Three lines, always
  * shown whole, whatever the number of cards; each a group of radios as the other rows of choices of the settings
  * (.settings-segments: a button each, Tab from one to the next, Entrée or Espace to choose). A segment that cannot be
- * chosen stays in reach, greyed, its reason in its bubble (`aria-disabled`, as the place of the dictation). A choice
+ * chosen stays in reach, greyed, its reason in its bubble (`aria-disabled`). A choice
  * is kept at once with the preferences (`onChange`: the settings save themselves), never refused during a creation.
  */
 import { blockModel, gpuChoices } from './graphics-cards.mjs';
@@ -15,7 +15,7 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
     lines = new Map();
   let saved = gpuChoices(),
     current = gpuChoices(),
-    context = { cards: [], llm: { place: 'local', gpuLayers: 999 }, dictation: null },
+    context = { cards: [], llm: { place: 'local', gpuLayers: 999 } },
     shape = '';
   if (!box) return { load() {}, show() {}, dirty: () => false, save: async () => null, revert() {}, model: () => [], choices: () => gpuChoices() };
 
@@ -155,7 +155,7 @@ export function setupGraphicsCards({ $, node, icon, api, onChange = () => {} }) 
     },
     /**
      * What decides what can be chosen and what Automatique takes: the cards read (namedCards), where the LLM in use
-     * runs, where the dictation runs. Drawn again only where it changed.
+     * runs. Drawn again only where it changed.
      */
     show(next) {
       context = { ...context, ...next };

@@ -1,6 +1,6 @@
 //! Paramètres › Application › Cartes graphiques, dans les moteurs (le `GpuPlanner` de server.mjs et ce qui l'appelle) :
 //! le compte de la page (`moodix_machine::cartes::placement`) avec ce qui le décide ici (les cartes lues une fois, le
-//! LLM en usage, le « Où » de la dictée, les modèles de la génération par défaut, les choix gardés), et ce qui en sort
+//! LLM en usage, les modèles de la génération par défaut, les choix gardés), et ce qui en sort
 //! pour chaque moteur : ses variables (`moodix_machine::affectation`), la carte qu'une création tient dans la file, ce
 //! qu'une création laisse où il est.
 //!
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, PoisonError, RwLock, Weak};
 use std::time::Duration;
 
-use moodix_core::file::{EtatTravail, Genre, Lieu};
+use moodix_core::file::Genre;
 use moodix_engines::dictee::allure::Voisin;
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::occupee::Tenue;
@@ -47,7 +47,7 @@ pub struct Affectation {
     /// Ce que chaque carte avait de libre quand le modèle de chat s'est ouvert pour la dernière fois.
     libres: RwLock<HashMap<String, f64>>,
     /// La carte où la dictée en Automatique a sa place, relue à chaque dictée (dictee.rs).
-    a_la_dictee: RwLock<Option<String>>,
+    a_la_dictee: RwLock<Option<dictee::Invitee>>,
     /// Pour les essais seulement : la carte du moteur des créations, et la mémoire que les moteurs lisent sur leur
     /// carte, posées (aucun moteur des créations ni nvidia-smi dans les essais).
     #[cfg(debug_assertions)]
@@ -189,8 +189,6 @@ impl Affectation {
         let entrees = Entrees {
             choix: &choix,
             llm,
-            dictee: etat.moteurs.dictee.reglages().place,
-            dictee_libre: self.a_la_dictee.read().unwrap_or_else(PoisonError::into_inner).clone(),
             table_generation: &|| table.clone(),
         };
         let plan = planificateur.plan(&entrees);
@@ -201,7 +199,7 @@ impl Affectation {
     /// programme remplit ne lui suffit pas. La réponse vaut jusqu'à la prochaine ouverture.
     pub async fn a_l_ouverture(&self) -> Option<Peripheriques> {
         let etat = self.etat()?;
-        // La dictée en Automatique lui laisse la place avant qu'elle soit comptée.
+        // La dictée lui laisse la place avant qu'elle soit comptée.
         etat.moteurs.dictee.s_effacer().await;
         let planificateur = self.planificateur(&etat).await;
         if !planificateur.rien_a_choisir() {
@@ -282,12 +280,6 @@ impl Affectation {
         self.peripheriques(Ligne::Generation).await.filter(|p| !p.cpu)
     }
 
-    /// Où la dictée tourne d'après le bloc (`cpu`, `gpu` ; rien en Automatique).
-    pub async fn place_dictee(&self) -> Option<&'static str> {
-        let (planificateur, plan) = self.plan().await?;
-        planificateur.place_dictee(&plan)
-    }
-
     /// Le rang d'une carte parmi celles lues (la file la connaît par lui) ; 0 sans elle.
     fn rang(&self, carte: Option<&str>) -> u32 {
         let (Some(carte), Some(planificateur)) = (carte, self.deja_lu()) else {
@@ -325,22 +317,23 @@ impl Affectation {
         )
     }
 
-    /// Les cartes de la dictée : celles de son moteur s'il tourne, sinon celles du dernier compte.
+    /// Les cartes de la dictée : celles de son moteur s'il tourne, sinon celle où elle a la place.
     fn cartes_de_la_dictee(&self) -> Vec<String> {
         let Some(etat) = self.etat() else {
             return Vec::new();
         };
-        // Son moteur seul est lu : la dictée elle-même demande ceci en se tenant (`carte_occupee`).
+        // Son moteur seul est lu : la dictée elle-même demande ceci en se tenant.
         let moteur = etat.moteurs.dictee.moteur();
         if matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready) {
             return moteur.pose().and_then(|pose| pose.cartes).unwrap_or_default();
         }
-        self.dernier().map(|plan| plan.placement.dictation).unwrap_or_default()
+        self.carte_de_l_invitee().into_iter().collect()
     }
 
     /// La carte où la dictée se charge, pour la file.
     pub fn carte_de_la_dictee(&self) -> u32 {
-        self.rang(self.cartes_de_la_dictee().first().map(String::as_str))
+        // Pas celle de son moteur : prête au processeur, elle passe sur celle-ci.
+        self.rang(self.carte_de_l_invitee().as_deref())
     }
 
     /// La dictée sur une carte que la génération n'utilise pas : une création l'y laisse, et elle s'y charge pendant
@@ -348,15 +341,6 @@ impl Affectation {
     pub fn dictee_a_part(&self) -> bool {
         self.carte_de_la_generation()
             .is_some_and(|carte| a_part(&self.cartes_de_la_dictee(), &[carte]))
-    }
-
-    /// Une création tient-elle la carte de la dictée (`cardBusy`) ? Seulement quand c'est celle de la génération.
-    pub fn creation_sur_la_carte_de_la_dictee(&self, file: &moodix_core::file::File) -> bool {
-        let carte = Lieu::Carte(self.carte_de_la_dictee());
-        file.vue()
-            .iter()
-            .any(|vue| vue.genre == Genre::Creation && vue.etat == EtatTravail::EnCours && vue.lieux.contains(&carte))
-            && !self.dictee_a_part()
     }
 
     /// Ce qui travaille pendant qu'on dicte, vu de la dictée : une création, une réponse d'un modèle de cet ordinateur

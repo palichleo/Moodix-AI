@@ -847,13 +847,10 @@ codes! {
     LlamaNeDemarrePasAvecModele => "llama-ne-demarre-pas-avec-modele", 500;
     // La dictée (lib/dictation.mjs).
     DicteeIndisponible => "dictee-indisponible", 409;
-    DicteeSansCarte => "dictee-sans-carte", 409;
     DicteeFermeture => "dictee-fermeture", 409;
     DicteeSonInvalide => "dictee-son-invalide", 415;
     DicteeDejaTelechargee => "dictee-deja-telechargee", 409;
     DicteeArreterTelechargement => "dictee-arreter-telechargement", 409;
-    DicteeCarteOccupee => "dictee-carte-occupee", 409;
-    DicteeCarteRefuse => "dictee-carte-refuse", 502;
     DicteeMoteurArrete => "dictee-moteur-arrete", 502;
     DicteePasDemarreDit => "dictee-pas-demarre-dit", 502;
     DicteePasDemarre => "dictee-pas-demarre", 502;

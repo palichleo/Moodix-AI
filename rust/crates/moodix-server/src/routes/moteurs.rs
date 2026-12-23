@@ -26,7 +26,6 @@ use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
 use moodix_engines::reglages::{self as reglages_llm, ConfigLlm};
 use moodix_engines::telechargement::Catalogue;
 use moodix_engines::voix::{self, Voix};
-use moodix_machine::cartes::Ligne;
 use moodix_models::llama::{Builds, VERSIONS};
 use moodix_models::reglages as reglages_du_llm;
 use moodix_store::reglages::{self, Cle};
@@ -90,6 +89,14 @@ impl Drop for Rouvre<'_> {
     }
 }
 
+/// Un moteur de llama.cpp.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Qui {
+    Chat,
+    Dictee,
+    Voix,
+}
+
 /// Une création tient-elle la carte ?
 fn creation_en_cours(file: &File) -> bool {
     file.en_cours().iter().any(|(genre, _)| *genre == Genre::Creation)
@@ -114,17 +121,18 @@ impl Moteurs {
         let parts = dossiers.donnees.join("moteur-cartes.json");
         let journaux = dossiers.journaux();
         let reprise = dossiers.donnees.join("conversation-gardee");
-        let moteur = |ligne: Ligne, voix: bool| {
+        let moteur = |qui: Qui| {
+            let chat = qui == Qui::Chat;
             let cartes = cartes.clone();
             let lire_carte = cartes.lecture_de_carte();
             let tenues = cartes.clone();
             let donnees: moodix_engines::llama::Cartes = Arc::new(move || {
                 let cartes = cartes.clone();
                 Box::pin(async move {
-                    match ligne {
-                        _ if voix => cartes.voix().await,
-                        Ligne::Llm => cartes.a_l_ouverture().await,
-                        Ligne::Generation | Ligne::Dictation => cartes.peripheriques(ligne).await,
+                    match qui {
+                        Qui::Voix => cartes.voix().await,
+                        Qui::Chat => cartes.a_l_ouverture().await,
+                        Qui::Dictee => cartes.peripheriques_de_la_dictee(),
                     }
                 })
             });
@@ -132,16 +140,16 @@ impl Moteurs {
                 avertir: Some(avertir.clone()),
                 cartes: Some(donnees),
                 lire_carte,
-                lire_tenue: (ligne == Ligne::Llm && !voix).then(|| {
+                lire_tenue: chat.then(|| {
                     let cartes = tenues.clone();
                     Arc::new(move |carte: Option<&str>| cartes.tenue(carte))
                         as moodix_engines::llama::occupee::LireTenue
                 }),
                 // Le chat choisit son llama.cpp parmi ceux que Moodix installe ; la dictée et la voix prennent les mêmes, à
                 // leur façon.
-                builds: (ligne == Ligne::Llm && !voix).then(|| builds_du_chat.clone()),
+                builds: chat.then(|| builds_du_chat.clone()),
                 // Un build incomplet est complété par le chemin des installations, dit dans les réglages.
-                completer: (ligne == Ligne::Llm && !voix).then(|| {
+                completer: chat.then(|| {
                     let builds = builds.clone();
                     Arc::new(move |serveur: PathBuf, en_usage: String| {
                         let builds = builds.clone();
@@ -150,19 +158,16 @@ impl Moteurs {
                     }) as moodix_engines::llama::Completer
                 }),
                 // Ce que ses moteurs ont déjà dit se garde : ils ne sont pas questionnés à chaque lancement.
-                sondes: Arc::new(Retenues::new(
-                    Arc::new(Systeme),
-                    (ligne == Ligne::Llm && !voix).then(|| reponses.clone()),
-                )),
+                sondes: Arc::new(Retenues::new(Arc::new(Systeme), chat.then(|| reponses.clone()))),
                 // Ce que le chat a montré aussi, et son journal, sur le disque.
-                constats: Arc::new(Constats::new((ligne == Ligne::Llm && !voix).then(|| constats.clone()))),
-                parts: Arc::new(Parts::new((ligne == Ligne::Llm && !voix).then(|| parts.clone()))),
-                creation: (ligne == Ligne::Llm && !voix).then(|| {
+                constats: Arc::new(Constats::new(chat.then(|| constats.clone()))),
+                parts: Arc::new(Parts::new(chat.then(|| parts.clone()))),
+                creation: chat.then(|| {
                     let file = file.clone();
                     Arc::new(move || creation_en_cours(&file)) as Arc<dyn Fn() -> bool + Send + Sync>
                 }),
-                journaux: (ligne == Ligne::Llm && !voix).then(|| journaux.clone()),
-                reprise: (ligne == Ligne::Llm && !voix).then(|| reprise.clone()),
+                journaux: chat.then(|| journaux.clone()),
+                reprise: chat.then(|| reprise.clone()),
                 ..Options::systeme()
             })
         };
@@ -209,24 +214,12 @@ impl Moteurs {
             ),
             // Les noms des modèles et des LoRA viennent avec la bibliothèque des modèles ; d'ici là, ses mots seuls.
             noms: Arc::new(|| Box::pin(async { Vec::new() })),
-            // Une création ne tient la carte de la dictée que quand c'est la sienne.
-            carte_occupee: {
-                let (cartes, file) = (cartes.clone(), file.clone());
-                Arc::new(move || cartes.creation_sur_la_carte_de_la_dictee(&file))
-            },
             voisin: {
                 let (cartes, file) = (cartes.clone(), file.clone());
                 Arc::new(move || cartes.voisin_de_la_dictee(&file))
             },
-            ou: {
-                let cartes = cartes.clone();
-                Arc::new(move || {
-                    let cartes = cartes.clone();
-                    Box::pin(async move { cartes.place_dictee().await })
-                })
-            },
-            automatique: Some(cartes.pour_la_dictee()),
-            moteur: moteur(Ligne::Dictation, false),
+            cartes: Some(cartes.pour_la_dictee()),
+            moteur: moteur(Qui::Dictee),
             repos: dictee::REPOS,
             file: Some(dans_la_file(carte_de_la_dictee)),
         });
@@ -248,7 +241,7 @@ impl Moteurs {
                     Box::pin(async move { lire(cartes.voix().await.and_then(|p| p.card)).await })
                 })
             },
-            moteur: moteur(Ligne::Generation, true),
+            moteur: moteur(Qui::Voix),
             repos: voix::REPOS,
             file: Some(dans_la_file(carte_des_creations)),
         });
@@ -266,7 +259,7 @@ impl Moteurs {
             })
         });
         Moteurs {
-            chat: moteur(Ligne::Llm, false),
+            chat: moteur(Qui::Chat),
             rouvre: AtomicUsize::new(0),
             dictee,
             voix,
@@ -676,12 +669,12 @@ async fn dictee_reglages(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
     let corps = Value::Object(corps::objet(&entetes, corps, corps::LIMITE).await?);
     let suivants = etat.moteurs.dictee.suivants(&corps);
     reglages::ecrire(&etat.base, Cle::Dictee, &suivants.en_json()).await?;
-    Ok(json(StatusCode::OK, &etat.moteurs.dictee.appliquer(suivants).await))
+    Ok(json(StatusCode::OK, &etat.moteurs.dictee.appliquer(suivants)))
 }
 
 async fn dictee_chauffer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
-    etat.moteurs.dictee.chauffer();
+    drop(etat.moteurs.dictee.chauffer());
     Ok(json(StatusCode::ACCEPTED, &json!({})))
 }
 

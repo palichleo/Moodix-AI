@@ -22,7 +22,7 @@ import {
   wavOf,
 } from '../public/dictation.mjs';
 import { pcm64 } from '../public/dictee/apercu.mjs';
-import { CARD_TIP, meterSegments, modelLine, setupDictationSettings, whereLine } from '../public/dictation-settings.mjs';
+import { meterSegments, modelLine, setupDictationSettings, whereLine } from '../public/dictation-settings.mjs';
 
 const GIB = 1024 ** 3;
 
@@ -693,17 +693,12 @@ test('les mots arrivent en gris dans la case, sans rien y écrire ; le texte de 
   assert.equal(fake.asked('dictation/live').length, 4);
 });
 
-test('sous « Où », pourquoi les mots n’arrivent qu’à la fin, et où changer', () => {
-  const late = 'Au processeur, vos mots arrivent à la fin.';
-  assert.equal(whereLine('cpu', { available: true }), `${late} Sur la carte graphique, pendant que vous parlez.`);
-  assert.equal(whereLine('cpu', { available: false, reason: 'Aucune carte.' }), `${late} Aucune carte.`);
-  assert.equal(whereLine('cpu', null), late);
-  assert.equal(
-    whereLine('auto', { available: true }),
-    'Sur la carte graphique quand elle a la place : vos mots apparaissent alors pendant que vous parlez',
-  );
-  assert.equal(whereLine('auto', { available: false, reason: 'Aucune carte.' }), `${late} Aucune carte.`);
-  assert.equal(whereLine('gpu', { available: true }), 'Vos mots apparaissent pendant que vous parlez');
+test('où la dictée tourne, une fois chargée ; elle trouve sa place seule', () => {
+  assert.equal(whereLine({ state: 'ready', place: 'gpu', card: 'RTX 4070 SUPER' }), 'sur la RTX 4070 SUPER');
+  assert.equal(whereLine({ state: 'ready', place: 'gpu', card: 'AMD Radeon RX 7900 XTX' }), 'sur l’AMD Radeon RX 7900 XTX');
+  assert.equal(whereLine({ state: 'ready', place: 'cpu', card: null }), 'au processeur');
+  assert.equal(whereLine({ state: 'stopped', place: null }), '');
+  assert.equal(whereLine(undefined), '');
 });
 
 test('Échap retire les mots montrés ; une lettre tapée les envoie à la fin ; une autre conversation ne les voit pas', async () => {
@@ -1087,7 +1082,7 @@ function settingsOn({
 } = {}) {
   const document = fakeDocument(),
     make = (tag, id) => new Element(document, tag, { id }),
-    ids = ['dictation-settings', 'dictation-language', 'dictation-place', 'dictation-model', 'dictation-get'];
+    ids = ['dictation-settings', 'dictation-language', 'dictation-model', 'dictation-get'];
   ids.push('dictation-try', 'dictation-meter', 'dictation-state', 'settings');
   const elements = Object.fromEntries(ids.map(id => [id, make('div', id)]));
   elements['dictation-words'] = new Field(document, { id: 'dictation-words' });
@@ -1125,13 +1120,12 @@ const STATUS = {
   installed: false,
   model: { name: 'Qwen3-ASR 1.7B', bytes: 2.614 * GIB, left: 2.614 * GIB, license: { name: 'Apache-2.0', url: '' } },
   job: { state: 'idle', error: '' },
-  engine: { state: 'stopped', place: null, error: '', note: '' },
-  settings: { language: 'fr', place: 'cpu', words: '' },
-  card: { available: false, reason: 'Pour la carte graphique, installez la version officielle de llama.cpp faite pour elle.' },
+  engine: { state: 'stopped', place: null, card: null, error: '' },
+  settings: { language: 'fr', words: '' },
   maxSeconds: 120,
 };
 
-test('Paramètres › Dictée: its model with its licence, « Carte graphique » greyed with why, each setting told as it changes', async t => {
+test('Paramètres › Dictée: its model with its licence, each setting told as it changes', async t => {
   const previous = globalThis.Option;
   globalThis.Option = class extends Element {
     constructor(text, value) {
@@ -1147,16 +1141,8 @@ test('Paramètres › Dictée: its model with its licence, « Carte graphique »
   assert.equal(elements['dictation-get'].title, 'Licence Apache 2.0 : usage personnel et commercial permis.');
   assert.equal(elements['dictation-try'].disabled, true);
   assert.equal(elements['dictation-try'].title, 'Installez d’abord le modèle.');
-  const [french, english] = elements['dictation-language'].children,
-    [automatic, processor, card] = elements['dictation-place'].children;
-  assert.equal(automatic.getAttribute('aria-checked'), 'false');
+  const [french, english] = elements['dictation-language'].children;
   assert.deepEqual([french, english].map(choice => choice.getAttribute('aria-checked')), ['true', 'false']);
-  assert.equal(processor.getAttribute('aria-checked'), 'true');
-  assert.equal(card.getAttribute('aria-disabled'), 'true');
-  assert.equal(card.title, STATUS.card.reason);
-  // Greyed: a click does nothing.
-  card.onclick();
-  assert.equal(processor.getAttribute('aria-checked'), 'true');
   // The microphones of the browser, the system's first (its « default » and « communications » are that one).
   await settled(() => elements['dictation-mic'].children.length === 2);
   assert.deepEqual(
@@ -1177,21 +1163,20 @@ test('Paramètres › Dictée: its model with its licence, « Carte graphique »
   elements['dictation-words'].onchange();
   assert.deepEqual(told.map(draft => JSON.parse(draft).words), ['', 'Moodix, Krea']);
   assert.equal(ui.dirty(), true);
-  assert.deepEqual(ui.draft(), { language: 'en', place: 'cpu', words: 'Moodix, Krea', mic: '' });
+  assert.deepEqual(ui.draft(), { language: 'en', words: 'Moodix, Krea', mic: '' });
   ui.revert();
   assert.equal(ui.dirty(), false);
   assert.equal(french.getAttribute('aria-checked'), 'true');
   english.onclick();
   await ui.save();
-  assert.deepEqual(calls.filter(call => call.route === 'dictation/settings').map(call => call.body), [{ language: 'en', place: 'cpu', words: '' }]);
+  assert.deepEqual(calls.filter(call => call.route === 'dictation/settings').map(call => call.body), [{ language: 'en', words: '' }]);
   assert.equal(ui.dirty(), false);
   // Saved again unchanged: nothing asked of the server.
   await ui.save();
   assert.equal(calls.filter(call => call.route === 'dictation/settings').length, 1);
-  assert.equal(CARD_TIP.length > 0, true);
 });
 
-test('Paramètres › Dictée: « Retirer » asks first, and « Carte graphique » is offered once a build for it is there', async t => {
+test('Paramètres › Dictée: « Retirer » asks first, and where it runs is said once loaded', async t => {
   const previous = globalThis.Option;
   globalThis.Option = class extends Element {
     constructor(text, value) {
@@ -1200,15 +1185,12 @@ test('Paramètres › Dictée: « Retirer » asks first, and « Carte graphique 
     }
   };
   t.after(() => (globalThis.Option = previous));
-  const installed = { ...STATUS, installed: true, model: { ...STATUS.model, left: 0 }, card: { available: true, label: 'CUDA 13.4' } };
+  const installed = { ...STATUS, installed: true, model: { ...STATUS.model, left: 0 } };
   let { ui, elements, calls, asked } = settingsOn({ status: installed, oui: false });
   await ui.load();
   assert.equal(elements['dictation-model'].textContent, 'Qwen3-ASR 1.7B · installé · 2,6 Go');
   assert.equal(elements['dictation-get'].textContent, 'Retirer');
   assert.equal(elements['dictation-try'].disabled, false);
-  const card = elements['dictation-place'].children[2];
-  assert.equal(card.getAttribute('aria-disabled'), null);
-  assert.equal(card.title, CARD_TIP);
   elements['dictation-get'].onclick();
   await settled(() => asked.length === 1);
   assert.match(asked[0], /^Retirer la dictée de cet ordinateur \? Son modèle \(2,6 Go\)/);

@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm';
 import { setupSettingsGuard } from '../public/settings-guard.mjs';
 import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-autosave.mjs';
 import { DICTATING } from '../public/dictation.mjs';
+import { whereLine } from '../public/dictation-settings.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
 import { suivreLaCarteOccupee } from '../public/chat/carte-occupee.mjs';
@@ -232,11 +233,11 @@ async function settingsUI({
     setupInterfaceSettings: () => ({ load() {}, dirty: () => false, save: async () => {}, revert() {} }),
     // The dictation (0.6.452): no microphone here, and its settings keep nothing of their own.
     DICTATING,
+    whereLine,
     setupDictation: () => ({ adopt() {}, watch() {}, busy: () => false }),
     setupDictationSettings: () => ({
       load: async () => {},
       draft: () => null,
-      where: () => null,
       dirty: () => false,
       save: async () => {},
       revert() {},
@@ -1910,7 +1911,7 @@ test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a versio
   // In the bubbles: whether the LLM runs and where its engine is; the model of the dictation and where it runs; the
   // libraries and the environment; Node.js.
   assert.deepEqual(line('llama'), ['Moteur arrêté\nD:/llama/llama-server.exe', 'plain mono']);
-  assert.deepEqual(line('dictation'), ['whisper-large-v3-turbo\nEn marche sur le processeur', 'mono plain']);
+  assert.deepEqual(line('dictation'), ['whisper-large-v3-turbo\nEn marche au processeur', 'mono plain']);
   assert.deepEqual(line('python'), [
     'PyTorch 2.9.0 · CUDA 13.0 · Diffusers 0.36.0 · Transformers 4.57.0\nEnvironnement de génération : Prêt',
     'mono plain',

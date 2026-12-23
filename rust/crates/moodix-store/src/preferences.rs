@@ -18,7 +18,7 @@ const GRAINS: [&str; 2] = ["poudre", "aucun"];
 const ANCIENS_GRAINS: [&str; 3] = ["fin", "film", "gros"];
 const FILTRES: [&str; 3] = ["diffusion", "lumiere", "centre"];
 pub const WATERMARKS: [&str; 3] = ["aucun", "eclipse", "eclipse-nom"];
-const LIGNES: [&str; 3] = ["generation", "llm", "dictation"];
+const LIGNES: [&str; 2] = ["generation", "llm"];
 const CLES: [&str; 5] = ["saveHistory", "room", "watermark", "gpus", "recentModels"];
 /// Les derniers modèles de chat utilisés, au plus.
 pub const RECENTS_MAX: usize = 5;
@@ -318,11 +318,12 @@ mod essais {
     #[test]
     fn les_cartes_gardent_les_choix_valables_et_le_nom_des_cartes_choisies() {
         let choix = cartes(
-            &json!({"llm": "GPU-abc", "generation": "../x", "dictation": 3, "cards": {"GPU-abc": {"name": "  RTX  ", "memory": "12"}}}),
+            // « Dictée » n'a plus de ligne : son ancien choix s'en va.
+            &json!({"llm": "GPU-abc", "generation": "../x", "dictation": "GPU-def", "cards": {"GPU-abc": {"name": "  RTX  ", "memory": "12"}}}),
         );
         assert_eq!(
             choix,
-            json!({"generation": "auto", "llm": "GPU-abc", "dictation": "3", "cards": {"GPU-abc": {"name": "RTX", "memory": 12}, "3": {"name": "Carte graphique", "memory": 0}}})
+            json!({"generation": "auto", "llm": "GPU-abc", "cards": {"GPU-abc": {"name": "RTX", "memory": 12}}})
         );
     }
 

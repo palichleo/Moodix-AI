@@ -1,4 +1,4 @@
-//! La carte de la dictée en Automatique : l'invitée d'une carte, jamais son occupante. Elle y va quand elle y tient sans
+//! La carte de la dictée : l'invitée d'une carte, jamais son occupante. Elle y va quand elle y tient sans
 //! rien prendre à personne, et en part dès que la place manque.
 
 const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -6,7 +6,10 @@ const GIO: f64 = 1024.0 * 1024.0 * 1024.0;
 /// Une carte où la dictée peut aller, et sa mémoire maintenant, en octets.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Place {
+    /// Son identifiant (nvidia-smi), ou le nom que llama.cpp lui donne (`Vulkan0`).
     pub carte: String,
+    /// Son nom, tel que la page le dit.
+    pub nom: String,
     pub totale: f64,
     pub libre: f64,
 }
@@ -18,19 +21,37 @@ fn marge(totale: f64) -> f64 {
 }
 
 /// La plus libre de celles où `besoin` tient avec sa marge ; rien : le processeur.
-pub fn la_plus_libre(places: &[Place], besoin: f64) -> Option<String> {
+pub fn la_plus_libre(places: &[Place], besoin: f64) -> Option<&Place> {
     let mut assez: Vec<&Place> = places
         .iter()
         .filter(|place| place.libre >= besoin + marge(place.totale))
         .collect();
     // Tri stable : à place égale, l'ordre de nvidia-smi.
     assez.sort_by(|a, b| b.libre.total_cmp(&a.libre));
-    assez.first().map(|place| place.carte.clone())
+    assez.first().copied()
 }
 
 /// Chargée sur cette carte, la dictée n'y laisse plus sa marge : un autre programme a besoin de la place.
 pub fn a_l_etroit(place: &Place) -> bool {
     place.libre < marge(place.totale)
+}
+
+/// Une carte telle que `llama-server --list-devices` la dit : « Vulkan0: AMD Radeon RX 7900 XTX (24560 MiB, 23000 MiB
+/// free) ». Rien pour une ligne sans sa mémoire.
+pub fn lire_un_appareil(ligne: &str) -> Option<Place> {
+    let (carte, reste) = ligne.split_once(':')?;
+    let (nom, memoire) = reste.trim().strip_suffix("free)")?.rsplit_once('(')?;
+    let (totale, libre) = memoire.split_once(',')?;
+    let octets = |texte: &str| {
+        let mio: f64 = texte.trim().strip_suffix("MiB")?.trim().parse().ok()?;
+        Some(mio * 1024.0 * 1024.0)
+    };
+    Some(Place {
+        carte: carte.trim().to_string(),
+        nom: crate::cartes::nom_court(nom.trim()),
+        totale: octets(totale)?,
+        libre: octets(libre)?,
+    })
 }
 
 #[cfg(test)]
@@ -42,6 +63,7 @@ mod essais {
     fn place(carte: &str, totale: f64, libre: f64) -> Place {
         Place {
             carte: carte.into(),
+            nom: carte.into(),
             totale: totale * GIO,
             libre: libre * GIO,
         }
@@ -49,7 +71,7 @@ mod essais {
 
     #[test]
     fn la_carte_la_plus_libre_ou_le_processeur() {
-        let choisie = |places: &[Place]| la_plus_libre(places, BESOIN);
+        let choisie = |places: &[Place]| la_plus_libre(places, BESOIN).map(|place| place.carte.clone());
         // Aucune carte.
         assert_eq!(choisie(&[]), None);
         // Une petite : 4 Go jamais, 8 Go quand elle est presque vide.
@@ -74,13 +96,28 @@ mod essais {
     }
 
     #[test]
+    fn une_carte_sans_nvidia_smi() {
+        let lue = lire_un_appareil("Vulkan0: AMD Radeon RX 7900 XTX (24560 MiB, 23000 MiB free)").unwrap();
+        assert_eq!(
+            (lue.carte.as_str(), lue.nom.as_str()),
+            ("Vulkan0", "AMD Radeon RX 7900 XTX")
+        );
+        assert_eq!(
+            (lue.totale / GIO * 1024.0, lue.libre / GIO * 1024.0),
+            (24560.0, 23000.0)
+        );
+        // Un nom qui a des parenthèses.
+        let lue = lire_un_appareil("Vulkan1: Intel(R) Arc(TM) A770 Graphics (16032 MiB, 15200 MiB free)").unwrap();
+        assert_eq!(lue.nom, "Intel(R) Arc(TM) A770 Graphics");
+        assert_eq!(lire_un_appareil("BLAS: Accelerate"), None);
+        assert_eq!(lire_un_appareil("Metal: Apple M2 (0 MiB)"), None);
+    }
+
+    #[test]
     fn elle_part_quand_la_place_manque() {
         // Tout juste entrée, elle n'est pas à l'étroit : pas d'aller et retour.
         let (totale, libre) = (12.0, 3.6 + 1.3);
-        assert_eq!(
-            la_plus_libre(&[place("a", totale, libre)], BESOIN).as_deref(),
-            Some("a")
-        );
+        assert!(la_plus_libre(&[place("a", totale, libre)], BESOIN).is_some());
         assert!(!a_l_etroit(&place("a", totale, libre - 3.6)));
         assert!(a_l_etroit(&place("a", totale, 0.9)));
     }

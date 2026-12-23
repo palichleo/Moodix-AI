@@ -62,11 +62,11 @@ fn main() -> ExitCode {
         ("la_dictee_refusee_par_la_carte", || {
             la_dictee_refusee_par_la_carte().boxed_local()
         }),
-        ("la_dictee_en_automatique_prend_la_place_libre", || {
-            la_dictee_en_automatique_prend_la_place_libre().boxed_local()
+        ("la_dictee_prend_la_place_libre", || {
+            la_dictee_prend_la_place_libre().boxed_local()
         }),
-        ("la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation", || {
-            la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation().boxed_local()
+        ("la_dictee_sur_une_carte_que_llama_cpp_dit", || {
+            la_dictee_sur_une_carte_que_llama_cpp_dit().boxed_local()
         }),
         ("la_voix_dite_et_gardee", || la_voix_dite_et_gardee().boxed_local()),
         ("la_mise_en_service_d_un_build", || {
@@ -167,10 +167,14 @@ impl Lieu {
         if std::fs::hard_link(&ici, &moteur).is_err() {
             std::fs::copy(&ici, &moteur).unwrap();
         }
-        let mut reglage = reglage;
+        Self::regler_le_faux(dossier, reglage);
+        moteur
+    }
+
+    /// Ce qu'un faux déjà posé fera au lancement suivant (son programme tourne peut-être).
+    fn regler_le_faux(dossier: &Path, mut reglage: Value) {
         reglage["journal"] = json!(dossier.join("lancements.jsonl"));
         std::fs::write(dossier.join("llama-server.json"), reglage.to_string()).unwrap();
-        moteur
     }
 
     fn lancements(dossier: &Path) -> Vec<Value> {
@@ -732,17 +736,52 @@ async fn la_dictee_ecrite_par_son_moteur() {
     arreter(lance).await;
 }
 
-/// La dictée installée, et mise sur la carte : `reglage` règle le build du chat qui l'y fait tourner. Rend son dossier.
-fn dictee_sur_la_carte(lieu: &Lieu, reglage: Value) -> PathBuf {
+/// La dictée installée, et un llama.cpp du chat fait pour une carte, réglé par `reglage` : elle y va s'il y a la place. Rend
+/// son dossier.
+fn dictee_et_build_de_carte(lieu: &Lieu, reglage: Value) -> PathBuf {
     dictee_installee(lieu, json!({}));
     let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
     lieu.faux(&carte, reglage);
     carte
 }
 
-async fn mettre_sur_la_carte(lance: &Lance) {
-    let place = json!({ "place": "gpu" }).to_string();
-    demander(lance, "POST", "/api/dictation/settings", &place).await;
+/// Ce que chaque carte a de libre, en Mio : les seules que l'ordinateur ait.
+fn cartes_libres(lance: &Lance, cartes: &[(&str, &str, f64, f64)]) {
+    let affectation = &lance.etat.moteurs.cartes;
+    let lues = cartes.iter().map(|(id, nom, totale, _)| carte(id, nom, *totale));
+    affectation.poser_un_releve(lues.collect());
+    for (id, _, totale, libre) in cartes {
+        let memoire = moodix_engines::llama::carte::EtatCarte {
+            totale: totale * MIO,
+            libre: libre * MIO,
+            prise: (totale - libre) * MIO,
+        };
+        affectation.poser_une_memoire(id, memoire);
+    }
+}
+
+/// Une RTX 4070 SUPER seule, avec ces Mio de libres.
+fn une_carte_libre(lance: &Lance, libre: f64) {
+    cartes_libres(lance, &[(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0, libre)]);
+}
+
+/// Le micro cliqué, puis une phrase : où elle s'écrit (`cpu`, `gpu`), et la carte que la page nomme.
+async fn dicter(lance: &Lance) -> (Value, Value) {
+    lance.etat.moteurs.dictee.chauffer().await.unwrap();
+    let son = wav(16000, 1.0);
+    let ecrite = envoyer(lance, "POST", "/api/dictation/transcribe", "audio/wav", &son).await;
+    assert_eq!(ecrite.statut, 200, "{}", ecrite.texte());
+    let vue = demander(lance, "GET", "/api/dictation", "").await.json();
+    assert_eq!(vue["engine"]["error"], "");
+    (vue["engine"]["place"].clone(), vue["engine"]["card"].clone())
+}
+
+fn sur(carte: &str) -> (Value, Value) {
+    (json!("gpu"), json!(carte))
+}
+
+fn au_processeur() -> (Value, Value) {
+    (json!("cpu"), Value::Null)
 }
 
 /// Une fenêtre de l'aperçu : de la voix, puis du silence.
@@ -761,9 +800,9 @@ async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
         "Un phare isolé, sur son rocher.",
         "Un phare isolé, sur son rocher.",
     ];
-    let dossier = dictee_sur_la_carte(&lieu, json!({ "apercu": passages }));
+    let dossier = dictee_et_build_de_carte(&lieu, json!({ "apercu": passages }));
     let lance = lieu.lancer().await;
-    mettre_sur_la_carte(&lance).await;
+    une_carte_libre(&lance, 11000.0);
     let apercu = async |corps: String| demander(&lance, "POST", "/api/dictation/live", &corps).await;
     // Le moteur pas encore là : rien n'est attendu, et l'aperçu ne le démarre pas.
     let tot = apercu(fenetre(1.0, 0.0, &Value::Null)).await.json();
@@ -812,8 +851,8 @@ async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
     // Un son qui n'en est pas un est refusé.
     assert_eq!(apercu(json!({ "sound": "?" }).to_string()).await.statut, 415);
     // Au processeur, il ferait attendre le texte final : il ne se montre pas, et rien n'est relu.
-    let place = json!({ "place": "cpu" }).to_string();
-    demander(&lance, "POST", "/api/dictation/settings", &place).await;
+    lance.etat.moteurs.dictee.decharger().await;
+    une_carte_libre(&lance, 2000.0);
     assert_eq!(dire().await.statut, 200);
     assert_eq!(
         apercu(fenetre(1.0, 0.0, &Value::Null)).await.json(),
@@ -824,9 +863,9 @@ async fn la_dictee_montre_les_mots_pendant_qu_on_parle() {
 
 async fn l_apercu_de_la_dictee_passe_apres_le_reste() {
     let lieu = Lieu::new("dictee-priorite");
-    let dossier = dictee_sur_la_carte(&lieu, json!({ "apercu": ["Un phare."], "apercuDelai": 20_000 }));
+    let dossier = dictee_et_build_de_carte(&lieu, json!({ "apercu": ["Un phare."], "apercuDelai": 20_000 }));
     let lance = lieu.lancer().await;
-    mettre_sur_la_carte(&lance).await;
+    une_carte_libre(&lance, 11000.0);
     let son_dit = wav(16000, 1.0);
     let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son_dit);
     assert_eq!(dire().await.statut, 200);
@@ -916,173 +955,103 @@ async fn la_dictee_prend_le_llama_cpp_du_chat() {
 
 async fn la_dictee_refusee_par_la_carte() {
     let lieu = Lieu::new("dictee-carte");
-    let processeur = dictee_installee(&lieu, json!({}));
-    let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
-    lieu.faux(&carte, json!({ "refuseCarte": true }));
+    let build = dictee_et_build_de_carte(&lieu, json!({ "refuseCarte": true }));
     let lance = lieu.lancer().await;
-    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
-    assert_eq!(vue["card"], json!({ "available": true, "label": "CUDA 13.4" }));
-    demander(
-        &lance,
-        "POST",
-        "/api/dictation/settings",
-        &json!({ "place": "gpu" }).to_string(),
-    )
-    .await;
-    let ecrite = envoyer(
-        &lance,
-        "POST",
-        "/api/dictation/transcribe",
-        "audio/wav",
-        &wav(16000, 1.0),
-    )
-    .await;
-    assert_eq!(ecrite.statut, 200, "{}", ecrite.texte());
-    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
-    assert_eq!(vue["engine"]["place"], "cpu");
-    assert_eq!(
-        vue["engine"]["note"],
-        "La carte graphique n’a pas pu prendre la dictée (error loading model: cudaMalloc failed: out of memory) : elle tourne sur le processeur."
-    );
+    une_carte_libre(&lance, 11000.0);
+    assert_eq!(dicter(&lance).await, au_processeur());
     // Le même build, sans la carte : la copie à part n'est pas demandée.
-    assert_eq!(Lieu::lancements(&carte).len(), 2);
-    assert!(!processeur.exists());
+    assert_eq!(Lieu::lancements(&build).len(), 2);
+    assert!(!lieu.donnees.join("engines").join("dictation").exists());
+    // La même place : la carte n'est pas redemandée à chaque phrase.
+    assert_eq!(dicter(&lance).await, au_processeur());
+    assert_eq!(Lieu::lancements(&build).len(), 2);
     // Une création qui commence : la dictée au processeur reste ; sur la carte, elle aurait été arrêtée.
     assert!(!lance.etat.moteurs.dictee.ceder().await);
+    // Un autre programme lui a rendu de la place : la carte est redemandée tout de suite, et la prend.
+    Lieu::regler_le_faux(&build, json!({}));
+    une_carte_libre(&lance, 11900.0);
+    assert_eq!(dicter(&lance).await, sur("RTX 4070 SUPER"));
     arreter(lance).await;
-    assert!(vivants(&carte).is_empty());
+    assert!(vivants(&build).is_empty());
 }
 
-/// Personne n'a choisi « Où » : la carte la plus libre au moment de dicter, sinon le processeur, sans un mot. Elle laisse
-/// la carte à une création et au modèle de chat qui s'ouvre.
-async fn la_dictee_en_automatique_prend_la_place_libre() {
-    let lieu = Lieu::new("dictee-automatique");
-    let dossier = dictee_sur_la_carte(&lieu, json!({ "texte": "Un phare." }));
+/// La carte la plus libre au moment de dicter, sinon le processeur. Elle laisse la carte à une création et au modèle de
+/// chat qui s'ouvre, et y revient dès qu'ils l'ont rendue, même chargée au processeur.
+async fn la_dictee_prend_la_place_libre() {
+    const NOMS: (&str, &str) = ("NVIDIA GeForce RTX 3090", "NVIDIA GeForce RTX 4070 SUPER");
+    let lieu = Lieu::new("dictee-place");
+    let build = dictee_et_build_de_carte(&lieu, json!({ "texte": "Un phare." }));
     let lance = lieu.lancer().await;
-    let (cartes, dictee) = (&lance.etat.moteurs.cartes, &lance.etat.moteurs.dictee);
-    cartes.poser_un_releve(vec![
-        carte(RTX3090, "NVIDIA GeForce RTX 3090", 24576.0),
-        carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0),
-    ]);
+    let dictee = &lance.etat.moteurs.dictee;
     let libres = |grande: f64, petite: f64| {
-        let memoire = |totale: f64, libre: f64| moodix_engines::llama::carte::EtatCarte {
-            totale: totale * MIO,
-            libre: libre * MIO,
-            prise: (totale - libre) * MIO,
-        };
-        cartes.poser_une_memoire(RTX3090, memoire(24576.0, grande));
-        cartes.poser_une_memoire(RTX4070, memoire(12282.0, petite));
-    };
-    let son = wav(16000, 1.0);
-    // Où elle vient de s'écrire : sa place, sa carte, et ce qu'elle en dit.
-    let dite = async || {
-        let ecrite = envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son).await;
-        assert_eq!(ecrite.statut, 200, "{}", ecrite.texte());
-        let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
-        assert_eq!(
-            (&vue["engine"]["note"], &vue["engine"]["error"]),
-            (&json!(""), &json!(""))
+        cartes_libres(
+            &lance,
+            &[(RTX3090, NOMS.0, 24576.0, grande), (RTX4070, NOMS.1, 12282.0, petite)],
         );
-        let vues = Lieu::lancements(&dossier).last().unwrap()["env"]["CUDA_VISIBLE_DEVICES"].clone();
-        (vue["engine"]["place"].clone(), vues)
     };
-    let sur = |carte: &str| (json!("gpu"), json!(carte));
-    let au_processeur = (json!("cpu"), json!("-1"));
-    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
-    assert_eq!(vue["settings"]["place"], "auto");
+    let vues = || Lieu::lancements(&build).last().unwrap()["env"]["CUDA_VISIBLE_DEVICES"].clone();
+    let (sur_la_3090, sur_la_4070) = (sur("RTX 3090"), sur("RTX 4070 SUPER"));
     // Le chat remplit la grande : la petite.
     libres(1000.0, 11000.0);
-    assert_eq!(dite().await, sur(RTX4070));
+    assert_eq!((dicter(&lance).await, vues()), (sur_la_4070, json!(RTX4070)));
     // Il s'ouvre ailleurs : elle part avant que la place soit comptée.
     dictee.s_effacer().await;
     assert_eq!(dictee.place(), None);
-    // Une création sur la petite : la grande, libre maintenant. Elle finie, la dictée est où elle est.
-    libres(23000.0, 11000.0);
+    // Les cartes pleines : le processeur. Le chat fermé, la grande a de nouveau la place : la dictée suivante y va, bien que
+    // prête au processeur.
+    libres(1000.0, 1000.0);
+    assert_eq!((dicter(&lance).await, vues()), (au_processeur(), json!("-1")));
+    libres(23000.0, 1000.0);
+    // Entre les deux clics, elle ne change pas de place : elle s'écrit là où elle est prête.
+    let son = wav(16000, 1.0);
+    envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son).await;
+    assert_eq!(dictee.place(), Some("cpu"));
+    assert_eq!((dicter(&lance).await, vues()), (sur_la_3090.clone(), json!(RTX3090)));
+    // Une création prend sa carte : elle la lui rend, et s'écrit au processeur quand l'autre est pleine.
     let creation = |rang: u32| {
         lance.etat.file.prendre(
             Demande::new(Genre::Creation, &[(Place::Carte(rang), Acces::Seul)], true),
             Politique::SiLibre,
         )
     };
-    let une = creation(1).await.unwrap();
-    assert_eq!(dite().await, sur(RTX3090));
-    drop(une);
-    // Une création prend sa carte : elle la lui rend, et s'écrit au processeur quand l'autre est pleine.
     let une = creation(0).await.unwrap();
     assert!(dictee.ceder().await);
-    libres(23000.0, 1000.0);
-    assert_eq!(dite().await, au_processeur);
+    assert_eq!(dicter(&lance).await, au_processeur());
+    // Finie : la dictée suivante revient sur la carte.
     drop(une);
-    // La place revenue, la dictée suivante revient sur la carte.
-    assert_eq!(dite().await, sur(RTX3090));
-    dictee.decharger().await;
-    // Trop peu de libre (les fichiers des essais ne pèsent rien : seuls comptent les tampons et la marge), ou aucune carte lue.
-    libres(2000.0, 2000.0);
-    assert_eq!(dite().await, au_processeur);
-    cartes.poser_un_releve(Vec::new());
-    assert_eq!(dite().await, au_processeur);
-    // « Processeur » choisi à la main n'est jamais changé.
-    cartes.poser_un_releve(vec![carte(RTX3090, "NVIDIA GeForce RTX 3090", 24576.0)]);
-    libres(23000.0, 11000.0);
-    let place = json!({ "place": "cpu" }).to_string();
-    demander(&lance, "POST", "/api/dictation/settings", &place).await;
-    assert_eq!(dite().await, au_processeur);
+    assert_eq!(dicter(&lance).await, sur_la_3090);
+    // « Où » n'est plus un réglage : l'ancien champ est accepté, et ignoré.
+    let ancien = json!({ "place": "cpu", "language": "en" }).to_string();
+    let reglee = demander(&lance, "POST", "/api/dictation/settings", &ancien).await;
+    assert_eq!(reglee.statut, 200);
+    assert_eq!(reglee.json()["settings"]["language"], "en");
+    assert_eq!(reglee.json()["settings"].get("place"), None);
+    assert_eq!(dicter(&lance).await, sur_la_3090);
     arreter(lance).await;
 }
 
-async fn la_dictee_prete_sur_la_carte_ecrit_pendant_une_creation() {
-    let lieu = Lieu::new("dictee-creation");
-    let processeur = dictee_installee(&lieu, json!({ "texte": "Stop." }));
-    let carte = lieu.donnees.join("engines").join("llama.cpp").join("b13010-cuda-13.4");
-    lieu.faux(&carte, json!({ "texte": "Stop." }));
+/// Sans nvidia-smi (AMD, Intel, Mac), llama.cpp dit la place des cartes qu'il voit.
+async fn la_dictee_sur_une_carte_que_llama_cpp_dit() {
+    let lieu = Lieu::new("dictee-appareils");
+    let vues = |premiere: &str, seconde: &str| {
+        json!({ "appareils": [
+            format!("Vulkan0: AMD Radeon RX 6600 (8176 MiB, {premiere} MiB free)"),
+            format!("Vulkan1: AMD Radeon RX 7900 XTX (24560 MiB, {seconde} MiB free)"),
+        ] })
+    };
+    let build = dictee_et_build_de_carte(&lieu, vues("7900", "23000"));
     let lance = lieu.lancer().await;
-    // Une seule carte, quelles que soient celles de l'ordinateur qui fait l'essai : la création et la dictée sur la
-    // même (sur deux vraies cartes, la dictée irait sur l'autre, et y resterait à bon droit).
-    lance
-        .etat
-        .moteurs
-        .cartes
-        .poser_un_releve(vec![self::carte(RTX4070, "NVIDIA GeForce RTX 4070 SUPER", 12282.0)]);
-    demander(
-        &lance,
-        "POST",
-        "/api/dictation/settings",
-        &json!({ "place": "gpu" }).to_string(),
-    )
-    .await;
-    let son = wav(16000, 1.0);
-    let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son);
-    assert_eq!(dire().await.statut, 200);
-    assert_eq!(
-        demander(&lance, "GET", "/api/dictation", "").await.json()["engine"]["place"],
-        "gpu"
-    );
-    // Une création prend la carte : la dictée prête y reste, et une phrase dite pendant elle s'écrit sans attendre sa
-    // fin.
-    let creation = lance
-        .etat
-        .file
-        .prendre(
-            Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true),
-            Politique::SiLibre,
-        )
-        .await
-        .unwrap();
-    assert!(!lance.etat.moteurs.dictee.ceder().await);
-    let ecrite = tokio::time::timeout(AU_PLUS, dire()).await.unwrap();
-    assert_eq!((ecrite.statut, ecrite.json()["text"].clone()), (200, json!("Stop.")));
-    assert_eq!(Lieu::lancements(&carte).len(), 1);
-    // Arrêtée, elle ne se recharge pas sur la carte tenue : le processeur, dit comme avant.
-    lance.etat.moteurs.dictee.decharger().await;
-    assert_eq!(dire().await.statut, 200);
-    let vue = demander(&lance, "GET", "/api/dictation", "").await.json();
-    assert_eq!(vue["engine"]["place"], "cpu");
-    assert_eq!(
-        vue["engine"]["note"],
-        "Une génération occupe la carte graphique : la dictée tourne sur le processeur jusqu’à sa fin."
-    );
-    assert_eq!((Lieu::lancements(&carte).len(), processeur.exists()), (2, false));
-    drop(creation);
+    cartes_libres(&lance, &[]);
+    assert_eq!(dicter(&lance).await, sur("AMD Radeon RX 7900 XTX"));
+    // La plus libre des deux, et elle seule.
+    let env = Lieu::lancements(&build).last().unwrap()["env"].clone();
+    assert_eq!(env["LLAMA_ARG_DEVICE"], "Vulkan1");
+    // Pleines, puis illisibles : le processeur.
+    for appareils in [vues("900", "1200"), json!({ "appareils": [] })] {
+        lance.etat.moteurs.dictee.decharger().await;
+        Lieu::regler_le_faux(&build, appareils);
+        assert_eq!(dicter(&lance).await, au_processeur());
+    }
     arreter(lance).await;
 }
 
@@ -1405,7 +1374,6 @@ async fn deux_cartes_chaque_moteur_la_sienne() {
     assert_eq!(cartes.generation().await, (Vec::new(), None));
     assert_eq!(cartes.carte_des_creations(), 0);
     assert_eq!(cartes.carte_mesuree(), None);
-    assert_eq!(cartes.place_dictee().await, None);
     // Deux cartes, la 4070 d'abord dans l'ordre de nvidia-smi. En Automatique, aucun modèle de création n'étant prêt
     // ici, la table des usages dit la génération ailleurs : le LLM prend la plus grande, où il tient, et la
     // génération faite ici quand même la prend aussi.
@@ -1449,29 +1417,15 @@ async fn deux_cartes_chaque_moteur_la_sienne() {
     );
     // Le moteur des créations ne tourne pas : il ne tient aucune carte, rien n'est donc dit à part.
     assert_eq!(cartes.carte_de_la_generation(), None);
-    // Choisis à la main : la dictée sur la 4070, le LLM sur le processeur (aucune couche sur une carte).
-    let choix = json!({ "gpus": { "generation": RTX3090, "dictation": RTX4070, "llm": "cpu" } });
+    // Choisi à la main : le LLM sur le processeur (aucune couche sur une carte).
+    let choix = json!({ "gpus": { "generation": RTX3090, "llm": "cpu" } });
     let reponse = demander(&lance, "POST", "/api/preferences", &choix.to_string()).await;
     assert_eq!(reponse.statut, 200, "{}", reponse.texte());
-    assert_eq!(cartes.place_dictee().await, Some("gpu"));
-    assert_eq!(cartes.carte_de_la_dictee(), 0);
     let processeur = lancer_le_chat(&lance, &dossier).await;
     let args = sans_port(&processeur);
     let couches = args.iter().position(|a| a == "--n-gpu-layers").unwrap();
     assert_eq!(args[couches + 1], "0");
     assert_eq!(processeur["env"]["CUDA_VISIBLE_DEVICES"], Value::Null);
-    // Une création sur la 3090 ne tient pas la carte de la dictée.
-    let creation = lance
-        .etat
-        .file
-        .prendre(
-            Demande::new(Genre::Creation, &[(Place::Carte(1), Acces::Seul)], true),
-            Politique::SiLibre,
-        )
-        .await
-        .unwrap();
-    assert!(!cartes.creation_sur_la_carte_de_la_dictee(&lance.etat.file));
-    drop(creation);
     arreter(lance).await;
 }
 

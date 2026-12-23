@@ -35,7 +35,7 @@ const dossier = a =>
 /** La dictée comme si son modèle était là ; le micro est celui, factice, du navigateur. */
 export async function dictee(a) {
   await a.remplacer('/api/dictation/', {});
-  await a.remplacer('/api/dictation', { installed: true, engine: { state: 'stopped' }, settings: { language: 'fr', place: 'cpu', words: '' }, card: { available: false }, maxSeconds: 120 });
+  await a.remplacer('/api/dictation', { installed: true, engine: { state: 'stopped' }, settings: { language: 'fr', words: '' }, maxSeconds: 120 });
 }
 /** Une conversation courte ouverte dans le Chat. */
 async function phare(a) {

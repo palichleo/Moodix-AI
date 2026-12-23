@@ -150,12 +150,11 @@ test('« Un compte » asks the page for the page of the accounts: no button for 
 
 test('the line of the dictation: its settings in a few words, before its model what is left to download', () => {
   const installed = { installed: true, model: { name: 'Qwen3-ASR 1.7B' }, job: { state: 'idle' } };
-  assert.deepEqual(dictationLine(installed, { language: 'fr', place: 'cpu' }, 'Micro par défaut de Windows'), {
+  assert.deepEqual(dictationLine(installed, { language: 'fr' }, 'Micro par défaut de Windows'), {
     name: 'Qwen3-ASR 1.7B',
-    said: 'Français · Processeur · Micro par défaut de Windows',
+    said: 'Français · Micro par défaut de Windows',
   });
-  assert.equal(dictationLine(installed, { language: 'auto', place: 'gpu' }, '').said, 'Automatique · Carte graphique');
-  assert.equal(dictationLine(installed, { language: 'fr', place: 'auto' }, '').said, 'Français · Place automatique');
+  assert.equal(dictationLine(installed, { language: 'auto' }, '').said, 'Automatique');
   const missing = {
     installed: false,
     model: { name: 'Qwen3-ASR 1.7B', bytes: 2.2 * GIB, license: { name: 'Apache-2.0' } },

@@ -12,10 +12,9 @@ use serde_json::{Map, Value, json};
 pub enum Ligne {
     Generation,
     Llm,
-    Dictation,
 }
 
-pub const LIGNES: [Ligne; 3] = [Ligne::Generation, Ligne::Llm, Ligne::Dictation];
+pub const LIGNES: [Ligne; 2] = [Ligne::Generation, Ligne::Llm];
 
 pub const AUTO: &str = "auto";
 pub const TOUTES: &str = "all";
@@ -128,7 +127,6 @@ pub struct CarteGardee {
 pub struct Choix {
     pub generation: String,
     pub llm: String,
-    pub dictation: String,
     pub cards: Map<String, Value>,
 }
 
@@ -143,7 +141,6 @@ impl Choix {
         match ligne {
             Ligne::Generation => &self.generation,
             Ligne::Llm => &self.llm,
-            Ligne::Dictation => &self.dictation,
         }
     }
 }
@@ -171,7 +168,6 @@ pub fn choix(valeur: &Value) -> Choix {
     let mut resultat = Choix {
         generation: lire("generation"),
         llm: lire("llm"),
-        dictation: lire("dictation"),
         cards: Map::new(),
     };
     for ligne in LIGNES {
@@ -218,22 +214,11 @@ impl Default for Llm {
     }
 }
 
-/// Où la dictée tourne (`cpu`, `gpu`, ou `auto` : là où il y a la place), et si elle peut prendre une carte.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Dictee {
-    pub place: String,
-    /// `Some(false)` : pas de llama.cpp fait pour une carte.
-    pub carte_disponible: Option<bool>,
-    /// `auto` : la carte qui a la place maintenant (`affectation::dictee`) ; rien : aucune.
-    pub libre: Option<String>,
-}
-
 /// Ce que le compte sait.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Contexte {
     pub cartes: Vec<Carte>,
     pub llm: Llm,
-    pub dictee: Dictee,
     /// `cloud` : les créations passent par défaut par des modèles distants (`place_generation`).
     pub generation_ailleurs: bool,
 }
@@ -271,13 +256,12 @@ pub fn place_generation(table: Option<&Value>) -> &'static str {
 }
 
 /// La carte peut-elle servir la ligne ?
-fn utilisable(ligne: Ligne, carte: &Carte, contexte: &Contexte) -> bool {
+fn utilisable(ligne: Ligne, carte: &Carte) -> bool {
     if carte.absente {
         return false;
     }
     match ligne {
         Ligne::Generation => carte.compute_cap.is_none_or(|capacite| capacite >= CAPACITE_GENERATION),
-        Ligne::Dictation => contexte.dictee.carte_disponible != Some(false),
         Ligne::Llm => true,
     }
 }
@@ -286,7 +270,7 @@ fn utilisables(ligne: Ligne, contexte: &Contexte) -> Vec<&Carte> {
     contexte
         .cartes
         .iter()
-        .filter(|carte| utilisable(ligne, carte, contexte))
+        .filter(|carte| utilisable(ligne, carte))
         .collect()
 }
 
@@ -313,7 +297,6 @@ fn la_plus_grande(contexte: &Contexte) -> Option<&Carte> {
 pub struct Placement {
     pub generation: Vec<String>,
     pub llm: Vec<String>,
-    pub dictation: Vec<String>,
 }
 
 impl Placement {
@@ -321,7 +304,6 @@ impl Placement {
         match ligne {
             Ligne::Generation => &self.generation,
             Ligne::Llm => &self.llm,
-            Ligne::Dictation => &self.dictation,
         }
     }
 }
@@ -329,17 +311,11 @@ impl Placement {
 /// Ce que Moodix prend de lui-même pour chaque ligne (`automatic`) : la génération sur la plus grande carte qui
 /// peut générer ; le LLM local sur la plus petite autre carte qui le tient (sinon celle de la génération si elle
 /// le tient, sinon toutes) ; la génération ailleurs par défaut, le LLM sur toutes (ou la plus grande s'il y
-/// tient) ; une carte : elle, pour les deux ; la dictée sur la carte du LLM quand il en a une ; aucune carte qui
-/// peut générer : le processeur.
+/// tient) ; une carte : elle, pour les deux ; aucune carte qui peut générer : le processeur.
 pub fn automatique(contexte: &Contexte) -> Placement {
     let generation = generation_automatique(contexte);
     let llm = llm_automatique(contexte, &generation);
-    let dictation = dictee_automatique(contexte, &llm);
-    Placement {
-        generation,
-        llm,
-        dictation,
-    }
+    Placement { generation, llm }
 }
 
 /// La génération en Automatique : la plus grande carte qui peut générer (le processeur sans elle) ; rien quand elle
@@ -406,30 +382,6 @@ fn le_moins_de_cartes(llm: &Llm, cartes: &[&Carte], petites: bool) -> Option<Vec
         })
 }
 
-/// La dictée en Automatique : où « Où » de sa page la met (là aussi en Automatique : la carte qui a la place) ; sur une carte, une seule, celle du LLM en vigueur
-/// (`llm` : son choix fait à la main, ou ce qu'il prend en Automatique ; la plus petite des siennes), sinon la
-/// plus petite.
-fn dictee_automatique(contexte: &Contexte, llm: &[String]) -> Vec<String> {
-    let dictee_cartes = utilisables(Ligne::Dictation, contexte);
-    if contexte.dictee.place == "auto" {
-        let libre = contexte.dictee.libre.as_ref();
-        let prise = libre.filter(|libre| dictee_cartes.iter().any(|carte| carte.id == **libre));
-        return vec![prise.cloned().unwrap_or_else(|| PROCESSEUR.to_string())];
-    }
-    if contexte.dictee.place != "gpu" || dictee_cartes.is_empty() {
-        return vec![PROCESSEUR.to_string()];
-    }
-    let avec_llm: Vec<&Carte> = dictee_cartes
-        .iter()
-        .copied()
-        .filter(|carte| llm.contains(&carte.id))
-        .collect();
-    let parmi = if avec_llm.is_empty() { &dictee_cartes } else { &avec_llm };
-    par_taille(parmi)
-        .first()
-        .map_or_else(|| vec![PROCESSEUR.to_string()], |petite| vec![petite.id.clone()])
-}
-
 /// Les cartes détectées, puis celles choisies sur une ligne qui ne sont plus là (nommées comme elles l'étaient).
 fn avec_absentes(contexte: &Contexte, choix: &Choix) -> Vec<Carte> {
     let mut toutes = contexte.cartes.clone();
@@ -468,14 +420,13 @@ fn choix_possible(ligne: Ligne, valeur: &str, contexte: &Contexte, cartes: &[Car
         AUTO => true,
         PROCESSEUR => !(ligne == Ligne::Generation && !utilisables(Ligne::Generation, contexte).is_empty()),
         TOUTES => match ligne {
-            Ligne::Dictation => false,
             Ligne::Generation => false,
             Ligne::Llm => contexte.cartes.len() >= 2 && utilisables(ligne, contexte).len() >= 2,
         },
         id => cartes
             .iter()
             .find(|carte| carte.id == id)
-            .is_some_and(|carte| utilisable(ligne, carte, contexte)),
+            .is_some_and(|carte| utilisable(ligne, carte)),
     }
 }
 
@@ -495,8 +446,7 @@ fn en_vigueur(ligne: Ligne, choix: &Choix, contexte: &Contexte, auto: Vec<String
 
 /// Où tourne chaque moteur maintenant (`placement`) : le choix de la ligne quand il peut être pris, sinon
 /// Automatique. Une ligne en Automatique suit ce que les lignes d'avant prennent vraiment : le LLM se place par
-/// rapport à la génération en vigueur (choisie à la main ou non), la dictée suit le LLM en vigueur ; la génération
-/// passe d'abord. Toutes les lignes en Automatique : `automatique`. La génération ailleurs par défaut ne garde
+/// rapport à la génération en vigueur (choisie à la main ou non) ; la génération passe d'abord. Toutes les lignes en Automatique : `automatique`. La génération ailleurs par défaut ne garde
 /// aucune carte en Automatique, et une création faite ici quand même prend la plus grande qui peut générer.
 pub fn placement(contexte: &Contexte, choix: &Choix) -> Placement {
     let cartes = avec_absentes(contexte, choix);
@@ -514,18 +464,7 @@ pub fn placement(contexte: &Contexte, choix: &Choix) -> Placement {
         llm_automatique(contexte, &generation),
         &cartes,
     );
-    let dictation = en_vigueur(
-        Ligne::Dictation,
-        choix,
-        contexte,
-        dictee_automatique(contexte, &llm),
-        &cartes,
-    );
-    let mut resultat = Placement {
-        generation,
-        llm,
-        dictation,
-    };
+    let mut resultat = Placement { generation, llm };
     if resultat.generation.is_empty() {
         resultat.generation =
             vec![la_plus_grande(contexte).map_or_else(|| PROCESSEUR.to_string(), |carte| carte.id.clone())];

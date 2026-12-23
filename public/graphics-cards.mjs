@@ -1,6 +1,6 @@
 /**
  * Paramètres › Application › Cartes graphiques (claude_design/cartes-graphiques, maquette V3 and Léo's prompt of
- * 11/12): three lines, Génération · LLM · Dictée, each a row of choices of the same size: Automatique, one per
+ * 11/12): two lines, Génération · LLM, each a row of choices of the same size: Automatique, one per
  * card detected, « Les deux » (« Toutes » past two cards), Processeur. What cannot be chosen is greyed with its reason
  * in its bubble, never hidden; what Moodix takes by itself, in Automatique, is marked by a discreet ground. (Léo, 12/12:
  * « Quand on n'a qu'une seule carte graphique, ça n'a aucun sens. On l'affiche pas du tout. ») « Les deux » is not
@@ -12,11 +12,12 @@
  *
  * The server runs each engine where `placement` says (moodix-machine/affectation.rs): the same reckoning as the page, so that
  * what the page shows in Automatique is what the engines do. « Où il tourne » of the LLM in use still says how much of
- * it goes on its card, « Où » of the dictation where it runs in Automatique: the block says which card.
+ * it goes on its card. The dictation has no line (Léo, 23/12): it goes by itself where there is room at each use
+ * (moodix-machine/affectation/dictee.rs).
  */
 
-export const ROWS = Object.freeze(['generation', 'llm', 'dictation']);
-export const ROW_NAMES = Object.freeze({ generation: 'Génération', llm: 'LLM', dictation: 'Dictée' });
+export const ROWS = Object.freeze(['generation', 'llm']);
+export const ROW_NAMES = Object.freeze({ generation: 'Génération', llm: 'LLM' });
 /** The values of a choice besides a card (whose value is its identifier). */
 export const AUTO = 'auto',
   ALL = 'all',
@@ -39,8 +40,6 @@ export const REASONS = Object.freeze({
   generationAll: 'Une création ne tourne encore que sur une carte à la fois.',
   generationCpu: 'Les modèles d’image et de vidéo ont besoin d’une carte graphique.',
   generationCard: 'Le moteur de génération ne prend pas cette carte en charge : il lui faut une RTX 20 ou plus récente.',
-  dictationAll: 'La dictée tient sur une seule carte : la répartir ne l’accélère pas.',
-  dictationCard: 'La dictée n’a pas de llama.cpp fait pour une carte graphique.',
   missing: 'Cette carte n’est plus détectée. En attendant, Moodix fait comme en Automatique.',
   cloud: 'Moodix AI passe par un LLM cloud : aucune carte ne lui sert. Votre choix est gardé pour le retour à un LLM local.',
   address:
@@ -118,7 +117,7 @@ export function namedCards(gpus) {
 export function gpuChoices(value) {
   const given = value && typeof value === 'object' && !Array.isArray(value) ? value : {},
     known = given.cards && typeof given.cards === 'object' && !Array.isArray(given.cards) ? given.cards : {},
-    result = { generation: AUTO, llm: AUTO, dictation: AUTO, cards: {} };
+    result = { generation: AUTO, llm: AUTO, cards: {} };
   for (const row of ROWS) {
     const choice = String(given[row] ?? AUTO);
     result[row] = [AUTO, ALL, CPU].includes(choice) || CARD_ID.test(choice) ? choice : AUTO;
@@ -141,8 +140,6 @@ function cardReason(row, card, context) {
   if (card.missing) return REASONS.missing;
   if (row === 'generation' && card.computeCap !== null && card.computeCap < GENERATION_CAPABILITY)
     return REASONS.generationCard;
-  if (row === 'dictation' && context.dictation?.card && context.dictation.card.available === false)
-    return context.dictation.card.reason || REASONS.dictationCard;
   return '';
 }
 /** The cards detected that can serve `row`. */
@@ -167,27 +164,22 @@ const largestFor = context => [...usableCards('generation', context)].sort((a, b
  *   same takes the largest: `placement`); the LLM takes every card (Léo, 11/12: « il prend les 2, sauf s'il en a
  *   besoin que d'une »), or the fewest that are enough, the largest ones.
  * - one card: it, for both.
- * - the dictation: where « Où » of its page puts it; on a card, one alone, the one the LLM does not keep it from: the
- *   LLM's own when it runs here on a card (the smallest of them when it has several), else the smallest.
  * - no card that can generate: the processor (the models that run there).
  * Every line in Automatique here; with choices made by hand, `automaticWith`.
  */
 export function automatic(context) {
-  const generation = automaticGeneration(context),
-    llm = automaticLlm(context, generation);
-  return { generation, llm, dictation: automaticDictation(context, llm) };
+  const generation = automaticGeneration(context);
+  return { generation, llm: automaticLlm(context, generation) };
 }
 
 /**
  * What each line takes in Automatique with the choices `choices`: a line follows what the lines before it really take,
- * chosen by hand or not. The LLM is placed against the generation in effect, the dictation follows the LLM in effect;
- * the generation comes first (the largest card that can generate, even with the LLM put on it by hand). The server
+ * chosen by hand or not. The LLM is placed against the generation in effect; the generation comes first (the largest card that can generate, even with the LLM put on it by hand). The server
  * reckons the same (moodix-machine, `placement`).
  */
 function automaticWith(context, choices, cardsOf) {
-  const generation = automaticGeneration(context),
-    llm = automaticLlm(context, inEffect('generation', choices, context, generation, cardsOf));
-  return { generation, llm, dictation: automaticDictation(context, inEffect('llm', choices, context, llm, cardsOf)) };
+  const generation = automaticGeneration(context);
+  return { generation, llm: automaticLlm(context, inEffect('generation', choices, context, generation, cardsOf)) };
 }
 
 /** The generation in Automatique: the largest card that can generate, the processor without one, none in the cloud. */
@@ -245,20 +237,6 @@ function fewestCards(enough, cards, generationHere) {
   return groups.length ? ids(groups[0]) : undefined;
 }
 
-/** The dictation in Automatique: « Où » in Automatique too, where it is now (the processor when it rests); on a card, the smallest of those of the LLM in effect (`llm`), else the smallest. */
-function automaticDictation(context, llm) {
-  const dictationCards = usableCards('dictation', context),
-    now = context.dictation?.now;
-  if (context.dictation?.place === 'auto') {
-    const card = dictationCards.find(card => card.id === now) ?? (now && dictationCards.length === 1 ? dictationCards[0] : null);
-    return [card?.id ?? CPU];
-  }
-  if (context.dictation?.place !== 'gpu' || !dictationCards.length) return [CPU];
-  const smallest = list => [...list].sort(bySize)[0],
-    withLlm = dictationCards.filter(card => llm.includes(card.id));
-  return [smallest(withLlm.length ? withLlm : dictationCards).id];
-}
-
 /**
  * Where each engine runs now, line by line, as card identifiers, `cpu`, or nothing (the LLM that runs elsewhere): the
  * choice of the line when it can be taken, else Automatique. The server runs the engines with it (moodix-machine/affectation.rs),
@@ -282,7 +260,6 @@ function choiceReason(row, value, context, cardsOf) {
   if (value === AUTO) return '';
   if (value === CPU) return row === 'generation' && usableCards('generation', context).length ? REASONS.generationCpu : '';
   if (value === ALL) {
-    if (row === 'dictation') return REASONS.dictationAll;
     if (!context.cards.length) return REASONS.noCard;
     if (context.cards.length === 1) return REASONS.oneCard;
     if (usableCards(row, context).length < 2) return REASONS.oneForGeneration;
@@ -347,7 +324,7 @@ function withMissing(context, choices) {
  * stands in for it (placement does the same: the server runs it as Automatique).
  *
  * `context`: { cards: namedCards(…), llm: { place: 'local' | 'cloud' | 'address', gpuLayers, enough },
- * dictation: { place: 'auto' | 'cpu' | 'gpu', now, card: { available, reason } }, generation: { place: generationPlace(…) } }.
+ * generation: { place: generationPlace(…) } }.
  */
 export function blockModel(context, choices = gpuChoices()) {
   const given = { cards: [], ...context },
@@ -368,7 +345,7 @@ export function blockModel(context, choices = gpuChoices()) {
       taken = auto[row],
       usable = ids(usableCards(row, given)),
       // Every card that can serve the line, two at least: « Les deux » / « Toutes » says it, not each card.
-      whole = row !== 'dictation' && taken.length > 1 && usable.length > 1 && usable.every(id => taken.includes(id)),
+      whole = taken.length > 1 && usable.length > 1 && usable.every(id => taken.includes(id)),
       // (23/12) The generation takes one card or the other, a creation at a time: both are marked, each says for what.
       others = row === 'generation' && beside ? [beside.id] : [],
       marked = segment => autoShown && (segment === ALL ? whole : !whole && (taken.includes(segment) || others.includes(segment))),

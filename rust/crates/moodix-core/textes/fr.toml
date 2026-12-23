@@ -719,13 +719,10 @@
 
 # La dictée (lib/dictation.mjs).
 "dictee-indisponible" = "Dictée indisponible : son modèle n’est pas installé. Installez-le dans Paramètres › Moodix AI › La dictée."
-"dictee-sans-carte" = "Pour la carte graphique, installez la version officielle de llama.cpp faite pour elle : Paramètres › Application › Ce qui fait tourner Moodix."
 "dictee-fermeture" = "L’application se ferme : la dictée s’arrête."
 "dictee-son-invalide" = "Le son reçu n’est pas celui de la dictée (WAV PCM 16 bits, mono, 16 kHz)."
 "dictee-deja-telechargee" = "La dictée se télécharge déjà."
 "dictee-arreter-telechargement" = "Arrêtez d’abord le téléchargement de la dictée."
-"dictee-carte-occupee" = "Une génération occupe la carte graphique : la dictée tourne sur le processeur jusqu’à sa fin."
-"dictee-carte-refuse" = "La carte graphique n’a pas pu prendre la dictée ({raison}) : elle tourne sur le processeur."
 "dictee-moteur-arrete" = "Le moteur de la dictée s’est arrêté."
 "dictee-pas-demarre-dit" = "Le moteur de la dictée n’a pas démarré : llama.cpp dit « {dit} »"
 "dictee-pas-demarre" = "Le moteur de la dictée n’a pas démarré : {raison}"

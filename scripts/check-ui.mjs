@@ -1521,9 +1521,8 @@ try {
             installed: true,
             model: { name: 'Qwen3-ASR 1.7B', bytes: 2806809248, left: 0, license: { name: 'Apache-2.0', url: '' } },
             job: { state: 'idle', error: '' },
-            engine: { state: 'stopped', place: null, error: '', note: '' },
-            settings: { language: 'fr', place: 'auto', words: '' },
-            card: { available: false, reason: 'Pas de carte ici.' },
+            engine: { state: 'stopped', place: null, card: null, error: '' },
+            settings: { language: 'fr', words: '' },
             maxSeconds: 120,
           }),
         );
@@ -10671,12 +10670,12 @@ try {
         })()`),
       kept = `fetch('/api/bootstrap').then(response => response.json()).then(initial => initial.preferences.gpus ?? null)`;
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-    await run('Cartes graphiques : trois lignes au-dessus des moteurs, des cases d’une taille, Automatique', () =>
+    await run('Cartes graphiques : deux lignes au-dessus des moteurs, des cases d’une taille, Automatique', () =>
       click('#settings-tab-application'), () =>
       js(`(() => {
         const block = document.querySelector('#settings-panel-application .gpu-settings'), lines = ${rows};
         if (!block || block.nextElementSibling?.querySelector('[data-settings-section]')?.dataset.settingsSection !== 'Ce qui fait tourner Moodix' || !block.querySelector('h3')?.dataset.tip) return false;
-        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM|Dictée') return false;
+        if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM') return false;
         const all = lines.flatMap(line => [...line.querySelectorAll('.gpu-choice')]), sizes = all.map(item => item.getBoundingClientRect());
         return lines.every(line => {
           const group = line.querySelector('.gpu-choices'), items = [...group.querySelectorAll('.gpu-choice')], widths = items.map(item => item.getBoundingClientRect().width);
@@ -10721,7 +10720,7 @@ try {
           !${segment('llm', 'GPU-verif-3090')}.classList.contains('is-auto') && both.textContent === 'Les deux' &&
           both.getAttribute('aria-disabled') === 'true' && /une carte à la fois/.test(both.dataset.tip ?? '') && !both.classList.contains('is-auto') &&
           ${segment('llm', 'all')}.getAttribute('aria-disabled') !== 'true' &&
-          cpu.getAttribute('aria-disabled') === 'true' && Boolean(cpu.dataset.tip) && ${segment('dictation', 'all')}.getAttribute('aria-disabled') === 'true' &&
+          cpu.getAttribute('aria-disabled') === 'true' && Boolean(cpu.dataset.tip) &&
           document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden &&
           document.querySelector('#gpu-rows .gpu-row[data-row="generation"] .gpu-note').hidden;
       })()`), { within: 3000 });
@@ -10749,13 +10748,13 @@ try {
           ${segment('llm', 'all')}.classList.contains('is-auto') && document.querySelector('#gpu-rows .gpu-row[data-row="llm"] .gpu-note').hidden;
       })()`), { within: 4000 });
     // (Léo, 12/12: « Quand on n'a qu'une seule carte graphique, ça n'a aucun sens. On l'affiche pas du tout. »)
-    await run('Cartes graphiques : une seule carte, pas de « Les deux » sur les trois lignes, les autres se partagent la largeur', async () => {
+    await run('Cartes graphiques : une seule carte, pas de « Les deux » sur les deux lignes, les autres se partagent la largeur', async () => {
       await js(`(window.__gpusLocal = true, window.__gpusCount = 1, true)`);
       return reopen();
     }, () =>
       js(`(() => {
         const lines = ${rows};
-        return lines.length === 3 && lines.every(line => {
+        return lines.length === 2 && lines.every(line => {
           const group = line.querySelector('.gpu-choices'), items = [...group.querySelectorAll('.gpu-choice')],
             box = group.getBoundingClientRect(), widths = items.map(item => item.getBoundingClientRect().width),
             gap = parseFloat(getComputedStyle(group).columnGap) || 0, inner = parseFloat(getComputedStyle(group).paddingLeft) + parseFloat(getComputedStyle(group).paddingRight);
@@ -12944,8 +12943,8 @@ try {
     return true;
   }, () => js(`document.body.dataset.chat !== 'open' && document.getElementById('settings').open && document.activeElement?.id === 'agent-open'`), { within: 1500 });
   // (0.6.452, D12) Paramètres › Moodix AI › Dictée: its model to download with its licence, « Essayer » greyed until it is
-  // there, the microphone in one of our lists (every step checks them all), Français and Automatique chosen, « Carte
-  // graphique » greyed (this copy has no build of llama.cpp for a card), the ten segments of the level.
+  // there, the microphone in one of our lists (every step checks them all), Français chosen, no choice of where it
+  // runs (Léo, 23/12), the ten segments of the level.
   // (0.6.658) In one line in Moodix AI (« Télécharger » there in the place of « Essayer » until the model is there), the
   // rest in its page, behind its icon Réglages.
   await run('Configuration : la Dictée', () => click('#dictation-open'), () =>
@@ -12953,13 +12952,12 @@ try {
       const panel = document.getElementById('settings-panel-ai'), section = document.getElementById('dictation-settings'), trial = document.getElementById('dictation-try'),
         page = panel?.querySelector('[data-settings-page="dictee"]');
       if (!panel || panel.hidden || !panel.contains(section) || !page || page.hidden) return false;
-      const languages = [...document.querySelectorAll('#dictation-language > [role="radio"]')], places = [...document.querySelectorAll('#dictation-place > [role="radio"]')],
+      const languages = [...document.querySelectorAll('#dictation-language > [role="radio"]')],
         chosen = list => list.filter(choice => choice.getAttribute('aria-checked') === 'true').map(choice => choice.dataset.value).join();
       return document.getElementById('dictation-get').textContent === 'Télécharger' && /^Qwen3-ASR 1\\.7B, d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-model').textContent) &&
         trial.disabled && trial.hidden && document.getElementById('dictation-get-line').textContent === 'Télécharger' && !document.getElementById('dictation-get-line').hidden &&
         /^d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-line-sub').textContent) &&
-        languages.length === 3 && chosen(languages) === 'fr' && places.length === 3 && chosen(places) === 'auto' && places[2].dataset.value === 'gpu' && places[2].getAttribute('aria-disabled') === 'true' &&
-        document.getElementById('dictation-where').textContent.startsWith('Au processeur, vos mots arrivent à la fin. ') &&
+        languages.length === 3 && chosen(languages) === 'fr' && !document.getElementById('dictation-place') &&
         document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(page.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
     })()`), { within: 2500 });
   await run('Configuration : la Dictée, « ‹ Moodix AI »', () => click('#settings-panel-ai [data-settings-page="dictee"] [data-settings-back]'), () =>

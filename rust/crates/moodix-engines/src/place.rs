@@ -1,10 +1,10 @@
 //! La place de la dictée et de la voix dans la file de travail (ARCHITECTURE.md § 5) : leur lieu à elles (une dictée,
 //! une réplique à la fois, que l'arrêt attend), et la carte seulement le temps de s'y charger, demandée sans attendre.
-//! Une dictée déjà prête sur la carte écrit pendant une création sans rien demander : elle n'attend jamais sa fin.
+//! La dictée prête sur une carte la rend à la création qui la prend (`dictee::automatique`).
 
 use std::sync::Arc;
 
-use moodix_core::file::{Acces, Demande, EtatTravail, File, Genre, Lieu, Place, Politique, Refus};
+use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Place, Politique, Refus};
 use moodix_core::{Code, Probleme};
 
 /// La file du serveur, et la carte où ce moteur se charge : son rang parmi les cartes (0 sur un ordinateur d'une
@@ -35,14 +35,5 @@ impl DansLaFile {
             )
             .await
             .ok()
-    }
-
-    /// Une création attend cette carte (elle est arrivée pendant un chargement).
-    pub fn creation_attend(&self) -> bool {
-        let carte = Lieu::Carte((self.carte)());
-        self.file
-            .vue()
-            .iter()
-            .any(|vue| vue.genre == Genre::Creation && vue.etat == EtatTravail::Attente && vue.lieux.contains(&carte))
     }
 }

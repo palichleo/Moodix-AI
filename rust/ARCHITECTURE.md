@@ -294,17 +294,19 @@ puis `reprendre_la_carte` ; la voix refuse de parler tant qu'une création tient
 
 La dictée et la voix (étape 5, `moodix-engines::place`) : une dictée ou une réplique prend son tour (`Lieu::Dictee`,
 `Lieu::Voix` seuls, en attendant) ; se charger sur la carte demande `Carte(c)` seul en `SiLibre`, jamais en attente :
-prise, la dictée tourne au processeur (« Une génération occupe la carte… ») et la voix refuse avec sa phrase. **Une
-dictée déjà prête sur la carte écrit pendant une création sans rien demander : elle n'attend jamais sa fin** (0.6.561,
-mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un tel chargement l'attend (seul cas où elle
-prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
+prise, la dictée tourne au processeur et la voix refuse avec sa phrase. Une création qui arrive pendant un tel chargement
+l'attend (seul cas où elle prend sa place en `Attendre`), puis la dictée lui rend sa carte.
 
-**« Où » en Automatique, le départ de la dictée** (23/12, `moodix_machine::affectation::dictee`, `dictee/automatique.rs`,
-`routes/cartes/dictee.rs`) : au clic, la carte la plus libre si le modèle y tient avec sa marge (un gibioctet, ou le dixième
-d'une grande carte), hors celle d'une création et celle où le modèle de chat s'ouvre ; sinon le processeur, sans un mot. Elle
-est l'invitée de cette carte : elle en part pour une création, pour le modèle de chat qui s'ouvre (avant que sa place soit
-comptée) et quand la marge manque (regardée toutes les 20 s) ; la dictée suivante redemande. « Processeur » et « Carte
-graphique » choisis à la main ne changent jamais. Sans nvidia-smi, aucune place n'est connue : le processeur.
+**La dictée trouve sa place seule, sans réglage** (Léo, 23/12 ; `moodix_machine::affectation::dictee`,
+`dictee/automatique.rs`, `dictee/ecart.rs`, `routes/cartes/dictee.rs`) : au premier clic, la carte la plus libre si le
+modèle y tient avec sa marge (un gibioctet, ou le dixième d'une grande carte), hors celle d'une création et celle où le
+modèle de chat s'ouvre ; sinon le processeur, sans un mot. Elle est l'invitée de cette carte : elle en part pour une
+création, pour le modèle de chat qui s'ouvre (avant que sa place soit comptée) et quand la marge manque (regardée toutes
+les 20 s). **Rien ne la garde au processeur** : chaque premier clic redemande, même quand elle y est prête ; au second, elle
+s'écrit là où elle est. Une carte qui l'a refusée est redemandée cinq minutes après, ou dès que sa place libre a changé ; une
+carte moins rapide que le processeur (celle d'un petit portable), une heure après. Sans dictée, elle garde sa carte 30
+minutes, le processeur 5. nvidia-smi dit la place ; sans lui (AMD, Intel, Mac), `llama-server --list-devices`, et la carte
+choisie passe par `LLAMA_ARG_DEVICE` ; cette place-là ne se relit pas pendant qu'elle y est : 5 minutes aussi.
 
 Les mots pendant qu'on parle (`moodix-engines::dictee::direct`, `POST /api/dictation/live`) ne se montrent que quand la
 dictée tourne sur la carte : au processeur, le texte final les attendait. Ils ne passent pas par la file :
@@ -348,8 +350,7 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise. Retiré dès qu'il fait perdre du temps,
   que le moteur le refuse ou s'arrête. Rien n'en est dit.
 - **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau
-  `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur, la dictée suit le LLM en
-  vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
+  `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
 - Un autre choix pour la génération pendant que son moteur démarre est appliqué une fois le démarrage fini.
 - Le relevé des cartes réussi (ou nvidia-smi absent) est gardé pour la session ; raté (pas de réponse à temps), il
   est refait à la demande suivante, au plus une fois toutes les 30 s (`moodix_machine::direct::Releve`).

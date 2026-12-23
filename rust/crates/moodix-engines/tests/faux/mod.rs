@@ -89,6 +89,7 @@ pub fn principal() {
         "LLAMA_ARG_FIT",
         "LLAMA_ARG_FIT_TARGET",
         "LLAMA_ARG_CACHE_RAM",
+        "LLAMA_ARG_DEVICE",
         "GGML_BACKEND_PATH",
         "CUDA_VISIBLE_DEVICES",
     ]

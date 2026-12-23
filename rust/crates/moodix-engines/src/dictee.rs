@@ -36,11 +36,11 @@ pub mod allure;
 pub mod automatique;
 mod coupe;
 pub mod direct;
+mod ecart;
 
 pub const MODELE: &str = "Qwen3-ASR-1.7B-Q8_0.gguf";
 pub const PROJECTEUR: &str = "mmproj-Qwen3-ASR-1.7B-BF16.gguf";
 const LANGUES: [&str; 3] = ["fr", "en", "auto"];
-const PLACES: [&str; 3] = ["auto", "cpu", "gpu"];
 /// Les noms des modèles et des LoRA s'ajoutent d'eux-mêmes à ces mots.
 pub const MOTS_PAR_DEFAUT: &str = "Moodix, Moodix AI, LoRA, prompt, 4K";
 pub const SECONDES_MAX: f64 = 120.0;
@@ -49,6 +49,7 @@ pub const OCTETS_MAX: usize = 4096 + 32000 * (SECONDES_MAX as usize + 1);
 /// Deux minutes de parole font quelque 1 500 jetons de son et 600 de texte ; les 64 K que llama.cpp prend par défaut
 /// gardaient 7 Go pour rien.
 const CONTEXTE: u32 = 4096;
+/// Sans dictée, au processeur ou sur une carte dont la place ne se relit pas.
 pub const REPOS: Duration = Duration::from_secs(300);
 /// Les mots viennent en tête de ce que le moteur lit : quelques dizaines, pas un dictionnaire.
 const VOCABULAIRE: usize = 400;
@@ -76,7 +77,6 @@ fn processeurs() -> usize {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reglages {
     pub langue: String,
-    pub place: String,
     pub mots: String,
 }
 
@@ -84,7 +84,6 @@ impl Default for Reglages {
     fn default() -> Self {
         Reglages {
             langue: "fr".into(),
-            place: "auto".into(),
             mots: MOTS_PAR_DEFAUT.into(),
         }
     }
@@ -98,9 +97,6 @@ impl Reglages {
             langue: texte("language")
                 .filter(|langue| LANGUES.contains(langue))
                 .map_or_else(|| base.langue.clone(), String::from),
-            place: texte("place")
-                .filter(|place| PLACES.contains(place))
-                .map_or_else(|| base.place.clone(), String::from),
             mots: texte("words").map_or_else(
                 || base.mots.clone(),
                 |mots| crate::texte::debut(&mots.replace(['\0', '\r'], ""), 2000),
@@ -109,7 +105,7 @@ impl Reglages {
     }
 
     pub fn en_json(&self) -> Value {
-        json!({ "language": self.langue, "place": self.place, "words": self.mots })
+        json!({ "language": self.langue, "words": self.mots })
     }
 }
 
@@ -267,15 +263,10 @@ pub struct Options {
     pub builds: Arc<Builds>,
     /// Les noms des modèles et des LoRA, ajoutés aux mots de l'utilisateur.
     pub noms: Arc<dyn Fn() -> BoxFuture<'static, Vec<String>> + Send + Sync>,
-    /// Une création tient la carte de la dictée : une dictée commencée pendant elle tourne sur le processeur.
-    pub carte_occupee: Arc<dyn Fn() -> bool + Send + Sync>,
     /// Ce qui travaille pendant qu'on dicte : l'aperçu s'espace, ou attend.
     pub voisin: Arc<dyn Fn() -> allure::Voisin + Send + Sync>,
-    /// Où le bloc des cartes la met quand elle y est choisie à la main (`cpu`, `gpu`), demandé à chaque démarrage ;
-    /// rien : son « Où » décide.
-    pub ou: Arc<dyn Fn() -> BoxFuture<'static, Option<&'static str>> + Send + Sync>,
-    /// Pour « Automatique » ; rien (hors du serveur) : le processeur.
-    pub automatique: Option<automatique::Cartes>,
+    /// Les cartes de l'ordinateur ; rien (hors du serveur) : le processeur.
+    pub cartes: Option<automatique::Cartes>,
     pub moteur: Arc<Moteur>,
     pub repos: Duration,
     /// Sa place dans la file de travail (rien : hors du serveur, dans les essais du moteur seul).
@@ -301,12 +292,11 @@ struct Interne {
     travail: Travail,
     en_marche: Option<EnMarche>,
     echec: String,
-    note: String,
-    carte_refusee: bool,
-    /// Personne n'a choisi sa place : elle prend celle qu'on lui laisse (`automatique`).
-    automatique: bool,
-    /// Chargée sur la carte pendant qu'une création l'attendait : elle la lui laisse ensuite.
-    chargee_sous_attente: bool,
+    /// La carte où elle tourne, ou allait.
+    carte: Option<automatique::Carte>,
+    ecart: ecart::Ecarts,
+    /// Ce moteur a déjà écrit une dictée depuis son démarrage.
+    rodee: bool,
     noms: Option<(Instant, Vec<String>)>,
     apercu: direct::Retenu,
     /// Les fois de suite où chaque build n'a pas su la servir.
@@ -327,10 +317,9 @@ impl Dictee {
                 travail: Travail::Repos,
                 en_marche: None,
                 echec: String::new(),
-                note: String::new(),
-                carte_refusee: false,
-                chargee_sous_attente: false,
-                automatique: false,
+                carte: None,
+                ecart: ecart::Ecarts::default(),
+                rodee: false,
                 noms: None,
                 apercu: direct::Retenu::default(),
                 echecs: HashMap::new(),
@@ -449,10 +438,11 @@ impl Dictee {
     /// Ce que `/api/dictation` dit.
     pub fn etat(&self) -> Value {
         let fichiers = self.fichiers();
-        let (processeur, carte) = (self.au_processeur().into_iter().next(), self.sur_la_carte());
+        let processeur = self.au_processeur().into_iter().next();
         let a_part = self.options.builds.racine().is_dir();
         let licence = self.options.catalogue.source(MODELE).and_then(|source| source.licence);
         let interne = self.interne();
+        let sur_carte = interne.en_marche.as_ref().is_some_and(|marche| marche.place == "gpu");
         json!({
             "installed": fichiers.iter().all(|(_, _, la)| *la) && processeur.is_some(),
             "model": {
@@ -465,19 +455,13 @@ impl Dictee {
             "engine": {
                 "state": self.options.moteur.etat_seul(),
                 "place": interne.en_marche.as_ref().map(|marche| marche.place),
-                // Sa carte, quand il y en a plusieurs.
-                "card": self.options.moteur.pose().and_then(|pose| pose.cartes).and_then(|cartes| cartes.into_iter().next()),
+                "card": interne.carte.as_ref().filter(|_| sur_carte).map(|carte| carte.nom.as_str()),
                 "error": interne.echec,
-                "note": interne.note,
                 "build": processeur.map(|build| build.tag).unwrap_or_default(),
                 // Sa copie de llama.cpp, que « Retirer » efface avec son modèle.
                 "own": a_part,
             },
             "settings": interne.reglages.en_json(),
-            "card": match carte {
-                Some(carte) => json!({ "available": true, "label": etiquette(&carte.genre) }),
-                None => json!({ "available": false, "reason": Probleme::new(Code::DicteeSansCarte).texte() }),
-            },
             "maxSeconds": SECONDES_MAX as u64,
         })
     }
@@ -636,7 +620,7 @@ impl Dictee {
         let mut interne = self.interne();
         interne.travail = Travail::Repos;
         interne.echec.clear();
-        interne.carte_refusee = false;
+        interne.ecart = ecart::Ecarts::default();
         interne.echecs.clear();
         drop(interne);
         Ok(self.etat())
@@ -648,81 +632,35 @@ impl Dictee {
         Reglages::depuis(entree, &interne.reglages)
     }
 
-    /// Applique des réglages gardés ; demandée ailleurs, la dictée redémarre là-bas.
-    pub async fn appliquer(&self, suivants: Reglages) -> Value {
-        let deplacee = {
-            let mut interne = self.interne();
-            let deplacee = suivants.place != interne.reglages.place;
-            interne.reglages = suivants;
-            if deplacee {
-                interne.carte_refusee = false;
-            }
-            deplacee
-        };
-        if deplacee {
-            let _tour = self.tour().await;
-            self.arreter_ici().await;
-        }
+    /// Applique des réglages gardés.
+    pub fn appliquer(&self, suivants: Reglages) -> Value {
+        self.interne().reglages = suivants;
         self.etat()
     }
 
     /// Le micro est cliqué : le moteur démarre pendant que l'utilisateur parle, et les noms sont lus.
-    pub fn chauffer(self: &Arc<Self>) {
+    pub fn chauffer(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let dictee = self.clone();
         tokio::spawn(async move {
             dictee.noms().await;
             let _tour = dictee.tour().await;
-            let _ = dictee.assurer().await;
-        });
+            let _ = dictee.assurer(true).await;
+        })
     }
 
-    /// Où cette dictée tourne : la carte quand elle est choisie, a son build et qu'aucune création ne la tient.
-    fn place_maintenant(&self, bloc: Option<&'static str>) -> &'static str {
-        let voulue = bloc.map_or_else(|| self.interne().reglages.place.clone(), String::from);
-        let mut interne = self.interne();
-        if voulue != "gpu" {
-            interne.note.clear();
-            return "cpu";
-        }
-        // Refusée par la carte tout à l'heure : pas redemandée à chaque dictée tant que le moteur n'a pas reposé.
-        if interne.carte_refusee {
-            return "cpu";
-        }
-        if (self.options.carte_occupee)() {
-            // Déjà sur la carte quand la création a commencé : elle y reste.
-            if interne.en_marche.as_ref().is_some_and(|marche| marche.place == "gpu")
-                && self.options.moteur.etat_seul() == EtatModele::Ready
-            {
-                interne.note.clear();
-                return "gpu";
-            }
-            interne.note = Probleme::new(Code::DicteeCarteOccupee).texte();
-            return "cpu";
-        }
-        drop(interne);
-        let carte = self.sur_la_carte();
-        let mut interne = self.interne();
-        if carte.is_none() {
-            interne.note = Probleme::new(Code::DicteeSansCarte).texte();
-            return "cpu";
-        }
-        interne.note.clear();
-        "gpu"
-    }
-
-    /// Le moteur prêt à la bonne place (à appeler dans la file).
-    async fn assurer(self: &Arc<Self>) -> Result<(), Probleme> {
+    /// Le moteur prêt à la bonne place (à appeler dans la file). Au premier clic, elle en change si une carte a de nouveau
+    /// la place.
+    async fn assurer(self: &Arc<Self>, premier_clic: bool) -> Result<(), Probleme> {
         if self.fermee.est_annulee() {
             return Err(Probleme::new(Code::DicteeFermeture));
         }
-        let bloc = (self.options.ou)().await;
-        let automatique = bloc.is_none() && self.interne().reglages.place == "auto";
-        let mut place = if automatique {
-            self.place_automatique().await
-        } else {
-            self.place_maintenant(bloc)
-        };
-        self.interne().automatique = automatique;
+        // Au second clic, elle s'écrit là où elle est prête : en changer ferait attendre.
+        let prete = self.options.moteur.etat_seul() == EtatModele::Ready && self.place().is_some();
+        if prete && !premier_clic {
+            self.toucher();
+            return Ok(());
+        }
+        let mut place = self.choisir_sa_place().await;
         let prete = |place: &str| {
             self.options.moteur.etat_seul() == EtatModele::Ready
                 && self
@@ -743,9 +681,6 @@ impl Dictee {
         {
             carte = file.carte_pour_charger(Genre::Dictee).await;
             if carte.is_none() {
-                if !automatique {
-                    self.interne().note = Probleme::new(Code::DicteeCarteOccupee).texte();
-                }
                 place = "cpu";
                 if prete(place) {
                     self.toucher();
@@ -774,31 +709,15 @@ impl Dictee {
                 return Err(self.echouee(probleme));
             }
             // La carte l'a refusée (plus de place, un build qui ne lit pas ce modèle) : le processeur la prend.
-            let raison = match self.dit() {
-                dit if !dit.is_empty() => dit,
-                _ => probleme.texte(),
-            };
             {
                 let mut interne = self.interne();
-                interne.carte_refusee = true;
-                if !automatique {
-                    interne.note = Probleme::new(Code::DicteeCarteRefuse).avec("raison", raison).texte();
-                }
+                let libre = interne.carte.as_ref().map_or(0.0, |carte| carte.libre);
+                interne.ecart.refuser(libre, Instant::now());
             }
             self.options.moteur.arreter().await;
             if let Err(seconde) = self.demarrer_au_processeur().await {
                 return Err(self.echouee(seconde));
             }
-        }
-        // Une création arrivée pendant le chargement : la dictée la laissera partir de la carte (`ceder`).
-        if carte.is_some()
-            && self
-                .options
-                .file
-                .as_ref()
-                .is_some_and(crate::place::DansLaFile::creation_attend)
-        {
-            self.interne().chargee_sous_attente = true;
         }
         drop(carte);
         self.toucher();
@@ -836,7 +755,11 @@ impl Dictee {
             return Err(Probleme::new(Code::DicteeFermeture));
         }
         // Connue dès le lancement : une création qui commence pendant qu'elle charge sur la carte l'arrête.
-        self.interne().en_marche = Some(en_marche.clone());
+        {
+            let mut interne = self.interne();
+            interne.en_marche = Some(en_marche.clone());
+            interne.rodee = false;
+        }
         let dossier = self.dossier();
         let lancement = Lancement {
             moteur: en_marche.moteur.to_string_lossy().into_owned(),
@@ -897,11 +820,11 @@ impl Dictee {
         echec
     }
 
-    /// Cinq minutes après la dernière dictée, le moteur s'arrête et rend sa mémoire.
+    /// Sans dictée pendant son repos, le moteur s'arrête et rend sa mémoire.
     fn toucher(self: &Arc<Self>) {
         let numero = self.repos.fetch_add(1, Ordering::SeqCst) + 1;
-        let (dictee, delai) = (Arc::downgrade(self), self.options.repos);
-        let repos = self.clone().reposer(numero, delai);
+        let dictee = Arc::downgrade(self);
+        let repos = self.clone().reposer(numero);
         tokio::spawn(async move {
             if !repos.await {
                 return;
@@ -909,8 +832,6 @@ impl Dictee {
             let Some(dictee) = dictee.upgrade() else {
                 return;
             };
-            // Reposée, la carte est redemandée la fois suivante : ce qui la tenait l'a peut-être lâchée.
-            dictee.interne().carte_refusee = false;
             let _tour = dictee.tour().await;
             if dictee.repos.load(Ordering::SeqCst) == numero {
                 dictee.arreter_ici().await;
@@ -950,7 +871,7 @@ impl Dictee {
     }
 
     async fn ecrire(self: &Arc<Self>, wav: Vec<u8>, secondes: f64) -> Result<Value, Probleme> {
-        self.assurer().await?;
+        self.assurer(false).await?;
         let Some(adresse) = self.options.moteur.adresse() else {
             return Err(Probleme::new(Code::DicteeNeRepondPas));
         };
@@ -994,6 +915,7 @@ impl Dictee {
         let corps = crate::lire_json(reponse)
             .await
             .map_err(|_| Probleme::new(Code::DicteeNeRepondPas))?;
+        self.retenir_l_allure(secondes, debut.elapsed());
         let ecrit = texte_propre(corps.get("text").and_then(Value::as_str).unwrap_or(""));
         let texte = if LATINES.contains(&reglages.langue.as_str()) {
             latin_seul(&ecrit)
@@ -1033,26 +955,15 @@ impl Dictee {
         {
             let mut interne = self.interne();
             interne.en_marche = None;
-            interne.chargee_sous_attente = false;
             // Un moteur neuf se mesure de nouveau.
             interne.apercu = direct::Retenu::default();
-            // Ce qui était dit de sa place part avec lui.
-            interne.note.clear();
         }
         self.options.moteur.arreter().await;
     }
 
-    /// Une création veut la carte : la dictée qui y tourne s'arrête, une fois celle qui s'écrit finie. Prête sur la
-    /// carte, elle y reste ; encore en train d'y charger, elle s'arrête.
+    /// Une création veut la carte : la dictée qui y tourne, ou s'y charge, la lui rend, une fois celle qui s'écrit finie.
     pub async fn ceder(&self) -> bool {
-        let peut_etre = self.interne().reglages.place != "cpu";
-        if self.place() != Some("gpu") && !peut_etre {
-            return false;
-        }
-        // Prête sur la carte où elle a été mise, elle y reste ; invitée (`automatique`), ou chargée là pendant que la création
-        // attendait, elle part.
-        let sous_attente = self.interne().chargee_sous_attente || self.invitee();
-        if self.place() == Some("gpu") && self.options.moteur.etat_seul() == EtatModele::Ready && !sous_attente {
+        if self.place() != Some("gpu") {
             return false;
         }
         let _tour = self.tour().await;
@@ -1076,17 +987,6 @@ impl Dictee {
         self.options.moteur.arreter().await;
         let _tour = self.tour().await;
         self.arreter_ici().await;
-    }
-}
-
-/// Le genre d'un build tel que la page le dit : « CUDA 13.4 », « Vulkan ».
-fn etiquette(genre: &str) -> String {
-    if genre.len() >= 5 && genre[..5].eq_ignore_ascii_case("cuda-") {
-        format!("CUDA {}", &genre[5..])
-    } else if genre.eq_ignore_ascii_case("vulkan") {
-        "Vulkan".into()
-    } else {
-        genre.into()
     }
 }
 
@@ -1209,15 +1109,10 @@ mod essais {
     #[test]
     fn les_reglages_gardent_ce_qui_n_est_pas_donne() {
         let base = Reglages::default();
+        // « Où » n'est plus un réglage : un ancien choix gardé ne se lit plus.
         let lus = Reglages::depuis(&json!({ "language": "de", "place": "gpu", "words": "a\r\0b" }), &base);
-        assert_eq!(
-            (lus.langue.as_str(), lus.place.as_str(), lus.mots.as_str()),
-            ("fr", "gpu", "ab")
-        );
-        assert_eq!(
-            base.en_json(),
-            json!({ "language": "fr", "place": "auto", "words": MOTS_PAR_DEFAUT })
-        );
+        assert_eq!((lus.langue.as_str(), lus.mots.as_str()), ("fr", "ab"));
+        assert_eq!(base.en_json(), json!({ "language": "fr", "words": MOTS_PAR_DEFAUT }));
     }
 
     #[test]

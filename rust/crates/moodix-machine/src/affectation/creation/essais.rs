@@ -20,8 +20,6 @@ fn plan_de(cartes: &[(&str, f64, f64)], choix: &Value) -> Plan {
     Planificateur::new(cartes_nommees(&lues), false).plan(&Entrees {
         choix,
         llm: Llm::default(),
-        dictee: "cpu".into(),
-        dictee_libre: None,
         table_generation: &|| None,
     })
 }

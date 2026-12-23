@@ -752,11 +752,13 @@ impl Moteur {
             .map(|valeur| valeur.to_string_lossy().into_owned());
         let cuda = build_cuda(&lancement.moteur, backend.as_deref()) != Some(false);
         if let Some(peripheriques) = peripheriques.as_ref().filter(|p| !p.env.is_empty()) {
-            if cuda {
-                for (nom, valeur) in &peripheriques.env {
-                    environnement::poser(&mut variables, nom, valeur);
-                }
-            } else if lancement.couches_gpu > 0 {
+            // `LLAMA_ARG_DEVICE` vaut pour tous les builds ; les variables de CUDA, pour les siens.
+            let (de_cuda, a_tous): (Vec<_>, Vec<_>) =
+                peripheriques.env.iter().partition(|(nom, _)| nom.starts_with("CUDA_"));
+            for (nom, valeur) in a_tous.into_iter().chain(de_cuda.iter().copied().filter(|_| cuda)) {
+                environnement::poser(&mut variables, nom, valeur);
+            }
+            if !cuda && !de_cuda.is_empty() && lancement.couches_gpu > 0 {
                 self.ecrire(DIT_PAS_CUDA);
             }
         }

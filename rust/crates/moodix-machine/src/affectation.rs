@@ -12,7 +12,7 @@ use std::sync::{Mutex, PoisonError};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::cartes::{self, AUTO, Carte, Choix, Contexte, Dictee, Ligne, Llm, PROCESSEUR, Placement};
+use crate::cartes::{self, AUTO, Carte, Choix, Contexte, Ligne, Llm, PROCESSEUR, Placement};
 
 pub mod creation;
 pub mod dictee;
@@ -177,10 +177,6 @@ pub struct Plan {
 pub struct Entrees<'a> {
     pub choix: &'a Value,
     pub llm: Llm,
-    /// `cpu`, `gpu` ou `auto`.
-    pub dictee: String,
-    /// La carte qui a la place pour elle maintenant, en `auto` (`dictee::la_plus_libre`).
-    pub dictee_libre: Option<String>,
     /// La table des usages, demandée seulement quand elle décide quelque chose (deux cartes ou plus).
     pub table_generation: &'a dyn Fn() -> Option<Value>,
 }
@@ -219,15 +215,9 @@ impl Planificateur {
             && choix.llm == AUTO
             && entrees.llm.place == "local"
             && cartes::place_generation((entrees.table_generation)().as_ref()) == "cloud";
-        // La dictée est dite capable de prendre une carte : sans llama.cpp fait pour, elle tourne d'elle-même sur le processeur.
         let contexte = Contexte {
             cartes: self.cartes.clone(),
             llm: entrees.llm.clone(),
-            dictee: Dictee {
-                place: entrees.dictee.clone(),
-                carte_disponible: Some(true),
-                libre: entrees.dictee_libre.clone(),
-            },
             generation_ailleurs,
         };
         let placement = cartes::placement(&contexte, &choix);
@@ -272,16 +262,9 @@ impl Planificateur {
         self.propre || self.cartes.len() < 2
     }
 
-    /// Où la dictée tourne d'après le bloc : `cpu` ou `gpu` quand elle y est mise à la main et peut l'être ; rien en
-    /// Automatique (son propre « Où » décide), ni pour une carte choisie qui est partie.
-    pub fn place_dictee(&self, plan: &Plan) -> Option<&'static str> {
-        let choisie = plan.choix.de(Ligne::Dictation);
-        let prise = plan.placement.dictation.first().map(String::as_str);
-        match choisie {
-            AUTO => None,
-            PROCESSEUR => (prise == Some(PROCESSEUR)).then_some("cpu"),
-            carte => (prise == Some(carte)).then_some("gpu"),
-        }
+    /// Ce avec quoi la dictée est lancée sur `carte` (`dictee::la_plus_libre`).
+    pub fn sur(&self, carte: &str) -> Option<Peripheriques> {
+        peripheriques(&[carte.to_string()], &self.cartes, self.propre)
     }
 }
 

@@ -51,7 +51,7 @@ import { bouton, boutonIcone } from './composants/bouton.mjs';
 import { icone, noeud } from './composants/noeud.mjs';
 import { avancer, vif } from './vivant/vif.mjs';
 import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversation-corner.mjs';
-import { setupDictationSettings } from './dictation-settings.mjs';
+import { setupDictationSettings, whereLine } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { generationPlace, namedCards } from './graphics-cards.mjs';
 import { setupTokenControls, setupComputeControls } from './settings-controls.mjs';
@@ -1954,14 +1954,14 @@ async function checkComponents({ again = false } = {}) {
 async function showDictationEngine() {
   try {
     const said = await (await api('dictation')).json(),
-      place = { cpu: 'processeur', gpu: 'carte graphique' }[said.engine?.place] || '';
+      place = whereLine(said.engine);
     $('dictation-engine').textContent = said.installed ? said.engine?.build || '' : '';
     engineSaid(
       'dictation-said',
       said.installed
         ? [
             [said.model?.name, 'mono'],
-            [place ? 'En marche sur le ' + place : 'Arrêté : il démarre au clic sur le micro'],
+            [place ? 'En marche ' + place : 'Arrêté : il démarre au clic sur le micro'],
             [said.engine?.error, 'warn'],
           ]
         : [['Pas encore installé : Paramètres › Moodix AI › La dictée']],
@@ -2891,7 +2891,7 @@ function openSettings() {
   // (0.6.800) What the settings were still keeping when they closed is kept first: read before, they would show
   // what it was about to replace.
   const kept = settingsAutosave.flush();
-  void kept.then(() => dictationUI.load()).then(() => state.paintGraphicsCards?.());
+  void kept.then(() => dictationUI.load());
   // (0.6.660) Ajouter un LLM: the LLM advised for this card, or none.
   void state.llmAdd?.load();
   Promise.all([
@@ -4928,7 +4928,7 @@ const settingsTabs = setupSettingsTabs({
       void checkComponents();
       void loadSystemInfo();
       void modelCopies.load();
-      // (Cartes graphiques) What another tab changed meanwhile (« Où » of the dictation, the LLM chosen).
+      // (Cartes graphiques) What another tab changed meanwhile (the LLM chosen).
       state.paintGraphicsCards?.();
     }
   },
@@ -5544,8 +5544,7 @@ $('settings').addEventListener('close', () => dictationUI.close());
 const graphicsUI = setupGraphicsCards({ $, node, icon, api, onChange: () => void settingsAutosave.schedule('gpus') });
 /**
  * What the block of the cards shows depends on: the cards read (/api/system, once a session of the settings), where
- * the LLM in use runs (a service, a server at an address, or here with its « Où il tourne »), where the dictation runs
- * (« Où » of its page), and whether the generation runs here by default (the table of the usages the settings read at
+ * the LLM in use runs (a service, a server at an address, or here with its « Où il tourne »), and whether the generation runs here by default (the table of the usages the settings read at
  * their opening, Paramètres › Modèles). Drawn again with them, while the settings are open.
  */
 function paintGraphicsCards() {
@@ -5560,7 +5559,6 @@ function paintGraphicsCards() {
       // The groups of cards enough for the LLM in use (/api/models).
       enough: active && llmServerId(active) === state.llmActiveId ? state.llmCards : null,
     },
-    dictation: dictationUI.where(),
     generation: { place: generationPlace(workflowsUI.capabilities?.()) },
   });
 }
@@ -5856,7 +5854,7 @@ settingsAutosave.part('room', {
   save: () => interfaceUI.save(),
   revert: () => interfaceUI.revert(),
 });
-// (0.6.452) The language, the place and the words of the dictation; its microphone, in this browser.
+// (0.6.452) The language and the words of the dictation; its microphone, in this browser.
 settingsAutosave.part('dictation', {
   dirty: () => dictationUI.dirty(),
   save: () => dictationUI.save(),
