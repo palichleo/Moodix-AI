@@ -133,11 +133,34 @@ class HoldTests(unittest.TestCase):
         self.assertTrue(torch.equal(given['audio_hidden_states'][:, 6:], noisy[:, 6:]))
         self.assertTrue(torch.equal(given['audio_timestep'][:, :6], torch.zeros(2, 6)))
         self.assertTrue(torch.equal(given['audio_timestep'][:, 6:], torch.full((2, 2), 700.0)))
+        # Two tokens of the sound are still to be drawn: it is as noised as they are.
+        self.assertTrue(torch.equal(given['audio_sigma'], sigma))
         # What the video reads is left as it was.
         self.assertIs(given.get('timestep'), sigma if named == 'timestep' else None)
         # An Euler step to sigma 0 from the noisy tokens lands exactly on the sound.
         landed = noisy[:, :6] - 0.7 * velocity[:, :6]
         self.assertTrue(torch.allclose(landed, clean.expand(2, -1, -1), atol=1e-5))
+
+
+    def test_a_sound_held_whole_is_told_clean_to_the_video(self):
+        # Told the noise of the step, the video could lose its prompt.
+        transformer = torch.nn.Module()
+        transformer.forward = lambda **values: (values['hidden_states'], values['audio_hidden_states'])
+        given = {}
+        hooks = dialogue.hold(transformer, torch.randn(1, 8, 4))
+        spy = transformer.register_forward_pre_hook(lambda _m, _a, values: given.update(values), with_kwargs=True)
+        try:
+            transformer(
+                hidden_states=torch.zeros(1),
+                audio_hidden_states=torch.randn(2, 8, 4),
+                timestep=torch.tensor([993.75, 993.75]),
+                sigma=torch.tensor([993.75, 993.75]),
+            )
+        finally:
+            for hook in (*hooks, spy):
+                hook.remove()
+        self.assertTrue(torch.equal(given['audio_sigma'], torch.zeros(2)))
+        self.assertTrue(torch.equal(given['sigma'], torch.tensor([993.75, 993.75])))
 
 
 class Sampler:

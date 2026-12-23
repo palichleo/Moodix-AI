@@ -95,6 +95,10 @@ def hold(transformer, clean, seen=None):
         per_token[:, :count] = 0
         values['audio_hidden_states'] = hidden
         values['audio_timestep'] = per_token
+        # What the video takes from the sound is set by the noise left in the sound: none, once it is held
+        # whole (its most noised token, as ComfyUI counts it). It was told the noise of the step, and could
+        # lose its prompt: a kitchen for a rowing boat, one video in three without a first image (23/12).
+        values['audio_sigma'] = per_token.max(dim=1).values
         if seen is not None:
             seen['tokens'] = [count, noisy.shape[1]]
         return args, values
