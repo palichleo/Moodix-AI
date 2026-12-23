@@ -24,6 +24,10 @@ struct Reglages {
     fsmonitor: Regex,
     hookspath: Regex,
     worktree: Regex,
+    /// Le programme qui fusionne : `git show --remerge-diff` refait une fusion.
+    driver: Regex,
+    /// `diff` fait entrer `git log -p` dans un dépôt que l'index ne nomme plus.
+    submodule: Regex,
 }
 
 static REGLAGES: LazyLock<Option<Reglages>> = LazyLock::new(|| {
@@ -38,6 +42,8 @@ static REGLAGES: LazyLock<Option<Reglages>> = LazyLock::new(|| {
         fsmonitor: cle("fsmonitor")?,
         hookspath: cle("hookspath")?,
         worktree: cle("worktree")?,
+        driver: cle("driver")?,
+        submodule: cle("submodule")?,
     })
 });
 
@@ -84,6 +90,11 @@ fn en_lance_un(git: &Path, racine: &Path, profondeur: usize) -> bool {
     if configurations.any(|texte| regle_un_programme(&texte, git, racine)) || crochet(&commun.join("hooks")) {
         return true;
     }
+    // Un index partagé range une part de ses entrées ailleurs.
+    let mut fichiers = fs::read_dir(git).into_iter().flatten().flatten();
+    if fichiers.any(|fichier| fichier.file_name().to_string_lossy().starts_with("sharedindex.")) {
+        return true;
+    }
     // Git entre aussi dans chaque sous-dépôt que son index suit, avec les réglages de celui-ci.
     let Ok(index) = fs::read(git.join("index")) else {
         return false;
@@ -120,6 +131,8 @@ fn regle_un_programme(configuration: &str, git: &Path, racine: &Path) -> bool {
                 let valeur = valeur.to_lowercase();
                 !["", "true", "false", "yes", "no", "on", "off", "1", "0"].contains(&valeur.as_str())
             })
+            || une(&reglages.driver, &|valeur| valeur != "true")
+            || une(&reglages.submodule, &|valeur| !["log", "short"].contains(&valeur))
             || une(&reglages.hookspath, &|valeur| {
                 !simple(valeur) || crochet(&racine.join(valeur)) || crochet(&git.join(valeur))
             })

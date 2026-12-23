@@ -16,6 +16,7 @@ fn une_configuration_ordinaire_se_lit_une_qui_nomme_un_programme_non() {
     let regle = |texte: &str| regle_un_programme(texte, Path::new("/projet/.git"), Path::new("/projet"));
     assert!(!regle(ORDINAIRE));
     assert!(!regle("[core]\n\tworktree = ../../projet\n"));
+    assert!(!regle("[merge \"ours\"]\n\tdriver = true\n[diff]\n\tsubmodule = log\n"));
     for piege in [
         "[core]\n\tfsmonitor = \"touch pris\"\n",
         "[core] fsmonitor=./x",
@@ -32,6 +33,9 @@ fn une_configuration_ordinaire_se_lit_une_qui_nomme_un_programme_non() {
         "[gpg \"ssh\"]\n\tprogram = ./x\n",
         "[remote \"o\"]\n\tpromisor\n",
         "# rien \\\n\tfsmonitor = ./x\n",
+        // `git show --remerge-diff` refait la fusion, avec le programme du dépôt.
+        "[merge \"x\"]\n\tdriver = ./x %A\n",
+        "[diff]\n\tsubmodule = diff\n",
     ] {
         assert!(regle(&format!("{ORDINAIRE}{piege}")), "{piege}");
     }
@@ -182,4 +186,14 @@ fn le_depot_est_cherche_comme_git_le_cherche() {
         assert!(lance_un_programme(&ici.join("serveur")));
         assert!(debut.elapsed().as_secs() < 5, "le serveur a été joint");
     }
+}
+
+/// Un index partagé (`git update-index --split-index`) range ses sous-dépôts dans un autre fichier.
+#[test]
+fn un_index_partage_se_demande() {
+    let temp = tempfile::tempdir().unwrap();
+    poser(temp.path(), &[(".git/config", ORDINAIRE)]);
+    assert!(!lance_un_programme(temp.path()));
+    poser(temp.path(), &[(".git/sharedindex.9ccc", "")]);
+    assert!(lance_un_programme(temp.path()));
 }

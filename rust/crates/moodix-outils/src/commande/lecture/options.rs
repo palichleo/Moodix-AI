@@ -92,8 +92,9 @@ impl Interdites {
                 ..rien
             },
             "file" => Self {
-                longues: &["--compile", "--files-from"],
-                lettres: "Cf",
+                // Les fichiers de `-m` sont séparés par `:` : un serveur s'y cache.
+                longues: &["--compile", "--files-from", "--magic-file"],
+                lettres: "Cfm",
                 ..rien
             },
             "rg" => Self {
@@ -101,7 +102,8 @@ impl Interdites {
                 ..rien
             },
             "git" => Self {
-                longues: &["--output", "--ext-diff"],
+                // `--filters` lance le filtre d'un fichier ; `--submodule=diff` entre dans un dépôt que l'index ne nomme plus.
+                longues: &["--output", "--ext-diff", "--filters", "--submodule"],
                 ..rien
             },
             "git grep" => Self {
@@ -182,6 +184,13 @@ fn est_le_texte(nom: &str, arguments: &[Argument], rang: usize) -> bool {
         && !arguments.iter().any(|a| a.est(ailleurs))
 }
 
+/// Les arguments de `nom` qui ne sont ni une option, ni le texte cherché.
+pub(super) fn fouilles<'a>(nom: &str, mots: &'a [&'a Mot], arguments: &[Argument]) -> Vec<&'a Mot> {
+    let fouille = |rang: usize| !arguments[rang].option() && !est_le_texte(nom, arguments, rang);
+    let mots = mots.iter().enumerate().filter(|(rang, _)| fouille(*rang));
+    mots.map(|(_, mot)| *mot).collect()
+}
+
 /// Les réglages communs des commandes de PowerShell qui rangent leur sortie dans une variable.
 const RANGENT: &[&str] = &[
     "outvariable",
@@ -209,11 +218,34 @@ pub(super) fn admises_par_powershell(nom: &str, arguments: &[Argument]) -> bool 
         return false;
     }
     if !programme {
-        return true;
+        // Get-Command charge, donc lance, le module dont on lui donne le chemin : il ne reçoit que des noms.
+        let nomme =
+            |mot: &str| !mot.starts_with('.') && mot.chars().all(|c| c.is_alphanumeric() || "-–—―_.*?:".contains(c));
+        if ["get-command", "gcm"].contains(&nom) {
+            return !arguments
+                .iter()
+                .any(|a| a.variable || !a.devient.iter().all(|mot| nomme(mot)));
+        }
+        let suit_un_chemin =
+            super::RECOIVENT_DES_CHEMINS.contains(&nom) || ["get-content", "gc", "cat", "type"].contains(&nom);
+        return !(suit_un_chemin && arguments.iter().any(|a| a.est(fournisseur)));
     }
     // PowerShell refait mal les guillemets d'un argument qu'il donne à un programme : un seul en devient deux.
     let coupe = |mot: &str| mot.contains('"') || (mot.ends_with('\\') && mot.contains(char::is_whitespace));
     !arguments.iter().any(|a| a.variable || a.est(coupe)) && admises(nom, arguments)
+}
+
+/// `mot` désigne-t-il ce que PowerShell montre comme des fichiers et qui n'en est pas (`HKCU:\…`, `Env:`, `Registry::…`) ?
+/// Un disque n'a qu'une lettre.
+fn fournisseur(mot: &str) -> bool {
+    let chemin = if mot.starts_with(['-', '–', '—', '―']) {
+        mot.split_once(':').map_or("", |(_, valeur)| valeur)
+    } else {
+        mot
+    };
+    chemin
+        .split_once(':')
+        .is_some_and(|(nom, _)| nom.chars().count() > 1 && !nom.contains(['/', '\\']))
 }
 
 /// `mot` mène-t-il hors des fichiers de cet ordinateur ? Sous Windows, `//serveur/partage` et `\\serveur\partage` joignent
@@ -224,7 +256,11 @@ pub(super) fn hors_des_fichiers(mot: &str) -> bool {
         return false;
     }
     let reseau = |partie: &str| ["unc", "mup"].iter().any(|nom| partie.eq_ignore_ascii_case(nom));
-    if git_bash::montre(mot) || mot.starts_with("~+") || mot.split(['/', '\\']).any(reseau) {
+    // `~+`, `~-` : un dossier de la ligne, qui peut être `/` ; `~nom` : celui d'un autre compte.
+    let autre_maison = mot
+        .strip_prefix('~')
+        .is_some_and(|reste| !reste.is_empty() && !reste.starts_with(['/', '\\']));
+    if git_bash::montre(mot) || autre_maison || mot.split(['/', '\\']).any(reseau) {
         return true;
     }
     let signes: Vec<char> = mot.chars().collect();
@@ -232,8 +268,8 @@ pub(super) fn hors_des_fichiers(mot: &str) -> bool {
     (0..signes.len()).any(|i| {
         let serveur = barre(signes.get(i))
             && barre(signes.get(i + 1))
-            && !barre(signes.get(i + 2))
-            && !signes.get(i + 2).is_some_and(|c| c.is_whitespace());
+            // Trois barres aussi : Git Bash donne `//serveur` à git pour `///serveur`.
+            && !signes[i..].iter().find(|c| !barre(Some(c))).is_some_and(|c| c.is_whitespace());
         // En tête, après `=`, collé à une option (`-f//…`, `-Path://…`), ou après un fournisseur de PowerShell (`::`).
         serveur
             && match signes[..i] {

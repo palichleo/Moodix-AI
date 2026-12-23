@@ -71,16 +71,17 @@ impl Mot {
     pub(super) fn devient(&self, valeurs: &Valeurs) -> Option<Vec<String>> {
         let mut debuts = vec![String::new()];
         let mut seules = Vec::new();
+        let mut barre = false;
         for part in &self.0 {
             let suites = match part {
                 Part::Texte(texte, true) => vec![texte.clone()],
                 Part::Texte(texte, false) => vec![valeurs.motifs(texte)],
                 Part::Variable(nom, prise, true) => valeurs.de(nom, *prise)?,
-                Part::Variable(nom, prise, false) => valeurs
-                    .de(nom, *prise)?
-                    .iter()
-                    .map(|valeur| valeurs.coupee(valeur))
-                    .collect(),
+                Part::Variable(nom, prise, false) => {
+                    let siennes = valeurs.de(nom, *prise)?;
+                    barre |= !valeurs.powershell && siennes.iter().any(|valeur| valeur.contains('\\'));
+                    siennes.iter().map(|valeur| valeurs.coupee(valeur)).collect()
+                }
             };
             if debuts.len() * suites.len() > TROP {
                 return None;
@@ -96,6 +97,10 @@ impl Mot {
         }
         let tous = debuts.iter().chain(&seules).flat_map(|mot| mot.split(COUPE));
         let tous: Vec<String> = tous.map(str::to_owned).collect();
+        // Dans un motif, le shell ôte la barre qu'une variable apporte : `\-delet*` trouve `-delete`.
+        if barre && tous.iter().any(|mot| mot.contains(MOTIF)) {
+            return None;
+        }
         (!tous.iter().any(|mot| mot.contains("$(") || mot.contains('`'))).then_some(tous)
     }
 
@@ -131,6 +136,25 @@ impl Mot {
     }
 }
 
+/// Une variable de l'ordinateur : un texte quelconque, vide quand elle n'existe pas. Seul compte son début : `/$TMP.serveur`
+/// devient `//tmp.serveur`, et `$LOGONSERVER` nomme déjà un ordinateur (`\\PC`).
+fn de_l_ordinateur(nom: &str, powershell: bool) -> Vec<String> {
+    let valeur = std::env::var_os(nom).unwrap_or_default().to_string_lossy().into_owned();
+    // Git Bash écrit `/c/…` et `/tmp` pour les dossiers de Windows, et se nomme lui-même.
+    let du_shell = !powershell && ["HOME", "SHELL", "BASH"].contains(&nom);
+    let mut valeurs: Vec<String> = vec!["x".into()];
+    if powershell || (valeur.is_empty() && !du_shell) {
+        valeurs.push(String::new());
+    }
+    let barre = |c: char| matches!(c, '/' | '\\');
+    if valeur.starts_with(barre) && valeur[1..].starts_with(barre) {
+        valeurs.push("//x".into());
+    } else if valeur.starts_with(barre) || du_shell || (cfg!(windows) && !powershell && !valeur.is_empty()) {
+        valeurs.push("/x".into());
+    }
+    valeurs
+}
+
 /// Ce que valent les variables d'une ligne : celles de ses boucles, d'après leur liste ; une autre vient de
 /// l'ordinateur, que le modèle n'écrit pas : vide, ou un texte quelconque.
 #[derive(Default)]
@@ -145,20 +169,21 @@ pub(super) struct Valeurs {
 
 impl Valeurs {
     fn de(&self, nom: &str, prise: Prise) -> Option<Vec<String>> {
-        let definie = || nom == "HOME" || std::env::var_os(nom).is_some_and(|valeur| !valeur.is_empty());
+        // Celles que le shell écrit d'après la ligne (son dernier mot, ses dossiers), même quand une boucle porte leur nom.
+        if !self.powershell && ["_", "IFS", "OLDPWD", "DIRSTACK", "dirstack"].contains(&nom) {
+            return None;
+        }
         let valeurs = match (self.boucles.get(nom), nom) {
             (Some(valeurs), _) if self.ouvertes.donne(nom) => valeurs.clone(),
             (Some(valeurs), _) => [&[String::new()], valeurs.as_slice()].concat(),
             (None, _) if prise != Prise::Entiere => return None,
-            (None, _) if self.powershell => vec![String::new(), "x".into()],
+            (None, _) if self.powershell => de_l_ordinateur(nom.strip_prefix("env:").unwrap_or(nom), true),
             (None, "PWD") => self.ici.clone()?,
-            // Celles que le shell écrit d'après la ligne : son texte, son dernier mot, ses dossiers.
-            (None, "_" | "IFS" | "OLDPWD" | "DIRSTACK" | "dirstack") => return None,
+            // Son texte.
             (None, nom) if nom != "BASH_VERSION" && (nom.starts_with("BASH_") || nom.starts_with("ZSH_")) => {
                 return None;
             }
-            (None, _) if definie() => vec!["x".into()],
-            (None, _) => vec![String::new(), "x".into()],
+            (None, _) => de_l_ordinateur(nom, false),
         };
         if prise != Prise::Entiere && valeurs.iter().map(String::len).sum::<usize>() > TROP {
             return None;

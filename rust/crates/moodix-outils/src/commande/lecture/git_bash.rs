@@ -4,7 +4,7 @@
 use std::path::{Component, Path};
 
 use super::mots::MOTIF;
-use crate::workspace::maison;
+use crate::workspace::{maison, plus_proche_reel};
 
 /// Un chemin tel que Git Bash le suit, ses `.` et ses `..` défaits.
 struct Suivi<'a> {
@@ -12,6 +12,8 @@ struct Suivi<'a> {
     /// Les `..` qui remontent plus haut que son départ.
     montees: usize,
     noms: Vec<&'a str>,
+    /// Il remonte depuis `/dev/fd`, un lien vers `/proc/self/fd` : `..` y mène dans `/proc`.
+    par_un_lien: bool,
 }
 
 fn suivre(chemin: &str) -> Suivi<'_> {
@@ -19,11 +21,14 @@ fn suivre(chemin: &str) -> Suivi<'_> {
         absolu: chemin.starts_with(['/', '\\']),
         montees: 0,
         noms: Vec::new(),
+        par_un_lien: false,
     };
     for nom in chemin.split(['/', '\\']) {
         match nom {
             "" | "." => {}
             ".." => {
+                suivi.par_un_lien |= matches!(suivi.noms.as_slice(), [premier, second, ..]
+                    if peut_etre(premier, "dev") && peut_etre(second, "fd") && second.chars().any(|c| c != MOTIF));
                 if suivi.noms.pop().is_none() && !suivi.absolu {
                     suivi.montees += 1;
                 }
@@ -71,6 +76,7 @@ pub(super) fn montre(mot: &str) -> bool {
     // `*/*` dans un projet ne vise rien.
     let vise = |nom: &str| suivi.absolu || nom.chars().any(|c| c != MOTIF);
     match suivi.noms.as_slice() {
+        _ if suivi.par_un_lien => true,
         ["proc", ..] if suivi.absolu => true,
         [premier, second, ..] => {
             let presse_papiers = peut_etre(premier, "dev")
@@ -88,34 +94,85 @@ pub(super) fn montre(mot: &str) -> bool {
     }
 }
 
-/// Les `cd` d'une ligne lancée dans `depart` peuvent-ils la mener à la racine de Git Bash, ou dans `/dev` et `/proc` ?
-/// De là, un nom tout simple désigne l'un d'eux. `boucle` : un `cd ..` peut s'y répéter.
-pub(super) fn y_mene(depart: &Path, suivants: &[Option<Vec<String>>], boucle: bool) -> bool {
-    let fond = |dossier: &Path| {
-        let noms = dossier.components().filter(|nom| matches!(nom, Component::Normal(_)));
-        noms.count()
+/// À combien de dossiers de la racine de Git Bash se trouve `dossier` ; zéro à cette racine, dans `/dev` ou dans `/proc`. Git
+/// Bash montre un disque comme un dossier (`/c`), ses propres dossiers à sa racine, et celui des fichiers temporaires en `/tmp`.
+fn profondeur(dossier: &Path) -> usize {
+    let noms = |chemin: &Path| -> Vec<String> {
+        let noms = chemin.components().filter(|nom| !matches!(nom, Component::RootDir));
+        noms.map(|nom| nom.as_os_str().to_string_lossy().to_lowercase())
+            .collect()
     };
-    let (mut montees, mut hors_des_disques, mut entre) = (0, false, false);
-    for vises in suivants.iter().flatten() {
+    let reel = plus_proche_reel(dossier);
+    let mut moins = noms(dossier).len();
+    for dossier in [dossier, reel.as_path()] {
+        let siens = noms(dossier);
+        for temporaire in ["TEMP", "TMP"].iter().filter_map(std::env::var_os) {
+            let temporaire = Path::new(&temporaire);
+            for temporaire in [noms(temporaire), noms(&plus_proche_reel(temporaire))] {
+                if !temporaire.is_empty() && siens.starts_with(&temporaire) {
+                    moins = moins.min(1 + siens.len() - temporaire.len());
+                }
+            }
+        }
+        for racine in dossier.ancestors() {
+            if racine.join("usr/bin/msys-2.0.dll").is_file() {
+                let dedans = &siens[noms(racine).len()..];
+                let systeme = dedans.first().is_some_and(|nom| nom == "dev" || nom == "proc");
+                moins = if systeme { 0 } else { moins.min(dedans.len()) };
+            }
+        }
+    }
+    moins
+}
+
+/// Les dossiers que reçoivent les `cd` d'une ligne lancée dans `depart` peuvent-ils la mener à la racine de Git Bash, ou dans
+/// `/dev` et `/proc` ? De là, un nom tout simple désigne l'un d'eux. `boucle` : un `cd ..` peut s'y répéter.
+pub(super) fn y_mene(depart: &Path, suivants: &[Option<Vec<String>>], boucle: bool) -> bool {
+    let (mut fond, mut montees, mut entre) = (profondeur(depart), 0, false);
+    for vises in suivants {
+        let Some(vises) = vises else {
+            return true;
+        };
         let mut plus = 0;
         for vers in vises {
-            let suivi = suivre(vers);
-            let premier = suivi.noms.first().copied();
-            let systeme = matches!(premier, Some("dev" | "proc"));
-            if suivi.absolu && (premier.is_none() || systeme) {
+            let vers = match (vers.strip_prefix('~'), maison()) {
+                (Some(reste), Some(maison)) => format!("{}{reste}", maison.to_string_lossy()),
+                _ => vers.clone(),
+            };
+            let systeme = |nom: &str| peut_etre(nom, "dev") || peut_etre(nom, "proc");
+            let disque = vers.as_bytes().get(1) == Some(&b':');
+            let noms: Vec<&str> = vers.split(['/', '\\']).filter(|nom| !["", "."].contains(nom)).collect();
+            // Un chemin entier mène d'abord où il le dit, puis remonte : `/c/dossier` et `C:/dossier` sont le même.
+            let entier = if disque || vers.starts_with(['/', '\\']) {
+                noms.iter().position(|nom| *nom == "..").unwrap_or(noms.len())
+            } else {
+                0
+            };
+            if let Some((premier, dossiers)) = noms[..entier].split_first() {
+                if systeme(premier) {
+                    return true;
+                }
+                let lettre = premier.strip_suffix(':').unwrap_or(premier);
+                fond = fond.min(if lettre.len() == 1 && lettre.is_ascii() {
+                    profondeur(Path::new(&format!("{lettre}:/{}", dossiers.join("/"))))
+                } else {
+                    entier
+                });
+            } else if disque || vers.starts_with(['/', '\\']) {
                 return true;
             }
-            if vers.starts_with('~') && suivi.montees >= maison().map_or(0, |maison| fond(&maison)).max(1) {
-                return true;
-            }
-            hors_des_disques |= suivi.absolu && premier.is_some_and(|nom| nom.len() > 1);
-            entre |= systeme;
+            let reste = noms[entier..].join("/");
+            let suivi = suivre(&reste);
+            // `cd */` : un dossier du projet.
+            entre |= suivi
+                .noms
+                .first()
+                .is_some_and(|nom| systeme(nom) && nom.chars().any(|c| c != MOTIF));
             plus = plus.max(suivi.montees);
         }
         montees += plus;
     }
-    // La lettre du disque est un dossier de plus.
-    montees > fond(depart) || (montees > 0 && (hors_des_disques || (boucle && entre)))
+    montees >= fond || (montees > 0 && boucle && entre)
 }
 
 #[cfg(test)]
@@ -135,6 +192,7 @@ mod essais {
             "/*/*",
             "../../d*/clip*",
             "/dev/[c]lipboard",
+            "/dev/fd/../../registry",
             "--file=/usr/../dev/clipboard",
             "-f../../dev/clipboard",
             "/proc",
@@ -179,6 +237,13 @@ mod essais {
             &["..", "..", "..", "dev"],
             &["/usr", "..", "dev"],
             &["/c/.."],
+            &["C:/.."],
+            &["/c", ".."],
+            &["C:/x", "..", "../dev"],
+            &["~", "../../../dev"],
+            &["/d\u{1}v"],
+            &["~/../../../dev"],
+            &["/tmp", ".."],
         ] {
             assert!(mene(cd, false), "{cd:?}");
         }
@@ -192,6 +257,8 @@ mod essais {
             &["/tmp"],
             &["~"],
             &["a", ".."],
+            &["C:/x/y", ".."],
+            &["\u{1}/", ".."],
         ] {
             assert!(!mene(cd, false), "{cd:?}");
         }

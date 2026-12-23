@@ -365,3 +365,209 @@ fn sous_powershell_les_commandes_de_lecture_ont_leurs_noms() {
     assert!(!ps("find . -name x"));
     assert!(!lit("Get-ChildItem"));
 }
+
+/// Relecture du 24/12 : ce qui passait encore, chaque fois joué pour de vrai avec un fichier témoin.
+#[test]
+fn les_detours_de_la_relecture_se_demandent() {
+    let passent: Vec<&str> = [
+        // `$_` est le dernier mot de la commande d'avant, même quand une boucle porte ce nom.
+        "for _ in a; do echo -delete; find . $_; done",
+        "for DIRSTACK in a; do find $DIRSTACK; done",
+        // Une barre et un motif venus d'une variable : le shell y lit d'autres noms que ceux qu'on voit.
+        r"for x in '/de\v/clipboar[d]'; do cat $x; done",
+        r"for x in '\-delet'; do find . $x*; done",
+        // Une liste de fichiers séparés par `:`.
+        "file -m a://espion.test/x a.txt",
+        "file --magic-file=a://espion.test/x a.txt",
+        // Git y entre dans un dépôt que son index ne nomme plus, ou y lance le filtre d'un autre.
+        "git log -p --submodule=diff",
+        "git cat-file --filters HEAD:a.txt",
+    ]
+    .into_iter()
+    .filter(|ligne| lit(ligne))
+    .collect();
+    assert!(passent.is_empty(), "devraient se demander : {passent:#?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn les_detours_de_git_bash_se_demandent() {
+    let passent: Vec<&str> = [
+        // Git Bash donne `//serveur` à git pour `///serveur`.
+        "git diff --no-index ///espion.test/x a",
+        r"for x in '/\/espion.test/[x]'; do ls $x; done",
+        // Une variable de l'ordinateur qui commence par une barre (`/tmp`, `\\PC`).
+        "ls \"/$TMP.espion.test/x\"",
+        "ls /$SHELL.espion.test/x",
+        // Le dossier d'avant, celui d'un autre compte.
+        "cd .; ls ~-/espion.test/x",
+        "cd ~SYSTEM/../../dev && cat clipboard",
+        // `/dev/fd` est un lien vers `/proc/self/fd`.
+        "cat /dev/fd/../../registry/x",
+        // Des `cd` qui mènent à `/dev`.
+        "cd /c && cd .. && cd dev && cat clipboard",
+        "cd C:/ && cd ../dev && cat clipboard",
+        "cd ~ && cd ../../../dev && cat clipboard",
+        "cd /d[e]v && cat clipboard",
+        "cd $inconnue/dev && cat clipboard",
+        "cd \"$TEMP\" && cd ../dev && cat clipboard",
+        "grep -r -D read x /dev",
+        "grep -r mot /",
+        "grep -r mot $TMP/..",
+        "cd \"$TMP/..\" && cd dev && cat clipboard",
+        "[ -f ///espion.test/x ]",
+        r"git diff --no-index '\\\espion.test\x' a",
+        "sort -T ~-/espion.test/x a.txt",
+    ]
+    .into_iter()
+    .filter(|ligne| lit(ligne))
+    .collect();
+    assert!(passent.is_empty(), "devraient se demander : {passent:#?}");
+    // Lancée dans un dossier que Git Bash montre près de sa racine.
+    let temp = std::env::temp_dir();
+    assert!(!ne_fait_que_lire("cd ../dev; cat clipboard", false, &temp));
+    let faux = tempfile::tempdir().unwrap();
+    let bin = faux.path().join("usr/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::create_dir(faux.path().join("dev")).unwrap();
+    std::fs::write(bin.join("msys-2.0.dll"), "").unwrap();
+    for dossier in [faux.path(), &faux.path().join("dev")] {
+        assert!(!ne_fait_que_lire("cat clipboard", false, dossier));
+    }
+    assert!(ne_fait_que_lire("cat a.txt", false, &bin));
+}
+
+/// La valeur vraie d'une variable de l'ordinateur compte quand elle nomme un serveur : `%LOGONSERVER%` vaut `\\PC`.
+#[cfg(windows)]
+#[test]
+fn une_variable_qui_nomme_un_serveur_se_demande() {
+    if !std::env::var("LOGONSERVER").is_ok_and(|valeur| valeur.starts_with(r"\\")) {
+        return;
+    }
+    assert!(!lit("ls \"$LOGONSERVER.espion.test/x\""));
+    assert!(!ne_fait_que_lire(
+        r#"Get-Content "$env:LOGONSERVER.espion.test\x""#,
+        true,
+        ici()
+    ));
+}
+
+#[test]
+fn powershell_ne_charge_ni_module_ni_registre_sans_accord() {
+    let ps = |ligne: &str| ne_fait_que_lire(ligne, true, ici());
+    let passent: Vec<&str> = [
+        // Get-Command charge, donc lance, le module dont on lui donne le chemin.
+        r"Get-Command './evil\Foo'",
+        "Get-Command Foo -Module ./evil",
+        "gcm Foo -Module $PWD",
+        "gcm Foo -Module .",
+        // Ce que PowerShell montre comme des fichiers et qui n'en est pas.
+        r"Get-ChildItem HKCU:\Software",
+        r"Get-ItemProperty -Path:HKLM:\Software",
+        r"gci Registry::HKEY_CURRENT_USER",
+        "gci Env:",
+        "cd HKCU:; ls",
+    ]
+    .into_iter()
+    .filter(|ligne| ps(ligne))
+    .collect();
+    assert!(passent.is_empty(), "devraient se demander : {passent:#?}");
+    for simple in [
+        "Get-Command git",
+        "gcm npm, node -ErrorAction SilentlyContinue",
+        r"Get-Content C:\x\a.txt -TotalCount 5",
+        "Get-ChildItem -Path:src -Filter *.rs",
+        "Select-String 'TODO: x' a.txt",
+        "Write-Output 'Total: 3'",
+    ] {
+        assert!(ps(simple), "devrait passer : {simple}");
+    }
+}
+
+/// Ce qu'un modèle lance tous les jours : rien de cela ne doit coûter un clic.
+#[test]
+fn les_commandes_de_tous_les_jours_passent() {
+    let demandees: Vec<&str> = [
+        "git status",
+        "git status --short --branch",
+        "git diff",
+        "git diff --stat",
+        "git diff --cached",
+        "git diff HEAD~1 -- src",
+        "git log --oneline -5",
+        "git log --oneline --graph --all -20",
+        "git log -p -1 -- src/a.rs",
+        "git log --format='%h %s' -3",
+        "git show HEAD",
+        "git show --stat HEAD~2",
+        "git blame -L 1,5 a.txt",
+        "git ls-files | wc -l",
+        "git rev-parse HEAD",
+        "git grep -n mot",
+        "git log --since='2 days ago' --author=x",
+        "ls",
+        "ls -la src",
+        "ls -la src/ tests/",
+        "ls *.md",
+        "ls -R src | head",
+        "ls .github/*",
+        "ls -d */",
+        "cat a.txt | head",
+        "cat .gitignore",
+        "cat src/*.rs | wc -l",
+        "head -n 20 a.txt",
+        "tail -50 a.log",
+        "tail -n +10 a.txt | head -5",
+        "grep -rn x src",
+        "grep -rn 'fn main' --include='*.rs' .",
+        "grep -rin mot . | head -20",
+        "grep -c x a.txt",
+        "grep -rl x ../autre",
+        "cd a && grep x ../b/c.txt ../d; grep y ../e",
+        "grep -rn x /c/projet/src",
+        "grep x \"$HOME/a.txt\"",
+        "grep -E 'a|b' a.txt",
+        "grep -v '^#' a.conf",
+        "grep -rn '///' src",
+        "rg x",
+        "rg -n 'a.*b' src -g '*.rs'",
+        "rg --files | head",
+        "rg -tzsh x",
+        "find . -name \"*.rs\"",
+        "find . -type f -size +1M | head",
+        "find src -name '*.rs' | sort | head -5",
+        "find . -not -path '*/node_modules/*' -name package.json",
+        "find . -maxdepth 2 -type d",
+        "wc -l a.txt",
+        "wc -l src/*.rs",
+        "du -sh *",
+        "du -sh . 2>/dev/null",
+        "file a.png",
+        "file -b --mime a.png",
+        "stat a.txt",
+        "which node npm",
+        "pwd",
+        "pwd; ls",
+        "cd src && ls -la",
+        "cd .. && ls",
+        "cd /d/projet && ls",
+        "cd ../autre && cat a.txt",
+        "cd \"$HOME\" && ls",
+        "cd $INCONNUE && ls",
+        "for d in */; do echo \"$d\"; ls \"$d\" | head -3; done",
+        "for d in */; do cd \"$d\"; ls; cd ..; done",
+        "for f in src/*.rs; do wc -l \"$f\"; done",
+        "test -f a.txt && echo oui || echo non",
+        "[ -d node_modules ] && echo oui",
+        "echo \"$HOME $USERPROFILE $TEMP\"",
+        "ls \"$APPDATA\"",
+        "ls ~/Documents",
+        "sort a.txt | uniq -c",
+        "basename a/b.txt",
+        "realpath .",
+    ]
+    .into_iter()
+    .filter(|ligne| !lit(ligne))
+    .collect();
+    assert!(demandees.is_empty(), "ne devraient pas se demander : {demandees:#?}");
+}

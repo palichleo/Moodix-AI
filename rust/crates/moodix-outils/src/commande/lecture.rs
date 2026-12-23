@@ -139,6 +139,10 @@ struct Commande<'a> {
 struct Lecture {
     /// Où chacun de ses `cd` peut mener, dans l'ordre ; rien : un dossier qui ne se devine pas.
     cd: Vec<Option<Vec<String>>>,
+    /// Ce que ses `cd` reçoivent, tel quel.
+    vers: Vec<Option<Vec<String>>>,
+    /// Où ses `grep` cherchent : ils peuvent lire tout un dossier.
+    fouilles: Vec<Option<Vec<String>>>,
     /// `git` y lit un dépôt.
     git: bool,
     /// Une commande y prend des noms de fichiers du dossier là où une option la changerait.
@@ -212,8 +216,14 @@ fn lire(ligne: &str, powershell: bool, dossier: &Path) -> Option<Lecture> {
     let boucle = boucle
         .filter_map(|mot| mot.nu())
         .any(|mot| ["for", "while", "until"].contains(&mot));
-    if cfg!(windows) && !powershell && git_bash::y_mene(dossier, &lecture.cd, boucle) {
-        return None;
+    if cfg!(windows) && !powershell {
+        let y_mene = |fouille: &Option<Vec<String>>| {
+            let suivants = [lecture.vers.as_slice(), std::slice::from_ref(fouille)].concat();
+            git_bash::y_mene(dossier, &suivants, boucle)
+        };
+        if git_bash::y_mene(dossier, &lecture.vers, boucle) || lecture.fouilles.iter().any(y_mene) {
+            return None;
+        }
     }
     if coupe {
         lecture.coupes = boucles::motifs(&commandes, &valeurs)?;
@@ -240,6 +250,7 @@ fn commande_de_lecture(mots: &[&Mot], valeurs: &Valeurs, lecture: &mut Lecture) 
     let mut suite = suite;
     if ["cd", "sl", "set-location"].contains(&nom.as_str()) {
         lecture.cd.push(dossiers::vises_par_cd(suite, valeurs));
+        lecture.vers.push(dossiers::ecrits_apres_cd(suite, valeurs));
     } else if nom == "git" {
         let options = suite.iter().take_while(|mot| mot.nu() == Some("--no-pager")).count();
         let sous_commande = suite.get(options)?.nu().filter(|nom| GIT_LECTURE.contains(nom))?;
@@ -253,6 +264,13 @@ fn commande_de_lecture(mots: &[&Mot], valeurs: &Valeurs, lecture: &mut Lecture) 
         .iter()
         .map(|mot| Argument::new(mot, valeurs))
         .collect::<Option<Vec<_>>>()?;
+    if ["grep", "egrep", "fgrep"].contains(&nom.as_str()) {
+        for mot in options::fouilles(&nom, suite, &arguments) {
+            lecture
+                .fouilles
+                .push(mot.chemins(valeurs).or_else(|| mot.devient(valeurs)));
+        }
+    }
     let admises = if valeurs.powershell {
         options::admises_par_powershell(&nom, &arguments)
     } else {

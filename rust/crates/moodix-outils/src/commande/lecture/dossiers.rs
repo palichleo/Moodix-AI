@@ -11,6 +11,21 @@ const TROP: usize = 64;
 /// Les noms regardés pour un motif, au plus.
 const NOMS: usize = 20_000;
 
+/// Ce que `cd` reçoit avec ces arguments, motifs compris ; une variable inconnue y vaut tout ce qu'elle peut valoir.
+pub(super) fn ecrits_apres_cd(arguments: &[&Mot], valeurs: &Valeurs) -> Option<Vec<String>> {
+    let mots = arguments
+        .iter()
+        .filter(|mot| !matches!(mot.nu(), Some("-P" | "-L" | "--")));
+    let mut ecrits = Vec::new();
+    for mot in mots {
+        ecrits.extend(mot.chemins(valeurs).or_else(|| mot.devient(valeurs))?);
+    }
+    if ecrits.is_empty() {
+        ecrits.push("~".into());
+    }
+    Some(ecrits)
+}
+
 /// Où `cd` peut mener avec ces arguments ; rien quand cela ne se devine pas.
 pub(super) fn vises_par_cd(arguments: &[&Mot], valeurs: &Valeurs) -> Option<Vec<String>> {
     let option = |mot: &&&Mot| matches!(mot.nu(), Some("-P" | "-L" | "--"));
