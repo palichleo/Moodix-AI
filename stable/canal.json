@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "canal": "stable",
+  "numero": 1,
+  "version": "0.7.232",
+  "publie": "2026-12-23",
+  "paquets": [
+    {
+      "systeme": "windows",
+      "processeur": "x86_64",
+      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.232/moodix-0.7.232-windows-x86_64.zip",
+      "taille": 31188608,
+      "sha256": "18d3b17cbc6ea5c2b79f220ce1978842cf94ab188087789c6d15203d89d6c056"
+    }
+  ],
+  "installeurs": [
+    {
+      "systeme": "windows",
+      "processeur": "x86_64",
+      "adresse": "https://github.com/palichleo/Moodix-AI/releases/download/v0.7.232/Installer-Moodix-0.7.232-windows-x86_64.exe",
+      "taille": 46886544,
+      "sha256": "62ac2989ff51215d7acf8a58bb813eefbfb0237c13567e0636e57fe8e5753dc8"
+    }
+  ]
+}
