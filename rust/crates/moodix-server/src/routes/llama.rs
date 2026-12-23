@@ -14,7 +14,7 @@ use moodix_core::coffre::Coffre;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique, Refus};
 use moodix_core::{Code, Probleme};
 use moodix_engines::etat::EtatModele;
-use moodix_engines::llama::Lancement;
+use moodix_engines::llama::{Lancement, Raison};
 use moodix_engines::reglages::ConfigLlm;
 use moodix_models::conseil::{self, Machine};
 use moodix_models::llama::{Builds, Installe};
@@ -263,7 +263,7 @@ pub async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), P
     let ancien = crate::routes::moteurs::config(etat).await?.engine_path;
     let relancer = chat.etat_seul() == EtatModele::Ready;
     if relancer {
-        chat.arreter().await;
+        chat.arreter_pour(Raison::AutreMoteur).await;
     }
     let config = ecrire_le_moteur(etat, &installe.chemin.to_string_lossy()).await?;
     if relancer {
@@ -321,7 +321,7 @@ pub async fn mettre_en_service(etat: &Etat, installe: &Installe) -> Result<(), P
             }
         };
         if !echec.is_empty() {
-            chat.arreter().await;
+            chat.arreter_pour(Raison::AutreMoteur).await;
             let remise = ecrire_le_moteur(etat, &ancien).await?;
             if !etat.arret.est_annulee() {
                 let _ = chat.demarrer(Lancement::depuis(&remise)).await;

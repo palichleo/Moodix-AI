@@ -13,11 +13,13 @@ use std::time::Duration;
 
 use moodix_core::file::{EtatTravail, Genre, Lieu};
 use moodix_engines::etat::EtatModele;
+use moodix_engines::llama::occupee::Tenue;
 use moodix_engines::reglages::ConfigLlm;
 use moodix_machine::affectation::creation::Choisie;
 use moodix_machine::affectation::{Entrees, Peripheriques, Plan, Planificateur, a_part};
 use moodix_machine::cartes::{self, AUTO, CarteLue, Ligne, Llm};
 use moodix_models::placement::Memoire;
+use moodix_models::profils::AUTRES;
 use moodix_store::reglages::{self, Cle};
 use serde_json::Value;
 
@@ -224,6 +226,38 @@ impl Affectation {
             }
             None => (Vec::new(), None),
         }
+    }
+
+    /// Le nom de cette carte (rien : la seule), et ce que Moodix y tient en dehors du modèle de chat. Ce qu'une création y
+    /// a mis ne se compte pas d'ici : l'infini. La dictée et la voix : leurs fichiers, et autant que `AUTRES` de tampons.
+    pub fn tenue(&self, carte: Option<&str>) -> Option<Tenue> {
+        let etat = self.etat()?;
+        let planificateur = self.deja_lu()?;
+        let nom = match (carte, planificateur.cartes()) {
+            (Some(id), cartes) => cartes.iter().find(|connue| connue.id == id)?.name.clone(),
+            (None, [seule]) => seule.name.clone(),
+            (None, _) => return None,
+        };
+        // Une carte que personne ne nomme est la seule.
+        let dessus = |autre: Option<&str>| autre.is_none_or(|autre| carte.is_none_or(|carte| carte == autre));
+        let creation = etat.file.vue().iter().any(|vue| vue.genre == Genre::Creation) || etat.createur.garde_la_carte();
+        if creation && dessus(self.carte_de_la_generation().as_deref()) {
+            return Some(Tenue {
+                nom,
+                a_moodix: f64::INFINITY,
+            });
+        }
+        let a_moodix = [etat.moteurs.dictee.moteur(), etat.moteurs.voix.moteur()]
+            .into_iter()
+            .filter(|moteur| matches!(moteur.etat_seul(), EtatModele::Loading | EtatModele::Ready))
+            .filter_map(|moteur| moteur.pose())
+            .filter(|pose| {
+                let cartes = pose.cartes.as_deref().unwrap_or_default();
+                pose.couches_gpu != 0 && (cartes.is_empty() || cartes.iter().any(|sienne| dessus(Some(sienne))))
+            })
+            .map(|pose| pose.fichiers as f64 + AUTRES)
+            .sum();
+        Some(Tenue { nom, a_moodix })
     }
 
     /// Ce que nvidia-smi dit de la mémoire de cette carte (posé dans les essais).

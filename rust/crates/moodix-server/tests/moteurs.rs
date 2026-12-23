@@ -1293,6 +1293,10 @@ async fn deux_cartes_une_carte_pleine_ne_suffit_pas() {
     cartes.poser_une_memoire(RTX3090, memoire(24576.0, 1.0));
     let pleine = lancer_le_chat(&lance, &dossier).await;
     assert_eq!(pleine["env"]["CUDA_VISIBLE_DEVICES"], RTX4070, "{pleine}");
+    // Aucun moteur de Moodix n'est sur la 3090 : ce qui la remplit est à un autre.
+    let tenue = cartes.tenue(Some(RTX3090)).unwrap();
+    assert_eq!((tenue.nom.as_str(), tenue.a_moodix), ("RTX 3090", 0.0));
+    assert_eq!(cartes.tenue(None), None, "deux cartes : laquelle ?");
     cartes.poser_une_memoire(RTX3090, memoire(24576.0, 23000.0));
     let encore = cartes.peripheriques(moodix_machine::cartes::Ligne::Llm).await.unwrap();
     assert_eq!(encore.cards, [RTX4070], "rien ne change entre deux ouvertures");

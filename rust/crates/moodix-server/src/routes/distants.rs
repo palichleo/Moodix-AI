@@ -17,6 +17,7 @@ use moodix_distants::modele::brouillon;
 use moodix_distants::openrouter;
 use moodix_distants::reseau::TRENTE_SECONDES;
 use moodix_distants::{Echec, Reponse};
+use moodix_engines::llama::Raison;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -124,7 +125,7 @@ async fn fournisseur(State(etat): State<Etat>, requete: Request) -> Resultat {
         .await?;
     if liberer {
         // Le modèle local quitte la carte ; il repart quand un message en a besoin.
-        etat.moteurs.chat.arreter().await;
+        etat.moteurs.chat.arreter_pour(Raison::ModeleEnLigne).await;
     }
     vue_et_statut(&etat, Map::new()).await
 }
@@ -231,7 +232,7 @@ async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     };
     // Un modèle distant choisi : le modèle local quitte la carte ; il repart quand un message en a besoin.
     if etat.distants.modele.utiliser(id).await? {
-        etat.moteurs.chat.arreter().await;
+        etat.moteurs.chat.arreter_pour(Raison::ModeleEnLigne).await;
     }
     vue_et_statut(&etat, Map::new()).await
 }

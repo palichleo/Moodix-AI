@@ -790,6 +790,7 @@ codes! {
     MoteurSansGabarit => "moteur-sans-gabarit", 400;
     MoteurCartePleine => "moteur-carte-pleine", 400;
     MoteurCartePleineCouches => "moteur-carte-pleine-couches", 400;
+    MoteurCarteOccupee => "moteur-carte-occupee", 400;
     MoteurMtpAbsent => "moteur-mtp-absent", 400;
     MoteurMtpInconnu => "moteur-mtp-inconnu", 400;
     MoteurMtpSansPlace => "moteur-mtp-sans-place", 400;
@@ -805,6 +806,7 @@ codes! {
     MoteurMemoireCarte => "moteur-memoire-carte", 500;
     MoteurMemoireCarteAutre => "moteur-memoire-carte-autre", 500;
     MoteurMemoireCouches => "moteur-memoire-couches", 500;
+    MoteurErreurDeCarte => "moteur-erreur-de-carte", 500;
     MoteurArrete => "moteur-arrete", 500;
     MoteurGenerationGpu => "moteur-generation-gpu", 409;
     MoteurChoixEnCours => "moteur-choix-en-cours", 409;

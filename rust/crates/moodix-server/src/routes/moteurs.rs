@@ -21,7 +21,7 @@ use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::choix::Systeme;
 use moodix_engines::llama::constats::Constats;
 use moodix_engines::llama::retenues::Retenues;
-use moodix_engines::llama::{Lancement, Moteur, Options};
+use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
 use moodix_engines::reglages::{self as reglages_llm, ConfigLlm};
 use moodix_engines::telechargement::Catalogue;
 use moodix_engines::voix::{self, Voix};
@@ -114,6 +114,7 @@ impl Moteurs {
         let moteur = |ligne: Ligne, voix: bool| {
             let cartes = cartes.clone();
             let lire_carte = cartes.lecture_de_carte();
+            let tenues = cartes.clone();
             let donnees: moodix_engines::llama::Cartes = Arc::new(move || {
                 let cartes = cartes.clone();
                 Box::pin(async move {
@@ -128,6 +129,11 @@ impl Moteurs {
                 avertir: Some(avertir.clone()),
                 cartes: Some(donnees),
                 lire_carte,
+                lire_tenue: (ligne == Ligne::Llm && !voix).then(|| {
+                    let cartes = tenues.clone();
+                    Arc::new(move |carte: Option<&str>| cartes.tenue(carte))
+                        as moodix_engines::llama::occupee::LireTenue
+                }),
                 // Le chat choisit son llama.cpp parmi ceux que Moodix installe ; la dictée et la voix ont le leur.
                 builds: (ligne == Ligne::Llm && !voix).then(|| builds_du_chat.clone()),
                 // Un build incomplet est complété par le chemin des installations, dit dans les réglages.
@@ -317,7 +323,11 @@ impl Moteurs {
 
     /// L'application se ferme : chaque moteur s'arrête, et la carte est rendue.
     pub async fn fermer(&self) {
-        tokio::join!(self.chat.arreter(), self.dictee.fermer(), self.voix.fermer());
+        tokio::join!(
+            self.chat.arreter_pour(Raison::Fermeture),
+            self.dictee.fermer(),
+            self.voix.fermer()
+        );
         self.chat.oublier_la_conversation();
     }
 }
@@ -441,7 +451,7 @@ async fn changer_le_contexte(State(etat): State<Etat>, entetes: HeaderMap, corps
         let _rouvre = Rouvre(&etat.moteurs.rouvre);
         let ouvert = matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Ready);
         if ouvert {
-            chat.arreter().await;
+            chat.arreter_pour(Raison::AutreContexte).await;
         }
         let id = moodix_models::bibliotheque::identifiant(&suivante.model_path, &suivante.projector_path);
         let siennes = json!({ (id): memoire_reglee(&suivante) });
@@ -546,7 +556,7 @@ async fn studio_rend(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) 
         && !cartes::chat_a_part(&etat)
         && !etat.moteurs.cartes.laisse_le_chat("image").await;
     if rendu {
-        etat.moteurs.chat.arreter().await;
+        etat.moteurs.chat.arreter_pour(Raison::Studio).await;
     }
     Ok(json(
         StatusCode::OK,

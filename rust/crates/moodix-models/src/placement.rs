@@ -22,6 +22,10 @@ pub struct Memoire {
     pub libre: f64,
 }
 
+/// La part des experts qu'une carte prend en mémoire vive réservée sans que le modèle soit dit lent. Mesuré le 23/12 : 90
+/// mots par seconde à 48 %, 122 à 12 %.
+const HORS_SANS_SE_SENTIR: f64 = 0.5;
+
 /// Ce que le llama.cpp d'un lancement sait faire des experts gardés en mémoire vive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Savoir {
@@ -134,6 +138,28 @@ pub fn nombre(valeur: f64) -> Value {
 impl Placement {
     pub fn vide() -> Self {
         Placement::default()
+    }
+
+    /// Ce que la place qui manque lui coûte : 0 et 1, rien qui se sente ; 2, une bonne part du modèle hors de la carte ; 3, sa
+    /// conversation en mémoire vive, ou la mémoire vive qui manque aussi ; 4, le processeur seul.
+    fn lenteur(&self) -> u8 {
+        let dit = self.avis.as_deref().is_some_and(|avis| !avis.is_empty());
+        if self.couches_gpu == Some(0) {
+            4
+        } else if self.conversation_en_vive || dit {
+            3
+        } else if self.entier {
+            0
+        } else if self.hors.is_some_and(|hors| hors <= HORS_SANS_SE_SENTIR) {
+            1
+        } else {
+            2
+        }
+    }
+
+    /// Ce modèle sera-t-il lent là où il est, et nettement moins placé comme `autre` ?
+    pub fn souffre(&self, autre: &Placement) -> bool {
+        self.lenteur() > 1 && autre.lenteur() < self.lenteur()
     }
 
     /// La forme JSON de l'ancien code, ses clés dans le même ordre.

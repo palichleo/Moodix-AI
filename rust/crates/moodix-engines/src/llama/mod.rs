@@ -12,6 +12,7 @@
 //! - Le programme est lié à Moodix (`moodix-machine::processus`) : le serveur mort, il meurt avec lui.
 
 mod arguments;
+mod arret;
 mod carnet;
 pub mod carte;
 pub mod choix;
@@ -19,6 +20,7 @@ pub mod constats;
 mod devine;
 pub mod environnement;
 pub mod garde;
+pub mod occupee;
 mod patience;
 mod reprise;
 pub mod retenues;
@@ -51,6 +53,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 pub use arguments::{Entrees, arguments, cle_placee};
+pub use arret::Raison;
 use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
 use constats::{Constats, Suivi};
@@ -86,6 +89,7 @@ const DIT_CHARGEMENT: &str = "Chargement des fichiers locaux…";
 const DIT_PRET: &str = "Moteur prêt.";
 const DIT_REPRISE: &str = "Conversation reprise où elle en était : rien à relire.";
 const DIT_MEMOIRE: &str = "Mémoire insuffisante : nouvel essai avec une plus grande part du modèle sur le processeur.";
+const DIT_CARTE: &str = "Erreur de la carte graphique : un seul nouvel essai, avec une plus grande marge.";
 const DIT_PLACE: &str = "Un autre programme a pris la place pendant l’ouverture : nouvel essai avec celle qui reste, \
                          sans attendre l’échec.";
 const DIT_PORT: &str = "Port déjà pris : nouvel essai sur un autre port.";
@@ -152,6 +156,8 @@ pub struct Options {
     pub lire_lus: Arc<dyn Fn(u32) -> Option<u64> + Send + Sync>,
     /// Dit à qui écoute que l'état a changé (le fil d'événements).
     pub avertir: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// Ce que Moodix tient lui-même sur une carte, et son nom ; rien : un autre programme qui l'occupe n'est jamais dit.
+    pub lire_tenue: Option<occupee::LireTenue>,
     /// Où Moodix installe les builds de llama.cpp du chat : le moteur est choisi parmi eux avant chaque lancement
     /// (choix.rs). Rien pour la dictée et la voix, lancées avec le leur.
     pub builds: Option<PathBuf>,
@@ -179,6 +185,7 @@ impl Options {
             lire_memoire: carte::memoire_systeme(),
             lire_lus: Arc::new(processus::lus),
             avertir: None,
+            lire_tenue: None,
             builds: None,
             sondes: Arc::new(choix::Systeme),
             completer: None,
@@ -204,6 +211,8 @@ pub struct Pose {
     pub reserve: bool,
     /// Les couches données à la carte (0 : le processeur seul).
     pub couches_gpu: i64,
+    /// Ce que pèsent ses fichiers, en octets.
+    pub fichiers: u64,
 }
 
 /// L'adresse du llama-server prêt, pour lui parler.
@@ -217,6 +226,7 @@ pub struct Adresse {
 /// Un démarrage, du premier contrôle au dernier programme fini.
 struct Demarrage {
     numero: u64,
+    depuis: Instant,
     /// Dit à tout ce démarrage de s'arrêter (le `loadController` d'avant).
     arret: Annulation,
     /// Vrai quand plus rien de ce démarrage ne tourne.
@@ -235,6 +245,8 @@ struct Interieur {
     vision: bool,
     progression: Option<u8>,
     avis: String,
+    /// Celui d'une carte qu'un autre programme occupe : il reste à lire une fois le modèle ouvert.
+    carte_occupee: Option<String>,
     contexte_propose: Option<u32>,
     contexte: Option<u32>,
     /// Ce que ce lancement fait de sa conversation ; rien : elle ne peut pas être gardée.
@@ -380,6 +392,7 @@ impl Moteur {
                 vision: false,
                 progression: None,
                 avis: String::new(),
+                carte_occupee: None,
                 contexte_propose: None,
                 contexte: None,
                 ouvert: None,
@@ -413,6 +426,7 @@ impl Moteur {
     /// Ce que `/api/status` dit du modèle local (`status()`).
     pub fn etat(&self) -> EtatModeleChat {
         let interieur = self.verrou();
+        let la = matches!(interieur.etat, EtatModele::Loading | EtatModele::Ready);
         EtatModeleChat {
             state: interieur.etat,
             vision: interieur.vision,
@@ -424,14 +438,9 @@ impl Moteur {
             } else {
                 None
             },
-            notice: if matches!(interieur.etat, EtatModele::Loading | EtatModele::Ready) {
-                interieur.avis.clone()
-            } else {
-                String::new()
-            },
-            contexte_propose: interieur
-                .contexte_propose
-                .filter(|_| matches!(interieur.etat, EtatModele::Loading | EtatModele::Ready)),
+            notice: if la { interieur.avis.clone() } else { String::new() },
+            carte_occupee: interieur.carte_occupee.clone().filter(|_| la),
+            contexte_propose: interieur.contexte_propose.filter(|_| la),
             remote: None,
         }
     }
@@ -547,11 +556,13 @@ impl Moteur {
             interieur.contexte_propose = None;
             interieur.ouvert = None;
             interieur.avis.clear();
+            interieur.carte_occupee = None;
             interieur.progression = None;
             interieur.ecrites = 0;
             interieur.pose = None;
             interieur.demarrage = Some(Demarrage {
                 numero,
+                depuis: Instant::now(),
                 arret: arret.clone(),
                 fini,
             });
@@ -927,9 +938,18 @@ impl Moteur {
             };
         let ram = (self.options.lire_memoire)();
         // `prise` : ce que la tête MTP prend sur la carte de la dernière couche, où llama.cpp la met.
+        // `liberee` : le rang d'une carte, et ce qu'elle aurait de libre sans les autres programmes.
         let mesurees = cartes.clone();
-        let demander = |prise: f64| {
-            let mut cartes = mesurees.clone();
+        let demander = |prise: f64, liberee: Option<(usize, f64)>| {
+            let (mut cartes, mut carte) = (mesurees.clone(), carte);
+            if let Some((rang, libre)) = liberee {
+                if let Some(la_sienne) = cartes.get_mut(rang) {
+                    la_sienne.libre = libre;
+                } else {
+                    carte = carte.map(|seule| EtatCarte { libre, ..seule });
+                }
+                cartes.sort_by(|a, b| b.libre.total_cmp(&a.libre));
+            }
             for carte in &mut cartes {
                 carte.libre = (carte.libre - retrait(carte.totale)).max(0.0);
             }
@@ -950,10 +970,11 @@ impl Moteur {
             };
             (cartes, demande)
         };
-        let placer = |prise: f64| {
-            let (cartes, demande) = demander(prise);
+        let placer_sur = |prise: f64, liberee: Option<(usize, f64)>| {
+            let (cartes, demande) = demander(prise, liberee);
             profils::placer(contexte.compte.as_ref(), &cartes, &demande)
         };
+        let placer = |prise: f64| placer_sur(prise, None);
         let mut mtp = tete.map(|tete| {
             (
                 tete,
@@ -977,9 +998,33 @@ impl Moteur {
             }
         }
         let devine = mtp.is_some();
+        // Ralenti par un autre programme : le dire, plutôt qu'accuser l'ordinateur ou le modèle.
+        let occupee = self
+            .options
+            .lire_tenue
+            .as_ref()
+            .filter(|_| lancement.chat)
+            .and_then(|tenue| {
+                let vues: Vec<(Option<String>, Memoire)> = if cartes.is_empty() {
+                    let seule = |carte: EtatCarte| Memoire {
+                        totale: carte.totale,
+                        libre: carte.libre,
+                    };
+                    carte
+                        .map(|carte| (carte_donnee.clone(), seule(carte)))
+                        .into_iter()
+                        .collect()
+                } else {
+                    ordre.iter().cloned().map(Some).zip(cartes.iter().copied()).collect()
+                };
+                let prise = mtp.map_or(0.0, |(_, prise)| prise);
+                occupee::dire(&vues, tenue, &placement, |rang, libre| {
+                    placer_sur(prise, Some((rang, libre)))
+                })
+            });
         // Ralenti faute de place : le contexte plus petit qui l'éviterait est dit, et seul l'utilisateur l'accepte.
         let propose = {
-            let (cartes, demande) = demander(mtp.map_or(0.0, |(_, prise)| prise));
+            let (cartes, demande) = demander(mtp.map_or(0.0, |(_, prise)| prise), None);
             moodix_models::propose::contexte(contexte.compte.as_ref(), &cartes, &demande).filter(|_| lancement.chat)
         };
         // Les cartes qu'il laisse ne reçoivent rien, pas même la place qu'un programme y prend en les ouvrant.
@@ -1172,11 +1217,15 @@ impl Moteur {
                 .and_then(|(blocs, mises)| dire_en_partie(mises, u64::from(blocs) + 1)),
             (None, _) => None,
         };
+        let lent = if occupee.is_some() {
+            occupee.clone()
+        } else {
+            joindre([placement.avis.clone(), en_partie])
+        };
         let avis = joindre([
             contexte.avis_moteur.clone(),
             sans_place.clone(),
-            placement.avis.clone(),
-            en_partie.clone(),
+            lent.clone(),
             propose_dit.clone(),
         ])
         .unwrap_or_default();
@@ -1197,8 +1246,10 @@ impl Moteur {
                 entier: couches > 0 && (placement.entier || entier_a_la_main),
                 reserve: couches > 0 && placement.hors.is_some(),
                 couches_gpu: couches,
+                fichiers: contexte.fichiers as u64,
             });
             interieur.avis.clone_from(&avis);
+            interieur.carte_occupee.clone_from(&occupee);
             interieur.contexte_propose = propose;
             interieur.constat = Suivi::new(if devine { avec } else { sans });
             interieur.constat.sans_une_carte = placement.cartes.is_some();
@@ -1207,10 +1258,7 @@ impl Moteur {
             interieur.partie_si_dit = None;
             interieur.a_l_etroit = None;
         }
-        for avis in [&sans_place, &placement.avis, &en_partie, &propose_dit]
-            .into_iter()
-            .flatten()
-        {
+        for avis in [&sans_place, &lent, &propose_dit].into_iter().flatten() {
             if !avis.is_empty() {
                 self.ecrire(avis);
             }
@@ -1242,7 +1290,8 @@ impl Moteur {
             let mut interieur = self.verrou();
             interieur.enfant = Some((id, tuer.clone()));
             interieur.entier_si_dit = entier_si_dit.then_some(id);
-            interieur.partie_si_dit = (ajustable && prevues.is_none() && !placement.entier).then_some(id);
+            interieur.partie_si_dit =
+                (ajustable && prevues.is_none() && !placement.entier && occupee.is_none()).then_some(id);
         }
         self.ecrire(DIT_CHARGEMENT);
         let mut lecteurs = Vec::new();
@@ -1439,6 +1488,7 @@ impl Moteur {
         let baissable = compte || contexte.dense.is_some();
         let a_la_main = contexte.a_la_main();
         let (mut essai, mut ports, mut arretes) = (0, 0, 0);
+        let mut carte_reessayee = false;
         let mut courant = premier;
         while let Some(mut lance) = courant.take() {
             let fin = tokio::select! {
@@ -1450,7 +1500,7 @@ impl Moteur {
             for lecteur in lance.lecteurs.drain(..) {
                 let _ = tokio::time::timeout(Duration::from_secs(1), lecteur).await;
             }
-            let (manque, port_pris, chargeait, sur_la_carte, refuse, a_l_etroit) = {
+            let (manque, port_pris, chargeait, sur_la_carte, refuse, a_l_etroit, erreur_de_carte) = {
                 let mut interieur = self.verrou();
                 if interieur.enfant.as_ref().is_none_or(|(id, _)| *id != lance.id) {
                     break;
@@ -1471,6 +1521,7 @@ impl Moteur {
                     interieur.pose.as_ref().is_some_and(|pose| pose.couches_gpu > 0),
                     dites > 0 && profils::cause_dite(&recentes).is_some(),
                     a_l_etroit,
+                    profils::erreur_de_la_carte(&recentes).filter(|_| dites > 0),
                 )
             };
             // Arrêté ici même : ni le modèle ni le moteur n'y sont pour rien.
@@ -1489,13 +1540,20 @@ impl Moteur {
                 }
             }
             // Arrêté tout seul en s'ouvrant : ce qui était su de ce modèle avec ce moteur est à redemander.
-            if chargeait && !manque && !port_pris {
+            if chargeait && !manque && !port_pris && erreur_de_carte.is_none() {
                 self.options
                     .sondes
                     .oublier(Path::new(&contexte.lancement.moteur), Path::new(&contexte.modele));
             }
             // Rien à descendre quand rien n'était plus sur la carte.
             let relance_memoire = baissable && manque && sur_la_carte && essai < RELANCES_MEMOIRE;
+            // Une erreur de la carte ne dit pas sa cause : un seul nouvel essai, un cran plus bas.
+            let relance_carte = baissable
+                && !manque
+                && erreur_de_carte.is_some()
+                && sur_la_carte
+                && !carte_reessayee
+                && essai < RELANCES_MEMOIRE;
             let correction = if refuse && !manque && !port_pris {
                 contexte.correction.take()
             } else {
@@ -1512,7 +1570,11 @@ impl Moteur {
                 self.options.constats.refuser(&cle, manque);
             }
             if chargeait
-                && (relance_memoire || sans_mtp || correction.is_some() || (port_pris && ports < RELANCES_PORT))
+                && (relance_memoire
+                    || relance_carte
+                    || sans_mtp
+                    || correction.is_some()
+                    || (port_pris && ports < RELANCES_PORT))
             {
                 if sans_mtp {
                     let avis = Probleme::new(Code::MoteurMtpRefuse).texte();
@@ -1524,6 +1586,10 @@ impl Moteur {
                 } else if relance_memoire {
                     essai += 1;
                     self.ecrire(DIT_MEMOIRE);
+                } else if relance_carte {
+                    essai += 1;
+                    carte_reessayee = true;
+                    self.ecrire(DIT_CARTE);
                 } else {
                     ports += 1;
                     self.ecrire(DIT_PORT);
@@ -1569,6 +1635,13 @@ impl Moteur {
                     };
                     interieur.erreur = probleme.texte();
                 }
+                let fin = fin.map_or_else(|| "code null".to_string(), dire_la_fin);
+                if let Some(dit) = erreur_de_carte.filter(|_| interieur.erreur.is_empty() && chargeait && !manque) {
+                    interieur.erreur = Probleme::new(Code::MoteurErreurDeCarte)
+                        .avec("dit", dit)
+                        .avec("fin", &fin)
+                        .texte();
+                }
                 if interieur.erreur.is_empty() && chargeait && !manque {
                     let journal: Vec<String> = interieur.journal.iter().cloned().collect();
                     if let Some(cause) = profils::cause_dite(&journal) {
@@ -1576,9 +1649,7 @@ impl Moteur {
                     }
                 }
                 if interieur.erreur.is_empty() {
-                    interieur.erreur = Probleme::new(Code::MoteurArrete)
-                        .avec("fin", fin.map_or_else(|| "code null".to_string(), dire_la_fin))
-                        .texte();
+                    interieur.erreur = Probleme::new(Code::MoteurArrete).avec("fin", fin).texte();
                 }
             }
             break;
@@ -1770,7 +1841,7 @@ impl Moteur {
     pub async fn ceder(&self, garder: bool) {
         let etait_pret = self.etat_seul() == EtatModele::Ready;
         let gardee = garder && etait_pret && self.garder_la_conversation().await;
-        self.arreter().await;
+        self.arreter_pour(Raison::Creation).await;
         if etait_pret && !gardee {
             self.oublier_la_conversation();
         }
@@ -1859,12 +1930,23 @@ impl Moteur {
     /// Arrête le modèle (`stop`) : la réponse en cours est coupée, le démarrage en cours aussi ; rend la main quand
     /// plus rien de lui ne tourne.
     pub async fn arreter(&self) {
-        let fini = {
+        self.arreter_pour(Raison::Demande).await;
+    }
+
+    /// Le même, pour cette raison : elle s'écrit dans son journal.
+    pub async fn arreter_pour(&self, raison: Raison) {
+        let (fini, dit) = {
             let mut interieur = self.verrou();
             if let Some((_, reponse)) = interieur.reponse.take() {
                 reponse.annuler();
             }
             interieur.vision = false;
+            let depuis = interieur.demarrage.as_ref().map(|demarrage| demarrage.depuis.elapsed());
+            let dit = match interieur.etat {
+                EtatModele::Loading => Some(arret::dire(raison, Some(depuis.unwrap_or_default()))),
+                EtatModele::Ready => Some(arret::dire(raison, None)),
+                EtatModele::Stopped | EtatModele::Stopping | EtatModele::Error => None,
+            };
             let en_cours = interieur
                 .demarrage
                 .as_ref()
@@ -1873,7 +1955,7 @@ impl Moteur {
                     demarrage.arret.annuler();
                     demarrage.fini.clone()
                 });
-            match en_cours {
+            let fini = match en_cours {
                 None => {
                     interieur.etat = EtatModele::Stopped;
                     interieur.erreur.clear();
@@ -1883,8 +1965,12 @@ impl Moteur {
                     interieur.etat = EtatModele::Stopping;
                     Some(fini)
                 }
-            }
+            };
+            (fini, dit)
         };
+        if let Some(dit) = dit {
+            self.ecrire(&dit);
+        }
         self.avertir();
         if let Some(mut fini) = fini {
             let _ = fini.wait_for(|fini| *fini).await;

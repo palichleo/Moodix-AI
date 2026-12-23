@@ -7,6 +7,7 @@ import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-a
 import { DICTATING } from '../public/dictation.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
+import { suivreLaCarteOccupee } from '../public/chat/carte-occupee.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
 import * as llmLines from '../public/llm-lines.mjs';
@@ -173,6 +174,7 @@ async function settingsUI({
     // (20/12) The chapters of the conversation (chat/chapitres.mjs): nothing of these tests.
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
     filLeger() {},
+    suivreLaCarteOccupee,
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
@@ -745,6 +747,16 @@ test('a field refused is said with its reason and goes back to what is kept; eng
   assert.equal(ui.state.config.enginePath, savedConfig.enginePath);
   await ui.refreshStatus();
   assert.equal(ui.$('config-error').textContent, reason);
+});
+
+test('un autre programme occupe la carte du modèle : dit dans les avis de la page une fois le modèle ouvert', async () => {
+  const cardTaken = 'Un autre programme occupe la RTX 3090 (23 Go sur 24) : ce modèle sera plus lent.';
+  const ui = await settingsUI({
+    request: call => (call.route === 'status' ? Response.json({ state: 'ready', logs: [], cardTaken }) : undefined),
+  });
+  await ui.refreshStatus();
+  assert.equal(ui.$('notice').hidden, false);
+  assert.equal(ui.$('notice-text').textContent, cardTaken);
 });
 
 test('reopening settings reads current model configuration from the server', async () => {

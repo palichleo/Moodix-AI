@@ -371,6 +371,24 @@ fn prise(totale: f64, libre: f64) -> Memoire {
 /// Les cartes qui suffisent, sur ce que chacune a en tout : une seule quand elle tient le modèle, plusieurs sinon. Une
 /// carte qu'un autre programme remplit n'en est plus.
 #[test]
+fn l_erreur_de_la_carte_est_celle_que_le_moteur_dit() {
+    let dite = |lignes: &[&str]| erreur_de_la_carte(&lignes.iter().map(|ligne| ligne.to_string()).collect::<Vec<_>>());
+    let fin = r"D:\a\llama.cpp\llama.cpp\ggml\src\ggml-cuda\ggml-cuda.cu:115: CUDA error";
+    assert_eq!(
+        dite(&[
+            "0.01.002.003 E CUDA error: launch timed out",
+            "  current device: 0",
+            fin
+        ])
+        .unwrap(),
+        "CUDA error: launch timed out"
+    );
+    assert_eq!(dite(&["chargement", fin]).unwrap(), "CUDA error");
+    assert_eq!(dite(&["ggml-cuda.cu:115: ROCm error"]).unwrap(), "ROCm error");
+    assert_eq!(dite(&["llama_model_load: error loading model: missing tensor"]), None);
+}
+
+#[test]
 fn les_cartes_qui_suffisent_a_un_modele_dense() {
     let telles = |cartes: &[Memoire]| suffisent(None, cartes, &dense_compte(0.0));
     let suffit = |cartes: &[f64]| {

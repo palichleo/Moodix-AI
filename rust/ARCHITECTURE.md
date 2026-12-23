@@ -817,6 +817,12 @@ MOODIX_CHECK_NO_GPU=1 node scripts/check-ui.mjs      # le navigateur invisible, 
   (`gguf/nature.rs`), pas dans son nom.
 - Sous Windows, une carte NVIDIA qui déborde ne le dit pas : elle ralentit. Une fois le modèle prêt, sa carte est relue ;
   presque pleine, c'est dit, et le lancement suivant lui laisse une marge (`llama/constats.rs`).
+- Ralenti par un autre programme qui tient une carte, le modèle le dit (`llama/occupee.rs`) : seulement s'il serait mieux
+  placé sur cette carte vide, et jamais de ce que Moodix y tient lui-même. La page garde l'avis une fois le modèle ouvert.
+- Une erreur de la carte pendant l'ouverture (« CUDA error ») vaut un seul nouvel essai, un cran plus bas ; puis l'erreur
+  telle que le moteur la dit.
+- Un modèle de chat arrêté l'écrit dans `journaux/moteur.log` avec sa raison (`llama/arret.rs`) : sans cela, une ouverture
+  arrêtée s'y lit comme une ouverture bloquée.
 - La mémoire d'un modèle est comptée par son moteur (`llama-fit-params`, `besoin.rs`) ; nos formules ne servent que
   s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`).
 - En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en

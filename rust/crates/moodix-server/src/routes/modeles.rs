@@ -14,6 +14,7 @@ use axum::routing::{get as route_get, post as route_post};
 use moodix_core::coffre::Coffre;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use moodix_core::{Code, Probleme};
+use moodix_engines::llama::Raison;
 use moodix_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use moodix_models::dossiers::{DossiersModeles, Racines};
 use moodix_models::familles::Familles;
@@ -386,7 +387,7 @@ async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
     let lu = |cle: &str| suivante.get(cle).and_then(Value::as_str).unwrap_or_default();
     if !meme_paire(lu("modelPath"), lu("projectorPath"), &config) {
-        etat.moteurs.chat.arreter().await;
+        etat.moteurs.chat.arreter_pour(Raison::AutreModele).await;
     }
     Ok(json(
         StatusCode::OK,

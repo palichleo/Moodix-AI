@@ -6,6 +6,7 @@
 //! - `chargement` : les ms avant qu'il réponde (le modèle qui charge) ;
 //! - `portPris`, `memoire` : ses N premiers lancements disent que le port est pris, que la mémoire manque, et
 //!   s'arrêtent ; `sortie` : `{ code, dit }`, ce qu'il dit avant de s'arrêter à chaque lancement ;
+//! - `erreurCarte` : ses N premiers lancements s'arrêtent sur une erreur de la carte, comme ggml-cuda la dit ;
 //! - `journal` : où il écrit chaque lancement (`{ args, env, pid }`, une ligne JSON).
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
@@ -177,6 +178,13 @@ pub fn principal() {
         );
         eprintln!("llama_model_load: error loading model: unable to allocate CUDA0 buffer");
         std::process::exit(1);
+    }
+    if reglage["erreurCarte"].as_u64().unwrap_or(0) >= rang {
+        eprintln!("0.12.345.678 E CUDA error: unknown error");
+        eprintln!("0.12.345.690 E   in function ggml_backend_cuda_buffer_set_tensor at ggml-cuda.cu:731");
+        eprintln!("D:\\a\\llama.cpp\\ggml\\src\\ggml-cuda\\ggml-cuda.cu:115: CUDA error");
+        // 0xC0000409, ce que Windows dit d'un programme qui s'arrête lui-même.
+        std::process::exit(-1_073_740_791);
     }
     // Sans `--n-gpu-layers` et l'ajustement demandé : lui-même décide.
     let couches: i64 = match valeur("--n-gpu-layers") {

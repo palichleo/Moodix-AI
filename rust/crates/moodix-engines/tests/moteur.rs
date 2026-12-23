@@ -21,8 +21,9 @@ use futures_util::future::BoxFuture;
 use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::carte::EtatCarte;
 use moodix_engines::llama::constats::Constats;
+use moodix_engines::llama::occupee::Tenue;
 use moodix_engines::llama::retenues::Retenues;
-use moodix_engines::llama::{Lancement, Moteur, Options};
+use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
 use moodix_essais::{AU_PLUS, attendre_vu};
 use moodix_machine::affectation::Peripheriques;
 use moodix_models::placement::{GIO, MIO, Memoire};
@@ -76,6 +77,15 @@ fn main() {
         }),
         ("memoire_insuffisante_toujours", || {
             memoire_insuffisante_toujours().boxed()
+        }),
+        ("une_erreur_de_la_carte_est_reessayee_une_fois", || {
+            une_erreur_de_la_carte_est_reessayee_une_fois().boxed()
+        }),
+        ("un_arret_dit_sa_raison_dans_le_journal", || {
+            un_arret_dit_sa_raison_dans_le_journal().boxed()
+        }),
+        ("une_carte_occupee_par_un_autre_est_dite", || {
+            une_carte_occupee_par_un_autre_est_dite().boxed()
         }),
         ("la_place_partie_pendant_l_ouverture", || {
             la_place_partie_pendant_l_ouverture().boxed()
@@ -270,6 +280,7 @@ impl Lieu {
             // Ce que le faux lit ne se voit pas : aucune ouverture n'est arrêtée avant sa fin.
             lire_lus: Arc::new(|_| None),
             avertir: None,
+            lire_tenue: None,
             builds: None,
             sondes: Arc::new(moodix_engines::llama::choix::Systeme),
             completer: None,
@@ -1130,6 +1141,109 @@ async fn memoire_insuffisante_toujours() {
     plus_rien(&lieu);
 }
 
+/// La carte elle-même a une erreur pendant l'ouverture (le code 3221226505, vu le 23/12) : un seul nouvel essai, un cran plus
+/// bas. Encore : ce que le moteur en dit, et rien ne tourne en boucle.
+async fn une_erreur_de_la_carte_est_reessayee_une_fois() {
+    for (nom, fois) in [("erreur-carte", 1), ("erreur-carte-toujours", 99)] {
+        let lieu = Lieu::new(nom, json!({ "erreurCarte": fois, "version": "version: 13010 (faux)" }));
+        let moteur = lieu.moteur_avec(carte_de_12_go());
+        let mut lancement = lieu.lancement();
+        lancement.modele = qwen4(&lieu.dossier).to_string_lossy().into_owned();
+        lancement.couches_gpu = 999;
+        moteur.demarrer(lancement).await.unwrap();
+        let etat = attendre_etat(&moteur, |etat| etat != EtatModele::Loading).await;
+        let lances = lieu.lancements();
+        assert_eq!(lances.len(), 2, "{nom}");
+        assert_ne!(
+            lances[0]["args"], lances[1]["args"],
+            "le nouvel essai laisse plus de place"
+        );
+        let journal = moteur.journal();
+        let dits = journal
+            .iter()
+            .filter(|ligne| ligne.starts_with("Erreur de la carte graphique"));
+        assert_eq!(dits.count(), 1, "{journal:?}");
+        if fois == 1 {
+            assert_eq!(etat, EtatModele::Ready, "{journal:?}");
+        } else {
+            assert_eq!(etat, EtatModele::Error);
+            let erreur = moteur.erreur();
+            assert!(
+                erreur.starts_with("La carte graphique a eu une erreur en ouvrant ce modèle.")
+                    && erreur.contains("« CUDA error: unknown error »"),
+                "{erreur}"
+            );
+            assert!(!cfg!(windows) || erreur.contains("(code 3221226505)"), "{erreur}");
+        }
+        moteur.arreter().await;
+        plus_rien(&lieu);
+    }
+}
+
+/// Une ouverture arrêtée ne se lit plus comme une ouverture bloquée.
+async fn un_arret_dit_sa_raison_dans_le_journal() {
+    let lieu = Lieu::new("raison", json!({ "chargement": 600_000 }));
+    let moteur = lieu.moteur();
+    let lignes = || {
+        let journal = std::fs::read_to_string(lieu.dossier.join("journaux").join("moteur.log")).unwrap();
+        let arrets = journal
+            .lines()
+            .filter(|ligne| ligne.contains("arrêté"))
+            .map(|ligne| ligne[20..].to_string());
+        arrets.collect::<Vec<_>>()
+    };
+    moteur.demarrer(lieu.lancement()).await.unwrap();
+    moteur.arreter_pour(Raison::ModeleEnLigne).await;
+    let premiere = "Ouverture arrêtée après 0 s : un modèle en ligne a été choisi.";
+    assert_eq!(lignes(), [premiere]);
+    // Déjà arrêté : rien de plus à dire.
+    moteur.arreter_pour(Raison::Fermeture).await;
+    assert_eq!(lignes(), [premiere]);
+    plus_rien(&lieu);
+    let reglage = json!({ "journal": lieu.dossier.join("lancements.jsonl") });
+    std::fs::write(lieu.dossier.join("llama-server.json"), reglage.to_string()).unwrap();
+    moteur.demarrer(lieu.lancement()).await.unwrap();
+    pret(&moteur).await;
+    moteur.arreter_pour(Raison::Fermeture).await;
+    assert_eq!(lignes(), [premiere, "Modèle arrêté : Moodix se ferme."]);
+    plus_rien(&lieu);
+}
+
+/// Un autre programme remplit la 3090 : l'utilisateur l'apprend, et le lit encore une fois le modèle ouvert. Rien quand c'est
+/// Moodix lui-même qui la tient, ni quand il ne le demande pas.
+async fn une_carte_occupee_par_un_autre_est_dite() {
+    for (a_moodix, dite) in [(0.0, true), (20.0 * GIO, false), (f64::INFINITY, false)] {
+        let lieu = Lieu::new("carte-occupee", json!({ "version": "version: 13010 (faux)" }));
+        let mut options = la_grande_carte_est_remplie();
+        options.lire_tenue = Some(Arc::new(move |carte| {
+            let nom = if carte == Some(RTX3090) {
+                "RTX 3090"
+            } else {
+                "RTX 4070 SUPER"
+            };
+            Some(Tenue {
+                nom: nom.into(),
+                a_moodix: if carte == Some(RTX3090) { a_moodix } else { 0.0 },
+            })
+        }));
+        let moteur = Moteur::new(options);
+        let mut lancement = lieu.lancement();
+        lancement.modele = qwen4(&lieu.dossier).to_string_lossy().into_owned();
+        lancement.couches_gpu = 999;
+        lancement.contexte = 65536;
+        moteur.demarrer(lancement).await.unwrap();
+        pret(&moteur).await;
+        let etat = moteur.etat();
+        let attendue = "Un autre programme occupe la RTX 3090 (24 Go sur 24) : ce modèle sera plus lent. Fermez-le, puis \
+                        rouvrez le modèle.";
+        assert_eq!(etat.carte_occupee.as_deref(), dite.then_some(attendue));
+        assert_eq!(etat.notice.contains(attendue), dite, "{}", etat.notice);
+        moteur.arreter().await;
+        assert_eq!(moteur.etat().carte_occupee, None);
+        plus_rien(&lieu);
+    }
+}
+
 /// Le dernier argument `nom` de ce lancement.
 fn valeur_de(lance: &Value, nom: &str) -> Option<String> {
     let args = lance["args"].as_array().unwrap();
@@ -1816,6 +1930,10 @@ async fn deux_cartes_la_plus_libre_d_abord() {
 
 /// La 4070 libre, et la 3090 qu'un autre programme remplit.
 fn la_grande_carte_est_pleine() -> Arc<Moteur> {
+    Moteur::new(la_grande_carte_est_remplie())
+}
+
+fn la_grande_carte_est_remplie() -> Options {
     let deux = Peripheriques {
         cpu: false,
         cards: vec![RTX3090.into(), RTX4070.into()],
@@ -1823,7 +1941,7 @@ fn la_grande_carte_est_pleine() -> Arc<Moteur> {
         card: None,
         several: true,
     };
-    Moteur::new(Options {
+    Options {
         cartes: Some(Arc::new(move || {
             let deux = deux.clone();
             Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
@@ -1847,7 +1965,7 @@ fn la_grande_carte_est_pleine() -> Arc<Moteur> {
             libre: 24.0 * GIO,
         }),
         ..Options::systeme()
-    })
+    }
 }
 
 /// Une carte qu'un autre programme remplit : le modèle s'ouvre sur l'autre, et celle-là ne reçoit rien, pas même un

@@ -26,6 +26,9 @@ pub struct EtatModeleChat {
     /// Pendant le chargement : la part déjà sur la carte, en pour cent (rien : inconnue).
     pub progress: Option<u8>,
     pub notice: String,
+    /// La part de `notice` qui reste à lire une fois le modèle ouvert : un autre programme occupe sa carte.
+    #[serde(rename = "cardTaken", skip_serializing_if = "Option::is_none")]
+    pub carte_occupee: Option<String>,
     /// Le contexte plus petit qui éviterait à ce modèle de ralentir ; un clic l'accepte.
     #[serde(rename = "suggestedContext", skip_serializing_if = "Option::is_none")]
     pub contexte_propose: Option<u32>,
@@ -44,6 +47,7 @@ impl EtatModeleChat {
             error: String::new(),
             progress: None,
             notice: String::new(),
+            carte_occupee: None,
             contexte_propose: None,
             remote: None,
         }

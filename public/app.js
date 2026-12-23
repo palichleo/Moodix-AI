@@ -78,6 +78,7 @@ import { partir } from './chat/passage.mjs';
 import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
+import { suivreLaCarteOccupee } from './chat/carte-occupee.mjs';
 import { chargementDuModele } from './chat/chargement.mjs';
 import { filLeger } from './chat/fil-leger.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
@@ -1946,6 +1947,7 @@ async function showDictationEngine() {
   }
 }
 
+const carteOccupee = suivreLaCarteOccupee({ dire: notice, montre: () => ($('notice').hidden ? '' : $('notice-text').textContent) });
 let statusRefreshing = false;
 async function refreshStatus(given = null) {
   if (statusRefreshing || state.updating || state.closingApp) return;
@@ -1979,6 +1981,7 @@ async function refreshStatus(given = null) {
       if (state.status.state === 'error')
         notice(state.status.error || 'Le moteur s’est arrêté. Consultez la configuration.');
     }
+    carteOccupee(state.status);
   } catch {
     state.connected = false;
     contextMeter.schedule();

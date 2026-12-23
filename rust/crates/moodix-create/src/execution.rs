@@ -1364,6 +1364,11 @@ impl Createur {
         true
     }
 
+    /// Une création a-t-elle laissé ses modèles sur la carte pour la suivante ?
+    pub fn garde_la_carte(&self) -> bool {
+        self.etat().gardee
+    }
+
     /// Attend la fin de la création en cours (la carte rendue).
     pub async fn attendre_la_fin(&self) {
         while self.etat().travail.as_ref().is_some_and(Travail::en_cours) {

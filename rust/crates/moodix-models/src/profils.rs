@@ -345,7 +345,7 @@ fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (Typ
 }
 
 /// Ce que l'écran et les autres programmes gardent d'une carte, compté large.
-const AUTRES: f64 = GIO;
+pub const AUTRES: f64 = GIO;
 /// Les experts qu'une carte seule peut laisser en mémoire vive et écrire aussi vite que plusieurs, qu'elle laisse alors
 /// aux images. Mesuré au calme : avec 12 % hors de la carte, 122 mots par seconde sur une carte, 103 sur deux qui tenaient
 /// tout le modèle (22/12) ; avec 21 %, 107 contre 102 (23/12). Un long texte neuf se lit trois fois moins vite (1 400 mots
@@ -515,6 +515,20 @@ pub fn fichier_abime(journal: &[String]) -> bool {
             .iter()
             .any(|dit| bas.contains(dit))
     })
+}
+
+/// L'erreur de la carte elle-même qui a arrêté llama.cpp, telle qu'il la dit : « CUDA error: unknown error », suivie de
+/// « ggml-cuda.cu:115: CUDA error » (ROCm : pareil). Rien : la carte n'y est pour rien.
+pub fn erreur_de_la_carte(journal: &[String]) -> Option<String> {
+    static ERREUR: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\b(?:CUDA|ROCm) error(: .+)?$").ok());
+    let motif = ERREUR.as_ref()?;
+    let dites: Vec<_> = journal
+        .iter()
+        .filter_map(|ligne| motif.captures(ligne.trim_end()))
+        .collect();
+    // Celle qui dit laquelle, sinon la dernière.
+    let dite = dites.iter().find(|dite| dite.get(1).is_some()).or(dites.last())?;
+    dite.get(0).map(|dite| dite.as_str().chars().take(200).collect())
 }
 
 /// Ce que llama.cpp dit l'avoir arrêté en chargeant un modèle (« error loading model: … »), tel quel.
