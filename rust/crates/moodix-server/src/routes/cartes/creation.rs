@@ -97,7 +97,7 @@ impl Affectation {
                 // Ce que le moteur des créations y tient déjà est à la création.
                 let libre = match lue {
                     Some(_) if sienne.as_ref() == Some(&carte.id) => carte.memory,
-                    Some(lue) => lue.libre,
+                    Some(lue) => lue.libre + self.rendu_par_la_dictee(&carte.id),
                     None => carte.memory,
                 };
                 libres.insert(carte.id.clone(), libre);

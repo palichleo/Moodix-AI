@@ -16,12 +16,15 @@ const LANGUAGES = [
   ['auto', 'Automatique'],
 ];
 const PLACES = [
+  ['auto', 'Automatique'],
   ['cpu', 'Processeur'],
   ['gpu', 'Carte graphique'],
 ];
 /** Under « Où »: why the words do not show while one speaks, and what would show them. */
 export function whereLine(place, card) {
   if (place === 'gpu') return 'Vos mots apparaissent pendant que vous parlez';
+  if (place === 'auto' && card?.available)
+    return 'Sur la carte graphique quand elle a la place : vos mots apparaissent alors pendant que vous parlez';
   const late = 'Au processeur, vos mots arrivent à la fin.';
   return card?.available
     ? `${late} Sur la carte graphique, pendant que vous parlez.`
@@ -58,7 +61,8 @@ export function dictationLine(status, current, micName) {
     return { name, said: said.startsWith(name) ? said.slice(name.length).replace(/^[,·]?\s*(·\s*)?/, '') : said };
   }
   const language = Object.fromEntries(LANGUAGES)[current?.language ?? 'fr'] ?? 'Français',
-    place = Object.fromEntries(PLACES)[current?.place ?? 'cpu'] ?? 'Processeur';
+    // « Automatique » alone would be read as the language.
+    place = (current?.place ?? 'auto') === 'auto' ? 'Place automatique' : (Object.fromEntries(PLACES)[current.place] ?? 'Processeur');
   return { name, said: [language, place, micName].filter(Boolean).join(' · ') };
 }
 
@@ -193,7 +197,7 @@ export function setupDictationSettings({
       choice.setAttribute('aria-checked', String(choice.dataset.value === (current?.language ?? 'fr')));
     const card = status?.card ?? { available: false, reason: '' };
     for (const choice of $('dictation-place').children) {
-      choice.setAttribute('aria-checked', String(choice.dataset.value === (current?.place ?? 'cpu')));
+      choice.setAttribute('aria-checked', String(choice.dataset.value === (current?.place ?? 'auto')));
       if (choice.dataset.value !== 'gpu') continue;
       // Greyed, not hidden: why it cannot run there, under the pointer.
       const off = !card.available && current?.place !== 'gpu';
@@ -393,7 +397,11 @@ export function setupDictationSettings({
      * (Cartes graphiques) Where the dictation runs, as its page sets it, and whether a card can take it (a llama.cpp
      * made for one): null before it is read. Read by Application › Cartes graphiques, which changes nothing of it.
      */
-    where: () => (current && status ? { place: current.place, card: status.card ?? null } : null),
+    // `now`: the card it is on (true: the only one), read by the block of the cards when its place is « Automatique ».
+    where: () =>
+      current && status
+        ? { place: current.place, card: status.card ?? null, now: status.engine?.place === 'gpu' && (status.engine.card || true) }
+        : null,
     dirty: () => Boolean(current && saved && (!same(current, saved) || mic !== savedMic)),
     async save() {
       if (!current || !saved) return;

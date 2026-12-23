@@ -251,6 +251,17 @@ async function settingsUI({
     setupSettingsAutosave,
     watchSettingsFields,
     setupCopy() {},
+    // (23/12) The welcome, the references and the errors are set up before the startup of the page, no longer after it:
+    // nothing of these tests.
+    setupPromptExamples: () => ({ refresh() {} }),
+    MutationObserver: class {
+      observe() {}
+    },
+    setupFond: () => null,
+    refreshLight: async () => undefined,
+    setupReferencePicker() {},
+    setupReferencePeek() {},
+    setupUnexpectedErrors() {},
     setupContextMeter: options => {
       meterOptions = options;
       return {
@@ -279,6 +290,7 @@ async function settingsUI({
       getElementById: $,
       querySelectorAll: selector => (selector === 'button,input,textarea,select' ? [...nodes.values()] : []),
       documentElement: { dataset: {} },
+      body: { dataset: {} },
       addEventListener() {},
       createElement: () => $('node-' + nodes.size),
       createElementNS: () => $('node-' + nodes.size),

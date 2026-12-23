@@ -47,6 +47,8 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, perdues =
   const montrer = (place, cadre, talkId, id, prises) => {
     // Dite avant d’être lue : la réponse qui la nomme ne la redit pas en vignette.
     cadre.element.dataset.prise = id;
+    // La rangée de ses boutons a déjà sa place : posée à sa vue, elle poussait le fil de 44 px pendant qu'on le remonte.
+    cadre.gestes.hidden = false;
     quandVu(cadre, async () => {
       const connue = (await prises).find(prise => prise.id === id);
       if (connue) return poser(place, cadre, connue);

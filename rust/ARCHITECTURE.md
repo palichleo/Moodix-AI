@@ -299,6 +299,13 @@ dictée déjà prête sur la carte écrit pendant une création sans rien demand
 mesuré sur sa carte : une phrase en 0,2 s). Une création qui arrive pendant un tel chargement l'attend (seul cas où elle
 prend sa place en `Attendre`), puis la dictée chargée sous son attente part, comme l'ancien serveur la faisait partir.
 
+**« Où » en Automatique, le départ de la dictée** (23/12, `moodix_machine::affectation::dictee`, `dictee/automatique.rs`,
+`routes/cartes/dictee.rs`) : au clic, la carte la plus libre si le modèle y tient avec sa marge (un gibioctet, ou le dixième
+d'une grande carte), hors celle d'une création et celle où le modèle de chat s'ouvre ; sinon le processeur, sans un mot. Elle
+est l'invitée de cette carte : elle en part pour une création, pour le modèle de chat qui s'ouvre (avant que sa place soit
+comptée) et quand la marge manque (regardée toutes les 20 s) ; la dictée suivante redemande. « Processeur » et « Carte
+graphique » choisis à la main ne changent jamais. Sans nvidia-smi, aucune place n'est connue : le processeur.
+
 Les mots pendant qu'on parle (`moodix-engines::dictee::direct`, `POST /api/dictation/live`) ne se montrent que quand la
 dictée tourne sur la carte : au processeur, le texte final les attendait. Ils ne passent pas par la file :
 un passage ne part que si le moteur est prêt et libre, et il est lâché dès que le texte final, une création ou l'arrêt

@@ -9,6 +9,7 @@ use moodix_core::{Code, Probleme};
 use moodix_store::js;
 use serde_json::{Map, Value, json};
 
+use super::tenue::Dit;
 use crate::passages::texte::{BLANCS, couper, motif, s, trim};
 
 /// Ce qu'un plan tient au plus : prises ajoutées, textes écrits, longueur de ce qu'il dit et d'un texte.
@@ -26,6 +27,8 @@ pub struct Lu {
     /// `{ say, fill, add }`, tel que la page le pose.
     pub plan: Value,
     pub problemes: Vec<String>,
+    /// Ce que la demande fixe, d’après le modèle (`asked`).
+    pub dit: Dit,
 }
 
 fn est_plan(valeur: &Value) -> bool {
@@ -345,6 +348,29 @@ pub(super) fn ajout_ecrit(ecrit: &str, rang: usize) -> Option<Option<Value>> {
     lu(ecrit).map(|element| ajout_lu(&element, rang, &mut Vec::new()))
 }
 
+/// `asked` : un champ absent, `null` ou illisible n'est pas tenu.
+fn dit_lu(valeur: Option<&Value>) -> Dit {
+    let Some(objet) = valeur.and_then(Value::as_object) else {
+        return Dit::default();
+    };
+    Dit {
+        secondes: secondes(objet.get("seconds")).filter(|s| *s > 0.0),
+        prises: match numero(objet.get("shots")) {
+            Numero::Lu(n) => usize::try_from(n).ok().filter(|n| *n > 0 && *n <= PLAN_AJOUTS),
+            Numero::Aucun | Numero::Illisible => None,
+        },
+        reprises: objet.get("reuse").and_then(Value::as_array).map(|liste| {
+            liste
+                .iter()
+                .filter_map(|element| match numero(Some(element)) {
+                    Numero::Lu(n) => Some(n),
+                    Numero::Aucun | Numero::Illisible => None,
+                })
+                .collect()
+        }),
+    }
+}
+
 /// Le plan lu dans la réponse du modèle (`readArrangement`) : les nombres en entiers, les textes coupés à leurs
 /// limites, les champs inconnus laissés de côté. Un plan qui ne fait que dire quelque chose (« Je ne trouve pas la
 /// prise 42. ») est lu. Refusé quand la réponse ne tient aucun objet, ou un qui ne dit, ne pose ni n'écrit rien.
@@ -369,6 +395,7 @@ pub fn lire(reponse: &Value) -> Result<Lu, Probleme> {
     Ok(Lu {
         plan: json!({ "say": dit, "fill": textes, "add": ajouts }),
         problemes,
+        dit: dit_lu(trouve.get("asked")),
     })
 }
 

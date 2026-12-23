@@ -324,6 +324,8 @@ async fn une_conversation_qui_change_sans_cesse_ne_fait_pas_tourner_la_suite_pou
         copies.1.notify_one();
     }
     rien_ne_suit(&monde, 3).await;
+    let sixieme = tokio::time::timeout(Duration::from_secs(1), copies.0.notified()).await;
+    assert!(sixieme.is_err(), "un sixième essai");
     copies.1.notify_one();
     monde.boucle.commencer(nouveau("Merci")).await.unwrap();
     proposee(&monde).await;

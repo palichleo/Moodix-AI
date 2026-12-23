@@ -1032,65 +1032,83 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
     demande = messages.findLastIndex(ouvreUnTour);
   let reply = null;
   for (const [index, message] of messages.entries()) {
-    // Lancée à la main (la ligne interne « Studio · … » juste avant) : elle ne continue pas la réponse d'au-dessus.
-    const aLaMain = message.role === 'assistant' && lanceeALaMain(messages[index - 1]);
-    if (aLaMain) reply = null;
-    // Le plan d'un film montré plus haut : il y est déjà.
-    if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
-    // La suite d'une création : une réponse à part, sous celle au message écrit entre-temps.
-    if (message.internal && ouvreUnTour(message)) reply = null;
-    if (message.internal || message.role === 'tool') continue;
-    if (message.role === 'user') {
-      reply = null;
-      const user = savedUser(message);
-      userMessage(user.text, user.images, user.videos);
-    } else {
-      const view = assistantMessage(reply, { aLaMain });
-      // Tout ce que la conversation garde de ce tour : sa ligne et sa trace, telles qu'elles étaient à sa fin.
-      if (!reply) view.trace.relire(tourGarde(messages, index));
-      reply = view;
-      views.set(index, view);
-      // A call the model wrote as text is not shown, as while a reply arrives.
-      const text = spokenText(message.content),
-        creation = message.tool_calls?.find(isCreation),
-        // (21/12) Ses sous-agents, là où il les a lancés (chat/sous-agents.mjs) : leurs blocs le disent, pas de ligne en plus.
-        tasks = (message.tool_calls ?? []).filter(estUnSousAgent);
-      if (text) renderText(view.body, text);
-      else if (message.tool_calls?.length) {
-        const told = creation || tasks.length ? '' : callNote(message.tool_calls[0], messages[index + 1]);
-        view.body.replaceChildren(...(told ? [node('div', 'message-step', told)] : []));
-      } else
-        view.body.textContent = message.content
-          ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été généré.'
-          : 'Aucune réponse finale reçue.';
-      // The takes it names, small under its words.
-      if (text) citedTakes.show(view, text);
-      if (creation)
-        relireLaCreation({
-          view,
-          text,
-          appel: creation,
-          resultat: messages[index + 1],
-          vivante: Boolean(live) && index > demande,
-          enCours: enCours.includes(creation.id),
-        });
-      // Leur état dans le résultat de chaque appel, puis ce qu'ils ont écrit en route.
-      if (tasks.length)
-        state.sousAgents?.depuisLesAppels({
-          view,
-          talkId: state.conversationId,
-          vivante: Boolean(live) && index > demande,
-          appels: tasks.map(call => ({
-            appel: call,
-            resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
-          })),
-        });
-      // Ses maquettes, après les mots du message qui les a montrées, comme pendant la réponse.
-      for (const appel of message.tool_calls ?? []) view.maquettes.placer(appel.id);
-      if (incomplete && index === messages.length - 1) view.note.textContent = 'Réponse partielle restaurée.';
+    try {
+      // Lancée à la main (la ligne interne « Studio · … » juste avant) : elle ne continue pas la réponse d'au-dessus.
+      const aLaMain = message.role === 'assistant' && lanceeALaMain(messages[index - 1]);
+      if (aLaMain) reply = null;
+      // Le plan d'un film montré plus haut : il y est déjà.
+      if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
+      // La suite d'une création : une réponse à part, sous celle au message écrit entre-temps.
+      if (message.internal && ouvreUnTour(message)) reply = null;
+      if (message.internal || message.role === 'tool') continue;
+      if (message.role === 'user') {
+        reply = null;
+        const user = savedUser(message);
+        userMessage(user.text, user.images, user.videos);
+      } else {
+        const view = assistantMessage(reply, { aLaMain });
+        // Tout ce que la conversation garde de ce tour : sa ligne et sa trace, telles qu'elles étaient à sa fin.
+        if (!reply) view.trace.relire(tourGarde(messages, index));
+        reply = view;
+        views.set(index, view);
+        // A call the model wrote as text is not shown, as while a reply arrives.
+        const text = spokenText(message.content),
+          creation = message.tool_calls?.find(isCreation),
+          // (21/12) Ses sous-agents, là où il les a lancés (chat/sous-agents.mjs) : leurs blocs le disent, pas de ligne en plus.
+          tasks = (message.tool_calls ?? []).filter(estUnSousAgent);
+        if (text) renderText(view.body, text);
+        else if (message.tool_calls?.length) {
+          const told = creation || tasks.length ? '' : callNote(message.tool_calls[0], messages[index + 1]);
+          view.body.replaceChildren(...(told ? [node('div', 'message-step', told)] : []));
+        } else
+          view.body.textContent = message.content
+            ? 'Le modèle a écrit un appel d’outil au lieu de le lancer : rien n’a été généré.'
+            : 'Aucune réponse finale reçue.';
+        // The takes it names, small under its words.
+        if (text) citedTakes.show(view, text);
+        if (creation)
+          relireLaCreation({
+            view,
+            text,
+            appel: creation,
+            resultat: messages[index + 1],
+            vivante: Boolean(live) && index > demande,
+            enCours: enCours.includes(creation.id),
+          });
+        // Leur état dans le résultat de chaque appel, puis ce qu'ils ont écrit en route.
+        if (tasks.length)
+          state.sousAgents?.depuisLesAppels({
+            view,
+            talkId: state.conversationId,
+            vivante: Boolean(live) && index > demande,
+            appels: tasks.map(call => ({
+              appel: call,
+              resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
+            })),
+          });
+        // Ses maquettes, après les mots du message qui les a montrées, comme pendant la réponse.
+        for (const appel of message.tool_calls ?? []) view.maquettes.placer(appel.id);
+        if (incomplete && index === messages.length - 1) view.note.textContent = 'Réponse partielle restaurée.';
+      }
+    } catch (error) {
+      // Un message qui ne se dessine pas n'emporte pas les suivants : son texte tel quel, l'erreur dans la console.
+      console.error(error);
+      texteTelQuel(message, views.get(index));
     }
   }
   return views;
+}
+/** Le texte de `message`, sans rien en faire : à la place de ce qui n'a pas pu se dessiner (`vue` : sa réponse, commencée). */
+function texteTelQuel(message, vue) {
+  const texte = Array.isArray(message.content) ? message.content.map(part => part?.text ?? '').join('\n').trim() : String(message.content ?? '');
+  if (vue) {
+    // Ses mots déjà dessinés restent : c'est ce qui les suit qui a échoué.
+    if (!vue.body.textContent) vue.body.append(node('div', 'message-brut', texte));
+    return;
+  }
+  const article = node('article', message.role === 'user' ? 'message user' : 'message assistant');
+  article.append(node('div', 'message-body message-brut', texte));
+  $('messages').append(article);
 }
 /** La ligne interne d'une création lancée à la main (le Studio, la bobine, les boutons d'une prise). */
 const lanceeALaMain = message => Boolean(message?.internal) && typeof message.content === 'string' && STUDIO_LINE.test(message.content);
@@ -1135,7 +1153,7 @@ async function suivreCelleQuiSeFait(id) {
   const lire = adresse => api(adresse).then(reponse => reponse.json()).catch(() => null),
     [travail, file] = await Promise.all([lire('tools/job'), lire('file')]);
   if (!shownHere(id) || answering(id)) return;
-  const ecrits = new Set(state.messages.flatMap(message => message.tool_calls ?? []).map(appel => appel.id)),
+  const ecrits = new Set(state.messages.flatMap(message => message.tool_calls ?? []).map(appel => appel?.id)),
     demandes = (file?.elements ?? [])
       .filter(({ conversationId, callId, etat, bobine }) => conversationId === id && callId && etat !== 'echec' && !bobine)
       .map(({ callId, media }) => ({ call: { id: callId }, cadre: { media } }));
@@ -7384,6 +7402,83 @@ state.corner = {
   say: sayPill,
 };
 
+// The welcome of the chat comes and goes with the first message: the examples written in the message box, the
+// icon under it and the recent conversations follow it (« Écrivez à Moodix… » in a conversation).
+// (0.6.454) In the Studio too, before the first message (agent-studio-maquette.md, 25/11): the Studio hides the
+// welcome by the style alone, and its box of Moodix AI says « Écrivez à Moodix… ». (0.6.595) The examples
+// (prompt-examples.mjs) are the Chat's alone.
+const promptExamples = setupPromptExamples({
+  prompt: $('prompt'),
+  layer: $('prompt-example'),
+  words: $('prompt-example-text'),
+  icon: $('prompt-icon'),
+  // (L'accueil seul : jamais le petit chat ouvert par-dessus les Paramètres.)
+  shown: () => state.demarree && !$('welcome').hidden && document.body.dataset.view === 'chat' && document.body.dataset.chat !== 'open',
+  // (0.6.601) In the window of Moodix, the scene of its start lets the example come 0.5 s after the message box
+  // (desktop/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
+  held: () => {
+    const root = document.documentElement;
+    return Boolean(root.dataset.scene) && !(root.dataset.montre ?? '').split(' ').includes('exemple');
+  },
+});
+state.promptExamples = promptExamples;
+const followWelcome = () => {
+  promptExamples.refresh();
+  projectUI.renderResume();
+};
+new MutationObserver(followWelcome).observe($('welcome'), { attributes: true, attributeFilter: ['hidden'] });
+new MutationObserver(() => promptExamples.refresh()).observe(document.body, {
+  attributes: true,
+  attributeFilter: ['data-view', 'data-chat'],
+});
+new MutationObserver(() => promptExamples.refresh()).observe(document.documentElement, {
+  attributes: true,
+  attributeFilter: ['data-montre', 'data-scene'],
+});
+state.fond = setupFond();
+// The room (« Salle obscure », room.mjs): the light of the latest take behind the page, made once per
+// take; a take ready while the page is out of sight lights a dot on the icon of its tab (logo.md).
+let newestTake;
+state.onTakeDone = async () => {
+  const newest = await refreshLight(api);
+  if (newest && newestTake !== undefined && newest !== newestTake && document.hidden) showTakeReady();
+  if (newest !== undefined) newestTake = newest;
+};
+void refreshLight(api).then(newest => {
+  if (newestTake === undefined && newest !== undefined) newestTake = newest;
+});
+// The references of the project at hand: « # » in the message box lists them, « #ref3 » in a
+// message shows its picture under the pointer.
+const projectReferences = () => assetsUI.references(state.projectId || 'inbox');
+setupReferencePicker({
+  input: $('prompt'),
+  host: document.body,
+  anchor: $('chat-form'),
+  node,
+  references: projectReferences,
+  onPick: (item, typed) => {
+    const box = $('prompt'),
+      written = withReference(box.value, item.label, typed.start, box.selectionStart ?? box.value.length);
+    box.value = written.text;
+    box.setSelectionRange?.(written.caret, written.caret);
+    updateControls();
+  },
+});
+setupReferencePeek({
+  root: $('messages'),
+  page: document,
+  node,
+  lookup: number => projectReferences().find(item => item.reference === number) ?? null,
+});
+// An error nobody caught: said in a notice instead of a button that does nothing.
+setupUnexpectedErrors({ notice, quiet: () => state.updating || state.closingApp });
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.dataset.pageHidden = String(document.hidden);
+  if (!document.hidden) refreshStatus();
+});
+
+// Le démarrage vient après tout le reste : il dessine le fil, qui se sert de ce qui précède. (Un nom déclaré plus bas
+// n'existait pas encore : la page rechargée sur une réponse citant « #ref1 » s'arrêtait là. tests/demarrage.mjs.)
 try {
   // (21/12) The bar of the window, drawn by the page in the window of Moodix (fenetre.mjs): its buttons work before
   // the server answers. Une prise ouverte : un clic dans son vide la ferme.
@@ -7517,6 +7612,9 @@ try {
   updateControls();
   screensReady();
 }
+// L'accueil et ses exemples : une fois le démarrage passé, pas avant (rien ne s'écrit sur une page encore vide).
+state.demarree = true;
+followWelcome();
 /** Le prochain instant où la page n'a rien à faire, deux secondes au plus. */
 function atRest() {
   return new Promise(done => (globalThis.requestIdleCallback ? requestIdleCallback(done, { timeout: 2000 }) : setTimeout(done, 200)));
@@ -7621,78 +7719,3 @@ async function firstScreens() {
     screensReady();
   }
 }
-// The welcome of the chat comes and goes with the first message: the examples written in the message box, the
-// icon under it and the recent conversations follow it (« Écrivez à Moodix… » in a conversation).
-// (0.6.454) In the Studio too, before the first message (agent-studio-maquette.md, 25/11): the Studio hides the
-// welcome by the style alone, and its box of Moodix AI says « Écrivez à Moodix… ». (0.6.595) The examples
-// (prompt-examples.mjs) are the Chat's alone.
-const promptExamples = setupPromptExamples({
-  prompt: $('prompt'),
-  layer: $('prompt-example'),
-  words: $('prompt-example-text'),
-  icon: $('prompt-icon'),
-  // (L'accueil seul : jamais le petit chat ouvert par-dessus les Paramètres.)
-  shown: () => !$('welcome').hidden && document.body.dataset.view === 'chat' && document.body.dataset.chat !== 'open',
-  // (0.6.601) In the window of Moodix, the scene of its start lets the example come 0.5 s after the message box
-  // (desktop/dist/scene.js: « exemple » in `data-montre`); in a browser, at once.
-  held: () => {
-    const root = document.documentElement;
-    return Boolean(root.dataset.scene) && !(root.dataset.montre ?? '').split(' ').includes('exemple');
-  },
-});
-state.promptExamples = promptExamples;
-const followWelcome = () => {
-  promptExamples.refresh();
-  projectUI.renderResume();
-};
-new MutationObserver(followWelcome).observe($('welcome'), { attributes: true, attributeFilter: ['hidden'] });
-new MutationObserver(() => promptExamples.refresh()).observe(document.body, {
-  attributes: true,
-  attributeFilter: ['data-view', 'data-chat'],
-});
-new MutationObserver(() => promptExamples.refresh()).observe(document.documentElement, {
-  attributes: true,
-  attributeFilter: ['data-montre', 'data-scene'],
-});
-followWelcome();
-state.fond = setupFond();
-// The room (« Salle obscure », room.mjs): the light of the latest take behind the page, made once per
-// take; a take ready while the page is out of sight lights a dot on the icon of its tab (logo.md).
-let newestTake;
-state.onTakeDone = async () => {
-  const newest = await refreshLight(api);
-  if (newest && newestTake !== undefined && newest !== newestTake && document.hidden) showTakeReady();
-  if (newest !== undefined) newestTake = newest;
-};
-void refreshLight(api).then(newest => {
-  if (newestTake === undefined && newest !== undefined) newestTake = newest;
-});
-// The references of the project at hand: « # » in the message box lists them, « #ref3 » in a
-// message shows its picture under the pointer.
-const projectReferences = () => assetsUI.references(state.projectId || 'inbox');
-setupReferencePicker({
-  input: $('prompt'),
-  host: document.body,
-  anchor: $('chat-form'),
-  node,
-  references: projectReferences,
-  onPick: (item, typed) => {
-    const box = $('prompt'),
-      written = withReference(box.value, item.label, typed.start, box.selectionStart ?? box.value.length);
-    box.value = written.text;
-    box.setSelectionRange?.(written.caret, written.caret);
-    updateControls();
-  },
-});
-setupReferencePeek({
-  root: $('messages'),
-  page: document,
-  node,
-  lookup: number => projectReferences().find(item => item.reference === number) ?? null,
-});
-// An error nobody caught: said in a notice instead of a button that does nothing.
-setupUnexpectedErrors({ notice, quiet: () => state.updating || state.closingApp });
-document.addEventListener('visibilitychange', () => {
-  document.documentElement.dataset.pageHidden = String(document.hidden);
-  if (!document.hidden) refreshStatus();
-});

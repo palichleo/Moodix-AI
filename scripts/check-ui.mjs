@@ -1522,7 +1522,7 @@ try {
             model: { name: 'Qwen3-ASR 1.7B', bytes: 2806809248, left: 0, license: { name: 'Apache-2.0', url: '' } },
             job: { state: 'idle', error: '' },
             engine: { state: 'stopped', place: null, error: '', note: '' },
-            settings: { language: 'fr', place: 'cpu', words: '' },
+            settings: { language: 'fr', place: 'auto', words: '' },
             card: { available: false, reason: 'Pas de carte ici.' },
             maxSeconds: 120,
           }),
@@ -7569,6 +7569,37 @@ try {
     for (const what of wrong) problems.push([step, 'état', what]);
     return wrong.length === 0;
   };
+  // (23/12, la 0.7.232) La page rechargée sur un fil dont une réponse cite « #ref1 » et une prise : le démarrage
+  // redessinait le fil avant que les références soient déclarées, et le fil s'arrêtait là, avec un avis. Tout le fil
+  // revient, le message d'après compris ; et l'accueil s'en va : son exemple ne s'écrit pas sur les boutons de la saisie.
+  async function filRecite() {
+    const gardait = await keptForAStep(true),
+      dits = () => js(`[...document.querySelectorAll('#messages > .message > .message-body')].map(body => body.textContent.trim().slice(0, 9)).join(' | ')`),
+      attendu = 'Que montr | #ref1 mon | Merci, et | De rien.';
+    await development('history/save', {
+      id: randomUUID(),
+      // (Au panneau, une conversation enregistrée porte ses premiers mots.)
+      messages: [
+        { role: 'user', content: 'Que montre #ref1 ?' },
+        { role: 'assistant', content: '#ref1 montre un fond vert, comme la prise 1.' },
+        { role: 'user', content: 'Merci, et ensuite ?' },
+        { role: 'assistant', content: 'De rien.' },
+      ],
+      incomplete: false,
+      projectId: 'inbox',
+    });
+    await run('Fil qui cite une référence et une prise : ouvert', async () => (await reloaded()) && talkInPanel('Que montre'), async () => (await dits()) === attendu, { within: 5000 });
+    await run('Fil qui cite : la page rechargée le rend entier, sans avis ni exemple d’accueil', reloaded, async () => {
+      const wrong = [], vu = await dits();
+      if (vu !== attendu) wrong.push('le fil : ' + vu);
+      const reste = await js(`[document.getElementById('notice').hidden ? '' : document.getElementById('notice-text').textContent,
+        document.getElementById('prompt-example').checkVisibility() ? 'l’exemple de l’accueil est là' : ''].filter(Boolean).join(' ; ')`);
+      if (reste) wrong.push(reste);
+      if (wrong.length) problems.push([step, 'état', wrong.join(' ; ')]);
+      return !wrong.length;
+    });
+    await putBack(gardait);
+  }
   async function chatGlass() {
     const box = ['La saisie', '#chat-form.composer', ['noir', 'flat', 'edgeless', 'fil']];
     await run(
@@ -12913,7 +12944,7 @@ try {
     return true;
   }, () => js(`document.body.dataset.chat !== 'open' && document.getElementById('settings').open && document.activeElement?.id === 'agent-open'`), { within: 1500 });
   // (0.6.452, D12) Paramètres › Moodix AI › Dictée: its model to download with its licence, « Essayer » greyed until it is
-  // there, the microphone in one of our lists (every step checks them all), Français and Processeur chosen, « Carte
+  // there, the microphone in one of our lists (every step checks them all), Français and Automatique chosen, « Carte
   // graphique » greyed (this copy has no build of llama.cpp for a card), the ten segments of the level.
   // (0.6.658) In one line in Moodix AI (« Télécharger » there in the place of « Essayer » until the model is there), the
   // rest in its page, behind its icon Réglages.
@@ -12927,7 +12958,7 @@ try {
       return document.getElementById('dictation-get').textContent === 'Télécharger' && /^Qwen3-ASR 1\\.7B, d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-model').textContent) &&
         trial.disabled && trial.hidden && document.getElementById('dictation-get-line').textContent === 'Télécharger' && !document.getElementById('dictation-get-line').hidden &&
         /^d’Alibaba · [\\d,]+ Go à télécharger · Apache 2\\.0$/.test(document.getElementById('dictation-line-sub').textContent) &&
-        languages.length === 3 && chosen(languages) === 'fr' && places.length === 2 && chosen(places) === 'cpu' && places[1].dataset.value === 'gpu' && places[1].getAttribute('aria-disabled') === 'true' &&
+        languages.length === 3 && chosen(languages) === 'fr' && places.length === 3 && chosen(places) === 'auto' && places[2].dataset.value === 'gpu' && places[2].getAttribute('aria-disabled') === 'true' &&
         document.getElementById('dictation-where').textContent.startsWith('Au processeur, vos mots arrivent à la fin. ') &&
         document.getElementById('dictation-mic').classList.contains('glass-select-native') && Boolean(page.querySelector('button.glass-select')) && document.querySelectorAll('#dictation-meter > i').length === 10;
     })()`), { within: 2500 });
@@ -13741,6 +13772,7 @@ try {
   await clips();
   // (0.6.640) The dark glass of the Chat, in three rooms: the conversation of the clips, Envoyer, the welcome.
   await chatGlass();
+  await filRecite();
   // (0.6.883) No reload of its own here: the page is read again, the same way, with the clips (« rechargement avec des
   // clips ») and just below, before the Studio of the shipped workflows.
   // (23/12) La boule posée sur chaque bord qu'on tire : c'est elle que la souris prend, et un glissé parti d'elle ne

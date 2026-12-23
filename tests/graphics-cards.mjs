@@ -139,6 +139,11 @@ test('Automatique with a LLM elsewhere, one card, an old card, no card, and the 
   // Spread over every card, the LLM: the smallest of them.
   assert.deepEqual(automatic(context([RTX3090, RTX4070], local(999, 30 * 1024 * MIB), onCard)).dictation, ['GPU-4070']);
   assert.deepEqual(automatic(context([RTX4070], local(), onCard)).dictation, ['GPU-4070']);
+  // « Où » in Automatique: where it is now, the processor when it rests or when no card has the room.
+  const guest = now => ({ place: 'auto', now, card: { available: true } });
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], local(), guest('GPU-4070'))).dictation, ['GPU-4070']);
+  assert.deepEqual(automatic(context([RTX3090, RTX4070], local(), guest(false))).dictation, ['cpu']);
+  assert.deepEqual(automatic(context([RTX4070], local(), guest(true))).dictation, ['GPU-4070']);
   assert.deepEqual(
     automatic(context([RTX3090], local(), { place: 'gpu', card: { available: false, reason: 'Pas de llama.cpp.' } })).dictation,
     ['cpu'],

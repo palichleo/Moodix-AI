@@ -245,9 +245,14 @@ function fewestCards(enough, cards, generationHere) {
   return groups.length ? ids(groups[0]) : undefined;
 }
 
-/** The dictation in Automatique: on a card, the smallest of those of the LLM in effect (`llm`), else the smallest. */
+/** The dictation in Automatique: « Où » in Automatique too, where it is now (the processor when it rests); on a card, the smallest of those of the LLM in effect (`llm`), else the smallest. */
 function automaticDictation(context, llm) {
-  const dictationCards = usableCards('dictation', context);
+  const dictationCards = usableCards('dictation', context),
+    now = context.dictation?.now;
+  if (context.dictation?.place === 'auto') {
+    const card = dictationCards.find(card => card.id === now) ?? (now && dictationCards.length === 1 ? dictationCards[0] : null);
+    return [card?.id ?? CPU];
+  }
   if (context.dictation?.place !== 'gpu' || !dictationCards.length) return [CPU];
   const smallest = list => [...list].sort(bySize)[0],
     withLlm = dictationCards.filter(card => llm.includes(card.id));
@@ -342,7 +347,7 @@ function withMissing(context, choices) {
  * stands in for it (placement does the same: the server runs it as Automatique).
  *
  * `context`: { cards: namedCards(…), llm: { place: 'local' | 'cloud' | 'address', gpuLayers, enough },
- * dictation: { place: 'cpu' | 'gpu', card: { available, reason } }, generation: { place: generationPlace(…) } }.
+ * dictation: { place: 'auto' | 'cpu' | 'gpu', now, card: { available, reason } }, generation: { place: generationPlace(…) } }.
  */
 export function blockModel(context, choices = gpuChoices()) {
   const given = { cards: [], ...context },

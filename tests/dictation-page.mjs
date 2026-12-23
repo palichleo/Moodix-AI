@@ -698,6 +698,11 @@ test('sous « Où », pourquoi les mots n’arrivent qu’à la fin, et où chan
   assert.equal(whereLine('cpu', { available: true }), `${late} Sur la carte graphique, pendant que vous parlez.`);
   assert.equal(whereLine('cpu', { available: false, reason: 'Aucune carte.' }), `${late} Aucune carte.`);
   assert.equal(whereLine('cpu', null), late);
+  assert.equal(
+    whereLine('auto', { available: true }),
+    'Sur la carte graphique quand elle a la place : vos mots apparaissent alors pendant que vous parlez',
+  );
+  assert.equal(whereLine('auto', { available: false, reason: 'Aucune carte.' }), `${late} Aucune carte.`);
   assert.equal(whereLine('gpu', { available: true }), 'Vos mots apparaissent pendant que vous parlez');
 });
 
@@ -1143,7 +1148,8 @@ test('Paramètres › Dictée: its model with its licence, « Carte graphique »
   assert.equal(elements['dictation-try'].disabled, true);
   assert.equal(elements['dictation-try'].title, 'Installez d’abord le modèle.');
   const [french, english] = elements['dictation-language'].children,
-    [processor, card] = elements['dictation-place'].children;
+    [automatic, processor, card] = elements['dictation-place'].children;
+  assert.equal(automatic.getAttribute('aria-checked'), 'false');
   assert.deepEqual([french, english].map(choice => choice.getAttribute('aria-checked')), ['true', 'false']);
   assert.equal(processor.getAttribute('aria-checked'), 'true');
   assert.equal(card.getAttribute('aria-disabled'), 'true');
@@ -1200,7 +1206,7 @@ test('Paramètres › Dictée: « Retirer » asks first, and « Carte graphique 
   assert.equal(elements['dictation-model'].textContent, 'Qwen3-ASR 1.7B · installé · 2,6 Go');
   assert.equal(elements['dictation-get'].textContent, 'Retirer');
   assert.equal(elements['dictation-try'].disabled, false);
-  const card = elements['dictation-place'].children[1];
+  const card = elements['dictation-place'].children[2];
   assert.equal(card.getAttribute('aria-disabled'), null);
   assert.equal(card.title, CARD_TIP);
   elements['dictation-get'].onclick();

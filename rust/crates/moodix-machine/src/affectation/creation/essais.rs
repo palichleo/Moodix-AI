@@ -21,6 +21,7 @@ fn plan_de(cartes: &[(&str, f64, f64)], choix: &Value) -> Plan {
         choix,
         llm: Llm::default(),
         dictee: "cpu".into(),
+        dictee_libre: None,
         table_generation: &|| None,
     })
 }

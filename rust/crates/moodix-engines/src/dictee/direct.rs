@@ -169,10 +169,15 @@ impl Dictee {
             .collect();
         // Au processeur, le texte final attendait l'aperçu : 0,9 s de plus au milieu (le 23/12, dix vraies phrases
         // dites avec et sans lui, sur un ordinateur chargé). Il ne se montre que sur la carte.
-        if self.interne().apercu.arrete || self.place() == Some("cpu") {
+        let au_processeur = self.place() == Some("cpu");
+        if self.interne().apercu.arrete || (au_processeur && self.file.try_lock().is_ok()) {
             return Ok(arrete());
         }
         let attendre = |suite: Suite, combien: Duration| Ok(Rendu::attendre(suite, combien).en_json());
+        // En Automatique, elle passe peut-être sur la carte à cet instant (`assurer`).
+        if au_processeur {
+            return attendre(suite, BIENTOT);
+        }
         match self.options.moteur.etat_seul() {
             EtatModele::Ready => {}
             EtatModele::Loading => return attendre(suite, BIENTOT),

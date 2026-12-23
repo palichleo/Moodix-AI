@@ -11,6 +11,7 @@ pub mod au_fil;
 pub mod bobine;
 pub mod demande;
 pub mod lecture;
+pub mod tenue;
 
 use std::time::Duration;
 
@@ -38,7 +39,7 @@ pub enum PasDePlan {
 
 /// Une réponse : le plan, une raison de n'en pas avoir, ou ce qu'elle disait et pourquoi elle ne se lit pas.
 enum Tour {
-    Plan(Lu),
+    Plan(Lu, String),
     Raison(Probleme),
     Illisible { dit: String, faute: String },
 }
@@ -71,7 +72,7 @@ async fn demander<M: Demander>(
         Reponse::Corps(corps) => {
             let dit = appel::contenu(&corps).cloned().unwrap_or(Value::Null);
             Ok(match lecture::lire(&dit) {
-                Ok(lu) => Tour::Plan(lu),
+                Ok(lu) => Tour::Plan(lu, dit.as_str().unwrap_or_default().to_string()),
                 Err(faute) => Tour::Illisible {
                     dit: dit.as_str().unwrap_or_default().to_string(),
                     faute: faute.texte(),
@@ -95,11 +96,52 @@ pub async fn arranger<M: Demander>(
     let simple = etat.local;
     let demande = demande::Demande { simple, ..*demande };
     let messages = demande::messages(&demande);
+    let prise = |numero: i64| {
+        demande
+            .prises
+            .iter()
+            .find(|p| p.pointer("/outputs/0/take").and_then(Value::as_i64) == Some(numero))
+    };
+    let tenu = |mut lu: Lu, essais: u8| {
+        if lu.plan["fill"].as_array().is_none_or(Vec::is_empty) {
+            tenue::tenir(&mut lu.plan, &lu.dit, |numero| {
+                bobine::secondes_de_prise(prise(numero)).unwrap_or(0.0)
+            });
+        }
+        Ok(Arrange { lu, essais })
+    };
     let premier = demander(modele, messages.clone(), delai, arret)
         .await
         .map_err(PasDePlan::Echec)?;
     let (dit, faute) = match premier {
-        Tour::Plan(lu) => return Ok(Arrange { lu, essais: 1 }),
+        Tour::Plan(lu, dit) => {
+            let ajouts = lu.plan["add"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let remplit = lu.plan["fill"].as_array().is_some_and(|f| !f.is_empty());
+            let video = |numero| prise(numero).is_some_and(|p| bobine::piste(p) == bobine::Piste::Video);
+            let sur_la_bobine = |numero| {
+                let plans = demande.bobine.get("plans").and_then(Value::as_array);
+                prise(numero).is_some_and(|p| {
+                    plans
+                        .into_iter()
+                        .flatten()
+                        .any(|plan| plan.pointer("/source/runId") == p.get("id"))
+                })
+            };
+            let faute = tenue::faute(&lu.dit, ajouts, video, sur_la_bobine).filter(|_| !remplit);
+            let Some(faute) = faute else { return tenu(lu, 1) };
+            // Redemandé une fois ; la seconde réponse passe telle quelle, la première quand il n'y en a pas.
+            let mut encore = messages.as_array().cloned().unwrap_or_default();
+            encore.push(json!({ "role": "assistant", "content": dit }));
+            encore.push(tenue::refus(&faute, simple));
+            return match demander(modele, Value::Array(encore), delai, arret).await {
+                Ok(Tour::Plan(mut mieux, _)) if mieux.plan["add"].as_array().is_some_and(|a| !a.is_empty()) => {
+                    mieux.dit.secondes = mieux.dit.secondes.or(lu.dit.secondes);
+                    tenu(mieux, 2)
+                }
+                Err(Echec::Arretee) => Err(PasDePlan::Echec(Echec::Arretee)),
+                Ok(_) | Err(_) => tenu(lu, 2),
+            };
+        }
         Tour::Raison(raison) => return Err(PasDePlan::Raison(raison)),
         Tour::Illisible { dit, faute } => (dit, faute),
     };
@@ -108,7 +150,7 @@ pub async fn arranger<M: Demander>(
         .await
         .map_err(PasDePlan::Echec)?
     {
-        Tour::Plan(lu) => Ok(Arrange { lu, essais: 2 }),
+        Tour::Plan(lu, _) => tenu(lu, 2),
         Tour::Raison(raison) => Err(PasDePlan::Raison(raison)),
         Tour::Illisible { .. } => Err(PasDePlan::Raison(Probleme::new(Code::ArrangePasDePlan))),
     }

@@ -64,6 +64,11 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+/* Un message qui n'a pas pu se dessiner : son texte tel quel, ses lignes gardées. */
+.message-brut {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* Une prise ou une référence nommée dans un message. */
 :is(.take-chip, .ref-token) {
   padding: 1px 6px;

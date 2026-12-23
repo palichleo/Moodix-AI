@@ -155,6 +155,7 @@ test('the line of the dictation: its settings in a few words, before its model w
     said: 'Français · Processeur · Micro par défaut de Windows',
   });
   assert.equal(dictationLine(installed, { language: 'auto', place: 'gpu' }, '').said, 'Automatique · Carte graphique');
+  assert.equal(dictationLine(installed, { language: 'fr', place: 'auto' }, '').said, 'Français · Place automatique');
   const missing = {
     installed: false,
     model: { name: 'Qwen3-ASR 1.7B', bytes: 2.2 * GIB, license: { name: 'Apache-2.0' } },

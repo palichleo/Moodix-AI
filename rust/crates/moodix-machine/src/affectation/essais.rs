@@ -101,6 +101,7 @@ fn plan_de(
         choix: &choix,
         llm,
         dictee: dictee.into(),
+        dictee_libre: None,
         table_generation: &table,
     });
     (planificateur, plan)
@@ -204,6 +205,7 @@ fn deux_cartes_la_generation_sur_la_plus_grande_le_llm_sur_l_autre() {
         choix: &json!(null),
         llm: Llm::default(),
         dictee: "cpu".into(),
+        dictee_libre: None,
         table_generation: &table,
     });
     assert_eq!(demandee.get(), 0);

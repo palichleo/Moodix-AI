@@ -51,7 +51,8 @@ fn le_plan_du_contrat_est_lu_tel_qu_il_est_ecrit_les_prises_par_leur_numero() {
         lire_texte(&json).unwrap(),
         Lu {
             plan: lu_attendu(),
-            problemes: vec![]
+            problemes: vec![],
+            dit: Default::default(),
         }
     );
     let large = serde_json::to_string_pretty(&contrat()).unwrap();
@@ -355,6 +356,7 @@ fn ce_qui_est_laisse_de_cote_est_dit_element_par_element() {
                 "Les textes à écrire du plan ne sont pas une liste : ils sont laissés de côté.".into(),
                 "Les prises à ajouter du plan ne sont pas une liste : elles sont laissées de côté.".into(),
             ],
+            dit: Default::default(),
         }
     );
 }
@@ -397,7 +399,8 @@ fn un_plan_qui_ne_fait_que_dire_est_lu() {
         lire_texte(r#"{ "say": "Je ne trouve pas la prise 42.", "add": [], "fill": [] }"#).unwrap(),
         Lu {
             plan: json!({ "say": "Je ne trouve pas la prise 42.", "fill": [], "add": [] }),
-            problemes: vec![]
+            problemes: vec![],
+            dit: Default::default(),
         }
     );
     assert_eq!(

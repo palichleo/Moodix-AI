@@ -65,6 +65,7 @@ fn contexte(cartes: &[CarteLue], llm: Llm, dictee_sur_carte: bool) -> Contexte {
         dictee: Dictee {
             place: if dictee_sur_carte { "gpu" } else { "cpu" }.into(),
             carte_disponible: Some(true),
+            libre: None,
         },
         generation_ailleurs: false,
     }
@@ -80,6 +81,18 @@ fn p(generation: &[&str], llm: &[&str], dictee: &[&str]) -> Placement {
 }
 
 const GIB: f64 = 1024.0 * MIO;
+
+#[test]
+fn la_dictee_en_automatique_va_ou_il_y_a_la_place() {
+    let mut contexte = contexte(&[rtx3090(), rtx4070()], Llm::default(), false);
+    contexte.dictee.place = "auto".into();
+    assert_eq!(automatique(&contexte).dictation, [PROCESSEUR]);
+    contexte.dictee.libre = Some("GPU-4070".into());
+    assert_eq!(automatique(&contexte).dictation, ["GPU-4070"]);
+    // Une carte partie depuis.
+    contexte.dictee.libre = Some("GPU-4090".into());
+    assert_eq!(automatique(&contexte).dictation, [PROCESSEUR]);
+}
 
 #[test]
 fn les_cartes_sont_nommees_court_et_les_pareilles_numerotees() {

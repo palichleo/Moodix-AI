@@ -15,6 +15,7 @@ use serde_json::Value;
 use crate::cartes::{self, AUTO, Carte, Choix, Contexte, Dictee, Ligne, Llm, PROCESSEUR, Placement};
 
 pub mod creation;
+pub mod dictee;
 
 /// Dit au moteur des créations la plus grande carte qu'une création peut prendre, quand il est sur une autre
 /// (runner/hardware.py, `reach_gib`).
@@ -176,8 +177,10 @@ pub struct Plan {
 pub struct Entrees<'a> {
     pub choix: &'a Value,
     pub llm: Llm,
-    /// `cpu` ou `gpu`.
+    /// `cpu`, `gpu` ou `auto`.
     pub dictee: String,
+    /// La carte qui a la place pour elle maintenant, en `auto` (`dictee::la_plus_libre`).
+    pub dictee_libre: Option<String>,
     /// La table des usages, demandée seulement quand elle décide quelque chose (deux cartes ou plus).
     pub table_generation: &'a dyn Fn() -> Option<Value>,
 }
@@ -223,6 +226,7 @@ impl Planificateur {
             dictee: Dictee {
                 place: entrees.dictee.clone(),
                 carte_disponible: Some(true),
+                libre: entrees.dictee_libre.clone(),
             },
             generation_ailleurs,
         };

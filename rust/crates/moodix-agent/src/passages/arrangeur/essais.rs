@@ -313,3 +313,42 @@ fn la_piste_et_la_longueur_d_une_prise() {
     );
     assert_eq!(secondes_de_prise(Some(&json!({ "parameters": {} }))), None);
 }
+
+#[tokio::test]
+async fn un_plan_qui_manque_est_redemande_une_fois_et_la_duree_tenue() {
+    const DEUX: &str = r#"{"asked":{"seconds":20,"shots":3,"reuse":[]},"say":"","add":[{"text":"Un phare.","seconds":10},{"take":"prise 2"}]}"#;
+    const TROIS: &str = r#"{"say":"","add":[{"text":"Un phare.","seconds":5},{"text":"Une barque.","seconds":1},{"text":"L’aube.","seconds":5}]}"#;
+    let demande = json!("Fais un film de vingt secondes en trois plans : un phare, une barque, puis l’aube.");
+    let longueurs = |fait: &Arrange| {
+        fait.lu.plan["add"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["seconds"].as_f64().unwrap())
+            .collect::<Vec<_>>()
+    };
+    let modele = Faux::disant(true, &[DEUX, TROIS]);
+    let fait = arranger_avec(&modele, &vide(), &prises(), &demande).await.unwrap();
+    assert_eq!((fait.essais, longueurs(&fait)), (2, vec![9.1, 1.8, 9.1]));
+    let demandes = modele.demandes();
+    // La vidéo déjà faite reste montrée, sous un titre qui le dit.
+    assert!(
+        demandes[0]
+            .to_string()
+            .contains("lay one only if the request asks for it")
+    );
+    assert!(demandes[0].to_string().contains("video of 5 s"));
+    let refus = demandes[1].to_string();
+    assert!(refus.contains("asked.shots is 3 and your add has 2 takes.") && refus.contains("add lays prise 2"));
+    // Après le second refus, la proposition passe telle quelle : pas de troisième demande.
+    let modele = Faux::disant(true, &[DEUX, DEUX]);
+    let fait = arranger_avec(&modele, &vide(), &prises(), &demande).await.unwrap();
+    assert_eq!(
+        (fait.lu.plan["add"].as_array().unwrap().len(), modele.demandes().len()),
+        (2, 2)
+    );
+    // Sans `asked`, rien n'est tenu.
+    let modele = Faux::disant(true, &[TROIS]);
+    let fait = arranger_avec(&modele, &vide(), &prises(), &demande).await.unwrap();
+    assert_eq!((fait.essais, longueurs(&fait)), (1, vec![5.0, 1.0, 5.0]));
+}

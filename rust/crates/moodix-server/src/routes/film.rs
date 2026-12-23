@@ -9,8 +9,9 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use moodix_agent::film::plans;
 use moodix_agent::passages::arrangeur::au_fil::AuFil;
+use moodix_agent::passages::arrangeur::bobine::{self, secondes_de_prise};
 use moodix_agent::passages::arrangeur::lecture::{self, PLAN_AJOUTS};
-use moodix_agent::passages::arrangeur::{self, bobine::secondes_de_prise, demande};
+use moodix_agent::passages::arrangeur::{self, demande, tenue};
 use moodix_boucle::film::{AEcrire, Ecrit, PlanEcrit};
 use moodix_core::file::{Acces, Demande as DemandeDePlace, Genre, Lieu, Politique};
 use moodix_core::{Code, Probleme};
@@ -37,6 +38,10 @@ struct EnTrain<'a> {
     /// Les ajouts du modèle déjà lus, posés ou non.
     lus: usize,
     total: usize,
+    /// Les plans posés par cette écriture.
+    poses: Vec<String>,
+    /// Une seconde réponse s'écrit : rien n'est posé avant qu'elle soit entière.
+    retenir: bool,
 }
 
 /// Écrit le film ; ses plans partent un à un par `film.plans`.
@@ -49,6 +54,8 @@ pub async fn ecrire(etat: &Etat, film: AEcrire) -> Result<Ecrit, Probleme> {
         bobine: None,
         lus: 0,
         total: 0,
+        poses: Vec::new(),
+        retenir: false,
     };
     let coupe = en_train.ecrire().await.err();
     let mut ecrit = Ecrit {
@@ -157,6 +164,8 @@ impl EnTrain<'_> {
         };
         let mut envoyes = messages.clone();
         let annulation = self.film.annulation.clone();
+        // Ce que la dernière réponse lue dit que la demande fixe (`asked`).
+        let mut fixe = tenue::Dit::default();
         for essai in 1..=2 {
             let ecoute = self.ecouter(fournisseur.as_ref(), &place, envoyes.clone());
             let dit = tokio::select! {
@@ -166,11 +175,28 @@ impl EnTrain<'_> {
             match lecture::lire(&json!(dit)) {
                 Ok(lu) => {
                     let ajouts = lu.plan["add"].as_array().cloned().unwrap_or_default();
+                    fixe = lu.dit;
                     for ajout in ajouts.iter().skip(self.lus) {
                         self.poser(ajout).await?;
                     }
                     if self.total > 0 {
-                        return Ok(());
+                        let video = |numero: i64| {
+                            let prise = self
+                                .prises
+                                .iter()
+                                .find(|p| p.pointer("/outputs/0/take").and_then(Value::as_i64) == Some(numero));
+                            prise.is_some_and(|p| bobine::piste(p) == bobine::Piste::Video)
+                        };
+                        if essai == 1
+                            && let Some(faute) = tenue::faute(&fixe, &ajouts, video, |_| false)
+                        {
+                            let mut encore = messages.as_array().cloned().unwrap_or_default();
+                            encore.push(json!({ "role": "assistant", "content": dit }));
+                            encore.push(tenue::refus(&faute, vue.local));
+                            let mieux = self.refaire(fournisseur.as_ref(), &place, Value::Array(encore)).await?;
+                            fixe.secondes = mieux.secondes.or(fixe.secondes);
+                        }
+                        return self.tenir_la_duree(&fixe).await;
                     }
                     // Lu, sans rien à poser : ce que Moodix AI en dit (« Je ne trouve pas la prise 42. »).
                     let raison = lu.plan["say"].as_str().unwrap_or_default().to_string();
@@ -180,7 +206,11 @@ impl EnTrain<'_> {
                     });
                 }
                 // Déjà des plans : redemander en referait d'autres par-dessus.
-                Err(faute) if self.total > 0 || essai == 2 => return Err(faute),
+                Err(faute) if self.total > 0 => {
+                    self.tenir_la_duree(&fixe).await?;
+                    return Err(faute);
+                }
+                Err(faute) if essai == 2 => return Err(faute),
                 Err(faute) => {
                     self.lus = 0;
                     envoyes = arrangeur::redemande(&messages, &dit, &faute.texte(), vue.local);
@@ -188,6 +218,83 @@ impl EnTrain<'_> {
             }
         }
         Err(Probleme::new(Code::FilmSansPlan))
+    }
+
+    /// Le plan ne tenait pas sa demande : demandé une fois de plus. La seconde réponse, entière, prend
+    /// sa place telle qu'elle est ; sans elle, la première reste.
+    async fn refaire(
+        &mut self,
+        fournisseur: &dyn moodix_distants::Fournisseur,
+        place: &moodix_core::file::Place,
+        messages: Value,
+    ) -> Result<tenue::Dit, Probleme> {
+        let annulation = self.film.annulation.clone();
+        self.retenir = true;
+        let ecoute = self.ecouter(fournisseur, place, messages);
+        let dit = tokio::select! {
+            dit = ecoute => dit,
+            () = annulation.annulee() => return Err(Probleme::new(Code::FilmCoupe)),
+        };
+        self.retenir = false;
+        let Some(lu) = dit.ok().and_then(|dit| lecture::lire(&json!(dit)).ok()) else {
+            return Ok(tenue::Dit::default());
+        };
+        let ajouts = lu.plan["add"].as_array().cloned().unwrap_or_default();
+        if ajouts.is_empty() {
+            return Ok(tenue::Dit::default());
+        }
+        let poses = std::mem::take(&mut self.poses);
+        self.changer_la_bobine(move |film| {
+            let mut film = film.clone();
+            film["plans"]
+                .as_array_mut()?
+                .retain(|plan| !poses.iter().any(|id| plan["id"] == id.as_str()));
+            Some(film)
+        })
+        .await?;
+        (self.lus, self.total) = (0, 0);
+        for ajout in &ajouts {
+            self.poser(ajout).await?;
+        }
+        Ok(lu.dit)
+    }
+
+    /// La durée demandée, tenue : les prises à créer de ce film se partagent ce qu'il doit durer.
+    async fn tenir_la_duree(&mut self, fixe: &tenue::Dit) -> Result<(), Probleme> {
+        let (poses, fixe) = (self.poses.clone(), fixe.clone());
+        self.changer_la_bobine(move |film| {
+            let longueur = |plan: &Value| plan["to"].as_f64().unwrap_or(0.0) - plan["from"].as_f64().unwrap_or(0.0);
+            let siens: Vec<&Value> = film["plans"]
+                .as_array()?
+                .iter()
+                .filter(|plan| poses.iter().any(|id| plan["id"] == id.as_str()))
+                .collect();
+            let (neuves, faites): (Vec<&Value>, Vec<&Value>) = siens.into_iter().partition(|p| p.get("todo").is_some());
+            let longueurs: Vec<f64> = neuves.iter().map(|p| longueur(p)).collect();
+            let posees = faites.iter().map(|p| longueur(p)).sum();
+            let voulues = tenue::longueurs_voulues(&fixe, &longueurs, posees)?;
+            let mut tenu = film.clone();
+            for (plan, secondes) in neuves.iter().zip(voulues) {
+                tenu = plans::changer_la_longueur(&tenu, plan["id"].as_str()?, secondes)?;
+            }
+            Some(tenu)
+        })
+        .await
+    }
+
+    async fn changer_la_bobine(
+        &mut self,
+        changement: impl FnOnce(&Value) -> Option<Value> + Send + 'static,
+    ) -> Result<(), Probleme> {
+        let Some(id) = self.bobine.as_ref().and_then(|b| b["id"].as_str()).map(str::to_string) else {
+            return Ok(());
+        };
+        if let Some(film) = bobines::changer(&self.etat.base, &self.film.projet, &id, changement).await? {
+            super::bobines::dire(self.etat, &self.film.projet, &film);
+            super::exports::apres_un_changement(self.etat, &self.film.projet, &film, &[]);
+            self.bobine = Some(film);
+        }
+        Ok(())
     }
 
     /// Une réponse du modèle, ses plans posés pendant qu'elle s'écrit ; rend tout ce qu'il a écrit.
@@ -238,7 +345,9 @@ impl EnTrain<'_> {
 
     async fn recevoir(&mut self, fil: &mut AuFil, dit: &str) -> Result<(), Probleme> {
         for ajout in fil.recevoir(dit) {
-            self.poser(&ajout).await?;
+            if !self.retenir {
+                self.poser(&ajout).await?;
+            }
         }
         Ok(())
     }
@@ -284,6 +393,7 @@ impl EnTrain<'_> {
         super::bobines::dire(self.etat, &self.film.projet, &gardee);
         super::exports::apres_un_changement(self.etat, &self.film.projet, &gardee, &[]);
         self.total += 1;
+        self.poses.push(neuf.clone());
         let plan = gardee["plans"]
             .as_array()
             .and_then(|tous| tous.iter().find(|p| p["id"] == neuf.as_str()))
@@ -371,6 +481,103 @@ mod essais {
             noms.push(bobines::lire(&etat.base, "inbox", &id).await.unwrap()["name"].clone());
         }
         assert_eq!(noms, ["Le gardien", "Mon phare"]);
+        lance.etat.arret.annuler();
+        lance.fini.await.unwrap();
+    }
+
+    /// Un modèle dont la réponse, entière, est écrite d'avance.
+    struct Dit(&'static str);
+
+    impl moodix_distants::Fournisseur for Dit {
+        fn modeles<'a>(
+            &'a self,
+            _: &'a moodix_core::Annulation,
+        ) -> futures_util::future::BoxFuture<'a, Result<Vec<moodix_distants::ModeleOffert>, Echec>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn repondre(&self, _: DemandeAuModele) -> futures_util::future::BoxFuture<'_, Result<Reponse, Echec>> {
+            let dit = self.0;
+            Box::pin(async move { Ok(Reponse::Entiere(json!({"choices": [{"message": {"content": dit}}]}))) })
+        }
+
+        fn compter<'a>(
+            &'a self,
+            _: &'a Value,
+        ) -> futures_util::future::BoxFuture<'a, Result<moodix_distants::Compte, Echec>> {
+            Box::pin(async { Err(Echec::Arrete) })
+        }
+
+        fn voit_les_images(&self) -> bool {
+            false
+        }
+    }
+
+    /// La seconde réponse prend la place de la première, et les plans à créer font la durée demandée.
+    #[tokio::test]
+    async fn un_film_redemande_remplace_ses_plans_et_fait_sa_duree() {
+        let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+        std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+        let lance = lancer(Options {
+            port: 0,
+            dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+            coffre: ChoixCoffre::Memoire,
+            controle: Default::default(),
+        })
+        .await
+        .unwrap();
+        let etat = &lance.etat;
+        let (plans, mut dits) = tokio::sync::mpsc::unbounded_channel();
+        let film = AEcrire {
+            demande: "Un film de vingt secondes en trois plans.".into(),
+            conversation: uuid::Uuid::new_v4().to_string(),
+            projet: "inbox".into(),
+            annulation: Default::default(),
+            plans,
+        };
+        let mut en_train = EnTrain {
+            etat,
+            film: &film,
+            prises: Vec::new(),
+            bobine: None,
+            lus: 0,
+            total: 0,
+            poses: Vec::new(),
+            retenir: false,
+        };
+        for texte in ["Un phare.", "L’aube."] {
+            en_train.poser(&json!({ "text": texte, "seconds": 10 })).await.unwrap();
+        }
+        let place = etat.file.prendre(
+            DemandeDePlace::new(Genre::DemandeChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            Politique::Attendre,
+        );
+        let place = place.await.ok().unwrap();
+        let trois = Dit(
+            r#"{"add":[{"text":"Un phare.","seconds":5},{"text":"Une barque.","seconds":1},{"text":"L’aube.","seconds":5}]}"#,
+        );
+        en_train.refaire(&trois, &place, json!([])).await.unwrap();
+        let fixe = tenue::Dit {
+            secondes: Some(20.0),
+            ..tenue::Dit::default()
+        };
+        en_train.tenir_la_duree(&fixe).await.unwrap();
+        let id = en_train.bobine.as_ref().unwrap()["id"].as_str().unwrap().to_string();
+        let gardee = bobines::lire(&etat.base, "inbox", &id).await.unwrap();
+        let lus: Vec<(&str, f64)> = gardee["plans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["todo"]["prompt"].as_str().unwrap(), p["to"].as_f64().unwrap()))
+            .collect();
+        assert_eq!(lus, [("Un phare.", 9.1), ("Une barque.", 1.8), ("L’aube.", 9.1)]);
+        // La page a appris chaque plan, les siens d'abord puis ceux qui les remplacent.
+        let mut rangs = Vec::new();
+        while let Ok(plan) = dits.try_recv() {
+            rangs.push(plan.rang);
+        }
+        assert_eq!(rangs, [1, 2, 1, 2, 3]);
+        drop(place);
         lance.etat.arret.annuler();
         lance.fini.await.unwrap();
     }

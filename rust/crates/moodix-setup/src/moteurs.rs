@@ -125,6 +125,7 @@ pub async fn installer_dictee(
         carte_occupee: Arc::new(|| false),
         voisin: Arc::new(|| dictee::allure::Voisin::Aucun),
         ou: Arc::new(|| Box::pin(async { None })),
+        automatique: None,
         moteur: moodix_engines::llama::Moteur::new(moodix_engines::llama::Options::systeme()),
         repos: dictee::REPOS,
         file: None,

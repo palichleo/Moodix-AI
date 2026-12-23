@@ -218,12 +218,14 @@ impl Default for Llm {
     }
 }
 
-/// Où la dictée tourne (`cpu` ou `gpu`), et si elle peut prendre une carte.
+/// Où la dictée tourne (`cpu`, `gpu`, ou `auto` : là où il y a la place), et si elle peut prendre une carte.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Dictee {
     pub place: String,
     /// `Some(false)` : pas de llama.cpp fait pour une carte.
     pub carte_disponible: Option<bool>,
+    /// `auto` : la carte qui a la place maintenant (`affectation::dictee`) ; rien : aucune.
+    pub libre: Option<String>,
 }
 
 /// Ce que le compte sait.
@@ -404,11 +406,16 @@ fn le_moins_de_cartes(llm: &Llm, cartes: &[&Carte], petites: bool) -> Option<Vec
         })
 }
 
-/// La dictée en Automatique : où « Où » de sa page la met ; sur une carte, une seule, celle du LLM en vigueur
+/// La dictée en Automatique : où « Où » de sa page la met (là aussi en Automatique : la carte qui a la place) ; sur une carte, une seule, celle du LLM en vigueur
 /// (`llm` : son choix fait à la main, ou ce qu'il prend en Automatique ; la plus petite des siennes), sinon la
 /// plus petite.
 fn dictee_automatique(contexte: &Contexte, llm: &[String]) -> Vec<String> {
     let dictee_cartes = utilisables(Ligne::Dictation, contexte);
+    if contexte.dictee.place == "auto" {
+        let libre = contexte.dictee.libre.as_ref();
+        let prise = libre.filter(|libre| dictee_cartes.iter().any(|carte| carte.id == **libre));
+        return vec![prise.cloned().unwrap_or_else(|| PROCESSEUR.to_string())];
+    }
     if contexte.dictee.place != "gpu" || dictee_cartes.is_empty() {
         return vec![PROCESSEUR.to_string()];
     }

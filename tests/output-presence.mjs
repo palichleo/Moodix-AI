@@ -70,3 +70,16 @@ test('a restored Chat batch shows only the outputs still present, with their ori
   assert.deepEqual(posees, [['run', 1, 123]]);
   assert.equal(view.generations.children.length, 1);
 });
+
+test('(23/12) avant même que sa prise soit lue, une création relue a la place de ses boutons : le fil ne bouge plus quand elle vient à la vue', async t => {
+  poserPage(t);
+  const view = { generations: placeVide() };
+  // Regardé avant tout tour de boucle : ce qui est là avant que la prise soit lue.
+  relecture({ api: async () => ({ json: async () => ({ runs: [] }) }), poserLaPrise: () => assert.fail('pas encore vue') })({
+    view,
+    talkId: 'conversation',
+    appel: { id: 'appel', function: { name: 'create_image', arguments: '{}' } },
+    resultat: { role: 'tool', tool_call_id: 'appel', content: JSON.stringify({ status: 'success', run_id: 'run', parameters: { width: 1344, height: 768 } }) },
+  });
+  assert.equal(view.generations.querySelector('.creation-gestes').hidden, false);
+});

@@ -27,6 +27,7 @@ use serde_json::Value;
 use crate::etat::{Etat, Interieur};
 
 mod creation;
+mod dictee;
 
 /// Le temps laissé à la table des usages : passé trois secondes, la génération est prise ici, comme la page le fait
 /// avant de l'avoir lue.
@@ -45,6 +46,8 @@ pub struct Affectation {
     choisie: RwLock<Option<Choisie>>,
     /// Ce que chaque carte avait de libre quand le modèle de chat s'est ouvert pour la dernière fois.
     libres: RwLock<HashMap<String, f64>>,
+    /// La carte où la dictée en Automatique a sa place, relue à chaque dictée (dictee.rs).
+    a_la_dictee: RwLock<Option<String>>,
     /// Pour les essais seulement : la carte du moteur des créations, et la mémoire que les moteurs lisent sur leur
     /// carte, posées (aucun moteur des créations ni nvidia-smi dans les essais).
     #[cfg(debug_assertions)]
@@ -187,6 +190,7 @@ impl Affectation {
             choix: &choix,
             llm,
             dictee: etat.moteurs.dictee.reglages().place,
+            dictee_libre: self.a_la_dictee.read().unwrap_or_else(PoisonError::into_inner).clone(),
             table_generation: &|| table.clone(),
         };
         let plan = planificateur.plan(&entrees);
@@ -196,7 +200,10 @@ impl Affectation {
     /// Les cartes du modèle de chat qui s'ouvre, comptées sur ce qu'elles ont de libre maintenant : une carte qu'un autre
     /// programme remplit ne lui suffit pas. La réponse vaut jusqu'à la prochaine ouverture.
     pub async fn a_l_ouverture(&self) -> Option<Peripheriques> {
-        let planificateur = self.planificateur(&self.etat()?).await;
+        let etat = self.etat()?;
+        // La dictée en Automatique lui laisse la place avant qu'elle soit comptée.
+        etat.moteurs.dictee.s_effacer().await;
+        let planificateur = self.planificateur(&etat).await;
         if !planificateur.rien_a_choisir() {
             let lues = planificateur.cartes().iter().map(|carte| async move {
                 let lue = self.memoire_de(&carte.id).await?;

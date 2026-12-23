@@ -225,6 +225,7 @@ impl Moteurs {
                     Box::pin(async move { cartes.place_dictee().await })
                 })
             },
+            automatique: Some(cartes.pour_la_dictee()),
             moteur: moteur(Ligne::Dictation, false),
             repos: dictee::REPOS,
             file: Some(dans_la_file(carte_de_la_dictee)),
