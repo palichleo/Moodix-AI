@@ -3119,15 +3119,16 @@ function unwriteReference(label) {
  * the project, and « #ref3 » is written in the message. A video is named so; an image is shown to
  * the model in the message as well, when it can see (its projector of vision).
  */
-async function addFiles(files) {
+function addFiles(files) {
+  // Un ajout à la fois, chacun à son tour : une capture collée pendant « Préparation des images… » se perdait sans un mot.
+  return (state.ajout = (state.ajout ?? Promise.resolve()).then(() => joindre(files)).catch(error => notice(error.message)));
+}
+async function joindre(files) {
   if (!files.length) return;
-  if (
-    state.projectWorking ||
-    (busyHere() && !state.studio?.proposing?.()) ||
-    state.preparing ||
-    state.loadingHistory
-  )
-    return;
+  // Retenu, il le dit, comme le bouton « + » : déposé ou collé, le fichier disparaissait sans un mot.
+  if (busyHere() && !state.studio?.proposing?.()) return notice('Joindre attend la fin de la réponse.');
+  if (state.projectWorking || state.preparing || state.loadingHistory)
+    return notice('Moodix finit autre chose : joignez ce fichier dans un instant.');
   // (0.6.551) Joined while a proposal of Moodix waits in the Studio: it is for the message that answers it.
   if (files.filter(file => !isVideo(file)).length + state.images.length > 64)
     return notice('Vous pouvez joindre 64 images au maximum par message.');
@@ -3135,6 +3136,8 @@ async function addFiles(files) {
   updateControls();
   const project = state.projectId || 'inbox',
     images = [];
+  // Effacé avant : ce qu'un fichier refusé dit reste à l'écran (effacé après, il disparaissait sans avoir été lu).
+  notice('');
   try {
     for (const file of files) {
       const [reference] = await assetsUI.importFiles([file], { project });
@@ -3151,26 +3154,25 @@ async function addFiles(files) {
       else images.push({ file, reference });
     }
     if (images.length && seesImages()) {
-      const before = state.images,
-        refs = [...before.map(image => image.ref), ...images.map(item => item.reference.label)],
-        ids = [...before.map(image => image.resource), ...images.map(item => item.reference.id)];
+      const before = state.images.filter(image => !image.file);
       // (0.6.292) The images the history already keeps (a message taken back by « Modifier », a conversation
       // opened again) stay as they are, their file with them. Prepared again with the others, one whose copy was
       // not made yet refused the whole lot (« Utilisez une image locale… », the new image left out though its
       // « #ref » was written), and one that had its copy lost its original for it (`file`, `view`). Their copy is
       // made again when the message leaves, for the number of images it has then (fillCopies).
-      const made = (
-          await prepareImages([...before.filter(image => !image.file), ...images.map(item => item.file)], {
-            among: before.length + images.length,
-          })
-        )[Symbol.iterator](),
+      const made = await prepareImages([...before, ...images.map(item => item.file)], {
+          among: state.images.length + images.length,
+        }),
+        nommee = (next, ref, resource) => (ref ? { ...next, ref, resource } : next),
+        refaites = new Map(before.map((image, i) => [image, nommee(made[i], image.ref, image.resource)])),
         kept = ({ url, ...image }) => image;
-      state.images = [...before, ...images].map((image, index) => {
-        const next = index < before.length && image.file ? kept(image) : made.next().value;
-        return refs[index] ? { ...next, ref: refs[index], resource: ids[index] } : next;
-      });
+      // Les images jointes telles qu'elles sont maintenant : une retirée pendant la préparation ne revient pas, et n'en
+      // laisse aucune prendre son nom (l'image retirée partait, l'ajoutée se perdait).
+      state.images = [
+        ...state.images.map(image => (image.file ? kept(image) : (refaites.get(image) ?? image))),
+        ...images.map((item, i) => nommee(made[before.length + i], item.reference.label, item.reference.id)),
+      ];
     }
-    notice('');
   } catch (error) {
     notice(error.message || 'Ce fichier ne peut pas être lu.');
   } finally {
@@ -7141,7 +7143,11 @@ $('prompt').onpaste = event => {
     addFiles(files);
   }
 };
+/** Un texte tiré dans une saisie s'y pose, comme partout ; un fichier ou un lien lâché ne remplace pas la page. */
+const texteDansUneSaisie = event =>
+  Boolean(event.target?.closest?.('textarea, input')) && !event.dataTransfer?.types?.includes('Files');
 $('chat-form').ondragover = event => {
+  if (texteDansUneSaisie(event)) return;
   event.preventDefault();
   $('chat-form').classList.add('dragging');
 };
@@ -7149,12 +7155,13 @@ $('chat-form').ondragleave = event => {
   if (!$('chat-form').contains(event.relatedTarget)) $('chat-form').classList.remove('dragging');
 };
 $('chat-form').ondrop = event => {
+  if (texteDansUneSaisie(event)) return;
   event.preventDefault();
   $('chat-form').classList.remove('dragging');
   addFiles([...event.dataTransfer.files]);
 };
-document.addEventListener('dragover', event => event.preventDefault());
-document.addEventListener('drop', event => event.preventDefault());
+for (const sorte of ['dragover', 'drop'])
+  document.addEventListener(sorte, event => texteDansUneSaisie(event) || event.preventDefault());
 $('chat-area').onscroll = () => {
   const area = $('chat-area');
   state.stickToBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 100;

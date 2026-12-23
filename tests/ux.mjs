@@ -341,3 +341,105 @@ test('the whole box of the chat is where one writes: a click outside its buttons
   assert.equal(focused, 1, 'a button keeps its own job');
 });
 
+
+/** L'ajout de fichiers de la saisie, tel qu'app.js le porte, avec une préparation que l'essai retient. */
+async function ajoutDeFichiers() {
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    source = app.slice(app.indexOf('function addFiles'), app.indexOf('function scrollToBottom'));
+  const attente = [],
+    state = { images: [], videos: [], projectId: 'p' },
+    avis = [''];
+  let numero = 0;
+  const addFiles = runInNewContext(source + 'addFiles;', {
+    state,
+    busyHere: () => Boolean(state.repond),
+    isVideo: () => false,
+    seesImages: () => true,
+    notice: mot => avis.push(mot),
+    updateControls: () => {},
+    renderAttachments: () => {},
+    writeReference: () => {},
+    assetsUI: { importFiles: async ([file]) => {
+      if (file.name === 'notes.txt') return avis.push('notes.txt : format refusé'), [];
+      return [{ id: file.name, label: '#ref' + ++numero, name: file.name }];
+    } },
+    prepareImages: items => new Promise(fini => attente.push(() => fini(items.map(item => ({ name: item.name, url: item.name }))))),
+  });
+  const preparer = async () => {
+    await new Promise(fini => setImmediate(fini));
+    attente.shift()();
+    await new Promise(fini => setImmediate(fini));
+  };
+  return { state, addFiles, preparer, dit: () => avis.at(-1), jointes: () => Array.from(state.images, image => image.name + ' ' + image.ref) };
+}
+
+test('une image retirée pendant que la suivante se prépare ne revient pas, et la suivante reste', async () => {
+  const { state, addFiles, preparer, jointes } = await ajoutDeFichiers();
+  const premiere = addFiles([{ name: 'rouge' }]);
+  await preparer();
+  await premiere;
+  const seconde = addFiles([{ name: 'verte' }]);
+  await new Promise(fini => setImmediate(fini));
+  state.images.splice(0, 1);
+  await preparer();
+  await seconde;
+  assert.deepEqual(jointes(), ['verte #ref2']);
+});
+
+test('une image collée pendant qu’une autre se prépare est jointe après elle', async () => {
+  const { addFiles, preparer, jointes } = await ajoutDeFichiers();
+  const deux = [addFiles([{ name: 'une' }]), addFiles([{ name: 'deux' }])];
+  await preparer();
+  await preparer();
+  await Promise.all(deux);
+  assert.deepEqual(jointes(), ['une #ref1', 'deux #ref2']);
+});
+
+test('déposé ou collé pendant une réponse ou un chargement, un fichier dit pourquoi il n’est pas joint', async () => {
+  for (const [retenue, attendu] of [['repond', 'Joindre attend la fin de la réponse.'], ['loadingHistory', 'Moodix finit autre chose : joignez ce fichier dans un instant.']]) {
+    const { state, addFiles, jointes, dit } = await ajoutDeFichiers();
+    state[retenue] = true;
+    await addFiles([{ name: 'une' }]);
+    assert.deepEqual([jointes(), dit()], [[], attendu]);
+  }
+});
+
+test('ce qu’un fichier refusé dit reste à l’écran, et les autres sont joints', async () => {
+  const { addFiles, preparer, jointes, dit } = await ajoutDeFichiers();
+  const ajout = addFiles([{ name: 'notes.txt' }, { name: 'une' }]);
+  await preparer();
+  await ajout;
+  assert.deepEqual(jointes(), ['une #ref1']);
+  assert.equal(dit(), 'notes.txt : format refusé');
+});
+
+test('un texte tiré dans une saisie s’y pose ; un fichier ou un lien lâché ailleurs ne remplace pas la page', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { runInNewContext } = await import('node:vm');
+  const app = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n'),
+    source = app.slice(app.indexOf('const texteDansUneSaisie'), app.indexOf("$('chat-area').onscroll"));
+  const form = { classList: { add() {}, remove() {} } },
+    page = {},
+    ajoutes = [];
+  runInNewContext(source, {
+    $: () => form,
+    document: { addEventListener: (sorte, ecoute) => (page[sorte] = ecoute) },
+    addFiles: files => ajoutes.push(files),
+  });
+  const lache = (dansLaSaisie, types) => {
+    let retenu = false;
+    const event = {
+      preventDefault: () => (retenu = true),
+      target: { closest: () => (dansLaSaisie ? {} : null) },
+      dataTransfer: { types, files: [] },
+    };
+    if (dansLaSaisie) form.ondrop(event);
+    page.drop(event);
+    return retenu;
+  };
+  assert.equal(lache(true, ['text/plain']), false, 'le texte se pose dans la saisie');
+  assert.equal(lache(true, ['Files']), true, 'un fichier se joint, la page reste');
+  assert.equal(lache(false, ['text/uri-list']), true, 'un lien lâché à côté ne remplace pas la page');
+});
