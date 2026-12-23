@@ -237,7 +237,7 @@
   display: block;
   padding-left: 43px;
 }
-.s-ecrit > .champ input {
+.projets-ligne.s-ecrit > .champ input {
   height: 28px;
   padding: 0 11px;
   font-size: var(--t-bouton);
@@ -245,7 +245,7 @@
 .projets-ligne.s-ecrit[data-cle^='p:'] {
   padding-left: 27px;
 }
-.s-ecrit[data-cle^='p:'] > .champ input {
+.projets-ligne.s-ecrit[data-cle^='p:'] > .champ input {
   height: 34px;
   font-size: var(--t-lu);
   font-weight: 500;

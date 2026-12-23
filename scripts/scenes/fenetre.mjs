@@ -83,6 +83,17 @@ export default {
     for (const nom of ['Trois lumières', 'Mise en ligne']) await etat(a, ids[nom], 'modele');
     for (const [nom, fin] of [['Bruit du ressac', 'fini'], ['En très grand', 'echec']]) for (const quoi of ['modele', fin]) await etat(a, ids[nom], quoi);
   },
+  // Trop d'onglets pour la barre, l'ouvert lâché derrière son bord : la rangée défile jusqu'à lui, relié au bloc.
+  'onglet-lache-au-bord': Object.assign(
+    async a => {
+      const noms = Array.from({ length: 17 }, (_, i) => 'Le phare ' + i);
+      await avecOnglets(a, await peupler(a, [['', noms]]), noms, 'Le phare 8');
+      await a.tirer('.onglet.ouvert .onglet-corps', '#studio-open');
+      await exiger(a, `(() => { const o = document.querySelector('.onglet.ouvert').getBoundingClientRect(), r = document.querySelector('.onglets-rangee').getBoundingClientRect(); return o.left >= r.left - 1 && o.right <= r.right + 1; })()`, 'l’onglet ouvert, lâché, est hors de vue');
+      await a.survol('#messages');
+    },
+    { seule: true },
+  ),
   // Les gestes, à la vraie souris et au vrai clavier.
   'fenetre-gestes': Object.assign(
     async a => {
@@ -99,6 +110,8 @@ export default {
       await exiger(a, `document.querySelector('.menu-lignes')?.textContent.includes('Renommer')`, 'pas de menu au clic droit');
       await a.touche('Enter');
       await exiger(a, `document.activeElement.matches('.onglet input')`, 'le nom ne s’écrit pas dans l’onglet');
+      // Le nom s'écrit où il était : le champ commence avec le texte de l'onglet (projets.css a aussi un « s-ecrit »).
+      await exiger(a, `(() => { const i = document.activeElement, n = i.closest('.onglet').querySelector('.coupe'); return Math.abs(i.getBoundingClientRect().left + parseFloat(getComputedStyle(i).paddingLeft) - n.getBoundingClientRect().left) < 1; })()`, 'le nom qui s’écrit se décale');
       for (const lettre of 'Neuf') await a.touche(lettre);
       await a.touche('Enter');
       await exiger(a, `${noms} === 'Neuf | Trois | Un'`, 'l’onglet renommé : ' + (await a.js(noms)));

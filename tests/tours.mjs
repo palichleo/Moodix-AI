@@ -35,9 +35,10 @@ function page(plus = {}) {
   return { lignes, modelLoading, ui, vue, dits };
 }
 
-async function tour(evenements, { signal = new AbortController().signal, ...plus } = {}) {
+async function tour(evenements, { signal = new AbortController().signal, vue: sienne, entre = () => {}, ...plus } = {}) {
   const fil = fauxFil(),
-    { lignes, modelLoading, ui, vue, dits } = page(plus),
+    { lignes, modelLoading, ui, vue: commune, dits } = page(plus),
+    vue = sienne ?? commune,
     demandes = [],
     poses = [],
     api = async (route, body) => {
@@ -65,6 +66,7 @@ async function tour(evenements, { signal = new AbortController().signal, ...plus
     fil.dire(evenement);
     await lire();
     vues.push(lignes.size);
+    entre();
   }
   await fini;
   return { vues, reste: lignes.size, demandes, poses, dits };
@@ -92,6 +94,22 @@ test('le tour fini, échoué ou sans un mot de plus ne laisse aucune ligne de ch
     assert.equal(vues[1], 1);
     assert.equal(vues[2], 0, JSON.stringify(suite[0]));
     assert.equal(reste, 0);
+  }
+});
+
+test('une réponse redemandée sans réflexion le dit pendant qu’elle se refait ; un outil appelé, plus rien ne le dit', async () => {
+  // Les deux notes du serveur (moodix-boucle, notes.rs).
+  for (const note of ['Réflexion trop longue : Moodix AI répond sans réfléchir…', 'Réflexion qui tourne en rond : Moodix AI répond sans réfléchir…']) {
+    const sienne = { textContent: '' },
+      dites = [],
+      assistantMessage = () => ({ trace: new Proxy({}, { get: () => () => undefined }), body: { replaceChildren() {} }, note: sienne, article: {} });
+    const { reste } = await tour([{ quoi: 'redemande', note }, { quoi: 'appel', demande: { kind: 'choice' } }, fin], {
+      vue: assistantMessage,
+      entre: () => dites.push(sienne.textContent),
+      question: { poser: async () => {} },
+    });
+    assert.equal(reste, 0);
+    assert.deepEqual(dites.slice(0, 2), [note, ''], note);
   }
 });
 

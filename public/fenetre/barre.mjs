@@ -267,6 +267,8 @@ export function setupTabs({
       setTimeout(() => {
         tenu = null;
         dessiner();
+        // L'ouvert, lâché derrière le bord de la rangée, revient en vue.
+        cadrer();
       });
     };
     addEventListener('pointermove', bouge);

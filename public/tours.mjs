@@ -395,7 +395,7 @@ export async function tourParLeServeur(t) {
         return;
       case 'appel': {
         render();
-        if (reasked && view.note.textContent.startsWith('Réflexion trop longue')) view.note.textContent = '';
+        if (reasked && view.note.textContent.startsWith('Réflexion ')) view.note.textContent = '';
         usedTool = true;
         motsDeLAppel = spokenText(output);
         if (!output) view.body.replaceChildren();
