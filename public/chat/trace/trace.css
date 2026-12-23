@@ -64,7 +64,7 @@
 }
 
 /* La frise : un trait par étape. La souris les attrape sur toute la hauteur de la ligne. Nombreux, leur écart et leur
-   largeur minimale se serrent (`--etapes`, leur nombre) ; au-delà d'un pixel chacun, les premiers sortent à gauche. */
+   largeur minimale se serrent (`--etapes`, les places voulues) ; au-delà d'un pixel chacun, les premiers sortent à gauche. */
 .frise {
   display: flex;
   align-items: center;

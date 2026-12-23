@@ -442,6 +442,8 @@ export function setupProjectNavigation({
         delete control.dataset.heldTip;
       }
     }
+    // Les cartes de l'accueil, dessinées pendant que la page changeait (« + » depuis l'accueil), restaient grisées.
+    if (!moving()) for (const card of $('resume-list').children ?? []) card.disabled = false;
   }
   async function refresh() {
     const result = await (await api('projects')).json();

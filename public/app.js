@@ -1434,8 +1434,8 @@ function updateControls() {
     state.generationSettingsWorking ||
     !state.connected;
   $('restart-app').disabled = $('shutdown-app').disabled;
-  // (0.6.911, Léo le 14/12) The model is no longer started or stopped from the top bar: « Démarrer » / « Arrêter » of
-  // Paramètres › Application › Ordinateur et moteurs, and a message sent starts it (model-ready.mjs).
+  // (0.6.911, Léo le 14/12) The model is no longer started or stopped from the top bar: a message sent starts it
+  // (model-ready.mjs), « Arrêter » is beside it in Paramètres › Moodix AI.
   engineControls({ running });
   // (22/12) La saisie est libre tant que Moodix ne répond pas dans cette conversation : une création qui se fait, ici ou
   // ailleurs, ne la retient pas, le serveur donne la carte à chacun à son tour.
@@ -4957,6 +4957,7 @@ setupChemins({
   root: document,
   demander: async (chemin, ouvrir) =>
     (await api('chemins/dossier', { chemin, ouvrir, conversation: state.conversationId ?? '' })).json(),
+  lieu: () => state.conversationId ?? '',
   montrer: element => helpTips.show(element),
   failed: notice,
 });

@@ -145,8 +145,13 @@ test('la frise : un trait par étape, large comme son temps ; celui qui se fait 
   // À peine commencée, elle a déjà de quoi se voir ; l'attente est pointillée, un raté est coupé.
   r.trace.montrer([pense, { ...commande, issue: 'echec', code: 1 }], { genre: 'attend', ms: 0, resume: 'rm a', accord: true });
   assert.deepEqual(r.frise(), [['pense', 4000], ['rate', 3000], ['attend', 50], ['reste', 2000]]);
+  // Un raté tient trois places : son trou ne pousse pas les premières étapes dehors.
+  const barre = r.trace.tete.querySelector('.frise');
+  barre.style.setProperty = (nom, valeur) => (barre.style[nom] = valeur);
+  r.trace.finir([pense, { ...commande, issue: 'echec', code: 1 }, { ...lit, issue: 'echec' }]);
+  assert.equal(barre.style['--etapes'], '7');
   r.trace.finir([pense, { genre: 'genere', ms: 48_000, resume: 'Krea 2' }]);
-  assert.deepEqual(r.frise(), [['pense', 4000], ['cree', 48_000]]);
+  assert.deepEqual([r.frise(), barre.style['--etapes']], [[['pense', 4000], ['cree', 48_000]], '2']);
 });
 
 test('entre deux états, la page ouvre une pensée quand la réflexion commence et la ferme à ses mots ; le serveur a le dernier mot', t => {

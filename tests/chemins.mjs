@@ -12,6 +12,8 @@ test('a path of the computer is told from an address, a type and a fraction', ()
     'src\\lib.rs#L12',
     'public/chat/',
     './a.md',
+    'projet-0.7.258/x.js',
+    '/f/Moodix/x',
   ])
     assert.ok(estUnChemin(chemin), chemin);
   for (const texte of [
@@ -28,6 +30,7 @@ test('a path of the computer is told from an address, a type and a fraction', ()
     'v1.2/3.4',
     '',
     'a|b/c.txt',
+    'exemple.com/page.html',
   ])
     assert.ok(!estUnChemin(texte), texte);
 });
@@ -42,7 +45,10 @@ test('a path in a reply is marked for a click, in code and in a link, never nest
     markdownToHtml('[l’image](<F:/a b/c.png>)'),
     /<a class="chemin" role="link" tabindex="0" data-chemin="F:\/a b\/c\.png">l’image<\/a>/,
   );
+  assert.match(markdownToHtml('[l’image](file:///F:/a/c.png)'), /data-chemin="F:\/a\/c\.png"/);
+  assert.ok(!markdownToHtml('[x](file://serveur/a/c.png)').includes('chemin'));
   assert.equal(markdownToHtml('[`a/c.png`](F:/a/c.png)').match(/class="chemin"/g).length, 1);
+  assert.equal(markdownToHtml('[F:/a/c.png](F:/a/c.png)').match(/class="chemin"/g).length, 1);
   assert.equal(markdownToHtml('[`a/c.png`](https://exemple.fr)').includes('class="chemin"'), false);
 });
 
@@ -74,4 +80,41 @@ test('le même chemin, redessiné sous le pointeur, n’est demandé qu’une fo
   ecoute.pointerover({ target: absent });
   await new Promise(fini => setTimeout(fini));
   assert.equal(absent.dataset.tip, 'Rien à ce chemin sur cet ordinateur.');
+});
+
+test('un chemin entier écrit dans la phrase, sans accents graves, se clique aussi ; sa ponctuation reste dehors', () => {
+  const marque = texte => [...markdownToHtml(texte).matchAll(/<span class="chemin" role="link" tabindex="0">([^<]*)<\/span>/g)].map(([, chemin]) => chemin);
+  assert.deepEqual(marque('L’image est dans F:/Moodix/a_b/c_d.png, et **F:\\Moodix\\_essai** (C:/x/y.txt).'), ['F:/Moodix/a_b/c_d.png', 'F:\\Moodix\\_essai', 'C:/x/y.txt']);
+  assert.deepEqual(marque('https://exemple.fr/c:/x, http://a/b, note:/x, C: et rien, 12:/5'), []);
+});
+
+test('redessiné entre l’appui et le relâchement, le chemin s’ouvre ; une autre conversation demande de nouveau', async () => {
+  const ecoute = {},
+    demandes = [],
+    chemin = isConnected => {
+      const element = { isConnected, dataset: {}, textContent: 'src/a.js', matches: () => false, closest: () => element, classList: { remove() {} }, removeAttribute() {} };
+      return element;
+    };
+  let lieu = 'A';
+  setupChemins({
+    root: { addEventListener: (type, faire) => (ecoute[type] = faire) },
+    lieu: () => lieu,
+    demander: async (ou, ouvrir) => (demandes.push([lieu, ouvrir]), { dossier: lieu }),
+  });
+  ecoute.pointerdown({ target: chemin(false), button: 0, clientX: 9, clientY: 9 });
+  ecoute.pointerup({ target: null, clientX: 9, clientY: 10 });
+  assert.deepEqual(demandes, [['A', true]]);
+  // Resté en place : c'est le clic qui ouvre, une seule fois.
+  ecoute.pointerdown({ target: chemin(true), button: 0, clientX: 9, clientY: 9 });
+  ecoute.pointerup({ target: null, clientX: 9, clientY: 9 });
+  // Tiré plus loin : du texte se sélectionne, rien ne s'ouvre.
+  ecoute.pointerdown({ target: chemin(false), button: 0, clientX: 9, clientY: 9 });
+  ecoute.pointerup({ target: null, clientX: 90, clientY: 9 });
+  assert.equal(demandes.length, 1);
+  for (lieu of ['A', 'B']) {
+    const target = chemin(true);
+    ecoute.pointerover({ target });
+    await new Promise(fini => setTimeout(fini));
+    assert.equal(target.dataset.tip, 'Ouvrir ' + lieu);
+  }
 });

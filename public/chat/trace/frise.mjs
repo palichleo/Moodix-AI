@@ -2,7 +2,8 @@
  * La frise d'une réponse : un trait par étape, large comme son temps. Gris : il pense ; blanc : il agit ; ivoire plein : il
  * crée ; pointillé : il vous attend ; coupé : raté. Celui qui se fait est vivant et s'allonge, un trait pâle dit qu'il
  * reste à venir. La bulle d'un trait dit son étape.
- * `--etapes` dit leur nombre : la feuille y accorde l'écart et la largeur d'un trait, sans rien mesurer.
+ * `--etapes` dit combien de places il leur faut, un raté en prenant trois (son trou se voit toujours) : la feuille y
+ * accorde l'écart et la largeur d'un trait, sans rien mesurer.
  */
 import { noeud } from '../../composants/noeud.mjs';
 import { vif } from '../../vivant/vif.mjs';
@@ -32,11 +33,13 @@ export function frise() {
      * reste à venir (un quart de ce qui est fait, deux secondes au moins).
      */
     dire(etapes, vivant) {
-      etapes.forEach((etape, rang) => poser(rang, etape.vivante && etape.genre !== 'attend' ? 'vif' : traitDe(etape), etape.ms ?? 0, bulle(etape)));
+      const sortes = etapes.map(etape => (etape.vivante && etape.genre !== 'attend' ? 'vif' : traitDe(etape)));
+      etapes.forEach((etape, rang) => poser(rang, sortes[rang], etape.ms ?? 0, bulle(etape)));
       if (vivant) poser(etapes.length, 'reste', Math.max(2000, etapes.reduce((somme, etape) => somme + (etape.ms ?? 0), 0) / 4));
-      const voulus = etapes.length + (vivant ? 1 : 0);
+      const voulus = etapes.length + (vivant ? 1 : 0),
+        rates = sortes.filter(sorte => sorte === 'rate').length;
       while (element.children.length > voulus) element.lastElementChild.remove();
-      element.style?.setProperty?.('--etapes', String(Math.max(1, voulus)));
+      element.style?.setProperty?.('--etapes', String(Math.max(1, voulus + 2 * rates)));
     },
   };
 }

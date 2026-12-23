@@ -901,3 +901,14 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
   for (const name of ['Supprimer', 'Default project']) assert.equal(after.choice(name).getAttribute('aria-disabled'), null);
 });
 
+
+test('« + » depuis l’accueil : les cartes récentes, dessinées pendant le changement, se cliquent encore après', t => {
+  const { $, state, ui } = fixture(t, { conversationId: null, messages: [] }),
+    grisees = () => [...$('resume-list').children].map(carte => carte.disabled);
+  state.loadingHistory = true;
+  ui.render();
+  assert.deepEqual(grisees(), [true, true]);
+  state.loadingHistory = false;
+  ui.sync();
+  assert.deepEqual(grisees(), [false, false]);
+});

@@ -8,7 +8,10 @@ const CHEMIN = ' class="chemin" role="link" tabindex="0"';
 
 /** La destination d'un lien quand elle est un chemin de l'ordinateur, ou null. */
 function localPath(destination) {
-  let path = destination.trim().replace(/^<([^<>]*)>$/, '$1');
+  let path = destination
+    .trim()
+    .replace(/^<([^<>]*)>$/, '$1')
+    .replace(/^file:\/\/\/(?=[a-z]:)/i, '');
   try {
     path = decodeURI(path);
   } catch {}
@@ -41,6 +44,18 @@ function inline(source, depth = 0) {
       html += escapeHtml(source[i + 1]);
       i += 2;
       continue;
+    }
+    // Un chemin entier écrit dans la phrase (`F:/dossier/x.css`, sans accents graves) : jusqu'à la première espace.
+    if (source[i + 1] === ':' && !word(source[i - 1]) && source[i - 1] !== '/') {
+      const path = source
+        .slice(i, i + 1000)
+        .match(/^[a-z]:[\\/](?![\\/])[^\s<>|*?"`]+/i)?.[0]
+        .replace(/[.,;:!?)\]}»”’']+$/, '');
+      if (path && estUnChemin(path)) {
+        html += `<span${CHEMIN}>${escapeHtml(path)}</span>`;
+        i += path.length;
+        continue;
+      }
     }
     if (source[i] === '`') {
       const marker = source.slice(i).match(/^`+/)[0];

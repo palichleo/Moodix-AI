@@ -28,13 +28,19 @@ export function agrandir(source, dite, retour) {
     image.style.setProperty('--h', image.naturalHeight);
     ligne.textContent = [dite, `${image.naturalWidth} × ${image.naturalHeight}`].filter(Boolean).join(' · ');
   };
-  image.onerror = () => (ligne.textContent = [dite, 'Image introuvable'].filter(Boolean).join(' · '));
+  image.onerror = () => {
+    image.remove();
+    ligne.textContent = [dite, 'Image introuvable'].filter(Boolean).join(' · ');
+  };
   // Partout, ✕ compris.
   fenetre.onclick = () => fenetre.close();
   fenetre.addEventListener('close', () => {
     fenetre.remove();
     retour?.focus?.();
   });
+  // Le clavier va à la fenêtre, pas à ✕ : ouverte par Entrée, la bulle de ✕ prenait le premier Échap.
+  fenetre.tabIndex = -1;
   document.body.append(fenetre);
   fenetre.showModal();
+  fenetre.focus();
 }

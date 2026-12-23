@@ -29,6 +29,11 @@ fn un_fichier_un_dossier_un_relatif_et_la_ligne_visee() {
     ] {
         assert_eq!(mene(&ecrit, None), Ok(css.clone()), "{ecrit}");
     }
+    #[cfg(windows)]
+    assert_eq!(
+        mene(&format!("/{}{}", &fichier[..1], &fichier[2..]), None),
+        Ok(css.clone())
+    );
     assert_eq!(mene("mon site, v2/css/style.css", Some(racine)), Ok(css.clone()));
     assert_eq!(mene("./mon site, v2/css/../css/", Some(racine)), Ok(css.clone()));
     assert_eq!(mene("mon site, v2/css/style.css", None), Err(Code::CheminIntrouvable));

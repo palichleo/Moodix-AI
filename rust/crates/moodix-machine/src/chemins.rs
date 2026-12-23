@@ -22,7 +22,11 @@ pub fn dossier_de(chemin: &str, base: Option<&Path>) -> Result<PathBuf, Probleme
     if chemin.is_empty() || interdit(chemin) {
         return Err(refus());
     }
-    let droit = chemin.replace('\\', "/");
+    let mut droit = chemin.replace('\\', "/");
+    // Git Bash écrit `/f/dossier` : l'agent le recopie, ses outils l'acceptent (`workspace.rs`).
+    if cfg!(windows) && matches!(droit.as_bytes(), [b'/', l, b'/', ..] if l.is_ascii_alphabetic()) {
+        droit = format!("{}:{}", &droit[1..2], &droit[2..]);
+    }
     let entier = lettre(&droit) || (!cfg!(windows) && droit.starts_with('/'));
     if !entier && droit.starts_with('/') {
         return Err(refus());
