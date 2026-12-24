@@ -3405,7 +3405,48 @@ try {
       { within: 4000 },
     );
     detail('remettre : rétablir');
+    await run(
+      'les gestes d’une réponse se pressent aussi quand une autre la suit, sans message entre elles',
+      async () => {
+        const ou = await js(`(() => { const une = document.querySelector('#messages > .message.assistant'), suite = une.cloneNode(true);
+          suite.dataset.suite = '1';
+          suite.querySelector('.message-actions')?.remove();
+          une.after(suite);
+          const b = une.getBoundingClientRect(); return { x: Math.round(b.x + 60), y: Math.round(b.bottom - 6) }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...ou });
+        await wait(300);
+        const copier = await js(`(() => { const b = document.querySelector('#messages .message.assistant [aria-label="Copier la réponse"]').getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...copier });
+        await wait(300);
+        vu = await js(`(() => { const copier = document.querySelector('#messages .message.assistant [aria-label="Copier la réponse"]'), dessus = document.elementFromPoint(${copier.x}, ${copier.y});
+          document.querySelector('#messages > [data-suite]').remove();
+          return [copier.contains(dessus), dessus?.className].join(' ; '); })()`);
+        return true;
+      },
+      () => vu.startsWith('true'),
+      { within: 2000 },
+    );
+    detail('gestes d’une réponse suivie');
     await js(`(window.fetch = window.__fetch, true)`);
+    await run(
+      'l’accueil : la carte restée prise s’y rend, son bouton n’est sous rien',
+      async () => {
+        await newTalkIn('Default project');
+        await newTalkCame();
+        vu = await js(`(async () => { const { blocDeDemande } = await import('/chat/demandes/bloc.mjs'), racine = document.getElementById('demandes'), titre = 'La carte graphique est restée prise par la dernière génération.';
+          racine.replaceChildren(blocDeDemande({ nom: titre, titre, seule: true, boutons: [{ mot: 'Libérer le GPU', sorte: 'oui', action() {} }] }).element);
+          racine.hidden = false;
+          await new Promise(fini => setTimeout(fini, 500));
+          const bouton = racine.querySelector('button'), b = bouton.getBoundingClientRect(), dessus = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+          racine.replaceChildren();
+          racine.hidden = true;
+          return [document.querySelector('#messages').children.length === 0 && b.width > 0, bouton.contains(dessus), dessus?.className].join(' ; '); })()`);
+        return true;
+      },
+      () => vu.startsWith('true ; true'),
+      { within: 2000 },
+    );
+    detail('accueil : carte prise');
     if (!(await putBack(gardait))) problems.push(['remettre les fichiers', 'nettoyage', 'la page ne s’est pas rouverte']);
     await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
     laidOut = disposee;

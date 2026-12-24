@@ -92,6 +92,11 @@ fn sans_suite(nom: &str) -> Value {
     )})
 }
 
+/// Ce résultat est celui d'un appel resté sans suite (une question sans réponse, par exemple), tel qu'écrit ci-dessus.
+pub fn reste_sans_reponse(resultat: &str) -> bool {
+    resultat.contains("\"unanswered\":true")
+}
+
 /// Les messages avec chaque appel suivi de son résultat (`closedCalls`).
 pub fn appels_fermes(messages: &[Value]) -> Vec<Value> {
     let mut fermes = Vec::with_capacity(messages.len());

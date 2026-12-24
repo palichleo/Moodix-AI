@@ -72,7 +72,7 @@ import { estUneLecture, lecturesDuChat } from './chat/lectures.mjs';
 import { messagesEnAttente, poserLesLivres, texteDe as texteEnAttente } from './chat/attente.mjs';
 import { seraitPerdu } from './fenetre/depart.mjs';
 import { traceDeReponse } from './chat/trace/trace.mjs';
-import { estUneNote, remisesDuChat } from './chat/remettre.mjs';
+import { estUneNote, pasParti, remisesDuChat, resteVraie } from './chat/remettre.mjs';
 import { tourGarde } from './chat/trace/appels.mjs';
 import { setupWindowBar } from './fenetre/fenetre.mjs';
 import { setupTabs } from './fenetre/barre.mjs';
@@ -1246,9 +1246,8 @@ async function offerDetached(id = state.conversationId) {
 async function putBack(id, groups, line) {
   if (!shownHere(id) || state.generating || state.work) return;
   // Its last message left unsent in the message box (loadConversation) stays the last one.
-  const kept = state.archiveSnapshot,
-    last = kept?.incomplete ? kept.messages?.at(-1) : null,
-    unsent = last?.role === 'user' && !last.internal && state.messages.at(-1)?.role !== 'user' ? [last] : [];
+  const last = pasParti(state.archiveSnapshot, state.messages),
+    unsent = last ? [last] : [];
   let messages = state.messages;
   for (const group of groups) messages = reattached(messages, group);
   state.messages = messages;
@@ -1324,9 +1323,7 @@ function restoreSession(saved) {
   $('prompt').value = saved.prompt;
   $('messages').replaceChildren();
   // Its last message waits in the box (unsentNote): the answer before it is whole, never « partielle » (0.6.329).
-  const last = saved.archiveSnapshot?.messages?.at(-1),
-    unsent = last?.role === 'user' && !last.internal && state.messages.at(-1)?.role !== 'user';
-  renderTranscript(state.messages, Boolean(saved.archiveSnapshot?.incomplete) && !unsent);
+  renderTranscript(state.messages, Boolean(saved.archiveSnapshot?.incomplete) && !pasParti(saved.archiveSnapshot, state.messages));
   turnActions();
   // (Its message unsent said where the thread ends, 0.6.103.)
   unsentNote();
@@ -1710,7 +1707,7 @@ async function showLlama() {
       stable = news?.stable,
       due = Boolean(stable) && (news.newer || news.missing);
     versionsDeLlama.dire();
-    // (0.6.802) On the line, only what was just done: « À jour » is its word, the rest is in the bubble of its name.
+    // (0.6.802) On the line, only what was just done: up to date is its tick, the rest is in the bubble of its name.
     text.textContent = done || '';
     state.llamaFresh = aJour(news);
     go.hidden = !due;
@@ -3455,8 +3452,8 @@ async function takeBack(resend) {
   state.demandes.debloquer(talkId);
   // Kept as a conversation whose last message is still being written: opened again, that
   // message comes back in the message box.
-  // (Ce que vous avez remis depuis reste vrai des réponses d'avant : le modèle le lira encore.)
-  const avant = [...state.messages.slice(0, index), ...state.messages.slice(index).filter(estUneNote)];
+  // (Ce que vous avez remis depuis, un programme qui a fini : le modèle le lira encore.)
+  const avant = [...state.messages.slice(0, index), ...state.messages.slice(index).filter(resteVraie)];
   state.archiveSnapshot = { messages: [...avant, state.messages[index]], incomplete: true };
   state.messages = avant;
   state.images = [...draft.images, ...state.images];
@@ -3727,9 +3724,7 @@ function archiveMessages(messages) {
  */
 function unsentNote({ called = false } = {}) {
   const thread = dropUnsentNote(),
-    kept = state.archiveSnapshot,
-    last = kept?.incomplete ? kept.messages?.at(-1) : null,
-    waiting = Boolean(state.conversationId) && last?.role === 'user' && !last.internal && state.messages.findLast(message => !estUneNote(message))?.role !== 'user';
+    waiting = Boolean(state.conversationId && pasParti(state.archiveSnapshot, state.messages));
   if (waiting)
     thread.append(
       noeud('p', {
@@ -5967,8 +5962,9 @@ async function ecriteAuServeur(id, { revision, ajoutes, remplace, retire }) {
         const rang = place(messages);
         return rang < 1 ? messages : messages.filter((message, index) => index !== rang - 1 && index !== rang && message.tool_call_id !== appel);
       }
-      // Le dernier message, revenu dans la saisie sans être parti, reste le dernier.
-      const seul = messages.at(-1)?.role === 'user' && !messages.at(-1).internal && messages.length > (talk.messages?.length ?? 0) ? messages.slice(-1) : [];
+      // Le dernier message, revenu dans la saisie sans être parti, reste le dernier ; devant une note, resté sans réponse aussi (comme
+      // au serveur, `ajouter_une_note`).
+      const seul = messages.at(-1)?.role === 'user' && !messages.at(-1).internal && (note || messages.length > (talk.messages?.length ?? 0)) ? messages.slice(-1) : [];
       return [...messages.slice(0, messages.length - seul.length), ...ajoutes, ...seul];
     },
     garde = talk.archiveSnapshot && { ...talk.archiveSnapshot, messages: avec(talk.archiveSnapshot.messages) };
@@ -7853,6 +7849,13 @@ try {
     if (partie && state.conversationId !== id) tabsUI.retiree(id);
     if (partie === (state.historyItems ?? []).some(item => item.id === id)) void refreshHistory().catch(() => {});
   });
+  /** L'état lu pendant une réponse dit le modèle occupé, et un modèle en ligne ne redit pas de lui-même qu'il est libre, un instant après elle : « Envoyer » restait grisé. */
+  async function modeleLibere() {
+    for (let essai = 0; essai < 10 && state.status?.busy; essai++) {
+      if (essai) await new Promise(suite => setTimeout(suite, 200));
+      await refreshStatus();
+    }
+  }
   // Une réponse finie que cette page ne suivait pas (une autre fenêtre, ou finie avant qu'elle ne la suive).
   let suite = null;
   state.fil.ecouter('tour', ({ quoi, etat, id: tourId, tour, conversationId: id }) => {
@@ -7862,7 +7865,9 @@ try {
       void suivreLaCreationQuiSuit(id);
       return;
     }
-    if (quoi !== 'etat' || !['fini', 'interrompu', 'echec'].includes(etat) || answering(id)) return;
+    if (quoi !== 'etat' || !['fini', 'interrompu', 'echec'].includes(etat)) return;
+    void modeleLibere();
+    if (answering(id)) return;
     if (state.saveHistory && state.conversationId === id) void readAgain(id, { dit: false });
   });
   suivreLesAvis(state.fil);

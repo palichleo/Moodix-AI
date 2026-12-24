@@ -65,7 +65,6 @@
     .bobine-menu-list,
     .colonne .studio-inputs,
     .colonne .studio-prompt-field > textarea,
-    .colonne .studio-prompt-field > .studio-prompt-shadow,
     .studio-settings-window > .studio-rare,
     .studio-boxes-lines
   )::-webkit-scrollbar {

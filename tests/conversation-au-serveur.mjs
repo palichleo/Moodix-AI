@@ -98,6 +98,8 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
       projectUI: { sync: rien, refresh: async () => {} },
       tabsUI: { echec: rien, retiree: id => vu.retirees.push(id) },
       refreshHistory: async () => void vu.listes++,
+      refreshStatus: async () => void (state.status = { ...state.status, busy: vu.statuts.shift() }),
+      setTimeout,
     };
   for (const nom of ['updateControls', 'renderAttachments', 'renderHistory', 'rememberConversation', 'setConversationTitle', 'suivreCelleQuiSeFait', 'offerDetached', 'suivreLesAvis', 'nameHere', 'suivreLaSuite'])
     contexte[nom] = rien;
@@ -165,11 +167,36 @@ test('la note d’une remise après ce que cette page n’a pas lu : la conversa
   assert.deepEqual([contenus(state.messages), state.revisions.get('c1')], [['Un', 'Un.', 'Deux', 'Deux.', NOTE.content], 6]);
 });
 
+test('la note d’une remise se range devant un message resté sans réponse, comme au serveur', async () => {
+  const { state, dire } = page({ messages: [dit('user', 'Un'), dit('assistant', 'Un.'), dit('user', 'Deux')] });
+  dire('conversation', { id: 'c1', revision: 4, ajoutes: [NOTE], remplace: null });
+  await souffle();
+  const attendus = ['Un', 'Un.', NOTE.content, 'Deux'];
+  assert.deepEqual([contenus(state.messages), contenus(state.archiveSnapshot.messages), state.revisions.get('c1')], [attendus, attendus, 4]);
+});
+
 test('historique éteint : la note n’a pas de révision, elle entre dans la page', async () => {
   const { state, dire } = page();
   dire('conversation', { id: 'c1', revision: null, ajoutes: [NOTE] });
   await souffle();
   assert.deepEqual([contenus(state.messages), state.revisions.get('c1')], [['Un', 'Un.', NOTE.content], 3]);
+});
+
+test('ouverte pendant une réponse, la page tenait le modèle pour occupé : elle le relit à la fin, jusqu’à ce qu’il soit libre', async () => {
+  const { state, vu, dire } = page();
+  state.status = { state: 'ready', busy: true };
+  // (Le serveur se dit libre un instant après la fin.)
+  vu.statuts = [true, false];
+  dire('tour', { ...fini, etat: 'modele' });
+  await souffle();
+  assert.equal(vu.statuts.length, 2, 'rien n’est demandé avant');
+  // Celle d'une conversation qui n'est pas à l'écran l'occupait aussi.
+  dire('tour', { ...fini, conversationId: 'c2' });
+  for (let tour = 0; tour < 40 && state.status.busy; tour++) await new Promise(suite => setTimeout(suite, 20));
+  assert.deepEqual([state.status.busy, vu.statuts], [false, []]);
+  dire('tour', fini);
+  await souffle();
+  assert.equal(state.status.busy, false, 'libre, rien n’est redemandé');
 });
 
 test('une réponse conduite par une autre fenêtre : cette page ne prend pas sa révision, et la relit à sa fin', async () => {

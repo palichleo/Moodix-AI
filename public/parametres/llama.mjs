@@ -37,7 +37,8 @@ export function lignesDe(nouvelles, { prendre, place, mien }) {
         note: une ? une.tag + (une.here ? '' : ' · ' + place(une.size)) : '',
         choisi: sorte === nom,
         eteint: une ? '' : nouvelles && !nouvelles.error ? aucune : 'Versions officielles indisponibles pour l’instant.',
-        action: () => une.tag !== nouvelles.installed && prendre(nom === 'stable' ? '' : une.tag),
+        // (Le sien peut porter le même numéro : ce n'est pas celui-ci pour autant.)
+        action: () => (sorte === 'mien' || une.tag !== nouvelles.installed) && prendre(nom === 'stable' ? '' : une.tag),
       };
     };
   return [

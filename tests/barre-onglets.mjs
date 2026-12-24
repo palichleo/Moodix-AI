@@ -166,6 +166,19 @@ test('la nouvelle conversation écrite garde son onglet quand une autre s’ouvr
   assert.deepEqual(noms(), ['Nouvelle conversation', 'Le phare']);
 });
 
+test('la nouvelle conversation où seule une image, une vidéo est jointe garde son onglet aussi', t => {
+  for (const jointe of ['images', 'videos']) {
+    const { barre, state, noms } = laBarre(t, { historyItems: trois() });
+    barre.relire();
+    state[jointe] = [{ name: 'phare' }];
+    barre.sync();
+    state.conversationId = 'a';
+    state[jointe] = [];
+    barre.sync();
+    assert.deepEqual(noms(), ['Nouvelle conversation', 'Le phare'], jointe);
+  }
+});
+
 test('le clic droit donne le menu ; Renommer s’écrit dans l’onglet, Échap le laisse', async t => {
   const { faits, onglets, noms, corps } = ouvertes(t),
     ecrire = async (texte, key) => {

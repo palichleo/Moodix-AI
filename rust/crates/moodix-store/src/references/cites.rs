@@ -6,6 +6,7 @@
 //! `regex` ne sait pas écrire (elle n'a pas de regard en avant) : elle est refaite ici à la main, pas à pas, avec
 //! les mêmes règles (lettres sans casse, `\b` et `\d` de JavaScript, ASCII).
 
+use crate::messages::ecrit_par_l_utilisateur;
 use serde_json::Value;
 
 use crate::js::espace;
@@ -181,15 +182,10 @@ fn texte_de(message: &Value) -> String {
     }
 }
 
-/// Ce que l'utilisateur a écrit, et non ce que la page ajoute en son nom pour le modèle (`internal`).
-pub(crate) fn ecrit(message: &Value) -> bool {
-    message.get("role").and_then(Value::as_str) == Some("user") && !crate::js::vrai(message.get("internal"))
-}
-
 /// Les numéros des références que le dernier message écrit par l'utilisateur nomme, chacun une fois, dans
 /// l'ordre où ils viennent (`citedNumbers`).
 pub fn numeros_cites(messages: &[Value]) -> Vec<i64> {
-    let Some(dernier) = messages.iter().rev().find(|message| ecrit(message)) else {
+    let Some(dernier) = messages.iter().rev().find(|message| ecrit_par_l_utilisateur(message)) else {
         return Vec::new();
     };
     let t: Vec<char> = texte_de(dernier).chars().collect();

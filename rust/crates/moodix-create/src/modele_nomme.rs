@@ -59,7 +59,7 @@ pub fn nomme(messages: &Value, noms: &[&str]) -> bool {
         .map(|liste| {
             liste
                 .iter()
-                .filter(|m| m.get("role").and_then(Value::as_str) == Some("user") && !json::vrai(m.get("internal")))
+                .filter(|m| moodix_store::messages::ecrit_par_l_utilisateur(m))
                 .map(|m| mots_de(m.get("content")))
                 .collect::<Vec<_>>()
                 .join("\n")

@@ -62,7 +62,7 @@ fn tache_d_un_sous_agent(message: &Value) -> bool {
 
 /// Un message que l'utilisateur a écrit : ni une note de Moodix, ni la tâche que le modèle donne à un sous-agent.
 fn de_l_utilisateur(message: &Value) -> bool {
-    message["role"] == "user" && message["internal"] != true && !tache_d_un_sous_agent(message)
+    moodix_store::messages::ecrit_par_l_utilisateur(message) && !tache_d_un_sous_agent(message)
 }
 
 /// Les appels d'un message du modèle : leur identifiant, le nom de l'outil et ses arguments.

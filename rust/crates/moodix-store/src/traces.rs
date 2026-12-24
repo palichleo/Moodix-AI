@@ -277,11 +277,8 @@ pub fn ranger(
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
-        let jamais_parti = lue.get("incomplete") == Some(&Value::Bool(true))
-            && messages.last().is_some_and(|dernier| {
-                dernier.get("role").and_then(Value::as_str) == Some("user")
-                    && dernier.get("internal") != Some(&Value::Bool(true))
-            });
+        let jamais_parti =
+            lue.get("incomplete") == Some(&Value::Bool(true)) && crate::messages::attend_sa_reponse(&messages);
         if jamais_parti {
             en_attente = messages.pop();
         }

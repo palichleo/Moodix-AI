@@ -337,13 +337,13 @@ pub(super) async fn rendre_les_coupes(
 ) -> Result<(), Probleme> {
     let debut = messages
         .iter()
-        .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
+        .rposition(moodix_store::messages::ecrit_par_l_utilisateur)
         .unwrap_or_default();
     for message in &mut messages[debut..] {
         let sans_suite = message["role"] == "tool"
             && message["content"]
                 .as_str()
-                .is_some_and(|contenu| contenu.contains("\"unanswered\":true"));
+                .is_some_and(moodix_agent::transcription::reste_sans_reponse);
         let Some(appel) = message["tool_call_id"].as_str().filter(|_| sans_suite) else {
             continue;
         };

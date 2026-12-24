@@ -46,6 +46,10 @@
 }
 /* (« Modifier » dépasse sous le vôtre, sur la réponse qui le touche : il se presse là aussi.) */
 .messages > .message.user {
+  z-index: 2;
+}
+/* (De même sous une réponse qu'une autre suit : celle qu'on survole passe devant.) */
+.messages > .message.assistant:is(:hover, :focus-within) {
   z-index: 1;
 }
 .message.user {

@@ -3,6 +3,8 @@
 /* Du fil, une seule chose y a sa place, juste au-dessus de la saisie : la carte graphique restée prise. */
 .workspace > #chat-panel:has(> #chat-area > #messages:empty) > #chat-area {
   position: absolute;
+  /* (La région de la saisie prend toute la hauteur : son vide couvrait le bouton.) */
+  z-index: 5;
   right: anchor(right);
   bottom: anchor(top);
   left: anchor(left);

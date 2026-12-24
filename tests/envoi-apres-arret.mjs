@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { estUneNote } from '../public/chat/remettre.mjs';
+import { resteVraie } from '../public/chat/remettre.mjs';
 
 const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 /** La fonction `nom` de app.js, telle quelle. */
@@ -33,7 +33,7 @@ function page() {
     notice: mots => fait.push(['dit', mots]),
     busyHere: () => false,
     lastExchange: () => 0,
-    estUneNote,
+    resteVraie,
     savedUser: message => ({ text: message.content, images: [], videos: [] }),
     leavingQuestion: () => '',
     mayBeginBeside: () => true,

@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::motif;
 use crate::motifs::{remplacer_tout, trouve};
-use crate::valeur::{texte, vrai};
+use crate::valeur::{ecrit_par_l_utilisateur, texte};
 
 /// `\b` de JavaScript, en ASCII : la limite entre `[A-Za-z0-9_]` et le reste.
 const LIMITE: &str = r"(?:(?<=[A-Za-z0-9_])(?![A-Za-z0-9_])|(?<![A-Za-z0-9_])(?=[A-Za-z0-9_]))";
@@ -118,7 +118,7 @@ pub fn longueur_inventee(messages: &[Value]) -> bool {
         .iter()
         .filter(|message| {
             let role = texte(Some(message), "role");
-            (role == Some("user") && !vrai(message.get("internal")))
+            ecrit_par_l_utilisateur(message)
                 || (role == Some("assistant")
                     && message
                         .get("tool_calls")

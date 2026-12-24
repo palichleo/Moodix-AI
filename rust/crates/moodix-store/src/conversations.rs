@@ -204,8 +204,7 @@ pub fn sources_apercu(messages: &[Value]) -> Vec<Value> {
                 }
             }
         }
-        if role == Some("user")
-            && message.get("internal") != Some(&Value::Bool(true))
+        if crate::messages::ecrit_par_l_utilisateur(message)
             && let Some(Value::Array(parties)) = message.get("content")
         {
             let image = parties.iter().find_map(|partie| {
@@ -259,10 +258,9 @@ pub fn derniere_ratee(messages: &[Value]) -> Option<String> {
 
 /// Le premier message de l'utilisateur, pour la liste (`firstPrompt`), 360 unités au plus.
 fn premier_message(messages: &[Value], titre: &str) -> String {
-    let premier = messages.iter().find(|message| {
-        message.get("role").and_then(Value::as_str) == Some("user")
-            && message.get("internal") != Some(&Value::Bool(true))
-    });
+    let premier = messages
+        .iter()
+        .find(|message| crate::messages::ecrit_par_l_utilisateur(message));
     let texte = match premier.and_then(|message| message.get("content")) {
         Some(Value::String(texte)) => texte.clone(),
         Some(Value::Array(parties)) => parties
@@ -305,8 +303,7 @@ fn retire_des_messages(precedents: &[Value], suivants: &[Value]) -> bool {
         return true;
     }
     precedents.iter().enumerate().any(|(rang, message)| {
-        message.get("role").and_then(Value::as_str) == Some("user")
-            && !message.get("internal").and_then(Value::as_bool).unwrap_or(false)
+        crate::messages::ecrit_par_l_utilisateur(message)
             && message.get("content") != suivants.get(rang).and_then(|suivant| suivant.get("content"))
     })
 }
@@ -634,10 +631,7 @@ pub fn ajouter_une_note(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let sans_reponse = messages.last().is_some_and(|dernier| {
-        dernier.get("role").and_then(Value::as_str) == Some("user")
-            && dernier.get("internal") != Some(&Value::Bool(true))
-    });
+    let sans_reponse = crate::messages::attend_sa_reponse(&messages);
     messages.insert(messages.len() - usize::from(sans_reponse), note.clone());
     let mut entree = Map::new();
     entree.insert("id".into(), json!(id));

@@ -16,6 +16,13 @@ const CLE = 'remise';
 /** Le début de la note que le serveur ajoute à la conversation, pour le modèle (moodix-boucle, `changements/note.rs`). */
 const NOTE = 'Note from Moodix, not written by the user:';
 export const estUneNote = message => message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith(NOTE);
+/** Ce que Moodix a noté pour le modèle et qui reste vrai sans la réponse où c'est arrivé : une remise, la fin d'un programme (moodix-outils, `programmes/textes.rs`). */
+export const resteVraie = message => estUneNote(message) || (message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith('<moodix_program>'));
+/** Le dernier message de la conversation gardée (`archive`), quand il attend dans la saisie : il n'est pas dans le fil (`messages`), que ces notes peuvent finir. Sinon null. */
+export function pasParti(archive, messages) {
+  const dernier = archive?.incomplete ? archive.messages?.at(-1) : null;
+  return dernier?.role === 'user' && !dernier.internal && messages.findLast(message => !resteVraie(message))?.role !== 'user' ? dernier : null;
+}
 
 const appelsDe = messages => messages.flatMap(message => message?.tool_calls ?? []);
 /** Ce que le serveur sait de ces messages se redemande quand ceci change : leur dernier appel d'un outil d'agent, ou une note ; '' : rien. */
@@ -149,7 +156,10 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
         reponses = lues.get(ici) ?? [],
         rangs = reponses.map(({ appels }) => appels.map(appel => rangDe.get(appel)).filter(Number.isInteger));
       for (const [rang, { aRetablir, fichiers }] of reponses.entries()) {
-        if (!aRetablir || rangs[rang].length) continue;
+        if (rangs[rang].length) continue;
+        // Partie après elles, ce qu'elle a changé gardé : ces fichiers-là ne sont plus comme avant.
+        for (const siens of places.values()) for (const fichier of fichiers) if (fichier.etat !== 'remis' && siens.has(fichier.chemin)) siens.set(fichier.chemin, fichier);
+        if (!aRetablir) continue;
         const apres = Math.max(-1, ...rangs.slice(0, rang).flat()),
           avant = Math.min(tous.length, ...rangs.slice(rang + 1).flat()),
           note = tous.findLastIndex((message, la) => la > apres && la < avant && estUneNote(message));
@@ -161,6 +171,7 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     const articles = messagesDuFil(),
       vous = articles.filter(article => article.matches('.user'));
     for (const [place, fichiers] of places) {
+      if (![...fichiers.values()].some(({ etat }) => etat === 'remis')) continue;
       const ligne = lignes.shift() ?? noeud('p', { classe: 'note-du-fil remis' }, icone('annule'), noeud('span')),
         dessus = vous[place] ?? articles.at(-1);
       ligne.lastElementChild.textContent = remisDits([...fichiers.values()]);

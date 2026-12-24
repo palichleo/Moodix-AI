@@ -327,7 +327,7 @@
   height: 100%;
   object-fit: cover;
 }
-.colonne :is(.studio-slot-badge, .studio-slot-at) {
+.colonne .studio-slot-badge {
   display: none;
 }
 
@@ -736,7 +736,7 @@
 }
 
 /* ---------- ce qui est dit sous les entrées */
-.colonne :is(.studio-plateau-note, .studio-cast-said, .studio-cloud-line) {
+.colonne :is(.studio-plateau-note, .studio-cast-said) {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;

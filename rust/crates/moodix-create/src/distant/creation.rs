@@ -258,7 +258,7 @@ pub fn images_jointes(messages: &Value) -> Vec<&Value> {
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|message| message.get("role") == Some(&json!("user")) && !vrai(message.get("internal")))
+        .filter(|message| moodix_store::messages::ecrit_par_l_utilisateur(message))
         .flat_map(|message| message.get("content").and_then(Value::as_array).into_iter().flatten())
         .filter(|partie| partie.get("type") == Some(&json!("image_url")))
         .collect()

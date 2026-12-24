@@ -3,6 +3,23 @@ use serde_json::json;
 use super::*;
 use crate::creation::echouee;
 
+#[test]
+fn un_resultat_reste_sans_reponse_se_reconnait_a_son_texte() {
+    for nom in ["ask_user", "write"] {
+        assert!(reste_sans_reponse(&sans_suite(nom).to_string()), "{nom}");
+    }
+    for autre in [
+        "",
+        "unanswered",
+        r#"{"unanswered":false}"#,
+        r#"{"unanswered":1}"#,
+        r#"{"unanswered":"true"}"#,
+        r#"{"unanswered": true}"#,
+    ] {
+        assert!(!reste_sans_reponse(autre), "{autre}");
+    }
+}
+
 /// Une création ratée, puis un nouveau message de l'utilisateur : ce que le modèle relit du résultat.
 fn relu(agent: bool) -> String {
     let messages = vec![

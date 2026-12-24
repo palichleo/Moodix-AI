@@ -15,7 +15,7 @@ import { saisieDesQuestions } from './saisie.mjs';
  * Votre réponse à une question sur vos prises, telle que le modèle la lit. Un refus a ses propres mots : « cancelled »
  * est une création arrêtée.
  */
-export function reponseLue(request, reponse) {
+function reponseLue(request, reponse) {
   if (request.kind === 'remarks')
     return reponse.validated
       ? { status: 'validated', items: reponse.items, message: 'L’utilisateur a validé : agis selon ces lignes.' }

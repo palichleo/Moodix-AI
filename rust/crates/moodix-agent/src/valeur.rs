@@ -1,6 +1,7 @@
 //! Lire une valeur JSON comme l'ancien code la lisait en JavaScript : un champ absent est `undefined`, `??` saute
 //! aussi `null`, une valeur « vraie » suit les règles de JavaScript, un entier est `Number.isInteger`.
 
+pub use moodix_store::messages::ecrit_par_l_utilisateur;
 use serde_json::{Map, Value};
 
 /// `valeur?.[cle]` : rien quand la valeur n'est pas un objet ou n'a pas ce champ.
@@ -102,9 +103,4 @@ pub fn dit(valeur: Option<&Value>) -> String {
 /// Le message JSON d'un rôle donné (`message?.role === role`).
 pub fn role_est(message: &Value, role: &str) -> bool {
     vaut(Some(message), "role", role)
-}
-
-/// Un message écrit par l'utilisateur, pas ajouté par l'application en son nom (`internal`).
-pub fn ecrit_par_l_utilisateur(message: &Value) -> bool {
-    role_est(message, "user") && !vrai(champ(Some(message), "internal"))
 }

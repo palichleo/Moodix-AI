@@ -23,7 +23,7 @@ import {
 import * as chatVideos from '../public/chat-videos.mjs';
 import { imageReference } from '../public/reference-tokens.mjs';
 import { leavingQuestion } from '../public/detached-takes.mjs';
-import { estUneNote } from '../public/chat/remettre.mjs';
+import { pasParti, resteVraie } from '../public/chat/remettre.mjs';
 
 const call = (name, id = 'c1') => ({ id, type: 'function', function: { name, arguments: '{}' } });
 const result = (content, id = 'c1') => ({ role: 'tool', tool_call_id: id, content: JSON.stringify(content) });
@@ -173,7 +173,7 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
     ...chatVideos,
     imageReference,
     lastExchange,
-    estUneNote,
+    resteVraie,
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
     leavingQuestion,
     // (`pendant` : ce qui arrive dans la page pendant que la question attend.)
@@ -380,6 +380,31 @@ test('ses fichiers remis au passage, la note du serveur reste, devant le message
   await takeBack(false);
   assert.deepEqual(Array.from(state.messages, message => message.content), ['premier', 'un', NOTE.content]);
   assert.deepEqual(Array.from(state.archiveSnapshot.messages, message => message.role), ['user', 'assistant', 'user', 'user']);
+});
+
+test('la fin d’un programme lue pendant la réponse reste vraie : elle ne part pas avec elle ; ses copies d’images, si', async () => {
+  const AVIS = { role: 'user', internal: true, content: '<moodix_program>\nAdded by Moodix, not written by the user.\nProgram 1 (`npm run dev`) ended by itself.\n</moodix_program>' },
+    COPIE = { role: 'user', internal: true, content: [{ type: 'text', text: 'Copies' }] };
+  for (const resend of [false, true]) {
+    const { state, takeBack } = await page([...exchange(), COPIE, AVIS, { role: 'assistant', content: 'deux' }]);
+    await takeBack(resend);
+    assert.deepEqual(Array.from(state.messages, message => message.content), ['premier', 'un', AVIS.content]);
+    assert.deepEqual(state.archiveSnapshot.messages.at(-1).role, 'user');
+    assert.equal(state.archiveSnapshot.messages.at(-1).internal, undefined, 'le message qui repart reste le dernier');
+  }
+});
+
+test('le message resté dans la saisie se reconnaît, même quand une note de Moodix est la dernière', () => {
+  const NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: x' },
+    AVIS = { role: 'user', internal: true, content: '<moodix_program>\nx\n</moodix_program>' },
+    vous = { role: 'user', content: 'Encore' },
+    un = [{ role: 'user', content: 'Un' }, { role: 'assistant', content: 'Un.' }];
+  for (const notes of [[], [NOTE], [AVIS], [NOTE, AVIS]])
+    assert.equal(pasParti({ incomplete: true, messages: [...un, ...notes, vous] }, [...un, ...notes]), vous);
+  // Entier, il n'attend pas ; encore dans le fil, sans réponse, il n'est pas dans la saisie.
+  assert.equal(pasParti({ incomplete: false, messages: [...un, vous] }, un), null);
+  assert.equal(pasParti({ incomplete: true, messages: [...un, vous] }, [...un, vous]), null);
+  assert.equal(pasParti(null, un), null);
 });
 
 test('a title begun in the Studio is named without the words added for the model, even cut short', () => {

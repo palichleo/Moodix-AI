@@ -373,7 +373,7 @@ export function setupTabs({
       if (id && (de(id).nonVu || de(id).rate)) activite.set(id, { ...de(id), nonVu: false, rate: false });
       echecVu(id);
       etat = suivre(etat, { id, projet: state.projectId || 'inbox', cree, vide: videAvant });
-      videAvant = !id && !state.messages?.length && !$('prompt').value.trim();
+      videAvant = !id && !state.messages?.length && !$('prompt').value.trim() && !state.images?.length && !state.videos?.length;
       enregistrer();
       dessiner();
     },

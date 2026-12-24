@@ -896,9 +896,7 @@ async fn commencer_dedans(
             // sous-agent n'attend nulle part ailleurs : il reste.
             if famille.is_none()
                 && lue.get("incomplete") == Some(&Value::Bool(true))
-                && messages
-                    .last()
-                    .is_some_and(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
+                && moodix_store::messages::attend_sa_reponse(&messages)
             {
                 messages.pop();
             }
@@ -916,7 +914,7 @@ async fn commencer_dedans(
     let message = if nouveau.regenerer {
         let Some(rang) = messages
             .iter()
-            .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)))
+            .rposition(moodix_store::messages::ecrit_par_l_utilisateur)
         else {
             return Err(Probleme::new(Code::BoucleRienARegenerer));
         };
@@ -2971,9 +2969,7 @@ impl Boucle {
                     return Ok(None);
                 }
                 let messages = conversations::messages_de(connexion, &id)?;
-                let attend = messages
-                    .last()
-                    .is_some_and(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)));
+                let attend = moodix_store::messages::attend_sa_reponse(&messages);
                 Ok(attend.then(|| json!({ "fin": fin })))
             })
             .await
@@ -3189,7 +3185,7 @@ impl Boucle {
         }
         let dernier = messages
             .iter()
-            .rposition(|m| m["role"] == "user" && m.get("internal") != Some(&Value::Bool(true)));
+            .rposition(moodix_store::messages::ecrit_par_l_utilisateur);
         let appele = dernier.is_some_and(|rang| messages[rang..].iter().any(|m| m.get("tool_calls").is_some()));
         let (envoi, reception) = mpsc::channel(1);
         let vivant = Arc::new(Vivant {
@@ -3262,7 +3258,7 @@ impl Boucle {
                     && message["tool_call_id"] == appel
                     && message["content"]
                         .as_str()
-                        .is_some_and(|contenu| contenu.contains("\"unanswered\":true")))
+                        .is_some_and(transcription::reste_sans_reponse))
             });
         };
         // Un personnage mis dans une vidéo : il reprend à son étape (son image à vérifier, sa proposition refaite) ; la

@@ -1,6 +1,6 @@
 /**
  * Ce que Moodix demande, au bout du fil : son signe, ce qu'il veut faire et sur quoi, une phrase courte, ses boutons. Le
- * même dessin pour une autorisation, des remarques à relire, un choix entre deux prises, un message qui n'a pas pu partir.
+ * même dessin pour une autorisation, une création, un message qui n'a pas pu partir, la carte restée prise.
  */
 import { bouton } from '../../composants/bouton.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';

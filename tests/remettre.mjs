@@ -627,6 +627,7 @@ test('deux réponses partiraient ensemble : une question chacune, la dernière d
 
 test('la ligne reste où la réponse est partie ; « Remettre » n’en ajoute pas, et n’en déplace aucune', async t => {
   const partie = (id, plus) => reponse({ id, appels: ['parti-' + id], aRemettre: 0, aRetablir: 1, fichiers: [fichier({ chemin: id, etat: 'remis' })], ...plus }),
+    gardee = (id, chemin) => partie(id, { aRemettre: 1, aRetablir: 0, fichiers: [fichier({ chemin, etat: 'fait' })] }),
     ici = (id, appel, remis) => reponse({ id, appels: [appel], aRemettre: remis ? 0 : 1, aRetablir: remis ? 1 : 0 }),
     un = appel => [VOUS, appelle(appel, 'write'), ECRITE],
     UNE = 'Votre fichier est comme avant.',
@@ -641,6 +642,9 @@ test('la ligne reste où la réponse est partie ; « Remettre » n’en ajoute p
       [[NOTE, NOTE, ...un('call_1')], [partie('r1'), partie('r2'), ici('r3', 'call_1')], 'vous | Vos fichiers sont comme avant. | Moodix'],
       // Deux fois, à deux endroits.
       [[NOTE, ...un('call_1'), NOTE, ...un('call_2')], [partie('r1'), ici('r2', 'call_1'), partie('r3'), ici('r4', 'call_2')], `vous | ${UNE} | Moodix | vous | ${UNE} | Moodix`],
+      // Régénérée, puis la suivante partie aussi, ses changements gardés : le même fichier n'est plus comme avant.
+      [[NOTE, ...un('call_1')], [partie('r1', { fichiers: [fichier({ chemin: 'a', etat: 'remis' })] }), gardee('r2', 'a'), ici('r3', 'call_1')], 'vous | Moodix'],
+      [[NOTE, ...un('call_1')], [partie('r1', { fichiers: [fichier({ chemin: 'a', etat: 'remis' }), fichier({ chemin: 'b', etat: 'remis' })] }), gardee('r2', 'a'), ici('r3', 'call_1')], 'vous | Vos fichiers sont comme avant, sauf 1. | Moodix'],
       // Partie sans rien changer d'autre, sa note oubliée : rien à montrer.
       [un('call_1'), [partie('r1'), ici('r2', 'call_1')], 'vous | Moodix'],
     ];

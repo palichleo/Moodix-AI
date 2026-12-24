@@ -64,6 +64,16 @@ test('sur l’expérimentale, une plus récente se prend, et l’on revient à l
   assert.deepEqual(prises, ['', 'b13689']);
 });
 
+test('avec son propre llama.cpp, du même numéro : celui de Moodix se prend quand même', () => {
+  const { lignes, prises } = menu(nouvelles({ ours: false }));
+  assert.deepEqual(lignes.map(une => une.choisi), [false, false, true]);
+  lignes[0].action();
+  assert.deepEqual(prises, ['']);
+  const autre = menu(nouvelles({ ours: false, installed: 'b13689' }));
+  autre.lignes[1].action();
+  assert.deepEqual(autre.prises, ['b13689']);
+});
+
 test('indisponible, une version est grisée avec sa raison', () => {
   assert.deepEqual(menu(nouvelles({ experimental: null })).lignes.map(une => une.eteint), ['', 'Aucune version plus récente que la stable.', '']);
   const muet = 'Versions officielles indisponibles pour l’instant.';

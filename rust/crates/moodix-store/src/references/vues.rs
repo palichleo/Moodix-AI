@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use super::Article;
-use super::cites::ecrit;
+use crate::messages::ecrit_par_l_utilisateur;
 
 /// Les créations qui passent des images. Un personnage mis dans une vidéo n'en est pas : son prompt est écrit par
 /// l'application elle-même, d'après la vidéo et l'image (renvoyé les regarder, le modèle répondait « fait » sans rien
@@ -30,7 +30,7 @@ fn empreinte_jointe(fichier: &str) -> Option<&str> {
 /// le modèle les voit avec lui. Chacune est le fichier que la page a gardé comme référence quand elle a été jointe
 /// (`jointes` les retrouve).
 pub fn empreintes_jointes(messages: &[Value]) -> Vec<String> {
-    let Some(dernier) = messages.iter().rev().find(|message| ecrit(message)) else {
+    let Some(dernier) = messages.iter().rev().find(|message| ecrit_par_l_utilisateur(message)) else {
         return Vec::new();
     };
     let Some(parties) = dernier.get("content").and_then(Value::as_array) else {

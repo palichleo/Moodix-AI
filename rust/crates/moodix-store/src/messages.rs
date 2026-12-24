@@ -364,6 +364,17 @@ pub fn appels_uniques(messages: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+/// Un message écrit par l'utilisateur, et non ajouté par l'application en son nom : `internal: true`, la seule valeur que la
+/// conversation garde.
+pub fn ecrit_par_l_utilisateur(message: &Value) -> bool {
+    message.get("role").and_then(Value::as_str) == Some("user") && message.get("internal") != Some(&Value::Bool(true))
+}
+
+/// Le dernier message est de l'utilisateur, encore sans réponse.
+pub fn attend_sa_reponse(messages: &[Value]) -> bool {
+    messages.last().is_some_and(ecrit_par_l_utilisateur)
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -371,6 +382,30 @@ mod essais {
 
     fn sans_image() -> Box<Image<'static>> {
         Box::new(|_, _| Err(probleme(Code::OriginalJointIntrouvable)))
+    }
+
+    #[test]
+    fn qui_a_ecrit_le_message() {
+        for (message, lui) in [
+            (json!({"role": "user"}), true),
+            (json!({"role": "user", "internal": false}), true),
+            (json!({"role": "user", "internal": true}), false),
+            (json!({"role": "assistant"}), false),
+            (Value::Null, false),
+        ] {
+            assert_eq!(ecrit_par_l_utilisateur(&message), lui, "{message}");
+        }
+    }
+
+    #[test]
+    fn le_dernier_message_attend_sa_reponse() {
+        let dit = json!({"role": "user", "content": "Un phare."});
+        let note = json!({"role": "user", "internal": true});
+        let reponse = json!({"role": "assistant", "content": "Voilà."});
+        assert!(attend_sa_reponse(&[reponse.clone(), dit.clone()]));
+        assert!(!attend_sa_reponse(&[dit.clone(), reponse]));
+        assert!(!attend_sa_reponse(&[dit, note]));
+        assert!(!attend_sa_reponse(&[]));
     }
 
     #[test]

@@ -89,7 +89,7 @@ pub(crate) fn comme_source(reference: &Map<String, Value>, place: &str, conversa
 pub fn images_jointes(messages: &[Value]) -> Vec<&Value> {
     messages
         .iter()
-        .filter(|m| m.get("role").and_then(Value::as_str) == Some("user") && !moodix_store::js::vrai(m.get("internal")))
+        .filter(|m| moodix_store::messages::ecrit_par_l_utilisateur(m))
         .flat_map(|m| m.get("content").and_then(Value::as_array).into_iter().flatten())
         .filter(|part| part.get("type").and_then(Value::as_str) == Some("image_url"))
         .collect()

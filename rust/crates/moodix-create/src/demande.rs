@@ -1166,9 +1166,11 @@ impl Createur {
         let workflow_id = moodix_agent::valeur::dit(fiche.get("workflowId"));
         let workflow = self.monde().lire_workflow(workflow_id).await.ok()?;
         let familles = self.monde().familles();
-        let dernier = contexte.messages.iter().rev().find(|m| {
-            m.get("role").and_then(Value::as_str) == Some("user") && !moodix_store::js::vrai(m.get("internal"))
-        });
+        let dernier = contexte
+            .messages
+            .iter()
+            .rev()
+            .find(|m| moodix_store::messages::ecrit_par_l_utilisateur(m));
         let dit = dernier.map(moodix_agent::suite::texte_du_message).unwrap_or_default();
         let roles = familles
             .manifestes

@@ -193,6 +193,8 @@ async function settingsUI({
     // Remettre les fichiers d'une réponse (chat/remettre.mjs) : rien de ces essais.
     remisesDuChat: () => ({ regarder() {}, suivre() {}, suit() {}, repond() {}, relire() {} }),
     estUneNote: () => false,
+    resteVraie: () => false,
+    pasParti: () => null,
     // (21/12) The messages written during an answer, waiting (chat/attente.mjs): nothing of these tests.
     messagesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',
