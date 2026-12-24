@@ -1,21 +1,21 @@
 /**
  * Moodix hésite sur vos prises : il vous relit ce qu'il a compris de vos remarques, à corriger dans le texte, ou vous
- * demande laquelle vous vouliez dire.
+ * demande laquelle vous vouliez dire. Deux questions, à la place de la saisie (question.mjs).
  */
-import { champ } from '../../composants/champ.mjs';
 import { icone, noeud } from '../../composants/noeud.mjs';
 import { wholeWhenCut } from '../../help-tips.mjs';
-import { blocDeDemande } from './bloc.mjs';
+import { blocDeQuestion } from './question.mjs';
 
 const ICONES = { audio: 'son', video: 'film', object: 'objet' };
 /** L'image d'une prise ; un son, un objet sans image : son icône. */
 const vue = ({ thumb, media }) => (thumb ? noeud('img', { src: thumb, alt: '', loading: 'lazy' }) : icone(ICONES[media] ?? 'cree'));
-/** Une seule réponse, quoi qu'on presse. */
-function uneFois(repondre) {
+/** Une seule réponse, quoi qu'on presse ; `bloc()` : la question, qui se fige. */
+function uneFois(bloc, repondre) {
   let faite = false;
   return reponse => {
     if (faite) return;
     faite = true;
+    bloc().occuper(true);
     repondre(reponse);
   };
 }
@@ -25,79 +25,62 @@ function uneFois(repondre) {
  * une fois : les textes tels que vous les laissez.
  */
 export function blocDesRemarques({ prises, repondre }) {
-  const lignes = prises.map(prise => ({
-    prise,
-    texte: champ({
-      lignes: true,
-      valeur: prise.understood,
-      traits: { 'aria-label': `Ce que Moodix a compris de la prise ${prise.take}`, maxlength: '200' },
-    }),
-  }));
-  const dire = uneFois(validated => {
-    bloc.occuper(true);
-    for (const { texte } of lignes) texte.saisie.setAttribute('readonly', '');
-    repondre({
-      validated,
-      items: lignes.map(({ prise, texte }) => ({ take: prise.take, understood: String(texte.saisie.value ?? '').trim() || '—' })),
-    });
+  const textes = prises.map(({ take, understood }) => {
+    const texte = noeud('textarea', { classe: 'interroge-texte', rows: '1', maxlength: '200', 'aria-label': `Ce que Moodix a compris de la prise ${take}` });
+    texte.value = understood;
+    return texte;
   });
-  const bloc = blocDeDemande({
+  const dire = uneFois(
+    () => bloc,
+    validated => {
+      for (const texte of textes) texte.setAttribute('readonly', '');
+      repondre({ validated, items: prises.map(({ take }, rang) => ({ take, understood: textes[rang].value.trim() || '—' })) });
+    },
+  );
+  const bloc = blocDeQuestion({
     nom: 'C’est bien ça ?',
-    titre: 'C’est bien ça ?',
-    phrase: 'Corrigez directement dans le texte.',
+    phrase: ['C’est bien ça ?'],
+    precision: 'Corrigez dans le texte',
     corps: noeud(
       'div',
-      { classe: 'demande-remarques' },
-      ...lignes.map(({ prise, texte }) =>
+      { classe: 'interroge-remarques defile' },
+      ...prises.map((prise, rang) =>
         noeud(
-          'div',
-          { classe: 'demande-remarque' },
-          noeud('span', { classe: 'demande-cadre' }, vue(prise), noeud('span', { classe: 'demande-numero mono', texte: `Prise ${prise.take}` })),
-          texte,
+          'label',
+          { classe: 'interroge-remarque' },
+          noeud('span', { classe: 'interroge-vignette' }, vue(prise), noeud('span', { classe: 'interroge-numero mono', texte: `Prise ${prise.take}` })),
+          textes[rang],
         ),
       ),
     ),
-    boutons: [
-      { mot: 'Valider', sorte: 'oui', action: () => dire(true) },
-      { mot: 'Non, pas ça', sorte: 'creux', action: () => dire(false) },
+    reponses: [
+      { mot: 'C’est ça', action: () => dire(true) },
+      { mot: 'Non, pas ça', sortie: true, action: () => dire(false) },
     ],
   });
-  /** Répondre d'ailleurs : la réponse arrêtée, « non ». */
-  return { ...bloc, repondre: dire };
+  return bloc;
 }
 
 /**
- * Laquelle ? Un clic sur une prise répond. `prises` : `{take, mots, thumb, media}` (`mots` : ce qu'elle montre) ;
- * `repondre({take})`, une fois, `{}` pour aucune.
+ * Laquelle ? Un clic sur une prise répond. Vos mots aussi : aucune n'est alors choisie, et le modèle les lit juste après.
+ * `prises` : `{take, mots, thumb, media}` (`mots` : ce qu'elle montre) ; `repondre({take})`, une fois, `{}` pour aucune.
  */
 export function blocDuChoix({ question, prises, repondre }) {
-  const titre = question || 'Laquelle préférez-vous ?';
-  const dire = uneFois(take => {
-    bloc.occuper(true);
-    for (const carte of cartes) carte.disabled = true;
-    repondre(Number.isInteger(take) ? { take } : {});
-  });
-  const cartes = prises.map(prise => {
-    const mots = prise.mots && noeud('span', { classe: 'coupe', texte: prise.mots });
-    const carte = noeud(
-      'button',
-      {
-        classe: 'demande-cadre demande-choix',
-        type: 'button',
-        'aria-label': [`Prise ${prise.take}`, prise.mots].filter(Boolean).join(' : '),
-        onclick: () => dire(prise.take),
-      },
-      vue(prise),
-      noeud('span', { classe: 'etiquette' }, icone(ICONES[prise.media] ?? 'cree', 'petite'), `Prise ${prise.take}`, mots),
-    );
-    if (mots) wholeWhenCut(carte, mots);
-    return carte;
-  });
-  const bloc = blocDeDemande({
+  const titre = question || 'Laquelle préférez-vous ?',
+    dire = uneFois(() => bloc, take => repondre(Number.isInteger(take) ? { take } : {})),
+    aucune = () => dire(null);
+  const bloc = blocDeQuestion({
     nom: titre,
-    titre,
-    corps: noeud('div', { classe: 'demande-prises' }, ...cartes),
-    boutons: [{ mot: prises.length === 2 ? 'Aucune des deux' : 'Aucune', sorte: 'creux', action: () => dire(null) }],
+    phrase: [titre],
+    images: prises.map(prise => ({
+      nom: [`Prise ${prise.take}`, prise.mots].filter(Boolean).join(' : '),
+      vue: [vue(prise), noeud('span', { classe: 'etiquette' }, `Prise ${prise.take}`, prise.mots ? noeud('span', { classe: 'coupe', texte: prise.mots }) : null)],
+      action: () => dire(prise.take),
+    })),
+    reponses: [{ mot: prises.length === 2 ? 'Aucune des deux' : 'Aucune', sortie: true, action: aucune }],
+    enMots: aucune,
   });
-  return { ...bloc, repondre: dire };
+  // Coupé, ce qu'elle montre se lit en entier dans sa bulle.
+  for (const image of bloc.element.querySelectorAll('.interroge-image')) if (image.querySelector('.coupe')) wholeWhenCut(image, image.querySelector('.coupe'));
+  return bloc;
 }

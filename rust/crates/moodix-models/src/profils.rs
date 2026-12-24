@@ -482,8 +482,7 @@ pub fn version_moteur(sortie: &str) -> Option<u64> {
     chiffres?.parse::<u64>().ok().filter(|version| *version > 1)
 }
 
-const INSTALLER: &str =
-    "Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à jour » sur la ligne llama.cpp";
+const INSTALLER: &str = "Paramètres › Application › Versions, ligne llama.cpp";
 
 /// Le refus dit avant de lancer une version trop ancienne pour ce profil, ou rien (une version sans numéro).
 pub fn moteur_trop_ancien(architecture: Option<Architecture>, sortie_version: &str) -> String {
@@ -508,24 +507,30 @@ pub enum Inconnu {
     Decoupage,
 }
 
+/// Ce que cette ligne dit ne pas connaître, quand elle le dit.
+fn nom_inconnu(motif: &LazyLock<Option<Regex>>, ligne: &str) -> Option<String> {
+    let trouve = motif.as_ref()?.captures(ligne)?;
+    Some(trouve.get(1)?.as_str().to_string())
+}
+
 /// Ce que llama.cpp dit, en chargeant un modèle, ne pas connaître de lui, et son nom : la dernière ligne qui le dit.
 pub fn inconnu_du_moteur(journal: &[String]) -> Option<(Inconnu, String)> {
     static ARCHITECTURE: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?i)unknown (?:model )?architecture:?\s*'?([A-Za-z0-9_.-]+)'?").ok());
     static DECOUPAGE: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?i)unknown pre-tokenizer type:?\s*'?([A-Za-z0-9_.-]+)'?").ok());
-    let trouve = |motif: &LazyLock<Option<Regex>>, ligne: &str| {
-        motif
-            .as_ref()
-            .and_then(|motif| motif.captures(ligne))
-            .and_then(|trouve| trouve.get(1))
-            .map(|nom| nom.as_str().to_string())
-    };
     journal.iter().rev().find_map(|ligne| {
-        trouve(&ARCHITECTURE, ligne)
+        nom_inconnu(&ARCHITECTURE, ligne)
             .map(|nom| (Inconnu::Architecture, nom))
-            .or_else(|| trouve(&DECOUPAGE, ligne).map(|nom| (Inconnu::Decoupage, nom)))
+            .or_else(|| nom_inconnu(&DECOUPAGE, ligne).map(|nom| (Inconnu::Decoupage, nom)))
     })
+}
+
+/// Le projecteur d'un modèle, ce qui lui fait voir les images, que llama.cpp dit ne pas connaître.
+fn projecteur_inconnu(journal: &[String]) -> Option<String> {
+    static PROJECTEUR: LazyLock<Option<Regex>> =
+        LazyLock::new(|| Regex::new(r"(?i)unknown projector type:?\s*'?([A-Za-z0-9_.-]+)'?").ok());
+    journal.iter().rev().find_map(|ligne| nom_inconnu(&PROJECTEUR, ligne))
 }
 
 /// llama.cpp dit-il que le fichier lui-même est abîmé ou incomplet ? Aucune autre version ne le lira.
@@ -563,14 +568,16 @@ pub fn cause_dite(journal: &[String]) -> Option<String> {
     (!dit.is_empty()).then(|| Probleme::new(Code::MoteurDit).avec("dit", dit).texte())
 }
 
-/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle, ou que son fichier est abîmé, dit à
-/// l'utilisateur : quoi faire.
+/// Ce que llama.cpp dit quand il ne connaît pas l'architecture d'un modèle ou ses images, ou que son fichier est abîmé, dit
+/// à l'utilisateur : quoi faire.
 pub fn modele_illisible(journal: &[String]) -> String {
     match inconnu_du_moteur(journal) {
         Some((Inconnu::Architecture, nom)) => modele_illisible_par(&format!("architecture « {nom} »")),
         Some((Inconnu::Decoupage, nom)) => modele_illisible_par(&format!("découpage du texte « {nom} »")),
         None if fichier_abime(journal) => Probleme::new(Code::GgufAbime).texte(),
-        None => String::new(),
+        None => projecteur_inconnu(journal)
+            .map(|nom| modele_illisible_par(&format!("ses images, « {nom} »")))
+            .unwrap_or_default(),
     }
 }
 

@@ -256,6 +256,15 @@ fn il_voit_nomme_les_appareils_listes_pas_les_lignes_du_journal() {
 
 /// Un faux GitHub local : la version stable, son pointeur, puis celle de nuit et ses fichiers.
 async fn github(contenus: HashMap<String, Vec<u8>>, empreintes_fausses: bool) -> (String, Arc<Verrou<Vec<String>>>) {
+    github_et_ses_nuits(contenus, empreintes_fausses, &[]).await
+}
+
+/// Le même, avec ses dernières versions de nuit : leur nom, et les fichiers qui n'y sont pas (encore). Aucune : il refuse.
+async fn github_et_ses_nuits(
+    contenus: HashMap<String, Vec<u8>>,
+    empreintes_fausses: bool,
+    nuits: &'static [(&'static str, &'static str)],
+) -> (String, Arc<Verrou<Vec<String>>>) {
     let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let adresse = format!("http://{}", ecoute.local_addr().unwrap());
     let demandes: Arc<Verrou<Vec<String>>> = Arc::default();
@@ -276,25 +285,39 @@ async fn github(contenus: HashMap<String, Vec<u8>>, empreintes_fausses: bool) ->
                 let texte = String::from_utf8_lossy(&lu).into_owned();
                 let chemin = texte.split_whitespace().nth(1).unwrap_or_default().to_string();
                 vues.lock().unwrap().push(chemin.clone());
-                let (statut, corps): (u16, Vec<u8>) = if chemin == "/releases/latest" {
-                    (200, json!({ "tag_name": "v0.9.0", "assets": [{ "name": "nightly-tag.txt", "browser_download_url": format!("{base}/files/nightly-tag.txt") }] }).to_string().into_bytes())
-                } else if chemin == "/files/nightly-tag.txt" {
-                    (200, b"b12110\n".to_vec())
-                } else if chemin == "/releases/tags/b12110" {
+                // Une version de nuit a les fichiers de la stable, à son nom.
+                let publiee = |tag: &str, absents: &str| {
                     let fichiers: Vec<Value> = contenus
                         .iter()
+                        .filter(|(nom, _)| absents.is_empty() || !nom.contains(absents))
                         .map(|(nom, octets)| {
+                            let nom = nom.replace("b12110", tag);
                             let empreinte = if empreintes_fausses { "0".repeat(64) } else { hex::encode(Sha256::digest(octets)) };
                             json!({ "name": nom, "size": octets.len(), "browser_download_url": format!("{base}/files/{nom}"), "digest": format!("sha256:{empreinte}") })
                         })
                         .collect();
-                    (
-                        200,
-                        json!({ "tag_name": "b12110", "assets": fichiers })
-                            .to_string()
-                            .into_bytes(),
-                    )
-                } else if let Some(octets) = chemin.strip_prefix("/files/").and_then(|nom| contenus.get(nom)) {
+                    json!({ "tag_name": tag, "assets": fichiers })
+                };
+                let demandee = nuits
+                    .iter()
+                    .copied()
+                    .chain([("b12110", "")])
+                    .find(|(tag, _)| chemin == format!("/releases/tags/{tag}"));
+                let (statut, corps): (u16, Vec<u8>) = if chemin == "/releases/latest" {
+                    (200, json!({ "tag_name": "v0.9.0", "assets": [{ "name": "nightly-tag.txt", "browser_download_url": format!("{base}/files/nightly-tag.txt") }] }).to_string().into_bytes())
+                } else if chemin == "/files/nightly-tag.txt" {
+                    (200, b"b12110\n".to_vec())
+                } else if let Some((tag, absents)) = demandee {
+                    (200, publiee(tag, absents).to_string().into_bytes())
+                } else if chemin == "/releases?per_page=5" && !nuits.is_empty() {
+                    let toutes: Vec<Value> = nuits.iter().map(|(tag, absents)| publiee(tag, absents)).collect();
+                    (200, json!(toutes).to_string().into_bytes())
+                } else if let Some(octets) = chemin.strip_prefix("/files/").and_then(|nom| {
+                    let stable = nuits
+                        .iter()
+                        .fold(nom.to_string(), |nom, (tag, _)| nom.replace(tag, "b12110"));
+                    contenus.get(&stable)
+                }) {
                     (200, octets.clone())
                 } else {
                     (404, Vec::new())
@@ -441,6 +464,115 @@ async fn un_build_qui_ne_voit_pas_la_carte_laisse_la_place_au_suivant() {
     assert_eq!(demandes.lock().unwrap().len(), avant);
     assert_eq!(verifie["tag"], "b12110");
     assert_eq!(verifie["candidates"][0]["id"], "cuda-13.4");
+}
+
+/// Un ordinateur dont la carte n'est vue que par Vulkan (`Faux`), sur ce faux GitHub.
+fn builds_sur(racine: &Path, base: String) -> Arc<Builds> {
+    let outils = Arc::new(Faux {
+        appareil: appareil("win32", "x64", vec![nvidia(8.9, [13, 3])]),
+        essais: Verrou::new(Vec::new()),
+    });
+    Builds::new(racine.to_path_buf(), base, outils)
+}
+
+/// La stable et l'expérimentale, offertes ensemble : celle de nuit la plus récente qui a tout ce qu'il faut ici, et c'est bien
+/// celle qui est choisie qui s'installe.
+#[tokio::test]
+async fn la_stable_et_l_experimentale_sont_offertes_et_celle_qui_est_choisie_s_installe() {
+    let racine = tempfile::tempdir().unwrap();
+    // La toute dernière n'a pas encore son build CUDA, la suivante pas encore ses bibliothèques ; une plus vieille que la stable.
+    let nuits = &[
+        ("b12204", "win-cuda"),
+        ("b12203", "cudart"),
+        ("b12201", ""),
+        ("b12199", ""),
+        ("b12100", ""),
+    ];
+    let (base, demandes) = github_et_ses_nuits(contenus(), false, nuits).await;
+    let builds = builds_sur(racine.path(), base);
+    let offres = builds.offres().await;
+    let cuda = [
+        "llama-b12110-bin-win-cuda-13.4-x64.zip",
+        "cudart-llama-bin-win-cuda-13.4-x64.zip",
+    ];
+    let taille: usize = cuda.iter().map(|nom| contenus()[*nom].len()).sum();
+    assert_eq!(
+        offres,
+        json!({
+            "stable": { "tag": "b12110", "label": "CUDA 13.4", "size": taille, "here": false },
+            "experimental": { "tag": "b12201", "label": "CUDA 13.4", "size": taille, "here": false },
+            "error": "",
+        })
+    );
+    // Dans l'heure, GitHub n'est pas redemandé.
+    let avant = demandes.lock().unwrap().len();
+    assert_eq!(builds.offres().await, offres);
+    assert_eq!(demandes.lock().unwrap().len(), avant);
+    let installe = builds.installer_version("", Some("b12201")).await.unwrap();
+    assert_eq!((installe.id.as_str(), installe.tag.as_str()), ("vulkan", "b12201"));
+    assert_eq!(
+        (&builds.etat()["state"], &builds.etat()["tag"]),
+        (&json!("done"), &json!("b12201"))
+    );
+    // Sans version choisie, la stable, comme avant.
+    assert_eq!(builds.installer("").await.unwrap().tag, "b12110");
+    assert_eq!(builds.etat().get("tag"), None);
+    // Un nom qui n'est pas celui d'une version ne fait ni adresse ni dossier.
+    let avant = demandes.lock().unwrap().len();
+    for nom in ["", "b", "12201", "b12201/../..", "b12201-cpu"] {
+        let refus = builds.installer_version("", Some(nom)).await.unwrap_err();
+        assert_eq!(refus.code, Code::LlamaNuitIllisible, "{nom}");
+    }
+    assert_eq!(demandes.lock().unwrap().len(), avant);
+}
+
+/// Ce qui est déjà sur le disque se dit : le reprendre ne télécharge rien.
+#[tokio::test]
+async fn une_version_deja_la_se_dit() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, _) = github_et_ses_nuits(contenus(), false, &[("b12201", "")]).await;
+    let builds = builds_sur(racine.path(), base);
+    let ici = async || {
+        let offres = builds.offres().await;
+        [offres["stable"]["here"].clone(), offres["experimental"]["here"].clone()]
+    };
+    assert_eq!(ici().await, [json!(false), json!(false)]);
+    let dossier = racine.path().join("b12110-cuda-13.4");
+    std::fs::create_dir_all(&dossier).unwrap();
+    std::fs::write(dossier.join(PROGRAMME), b"programme").unwrap();
+    assert_eq!(ici().await, [json!(true), json!(false)]);
+}
+
+/// Pas d'expérimentale quand rien n'est plus récent que la stable. GitHub qui refuse leur liste est dit, sans cacher la stable
+/// ni empêcher de l'installer ; il est redemandé la fois suivante.
+#[tokio::test]
+async fn sans_experimentale_la_stable_reste() {
+    let racine = tempfile::tempdir().unwrap();
+    let (base, _) = github_et_ses_nuits(contenus(), false, &[("b12110", ""), ("b12109", "")]).await;
+    let offres = builds_sur(racine.path(), base).offres().await;
+    assert_eq!((&offres["experimental"], &offres["error"]), (&Value::Null, &json!("")));
+
+    let (base, demandes) = github(contenus(), false).await;
+    let builds = builds_sur(racine.path(), base);
+    for _ in 0..2 {
+        let offres = builds.offres().await;
+        assert_eq!(
+            (&offres["stable"]["tag"], &offres["experimental"]),
+            (&json!("b12110"), &Value::Null)
+        );
+        assert_eq!(
+            offres["error"],
+            json!("GitHub répond 404 pour les versions de llama.cpp.")
+        );
+    }
+    let listes = demandes
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|d| d.starts_with("/releases?"))
+        .count();
+    assert_eq!(listes, 2);
+    assert_eq!(builds.installer("").await.unwrap().tag, "b12110");
 }
 
 #[tokio::test]

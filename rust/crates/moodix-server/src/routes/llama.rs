@@ -17,7 +17,7 @@ use moodix_engines::etat::EtatModele;
 use moodix_engines::llama::{Lancement, Raison};
 use moodix_engines::reglages::ConfigLlm;
 use moodix_models::conseil::{self, Machine};
-use moodix_models::llama::{Builds, Installe};
+use moodix_models::llama::{Builds, Installe, numero};
 use moodix_models::telechargements::{Etat as EtatTelechargement, EtatTache, Telechargements};
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -96,41 +96,27 @@ async fn etat_llama(State(etat): State<Etat>) -> Resultat {
     Ok(json(StatusCode::OK, &Value::Object(reponse)))
 }
 
-/// Une version plus récente que celle en usage est-elle sortie ? (GitHub demandé au plus une fois par heure ; un
-/// refus de GitHub est dit dans `error`, jamais comme un échec de la page.)
+/// Le llama.cpp en usage, et ceux que l'on peut prendre (`Builds::offres` : GitHub demandé au plus une fois par heure ; un
+/// refus de GitHub est dit dans `error`, jamais comme un échec de la page).
 async fn nouvelles(State(etat): State<Etat>) -> Resultat {
     let chemin = moteur(&etat).await?;
     let notre = etat.llama.builds.possede(&chemin);
-    let (offre, erreur) = match etat.llama.builds.verifier(false).await {
-        Ok(offre) => (offre, String::new()),
-        Err(probleme) => (Value::Null, probleme.texte()),
-    };
     let installe = if notre {
         chemin
             .split(['\\', '/'])
             .find_map(|dossier| {
                 let (build, genre) = dossier.split_once('-')?;
-                let chiffres = build.strip_prefix(['b', 'B'])?;
-                (!chiffres.is_empty() && chiffres.bytes().all(|o| o.is_ascii_digit()) && !genre.is_empty())
-                    .then(|| build.to_string())
+                (numero(build).is_some() && !genre.is_empty()).then(|| build.to_string())
             })
             .unwrap_or_default()
     } else {
         String::new()
     };
-    let premier = &offre["candidates"][0];
-    Ok(json(
-        StatusCode::OK,
-        &json!({
-            "engine": !chemin.is_empty(),
-            "ours": notre,
-            "installed": installe,
-            "latest": offre["tag"].as_str().unwrap_or_default(),
-            "label": premier["label"].as_str().unwrap_or_default(),
-            "size": premier["size"].as_u64().unwrap_or(0),
-            "error": erreur,
-        }),
-    ))
+    let mut reponse = etat.llama.builds.offres().await;
+    reponse["engine"] = json!(!chemin.is_empty());
+    reponse["ours"] = json!(notre);
+    reponse["installed"] = json!(installe);
+    Ok(json(StatusCode::OK, &reponse))
 }
 
 /// La version la plus récente et les builds qu'elle offre à cet ordinateur (GitHub demandé au plus une fois par
@@ -141,8 +127,14 @@ async fn verifier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> 
     Ok(json(StatusCode::OK, &etat.llama.builds.verifier(encore).await?))
 }
 
-/// Téléchargé, vérifié, décompressé et essayé en arrière-plan ; l'état dit où il en est.
-async fn installer(State(etat): State<Etat>) -> Resultat {
+/// Téléchargé, vérifié, décompressé et essayé en arrière-plan ; l'état dit où il en est. `tag` : la version de nuit que
+/// l'utilisateur a choisie, sinon la dernière stable.
+async fn installer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let corps = corps::objet(&entetes, corps, corps::LIMITE).await?;
+    let voulue = corps.get("tag").and_then(Value::as_str).map(str::to_string);
+    if voulue.as_deref().is_some_and(|tag| numero(tag).is_none()) {
+        return Err(Probleme::new(Code::LlamaNuitIllisible).into());
+    }
     let active = matches!(
         etat.llama.builds.etat()["state"].as_str(),
         Some("checking" | "downloading" | "unpacking" | "trying" | "switching")
@@ -180,7 +172,7 @@ async fn installer(State(etat): State<Etat>) -> Resultat {
         let _place = place;
         lui.llama.builds.garder(lui.moteurs.chat.moteurs_utiles());
         // Le build en usage reste sur le disque quoi qu'il arrive : c'est celui où revenir.
-        if let Ok(installe) = lui.llama.builds.installer(&en_usage).await
+        if let Ok(installe) = lui.llama.builds.installer_version(&en_usage, voulue.as_deref()).await
             && let Err(probleme) = mettre_en_service(&lui, &installe).await
         {
             lui.llama.builds.poser(&[

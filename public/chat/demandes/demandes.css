@@ -1,4 +1,4 @@
-/* Ce que Moodix demande, au bout du fil : son signe, ce qu'il veut faire et sur quoi, une phrase, ses boutons. */
+/* Moodix veut agir : au bout du fil, son signe, ce qu'il veut faire et sur quoi, une phrase, ses boutons. */
 .demandes {
   width: min(760px, 100%);
   margin: 0 auto;
@@ -96,32 +96,6 @@
   color: var(--gris-1);
   font-size: var(--t-base);
 }
-/* Ce qui revient et ce qui ne bouge pas, une ligne chacun ; longue, la liste défile dans son bloc. */
-.remettre-liste {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  max-height: min(320px, 40vh);
-  overflow: auto;
-  padding-top: 8px;
-  color: var(--gris-1);
-  font-size: var(--t-base);
-}
-.remettre-liste > p {
-  display: grid;
-  flex: none;
-  grid-template-columns: 26px minmax(0, 1fr);
-  align-items: center;
-  overflow-wrap: anywhere;
-}
-.remettre-liste > p > span {
-  justify-self: start;
-}
-.remettre-liste .icone {
-  width: 14px;
-  height: 14px;
-  color: var(--gris-2);
-}
 .demande-gestes {
   display: flex;
   flex-wrap: wrap;
@@ -138,74 +112,6 @@
 .demande-gestes .bouton > span {
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* Vos prises : ce qu'il a compris de chacune, ou laquelle vous vouliez dire. */
-.demande-remarques {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding-top: 4px;
-}
-.demande-remarque {
-  display: grid;
-  grid-template-columns: 112px minmax(0, 1fr);
-  align-items: center;
-  gap: 16px;
-}
-.demande-cadre {
-  position: relative;
-  display: grid;
-  height: 64px;
-  overflow: hidden;
-  border-radius: var(--r-bloc);
-  background: var(--creux);
-  color: var(--gris-2);
-  place-items: center;
-}
-.demande-cadre > img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.demande-cadre::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: inset 0 0 0 1px var(--bord-champ);
-  transition: box-shadow var(--d-couleur);
-  pointer-events: none;
-}
-.demande-numero {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  padding: 2px 6px;
-  border-radius: 0 var(--r-code) 0 0;
-  background: var(--etiquette);
-  color: var(--texte);
-  font-size: 11px;
-  line-height: 1.5;
-}
-.demande-prises {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 4px;
-}
-.demande-choix {
-  width: min(300px, 100%);
-  height: 169px;
-}
-.demande-choix:not(:disabled):hover::after {
-  box-shadow: inset 0 0 0 1px var(--bord-champ-ecrit);
-}
-.demande-choix .coupe {
-  color: var(--gris-1);
-  font-weight: 400;
 }
 
 /* Une demande hors de vue. */
@@ -233,8 +139,4 @@ body > #chat-panel .demande-suite {
 /* (Le troisième bouton y passe toujours à la ligne : son mot sous les deux autres.) */
 body > #chat-panel .demande-gestes .doux {
   margin-left: -10px;
-}
-body > #chat-panel .demande-remarque {
-  grid-template-columns: 78px minmax(0, 1fr);
-  gap: 10px;
 }

@@ -1,32 +1,38 @@
 /**
- * Ce qui vous attend, au bout du fil : une demande à la fois, la plus ancienne de la conversation à l'écran d'abord, avec
- * son compte (« 1 sur 2 ») quand d'autres suivent. Celles des autres conversations attendent leur retour à l'écran.
+ * Ce qui vous attend : une demande à la fois, la plus ancienne de la conversation à l'écran d'abord, avec son compte (« 1 sur
+ * 2 ») quand d'autres suivent. Celles des autres conversations attendent leur retour à l'écran. Moodix veut agir : elle est au bout
+ * du fil (bloc.mjs) ; il vous pose une question : elle prend la place de la saisie (question.mjs).
  *
- * Elle ne prend jamais le clavier : la saisie et « Arrêter » restent utilisables. Chaque demande garde son dessin tant
- * qu'elle attend : ce qui y est écrit ne se perd pas quand on change de conversation.
+ * Elle ne prend jamais le clavier, sauf à la case qu'elle cache ou venue de votre geste (saisie.mjs) ; « Arrêter » reste
+ * utilisable. Chaque demande garde son dessin tant qu'elle attend : ce qui y est écrit ne se perd pas quand on change de
+ * conversation.
  */
 
 /**
- * `racine` : l'élément au bout du fil ; `montree(talkId, demande)` : la conversation est à l'écran ;
- * `quandChange(attente, tenait)` : ce qui se montre a changé (null : plus rien) ; `tenait` : le clavier était dans la
- * demande qui s'en va.
+ * `racine` : l'élément au bout du fil ; `saisie` : la saisie, qui s'ouvre pour une question ; `montree(talkId, demande)` : la
+ * conversation est à l'écran ; `quandChange(attente, tenait)` : ce qui se montre a changé (null : plus rien) ; `tenait` : le
+ * clavier était dans la demande qui s'en va.
  */
-export function fileDesDemandes({ racine, montree = () => true, quandChange = () => {} }) {
+export function fileDesDemandes({ racine, saisie = null, montree = () => true, quandChange = () => {} }) {
   /** Celles qui attendent, dans l'ordre de leur arrivée : `cle → {cle, talkId, demande, bloc}`. */
   const attentes = new Map();
   let dessinee = null;
   racine.hidden = true;
 
   function suivre() {
-    const ici = [...attentes.values()].filter(attente => montree(attente.talkId, attente.demande)),
-      premiere = ici[0] ?? null;
+    const ici = [...attentes.values()].filter(attente => montree(attente.talkId, attente.demande));
+    let premiere = ici[0] ?? null;
+    // Une dictée écrit dans la saisie : elle finit avant qu'une question en prenne la place.
+    if (premiere?.bloc.saisie && premiere !== dessinee && !saisie.libre()) premiere = null;
     premiere?.bloc.compter(1, ici.length);
     // (Celle d'une autre conversation qui arrive ne referme pas les lignes ouvertes de celle à l'écran.)
     if (premiere === dessinee) return;
-    const tenait = racine.contains(document.activeElement);
+    const tenait = Boolean(dessinee?.bloc.element.contains(document.activeElement)),
+      auFil = premiere && !premiere.bloc.saisie;
     dessinee = premiere;
-    racine.hidden = !premiere;
-    racine.replaceChildren(...(premiere ? [premiere.bloc.element] : []));
+    racine.hidden = !auFil;
+    racine.replaceChildren(...(auFil ? [premiere.bloc.element] : []));
+    saisie?.montrer(premiere && !auFil ? premiere.bloc : null);
     quandChange(premiere, tenait);
   }
 

@@ -710,8 +710,10 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   (`{fournisseur, niveau}`), « Toujours autoriser » d'une proposition, « Lancer directement » du bloc Compris ; `POST /api/settings`
   ne l'envoie plus et garde ce qui est gardé. La fenêtre « Autoriser la génération ? » ne lance seule une vidéo après
   30 s qu'en « Tout autoriser ». Une création cloud demande toujours, avec son prix.
-- La page (`public/chat/demandes/`, `public/workspace.mjs`, `tours.mjs`) : la demande, au bout du fil, suit l'attente du
-  tour (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
+- La page (`public/chat/demandes/`, `public/workspace.mjs`, `tours.mjs`) : une seule file (`file.mjs`), une demande à la fois. Ce que
+  Moodix veut faire (une autorisation, une création) s'ouvre au bout du fil ; ce qu'il vous demande (« Continuer ? », vos prises,
+  remettre les fichiers) prend la place de la saisie, qui garde ce que vous écriviez (`question.mjs`, `saisie.mjs`). Celle d'un
+  tour suit son attente (`etat`, `attente.kind === 'accord'`) ; la puce Workspace n'est montrée qu'Agent allumé, jamais
   grisée ; Agent seul, le petit chat du Studio le dit (`body[data-agent-only]`).
 - Un modèle distant (`remote.leaves`) : avant le premier message pour un dossier et un service, la page dit que ce que
   l'agent lit part chez ce service, et une copie réduite des créations s'il voit les images (`annonceDistante`), puis le
@@ -735,7 +737,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   entre deux remet le compte à un) n'est pas fait, sous-agents compris ; le modèle lit le texte d'Agentix, mot pour mot
   (`moodix-boucle/src/repete.rs`).
 - Le garde-fou (21/12) : après chaque bloc de 400 réponses du modèle dans un message (`PASSAGES_MAX`,
-  `Modeles::passages_max`), le tour demande « Continuer ? » dans la zone des accords (`kind: continuer`, posée comme
+  `Modeles::passages_max`), le tour demande « Continuer ? » (`kind: continuer`, une question à la place de la saisie, répondue comme
   un accord : `Attente::Accord` sans appel, même réponse `{accord: {id, choix}}`) : Continuer ouvre un nouveau bloc,
   Arrêter finit le tour comme « Arrêter », sans erreur. Le compte (`conduite/reponses.rs`) est fait pour être partagé
   par toute la famille d'un tour (les sous-agents) : un seul membre fait poser la question, toujours dans la
@@ -1001,6 +1003,8 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Dès qu'une part d'un modèle de chat va sur une carte, il est ouvert sans copie en mémoire vive (`--load-mode none`,
   `leger.rs`) : 19 Go rendus avec Qwen 4. Pas quand le moteur ne sait pas le faire, que `LLAMA_ARG_LOAD_MODE` est donnée,
   que la mémoire vive ne tient pas ce qui y reste avec 4 Go de plus, ou après deux manques de mémoire.
+- Son fichier est alors lu par le cache du système, ou directement du disque (`dio`) : après deux ouvertures, l'autre façon est
+  essayée une fois et la plus rapide reste, par modèle et par moteur (`llama/lecture.rs`). Un disque lent garde donc le cache.
 - Les experts laissés au processeur sont alors dans une mémoire réservée, et la carte garde aussi les plus demandés
   (`moe/cache.rs`), à une ou plusieurs cartes ; jamais sans elle à plusieurs : la vitesse serait divisée par deux.
 - Un modèle est ouvert depuis son fichier, jamais depuis une copie. Refusé pendant sa lecture, il est relancé une fois

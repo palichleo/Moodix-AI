@@ -20,6 +20,7 @@ pub mod constats;
 mod devine;
 pub mod environnement;
 pub mod garde;
+mod lecture;
 pub mod occupee;
 pub mod part;
 mod patience;
@@ -44,7 +45,7 @@ use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
 use moodix_models::besoin::Mesures;
 use moodix_models::gguf::Disposition;
-use moodix_models::leger::{Ordinaire, Ou};
+use moodix_models::leger::{self, Ordinaire, Ou};
 use moodix_models::moe::TypeContexte;
 use moodix_models::moe::octets_projecteur;
 use moodix_models::placement::{MIO, Memoire, Placement, Savoir, marge_de_carte, milliers};
@@ -59,6 +60,7 @@ use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
 use constats::{Constats, Note, Suivi};
 use environnement::Variables;
+use lecture::Facon;
 use patience::{Patience, Signes};
 use reprise::{Ouvert, Porte, Reprise};
 use veille::Veille;
@@ -248,6 +250,8 @@ struct Interieur {
     constat: Suivi,
     /// Le même, quand ses réponses disent s'il lui faut une carte ou plusieurs.
     mesuree: Option<suffisance::Mesuree>,
+    /// Comment il lit son fichier, tant qu'il le lit : sa clé dans les constats, et la façon (lecture.rs).
+    lecture: Option<(String, Facon)>,
     /// Les lignes écrites depuis le démarrage, celles qui sont sorties du journal comprises.
     ecrites: u64,
     erreur: String,
@@ -332,6 +336,8 @@ struct Contexte {
     savoir: Savoir,
     /// Son moteur sait garder une conversation sur le disque.
     garde: bool,
+    /// Son moteur sait lire un fichier directement du disque, et n'y a pas échoué à ce démarrage.
+    directe: bool,
     /// Ses couches (`block_count` de l'en-tête), quand il les dit.
     blocs: Option<u32>,
     /// Ce que son moteur a compté.
@@ -401,6 +407,7 @@ impl Moteur {
                 carnet,
                 constat: Suivi::default(),
                 mesuree: None,
+                lecture: None,
                 ecrites: 0,
                 erreur: String::new(),
                 vision: false,
@@ -815,6 +822,10 @@ impl Moteur {
         let sans_mtp = sans_mtp.filter(|_| lancement.options.mtp == Mtp::Always);
         let avis_moteur = joindre([avis_moteur, sans_mtp.map(|code| Probleme::new(code).texte())]);
         let garde = lancement.chat && aide.as_ref().is_some_and(|aide| aide.connait("--slot-save-path"));
+        let directe = lancement.chat
+            && aide
+                .as_ref()
+                .is_some_and(|aide| aide.connait_valeur("--load-mode", leger::DIRECT));
         let savoir = aide.map_or_else(Savoir::default, |aide| {
             // La façon de charger que l'utilisateur a donnée reste. Un Mac n'a qu'une mémoire : sa carte y lit le fichier.
             let allege = cfg!(not(target_os = "macos"))
@@ -877,6 +888,7 @@ impl Moteur {
             modele,
             remplacement,
             garde,
+            directe,
             correction,
             profil,
             compte,
@@ -1118,6 +1130,18 @@ impl Moteur {
             };
             placement.args.extend(ordinaire.alleger(contexte.savoir, ram, essai));
         }
+        // Allégé, son fichier se lit de deux façons : la plus rapide ici (lecture.rs). Relancé avec moins de place, ou privé d'une
+        // carte par un autre programme, son temps ne se compare pas : comme avant.
+        let comparable = contexte.directe && essai == 0 && placement.cartes.is_none() && occupee.is_none();
+        let lecture = leger::mode(&mut placement.args).filter(|_| comparable).map(|mode| {
+            let fichiers = contexte.fichiers - contexte.projecteur;
+            let cle = json!(["lecture", contexte.modele, fichiers, lancement.moteur]).to_string();
+            let facon = self.options.constats.facon_de_lire(&cle);
+            if facon != Facon::Cache {
+                *mode = leger::DIRECT.into();
+            }
+            (cle, facon)
+        });
         let ouvert = self.ouvert(contexte, &placement);
         // Des couches choisies à la main : le modèle est entier quand elles y sont toutes et que sa carte les tient.
         let mesure = contexte
@@ -1289,6 +1313,7 @@ impl Moteur {
             interieur.constat = Suivi::new(if devine { avec } else { sans });
             interieur.constat.sans_une_carte = placement.cartes.is_some();
             interieur.mesuree = mesuree;
+            interieur.lecture = lecture;
             interieur.progression = None;
             interieur.entier_si_dit = None;
             interieur.partie_si_dit = None;
@@ -1352,8 +1377,8 @@ impl Moteur {
             }
         });
         // Sans le chargement allégé, le fichier est lu à travers la mémoire vive et cette lecture ne se compte pas : rien
-        // ne dirait que le modèle a déjà pris la suite.
-        let lecture_vue = args.windows(2).any(|deux| deux == ["--load-mode", "none"]);
+        // ne dirait que le modèle a déjà pris la suite. Lu directement du disque, il se compte comme par le cache.
+        let lecture_vue = args.iter().any(|arg| arg == "--load-mode");
         if let Some(suite) = placement
             .suite
             .clone()
@@ -1420,6 +1445,7 @@ impl Moteur {
             while let Ok(Some(ligne)) = lignes.suivante().await {
                 moteur.ecrire(&ligne);
                 moteur.noter_les_couches(id, &ligne);
+                moteur.noter_la_lecture(id, &ligne);
                 moteur.noter_la_mesure(id, &ligne);
             }
         })
@@ -1456,6 +1482,23 @@ impl Moteur {
         drop(interieur);
         self.ecrire(&avis);
         self.avertir();
+    }
+
+    /// La ligne du programme `id` qui dit ses poids lus : ce que leur lecture a pris, gardé pour les ouvertures suivantes. Pas à
+    /// côté d'une création, qui la ralentit.
+    fn noter_la_lecture(&self, id: u64, ligne: &str) {
+        let Some(secondes) = lecture::poids_lus(&sans_couleurs(ligne)) else {
+            return;
+        };
+        let mut interieur = self.verrou();
+        if interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
+            return;
+        }
+        let lecture = interieur.lecture.take();
+        drop(interieur);
+        if let Some((cle, facon)) = lecture.filter(|_| !self.creation_en_cours()) {
+            self.options.constats.fichier_lu(&cle, facon, secondes);
+        }
     }
 
     /// Une vitesse, ou des mots devinés, que le programme `id` vient d'écrire : gardés pour les prochains lancements.
@@ -1550,7 +1593,7 @@ impl Moteur {
             for lecteur in lance.lecteurs.drain(..) {
                 let _ = tokio::time::timeout(Duration::from_secs(1), lecteur).await;
             }
-            let (manque, port_pris, chargeait, sur_la_carte, refuse, a_l_etroit, erreur_de_carte) = {
+            let (manque, port_pris, chargeait, sur_la_carte, refuse, a_l_etroit, erreur_de_carte, lecture) = {
                 let mut interieur = self.verrou();
                 if interieur.enfant.as_ref().is_none_or(|(id, _)| *id != lance.id) {
                     break;
@@ -1572,12 +1615,25 @@ impl Moteur {
                     dites > 0 && profils::cause_dite(&recentes).is_some(),
                     a_l_etroit,
                     profils::erreur_de_la_carte(&recentes).filter(|_| dites > 0),
+                    interieur.lecture.take(),
                 )
             };
+            // Il s'est arrêté en lisant son fichier directement du disque : refait aussitôt par le cache, au même endroit. Ce qui
+            // l'arrête encore suit son chemin de toujours.
+            let directe = lecture.filter(|(_, facon)| *facon != Facon::Cache && !a_l_etroit && !port_pris);
             // Arrêté ici même : ni le modèle ni le moteur n'y sont pour rien.
-            if a_l_etroit && chargeait {
-                arretes += 1;
-                self.ecrire(DIT_PLACE);
+            if (a_l_etroit || directe.is_some()) && chargeait {
+                if a_l_etroit {
+                    arretes += 1;
+                    self.ecrire(DIT_PLACE);
+                }
+                if let Some((cle, _)) = directe {
+                    contexte.directe = false;
+                    // Une mémoire ou une carte qui manque ne dit rien de cette lecture.
+                    if !manque && erreur_de_carte.is_none() {
+                        self.options.constats.lecture_ratee(&cle);
+                    }
+                }
                 match self.lancer(&contexte, essai, arretes < ARRETS_AVANT_LA_FIN).await {
                     Ok(suivant) => {
                         courant = suivant;

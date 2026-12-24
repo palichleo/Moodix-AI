@@ -16,6 +16,7 @@ import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
 import { setupModelCopies } from './parametres/copies.mjs';
+import { aJour, choixDeLlama, numeroDe } from './parametres/llama.mjs';
 import { cloudAmount } from './cloud-spending.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupComputerLive } from './computer-live.mjs';
@@ -41,6 +42,7 @@ import { brouillonsAilleurs, brouillonsDeRetour, compactSession, placeDuFil, rem
 import { poserLeTexte } from './chat/texte.mjs';
 import { setupNativeWorkflows } from './native-workflow-ui.mjs';
 import { dataBlob, prepareImages } from './images.mjs';
+import { layoutCaption } from './layout-boxes.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
 import { setupStudio } from './studio.mjs';
 import { DICTATING, setupDictation } from './dictation.mjs';
@@ -1404,7 +1406,6 @@ function updateControls() {
   const running = ['loading', 'ready', 'stopping'].includes(s.state);
   const text = state.connected ? labels[s.state] || 'État inconnu' : 'Connexion interrompue';
   $('settings-status').textContent = text;
-  $('settings-dot').className = `dot ${state.connected ? s.state : 'error'}`;
   $('history-enabled').checked = state.saveHistory;
   $('history-enabled').disabled =
     state.savingPreferences || state.clearingHistory || toolBusy || state.generating || !state.connected;
@@ -1485,11 +1486,13 @@ function updateControls() {
   const attendra = peutAttendre();
   $('send').disabled =
     !attendra && (dictating ? retenu : state.sendHeld || (!$('prompt').value.trim() && !state.images.length && !state.videos.length));
-  const sendName = dictating && !retenu ? dictating : 'Envoyer le message';
+  // Une question à la place de la saisie (chat/demandes/question.mjs) : Envoyer est au bout de ses réponses.
+  const question = state.demandes?.question(),
+    sendName = dictating && !retenu ? dictating : question ? 'Envoyer la réponse' : 'Envoyer le message';
   if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
   $('send').hidden = !attendra && !(dictating && !retenu) && busy && !proposing;
   // Une icône seule a sa bulle : ce qu'elle fait, ou ce qui la retient.
-  const sendTip = dictating || (held && HELD_WORDS) || 'Envoyer (Entrée)';
+  const sendTip = dictating || (held && HELD_WORDS) || (question && !attendra && 'Choisissez une réponse, ou écrivez la vôtre') || 'Envoyer (Entrée)';
   if ($('send').dataset && $('send').dataset.tip !== sendTip) $('send').dataset.tip = sendTip;
   // Interrompre only while Moodix answers here (16/11). A proposal waiting for the user runs nothing: a new message
   // declines it. (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
@@ -1571,6 +1574,11 @@ function updateControls() {
   state.paintGraphicsCards?.();
   // (21/12) La vue d'un sous-agent ouverte : la saisie lui écrit, le modèle et « Joindre » grisés avec leur raison.
   state.vueSousAgent?.peindre();
+  // Sa réponse ne se cherche pas : Envoyer reste, grisé tant que rien n'est écrit ; Arrêter aussi, sauf quand l'une d'elles le fait.
+  if (question) {
+    $('send').hidden = false;
+    $('cancel').hidden ||= !question.saisie.arret;
+  }
 }
 // What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its folders, kept once their
 // field is left (0.6.800). (22/12) Ses interrupteurs ne sont plus des réglages.
@@ -1642,14 +1650,13 @@ const megabytes = bytes => Math.max(1, Math.round((bytes || 0) / 1048576)).toLoc
 function llamaLine() {
   return { line: $('llama-row'), text: $('llama-note'), go: $('llama-go') };
 }
-/** « b13010 » before « b12977 »: the number of a build of llama.cpp, or 0. */
-const buildNumber = tag => Number(/^b(\d+)$/.exec(String(tag || ''))?.[1] || 0);
 /**
- * (0.6.662) Whether a llama.cpp more recent than the one in use exists (Léo, 05/12: « ne jamais oublier le bouton »):
+ * (0.6.662) Whether a stable llama.cpp more recent than the one in use exists (Léo, 05/12: « ne jamais oublier le bouton »):
  * then « Mettre à jour » is on its line, on the line « Ordinateur et moteurs » of Application, and a dot at the right
  * of the tab. Its version is the one of the build Moodix installed, or the one its `--version` said; one that does
  * not say it (Ollama's) is never compared. Without llama.cpp at all, « Installer ». GitHub is asked at most once an
- * hour by the server, and a refusal there says nothing here.
+ * hour by the server, and a refusal there says nothing here. (24/12) The experimental one, more recent, is in the menu of the
+ * line (parametres/llama.mjs): several come out each day, no button nor dot announces them.
  */
 async function checkLlamaNews() {
   try {
@@ -1660,17 +1667,17 @@ async function checkLlamaNews() {
       ...news,
       installed,
       missing,
-      newer: Boolean(news.latest) && buildNumber(news.latest) > buildNumber(installed) && buildNumber(installed) > 0,
+      newer: numeroDe(news.stable?.tag) > numeroDe(installed) && numeroDe(installed) > 0,
     };
   } catch {
     state.llamaNews = null;
   }
   const news = state.llamaNews,
-    wanted = Boolean(news && (news.newer || (news.missing && news.latest)));
+    wanted = Boolean(news && (news.newer || (news.missing && news.stable)));
   settingsTabs.mark('application', wanted);
 }
 /**
- * The line of llama.cpp: its version, « À jour » or what is newer, and « Mettre à jour » or « Installer »: the
+ * The line of llama.cpp: its version, which one it is, and « Mettre à jour » or « Installer » when they are due: the
  * official build that fits this computer (its system, its processor, its graphics card), downloaded, checked, tried
  * on the card, then used by the chat model.
  */
@@ -1683,24 +1690,24 @@ async function showLlama() {
     const done = state.llamaDone;
     state.llamaDone = '';
     await checkLlamaNews();
-    const news = state.llamaNews;
-    go.hidden = true;
+    const news = state.llamaNews,
+      stable = news?.stable,
+      due = Boolean(stable) && (news.newer || news.missing);
+    versionsDeLlama.dire();
     // (0.6.802) On the line, only what was just done: « À jour » is its word, the rest is in the bubble of its name.
     text.textContent = done || '';
-    state.llamaFresh = false;
-    if (!news?.latest) {
-      state.llamaWords = news?.error ? 'Versions officielles indisponibles pour l’instant.' : '';
-      return;
-    }
-    state.llamaWords = news.newer
-      ? `La version ${news.latest} est disponible.`
-      : news.missing
-        ? `Version officielle pour cet ordinateur : ${news.latest}.`
+    state.llamaFresh = aJour(news);
+    go.hidden = !due;
+    state.llamaWords = due
+      ? news.newer
+        ? `La version ${stable.tag} est disponible.`
+        : `Version officielle pour cet ordinateur : ${stable.tag}.`
+      : news?.error
+        ? 'Versions officielles indisponibles pour l’instant.'
         : '';
-    state.llamaFresh = !news.newer && !news.missing && buildNumber(news.installed) >= buildNumber(news.latest);
+    if (!due) return;
     go.textContent = job.ours || news.newer ? 'Mettre à jour' : 'Installer';
-    go.title = news.label ? `${news.latest} · ${news.label}${news.size ? ' (' + megabytes(news.size) + ')' : ''}` : '';
-    go.hidden = !(news.newer || news.missing);
+    go.title = `${stable.tag} · ${stable.label}${stable.here ? '' : ' (' + megabytes(stable.size) + ')'}`;
     go.onclick = () => void installLlama();
   } catch (error) {
     state.llamaWords = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
@@ -1709,7 +1716,7 @@ async function showLlama() {
   }
 }
 /**
- * (0.6.802) A line of « Ce qui fait tourner Moodix » says its name, its version and its state in one word (Léo,
+ * (0.6.802) A line of « Versions » says its name, its version and its state in one word (Léo,
  * 05/12, on 0.6.780: « trop de texte »); the rest is in the bubble of its name, a line a thing (`look`: « mono » for
  * a path or versions, « warn » for what is wrong). `id`: the name of the line.
  */
@@ -1725,15 +1732,23 @@ function engineSaid(id, lines) {
     delete name.dataset.tipLines;
   }
 }
-/** The state of a line in one word (`kind`: ok, problem, news, off), or none. */
+/**
+ * The state of a line in one word (`kind`: ok, problem, news, off), or none. (24/12, Léo: « beaucoup trop de texte ») All is
+ * well (`fine`): a tick, its word in its bubble.
+ */
 function engineWord(id, word, kind = 'ok') {
   const state = $(id);
-  if (!state) return;
-  state.textContent = word || '';
-  if (state.dataset) state.dataset.state = kind;
+  if (!state?.dataset) return;
+  const tick = kind === 'fine' && Boolean(word);
+  state.textContent = tick ? '' : word || '';
+  state.dataset.state = word ? kind : '';
+  if (tick) state.dataset.tip = word;
+  else delete state.dataset.tip;
+  state.setAttribute?.('role', tick ? 'img' : 'none');
+  state.setAttribute?.('aria-label', tick ? word : '');
 }
 /**
- * The line of the llama.cpp of Moodix AI: « À jour » when it is, « Manquant » or « Problème »; in its bubble,
+ * The line of the llama.cpp of Moodix AI: a tick when it is up to date, « Manquant » or « Problème »; in its bubble,
  * whether its model runs (« Prêt à discuter » left the line), where its file is, and what is newer.
  */
 function llamaSaid() {
@@ -1749,12 +1764,12 @@ function llamaSaid() {
     [state.llamaWords || ''],
   ]);
   if (wrong) engineWord('llama-state', COMPONENT_STATES[row.state], 'problem');
-  else engineWord('llama-state', state.llamaFresh ? 'À jour' : '');
+  else engineWord('llama-state', state.llamaFresh ? 'À jour' : '', 'fine');
 }
 /**
  * The line of the generation engine: Python on it; its libraries and what its environment says (« Environnement de
- * génération : Prêt », kept for screen readers in #generation-status) in its bubble. Its word: « À jour », what is
- * wrong, or, once « Vérifier l'environnement » was pressed, what the environment answered.
+ * génération : Prêt », kept for screen readers in #generation-status) in its bubble. Its state: a tick, what is
+ * wrong, or, once « Vérifier » was pressed, what the environment answered.
  */
 function pythonSaid() {
   const rows = state.components ?? {},
@@ -1781,7 +1796,7 @@ function pythonSaid() {
   if (answer === 'Indisponible' || (environment && !answer)) return word('Indisponible', 'problem');
   if (state.environmentAsked && state.generationSettingsWorking) return word('Vérification…', 'off');
   if (state.environmentAsked && answer) return word(answer.split(' ')[0], answer === 'Prêt' ? 'ok' : 'off');
-  word(engineRows.length ? 'À jour' : '');
+  word(engineRows.length ? 'Installé' : '', 'fine');
 }
 /**
  * (0.6.802) A button greyed says why in its bubble (Léo, 05/12: « grisé = raison dite, jamais muet »): it stays
@@ -1838,6 +1853,7 @@ function engineControls({ running }) {
           : ''),
   );
   greyed($('memory-free'), work || (s.state === 'loading' ? 'Le modèle se charge. Attendez un instant.' : ''));
+  greyed($('llama-choix'), state.followingLlama ? 'Installation en cours.' : '');
   // (0.6.826) « Vérifier l'environnement » was greyed without a word under a creation, an answer or another
   // operation (the lock of native-workflow-ui.mjs): its reason, as its neighbours.
   greyed(
@@ -1874,12 +1890,13 @@ async function freeMemory() {
     await refreshStatus();
   }
 }
-async function installLlama() {
+/** `tag`: the experimental one chosen in the menu; none: the latest stable. */
+async function installLlama(tag = '') {
   const parts = llamaLine();
   if (!parts) return;
   parts.go.hidden = true;
   try {
-    await api('llama/install', {});
+    await api('llama/install', tag ? { tag } : {});
   } catch (error) {
     parts.text.textContent = error.message;
     parts.go.hidden = false;
@@ -1891,12 +1908,15 @@ async function installLlama() {
 async function followLlama() {
   if (state.followingLlama) return;
   state.followingLlama = true;
+  // The one it installs: asked again after a stop, it is still the one that was chosen.
+  let tag = '';
   try {
     while (true) {
       const job = await (await api('llama')).json(),
         parts = llamaLine();
       if (!parts) return;
       const { text, go } = parts;
+      tag = job.tag || '';
       go.hidden = true;
       if (job.state === 'downloading') text.textContent = `${job.step} ${megabytes(job.received)} / ${megabytes(job.total)}`;
       else if (job.state === 'error') {
@@ -1904,7 +1924,7 @@ async function followLlama() {
         // (0.6.398) Its button back, to ask again: an installation that stops says « relancez-la » (a download
         // cut, 0.6.393: it goes on from what came), and the button stayed hidden until the tab was opened again.
         go.textContent = job.ours ? 'Mettre à jour' : 'Installer';
-        go.onclick = () => void installLlama();
+        go.onclick = () => void installLlama(tag);
         go.hidden = false;
         return;
       } else if (job.state === 'done') {
@@ -1929,7 +1949,7 @@ async function followLlama() {
     const parts = llamaLine();
     if (!parts) return;
     parts.text.textContent = error.message;
-    parts.go.onclick = () => void installLlama();
+    parts.go.onclick = () => void installLlama(tag);
     parts.go.hidden = false;
   } finally {
     state.followingLlama = false;
@@ -1937,7 +1957,7 @@ async function followLlama() {
 }
 /**
  * The versions of the programs Moodix runs on (GET /api/components), once per opening of the settings, when
- * Application shows (0.6.661): « Ce qui fait tourner Moodix », one line an engine (llama.cpp, the one of the
+ * Application shows (0.6.661): « Versions », one line an engine (llama.cpp, the one of the
  * dictation, the generation engine and its libraries, Moodix), and the line « Ordinateur et moteurs ».
  */
 async function checkComponents({ again = false } = {}) {
@@ -1950,7 +1970,7 @@ async function checkComponents({ again = false } = {}) {
     const result = await (await api('components')).json(),
       rows = (state.components = Object.fromEntries(result.components.map(row => [row.id, row])));
     // (0.6.802) A line: its name, its version, its state in one word; the rest in the bubble of its name.
-    // llama.cpp: « Localiser le mien » and « Mettre à jour » on its line.
+    // llama.cpp: which one, and « Mettre à jour », on its line.
     $('llama-version').textContent = rows.llama?.version || '';
     llamaSaid();
     // The generation engine: Python on its line, its libraries and its environment in its bubble.
@@ -1961,7 +1981,7 @@ async function checkComponents({ again = false } = {}) {
       [rows.node?.version && 'Node.js ' + rows.node.version, 'mono'],
       [state.updateAvailable && `La version ${state.updateVersion} est disponible : en bas à gauche des Paramètres.`],
     ]);
-    engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'ok');
+    engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'fine');
     void showDictationEngine();
     void showLlama();
   } catch (error) {
@@ -1989,8 +2009,8 @@ async function showDictationEngine() {
     );
     engineWord(
       'dictation-engine-state',
-      said.engine?.error ? 'Problème' : said.installed ? 'À jour' : 'Manquant',
-      said.engine?.error ? 'problem' : said.installed ? 'ok' : 'off',
+      said.engine?.error ? 'Problème' : said.installed ? 'Installée' : 'Manquante',
+      said.engine?.error ? 'problem' : said.installed ? 'fine' : 'off',
     );
   } catch {
     /* Said again at the next opening. */
@@ -4309,6 +4329,12 @@ async function sendMessage(event) {
   // after it. Sent from elsewhere (« Reprendre la demande »): nothing, as before, while its words are to come.
   if (answer === null && state.dictation?.busy('chat'))
     return event.submitter === $('send') ? sendAfterDictation() : undefined;
+  const question = answer === null ? state.demandes.question() : null;
+  if (question?.saisie.mots) {
+    if (question.entend()) return void repondreEnMots(question);
+    // (Arrivée à l'instant, elle n'a pas été lue : ces mots partent comme avant elle, et avec une image ils ne partaient pas.)
+    if (state.images.length || state.videos.length) return;
+  }
   // (21/12) La vue d'un sous-agent ouverte : le message va à lui (sa boîte s'il travaille), jamais à Moodix AI.
   if (answer === null && state.vueSousAgent?.ouverte()) {
     const text = $('prompt').value.trim();
@@ -4654,12 +4680,26 @@ function reponseQuiPrend() {
       // (21/12) Le registre des tours, à la place de state.serverTurns : son tour au serveur.
       turnOf(ici)?.atServer &&
       !state.studio?.proposing?.() &&
-      !state.images.length &&
-      !state.videos.length,
+      // (À une question, vos mots répondent seuls ; ce qui est joint reste dans la saisie, pour le message d'après.)
+      (state.demandes.question()?.saisie.mots || (!state.images.length && !state.videos.length)),
   );
 }
+/**
+ * Vos mots, pour toute réponse à la question qui tient la place de la saisie (« Continuer ? », deux prises) : ils attendent au serveur
+ * comme tout message écrit pendant une réponse, puis la question reçoit la sienne. Le modèle les lit avant d'aller plus loin.
+ */
+async function repondreEnMots(question) {
+  const text = $('prompt').value.trim(),
+    sousAgent = state.vueSousAgent?.ouverte();
+  if (!text) return;
+  question.occuper(true);
+  // (La vue d'un sous-agent ouverte : ils sont pour lui. Refusés, ils sont encore dans la saisie.)
+  const partis = sousAgent ? (await state.vueSousAgent.envoyer(text), $('prompt').value.trim() !== text) : (await mettreEnAttente()) === true;
+  if (partis) question.enMots();
+  else question.occuper(false);
+}
 
-/** (21/12) Le message de la saisie mis en attente au serveur : sa pastille au-dessus de la saisie, la saisie vidée. */
+/** (21/12) Le message de la saisie mis en attente au serveur : sa pastille au-dessus de la saisie, la saisie vidée. Vrai : il y attend. */
 async function mettreEnAttente() {
   const talkId = state.conversationId,
     tour = turnOf(talkId),
@@ -4698,6 +4738,7 @@ async function mettreEnAttente() {
     if (!answering(talkId)) void suivreLaSuite(talkId);
   }
   updateControls();
+  return Boolean(lu?.enAttente);
 }
 
 /**
@@ -5683,7 +5724,12 @@ state.dictation.adopt($('dictate'), 'chat', {
   away: dictatedAway,
   garder: dicteeGardee,
 });
-state.dictation.watch(() => updateControls());
+state.dictation.watch(() => {
+  // Ses mots s'écrivent, et le message part s'il le doit, juste après sa fin : une question ne prend la place de la saisie qu'ensuite.
+  if (state.dictation.busy('chat')) state.dicte = true;
+  else if (state.dicte) setTimeout(() => ((state.dicte = state.dictation.busy('chat')), updateControls()));
+  updateControls();
+});
 // Paramètres › Moodix AI › Dictée: its model at once, and its settings too since 0.6.800 (dictation-settings.mjs).
 const dictationUI = setupDictationSettings({
   $,
@@ -6383,6 +6429,18 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
       }
     }
   };
+// (24/12) llama.cpp : la stable, l'expérimentale ou celui de l'utilisateur, que `#engine-locate` choisit.
+const versionsDeLlama = choixDeLlama({
+  bouton: $('llama-choix'),
+  mot: $('llama-sorte'),
+  lire: () => state.llamaNews,
+  tenu: isGreyed,
+  gestes: () => ({
+    prendre: installLlama,
+    place: megabytes,
+    mien: { choisir: () => $('engine-locate').onclick(), tenu: isGreyed($('engine-locate')) ? $('engine-locate').dataset.tip : '' },
+  }),
+});
 const coquille = setupCoquille({ $, fermer: () => requestSettingsClose() });
 // La roue ouvre les Paramètres, et les referme.
 $('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() : openSettings());
@@ -6532,7 +6590,7 @@ $('chat-form').onsubmit = sendMessage;
 // A click anywhere in the box that is not a button (its edges, the row of its tools) goes to the
 // text (16/11): the whole box is where one writes.
 $('chat-form').addEventListener('click', event => {
-  if (event.target?.closest?.('button, a, input, select, textarea, label, .attachments > *')) return;
+  if (event.target?.closest?.('button, a, input, select, textarea, label, .attachments > *, .interroge')) return;
   $('prompt').focus();
 });
 // (21/12) Cut short by what is at its left, it says itself whole in its bubble (updateControls gives the others theirs).
@@ -6593,11 +6651,12 @@ state.modelChoice = setupModelChoice({
   },
   notice,
 });
-// Tout ce que Moodix demande, au bout du fil. Le serveur garde ce qui est autorisé (/api/agent).
+// Tout ce que Moodix demande, au bout du fil, ou à la place de la saisie. Le serveur garde ce qui est autorisé (/api/agent).
 state.demandes = demandesDuChat({
   racine: $('demandes'),
   zone: $('chat-area'),
   ou: $('chat-form').parentElement,
+  saisie: { cadre: $('chat-form'), texte: $('prompt'), chat: $('chat-panel'), libre: () => !state.dicte },
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
   choisirUnDossier: () => state.workspace.choisir(),
   // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et « Continuer ? », qui vaut pour
@@ -6632,10 +6691,6 @@ state.remises = remisesDuChat({
   demandes: state.demandes,
   noter: ecriteAuServeur,
   pret: () => historyWrite,
-  auBout: () => {
-    state.stickToBottom = true;
-    scrollToBottom();
-  },
   bulles: helpTips,
   annoncer: mots => ($('live-status').textContent = mots),
   notice,
@@ -7318,7 +7373,11 @@ function keepChatAtBottom() {
   if (typeof ResizeObserver !== 'function') return;
   const area = $('chat-area');
   const keep = new ResizeObserver(() => {
-    if (state.stickToBottom && area.clientHeight) pinChat(area);
+    if (!area.clientHeight) return;
+    // L'icône pressée reste en vue au-dessus de la question qu'elle a ouverte.
+    const pressee = area.querySelector('.message-actions > [aria-pressed="true"]');
+    if (pressee) pressee.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    else if (state.stickToBottom) pinChat(area);
   });
   for (const element of [area, $('messages'), $('vue-sous-agent'), $('demandes')]) keep.observe(element);
 }
@@ -7365,7 +7424,7 @@ function sayPill() {
   // (0.6.711) The window folded by going to the Chat or the Archives: the input has the words of the page again (the
   // Chat said « Que créer ? » after the Studio; planche Invites: « Que voulez-vous faire ? » there).
   if (document.body?.dataset?.chat !== 'open' && windowWords && $('prompt')?.placeholder === windowWords) sayInput();
-  if (asksYou() !== invited) sayInput();
+  if (invite() !== invited) sayInput();
   // Dans le Chat, seulement par-dessus lui (une prise, les Paramètres).
   if (state.view === 'chat' && !couverte()) return;
   petit.dire(
@@ -7475,7 +7534,9 @@ function lookPicture(frame) {
 const inputLook = node('span', 'conv-look');
 /** (22/12, maquette) Moodix attend une réponse de l'utilisateur : la saisie dit qu'elle en est une autre. */
 const asksYou = () => ![undefined, 'carte', 'remise'].includes(state.demandes?.enCours()?.demande.kind) || Boolean(state.studio?.proposing?.());
-let invited = false;
+/** Ce qu'elle dit alors ; '' : rien n'attend. */
+const invite = () => (!asksYou() ? '' : state.demandes.question() ? 'Ou répondez avec vos mots…' : 'Ou dites-lui autre chose…');
+let invited = '';
 /** (0.6.602) The words of the input of the small window follow what is looked at (« Et l’image 183 ? »). */
 let chatPlaceholder = null,
   // (0.6.711) The words the small window put there last.
@@ -7487,10 +7548,10 @@ function sayInput() {
   if (state.dictation?.busy?.('chat')) return;
   // (0.6.811) The words of what is on the screen now; under its veil, the words of the page.
   windowWords = windowed ? lookedWords(lookedShown ? looked : null, state.view) : null;
-  invited = asksYou();
+  invited = invite();
   state.plan?.suivre();
   // (La conversation d'un sous-agent à l'écran : la saisie dit que c'est à lui qu'on écrit.)
-  if (!state.vueSousAgent?.ouverte()) prompt.placeholder = invited ? 'Ou dites-lui autre chose…' : (windowWords ?? chatPlaceholder);
+  if (!state.vueSousAgent?.ouverte()) prompt.placeholder = invited || (windowWords ?? chatPlaceholder);
   // The picture of what is looked at, stuck to the microphone of the input (chat/saisie.css). (0.6.811) In the page Chat
   // too (it had none there), under its veil; a node of its own, for its bubble.
   const mic = $('dictate'),

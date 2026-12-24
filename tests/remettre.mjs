@@ -2,15 +2,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
-import { ecartDit, iconeDite, laissesDits, questionDite } from '../public/chat/demandes/remise.mjs';
+import { dossierDe, listeDesFichiers } from '../public/chat/demandes/fichiers.mjs';
+import { blocDeRemise, ecartDit, groupesDe, iconeDite, laissesDits, suiteDite } from '../public/chat/demandes/remise.mjs';
 import { estUneNote, remisesDuChat } from '../public/chat/remettre.mjs';
-import { leBouton, poserPage } from './fixtures/page.mjs';
+import { poserPage } from './fixtures/page.mjs';
 
 const REMETTRE = 'Remettre les fichiers comme avant cette réponse',
   RETABLIR = 'Rétablir les fichiers de cette réponse';
 const laisses = (raison, nombre) => Array.from({ length: nombre }, (_, rang) => ({ nom: nombre === 1 ? 'notes.txt' : `f${rang}.txt`, chemin: `C:\\x\\f${rang}.txt`, raison }));
 const prevision = (plus = {}) => ({ sens: 'remettre', reviennent: 0, deplaces: 0, retires: [], laisses: [], commande: false, ...plus });
-const textes = prevu => questionDite(prevu).lignes.map(ligne => ligne.texte);
+/** Une question, comme elle se lit : sa phrase, puis ses réponses, « le mot · ce qu'il entraîne ». */
+const lue = zone => [zone.querySelector('.interroge-phrase').textContent, ...zone.querySelectorAll('.interroge-dit').map(une => une.children.map(part => part.textContent).join(' · '))];
+/** Ce que montre « 213 fichiers », une ligne par groupe et par fichier. */
+const listee = zone => zone.querySelectorAll('.interroge-groupe').flatMap(groupe => [groupe.querySelector('p').textContent, ...groupe.querySelectorAll('li').map(rang => '  ' + rang.querySelectorAll('.coupe').map(un => un.textContent).join(' › '))]);
+const posee = (t, prevu, fichiers = []) => (poserPage(t), blocDeRemise(prevu, fichiers, { remettre() {}, laisser() {} }).element);
 
 test('chaque raison de ne pas bouger : le nom d’un fichier seul, sinon leur nombre, accordé', () => {
   for (const [raison, un, plusieurs] of [
@@ -27,41 +32,79 @@ test('chaque raison de ne pas bouger : le nom d’un fichier seul, sinon leur no
     // Une raison que cette page ne connaît pas encore.
     ['neuve', 'ne peut pas bouger.', 'ne peuvent pas bouger.'],
   ]) {
-    assert.deepEqual(laissesDits(laisses(raison, 1)), [{ texte: `notes.txt ${un}`, bulle: 'C:\\x\\f0.txt' }]);
-    assert.deepEqual(laissesDits(laisses(raison, 2)), [{ texte: `2 fichiers ${plusieurs}`, bulle: 'f0.txt\nf1.txt' }]);
-    assert.equal(laissesDits(laisses(raison, 214))[0].texte, `214 fichiers ${plusieurs}`);
+    assert.equal(laissesDits(laisses(raison, 1)), `notes.txt ${un}`);
+    for (const nombre of [2, 214]) assert.equal(laissesDits(laisses(raison, nombre)), `${nombre} fichiers ${plusieurs}`);
+    // Dans la liste, la raison est au-dessus des siens, tous nommés.
+    for (const [nombre, dit] of [[1, un], [2, plusieurs], [214, plusieurs]]) {
+      const [groupe, ...autres] = groupesDe(prevision({ laisses: laisses(raison, nombre) }), []);
+      assert.deepEqual([groupe.titre, groupe.rangs.length, groupe.rangs[0], autres.length], [`${nombre} fichier${nombre > 1 ? 's' : ''} ${dit.slice(0, -1)}`, nombre, { ici: 'C:\\x\\f0.txt' }, 0]);
+    }
   }
-  assert.deepEqual(laissesDits([]), []);
-  // Une ligne par raison ; une longue liste de noms est comptée.
-  assert.deepEqual(laissesDits([...laisses('change', 2), ...laisses('absent', 1)]).map(ligne => ligne.texte), ['2 fichiers ont changé depuis : ils ne bougent pas.', 'notes.txt n’est plus là.']);
-  assert.equal(laissesDits(laisses('change', 214))[0].bulle.split('\n').at(-1), 'et 202 autres');
-  assert.equal(laissesDits(laisses('change', 13))[0].bulle.split('\n').length, 13);
+  assert.equal(laissesDits([]), '');
+  // Une phrase par raison.
+  assert.equal(laissesDits([...laisses('change', 2), ...laisses('absent', 1)]), '2 fichiers ont changé depuis : ils ne bougent pas. notes.txt n’est plus là.');
 });
 
-test('la question : ce qui revient, ce qui est retiré, ce qui ne bouge pas, au singulier et au pluriel', () => {
-  const revient = (reviennent, deplaces, sens = 'remettre') => textes(prevision({ sens, reviennent, deplaces, laisses: laisses('change', 1) })).slice(0, -1);
-  assert.deepEqual([0, 1, 2, 214].map(nombre => revient(nombre, nombre)), [[], ['1 fichier revient à sa place.'], ['2 fichiers reviennent à leur place.'], ['214 fichiers reviennent à leur place.']]);
-  assert.deepEqual([1, 2, 214].map(nombre => revient(nombre, 0)[0]), ['1 fichier redevient comme avant.', '2 fichiers redeviennent comme avant.', '214 fichiers redeviennent comme avant.']);
-  // Un seul n'a pas seulement changé de place : la phrase vaut pour tous.
-  assert.deepEqual(revient(5, 4), ['5 fichiers redeviennent comme avant.']);
-  assert.deepEqual([1, 212].map(nombre => revient(nombre, nombre, 'retablir')[0]), ['1 fichier redevient comme après cette réponse.', '212 fichiers redeviennent comme après cette réponse.']);
+test('la question : combien de fichiers, et ce que la réponse entraîne, au singulier et au pluriel', t => {
+  const COMMENT = 'Vos fichiers redeviennent comme avant';
+  assert.deepEqual(lue(posee(t, prevision({ reviennent: 210, deplaces: 210, retires: ['sommaire.csv'], laisses: laisses('change', 2) }))), ['Remettre les 213 fichiers comme avant cette réponse ?', `Remettre · ${COMMENT}, sauf 2`, 'Ne rien changer']);
+  assert.deepEqual(lue(posee(t, prevision({ reviennent: 2 }))).slice(0, 2), ['Remettre les 2 fichiers comme avant cette réponse ?', `Remettre · ${COMMENT}`], 'tout revient : rien à excepter');
+  assert.deepEqual(lue(posee(t, prevision({ reviennent: 1 }))).slice(0, 2), ['Remettre le fichier comme avant cette réponse ?', 'Remettre · Votre fichier redevient comme avant']);
+  assert.deepEqual(lue(posee(t, prevision({ sens: 'retablir', reviennent: 211, laisses: laisses('absent', 2) }))).slice(0, 2), ['Rétablir les 213 fichiers de cette réponse ?', 'Rétablir · Vos fichiers redeviennent comme après cette réponse, sauf 2']);
+  assert.deepEqual(lue(posee(t, prevision({ sens: 'retablir', reviennent: 1 }))).slice(0, 2), ['Rétablir le fichier de cette réponse ?', 'Rétablir · Votre fichier redevient comme après cette réponse']);
+  // Rien d'autre que des fichiers créés : les remettre comme avant, c'est les supprimer, et cela se lit sans rien ouvrir.
+  assert.equal(suiteDite(prevision({ retires: ['a'] })), 'Il sera supprimé : Moodix l’a créé');
+  assert.equal(suiteDite(prevision({ retires: ['a', 'b'] })), 'Ils seront supprimés : Moodix les a créés');
+  assert.equal(suiteDite(prevision({ retires: ['a', 'b'], laisses: laisses('change', 1) })), 'Ils seront supprimés, sauf 1 : Moodix les a créés');
+  // Rien ne peut revenir : la réponse est grisée, la raison à côté ; un nom de fichier ne retourne pas la phrase.
+  const rien = posee(t, prevision({ laisses: [{ nom: 'a\u202eb', chemin: 'C:\\x\\a\u202eb', raison: 'change' }] }));
+  assert.deepEqual([lue(rien)[1], rien.querySelector('.interroge-reponse').getAttribute('aria-disabled')], ['Remettre · a‹U+202E›b a changé depuis : il ne bouge pas', 'true']);
+});
 
-  const dessin = questionDite(prevision({ reviennent: 212, deplaces: 212, retires: ['sommaire.csv'], laisses: laisses('change', 2) }));
-  assert.deepEqual([dessin.titre, dessin.oui, dessin.empeche], [REMETTRE + ' ?', 'Remettre', '']);
-  assert.deepEqual(dessin.lignes.map(({ icone, texte }) => [icone, texte]), [
-    ['annule', '212 fichiers reviennent à leur place.'],
-    ['moins', 'sommaire.csv, créé par Moodix, est retiré.'],
-    ['x', '2 fichiers ont changé depuis : ils ne bougent pas.'],
+test('« 213 fichiers » : ce qui ne reviendra pas et pourquoi, ce qui sera supprimé, puis ce qui revient, « maintenant › avant »', t => {
+  const la = 'C:\\Factures\\',
+    un = (ici, plus = {}) => fichier({ chemin: la + ici, nom: ici.split('\\').at(-1), ...plus }),
+    range = (ici, de, plus = {}) => un(ici, { quoi: 'deplace', de: la + de, ...plus }),
+    change = { chemin: la + '2026\\c.pdf', nom: 'c.pdf', raison: 'change' },
+    fichiers = [range('2026\\a.pdf', 'scan1.pdf'), range('2026\\b.pdf', 'scan2.pdf'), un('2026\\c.pdf'), un('sommaire.csv', { quoi: 'cree' }), un('notes.txt'), un('déjà remis.txt', { etat: 'remis' })],
+    prevu = prevision({ reviennent: 3, deplaces: 2, retires: ['sommaire.csv'], laisses: [change], commande: true }),
+    question = posee(t, prevu, fichiers);
+  assert.equal(question.querySelector('.interroge-liste'), null, 'fermée au départ');
+  question.querySelector('.interroge-lien').click();
+  assert.deepEqual(listee(question), [
+    '1 fichier a changé depuis : il ne bouge pas', '  2026\\c.pdf',
+    'Ce que ses commandes ont changé d’autre ne revient pas',
+    '1 sera supprimé : créé par Moodix', '  sommaire.csv',
+    '2 reviennent à leur place', '  2026\\a.pdf › scan1.pdf', '  2026\\b.pdf › scan2.pdf',
+    '1 redevient comme avant', '  notes.txt',
   ]);
-  assert.deepEqual(questionDite(prevision({ retires: ['a', 'b', 'c', 'd'] })).lignes, [{ icone: 'moins', texte: '4 fichiers créés par Moodix sont retirés.', bulle: 'a\nb\nc\nd' }]);
-  assert.equal(textes(prevision({ reviennent: 1, commande: true })).at(-1), 'Ce que ses commandes ont changé d’autre ne revient pas.');
+  // Chacun dit son chemin entier dans sa bulle.
+  assert.deepEqual(question.querySelectorAll('li').slice(1, 3).map(rang => rang.dataset.tip), [la + 'sommaire.csv', `${la}2026\\a.pdf\n${la}scan1.pdf`]);
+  const titres = plus => groupesDe(prevision(), Array.from({ length: 2 }, () => un('x', plus))).map(groupe => groupe.titre);
+  assert.deepEqual([titres({ quoi: 'cree' }), titres({}), groupesDe(prevision(), [range('a', 'b')])[0].titre], [['2 seront supprimés : créés par Moodix'], ['2 redeviennent comme avant'], '1 revient à sa place']);
+  // Rétablir : dans l'autre sens, ceux qui ont été remis ; rien n'est supprimé, et ses commandes n'y sont pour rien.
+  const retabli = prevision({ sens: 'retablir', reviennent: 2, commande: true });
+  assert.deepEqual(groupesDe(retabli, [range('2026\\a.pdf', 'scan1.pdf', { etat: 'remis' }), un('sommaire.csv', { quoi: 'cree', etat: 'en-partie' }), un('notes.txt')]), [
+    { titre: '2 redeviennent comme après cette réponse', rangs: [{ ici: la + 'scan1.pdf', apres: la + '2026\\a.pdf' }, { ici: la + 'sommaire.csv' }] },
+  ]);
+});
 
-  const retablir = questionDite(prevision({ sens: 'retablir', reviennent: 212 }));
-  assert.deepEqual([retablir.titre, retablir.oui, retablir.lignes[0].icone], [RETABLIR + ' ?', 'Rétablir', 'retabl']);
-  // Rien ne peut revenir : la raison grise le bouton.
-  assert.equal(questionDite(prevision({ laisses: laisses('change', 1) })).empeche, 'notes.txt a changé depuis : il ne bouge pas.');
-  // Un nom de fichier ne retourne pas la phrase.
-  assert.equal(textes(prevision({ retires: ['a\u202eb'] }))[0], 'a‹U+202E›b, créé par Moodix, est retiré.');
+test('un fichier est dit depuis le dossier qui les contient tous ; une racine seule reste écrite', t => {
+  poserPage(t);
+  const dossiers = [
+    [['C:\\a\\b\\c.txt', 'C:\\a\\b\\d\\e.txt'], 'C:\\a\\b\\'],
+    [['C:\\a\\b\\c.txt'], 'C:\\a\\b\\'],
+    [['C:\\a\\bc\\x', 'C:\\a\\bd\\x'], 'C:\\a\\'],
+    [['C:\\a.txt', 'C:\\b\\c.txt'], ''],
+    [['C:\\a\\x', 'D:\\a\\x'], ''],
+    [['/home/moi/a.txt', '/home/moi/b/c.txt'], '/home/moi/'],
+    [['/a', '/b/c'], ''],
+    [['\\\\serveur\\commun\\a.txt', '\\\\serveur\\commun\\b.txt'], '\\\\serveur\\commun\\'],
+    [[], ''],
+  ];
+  for (const [chemins, dossier] of dossiers) assert.equal(dossierDe(chemins), dossier, chemins.join(' '));
+  const liste = listeDesFichiers([{ titre: 'Un', rangs: [{ ici: 'C:\\x\\a\u202eb.txt' }] }]);
+  assert.deepEqual([liste.querySelector('.coupe').textContent, liste.querySelector('li').dataset.tip], ['a‹U+202E›b.txt', 'C:\\x\\a‹U+202E›b.txt']);
 });
 
 test('un mot de plus seulement si le résultat n’est pas celui annoncé', () => {
@@ -97,14 +140,20 @@ function chat(t, { routes = {}, messages = [{ role: 'user', content: 'Range.' },
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.after(() => t.mock.timers.reset());
   const page = poserPage(t),
-    [zone, fil, racine, ou] = Array.from({ length: 4 }, () => document.createElement('div'));
+    [zone, fil, racine, ou, cadre] = Array.from({ length: 5 }, () => document.createElement('div')),
+    texte = document.createElement('textarea');
   page.corps.append(zone, ou);
   zone.append(fil, racine);
+  ou.append(cadre);
+  cadre.append(texte);
   const etat = { conversation: 'c1', messages, routes: { 'changements/c1': { reponses: [reponse()] }, ...routes } },
     demandees = [],
     notes = [],
     avis = [],
-    demandes = demandesDuChat({ racine, zone, ou, montree: talkId => talkId === etat.conversation, repondre: async () => {} });
+    demandes = demandesDuChat({
+      racine, zone, ou, saisie: { cadre, texte }, montree: talkId => talkId === etat.conversation, repondre: async () => {},
+      quandChange: (bloc, tenait) => tenait && (bloc?.element ?? texte).focus(),
+    });
   const remises = remisesDuChat({
     api: async (route, corps) => {
       demandees.push(corps ? `POST ${route}` : route);
@@ -134,10 +183,12 @@ function chat(t, { routes = {}, messages = [{ role: 'user', content: 'Range.' },
     return un;
   };
   return {
-    etat, remises, demandees, notes, avis, racine, fil, article,
+    etat, remises, demandees, notes, avis, racine, texte, fil, article,
     icone: un => un.querySelector('.bouton-icone'),
     noms: un => un.querySelectorAll('button').map(bouton => bouton.getAttribute('aria-label')),
-    dit: () => racine.querySelectorAll('p').map(ligne => ligne.textContent),
+    /** La question, à la place de la saisie, et la réponse dont c'est le mot. */
+    question: () => cadre.querySelector('.interroge'),
+    reponse: mot => cadre.querySelectorAll('.interroge-reponse').find(une => une.querySelector('.interroge-mot').textContent === mot),
     async suivre(libre = true) {
       remises.suivre({ libre });
       await souffle();
@@ -216,25 +267,33 @@ test('grisée, sa bulle dit la raison et un clic ne demande rien', async t => {
 });
 
 const PREVU = 'changements/c1/r1?sens=remettre';
-test('Remettre : la question, puis « Fichiers remis » un instant, puis « Rétablir »', async t => {
+test('Remettre : la question à la place de la saisie, puis « Fichiers remis » un instant, puis « Rétablir »', async t => {
   const page = chat(t, { routes: {
-      [PREVU]: { reviennent: 212, deplaces: 212, retires: ['sommaire.csv'], laisses: laisses('change', 2), commande: false },
+      [PREVU]: { reviennent: 210, deplaces: 210, retires: ['sommaire.csv'], laisses: laisses('change', 2), commande: false },
       // Deux restent « à remettre » pour le serveur, qui ne regarde pas le disque : c'est pourtant « Rétablir » qui sert.
-      'changements/c1/r1/remettre': { revenus: 213, laisses: laisses('change', 2), reponses: [reponse({ aRemettre: 2, aRetablir: 213 })], message: NOTE, revision: 7 },
+      'changements/c1/r1/remettre': { revenus: 211, laisses: laisses('change', 2), reponses: [reponse({ aRemettre: 2, aRetablir: 211 })], message: NOTE, revision: 7 },
     } }),
     avec = page.article('call_1');
   await page.suivre();
+  page.texte.value = 'Mon brouillon';
   page.icone(avec).click();
   await souffle();
-  assert.equal(page.racine.querySelector('.demande').getAttribute('aria-label'), REMETTRE + ' ?');
-  assert.deepEqual(page.dit(), ['212 fichiers reviennent à leur place.', 'sommaire.csv, créé par Moodix, est retiré.', '2 fichiers ont changé depuis : ils ne bougent pas.']);
-  assert.equal(document.activeElement, page.racine.querySelector('.demande'), 'le clavier va à la question, sur aucune réponse');
-  leBouton(page.racine, 'Remettre').click();
-  leBouton(page.racine, 'Remettre').onclick();
+  assert.deepEqual(lue(page.question()), ['Remettre les 213 fichiers comme avant cette réponse ?', 'Remettre · Vos fichiers redeviennent comme avant, sauf 2', 'Ne rien changer']);
+  assert.equal(page.racine.hidden, true, 'rien au bout du fil');
+  assert.equal(document.activeElement, page.question(), 'le clavier va à la question, sur aucune réponse');
+  assert.equal(page.icone(avec).getAttribute('aria-pressed'), 'true', 'l’icône pressée reste allumée');
+  // Pressée de nouveau : la même question, rien d'autre n'est demandé.
+  const posees = page.demandees.length;
+  page.icone(avec).click();
+  await souffle();
+  assert.equal(page.demandees.length, posees);
+  page.reponse('Remettre').click();
+  page.reponse('Remettre').click();
   await souffle();
   assert.deepEqual(page.demandees.filter(route => route.startsWith('POST')), ['POST changements/c1/r1/remettre']);
   assert.deepEqual(page.notes, [['c1', { revision: 7, ajoutes: [NOTE] }]]);
-  assert.equal(page.racine.hidden, true);
+  assert.deepEqual([page.question(), page.texte.value, document.activeElement === page.texte], [null, 'Mon brouillon', true], 'la saisie revient, telle qu’elle était');
+  assert.equal(page.icone(avec).hasAttribute('aria-pressed'), false);
   assert.deepEqual([page.icone(avec).dataset.tip, page.icone(avec).querySelector('use').getAttribute('href')], ['Fichiers remis', '#k-coche']);
   // Les gestes redessinés pendant ce temps le disent toujours.
   await page.suivre();
@@ -254,19 +313,35 @@ test('rouverte après une remise en partie : le disque dit que seul « Rétablir
   assert.equal(page.noms(avec).at(-1), REMETTRE);
 });
 
-test('« Laisser » ne fait rien ; rien ne peut revenir, « Remettre » est grisé avec la raison', async t => {
+test('« Ne rien changer » ne fait rien ; rien ne peut revenir, « Remettre » est grisé avec la raison', async t => {
   const page = chat(t, { routes: { [PREVU]: { reviennent: 0, deplaces: 0, retires: [], laisses: laisses('absent', 1) } } }),
     avec = page.article('call_1');
   await page.suivre();
   page.icone(avec).click();
   await souffle();
-  const oui = leBouton(page.racine, 'Remettre');
-  assert.deepEqual([oui.getAttribute('aria-disabled'), oui.dataset.tip], ['true', 'notes.txt n’est plus là.']);
+  const oui = page.reponse('Remettre');
+  assert.deepEqual([oui.getAttribute('aria-disabled'), oui.querySelector('.interroge-suite').textContent], ['true', 'notes.txt n’est plus là']);
   oui.click();
-  leBouton(page.racine, 'Laisser').click();
+  assert.notEqual(page.question(), null);
+  page.reponse('Ne rien changer').click();
   await souffle();
-  assert.equal(page.racine.hidden, true);
+  assert.deepEqual([page.question(), page.icone(avec).hasAttribute('aria-pressed')], [null, false]);
   assert.equal(page.demandees.some(route => route.startsWith('POST')), false);
+});
+
+test('deux réponses : la question de l’une remplace celle de l’autre, une seule icône reste allumée', async t => {
+  const page = chat(t, { routes: { 'changements/c1': { reponses: [reponse(), reponse({ id: 'r2', appels: ['call_2'] })] }, [PREVU]: prevision({ reviennent: 1 }), 'changements/c1/r2?sens=remettre': prevision({ reviennent: 2 }) } }),
+    [une, autre] = ['call_1', 'call_2'].map(appel => page.article(appel)),
+    allumees = () => [une, autre].map(article => page.icone(article).hasAttribute('aria-pressed'));
+  await page.suivre();
+  page.icone(une).click();
+  await souffle();
+  page.icone(autre).click();
+  await souffle();
+  assert.deepEqual([lue(page.question())[0], allumees()], ['Remettre les 2 fichiers comme avant cette réponse ?', [false, true]]);
+  // Les gestes redessinés pendant la question la montrent toujours.
+  await page.suivre();
+  assert.deepEqual(allumees(), [false, true]);
 });
 
 test('la question part quand une réponse commence, quand la conversation change, quand sa réponse n’est plus là', async t => {
@@ -275,33 +350,33 @@ test('la question part quand une réponse commence, quand la conversation change
     poser = async () => {
       page.icone(avec).click();
       await souffle();
-      assert.equal(page.racine.hidden, false);
+      assert.notEqual(page.question(), null);
     };
   await page.suivre();
   await poser();
   await page.suivre(false);
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
   await page.suivre();
   await poser();
   page.etat.conversation = 'c2';
   page.remises.regarder();
   page.etat.conversation = 'c1';
   await page.suivre();
-  assert.equal(page.racine.hidden, true, 'revenue, elle ne l’attend pas');
+  assert.deepEqual([page.question(), page.icone(avec).hasAttribute('aria-pressed')], [null, false], 'revenue, elle ne l’attend pas');
   await poser();
   // Une remise faite dans une autre fenêtre : ce qu'elle annonçait n'est plus sûr.
   await page.remises.relire('c1');
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
   // Une réponse conduite d'une autre fenêtre, là seulement où est la question.
   await poser();
   page.remises.repond('c2');
-  assert.equal(page.racine.hidden, false);
+  assert.notEqual(page.question(), null);
   page.remises.repond('c1');
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
   await poser();
   avec.remove();
   await page.suivre();
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
   // La prévision arrive après le départ : aucune question.
   let rendre;
   page.fil.append(avec);
@@ -312,7 +387,7 @@ test('la question part quand une réponse commence, quand la conversation change
   await page.suivre(false);
   rendre(prevision({ reviennent: 1 }));
   await souffle();
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
 });
 
 test('une erreur du serveur est dite, et la question se laisse presser de nouveau', async t => {
@@ -321,19 +396,19 @@ test('une erreur du serveur est dite, et la question se laisse presser de nouvea
   await page.suivre();
   page.icone(avec).click();
   await souffle();
-  leBouton(page.racine, 'Remettre').click();
+  page.reponse('Remettre').click();
   await souffle();
   assert.deepEqual(page.avis, ['Moodix répond encore.']);
-  assert.equal(page.racine.hidden, false);
+  assert.notEqual(page.question(), null);
   page.etat.routes['changements/c1/r1/remettre'] = { revenus: 1, laisses: [], reponses: [reponse({ aRemettre: 0, aRetablir: 1 })], message: NOTE, revision: null };
-  leBouton(page.racine, 'Remettre').click();
+  page.reponse('Remettre').click();
   await souffle();
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
   assert.equal(page.notes.length, 1);
   // La prévision refusée : dite aussi, sans question.
   t.mock.timers.tick(1600);
   page.icone(avec).click();
   await souffle();
   assert.equal(page.avis.length, 2);
-  assert.equal(page.racine.hidden, true);
+  assert.equal(page.question(), null);
 });

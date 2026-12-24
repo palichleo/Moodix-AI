@@ -1,6 +1,7 @@
 /**
- * Tout ce qui vous attend dans le Chat, au bout du fil : les autorisations, une question sur vos prises, un message resté
- * sans réponse, la carte graphique restée prise. Une seule file (file.mjs) ; hors de vue, son rappel (rappel.mjs).
+ * Tout ce qui vous attend dans le Chat. Moodix veut agir : une autorisation, une création, un message resté sans réponse, la
+ * carte graphique restée prise, au bout du fil ; hors de vue, son rappel (rappel.mjs). Il vous pose une question, sur vos prises ou
+ * vos fichiers, ou s'il doit continuer : à la place de la saisie (saisie.mjs). Une seule file (file.mjs).
  */
 import { demandesDAccord } from './accords.mjs';
 import { blocDeDemande } from './bloc.mjs';
@@ -8,6 +9,7 @@ import { blocDuBlocage } from './blocage.mjs';
 import { fileDesDemandes } from './file.mjs';
 import { blocDesRemarques, blocDuChoix } from './prises.mjs';
 import { rappelDeDemande } from './rappel.mjs';
+import { saisieDesQuestions } from './saisie.mjs';
 
 /**
  * Votre réponse à une question sur vos prises, telle que le modèle la lit. Un refus a ses propres mots : « cancelled »
@@ -27,16 +29,17 @@ export function reponseLue(request, reponse) {
 }
 
 /**
- * `racine` : au bout du fil ; `zone` : ce qui défile ; `ou` : où poser le rappel ; `montree(talkId, demande)` : la
- * conversation est à l'écran ; `repondre(tourId, id, choix)` : la réponse à une autorisation ; `choisirUnDossier()` : pour
- * ce projet, au lieu d'autoriser (accords.mjs) ; `prisesDe(talkId)` :
- * `Map(numéro → {thumb, media, mots})` ; `quandChange(bloc, tenait)` : ce qui attend à l'écran a changé (`bloc` : ce
- * qui s'y montre, ou null ; `tenait` : le clavier était dans celui d'avant) ; `quandBloque(talkId, oui)`.
+ * `racine` : au bout du fil ; `zone` : ce qui défile ; `ou` : où poser le rappel ; `saisie` : celle qui s'ouvre pour une
+ * question, `{cadre, texte, chat, libre}` (saisie.mjs) ; `montree(talkId, demande)` : la conversation est à l'écran ;
+ * `repondre(tourId, id, choix)` : la réponse à une autorisation ; `choisirUnDossier()` : pour ce projet, au lieu d'autoriser
+ * (accords.mjs) ; `prisesDe(talkId)` : `Map(numéro → {thumb, media, mots})` ; `quandChange(bloc, tenait)` : ce qui attend à
+ * l'écran a changé (`bloc` : ce qui s'y montre, ou null ; `tenait` : le clavier était dans celui d'avant) ; `quandBloque(talkId, oui)`.
  */
 export function demandesDuChat({
   racine,
   zone,
   ou,
+  saisie,
   montree = () => true,
   repondre,
   choisirUnDossier = null,
@@ -48,6 +51,7 @@ export function demandesDuChat({
   const rappel = rappelDeDemande({ racine, zone, ou }),
     file = fileDesDemandes({
       racine,
+      saisie: saisieDesQuestions(saisie),
       montree: (talkId, demande) => montree(talkId, demande),
       quandChange: (premiere, tenait) => {
         rappel.suivre();
@@ -133,5 +137,7 @@ export function demandesDuChat({
     },
     /** Ce qui attend à l'écran : `{talkId, demande, bloc}`, sinon null. */
     enCours: () => file.enCours(),
+    /** La question qui tient la place de la saisie (question.mjs), sinon null. */
+    question: () => (file.enCours()?.bloc.saisie ? file.enCours().bloc : null),
   };
 }

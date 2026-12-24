@@ -236,9 +236,19 @@ async fn llama_cpp_et_le_llm_conseille() {
             .json(),
         json!({ "advice": null, "job": { "state": "idle", "received": 0, "total": 0, "current": "", "error": "" } })
     );
-    // Une installation déjà en cours (son état le dit) : la seconde est refusée, sans rien demander à GitHub.
-    lance.etat.llama.builds.poser(&[("state", json!("downloading"))]);
+    // Une version qui n'en est pas une est refusée, sans rien demander à GitHub.
     let json_ = [("Authorization", cle.as_str()), ("Content-Type", "application/json")];
+    let refus = demander(&lance, "POST /api/llama/install", &json_, r#"{ "tag": "../b1" }"#).await;
+    assert_eq!(
+        (refus.statut, refus.json()["error"].clone()),
+        (502, json!("Le nom de la version de nuit de llama.cpp est illisible."))
+    );
+    assert_eq!(
+        demander(&lance, "GET /api/llama", &entetes, "").await.json()["state"],
+        "idle"
+    );
+    // Une installation déjà en cours (son état le dit) : la seconde aussi.
+    lance.etat.llama.builds.poser(&[("state", json!("downloading"))]);
     let refus = demander(&lance, "POST /api/llama/install", &json_, "{}").await;
     assert_eq!(
         (refus.statut, refus.json()["error"].clone()),

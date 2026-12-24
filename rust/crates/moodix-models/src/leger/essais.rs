@@ -72,6 +72,14 @@ fn des_couches_donnees_comptent_pour_leur_part() {
     assert!(!allege(&donne(33, None), 15.0) && allege(&donne(33, None), 18.0));
 }
 
+#[test]
+fn la_facon_de_charger_se_change_dans_les_arguments() {
+    let mut args = arguments(true);
+    *mode(&mut args).unwrap() = DIRECT.into();
+    assert_eq!(args, ["--load-mode", "dio"]);
+    assert_eq!(mode(&mut arguments(false)), None);
+}
+
 /// Un moteur qui ne sait pas le faire, ou deux manques de mémoire : le fichier est lu à la demande. Sans le compte du
 /// moteur, ce que pèsent les fichiers.
 #[test]

@@ -1,0 +1,453 @@
+/* Une question à la place de la saisie (question.mjs, saisie.mjs) : le même cadre, opaque, ouvert vers le haut ; son bas ne bouge
+   pas. Une phrase, puis une ligne par réponse, sans cadre ni icône ; tout s'aligne sur le texte de la saisie. */
+#chat-panel {
+  /* La hauteur du Chat. */
+  --chat-h: 100vh;
+}
+body > #chat-panel {
+  --chat-h: var(--petit-h);
+}
+.composer[data-question] {
+  /* Le bord du cadre ; le reste, jusqu'au texte. */
+  --dedans: 8px;
+  --marge: 20px;
+  display: grid;
+  grid-template-rows: minmax(0, auto);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: end;
+  overflow: clip;
+  min-height: 0;
+  background: var(--panneau);
+  box-shadow:
+    inset 0 0 0 1px var(--bord-champ-survol),
+    var(--ombre);
+  cursor: default;
+}
+body .composer[data-question] {
+  padding: 0 var(--dedans) var(--dedans);
+}
+/* Une petite fenêtre : la conversation garde quelques lignes, et c'est la question qui défile dans ses blocs. */
+#chat-panel:has(.composer[data-question]) > .chat-area {
+  min-height: 72px;
+}
+.composer-region:has(> .composer[data-question]) {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+/* La saisie dessous : cachée, ou sa case au bout des réponses, avec le micro, Arrêter et Envoyer. */
+.composer[data-question] :is(.attachments, .composer-options:not(.is-dictating), .compose-state, .context-meter, .conv-look),
+.composer[data-question='seule'] :is(.composer-words, .dictation-mic, #send) {
+  display: none;
+}
+.composer[data-question] > .composer-tools {
+  display: contents;
+}
+.composer[data-question] > .composer-words {
+  grid-column: 1;
+  align-self: center;
+  margin-left: var(--marge);
+  padding: 0;
+}
+.composer[data-question] #prompt {
+  min-height: 24px;
+  max-height: 96px;
+  line-height: 24px;
+}
+.composer[data-question] .send-tools {
+  grid-column: 2;
+  align-self: end;
+  padding: 0 2px 2px 6px;
+}
+/* (« Arrêter » seul : au bout de la phrase, et à portée dès qu'elle arrive.) */
+.composer[data-question='seule'] .send-tools {
+  position: relative;
+  z-index: 1;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  align-self: start;
+  justify-self: end;
+  padding: 11px 2px 0 0;
+}
+.composer[data-question='seule']:has(#cancel:not([hidden])) .interroge-tete {
+  padding-right: calc(var(--marge) + 36px);
+}
+/* La dictée : sa bande sous la case, comme dans la saisie. */
+.composer[data-question]:has(.is-dictating) > .composer-words {
+  grid-column: 1 / -1;
+  margin: 0 var(--marge) 6px;
+}
+.composer[data-question] .composer-options.is-dictating {
+  grid-column: 1;
+  margin-left: 12px;
+}
+
+.interroge {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1;
+  grid-column: 1 / -1;
+  min-height: 0;
+  /* (Un chat minuscule : ses blocs ne rétrécissent plus, elle défile tout entière.) */
+  overflow: hidden auto;
+  scrollbar-width: none;
+  outline: none;
+}
+.interroge-tete {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 17px var(--marge) 11px;
+}
+.interroge-phrase {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-lu);
+  font-weight: 500;
+  line-height: 25px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.interroge-precision {
+  display: inline-block;
+  padding-left: 12px;
+  color: var(--gris-2);
+  font-size: var(--t-base);
+  font-weight: 400;
+  line-height: 1;
+}
+/* Le mot qui ouvre ce qu'il compte : souligné, en pointillés tant que c'est fermé. */
+.interroge-lien {
+  border-radius: var(--r-code);
+  text-decoration: underline dotted 1px;
+  text-decoration-color: var(--gris-2);
+  text-underline-offset: 4px;
+  transition: text-decoration-color var(--d-couleur);
+}
+.interroge-lien[aria-expanded='true'] {
+  text-decoration-style: solid;
+}
+.interroge-lien:hover {
+  text-decoration-color: var(--ivoire);
+}
+.interroge-compte {
+  flex: none;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 25px;
+}
+.interroge-compte[hidden] {
+  display: none;
+}
+.interroge-filet {
+  flex: none;
+  height: 1px;
+  margin: 4px var(--marge);
+  border: 0;
+  background: var(--fil);
+}
+.interroge > .interroge-filet {
+  margin-bottom: 6px;
+}
+
+/* Trop long, chacun défile dans son bloc ; ce qui reste, au-dessus et au-dessous, s'estompe. */
+:is(.interroge-lignes, .interroge-remarques) {
+  position: relative;
+  flex: 0 1 auto;
+  mask-image: linear-gradient(transparent, #000 var(--avant, 0px), #000 calc(100% - var(--apres, 0px)), transparent);
+}
+:is(.interroge-lignes, .interroge-remarques)[data-avant] {
+  --avant: 26px;
+}
+:is(.interroge-lignes, .interroge-remarques)[data-apres] {
+  --apres: 18px;
+}
+/* Les réponses. Un seul fond clair, qui glisse de l'une à l'autre. */
+.interroge-lignes {
+  max-height: max(120px, min(344px, var(--chat-h) * 0.46));
+}
+.interroge-fond {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  border-radius: 12px;
+  background: var(--choisi);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+  pointer-events: none;
+}
+.interroge-fond[data-vu] {
+  opacity: 1;
+  transition:
+    translate var(--d-petit) var(--arrive),
+    height var(--d-petit) var(--arrive),
+    opacity var(--d-couleur);
+}
+.interroge-reponse {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px var(--marge);
+  border-radius: 12px;
+  line-height: 24px;
+  scroll-margin-block: 28px 36px;
+}
+/* (Le fond clair dit où est le clavier.) */
+.interroge-reponse:focus-visible {
+  outline: none;
+}
+.interroge-dit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.interroge-dit > span {
+  max-width: 100%;
+}
+.interroge-mot {
+  font-size: var(--t-lu);
+}
+.interroge-reponse.discrete .interroge-mot {
+  color: var(--gris-1);
+}
+.interroge-suite {
+  color: var(--gris-2);
+  font-size: var(--t-base);
+}
+.interroge-reponse[aria-disabled='true'] .interroge-mot {
+  opacity: 0.45;
+}
+/* Sa touche : sur la réponse visée, ou sur toutes dès que le clavier sert. */
+.interroge-touche {
+  flex: none;
+  color: var(--gris-2);
+  opacity: 0;
+  transition: opacity var(--d-couleur);
+}
+:is([data-visee], .interroge[data-clavier] *) > .interroge-touche {
+  opacity: 1;
+}
+/* Répondue : les autres s'éteignent. */
+.interroge-reponse,
+.interroge-image {
+  transition: opacity var(--d-petit);
+}
+.interroge[aria-busy='true'] :is(.interroge-reponse, .interroge-image):not([data-visee]) {
+  opacity: 0.45;
+}
+
+/* Deux prises, en images. */
+.interroge-images {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  flex: none;
+  gap: 8px;
+  padding: 2px var(--marge) 8px;
+}
+.interroge-image {
+  position: relative;
+  display: grid;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--creux);
+  color: var(--gris-2);
+  place-items: center;
+}
+:is(.interroge-image, .interroge-vignette) > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.interroge-image > .etiquette > .coupe {
+  color: var(--gris-1);
+  font-weight: 400;
+}
+.interroge-image > .interroge-touche {
+  right: 10px;
+  left: auto;
+  padding: 0 9px;
+  color: var(--ivoire);
+}
+.interroge-image::after {
+  content: '';
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--bord-champ);
+  transition: box-shadow var(--d-couleur);
+  pointer-events: none;
+}
+.interroge-image[data-visee]::after {
+  box-shadow: inset 0 0 0 2px var(--ivoire);
+}
+.interroge-image:focus-visible {
+  outline: none;
+}
+
+/* Vos remarques, telles qu'il les a comprises : chacune se corrige sur place. */
+.interroge-remarques {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 60px;
+  max-height: max(110px, var(--chat-h) - 330px);
+  padding: 2px var(--marge) 12px;
+}
+.interroge-remarque {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+}
+.interroge-vignette {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 96px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--creux);
+  color: var(--gris-2);
+  place-items: center;
+}
+.interroge-numero {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  padding: 1px 6px;
+  border-radius: 0 var(--r-code) 0 0;
+  background: var(--etiquette);
+  color: var(--texte);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.interroge-texte {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0 6px;
+  box-shadow: 0 1px 0 var(--bord-champ);
+  field-sizing: content;
+  font-size: var(--t-lu);
+  line-height: 24px;
+  transition: box-shadow var(--d-couleur);
+}
+.interroge-texte:hover {
+  box-shadow: 0 1px 0 var(--bord-champ-survol);
+}
+.interroge-texte:focus {
+  box-shadow: 0 1px 0 var(--bord-champ-ecrit);
+}
+
+/* Ce qu'ouvre « 213 fichiers », au-dessus de la phrase : rien ne bouge dessous. */
+.interroge-ouvert {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 60px;
+}
+.interroge-ouvert > .interroge-filet {
+  margin-block: 0;
+}
+.interroge-liste {
+  max-height: max(110px, min(292px, var(--chat-h) - 330px));
+  padding: 17px var(--marge) 18px;
+  color: var(--gris-1);
+  mask-image: linear-gradient(transparent, #000 16px, #000 calc(100% - 28px), transparent);
+}
+.interroge-groupe + .interroge-groupe {
+  padding-top: 14px;
+}
+.interroge-groupe > p {
+  padding-bottom: 3px;
+  color: var(--gris-2);
+  font-size: var(--t-petit);
+  line-height: 20px;
+}
+/* (Des centaines : seuls ceux qui se voient sont dessinés.) */
+.interroge-groupe li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 0 14px;
+  height: 24px;
+  content-visibility: auto;
+}
+.interroge-groupe li.va-ailleurs {
+  grid-template-columns: minmax(0, 1fr) 14px minmax(0, 1fr);
+}
+.interroge-groupe li > .icone {
+  color: var(--gris-2);
+}
+.interroge-groupe li > .icone ~ span {
+  color: var(--ivoire);
+}
+
+/* Ce qui arrive : la phrase, puis les réponses l'une après l'autre. */
+.interroge > *,
+.interroge-lignes > :not(.interroge-fond) {
+  animation: interroge-arrive var(--d-petit) var(--arrive) backwards;
+}
+.interroge > .interroge-lignes {
+  animation: none;
+}
+.interroge-lignes > :nth-child(n + 3) {
+  animation-delay: 28ms;
+}
+.interroge-lignes > :nth-child(n + 4) {
+  animation-delay: 56ms;
+}
+@keyframes interroge-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* Le petit chat : la même, plus serrée. */
+body[data-chat='open'] .composer[data-question] {
+  --dedans: 4px;
+  --marge: 10px;
+}
+body[data-chat='open'] :is(.interroge-phrase, .interroge-mot, .interroge-texte) {
+  font-size: var(--t-base);
+}
+body[data-chat='open'] :is(.interroge-precision, .interroge-suite) {
+  font-size: var(--t-bouton);
+}
+body[data-chat='open'] .interroge-tete {
+  padding-top: 12px;
+}
+body[data-chat='open'] .interroge-compte {
+  display: none;
+}
+body[data-chat='open'] .interroge-vignette {
+  width: 78px;
+}
+/* (Son numéro seul, sur une si petite image ; le reste est dans sa bulle.) */
+body[data-chat='open'] .interroge-image > .etiquette > .coupe {
+  width: 0;
+  margin-left: -7px;
+}
+body[data-chat='open'] .interroge-groupe li.va-ailleurs {
+  grid-template-columns: 14px minmax(0, 1fr);
+  align-content: center;
+  gap: 0 8px;
+  height: 50px;
+}
+body[data-chat='open'] .interroge-groupe li.va-ailleurs > :first-child {
+  grid-column: 1 / -1;
+}

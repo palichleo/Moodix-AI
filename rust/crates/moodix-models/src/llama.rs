@@ -5,7 +5,8 @@
 //! pilote prend), puis Vulkan, puis le processeur seul.
 //!
 //! Les versions stables de llama.cpp n'ont pas de fichiers, seulement `nightly-tag.txt`, le nom de la version de
-//! nuit qui les a : il est suivi. Les noms des fichiers sont lus par leur forme (`llama-b12110-bin-win-cuda-13.4-
+//! nuit qui les a : il est suivi. Une version de nuit plus récente, l'expérimentale, est offerte à côté (`offres`) : un
+//! modèle tout neuf en a besoin avant la stable suivante. Les noms des fichiers sont lus par leur forme (`llama-b12110-bin-win-cuda-13.4-
 //! x64.zip`) ; s'ils changent, c'est `fichier_de_version` qu'il faut revoir.
 
 use std::path::{Path, PathBuf};
@@ -155,6 +156,12 @@ pub struct Candidat {
     pub attendu: Option<&'static str>,
 }
 
+impl Candidat {
+    fn taille(&self) -> u64 {
+        self.fichiers.iter().map(|f| f.taille).sum()
+    }
+}
+
 fn cle_version(valeur: &str) -> Vec<u64> {
     let valeur = if valeur.is_empty() { "0" } else { valeur };
     valeur.split('.').map(|m| m.parse().unwrap_or(0)).collect()
@@ -267,73 +274,10 @@ fn fichier_de_github(valeur: &Value) -> Fichier {
     }
 }
 
-/// La version la plus récente qui a des fichiers : la dernière stable si elle en a, sinon celle de nuit qu'elle nomme.
-pub async fn derniere_version(base: &str) -> Result<(String, Vec<Fichier>), Probleme> {
-    let client = moodix_net::client()?;
-    let demander = |adresse: String| {
-        let client = client.clone();
-        async move {
-            let reponse = client
-                .get(&adresse)
-                .header("Accept", "application/vnd.github+json")
-                .send()
-                .await
-                .map_err(|e| Probleme::new(Code::LlamaGithubRepond).avec("statut", "rien").cause(e))?;
-            if !reponse.status().is_success() {
-                return Err(Probleme::new(Code::LlamaGithubRepond).avec("statut", reponse.status().as_u16()));
-            }
-            let octets = reponse.bytes().await.map_err(Probleme::interne)?;
-            serde_json::from_slice::<Value>(&octets).map_err(Probleme::interne)
-        }
-    };
-    let mut version = demander(format!("{base}/latest")).await?;
-    let fichiers = |version: &Value| {
-        version
-            .get("assets")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default()
-    };
-    if !fichiers(&version).iter().any(|f| {
-        f.get("name")
-            .and_then(Value::as_str)
-            .and_then(fichier_de_version)
-            .is_some()
-    }) {
-        let pointeur = fichiers(&version)
-            .into_iter()
-            .find(|f| f.get("name").and_then(Value::as_str) == Some("nightly-tag.txt"))
-            .ok_or_else(|| Probleme::new(Code::LlamaSansFichier))?;
-        let adresse = pointeur
-            .get("browser_download_url")
-            .and_then(Value::as_str)
-            .unwrap_or_default();
-        let nom = client
-            .get(adresse)
-            .send()
-            .await
-            .map_err(Probleme::interne)?
-            .text()
-            .await
-            .map_err(Probleme::interne)?;
-        let nom = nom.trim();
-        if nom.len() < 2 || !nom.starts_with('b') || !nom[1..].bytes().all(|o| o.is_ascii_digit()) {
-            return Err(Probleme::new(Code::LlamaNuitIllisible));
-        }
-        version = demander(format!("{base}/tags/{nom}")).await?;
-    }
-    let tag = version
-        .get("tag_name")
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string();
-    Ok((tag, fichiers(&version).iter().map(fichier_de_github).collect()))
-}
-
-/// Les fichiers publiés avec une version (`tags/<tag>` de la page des versions).
-pub async fn publication(base: &str, tag: &str) -> Result<Vec<Fichier>, Probleme> {
+/// Une page des versions de GitHub.
+async fn demander(adresse: &str) -> Result<Value, Probleme> {
     let reponse = moodix_net::client()?
-        .get(format!("{base}/tags/{tag}"))
+        .get(adresse)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
@@ -342,12 +286,78 @@ pub async fn publication(base: &str, tag: &str) -> Result<Vec<Fichier>, Probleme
         return Err(Probleme::new(Code::LlamaGithubRepond).avec("statut", reponse.status().as_u16()));
     }
     let octets = reponse.bytes().await.map_err(Probleme::interne)?;
-    let version: Value = serde_json::from_slice(&octets).map_err(Probleme::interne)?;
-    Ok(version
+    serde_json::from_slice(&octets).map_err(Probleme::interne)
+}
+
+fn fichiers_publies(version: &Value) -> Vec<Fichier> {
+    version
         .get("assets")
         .and_then(Value::as_array)
         .map(|fichiers| fichiers.iter().map(fichier_de_github).collect())
-        .unwrap_or_default())
+        .unwrap_or_default()
+}
+
+/// Le numéro d'une version de nuit (« b13689 »), rien pour tout autre nom : ce nom fait une adresse et un dossier.
+pub fn numero(tag: &str) -> Option<u32> {
+    let chiffres = tag.strip_prefix('b')?;
+    if chiffres.is_empty() || !chiffres.bytes().all(|o| o.is_ascii_digit()) {
+        return None;
+    }
+    chiffres.parse().ok()
+}
+
+/// La dernière version stable qui a des fichiers : elle-même si elle en a, sinon celle de nuit qu'elle nomme.
+pub async fn derniere_version(base: &str) -> Result<(String, Vec<Fichier>), Probleme> {
+    let mut version = demander(&format!("{base}/latest")).await?;
+    let mut fichiers = fichiers_publies(&version);
+    if !fichiers.iter().any(|f| fichier_de_version(&f.nom).is_some()) {
+        let pointeur = fichiers
+            .iter()
+            .find(|f| f.nom == "nightly-tag.txt")
+            .ok_or_else(|| Probleme::new(Code::LlamaSansFichier))?;
+        let nom = moodix_net::client()?
+            .get(&pointeur.adresse)
+            .send()
+            .await
+            .map_err(Probleme::interne)?
+            .text()
+            .await
+            .map_err(Probleme::interne)?;
+        let nom = nom.trim();
+        if numero(nom).is_none() {
+            return Err(Probleme::new(Code::LlamaNuitIllisible));
+        }
+        version = demander(&format!("{base}/tags/{nom}")).await?;
+        fichiers = fichiers_publies(&version);
+    }
+    let tag = version
+        .get("tag_name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    Ok((tag, fichiers))
+}
+
+/// Les dernières versions de nuit, la plus récente d'abord. Plusieurs : la toute dernière se publie fichier après
+/// fichier, et n'a pas toujours encore ceux de cet ordinateur.
+async fn versions_de_nuit(base: &str) -> Result<Vec<(u32, String, Vec<Fichier>)>, Probleme> {
+    let page = demander(&format!("{base}?per_page=5")).await?;
+    let mut versions: Vec<_> = page
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|version| {
+            let tag = version.get("tag_name")?.as_str()?;
+            Some((numero(tag)?, tag.to_string(), fichiers_publies(version)))
+        })
+        .collect();
+    versions.sort_by_key(|(numero, _, _)| std::cmp::Reverse(*numero));
+    Ok(versions)
+}
+
+/// Les fichiers publiés avec une version (`tags/<tag>` de la page des versions).
+pub async fn publication(base: &str, tag: &str) -> Result<Vec<Fichier>, Probleme> {
+    Ok(fichiers_publies(&demander(&format!("{base}/tags/{tag}")).await?))
 }
 
 pub use moodix_machine::affectation::bibliotheques_cuda as bibliotheques_presentes;
@@ -486,6 +496,9 @@ struct Verifie {
     valeur: Value,
     tag: String,
     offerts: Vec<Candidat>,
+    appareil: Appareil,
+    /// L'expérimentale, une fois cherchée (`offres`) : il peut ne pas y en avoir.
+    experimentale: Option<Option<(String, Candidat)>>,
 }
 
 /// Installe sous `racine` le build qui convient (un dossier par build : `b12110-cuda-13.4`). `etat()` dit où il en
@@ -579,7 +592,7 @@ impl Builds {
             .to_lowercase()
     }
 
-    /// La version la plus récente et les builds qu'elle offre à cet ordinateur, le meilleur d'abord ; redemandé
+    /// La dernière version stable et les builds qu'elle offre à cet ordinateur, le meilleur d'abord ; redemandé
     /// après une heure (GitHub permet soixante questions par heure sans compte).
     pub async fn verifier(&self, encore: bool) -> Result<Value, Probleme> {
         let mut garde = self.verifie.lock().await;
@@ -596,7 +609,7 @@ impl Builds {
             "tag": tag,
             "device": appareil,
             "candidates": offerts.iter().map(|c| json!({
-                "id": c.id, "label": c.label, "size": c.fichiers.iter().map(|f| f.taille).sum::<u64>()
+                "id": c.id, "label": c.label, "size": c.taille()
             })).collect::<Vec<_>>(),
         });
         *garde = Some(Verifie {
@@ -604,8 +617,57 @@ impl Builds {
             valeur: valeur.clone(),
             tag,
             offerts,
+            appareil,
+            experimentale: None,
         });
         Ok(valeur)
+    }
+
+    /// Ce que cet ordinateur peut prendre : `stable`, la dernière, et `experimental`, une version de nuit plus récente
+    /// (`plus_recente`). `here` : déjà sur le disque. Redemandées après une heure ; un refus de GitHub est dit dans
+    /// `error`, et n'est pas gardé.
+    pub async fn offres(&self) -> Value {
+        let mut offres = json!({ "stable": null, "experimental": null, "error": "" });
+        if let Err(probleme) = self.verifier(false).await {
+            offres["error"] = json!(probleme.texte());
+            return offres;
+        }
+        let mut garde = self.verifie.lock().await;
+        let Some(verifie) = garde.as_mut() else { return offres };
+        let offre = |tag: &str, candidat: &Candidat| {
+            let dossier = self.racine.join(format!("{tag}-{}", candidat.id));
+            let ici = serveur_dans(&dossier, PROGRAMME, 3).is_some();
+            json!({ "tag": tag, "label": candidat.label, "size": candidat.taille(), "here": ici })
+        };
+        if let Some(meilleur) = verifie.offerts.first() {
+            offres["stable"] = offre(&verifie.tag, meilleur);
+        }
+        if verifie.experimentale.is_none() {
+            match self.plus_recente(verifie).await {
+                Ok(trouvee) => verifie.experimentale = Some(trouvee),
+                Err(probleme) => offres["error"] = json!(probleme.texte()),
+            }
+        }
+        if let Some(Some((tag, candidat))) = &verifie.experimentale {
+            offres["experimental"] = offre(tag, candidat);
+        }
+        offres
+    }
+
+    /// La plus récente des dernières versions de nuit qui offre à cet ordinateur un build aussi complet que la stable.
+    async fn plus_recente(&self, verifie: &Verifie) -> Result<Option<(String, Candidat)>, Probleme> {
+        let genre = |candidat: &Candidat| (candidat.attendu, candidat.fichiers.len());
+        let (Some(stable), Some(offert)) = (numero(&verifie.tag), verifie.offerts.first()) else {
+            return Ok(None);
+        };
+        let versions = versions_de_nuit(&self.github).await?;
+        Ok(versions
+            .into_iter()
+            .take_while(|(numero, _, _)| *numero > stable)
+            .find_map(|(_, tag, fichiers)| {
+                let meilleur = candidats(&verifie.appareil, &fichiers).into_iter().next()?;
+                (genre(&meilleur) == genre(offert)).then_some((tag, meilleur))
+            }))
     }
 
     /// Un build de Moodix fait pour CUDA à qui manquent les bibliothèques que sa version publie à côté de lui
@@ -745,9 +807,15 @@ impl Builds {
         }
     }
 
-    /// Télécharge, décompresse et essaie les builds dans l'ordre jusqu'à un qui marche ; `en_usage` : le
-    /// llama-server du chat, jamais effacé (c'est celui où revenir).
+    /// La dernière version stable (`installer_version`).
     pub async fn installer(&self, en_usage: &str) -> Result<Installe, Probleme> {
+        self.installer_version(en_usage, None).await
+    }
+
+    /// Télécharge, décompresse et essaie les builds dans l'ordre jusqu'à un qui marche ; `en_usage` : le
+    /// llama-server du chat, jamais effacé (c'est celui où revenir) ; `voulue` : la version de nuit que l'utilisateur a
+    /// choisie, sinon la dernière stable.
+    pub async fn installer_version(&self, en_usage: &str, voulue: Option<&str>) -> Result<Installe, Probleme> {
         let etat = self
             .travail()
             .get("state")
@@ -765,8 +833,12 @@ impl Builds {
             travail.insert("state".into(), json!("checking"));
             travail.insert("step".into(), json!("Recherche de la dernière version de llama.cpp…"));
             travail.insert("tried".into(), json!([]));
+            // « Relancez-la » reprend cette version-là.
+            if let Some(tag) = voulue {
+                travail.insert("tag".into(), json!(tag));
+            }
         }
-        let resultat = self.installer_tout(en_usage, &annulation).await;
+        let resultat = self.installer_tout(en_usage, voulue, &annulation).await;
         *self.annulation.lock().unwrap_or_else(PoisonError::into_inner) = None;
         if let Err(probleme) = &resultat {
             let erreur = if annulation.est_annulee() {
@@ -779,9 +851,20 @@ impl Builds {
         resultat
     }
 
-    async fn installer_tout(&self, en_usage: &str, annulation: &Annulation) -> Result<Installe, Probleme> {
-        self.verifier(true).await?;
-        let (tag, offerts) = {
+    async fn installer_tout(
+        &self,
+        en_usage: &str,
+        voulue: Option<&str>,
+        annulation: &Annulation,
+    ) -> Result<Installe, Probleme> {
+        let (tag, offerts) = if let Some(tag) = voulue {
+            if numero(tag).is_none() {
+                return Err(Probleme::new(Code::LlamaNuitIllisible));
+            }
+            let (fichiers, appareil) = tokio::join!(publication(&self.github, tag), self.outils.appareil());
+            (tag.to_string(), candidats(&appareil, &fichiers?))
+        } else {
+            self.verifier(true).await?;
             let garde = self.verifie.lock().await;
             let verifie = garde.as_ref().ok_or_else(|| Probleme::interne("vérification perdue"))?;
             (verifie.tag.clone(), verifie.offerts.clone())

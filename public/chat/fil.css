@@ -252,8 +252,18 @@ dialog.agrandie > img {
   left: calc(var(--signes) - 9px);
 }
 .message:is(:hover, :focus-within) > .message-actions,
-.message-actions:has(> [data-fait]) {
+.message-actions:has(> :is([data-fait], [aria-pressed='true'])) {
   opacity: 1;
+}
+/* L'une d'elles a ouvert une question : elle reste allumée, seule. */
+.message-actions > .bouton-icone {
+  scroll-margin-bottom: 30px;
+  transition:
+    color var(--d-couleur),
+    opacity var(--d-petit);
+}
+.message-actions:has(> [aria-pressed='true']) > .bouton-icone:not([aria-pressed='true']) {
+  opacity: 0.4;
 }
 
 /* Un message qui attend son tour. */

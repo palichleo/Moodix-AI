@@ -47,6 +47,8 @@ async function programmes(a, commandes, messages = CONVERSATION) {
   await a.pause(1200);
   return conversationId;
 }
+/** Deux programmes en marche au-dessus de la saisie, dans la conversation `messages`. */
+export const deuxProgrammes = (a, messages) => programmes(a, [SITE, VIDEOS], messages);
 const HUIT = [SITE, LONGUE, VIDEOS, 'node muet.mjs', SITE, VIDEOS, 'node muet.mjs deux', VIDEOS];
 /** « Fermer » des Paramètres, avec ces programmes en marche. */
 const fermer = commandes => async a => {

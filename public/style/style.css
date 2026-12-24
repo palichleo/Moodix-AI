@@ -68,6 +68,7 @@
 @import url('../chat/sous-agents.css') layer(lieux);
 @import url('../chat/programmes.css') layer(lieux);
 @import url('../chat/demandes/demandes.css') layer(lieux);
+@import url('../chat/demandes/question.css') layer(lieux);
 @import url('../chat/demandes/manque.css') layer(lieux);
 @import url('../chat/reperes.css') layer(lieux);
 @import url('../chat/creations/creations.css') layer(lieux);

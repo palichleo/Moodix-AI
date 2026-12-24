@@ -1,13 +1,15 @@
 /**
  * Les autorisations : Moodix veut lancer une commande, écrire ou lire un fichier, lire une page ou chercher sur le web.
  * Ce qu'il veut faire est montré tel quel ; dessous, pourquoi il le demande. Trois réponses : Autoriser, Refuser, ou
- * toujours, pour ce projet. « Continuer ? » suit le même chemin, quand la réponse s'allonge.
+ * toujours, pour ce projet. « Continuer ? » suit le même chemin quand la réponse s'allonge, mais c'est une question : elle prend
+ * la place de la saisie (question.mjs).
  *
  * La demande vient du serveur (`kind: 'accord'` ou `'continuer'` dans l'attente du tour), la réponse y repart
  * (`{accord: {id, choix}}`) : lui seul retient un « toujours ».
  */
 import { blocDeDemande } from './bloc.mjs';
 import { visible } from './mots.mjs';
+import { blocDeQuestion } from './question.mjs';
 import { estUnRangement, phraseDuRangement, rangementDit } from './rangement.mjs';
 
 const RETENU = 'retenu pour ce projet, dans toutes ses conversations';
@@ -119,8 +121,39 @@ export function toujoursDit(demande) {
   }
 }
 
+const nomDe = demande => [quiDemande(demande), titreDe(demande)].filter(Boolean).join(' : ');
+/** Une autorisation ; `choisir(choix, avant)` fait le geste d'un bouton. */
+function blocDeLAccord(demande, { choisir, choisirUnDossier }) {
+  const toujours = toujoursDit(demande);
+  return blocDeDemande({
+    nom: nomDe(demande),
+    ...objetDe(demande),
+    ecrit: ecritDe(demande),
+    phrase: phraseDe(demande),
+    marque: quiDemande(demande) ? (ICONES[demande.genre] ?? 'ecrit') : '',
+    boutons: [
+      { mot: 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? retenuDit() : '' },
+      { mot: 'Refuser', sorte: 'creux', action: choisir('deny') },
+      ...(toujours ? [{ mot: toujours, sorte: 'doux', action: choisir('always'), bulle: retenuDit(demande.toujours === 'site' ? demande.detail : demande.dossier) }] : []),
+      ...(demande.raison === 'sans-workspace' && choisirUnDossier ? [{ mot: 'Choisir un dossier à la place', sorte: 'doux', action: choisir('revoir', choisirUnDossier) }] : []),
+    ],
+  });
+}
+/** « Continuer ? » : vos mots y répondent aussi. Ils attendent déjà au serveur, qui les donne au modèle en continuant. */
+const blocDeLaSuite = (demande, { choisir }) =>
+  blocDeQuestion({
+    nom: nomDe(demande),
+    phrase: [`${phraseDe(demande)} ${titreDe(demande)}`],
+    reponses: [
+      { mot: 'Continuer', action: choisir('allow') },
+      { mot: 'Arrêter', suite: 'Ce qui est fait le reste', sortie: true, action: choisir('deny') },
+    ],
+    enMots: choisir('allow'),
+    arret: false,
+  });
+
 /**
- * `file` : ce qui vous attend, au bout du fil (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
+ * `file` : ce qui vous attend (file.mjs) ; `repondre(tourId, id, choix)` envoie la réponse (`allow`,
  * `deny`, `always`, `revoir` : la juger de nouveau) ; `choisirUnDossier()` : vrai, le projet a maintenant un Workspace ;
  * `notice` dit une erreur.
  */
@@ -143,25 +176,7 @@ export function demandesDAccord({ file, repondre, choisirUnDossier = null, notic
       parti = false;
       bloc.occuper(false);
     };
-    const continuer = demande.kind === 'continuer',
-      toujours = continuer ? '' : toujoursDit(demande),
-      qui = quiDemande(demande);
-    const bloc = blocDeDemande({
-      nom: [qui, titreDe(demande)].filter(Boolean).join(' : '),
-      ...(continuer ? { titre: titreDe(demande) } : { ...objetDe(demande), ecrit: ecritDe(demande) }),
-      phrase: phraseDe(demande),
-      marque: qui && !continuer ? (ICONES[demande.genre] ?? 'ecrit') : '',
-      boutons: [
-        { mot: continuer ? 'Continuer' : 'Autoriser', sorte: 'oui', action: choisir('allow'), bulle: demande.unique ? retenuDit() : '' },
-        { mot: continuer ? 'Arrêter' : 'Refuser', sorte: 'creux', action: choisir('deny') },
-        ...(toujours
-          ? [{ mot: toujours, sorte: 'doux', action: choisir('always'), bulle: retenuDit(demande.toujours === 'site' ? demande.detail : demande.dossier) }]
-          : []),
-        ...(demande.raison === 'sans-workspace' && choisirUnDossier
-          ? [{ mot: 'Choisir un dossier à la place', sorte: 'doux', action: choisir('revoir', choisirUnDossier) }]
-          : []),
-      ],
-    });
+    const bloc = (demande.kind === 'continuer' ? blocDeLaSuite : blocDeLAccord)(demande, { choisir, choisirUnDossier });
     return bloc;
   }
 

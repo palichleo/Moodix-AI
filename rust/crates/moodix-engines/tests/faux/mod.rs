@@ -17,6 +17,9 @@
 //!   les mêmes, quand il devine les mots suivants ;
 //! - `plusieurs` : les réglages qui changent quand il voit plusieurs cartes ;
 //! - `refuseTelQuel` : il s'arrête en lisant le modèle, sauf quand des valeurs en sont remplacées au lancement ;
+//! - `poids` : les secondes que son journal dit, une fois chargé, avoir mises à lire ses poids, par façon de charger
+//!   (`{ "none": 8.1 }`), puis `CHARGE` ; `refuseDirecte` : il s'arrête avec ces mots quand il doit lire son fichier
+//!   directement du disque ;
 //! - `refuseCarte` : avec des couches sur la carte, il dit que la mémoire de la carte manque et s'arrête ;
 //! - `couches` : le nombre de couches du modèle ; il dit en chargeant combien il en met sur la carte, comme
 //!   llama.cpp (« load_tensors: offloaded 20/33 layers to GPU ») ;
@@ -52,6 +55,9 @@ use serde_json::{Value, json};
 
 /// Les lancements arrêtés parce qu'un essai voisin avait pris leur port, par leur numéro : Moodix en relance un autre.
 pub const PORTS_PRIS: &str = "ports-pris.jsonl";
+
+/// Ce que son journal dit après ses poids lus.
+pub const CHARGE: &str = "srv  server_run_i: model loaded";
 
 pub fn est_le_faux() -> bool {
     std::env::current_exe()
@@ -219,6 +225,12 @@ pub fn principal() {
         eprintln!("llama_model_load: error loading model: missing tensor 'blk.3.nextn.eh_proj.weight'");
         std::process::exit(1);
     }
+    let charge = valeur("--load-mode").unwrap_or_default();
+    if let Some(dit) = reglage["refuseDirecte"].as_str().filter(|_| charge == "dio") {
+        eprintln!("llama_model_load: error loading model: {dit}");
+        std::process::exit(1);
+    }
+    let poids = reglage["poids"][&charge].as_f64();
     let devine = args.iter().any(|arg| arg == "--spec-type");
     if reglage["refuseMtp"] == true && devine {
         eprintln!("srv load_model: error loading model: failed to create MTP context");
@@ -276,6 +288,12 @@ pub fn principal() {
             std::process::exit(1);
         }
         tokio::time::sleep(Duration::from_millis(chargement)).await;
+        if let Some(secondes) = poids {
+            let millisecondes = (secondes * 1000.0) as u64;
+            let (minutes, reste) = (millisecondes / 60_000, millisecondes % 60_000);
+            let heure = format!("{minutes}.{:02}.{:03}.000", reste / 1000, reste % 1000);
+            eprintln!("{heure} I cmn          init: llama threadpool init, n_threads = 14\n{heure} I {CHARGE}");
+        }
         let routes = Router::new()
             .route(
                 "/health",

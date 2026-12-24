@@ -1,6 +1,6 @@
 /**
  * Remettre les fichiers comme avant une réponse de Moodix, et les rétablir : l'icône sous chaque réponse qui en a changé, la
- * question au bout du fil, et ce qui se fait. Le serveur garde ce que l'agent change (`/api/changements`) ; une réponse s'y
+ * question à la place de la saisie, et ce qui se fait. Le serveur garde ce que l'agent change (`/api/changements`) ; une réponse s'y
  * retrouve par ses appels d'outil, que sa trace connaît.
  */
 import { boutonIcone } from '../composants/bouton.mjs';
@@ -22,9 +22,9 @@ const dernierAppel = messages => messages.flatMap(message => message?.tool_calls
 /**
  * `fil` : l'élément des messages ; `conversation()` et `messages()` : ceux à l'écran ; `demandes` : la file de ce qui vous attend
  * (demandes.mjs) ; `noter(talkId, {revision, ajoutes})` : la note du serveur, à garder avec les messages ; `pret()` : ce que la
- * page a encore à enregistrer d'abord ; `auBout()` : le fil à sa fin ; `bulles` : la bulle d'aide ; `annoncer(mots)` : lu à voix haute.
+ * page a encore à enregistrer d'abord ; `bulles` : la bulle d'aide ; `annoncer(mots)` : lu à voix haute.
  */
-export function remisesDuChat({ api, fil, conversation, messages, demandes, noter, pret = async () => {}, auBout = () => {}, bulles = null, annoncer = () => {}, notice = () => {} }) {
+export function remisesDuChat({ api, fil, conversation, messages, demandes, noter, pret = async () => {}, bulles = null, annoncer = () => {}, notice = () => {} }) {
   /** Ce que le serveur dit de chaque conversation : ses réponses. */
   const lues = new Map(),
     /** Les réponses dont le disque dit que plus rien ne peut être remis, bien que tout ne l'ait pas été. */
@@ -36,7 +36,7 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
   let ici = '',
     lue = '', // la conversation et son dernier appel, déjà demandés
     libre = false,
-    question = null, // {talkId, reponse, sens, prevu, bloc}
+    question = null, // {talkId, reponse, sens, prevu, bloc, bouton}
     prevision = null, // celle qui se demande
     faite = null; // {reponse, mots} : l'icône le dit un instant
 
@@ -99,6 +99,7 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
       let bouton = boutons.get(article);
       if (!bouton) boutons.set(article, (bouton = boutonIcone({ icone: dite.icone, nom: dite.nom, taille: 'petite', action: () => void demander(article) })));
       habiller(bouton, dite, faite?.reponse === reponse.id ? faite.mots : '');
+      if (question?.reponse === reponse.id) presser(bouton);
       let rangee = [...article.children].find(enfant => enfant.matches?.('.message-actions'));
       if (!rangee) article.append((rangee = noeud('div', { classe: 'message-actions' })));
       if (bouton.parentElement !== rangee) rangee.append(bouton);
@@ -119,12 +120,18 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     bulles?.refresh(bouton);
   }
 
-  /** L'icône pressée : ce qui se ferait est demandé au serveur, puis la question se pose au bout du fil. */
+  /** L'icône pressée reste allumée tant que sa question attend. */
+  function presser(bouton) {
+    question.bouton?.removeAttribute('aria-pressed');
+    question.bouton = bouton;
+    bouton.setAttribute('aria-pressed', 'true');
+  }
+  /** L'icône pressée : ce qui se ferait est demandé au serveur, puis la question prend la place de la saisie. */
   async function demander(article) {
     const reponse = reponsesIci().get(article),
       dite = reponse && iconeDite(reponse, epuisees.has(reponse.id));
     if (!dite || prevision || faite) return;
-    if (question?.reponse === reponse.id) return auBout();
+    if (question?.reponse === reponse.id) return question.bloc.element.focus({ preventScroll: true });
     const talkId = ici,
       celle = (prevision = {});
     try {
@@ -133,32 +140,28 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
       if (prevision !== celle || !libre || talkId !== ici) return;
       // Plus rien à dire d'elle : changée d'ailleurs.
       if (rienNeRevient(prevu) && !prevu.laisses?.length) return void relire(talkId);
-      poser({ talkId, reponse: reponse.id, sens: dite.sens, prevu });
+      poser({ talkId, reponse: reponse.id, sens: dite.sens, prevu }, reponse.fichiers, article);
     } catch (erreur) {
       notice(erreur.message);
     } finally {
       if (prevision === celle) prevision = null;
     }
   }
-  function poser(celle) {
+  function poser(celle, fichiers, article) {
+    question?.bouton.removeAttribute('aria-pressed');
     question = celle;
-    celle.bloc = blocDeRemise(celle.prevu, { remettre: () => void faire(celle), laisser: () => fermer(celle) });
-    auBout();
+    celle.bloc = blocDeRemise(celle.prevu, fichiers, { remettre: () => void faire(celle), laisser: () => fermer(celle) });
+    presser(boutons.get(article));
     demandes.poser(CLE, { talkId: celle.talkId, demande: { kind: 'remise' }, bloc: celle.bloc, devant: true });
-    // L'icône pressée se cache sous la question : le clavier va à elle, sur aucune de ses réponses.
-    celle.bloc.element.focus({ preventScroll: true });
   }
   function retirer() {
     if (!question) return;
+    question.bouton.removeAttribute('aria-pressed');
     question = null;
     demandes.retirer(CLE);
   }
-  /** Répondue : la réponse d'où elle vient revient à l'écran, si elle n'y est plus. */
-  function fermer(celle) {
-    if (question !== celle) return;
-    retirer();
-    boutonDe(celle.reponse)?.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  }
+  /** Répondue. */
+  const fermer = celle => question === celle && retirer();
   async function faire(celle) {
     const { talkId, reponse, sens, prevu, bloc } = celle;
     if (enRoute.has(talkId)) return;

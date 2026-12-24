@@ -1,13 +1,10 @@
 /**
  * Remettre les fichiers comme avant une réponse de Moodix, ou les rétablir : les mots de l'icône et de la question, et la
- * question elle-même, au bout du fil. Le serveur dit ce qui peut revenir et ce qui ne bouge pas (`/api/changements`).
+ * question elle-même, à la place de la saisie. Le serveur dit ce qui peut revenir et ce qui ne bouge pas (`/api/changements`).
  */
-import { icone, noeud } from '../../composants/noeud.mjs';
-import { blocDeDemande } from './bloc.mjs';
+import { listeDesFichiers } from './fichiers.mjs';
 import { compte, visible } from './mots.mjs';
-
-/** Au-delà, les noms d'une bulle sont comptés. */
-const NOMMES = 12;
+import { blocDeQuestion } from './question.mjs';
 
 const SENS = {
   remettre: {
@@ -27,7 +24,7 @@ const SENS = {
     plusieurs: 'redeviennent comme après cette réponse.',
   },
 };
-/** Les mots d'un sens : `icone`, `nom` (sa bulle), `oui` (son bouton), `fait`. */
+/** Les mots d'un sens : `icone`, `nom` (sa bulle), `oui` (sa réponse), `fait`. */
 export const motsDe = sens => SENS[sens];
 
 /** Pourquoi un fichier reste où il est, après son nom ; pourquoi plusieurs, après leur nombre. */
@@ -46,23 +43,17 @@ const RAISONS = {
 /** Une raison que cette page ne connaît pas. */
 const AUTRE = ['ne peut pas bouger.', 'ne peuvent pas bouger.'];
 
-/** Des noms l'un sous l'autre, dans une bulle. */
-function enBulle(noms) {
-  const reste = noms.length - NOMMES;
-  return [...(reste > 1 ? noms.slice(0, NOMMES) : noms), ...(reste > 1 ? [`et ${reste.toLocaleString('fr-FR')} autres`] : [])].map(visible).join('\n');
+/** Ce qui ne bouge pas, une raison à la fois, dans l'ordre où elles se rencontrent : `{siens, dit}`, `dit` se met après leur nombre. */
+function parRaison(laisses) {
+  const siens = new Map();
+  for (const laisse of laisses) siens.set(laisse.raison, [...(siens.get(laisse.raison) ?? []), laisse]);
+  return [...siens].map(([raison, eux]) => ({ siens: eux, dit: (Object.hasOwn(RAISONS, raison) ? RAISONS[raison] : AUTRE)[eux.length > 1 ? 1 : 0] }));
 }
-
-/** Ce qui ne bouge pas, une ligne par raison : `{texte, bulle}`. `laisses` : `{chemin, nom, raison}`. */
-export function laissesDits(laisses) {
-  const parRaison = new Map();
-  for (const laisse of laisses) parRaison.set(laisse.raison, [...(parRaison.get(laisse.raison) ?? []), laisse]);
-  return [...parRaison].map(([raison, siens]) => {
-    const [un, plusieurs] = Object.hasOwn(RAISONS, raison) ? RAISONS[raison] : AUTRE;
-    return siens.length === 1
-      ? { texte: `${visible(siens[0].nom)} ${un}`, bulle: visible(siens[0].chemin ?? '') }
-      : { texte: `${compte(siens.length, 'fichier')} ${plusieurs}`, bulle: enBulle(siens.map(sien => sien.nom)) };
-  });
-}
+/** Les mêmes en une phrase par raison ; seul, un fichier est nommé. `laisses` : `{chemin, nom, raison}`. */
+export const laissesDits = laisses =>
+  parRaison(laisses)
+    .map(({ siens, dit }) => `${siens.length === 1 ? visible(siens[0].nom) : compte(siens.length, 'fichier')} ${dit}`)
+    .join(' ');
 
 /** « 212 fichiers reviennent à leur place. » quand tous ont seulement changé de place ; '' : aucun ne revient. */
 function revientDit(sens, combien, deplaces) {
@@ -75,24 +66,45 @@ function revientDit(sens, combien, deplaces) {
 /** Rien ne reviendrait, d'après la prévision du serveur. */
 export const rienNeRevient = prevu => !prevu.reviennent && !prevu.retires?.length;
 
-/** Ce que dit la question, d'après la prévision : `{titre, lignes: [{icone, texte, bulle}], oui, empeche}`. */
-export function questionDite({ sens, reviennent, deplaces, retires = [], laisses = [], commande = false }) {
-  const { nom, icone: signe, oui } = SENS[sens],
-    revient = revientDit(sens, reviennent, deplaces),
-    restent = laissesDits(laisses);
-  return {
-    titre: `${nom} ?`,
-    lignes: [
-      ...(revient ? [{ icone: signe, texte: revient, bulle: '' }] : []),
-      ...(retires.length === 1 ? [{ icone: 'moins', texte: `${visible(retires[0])}, créé par Moodix, est retiré.`, bulle: '' }] : []),
-      ...(retires.length > 1 ? [{ icone: 'moins', texte: `${compte(retires.length, 'fichier')} créés par Moodix sont retirés.`, bulle: enBulle(retires) }] : []),
-      ...restent.map(ligne => ({ icone: 'x', ...ligne })),
-      ...(commande && sens === 'remettre' ? [{ icone: 'x', texte: 'Ce que ses commandes ont changé d’autre ne revient pas.', bulle: '' }] : []),
-    ],
-    oui,
-    // Pourquoi son bouton est grisé.
-    empeche: rienNeRevient({ reviennent, retires }) ? restent.map(ligne => ligne.texte).join(' ') : '',
-  };
+/** Les fichiers dont parle la question : « 213 fichiers » ; « fichier », quand il est seul. */
+function fichiersDits({ reviennent, retires = [], laisses = [] }) {
+  const total = reviennent + retires.length + laisses.length;
+  return { seul: total === 1, mot: total === 1 ? 'fichier' : compte(total, 'fichier') };
+}
+/** Ce que la réponse entraîne : « Vos fichiers redeviennent comme avant, sauf 2 ». */
+export function suiteDite(prevu) {
+  const { sens, reviennent, retires = [], laisses = [] } = prevu,
+    sauf = laisses.length ? `, sauf ${laisses.length.toLocaleString('fr-FR')}` : '',
+    { seul } = fichiersDits(prevu);
+  // Il n'y avait rien avant : ce qui a été créé s'en va, et cela se dit.
+  if (!reviennent) return seul ? 'Il sera supprimé : Moodix l’a créé' : `Ils seront supprimés${sauf} : Moodix les a créés`;
+  return `${seul ? 'Votre fichier redevient' : 'Vos fichiers redeviennent'} comme ${sens === 'remettre' ? 'avant' : 'après cette réponse'}${sauf}`;
+}
+
+const sansPoint = phrase => phrase.replace(/\.$/, '');
+/**
+ * Ce que montre « 213 fichiers », d'après la prévision et ce que le serveur dit des fichiers de la réponse : d'abord ce qui ne
+ * reviendra pas et pourquoi, puis ce qui sera supprimé, puis ce qui revient. `[{titre, rangs}]` (fichiers.mjs).
+ */
+export function groupesDe({ sens, laisses = [], commande = false }, fichiers) {
+  const remettre = sens === 'remettre',
+    restent = new Set(laisses.map(laisse => laisse.chemin)),
+    // (Déjà dans ce sens-là, il n'est pas concerné.)
+    bougent = fichiers.filter(({ etat, chemin }) => etat !== (remettre ? 'remis' : 'fait') && !restent.has(chemin)),
+    place = ({ quoi, chemin, de }) => (quoi !== 'deplace' ? { ici: chemin } : remettre ? { ici: chemin, apres: de } : { ici: de, apres: chemin }),
+    groupe = (siens, un, plusieurs) => (siens.length ? [{ titre: `${siens.length.toLocaleString('fr-FR')} ${sansPoint(siens.length > 1 ? plusieurs : un)}`, rangs: siens.map(place) }] : []),
+    de = quoi => bougent.filter(fichier => fichier.quoi === quoi);
+  return [
+    ...parRaison(laisses).map(({ siens, dit }) => ({ titre: `${compte(siens.length, 'fichier')} ${sansPoint(dit)}`, rangs: siens.map(({ chemin }) => ({ ici: chemin })) })),
+    ...(commande && remettre ? [{ titre: 'Ce que ses commandes ont changé d’autre ne revient pas', rangs: [] }] : []),
+    ...(remettre
+      ? [
+          ...groupe(de('cree'), 'sera supprimé : créé par Moodix', 'seront supprimés : créés par Moodix'),
+          ...groupe(de('deplace'), 'revient à sa place', 'reviennent à leur place'),
+          ...groupe(de('modifie'), SENS.remettre.un, SENS.remettre.plusieurs),
+        ]
+      : groupe(bougent, SENS.retablir.un, SENS.retablir.plusieurs)),
+  ];
 }
 
 /** Ce qui s'est passé autrement qu'annoncé ; '' : tout s'est fait comme dit. `prevu` : la prévision, `fait` : le résultat. */
@@ -104,7 +116,7 @@ export function ecartDit(prevu, fait) {
     autant = fait.revenus === prevu.reviennent + retires;
   if (autant && !imprevus.length) return '';
   const deplaces = !retires && prevu.deplaces === prevu.reviennent ? fait.revenus : 0;
-  return [autant ? '' : revientDit(prevu.sens, fait.revenus, deplaces), ...laissesDits(imprevus).map(ligne => ligne.texte)].filter(Boolean).join(' ');
+  return [autant ? '' : revientDit(prevu.sens, fait.revenus, deplaces), laissesDits(imprevus)].filter(Boolean).join(' ');
 }
 
 /**
@@ -114,24 +126,22 @@ export function ecartDit(prevu, fait) {
 export function iconeDite({ fichiers = [], aRemettre = 0, aRetablir = 0 }, epuisee = false) {
   if (!fichiers.length) return null;
   const sens = aRetablir && (!aRemettre || epuisee) ? 'retablir' : 'remettre',
-    empeche = aRemettre || aRetablir ? '' : laissesDits(fichiers.filter(fichier => fichier.raison)).map(ligne => ligne.texte).join(' ');
+    empeche = aRemettre || aRetablir ? '' : laissesDits(fichiers.filter(fichier => fichier.raison));
   return { sens, icone: SENS[sens].icone, nom: SENS[sens].nom, empeche };
 }
 
-/** La question, d'après la prévision : `remettre()` et `laisser()` sont ses deux boutons. */
-export function blocDeRemise(prevu, { remettre, laisser }) {
-  const { titre, lignes, oui, empeche } = questionDite(prevu);
-  return blocDeDemande({
-    nom: titre,
-    titre,
-    corps: noeud(
-      'div',
-      { classe: 'remettre-liste' },
-      ...lignes.map(ligne => noeud('p', {}, icone(ligne.icone, 'petite'), noeud('span', { texte: ligne.texte, data: ligne.bulle ? { tip: ligne.bulle } : {} }))),
-    ),
-    boutons: [
-      { mot: oui, sorte: 'oui', action: remettre, eteint: empeche },
-      { mot: 'Laisser', sorte: 'creux', action: laisser },
+/** La question, d'après la prévision (`prevu`) et les `fichiers` de la réponse : `remettre()` et `laisser()`, ses deux réponses. */
+export function blocDeRemise(prevu, fichiers, { remettre, laisser }) {
+  const { oui } = SENS[prevu.sens],
+    { seul, mot } = fichiersDits(prevu),
+    phrase = [`${oui} ${seul ? 'le' : 'les'} `, { mot, ouvre: () => listeDesFichiers(groupesDe(prevu, fichiers)) }, prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?'];
+  return blocDeQuestion({
+    nom: phrase.map(morceau => morceau.mot ?? morceau).join(''),
+    phrase,
+    reponses: [
+      { mot: oui, suite: suiteDite(prevu), eteint: rienNeRevient(prevu) ? sansPoint(laissesDits(prevu.laisses ?? [])) : '', action: remettre },
+      { mot: 'Ne rien changer', sortie: true, action: laisser },
     ],
+    duClic: true,
   });
 }

@@ -13,6 +13,7 @@ import { suivreLeDossierDesModeles } from '../public/dossier-modeles.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
 import * as llmLines from '../public/llm-lines.mjs';
+import * as llamaVersions from '../public/parametres/llama.mjs';
 
 const tick = () => new Promise(setImmediate);
 const savedConfig = {
@@ -187,7 +188,7 @@ async function settingsUI({
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
-    demandesDuChat: () => ({ enCours: () => null, accord() {}, suivre() {}, debloquer() {}, bloquee: () => false, carte: (...dit) => (carte = dit) }),
+    demandesDuChat: () => ({ enCours: () => null, question: () => null, accord() {}, suivre() {}, debloquer() {}, bloquee: () => false, carte: (...dit) => (carte = dit) }),
     blocageDit: () => ({}),
     // Remettre les fichiers d'une réponse (chat/remettre.mjs) : rien de ces essais.
     remisesDuChat: () => ({ regarder() {}, suivre() {}, suit() {}, repond() {}, relire() {} }),
@@ -287,6 +288,8 @@ async function settingsUI({
     },
     setupMaterialLighting() {},
     setupModelCopies: () => ({ load: async () => {} }),
+    // (24/12) La version de llama.cpp (parametres/llama.mjs).
+    ...llamaVersions,
     setupCoquille: ({ $ }) => ({ montrer: () => $('settings').showModal() }),
     setupTokenControls: () => ({ setValues() {}, values: () => ({ contextSize: 4096, maxOutputTokens: 2048 }) }),
     setupComputeControls: () => ({
@@ -1966,7 +1969,7 @@ test('(0.6.802) « Libérer la mémoire » asks the server once and writes nothi
   assert.equal(ui.state.operation, false);
 });
 
-test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a version, a state; the rest is in its bubble', async () => {
+test('(0.6.802) a line of « Versions » says a name, a version, a tick; the rest is in its bubble', async () => {
   const components = {
     version: '0.6.802',
     components: [
@@ -1992,7 +1995,7 @@ test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a versio
           : call.route === 'llama'
             ? Response.json({ state: 'idle' })
             : call.route === 'llama/news'
-              ? Response.json({ latest: 'b13010', installed: 'b13010', engine: true })
+              ? Response.json({ stable: { tag: 'b13010', label: 'CUDA 13.5', size: 1, here: true }, experimental: null, error: '', installed: 'b13010', engine: true, ours: true })
               : undefined,
   });
   await ui.open();
@@ -2001,15 +2004,16 @@ test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a versio
   await ui.checkComponents({ again: true });
   for (let turns = 0; turns < 20; turns++) await tick();
   const line = name => [ui.$(name + '-said').dataset.tip, ui.$(name + '-said').dataset.tipLines];
-  // On the lines: a version each, a word each.
+  // On the lines: a version each, a tick each, its word in its bubble (24/12, Léo: « beaucoup trop de texte »).
   assert.deepEqual(
     ['llama-version', 'dictation-engine', 'python-versions', 'moodix-versions'].map(id => ui.$(id).textContent),
     ['b13010', 'b12977', 'Python 3.12.4', '0.6.802'],
   );
   assert.deepEqual(
-    ['llama-state', 'dictation-engine-state', 'python-state', 'moodix-state'].map(id => ui.$(id).textContent),
-    ['À jour', 'À jour', 'À jour', 'À jour'],
+    ['llama-state', 'dictation-engine-state', 'python-state', 'moodix-state'].map(id => [ui.$(id).textContent, ui.$(id).dataset.state, ui.$(id).dataset.tip]),
+    [['', 'fine', 'À jour'], ['', 'fine', 'Installée'], ['', 'fine', 'Installé'], ['', 'fine', 'À jour']],
   );
+  assert.deepEqual([ui.$('llama-sorte').textContent, ui.$('llama-go').hidden], ['Stable', true]);
   assert.equal(ui.$('llama-note').textContent, '');
   // In the bubbles: whether the LLM runs and where its engine is; the model of the dictation and where it runs; the
   // libraries and the environment; Node.js.
@@ -2020,7 +2024,7 @@ test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a versio
     'mono plain',
   ]);
   assert.deepEqual(line('moodix'), ['Node.js 24.1.0', 'mono']);
-  // « Vérifier l'environnement » pressed: the word of the line is what the environment answered.
+  // « Vérifier » pressed: the word of the line is what the environment answered.
   for (const listener of ui.$('generation-test').listeners.click || []) listener();
   ui.updateControls();
   assert.equal(ui.$('python-state').textContent, 'Prêt');
@@ -2029,6 +2033,46 @@ test('(0.6.802) a line of « Ce qui fait tourner Moodix » says a name, a versio
   ui.updateControls();
   assert.deepEqual([ui.$('python-state').textContent, ui.$('python-state').dataset.state], ['Indisponible', 'problem']);
   assert.match(ui.$('python-said').dataset.tip, /Python introuvable/);
+});
+
+test('(24/12) la ligne de llama.cpp : « Mettre à jour » pour une stable plus récente, jamais pour l’expérimentale, et pas de coche qui mente', async () => {
+  const offre = (tag, here = false) => ({ tag, label: 'CUDA 13.5', size: 626 * 1048576, here });
+  let installee = 'b13368',
+    news = {};
+  const marques = [],
+    ui = await settingsUI({
+      pieces: { setupSettingsTabs: () => ({ select() {}, matches() {}, mark: (onglet, voulu) => void marques.push(voulu), opened() {}, current: () => 'application' }) },
+      request: call =>
+        call.route === 'components'
+          ? Response.json({ version: '0.7.298', components: [{ id: 'llama', name: 'llama.cpp', version: installee, state: 'ok' }] })
+          : call.route === 'dictation'
+            ? Response.json({ installed: false })
+            : call.route === 'llama'
+              ? Response.json({ state: 'idle', ours: true })
+              : call.route === 'llama/news'
+                ? Response.json({ engine: true, ours: true, installed: installee, stable: offre('b13368', true), experimental: offre('b13689'), error: '', ...news })
+                : call.route === 'llama/install'
+                  ? Response.json({ state: 'idle' })
+                  : undefined,
+    });
+  await ui.open();
+  const ligne = async (version, dites = {}) => {
+    installee = version;
+    news = dites;
+    await ui.checkComponents({ again: true });
+    for (let tours = 0; tours < 20; tours++) await tick();
+    return [ui.$('llama-sorte').textContent, ui.$('llama-state').dataset.tip ?? '', ui.$('llama-go').hidden ? '' : ui.$('llama-go').textContent, marques.at(-1)];
+  };
+  assert.deepEqual(await ligne('b13368'), ['Stable', 'À jour', '', false]);
+  assert.deepEqual(await ligne('b12977'), ['Stable', '', 'Mettre à jour', true]);
+  assert.equal(ui.$('llama-go').title, 'b13368 · CUDA 13.5');
+  // Une expérimentale plus récente : ni bouton, ni point sur l'onglet ; pas de coche non plus.
+  assert.deepEqual(await ligne('b13465'), ['Expérimentale', '', '', false]);
+  assert.deepEqual(await ligne('b13689'), ['Expérimentale', 'À jour', '', false]);
+  assert.deepEqual(await ligne('b13500', { ours: false }), ['Le mien', 'À jour', '', false]);
+  // GitHub ne répond pas : rien n'est dit à jour.
+  assert.deepEqual(await ligne('b13368', { stable: null, experimental: null, error: 'GitHub répond 403.' }), ['Version', '', '', false]);
+  assert.match(ui.$('llama-said').dataset.tip, /Versions officielles indisponibles pour l’instant\./);
 });
 
 test('(23/12) aucun LLM choisi : aucun rond dans « Vos LLM », et renommer un LLM trouvé ne le choisit pas', async () => {

@@ -3,7 +3,8 @@
 //!
 //! Mesuré avec Qwen4-35B-A3B Q4_K_M entier sur deux cartes (22 et 23/12, 32 Go de mémoire vive) : 19 Go rendus, ni
 //! l'ouverture ni la réouverture plus lentes. Ce qui reste en mémoire vive y est copié pour de bon : il faut qu'elle le
-//! tienne, sinon le fichier est lu à la demande, comme avant.
+//! tienne, sinon le fichier est lu à la demande, comme avant. `DIRECT` fait de même, en lisant le disque sans passer par le
+//! cache du système : `moodix-engines` choisit la plus rapide des deux (`llama/lecture.rs`).
 
 use crate::besoin::Mesure;
 use crate::moe::MOTEUR;
@@ -21,6 +22,15 @@ pub(crate) fn vive(ram: Option<Memoire>, reserve: bool) -> f64 {
 /// connue, ou après deux manques de mémoire.
 pub(crate) fn permis(savoir: Savoir, ram: Option<Memoire>, essai: u32, hote: f64, calcules: bool) -> bool {
     savoir.allege && ram.is_some() && essai < 2 && hote <= vive(ram, calcules)
+}
+
+/// L'autre façon de s'alléger, à la place de `none`.
+pub const DIRECT: &str = "dio";
+
+/// La façon de charger d'un lancement allégé ; rien quand il ne l'est pas.
+pub fn mode(args: &mut [String]) -> Option<&mut String> {
+    let rang = args.iter().position(|arg| arg == "--load-mode")?;
+    args.get_mut(rang + 1)
 }
 
 pub(crate) fn arguments(allege: bool) -> Vec<String> {

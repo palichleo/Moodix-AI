@@ -691,7 +691,7 @@
 "moteur-sans-carte-bibliotheques" = "ne voit aucune carte graphique : ses bibliothèques {genre} manquent dans son dossier"
 "moteur-autre-build" = "llama.cpp {choisi} {pourquoi} : le modèle est lancé avec llama.cpp {autre}, déjà installé."
 "moteur-le-votre" = "Le llama-server que vous avez choisi {pourquoi}. llama.cpp {autre}, installé par Moodix, le peut : {chemin}"
-"moteur-pas-sur-le-processeur" = "llama.cpp {choisi} {pourquoi}. Le modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › Application › Ce qui fait tourner Moodix, ou choisissez « Processeur » pour le modèle de chat."
+"moteur-pas-sur-le-processeur" = "llama.cpp {choisi} {pourquoi}. Le modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › Application › Versions, ou choisissez « Processeur » pour le modèle de chat."
 "moteur-bibliotheques-en-telechargement" = "llama.cpp {choisi} n’a pas ses bibliothèques {genre} : Moodix les télécharge depuis sa page officielle…"
 "moteur-bibliotheques-telechargees" = "llama.cpp {choisi} n’avait pas ses bibliothèques {genre} : Moodix les a téléchargées depuis sa page officielle."
 "moteur-en-partie-sur-le-processeur" = "Ce modèle est trop gros pour la carte graphique, il sera plus lent. Couches sur le processeur : environ {processeur} sur {toutes}. Un contexte plus petit lui laisserait plus de place."
@@ -747,7 +747,7 @@
 
 # La voix (lib/voice.mjs, lib/voice-routes.mjs).
 "voix-indisponible" = "Voix indisponible : son modèle n’est pas installé."
-"voix-sans-moteur" = "Voix indisponible : installez llama.cpp dans Paramètres › Application › Ce qui fait tourner Moodix."
+"voix-sans-moteur" = "Voix indisponible : installez llama.cpp dans Paramètres › Application › Versions."
 "voix-carte-occupee" = "Une création occupe la carte graphique : la voix attend sa fin."
 "voix-fermeture" = "L’application se ferme : la voix s’arrête."
 "voix-son-illisible" = "Ce fichier n’est pas un son lisible : un WAV ou un MP3 est attendu."

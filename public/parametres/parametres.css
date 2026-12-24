@@ -590,29 +590,24 @@ body[data-reglages] .barre-ou[aria-current='page'] {
   color: var(--gris-2);
   font: 400 var(--t-mono) / 1 var(--mono);
 }
+#settings .reg-application .engine-version:empty {
+  margin: 0;
+}
 #settings .reg-application .engine-ok {
+  margin-left: 10px;
   color: var(--gris-1);
   font-size: var(--t-bouton);
   white-space: nowrap;
 }
-#settings .reg-application .engine-ok[data-state='ok']::before {
+#settings .reg-application .engine-ok:is([data-state='ok'], [data-state='fine'])::before {
   content: '✓';
-  margin-right: 7px;
   color: var(--gris-2);
+}
+#settings .reg-application .engine-ok[data-state='ok']::before {
+  margin-right: 7px;
 }
 #settings .reg-application .engine-ok[data-state='problem'] {
   color: var(--ivoire);
-}
-#settings .reg-application .runtime-status .dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-left: 10px;
-  border-radius: 50%;
-  background: var(--gris-2);
-}
-#settings .reg-application .runtime-status .dot.ready {
-  background: var(--ivoire);
 }
 #settings .reg-application .settings-row > .bouton {
   margin-left: auto;

@@ -1,6 +1,7 @@
 //! Ce que chaque lancement a montré, gardé d'une fois à l'autre (`moteur-constats.json`, dans les données) : ses
 //! dernières réponses, ce que la tête MTP a deviné juste, et la place à laisser en plus sur une carte qui a débordé. Un
-//! lancement est reconnu à son modèle, son moteur, ses cartes et ses réglages : en changer un repart de rien.
+//! lancement est reconnu à son modèle, son moteur, ses cartes et ses réglages : en changer un repart de rien. Le temps de ses
+//! ouvertures (`lecture.rs`) ne tient qu'au modèle et au moteur : il est gardé sous leur clé à eux.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,6 +11,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use super::garde::Garde;
+use super::lecture::{Facon, Lectures};
 
 /// Les réponses gardées : les plus vieilles s'effacent.
 const GARDEES: usize = 40;
@@ -39,6 +41,9 @@ pub struct Constat {
     pub crans: u32,
     /// Les essais des mots devinés arrêtés en route : le moteur les refuse ou tombe (`REFUSE`), ou la mémoire manque (un).
     pub refus: u32,
+    /// Le temps de ses ouvertures, selon la façon de lire son fichier.
+    #[serde(skip_serializing_if = "Lectures::vides")]
+    pub lectures: Lectures,
 }
 
 /// Le lancement en cours, tel que les constats le suivent.
@@ -191,6 +196,23 @@ impl Constats {
     /// Ce modèle s'est arrêté tout seul en devinant les mots suivants, faute de mémoire ou non.
     pub fn refuser(&self, cle: &str, memoire: bool) {
         self.changer(cle, |constat| constat.refus += if memoire { 1 } else { REFUSE });
+    }
+
+    /// Comment lire le fichier de ce modèle à cette ouverture (`Lectures::ouvrir`).
+    pub fn facon_de_lire(&self, cle: &str) -> Facon {
+        let mut facon = Facon::Cache;
+        self.changer(cle, |constat| facon = constat.lectures.ouvrir());
+        facon
+    }
+
+    /// Son fichier est lu de cette façon, en tant de secondes.
+    pub fn fichier_lu(&self, cle: &str, facon: Facon, secondes: f64) {
+        self.changer(cle, |constat| constat.lectures.finir(facon, secondes));
+    }
+
+    /// La lecture directe de son fichier n'a pas abouti.
+    pub fn lecture_ratee(&self, cle: &str) {
+        self.changer(cle, |constat| constat.lectures.ecarter());
     }
 
     /// Le modèle est prêt : sa carte a débordé, et il faudra lui laisser une marge de plus ; ou elle a de la place à

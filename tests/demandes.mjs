@@ -1,4 +1,4 @@
-/** Ce que Moodix vous demande, au bout du fil (public/chat/demandes/). */
+/** Ce que Moodix vous demande, au bout du fil, et ses questions, à la place de la saisie (public/chat/demandes/). */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demandesDAccord, ecritDe, objetDe, phraseDe, quiDemande, titreDe, toujoursDit } from '../public/chat/demandes/accords.mjs';
@@ -7,6 +7,7 @@ import { blocageDit, blocDuBlocage } from '../public/chat/demandes/blocage.mjs';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
 import { fileDesDemandes } from '../public/chat/demandes/file.mjs';
 import { blocDesRemarques, blocDuChoix } from '../public/chat/demandes/prises.mjs';
+import { saisieDesQuestions } from '../public/chat/demandes/saisie.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
 
 const COMMANDE = { kind: 'accord', id: 'q1', outil: 'shell', genre: 'commande', lieu: 'dedans', raison: 'commande', detail: 'npm test', toujours: 'commande', unique: false };
@@ -15,16 +16,28 @@ const DEHORS = { ...COMMANDE, id: 'q2', outil: 'write', genre: 'ecriture', lieu:
 const mots = zone => [...zone.querySelectorAll('.bouton')].map(bouton => bouton.textContent);
 const lignes = zone => [...zone.querySelector('.demande-objet').children].map(ligne => ligne.textContent);
 const dit = (zone, classe) => zone.querySelector('.' + classe)?.textContent ?? '';
+/** Les réponses d'une question, et celle dont c'est le mot. */
+const reponses = zone => zone.querySelectorAll('.interroge-mot').map(mot => mot.textContent);
+const laReponse = (zone, mot) => zone.querySelectorAll('.interroge-reponse').find(une => dit(une, 'interroge-mot') === mot);
 
-/** Le bout du fil, sa file, et ce qui part au serveur. */
+/** La saisie, où une question prend place ; sa case dedans. */
+function laSaisie(page) {
+  const cadre = document.createElement('form'),
+    texte = document.createElement('textarea');
+  cadre.append(texte);
+  page.corps.append(cadre);
+  return { cadre, texte };
+}
+/** Le bout du fil, la saisie, leur file, et ce qui part au serveur ; `vue()` : une question a eu le temps d'être vue. */
 function monter(t, { repondre, montree, notice, choisirUnDossier } = {}) {
   const page = poserPage(t),
     racine = document.createElement('div'),
+    { cadre, texte } = laSaisie(page),
     envoyes = [];
   page.corps.append(racine);
-  const file = fileDesDemandes({ racine, montree }),
+  const file = fileDesDemandes({ racine, saisie: saisieDesQuestions({ cadre, texte }), montree }),
     accords = demandesDAccord({ file, repondre: repondre ?? (async (...reponse) => envoyes.push(reponse)), choisirUnDossier, notice });
-  return { racine, file, accords, envoyes };
+  return { racine, cadre, file, accords, envoyes, vue: () => page.passer(800) };
 }
 
 test('un signe caché ou qui retourne les lettres se lit dans la demande', () => {
@@ -237,26 +250,41 @@ test('sans Workspace : choisir un dossier au lieu d’autoriser, puis la demande
 });
 
 test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', async t => {
-  const { racine, accords, envoyes } = monter(t);
+  const { racine, cadre, accords, envoyes, vue } = monter(t);
   accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q9', reponses: 400 } });
-  assert.equal(dit(racine, 'demande-titre'), 'Continuer ?');
-  assert.equal(dit(racine, 'demande-phrase'), 'Moodix a déjà répondu 400 fois dans ce message.');
-  assert.equal(racine.querySelector('.demande-objet'), null);
-  assert.deepEqual(mots(racine), ['Continuer', 'Arrêter']);
-  leBouton(racine, 'Continuer').click();
+  assert.equal(cadre.querySelector('.interroge').getAttribute('aria-label'), 'Continuer ?');
+  assert.equal(dit(cadre, 'interroge-phrase'), 'Moodix a déjà répondu 400 fois dans ce message. Continuer ?');
+  assert.equal(racine.hidden, true, 'rien au bout du fil');
+  assert.deepEqual(reponses(cadre), ['Continuer', 'Arrêter']);
+  vue();
+  laReponse(cadre, 'Continuer').click();
   await attendre(0);
   assert.deepEqual(envoyes, [['t9', 'q9', 'allow']]);
 });
 
 test('le sous-agent qui demandait votre accord quand Moodix s’est fermé : « Continuer ? », avec son nom', async t => {
-  const { racine, accords, envoyes } = monter(t);
+  const { cadre, accords, envoyes, vue } = monter(t);
   accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q10', qui: 'Trouver les exports' } });
-  assert.equal(dit(racine, 'demande-titre'), 'Continuer ?');
-  assert.equal(dit(racine, 'demande-phrase'), 'Le sous-agent « Trouver les exports » attendait votre accord quand Moodix s’est fermé.');
-  assert.deepEqual(mots(racine), ['Continuer', 'Arrêter']);
-  leBouton(racine, 'Arrêter').click();
+  assert.equal(cadre.querySelector('.interroge').getAttribute('aria-label'), 'Trouver les exports : Continuer ?');
+  assert.equal(dit(cadre, 'interroge-phrase'), 'Le sous-agent « Trouver les exports » attendait votre accord quand Moodix s’est fermé. Continuer ?');
+  assert.deepEqual(reponses(cadre), ['Continuer', 'Arrêter']);
+  vue();
+  laReponse(cadre, 'Arrêter').click();
   await attendre(0);
   assert.deepEqual(envoyes, [['t9', 'q10', 'deny']]);
+});
+
+test('« Continuer ? » que le serveur refuse : c’est dit, et la question se répond de nouveau', async t => {
+  const dits = [],
+    { cadre, accords, vue } = monter(t, { repondre: async () => Promise.reject(new Error('Moodix ne répond pas.')), notice: mot => dits.push(mot) });
+  accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q9', reponses: 400 } });
+  vue();
+  for (const fois of [1, 2]) {
+    laReponse(cadre, 'Continuer').click();
+    assert.equal(cadre.querySelector('.interroge').getAttribute('aria-busy'), 'true');
+    await attendre(0);
+    assert.deepEqual([dits.length, cadre.querySelector('.interroge').getAttribute('aria-busy')], [fois, 'false']);
+  }
 });
 
 test('une longue commande : trois lignes, le nombre de celles qui manquent, toutes d’un clic', t => {
@@ -335,20 +363,20 @@ test('ses mots relus : corrigés dans le texte, ils partent tels que vous les la
     repondre: reponse => recues.push(reponse),
   });
   const { element } = bloc;
-  assert.equal(dit(element, 'demande-titre'), 'C’est bien ça ?');
-  assert.equal(dit(element, 'demande-phrase'), 'Corrigez directement dans le texte.');
-  assert.deepEqual(element.querySelectorAll('.demande-numero').map(un => un.textContent), ['Prise 2', 'Prise 4']);
+  assert.equal(dit(element, 'interroge-phrase'), 'C’est bien ça ?Corrigez dans le texte');
+  assert.equal(dit(element, 'interroge-precision'), 'Corrigez dans le texte');
+  assert.deepEqual(element.querySelectorAll('.interroge-numero').map(un => un.textContent), ['Prise 2', 'Prise 4']);
   assert.equal(element.querySelector('img').getAttribute('src'), '/v/2.webp');
-  assert.equal(element.querySelectorAll('.demande-cadre use')[0].getAttribute('href'), '#k-son');
+  assert.equal(element.querySelectorAll('.interroge-vignette use')[0].getAttribute('href'), '#k-son');
   const textes = element.querySelectorAll('textarea');
   assert.equal(textes[0].getAttribute('aria-label'), 'Ce que Moodix a compris de la prise 2');
   textes[0].value = '  Une brume plus épaisse.  ';
   textes[1].value = '';
-  assert.deepEqual(mots(element), ['Valider', 'Non, pas ça']);
-  leBouton(element, 'Valider').click();
-  bloc.repondre(false);
+  assert.deepEqual(reponses(element), ['C’est ça', 'Non, pas ça']);
+  laReponse(element, 'C’est ça').click();
+  laReponse(element, 'Non, pas ça').click();
   assert.deepEqual(recues, [{ validated: true, items: [{ take: 2, understood: 'Une brume plus épaisse.' }, { take: 4, understood: '—' }] }]);
-  assert.ok(element.querySelectorAll('.bouton').every(bouton => bouton.disabled));
+  assert.equal(element.getAttribute('aria-busy'), 'true');
   assert.ok(textes.every(texte => texte.hasAttribute('readonly')));
 });
 
@@ -361,30 +389,38 @@ test('laquelle ? Un clic sur une prise répond ; « Aucune des deux » n’en ch
     { take: 1, mots: '', media: 'video' },
   ];
   const { element } = poser(deux);
-  assert.equal(dit(element, 'demande-titre'), 'Laquelle préférez-vous reprendre ?');
-  const cartes = element.querySelectorAll('.demande-choix');
+  assert.equal(dit(element, 'interroge-phrase'), 'Laquelle préférez-vous reprendre ?');
+  const cartes = element.querySelectorAll('.interroge-image');
   assert.deepEqual(cartes.map(carte => carte.getAttribute('aria-label')), ['Prise 4 : De jour', 'Prise 1']);
-  assert.deepEqual(mots(element), ['Aucune des deux']);
+  assert.deepEqual(cartes.map(carte => dit(carte, 'etiquette')), ['Prise 4De jour', 'Prise 1']);
+  assert.deepEqual([cartes[0].querySelector('img').getAttribute('src'), cartes[1].querySelector('use').getAttribute('href')], ['/v/4.webp', '#k-film']);
+  assert.deepEqual(reponses(element), ['Aucune des deux']);
   cartes[0].click();
-  assert.deepEqual(recues, [{ take: 4 }]);
-  assert.ok(cartes.every(carte => carte.disabled));
-  leBouton(poser(deux).element, 'Aucune des deux').click();
+  cartes[1].click();
+  assert.deepEqual(recues, [{ take: 4 }], 'une seule réponse');
+  assert.equal(element.getAttribute('aria-busy'), 'true');
+  laReponse(poser(deux).element, 'Aucune des deux').click();
   assert.deepEqual(recues.at(-1), {});
-  assert.deepEqual(mots(poser([...deux, { take: 7 }]).element), ['Aucune']);
+  assert.deepEqual(reponses(poser([...deux, { take: 7 }]).element), ['Aucune']);
+  // Vos mots à la place : aucune n'est choisie. Sans question du modèle, celle de Moodix.
+  recues.length = 0;
+  const sans = blocDuChoix({ question: '', prises: deux, repondre: reponse => recues.push(reponse) });
+  sans.enMots();
+  assert.deepEqual([dit(sans.element, 'interroge-phrase'), recues], ['Laquelle préférez-vous ?', [{}]]);
 });
 
 test('ce qui est écrit dans une demande reste là quand on change de conversation', t => {
   let ecran = 'c1';
-  const { racine, file } = monter(t, { montree: talkId => talkId === ecran });
+  const { cadre, file } = monter(t, { montree: talkId => talkId === ecran });
   const bloc = blocDesRemarques({ prises: [{ take: 2, understood: 'Plus de brume.' }], repondre: () => {} });
   file.poser('remarques', { talkId: 'c1', demande: { kind: 'remarks' }, bloc });
-  racine.querySelector('textarea').value = 'Une brume plus épaisse.';
+  cadre.querySelector('.interroge-texte').value = 'Une brume plus épaisse.';
   ecran = 'c2';
   file.suivre();
-  assert.equal(racine.querySelector('textarea'), null);
+  assert.equal(cadre.querySelector('.interroge-texte'), null);
   ecran = 'c1';
   file.suivre();
-  assert.equal(racine.querySelector('textarea').value, 'Une brume plus épaisse.');
+  assert.equal(cadre.querySelector('.interroge-texte').value, 'Une brume plus épaisse.');
 });
 
 test('un message resté sans réponse : ce qui s’est passé, qu’il est gardé, ce qui débloque', t => {
@@ -432,12 +468,13 @@ test('le bloc : un seul bouton irisé, une bulle qui dit ce qu’un mot ne dit p
   assert.equal(element.querySelector('.demande-compte').hidden, true);
 });
 
-/** Tout le bout du fil, comme la page le monte ; `dits` : ce qu'elle en apprend. */
+/** Tout le bout du fil et la saisie, comme la page les monte ; `dits` : ce qu'elle en apprend. */
 function leBoutDuFil(t, { ecran = () => 'c1', ...plus } = {}) {
   const page = poserPage(t),
     racine = document.createElement('div'),
     zone = document.createElement('main'),
     ou = document.createElement('div'),
+    saisie = laSaisie(page),
     dits = [];
   page.corps.append(zone, ou);
   zone.append(racine);
@@ -445,52 +482,57 @@ function leBoutDuFil(t, { ecran = () => 'c1', ...plus } = {}) {
     racine,
     zone,
     ou,
+    saisie,
     montree: (talkId, demande) => demande.kind === 'carte' || talkId === ecran(),
     repondre: async () => {},
     quandChange: (bloc, tenait) => dits.push([bloc?.nom ?? null, tenait]),
     quandBloque: (talkId, oui) => dits.push([talkId, oui]),
     ...plus,
   });
-  return { racine, ou, demandes, dits };
+  return { racine, ou, cadre: saisie.cadre, demandes, dits, vue: () => page.passer(800) };
 }
 const CHOIX = { kind: 'choice', question: 'Laquelle ?', takes: [4, 1] };
 
 test('une question sur vos prises : leurs images, votre réponse telle que le modèle la lit', async t => {
-  const { racine, demandes, dits } = leBoutDuFil(t, { prisesDe: async talkId => new Map([[4, { thumb: `/${talkId}/4.webp`, media: 'image', mots: 'De jour' }]]) });
+  const { racine, cadre, demandes, dits, vue } = leBoutDuFil(t, { prisesDe: async talkId => new Map([[4, { thumb: `/${talkId}/4.webp`, media: 'image', mots: 'De jour' }]]) });
   let dite = demandes.demander({ request: CHOIX, tourId: 't1', talkId: 'c1' });
   await attendre(0);
-  assert.equal(racine.querySelector('img').getAttribute('src'), '/c1/4.webp');
-  assert.deepEqual(racine.querySelectorAll('.demande-choix').map(carte => carte.getAttribute('aria-label')), ['Prise 4 : De jour', 'Prise 1']);
+  assert.equal(cadre.querySelector('img').getAttribute('src'), '/c1/4.webp');
+  assert.deepEqual(cadre.querySelectorAll('.interroge-image').map(carte => carte.getAttribute('aria-label')), ['Prise 4 : De jour', 'Prise 1']);
   assert.deepEqual(dits, [['Laquelle ?', false]]);
-  racine.querySelector('.demande-choix').click();
+  assert.equal(racine.hidden, true, 'rien au bout du fil');
+  vue();
+  cadre.querySelector('.interroge-image').click();
   assert.deepEqual(await dite, { status: 'chosen', take: 4, message: 'L’utilisateur a choisi la prise 4.' });
-  assert.equal(racine.hidden, true);
+  assert.equal(cadre.querySelector('.interroge'), null);
   assert.deepEqual(dits.at(-1), [null, false]);
 
   dite = demandes.demander({ request: { kind: 'remarks', items: [{ take: 2, understood: 'Plus de brume.' }] }, tourId: 't1', talkId: 'c1' });
   await attendre(0);
-  leBouton(racine, 'Non, pas ça').click();
+  vue();
+  laReponse(cadre, 'Non, pas ça').click();
   assert.equal((await dite).status, 'not_validated');
   // Ses prises illisibles : la question se pose quand même, sans images.
   const nue = leBoutDuFil(t, { prisesDe: async () => Promise.reject(new Error('muet')) });
   void nue.demandes.demander({ request: CHOIX, tourId: 't1', talkId: 'c1' });
   await attendre(0);
-  assert.equal(nue.racine.querySelectorAll('.demande-choix').length, 2);
+  assert.equal(nue.cadre.querySelectorAll('.interroge-image').length, 2);
 });
 
 test('une question retirée avant votre réponse ne répond rien, même arrêtée pendant que ses images se lisent', async t => {
   let lues;
-  const { racine, demandes } = leBoutDuFil(t, { prisesDe: () => new Promise(dire => (lues = () => dire(new Map()))) });
+  const { cadre, demandes } = leBoutDuFil(t, { prisesDe: () => new Promise(dire => (lues = () => dire(new Map()))) }),
+    posee = () => cadre.querySelector('.interroge') !== null;
   for (const quand of ['avant', 'après']) {
     const fin = new AbortController(),
       dite = demandes.demander({ request: CHOIX, tourId: 't1', talkId: 'c1', signal: fin.signal });
     if (quand === 'avant') fin.abort();
     lues();
     await attendre(0);
-    assert.equal(racine.hidden, quand === 'avant');
+    assert.equal(posee(), quand === 'après');
     fin.abort();
     assert.equal(await dite, null, quand);
-    assert.equal(racine.hidden, true);
+    assert.equal(posee(), false);
   }
 });
 

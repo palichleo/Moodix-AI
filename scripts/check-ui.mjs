@@ -3220,8 +3220,9 @@ try {
 
   /**
    * (24/12) Remettre les fichiers comme avant une réponse (public/chat/remettre.mjs), à 1280 × 720 : l'icône et sa bulle sous la
-   * réponse survolée ; la question au bout du fil, qui tient dans la fenêtre même longue ; « Fichiers remis », puis « Rétablir » ;
-   * la note du serveur n'est jamais à l'écran. Ce que le serveur dit des changements est donné par la page : aucun fichier ne bouge.
+   * réponse survolée ; la question à la place de la saisie, dont le bas ne bouge pas, et sa liste, longue, qui s'ouvre au-dessus de la
+   * phrase sans la bouger ; Échap, la liste puis la question ; « Fichiers remis », puis « Rétablir » ; la note du serveur n'est jamais à
+   * l'écran. Ce que le serveur dit des changements est donné par la page : aucun fichier ne bouge.
    */
   async function remettreLesFichiers() {
     const disposee = laidOut;
@@ -3238,9 +3239,9 @@ try {
       reponses = {
         liste: { reponses: [sienne()], oublie: false, enCours: false },
         // Toutes les raisons : plus de lignes que le bloc n'en montre.
-        prevision: { sens: 'remettre', reviennent: 212, deplaces: 212, retires: ['sommaire.csv'], commande: true,
+        prevision: { sens: 'remettre', reviennent: 192, deplaces: 192, retires: ['sommaire.csv'], commande: true,
           laisses: ['change', 'reponse-suivante', 'absent', 'place-prise', 'trop-gros', 'trop-ancien', 'pas-garde', 'interrompu', 'disque-absent', 'refuse'].flatMap((raison, rang) => [laisse(raison, rang + 'a.pdf'), laisse(raison, rang + 'b.pdf')]) },
-        remise: { revenus: 213, laisses: [], reponses: [sienne({ aRemettre: 0, aRetablir: 213 })], revision: null,
+        remise: { revenus: 193, laisses: [], reponses: [sienne({ aRemettre: 0, aRetablir: 193 })], revision: null,
           message: { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours.' } },
       };
     reponses.remise.laisses = reponses.prevision.laisses;
@@ -3293,27 +3294,74 @@ try {
       { within: 5000 },
     );
     detail('remettre : icône');
+    // Où sont le bas du cadre, la phrase et la première réponse, et ce que la question dit.
+    const laQuestion = () => js(`(() => { const cadre = document.getElementById('chat-form'), bloc = cadre.querySelector('.interroge'), liste = bloc?.querySelector('.interroge-liste');
+          if (!bloc) return { dite: 'pas de question', bas: Math.round(cadre.getBoundingClientRect().bottom) };
+          const y = un => Math.round(un.getBoundingClientRect().top), icone = document.querySelector('#messages .message-actions > [aria-pressed="true"]'), reponses = [...bloc.querySelectorAll('.interroge-reponse')],
+            vues = reponses.every(un => { const b = un.getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('.interroge-reponse') === un; });
+          return { dite: [bloc.querySelector('.interroge-phrase').textContent, reponses.map(un => un.querySelector('.interroge-dit').innerText.replace(/\\s+/g, ' ')).join(' | '), vues, document.documentElement.scrollHeight <= innerHeight,
+              document.getElementById('prompt').checkVisibility(), icone?.getAttribute('aria-label') === ${JSON.stringify(NOM)} && icone.getBoundingClientRect().bottom <= cadre.getBoundingClientRect().top].join(' ; '),
+            bas: Math.round(cadre.getBoundingClientRect().bottom), phrase: y(bloc.querySelector('.interroge-phrase')), reponse: y(reponses[0]),
+            liste: liste && [liste.querySelector('p').textContent, liste.querySelectorAll('li').length, liste.scrollHeight > liste.clientHeight + 50, liste.getBoundingClientRect().bottom <= y(bloc.querySelector('.interroge-phrase'))].join(' ; ') }; })()`),
+      DITE = 'Remettre les 213 fichiers comme avant cette réponse ? ; Remettre Vos fichiers redeviennent comme avant, sauf 20 | Ne rien changer ; true ; true ; false ; true';
+    let bas = 0,
+      posee;
     await run(
-      'remettre : la question au bout du fil ; longue, elle défile dans son bloc, ses boutons restent à l’écran',
-      () => tap(ICONE),
+      'remettre : la question prend la place de la saisie, dont le bas ne bouge pas ; l’icône pressée reste en vue',
       async () => {
-        vu = await js(`(() => { const bloc = document.querySelector('#demandes .demande'), liste = bloc?.querySelector('.remettre-liste');
-          if (!liste) return 'pas de question';
-          const zone = document.getElementById('chat-area').getBoundingClientRect(), dedans = un => { const b = un.getBoundingClientRect(); return b.top >= zone.top - 1 && b.bottom <= zone.bottom + 1; };
-          return [bloc.querySelector('.demande-titre').textContent, liste.children.length, liste.children[0].textContent, liste.scrollHeight > liste.clientHeight, dedans(bloc.querySelector('.demande-titre')),
-            [...bloc.querySelectorAll('.demande-gestes > .bouton')].map(un => un.textContent + (dedans(un) ? '' : ' hors de vue')).join(' | '),
-            document.documentElement.scrollHeight <= innerHeight, document.getElementById('prompt').placeholder.startsWith('Écrivez')].join(' ; '); })()`);
-        return vu === NOM + ' ? ; 13 ; 212 fichiers reviennent à leur place. ; true ; true ; Remettre | Laisser ; true ; true';
+        bas = (await laQuestion()).bas;
+        return tap(ICONE);
+      },
+      async () => {
+        const la = await laQuestion();
+        vu = JSON.stringify(la);
+        return la.dite === DITE && la.bas === bas && !la.liste;
       },
       { within: 5000 },
     );
     detail('remettre : question');
     await run(
+      'remettre : « 213 fichiers » ouvre sa liste au-dessus ; elle défile dans son bloc, la phrase et les réponses ne bougent pas',
+      async () => {
+        await saisiePosee();
+        posee = await laQuestion();
+        return tap('#chat-form .interroge-lien');
+      },
+      async () => {
+        const la = await laQuestion();
+        vu = JSON.stringify(la);
+        return la.dite === DITE && la.liste === '2 fichiers ont changé depuis : ils ne bougent pas ; 21 ; true ; true' && ['bas', 'phrase', 'reponse'].every(quoi => la[quoi] === posee[quoi]);
+      },
+      { within: 3000 },
+    );
+    detail('remettre : liste');
+    await run(
+      'remettre : Échap ferme la liste, puis la question ; la saisie revient',
+      async () => {
+        await key('Escape', 'Escape', 27);
+        await saisiePosee();
+        vu = JSON.stringify(await laQuestion());
+        if (!vu.includes('Remettre les 213') || vu.includes('2 fichiers ont')) return false;
+        await key('Escape', 'Escape', 27);
+        return true;
+      },
+      async () => {
+        vu = (await laQuestion()).dite + ' ; ' + (await js(`[document.getElementById('prompt').checkVisibility(), document.activeElement?.id, document.querySelector('#messages [aria-pressed]') === null, window.__remises.join(' ')].join(' ; ')`));
+        return vu === 'pas de question ; true ; prompt ; true ; liste prevision';
+      },
+      { within: 3000 },
+    );
+    detail('remettre : Échap');
+    await run(
       'remettre : « Fichiers remis » un instant sur l’icône, sans une ligne de plus dans le fil',
-      () => tap('#demandes .demande-gestes > .bouton.oui'),
+      async () => {
+        if (!(await tap(ICONE)) || !(await until(() => js(`document.querySelector('#chat-form .interroge') !== null`), 3000))) return false;
+        await saisiePosee();
+        return tap('#chat-form .interroge-reponse');
+      },
       async () => {
         vu = await js(`(() => { const fait = document.querySelector('#messages .message-actions > [data-fait]'), bulle = document.getElementById('help-bubble');
-          return [fait?.dataset.tip, fait && getComputedStyle(fait.parentElement).opacity, bulle.hidden ? '' : bulle.textContent, document.getElementById('demandes').hidden, document.querySelectorAll('#messages > article').length, document.getElementById('messages').textContent.includes('Note from')].join(' ; '); })()`);
+          return [fait?.dataset.tip, fait && getComputedStyle(fait.parentElement).opacity, bulle.hidden ? '' : bulle.textContent, document.querySelector('#chat-form .interroge') === null, document.querySelectorAll('#messages > article').length, document.getElementById('messages').textContent.includes('Note from')].join(' ; '); })()`);
         return vu === 'Fichiers remis ; 1 ; Fichiers remis ; true ; 2 ; false';
       },
       { within: 1500 },
@@ -3324,7 +3372,7 @@ try {
       () => true,
       async () => {
         vu = await js(`[document.querySelector('#messages .message-actions > [data-dite]')?.getAttribute('aria-label'), document.querySelector('#messages [data-fait]') === null, window.__remises.join(' ')].join(' ; ')`);
-        return vu === 'Rétablir les fichiers de cette réponse ; true ; liste prevision remise';
+        return vu === 'Rétablir les fichiers de cette réponse ; true ; liste prevision prevision remise';
       },
       { within: 4000 },
     );
@@ -3343,7 +3391,7 @@ try {
    * ramène là où vous étiez ; la réponse finie, sa ligne n'est plus que dans la trace. Les tours sont imités, sa
    * conversation écrite au serveur ; la page est la vraie.
    */
-  /** Le passage de l'accueil à la conversation est fini : la saisie est à sa place, en bas. */
+  /** La saisie est à sa place : le passage de l'accueil à la conversation, ou l'arrivée d'une question, est fini. */
   const saisiePosee = () => until(() => js(`document.getElementById('chat-form').getAnimations().length === 0`), 3000);
   async function sousAgents() {
     const disposee = laidOut;
@@ -9660,7 +9708,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         },
         // Le nom d'une prise, son numéro, son pourcentage : écrits exprès sur leur image, dans son cadre.
         written = (picture, element) => picture.matches('img, video, canvas') &&
-          Boolean(element.closest('.etiquette, .pourcentage, .demande-numero')) && picture.parentElement.contains(element);
+          Boolean(element.closest('.etiquette, .pourcentage, .interroge-numero')) && picture.parentElement.contains(element);
       if (box.left < -0.5 || box.top < -0.5 || box.right > innerWidth + 0.5 || box.bottom > innerHeight + 0.5)
         found.push('la fenêtre sort de la page');
       // Ce qui se voit d'un élément : son rectangle, rogné par ce qui le coupe jusqu'à la fenêtre. « scrolled » : rogné
@@ -9734,11 +9782,16 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         const r = element.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return Boolean(hit && (element === hit || element.contains(hit) || hit.contains(element)));
       };
-      const strip = Boolean(document.querySelector('#chat-form .dictee'));
+      // (Une question à la place de la saisie : sa case y est encore quand on peut répondre avec ses mots.)
+      const strip = Boolean(document.querySelector('#chat-form .dictee')), question = document.getElementById('chat-form').dataset.question,
+        cachees = question === 'seule' ? ['attach', 'dictate', 'prompt'] : question || strip ? ['attach', ...(strip ? ['dictate'] : [])] : [];
       for (const id of ['conv-fold', 'attach', 'dictate', 'prompt'])
         if (reach(id) === false) found.push('#' + id + ' hors de portée');
-        else if (reach(id) === null && !(strip && ['attach', 'dictate'].includes(id))) found.push('#' + id + ' absent');
+        else if (reach(id) === null && !cachees.includes(id)) found.push('#' + id + ' absent');
       if (reach('send') !== true && reach('cancel') !== true && !strip) found.push('ni Envoyer ni Interrompre à portée');
+      const phrase = question && document.querySelector('#chat-form .interroge-phrase').getBoundingClientRect();
+      if (phrase && !document.elementFromPoint(phrase.left + 4, phrase.top + 8)?.closest('.interroge-phrase')) found.push('la question hors de portée');
+      if (question === 'seule' && reach('cancel') !== true) found.push('« Arrêter » hors de portée');
       const form = document.getElementById('chat-form').getBoundingClientRect();
       for (const id of ['attach', 'cancel', 'dictate', 'send']) {
         const element = document.getElementById(id);
@@ -9766,16 +9819,22 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           const { filmsDuChat } = await import('/chat/film/films.mjs'), { markdownToHtml } = await import('/markdown.mjs'), { vif } = await import('/vivant/vif.mjs'),
             { traceDeReponse } = await import('/chat/trace/trace.mjs'), { demandesDAccord } = await import('/chat/demandes/accords.mjs'),
             { blocDeDemande } = await import('/chat/demandes/bloc.mjs'), { blocDesRemarques, blocDuChoix } = await import('/chat/demandes/prises.mjs'),
-            { blocageDit, blocDuBlocage } = await import('/chat/demandes/blocage.mjs');
+            { blocageDit, blocDuBlocage } = await import('/chat/demandes/blocage.mjs'), { saisieDesQuestions } = await import('/chat/demandes/saisie.mjs');
           const node = (tag, name, text) => { const made = document.createElement(tag); if (name) made.className = name; if (text !== undefined) made.textContent = text; return made; };
           const messages = document.getElementById('messages'), area = document.querySelector('#chat-panel .chat-area'), prompt = document.getElementById('prompt'),
             picture = document.querySelector('#chat-form #dictate .conv-look img')?.src || '', by = id => document.getElementById(id),
-            was = { title: by('conversation-title').textContent, prompt: prompt.value },
-            demandes = by('demandes'), SHOWN = ['send', 'cancel'];
+            was = { title: by('conversation-title').textContent, prompt: prompt.value, cancel: by('cancel').hidden },
+            demandes = by('demandes'), SHOWN = ['send', 'cancel'],
+            saisie = saisieDesQuestions({ cadre: by('chat-form'), texte: prompt, chat: by('chat-panel') });
           // (The page hides and shows those again at each state of the engine, by their attribute: shown here by their
           // own style, which it leaves alone. No sheet written in the page: its content policy refuses them.)
           const shown = (how = {}) => {
             for (const id of SHOWN) how[id] ? by(id).style.setProperty('display', how[id], 'important') : by(id).style.removeProperty('display');
+            // (Une question laisse la place d'« Arrêter » d'après son attribut : tenu, lui aussi, le temps de l'état.)
+            const cancel = by('cancel'), held = how.cancel === 'grid';
+            delete cancel.hidden;
+            cancel.hidden = held ? false : was.cancel;
+            if (held) Object.defineProperty(cancel, 'hidden', { configurable: true, get: () => false, set: () => {} });
           };
           const strip = writing => {
             const options = document.querySelector('#chat-form .composer-options');
@@ -9789,7 +9848,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             made.append(leave, vif(writing ? 'filet' : 'voix', { p: 0.6 }), node('span', 'dictee-temps', '12:34'), node('span', 'dictee-dit', 'Dictée : écoute en cours'));
             options.append(made);
           };
-          const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); demandes.replaceChildren(); demandes.hidden = true; };
+          const clear = () => { for (const item of messages.querySelectorAll('.held-try')) item.remove(); demandes.replaceChildren(); demandes.hidden = true; saisie.montrer(null); };
           const bottom = () => { area.scrollTop = area.scrollHeight; };
           const write = text => { prompt.value = text; prompt.dispatchEvent(new Event('input', { bubbles: true })); };
           // An answer of Moodix, drawn by trace.mjs: its line at its longest (its steps, its time, both speeds).
@@ -9849,6 +9908,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           };
           // Ce qu'il demande, au bout du fil.
           const ask = (made, { answer = true } = {}) => { answer ? reply({ bilan: null }) : clear(); demandes.replaceChildren(made.element); demandes.hidden = false; };
+          // Ses questions, à la place de la saisie, pendant sa réponse.
+          const question = bloc => { reply({ bilan: null }); shown(bloc.saisie.arret ? { cancel: 'grid' } : {}); saisie.montrer(bloc); };
           const approval = demande => demandesDAccord({ file: { de: () => null, poser: (key, { bloc }) => ask(bloc), retirer: () => {} } })
             .montrer({ tourId: 'essai', talkId: 'essai', demande: { kind: 'accord', id: 'a1', ...demande } });
           const nothing = () => {};
@@ -9866,12 +9927,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
               'un film qui se crée': () => film(['fait', 'encours', 'attend']),
               'un plan de film raté, les autres à créer': () => film(['fait', 'echec', 'a-creer']),
               'un film fini': () => film(['fait', 'fait', 'fait']),
-              'des remarques sur trois prises': () => ask(blocDesRemarques({ repondre: nothing, prises: [184, 185, 186].map((take, index) => ({
+              'des remarques sur trois prises': () => question(blocDesRemarques({ repondre: nothing, prises: [184, 185, 186].map((take, index) => ({
                 take, thumb: picture, media: 'image',
                 understood: ['Plus sombre, la mer agitée.', 'Garder telle quelle.', 'Resserrer le cadrage sur le rocher, sans toucher au ciel.'][index] })) })),
-              'un choix entre deux prises': () => ask(blocDuChoix({ question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?', repondre: nothing,
+              'un choix entre deux prises': () => question(blocDuChoix({ question: 'Laquelle voulez-vous animer : la 185 ou la 186 ?', repondre: nothing,
                 prises: [185, 186].map(take => ({ take, mots: 'Un phare sur son rocher, la nuit', thumb: picture, media: 'image' })) })),
-              'une commande à autoriser': () => approval({ genre: 'commande', raison: 'commande', detail: 'npm run build', toujours: 'commande' }),
+              '« Continuer ? », sa réponse à moitié écrite': () => { demandesDAccord({ file: { de: () => null, poser: (key, { bloc }) => question(bloc), retirer: () => {} } })
+                .montrer({ tourId: 'essai', talkId: 'essai', demande: { kind: 'continuer', id: 'c1', reponses: 400 } }); write(ASKED); },
+              'une commande à autoriser': () => { shown(); write(''); return approval({ genre: 'commande', raison: 'commande', detail: 'npm run build', toujours: 'commande' }); },
               'une longue commande d’un sous-agent': () => approval({ genre: 'commande', raison: 'commande', qui: 'Préparer la mise en ligne',
                 detail: ['npx sharp-cli -i "images/*.png" -o dist/images/en-pleine-taille -f avif --quality 62', 'npm ci', 'npm test', 'npm run build', 'npm run lint'].join('\\n') }),
               'un fichier hors du Workspace': () => approval({ genre: 'ecriture', raison: 'dehors', toujours: 'ecriture-dossier',
@@ -9914,6 +9977,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             await wait(100);
             if (stands !== true) await js(`window.__held.bottom()`);
             await wait(80);
+            await saisiePosee();
             for (const what of await js(WINDOW_HOLDS)) wrong.push(`${name}, ${where} : ${what}`);
           }
         }
@@ -11585,7 +11649,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       await run(`Paramètres : « ${word} » trouve les quatre endroits`, () => search(word), () =>
         js(`(() => {
           const rows = ${found}, names = rows.map(row => row.querySelector('.settings-found-name').textContent);
-          return rows.length === 4 && names.sort().join('|') === ['Localiser le moteur llama.cpp', 'Localiser les fichiers d’un modèle', 'Localiser mes modèles', 'Un fichier .gguf'].join('|') &&
+          return rows.length === 4 && names.sort().join('|') === ['Localiser les fichiers d’un modèle', 'Localiser mes modèles', 'Un fichier .gguf', 'Version de llama.cpp'].join('|') &&
             document.getElementById('settings-results').textContent === '4 réglages pour « ${word} »' &&
             rows.every(row => row.querySelector('button.settings-found-open')) && !document.getElementById('settings-neighbours').hidden &&
             [...document.querySelectorAll('.settings-panel')].every(panel => !panel.getClientRects().length);
@@ -11608,7 +11672,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     }, () =>
       js(`document.querySelector('#settings-tabs [aria-selected="true"]')?.dataset.settingsTab === 'application' &&
         document.getElementById('settings-panel-application').dataset.page === '' &&
-        document.activeElement === document.getElementById('engine-locate') && document.getElementById('settings-search').value === ''`), { within: 1500 });
+        document.activeElement === document.getElementById('llama-choix') && document.getElementById('settings-search').value === ''`), { within: 1500 });
     // (0.6.771, relecture de l'interface) A place made of buttons (the Watermark): « Ouvrir » gives the focus to the
     // choice made, not to the tab.
     await run('Paramètres : « Ouvrir » sur le Watermark donne le focus au choix fait', async () => {
@@ -11777,7 +11841,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       click('#settings-tab-application'), () =>
       js(`(() => {
         const block = document.querySelector('#settings-panel-application .gpu-settings'), lines = ${rows};
-        if (!block || block.nextElementSibling?.querySelector('[data-settings-section]')?.dataset.settingsSection !== 'Ce qui fait tourner Moodix' || !block.querySelector('h3')?.dataset.tip) return false;
+        if (!block || block.nextElementSibling?.querySelector('[data-settings-section]')?.dataset.settingsSection !== 'Versions' || !block.querySelector('h3')?.dataset.tip) return false;
         if (lines.map(line => line.querySelector('.gpu-row-label').textContent).join('|') !== 'Génération|LLM') return false;
         const all = lines.flatMap(line => [...line.querySelectorAll('.gpu-choice')]), sizes = all.map(item => item.getBoundingClientRect());
         return lines.every(line => {
@@ -12224,14 +12288,14 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   async function settingsApplication() {
     // Application : les courbes, « Libérer la mémoire », les cartes, ce qui fait tourner Moodix, les conversations ;
     // « Fermer » et « Redémarrer » dans l'en-tête, comme à la maquette.
-    await run('Application : les jauges, les cartes, les moteurs, les conversations ; « Fermer · Redémarrer » en tête', () => click('#settings-tab-application'), () =>
+    await run('Application : les jauges, les cartes, les versions, les conversations ; « Fermer · Redémarrer » en tête', () => click('#settings-tab-application'), () =>
       js(`(() => {
         const page = document.querySelector('#settings-panel-application [data-settings-page=""]'),
           titles = [...page.querySelectorAll('.settings-block > h3')].map(h => h.textContent),
           restart = document.getElementById('restart-app'), close = document.getElementById('shutdown-app'),
           a = close.getBoundingClientRect(), b = restart.getBoundingClientRect(),
           actions = restart.parentElement, body = document.getElementById('settings-body');
-        return titles.join('|') === 'Où tourne chaque moteur|Ce qui fait tourner Moodix|Conversations' &&
+        return titles.join('|') === 'Où tourne chaque moteur|Versions|Conversations' &&
           page.querySelectorAll('.reg-jauge').length === 3 && Boolean(page.querySelector('.reg-liberer #memory-free')) &&
           actions === close.parentElement && actions.classList.contains('settings-head-actions') && actions.children.length === 2 &&
           restart.textContent.trim() === 'Redémarrer' && close.textContent.trim() === 'Fermer' &&
@@ -12259,9 +12323,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           document.getElementById('moodix-versions').textContent === ${JSON.stringify(components.version)} &&
           !/b13010|\\bhier\\b/.test(document.getElementById('settings-panel-application').textContent);
       })()`), { within: 25000 });
-    // (0.6.802) A line says its name, its version and its state in one word; the rest is in the bubble of its name
-    // (Léo, 05/12: « trop de texte »). No legend under the curves, no badge, no « Prêt à discuter », no path.
-    await run('Application : une ligne dit un nom, une version, un état ; le reste dans sa bulle', async () => true, () =>
+    // (0.6.802) A line says its name and its version; the rest is in the bubble of its name (Léo, 05/12: « trop de
+    // texte »). No legend under the curves, no badge, no « Prêt à discuter », no path. (24/12) Nor « À jour »: a tick.
+    await run('Application : une ligne dit un nom, une version, une coche ; le reste dans sa bulle', async () => true, () =>
       js(`(() => {
         const page = document.querySelector('#settings-panel-application .engines-settings'),
           lines = [...page.querySelectorAll('.engine-line')],
@@ -12274,9 +12338,9 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
         // What the page shows (what is kept for screen readers alone is not on screen).
         let seen = page.innerText;
         for (const kept of page.querySelectorAll('.sr-only')) seen = seen.replace(kept.textContent, '');
-        return names.join('|') === 'llama.cpp de Moodix AI|llama.cpp de la dictée|Moteur de génération|Moodix' &&
-          page.querySelectorAll('[data-settings-open="journaux"]').length === 1 && Boolean(lines[0].querySelector('[data-settings-open="journaux"]')) &&
-          !/Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
+        return names.join('|') === 'llama.cpp|Dictée|Génération|Moodix' &&
+          page.querySelectorAll('[data-settings-open="journaux"]').length === 1 && Boolean(lines[3].querySelector('[data-settings-open="journaux"]')) &&
+          !/À jour|Prêt à discuter|Moteur arrêté|Environnement de génération|Node\\.js|PyTorch|Diffusers/.test(seen) &&
           words.every(said => !said.includes(' · ')) && lines.every(line => line.getBoundingClientRect().height <= 60) &&
           getComputedStyle(document.getElementById('engine-path')).display === 'none' &&
           // In the bubbles: the state of the LLM and where its engine is; Node.js; what the dictation and the engine say.
@@ -12284,6 +12348,28 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           ${nodeSaid ? `tips.moodix.includes(${JSON.stringify('Node.js ' + nodeSaid)})` : `!tips.moodix.includes('Node.js')`} && tips.dictation.length > 0 &&
           lines.every(line => line.querySelector('.engine-name').tabIndex === 0);
       })()`), { within: 6000 });
+    // (24/12, Léo : « la stable et l'expérimentale », sans charger la ligne) Un seul bouton, son menu entier dans la fenêtre. Ce que
+    // GitHub répond, ou pas, ne change que ce qui y est grisé.
+    await run('Application : la version de llama.cpp, stable, expérimentale ou la vôtre, dans un seul menu', async () => {
+      await js(`document.getElementById('llama-choix').scrollIntoView({ block: 'center' })`);
+      return click('#llama-choix');
+    }, () =>
+      js(`(() => {
+        const menu = document.querySelector('.panneau.menu-lignes'), lignes = [...(menu?.querySelectorAll('button') ?? [])], boite = menu?.getBoundingClientRect(),
+          montres = [...document.querySelectorAll('#llama-row .settings-row-actions > button')].filter(bouton => bouton.getClientRects().length && bouton.id !== 'llama-go');
+        return Boolean(menu) && montres.length === 1 && lignes.map(ligne => ligne.querySelector('.menu-mot').textContent).join('|') === 'Stable|Expérimentale|Choisir le mien…' &&
+          lignes.every(ligne => ligne.getAttribute('aria-disabled') !== 'true' || (ligne.dataset.tip || '').length > 8) &&
+          boite.left >= 0 && boite.right <= innerWidth && boite.top >= 0 && boite.bottom <= innerHeight &&
+          document.getElementById('llama-choix').getAttribute('aria-label').startsWith('Version de llama.cpp') && document.getElementById('llama-sorte').textContent.length > 0;
+      })()`), { within: 3000 });
+    await run('Application : Échap referme ce menu, sans fermer les Paramètres', async () => {
+      // (Sur une ligne grisée, la bulle qui dit sa raison prend le premier Échap : help-tips.mjs.)
+      await key('Escape', 'Escape', 27);
+      await wait(100);
+      if (await js(`Boolean(document.querySelector('.panneau.menu-lignes'))`)) await key('Escape', 'Escape', 27);
+      return true;
+    }, () =>
+      js(`!document.querySelector('.panneau.menu-lignes') && document.getElementById('settings').open === true`), { within: 1500 });
     await run('Application : la bulle de la courbe dit qui tenait la carte', async () => {
       const at = await js(`(() => { document.getElementById('live-card').scrollIntoView({ block: 'center' });
         const box = document.getElementById('live-card').getBoundingClientRect();
@@ -12304,7 +12390,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
             getComputedStyle(lines[1], '::before').backgroundColor !== getComputedStyle(lines[2], '::before').backgroundColor));
       })()`), { within: 3000 });
     // (0.6.802) Greyed = its reason said, never mute. Here the LLM does not run: « Démarrer » (0.6.911) in the place of
-    // « Arrêter », « Localiser le mien » and « Libérer la mémoire » are in reach; nothing of the group is locked as a
+    // « Arrêter », the version of llama.cpp and « Libérer la mémoire » are in reach; nothing of the group is locked as a
     // whole.
     await run('Application : aucun bouton des moteurs grisé sans sa raison', async () => {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 4, y: 4 });
@@ -12316,7 +12402,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
           off = buttons.filter(button => button.disabled || button.getAttribute('aria-disabled') === 'true');
         return document.getElementById('engine-fields').disabled === false && ![...page.querySelectorAll('button')].some(button => /^(?:Démarrer|Arrêter)$/.test(button.textContent)) &&
           off.every(button => !button.disabled && (button.dataset.tip || '').length > 8) &&
-          ['engine-locate', 'memory-free'].every(id => document.getElementById(id).getAttribute('aria-disabled') === 'false') &&
+          ['llama-choix', 'memory-free'].every(id => document.getElementById(id).getAttribute('aria-disabled') === 'false') &&
           document.getElementById('memory-free').textContent === 'Libérer la mémoire';
       })()`), { within: 3000 });
     const freedBefore = {};
@@ -12383,7 +12469,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       return ways === wanted;
     });
     await run('Paramètres : de retour dans Application', () => js(`(document.getElementById('settings-tab-application').click(), true)`), () =>
-      js(`document.getElementById('settings-panel-application').dataset.page === '' && document.getElementById('engine-locate').getClientRects().length > 0`), { within: 1500 });
+      js(`document.getElementById('settings-panel-application').dataset.page === '' && document.getElementById('llama-choix').getClientRects().length > 0`), { within: 1500 });
     // (0.6.731) Échap in a sub-page: back to its tab, as « ‹ », the focus on what had opened it; the settings stay.
     // (A bubble shown at the focus takes the first Échap: help-tips.mjs.)
     await run('Paramètres : Échap dans une sous-page ramène à l’onglet, le focus sur son bouton', async () => {
@@ -13988,7 +14074,7 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
       { urlPattern: '*/api/status*', requestStage: 'Response' },
     ],
   });
-  const remarksBlock = '#demandes .demande';
+  const remarksBlock = '#chat-form .interroge';
   await run(
     'Demandes : des remarques sur deux prises, ce qu’il en a compris à valider',
     async () => {
@@ -13999,17 +14085,18 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     () =>
       js(`(() => {
         const block = document.querySelector('${remarksBlock}'),
-          lines = [...(block?.querySelectorAll('.demande-remarque') ?? [])].map(take =>
-            take.querySelector('.demande-numero').textContent + ' : ' + take.querySelector('textarea').value);
+          lines = [...(block?.querySelectorAll('.interroge-remarque') ?? [])].map(take =>
+            take.querySelector('.interroge-numero').textContent + ' : ' + take.querySelector('textarea').value);
         return block?.getAttribute('aria-busy') !== 'true' && lines.join(' | ') === ${JSON.stringify(remarks.map(({ take, understood }) => `Prise ${take} : ${understood}`).join(' | '))} &&
           [...block.querySelectorAll('textarea')].every(field => field.scrollHeight <= field.clientHeight + 1) &&
-          block.querySelector('.demande-gestes .bouton').checkVisibility() && block.getBoundingClientRect().right <= innerWidth &&
-          document.getElementById('prompt').placeholder === 'Ou dites-lui autre chose…';
+          block.querySelector('.interroge-reponse').checkVisibility() && block.getBoundingClientRect().right <= innerWidth &&
+          !document.getElementById('prompt').checkVisibility() && document.getElementById('cancel').checkVisibility() && document.getElementById('demandes').hidden;
       })()`),
     { within: 8000 },
   );
-  await run('Demandes : « Valider », Moodix AI répond', () => click(remarksBlock + ' .demande-gestes .bouton'), () =>
-    js(`document.getElementById('demandes').hidden && [...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
+  // (Venue d'elle-même, une question n'entend rien le temps d'être vue.)
+  await run('Demandes : « C’est ça », Moodix AI répond', () => wait(800).then(() => click(remarksBlock + ' .interroge-reponse')), () =>
+    js(`document.querySelector('${remarksBlock}') === null && document.getElementById('prompt').checkVisibility() && [...document.querySelectorAll('#messages .message-body')].some(body => body.textContent.trim() === 'C’est noté.') &&
       document.getElementById('cancel').hidden && document.getElementById('notice').hidden !== false`), { within: 8000 });
   simulated = null;
   // (Réécriture en Rust) The model no longer imitated: the page served by MOODIX_CHECK_SERVEUR follows the status on the

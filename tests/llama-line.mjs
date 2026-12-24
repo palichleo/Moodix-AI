@@ -10,12 +10,13 @@ import { readFile } from 'node:fs/promises';
  */
 async function line(jobs, { refuse = null, ...plus } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
-    from = source.indexOf('async function installLlama() {'),
+    from = source.indexOf('async function installLlama('),
     to = source.lastIndexOf('/**', source.indexOf('async function checkComponents('));
   assert.ok(from > 0 && to > from, 'installLlama and followLlama are where the test cuts them');
   const text = { textContent: '' },
     go = { hidden: true, textContent: '', onclick: null },
-    asked = [];
+    asked = [],
+    bodies = [];
   const context = vm.createContext({
     state: {},
     LLAMA_WORKING: ['checking', 'downloading', 'unpacking', 'trying', 'switching'],
@@ -24,13 +25,14 @@ async function line(jobs, { refuse = null, ...plus } = {}) {
     megabytes: bytes => `${bytes} o`,
     api: async (route, body) => {
       asked.push(body ? 'POST ' + route : 'GET ' + route);
+      if (body) bodies.push(body);
       if (refuse?.(route, body)) throw new Error('Le serveur ne répond pas.');
       return { json: async () => (jobs.length > 1 ? jobs.shift() : jobs[0]) };
     },
     setTimeout: resolve => setImmediate(resolve),
   });
   vm.runInContext(source.slice(from, to) + '\nglobalThis.followLlama = followLlama; globalThis.installLlama = installLlama;', context);
-  return { text, go, asked, follow: () => context.followLlama(), installer: () => context.installLlama() };
+  return { text, go, asked, bodies, follow: () => context.followLlama(), installer: () => context.installLlama() };
 }
 
 test('an installation of llama.cpp that stopped gives its button back, to ask again (0.6.398)', async () => {
@@ -50,6 +52,23 @@ test('an installation of llama.cpp that stopped gives its button back, to ask ag
   page = await line([{ state: 'error', error: stopped, ours: true }]);
   await page.follow();
   assert.deepEqual([page.go.hidden, page.go.textContent], [false, 'Mettre à jour']);
+});
+
+test('(24/12) l’expérimentale choisie, arrêtée en route, se redemande telle quelle ; sans choix, la stable', async () => {
+  const arretee = { state: 'error', error: 'La connexion a été coupée.', ours: true };
+  for (const [job, demandee] of [[{ ...arretee, tag: 'b13689' }, { tag: 'b13689' }], [arretee, {}]]) {
+    const page = await line([job]);
+    await page.follow();
+    await page.go.onclick();
+    assert.deepEqual(page.bodies.map(corps => ({ ...corps })), [demandee]);
+  }
+  // Moodix injoignable pendant l'installation : la même encore, pas la stable à sa place.
+  let muet = false;
+  const page = await line([{ state: 'downloading', step: 'Téléchargement…', received: 1, total: 2, tag: 'b13689' }], { refuse: route => route === 'llama' && (muet || !(muet = true)) });
+  await page.follow();
+  assert.deepEqual([page.text.textContent, page.go.hidden], ['Le serveur ne répond pas.', false]);
+  await page.go.onclick();
+  assert.deepEqual(page.bodies.map(corps => ({ ...corps })), [{ tag: 'b13689' }]);
 });
 
 test('while an installation of llama.cpp goes on, its button stays hidden', async () => {

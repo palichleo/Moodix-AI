@@ -1,4 +1,7 @@
-/** Étape 3 du Chat, ce que Moodix demande : ses autorisations, ses questions, un message resté sans réponse, la carte prise. */
+/**
+ * Étape 3 du Chat, ce que Moodix demande : ses autorisations, un message resté sans réponse, la carte prise, au bout du fil ; ses
+ * questions, à la place de la saisie (notes/deuxieme-front/maquettes/a-redessiner/A-amelioree).
+ */
 import { recharger } from './chat.mjs';
 import { ACCORD, auPetitChat, avecSousAgents, enCours, finie, passage, pensee, PLONG, rendu, SUIVI, taches, TOUR } from './fil.mjs';
 
@@ -13,13 +16,52 @@ const accord = (a, demande, messages = SUIVI, plus = {}, options = {}) =>
   );
 const LONGUE = ['npx eleventy --input=src --output=dist', 'npx sharp-cli -i "images/*.png" -o dist/images -f avif', 'cp -r public/* dist/', 'npm run lint -- --fix', 'node scripts/verifier-liens.mjs dist', 'rm -rf dist/.cache', 'npx serve . --listen 4173 &'].join('\n');
 const demande = texte => [{ role: 'user', content: texte }];
+/** Deux prises d'une même scène : la lune basse, la lune haute. */
+const dessin = (ciel, bande, mer, lune) =>
+  'data:image/svg+xml,' +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><path fill="${ciel}" d="M0 0h320v180H0z"/><path fill="${bande}" d="M0 78h320v34H0z"/><path fill="${mer}" d="M0 108h320v72H0z"/>${lune}<path fill="#05060a" d="M96 88v38h-24l8 12h40l8-12h-28V92l18 30z"/></svg>`,
+  );
+const PRISES = {
+  runs: [
+    ['Lune basse', dessin('#1b1d38', '#4b3a55', '#0c1122', '<circle cx="214" cy="106" r="24" fill="#f0e1bd"/><path fill="#0c1122" d="M180 108h70v30h-70z"/>')],
+    ['Lune haute', dessin('#0d1d29', '#1c4a57', '#061016', '<circle cx="232" cy="36" r="15" fill="#e6efe9"/>')],
+  ].map(([prompt, image], i) => ({ id: `prise-${i}`, mediaType: 'image', prompt, outputs: [{ take: [3, 5][i], thumbUrl: image, originalUrl: image }] })),
+};
 /** Une question sur des prises : posée par le fil, comme le serveur la pose, puis attendue. */
 async function question(a, messages, mots, request) {
+  await a.remplacer('/api/project-gallery/', PRISES);
   const { dire, vue } = await enCours(a, messages, { ms: 9000, texte: mots });
   await dire({ quoi: 'appel', demande: request });
   await a.pause(500);
   await dire({ quoi: 'etat', etat: 'attente', tour: { ...vue, etat: 'attente', texte: mots, attente: request, etape: { genre: 'attend', resume: '', reponse: true, ms: 1000 } } });
   await a.pause(700);
+}
+const REPRENDS = demande('Reprends mes deux dernières prises avec mes remarques.'),
+  LONGUE_REMARQUE = 'Plus sombre, avec la lumière qui vient de la gauche et le ciel moins blanc derrière le phare ; garder le bateau où il est, sans rien changer aux vagues, et rendre la pierre un peu plus chaude vers le bas.';
+const compris = a =>
+    question(a, REPRENDS, 'J’ai relu vos remarques.', {
+      kind: 'remarks',
+      items: [
+        { take: 3, understood: 'La lune plus basse, presque sur l’eau.' },
+        { take: 5, understood: 'Garder la barque, enlever les nuages.' },
+      ],
+    }),
+  laquelle = a => question(a, REPRENDS, 'Voici les deux, refaites.', { kind: 'choice', question: 'Laquelle préférez-vous ?', takes: [3, 5] });
+/** « Continuer ? », quand une réponse s'allonge. */
+const suite = (a, plus = {}) =>
+  enCours(a, [...demande('Prépare toute la mise en ligne du site.'), ...passage('Le script de mise en ligne est prêt. Il me reste trois étapes.')], {
+    ms: 2_520_000,
+    etat: 'attente',
+    taches: taches(PLONG, 10),
+    etape: { genre: 'attend', resume: '', accord: true, ms: 1000 },
+    attente: { kind: 'continuer', id: 'suite', reponses: 400, ...plus },
+  }).then(() => a.pause(700));
+/** Tapé dans la case, lettre à lettre. */
+async function ecrire(a, texte) {
+  await a.clic('#prompt');
+  for (const lettre of texte) await a.touche(lettre);
+  await a.pause(300);
 }
 /** Une réponse qui échoue avant son premier mot : `fin`, ce que le serveur en dit. */
 async function sansReponse(a, texte, fin, titre) {
@@ -49,27 +91,32 @@ export default {
   'a-tout': a => accord(a, { genre: 'ecriture', outil: 'write', lieu: 'partout', raison: 'sans-workspace', detail: 'F:\\Photos\\2026\\', toujours: null, unique: true }, demande('Range mes photos par date.')),
   'a-page': a => accord(a, { genre: 'web', outil: 'webfetch', lieu: 'dehors', raison: 'adresse', detail: 'developer.mozilla.org', adresse: 'https://developer.mozilla.org/fr/docs/Web/CSS/CSS_grid_layout', toujours: 'site' }),
   'a-rech': a => accord(a, { genre: 'recherche', outil: 'websearch', lieu: 'dehors', raison: 'niveau', detail: 'galerie photo css grid responsive', toujours: 'recherche' }),
-  'a-suite': a =>
-    enCours(a, [...demande('Prépare toute la mise en ligne du site.'), ...passage('Le script de mise en ligne est prêt. Il me reste trois étapes.')], {
-      ms: 2_520_000,
-      etat: 'attente',
-      taches: taches(PLONG, 10),
-      etape: { genre: 'attend', resume: '', accord: true, ms: 1000 },
-      attente: { kind: 'continuer', id: 'suite', reponses: 400 },
-    }),
+  'a-suite': a => suite(a),
+  'a-suite-mots': Object.assign(
+    async a => {
+      await suite(a);
+      await ecrire(a, 'Finis d’abord la page Contact.');
+    },
+    { seule: true },
+  ),
+  // Un sous-agent attendait votre accord quand Moodix s'est fermé.
+  'a-suite-agent': Object.assign(a => suite(a, { reponses: undefined, qui: 'Trouver les exports' }), { seule: true }),
   'a-file': a =>
     accord(a, { genre: 'commande', detail: 'mkdir -p images/2026 && mv images/*.png images/2026/' }, SUIVI, {}, {
       pendant: id => a.remplacer('/api/arrivees', { arrivees: [{ id: 'arrivee-1', conversationId: id, message: { role: 'user', content: 'Garde aussi les anciens noms dans un fichier.' } }] }),
     }),
-  'q-compris': a =>
-    question(a, demande('Sur la prise 2, plus de brume. Sur la prise 4, enlève les nuages.'), 'Je vérifie d’abord que j’ai bien compris.', {
-      kind: 'remarks',
-      items: [
-        { take: 2, understood: 'Ajouter une brume plus épaisse autour du phare, sans cacher la lampe.' },
-        { take: 4, understood: 'Un ciel entièrement dégagé, sans aucun nuage, avec la même lumière.' },
-      ],
-    }),
-  'q-choix': a => question(a, demande('Reprends plutôt celle d’avant.'), 'Deux prises peuvent correspondre.', { kind: 'choice', question: 'Laquelle préférez-vous reprendre ?', takes: [4, 1] }),
+  'q-compris': compris,
+  // Douze, le plus que le modèle puisse relire : elles défilent dans leur bloc.
+  'q-compris-douze': Object.assign(a => question(a, REPRENDS, 'J’ai relu vos remarques.', { kind: 'remarks', items: Array.from({ length: 12 }, (_, i) => ({ take: i + 1, understood: i % 4 ? 'Garder la barque.' : LONGUE_REMARQUE })) }), { seule: true }),
+  'q-choix': laquelle,
+  'q-choix-visee': Object.assign(
+    async a => {
+      await laquelle(a);
+      await a.survol('.interroge-image:nth-child(2)');
+      await a.pause(500);
+    },
+    { seule: true },
+  ),
   // Un sous-agent demande, la conversation principale le montre.
   agentsfin: a =>
     avecSousAgents(
@@ -111,18 +158,17 @@ export default {
     },
     { seule: true },
   ),
-  'petit-compris': Object.assign(
-    async a => {
-      await question(a, demande('Sur la prise 2, plus de brume.'), 'Je vérifie d’abord que j’ai bien compris.', {
-        kind: 'remarks',
-        items: [
-          { take: 2, understood: 'Ajouter une brume plus épaisse autour du phare, sans cacher la lampe.' },
-          { take: 4, understood: 'Un ciel entièrement dégagé, sans aucun nuage, avec la même lumière.' },
-        ],
-      });
-      await auPetitChat(a);
-    },
-    { seule: true },
+  ...Object.fromEntries(
+    [['petit-suite', suite], ['petit-compris', compris], ['petit-choix', laquelle]].map(([nom, scene]) => [
+      nom,
+      Object.assign(
+        async a => {
+          await scene(a);
+          await auPetitChat(a);
+        },
+        { seule: true },
+      ),
+    ]),
   ),
   'petit-moteur': Object.assign(
     async a => {

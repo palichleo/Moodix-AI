@@ -1,5 +1,9 @@
-/** Ranger des fichiers, puis les remettre comme avant une réponse (notes/deuxieme-front/maquettes, `3-ranger` et `4-tout-remettre`). */
-import { ACCORD, enCours, finie, passage, pensee } from './fil.mjs';
+/**
+ * Ranger des fichiers, puis les remettre comme avant une réponse : la question prend la place de la saisie
+ * (notes/deuxieme-front/maquettes, `3-ranger` ; `a-redessiner/A-amelioree`).
+ */
+import { ACCORD, auPetitChat, enCours, finie, passage, pensee } from './fil.mjs';
+import { deuxProgrammes } from './programmes.mjs';
 
 const REPONSE = 'reponse-1',
   APPEL = 'appel-range',
@@ -27,16 +31,29 @@ const RANGE = [
   ),
   { role: 'assistant', content: 'Vos 214 factures sont rangées par année, puis par fournisseur. Trois portaient un nom déjà pris : elles sont restées où elles étaient.', etapes: [], bilan: { ms: 68_000, lus: 905, ecrits: 62 } },
 ];
-const fichier = (nom, raison = null) => ({ quoi: 'deplace', modifie: false, dossier: false, chemin: `${DOSSIER}\\${nom}`, nom, de: null, appels: [APPEL], etat: 'fait', raison });
-const laisse = (raison, nom) => ({ chemin: `${DOSSIER}\\${nom}`, nom, raison, detail: null, reponse: null });
-const reponse = plus => ({ id: REPONSE, quand: '2026-12-24T09:00:00Z', appels: [APPEL], commande: false, aRemettre: 214, aRetablir: 0, fichiers: [fichier('2026-03 EDF.pdf')], ...plus });
+const nomDe = chemin => chemin.split('\\').at(-1);
+const fichier = (ici, { raison = null, de = null, quoi = de ? 'deplace' : 'modifie', etat = 'fait' } = {}) => ({ quoi, modifie: false, dossier: false, chemin: `${DOSSIER}\\${ici}`, nom: nomDe(ici), de: de && `${DOSSIER}\\${de}`, appels: [APPEL], etat, raison });
+const laisse = (raison, ici) => ({ chemin: `${DOSSIER}\\${ici}`, nom: nomDe(ici), raison, detail: null, reponse: null });
+// 212 factures rangées par année puis par fournisseur, et leur sommaire, créé.
+const FOURNISSEURS = ['EDF', 'Free', 'Loyer', 'Eau', 'Orange', 'Mutuelle', 'Gaz', 'Assurance'],
+  FACTURES = Array.from({ length: 212 }, (_, i) => {
+    const rang = 2026 * 12 + 2 - Math.floor(i / 8),
+      an = Math.floor(rang / 12),
+      nom = FOURNISSEURS[i % 8],
+      mois = String((rang % 12) + 1).padStart(2, '0');
+    return fichier(`${an}\\${nom}\\${an}-${mois} ${nom}.pdf`, {
+      de: ['facture_mars_edf.pdf', 'scan0012.pdf', 'IMG_2231.pdf'][i] ?? [`scan${1400 - i}.pdf`, `IMG_${2230 - i * 3}.pdf`, `${nom.toLowerCase()}_${mois}.pdf`, `document (${i}).pdf`][i % 4],
+    });
+  }),
+  SOMMAIRE = fichier('sommaire.csv', { quoi: 'cree' });
+const reponse = plus => ({ id: REPONSE, quand: '2026-12-24T09:00:00Z', appels: [APPEL], commande: false, aRemettre: 213, aRetablir: 0, fichiers: [...FACTURES, SOMMAIRE], ...plus });
 
-/** La réponse finie, et ce que le serveur dit d'elle : `sienne` (la liste), `prevu` (la prévision), `fait` (la remise). */
-async function rangee(a, { sienne = reponse(), prevu = {}, fait = null } = {}) {
+/** La réponse finie, et ce que le serveur dit d'elle : `sienne` (la liste), `prevu` (la prévision), `fait` (la remise) ; `ouvrir` la montre. */
+async function rangee(a, { sienne = reponse(), prevu = {}, fait = null, ouvrir = a => finie(a, RANGE, TITRE) } = {}) {
   if (fait) await a.remplacer(`/${REPONSE}/remettre`, fait);
   await a.remplacer('?sens=', { sens: 'remettre', reviennent: 0, deplaces: 0, retires: [], laisses: [], commande: false, ...prevu });
   await a.remplacer('/api/changements/', { reponses: [sienne], oublie: false, enCours: false });
-  await finie(a, RANGE, TITRE);
+  await ouvrir(a);
   await a.attendre(`document.querySelector('.message-actions [data-dite]')`, 8000);
 }
 const ICONE = '.message-actions [data-dite]';
@@ -51,11 +68,16 @@ async function question(a, options) {
   await rangee(a, options);
   await surLIcone(a);
   await a.clic(ICONE);
-  await a.attendre(`document.querySelector('#demandes .remettre-liste')`, 6000);
+  await a.attendre(`document.querySelector('#chat-form .interroge')`, 6000);
   await a.souris(8, 400);
-  await a.pause(500);
+  await a.pause(700);
 }
-const DESSIN = { reviennent: 212, deplaces: 212, retires: ['sommaire.csv'], laisses: [laisse('change', '2026-02 EDF.pdf'), laisse('change', '2026-01 EDF.pdf')] };
+const laListe = async a => {
+  await a.clic('.interroge-lien');
+  await a.souris(8, 400);
+  await a.pause(700);
+};
+const DESSIN = { reviennent: 210, deplaces: 210, retires: ['sommaire.csv'], laisses: [laisse('change', '2026\\Orange\\2026-01 Orange.pdf'), laisse('change', '2025\\Free\\2025-11 Free.pdf')] };
 const TOUTES = ['change', 'reponse-suivante', 'absent', 'place-prise', 'trop-gros', 'trop-ancien', 'pas-garde', 'interrompu', 'disque-absent', 'refuse'];
 const seule = faire => Object.assign(faire, { seule: true });
 
@@ -91,12 +113,47 @@ export default {
     await surLIcone(a);
   }),
   remettre: seule(a => question(a, { prevu: DESSIN })),
+  'remettre-liste': seule(async a => {
+    await question(a, { prevu: DESSIN });
+    await laListe(a);
+  }),
+  // Des programmes tournent : leur bande monte avec le fil.
+  'remettre-programmes': seule(a => question(a, { prevu: DESSIN, ouvrir: a => deuxProgrammes(a, RANGE) })),
+  'remettre-clavier': seule(async a => {
+    await question(a, { prevu: DESSIN });
+    await a.touche('ArrowDown');
+    await a.pause(500);
+  }),
+  // Un seul fichier ; un seul, créé : le remettre comme avant, c'est le supprimer.
+  'remettre-un': seule(a => question(a, { sienne: reponse({ fichiers: [FACTURES[0]] }), prevu: { reviennent: 1, deplaces: 1 } })),
+  'remettre-cree': seule(a => question(a, { sienne: reponse({ fichiers: [SOMMAIRE] }), prevu: { retires: ['sommaire.csv'] } })),
+  // Rien ne peut revenir : la réponse est grisée, sa raison à côté.
+  'remettre-rien': seule(a => question(a, { sienne: reponse({ fichiers: [FACTURES[0]] }), prevu: { laisses: [laisse('change', '2026\\EDF\\2026-03 EDF.pdf')] } })),
+  retablir: seule(async a => {
+    await question(a, { sienne: reponse({ aRemettre: 0, aRetablir: 213, fichiers: reponse().fichiers.map(un => ({ ...un, etat: 'remis' })) }), prevu: { sens: 'retablir', reviennent: 211, laisses: DESSIN.laisses } });
+    await laListe(a);
+  }),
+  // Le petit chat.
+  'remettre-petit': seule(async a => {
+    await rangee(a, { prevu: DESSIN });
+    await auPetitChat(a);
+    await surLIcone(a);
+    await a.clic(ICONE);
+    await a.attendre(`document.querySelector('#chat-form .interroge')`, 6000);
+    await a.souris(8, 400);
+    await a.pause(700);
+  }),
+  'remettre-petit-liste': seule(async a => {
+    await question(a, { prevu: DESSIN });
+    await auPetitChat(a);
+    await laListe(a);
+  }),
   // Pressé : la coche et « Fichiers remis », un instant.
   'remettre-fait': seule(async a => {
-    await question(a, { prevu: DESSIN, fait: { revenus: 213, laisses: DESSIN.laisses, reponses: [reponse({ aRemettre: 2, aRetablir: 213 })], message: null, revision: null } });
+    await question(a, { prevu: DESSIN, fait: { revenus: 211, laisses: DESSIN.laisses, reponses: [reponse({ aRemettre: 2, aRetablir: 211 })], message: null, revision: null } });
     // (L'image vient après la seconde et demie où l'icône le dit : l'heure de la page attend.)
     await a.js(`(() => { const vrai = window.setTimeout; window.setTimeout = (faire, ms, ...reste) => vrai(faire, ms === 1600 ? 60000 : ms, ...reste); })()`);
-    await a.clic('#demandes .bouton.oui');
+    await a.clic('.interroge-reponse');
     await a.pause(500);
   }),
   'retablir-icone': seule(async a => {
@@ -104,16 +161,16 @@ export default {
     await surLIcone(a);
   }),
   'remettre-grise': seule(async a => {
-    await rangee(a, { sienne: reponse({ aRemettre: 0, fichiers: [fichier('archive.zip', 'trop-gros'), fichier('photos.zip', 'trop-gros')] }) });
+    await rangee(a, { sienne: reponse({ aRemettre: 0, fichiers: [fichier('archive.zip', { raison: 'trop-gros' }), fichier('photos.zip', { raison: 'trop-gros' })] }) });
     await surLIcone(a);
   }),
   // Toutes les raisons à la fois : la liste défile dans son bloc.
   'remettre-longue': seule(async a => {
+    const laisses = TOUTES.flatMap((raison, rang) => (rang % 2 ? [laisse(raison, `facture ${rang}.pdf`)] : [laisse(raison, `a${rang}.pdf`), laisse(raison, `b${rang}.pdf`)]));
     await question(a, {
-      prevu: {
-        reviennent: 5, deplaces: 3, retires: ['sommaire.csv', 'index.csv'], commande: true,
-        laisses: TOUTES.flatMap((raison, rang) => (rang % 2 ? [laisse(raison, `facture ${rang}.pdf`)] : [laisse(raison, `a${rang}.pdf`), laisse(raison, `b${rang}.pdf`)])),
-      },
+      sienne: reponse({ fichiers: [...laisses.map(({ chemin }) => fichier(nomDe(chemin))), ...FACTURES.slice(0, 3), fichier('notes.txt'), fichier('budget.xlsx'), SOMMAIRE, fichier('index.csv', { quoi: 'cree' })] }),
+      prevu: { reviennent: 5, deplaces: 3, retires: ['sommaire.csv', 'index.csv'], commande: true, laisses },
     });
+    await laListe(a);
   }),
 };

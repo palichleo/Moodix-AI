@@ -126,6 +126,15 @@ fn main() -> ExitCode {
         ("le_chargement_allege_de_tout_modele_qui_va_sur_une_carte", || {
             le_chargement_allege_de_tout_modele_qui_va_sur_une_carte().boxed()
         }),
+        ("la_facon_de_lire_se_mesure_a_l_usage", || {
+            la_facon_de_lire_se_mesure_a_l_usage().boxed()
+        }),
+        ("une_lecture_directe_qui_echoue_est_refaite_par_le_cache", || {
+            une_lecture_directe_qui_echoue_est_refaite_par_le_cache().boxed()
+        }),
+        ("la_place_partie_pendant_une_lecture_directe", || {
+            la_place_partie_pendant_une_lecture_directe().boxed()
+        }),
         ("deux_cartes_la_plus_libre_d_abord", || {
             deux_cartes_la_plus_libre_d_abord().boxed()
         }),
@@ -593,7 +602,7 @@ async fn modele_illisible() {
     assert_eq!(
         moteur.erreur(),
         "Ce moteur llama.cpp ne sait pas lire ce modèle (architecture « zorglub »). Installez la version récente : \
-         Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à jour » sur la ligne llama.cpp."
+         Paramètres › Application › Versions, ligne llama.cpp."
     );
     plus_rien(&lieu);
 }
@@ -692,8 +701,7 @@ async fn le_refus_dit_ce_qu_est_le_fichier() {
         (
             "wrong number of tensors; expected 400, got 399",
             "Ce moteur llama.cpp ne sait pas lire ce modèle (il dit : « wrong number of tensors; expected 400, got 399 \
-             »). Installez la version récente : Paramètres › Application › Ce qui fait tourner Moodix, « Mettre à \
-             jour » sur la ligne llama.cpp.",
+             »). Installez la version récente : Paramètres › Application › Versions, ligne llama.cpp.",
         ),
     ] {
         let dit = format!("llama_model_load: error loading model: {dit}");
@@ -1798,7 +1806,7 @@ async fn un_build_sans_carte_n_est_pas_lance() {
         refus.texte(),
         "llama.cpp b200 ne voit aucune carte graphique : ses bibliothèques CUDA 13.5 manquent dans son dossier. Le \
          modèle n’est pas lancé sur le processeur sans votre accord : mettez llama.cpp à jour dans Paramètres › \
-         Application › Ce qui fait tourner Moodix, ou choisissez « Processeur » pour le modèle de chat."
+         Application › Versions, ou choisissez « Processeur » pour le modèle de chat."
     );
     assert_eq!(moteur.etat_seul(), EtatModele::Error);
     assert!(lieux[0].lancements().is_empty());
@@ -1889,6 +1897,159 @@ async fn le_chargement_allege_de_tout_modele_qui_va_sur_une_carte() {
     let lieu = Lieu::new("allege-ancien", json!({ "couches": 33 }));
     let (lance, _) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(24576.0)), lieu.lancement_dense()).await;
     assert!(!allege(&lance));
+    plus_rien(&lieu);
+}
+
+/// Un moteur qui sait aussi lire son fichier directement du disque, et dit ses poids lus après tant de secondes : par le cache du
+/// système, puis directement.
+fn qui_lit_en(cache: f64, directe: f64) -> Value {
+    json!({
+        "version": "version: 13010 (faux)",
+        "aide": format!("{RESERVE}{:40}- dio: use DirectIO if available\n", ""),
+        "poids": { "none": cache, "dio": directe },
+    })
+}
+
+/// Attend la ligne qui suit celle des poids lus : celle-ci est alors comptée.
+async fn poids_lus(moteur: &Moteur) {
+    attendre_vu("les poids lus", || {
+        let journal = moteur.journal();
+        let dits = journal.iter().any(|ligne| ligne.ends_with(faux::CHARGE));
+        if dits { Ok(()) } else { Err(format!("{journal:?}")) }
+    })
+    .await;
+}
+
+impl Lieu {
+    fn regler(&self, mut reglage: Value) {
+        reglage["journal"] = json!(self.dossier.join("lancements.jsonl"));
+        std::fs::write(self.dossier.join("llama-server.json"), reglage.to_string()).unwrap();
+    }
+
+    /// Ouvre le modèle avec ce moteur, dans un nouveau Moodix, puis l'arrête : ce qui en était dit sous lui.
+    async fn ouvrir_une_fois(&self, reglage: Value, creation: bool) -> String {
+        let dit = reglage["poids"].is_object();
+        self.regler(reglage);
+        let moteur = Moteur::new(Options {
+            lire_carte: Arc::new(|_| Box::pin(async { carte_de(24576.0) })),
+            constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
+            creation: Some(Arc::new(move || creation)),
+            ..Options::systeme()
+        });
+        moteur.demarrer(self.lancement_dense()).await.unwrap();
+        pret(&moteur).await;
+        if dit {
+            poids_lus(&moteur).await;
+        }
+        let avis = moteur.etat().notice;
+        moteur.arreter().await;
+        avis
+    }
+
+    /// Comment chaque lancement a lu son fichier : `C` par le cache du système, `D` directement.
+    fn facons(&self) -> String {
+        let facon = |lance: &Value| match valeur_de(lance, "--load-mode").as_deref() {
+            Some("none") => 'C',
+            Some("dio") => 'D',
+            autre => panic!("{autre:?}"),
+        };
+        self.lancements().iter().map(facon).collect()
+    }
+}
+
+/// Lire le fichier d'un modèle par le cache du système, ou directement du disque : l'autre façon est essayée une fois les deux
+/// premières ouvertures connues, et la plus rapide reste, d'un Moodix à l'autre. Sur un disque lent, c'est le cache.
+async fn la_facon_de_lire_se_mesure_a_l_usage() {
+    let sans_ligne = json!({ "aide": qui_lit_en(0.0, 0.0)["aide"] });
+    let sans_directe = json!({ "aide": RESERVE, "poids": { "none": 8.1 } });
+    let mut manque = qui_lit_en(8.1, 5.3);
+    manque["memoire"] = json!(1);
+    let cas: [(&str, Vec<Value>, &str); 7] = [
+        ("lire-rapide", vec![qui_lit_en(8.1, 5.3); 5], "CCDDD"),
+        // Rouvert, il est encore dans le cache ; puis une création l'en a chassé à chaque fois.
+        (
+            "lire-lent",
+            [vec![qui_lit_en(150.0, 148.0)], vec![qui_lit_en(5.0, 148.0); 4]].concat(),
+            "CCDCC",
+        ),
+        ("lire-jamais-garde", vec![qui_lit_en(150.0, 148.0); 5], "CCDCC"),
+        // Le disque devient lent : une ouverture le montre, et tout se mesure de nouveau.
+        (
+            "lire-devient-lent",
+            [vec![qui_lit_en(8.1, 5.3); 4], vec![qui_lit_en(8.1, 90.0); 5]].concat(),
+            "CCDDDCCDC",
+        ),
+        // Relancé avec moins de place, il ne se compare pas ; un moteur qui ne dit pas ses poids lus non plus.
+        ("lire-manque", vec![manque; 4], "CCCCD"),
+        ("lire-muet", vec![sans_ligne; 4], "CCCC"),
+        ("lire-ancien", vec![sans_directe; 4], "CCCC"),
+    ];
+    join_all(cas.map(async |(nom, ouvertures, attendues)| {
+        let lieu = Lieu::new(nom, json!({}));
+        for (rang, reglage) in ouvertures.into_iter().enumerate() {
+            let avis = lieu.ouvrir_une_fois(reglage, false).await;
+            // Une part du modèle est au processeur, après un manque de mémoire : c'est dit, comme avant.
+            assert_eq!(
+                avis.is_empty(),
+                nom != "lire-manque" || rang > 0,
+                "{nom} {rang} : {avis}"
+            );
+        }
+        assert_eq!(lieu.facons(), attendues, "{nom}");
+        plus_rien(&lieu);
+    }))
+    .await;
+    // À côté d'une création, son temps ne dit rien.
+    let lieu = Lieu::new("lire-creation", json!({}));
+    for creation in [true, true, true, false, false, false] {
+        lieu.ouvrir_une_fois(qui_lit_en(8.1, 5.3), creation).await;
+    }
+    assert_eq!(lieu.facons(), "CCCCCD");
+    plus_rien(&lieu);
+}
+
+/// La lecture directe échoue : le modèle s'ouvre quand même, du même coup, par le cache et au même endroit, sans un mot. Elle
+/// n'est plus essayée ; si c'est la mémoire qui a manqué, elle le sera plus tard.
+async fn une_lecture_directe_qui_echoue_est_refaite_par_le_cache() {
+    for (nom, dit, attendues) in [
+        ("directe-refusee", "read error: Invalid argument", "CCDCCCC"),
+        ("directe-sans-memoire", "cudaMalloc failed: out of memory", "CCDCCCDC"),
+    ] {
+        let lieu = Lieu::new(nom, json!({}));
+        let mut reglage = qui_lit_en(8.1, 5.3);
+        reglage["refuseDirecte"] = json!(dit);
+        for _ in 0..6 {
+            assert_eq!(lieu.ouvrir_une_fois(reglage.clone(), false).await, "", "{nom}");
+        }
+        assert_eq!(lieu.facons(), attendues, "{nom}");
+        let lances = lieu.lancements();
+        assert_eq!(lances[2]["env"], lances[3]["env"], "au même endroit");
+        plus_rien(&lieu);
+    }
+}
+
+/// Lu directement du disque, le fichier se compte aussi : la place qui part pendant l'ouverture se voit.
+async fn la_place_partie_pendant_une_lecture_directe() {
+    let lieu = Lieu::new("place-directe", json!({}));
+    let partie = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let prise = partie.clone();
+    let libre = move |_| if prise.load(Ordering::SeqCst) { 5500.0 } else { 11_000.0 };
+    let (moteur, lancement) = moteur_qui_lit(&lieu, Some(4 << 30), libre);
+    for _ in 0..2 {
+        lieu.regler(qui_lit_en(8.1, 5.3));
+        moteur.demarrer(lancement.clone()).await.unwrap();
+        pret(&moteur).await;
+        poids_lus(&moteur).await;
+        moteur.arreter().await;
+    }
+    let mut lent = qui_lit_en(8.1, 5.3);
+    lent["chargement"] = json!(5000);
+    lieu.regler(lent);
+    moteur.demarrer(lancement).await.unwrap();
+    partie.store(true, Ordering::SeqCst);
+    pret(&moteur).await;
+    assert_eq!((lieu.facons().as_str(), dites(&moteur, PLACE_PARTIE)), ("CCDC", 1));
+    moteur.arreter().await;
     plus_rien(&lieu);
 }
 

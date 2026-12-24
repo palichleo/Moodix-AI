@@ -186,7 +186,7 @@ fn la_version_du_moteur_son_numero_ou_rien() {
     assert_eq!(version_moteur(""), None);
     let trop = moteur_trop_ancien(Some(Architecture::Inkling2), "version: 6912 (a1b2c3d)");
     assert!(trop.contains("b12611 ou plus ; ce moteur est la b6912)"));
-    assert!(trop.contains("Paramètres › Application › Ce qui fait tourner Moodix"));
+    assert!(trop.contains("Paramètres › Application › Versions, ligne llama.cpp"));
     assert_eq!(
         moteur_trop_ancien(
             Some(Architecture::Inkling2),
@@ -217,6 +217,15 @@ fn la_version_du_moteur_son_numero_ou_rien() {
     assert!(
         modele_illisible(&[refuse.into()])
             .contains("ne sait pas lire ce modèle (découpage du texte « qwen4 »). Installez")
+    );
+    // Le modèle s'ouvrirait, pas ce qui lui fait voir les images.
+    let yeux = [
+        "clip_init: failed to load model 'mmproj.gguf': load_hparams: unknown projector type: muse-glimmer-1.5",
+        "srv    load_model: failed to load multimodal model, 'mmproj.gguf'",
+    ];
+    assert!(
+        modele_illisible(&yeux.map(String::from))
+            .contains("ne sait pas lire ce modèle (ses images, « muse-glimmer-1.5 »). Installez la version récente")
     );
 }
 

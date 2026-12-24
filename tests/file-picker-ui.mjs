@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as llamaVersions from '../public/parametres/llama.mjs';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import * as sessionCopies from '../public/session-copies.mjs';
@@ -49,6 +50,8 @@ async function pickerUI() {
     // La fenêtre d'une prise se ferme avant que les Paramètres se montrent.
     mediaDialog: { open: false, close() {} },
     setupModelCopies: () => ({ load: async () => {} }),
+    // (24/12) La version de llama.cpp (parametres/llama.mjs).
+    ...llamaVersions,
     setupCoquille: () => ({ montrer: () => $('settings').showModal() }),
     settingsSearch: { reset() {}, refresh() {} },
     settingsTabs: { opened() {} },

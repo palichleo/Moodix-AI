@@ -37,6 +37,7 @@ class Element {
   getAttribute(nom) { return this.traits.get(nom) ?? null; }
   hasAttribute(nom) { return this.traits.has(nom); }
   removeAttribute(nom) { this.traits.delete(nom); }
+  toggleAttribute(nom, oui = !this.traits.has(nom)) { oui ? this.traits.set(nom, '') : this.traits.delete(nom); return oui; }
   get childNodes() { return this.children; }
   get previousElementSibling() {
     const freres = this.parentElement?.children ?? [];
@@ -112,6 +113,7 @@ class Element {
     avant?.onblur?.({});
   }
   select() {}
+  setSelectionRange(debut, fin) { this.curseur = [debut, fin]; }
   setPointerCapture() {}
   scrollIntoView() {}
   getContext() { return null; }
@@ -135,12 +137,13 @@ class Element {
 }
 /** Un élément suit-il cette suite de sélecteurs simples (« .a [b="c"] ») ? */
 function suit(element, suite) {
-  const dernier = suite.at(-1), simples = dernier.match(/^[\w-]+|\.[\w-]+|#[\w-]+|\[[\w-]+(?:="[^"]*")?\]|:popover-open/g) ?? [];
+  const dernier = suite.at(-1), simples = dernier.match(/^[\w-]+|\.[\w-]+|#[\w-]+|\[[\w-]+(?:="[^"]*")?\]|:popover-open|:focus-visible/g) ?? [];
   if (simples.join('') !== dernier) throw new Error('Sélecteur que la page d’essai ne connaît pas : ' + dernier);
   const oui = simples.every(un => {
     if (un[0] === '.') return element.classList.contains(un.slice(1));
     if (un[0] === '#') return element.id === un.slice(1);
     if (un === ':popover-open') return Boolean(element.montre);
+    if (un === ':focus-visible') return element === document.activeElement;
     if (un[0] !== '[') return element.balise === un;
     const [, nom, valeur] = un.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
     return element.hasAttribute(nom) && (valeur === undefined || element.getAttribute(nom) === valeur);
