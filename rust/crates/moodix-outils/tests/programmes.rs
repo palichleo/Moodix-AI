@@ -506,6 +506,77 @@ async fn une_commande_au_bout_de_son_delai_continue_et_sa_fin_se_dit() {
     assert_eq!(fs::read_to_string(&programme.fichier).unwrap(), "un\ndeux\n");
 }
 
+/// Lancé comme une commande ordinaire, un site qui a dit son adresse et se tait rend la main bien avant son délai. Une commande
+/// qui parle encore, ou qui se tait sans avoir ouvert de site, est attendue jusqu'à sa fin.
+#[tokio::test]
+async fn un_site_ouvert_n_attend_pas_son_delai() {
+    let banc = Banc::new();
+    let boite = banc.boite(UNE);
+    let (bavarde, muette) = if Interprete::detecter().est_powershell() {
+        (
+            "echo http://localhost:5999/; 1..6 | % { Start-Sleep 2; echo $_ }",
+            "echo un; Start-Sleep 12; echo deux",
+        )
+    } else {
+        (
+            "echo http://localhost:5999/; for i in 1 2 3 4 5 6; do sleep 2; echo $i; done",
+            "echo un; sleep 12; echo deux",
+        )
+    };
+    let lancer = |commande: &str| {
+        let arguments = json!({"command": commande, "timeout": 90_000});
+        appeler(&boite, "shell", arguments)
+    };
+    let site = banc.commande("site");
+    let debut = Instant::now();
+    let (site, bavarde, muette) = tokio::join!(
+        async { (lancer(&site).await.unwrap(), debut.elapsed()) },
+        lancer(bavarde),
+        lancer(muette)
+    );
+    let ((numero, texte), temps) = (continue_(site.0), site.1);
+    assert!(texte.contains("Local: "), "{texte}");
+    assert!(
+        texte.contains(" s: it goes on in the background as program 1."),
+        "{texte}"
+    );
+    assert!(
+        temps >= Duration::from_secs(10) && temps < Duration::from_secs(60),
+        "{temps:?}"
+    );
+    let vue = banc.programmes.trouver(UNE, numero).unwrap().vue();
+    assert!(vue.automatique);
+    assert!(demander(vue.adresse.as_deref().unwrap()).unwrap().ends_with("bonjour"));
+    for (rendu, fin) in [(bavarde, "\n6"), (muette, "un\ndeux")] {
+        let Rendu::Commande { texte, fin: code } = rendu.unwrap() else {
+            panic!("une commande")
+        };
+        assert_eq!(code, FinDeCommande::Code(Some(0)), "{texte}");
+        assert!(texte.ends_with(fin), "{texte}");
+    }
+}
+
+/// Sans place pour lui, un site garde tout son délai, puis s'arrête comme une autre commande.
+#[tokio::test]
+async fn un_site_sans_place_garde_son_delai() {
+    let banc = Banc::new();
+    let boite = banc.boite(UNE);
+    for _ in 0..8 {
+        let arguments = json!({"command": banc.commande("dort"), "timeout": 200});
+        continue_(appeler(&boite, "shell", arguments).await.unwrap());
+    }
+    let arguments = json!({"command": banc.commande("site"), "timeout": 13_000});
+    let rendu = appeler(&boite, "shell", arguments).await.unwrap();
+    let Rendu::Commande { texte, fin } = rendu else {
+        panic!("{rendu:?}")
+    };
+    assert_eq!(fin, FinDeCommande::Delai);
+    assert!(
+        texte.contains("timed out after 13 s and was stopped. It could not go on"),
+        "{texte}"
+    );
+}
+
 #[tokio::test]
 async fn un_programme_qui_finit_tout_de_suite_en_erreur_se_voit_dans_la_reponse() {
     let banc = Banc::new();

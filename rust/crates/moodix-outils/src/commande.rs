@@ -63,11 +63,44 @@ struct Saisie {
     background: bool,
 }
 
-/// Comment la commande s'est arrêtée.
+/// Une commande qui annonce un site ouvert sur cet ordinateur, puis se tait aussi longtemps, ne finira pas d'elle-même : elle
+/// continue comme au bout de son délai, sans le faire attendre.
+const SITE_OUVERT: Duration = Duration::from_secs(10);
+
+/// Pourquoi on n'attend plus la commande.
 enum Fin {
     Finie(Option<i32>),
     Delai,
+    /// Un site ouvert (`SITE_OUVERT`), et une place pour qu'il continue.
+    Site,
     Arret,
+}
+
+/// Le silence d'une commande.
+struct Silence {
+    ecrits: usize,
+    depuis: Instant,
+    vu: bool,
+}
+
+impl Silence {
+    fn new() -> Self {
+        Silence {
+            ecrits: 0,
+            depuis: Instant::now(),
+            vu: false,
+        }
+    }
+
+    /// Vrai une fois par silence, quand il dure depuis `SITE_OUVERT` ; `ecrits` : tout ce qu'elle a écrit, en octets.
+    fn dure(&mut self, ecrits: usize) -> bool {
+        if ecrits != self.ecrits {
+            (self.ecrits, self.depuis, self.vu) = (ecrits, Instant::now(), false);
+        }
+        let dure = !self.vu && self.depuis.elapsed() >= SITE_OUVERT;
+        self.vu |= dure;
+        dure
+    }
 }
 
 /// Ce qui reste à regarder une fois la commande finie (`changements::Temoin::commande`).
@@ -258,7 +291,7 @@ impl Lancer {
     }
 
     /// Attend la fin de la commande, ou son délai : elle continue alors comme un programme si elle le peut, sinon elle est
-    /// arrêtée.
+    /// arrêtée. Un site ouvert n'attend pas son délai.
     async fn attendre(
         &self,
         ligne: &str,
@@ -270,28 +303,45 @@ impl Lancer {
     ) -> Result<Rendu, Echec> {
         let page = partie.page;
         let mut en_direct = Direct::new(page);
-        let fin = {
-            let attente = partie.enfant.attendre();
-            let limite = tokio::time::sleep(Duration::from_millis(delai));
-            tokio::pin!(attente, limite);
-            loop {
-                tokio::select! {
-                    biased;
-                    () = contexte.annulation.annulee() => break Fin::Arret,
-                    fin = &mut attente => break Fin::Finie(fin.ok().and_then(|fin| fin.code())),
-                    () = &mut limite => break Fin::Delai,
-                    () = tokio::time::sleep(direct::PAS), if contexte.ecoute.is_some() => {
-                        if let Some(ecoute) = contexte.ecoute {
-                            en_direct.dire(&partie.ecrit.lock().await.octets, false, ecoute);
+        let limite = tokio::time::Instant::now() + Duration::from_millis(delai);
+        let mut silence = Silence::new();
+        let mut sans_place = String::new();
+        let fin = loop {
+            let fin = {
+                let attente = partie.enfant.attendre();
+                let limite = tokio::time::sleep_until(limite);
+                tokio::pin!(attente, limite);
+                loop {
+                    tokio::select! {
+                        biased;
+                        () = contexte.annulation.annulee() => break Fin::Arret,
+                        fin = &mut attente => break Fin::Finie(fin.ok().and_then(|fin| fin.code())),
+                        () = &mut limite => break Fin::Delai,
+                        () = tokio::time::sleep(direct::PAS), if contexte.ecoute.is_some() || self.programmes.is_some() => {
+                            let ecrit = partie.ecrit.lock().await;
+                            if let Some(ecoute) = contexte.ecoute {
+                                en_direct.dire(&ecrit.octets, false, ecoute);
+                            }
+                            if let Some(acces) = &self.programmes
+                                && silence.dure(ecrit.octets.len() + ecrit.perdus)
+                                && acces.annonce_un_site(&ecrit.octets, page)
+                                && acces.place().is_ok()
+                            {
+                                break Fin::Site;
+                            }
                         }
                     }
                 }
-            }
-        };
-        let mut sans_place = String::new();
-        if let (Fin::Delai, Some(acces)) = (&fin, &self.programmes) {
+            };
+            let (Fin::Delai | Fin::Site, Some(acces)) = (&fin, &self.programmes) else {
+                break fin;
+            };
             let ecrits = partie.ecrit.lock().await.octets.clone();
-            match self.continuer(acces, ligne, dossier, partie, &ecrits, delai).await {
+            let passees = match fin {
+                Fin::Delai => Duration::from_millis(delai),
+                Fin::Site | Fin::Finie(_) | Fin::Arret => partie.debut.elapsed(),
+            };
+            match self.continuer(acces, ligne, dossier, partie, &ecrits, passees).await {
                 Ok(rendu) => {
                     if let Some(ecoute) = contexte.ecoute {
                         en_direct.dire(&ecrits, true, ecoute);
@@ -302,10 +352,14 @@ impl Lancer {
                 Err(echec) => {
                     let raison;
                     (raison, partie) = *echec;
-                    sans_place = textes::sans_place(&raison.0);
+                    // La place d'un site vient d'être prise : il a encore tout son délai.
+                    if matches!(fin, Fin::Delai) {
+                        sans_place = textes::sans_place(&raison.0);
+                        break fin;
+                    }
                 }
             }
-        }
+        };
         let Partie {
             mut enfant,
             ecrit,
@@ -316,7 +370,7 @@ impl Lancer {
         let code = match fin {
             Fin::Finie(code) => code,
             // Elle et tout ce qu'elle a lancé.
-            Fin::Delai | Fin::Arret => enfant.tuer().await.ok().and_then(|fin| fin.code()),
+            Fin::Delai | Fin::Site | Fin::Arret => enfant.tuer().await.ok().and_then(|fin| fin.code()),
         };
         for lecteur in lecteurs {
             let _ = tokio::time::timeout(DERNIERES_LIGNES, lecteur).await;
@@ -340,7 +394,7 @@ impl Lancer {
         let ecart = if sortie.is_empty() { "" } else { "\n\n" };
         let secondes = debut.elapsed().as_secs_f64();
         let resultat = match fin {
-            Fin::Delai => format!(
+            Fin::Delai | Fin::Site => format!(
                 "{sortie}{ecart}[Command timed out after {} s and was stopped.{sans_place} It may have done part of its work. Do not run it again blindly: first check the current state (read the files it writes, list the folder), then do only what is still missing. Pass a larger timeout (max {DELAI_MAX_MS} ms) if it needs more time.]",
                 delai.div_ceil(1000)
             ),
@@ -354,13 +408,14 @@ impl Lancer {
         Ok(Rendu::Commande {
             texte: self.limites.borner(&resultat),
             fin: match fin {
-                Fin::Delai => FinDeCommande::Delai,
+                Fin::Delai | Fin::Site => FinDeCommande::Delai,
                 Fin::Finie(_) | Fin::Arret => FinDeCommande::Code(code),
             },
         })
     }
 
-    /// Une commande au bout de son délai devient un programme ; `ecrits` : ce qu'elle a déjà écrit.
+    /// Une commande au bout de son délai, ou qui a ouvert un site, devient un programme ; `ecrits` : ce qu'elle a déjà écrit, en
+    /// `passees`.
     async fn continuer(
         &self,
         acces: &Acces,
@@ -368,7 +423,7 @@ impl Lancer {
         dossier: &Path,
         partie: Partie,
         ecrits: &[u8],
-        delai: u64,
+        passees: Duration,
     ) -> Result<Rendu, Box<(Echec, Partie)>> {
         let page = partie.page;
         let place = match acces.place() {
@@ -383,7 +438,7 @@ impl Lancer {
             self.limites.octets,
         );
         let ecart = if sortie.is_empty() { "" } else { "\n\n" };
-        let dit = textes::continue_(&programme.vue(), &programme.fichier, delai.div_ceil(1000));
+        let dit = textes::continue_(&programme.vue(), &programme.fichier, passees.as_secs_f64().ceil());
         Ok(Rendu::Commande {
             texte: format!("{sortie}{ecart}{dit}"),
             fin: FinDeCommande::Continue(programme.numero),

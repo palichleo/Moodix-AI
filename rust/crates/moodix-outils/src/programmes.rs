@@ -420,6 +420,12 @@ impl Acces {
         dossier.is_some_and(|dossier| est_dans(absolu, &plus_proche_reel(&dossier)))
     }
 
+    /// Cette sortie, telle qu'écrite, annonce-t-elle un site ouvert sur cet ordinateur ?
+    pub(crate) fn annonce_un_site(&self, octets: &[u8], page: u32) -> bool {
+        let port = self.programmes.0.port.load(Ordering::Relaxed);
+        adresse::annoncee(&Epure::new(page).lire(octets, true), port).is_some()
+    }
+
     /// Une place pour un programme de plus, ou pourquoi il n'y en a pas.
     pub(crate) fn place(&self) -> Result<Place, Echec> {
         if self.programmes.0.ferme.load(Ordering::SeqCst) {

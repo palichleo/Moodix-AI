@@ -484,7 +484,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - Les programmes laissés en marche (24/12, `moodix_outils::programmes`, `moodix_store::programmes`, `routes/programmes.rs`).
   `shell` reçoit `background` (la commande part, Moodix la regarde cinq secondes au plus,
   puis rend son numéro, ses premières lignes et le fichier de sa sortie, que `read` lit) ; une commande qui atteint son délai
-  continue au lieu d'être arrêtée ; `stop_program` en arrête un par son numéro.
+  continue au lieu d'être arrêtée, et celle qui annonce un site ouvert ici puis se tait dix secondes n'attend pas ce délai (un petit
+  modèle oublie parfois `background`) ; `stop_program` en arrête un par son numéro.
   - Un programme est fini quand sa commande l'est : ce qu'elle avait lancé s'arrête avec elle, comme pour toute commande. Il
     n'est offert que là où le serveur reconnaît ses demandes (`processus::agent::RECONNUES` : Windows ; Linux une fois
     essayé ; pas Mac, où une commande prend encore la clé).

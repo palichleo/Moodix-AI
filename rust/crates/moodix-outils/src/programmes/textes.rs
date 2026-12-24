@@ -140,8 +140,8 @@ pub(crate) fn deja_fini(vue: &Vue, secondes: f64) -> String {
     )
 }
 
-/// Une commande ordinaire qui a dépassé son délai et continue.
-pub(crate) fn continue_(vue: &Vue, fichier: &Path, secondes: u64) -> String {
+/// Une commande ordinaire qui continue, `secondes` après son départ.
+pub(crate) fn continue_(vue: &Vue, fichier: &Path, secondes: f64) -> String {
     format!(
         "[Still running after {secondes} s: it goes on in the background as program {numero}. Its output keeps going to {}: read that file when you need more. You will be told when it ends: do not run it again, and do not wait for it. stop_program ends it if it is not needed.]",
         fichier.display(),
