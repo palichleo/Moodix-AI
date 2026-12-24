@@ -65,6 +65,7 @@ import { blocageDit } from './chat/demandes/blocage.mjs';
 import { demandesDuChat } from './chat/demandes/demandes.mjs';
 import { estUnSousAgent, registreDesSousAgents } from './chat/sous-agents.mjs';
 import { vueSousAgent } from './chat/vue-sous-agent.mjs';
+import { programmesDuChat } from './chat/programmes.mjs';
 import { messagesEnAttente, poserLesLivres, texteDe as texteEnAttente } from './chat/attente.mjs';
 import { seraitPerdu } from './fenetre/depart.mjs';
 import { traceDeReponse } from './chat/trace/trace.mjs';
@@ -1367,6 +1368,7 @@ function updateControls() {
   state.vueSousAgent?.suivre(state.conversationId);
   state.demandes?.suivre();
   state.arrivees?.suivre();
+  state.programmes?.suivre(state.conversationId, state.messages);
   state.plan?.suivre();
   state.workspace?.peindre?.();
   if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
@@ -2978,7 +2980,8 @@ async function bobineGardee() {
     throw Error('La bobine n’a pas été enregistrée. L’application reste ouverte.');
 }
 async function shutdownApplication({ confirmed = false } = {}) {
-  if (state.closingApp || (!confirmed && $('shutdown-app').disabled)) return;
+  const retenu = () => state.closingApp || (!confirmed && $('shutdown-app').disabled);
+  if (retenu() || (await state.programmes?.laisserPartir()) === false || retenu()) return;
   // (0.6.800) The settings save themselves: what they hold in hand is kept before the server stops.
   const kept = settingsKept();
   const controls = [...document.querySelectorAll('button,input,textarea,select')].map(control => [
@@ -3016,7 +3019,8 @@ async function shutdownApplication({ confirmed = false } = {}) {
  * from the new instance once it answers.
  */
 async function restartApplication({ confirmed = false } = {}) {
-  if (state.closingApp || (!confirmed && $('restart-app').disabled)) return;
+  const retenu = () => state.closingApp || (!confirmed && $('restart-app').disabled);
+  if (retenu() || (await state.programmes?.laisserPartir({ redemarrer: true })) === false || retenu()) return;
   // (0.6.800) The settings save themselves: what they hold in hand is kept before the server restarts.
   const kept = settingsKept();
   const token = state.token;
@@ -6436,6 +6440,7 @@ state.miseAJour = setupMiseAJour({
         : state.preparing || state.loadingHistory || state.operation || state.resourceWorking || state.projectWorking || state.dictation?.busy()
           ? 'travail'
           : '',
+  permettre: acceptes => state.programmes.laisserPartir({ redemarrer: true, acceptes }),
   figer: oui => {
     state.updating = oui;
     updateControls();
@@ -6664,6 +6669,8 @@ state.arrivees = messagesEnAttente({
   notice,
   quandChange: () => scrollToBottom(),
 });
+// Les programmes que l'agent laisse tourner, au-dessus de la saisie ; ils s'arrêtent avec Moodix, qui le demande avant.
+state.programmes = programmesDuChat({ racine: $('programmes'), api, notice, saisir: () => $('prompt').focus(), joint: () => state.connected });
 // Les sous-agents : leurs lignes dans la réponse de Moodix, et la conversation de l'un d'eux à la place de la principale.
 state.sousAgents = registreDesSousAgents({
   api,
@@ -7649,7 +7656,7 @@ document.addEventListener('visibilitychange', () => {
 try {
   // (21/12) The bar of the window, drawn by the page in the window of Moodix (fenetre.mjs): its buttons work before
   // the server answers. Une prise ouverte : un clic dans son vide la ferme.
-  setupWindowBar({ clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() } });
+  setupWindowBar({ clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() }, avantDeFermer: () => state.programmes.laisserPartir() });
   poserDecoupe({ barre: $('window-bar') });
   const response = await fetch('/api/bootstrap');
   if (!response.ok) throw new Error('Impossible de joindre le serveur local.');
@@ -7676,7 +7683,10 @@ try {
     },
     onRefus: () => (state.updating || state.closingApp ? Promise.resolve(false) : serverRestarted()),
     // Le serveur parti, « Envoyer » s'éteint ; revenu, il se rallume.
-    onLien: () => void refreshStatus(),
+    onLien: la => {
+      void refreshStatus();
+      if (la) void state.programmes.relire();
+    },
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
   void state.file.suivre(state.fil);
@@ -7739,6 +7749,7 @@ try {
   }).etat(initial.status);
   // (21/12) Les blocs des sous-agents suivent leurs tours, et la demande d'accord posée à leur nom.
   state.sousAgents.brancher(state.fil);
+  state.programmes.brancher(state.fil);
   state.films.suivre(state.fil);
   state.version = initial.version || '';
   tabLine();

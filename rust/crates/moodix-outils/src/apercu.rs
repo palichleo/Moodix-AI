@@ -182,6 +182,7 @@ impl Montrer {
                     lieu: chemin.lieu,
                     lecture_seule: true,
                     supprime: false,
+                    continue_: false,
                     ecrit: None,
                 })
                 .await?;

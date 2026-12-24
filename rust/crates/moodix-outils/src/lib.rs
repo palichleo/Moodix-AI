@@ -17,6 +17,8 @@
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
 //!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
+//! - `programmes` : les commandes qui continuent après leur réponse, et l'outil qui les arrête (`stop_program`). Complets,
+//!   essayés, et pas offerts au modèle (`programmes::OFFERTS`).
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
@@ -48,6 +50,7 @@ pub mod modifier;
 mod octets;
 pub mod outil;
 pub mod plan;
+pub mod programmes;
 pub mod projet;
 pub mod sous_agent;
 pub mod taille;

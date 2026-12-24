@@ -5,7 +5,7 @@ use moodix_machine::console;
 
 /// Le texte de `octets`, dont ce qui n'est pas de l'UTF-8 se lit dans la page `page`. Le début d'un caractère, seul à la
 /// fin (une commande arrêtée là), n'est d'aucune page.
-pub(super) fn texte(octets: &[u8], page: u32) -> String {
+pub(crate) fn texte(octets: &[u8], page: u32) -> String {
     if page == console::UTF_8 {
         return String::from_utf8_lossy(octets).into_owned();
     }
@@ -34,7 +34,7 @@ pub(super) fn texte(octets: &[u8], page: u32) -> String {
 }
 
 /// Les octets de `octets` jusqu'au dernier caractère entier.
-pub(super) fn entiers(octets: &[u8]) -> usize {
+pub(crate) fn entiers(octets: &[u8]) -> usize {
     // Le début du dernier caractère est à trois octets de la fin au plus.
     for recul in 1..=octets.len().min(3) {
         let octet = octets[octets.len() - recul];

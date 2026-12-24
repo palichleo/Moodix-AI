@@ -75,6 +75,28 @@ test('une prise ouverte : un clic dans le vide de la barre la ferme ; tirée, la
   assert.deepEqual(faits, ['part']);
 });
 
+test('« Fermer » de la barre : la fenêtre ne se ferme pas tant que la page dit non', async () => {
+  const boutons = {},
+    faits = [];
+  let permis = false;
+  const doc = {
+      documentElement: { dataset: { fenetre: 'cadre' } },
+      getElementById: id => (boutons[id] ??= { dataset: {}, setAttribute() {}, addEventListener() {} }),
+      hasFocus: () => true,
+    },
+    win = { addEventListener() {}, MutationObserver: class { observe() {} }, __TAURI__: { window: { getCurrentWindow: () => ({ close: () => faits.push('fermée') }) } } };
+  setupWindowBar({ doc, win, avantDeFermer: async () => permis });
+  await boutons['window-close'].onclick();
+  assert.deepEqual(faits, []);
+  permis = true;
+  await boutons['window-close'].onclick();
+  assert.deepEqual(faits, ['fermée']);
+  // La demande elle-même en échec : la croix ferme toujours.
+  setupWindowBar({ doc, win, avantDeFermer: () => Promise.reject(new Error('non')) });
+  await boutons['window-close'].onclick();
+  assert.equal(faits.length, 2);
+});
+
 test('dans un navigateur, ou sans fenêtre de Moodix, la barre ne commande rien', () => {
   const doc = { documentElement: { dataset: {} }, getElementById: () => ({}) };
   assert.equal(setupWindowBar({ doc, win: {} }), null);

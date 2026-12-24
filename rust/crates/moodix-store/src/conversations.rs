@@ -952,8 +952,9 @@ pub fn effacer(
         crate::arrivees::vider(connexion, &enfant)?;
     }
     crate::journal::oublier(connexion, id).sql()?;
-    // Ses messages en attente partent avec elle.
+    // Ses messages en attente partent avec elle, et ce que ses programmes ont laissé.
     crate::arrivees::vider(connexion, id)?;
+    crate::programmes::vider(connexion, id)?;
     noter(
         connexion,
         evenement,
@@ -1065,8 +1066,8 @@ pub fn couverture_jointe(historique: &Path, id: &str, nom: &str) -> Result<Optio
 }
 
 /// Les pièces jointes de conversations jamais enregistrées (l'historique désactivé, une conversation fermée avant
-/// son premier enregistrement) : un dossier qui ne tient que des originaux et des maquettes, sans conversation ni prise,
-/// est effacé 30 jours après son dernier fichier. `garder` : les conversations de la session reprise.
+/// son premier enregistrement) : un dossier qui ne tient que des originaux, des maquettes et des sorties de programmes, sans
+/// conversation ni prise, est effacé 30 jours après son dernier fichier. `garder` : les conversations de la session reprise.
 pub fn elaguer_jamais_enregistrees(
     connexion: &Connection,
     historique: &Path,
@@ -1103,8 +1104,10 @@ pub fn elaguer_jamais_enregistrees(
             aucun = false;
             let nom = fichier.file_name().to_string_lossy().into_owned();
             let info = fichier.metadata().ok();
-            let maquettes = nom == crate::apercus::DOSSIER && info.as_ref().is_some_and(fs::Metadata::is_dir);
-            if !maquettes && (!motifs::original().is_match(&nom) || !info.as_ref().is_some_and(fs::Metadata::is_file)) {
+            let connu = [crate::apercus::DOSSIER, crate::programmes::DOSSIER].contains(&nom.as_str());
+            let des_notres = connu && info.as_ref().is_some_and(fs::Metadata::is_dir);
+            if !des_notres && (!motifs::original().is_match(&nom) || !info.as_ref().is_some_and(fs::Metadata::is_file))
+            {
                 seulement_des_originaux = false;
                 break;
             }

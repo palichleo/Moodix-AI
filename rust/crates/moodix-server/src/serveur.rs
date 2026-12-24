@@ -246,6 +246,13 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         Box::new(move || moteurs.qui(&file).to_string())
     };
     let bobines = routes::exports::construire(&dossiers, file.clone());
+    let carnet = Arc::new(routes::programmes::CarnetDuServeur::new(
+        base.clone(),
+        fil.clone(),
+        dossiers.historique.clone(),
+    ));
+    let programmes = moodix_outils::programmes::Programmes::new(carnet.clone());
+    programmes.port_de_moodix(adresse.port());
     let arret = Annulation::new();
     let controle = Controle::new(options.controle, arret.clone(), file.clone());
     let etat = Etat::new(Interieur {
@@ -287,6 +294,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         derniere_creation: std::sync::Mutex::default(),
         a_creer: routes::file::billets::ACreer::default(),
         dessins: routes::apercus::dessins::Dessins::default(),
+        programmes,
         arrives: std::sync::Arc::default(),
         dossiers,
         base,
@@ -295,6 +303,8 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     });
     routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
+    routes::programmes::au_lancement(&etat).await;
+    carnet.lier(&etat);
     cartes.lier(&etat);
     // Le premier compte, pour ce qui le lit sans attendre (la carte d'une création dans la file).
     tokio::spawn(async move {
@@ -456,8 +466,10 @@ async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat:
 /// L'arrêt propre : ce qui peut s'arrêter reçoit son signal, ce qui tourne est attendu (au plus `FIN_DU_TRAVAIL`),
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
 async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
-    // Les réponses d'abord : arrêté sous elles, le modèle qui s'ouvrait en faisait des échecs, dits au retour.
-    etat.boucle().fermer().await;
+    // Les réponses d'abord : arrêté sous elles, le modèle qui s'ouvrait en faisait des échecs, dits au retour. Et les
+    // programmes de l'agent : aucun ne tourne encore quand un autre serveur, qui ne le reconnaîtrait pas, prend la place.
+    let boucle = etat.boucle();
+    tokio::join!(boucle.fermer(), etat.programmes.fermer());
     etat.file.annuler_tout();
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.
     etat.distants.fermer();

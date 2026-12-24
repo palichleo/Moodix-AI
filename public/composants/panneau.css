@@ -64,6 +64,7 @@
     var(--ombre);
   color: var(--gris-1);
   font-size: var(--t-bouton);
+  overflow-wrap: anywhere;
   line-height: 1.55;
 }
 .question.large {

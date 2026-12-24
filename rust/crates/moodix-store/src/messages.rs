@@ -67,6 +67,7 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "preview",
     "task",
     "send_message",
+    "stop_program",
 ];
 
 /// Le plan de travail du modèle (`moodix_outils::plan`), qu'une conversation enregistrée peut nommer quelle que soit

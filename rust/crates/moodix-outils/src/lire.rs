@@ -17,8 +17,9 @@ use crate::document::{self, Genre as Document};
 use crate::image::{Images, est_une_image};
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
+use crate::programmes::Acces;
 use crate::taille::{MAX_LIGNES, taille_dite};
-use crate::workspace::Workspace;
+use crate::workspace::{Lieu, Workspace};
 
 const MAX_OCTETS_DU_FICHIER: u64 = 10 * 1024 * 1024;
 const MAX_CARACTERES_D_UNE_LIGNE: usize = 2000;
@@ -30,6 +31,8 @@ pub struct Lire {
     workspace: Arc<Workspace>,
     octets: usize,
     images: Option<Arc<dyn Images>>,
+    /// Les programmes de la conversation : leur sortie se lit sans rien demander, la commande était accordée.
+    programmes: Option<Acces>,
 }
 
 #[derive(Deserialize)]
@@ -261,13 +264,19 @@ impl Lire {
             workspace,
             octets,
             images,
+            programmes: None,
         }
     }
 
     async fn lire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let chemin = self.workspace.resoudre(&saisie.path)?;
+        let sortie_d_un_programme = chemin.lieu != Lieu::Reseau
+            && self
+                .programmes
+                .as_ref()
+                .is_some_and(|acces| acces.ecrit_dans(&chemin.absolu));
         // Hors du Workspace, l'accord d'abord : rien n'est lu avant, pas même la liste du dossier d'un fichier absent.
-        if lecture_demandee(chemin.lieu) {
+        if lecture_demandee(chemin.lieu) && !sortie_d_un_programme {
             contexte
                 .obtenir(Demande {
                     outil: self.spec.nom.clone(),
@@ -277,6 +286,7 @@ impl Lire {
                     lieu: chemin.lieu,
                     lecture_seule: true,
                     supprime: false,
+                    continue_: false,
                     ecrit: None,
                 })
                 .await?;
@@ -329,6 +339,15 @@ impl Outil for Lire {
     }
     fn decrire(&self, arguments: &Value) -> String {
         texte(arguments, "path")
+    }
+    fn qui_dure(&self, acces: &Acces) -> Option<Box<dyn Outil>> {
+        Some(Box::new(Self {
+            spec: self.spec.clone(),
+            workspace: self.workspace.clone(),
+            octets: self.octets,
+            images: self.images.clone(),
+            programmes: Some(acces.clone()),
+        }))
     }
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move { self.lire(lire_arguments(arguments)?, contexte).await })

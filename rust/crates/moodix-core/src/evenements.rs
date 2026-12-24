@@ -33,6 +33,8 @@ pub enum Genre {
     Conversion,
     /// Une maquette à dessiner pour l'outil `preview` : une page ouverte la prend.
     Apercu,
+    /// Un programme laissé en marche par l'agent : il part, sa dernière ligne change, il finit.
+    Programme,
 }
 
 impl Genre {
@@ -49,6 +51,7 @@ impl Genre {
             Genre::Bobine => "bobine",
             Genre::Conversion => "conversion",
             Genre::Apercu => "apercu",
+            Genre::Programme => "programme",
         }
     }
 }

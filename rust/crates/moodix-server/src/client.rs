@@ -1,9 +1,9 @@
 //! Qui demande : le programme au bout de la connexion. Une commande que le modèle a lancée n'a rien à demander à Moodix,
 //! ni la clé de la page, ni un accord, ni une création : même avec la clé, elle est refusée partout sous `/api/`.
 //!
-//! Cherché seulement quand une commande tourne, une fois par connexion. Dans le doute (la connexion se ferme, un
-//! programme se cache), on cherche une seconde fois, puis seul ce qui donne la clé, un droit, un service ou une création
-//! est refusé : le reste de la page marche.
+//! Cherché seulement quand une commande ou un programme de l'agent tourne, une fois par connexion. Dans le doute (la
+//! connexion se ferme, un programme se cache), on cherche une seconde fois, puis seul ce qui donne la clé, un droit, un
+//! service ou une création est refusé : le reste de la page marche.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, OnceLock};

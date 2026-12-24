@@ -111,6 +111,8 @@ export function ditDeLaRecherche({ available = false, error = '', checked = true
  * - `api(route, corps)`, `suivant()` (ce que dit le serveur qui répond maintenant : jeton, `updating`), `jeton()` ;
  * - `installee()` : la version qui tourne ; `trouvee(version)` : celle qui est proposée, ou '' ;
  * - `occupeIci()` : ce que la page fait et que le serveur ne voit pas encore ('creation'…), ou '' ;
+ * - `permettre(acceptes)` : faux, Moodix ne redémarre pas et la version reste proposée ; `acceptes` : un ensemble à lui, le
+ *   même jusqu'à la fin de cette mise à jour ;
  * - `figer(oui)` : plus rien ne se lance, le temps de redémarrer ; `enregistrer()` : tout ce qui se garde est gardé (faux :
  *   ce n'est pas possible) ; `session()` : ce que la page suivante reprendra ; `rendre(jeton, session)` : la session telle
  *   qu'elle est au dernier instant, donnée au serveur suivant ; `recharger()` ;
@@ -124,6 +126,7 @@ export function setupMiseAJour({
   installee,
   trouvee = () => {},
   occupeIci = () => '',
+  permettre = async () => true,
   figer = () => {},
   enregistrer = async () => true,
   session = () => ({}),
@@ -298,6 +301,7 @@ export function setupMiseAJour({
 
   async function suivre(ce) {
     let aAttendu = false;
+    const acceptes = new Set();
     for (;;) {
       let dit = null;
       try {
@@ -327,7 +331,12 @@ export function setupMiseAJour({
           poser({ etat: 'annonce', version });
           // Repliée pendant l'attente, elle revient avant que Moodix ne redémarre.
           montrerAvis();
-          if (maintenant() - paruLe >= LIRE && (await redemarrer(ce, version))) return;
+          if (maintenant() - paruLe >= LIRE) {
+            const permis = await permettre(acceptes);
+            if (ce !== numero) return;
+            if (!permis) return annuler();
+            if (await redemarrer(ce, version)) return;
+          }
         }
       }
       if (aAttendu && suivi.etat === 'attend' && visible() && maintenant() - paruLe > RESTE) void replierAvis();

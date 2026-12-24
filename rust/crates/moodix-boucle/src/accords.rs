@@ -152,6 +152,8 @@ pub struct Question {
     pub retenu_par_autoriser: Option<Retenu>,
     /// Une commande qui peut effacer des fichiers.
     pub supprime: bool,
+    /// Une commande lancée pour durer : elle continuera après la réponse.
+    pub continue_: bool,
     /// Ce qu’une écriture mettra dans le fichier.
     pub ecrit: Option<Box<Ecrit>>,
 }
@@ -159,7 +161,8 @@ pub struct Question {
 impl Question {
     /// Ce que la page lit dans l'attente du tour (`kind: "accord"`), sous l'identifiant `id`. `toujours` : le genre
     /// de ce que « Toujours autoriser » retiendrait (`commande`, `lecture-dossier`…), ou rien ; `dossier` : celui auquel
-    /// il se limiterait, ou le seul fichier (raison `se-lance`) ; `supprime` : la commande peut effacer des fichiers, absent sinon.
+    /// il se limiterait, ou le seul fichier (raison `se-lance`) ; `supprime` : la commande peut effacer des fichiers, absent sinon ;
+    /// `continue` : elle continuera après la réponse, absent sinon.
     pub fn json(&self, id: &str, outil: &str) -> Value {
         let mut json = json!({
             "kind": "accord",
@@ -193,6 +196,9 @@ impl Question {
         if self.supprime {
             json["supprime"] = json!(true);
         }
+        if self.continue_ {
+            json["continue"] = json!(true);
+        }
         if let Some(Ecrit { texte, reste }) = self.ecrit.as_deref() {
             json["ecrit"] = json!({ "texte": texte, "reste": reste });
         }
@@ -221,6 +227,7 @@ fn demander(demande: &Demande, raison: Raison, retenu: Retenu, unique: bool, ret
         toujours: (!unique).then(|| retenu.clone()),
         retenu_par_autoriser: unique.then_some(retenu),
         supprime: demande.supprime,
+        continue_: demande.continue_,
         ecrit: demande.ecrit.clone(),
     })
 }
@@ -249,6 +256,7 @@ fn dehors(demande: &Demande, partout: &Retenu, limite: fn(String) -> Retenu, ret
         toujours: dossier.map(|dossier| limite(dossier.to_string_lossy().into_owned())),
         retenu_par_autoriser: None,
         supprime: demande.supprime,
+        continue_: demande.continue_,
         ecrit: demande.ecrit.clone(),
     })
 }

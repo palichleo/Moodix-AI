@@ -126,6 +126,12 @@ pub(super) async fn boite(
         VitrineDuServeur::new(etat, conversation),
     );
     let boite = boite.avec(Box::new(montrer));
+    // Pas offerts aujourd'hui (`moodix_outils::programmes::OFFERTS`) : rien de ce que le modèle lit ne change.
+    let boite = if etat.programmes.offerts() {
+        boite.avec_programmes(&etat.programmes.pour(conversation))
+    } else {
+        boite
+    };
     let boite = match du_tour {
         Some(du_tour) => boite.avec_dossiers(du_tour),
         None => boite,

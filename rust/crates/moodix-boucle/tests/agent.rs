@@ -39,6 +39,9 @@ use moodix_store::Base;
 use moodix_store::accords::Retenu;
 use moodix_store::prises::Session;
 
+#[path = "agent/programmes.rs"]
+mod programmes;
+
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 /// Les réponses d'un tour, au plus, dans ces essais (`PASSAGES_MAX` ailleurs) : la limite se voit vite.
 const LIMITE: u32 = 12;
@@ -65,6 +68,10 @@ struct FauxModele {
     grand: std::sync::atomic::AtomicBool,
     /// Le compte par lequel il répond ; rien : vos LLM locaux.
     chez: Mutex<Option<moodix_boucle::accords::Fournisseur>>,
+    /// Les programmes que l'agent peut laisser tourner ; rien, comme aujourd'hui : aucun.
+    programmes: Mutex<Option<moodix_outils::programmes::Programmes>>,
+    /// Le modèle est rappelé quand l'un d'eux finit (`Modeles::repond_a_la_fin_d_un_programme`).
+    rappele: std::sync::atomic::AtomicBool,
 }
 
 impl Fournisseur for FauxModele {
@@ -217,6 +224,10 @@ impl Modeles for ModelesAgent {
         self.modele.creation.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    fn repond_a_la_fin_d_un_programme(&self) -> bool {
+        self.modele.rappele.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     fn trop_de_demandes(&self) {
         self.modele.trops.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
@@ -287,6 +298,10 @@ impl Modeles for ModelesAgent {
             };
             let boite = match du_tour {
                 Some(du_tour) => boite.avec_dossiers(du_tour),
+                None => boite,
+            };
+            let boite = match &*self.modele.programmes.lock().unwrap() {
+                Some(programmes) => boite.avec_programmes(&programmes.pour(conversation)),
                 None => boite,
             };
             Ok(Some(match du_projet {

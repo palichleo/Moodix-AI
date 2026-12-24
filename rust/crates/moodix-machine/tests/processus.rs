@@ -41,9 +41,11 @@ fn arguments_role(role: &str) -> Vec<String> {
     std::iter::once(role).chain(OPTIONS).map(String::from).collect()
 }
 
-/// Sous Linux et Mac, ce programme d'essais joue aussi le gardien (`moodix garde` dans Moodix).
+/// Sous Linux et Mac, ce programme d'essais joue aussi le gardien (`moodix garde` dans Moodix) ; sous Windows, le messager
+/// (`moodix prier`).
 fn gardien() {
-    let avant = arguments_role("role_gardien").into_iter().map(Into::into).collect();
+    let role = if cfg!(windows) { "role_prier" } else { "role_gardien" };
+    let avant = arguments_role(role).into_iter().map(Into::into).collect();
     processus::definir_gardien(env::current_exe().unwrap(), avant);
 }
 
@@ -321,7 +323,184 @@ fn role_gardien() {
     std::process::exit(code);
 }
 
+/// Le messager, tel que `moodix prier <pid>` le joue : `role_prier <options> <pid>`.
+#[cfg(windows)]
+#[test]
+fn role_prier() {
+    if env::args().nth(1).as_deref() == Some("role_prier")
+        && let Some(pid) = env::args().next_back().and_then(|dernier| dernier.parse().ok())
+    {
+        std::process::exit(processus::messager::prier(pid));
+    }
+}
+
+/// Le fichier où un programme prié de s'arrêter écrit qu'il a fini son travail.
+#[cfg(windows)]
+const TRAVAIL: &str = "MOODIX_ESSAI_TRAVAIL";
+
+/// Attend qu'on lui demande de s'arrêter.
+#[cfg(windows)]
+fn jusqu_a_la_priere(ensuite: impl FnOnce()) {
+    let execution = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    execution.block_on(async {
+        let mut arret = tokio::signal::windows::ctrl_break().unwrap();
+        dire(&format!("pret {}", std::process::id()));
+        tokio::time::timeout(VIE_MAX, arret.recv()).await.unwrap();
+        ensuite();
+    });
+}
+
+/// Prié de s'arrêter, il finit ce qu'il écrit, en une demi-seconde.
+#[cfg(windows)]
+#[test]
+fn role_poli() {
+    if role("role_poli") {
+        jusqu_a_la_priere(|| {
+            std::thread::sleep(Duration::from_millis(500));
+            std::fs::write(env::var_os(TRAVAIL).unwrap(), "fini").unwrap();
+        });
+    }
+}
+
+/// Prié de s'arrêter, il n'en fait rien.
+#[cfg(windows)]
+#[test]
+fn role_sourd() {
+    if role("role_sourd") {
+        jusqu_a_la_priere(|| std::thread::sleep(VIE_MAX));
+    }
+}
+
+/// Lance `role_poli` et l'attend, comme un shell : prié de s'arrêter, il part aussitôt.
+#[cfg(windows)]
+#[test]
+fn role_shell() {
+    if role("role_shell") {
+        std_role("role_poli").status().unwrap();
+    }
+}
+
+/// Un programme de l'utilisateur, entré dans la console de celui dont `PORT` dit le numéro.
+#[cfg(windows)]
+#[test]
+#[allow(unsafe_code, reason = "changer de console est un appel du système")]
+fn role_intrus() {
+    if role("role_intrus") {
+        use windows_sys::Win32::System::Console::{AttachConsole, FreeConsole};
+        let pid = env::var(PORT).unwrap().parse().unwrap();
+        // SAFETY: ne change que la console de ce processus.
+        assert!(unsafe { FreeConsole() != 0 && AttachConsole(pid) != 0 });
+        dire(&format!("enfant {}", std::process::id()));
+        std::thread::sleep(VIE_MAX);
+    }
+}
+
+/// Il a quitté la console que Moodix lui a donnée : personne ne peut le prier.
+#[cfg(windows)]
+#[test]
+#[allow(unsafe_code, reason = "quitter sa console est un appel du système")]
+fn role_sans_console() {
+    if role("role_sans_console") {
+        // SAFETY: ne change que la console de ce processus.
+        unsafe { windows_sys::Win32::System::Console::FreeConsole() };
+        dire(&format!("pret {}", std::process::id()));
+        std::thread::sleep(VIE_MAX);
+    }
+}
+
 // ---- Les essais ----
+
+/// Lance `role`, qui écrira dans `travail`, et attend qu'il soit prêt ; le numéro de celui qui l'est.
+#[cfg(windows)]
+async fn lancer_a_prier(role: &str, travail: &std::path::Path) -> (processus::Enfant, u32) {
+    let mut lance = processus::lancer(commande_role(role).variable(TRAVAIL, travail))
+        .await
+        .unwrap();
+    let mut lignes = Lignes::new(lance.sortie().unwrap());
+    loop {
+        let ligne = lignes.suivante().await.unwrap().unwrap();
+        if let Some(pid) = message(&ligne).and_then(|dit| dit.strip_prefix("pret ")) {
+            // La suite de sa sortie n'est plus lue : il n'écrit plus rien.
+            return (lance, pid.trim().parse().unwrap());
+        }
+    }
+}
+
+/// Un arrêt doux laisse finir ce qui s'écrit, même quand le shell qui l'a lancé est déjà parti. Ni ce programme-ci, qui joue
+/// Moodix, ni un autre qu'il a lancé ne reçoivent la demande.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_arret_doux_laisse_finir_le_programme_et_ses_petits_enfants_sans_toucher_aux_autres() {
+    if est_un_role() {
+        return;
+    }
+    let dossier = tempfile::tempdir().unwrap();
+    let la = |nom: &str| dossier.path().join(nom);
+    let (mut autre, voisin) = lancer_a_prier("role_poli", &la("voisin")).await;
+    for role in ["role_poli", "role_shell"] {
+        let (mut lance, pid) = lancer_a_prier(role, &la(role)).await;
+        let debut = Instant::now();
+        lance.arreter_doucement(AU_PLUS).await.unwrap();
+        assert!(debut.elapsed() < AU_PLUS, "il s'arrête de lui-même");
+        assert_eq!(std::fs::read_to_string(la(role)).unwrap_or_default(), "fini", "{role}");
+        assert!(!processus::vivant(pid) && lance.attendre_arbre(Duration::ZERO).await);
+    }
+    assert!(processus::vivant(voisin) && !la("voisin").exists());
+    autre.tuer().await.unwrap();
+    assert!(!la("voisin").exists());
+}
+
+/// Quelqu'un d'autre est dans la console du programme : personne n'y est prié, le programme est coupé net, et l'autre continue.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_programme_de_l_utilisateur_n_est_jamais_prie_de_s_arreter() {
+    if est_un_role() {
+        return;
+    }
+    let dossier = tempfile::tempdir().unwrap();
+    let travail = dossier.path().join("travail");
+    let (mut lance, pid) = lancer_a_prier("role_poli", &travail).await;
+    let mut intrus = std_role("role_intrus")
+        .env(PORT, pid.to_string())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lignes = BufReader::new(intrus.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    lire_pid(&mut lignes, "enfant");
+    lance.arreter_doucement(AU_PLUS).await.unwrap();
+    let (vit, prie) = (intrus.try_wait().unwrap().is_none(), travail.exists());
+    intrus.kill().unwrap();
+    intrus.wait().unwrap();
+    assert!(vit && !prie, "l'autre vit : {vit}, le programme a été prié : {prie}");
+    assert!(!processus::vivant(pid));
+}
+
+/// Celui qui n'écoute pas est coupé au bout du délai ; celui que personne ne peut prier, aussitôt.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_arret_doux_qui_n_est_pas_entendu_est_net() {
+    if est_un_role() {
+        return;
+    }
+    let dossier = tempfile::tempdir().unwrap();
+    let delai = Duration::from_secs(2);
+    let (mut sourd, pid) = lancer_a_prier("role_sourd", &dossier.path().join("a")).await;
+    let debut = Instant::now();
+    sourd.arreter_doucement(delai).await.unwrap();
+    assert!(debut.elapsed() >= delai && debut.elapsed() < delai + AU_PLUS);
+    assert!(!processus::vivant(pid));
+
+    let (mut sans, pid) = lancer_a_prier("role_sans_console", &dossier.path().join("b")).await;
+    let debut = Instant::now();
+    sans.arreter_doucement(AU_PLUS).await.unwrap();
+    assert!(debut.elapsed() < AU_PLUS, "personne à attendre");
+    assert!(!processus::vivant(pid));
+}
 
 /// Le serveur tué de force (sans rien pouvoir faire) : l'enfant, son petit-enfant et, sous Linux et Mac, le
 /// gardien meurent avec lui.

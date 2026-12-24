@@ -227,6 +227,30 @@ test('ce que la page fait seule retient aussi le redémarrage ; un travail comme
   assert.equal(vu.appels.filter(([route]) => route === 'updates/restart').length, 2);
 });
 
+test('un programme de l’agent tourne encore : demandé juste avant de redémarrer ; refusé, la version reste proposée', async () => {
+  const questions = [];
+  let dire;
+  const page = () => monde({ etats: [PRETE], traits: { permettre: acceptes => (questions.push(acceptes), new Promise(suite => (dire = suite))) } });
+  const non = page();
+  await non.maj.chercher();
+  non.geste(non.bloc, 'Mettre à jour').onclick({});
+  await finir(() => questions.length === 1);
+  // Rien n'est figé pendant la question.
+  assert.deepEqual([non.vu.figes, non.barre().dataset.etat], [[], 'annonce']);
+  dire(false);
+  await finir(() => non.vu.appels.some(([route]) => route === 'updates/cancel') && !non.avis().ouvert);
+  assert.ok(!non.vu.appels.some(([route]) => route === 'updates/restart'));
+  assert.deepEqual([non.barre().hidden, questions.length], [true, 1]);
+  assert.match(non.bloc.mots(), /est disponible/);
+  const oui = page();
+  await oui.maj.chercher();
+  oui.geste(oui.bloc, 'Mettre à jour').onclick({});
+  await finir(() => questions.length === 2);
+  dire(true);
+  await finir(() => oui.vu.recharges === 1);
+  assert.notEqual(questions[0], questions[1], 'chaque mise à jour a ses accords');
+});
+
 test('coupée : la barre dit ce qui s’est passé et que Moodix marche toujours ; « Réessayer », « Plus tard »', async () => {
   const etats = [telecharge(12), { state: 'error', version: '0.7.1', error: 'La connexion a été coupée.' }];
   const { maj, vu, bloc, barre, geste } = monde({ etats });

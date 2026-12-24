@@ -12,8 +12,11 @@ use serde_json::Value;
 
 use crate::accord::Contexte;
 use crate::arguments;
+use crate::commande;
 use crate::dossiers::DuTour;
 use crate::outil::{Outil, Rendu};
+use crate::programmes::Acces;
+use crate::programmes::arreter::{self, Arreter};
 use crate::taille::coupure_avant;
 use crate::workspace::Workspace;
 
@@ -56,6 +59,8 @@ pub struct Boite {
     consignes_d_un_sous_agent: String,
     /// Les dossiers de travail du projet par défaut ; rien ailleurs.
     dossiers: Option<DuTour>,
+    /// Les outils que `avec_programmes` a remplacés, tels qu'un sous-agent les reçoit.
+    sans_programmes: Vec<Box<dyn Outil>>,
 }
 
 impl Boite {
@@ -66,7 +71,35 @@ impl Boite {
             consignes: String::new(),
             consignes_d_un_sous_agent: String::new(),
             dossiers: None,
+            sans_programmes: Vec::new(),
         }
+    }
+
+    /// La même boîte, dont les commandes peuvent continuer après leur réponse, et l'outil qui les arrête à leur suite. Sans
+    /// outil de commande, rien ne change.
+    pub fn avec_programmes(mut self, acces: &Acces) -> Self {
+        let Some(rang) = self.outils.iter().position(|outil| outil.spec().nom == commande::NOM) else {
+            return self;
+        };
+        for outil in &mut self.outils {
+            if let Some(durable) = outil.qui_dure(acces) {
+                self.sans_programmes.push(std::mem::replace(outil, durable));
+            }
+        }
+        self.outils.insert(rang + 1, Box::new(Arreter::new(acces.clone())));
+        self
+    }
+
+    /// La boîte d'un sous-agent : rien de ce qu'il lance ne lui survit.
+    pub fn sans_programmes(mut self) -> Self {
+        for ancien in std::mem::take(&mut self.sans_programmes) {
+            let nom = ancien.spec().nom.clone();
+            if let Some(place) = self.outils.iter_mut().find(|outil| outil.spec().nom == nom) {
+                *place = ancien;
+            }
+        }
+        self.outils.retain(|outil| outil.spec().nom != arreter::NOM);
+        self
     }
 
     /// La même boîte avec un outil de plus.

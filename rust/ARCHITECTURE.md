@@ -160,6 +160,9 @@ système, une fois par connexion : la table TCP et le Job de la commande (Window
 gardien (Linux, compilé, jamais essayé). Dans l'arbre d'une commande, même détaché, même avec la clé : 403. Si le système
 ne nomme personne deux fois de suite, seul ce qui donne la clé, un droit, un service ou une création est refusé. Un
 en-tête n'y compte pas : une commande écrit ceux qu'elle veut. Aucune commande en cours : rien n'est cherché.
+Un programme laissé en marche (§ 7) est une commande jusqu'à sa fin : la règle dure autant que lui. Mesuré le 24/12
+(Windows, sans optimisation) : 0,17 ms par connexion, pour un programme ou huit ; 4 ms avec 4 000 connexions ouvertes ;
+rien au repos.
 - La table TCP nomme qui a ouvert la connexion, même fini : une commande ouvrait la sienne, la léguait à un autre de ses
   programmes et finissait ; l'héritier passait pour un inconnu et recevait la clé (essayé le 24/12). Un propriétaire ne
   compte donc que s'il vit et s'il est né avant la connexion ; sinon, elle est à la commande. Né « plus tard que maintenant »,
@@ -241,6 +244,8 @@ dans la conversation la place de `queued`.
 Le format 12 (`migrations/0012.sql`, 22/12/2026) : un accord retenu peut se limiter à un dossier hors du Workspace
 (`lecture-dossier`, `ecriture-dossier`), son chemin réel gardé à la place de la commande. Ceux d'avant, valables partout,
 sont gardés et honorés.
+Le format 13 (`migrations/0013.sql`, 24/12/2026) : `programmes`, ceux que l'agent laisse tourner (§ 7) ; la boîte d'arrivée
+prend l'origine `programme`, l'avis de leur fin.
 
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`moodix-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
@@ -381,6 +386,8 @@ trop ancien, d'un autre lancement (un `lancement` changé) ou perdu en route : `
 
 Genres d'aujourd'hui : `etat` (ce que `/api/status` répond, au lancement puis à chaque changement), `file` (les
 travaux). Chaque étape ajoute les siens (`conversation`, `prise`, `telechargement`, `tour`…), nommés en kebab-case.
+`programme` : un programme laissé en marche, tel que `GET /api/programmes` le dit, quand il part, change (une fois par
+seconde au plus) et finit.
 **`/api/status` reste, inchangé, jusqu'à l'étape 6** : la page continue de le demander ; l'étape 6 la fait passer au
 fil, puis la route reste pour le lanceur et la fenêtre (étape 8).
 
@@ -473,6 +480,31 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   et `\[…\]` sont retirées du texte avant toute mise en forme, puis dessinées par KaTeX (`public/vendor/katex`, chargé à la première), par
   son arbre et non par `katex.render`, qui pose des attributs « style » que la page refuse. Jamais dans du code ni dans un message de
   l'utilisateur. Une réponse qui s'écrit ne refait que le bloc où elle en est : tout remettre en page à chaque mot figeait la page.
+- Les programmes laissés en marche (24/12, `moodix_outils::programmes`, `moodix_store::programmes`, `routes/programmes.rs`).
+  **Pas offerts au modèle** : `programmes::OFFERTS` est faux ; la description de `shell` et ce qu'une commande fait au bout de
+  son délai sont ceux d'avant. Allumé, `shell` reçoit `background` (la commande part, Moodix la regarde cinq secondes au plus,
+  puis rend son numéro, ses premières lignes et le fichier de sa sortie, que `read` lit) ; une commande qui atteint son délai
+  continue au lieu d'être arrêtée ; `stop_program` en arrête un par son numéro.
+  - Un programme est fini quand sa commande l'est : ce qu'elle avait lancé s'arrête avec elle, comme pour toute commande. Il
+    n'est offert que là où le serveur reconnaît ses demandes (`processus::agent::RECONNUES` : Windows ; Linux une fois
+    essayé ; pas Mac, où une commande prend encore la clé).
+  - Huit à la fois (`PLACES`). Sa sortie : `history/<conversation>/programmes/<numéro>.log`, du texte sans couleurs, 8 Mo au
+    plus (les 2 premiers restent, le milieu part, une ligne le dit) ; elle part avec la conversation. Elle est lue à 20 Mo/s
+    au plus, et le disque n'en reçoit que quelques Mo par seconde, dix fois moins une fois passé 100 Mo.
+  - Sa fin est un avis dans la boîte d'arrivée (`Origine::Programme`), écrit avec sa ligne : le modèle le lit avant sa réponse
+    suivante ; la page ne le voit pas, et il ne lance aucune réponse. Rappeler le modèle pour la dire est écrit et éteint
+    (`Modeles::repond_a_la_fin_d_un_programme`, `conduite/programmes.rs`). Pas d'avis quand l'appel la dit déjà.
+  - Il ne retient ni une fermeture, ni une relance, ni une mise à jour, ni un serveur que sa fenêtre a perdu : il s'arrête
+    avec Moodix. `GET /api/programmes` dit ce qui tourne, à demander avant. Encore `en-cours` dans la base au lancement, il
+    était à un Moodix qui a planté : dit arrêté avant la première demande. Sa conversation à la corbeille l'arrête aussi.
+  - Arrêté (par vous, par le modèle, sa conversation supprimée), il a trois secondes pour finir ce qu'il écrit, avec tout ce qu'il a
+    lancé : un film arrêté se lit. Puis il est coupé. Windows n'a pas de `SIGTERM` : `moodix prier <pid>` (`processus::messager`), un
+    petit processus dans le Job du programme, entre dans sa console invisible, vérifie que personne d'autre n'y est, et lui
+    envoie Ctrl+Pause ; il échoue ou se bloque, l'arrêt est net. Moodix se ferme : deux secondes, tous ensemble, trois en tout au
+    plus. Une commande ordinaire arrêtée l'est toujours net : arrêter une réponse ne doit pas attendre.
+  - Un sous-agent n'en a pas (`Boite::sans_programmes`). « Arrêter » une réponse n'arrête pas ceux qu'elle a laissés.
+  - Dans la trace, `stop_program` est une étape `arrete` : la commande arrêtée, jamais son numéro. `POST /api/essai/programme`
+    (mise au point seulement) lance un vrai programme sans modèle, pour essayer la page.
 - Lire un document (24/12, `moodix-outils/src/document/`) : `read` rend en texte `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`
   et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent. Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
@@ -712,7 +744,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   `error`. Jamais le contenu d'une conversation ni d'un prompt, ni une clé, ni la question d'une adresse. L'écran de
   panne montre la fin du journal du jour le plus récent (sinon celle de `serveur.log`).
 - **Arrêt propre** (Ctrl+C, SIGTERM/SIGHUP, `POST /api/shutdown`, la fenêtre) : plus d'écoute ; signal d'arrêt à ce
-  qui peut s'arrêter ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
+  qui peut s'arrêter, les programmes de l'agent d'abord (aucun ne tourne encore quand le serveur suivant, qui ne le
+  reconnaîtrait pas, prend la place) ; attente du reste (30 s au plus) en prenant `Application` seul ; la file fermée ; puis la
   fermeture de chaque partie (moteurs, base : `wal_checkpoint`), les connexions (10 s), `moodix.instance` retiré.
 - **Une seule instance par dossier de données** : `moodix.verrou` tenu (verrou du système, rendu même si le serveur
   plante) ; une seconde instance s'arrête sur `instance-deja-ouverte`, aussitôt si le serveur de `moodix.instance`

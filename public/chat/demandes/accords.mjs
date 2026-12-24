@@ -40,7 +40,7 @@ const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web'
  * fait. (La tabulation reste.)
  */
 const CACHES = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu;
-const visible = ligne => ligne.replace(CACHES, signe => (signe === '\t' ? signe : `‹U+${signe.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}›`));
+export const visible = ligne => ligne.replace(CACHES, signe => (signe === '\t' ? signe : `‹U+${signe.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')}›`));
 
 /** Ce qu'il veut faire, et sur quoi : `{verbe, lignes, mono}`. Rien n'y est résumé. */
 export function objetDe(demande) {
@@ -58,6 +58,8 @@ export function ecritDe({ ecrit, outil }) {
 
 /** Pourquoi il le demande. */
 function raisonDite(demande) {
+  // (Une commande lancée pour durer : ce qu'elle a de plus, après le reste.)
+  if (demande.continue === true) return [raisonDite({ ...demande, continue: false }), 'Continuera après la réponse, jusqu’à ce que vous l’arrêtiez.'].filter(Boolean).join(' ');
   if (demande.kind === 'continuer') return `Moodix a déjà répondu ${Number(demande.reponses) || 0} fois dans ce message.`;
   if (demande.genre === 'recherche') return 'Ces mots partent chez Exa.';
   switch (demande.raison) {

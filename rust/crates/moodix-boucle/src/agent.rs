@@ -114,6 +114,7 @@ pub fn genre(outil: &str) -> Option<Genre> {
         "write" | "edit" => Some(Genre::Ecrit),
         "shell" => Some(Genre::Commande),
         "preview" => Some(Genre::Montre),
+        "stop_program" => Some(Genre::Arrete),
         _ => None,
     }
 }
@@ -165,7 +166,8 @@ pub fn issue(rendu: &Rendu, echoue: bool, refuse: bool) -> Option<(Issue, Option
         _ if echoue && refuse => Some((Issue::Refuse, None)),
         _ if echoue => Some((Issue::Echec, None)),
         Rendu::Commande { fin, .. } => match fin {
-            FinDeCommande::Code(Some(0)) => None,
+            // Elle continue : sa fin se dira à part.
+            FinDeCommande::Code(Some(0)) | FinDeCommande::Continue(_) => None,
             FinDeCommande::Code(code) => Some((Issue::Echec, *code)),
             FinDeCommande::Delai => Some((Issue::Delai, None)),
         },

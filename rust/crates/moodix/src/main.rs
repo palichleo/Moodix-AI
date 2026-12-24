@@ -26,6 +26,8 @@ use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
+/// La commande du messager (`Commande::Prier`).
+const PRIER: &str = "prier";
 /// Le temps laissé, le serveur arrêté, à ce qui s'écrit encore.
 const FIN_DES_ECRITURES: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -111,6 +113,9 @@ enum Commande {
         #[arg(long = "data-dir")]
         donnees: Option<PathBuf>,
     },
+    /// Demande à un programme lancé par le serveur, et à ceux de sa console, de s'arrêter (Windows).
+    #[command(hide = true)]
+    Prier { pid: u32 },
     /// Garde un programme lancé par le serveur (Linux, Mac) : le tue avec son groupe si le serveur `pid` disparaît.
     #[command(hide = true)]
     Garde {
@@ -124,7 +129,8 @@ enum Commande {
 fn main() -> ExitCode {
     // Lancé avec des arguments, c'est depuis un terminal (ou un autre programme) : ce qu'il dit doit s'y lire, aide
     // et version comprises. Sans argument, c'est la fenêtre.
-    if std::env::args_os().len() > 1 {
+    // Le messager, lui, n'entre dans aucune autre console que celle du programme qu'il prie.
+    if std::env::args_os().nth(1).is_some_and(|premier| premier != PRIER) {
         moodix_machine::processus::attacher_la_console();
     }
     let Ligne { commande, ouverture } = Ligne::parse();
@@ -142,6 +148,7 @@ fn main() -> ExitCode {
             controle,
         }) => relancer(lieux, redemarrer, controle),
         Some(Commande::Garde { pid, commande }) => garde(pid, &commande),
+        Some(Commande::Prier { pid }) => prier(pid),
         Some(Commande::Reprendre { ancien, donnees }) => reprendre(ancien, donnees),
         None if ouverture.navigateur => navigateur(ouverture.lieux),
         None => fenetre(ouverture.lieux),
@@ -398,6 +405,19 @@ async fn servir(port: u16, dossiers: Dossiers, controle: bool) -> Result<std::fs
     Ok(lance.verrou)
 }
 
+/// `moodix prier <pid>` (moodix_machine::processus::messager).
+fn prier(pid: u32) -> ExitCode {
+    #[cfg(windows)]
+    {
+        ExitCode::from(u8::try_from(moodix_machine::processus::messager::prier(pid)).unwrap_or(1))
+    }
+    #[cfg(not(windows))]
+    {
+        eprintln!("moodix prier ({pid}) ne sert que sous Windows.");
+        ExitCode::FAILURE
+    }
+}
+
 /// `moodix garde <pid> -- programme …` (moodix_machine::processus::garde).
 fn garde(pid: u32, commande: &[OsString]) -> ExitCode {
     let Some((programme, arguments)) = commande.split_first() else {
@@ -422,9 +442,11 @@ fn serve(
     page: Option<PathBuf>,
     controle: bool,
 ) -> ExitCode {
-    // Sous Linux et Mac, chaque programme lancé passe par `moodix garde` : ce programme-ci.
+    // Sous Linux et Mac, chaque programme lancé passe par `moodix garde` : ce programme-ci. Sous Windows, `moodix prier`
+    // demande à ceux de l'agent de s'arrêter.
     if let Ok(programme) = std::env::current_exe() {
-        moodix_machine::processus::definir_gardien(programme, vec!["garde".into()]);
+        let role = if cfg!(windows) { PRIER } else { "garde" };
+        moodix_machine::processus::definir_gardien(programme, vec![role.into()]);
     }
     let Some((donnees, modeles)) = chemins::resoudre(donnees, modeles) else {
         eprintln!("Aucun dossier des données par défaut sur ce système : donnez-le avec --data-dir.");

@@ -193,6 +193,8 @@ async function settingsUI({
     messagesEnAttente: () => ({ charger: async () => {}, ajouter() {}, partis: () => [], tousPartis: () => [], de: () => [], suivre() {} }),
     texteEnAttente: () => '',
     // (21/12) The sub-agents: their lines and their view (chat/sous-agents.mjs, chat/vue-sous-agent.mjs): nothing of these tests.
+    // (24/12) Les programmes que l'agent laisse tourner (chat/programmes.mjs) : aucun ne tourne.
+    programmesDuChat: () => ({ brancher() {}, suivre() {}, relire: async () => {}, laisserPartir: async () => true }),
     registreDesSousAgents: () => ({ brancher() {}, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
     vueSousAgent: () => ({ ouverte: () => false, suivre() {}, peindre() {}, touche: () => false, arreter: () => false }),
     estUnSousAgent: () => false,
@@ -910,6 +912,27 @@ test('closing the application saves accepted conversation writes before shutting
   assert.equal(ui.$('settings').open, false);
   assert.equal(ui.state.connected, false);
   assert.equal(ui.$('shutdown-app').disabled, true);
+});
+
+test('« Fermer » et « Redémarrer » : un programme de l’agent tourne encore, rien ne s’arrête sans un oui', async () => {
+  const ui = await settingsUI();
+  await ui.open();
+  const demandes = [];
+  let oui = false;
+  ui.state.programmes = { suivre() {}, laisserPartir: async quoi => (demandes.push(quoi?.redemarrer === true), oui) };
+  await ui.shutdownApplication();
+  await ui.restartApplication();
+  assert.deepEqual([demandes, Boolean(ui.state.closingApp), ui.$('settings').open], [[false, true], false, true]);
+  assert.equal(ui.calls.some(call => ['shutdown', 'relaunch'].includes(call.route)), false);
+  // Oui, mais Moodix s'est mis à répondre pendant la question : il ne s'arrête pas.
+  oui = true;
+  ui.state.programmes.laisserPartir = async () => ((ui.$('shutdown-app').disabled = true), oui);
+  await ui.shutdownApplication();
+  assert.equal(ui.calls.some(call => call.route === 'shutdown'), false);
+  ui.$('shutdown-app').disabled = false;
+  ui.state.programmes.laisserPartir = async () => true;
+  await ui.shutdownApplication();
+  assert.equal(ui.calls.some(call => call.route === 'shutdown'), true);
 });
 
 test('a history save failure leaves the app open and restores the settings controls', async () => {

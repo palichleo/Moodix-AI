@@ -1,0 +1,78 @@
+/* Les programmes que l'agent laisse tourner : une bande au-dessus de la saisie, une ligne chacun (programmes.mjs). */
+.programmes {
+  --programme: 40px;
+  flex: none;
+  width: min(var(--saisie), 100%);
+  /* Trois à la vue ; les autres en faisant défiler cette bande seule. */
+  max-height: calc(3 * var(--programme));
+  padding: 0 8px 0 28px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  border-radius: var(--r-fenetre);
+  background: var(--noir);
+  box-shadow: inset 0 0 0 1px var(--fil);
+}
+.programmes[hidden] {
+  display: none;
+}
+/* L'ascenseur (8 px, moodix.css) prend la place de la marge : les carrés restent à la même place. */
+.programmes:has(> :nth-child(4)) {
+  padding-right: 0;
+  scrollbar-gutter: stable;
+}
+.programme {
+  display: grid;
+  grid-template-columns: var(--signes) auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  min-height: var(--programme);
+  color: var(--gris-1);
+}
+.programme + .programme {
+  border-top: 1px solid var(--fil);
+}
+.programme-signe {
+  display: flex;
+  justify-content: center;
+  width: 18px;
+  margin-left: -1px;
+  color: var(--ivoire);
+}
+.programme-nom {
+  max-width: 300px;
+  padding-right: 16px;
+  color: var(--ivoire);
+  font-size: 13px;
+}
+.programme-dit {
+  padding-right: 18px;
+  font-size: var(--t-base);
+}
+.programme-dit a {
+  color: var(--ivoire);
+  text-decoration: underline 1px;
+  text-decoration-color: var(--gris-2);
+  text-underline-offset: 3px;
+}
+.programme-temps {
+  padding-right: 8px;
+  font-size: var(--t-petit);
+  font-variant-numeric: tabular-nums;
+}
+.programme-arret .icone {
+  width: 24px;
+  height: 24px;
+  color: var(--ivoire);
+}
+
+/* Dans le petit chat : à la largeur de sa saisie, et la commande laisse de la place à ce qu'il dit. */
+body[data-chat='open'] .programmes {
+  width: 100%;
+  padding-left: 14px;
+  border-radius: var(--r-bloc);
+  background: #080807;
+}
+@container conv (width < 430px) {
+  .programme-nom {
+    max-width: 140px;
+  }
+}

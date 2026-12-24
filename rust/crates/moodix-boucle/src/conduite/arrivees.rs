@@ -4,6 +4,9 @@
 //! message part une seule fois : il est pris (marqué parti), puis effacé dans l'écriture même de la conversation.
 //! « Arrêter », une erreur ou un redémarrage ne relancent rien : les messages restent en attente, à modifier ou
 //! retirer, et partent avec le message suivant.
+//!
+//! L'avis de la fin d'un programme (`Origine::Programme`) part par le même chemin, sans un mot à l'écran : il rejoint la
+//! conversation avant la réponse suivante du modèle, et n'en lance pas une à lui seul (voir `programmes`).
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -14,7 +17,7 @@ use tokio::sync::Mutex as MutexAsync;
 use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant, remettre_les_copies};
 use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
-use moodix_store::arrivees::{self, Arrivee};
+use moodix_store::arrivees::{self, Arrivee, Origine};
 use moodix_store::bilan::Bilan;
 
 /// Ce que donne un message envoyé : une réponse qui commence, ou un message mis en attente (une réponse tourne déjà
@@ -96,6 +99,15 @@ impl Conduite {
         if pris.is_empty() {
             return Ok(());
         }
+        // Des programmes finis, rien d'autre : le modèle l'apprend, la page n'a rien à montrer.
+        if pris.iter().all(|arrivee| arrivee.origine == Origine::Programme) {
+            for arrivee in &pris {
+                self.messages.push(message_de(arrivee));
+                self.a_effacer.push(arrivee.id);
+            }
+            self.ecrire(EtatTour::Contexte, None, true).await?;
+            return Ok(());
+        }
         let bilan = self.finir_le_bloc();
         self.livres = true;
         for arrivee in &pris {
@@ -106,7 +118,11 @@ impl Conduite {
         self.silencieux = false;
         self.regarder_encore().await;
         self.publier(EvenementTour::Livres {
-            arrivees: pris.iter().map(Arrivee::json).collect(),
+            arrivees: pris
+                .iter()
+                .filter(|arrivee| arrivee.origine == Origine::Utilisateur)
+                .map(Arrivee::json)
+                .collect(),
             bilan,
         });
         self.ecrire(EtatTour::Contexte, None, true).await?;
@@ -222,7 +238,13 @@ pub(super) async fn relancer(
         let conversation = conversation.clone();
         services
             .base
-            .faire(move |connexion| arrivees::prendre(connexion, &conversation, usize::MAX))
+            .faire(move |connexion| {
+                // Aucun message : ce qui attend d'autre part avec la réponse suivante.
+                if arrivees::en_attente(connexion, &conversation)?.is_empty() {
+                    return Ok(Vec::new());
+                }
+                arrivees::prendre(connexion, &conversation, usize::MAX)
+            })
             .await
     };
     let mut pris = match pris {
@@ -232,9 +254,12 @@ pub(super) async fn relancer(
             return;
         }
     };
-    let Some(derniere) = pris.pop() else {
-        return super::suite::enchainer(services, vivants, suivis, conversation, None, 0).await;
+    let Some(rang) = pris.iter().rposition(|arrivee| arrivee.origine == Origine::Utilisateur) else {
+        let (s, v, ici) = (services.clone(), vivants.clone(), conversation.clone());
+        super::suite::enchainer(s, v, suivis.clone(), ici, None, 0).await;
+        return super::programmes::repondre(services, vivants, suivis, conversation).await;
     };
+    let derniere = pris.remove(rang);
     let nouveau = nouveau_de(&derniere);
     let mut ids: Vec<i64> = pris.iter().map(|a| a.id).collect();
     ids.push(derniere.id);

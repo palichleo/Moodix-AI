@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use crate::accord::Contexte;
 use crate::lignes::Lignes;
+use crate::programmes::Acces;
 
 /// Un échec attendu. Son message va au modèle sans changement : il dit ce qui s'est passé et quoi faire ensuite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,6 +77,8 @@ pub enum FinDeCommande {
     Code(Option<i32>),
     /// Arrêtée au bout de son délai.
     Delai,
+    /// Elle continue, sous ce numéro (`programmes`).
+    Continue(u32),
 }
 
 /// Ce que le modèle sait d'un outil.
@@ -142,4 +145,8 @@ pub trait Outil: Send + Sync {
     fn decrire(&self, arguments: &Value) -> String;
     /// Lancé avec des arguments déjà réparés et vérifiés d'après le schéma.
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>>;
+    /// Le même outil quand des programmes peuvent continuer après leur réponse (`programmes`) ; rien : il n'y change rien.
+    fn qui_dure(&self, _acces: &Acces) -> Option<Box<dyn Outil>> {
+        None
+    }
 }

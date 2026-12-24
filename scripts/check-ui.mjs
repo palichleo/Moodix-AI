@@ -1972,7 +1972,13 @@ try {
       'Maquette : la barre de défilement ne prend rien à un téléphone, un ordinateur garde la sienne',
       async () => {
         await writeFile(join(dossier, 'longue.html'), longue);
-        const mesurer = async size => (await development('essai/apercu', { conversationId, dossier, appel: { path: 'longue.html', size } })).texte;
+        // (Même alors, le relevé peut partir juste avant que la page la dise : il se refait, la largeur attendue reste la même.)
+        const mesurer = async size => {
+          let texte = '';
+          for (let fois = 0; fois < 4 && !/large de/.test(texte); fois++)
+            ({ texte } = await development('essai/apercu', { conversationId, dossier, appel: { path: 'longue.html', size } }));
+          return texte;
+        };
         telephone = await mesurer('390x844');
         ordinateur = await mesurer('1280x800');
       },
@@ -3248,6 +3254,179 @@ try {
     if (vueAvant && vueAvant !== 'chat' && (await click(`#${vueAvant}-open`))) await until(view(vueAvant), 3000);
     // (Sa conversation, écrite pour l'étape, retirée : les étapes suivantes ne la voient pas.)
     await development('history/delete', { id: enfant, confirm: true }).catch(error => problems.push(['sous-agents', 'nettoyage', String(error?.message ?? error)]));
+  }
+
+  /**
+   * (24/12) Les programmes que l'agent laisse tourner, à 1280 × 720 : de vrais programmes, lancés par le serveur comme le
+   * modèle les lancerait (`POST /api/essai/programme`). Rien pour une conversation sans agent ; une ligne chacun au-dessus de
+   * la saisie, qui ne bouge pas ; au-delà de trois la bande défile ; un clic en arrête un ; la page rechargée les retrouve ;
+   * « Fermer » le demande d'abord. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
+   */
+  async function programmesDeLAgent() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const gardait = await keptForAStep(true),
+      dossier = join(data, 'programmes-verif'),
+      conversationId = randomUUID(),
+      TITRE = 'Un site qui reste ouvert',
+      SITE = 'node site.mjs',
+      LONGUE = 'node muet.mjs ' + 'dossier '.repeat(36).trim(),
+      lances = [],
+      lancer = commande => lances.push(development('essai/programme', { conversationId, dossier, commande }).catch(erreur => problems.push([step, 'programme', String(erreur?.message ?? erreur)]))),
+      photo = async nom => {
+        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        await wait(300);
+        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+      };
+    let vu = '';
+    // (Celles de composants/question.mjs : les fenêtres toutes faites d'index.html ont un identifiant.)
+    const QUESTION = `'dialog.question:not([id])'`;
+    const detail = () => results.at(-1)?.[1] || problems.push([step, 'détail', vu]);
+    await mkdir(dossier, { recursive: true });
+    await writeFile(join(dossier, 'site.mjs'), `import { createServer } from 'node:http';
+const site = createServer((_, reponse) => reponse.end('x'));
+site.listen(0, '127.0.0.1', () => console.log('Local: http://localhost:' + site.address().port + '/'));`);
+    await writeFile(join(dossier, 'muet.mjs'), `setInterval(() => {}, 1000);`);
+    await writeFile(join(dossier, 'videos.mjs'), `import { existsSync } from 'node:fs';
+console.log('vacances-064.mp4, <b>terminée</b>');
+setInterval(() => existsSync('fini') && process.exit(0), 200);`);
+    const garder = (id, messages) => development('history/save', { id, messages, incomplete: false, projectId: 'inbox' }),
+      sans = randomUUID();
+    await garder(sans, [{ role: 'user', content: 'Sans aucun agent' }, { role: 'assistant', content: 'Bonjour.' }]);
+    await garder(conversationId, [
+      { role: 'user', content: TITRE },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'call_programme', type: 'function', function: { name: 'shell', arguments: JSON.stringify({ command: SITE, background: true }) } }], etapes: [{ genre: 'commande', ms: 900, resume: SITE, appel: 'call_programme' }] },
+      { role: 'tool', tool_call_id: 'call_programme', content: 'Program 1 is running in the background.' },
+      { role: 'assistant', content: 'Votre site est ouvert.', bilan: { ms: 2000 } },
+    ]);
+    /** La bande : ses lignes (commande, ce qu'elles disent), sa hauteur, si elle défile, et si la saisie est toujours en bas. */
+    const bande = () =>
+      js(`(() => { const bande = document.getElementById('programmes'), saisie = document.getElementById('chat-form').getBoundingClientRect(), boite = bande.getBoundingClientRect();
+        return { cachee: bande.hidden, lignes: [...bande.children].map(ligne => [ligne.querySelector('.programme-nom').textContent, ligne.querySelector('.programme-dit').textContent]),
+          haut: Math.round(boite.height), defile: bande.scrollHeight > bande.clientHeight, colle: bande.hidden || Math.round(saisie.top - boite.bottom), bas: Math.round(saisie.bottom),
+          page: document.documentElement.scrollHeight <= innerHeight && scrollY === 0 }; })()`);
+    let bas = 0;
+    await run(
+      'programmes : rien au-dessus de la saisie, ni demandé au serveur, dans une conversation sans agent',
+      async () => {
+        if (!(await reloaded())) return false;
+        await js(`(() => { const vrai = window.fetch; window.__demandes = []; window.fetch = (url, options) => (window.__demandes.push(String(url)), vrai(url, options)); return true; })()`);
+        await click('#chat-open');
+        return (await talkInPanel('Sans aucun agent')) && until(() => js(`document.getElementById('messages').textContent.includes('Bonjour.')`), 5000);
+      },
+      async () => {
+        const la = await bande();
+        bas = la.bas;
+        const demandes = await js('window.__demandes');
+        vu = JSON.stringify([la, demandes]);
+        // (La conversation lue, elle, y est.)
+        return la.cachee && la.page && demandes.some(un => un.includes('/api/history/')) && !demandes.some(un => un.includes('/api/programmes'));
+      },
+      { within: 3000 },
+    );
+    detail();
+    await run(
+      'programmes : quatre en marche, trois à la vue, les autres défilent ; la saisie n’a pas bougé',
+      async () => {
+        if (!(await talkInPanel(TITRE)) || !(await until(() => js(`document.getElementById('messages').textContent.includes('Votre site est ouvert.')`), 5000))) return false;
+        // (Chacun une fois le précédent parti : sur un ordinateur chargé, ils se doubleraient.)
+        for (const [rang, commande] of [SITE, 'node videos.mjs', LONGUE, 'node muet.mjs'].entries()) {
+          lancer(commande);
+          if (!(await until(async () => (await development('programmes')).programmes.length === rang + 1, 10000))) return false;
+        }
+        return true;
+      },
+      async () => {
+        const la = await bande(),
+          lien = await js(`(() => { const lien = document.querySelector('#programmes a'); return lien && [lien.href, lien.target, lien.textContent, document.querySelectorAll('#programmes a, #programmes b').length]; })()`);
+        vu = JSON.stringify([la, lien, bas]);
+        return (
+          la.lignes.length === 4 && la.lignes[0][0] === SITE && la.lignes[1][1] === 'vacances-064.mp4, <b>terminée</b>' && la.lignes[2].join('|') === LONGUE + '|' && la.lignes[3][1] === '' &&
+          /^http:\/\/localhost:\d+\/$/.test(lien?.[0]) && lien[1] === '_blank' && 'http://' + lien[2] + '/' === lien[0] && lien[3] === 1 &&
+          la.haut === 120 && la.defile && la.colle === 8 && la.bas === bas && la.page
+        );
+      },
+      { within: 12000 },
+    );
+    detail();
+    await photo('programmes');
+    await run(
+      'programmes : une commande coupée se lit en entier dans sa bulle',
+      async () => {
+        const ou = await js(`(() => { const nom = document.querySelectorAll('#programmes .programme-nom')[2], boite = nom.getBoundingClientRect(); return { x: boite.left + 40, y: boite.top + boite.height / 2 }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...ou });
+        return true;
+      },
+      async () => (vu = await js(`(() => { const bulle = document.getElementById('help-bubble'); return bulle.hidden ? '' : bulle.textContent; })()`)) === LONGUE,
+      { within: 3000 },
+    );
+    detail();
+    await run(
+      'programmes : un clic sur le carré l’arrête, sans question ; un autre finit seul : leurs lignes partent',
+      async () => {
+        if (!(await tap('#programmes .programme-arret'))) return false;
+        await writeFile(join(dossier, 'fini'), '');
+        return js(`!document.querySelector(${QUESTION})`);
+      },
+      async () => {
+        const la = await bande(),
+          tournent = (await development('programmes')).programmes.map(un => un.commande);
+        vu = JSON.stringify([la, tournent]);
+        return la.lignes.map(([nom]) => nom).join() === [LONGUE, 'node muet.mjs'].join() && tournent.length === 2 && la.haut === 80 && !la.defile && la.bas === bas;
+      },
+      { within: 8000 },
+    );
+    detail();
+    await Promise.all(lances);
+    await run(
+      'programmes : la page rechargée les retrouve',
+      async () => (await reloaded()) && (await click('#chat-open'), true) && talkInPanel(TITRE),
+      async () => {
+        const la = await bande();
+        vu = JSON.stringify(la);
+        return la.lignes.length === 2;
+      },
+      { within: 6000 },
+    );
+    detail();
+    await run(
+      'programmes : « Fermer » le demande d’abord ; Échap, et Moodix reste ouvert',
+      async () => {
+        if (!(await click('#settings-open')) || !(await until(() => js(`document.getElementById('settings').open && !document.getElementById('shutdown-app').disabled`), 5000))) return false;
+        await click('#settings-tab-application');
+        await click('#shutdown-app');
+        if (!(await until(() => js(`Boolean(document.querySelector(${QUESTION}))`), 4000))) return false;
+        vu = await js(`document.querySelector(${QUESTION}).textContent`);
+        await photo('programmes, fermer');
+        await press('Escape', 'Escape', 27);
+        return true;
+      },
+      async () => vu === 'Fermer Moodix ?2 programmes tournent encore : ils s’arrêteront aussi.AnnulerFermer' && (await js(`!document.querySelector(${QUESTION})`)) && (await development('programmes')).programmes.length === 2,
+      { within: 3000 },
+    );
+    detail();
+    await click('#settings-open');
+    await run(
+      'programmes : le dernier arrêté, la bande n’est plus là',
+      async () => {
+        await until(() => js(`!document.getElementById('settings').open`), 3000);
+        for (const { numero } of (await development('programmes')).programmes) await development(`programmes/${conversationId}/${numero}/arreter`, {});
+        return true;
+      },
+      async () => {
+        const la = await bande();
+        vu = JSON.stringify(la);
+        return la.cachee && la.haut === 0 && la.bas === bas;
+      },
+      { within: 5000 },
+    );
+    detail();
+    for (const id of [conversationId, sans]) await development('history/delete', { id, confirm: true });
+    if (!(await putBack(gardait))) problems.push(['programmes', 'nettoyage', 'la page ne s’est pas rouverte']);
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    laidOut = disposee;
   }
 
   /**
@@ -14485,6 +14664,8 @@ try {
   await messagePendantLeTravail();
   // A sub-agent launched by Moodix: its line, its states, what it writes, its conversation, Échap, the trace.
   await sousAgents();
+  // The programs the agent leaves running: their strip above the message box, stopped by a click, asked before closing.
+  await programmesDeLAgent();
   // The path, the looked-at reference, the sent picture, the frieze of failures.
   await retoursDuChat();
   // Real formulas in an answer: drawn, whole, never their code while they come, their code in what is copied.

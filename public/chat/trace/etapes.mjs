@@ -16,6 +16,8 @@ const GENRES = {
   cherche: ['cherche', 'Cherche', 'Cherché', 'Chercher'],
   ecrit: ['ecrit', 'Écrit', 'Écrit', 'Écrire'],
   commande: ['lance', 'Lance', 'Lancé', 'Lancer'],
+  // Un programme laissé en marche, arrêté par le modèle : son résumé est la commande.
+  arrete: ['carre', 'Arrête', 'Arrêté', 'Arrêter'],
   allege: ['allege', 'Allège', 'Allégé', 'Alléger'],
   genere: ['cree', 'Crée', 'Créé', 'Créer'],
   attend: ['', 'Attend', 'Attendu', 'Attendre'],

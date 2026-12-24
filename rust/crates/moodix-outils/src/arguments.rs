@@ -14,6 +14,7 @@ const ALIAS: &[(&str, &[&str])] = &[
     ("workdir", &["cwd", "working_directory", "directory"]),
     ("pattern", &["query", "regex"]),
     ("content", &["contents", "text"]),
+    ("program", &["id", "number", "program_id", "program_number"]),
 ];
 
 /// Un nom sans tirets ni soulignés, en minuscules.

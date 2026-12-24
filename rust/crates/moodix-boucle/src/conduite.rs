@@ -15,6 +15,7 @@ mod film;
 mod muet;
 mod pause;
 mod personnage;
+mod programmes;
 pub(crate) mod regard;
 mod reponses;
 mod reprise;
@@ -105,6 +106,11 @@ pub trait Modeles: Send + Sync {
     /// Prêt, et il le reste pendant une création de cet ordinateur (distant, ou tout entier sur une autre carte) : un message
     /// écrit pendant qu'elle se fait reçoit sa réponse sans attendre sa fin.
     fn repond_pendant_une_creation(&self) -> bool {
+        false
+    }
+    /// Un programme laissé en marche finit pendant que sa conversation ne répond pas : le modèle est-il rappelé pour le dire ?
+    /// Pas allumé (`conduite/programmes.rs`).
+    fn repond_a_la_fin_d_un_programme(&self) -> bool {
         false
     }
     /// Le modèle distant a refusé une réponse pour trop de demandes (429) : une case de moins (`moodix_distants::cadence`).
@@ -905,6 +911,8 @@ async fn commencer_dedans(
         }
     };
     crate::bilan::clore(&mut messages);
+    // Commencée par la fin d'un programme : personne n'a de message à reprendre si elle s'arrête.
+    let sans_message = suite.is_none() && message["internal"] == true;
     messages.extend(boite.avant.iter().map(arrivees::message_de));
     messages.push(message);
     remettre_les_copies(&mut messages, &nouveau.copies);
@@ -973,7 +981,7 @@ async fn commencer_dedans(
         carnet: Carnet::default(),
         vitesses: vivant.vitesses.clone(),
         avant_le_bloc: None,
-        livres: false,
+        livres: sans_message,
         appele: false,
         rendu: false,
         repris: false,

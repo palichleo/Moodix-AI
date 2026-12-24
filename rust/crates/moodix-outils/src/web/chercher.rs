@@ -115,6 +115,7 @@ impl Chercher {
                 lieu: Lieu::Dehors,
                 lecture_seule: true,
                 supprime: false,
+                continue_: false,
                 ecrit: None,
             })
             .await?;

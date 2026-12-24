@@ -11,8 +11,10 @@
 use std::ffi::c_void;
 use std::io;
 use std::mem;
+use std::process::Stdio;
 use std::ptr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
@@ -27,11 +29,12 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, GetProcessTimes, IDLE_PRIORITY_CLASS, OpenProcess, OpenThread,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, DETACHED_PROCESS, GetProcessTimes, IDLE_PRIORITY_CLASS, OpenProcess,
+    OpenThread, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME,
+    WaitForSingleObject,
 };
 
-use super::{Commande, Enfant, agent};
+use super::{Commande, Enfant, GARDIEN, agent};
 
 /// Une poignée du système, fermée quand elle est lâchée.
 #[derive(Debug)]
@@ -125,39 +128,7 @@ impl Travail {
     /// Le processus `pid` est-il dans le Job, ou dans un Job ouvert depuis celui-ci ? La liste vient du Job : rien n'est
     /// demandé au processus, qui pourrait s'y refuser.
     pub(super) fn contient(&self, pid: u32) -> io::Result<bool> {
-        // La liste suit deux compteurs de 32 bits ; le tampon est fait de mots de la taille d'un numéro.
-        const DEBUT: usize = mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / mem::size_of::<usize>();
-        let mut place = 64;
-        loop {
-            let mut mots = vec![0usize; DEBUT + place];
-            let taille = u32::try_from(mem::size_of_val(mots.as_slice())).map_err(io::Error::other)?;
-            // SAFETY: la poignée du Job est valide tant que `self` vit ; le tampon, aligné pour la structure, est donné
-            // avec sa taille exacte, que le système ne dépasse pas.
-            let fait = unsafe {
-                QueryInformationJobObject(
-                    self.0.0,
-                    JobObjectBasicProcessIdList,
-                    mots.as_mut_ptr().cast(),
-                    taille,
-                    ptr::null_mut(),
-                )
-            };
-            if fait != 0 {
-                // SAFETY: le tampon commence par la structure, que le système vient d'écrire.
-                let nombre =
-                    unsafe { (*mots.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>()).NumberOfProcessIdsInList };
-                return Ok(mots
-                    .iter()
-                    .skip(DEBUT)
-                    .take(nombre as usize)
-                    .any(|un| *un == pid as usize));
-            }
-            let erreur = io::Error::last_os_error();
-            if erreur.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
-                return Err(erreur);
-            }
-            place *= 4;
-        }
+        Ok(processus_du_job(self.0.0)?.contains(&(pid as usize)))
     }
 
     /// Tue tout ce qui est dans le Job (rien à faire si tout est déjà fini).
@@ -167,6 +138,40 @@ impl Travail {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+}
+
+/// Les processus de ce Job ; d'une poignée nulle, ceux du Job où tourne ce programme-ci.
+pub(super) fn processus_du_job(job: HANDLE) -> io::Result<Vec<usize>> {
+    // La liste suit deux compteurs de 32 bits ; le tampon est fait de mots de la taille d'un numéro.
+    const DEBUT: usize = mem::offset_of!(JOBOBJECT_BASIC_PROCESS_ID_LIST, ProcessIdList) / mem::size_of::<usize>();
+    let mut place = 64;
+    loop {
+        let mut mots = vec![0usize; DEBUT + place];
+        let taille = u32::try_from(mem::size_of_val(mots.as_slice())).map_err(io::Error::other)?;
+        // SAFETY: la poignée est nulle ou celle d'un Job que l'appelant tient ; le tampon, aligné pour la structure, est donné
+        // avec sa taille exacte, que le système ne dépasse pas.
+        let fait = unsafe {
+            QueryInformationJobObject(
+                job,
+                JobObjectBasicProcessIdList,
+                mots.as_mut_ptr().cast(),
+                taille,
+                ptr::null_mut(),
+            )
+        };
+        if fait != 0 {
+            // SAFETY: le tampon commence par la structure, que le système vient d'écrire.
+            let nombre = unsafe { (*mots.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>()).NumberOfProcessIdsInList };
+            mots.drain(..DEBUT);
+            mots.truncate(nombre as usize);
+            return Ok(mots);
+        }
+        let erreur = io::Error::last_os_error();
+        if erreur.raw_os_error() != Some(ERROR_MORE_DATA as i32) {
+            return Err(erreur);
+        }
+        place *= 4;
     }
 }
 
@@ -230,6 +235,41 @@ pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
         fin: None,
         agent: suivie,
     })
+}
+
+/// Fait demander à `pid` et à ceux de sa console de s'arrêter (`messager`) ; vrai si c'est demandé, avant `delai`. `pid` : le
+/// programme de ce Job, dont la poignée est encore tenue, pour que son numéro ne serve à personne d'autre.
+pub(super) async fn prevenir(travail: &Travail, pid: u32, delai: Duration) -> bool {
+    let Some((programme, avant)) = GARDIEN.get() else {
+        return false;
+    };
+    let mut commande = tokio::process::Command::new(programme);
+    commande.args(avant).arg(pid.to_string());
+    commande
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    // Sans console : celle où il entrera est celle du programme. Lâché, il est tué.
+    commande
+        .creation_flags(DETACHED_PROCESS | CREATE_SUSPENDED)
+        .kill_on_drop(true);
+    let parti = commande.spawn().and_then(|messager| {
+        let poignee = messager.raw_handle();
+        travail.prendre(poignee.ok_or_else(|| io::Error::other("processus sans poignée"))?)?;
+        relacher(messager.id().unwrap_or_default())?;
+        Ok(messager)
+    });
+    let mut messager = match parti {
+        Ok(messager) => messager,
+        Err(erreur) => {
+            tracing::warn!("arrêt doux de {pid} impossible : {erreur}");
+            return false;
+        }
+    };
+    match tokio::time::timeout(delai, messager.wait()).await {
+        Ok(Ok(fin)) => fin.success(),
+        Ok(Err(_)) | Err(_) => false,
+    }
 }
 
 /// Quand un processus est né.

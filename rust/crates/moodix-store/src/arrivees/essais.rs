@@ -105,6 +105,31 @@ fn un_message_en_attente_se_modifie_et_se_retire_jusqu_a_ce_qu_il_parte() {
     );
 }
 
+/// L'avis de la fin d'un programme attend avec les messages, part avec eux dans l'ordre, et n'en est pas un : la page ne le
+/// voit pas, ne le modifie ni ne le retire.
+#[test]
+fn l_avis_d_un_programme_part_avec_les_messages_sans_en_etre_un() {
+    let (_dossier, connexion) = base();
+    deposer_un_avis(&connexion, UNE, 3, "Program 3 ended").unwrap();
+    let id = connexion.last_insert_rowid();
+    assert!(en_attente(&connexion, UNE).unwrap().is_empty());
+    assert!(retirer(&connexion, UNE, id).is_err());
+    assert!(modifier(&connexion, UNE, id, &json!({"role": "user", "content": "Autre."})).is_err());
+    deposer(&connexion, UNE, &message("Et le PNG.")).unwrap();
+    assert_eq!(textes(&en_attente(&connexion, UNE).unwrap()), ["Et le PNG."]);
+    let pris = prendre(&connexion, UNE, usize::MAX).unwrap();
+    assert_eq!(textes(&pris), ["Program 3 ended", "Et le PNG."]);
+    assert_eq!(
+        [pris[0].origine, pris[1].origine],
+        [Origine::Programme, Origine::Utilisateur]
+    );
+    assert_eq!(pris[0].nouveau["message"]["internal"], true);
+    // Le serveur coupé avant l'écriture : il attend de nouveau.
+    assert_eq!(remettre(&connexion).unwrap(), 2);
+    oublier_les_avis(&connexion, UNE).unwrap();
+    assert_eq!(textes(&prendre(&connexion, UNE, usize::MAX).unwrap()), ["Et le PNG."]);
+}
+
 #[test]
 fn chaque_message_part_une_seule_fois_et_rien_n_est_perdu_apres_un_arret() {
     let (_dossier, connexion) = base();

@@ -25,6 +25,10 @@ type Arbre = std::sync::Weak<super::windows::Travail>;
 #[cfg(unix)]
 type Arbre = u32;
 
+/// Le système dit-il à coup sûr qu'une connexion vient d'une commande ? Tant que ce n'est pas le cas, aucune ne doit durer
+/// (`moodix_outils::programmes`). Linux s'y ajoutera une fois essayé ; Mac n'a rien pour le dire.
+pub const RECONNUES: bool = cfg!(windows);
+
 struct Registre {
     suivante: u64,
     commandes: Vec<(u64, Arbre)>,

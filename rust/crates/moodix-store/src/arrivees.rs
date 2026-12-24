@@ -3,6 +3,10 @@
 //! prend avant la prochaine réponse du modèle (`prendre`, qui le marque parti : il ne se modifie plus), l'écrit dans la
 //! conversation, puis l'efface (`effacer`) dans la même écriture. Chaque message part une seule fois ; après un arrêt
 //! du serveur entre la prise et l'écriture, il redevient en attente (`remettre`) : rien n'est perdu.
+//!
+//! La fin d'un programme laissé en marche (`programmes`, format 13) y attend aussi, comme un avis (`Origine::Programme`) :
+//! il part avec les messages (`prendre`), mais ne compte pas comme l'un d'eux. La page ne le voit pas, et il ne lance
+//! aucune réponse.
 
 use moodix_core::{Code, Probleme};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -10,10 +14,20 @@ use serde_json::{Value, json};
 
 use crate::Sql;
 
+/// De qui vient une arrivée.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origine {
+    /// Un message écrit.
+    Utilisateur,
+    /// L'avis de la fin d'un programme.
+    Programme,
+}
+
 /// Un message de la boîte.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arrivee {
     pub id: i64,
+    pub origine: Origine,
     pub conversation: String,
     /// Le message entier, comme la page l'envoie pour commencer une réponse (`message`, ses copies, les réglages).
     pub nouveau: Value,
@@ -32,17 +46,20 @@ impl Arrivee {
     }
 }
 
-fn lue(ligne: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, String, String)> {
-    Ok((ligne.get(0)?, ligne.get(1)?, ligne.get(2)?, ligne.get(3)?))
-}
+const COLONNES: &str = "id, conversation, nouveau, depose_le, origine";
 
-fn arrivee((id, conversation, nouveau, depose_le): (i64, String, String, String)) -> Arrivee {
-    Arrivee {
-        id,
-        conversation,
+fn lue(ligne: &rusqlite::Row<'_>) -> rusqlite::Result<Arrivee> {
+    let (nouveau, origine): (String, String) = (ligne.get(2)?, ligne.get(4)?);
+    Ok(Arrivee {
+        id: ligne.get(0)?,
+        origine: match origine.as_str() {
+            "programme" => Origine::Programme,
+            _ => Origine::Utilisateur,
+        },
+        conversation: ligne.get(1)?,
         nouveau: moodix_core::json::lire(nouveau.as_bytes()).unwrap_or(Value::Null),
-        depose_le,
-    }
+        depose_le: ligne.get(3)?,
+    })
 }
 
 /// Un message utilisable : de l'utilisateur, avec du texte ou une image.
@@ -73,41 +90,72 @@ pub fn deposer(connexion: &Connection, conversation: &str, nouveau: &Value) -> R
         .sql()?;
     Ok(Arrivee {
         id: connexion.last_insert_rowid(),
+        origine: Origine::Utilisateur,
         conversation: conversation.to_string(),
         nouveau: nouveau.clone(),
         depose_le,
     })
 }
 
-/// Les messages qui attendent dans la boîte de `conversation`, dans l'ordre.
-pub fn en_attente(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>, Probleme> {
-    let mut requete = connexion
-        .prepare_cached(
-            "SELECT id, conversation, nouveau, depose_le FROM arrivees \
-             WHERE conversation = ?1 AND etat = 'attente' ORDER BY id",
+/// Dépose l'avis de la fin du programme `numero` : un message interne, que le modèle lira avant sa prochaine réponse.
+pub fn deposer_un_avis(connexion: &Connection, conversation: &str, numero: u32, avis: &str) -> Result<(), Probleme> {
+    let nouveau = json!({"message": {"role": "user", "internal": true, "content": avis}});
+    connexion
+        .execute(
+            "INSERT INTO arrivees (conversation, origine, de, nouveau, depose_le) VALUES (?1, 'programme', ?2, ?3, ?4)",
+            params![
+                conversation,
+                numero.to_string(),
+                nouveau.to_string(),
+                crate::instants::maintenant()
+            ],
         )
         .sql()?;
-    let lignes = requete
-        .query_map(params![conversation], lue)
-        .sql()?
-        .collect::<rusqlite::Result<Vec<_>>>()
+    Ok(())
+}
+
+/// Oublie les avis qui attendent dans la boîte de `conversation`.
+pub fn oublier_les_avis(connexion: &Connection, conversation: &str) -> Result<(), Probleme> {
+    connexion
+        .execute(
+            "DELETE FROM arrivees WHERE conversation = ?1 AND origine = 'programme'",
+            params![conversation],
+        )
         .sql()?;
-    Ok(lignes.into_iter().map(arrivee).collect())
+    Ok(())
+}
+
+fn attendent(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>, Probleme> {
+    let mut requete = connexion
+        .prepare_cached(&format!(
+            "SELECT {COLONNES} FROM arrivees WHERE conversation = ?1 AND etat = 'attente' ORDER BY id"
+        ))
+        .sql()?;
+    let lignes = requete.query_map(params![conversation], lue).sql()?;
+    lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
+}
+
+/// Les messages qui attendent dans la boîte de `conversation`, dans l'ordre ; pas les avis des programmes.
+pub fn en_attente(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>, Probleme> {
+    let mut messages = attendent(connexion, conversation)?;
+    messages.retain(|arrivee| arrivee.origine == Origine::Utilisateur);
+    Ok(messages)
 }
 
 /// Remplace le message `id` de `conversation` par `message` (son texte et ses images), s'il attend encore.
 pub fn modifier(connexion: &Connection, conversation: &str, id: i64, message: &Value) -> Result<Arrivee, Probleme> {
-    let actuel = connexion
+    let mut modifiee = connexion
         .query_row(
-            "SELECT id, conversation, nouveau, depose_le FROM arrivees \
-             WHERE id = ?1 AND conversation = ?2 AND etat = 'attente'",
+            &format!(
+                "SELECT {COLONNES} FROM arrivees \
+                 WHERE id = ?1 AND conversation = ?2 AND etat = 'attente' AND origine <> 'programme'"
+            ),
             params![id, conversation],
             lue,
         )
         .optional()
         .sql()?
         .ok_or_else(|| Probleme::new(Code::ArriveeDejaPartie))?;
-    let mut modifiee = arrivee(actuel);
     if let Some(objet) = modifiee.nouveau.as_object_mut() {
         objet.insert("message".into(), message.clone());
     }
@@ -125,7 +173,8 @@ pub fn modifier(connexion: &Connection, conversation: &str, id: i64, message: &V
 pub fn retirer(connexion: &Connection, conversation: &str, id: i64) -> Result<(), Probleme> {
     let retires = connexion
         .execute(
-            "DELETE FROM arrivees WHERE id = ?1 AND conversation = ?2 AND etat = 'attente'",
+            "DELETE FROM arrivees \
+             WHERE id = ?1 AND conversation = ?2 AND etat = 'attente' AND origine <> 'programme'",
             params![id, conversation],
         )
         .sql()?;
@@ -135,11 +184,11 @@ pub fn retirer(connexion: &Connection, conversation: &str, id: i64) -> Result<()
     Ok(())
 }
 
-/// Prend les messages qui attendent dans la boîte de `conversation` (au plus `combien`), dans l'ordre : ils sont
-/// marqués partis, et ne se modifient plus. Ils s'effacent une fois écrits dans la conversation (`effacer`).
+/// Prend ce qui attend dans la boîte de `conversation` (au plus `combien`), avis des programmes compris, dans l'ordre :
+/// tout est marqué parti, et ne se modifie plus. Il s'efface une fois écrit dans la conversation (`effacer`).
 pub fn prendre(connexion: &Connection, conversation: &str, combien: usize) -> Result<Vec<Arrivee>, Probleme> {
     let transaction = connexion.unchecked_transaction().sql()?;
-    let mut pris = en_attente(&transaction, conversation)?;
+    let mut pris = attendent(&transaction, conversation)?;
     pris.truncate(combien);
     for arrivee in &pris {
         transaction

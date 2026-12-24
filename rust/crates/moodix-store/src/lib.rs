@@ -15,6 +15,7 @@
 //! - `etapes` : ce que Moodix a fait pendant un tour (il pense, lit, génère, attend), gardé avec son message.
 //! - `bilan` : ce qu'un tour a pris de temps, gardé avec son dernier message.
 //! - `apercus` : les versions des maquettes montrées dans une conversation, dans son dossier.
+//! - `programmes` : les programmes que l'agent laisse tourner, leur sortie dans le dossier de leur conversation.
 //! - `taches` : le plan de travail du modèle pendant un tour, gardé avec son dernier message.
 //!
 //! Dépend de `moodix-core`.
@@ -40,6 +41,7 @@ pub mod medias;
 pub mod messages;
 pub mod preferences;
 pub mod prises;
+pub mod programmes;
 pub mod projets;
 pub mod refaire;
 pub mod reglages;

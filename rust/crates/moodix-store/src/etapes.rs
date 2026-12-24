@@ -40,10 +40,12 @@ pub enum Genre {
     Delegue,
     /// L'agent montre une maquette (l'outil `preview`).
     Montre,
+    /// L'agent arrête un programme laissé en marche (`stop_program`) : son résumé est la commande de ce programme.
+    Arrete,
 }
 
 impl Genre {
-    pub const TOUS: [Genre; 10] = [
+    pub const TOUS: [Genre; 11] = [
         Genre::Pense,
         Genre::Lit,
         Genre::Genere,
@@ -54,6 +56,7 @@ impl Genre {
         Genre::Allege,
         Genre::Delegue,
         Genre::Montre,
+        Genre::Arrete,
     ];
 
     pub fn nom(self) -> &'static str {
@@ -68,6 +71,7 @@ impl Genre {
             Genre::Allege => "allege",
             Genre::Delegue => "delegue",
             Genre::Montre => "montre",
+            Genre::Arrete => "arrete",
         }
     }
 
@@ -191,13 +195,19 @@ impl Etape {
         self
     }
 
-    /// Avec son issue, pour ce que fait l'agent (lire, chercher, écrire, une commande, ses sous-agents) ; les autres
+    /// Avec son issue, pour ce que fait l'agent (lire, chercher, écrire, lancer ou arrêter, ses sous-agents) ; les autres
     /// genres n'en ont pas. Le code n'est gardé qu'avec une commande en échec.
     pub fn avec_issue(mut self, issue: Option<Issue>, code: Option<i32>) -> Etape {
         self.issue = issue.filter(|_| {
             matches!(
                 self.genre,
-                Genre::Lit | Genre::Cherche | Genre::Ecrit | Genre::Commande | Genre::Delegue | Genre::Montre
+                Genre::Lit
+                    | Genre::Cherche
+                    | Genre::Ecrit
+                    | Genre::Commande
+                    | Genre::Delegue
+                    | Genre::Montre
+                    | Genre::Arrete
             )
         });
         self.code = code.filter(|_| self.genre == Genre::Commande && self.issue == Some(Issue::Echec));

@@ -23,9 +23,9 @@ const TIREE = 4;
  * null (le contrôle d'interface : un navigateur qui se dit la fenêtre).
  *
  * `clic` : `{attendu(), faire()}`, ce que fait un simple clic dans son vide quand il est attendu (fermer une prise
- * ouverte) ; la fenêtre ne part alors qu'une fois la barre tirée.
+ * ouverte) ; la fenêtre ne part alors qu'une fois la barre tirée. `avantDeFermer()` : faux, « Fermer » ne la ferme pas.
  */
-export function setupWindowBar({ doc = document, win = globalThis, clic = { attendu: () => false } } = {}) {
+export function setupWindowBar({ doc = document, win = globalThis, clic = { attendu: () => false }, avantDeFermer = async () => true } = {}) {
   const root = doc.documentElement,
     bar = doc.getElementById('window-bar'),
     fenetre = win.__TAURI__?.window?.getCurrentWindow?.();
@@ -50,7 +50,10 @@ export function setupWindowBar({ doc = document, win = globalThis, clic = { atte
     .catch(() => {});
   doc.getElementById('window-minimize').onclick = () => fenetre.minimize();
   agrandir.onclick = () => fenetre.toggleMaximize();
-  doc.getElementById('window-close').onclick = () => fenetre.close();
+  doc.getElementById('window-close').onclick = async () => {
+    // (La question en échec : la croix ferme quand même.)
+    if (await Promise.resolve().then(avantDeFermer).catch(() => true)) fenetre.close();
+  };
   function unefoisTiree(depart) {
     const suivre = event => {
         if (Math.hypot(event.clientX - depart.clientX, event.clientY - depart.clientY) < TIREE) return;

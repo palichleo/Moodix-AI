@@ -36,6 +36,7 @@ impl Outil for Ecrit {
                     lieu: chemin.lieu,
                     lecture_seule: false,
                     supprime: false,
+                    continue_: false,
                     ecrit: None,
                 })
                 .await?;

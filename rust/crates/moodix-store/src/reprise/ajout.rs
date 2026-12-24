@@ -65,6 +65,8 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("accords", None),
     // Un message en attente appartient à une réponse en cours sur cet ordinateur : il ne vient pas d'un ancien dossier.
     ("arrivees", None),
+    // Un programme tourne, ou a tourné, sur cet ordinateur.
+    ("programmes", None),
 ];
 
 /// Ce qui est nouveau, calculé avant tout ajout : `nouvelles_<parent>` tient les clés absentes de la base vivante.

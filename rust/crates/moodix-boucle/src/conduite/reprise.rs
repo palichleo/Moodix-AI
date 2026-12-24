@@ -109,12 +109,15 @@ impl Conduite {
             None => None,
         };
         let ecrit = demande.ecrit.as_deref().map(|ecrit| (&ecrit.texte, ecrit.reste));
-        let exacte = json!({
+        let mut exacte = json!({
             "outil": demande.outil, "genre": demande.genre.mot(), "detail": demande.detail,
             "chemin": demande.chemin.to_str()?, "lieu": format!("{:?}", demande.lieu),
             "lectureSeule": demande.lecture_seule, "supprime": demande.supprime, "ecrit": ecrit,
             "workspace": racine, "projet": self.projet,
         });
+        if demande.continue_ {
+            exacte["continue"] = json!(true);
+        }
         Some(moodix_core::json::ecrire(&exacte))
     }
 

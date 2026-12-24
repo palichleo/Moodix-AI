@@ -30,6 +30,7 @@ pub mod medias;
 pub mod modeles;
 pub mod moteur_python;
 pub mod moteurs;
+pub mod programmes;
 mod references;
 mod reglage_agent;
 pub mod systeme;
@@ -76,6 +77,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(medias::routes())
         .merge(exports::routes())
         .merge(installation::routes())
+        .merge(programmes::routes())
         .merge(web::routes());
     #[cfg(debug_assertions)]
     let routes = routes.merge(essai::routes());

@@ -90,6 +90,7 @@ impl Ecrire {
                 lieu: self.workspace.lieu_d_ecriture(absolu),
                 lecture_seule: false,
                 supprime: false,
+                continue_: false,
                 ecrit: Some(Box::new(Ecrit::entier(&saisie.content))),
             })
             .await?;

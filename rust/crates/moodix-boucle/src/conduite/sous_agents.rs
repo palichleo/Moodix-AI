@@ -93,7 +93,8 @@ async fn finie(vivant: &Vivant) {
     }
 }
 
-/// La boîte d'outils d'un sous-agent : ceux de son genre, avec les consignes de l'agent (et celles d'`explore`).
+/// La boîte d'outils d'un sous-agent : ceux de son genre, avec les consignes de l'agent (et celles d'`explore`). Rien de ce
+/// qu'il lance ne lui survit.
 pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
     let consignes = match genre {
         Genre::Explore => format!(
@@ -104,6 +105,7 @@ pub fn boite_du_genre(boite: Boite, genre: Genre) -> Boite {
         Genre::General => boite.consignes_d_un_sous_agent().to_string(),
     };
     boite
+        .sans_programmes()
         .seulement(genre.outils())
         .avec(Box::new(sous_agent::Message::new()))
         .avec_consignes(consignes)

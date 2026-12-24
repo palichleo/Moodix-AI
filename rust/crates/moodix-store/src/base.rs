@@ -63,10 +63,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 12,
         sql: include_str!("../migrations/0012.sql"),
     },
+    Migration {
+        version: 13,
+        sql: include_str!("../migrations/0013.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 12;
+pub const DERNIER: i64 = 13;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -385,6 +389,34 @@ mod essais {
             std::fs::read(&chemin).unwrap(),
             b"ceci n'est pas une base, mais un texte assez long pour un en-tete"
         );
+    }
+    /// La boîte d'arrivée refaite pour les avis des programmes garde ce qui y attendait, à sa place.
+    #[tokio::test]
+    async fn une_base_au_format_12_garde_ses_messages_en_attente() {
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("moodix.sqlite");
+        drop(Base::ouvrir_avec(&chemin, &MIGRATIONS[..12]).unwrap());
+        Connection::open(&chemin)
+            .unwrap()
+            .execute_batch(
+                r#"INSERT INTO arrivees (conversation, nouveau, depose_le) VALUES ('c', '{"message": {"content": "Un."}}', 'x');
+                INSERT INTO arrivees (conversation, nouveau, depose_le) VALUES ('c', '{"message": {"content": "Deux."}}', 'y');
+                DELETE FROM arrivees WHERE id = 1;"#,
+            )
+            .unwrap();
+        let base = Base::ouvrir(&chemin).unwrap();
+        base.avec(|connexion| {
+            crate::arrivees::deposer_un_avis(connexion, "c", 1, "fini").unwrap();
+            let pris = crate::arrivees::prendre(connexion, "c", 9).unwrap();
+            let lus: Vec<(i64, &str)> = pris
+                .iter()
+                .map(|un| (un.id, un.nouveau["message"]["content"].as_str().unwrap()))
+                .collect();
+            assert_eq!(lus, [(2, "Deux."), (3, "fini")]);
+            Ok(())
+        })
+        .await
+        .unwrap();
     }
     #[tokio::test]
     async fn une_base_au_format_3_passe_au_format_4_avec_sa_boite_d_arrivee_et_sans_rien_perdre() {

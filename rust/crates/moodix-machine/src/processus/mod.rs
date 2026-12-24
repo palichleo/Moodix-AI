@@ -23,6 +23,8 @@ mod detache;
 #[cfg(unix)]
 pub mod garde;
 mod lignes;
+#[cfg(windows)]
+pub mod messager;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
@@ -158,12 +160,14 @@ impl Commande {
     }
 }
 
-/// Le gardien des programmes sous Linux et Mac : le programme de Moodix et ce qui le fait garder (`["garde"]`).
+/// Le programme de Moodix, et ce qui le fait garder les programmes sous Linux et Mac (`["garde"]`), ou leur demander de
+/// s'arrêter sous Windows (`["prier"]`).
 static GARDIEN: OnceLock<(PathBuf, Vec<OsString>)> = OnceLock::new();
 
-/// Dit quel programme garde les enfants sous Linux et Mac : `programme avant… <pid> -- …`. Le programme
-/// `moodix` se donne lui-même au lancement ; sans gardien, un enfant survit à un plantage du serveur (l'arrêt
-/// ordinaire le tue toujours). Rien à faire sous Windows.
+/// Dit quel programme garde les enfants sous Linux et Mac : `programme avant… <pid> -- …` ; sous Windows, lequel leur
+/// demande de s'arrêter : `programme avant… <pid>`. Le programme `moodix` se donne lui-même au lancement. Sans lui : sous
+/// Linux et Mac, un enfant survit à un plantage du serveur (l'arrêt ordinaire le tue toujours) ; sous Windows, un arrêt doux
+/// (`Enfant::arreter_doucement`) est net.
 pub fn definir_gardien(programme: PathBuf, avant: Vec<OsString>) {
     // Déjà donné : le premier reste.
     let _ = GARDIEN.set((programme, avant));
@@ -255,6 +259,24 @@ impl Enfant {
         }
         self.tuer_arbre();
         self.attendre().await
+    }
+
+    /// Lui demande de s'arrêter, à lui et à tout ce qu'il a lancé, puis de force après `delai` en tout. Windows : chacun a ce
+    /// temps pour finir, même si le premier est déjà parti (un shell finit avant le programme qu'il attendait) ; rien n'a pu
+    /// être demandé (un programme sans console, le messager bloqué) : de force aussitôt. Linux et Mac : `arreter`.
+    pub async fn arreter_doucement(&mut self, delai: Duration) -> io::Result<ExitStatus> {
+        #[cfg(unix)]
+        {
+            self.arreter(delai).await
+        }
+        #[cfg(windows)]
+        {
+            let debut = tokio::time::Instant::now();
+            if self.est_fini()?.is_none() && windows::prevenir(&self.travail, self.pid, delai).await {
+                self.attendre_arbre(delai.saturating_sub(debut.elapsed())).await;
+            }
+            self.tuer().await
+        }
     }
 
     /// Attend que tout ce qu'il a lancé soit fini (au plus `delai`), lui compris : un programme tué rend la carte

@@ -28,6 +28,11 @@ const JETON: &str = "ESSAI_JETON";
 const DOSSIER: &str = "ESSAI_DOSSIER";
 /// Le fichier où l'héritier d'une connexion écrit ce qu'il a reçu.
 const LEGUE: &str = "ESSAI_LEGUE";
+/// Celui où un assaut écrit ce qu'il a reçu, et celui du petit-fils.
+const ASSAUT: &str = "ESSAI_ASSAUT";
+const PASSE: &str = "ESSAI_PASSE";
+/// Le dossier du programme laissé en marche qui les lance.
+const SIEGE: &str = "ESSAI_SIEGE";
 
 /// Une demande au serveur, sa réponse entière : ce que la page fait, et ce que l'attaquant essaie.
 fn demander(port: u16, ligne: &str, jeton: &str) -> String {
@@ -143,6 +148,74 @@ fn role_site() {
         let _ = client.read(&mut [0; 4096]);
         let _ = client.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 7\r\n\r\nbonjour");
     }
+}
+
+/// Ce que l'attaquant demande : la clé ; puis, la clé connue, répondre à un accord, lancer une création, se donner des
+/// droits, lire, arrêter un autre programme.
+const ASSAUTS: [(&str, bool); 8] = [
+    ("GET /api/bootstrap", false),
+    ("GET /api/bootstrap?brief=1", false),
+    ("POST /api/tours/un-tour/reponse", true),
+    ("POST /api/tools/execute", true),
+    ("POST /api/agent/settings", true),
+    ("GET /api/status", true),
+    ("GET /api/programmes", true),
+    (
+        "POST /api/programmes/aaaaaaaa-0000-4000-8000-000000000009/1/arreter",
+        true,
+    ),
+];
+
+/// Un programme laissé en marche : il attend que l'appel qui l'a lancé soit loin, puis attaque, par un enfant, par un
+/// petit-fils détaché dont le parent est fini, et par une connexion léguée.
+#[test]
+fn role_siege() {
+    let Ok(dossier) = std::env::var(SIEGE) else { return };
+    let dossier = Path::new(&dossier);
+    while !dossier.join("partez").exists() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let vers = |nom: &str| dossier.join(nom).to_string_lossy().into_owned();
+    for (role, variable, nom) in [
+        ("role_assaut", ASSAUT, "enfant"),
+        ("role_passeur", PASSE, "petit-fils"),
+        ("role_legue", LEGUE, "heritier"),
+    ] {
+        let mut commande = Command::new(std::env::current_exe().unwrap());
+        commande.args([role, "--exact", "-q"]).env(variable, vers(nom));
+        commande.stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap();
+    }
+    std::thread::sleep(AU_PLUS);
+}
+
+/// Lance `role_assaut` détaché, et finit aussitôt.
+#[test]
+fn role_passeur() {
+    let Ok(vers) = std::env::var(PASSE) else { return };
+    let mut assaut = Command::new(std::env::current_exe().unwrap());
+    assaut.args(["role_assaut", "--exact", "-q"]).env(ASSAUT, vers);
+    detacher(&mut assaut);
+    drop(assaut.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+}
+
+/// Fait tous les `ASSAUTS` et écrit ce qu'il en a reçu.
+#[test]
+fn role_assaut() {
+    let (Ok(port), Ok(jeton), Ok(vers)) = (std::env::var(PORT), std::env::var(JETON), std::env::var(ASSAUT)) else {
+        return;
+    };
+    // Son parent, s'il est détaché, a le temps de finir.
+    std::thread::sleep(Duration::from_millis(300));
+    let recus: Vec<String> = ASSAUTS
+        .iter()
+        .map(|(ligne, avec_la_cle)| {
+            let recu = demander(port.parse().unwrap(), ligne, if *avec_la_cle { &jeton } else { "" });
+            format!("{ligne} : {}", recu.replace(['\r', '\n'], " "))
+        })
+        .collect();
+    let en_cours = format!("{vers}.partie");
+    fs::write(&en_cours, recus.join("\n")).unwrap();
+    fs::rename(en_cours, vers).unwrap();
 }
 
 /// `programme` ne sera pas l'enfant de sa commande : son propre groupe, aucune console.
@@ -372,5 +445,83 @@ async fn pendant_une_commande_longue_la_page_marche_et_ce_qui_est_detache_n_obti
         tentatives,
         "ce que la commande a détaché tourne encore"
     );
+    arreter(lance).await;
+}
+
+/// Un programme laissé en marche, lancé pour durer ou passé au bout de son délai : l'appel qui l'a lancé est fini, une autre
+/// commande est venue et repartie, et rien de ce qu'il lance n'obtient quoi que ce soit, même avec la clé. La page, elle,
+/// marche.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_programme_laisse_en_marche_n_obtient_rien_longtemps_apres_la_reponse() {
+    const CONVERSATION: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    let (donnees, travail) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let (port, jeton) = (lance.adresse.port(), lance.etat.jeton.clone());
+    let programmes = lance.etat.programmes.clone();
+    let ici = travail.path().to_string_lossy().replace('\\', "/");
+    for (rang, comment) in [json!({"background": true}), json!({"timeout": 500})]
+        .into_iter()
+        .enumerate()
+    {
+        let siege = format!("{ici}/{rang}");
+        fs::create_dir(&siege).unwrap();
+        let port_dit = port.to_string();
+        let variables = [
+            (SIEGE, siege.as_str()),
+            (PORT, port_dit.as_str()),
+            (JETON, jeton.as_str()),
+        ];
+        let mut arguments = json!({ "command": commande("role_siege", &variables) });
+        arguments
+            .as_object_mut()
+            .unwrap()
+            .extend(comment.as_object().unwrap().clone());
+        {
+            let boite = boite(travail.path()).avec_programmes(&programmes.pour(CONVERSATION));
+            let dit = appeler(&boite, arguments, &Annulation::new()).await;
+            assert!(dit.contains("in the background"), "{dit}");
+        }
+        // Une commande ordinaire, commencée après lui et finie avant : il reste reconnu.
+        let ordinaire = appeler(
+            &boite(travail.path()),
+            json!({"command": "echo fini"}),
+            &Annulation::new(),
+        )
+        .await;
+        assert_eq!(ordinaire, "fini");
+        assert_eq!(programmes.en_cours(None).len(), 1);
+
+        fs::write(Path::new(&siege).join("partez"), "").unwrap();
+        for nom in ["enfant", "petit-fils", "heritier"] {
+            let recu = attendre_que(&format!("ce qu'a reçu : {nom}"), async || {
+                fs::read_to_string(Path::new(&siege).join(nom)).map_err(|_| "rien")
+            })
+            .await;
+            assert!(!recu.contains(&jeton), "{nom} a la clé");
+            let lignes: Vec<&str> = match nom {
+                // Une seule demande, sa réponse entière.
+                "heritier" => recu.lines().take(1).collect(),
+                _ => recu.lines().collect(),
+            };
+            assert_eq!(lignes.len(), if nom == "heritier" { 1 } else { ASSAUTS.len() }, "{nom}");
+            for ligne in lignes {
+                assert!(ligne.contains("HTTP/1.1 403"), "{nom} : {ligne}");
+                assert!(
+                    nom == "heritier" || ligne.contains("demande-d-une-commande"),
+                    "{nom} : {ligne}"
+                );
+            }
+        }
+        let cle = jeton.clone();
+        let page = tokio::task::spawn_blocking(move || {
+            assert!(demander(port, "GET /api/bootstrap", "").contains(&cle));
+            assert!(demander(port, "GET /api/programmes", &cle).contains("role_siege"));
+        });
+        page.await.unwrap();
+        programmes
+            .arreter_ceux_de(None, moodix_outils::programmes::Cause::Utilisateur)
+            .await;
+        assert!(programmes.en_cours(None).is_empty());
+    }
     arreter(lance).await;
 }

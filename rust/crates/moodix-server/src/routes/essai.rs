@@ -14,6 +14,10 @@
 //! `POST /api/essai/apercu` `{conversationId, dossier, appel}` : une vraie maquette du dossier, montrée et vérifiée par la page
 //! ouverte comme quand un modèle appelle `preview` avec ces arguments ; rend le texte qu'il lirait et ce que l'étape garde.
 //!
+//! `POST /api/essai/programme` `{conversationId, dossier, commande}` : un vrai programme lancé pour durer dans ce dossier, par
+//! l'outil même que le modèle aurait (`shell`, `background`) : ce qui le suit, le montre et l'arrête est le vrai. Personne n'est
+//! interrogé. Rend `{programme, lu}` : sa vue (null s'il n'est pas parti) et ce que le modèle lirait.
+//!
 //! `POST /api/essai/statut` : le serveur redit son état sur le fil (`etat`, ce que `/api/status` répond), quand une étape
 //! cesse d'imiter un modèle prêt : la page servie par Rust ne relit pas `/api/status` d'elle-même, elle suit le fil.
 
@@ -25,13 +29,17 @@ use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post as route_post;
+use futures_util::future::BoxFuture;
 use moodix_agent::catalogue::{Catalogue, ContexteStudio};
 use moodix_boucle::evenement::{EvenementTour, publier};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_models::workflows;
-use moodix_outils::accord::{Contexte, Refus};
+use moodix_outils::accord::{Accord, Contexte, Demande, Refus};
 use moodix_outils::apercu::{self, Montrer};
-use moodix_outils::{Boite, Workspace};
+use moodix_outils::commande::{self, Interprete};
+use moodix_outils::taille::MAX_OCTETS;
+use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
+use moodix_store::programmes::Programme;
 use moodix_store::reprise::ajout::reprendre_en_ajout;
 use serde_json::{Value, json};
 
@@ -46,6 +54,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/essai/reprendre", route_post(reprendre))
         .route("/api/essai/fil", route_post(dire))
         .route("/api/essai/apercu", route_post(montrer))
+        .route("/api/essai/programme", route_post(laisser_tourner))
         .route("/api/essai/statut", route_post(redire_le_statut))
 }
 
@@ -137,6 +146,52 @@ async fn montrer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> R
     Ok(json(
         StatusCode::OK,
         &json!({ "texte": sortie.rendu.texte(), "apercu": vue.json() }),
+    ))
+}
+
+/// L'accord que la page a déjà donné en demandant ce programme.
+struct Donne;
+
+impl Accord for Donne {
+    fn demander<'a>(&'a self, _: &'a Demande) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
+}
+
+async fn laisser_tourner(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    let conversation = moodix_store::conversations::verifier_id(demande.get("conversationId"))?;
+    let texte = |cle: &str| demande.get(cle).and_then(Value::as_str).unwrap_or_default();
+    let boite = outils_d_agent(Options {
+        workspace: Workspace::dossier(Path::new(texte("dossier")))?,
+        creation: false,
+        limites: Limites {
+            octets: MAX_OCTETS,
+            dossier: None,
+        },
+        images: None,
+        interprete: Some(Interprete::detecter()),
+        web: None,
+        recherche: None,
+    })
+    .avec_programmes(&etat.programmes.pour(&conversation));
+    let contexte = Contexte {
+        accord: &Donne,
+        annulation: &Annulation::new(),
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+    };
+    let avant = super::programmes::dernier(&etat, &conversation).await?;
+    let appel = json!({"command": texte("commande"), "background": true});
+    let sortie = boite.appeler(commande::NOM, &appel.to_string(), &contexte).await?;
+    // Refusé (une commande vide, huit qui tournent déjà), rien n'est parti : le dernier est celui d'avant.
+    let apres = super::programmes::dernier(&etat, &conversation).await?;
+    let numero = |un: &Option<Programme>| un.as_ref().map(|un| un.numero);
+    let parti = apres.filter(|un| Some(un.numero) != numero(&avant));
+    Ok(json(
+        StatusCode::OK,
+        &json!({ "programme": parti.map(|un| un.json()), "lu": sortie.rendu.texte() }),
     ))
 }
 

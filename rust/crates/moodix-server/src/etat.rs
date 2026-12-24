@@ -87,6 +87,8 @@ pub struct Interieur {
     pub a_creer: crate::routes::file::billets::ACreer,
     /// Les maquettes que le modèle attend de voir vérifiées par une page ouverte.
     pub dessins: crate::routes::apercus::dessins::Dessins,
+    /// Les programmes que l'agent laisse tourner (moodix-outils).
+    pub programmes: moodix_outils::programmes::Programmes,
     /// Les résultats de créations que leur conversation attend de recevoir, une réponse s'y faisant.
     pub(crate) arrives: Arc<crate::routes::traces::arrives::Arrives>,
 }

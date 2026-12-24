@@ -60,6 +60,9 @@ pub struct Demande {
     pub lecture_seule: bool,
     /// Une commande qui peut effacer des fichiers (`commande::peut_effacer`) : la demande le dit. Dans le doute, faux.
     pub supprime: bool,
+    /// Une commande lancée pour durer : elle continuera après la réponse, jusqu'à ce qu'elle finisse, qu'on l'arrête ou que
+    /// Moodix se ferme.
+    pub continue_: bool,
     /// Ce qu’une écriture mettra dans le fichier, montré avec la demande ; rien pour un autre genre.
     pub ecrit: Option<Box<Ecrit>>,
 }

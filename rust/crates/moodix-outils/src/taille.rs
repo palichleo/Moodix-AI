@@ -73,12 +73,21 @@ fn garder(texte: &str, dossier: Option<&Path>) -> String {
 
 /// `texte` tenu dans `max` octets et 2000 lignes : son début et sa fin, et où le lire entier (`bound`).
 pub fn borner(texte: &str, dossier: Option<&Path>, max: usize) -> String {
+    borner_avec(texte, max, || garder(texte, dossier))
+}
+
+/// Le même, le texte entier étant déjà quelque part, que `ou` dit.
+pub(crate) fn borner_vers(texte: &str, ou: &str, max: usize) -> String {
+    borner_avec(texte, max, || ou.to_owned())
+}
+
+fn borner_avec(texte: &str, max: usize, garder: impl FnOnce() -> String) -> String {
     let lignes: Vec<&str> = texte.split('\n').collect();
     let total = lignes.len() - usize::from(texte.ends_with('\n'));
     if total <= MAX_LIGNES && texte.len() <= max {
         return texte.to_owned();
     }
-    let garde = garder(texte, dossier);
+    let garde = garder();
     let moitie = MAX_LIGNES / 2;
     let mut tete = 0;
     let mut taille = 0;

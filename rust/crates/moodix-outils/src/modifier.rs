@@ -74,6 +74,7 @@ impl Modifier {
             lieu: self.workspace.lieu_d_ecriture(absolu),
             lecture_seule: false,
             supprime: false,
+            continue_: false,
             ecrit: Some(Box::new(ecrit)),
         };
         // Un serveur du réseau n'est joint qu'une fois l'écriture accordée.
