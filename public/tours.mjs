@@ -210,6 +210,8 @@ export async function tourParLeServeur(t) {
     lastRender = 0,
     usedTool = false,
     complete = false,
+    // Ce que le serveur dit d'une réponse qu'il redemande ; '' : rien n'a été redemandé.
+    noteRedemandee = '',
     reasked = false,
     id = null,
     // The words Moodix wrote with its call (the Studio says them over its proposal).
@@ -377,7 +379,7 @@ export async function tourParLeServeur(t) {
         penseeFinie();
         output = reasoning = '';
         reasked = true;
-        view.note.textContent = evenement.note;
+        view.note.textContent = noteRedemandee = evenement.note;
         return;
       case 'silence':
         penseeFinie();
@@ -395,7 +397,7 @@ export async function tourParLeServeur(t) {
         return;
       case 'appel': {
         render();
-        if (reasked && view.note.textContent.startsWith('Réflexion ')) view.note.textContent = '';
+        if (noteRedemandee && view.note.textContent === noteRedemandee) view.note.textContent = '';
         usedTool = true;
         motsDeLAppel = spokenText(output);
         if (!output) view.body.replaceChildren();
@@ -643,6 +645,8 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   if (tour.etat === 'contexte' && ui.modeleSeCharge?.()) modeleAttendu();
   let verification = null,
     demandee,
+    // Ce que le serveur dit d'une réponse qu'il redemande (la page rechargée pendant ce temps : la note du tour).
+    noteRedemandee = tour.note ?? '',
     finie = tour;
   const question = questionSurVosPrises({ api, ui }),
     creation = laCreationDuTour();
@@ -715,7 +719,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         penseeFinie();
         output = reasoning = '';
         view.body.replaceChildren();
-        view.note.textContent = evenement.note;
+        view.note.textContent = noteRedemandee = evenement.note;
         return;
       case 'sortie':
         view.trace.sortie(evenement.appel, evenement.texte);
@@ -740,6 +744,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         return;
       case 'appel':
         render();
+        if (noteRedemandee && view.note.textContent === noteRedemandee) view.note.textContent = '';
         penseeFinie();
         output = reasoning = '';
         void demander(evenement.demande);

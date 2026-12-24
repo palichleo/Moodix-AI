@@ -5413,3 +5413,96 @@ async fn une_page_qui_revient_apprend_les_vitesses_deja_connues() {
     let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert!(fini.get("vitesses").is_none(), "finie, son bilan les dit");
 }
+
+/// Une longue conversation, écrite d'avance.
+async fn garder(monde: &Monde, gardee: Vec<Value>) {
+    let dossier = monde.services.historique_dossier.clone();
+    monde
+        .services
+        .base
+        .faire(move |connexion| {
+            let mut entree = Map::new();
+            entree.insert("id".into(), json!(CONVERSATION));
+            entree.insert("messages".into(), Value::Array(gardee));
+            entree.insert("projectId".into(), json!("inbox"));
+            moodix_store::conversations::enregistrer(
+                connexion,
+                &dossier,
+                &entree,
+                &moodix_store::conversations::Options::default(),
+            )
+            .map(|_| ())
+        })
+        .await
+        .unwrap();
+}
+
+/// L'agent ajoute à la conversation chaque appel et son résultat : elle passe les mille messages, et continue.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_conversation_de_plus_de_mille_messages_continue() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let monde = monde(vec![
+        lire("a.txt"),
+        lire("b.txt"),
+        vec![texte("Lus."), fin("stop")],
+        vec![texte("Encore là."), fin("stop")],
+    ]);
+    std::fs::write(monde.workspace.path().join("a.txt"), "A").unwrap();
+    std::fs::write(monde.workspace.path().join("b.txt"), "B").unwrap();
+    let avant = (0..498).flat_map(|rang| {
+        [
+            json!({"role": "user", "content": format!("Demande {rang}")}),
+            json!({"role": "assistant", "content": format!("Réponse {rang}")}),
+        ]
+    });
+    garder(&monde, avant.collect()).await;
+    for (mots, attendu, gardes) in [
+        ("Lis a et b.", "Lus.", 996 + 6),
+        ("Et maintenant ?", "Encore là.", 996 + 8),
+    ] {
+        let fini = un_tour_qui_finit(&monde, mots).await;
+        assert_eq!(fini["etat"], "fini", "{}", fini["fin"]);
+        assert_eq!(fini["texte"], attendu);
+        assert_eq!(messages(&monde).await.len(), gardes);
+    }
+}
+
+/// Une réflexion trop longue, redemandée sans réflexion ; le modèle a compté plus de jetons que prévu, la conversation
+/// est allégée avant que cette demande parte : elle part toujours sans réflexion.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_redemandee_sans_reflexion_le_reste_quand_la_conversation_est_allegee_d_abord() {
+    let lire = |chemin: &str| vec![appels(&[("read", json!({"path": chemin}))]), fin("tool_calls")];
+    let fixe = fixe_d_une_demande().await;
+    for refusee in [false, true] {
+        let trop_longue = vec![
+            json!({"choices": [{"index": 0, "delta": {"reasoning_content": "je pense ".repeat(50)}}]}),
+            fin("length"),
+            json!({"choices": [], "usage": {"prompt_tokens": if refusee { fixe } else { fixe + 40_000 }, "completion_tokens": 9}}),
+        ];
+        let mut reponses = vec![lire("f0.txt"), lire("f1.txt"), trop_longue];
+        // Le même ennui, dit par le modèle : il refuse la demande.
+        if refusee {
+            reponses.push(deborde());
+        }
+        reponses.push(vec![texte("Voilà."), fin("stop")]);
+        let monde = monde_a_sortie(reponses, Some(fixe + 34_000), true, Sortie::Automatique);
+        ecrire_les_fichiers(&monde, &["f0.txt", "f1.txt"]);
+        let fini = un_tour_qui_finit(&monde, "Lis tout.").await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+        assert_eq!(etapes_allege(&messages(&monde).await).len(), 1);
+        let reflexions: Vec<Value> = monde
+            .modele
+            .recus
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|recu| recu["chat_template_kwargs"]["enable_thinking"].clone())
+            .collect();
+        let sans = if refusee { vec![false, false] } else { vec![false] };
+        assert_eq!(
+            json!(reflexions),
+            json!([vec![true; 3], sans].concat()),
+            "refusée : {refusee}"
+        );
+    }
+}

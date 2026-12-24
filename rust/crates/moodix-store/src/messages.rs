@@ -79,8 +79,9 @@ pub const APPELS_MAX: usize = 32;
 
 /// La place des plus longs arguments d'un appel, en texte (lib/native-messages.mjs `MAX_CALL_ARGUMENTS`).
 pub const ARGUMENTS_MAX: usize = 96_000;
-/// Les messages d'une conversation, au plus.
-pub const MESSAGES_MAX: usize = 1000;
+/// Les messages d'une conversation, au plus : une réponse de l'agent en ajoute des centaines (chaque appel et son
+/// résultat). Son poids a sa propre borne (`conversations::ENREGISTREMENT_MAX`).
+pub const MESSAGES_MAX: usize = 10_000;
 /// Un texte de l'historique, au plus (en unités UTF-16).
 const TEXTE_MAX: usize = 200_000;
 

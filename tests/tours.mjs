@@ -98,8 +98,8 @@ test('le tour fini, échoué ou sans un mot de plus ne laisse aucune ligne de ch
 });
 
 test('une réponse redemandée sans réflexion le dit pendant qu’elle se refait ; un outil appelé, plus rien ne le dit', async () => {
-  // Les deux notes du serveur (moodix-boucle, notes.rs).
-  for (const note of ['Réflexion trop longue : Moodix AI répond sans réfléchir…', 'Réflexion qui tourne en rond : Moodix AI répond sans réfléchir…']) {
+  // Les notes du serveur (moodix-boucle, notes.rs, et `boucle-contexte-plein`).
+  for (const note of ['Réflexion trop longue : Moodix AI répond sans réfléchir…', 'Réflexion qui tourne en rond : Moodix AI répond sans réfléchir…', 'Contexte plein : Moodix AI allège la conversation, puis recommence…']) {
     const sienne = { textContent: '' },
       dites = [],
       assistantMessage = () => ({ trace: new Proxy({}, { get: () => () => undefined }), body: { replaceChildren() {} }, note: sienne, article: {} });
@@ -300,6 +300,34 @@ test('une réponse redemandée pendant qu’on suit son tour repris : la nouvell
   fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
   await fini;
   assert.equal(textes.at(-1), 'Entière.');
+});
+
+test('la note d’une réponse redemandée s’en va dès qu’un outil est appelé, sur un tour repris aussi', async () => {
+  const plein = 'Contexte plein : Moodix AI allège la conversation, puis recommence…';
+  // Redemandée pendant que la page suit, ou avant qu'elle ne soit rechargée.
+  for (const avant of [false, true]) {
+    const fil = fauxFil(),
+      { ui, vue } = page(),
+      sienne = { ...vue(), note: { textContent: '' } },
+      dites = [];
+    const fini = reprendreLeTour({
+      api: async () => ({ json: async () => ({ etat: 'modele' }) }),
+      fil,
+      ui: new Proxy(ui, { get: (moi, nom) => (nom === 'assistantMessage' ? () => sienne : moi[nom]) }),
+      conversationId: 'c1',
+      tour: { id: 't1', etat: 'modele', ...(avant ? { note: plein } : {}) },
+      debut() {},
+      fin() {},
+      relire: async () => {},
+    });
+    if (!avant) fil.dire({ quoi: 'redemande', note: plein });
+    dites.push(sienne.note.textContent);
+    fil.dire({ quoi: 'appel', demande: {} });
+    dites.push(sienne.note.textContent);
+    fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
+    await fini;
+    assert.deepEqual(dites, [plein, '']);
+  }
 });
 
 test('un tour fini pendant que des événements manquaient : sa réponse entière et ses étapes, pas ce qu’on en avait lu', async () => {

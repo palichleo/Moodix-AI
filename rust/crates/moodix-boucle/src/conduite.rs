@@ -56,8 +56,7 @@ use moodix_store::prises::Session;
 use moodix_store::{Base, Sql, conversations, tours};
 
 /// Les réponses du modèle dans un tour, au plus : le garde-fou d'une boucle qui ne finirait pas. Assez pour cent
-/// créations, chacune suivie de ce que le modèle en dit, et sous les mille messages qu'une
-/// conversation garde (un appel et son résultat par réponse).
+/// créations, chacune suivie de ce que le modèle en dit.
 pub const PASSAGES_MAX: u32 = 400;
 
 /// Le modèle qui répond maintenant, et ce que le texte en sait.
@@ -1795,6 +1794,8 @@ impl Conduite {
                 Err(probleme) if crate::compaction::depassement::depasse(&probleme) => {
                     tracing::warn!("Contexte dépassé : {}", probleme.texte());
                     self.reponses_du_tour.rendre();
+                    // La même demande repart : sans réflexion si elle lui avait été retirée.
+                    self.changer(|d| d.compteurs.sans_reflexion = sans_reflexion);
                     // Les copies jointes d'office partent les premières : la conversation n'y perd rien.
                     if self.regard.take().is_some() {
                         continue;
@@ -1830,6 +1831,7 @@ impl Conduite {
             // recommence (il ne compte pas dans la limite des réponses).
             if let Some(taille) = sortie.trop_plein {
                 self.reponses_du_tour.rendre();
+                self.changer(|d| d.compteurs.sans_reflexion = sans_reflexion);
                 if let Some(budget) = budget {
                     self.alleger(
                         taille,
