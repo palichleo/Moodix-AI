@@ -296,7 +296,7 @@ function setup({ film = null, changed = false, vides = false, removeAll = null, 
     project: () => project,
     runs: () => runs,
     refresh: async () => void refreshed++,
-    ensureConversation: async () => C,
+    ensureConversation: arguments[0]?.ensureConversation ?? (async () => C),
     showTake: record => calls.push({ route: 'open', body: record.id }),
     // (0.6.841) A take opened in the window of a take (a click on its tile of the Prises).
     openTake: record => calls.push({ route: 'window', body: record.id }),
@@ -4457,11 +4457,6 @@ test('a bobine is kept in the project it was read from, whatever project the pag
     f.calls.filter(call => call.route === 'montages/autoexport').map(call => call.body),
     [{ project: 'inbox', id: f.ui.state().montage.id }],
   );
-  // « Enregistrer » the same.
-  const archived = await changed();
-  archived.move('p2');
-  await archived.ui.archive();
-  assert.deepEqual(sent(archived), [['inbox', 1, true]]);
 
   // The bobines of the other project read before the timer of the change: it was let go with the bobine, never kept.
   const g = await changed();
@@ -6583,4 +6578,108 @@ test('une bobine supprimée ailleurs pendant qu’elle s’enregistre : la page 
   fail['montages/save'] = Object.assign(new Error('Cette bobine n’existe plus.'), { code: 'bobine-n-existe-plus' });
   assert.equal(await f.ui.garder(), true);
   assert.equal(f.ui.state().montage.id, id(910));
+});
+
+test('(24/12) dans les Prises du Studio aussi, le choix changé, la question « Supprimer » s’en va : une prise laissée ne part pas', async () => {
+  const parties = [],
+    f = await setup({ removeAll: async records => (parties.push(records.map(record => record.id)), records) }).open(),
+    numero = n => find(f.get('montage-take')[n], 'library-number')[0],
+    bande = () => f.get('library-bar')[0],
+    supprimer = () => find(bande(), 'library-act').find(button => button.children[1]?.textContent === 'Supprimer').onclick(),
+    question = () => find(bande(), 'studio-item-confirm')[0];
+  for (const n of [0, 1, 2]) numero(n).onclick({});
+  supprimer();
+  assert.ok(question());
+  numero(1).onclick({});
+  assert.equal(question(), undefined);
+  // Une prise de plus : elle non plus n'a pas été demandée.
+  supprimer();
+  numero(3).onclick({});
+  assert.equal(question(), undefined);
+  // Redemandée, elle porte sur ce qui est choisi ; une marque donnée ne la ferme pas.
+  supprimer();
+  find(bande(), 'library-act').find(button => button.children[1]?.textContent === 'Favoris').onclick();
+  assert.ok(question());
+  find(question(), 'studio-confirm-yes')[0].onclick();
+  await settle();
+  assert.deepEqual(parties, [[id(1), id(3), id(4)]]);
+});
+
+test('(24/12) un nom qu’on tape reste sous la main quand la bobine change pendant ce temps', async () => {
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)], updatedAt: '2026-11-20T03:00:00.000Z' }], changed: true }).open();
+  f.pick('rename');
+  const champ = f.get('bobine-name')[0];
+  champ.value = 'Le phare';
+  // Le serveur pose un plan qu'il vient de faire.
+  f.kept.set(id(900), { ...f.kept.get(id(900)), plans: [plan(11, 0), plan(12, 5)], updatedAt: '2026-11-20T04:00:00.000Z' });
+  await f.ui.changedThere({ projet: 'inbox', id: id(900), revision: '2026-11-20T04:00:00.000Z', name: 'Une' });
+  assert.equal(f.plans().length, 2);
+  assert.deepEqual([f.get('bobine-name')[0] === champ, champ.value], [true, 'Le phare']);
+  champ.onkeydown({ key: 'Enter' });
+  assert.equal(f.ui.state().montage.name, 'Le phare');
+});
+
+test('(24/12) un plan retiré ailleurs pendant qu’on en tire le bord : le geste s’arrête là, sans erreur', async () => {
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0), plan(12, 5)] }], changed: true }).open();
+  for (const bord of ['is-start', 'is-end']) {
+    f.kept.set(id(900), { ...f.kept.get(id(900)), plans: [plan(11, 0), plan(12, 5)] });
+    f.press(find(f.plans()[1], bord)[0], 500);
+    f.pointer.move(bord === 'is-start' ? 520 : 480);
+    await f.later();
+    const revision = new Date(Date.parse(f.kept.get(id(900)).updatedAt) + 5000).toISOString();
+    f.kept.set(id(900), { ...f.kept.get(id(900)), plans: [plan(11, 0)], updatedAt: revision });
+    await f.ui.changedThere({ projet: 'inbox', id: id(900), revision, name: 'Une' });
+    assert.equal(f.ui.state().montage.plans.length, 1);
+    assert.doesNotThrow(() => f.pointer.move(bord === 'is-start' ? 540 : 460));
+    f.pointer.up();
+    assert.equal(f.ui.state().montage.plans.length, 1);
+    f.ui.undo();
+    await f.later();
+  }
+});
+
+test('(24/12) une prise posée pendant que les bobines du projet se lisent va au bout de celle qui s’ouvre', async () => {
+  const f = setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }] });
+  f.root = f.ui.desk();
+  f.ui.lay(f.runs[1]);
+  await tours();
+  await f.later();
+  const { montage } = f.ui.state();
+  assert.deepEqual([montage.id, montage.plans.map(un => un.source.runId), f.kept.size], [id(900), [id(1), id(2)], 1]);
+  assert.equal(f.kept.get(id(900)).plans.length, 2);
+});
+
+test('(24/12) un autre projet choisi pendant qu’un export se prépare ou qu’une bobine se supprime : c’est bien celle d’avant', async () => {
+  let ailleurs = () => {};
+  const f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }], vides: true, ensureConversation: async () => (ailleurs(), C) }).open();
+  ailleurs = () => (f.move('p2'), f.ui.refreshed());
+  await f.ui.exportFilm();
+  assert.deepEqual(f.calls.filter(call => call.route === 'montages/export').map(call => call.body), [{ project: 'inbox', id: id(900), conversation: C }]);
+  const g = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une', plans: [plan(11, 0)] }], vides: true }).open();
+  g.pick('remove');
+  g.get('bobine-ask-go')[0].onclick();
+  g.move('p2');
+  g.ui.refreshed();
+  await tours();
+  assert.deepEqual(g.calls.filter(call => call.route === 'montages/remove').map(call => call.body), [{ project: 'inbox', id: id(900) }]);
+});
+
+test('(24/12) la glissière du zoom reste sous la main : la bobine s’élargit sans être redessinée', async () => {
+  const f = await setup().open();
+  f.get('montage-take')[0].ondblclick();
+  const [glissiere] = f.get('bobine-zoom-range'),
+    [morceau] = f.plans(),
+    vue = () => [f.ui.state().zoom, f.get('bobine-reel-inner')[0].style['--zoom'], f.get('bobine-reel')[0].dataset.zoomed, f.get('bobine-zoom-button').map(un => un.disabled), glissiere.value];
+  glissiere.value = '50';
+  glissiere.oninput();
+  assert.deepEqual([f.get('bobine-zoom-range')[0] === glissiere, f.plans()[0] === morceau], [true, true]);
+  assert.deepEqual(vue(), [4, '4', 'true', [false, false], '50']);
+  f.get('bobine-zoom-button')[1].onclick();
+  assert.equal(f.get('bobine-zoom-range')[0], glissiere);
+  assert.deepEqual(vue(), [6, '6', 'true', [false, false], '65']);
+  assert.equal(f.get('bobine-zoom-button')[0].attributes['aria-label'], 'Voir plus large');
+  glissiere.value = '0';
+  glissiere.oninput();
+  assert.deepEqual(vue(), [1, '1', 'false', [true, false], '0']);
+  assert.equal(f.get('bobine-zoom-button')[0].attributes['aria-label'], 'Toute la bobine est là');
 });

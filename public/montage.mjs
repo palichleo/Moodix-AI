@@ -1,26 +1,15 @@
 /**
- * La Bobine (ex-Montage), 0.6.148: a page of its own, at the level of the project, beside the Studio
- * (maquette « La Bobine », claude_design/maquettes/bobine-maquette.md, captures 70 à 92). Before it,
- * the fourth mode of the Studio (0.6.137 to 0.6.146, montage-fonctionnement.md): what is kept, what
- * is asked of the models and the gestures of the timeline are those; the page is new.
+ * La Bobine : les prises d'un projet posées les unes après les autres, avec des sons dessous, lues comme un seul film. Elle
+ * est dessinée sous le Studio (studio.mjs) : les Prises, l'aperçu, la bobine avec sa ligne de titre et ses pistes (Images le
+ * temps qu'on en porte une, Vidéo, Audio). Pas de panneau de réglages : une petite barre s'ouvre au-dessus de ce qu'on
+ * choisit ; une prise à créer se règle dans le panneau de création du Studio (elementOf, editElement, createElement).
  *
- * Three fixed columns, then the timeline over the whole width: at the left the takes of the project
- * (« Prises »), in the middle the preview, at the right « À créer », always there. The middle never
- * moves. No panel of settings: a small bar opens above the take or the sound chosen, on its track.
- * The fil at the top: « projet / bobine », then (0.6.154) Annuler, Rétablir, « Enregistrer » (the
- * bobine put in the Archives, a point while it changed since) and « Exporter » (« Un seul fichier », « Un
- * fichier par prise »). The words of the page are those of the
- * maquette: prises, prises à créer, suites; the tracks are Images (Photos before 0.6.198), Prises, Audio (0.6.516; Piste
- * audio 1 and 2 before, a second row now while sounds are laid over one another). The
- * code keeps its own names (montage, plans, sounds).
- *
- * What is kept (moodix-store/bobines/modele.rs) is unchanged: every change is kept a moment after it is made. A take
- * to create is made by the Studio as one of its takes (`create`), « Créer n prises » making them one
- * after the other at once, in the order of the bobine (no agreement apart any more: « À créer » is
- * the list). The Éclipse has Moodix AI write what happens in those that have no text (`write`).
+ * Ce qui est gardé : moodix-store/bobines/modele.rs, un moment après chaque changement. Une prise à créer est faite par le
+ * Studio comme l'une des siennes (`create`) ; « Créer les n plans » les fait l'une après l'autre, ou les laisse à la file du
+ * serveur (`film`). Moodix AI écrit ce qui se passe dans celles qui n'ont pas de texte (`write`). Le code garde ses noms :
+ * montage, plans, sounds.
  */
-import { FORMATS } from './formats.mjs';
-import { sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
+import { FORMATS, sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
 import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
 import { missingThumbnail, surVignette, thumbnailOf, vignetteFaite } from './thumbnails.mjs';
 import { creationEnCours, imageDeDepart } from './studio/encours.mjs';
@@ -30,9 +19,7 @@ import { castKind, put, sizeTile, soundOf, takeTile, tileParts, watchMarks, wave
 import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
 import { deleteQuestion } from './take-delete.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
-import { engineOnly } from './missing-file.mjs';
 import { withArrangement } from './montage-arrange.mjs';
-import { closePopup } from './glass-menu.mjs';
 import { icone } from './composants/noeud.mjs';
 import { dessin } from './prises/dessins.mjs';
 import { menuChoix, ouvrirMenu } from './composants/menu.mjs';
@@ -143,14 +130,11 @@ const CUT_SLACK = 0.05;
 // in a text makes another step, in milliseconds.
 const STEPS = 100,
   TYPED = 1500;
-// (0.6.155) How long the end of an export is said in the fil, and how often a download is asked about, in ms.
 // (0.6.160) How long after a save refused the page tries again on its own, once.
 const SAVE_AGAIN = 5000;
 // (0.6.160) Said in the line of the take Moodix AI was writing when the page was left: its series ended there.
 const LEFT_WRITING = 'Série arrêtée : vous avez quitté la Bobine pendant que Moodix AI écrivait cette prise.';
-// (0.6.475) What the wand and the Éclipse beside « Créer » do, in their bubble while lit; greyed, why (partWhy).
-const WAND_TIP = 'Enrichir : Moodix AI détaille le texte d’une prise (cadre, lumière, mouvement) ; Échap pour finir',
-  AGENT_TIP = 'Moodix AI écrit ce qui se passe dans les prises sans texte';
+// (0.6.155) How long the end of an export stays said, in ms.
 const SAID = 4000;
 // (0.6.157) How long the suite shown under the end of a video is, in seconds (capture 72).
 const HINT = 2;
@@ -168,30 +152,6 @@ const SLIDING = 'cubic-bezier(0.25, 0.46, 0.45, 0.94)';
 // (0.6.169) How far the take in the hand must jump, in pixels, to slide there rather than follow it
 // (0.6.173: further than the hand itself went, which may go fast).
 const JUMP = 24;
-// (0.6.200, check of 21/11, overload, problem 4) Above « Créer », in the 262 px of « À créer » at 1280 × 720: the
-// steps of the engine whose words took two lines there with their time (« 12 min 34 s »), and the waits, said short
-// on one line (measured in Brave, claude_design/construction/alleger); whole in their bubble.
-const SHORT_STEPS = new Map([
-  ['Chargement de l’encodeur de texte…', 'Chargement de l’encodeur…'],
-  ['Préparation du son de la vidéo source…', 'Préparation du son…'],
-  ['Repérage des personnages dans la vidéo…', 'Repérage des personnages…'],
-  ['Mémoire vidéo insuffisante : nouvel essai, plus lent…', 'Nouvel essai, plus lent…'],
-  ['Décodage de la vidéo, avec toute la carte…', 'Décodage de la vidéo…'],
-  ['Agrandissement de la première passe…', 'Agrandissement…'],
-  // (What the server says itself of a work, moodix-create: at its start, at its end, after it.)
-  ['Vérification du moteur de génération…', 'Vérification du moteur…'],
-  ['Libération du moteur de génération…', 'Libération du moteur…'],
-  ['Rechargement du modèle et de la vision…', 'Rechargement du modèle…'],
-]);
-const SHORT_WAITS = [
-  [/^Moodix attend votre accord/, 'Répondez d’abord à Moodix.'],
-  [/^Moodix répond/, 'Attendez la fin de la réponse de Moodix.'],
-  [/^(Génération|Une création est) en cours/, 'Attendez la fin de la génération en cours.'],
-  // (0.6.466) The queue of the Studio goes on (studio.mjs, whyNot).
-  [/^Le Studio a encore/, 'Attendez la fin de la file du Studio.'],
-];
-/** (0.6.200) What is said of a wait above « Créer », short (SHORT_WAITS); any other words as they are. */
-const briefly = whole => SHORT_WAITS.find(([pattern]) => pattern.test(whole))?.[1] ?? whole;
 /** (0.6.154) Every key in its order, at every depth: two bobines alike say the same. */
 const sorted = value =>
   Array.isArray(value)
@@ -309,11 +269,6 @@ export function setupMontage({
   // (0.6.464, relecture des lots 5 et 6, n° 9) Reads those models again (the tools of the Studio, /api/studio): once a
   // download made here ends, or the settings closed (toolsChanged), a model there now is no longer said missing in their list.
   relist = async () => {},
-  // (0.6.153, captures 84 et 85) The text of a take to create detailed by the chat model (framing,
-  // light, movement) without changing what happens in it, as the wand of the Studio does:
-  // `enrich({ prompt, verb, inputs }, { signal })` gives { prompt }, or throws why not. (0.6.589) `inputs`: its images
-  // ({ role, source }), shown to the chat model unless « Enrichissement intelligent » is off.
-  enrich = null,
   // (0.6.146) What happens in a take to create, written by the chat model from its pictures:
   // `write({ verb, seconds, start, end, previous }, { signal })` gives { prompt }, or throws why not.
   write = null,
@@ -415,10 +370,6 @@ export function setupMontage({
     scrolled = 0,
     // (0.6.149) The take to create being drawn in a hole: { from, to } in seconds of the bobine.
     drawing = null,
-    // (0.6.153) Enrichir: the wand is in the hand (« Le mode reste ouvert »), the take being enriched,
-    // the one just enriched (it lights up a moment), what Ctrl+Z gives back ({ id, prompt, after }).
-    wand = false,
-    enrichingId = null,
     // (0.6.162) The request Moodix AI is arranging ({ request, controller, bobine, loading }), and the earlier requests
     // of this bobine ([{ request, say }]). (0.6.710) What it laid is said in the conversation (app.js), not here.
     arranging = null,
@@ -431,24 +382,12 @@ export function setupMontage({
     // (0.6.553, the mock-up of 1/12, f1) The takes that film laid, lit ({ bobine, plans: id → the plan as laid }): a
     // take changed since (its text, its length, made) is another object, and its light is gone.
     chatLit = null,
-    lit = null,
-    // (0.6.153, capture 78) The take whose line or piece is under the pointer: lit on both sides, drawn again so.
+    // (0.6.153, capture 78) The take whose piece is under the pointer: lit, drawn again so.
     hovered = null,
-    // (0.6.153) What lets the enrichment being asked go.
-    enriched = null,
-    // (0.6.155) The model being downloaded from « À créer »: { name, offer, stage: 'confirm' | 'running',
-    // received, total }; why it could not be (said above the button).
-    downloading = null,
-    fetchError = '',
     // (0.6.154) A drag of the timeline being made: all its moves are one step of « Annuler ».
     dragging = null,
     // (0.6.350) What lets go of the timeline pressed now (follow), for leave.
     letGo = null,
-    // (0.6.154) « Enregistrer » being done.
-    archiving = false,
-    // (0.6.210) The small list open on a piece of a line of « À créer », or on its « + »:
-    // { id, kind: 'add' | 'start' | 'end', menu, anchor, beside }, or null.
-    pieceMenu = null,
     wantedId = null,
     // (0.6.623) The takes chosen in the Archives for the bobine of their project (« Mettre dans une bobine »).
     brought = null,
@@ -484,8 +423,6 @@ export function setupMontage({
   let shownGoing = null;
   // (0.6.148) The model of each kind of take to create, as the server would choose it: { name, missing }.
   const models = new Map();
-  // (0.6.155) The models whose download under way elsewhere (Paramètres › Modèles) was looked for.
-  const watched = new Set();
   // (0.6.346) The models said missing, asked again the next time they are looked at (doubt).
   const doubted = new Set();
   // (0.6.459, Bobine Pro, B01) The films of the takes the timeline shows (filmFor), by their address without its key:
@@ -698,7 +635,7 @@ export function setupMontage({
    * or of the Studio: its click was refused there without a word, and the take was noted « Échec · La
    * création n'a pas pu commencer. »
    */
-  const outside = () => (making || writing || arranging || enrichingId || filling?.stage === 'running' ? '' : busyWith() || '');
+  const outside = () => (making || writing || arranging || filling?.stage === 'running' ? '' : busyWith() || '');
   /** Whether such a work holds what was just asked: said then, in the place of beginning it. */
   function heldOutside() {
     const why = outside();
@@ -942,6 +879,7 @@ export function setupMontage({
     if (reading === mine) reading = null;
     draw();
     layBrought();
+    for (const record of mine.posees ?? []) lay(record);
     opened();
   }
   /** La bobine laissée dans ce projet sans avoir pu être gardée. Supprimée depuis, elle ne revient pas : c'est dit. */
@@ -1243,42 +1181,11 @@ export function setupMontage({
     if (!known) side();
   }
   /**
-   * (0.6.154, capture 90) « Enregistrer »: the bobine put in the Archives as it is now, « comme une bobine
-   * qu'on rouvre, pas comme un film »; its card there opens it again. What changes after it is kept as
-   * before, and its point says so.
-   */
-  async function archive() {
-    if (archiving || exporting || (!montage.plans.length && !montage.sounds.length)) return;
-    archiving = true;
-    if (saving) timers.clear(saving);
-    saving = null;
-    const sent = montage,
-      place = readFor ?? project();
-    pending = false;
-    sayUndo();
-    try {
-      const kept = await (await api('montages/save', { project: place, montage: sent, archive: true })).json();
-      stored = true;
-      commune = telleQuelle(kept);
-      montage = { ...montage, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
-      listed(kept);
-      // (0.6.155) Nothing said: its point is gone.
-      status = '';
-    } catch (error) {
-      // (Not kept either: kept on its own a moment later.)
-      pending = true;
-      saving = timers.set(() => void keep(), saveDelay);
-      status = 'Non enregistrée : ' + error.message;
-    }
-    archiving = false;
-    say();
-  }
-  /**
    * A change made by hand: shown at once, kept a moment later. `still`: a bar being slid on the timeline, nothing is
    * drawn again (what it shows is said by the bar itself), until it is let go.
    */
   function change(next, { select, still = false, group = dragging } = {}) {
-    if (next === montage) return;
+    if (next === montage || reading) return;
     const why = refusal();
     if (why) return void notice(why);
     // (0.6.519) An empty bobine nobody sized takes the format and the size of the first video laid on it.
@@ -1372,10 +1279,12 @@ export function setupMontage({
     // (0.6.868) Its screen stays in the page (draw, `reshaped`): the frame eases to its new shape, and the polar
     // picker open in its bar stays open (a screen made again had neither: a new frame, a panel taken off the page).
     if (reshaped) draw({ reshaped: true });
-    else if (still) sayGo();
-    else update();
+    else if (!still) update();
   }
   function lay(record, where = {}) {
+    // Les bobines du projet se lisent encore : elle ira au bout de celle qui s'ouvre (read). Posée sur la bobine vide montrée en
+    // attendant, elle partait avec elle.
+    if (reading) return void (reading.posees ??= []).push(record);
     const id = newId(),
       next = withTake(montage, record, { id, ...where });
     if (next === montage) return refused('Cette bobine est pleine.');
@@ -1470,6 +1379,9 @@ export function setupMontage({
   async function exportFilm() {
     if (exporting || !montage.plans.length || todoPlans(montage).length || busy()) return;
     exporting = true;
+    // (Un autre projet peut s'ouvrir pendant que l'export se prépare.)
+    const { id } = montage,
+      place = readFor;
     stop();
     side();
     try {
@@ -1477,7 +1389,7 @@ export function setupMontage({
       await keep();
       if (status.startsWith('Non gardée')) throw new Error(status);
       const conversation = await ensureConversation();
-      const film = await (await api('montages/export', { project: project(), id: montage.id, conversation })).json();
+      const film = await (await api('montages/export', { project: place, id, conversation })).json();
       const take = film.outputs?.[0]?.take;
       status = Number.isInteger(take) ? `Film exporté · Prise ${take}` : 'Film exporté';
       fades();
@@ -1496,13 +1408,15 @@ export function setupMontage({
   async function exportTakes() {
     if (exporting || busy() || !montage.plans.some(plan => !isTodo(plan))) return;
     exporting = true;
+    const { id } = montage,
+      place = readFor;
     stop();
     side();
     try {
       pending = pending || !stored;
       await keep();
       if (status.startsWith('Non gardée')) throw new Error(status);
-      const done = await (await api('montages/export-takes', { project: project(), id: montage.id })).json();
+      const done = await (await api('montages/export-takes', { project: place, id })).json();
       status = `${plural(done.files.length, 'prise exportée', 'prises exportées')} · ${done.folder.replace('/', ' / ')}`;
       fades();
     } catch (error) {
@@ -1517,25 +1431,28 @@ export function setupMontage({
     if (making || inSeries()) return void notice('Une prise est en cours de création : attendez sa fin, ou arrêtez-la.');
     stop();
     const { id } = montage,
-      attendait = pending;
+      place = readFor,
+      ici = () => readFor === place && montage.id === id,
+      attendait = pending,
+      connue = stored || envois > 0;
     // (Le serveur le dit à toutes les pages, celle-ci comprise.)
     retiree = id;
     // Un enregistrement en route finit d'abord : arrivé après elle, il refaisait une bobine neuve qu'on vient de supprimer.
     unkept();
     await envoi;
     try {
-      if (stored) await api('montages/remove', { project: project(), id });
+      if (ici() ? stored : connue) await api('montages/remove', { project: place, id });
       notice('Bobine mise à la corbeille.');
     } catch (error) {
       retiree = '';
-      if (attendait) {
+      if (attendait && ici()) {
         pending = true;
         saving = timers.set(() => void keep(), saveDelay);
       }
       status = 'Suppression impossible : ' + error.message;
       return draw();
     }
-    await read();
+    if (ici()) await read();
   }
   /**
    * (0.6.352) A bobine whose file cannot be read, put in the corbeille as the user asks it from the menu: it opens
@@ -1921,7 +1838,6 @@ export function setupMontage({
     live.line?.say(head, total());
     // (0.6.459, Bobine Pro, B01) The take to create under the head says so.
     lightUnder(live.under);
-    lightUnder(live.underCards);
   }
   function lightUnder(list = []) {
     for (const { piece, from, to } of list) {
@@ -1945,7 +1861,6 @@ export function setupMontage({
     if (status && status !== saidStatus) notice(status);
     saidStatus = status;
     sayUndo();
-    sayGo();
   }
 
   // The band and its menu ----------------------------------------------------------------------------
@@ -2025,7 +1940,8 @@ export function setupMontage({
       kept.band.setAttribute('aria-expanded', String(Boolean(sideMenu)));
       kept.band.disabled = busy() || exporting;
     }
-    paintMenu();
+    // (Un nom qu'on tape reste sous la main : le menu redessiné l'effaçait, ou le gardait à moitié écrit.)
+    if (!sideMenu?.editing) paintMenu();
   }
   /** « 00:27 »: the length of a bobine in its menu. */
   const lengthWords = seconds => {
@@ -2127,7 +2043,7 @@ export function setupMontage({
       const { montages = [] } = await (await api('montages/' + encodeURIComponent(place))).json();
       if (readFor !== place) return;
       list = montages;
-      if (!sideMenu?.editing) paintMenu();
+      side();
     } catch {
       // Pas relues : le menu garde celles qu'il a.
     }
@@ -2949,6 +2865,7 @@ export function setupMontage({
         remove: !removeAll ? 'Supprimer n’est pas disponible ici.' : deleteHeld() || '',
       },
       pressed: choicePressed(records.map(takeOutput)),
+      keys: chosenIds,
     });
   }
   /** « Supprimer »: asked above the bar first, how many takes go, the bobines that use them; ✕ or Échap keep them. */
@@ -2975,6 +2892,7 @@ export function setupMontage({
           setChosen(gone.map(record => record.id), false);
         },
       }),
+      chosenIds,
     );
   }
   /**
@@ -3296,7 +3214,7 @@ export function setupMontage({
     if (live.format) sayFormat(live.format);
   }
 
-  // « À créer » -------------------------------------------------------------------------------------
+  // Les prises à créer -------------------------------------------------------------------------------
   /** (0.6.144) The arguments a take to create is asked with (creationOf): thrown, in the user's words, when a take it needs is gone. */
   function argsOf(wanted, family = DEFAULT_MODEL) {
     const named = (item, what) => {
@@ -3360,19 +3278,7 @@ export function setupMontage({
       .catch(() => models.delete(key));
     return known && known !== 'asking' ? known : null;
   }
-  const inPanel = () => Boolean(page?.document?.activeElement && parts?.create?.contains?.(page.document.activeElement));
   function sayModels() {
-    for (const [id, said] of live.models ?? []) {
-      const plan = itemOf(id),
-        model = plan ? modelOf(id) : null;
-      if (!model) continue;
-      // (0.6.461, Bobine Pro, B04) A model listed keeps the name of its family (« MiniMax H3 »); one this computer lacks
-      // is in amber.
-      if (!videoOf(familyOf(plan)) && said.textContent !== model.name) said.textContent = model.name;
-      if (model.missing) said.dataset.missing = 'true';
-      else delete said.dataset.missing;
-    }
-    // (0.6.459, Bobine Pro, B01) And on its piece of the timeline.
     for (const [id, span] of live.pieceModels ?? []) {
       const plan = itemOf(id),
         name = plan && isTodo(plan) ? modelName(plan) : '';
@@ -3381,16 +3287,6 @@ export function setupMontage({
   }
   /** (0.6.210) A take to create that goes on from the video before it: it has no start of its own. */
   const isSuite = plan => Boolean(plan.todo.suite) && !plan.photos?.start;
-  function closePieces({ refocus = false } = {}) {
-    if (!pieceMenu) return;
-    const { menu, beside, anchor } = pieceMenu;
-    pieceMenu = null;
-    page?.removeEventListener?.('pointerdown', beside, true);
-    closePopup(menu);
-    menu.remove?.();
-    anchor.setAttribute?.('aria-expanded', 'false');
-    if (refocus && anchor.isConnected !== false) anchor.focus?.();
-  }
   /**
    * (0.6.461, Bobine Pro, B04) Why the model of a take to create does not take its image of `side` ('start', 'end'): it
    * stays in its card, greyed with this reason, and is not sent ('' when it takes it, or when its model is not known).
@@ -3477,92 +3373,6 @@ export function setupMontage({
           : failed.has(id) || film?.rate(id)
             ? 'Échec'
             : '';
-  /** (0.6.155) Whether there is more of « À créer » under its bottom. */
-  function fade(lines = live.list) {
-    if (!lines || !(lines.clientHeight > 0)) return;
-    lines.dataset.more = String(lines.scrollTop + lines.clientHeight < lines.scrollHeight - 2);
-  }
-  /** What the button says: how many takes « Créer » makes, or where the creation is. */
-  function sayGo() {
-    if (!montage) return;
-    // (0.6.175) A work going on outside the Bobine: said above the button, which waits for its end (sayWait).
-    const held = outside();
-    sayWait();
-    if (!live.goMain) return;
-    const ready = creatable().reduce((sum, item) => sum + item.parts, 0),
-      running = inSeries(),
-      count = running ? filling.ids.length : ready;
-    // (0.6.194) Nor while Moodix AI arranges the bobine: lit, its click was refused without a word (createAll).
-    live.goMain.disabled =
-      writing || arranging || enrichingId || held ? true : running ? filling.stage === 'running' : !create || !ready || Boolean(making);
-    // (0.6.194, audit of 21/11, A4) Greyed, it says why under the pointer; lit, nothing.
-    const why = live.goMain.disabled ? whyGreyed(held) : '';
-    if (why) live.goMain.dataset.tip = why;
-    else delete live.goMain.dataset.tip;
-    live.goMain.dataset.state = running ? filling.stage : '';
-    live.goLabel.textContent = running
-      ? filling.stage === 'paused'
-        ? `Reprendre · ${filling.done} sur ${count}`
-        : `${Math.min(filling.done + 1, count)} sur ${count}` + (Number.isFinite(making?.fraction) ? ` · ${Math.round(making.fraction * 100)} %` : '') + (filling.pausing ? ' · pause demandée' : '')
-      : ready
-        ? `Créer ${plural(ready, 'prise')}`
-        : 'Créer';
-    // (Being made, the button fills from the left as the take is made.)
-    live.goFill.style.width = running && filling.stage === 'running' ? Math.round((((filling.done + (making?.fraction ?? 0)) / Math.max(1, count)) * 100)) + '%' : '0%';
-    if (live.pause) {
-      live.pause.hidden = !running || filling.stage !== 'running';
-      live.pause.disabled = Boolean(filling?.pausing);
-    }
-    // (0.6.153) The wand and the Éclipse follow the texts as they are written, the panel not drawn again.
-    const texts = seriesOf(montage, lengthOf).map(item => Boolean(item.prompt));
-    if (live.wand) live.wand.disabled = !wand && (busy() || Boolean(enrichingId) || Boolean(held) || !texts.some(Boolean));
-    if (live.agent) live.agent.disabled = busy() || wand || Boolean(held) || !texts.some(has => !has);
-    // (0.6.475) Greyed, each says why under the pointer, as « Créer » does; lit, what it does (their names stay that).
-    if (live.wand) live.wand.title = (live.wand.disabled && partWhy('wand', held, texts)) || WAND_TIP;
-    if (live.agent) live.agent.title = (live.agent.disabled && partWhy('agent', held, texts)) || AGENT_TIP;
-  }
-  /**
-   * (0.6.475) Why the wand (`part` 'wand') or the Éclipse ('agent') is greyed (sayGo), in the words the page says it
-   * elsewhere: the work going on (`held`, outside the Bobine; refusal, in it), the wand in the hand, or the texts of
-   * the takes to create (`texts`: whether each has one). Greyed, they kept their usual bubble: « Moodix AI écrit ce
-   * qui se passe dans les prises sans texte » over a bobine whose takes all have one.
-   */
-  function partWhy(part, held, texts) {
-    if (held) return held;
-    if (busy()) return refusal();
-    if (part === 'wand' && enrichingId) return 'Moodix AI enrichit le texte d’une prise : attendez la fin.';
-    if (part === 'agent' && wand) return 'Le mode Enrichir est ouvert : Échap, ou la baguette, pour le fermer.';
-    if (!texts.length) return 'Aucune prise à créer dans cette bobine.';
-    return part === 'wand'
-      ? 'Un texte vide ne s’enrichit pas : écrivez d’abord ce qui se passe dans une prise.'
-      : 'Toutes les prises à créer ont déjà un texte : rien à écrire.';
-  }
-  /**
-   * (0.6.194, audit of 21/11, A4) Why « Créer » is greyed (sayGo), in the words the page says it elsewhere:
-   * the work going on (`held`: outside the Bobine, said above the button too), or what the first take to
-   * create that cannot be made lacks (its text, its model, the video it goes on from). Greyed, it was left
-   * unexplained: « Raccords », nothing to create, said nothing of where to begin.
-   */
-  function whyGreyed(held) {
-    if (held) return held;
-    if (writing || arranging || inSeries() || making) return refusal();
-    if (enrichingId) return 'Moodix AI enrichit le texte d’une prise : attendez la fin.';
-    if (!create) return '';
-    const series = seriesOf(montage, lengthOf, { limits, abilities, writable }),
-      can = new Set(creatable().map(item => item.id)),
-      first = series.find(item => !can.has(item.id));
-    if (!series.length) return 'Aucune prise à créer dans cette bobine.';
-    if (!first) return '';
-    // (0.6.479) Its files all here, the engine of a new installation alone to fetch: what it lacks.
-    if (first.ready && modelMissing(first.id) && engineOnly(modelOf(first.id).offer))
-      return 'Il manque le moteur de génération.';
-    if (first.ready && modelMissing(first.id)) return `${modelName(itemOf(first.id)) || modelOf(first.id).name} n’est pas sur cet ordinateur.`;
-    if (!first.ready && !first.prompt && !first.blocked)
-      return series.filter(item => !item.ready && !item.prompt && !item.blocked).length > 1
-        ? 'Écrivez ce qui se passe dans les prises à créer.'
-        : 'Écrivez ce qui se passe dans la prise à créer.';
-    return first.reason || 'Elle continue la prise d’avant, qui ne peut pas être créée.';
-  }
   const modelMissing = id => Boolean(modelOf(id)?.missing);
   /**
    * The takes « Créer » makes, in the order of the bobine: those ready whose model is on this computer,
@@ -3689,49 +3499,6 @@ export function setupMontage({
   function sayMaking(id) {
     sayPlan(id);
     if (live.making) live.making.textContent = stateOf(id);
-    const line = live.states?.get(id);
-    if (line) {
-      line.textContent = stateOf(id, { line: true });
-      line.hidden = !line.textContent;
-    }
-    sayStep();
-  }
-  /**
-   * (0.6.182, audit of 21/11, B1) Above the button, the step the engine is at for the take being made and
-   * how long it has been, as the Studio says them under « Générer »: the Bobine said « En cours · 40 % » and
-   * nothing else, minutes long. In amber when the engine lacks video memory and tries again more slowly,
-   * as the card of the Chat turns amber: said nowhere here, the take seemed to hang. Above the button and
-   * not in the line of the take: at 1280 × 720 the end of a line is under the fade of the list.
-   */
-  function sayStep() {
-    if (!live.step) return;
-    const { label = '', time = '' } = montage?.plans.map(plan => beingMade(plan.id)).find(Boolean) ?? {},
-      words = said => [said, time].filter(Boolean).join(' · ');
-    // (0.6.200) On one line at 1280 × 720: short there when its words would take two (SHORT_STEPS), whole in its bubble.
-    live.step.hidden = !words(label);
-    sayShort(live.step, words(SHORT_STEPS.get(label) ?? label), words(label));
-  }
-  /**
-   * (0.6.200, check of 21/11, overload, problem 4) Why « Créer » waits for a work going on outside the Bobine,
-   * above it: short on one line (SHORT_WAITS), whole in its bubble and in that of « Créer » (sayGo). Never with
-   * the step of a take followed here, which the button waits for: the two lines, two lines high each, made
-   * « À créer » scroll for a single take at 1280 × 720.
-   */
-  function sayWait() {
-    if (!live.waiting) return;
-    const held = outside();
-    live.waiting.hidden = !held || Boolean(live.step && !live.step.hidden);
-    sayShort(live.waiting, briefly(held), held);
-  }
-  /**
-   * (0.6.200) Words said short on their line, whole in its bubble when they are not the same, or when the line cuts
-   * them all the same (words this page has none shorter for, cut with « … »): measured shown.
-   */
-  function sayShort(line, short, whole) {
-    if (line.textContent !== short) line.textContent = short;
-    const bubble = short !== whole || line.scrollWidth > line.clientWidth ? whole : '';
-    line.title = bubble;
-    if (!bubble) delete line.dataset.tip;
   }
   /**
    * Le serveur peut-il faire ce film seul, page fermée ou non ? Tous les plans à créer sont prêts, écrits, chacun d'un
@@ -3864,17 +3631,9 @@ export function setupMontage({
     }
   }
 
-  // Enrichir (0.6.153) -------------------------------------------------------------------------------
-  /** The wand taken or put down (« jusqu'à Échap ou un nouveau clic sur la baguette »). */
-  function toggleWand(on = !wand) {
-    if (on && (busy() || !enrich || heldOutside())) return;
-    wand = on;
-    update();
-  }
   /**
-   * The keys heard by the page itself, wherever the focus is (a click with the wand takes none): Échap
-   * puts the wand down; (0.6.154) Ctrl+Z « Annuler », Ctrl+Maj+Z and Ctrl+Y « Rétablir », but in a field
-   * being typed in (its own text comes back there).
+   * (0.6.154) The keys heard by the page itself, wherever the focus is: Ctrl+Z « Annuler », Ctrl+Maj+Z and Ctrl+Y
+   * « Rétablir », but in a field being typed in (its own text comes back there).
    */
   function pageKeys(event) {
     if (!root) return;
@@ -3882,7 +3641,6 @@ export function setupMontage({
     // (0.6.160) A window open over the page (Paramètres, a confirmation) has the keys: Ctrl+Z pressed in
     // it undid a gesture of the bobine behind it, unseen.
     if (page?.document?.querySelector?.('dialog[open]')) return;
-    if (wand && event.key === 'Escape') return toggleWand(false);
     if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
     const { tagName, isContentEditable } = event.target ?? {};
     if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName) || isContentEditable) return;
@@ -3895,95 +3653,30 @@ export function setupMontage({
     event.preventDefault?.();
     travel(back);
   }
-  /**
-   * A take to create enriched by Moodix AI: its text detailed, nothing changed of what happens in it.
-   * An empty text is not enriched. Written meanwhile by the user, theirs stays. « Annuler » (Ctrl+Z)
-   * gives back the text of before.
-   */
-  async function enrichOne(id) {
-    if (!enrich || enrichingId || busy() || heldOutside()) return;
-    const plan = itemOf(id);
-    if (!isTodo(plan)) return;
-    const before = plan.todo.prompt,
-      asked = before.trim();
-    if (!asked) return void notice('Un texte vide ne s’enrichit pas : écrivez d’abord ce qui se passe.');
-    enrichingId = id;
-    update();
-    let written = '';
-    // (Let go with the page: its answer, late, writes nothing.)
-    const controller = (enriched = new AbortController());
-    try {
-      // (0.6.589, « Enrichissement intelligent ») Its start and end images go with it: the text agrees with them.
-      const seen = picturesFor(plan),
-        verb = plan.todo.suite ? 'extend_video' : 'create_video',
-        inputs = [
-          ...(seen?.start
-            ? [{ role: seen.verb === 'extend_video' ? 'source' : 'start_image', source: seen.start }]
-            : []),
-          ...(seen?.end ? [{ role: 'end_image', source: seen.end }] : []),
-        ];
-      const answer = await enrich(
-        { prompt: asked, verb, ...(inputs.length ? { inputs } : {}) },
-        { signal: controller.signal },
-      );
-      written = String(answer?.prompt ?? '').trim();
-      if (controller.signal.aborted) return;
-      if (!written) throw new Error('Moodix AI n’a rien écrit.');
-      // (The images not looked at, said once it is written: the text came from its words alone. (0.6.590) Not for
-      // an enrichment let go meanwhile.)
-      if (answer?.unseen === 'blind') notice('Enrichi d’après le texte seul : ce modèle de chat ne voit pas les images.');
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      enrichingId = null;
-      notice('Texte non enrichi : ' + error.message);
-      return update();
-    }
-    enrichingId = null;
-    const now = itemOf(id);
-    if (!isTodo(now) || now.todo.prompt !== before) return update();
-    change(withItemChanged(montage, id, { prompt: written }));
-    lit = id;
-    update();
-    timers.set(() => {
-      if (lit !== id) return;
-      lit = null;
-      update();
-    }, 1200);
-  }
 
-  // The list and the track (0.6.153, capture 78) -------------------------------------------------------
-  /** The line of a take to create and the take on the track, with its photos: lit together under the pointer. */
+  /** (0.6.153, capture 78) The take under the pointer and its photos: lit together. */
   function linked(id, on) {
     hovered = on ? id : hovered === id ? null : hovered;
-    for (const element of [live.lines?.get(id), ...(live.pieces?.get(id) ?? [])]) if (element?.dataset) element.dataset.linked = String(on);
-  }
-  /** The take chosen from its line, brought into the timeline when it is zoomed; its line brought into the list. */
-  function reveal(id, { line = false } = {}) {
-    const target = line ? live.lines?.get(id) : live.pieces?.get(id)?.[0];
-    target?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    for (const element of live.pieces?.get(id) ?? []) if (element?.dataset) element.dataset.linked = String(on);
   }
 
   /**
    * (0.6.346) A model said missing may be there now, downloaded in Paramètres › Modèles or from a card of the
    * chat: what the server said of it was kept until the page was loaded again (« LTX 2.5 n’est pas sur cet
-   * ordinateur », « Télécharger · 20,0 Go »). Asked again the next time it is looked at (modelOf), and a
-   * download of it under way looked for again (watch). A model said there is not asked again.
+   * ordinateur », « Télécharger · 20,0 Go »). Asked again the next time it is looked at (modelOf). A
+   * model said there is not asked again.
    */
   function doubt() {
     for (const [key, known] of models) if (known?.missing) doubted.add(key);
-    watched.clear();
   }
   /**
-   * (0.6.464, relecture des lots 5 et 6, n° 9) The models that make videos read again (relist), then shown as they are
-   * now: « À créer » drawn again, or its models only under a text being written (as modelOf does).
+   * (0.6.464, relecture des lots 5 et 6, n° 9) The models that make videos read again (relist), then shown as they are now.
    */
   function relisted() {
     void Promise.resolve()
       .then(() => relist())
       .then(() => {
-        if (!root || !montage) return;
-        if (parts?.create && !inPanel()) update();
-        else sayModels();
+        if (root && montage) sayModels();
       })
       .catch(() => {});
   }
@@ -4699,13 +4392,10 @@ export function setupMontage({
             if (slid) return void (slid = false);
             // (0.6.169) Nor the second of a double click: the first laid it in the void, chosen.
             if ((event?.detail ?? 1) > 1) return;
-            // (0.6.153) With the wand, a take to create with a text is enriched.
-            if (wand && todo) return void enrichOne(item.id);
             // (0.6.907) The take the panel let go, clicked again: set in the panel again (it stayed chosen).
             if (released === item.id) released = null;
             else chosen = chosen === item.id ? null : item.id;
             update();
-            if (todo && chosen) reveal(item.id, { line: true });
             // (0.6.600, his rule of 04/12) « Un clic sur une prise (dans les Prises ou sur la bobine) l’ouvre à l’écran
             // »: a take made, or a sound, on the screen of the page, at every click (one that stayed chosen once made
             // was let
@@ -4731,7 +4421,6 @@ export function setupMontage({
           piece.onpointerenter = () => linked(item.id, true);
           piece.onpointerleave = () => linked(item.id, false);
           if (hovered === item.id) piece.dataset.linked = 'true';
-          if (lit === item.id) piece.dataset.lit = 'true';
           // (0.6.553, f1) Laid by a film of the Chat and untouched: the light of Moodix AI, as in the Studio.
           if (aiLit(item.id)) piece.dataset.aiLit = 'take';
         }
@@ -4903,6 +4592,8 @@ export function setupMontage({
           follow(event, lane, {
             // A sound stops on a cut of the film when it is within a few pixels of one.
             move: (far, time, perPixel) => {
+              // (Retiré ailleurs pendant le geste.)
+              if (!itemOf(item.id)) return;
               // (0.6.169) It follows the hand; the others slide out of its way (slide).
               moving = item.id;
               // (0.6.173) How far the hand went since its last move: what goes as far follows it.
@@ -4945,6 +4636,7 @@ export function setupMontage({
                 slack: 2,
                 kind: 'trim',
                 move: far => {
+                  if (!itemOf(item.id)) return;
                   const edit = edge === 'start' ? { from: first.from + far } : { to: first.to + far },
                     // Lu sur la bobine telle qu'on l'a prise, ses sons compris : lu sur le mouvement d'avant, un bord tiré
                     // jusqu'à la prise voisine s'y collait, et l'entraînait en revenant.
@@ -5096,19 +4788,17 @@ export function setupMontage({
     undo.append(icone('annule'));
     redo.append(icone('retabl'));
     // Le zoom : − et +, et une glissière entre les deux ; tout à gauche, toute la bobine.
-    const less = button('bouton-icone bobine-zoom-button', '', () => zoomTo(zoom / ZOOM_STEP), null, zoom <= 1 ? 'Toute la bobine est là' : 'Voir plus large'),
+    const less = button('bouton-icone bobine-zoom-button', '', () => zoomTo(zoom / ZOOM_STEP)),
       more = button('bouton-icone bobine-zoom-button', '', () => zoomTo(zoom * ZOOM_STEP), null, 'Voir de plus près (Ctrl + molette)'),
       range = node('input', 'bobine-zoom-range');
     less.append(icone('moins', 'petite'));
     more.append(icone('plus', 'petite'));
-    less.disabled = zoom <= 1;
-    more.disabled = zoom >= ZOOM_MAX;
-    Object.assign(range, { type: 'range', min: '0', max: '100', step: '1', value: String(Math.round((100 * Math.log(zoom)) / Math.log(ZOOM_MAX))) });
+    Object.assign(range, { type: 'range', min: '0', max: '100', step: '1' });
     range.setAttribute('aria-label', 'Zoom de la bobine');
     range.oninput = () => zoomTo(ZOOM_MAX ** (Number(range.value) / 100));
     zooms.append(less, range, more, node('span', 'bobine-zoom-rule'));
-    inner.style.setProperty?.('--zoom', String(zoom));
-    reel.dataset.zoomed = String(zoom > 1);
+    live.zoom = { inner, reel, less, more, range };
+    sayZoom();
     // (How far it is scrolled is given back once it is on the page: draw, update.)
     reel.onscroll = () => (scrolled = reel.scrollLeft);
     reel.onwheel = event => {
@@ -5323,13 +5013,28 @@ export function setupMontage({
     if (empty) control.style.width = `calc(${percent(TODO_LIMITS.usual)} - ${GAP}px)`;
     lane.append(control);
   }
-  /** A take to create laid at `from` seconds, `seconds` long, chosen: its line of « À créer » waits for its text. */
+  /** A take to create laid at `from` seconds, `seconds` long, chosen: set in the panel of creation. */
   function drawn(from, seconds) {
     const laid = withTodoDrawn(montage, { id: newId(), at: from, seconds });
     if (laid.reason) return notice(laid.reason);
     change(laid.montage, { select: laid.chosen });
   }
 
+  /** Le zoom, là où il se voit : la largeur de la piste, ses deux boutons et sa glissière. */
+  function sayZoom() {
+    const { inner, less, more, range } = live.zoom ?? {};
+    if (!inner) return;
+    const pressed = page?.document?.activeElement;
+    inner.style.setProperty?.('--zoom', String(zoom));
+    live.zoom.reel.dataset.zoomed = String(zoom > 1);
+    less.disabled = zoom <= 1;
+    more.disabled = zoom >= ZOOM_MAX;
+    less.title = zoom <= 1 ? 'Toute la bobine est là' : 'Voir plus large';
+    less.setAttribute('aria-label', less.title);
+    range.value = String(Math.round((100 * Math.log(zoom)) / Math.log(ZOOM_MAX)));
+    // (Éteint sous le doigt, il perdait les touches de la bobine.)
+    if (pressed === less || pressed === more) holdFocus(pressed.disabled ? root : pressed);
+  }
   /**
    * (0.6.149) The timeline zoomed to `wanted` (1: the whole bobine, up to ZOOM_MAX), the instant under
    * `clientX` (the pointer; by default the middle of what is shown) staying where it is on the screen.
@@ -5343,7 +5048,11 @@ export function setupMontage({
       time = box?.width ? ((x - box.left) / box.width) * span() : head;
     zoom = next;
     if (zoom === 1) scrolled = 0;
-    update();
+    // (Rien n'est redessiné : la glissière partait de sous la main au premier pas, et une longue bobine se refaisait à chaque cran.)
+    sayZoom();
+    if (live.reel) live.reel.scrollLeft = scrolled;
+    paintFilms();
+    fitBar();
     const after = live.lane?.getBoundingClientRect?.();
     if (zoom > 1 && after?.width && live.reel) live.reel.scrollLeft = scrolled = Math.max(0, (live.reel.scrollLeft ?? 0) + after.left + (time / span()) * after.width - x);
   }
@@ -5466,11 +5175,6 @@ export function setupMontage({
     askWhenFree();
     tellElement();
   }
-  /**
-   * What a change of the bobine alters (0.6.138): its timeline, « À créer » and what is chosen. The
-   * preview goes on with the clip it shows and the grid of the takes keeps its place. `panel: false`:
-   * a text being written in « À créer », a bar being slid: they are not drawn again under the hand.
-   */
   /** (0.6.157, capture 72) The suite pulling the end of a video at `end` seconds would give, in light dots: two seconds of it. */
   function hint(end) {
     const shown = live.hint;
@@ -5483,10 +5187,9 @@ export function setupMontage({
   /**
    * (0.6.155) The bar of the take chosen never lies over its photos nor their empty places (capture 78:
    * its trash covered the place of the start): centred, it does when the take is narrow; it then goes
-   * into the take, at its top. Measured once on the page; the list of « À créer » says if it goes on.
+   * into the take, at its top. Measured once on the page.
    */
   function fitBar() {
-    fade();
     const { bar, id } = live.pop ?? {};
     if (!bar?.isConnected || !bar.getBoundingClientRect) return;
     const box = bar.getBoundingClientRect();
@@ -5556,6 +5259,10 @@ export function setupMontage({
       });
     }
   }
+  /**
+   * What a change of the bobine alters (0.6.138): its timeline and what is chosen. The preview goes on with the clip it
+   * shows and the grid of the takes keeps its place.
+   */
   function update() {
     if (!root || !montage) return;
     if (!parts || !root.replaceChild) return draw();
@@ -5573,7 +5280,6 @@ export function setupMontage({
     if (live.reel) live.reel.scrollLeft = scrolled;
     paintFilms();
     slide(before);
-    sayGo();
     // (0.6.519) Its size fixed by the first video laid, free again once the last is taken away: said in its lists.
     if (live.format) sayFormat(live.format);
     show({ sync: false });
@@ -5589,8 +5295,12 @@ export function setupMontage({
   function refocus(was, part) {
     const key = item => item.dataset?.id || item.getAttribute?.('aria-label') || item.className + '|' + item.textContent,
       again = [...(part.querySelectorAll?.(was.tagName) ?? [])].find(item => key(item) === key(was) && !item.disabled);
-    if (again && handed) (unringed = again).dataset.handed = 'true';
-    (again ?? root).focus?.({ preventScroll: true });
+    holdFocus(again ?? root);
+  }
+  /** The keys to `control`, without the ring of the keyboard after a press of the pointer. */
+  function holdFocus(control) {
+    if (handed && control !== root) (unringed = control).dataset.handed = 'true';
+    control.focus?.({ preventScroll: true });
   }
   // (0.6.910, Léo le 14/12, the « + » of the zoom framed in white once clicked) A control of the desk pressed with the
   // pointer (desk) and drawn again keeps the focus, without the ring of the keyboard (studio/bobine.css, [data-handed]): the browser rings what
@@ -5927,8 +5637,6 @@ export function setupMontage({
         // (A take, a sound or a tile is a button too: Enter chooses it, the space bar reads the film.)
         const { tagName, className } = event.target ?? {},
           typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName) || (tagName === 'BUTTON' && !/\bmontage-(piece|take)\b/.test(className));
-        // (0.6.153) Échap puts the wand down (heard by the page too, pageKeys).
-        if (event.key === 'Escape' && wand) return toggleWand(false);
         // (0.6.820) With a take on the screen of the page: the space bar reads that take when it plays (a clip, a
         // sound) — it read the bobine behind it, unseen, its sound heard —; else the bobine comes back on the screen,
         // as for Origine and Fin.
@@ -6045,7 +5753,6 @@ export function setupMontage({
     creating: () => Boolean(making || exporting || filling?.stage === 'running'),
     /** (0.6.510) Whether the film of the bobine `id` still waits to be asked to Moodix AI (the receipt says it). */
     filmQueued: id => filmAsked?.id === id,
-    /** The creations of the project were read again (one made, one removed): shown as they are now. Another project: its bobines. */
     /** (0.6.175) What `busyWith` says may have changed (a work began or ended outside the Bobine): its controls follow. */
     busyChanged() {
       if (!root || !montage) return;
@@ -6059,11 +5766,11 @@ export function setupMontage({
         sayMaking(going);
         show({ sync: false });
       }
-      sayGo();
       // (0.6.510) A film of the Chat that waited for the end of a work outside; (0.6.710) a request of the conversation
       startFilm();
       askWhenFree();
     },
+    /** The creations of the project were read again (one made, one removed): shown as they are now. Another project: its bobines. */
     refreshed() {
       if (root && readFor !== project()) {
         // (0.6.160) Another project chosen on the page while Moodix AI writes a take of a series, or
@@ -6082,7 +5789,6 @@ export function setupMontage({
       } else if (root && montage) layMissed();
       draw();
     },
-    /** Leaving the page: nothing goes on playing, what is not kept yet is. */
     /** (0.6.600, lot 4) The take to create set in the panel of creation, and what the panel does with it. */
     element: id => elementOf(id),
     /** (0.6.690) La Distribution du projet a changé (lue, un membre ajouté, changé, retiré) : les prises à créer la suivent. */
@@ -6216,11 +5922,12 @@ export function setupMontage({
     hush() {
       stop();
     },
+    /** Quelque chose attend encore d'être gardé, refusé une fois. */
+    refusee: () => refus !== null || laissees.size > 0,
     /**
      * (22/12) Moodix va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter, les bobines laissées
      * dans un autre projet comprises. Faux : quelque chose n'a pas pu l'être.
      */
-    refusee: () => refus !== null || laissees.size > 0,
     async garder() {
       const ouverte = await gardee();
       for (const laissee of [...laissees.values()]) await renvoyer(laissee);
@@ -6256,6 +5963,7 @@ export function setupMontage({
     fileChanged() {
       if (root && montage) update();
     },
+    /** Leaving the page: nothing goes on playing, what is not kept yet is. */
     leave() {
       // (0.6.350) The timeline pressed is let go with the page (left by a key, or a view the application
       // changed): its first move read the page gone, and the two gestures after it made one step of « Annuler ».
@@ -6283,17 +5991,12 @@ export function setupMontage({
       // (0.6.162) What it is arranging too (0.6.710: the conversation says it stopped).
       arranging?.controller.abort();
       arranging = null;
-      // (0.6.153) The wand is put down, the enrichment asked let go.
-      wand = false;
       page?.removeEventListener?.('keydown', pageKeys);
       page?.removeEventListener?.('resize', onResize);
       sourd?.();
       sourd = null;
       if (resized !== null) timers.clear(resized);
       resized = null;
-      closePieces();
-      enriched?.abort();
-      enrichingId = null;
       closeMenu();
       if (exporter?.menuOuvert) fermer(exporter.menuOuvert);
       exporter = null;
@@ -6302,7 +6005,7 @@ export function setupMontage({
       return keep();
     },
     // For the tests and the pointer of a later step: what is on the page, and the hands that change it.
-    state: () => ({ arranging, asks, montage, stored, chosen, head, status, playing: Boolean(playing), list, making, filling, writing, failed: new Map(failed), zoom, scrolled, drawing, wand, enrichingId, lit, downloading, fetchError, past: past.length, future: future.length }),
+    state: () => ({ arranging, asks, montage, stored, chosen, head, status, playing: Boolean(playing), list, making, filling, writing, failed: new Map(failed), zoom, scrolled, drawing, past: past.length, future: future.length }),
     undo: () => travel(true),
     redo: () => travel(false),
     lay,
@@ -6332,7 +6035,6 @@ export function setupMontage({
     seek,
     keep,
     exportFilm,
-    archive,
     fitBar,
   };
 }

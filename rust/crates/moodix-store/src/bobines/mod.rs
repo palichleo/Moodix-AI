@@ -12,7 +12,7 @@
 
 pub mod modele;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use moodix_core::{Code, Probleme};
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -662,6 +662,7 @@ pub async fn utilisations(
     };
     bobines.sort_by_key(|bobine| std::cmp::Reverse(changee(bobine)));
     let mut trouvees: Vec<(String, Vec<String>)> = Vec::new();
+    let mut rangs: HashMap<String, usize> = HashMap::new();
     for bobine in &bobines {
         let nom = bobine
             .get("name")
@@ -701,13 +702,13 @@ pub async fn utilisations(
                     source.get("output").and_then(Value::as_i64).unwrap_or(0)
                 ));
             }
-            match trouvees.iter_mut().find(|(deja, _)| *deja == cle) {
-                Some((_, noms)) => {
-                    if !noms.contains(&nom) {
-                        noms.push(nom.clone());
-                    }
-                }
-                None => trouvees.push((cle, vec![nom.clone()])),
+            let rang = *rangs.entry(cle).or_insert_with_key(|cle| {
+                trouvees.push((cle.clone(), Vec::new()));
+                trouvees.len() - 1
+            });
+            let noms = &mut trouvees[rang].1;
+            if !noms.contains(&nom) {
+                noms.push(nom.clone());
             }
         }
     }

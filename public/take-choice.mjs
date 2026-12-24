@@ -38,8 +38,9 @@ const lightUp = (light, node) => light.style?.setProperty?.('--glow-mask', glowM
  * The bar: `element` (the page's own, else a new one), `run(id)` at a press on an act that can be done, `letGo()` at a
  * press on ×. Returns { bar, acts, paint, ask, unask }: `paint(count, { why, pressed })` shows it for `count` takes
  * chosen (hidden for none), each act greyed with its reason (`why[id]`, '' when it can be done) and pressed when all the
- * takes have it (`pressed[id]`); `ask(question)` puts the question of « Supprimer » above it, its light under its
- * words; `unask()` takes it away.
+ * takes have it (`pressed[id]`); `ask(question, keys)` puts the question of « Supprimer » above it, its light under its
+ * words; `unask()` takes it away. `keys` : les prises choisies ; dès que `paint` en dit d'autres, la question s'en va (une prise
+ * laissée après elle partait quand même).
  */
 export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
   const bar = element ?? node('div', 'library-bar'),
@@ -47,6 +48,7 @@ export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
     acts = {},
     light = glassLight(node);
   let asking = null,
+    asked = '',
     lit = false;
   const rule = () => {
     const line = node('span', 'library-bar-rule');
@@ -74,6 +76,7 @@ export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
   count.setAttribute('role', 'status');
   bar.append(light, count, rule(), ...CHOICE_ACTS.map(([id]) => acts[id]), rule(), close);
   bar.hidden = true;
+  const named = keys => [...keys].sort().join(' ');
   function unask() {
     asking?.remove?.();
     asking = null;
@@ -81,9 +84,10 @@ export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
   return {
     bar,
     acts,
-    paint(chosen, { why = {}, pressed = {} } = {}) {
+    paint(chosen, { why = {}, pressed = {}, keys = [] } = {}) {
       bar.hidden = !chosen;
-      if (!chosen) return unask();
+      if (!chosen || (asking && named(keys) !== asked)) unask();
+      if (!chosen) return;
       if (!lit) lightUp(light, node);
       lit = true;
       count.textContent = chosen + (chosen > 1 ? ' prises choisies' : ' prise choisie');
@@ -97,8 +101,9 @@ export function choiceBar({ node, icon, notice, run, letGo, element = null }) {
         else button.removeAttribute?.('aria-pressed');
       }
     },
-    ask(question) {
+    ask(question, keys = []) {
       unask();
+      asked = named(keys);
       const under = glassLight(node);
       lightUp(under, node);
       question.prepend?.(under);

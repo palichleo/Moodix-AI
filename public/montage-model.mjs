@@ -146,16 +146,6 @@ function soundsAfter({ plans: before, sounds }, plans, renamed = {}) {
 /** (0.6.438) `montage` (its plans as they were) with `plans` instead, and its sounds where they now go. */
 const withPlans = (montage, plans, renamed) =>
   montage.sounds ? { ...montage, plans, sounds: soundsAfter(montage, plans, renamed) } : { ...montage, plans };
-/**
- * (0.6.438) `montage`, its takes moved by a hand from `pressed` (the bobine as the hand found it), with the sounds of
- * `pressed` where those takes now have them. An edge pulls the takes a little at each move of the pointer: read each
- * time on the move before, a sound on the end of a take cut away went to the take under it then, and followed that
- * one when the edge was pulled back.
- */
-export function withSoundsFrom(pressed, montage) {
-  const sounds = soundsAfter(placed(pressed), montage.plans);
-  return JSON.stringify(sounds) === JSON.stringify(montage.sounds) ? montage : { ...montage, sounds };
-}
 
 /**
  * `montage` with each plan at its instant. A bobine kept before 0.6.149 had none: its plans followed
@@ -793,8 +783,6 @@ export function withPhotoIn(montage, record, id, side) {
   };
 }
 
-
-
 /** `montage` without the start or the end photo of a plan. */
 export function withoutPhoto(montage, id, side) {
   return {
@@ -1056,7 +1044,6 @@ export function creationOf(montage, id, lengthOf = () => null, { limits = {}, ab
   const { format: _format, subjects: _subjects, ...rest } = wanted;
   return { ...rest, ...subjectsFor('extend_video'), verb: 'extend_video', continues: before.source, from: link.whole };
 }
-
 
 /** (0.6.461) Names said one after the other, the last with « ou »: « LTX 2.5 ou MiniMax H3 », « A, B ou C »; '' for none. */
 export const orList = names => (names.length > 1 ? names.slice(0, -1).join(', ') + ' ou ' + names.at(-1) : (names[0] ?? ''));

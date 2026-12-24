@@ -17,8 +17,6 @@ export function setupChoix(a) {
   // The takes of the tile chosen last (a pile folded: all its tries), where Maj + clic starts from.
   let anchor = null;
   const choosing = () => chosen.size > 0;
-  // Les prises de la question ouverte (« Supprimer ces 3 prises ? ») : le choix changé, elle s'en va.
-  let asked = [];
   /** The takes of a tile of the sheet: the tries of a pile folded, else its own. */
   const takesOf = item => item.members ?? [item.record];
   /** The keys of the takes shown, in the order of the sheet. */
@@ -62,11 +60,6 @@ export function setupChoix(a) {
   }
   /** What the page shows of the choice: the boxes, the tiles chosen, the box above the sheet, the bar at the foot. */
   function sayChoice() {
-    // Une prise laissée après la question partait quand même à la corbeille.
-    if (asked.length && (asked.length !== chosen.size || !asked.every(key => chosen.has(key)))) {
-      asked = [];
-      choice.unask();
-    }
     a.grid.classList.toggle('is-choosing', choosing());
     for (const kept of a.inPage.values()) paintChosen(kept);
     if (choosing()) a.hideFiche();
@@ -159,6 +152,7 @@ export function setupChoix(a) {
         remove: a.busy() || '',
       },
       pressed: choicePressed(records.map(outputOf)),
+      keys: chosen,
     });
   }
   /**
@@ -200,7 +194,6 @@ export function setupChoix(a) {
       why = a.busy();
     if (!records.length) return;
     if (why) return void a.notice(why);
-    asked = records.map(a.keyOf);
     const montages = [...new Set(records.flatMap(record => outputOf(record).montages ?? []))];
     choice.ask(
       deleteQuestion({
@@ -215,6 +208,7 @@ export function setupChoix(a) {
         },
         onDelete: () => void eraseAll(records),
       }),
+      chosen,
     );
   }
   /** The takes chosen leave their conversations (the Studio's own deletion); the take after them has the focus. */
