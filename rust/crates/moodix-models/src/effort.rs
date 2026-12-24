@@ -29,7 +29,7 @@ pub enum Voulue {
 pub struct Effort {
     /// Les rangs, dans `MOTS`, de ceux que son gabarit connaît.
     connus: Vec<usize>,
-    /// Le tirage que ses auteurs ont écrit dans son fichier.
+    /// Le tirage que ses auteurs lui donnent : dans son fichier, sinon `profils::tirage_conseille`.
     pub tirage: Map<String, Value>,
 }
 

@@ -164,9 +164,30 @@ fn la_temperature_choisie_part_avec_chaque_reponse() {
     for architecture in [None, Some(Architecture::Qwen4), Some(Architecture::Inkling2)] {
         assert_eq!(
             requete_locale(architecture, Temperature::Auto, &corps)["temperature"].as_f64(),
-            Some(temperature_automatique(architecture))
+            Some(temperature_automatique(architecture.map_or("", Architecture::cle)))
         );
     }
+}
+
+/// Nano (NemoChonk) : le tirage de sa fiche, la température choisie avant lui, et rien d'autre d'un modèle à part.
+#[test]
+fn nano_recoit_le_tirage_de_sa_fiche() {
+    let corps = json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 });
+    let nano = tirage_conseille("nemochonk");
+    let recue = |temperature| requete_au_tirage(None, &nano, temperature, &corps);
+    assert_eq!(
+        recue(Temperature::Auto),
+        json!({ "messages": [], "temperature": 1, "top_p": 1, "top_k": 0, "max_tokens": 4096, "min_p": 0.005 })
+    );
+    assert_eq!(
+        recue(Temperature::Choisie(35)),
+        json!({ "messages": [], "temperature": 0.35, "top_p": 1, "top_k": 0, "max_tokens": 4096, "min_p": 0.005 })
+    );
+    let titre = json!({ "messages": [], "temperature": 0.2 });
+    assert_eq!(requete_au_tirage(None, &nano, Temperature::Auto, &titre), titre);
+    assert_eq!(temperature_automatique("nemochonk"), 1.0);
+    assert_eq!(faits_architecture("nemochonk"), None);
+    assert!(tirage_conseille("llama").is_empty());
 }
 
 #[test]

@@ -13,6 +13,7 @@ mod coupee;
 pub mod creation;
 mod en_rond;
 mod film;
+mod manque;
 mod muet;
 mod pause;
 mod personnage;
@@ -39,14 +40,15 @@ use tokio::sync::{Mutex as MutexAsync, mpsc};
 
 use crate::contexte::{CatalogueDuChat, VueDuModele};
 use crate::creations::Creations;
-use crate::ecrit::texte_dit;
 use crate::etapes::{Carnet, Ouverte, debut_de_pensee, premiere_ligne};
 use crate::evenement::EvenementTour;
 use crate::lectures;
 use crate::notes;
-use crate::passage::{self, Demande, Relais};
+use crate::passage::{self, Demande, Manque, Raison, Relais};
 use crate::tour::{Attente, Compteurs, DemandeDuTour, Donnees, Effet, EtatTour, Fin};
 use crate::vitesses::Vitesses;
+use manque::Coupure;
+use moodix_agent::appel_en_texte::texte_dit;
 use moodix_agent::compaction::suivi::Suivi;
 use moodix_agent::corps::{LECTURES_PAR_TOUR, PLAFOND_DES_LECTURES};
 use moodix_agent::reflexion::Reflexion;
@@ -680,6 +682,8 @@ struct Conduite {
     force: bool,
     /// Une réponse coupée par le contexte plein vient d'être redemandée, la conversation allégée : une seule fois.
     allegee_pour_finir: bool,
+    /// Les appels d'outil illisibles ou coupés, et ce que le modèle doit en apprendre.
+    manques: manque::Manques,
     /// Les refus de suite du modèle distant pour trop de demandes (429) : la réponse est redemandée, trois fois au plus.
     trop: u32,
     /// Les passages envoyés depuis le dernier allègement (deux allègements à un passage d'écart sont notés au journal).
@@ -1038,6 +1042,7 @@ async fn commencer_dedans(
         sans_controle: false,
         force: false,
         allegee_pour_finir: false,
+        manques: manque::Manques::default(),
         trop: 0,
         envoyes_depuis: None,
         compact_a_corriger: false,
@@ -1290,7 +1295,6 @@ impl Conduite {
         );
     }
 
-    /// La réponse refaite sans réflexion, une fois par tour : ce qui en a été reçu n'est pas gardé.
     /// La note dit que la réponse d'avant est redemandée.
     fn redemandee(&self) -> bool {
         let note = self.donnees().note;
@@ -1298,28 +1302,10 @@ impl Conduite {
             || note == moodix_core::textes::texte(Code::BoucleContextePlein, &[])
     }
 
-    /// La même demande, la conversation allégée ; sans réflexion si elle lui avait déjà été retirée.
-    fn redemander_allegee(&self) {
-        let note = moodix_core::textes::texte(Code::BoucleContextePlein, &[]);
-        self.changer(|d| {
-            d.compteurs.sans_reflexion = d.compteurs.redemande;
-            d.texte.clear();
-            d.raisonnement.clear();
-            d.note = note.clone();
-        });
-        self.publier(EvenementTour::Redemande { note });
-    }
-
-    /// `note` : pourquoi, dit à l'utilisateur pendant qu'elle se refait.
+    /// La réponse refaite sans réflexion, une fois par tour.
     fn redemander_sans_reflexion(&self, note: &str) {
-        self.changer(|d| {
-            d.compteurs.redemande = true;
-            d.compteurs.sans_reflexion = true;
-            d.texte.clear();
-            d.raisonnement.clear();
-            d.note = note.into();
-        });
-        self.publier(EvenementTour::Redemande { note: note.into() });
+        self.changer(|d| d.compteurs.redemande = true);
+        self.redemander(note, true);
     }
 
     fn donnees(&self) -> Donnees {
@@ -1932,6 +1918,7 @@ impl Conduite {
                 continue;
             }
             self.force = false;
+            self.manques.repondu();
             self.envoyes_depuis = self.envoyes_depuis.map(|n| n + 1);
             self.suivi
                 .passage(sortie.estime, sortie.fixe_estime, sortie.mesure.entree);
@@ -1959,8 +1946,19 @@ impl Conduite {
                     references: sortie.retirees.clone(),
                 });
             }
+            // Un appel manqué se redemande au modèle de cet ordinateur : une réponse d'un service en ligne se paie, et son
+            // erreur se dit tout de suite.
+            let reprend = !distant && !self.silencieux && !briefing;
             // Un appel coupé par la longueur maximale : rien n'en est lancé ni gardé.
-            if sortie.appel_coupe {
+            if let Some(Manque {
+                outil,
+                raison: Raison::Coupe,
+            }) = &sortie.manque
+            {
+                let explique = reprend
+                    && self
+                        .manques
+                        .coupure(&Coupure::Appel(outil.as_deref()), sortie.mesure.sortie);
                 if reflechit && !compteurs.redemande {
                     self.redemander_sans_reflexion(notes::REFLEXION_TROP_LONGUE);
                     continue;
@@ -1982,17 +1980,39 @@ impl Conduite {
                         .await?
                 {
                     self.reponses_du_tour.rendre();
-                    self.redemander_allegee();
+                    let note = moodix_core::textes::texte(Code::BoucleContextePlein, &[]);
+                    self.redemander(&note, self.donnees().compteurs.redemande);
+                    continue;
+                }
+                if explique {
+                    self.redemander("", self.donnees().compteurs.redemande);
                     continue;
                 }
                 return Err(coupee::appel(&vue, sortie.mesure.sortie).into());
             }
-            if sortie.coupe && sortie.texte.is_empty() && !briefing {
-                sortie.texte = if compteurs.outils && compteurs.creations {
-                    notes::OUTIL_PAS_LANCE.into()
-                } else {
-                    notes::PLUS_DE_GENERATION.into()
-                };
+            // Un appel que rien n'a pu lire : le modèle apprend pourquoi et recommence.
+            let mut perdu = false;
+            if let Some(manque) = sortie.manque.take() {
+                if reprend && self.manques.illisible(manque.outil.as_deref()) {
+                    self.redemander("", sans_reflexion);
+                    continue;
+                }
+                if let Raison::Illisible(code) = manque.raison {
+                    return Err(Probleme::new(code).into());
+                }
+                perdu = true;
+            } else {
+                self.manques.lisible();
+            }
+            if sortie.coupe && !briefing {
+                if sortie.demande.is_none() && (perdu || sortie.texte.is_empty()) {
+                    let dit = if compteurs.outils && compteurs.creations {
+                        notes::OUTIL_PAS_LANCE
+                    } else {
+                        notes::PLUS_DE_GENERATION
+                    };
+                    sortie.texte = format!("{}\n\n{dit}", sortie.texte).trim_start().into();
+                }
                 self.changer(|d| d.texte = sortie.texte.clone());
                 self.publier(EvenementTour::Texte {
                     texte: sortie.texte.clone(),
@@ -2027,6 +2047,7 @@ impl Conduite {
             let seulement_reflechi =
                 sortie.fin == "length" && sortie.texte.trim().is_empty() && !sortie.raisonnement.trim().is_empty();
             if sortie.demande.is_none() && reflechit && !compteurs.redemande && !sortie.coupe && seulement_reflechi {
+                self.manques.coupure(&Coupure::Reflexion, sortie.mesure.sortie);
                 self.redemander_sans_reflexion(notes::REFLEXION_TROP_LONGUE);
                 continue;
             }
@@ -2261,7 +2282,13 @@ impl Conduite {
     /// La demande comme la page l'envoyait à `/api/chat` : `chatRequest` et ce qui l'accompagne.
     /// `coupee` : la réflexion d'un passage muet, à la place de celle du tour.
     fn demande_au_modele(&self, compteurs: &Compteurs, coupee: Option<Reflexion>, distant: bool) -> Value {
-        self.demande_sur(&self.messages, compteurs, coupee, distant)
+        let explique = self.manques.expliquer(&self.messages);
+        self.demande_sur(
+            explique.as_deref().unwrap_or(&self.messages),
+            compteurs,
+            coupee,
+            distant,
+        )
     }
 
     /// La même demande, sur `messages` (le début de la conversation, pour un résumé).
@@ -3255,6 +3282,7 @@ impl Boucle {
             sans_controle: false,
             force: false,
             allegee_pour_finir: false,
+            manques: manque::Manques::default(),
             trop: 0,
             envoyes_depuis: None,
             compact_a_corriger: false,

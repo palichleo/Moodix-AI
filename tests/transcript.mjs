@@ -36,6 +36,8 @@ test('a call the model wrote as text is not read back from the history', () => {
   assert.equal(spokenText(leaked), '');
   assert.equal(spokenText('Je lance la vidéo.\n\n' + leaked), 'Je lance la vidéo.');
   assert.equal(spokenText('Voici.\n<function=create_image>{"prompt":"x"}'), 'Voici.');
+  assert.equal(spokenText('Voici. [TOOL_CALLS]create_image[ARGS]{"prompt":"x"}'), 'Voici.');
+  assert.equal(spokenText('La marque [TOOL_CALLS] annonce un appel.'), 'La marque [TOOL_CALLS] annonce un appel.');
   // A reply may quote the tags: only what is unmistakably a call is cut.
   const quoted = 'La balise `<tool_call>` entoure un appel.';
   assert.equal(spokenText(quoted), quoted);

@@ -17,7 +17,6 @@ pub mod conduite;
 pub mod contexte;
 pub mod creations;
 pub mod demande_de_creation;
-pub mod ecrit;
 pub mod etapes;
 pub mod evenement;
 pub mod film;

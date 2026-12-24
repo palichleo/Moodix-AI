@@ -280,7 +280,7 @@ struct Interieur {
     /// Ce que ce lancement fait de sa conversation ; rien : elle ne peut pas être gardée.
     ouvert: Option<Ouvert>,
     architecture: Option<Architecture>,
-    /// Le modèle de chat lancé, et le tirage que son fichier dit ; rien pour la dictée et la voix.
+    /// Le modèle de chat lancé, et le tirage que ses auteurs lui donnent ; rien pour la dictée et la voix.
     du_chat: Option<(String, Map<String, Value>)>,
     effort: Option<Effort>,
     pose: Option<Pose>,
@@ -738,9 +738,14 @@ impl Moteur {
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(moodix_models::contexte::du_modele);
             moodix_models::contexte::verifier(demande, accepte)?;
+            // Ce que son fichier ne dit pas de son tirage, ses auteurs le disent ailleurs.
             let tirage = entete
                 .as_ref()
-                .map(|entete| effort::tirage_du_fichier(&entete.metadonnees))
+                .map(|entete| {
+                    let mut tirage = profils::tirage_conseille(&entete.architecture);
+                    tirage.extend(effort::tirage_du_fichier(&entete.metadonnees));
+                    tirage
+                })
                 .unwrap_or_default();
             let blocs = entete.and_then(|entete| {
                 let cle = format!("{}.block_count", entete.architecture);

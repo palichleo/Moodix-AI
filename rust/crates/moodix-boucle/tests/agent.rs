@@ -44,6 +44,8 @@ use moodix_store::prises::Session;
 mod changements;
 #[path = "agent/fond.rs"]
 mod fond;
+#[path = "agent/manques.rs"]
+mod manques;
 #[path = "agent/programmes.rs"]
 mod programmes;
 #[path = "agent/repartir.rs"]
@@ -182,6 +184,12 @@ impl Fournisseur for FauxModele {
             let flux: Flux = Box::pin(futures_util::stream::iter(morceaux).filter_map(move |m| {
                 let (suite, arret) = (suite.clone(), arret.clone());
                 async move {
+                    // `{"illisible": suite}` : le moteur ne sait pas relire ce que son modèle a écrit.
+                    if let Some(suite) = m.get("illisible").and_then(Value::as_str) {
+                        let dit = format!("Failed to parse input at pos 12: {suite}");
+                        let probleme = Probleme::new(moodix_core::Code::BoucleDit).avec("message", dit);
+                        return Some(Err(Echec::dit(probleme)));
+                    }
                     if m.get("attendre").is_none() {
                         return Some(Ok(Morceau::Json(m)));
                     }
@@ -6138,7 +6146,13 @@ async fn un_sous_agent_dont_l_appel_est_coupe_est_redemande_sans_reflexion() {
     assert_eq!(recus.len(), 4);
     assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], true);
     assert_eq!(recus[2]["chat_template_kwargs"]["enable_thinking"], false);
-    assert_eq!(recus[1]["messages"], recus[2]["messages"]);
+    // Sa demande est la même, avec ce que la coupure lui apprend.
+    let (avant, apres) = (&recus[1]["messages"], recus[2]["messages"].as_array().unwrap());
+    assert_eq!(*avant, json!(apres[..apres.len() - 1]));
+    assert!(
+        note_interne_relue(&monde, 2).contains("It stopped inside the arguments of a `glob` call, so no tool ran."),
+        "{apres:?}"
+    );
     // Le niveau du tour, que sa conversation principale et ses sous-agents disent tous : un gabarit qui l'écrit au début ne
     // le voit pas changer.
     assert!(recus.iter().all(|recu| recu["thinking"] == recus[0]["thinking"]));
@@ -6170,26 +6184,27 @@ async fn fixe_d_une_demande() -> u64 {
 async fn une_ecriture_coupee_n_ecrit_rien_et_la_reponse_dit_que_le_contexte_est_plein() {
     let fenetre = fixe_d_une_demande().await + 20_000;
     let monde = monde_a_sortie(
-        vec![ecriture_coupee(), ecriture_coupee()],
+        vec![ecriture_coupee(), ecriture_coupee(), ecriture_coupee()],
         Some(fenetre),
         true,
         Sortie::Automatique,
     );
     let fini = un_tour_qui_finit(&monde, "Fais une page.").await;
-    // Redemandée une fois sans réflexion ; rien à alléger ensuite : elle s'arrête et le dit.
+    // Redemandée sans réflexion ; rien à alléger ensuite : expliquée encore une fois, puis elle s'arrête et le dit.
     assert_eq!(fini["etat"], "echec", "{fini}");
     assert!(fini.to_string().contains("a rempli le contexte du modèle"), "{fini}");
     assert!(!monde.workspace.path().join("page.html").exists());
     assert!(!monde.workspace.path().join("entier.txt").exists());
     assert!(!json!(messages(&monde).await).to_string().contains("tool_calls"));
     let recus = monde.modele.recus.lock().unwrap().clone();
-    assert_eq!(recus.len(), 2);
+    assert_eq!(recus.len(), 3);
     // Automatique : ce que la fenêtre laisse ; la réflexion entière n'en prend que la moitié.
     assert_eq!(recus[0]["max_tokens"], json!(fenetre.min(32_000)));
     let reflexion = recus[0]["reasoning_budget_tokens"].as_u64().unwrap();
     assert!((8_000..=10_000).contains(&reflexion), "{reflexion}");
     assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], false);
     assert!(recus[1].get("reasoning_budget_tokens").is_none());
+    assert_eq!(recus[2]["chat_template_kwargs"]["enable_thinking"], false);
 }
 
 #[tokio::test(flavor = "multi_thread")]

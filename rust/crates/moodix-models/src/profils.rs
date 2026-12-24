@@ -77,11 +77,22 @@ impl Architecture {
     }
 }
 
+/// Le tirage que ses auteurs conseillent, d'après l'architecture que son fichier déclare ; vide : pas connu.
+pub fn tirage_conseille(architecture: &str) -> Map<String, Value> {
+    let tirage = match architecture {
+        // NemoChonk (Mistral Nano) : celui de sa fiche, son fichier n'en dit rien. Rien d'autre ne change pour lui.
+        "nemochonk" => json!({ "temperature": 1, "top_p": 1, "top_k": 0, "min_p": 0.005 }),
+        autre => Architecture::depuis(autre).map_or(Value::Null, Architecture::tirage),
+    };
+    tirage.as_object().cloned().unwrap_or_default()
+}
+
 /// La température des réponses d'un modèle que l'utilisateur n'a pas réglée : celle que ses auteurs conseillent, sinon
 /// celle du chat.
-pub fn temperature_automatique(architecture: Option<Architecture>) -> f64 {
-    architecture
-        .and_then(|connue| connue.tirage()["temperature"].as_f64())
+pub fn temperature_automatique(architecture: &str) -> f64 {
+    tirage_conseille(architecture)
+        .get("temperature")
+        .and_then(Value::as_f64)
         .unwrap_or(TIRAGE_CHAT.0)
 }
 

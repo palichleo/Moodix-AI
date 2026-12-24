@@ -50,6 +50,9 @@ fn main() -> ExitCode {
         ("le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force", || {
             le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force().boxed_local()
         }),
+        ("nano_recoit_le_tirage_de_sa_fiche", || {
+            nano_recoit_le_tirage_de_sa_fiche().boxed_local()
+        }),
         ("un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete", || {
             un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete().boxed_local()
         }),
@@ -800,6 +803,42 @@ async fn le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force() {
     let vue = demander(&lance, "GET", "/api/models", "").await.json();
     let actif = vue["active"].as_str().unwrap();
     assert_eq!(vue["facts"][actif]["temperature"], 1.0, "{vue}");
+    arreter(lance).await;
+}
+
+/// Nano (NemoChonk) : son fichier ne dit rien de son tirage, sa fiche si. Fermé ou ouvert, la page dit la température qui
+/// part.
+async fn nano_recoit_le_tirage_de_sa_fiche() {
+    let lieu = Lieu::new("nano");
+    let lance = lieu.lancer().await;
+    let gabarit = json!({ "mots": ["low", "high", "max"], "defaut": "high" });
+    let dossier = lieu.chat(&lance, json!({ "gabarit": gabarit })).await;
+    let mots = |mots: &str| [&(mots.len() as u64).to_le_bytes()[..], mots.as_bytes()].concat();
+    let fichier = [
+        &b"GGUF"[..],
+        &3u32.to_le_bytes(),
+        &0u64.to_le_bytes(),
+        &1u64.to_le_bytes(),
+        &mots("general.architecture"),
+        &8u32.to_le_bytes(),
+        &mots("nemochonk"),
+    ]
+    .concat();
+    std::fs::write(lieu.modeles.join("modele.gguf"), fichier).unwrap();
+    let dite = async || {
+        let vue = demander(&lance, "GET", "/api/models", "").await.json();
+        vue["facts"][vue["active"].as_str().unwrap()]["temperature"].clone()
+    };
+    assert_eq!(dite().await, 1.0);
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    assert_eq!(dite().await, 1.0);
+    let tirages = |recues: &[Value]| -> Vec<Value> {
+        let tirage = |recue: &Value| json!(["temperature", "top_p", "top_k", "min_p"].map(|cle| recue[cle].clone()));
+        recues.iter().map(tirage).collect()
+    };
+    let recues = un_message_par_niveau(&lance, &dossier).await;
+    assert_eq!(tirages(&recues), vec![json!([1, 1, 0, 0.005]); 4]);
     arreter(lance).await;
 }
 

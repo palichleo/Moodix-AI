@@ -137,7 +137,9 @@ impl Conduite {
         }
         let bilan = self.finir_le_bloc();
         self.livres = true;
-        self.messages.extend(messages_de(&pris));
+        let arrives = messages_de(&pris);
+        self.manques.arrives(arrives.len());
+        self.messages.extend(arrives);
         // Après une création, le modèle est rappelé sans rien montrer : jamais pour répondre à quelqu'un.
         self.silencieux = false;
         self.regarder_encore().await;

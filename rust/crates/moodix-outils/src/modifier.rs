@@ -20,7 +20,7 @@ use crate::lire::lire_texte;
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::{Chemin, Workspace};
-use correspondances::{numerotees, occurrences, occurrences_par_lignes, occurrences_typographiques, piste};
+use correspondances::{numerotees, occurrences, occurrences_par_lignes, occurrences_typographiques, piste, rangs};
 
 pub struct Modifier {
     spec: Spec,
@@ -126,8 +126,9 @@ impl Modifier {
         }
         if trouvees.len() > 1 && saisie.replace_all != Some(true) {
             return Err(Echec(format!(
-                "Found {} matches for oldString, but expected exactly one. Add more surrounding context to make oldString unique, or set replaceAll to true to replace every occurrence.",
-                trouvees.len()
+                "Found {} matches for oldString, at {}, but expected exactly one. Add more surrounding context to make oldString unique, or set replaceAll to true to replace every occurrence.",
+                trouvees.len(),
+                rangs(&vue, &trouvees)
             )));
         }
         let mut resultat = String::with_capacity(vue.len() + remplace.len());

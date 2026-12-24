@@ -466,7 +466,7 @@ async fn modifier_accepte_les_variantes_sures_refuse_l_ambiguite_et_guide_apres_
         )
         .await
         .unwrap_err()
-        .starts_with("Found 2 matches for oldString, but expected exactly one.")
+        .starts_with("Found 2 matches for oldString, at lines 5 and 6, but expected exactly one.")
     );
     appeler(
         &b,
@@ -488,6 +488,20 @@ async fn modifier_accepte_les_variantes_sures_refuse_l_ambiguite_et_guide_apres_
         manque.contains("The closest lines in the file:\n1: function total(items) {"),
         "{manque}"
     );
+    // Une seule ligne, une faute : montrée, jamais corrigée à la place du modèle.
+    let avant = d.lire("a.js");
+    let manque = appeler(
+        &b,
+        "edit",
+        json!({"path":"a.js","oldString":"let label = \"tarrif\"","newString":"let label = \"cout\""}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        manque.ends_with("The closest lines in the file:\n5: let label = \"tarif\""),
+        "{manque}"
+    );
+    assert_eq!(d.lire("a.js"), avant);
     assert!(
         appeler(&b, "edit", json!({"path":"a.js","oldString":"absent du fichier","newString":"let label = \"tarif\"\nlet autre = \"prix\""}))
             .await

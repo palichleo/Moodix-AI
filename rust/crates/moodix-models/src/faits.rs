@@ -258,7 +258,7 @@ pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Opti
             .and_then(Value::as_u64)
             .is_some_and(|couches| couches > 0)
             && gguf::disposition(chemin, LIMITE_DISPOSITION).is_some_and(|lue| gguf::mtp::present(&lue)),
-        temperature: profils::temperature_automatique(profils::Architecture::depuis(&architecture)),
+        temperature: profils::temperature_automatique(&architecture),
         architecture,
         family: connue.as_ref().map(|faits| faits.nom.to_string()).unwrap_or_default(),
         min_build: connue.as_ref().and_then(|faits| faits.version_minimale),

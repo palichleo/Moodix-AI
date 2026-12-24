@@ -861,7 +861,12 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   (`gardee`, 4 096 au moins), et la réflexion entière ne prend que la moitié de la place (`reflexion::borner_l_entiere`). Un service
   en ligne ne reçoit aucune limite : la sienne vaut. Coupée quand même, la réponse dit par quoi (`conduite/coupee.rs`) ; un appel
   d'outil coupé n'est jamais lancé, et quand c'est le contexte qui manquait, la conversation est allégée et l'appel redemandé une
-  fois. L'ancien défaut, 4 096, ne se distingue d'un choix que pour un LLM jamais réglé (`bibliotheque::origine`, au lancement).
+  fois. Avant l'erreur, le modèle local apprend où ça s'est coupé et quoi faire, deux fois par tour au plus. L'ancien défaut, 4 096, ne se distingue d'un choix que pour un LLM jamais réglé (`bibliotheque::origine`, au lancement).
+- Un appel d'outil écrit en texte, ou que le moteur n'a pas su relire (24/12, `moodix_agent::appel_en_texte`, le seul endroit qui
+  connaît ces formes) : lisible, il se fait comme les autres ; tous ceux de la réponse, ou aucun. Illisible (`passage::Manque`), la
+  réponse est jetée et redemandée au modèle local, trois fois de suite au plus (`conduite/manque.rs`). Ce qu'il lit alors n'est ni
+  montré ni gardé, et sert une fois. Pas pour un service en ligne (une réponse se paie), un exemple dans du code, un texte coupé, ni
+  un passage dont aucun appel n'est attendu (annonce, résumé, suite muette d'une création).
 - Une réflexion qui tourne en rond (23/12, `conduite/en_rond.rs`) : le modèle local réécrit le même passage, mot pour mot, trois fois de
   suite et sur 4 000 octets au moins. Le passage est arrêté et la réponse redemandée sans réflexion, comme après une réflexion trop
   longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte, et seule la réflexion est lue : l'utilisateur voit le
@@ -1149,7 +1154,8 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   Un gabarit qui ne lit que `reasoning_effort` (Muse Glimmer, NemoChonk) refuse un mot qui n'est pas à lui : ses mots sont
   demandés au moteur à l'ouverture (`/apply-template`, `llama/ecoute.rs`, `moodix_models::effort`), sans table par modèle. Chaque
   passage d'un tour dit celui de son niveau, le plus proche accepté (le plus faible entre deux) ; se taire est un budget nul,
-  ou `none`/`off` s'il les a. Ces modèles seuls prennent le tirage de leur fichier. Les autres reçoivent la requête d'avant.
+  ou `none`/`off` s'il les a. Ces modèles seuls prennent le tirage de leur fichier, et ce qu'il n'en dit pas d'une fiche
+  connue (`profils::tirage_conseille` : NemoChonk). Les autres reçoivent la requête d'avant.
 - Une demande lâchée par la page va au bout : sans la couche du § 3, fermer la page au mauvais moment laissait la carte
   « occupée » pour toujours.
 - Écrire avant d'annoncer : un tour qui se dit fini avant d'être écrit peut perdre une réponse.

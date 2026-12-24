@@ -346,7 +346,7 @@ ordre des clés de `JSON.stringify` : les indices d'abord, un entier au-delà de
 | `lib/remarks-tool.mjs` | `remarques.rs` | rien |
 | `lib/film-tool.mjs` | `film.rs` | rien |
 | `lib/proposal-question.mjs` | `question.rs` | rien |
-| `lib/refused-call.mjs` | `appel_refuse.rs` | rien |
+| `lib/refused-call.mjs` | `appel_en_texte/lecture.rs` | rien |
 | `lib/unasked-suite.mjs` | `suite.rs` | rien |
 | `lib/thin-prompt.mjs` | `prompt_mince.rs` | `passedImages` (un filtre du tool-runtime) : la boucle |
 | `lib/takes.mjs` — `takesToOutputs`, `callsByNumber` | `prises.rs` | le reste était à l'étape 2 |

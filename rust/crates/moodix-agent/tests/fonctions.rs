@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "des essais : un échec fait tomber l'essai")]
 
-use moodix_agent::appel_refuse::appel_refuse;
+use moodix_agent::appel_en_texte::{appels_ecrits, outil_nomme, suite_refusee};
 use moodix_agent::images::{images_demandees, images_demandees_dites, images_qui_manquent, sans_images_en_trop};
 use serde_json::{Value, json};
 
@@ -29,6 +29,13 @@ fn dit(parametres: &[(&str, &str)], nom: &str) -> String {
         .map(|(cle, valeur)| format!("<parameter={cle}>\n{valeur}\n</parameter>\n"))
         .collect();
     format!("Failed to parse input at pos 397: <tool_call>\n<function={nom}>\n{corps}</function>\n</tool_call>")
+}
+
+/// L'appel que l'erreur du moteur donne à lire.
+fn appel_refuse(message: &str, definitions: &[Value], attendu: &str) -> Option<(String, String)> {
+    let mut lus = appels_ecrits(suite_refusee(message)?, definitions, attendu)?;
+    assert_eq!(lus.len(), 1);
+    lus.pop()
 }
 
 fn lus(message: &str) -> Value {
@@ -125,6 +132,44 @@ fn rien_n_est_devine() {
     ] {
         assert_eq!(appel_refuse(&message, &outils(), attendu), None, "{message}");
     }
+}
+
+#[test]
+fn un_appel_ecrit_en_texte_est_lu_dans_chaque_forme() {
+    let film = |demande: &str| ("make_film".to_string(), json!({"request": demande}).to_string());
+    for texte in [
+        r#"[TOOL_CALLS]make_film[ARGS]{"request": "Un {phare}."}"#,
+        r#"[TOOL_CALLS]make_film[CALL_ID]a1b2c3d4e[ARGS]{"request": "Un {phare}."} Voilà."#,
+        r#"make_film{"request": "Un {phare}."}"#,
+        "\n<function=make_film>\n<parameter=request>\nUn {phare}.\n</parameter>\n</function>",
+        r#"<tool_call>{"name": "make_film", "arguments": {"request": "Un {phare}."}}</tool_call>"#,
+    ] {
+        assert_eq!(
+            appels_ecrits(texte, &outils(), ""),
+            Some(vec![film("Un {phare}.")]),
+            "{texte}"
+        );
+        assert_eq!(outil_nomme(texte, &outils()).as_deref(), Some("make_film"), "{texte}");
+    }
+    // Deux de suite : les deux, dans l'ordre. Ce que l'un d'eux contient n'est pas un appel.
+    let deux =
+        r#"[TOOL_CALLS]make_film[ARGS]{"request": "<function=make_film>"}[TOOL_CALLS]make_film[ARGS]{"request": "b"}"#;
+    assert_eq!(
+        appels_ecrits(deux, &outils(), ""),
+        Some(vec![film("<function=make_film>"), film("b")])
+    );
+    // Coupé, abîmé, incomplet, un outil inconnu, ou un seul des deux illisible : aucun.
+    for texte in [
+        r#"[TOOL_CALLS]make_film[ARGS]{"request": "Un ph"#,
+        r#"[TOOL_CALLS]make_film[ARGS]{request: "Un phare"}"#,
+        r#"[TOOL_CALLS]make_film[ARGS]{}"#,
+        r#"[TOOL_CALLS]make_movie[ARGS]{"request": "a"}"#,
+        r#"[TOOL_CALLS]make_film[ARGS]{"request": "a"}[TOOL_CALLS]make_film[ARGS]{"requ"#,
+    ] {
+        assert_eq!(appels_ecrits(texte, &outils(), ""), None, "{texte}");
+    }
+    assert_eq!(outil_nomme("[TOOL_CALLS]make_movie[ARGS]{", &outils()), None);
+    assert_eq!(suite_refusee("Failed to parse input at pos x: a"), None);
 }
 
 fn demande(texte: &str) -> Option<i64> {

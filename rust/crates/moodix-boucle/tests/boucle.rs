@@ -2757,7 +2757,14 @@ async fn un_appel_coupe_par_la_longueur_maximale_est_redemande_sans_reflexion() 
     let recus = monde.modele.recus.lock().unwrap().clone();
     let dites: Vec<_> = recus.iter().map(reflexion_de).collect();
     assert_eq!(dites, [(true, None), (false, None)]);
-    assert_eq!(recus[0]["messages"], recus[1]["messages"]);
+    // La même demande, et ce que la coupure apprend au modèle.
+    let relus = recus[1]["messages"].as_array().unwrap();
+    assert_eq!(recus[0]["messages"], json!(relus[..relus.len() - 1]));
+    let appris = relus.last().unwrap()["content"].as_str().unwrap();
+    assert!(
+        appris.contains("inside the arguments of a `create_image` call"),
+        "{appris}"
+    );
     let (gardes, _) = messages(&monde).await;
     assert_eq!(gardes.len(), 2, "{gardes:?}");
     assert_eq!(gardes[1]["content"], "Voici.");
@@ -2788,15 +2795,16 @@ async fn une_reflexion_qui_tourne_en_rond_est_arretee_et_la_reponse_redemandee()
     assert_eq!(gardes[1]["etapes"][0]["genre"], "pense", "{gardes:?}");
 }
 
-/// Coupé encore, ou coupé sans qu'il y ait de réflexion à couper : la vraie cause et son remède.
+/// Coupé encore, une fois tout expliqué au modèle de cet ordinateur : la vraie cause et son remède. Un service en ligne,
+/// payant, n'est pas redemandé.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_appel_coupe_sans_remede_dit_la_longueur_maximale_et_son_reglage() {
     for (pensee, distant, demandes, code) in [
-        (json!(true), false, 2, "boucle-appel-coupe"),
-        (json!(false), false, 1, "boucle-appel-coupe"),
+        (json!(true), false, 3, "boucle-appel-coupe"),
+        (json!(false), false, 3, "boucle-appel-coupe"),
         (json!(true), true, 1, "boucle-appel-coupe-en-ligne"),
     ] {
-        let reponses = vec![appel_coupe("length"), appel_coupe("length")];
+        let reponses = vec![appel_coupe("length"); 4];
         let (monde, fini) = un_appel_qui_finit(pensee.clone(), distant, reponses).await;
         assert_eq!(monde.modele.recus.lock().unwrap().len(), demandes, "{pensee} {distant}");
         let attendu = moodix_core::textes::texte(
@@ -2812,11 +2820,27 @@ async fn un_appel_coupe_sans_remede_dit_la_longueur_maximale_et_son_reglage() {
     }
 }
 
-/// Un appel incomplet pour une autre raison : l'erreur d'avant, sans rien redemander.
+/// Un appel incomplet pour une autre raison : redemandé trois fois au modèle de cet ordinateur, jamais à un service en
+/// ligne, puis l'erreur d'avant.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_appel_incomplet_pour_une_autre_raison_garde_son_erreur() {
-    let (monde, fini) = un_appel_qui_finit(json!(true), false, vec![appel_coupe("stop")]).await;
-    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
-    let attendu = moodix_core::textes::texte(Code::BoucleAppelIncomplet, &[]);
-    assert!(fini.to_string().contains(&attendu), "{fini}");
+    for (raison, code) in [
+        ("stop", Code::BoucleAppelIncomplet),
+        ("tool_calls", Code::ParametresAppelInvalides),
+    ] {
+        for (distant, demandes) in [(false, 4), (true, 1)] {
+            let (monde, fini) = un_appel_qui_finit(json!(true), distant, vec![appel_coupe(raison); 5]).await;
+            assert_eq!(monde.modele.recus.lock().unwrap().len(), demandes, "{raison} {distant}");
+            assert_eq!(fini["fin"]["code"], code.cle(), "{fini}");
+        }
+    }
+}
+
+/// Après une création, Moodix n'attend plus rien du modèle : un appel illisible ne le relance pas, et rien ne se dit.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_appel_illisible_apres_une_creation_ne_relance_rien() {
+    let rate = vec![texte("[TOOL_CALLS]create_image[ARGS]{prompt"), fin("stop")];
+    let (monde, fini) = apres_une_image(json!(false), vec![rate; 3]).await;
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+    assert_eq!(fini["texte"], "");
 }

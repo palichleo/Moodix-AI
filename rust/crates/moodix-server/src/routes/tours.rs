@@ -1003,7 +1003,8 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
             },
             &mut relais,
         )
-        .await;
+        .await
+        .and_then(passage::Sortie::sans_reprise);
         suivi.compter_les_lectures(&tour, lectures);
         if let Err(probleme) = fait {
             let _ = envoi.send(format!(

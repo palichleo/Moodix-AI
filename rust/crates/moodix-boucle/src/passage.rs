@@ -11,9 +11,9 @@ use serde_json::{Map, Value, json};
 
 use crate::appels::{self, Appel};
 use crate::contexte::{self, CatalogueDuChat, VueDuModele};
-use crate::ecrit::{Recherche, appel_ecrit_a};
 use crate::lectures;
 use moodix_agent::appel::Outil;
+use moodix_agent::appel_en_texte::{Recherche, appel_ecrit_a, appels_ecrits, noms_offerts, outil_nomme, suite_refusee};
 use moodix_agent::corps::plafond_des_lectures;
 use moodix_agent::formulation::Formulation;
 use moodix_agent::reflexion::borner_l_entiere;
@@ -196,6 +196,25 @@ impl Demande {
     }
 }
 
+/// Un appel d'outil que la réponse portait et que rien n'a pu lire en entier : rien n'en est fait. La conduite le
+/// redemande au modèle (`conduite/manque.rs`), sinon la réponse finit comme le dit `raison`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Manque {
+    /// L'outil offert qu'il nommait ; rien : pas su.
+    pub outil: Option<String>,
+    pub raison: Raison,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Raison {
+    /// La réponse s'est arrêtée à sa longueur maximale au milieu de l'appel.
+    Coupe,
+    /// Écrit dans les mots de la réponse, qui gardent ce qui le précède.
+    EnTexte,
+    /// Illisible, et l'erreur que cela donne.
+    Illisible(Code),
+}
+
 /// Ce qu'un passage a reçu du modèle.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Sortie {
@@ -206,9 +225,9 @@ pub struct Sortie {
     pub fin: String,
     /// Un appel écrit en texte a été coupé (`leaked`).
     pub coupe: bool,
-    /// La réponse s'est arrêtée à la longueur maximale au milieu d'un appel d'outil : il n'est pas lu.
-    pub appel_coupe: bool,
     pub demande: Option<Demande>,
+    /// À la place de `demande` : l'appel qui n'a pas pu être lu.
+    pub manque: Option<Manque>,
     /// Les références retirées pour la liste du modèle.
     pub retirees: Vec<Value>,
     /// Ce que le passage a coûté (jetons, cache repris, vitesses), tel que le modèle l'a dit.
@@ -220,6 +239,31 @@ pub struct Sortie {
     pub trop_plein: Option<u64>,
     /// L'empreinte de chaque partie de la demande (outils, messages) : le début a-t-il changé depuis la précédente ?
     pub empreintes: Vec<u64>,
+}
+
+impl Sortie {
+    /// Cette réponse, dont l'appel n'a pas pu être lu ; sans outil offert, l'erreur tout de suite.
+    fn manquee(mut self, outil: Option<String>, raison: Raison, definitions: &[Value]) -> Result<Sortie, Probleme> {
+        if let (Raison::Illisible(code), []) = (raison, definitions) {
+            return Err(Probleme::new(code));
+        }
+        let offert = |nom: &String| definitions.iter().any(|d| nom_de(d) == nom);
+        let outil = outil.filter(offert);
+        tracing::warn!("Appel d'outil pas lu ({raison:?}, outil {outil:?}).");
+        self.manque = Some(Manque { outil, raison });
+        Ok(self)
+    }
+
+    /// Pour qui ne redemande rien : un appel illisible est l'erreur de la réponse.
+    pub fn sans_reprise(self) -> Result<Sortie, Probleme> {
+        match &self.manque {
+            Some(Manque {
+                raison: Raison::Illisible(code),
+                ..
+            }) => Err(Probleme::new(*code)),
+            _ => Ok(self),
+        }
+    }
 }
 
 /// Le contrôle de la taille d'une demande avant qu'elle parte.
@@ -303,11 +347,6 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     // Après une création ratée, l'Agent allumé : plus d'outil de création, ceux de l'agent restent.
     let agent_permis = outils_permis || entree.demande.get("agentTools") == Some(&Value::Bool(true));
     let sans_appel = entree.demande.get(SANS_APPEL) == Some(&Value::Bool(true));
-    let recherche = if !sans_appel && (outils_permis || (agent_permis && entree.agent.is_some())) {
-        Recherche::AppelSur
-    } else {
-        Recherche::TouteBalise
-    };
     let mut sortie = Sortie {
         retirees: construit.retirees.clone(),
         ..Sortie::default()
@@ -320,6 +359,12 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     if let Some(boite) = agent {
         crate::agent::ajouter(&mut charge, &mut definitions, boite);
     }
+    let offerts = noms_offerts(&definitions);
+    let recherche = if !sans_appel && (outils_permis || agent.is_some()) {
+        Recherche::AppelSur(&offerts)
+    } else {
+        Recherche::TouteBalise
+    };
     if sans_appel && charge.get("tools").is_some() {
         charge["tool_choice"] = json!("none");
     }
@@ -403,16 +448,20 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     let mut appels: Vec<Appel> = Vec::new();
     let mut en_trop = std::collections::BTreeMap::new();
     let mut illisible: Option<String> = None;
+    let mut en_texte = String::new();
     while let Some(morceau) = flux.next().await {
         let valeur = match morceau {
             Ok(Morceau::Json(valeur)) => valeur,
             // `JSON.parse` refusait la trame : une erreur que personne n'avait dite.
             Ok(Morceau::Illisible(_)) => return Err(Probleme::new(Code::BoucleErreurInattendue)),
-            Err(Echec::Dit { probleme, .. }) if appels::reponse_illisible(&probleme.texte()) => {
-                illisible = Some(probleme.texte());
-                break;
+            Err(echec) => {
+                let probleme = echec.probleme();
+                illisible = suite_refusee(&probleme.texte()).map(str::to_string);
+                if illisible.is_some() {
+                    break;
+                }
+                return Err(probleme);
             }
-            Err(echec) => return Err(echec.probleme()),
         };
         sortie.mesure.lire(&valeur);
         let choix = valeur.pointer("/choices/0");
@@ -422,50 +471,58 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
             sortie.fin = raison.to_string();
         }
         relais.morceau(&valeur);
-        accumuler(&mut sortie, &delta, recherche);
+        accumuler(&mut sortie, &mut en_texte, &delta, recherche);
     }
     // Écrite en entier : des accents graves restés ouverts sont du texte, comme Markdown les montre.
-    if !sortie.coupe
-        && let Some(coupe) = appel_ecrit_a(&sortie.texte, recherche, false)
-    {
-        sortie.texte = sortie.texte[..coupe].trim_end().to_string();
-        sortie.coupe = true;
-    }
+    couper(&mut sortie, &mut en_texte, recherche, false);
     if sans_appel {
         return Ok(sortie);
     }
-    if let Some(message) = illisible {
-        if appels::premier_entier(&appels).is_none() {
-            // Un appel entier et juste refusé par le moteur pour l'ordre de ses paramètres : lu dans ce qu'il dit.
-            let commence = appels.first().map(|a| a.nom.clone()).unwrap_or_default();
-            let lu = if appels.len() <= 1 {
-                moodix_agent::appel_refuse::appel_refuse(&message, &definitions, &commence)
+    // Un appel que le moteur n'a pas su relire (juste, mais ses paramètres dans un autre ordre), ou que le modèle a écrit
+    // dans ses mots : lu ici, et fait comme les autres.
+    let ecrit = match &illisible {
+        Some(suite) if appels::premier_entier(&appels).is_none() => {
+            Some((suite.as_str(), Raison::Illisible(Code::BoucleMoteurIllisible)))
+        }
+        Some(_) => None,
+        None => (sortie.coupe && appels.is_empty() && !definitions.is_empty() && sortie.fin != "length")
+            .then_some((en_texte.as_str(), Raison::EnTexte)),
+    };
+    if let Some((texte, raison)) = ecrit {
+        let commence = appels.first().map(|a| a.nom.clone()).unwrap_or_default();
+        let lus = appels_ecrits(texte, &definitions, &commence).filter(|_| appels.len() <= 1);
+        let Some(lus) = lus else {
+            let nom = if commence.is_empty() {
+                outil_nomme(texte, &definitions)
             } else {
-                None
+                Some(commence)
             };
-            let Some((nom, arguments)) = lu else {
-                tracing::error!("Réponse du modèle que le moteur n’a pas su lire.");
-                return Err(Probleme::new(Code::BoucleMoteurIllisible));
-            };
-            appels = vec![Appel {
+            return sortie.manquee(nom, raison, &definitions);
+        };
+        appels = lus
+            .into_iter()
+            .map(|(nom, arguments)| Appel {
                 id: appels::nouvel_id(),
                 nom,
                 arguments,
-            }];
-        }
+            })
+            .collect();
+    }
+    if illisible.is_some() || ecrit.is_some() {
         sortie.fin = "tool_calls".into();
     }
     if appels.is_empty() {
         return Ok(sortie);
     }
     appels::distinguer(&mut appels, &page);
-    // Arrêté à la longueur maximale au milieu d'un appel : la conduite le redemande sans réflexion, ou dit pourquoi.
-    if sortie.fin == "length" {
-        sortie.appel_coupe = true;
-        return Ok(sortie);
-    }
+    // La réponse s'est arrêtée dans le dernier appel : à sa longueur maximale, ou pour une autre raison.
     if sortie.fin != "tool_calls" {
-        return Err(Probleme::new(Code::BoucleAppelIncomplet));
+        let raison = if sortie.fin == "length" {
+            Raison::Coupe
+        } else {
+            Raison::Illisible(Code::BoucleAppelIncomplet)
+        };
+        return sortie.manquee(appels.pop().map(|appel| appel.nom), raison, &definitions);
     }
     // Des appels d'agent qui se suivent : tous, dans l'ordre (jusqu'au premier qui n'en est pas un).
     if let Some(boite) = agent
@@ -479,7 +536,8 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         appels.truncate(1);
     }
     if appels.len() != 1 || definitions.is_empty() {
-        return Err(Probleme::new(Code::AgentOutilIndisponible));
+        let nom = appels.swap_remove(0).nom;
+        return sortie.manquee(Some(nom), Raison::Illisible(Code::AgentOutilIndisponible), &definitions);
     }
     // Un outil qui n'est pas offert : le modèle lit l'erreur exacte et peut se corriger, la réponse continue.
     if !definitions.iter().any(|d| nom_de(d) == appels[0].nom) {
@@ -493,6 +551,10 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
     }
     // Ses arguments réparés quand le schéma de l'outil ne laisse aucun doute, avant tout refus.
     let appel = reparer(&appels[0], &definitions);
+    if moodix_core::json::lire(appel.arguments.as_bytes()).is_err() {
+        let raison = Raison::Illisible(Code::ParametresAppelInvalides);
+        return sortie.manquee(Some(appel.nom), raison, &definitions);
+    }
     // Le même appel une troisième fois de suite : il n'est pas fait, le modèle lit pourquoi.
     if let Some(message) = entree.repete.compter(&appel.nom, &appel.arguments) {
         let demande = Demande::Repete {
@@ -652,16 +714,14 @@ fn nom_de(definition: &Value) -> &str {
         .unwrap_or_default()
 }
 
-/// Ce que la page faisait d'un morceau : les mots (coupés à un appel écrit en texte), la réflexion.
-fn accumuler(sortie: &mut Sortie, delta: &Value, recherche: Recherche) {
-    if !sortie.coupe {
-        sortie
-            .texte
-            .push_str(delta.get("content").and_then(Value::as_str).unwrap_or_default());
-        if let Some(coupe) = appel_ecrit_a(&sortie.texte, recherche, true) {
-            sortie.texte = sortie.texte[..coupe].trim_end().to_string();
-            sortie.coupe = true;
-        }
+/// Ce que la page faisait d'un morceau : les mots (coupés à un appel écrit en texte, gardé dans `en_texte`), la réflexion.
+fn accumuler(sortie: &mut Sortie, en_texte: &mut String, delta: &Value, recherche: Recherche<'_>) {
+    let mots = delta.get("content").and_then(Value::as_str).unwrap_or_default();
+    if sortie.coupe {
+        en_texte.push_str(mots);
+    } else {
+        sortie.texte.push_str(mots);
+        couper(sortie, en_texte, recherche, true);
     }
     sortie.raisonnement.push_str(
         delta
@@ -669,6 +729,17 @@ fn accumuler(sortie: &mut Sortie, delta: &Value, recherche: Recherche) {
             .and_then(Value::as_str)
             .unwrap_or_default(),
     );
+}
+
+/// Les mots de la réponse, sans l'appel écrit en texte qu'ils portent (`ouvert` : elle arrive encore).
+fn couper(sortie: &mut Sortie, en_texte: &mut String, recherche: Recherche<'_>, ouvert: bool) {
+    if !sortie.coupe
+        && let Some(coupe) = appel_ecrit_a(&sortie.texte, recherche, ouvert)
+    {
+        *en_texte = sortie.texte.split_off(coupe);
+        sortie.texte.truncate(sortie.texte.trim_end().len());
+        sortie.coupe = true;
+    }
 }
 
 /// Ce qu'il faut pour lire un appel.

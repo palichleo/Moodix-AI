@@ -1,23 +1,28 @@
 //! Un appel d'outil que le modèle écrit en texte au lieu de le faire (`callAt`, `CALL_WRITTEN`,
-//! `ANY_CALL_WRITTEN` de public/transcript.mjs) : coupé de sa réponse, jamais montré. Un appel cité en exemple dans
+//! `ANY_CALL_WRITTEN` de public/transcript.mjs) : coupé de sa réponse, jamais montré ; lisible, il se fait comme les
+//! autres (`lecture`), sinon le modèle le refait (moodix-boucle, `conduite/manque.rs`). Un appel cité en exemple dans
 //! du code (un bloc ``` ou ~~~, ou entre accents graves) n'en est pas un : coupé là, l'exemple partait, et toute la
 //! fin de la réponse avec lui.
 //!
 //! Les positions sont des octets du texte (l'ancien code comptait en unités UTF-16 : même coupe, autre compte).
 
+mod lecture;
+
 use std::sync::OnceLock;
 
 use regex::Regex;
 
+pub use lecture::{appels_ecrits, noms_offerts, outil_nomme, suite_refusee};
+
 /// Ce qui est sans erreur possible un appel écrit en texte (outils offerts : une réponse peut citer les balises).
-/// `\s` de JavaScript, écrit par sa liste (`moodix_agent::motifs::ESPACES`).
+/// `\s` de JavaScript, écrit par sa liste (`motifs::ESPACES`).
 fn appel_en_texte() -> &'static Regex {
     static MOTIF: OnceLock<Regex> = OnceLock::new();
     motif(
         &MOTIF,
         &format!(
-            r"<tool_call>[{}]*(?:<function=|\{{)|(?:^|\n)<function=[A-Za-z0-9_]+>",
-            moodix_agent::motifs::ESPACES
+            r"<tool_call>[{0}]*(?:<function=|\{{)|(?:^|\n)<function=[A-Za-z0-9_]+>|\[TOOL_CALLS\](?:[A-Za-z0-9_]|[{0}]*\[?[{0}]*\{{)",
+            crate::motifs::ESPACES
         ),
     )
 }
@@ -25,7 +30,7 @@ fn appel_en_texte() -> &'static Regex {
 /// Sans outil offert : l'une ou l'autre balise (`ANY_CALL_WRITTEN`).
 fn toute_balise() -> &'static Regex {
     static MOTIF: OnceLock<Regex> = OnceLock::new();
-    motif(&MOTIF, "<tool_call>|<function=")
+    motif(&MOTIF, r"<tool_call>|<function=|\[TOOL_CALLS\]")
 }
 
 fn cloture() -> &'static Regex {
@@ -44,10 +49,10 @@ fn motif<'a>(cellule: &'a OnceLock<Regex>, source: &str) -> &'a Regex {
     cellule.get_or_init(|| Regex::new(source).expect("motif constant"))
 }
 
-/// Ce qu'on cherche : un appel sûr (outils offerts), ou toute balise (aucun outil offert).
+/// Ce qu'on cherche : un appel sûr (les outils offerts, par leur nom), ou toute balise (aucun outil offert).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Recherche {
-    AppelSur,
+pub enum Recherche<'a> {
+    AppelSur(&'a [String]),
     TouteBalise,
 }
 
@@ -55,24 +60,42 @@ pub enum Recherche {
 /// encore, des accents graves pas encore refermés sont du code (leur fin est à venir) ; une fois écrite, ils sont
 /// lus comme Markdown les lit, comme du texte.
 pub fn appel_ecrit_a(texte: &str, recherche: Recherche, ouvert: bool) -> Option<usize> {
-    let code = zones_de_code(texte, ouvert);
-    let motif = match recherche {
-        Recherche::AppelSur => appel_en_texte(),
-        Recherche::TouteBalise => toute_balise(),
+    let (motif, noms) = match recherche {
+        Recherche::AppelSur(noms) => (appel_en_texte(), noms),
+        Recherche::TouteBalise => (toute_balise(), &[][..]),
     };
-    for trouve in motif.find_iter(texte) {
-        // (`(?:^|\n)` prend la fin de ligne d'avant : l'appel commence après elle.)
-        let a = trouve.start() + usize::from(trouve.as_str().starts_with('\n'));
-        if !code.iter().any(|(de, a_)| a >= *de && a < *a_) {
-            return Some(trouve.start());
-        }
+    let mut trouves: Vec<usize> = motif.find_iter(texte).map(|trouve| trouve.start()).collect();
+    trouves.extend(nommes(texte, noms));
+    if trouves.is_empty() {
+        return None;
     }
-    None
+    trouves.sort_unstable();
+    let code = zones_de_code(texte, ouvert);
+    trouves.into_iter().find(|trouve| {
+        // (`(?:^|\n)` prend la fin de ligne d'avant : l'appel commence après elle.)
+        let a = trouve + usize::from(texte[*trouve..].starts_with('\n'));
+        !code.iter().any(|(de, a_)| a >= *de && a < *a_)
+    })
+}
+
+/// Le nom d'un outil offert suivi aussitôt de ses arguments, `read{"…` ou `read[ARGS]{"…` : ce qui reste d'un appel de
+/// Mistral quand le moteur en a retiré les marques.
+fn nommes<'a>(texte: &'a str, noms: &'a [String]) -> impl Iterator<Item = usize> + 'a {
+    texte.match_indices("{\"").filter_map(move |(accolade, _)| {
+        let avant = &texte[..accolade];
+        let avant = avant.strip_suffix("[ARGS]").unwrap_or(avant);
+        noms.iter().find_map(|nom| {
+            let mots = avant.strip_suffix(nom.as_str())?;
+            // Entier : ni la fin d'un autre mot, ni celle d'un chemin.
+            let colle = |c: char| c.is_alphanumeric() || "_-./\\".contains(c);
+            (!mots.ends_with(colle)).then_some(mots.len())
+        })
+    })
 }
 
 /// Une réponse gardée sans l'appel que le modèle a écrit en texte (`spokenText`).
 pub fn texte_dit(contenu: &str) -> &str {
-    match appel_ecrit_a(contenu, Recherche::AppelSur, false) {
+    match appel_ecrit_a(contenu, Recherche::AppelSur(&[]), false) {
         Some(coupe) => contenu[..coupe].trim_end(),
         None => contenu.trim_end(),
     }
@@ -154,11 +177,11 @@ mod essais {
     #[test]
     fn un_appel_ecrit_est_trouve_hors_du_code() {
         let texte = "Voici.\n<tool_call>\n{\"name\": \"create_image\"}";
-        assert_eq!(appel_ecrit_a(texte, Recherche::AppelSur, false), Some(7));
+        assert_eq!(appel_ecrit_a(texte, Recherche::AppelSur(&[]), false), Some(7));
         assert_eq!(texte_dit(texte), "Voici.");
         // Une balise citée seule, outils offerts : ce n'est pas un appel sûr.
         assert_eq!(
-            appel_ecrit_a("La balise <tool_call> sert à…", Recherche::AppelSur, false),
+            appel_ecrit_a("La balise <tool_call> sert à…", Recherche::AppelSur(&[]), false),
             None
         );
         assert_eq!(
@@ -167,27 +190,62 @@ mod essais {
         );
         // `(?:^|\n)<function=…>` : la coupe est à la fin de ligne, comme `match.index` de l'ancien code.
         assert_eq!(
-            appel_ecrit_a("Bon.\n<function=create_image>", Recherche::AppelSur, false),
+            appel_ecrit_a("Bon.\n<function=create_image>", Recherche::AppelSur(&[]), false),
             Some(4)
         );
     }
 
     #[test]
+    fn la_forme_de_mistral_est_trouvee_hors_du_code() {
+        let noms = ["read".to_string(), "edit".to_string()];
+        let ou = |texte: &str| appel_ecrit_a(texte, Recherche::AppelSur(&noms), false);
+        for appel in [
+            r#"[TOOL_CALLS]read[ARGS]{"path": "a.txt"}"#,
+            r#"[TOOL_CALLS] [{"name": "read"}]"#,
+            r#"read[ARGS]{"path": "a.txt"}"#,
+            r#"read{"path": "a.txt"}"#,
+        ] {
+            assert_eq!(ou(&format!("Voyons. {appel}")), Some(8), "{appel}");
+            // En exemple, dans du code : la réponse reste entière.
+            for exemple in [
+                format!("Ainsi :\n```\n{appel}\n```\nVoilà."),
+                format!("Écrivez `{appel}`."),
+            ] {
+                assert_eq!(ou(&exemple), None, "{exemple}");
+            }
+        }
+        // La marque citée, un autre mot, un chemin, un outil qui n'est pas offert : du texte.
+        for texte in [
+            "La marque [TOOL_CALLS] annonce un appel.",
+            r#"spread{"a": 1}"#,
+            r#"/api/read{"a": 1}"#,
+            r#"write{"a": 1}"#,
+            "read {\"a\": 1}",
+        ] {
+            assert_eq!(ou(texte), None, "{texte}");
+        }
+        assert_eq!(texte_dit("Bon.\n[TOOL_CALLS]read[ARGS]{}"), "Bon.");
+    }
+
+    #[test]
     fn un_exemple_dans_du_code_n_est_pas_coupe() {
         let bloc = "Exemple :\n```\n<tool_call>\n{\"a\": 1}\n```\nFin.";
-        assert_eq!(appel_ecrit_a(bloc, Recherche::AppelSur, false), None);
+        assert_eq!(appel_ecrit_a(bloc, Recherche::AppelSur(&[]), false), None);
         let ligne = "Écris `<tool_call>{` pour appeler.";
-        assert_eq!(appel_ecrit_a(ligne, Recherche::AppelSur, false), None);
+        assert_eq!(appel_ecrit_a(ligne, Recherche::AppelSur(&[]), false), None);
         // Des accents graves pas encore refermés : du code pendant que la réponse arrive, du texte une fois écrite.
         let ouvert = "Écris `<tool_call>{";
-        assert_eq!(appel_ecrit_a(ouvert, Recherche::AppelSur, true), None);
+        assert_eq!(appel_ecrit_a(ouvert, Recherche::AppelSur(&[]), true), None);
         // (En octets : « É » en compte deux ; l'ancien code disait 7, en unités UTF-16.)
-        assert_eq!(appel_ecrit_a(ouvert, Recherche::AppelSur, false), Some(8));
+        assert_eq!(appel_ecrit_a(ouvert, Recherche::AppelSur(&[]), false), Some(8));
         // Un bloc jamais fermé va jusqu'à la fin.
-        assert_eq!(appel_ecrit_a("```\n<tool_call>{", Recherche::AppelSur, false), None);
+        assert_eq!(
+            appel_ecrit_a("```\n<tool_call>{", Recherche::AppelSur(&[]), false),
+            None
+        );
         // Une clôture d'accents graves qui en contient d'autres sur sa ligne n'ouvre pas de bloc.
         assert_eq!(
-            appel_ecrit_a("```a`\n<tool_call>{", Recherche::AppelSur, false),
+            appel_ecrit_a("```a`\n<tool_call>{", Recherche::AppelSur(&[]), false),
             Some(6)
         );
     }

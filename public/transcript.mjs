@@ -6,7 +6,7 @@
 import { layoutCaption, layoutTitle } from './layout-boxes.mjs';
 
 // The same mark as while a reply arrives: only what is unmistakably a call written as text.
-const CALL_AS_TEXT = /<tool_call>\s*(?:<function=|\{)|(?:^|\n)<function=\w+>/;
+const CALL_AS_TEXT = /<tool_call>\s*(?:<function=|\{)|(?:^|\n)<function=\w+>|\[TOOL_CALLS\](?:\w|\s*\[?\s*\{)/;
 // (0.6.596) The same for the page while a reply arrives (public/app.js); without tools on offer, any of the tags.
 export const CALL_WRITTEN = CALL_AS_TEXT;
 const MADE = {

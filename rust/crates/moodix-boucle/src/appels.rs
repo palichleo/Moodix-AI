@@ -1,4 +1,4 @@
-//! Les appels d'outil d'une réponse, reçus par morceaux (`collectToolCalls`, `firstWholeCall`, `unreadAnswer` de
+//! Les appels d'outil d'une réponse, reçus par morceaux (`collectToolCalls`, `firstWholeCall` de
 //! lib/tool-runtime.mjs).
 
 use std::collections::BTreeMap;
@@ -98,15 +98,6 @@ pub fn premier_entier(appels: &[Appel]) -> Option<&Appel> {
     lire(&appel.arguments).filter(Value::is_object).map(|_| appel)
 }
 
-/// Ce que llama.cpp répond quand il ne sait pas relire ce que son modèle a écrit (`unreadAnswer`) :
-/// « Failed to parse input at pos 693 ».
-pub fn reponse_illisible(message: &str) -> bool {
-    let Some(reste) = message.strip_prefix("Failed to parse input at pos ") else {
-        return false;
-    };
-    reste.chars().next().is_some_and(|c| c.is_ascii_digit())
-}
-
 /// Un identifiant d'appel fait par l'application : `call_` et 24 hexadécimaux.
 pub fn nouvel_id() -> String {
     let id = uuid::Uuid::new_v4().simple().to_string();
@@ -167,8 +158,6 @@ mod essais {
         }
         assert_eq!(appels.len(), 1);
         assert_eq!(en_trop, BTreeMap::from([(APPELS_MAX, "read".to_string())]));
-        assert!(reponse_illisible("Failed to parse input at pos 693: …"));
-        assert!(!reponse_illisible("Failed to parse input at pos x"));
         assert_eq!(nouvel_id().len(), 29);
     }
 }

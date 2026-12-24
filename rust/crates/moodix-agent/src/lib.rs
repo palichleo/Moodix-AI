@@ -11,7 +11,7 @@
 
 // Le texte envoyé au modèle de chat et les outils qu'il reçoit (étape 6, première partie).
 pub mod appel;
-pub mod appel_refuse;
+pub mod appel_en_texte;
 pub mod avis;
 pub mod camera;
 pub mod catalogue;
