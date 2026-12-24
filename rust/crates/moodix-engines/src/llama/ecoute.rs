@@ -7,32 +7,20 @@ use std::time::Duration;
 use moodix_models::effort::{Effort, INVENTE, MOTS};
 use serde_json::{Map, Value, json};
 
+use super::porte::Porte;
+
 /// Un moteur qui ne répond pas en ce temps : comme s'il ne savait pas le faire.
 const DELAI: Duration = Duration::from_secs(2);
 
-pub(super) struct Porte<'a> {
-    pub client: &'a reqwest::Client,
-    pub port: u16,
-    pub cle: &'a str,
-}
-
-impl Porte<'_> {
+impl Porte {
     /// Une demande courte telle que le gabarit l'écrit avec ces options ; `Ok(None)` : il les refuse ; `Err` : pas de réponse.
     async fn ecrite(&self, options: Value) -> Result<Option<String>, ()> {
         let corps = json!({
             "messages": [{ "role": "system", "content": "Moodix" }, { "role": "user", "content": "Bonjour" }],
             "chat_template_kwargs": options,
         });
-        let reponse = self
-            .client
-            .post(format!("http://127.0.0.1:{}/apply-template", self.port))
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .bearer_auth(self.cle)
-            .timeout(DELAI)
-            .body(corps.to_string())
-            .send()
-            .await
-            .map_err(|_| ())?;
+        let demande = self.poster("/apply-template", &corps).timeout(DELAI);
+        let reponse = demande.send().await.map_err(|_| ())?;
         if !reponse.status().is_success() {
             return Ok(None);
         }

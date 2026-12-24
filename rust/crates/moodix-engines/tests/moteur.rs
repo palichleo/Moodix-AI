@@ -26,7 +26,7 @@ use moodix_engines::llama::constats::Constats;
 use moodix_engines::llama::occupee::Tenue;
 use moodix_engines::llama::part::Parts;
 use moodix_engines::llama::retenues::Retenues;
-use moodix_engines::llama::{Lancement, Moteur, Options, Raison};
+use moodix_engines::llama::{Lancement, Moteur, Options, Pour, Raison};
 use moodix_engines::reglages::ConfigLlm;
 use moodix_essais::{AU_PLUS, Essai, attendre_vu, jouer_les_essais};
 use moodix_machine::affectation::Peripheriques;
@@ -113,6 +113,9 @@ fn main() -> ExitCode {
         }),
         ("la_conversation_attend_la_fin_d_une_creation", || {
             la_conversation_attend_la_fin_d_une_creation().boxed()
+        }),
+        ("le_debut_commun_n_est_lu_qu_une_fois", || {
+            le_debut_commun_n_est_lu_qu_une_fois().boxed()
         }),
         ("la_conversation_est_relue_sans_un_mot", || {
             la_conversation_est_relue_sans_un_mot().boxed()
@@ -1817,6 +1820,63 @@ async fn la_conversation_attend_la_fin_d_une_creation() {
     // L'utilisateur l'arrête : rien n'est gardé.
     moteur.arreter().await;
     assert_eq!(gardees(&lieu).0.len(), 4);
+    plus_rien(&lieu);
+}
+
+/// Ce que toutes les conversations lisent d'abord : à la prochaine ouverture, le modèle le lit d'avance et le garde ; aux
+/// suivantes, même à un autre contexte, il l'a déjà quand il se dit prêt. La conversation d'une création passe avant.
+async fn le_debut_commun_n_est_lu_qu_une_fois() {
+    let gabarit = json!({ "gabarit": { "pense": true }, "decoupe": true });
+    let (lieu, moteur, mut lancement) = modele_qui_a_lu("debut", 5_000, gabarit).await;
+    let corps = json!({
+        "messages": [{ "role": "system", "content": "Moodix".repeat(100) }, { "role": "user", "content": "Bonjour" }],
+        "tools": [{ "name": "outil", "description": "a".repeat(6000) }],
+    });
+    let pour = Pour {
+        conversation: true,
+        historique: false,
+    };
+    let arret = moodix_core::Annulation::new();
+    let actions = || -> Vec<String> { gardees(&lieu).0.into_iter().map(|(action, _)| action).collect() };
+    moteur.preparer_la_place(0, &corps, pour, &arret).await;
+    assert!(actions().is_empty(), "rien n'est encore gardé");
+    moteur.arreter().await;
+    moteur.demarrer(lancement.clone()).await.unwrap();
+    pret(&moteur).await;
+    moteur.debut_voulu().await;
+    moteur.lire_le_debut(0).await;
+    assert_eq!(actions(), ["save", "erase"]);
+    let gardes = || {
+        let fichiers = std::fs::read_dir(lieu.dossier.join("gardee")).unwrap();
+        let noms = fichiers.map(|fichier| fichier.unwrap().file_name().into_string().unwrap());
+        noms.filter(|nom| nom.ends_with(".bin")).collect::<Vec<_>>()
+    };
+    attendre_vu("le début a son nom", || {
+        let gardes = gardes();
+        if gardes.len() == 1 {
+            Ok(())
+        } else {
+            Err(format!("{gardes:?}"))
+        }
+    })
+    .await;
+    lancement.contexte = 131_072;
+    for tour in 1..=2 {
+        moteur.arreter().await;
+        moteur.demarrer(lancement.clone()).await.unwrap();
+        pret(&moteur).await;
+        assert_eq!(actions().len(), 2 + tour, "{:?}", actions());
+        assert_eq!(actions().last().unwrap(), "restore");
+    }
+    moteur.preparer_la_place(0, &corps, pour, &arret).await;
+    assert_eq!(actions().len(), 4, "il l'a déjà");
+    moteur.ceder(Some(0)).await;
+    moteur.demarrer(lancement).await.unwrap();
+    pret(&moteur).await;
+    assert_eq!(actions()[4..], ["save", "restore"], "la conversation seule");
+    assert_eq!(dites(&moteur, REPRISE), 1);
+    assert_eq!(gardes().len(), 1);
+    moteur.arreter().await;
     plus_rien(&lieu);
 }
 

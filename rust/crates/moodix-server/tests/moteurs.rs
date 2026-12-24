@@ -68,6 +68,9 @@ fn main() -> ExitCode {
         ("une_conversation_et_une_lecture_a_cote_d_une_reponse", || {
             une_conversation_et_une_lecture_a_cote_d_une_reponse().boxed_local()
         }),
+        ("le_debut_se_lit_au_repos_et_sert_aux_suivantes", || {
+            le_debut_se_lit_au_repos_et_sert_aux_suivantes().boxed_local()
+        }),
         ("chaque_conversation_retrouve_sa_place", || {
             chaque_conversation_retrouve_sa_place().boxed_local()
         }),
@@ -1123,6 +1126,50 @@ async fn chaque_conversation_retrouve_sa_place() {
     assert_eq!(gardee, [json!(["save", 2, true]), json!(["restore", 2, true])]);
     for (qui, place) in [(4, 0), (3, 2), (1, 1)] {
         assert_eq!(parler(qui).await, place, "la conversation {qui}, au retour");
+    }
+    arreter(lance).await;
+}
+
+/// Une première conversation finie, le modèle lit seul ce que toutes ont en commun, à une place vide qui le reste ; les
+/// suivantes le reçoivent chacune à la sienne.
+async fn le_debut_se_lit_au_repos_et_sert_aux_suivantes() {
+    let lieu = Lieu::new("debut");
+    let lance = lieu.lancer().await;
+    let plus = json!({ "gabarit": { "pense": true }, "decoupe": true, "jetons": 5000 });
+    let dossier = chat_a_places(&lieu, &lance, true, plus).await;
+    assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+    let notes = || -> Vec<Value> {
+        let journal = std::fs::read_to_string(dossier.join("slots.jsonl")).unwrap_or_default();
+        let notes = journal
+            .lines()
+            .map(|ligne| serde_json::from_str::<Value>(ligne).unwrap());
+        notes.map(|note| json!([note["action"], note["place"]])).collect()
+    };
+    let gardes = lance.etat.dossiers.donnees.join("conversation-gardee");
+    let garde = || {
+        let fichiers = std::fs::read_dir(&gardes).into_iter().flatten().flatten();
+        let mut noms = fichiers.map(|fichier| fichier.file_name().to_string_lossy().into_owned());
+        noms.any(|nom| nom.starts_with("debut-") && nom.ends_with(".bin"))
+    };
+    let parler = async |qui: usize| {
+        let conversation = format!("aaaaaaaa-0000-4000-8000-00000000000{qui}");
+        let message = json!({ "conversationId": conversation, "thinking": false, "message": { "role": "user", "content": "Bonjour." } });
+        let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+        let id = parti.json()["id"].as_str().unwrap().to_string();
+        attendre_que("la réponse, et le début gardé", async || {
+            let vue = demander(&lance, "GET", &format!("/api/tours/{id}"), "").await.json();
+            if vue["etat"] == "fini" && garde() {
+                Ok(())
+            } else {
+                Err(vue)
+            }
+        })
+        .await;
+    };
+    let gestes = [("save", 1), ("erase", 1), ("restore", 1), ("restore", 2)].map(|geste| json!(geste));
+    for (qui, combien) in [(1, 2), (2, 3), (3, 4)] {
+        parler(qui).await;
+        assert_eq!(notes(), gestes[..combien], "la conversation {qui}");
     }
     arreter(lance).await;
 }

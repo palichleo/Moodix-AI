@@ -300,6 +300,8 @@ attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `P
 - La case va jusqu'au moteur de cet ordinateur (`id_slot`, à deux places et plus) : ce qu'une conversation a déjà lu y est (mesuré
   avec b13689). Rouvert, ses places sont vides : la file l'oublie (`File::vider`), sauf celle de la conversation rendue après une
   création, où l'utilisateur a parlé en dernier (`File::derniere_conversation`, `llama/reprise.rs`).
+- Ce qui se prépare pour toutes les conversations (`Genre::Debut`, en fond) ne prend qu'une case qui n'a servi à personne, et la laisse
+  telle (`Acces::Neuve`) ; qui y serait allé la prend aussitôt, avec ce que le modèle y a déjà lu.
 
 Une place est rendue quand elle est lâchée, ou quand la demande qui attendait est abandonnée. Un travail annulable
 reçoit son signal (`Annulation`) ; un travail qui attend quitte la file. Tout travail tient `Application` en
@@ -1123,6 +1125,13 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Une création qui prend la carte du modèle de chat : ce qu'il a lu est gardé dans `conversation-gardee`, puis repris à
   son retour (`llama/reprise.rs`, `/slots` de llama-server), quand cela va plus vite que de relire. Une seule à la fois,
   effacée dès la reprise, avec toute conversation supprimée, à la fermeture et au lancement ; rien sans historique.
+- **Le début commun** (`llama/debut.rs`, 24/12) : les outils que toute conversation lit avant son premier mot (les consignes avec, quand
+  le gabarit les écrit devant : Glimmer, Mistral) sont lus une seule fois. llama.cpp ne les partage qu'avec une place qui répond, et
+  les oublie en se fermant ; Moodix les garde donc dans le même dossier et les rend à chaque place vide avant qu'elle serve, et à la
+  première dès l'ouverture. Absents, le modèle les lit quand personne ne lui demande rien, et lâche dès que quelqu'un arrive. Trois
+  fichiers au plus, le plus ancien part ; leur somme est vérifiée pendant l'ouverture (llama.cpp accepte un fichier abîmé et n'écrit
+  plus que des « G »). Coupés à un multiple de 512 jetons, là où le moteur coupe ses calculs : la réponse ne change pas d'un mot. Ceux
+  qui tiennent des consignes ne sont pas gardés sans historique, et partent avec toute conversation supprimée.
 - Dès qu'une part d'un modèle de chat va sur une carte, il est ouvert sans copie en mémoire vive (`--load-mode none`,
   `leger.rs`) : 19 Go rendus avec Qwen 4. Pas quand le moteur ne sait pas le faire, que `LLAMA_ARG_LOAD_MODE` est donnée,
   que la mémoire vive ne tient pas ce qui y reste avec 4 Go de plus, ou après deux manques de mémoire.

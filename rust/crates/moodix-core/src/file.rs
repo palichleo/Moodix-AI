@@ -55,6 +55,9 @@ pub enum Acces {
     /// veut seul attend qu'ils aient tous fini. Une reste à ce que l'utilisateur attend : s'il n'en tient aucune, celle où il est
     /// passé en dernier (la 0 avant cela). S'il n'y en a qu'une, elle est à tous.
     Parmi(u16),
+    /// L'une d'elles, qui n'a encore servi à personne : ce qui s'y prépare vaut pour tous. Qui irait à cette case sans ce travail
+    /// la prend, avec ce qui y est déjà.
+    Neuve(u16),
 }
 
 impl Acces {
@@ -62,7 +65,7 @@ impl Acces {
     fn cases(self) -> Range<u16> {
         match self {
             Acces::Partage | Acces::Seul => 0..0,
-            Acces::Parmi(n) => 0..n.max(1),
+            Acces::Parmi(n) | Acces::Neuve(n) => 0..n.max(1),
         }
     }
 }
@@ -92,6 +95,8 @@ pub enum Genre {
     LectureFichiers,
     /// Le nom d'une conversation, demandé au modèle en fond.
     Titre,
+    /// Ce que toutes les conversations lisent d'abord, lu d'avance par le modèle, en fond.
+    Debut,
     ChargementModeleChat,
     ExportBobine,
     LectureFilm,
@@ -207,6 +212,12 @@ impl Entree {
         siennes.find(|(_, cases)| !cases.is_empty())
     }
 
+    /// Il ne prend qu'une case qui n'a servi à personne, et n'y passe pas.
+    fn neuve(&self) -> bool {
+        let neuve = |(_, acces): &(Lieu, Acces)| matches!(acces, Acces::Neuve(_));
+        self.demande.lieux.iter().any(neuve)
+    }
+
     fn veut(&self, lieu: Lieu) -> bool {
         self.demande.lieux.iter().any(|(sien, _)| *sien == lieu)
     }
@@ -275,14 +286,15 @@ impl Etat {
         let en_tient = siens
             .iter()
             .any(|autre| autre.en_cours() && autre.demande.rang == Rang::Utilisateur);
-        let gardee = entree.demande.rang != Rang::Utilisateur && cases.len() > 1 && !en_tient;
+        let gardee = entree.demande.rang != Rang::Utilisateur && !entree.neuve() && cases.len() > 1 && !en_tient;
         let gardee = gardee.then(|| self.case_de_l_utilisateur(lieu));
         let permise = |case: &u16| gardee != Some(*case);
+        let passage = |case: u16| self.passages.iter().position(|un| un.lieu == lieu && un.case == case);
+        let permise = |case: &u16| permise(case) && !(entree.neuve() && passage(*case).is_some());
         let libres = cases
             .clone()
             .filter(|case| reste && permise(case) && tenue(*case).is_none());
         let qui = &entree.demande.qui;
-        let passage = |case: u16| self.passages.iter().position(|un| un.lieu == lieu && un.case == case);
         let sienne = |ici: Option<usize>| qui.is_some() && ici.is_some_and(|ici| self.passages[ici].qui == *qui);
         libres
             .min_by_key(|case| {
@@ -293,6 +305,15 @@ impl Etat {
                 let tenant = cases.clone().filter(permise).find_map(tenue).or(siens.first());
                 tenant.map_or(entree.demande.genre, |autre| autre.demande.genre)
             })
+    }
+
+    /// La case où `entree` irait si rien ne s'y préparait, et l'arrêt de ce qui s'y prépare.
+    fn case_preparee(&self, entree: &Entree) -> Option<(u16, Annulation)> {
+        let prepare = |autre: &Entree| autre.neuve() && autre.cede_a(entree);
+        let case = self.case_de(entree, prepare).ok()?;
+        let mut autres = self.entrees.iter().filter(|autre| autre.en_cours() && prepare(autre));
+        let tenant = autres.find(|autre| autre.case == Some(case))?;
+        Some((case, tenant.annulation.clone()))
     }
 
     /// Où l'utilisateur est passé en dernier ; la 0 avant cela.
@@ -313,6 +334,11 @@ impl Etat {
         }
         for position in attendent {
             let entree = &self.entrees[position];
+            if let Some((case, prepare)) = self.case_preparee(entree) {
+                prepare.annuler();
+                self.entrees[position].case = Some(case);
+                continue;
+            }
             if let Ok(case) = self.case_de(entree, |_| false) {
                 self.donner(position, case);
                 continue;
@@ -349,6 +375,9 @@ impl Etat {
         let (Some(case), Some((lieu, _))) = (entree.case.filter(|_| entree.en_cours()), entree.cases()) else {
             return;
         };
+        if entree.neuve() {
+            return;
+        }
         self.passages.retain(|un| (un.lieu, un.case) != (lieu, case));
         self.passages.push(Passage {
             lieu,
@@ -490,6 +519,11 @@ impl File {
             .filter(|entree| entree.en_cours())
             .map(|entree| (entree.demande.genre, entree.depuis.elapsed().as_millis()))
             .collect()
+    }
+
+    /// Combien le tiennent ou l'attendent.
+    pub fn combien(&self, lieu: Lieu) -> usize {
+        self.verrou().entrees.iter().filter(|entree| entree.veut(lieu)).count()
     }
 
     /// La case où l'utilisateur a parlé en dernier, tant que personne d'autre n'y est passé.
@@ -892,6 +926,39 @@ mod essais {
         passe(&file, 2, Rang::Agent, "agent").await;
         assert_eq!(file.derniere_conversation(Lieu::ModeleChat), Some(1));
         assert_eq!(passe(&file, 2, Rang::Utilisateur, "deux").await, 1);
+    }
+
+    /// Ce qui se prépare pour tous ne prend qu'une case qui n'a servi à personne et n'y laisse pas de trace. Qui y serait allé la
+    /// prend aussitôt ; qui a déjà la sienne y retourne sans rien arrêter.
+    #[tokio::test]
+    async fn une_case_se_prepare_pour_qui_y_viendra() {
+        for n in 1..=4 {
+            let file = File::new(None);
+            let neuve = || Demande::new(Genre::Debut, &[(Lieu::ModeleChat, Acces::Neuve(n))], true).de_rang(Rang::Fond);
+            for rang in 0..n {
+                assert_eq!(libre(&file, neuve()).await.unwrap().case(), rang, "rendue");
+                let prete = libre(&file, neuve()).await.unwrap();
+                assert_eq!(prete.case(), rang);
+                for avant in 0..rang {
+                    assert_eq!(
+                        passe(&file, n, Rang::Utilisateur, &avant.to_string()).await,
+                        avant,
+                        "la sienne"
+                    );
+                }
+                assert!(!prete.annulation().est_annulee());
+                let demande = au_rang(n, Rang::Utilisateur).de(&rang.to_string());
+                let reponse = tokio::spawn({
+                    let file = file.clone();
+                    async move { libre(&file, demande).await }
+                });
+                prete.annulation().annulee().await;
+                assert!(!reponse.is_finished());
+                drop(prete);
+                assert_eq!(bientot(reponse).await.unwrap().case(), rang);
+            }
+            libre(&file, neuve()).await.unwrap_err();
+        }
     }
 
     /// Autant de travaux de fond laissent leur place que d'autres en attendent une, pas un de plus.

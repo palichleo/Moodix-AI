@@ -491,6 +491,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
             moteur: etat.moteurs.chat.clone(),
             vision,
             temperature: config.options.temperature,
+            historique: crate::routes::donnees::historique_garde(etat).await?,
         }),
         VueDuModele {
             formulation: formulation(etat),

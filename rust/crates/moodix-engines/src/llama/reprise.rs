@@ -1,6 +1,6 @@
 //! La conversation que le modèle a lue, gardée sur le disque pendant qu'une création prend sa carte : rouvert, il la
-//! reprend au lieu de tout relire. Une seule à la fois, dans un dossier à elle, vidé au lancement et à la fermeture. Qui le
-//! fait céder dit laquelle, par sa place ; elle y est rendue, ou à la 0 s'il n'en a plus autant.
+//! reprend au lieu de tout relire. Une seule à la fois, effacée au lancement et à la fermeture. Qui le fait céder dit
+//! laquelle, par sa place ; elle y est rendue, ou à la 0 s'il n'en a plus autant.
 //!
 //! Gardée seulement quand la garder et la reprendre va plus vite que la relire, d'après ce que ce modèle a montré ici et
 //! la vitesse de ce disque, et quand le disque en a la place. Reprise par le même modèle, le même moteur et les mêmes
@@ -20,24 +20,25 @@ use std::time::{Duration, Instant};
 
 use moodix_core::Annulation;
 use moodix_core::disque::Place;
-use serde_json::{Value, json};
+
+use super::porte::Porte;
 
 /// Le nom du fichier dans son dossier.
 const FICHIER: &str = "conversation.bin";
 /// En dessous, relire ne se sent pas : rien n'est essayé.
-const SENSIBLE: f64 = 1.0;
+pub(super) const SENSIBLE: f64 = 1.0;
 /// Ce qui reste libre sur le disque, au moins, une fois la conversation gardée : cette part de ce qu'il a en tout.
 const PART_LIBRE: f64 = 0.05;
 /// Écrits pour mesurer le disque.
 const ESSAI_DU_DISQUE: usize = 32 * 1024 * 1024;
-/// Ce qu'une question sur l'état du moteur peut prendre.
-const QUESTION: Duration = Duration::from_secs(3);
 
 /// Ce qu'un modèle ouvert fait de sa conversation.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Ouvert {
     /// Ce qui doit être le même pour qu'elle soit reprise.
     pub cle: String,
+    /// Ce qui doit être le même pour qu'un début le soit (debut.rs).
+    pub modele: String,
     /// La place d'un jeton, en octets.
     pub par_jeton: f64,
 }
@@ -63,37 +64,7 @@ pub(super) struct Reprise {
     place: fn(&Path) -> std::io::Result<Place>,
 }
 
-/// L'adresse du moteur et ce qui l'ouvre.
-pub(super) struct Porte<'a> {
-    pub client: &'a reqwest::Client,
-    pub port: u16,
-    pub cle: &'a str,
-}
-
-impl Porte<'_> {
-    fn action(&self, action: &str, place: u16) -> reqwest::RequestBuilder {
-        self.client
-            .post(format!("http://127.0.0.1:{}/slots/{place}?action={action}", self.port))
-            .bearer_auth(self.cle)
-            .header(reqwest::header::CONTENT_TYPE, "application/json")
-            .body(json!({ "filename": FICHIER }).to_string())
-    }
-
-    /// Les jetons que le moteur tient à cette place, quand il n'y répond à personne.
-    async fn jetons(&self, place: u16) -> Option<f64> {
-        let demande = self
-            .client
-            .get(format!("http://127.0.0.1:{}/slots", self.port))
-            .bearer_auth(self.cle)
-            .timeout(QUESTION);
-        let slots = crate::lire_json(demande.send().await.ok()?).await.ok()?;
-        let slot = slots.get(usize::from(place))?;
-        let libre = slot.get("is_processing").and_then(Value::as_bool) == Some(false);
-        slot.get("n_prompt_tokens")?.as_f64().filter(|_| libre)
-    }
-}
-
-fn verrou<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn verrou<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -112,7 +83,7 @@ fn vaut(relire: f64, octets: f64, debit: f64) -> bool {
     relire > 2.0 * octets / debit
 }
 
-fn a_la_place(octets: f64, place: Place) -> bool {
+pub(super) fn a_la_place(octets: f64, place: Place) -> bool {
     place.libre as f64 - octets > place.totale as f64 * PART_LIBRE
 }
 
@@ -154,12 +125,14 @@ impl Reprise {
     /// Plus rien n'est gardé, ni sur le disque.
     pub(super) fn oublier(&self) {
         *verrou(&self.gardee) = None;
-        match std::fs::remove_dir_all(&self.dossier) {
+        match std::fs::remove_file(self.dossier.join(FICHIER)) {
             Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => {
                 tracing::warn!("Conversation gardée non effacée : {erreur}");
             }
             Ok(()) | Err(_) => {}
         }
+        // Son dossier aussi, quand il ne tient rien d'autre (debut.rs).
+        let _ = std::fs::remove_dir(&self.dossier);
     }
 
     /// Ce que ce disque écrit en ce moment, en octets par seconde.
@@ -192,7 +165,7 @@ impl Reprise {
 
     /// Garde la conversation que ce moteur tient à cette place, s'il y gagne ; à appeler juste avant de l'arrêter. Vrai :
     /// gardée. `lecture` : les jetons qu'il lit par seconde.
-    pub(super) async fn garder(&self, porte: &Porte<'_>, place: u16, ouvert: &Ouvert, lecture: f64) -> bool {
+    pub(super) async fn garder(&self, porte: &Porte, place: u16, ouvert: &Ouvert, lecture: f64) -> bool {
         let Some(jetons) = porte.jetons(place).await else {
             return false;
         };
@@ -213,7 +186,7 @@ impl Reprise {
         // Plus long que relire : il n'y gagne rien, et la création attend.
         let relire = Duration::from_secs_f64(relire);
         let depart = Instant::now();
-        let garde = porte.action("save", place).timeout(relire).send().await;
+        let garde = porte.action("save", place, FICHIER).timeout(relire).send().await;
         let garde = garde.is_ok_and(|reponse| reponse.status().is_success());
         let pris = depart.elapsed().as_secs_f64().max(0.001);
         *verrou(&self.debit) = Some(octets / pris);
@@ -245,13 +218,7 @@ impl Reprise {
 
     /// Rend au moteur qui vient de s'ouvrir avec `places` places la conversation gardée, si c'est bien la sienne ; elle n'est
     /// plus sur le disque ensuite, reprise ou non. Vrai : reprise.
-    pub(super) async fn rendre(
-        &self,
-        porte: &Porte<'_>,
-        places: u16,
-        ouvert: Option<&Ouvert>,
-        arret: &Annulation,
-    ) -> bool {
+    pub(super) async fn rendre(&self, porte: &Porte, places: u16, ouvert: Option<&Ouvert>, arret: &Annulation) -> bool {
         let Some(gardee) = verrou(&self.gardee).take() else {
             return false;
         };
@@ -259,7 +226,7 @@ impl Reprise {
         let la_sienne = ouvert.is_some_and(|ouvert| ouvert.cle == gardee.cle);
         let rendue = la_sienne
             && tokio::select! {
-                rendue = porte.action("restore", place).timeout(gardee.relire).send() => {
+                rendue = porte.action("restore", place, FICHIER).timeout(gardee.relire).send() => {
                     rendue.is_ok_and(|reponse| reponse.status().is_success())
                 }
                 () = arret.annulee() => false,
@@ -312,7 +279,7 @@ mod essais {
     /// dans le temps donné.
     async fn moteur(dossier: PathBuf, lent: Arc<AtomicBool>) -> u16 {
         use axum::routing::{get, post};
-        let slots = json!([{ "is_processing": false, "n_prompt_tokens": 13_000 }]).to_string();
+        let slots = serde_json::json!([{ "is_processing": false, "n_prompt_tokens": 13_000 }]).to_string();
         let slot = move |uri: axum::http::Uri| async move {
             let fichier = dossier.join(FICHIER);
             let fait = if uri.query() == Some("action=save") {
@@ -358,13 +325,14 @@ mod essais {
         let port = moteur(reprise.dossier().unwrap().to_path_buf(), lent.clone()).await;
         let client = moodix_net::client_local().unwrap();
         let porte = Porte {
-            client: &client,
+            client,
             port,
-            cle: "",
+            cle: String::new(),
         };
         // Comme Qwen 4 : un demi-Go à écrire. Lu assez vite pour que l'essai n'attende pas : 1,1 s à relire.
         let ouvert = Ouvert {
             cle: "qwen".to_string(),
+            modele: String::new(),
             par_jeton: 40_000.0,
         };
         let (lecture, arret) = (12_000.0, Annulation::new());

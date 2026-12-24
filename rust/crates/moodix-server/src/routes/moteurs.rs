@@ -14,7 +14,7 @@ use axum::response::Response;
 use axum::routing::{get as route_get, post as route_post};
 use http_body_util::BodyExt;
 use moodix_core::chemins::Dossiers;
-use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
+use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Rang, Refus};
 use moodix_core::{Code, Probleme};
 use moodix_engines::dictee::{self, Dictee};
 use moodix_engines::etat::EtatModele;
@@ -79,6 +79,9 @@ pub struct Moteurs {
     /// Le bloc des cartes graphiques : où chaque moteur tourne.
     pub cartes: Arc<Affectation>,
 }
+
+/// Ce qui est demandé au modèle de chat, regardé de nouveau après cela.
+const REGARD: Duration = Duration::from_millis(100);
 
 /// Le modèle de chat se rouvre, tant que ceci est tenu.
 struct Rouvre<'a>(&'a AtomicUsize);
@@ -355,7 +358,7 @@ impl Moteurs {
             self.dictee.fermer(),
             self.voix.fermer()
         );
-        self.chat.oublier_la_conversation();
+        self.chat.oublier_la_reprise();
     }
 }
 
@@ -1031,6 +1034,7 @@ pub async fn au_lancement(etat: &Etat) {
     if let Err(probleme) = super::modeles::sortie_d_origine(etat).await {
         tracing::warn!("sortie maximale d'origine : {probleme}");
     }
+    tokio::spawn(lire_les_debuts(etat.clone()));
     let lui = etat.clone();
     tokio::spawn(async move {
         let mut avant = lui.moteurs.chat.etat_seul();
@@ -1051,6 +1055,41 @@ pub async fn au_lancement(etat: &Etat) {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     });
+}
+
+/// Ce que toutes les conversations lisent d'abord, lu d'avance par le modèle de cet ordinateur (`llama/debut.rs`) quand
+/// personne ne lui demande rien, à la place où ira la prochaine conversation ; dès que quelqu'un arrive, la suite attend. Plus
+/// de place vide : ce sera à sa prochaine ouverture.
+async fn lire_les_debuts(etat: Etat) {
+    let chat = &etat.moteurs.chat;
+    // `demandes` : combien lui sont faites en ce moment.
+    let tant_que = async |encore: fn(usize) -> bool| {
+        while encore(etat.file.combien(Lieu::ModeleChat)) {
+            tokio::time::sleep(REGARD).await;
+        }
+    };
+    let lire = async || {
+        chat.debut_voulu().await;
+        while etat.distants.modele.connexion().is_none() {
+            tant_que(|demandes| demandes > 0).await;
+            let lieux = [(Lieu::ModeleChat, Acces::Neuve(chat.places()))];
+            let demande = Demande::new(Genre::Debut, &lieux, true).de_rang(Rang::Fond);
+            let Ok(place) = etat.file.prendre(demande, Politique::SiLibre).await else {
+                return;
+            };
+            tokio::select! {
+                () = chat.lire_le_debut(place.case()) => return,
+                () = place.annulation().annulee() => {}
+                () = tant_que(|demandes| demandes == 1) => {}
+            }
+        }
+    };
+    loop {
+        tokio::select! {
+            () = lire() => {}
+            () = etat.arret.annulee() => return,
+        }
+    }
 }
 
 /// `POST /api/settings` : les réglages qui s'enregistrent d'eux-mêmes, une partie à la fois. Une partie que la page

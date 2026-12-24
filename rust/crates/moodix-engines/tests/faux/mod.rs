@@ -36,6 +36,7 @@
 //!   premier, répond après `ajustementDelai` ms ;
 //! - `jetons` : ce que sa conversation tient (`/slots`) ; il la garde et la reprend dans le dossier de
 //!   `--slot-save-path`, et note chaque demande dans `slots.jsonl` ; `refuseReprise` : il ne la reprend pas ;
+//! - `decoupe` : vrai, il coupe un texte en jetons, un par caractère ; il écrit les outils avant les messages ;
 //! - `gabarit` : `{ mots, defaut }`, la force de réflexion que son gabarit lit dans `reasoning_effort` (un autre mot est
 //!   refusé, même par une réponse) ; `{ pense: true }` : il lit `enable_thinking` ; absent : il n'a pas `/apply-template`.
 //!   Chaque réponse demandée est alors notée dans `demandes.jsonl`, chaque texte demandé dans `gabarits.jsonl` ;
@@ -377,6 +378,7 @@ pub fn principal() {
     let gabarit = Arc::new(Gabarit {
         cle: cle.clone(),
         reglage: reglage["gabarit"].clone(),
+        decoupe: reglage["decoupe"] == true,
         dossier: dossier.clone(),
         places,
     });
@@ -409,6 +411,7 @@ pub fn principal() {
         let reponses = Router::new()
             .route("/v1/chat/completions", post(completion))
             .route("/apply-template", post(appliquer))
+            .route("/tokenize", post(decouper))
             .with_state(gabarit);
         let sons = Router::new()
             .route("/v1/audio/transcriptions", post(transcription))
@@ -475,6 +478,7 @@ fn evenement(valeur: Value) -> Bytes {
 struct Gabarit {
     cle: String,
     reglage: Value,
+    decoupe: bool,
     dossier: PathBuf,
     places: Arc<Places>,
 }
@@ -560,11 +564,22 @@ async fn appliquer(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, corp
     noter(&gabarit.dossier.join("gabarits.jsonl"), &demande);
     match gabarit.debut(&demande) {
         Some(debut) => {
-            let texte = json!({ "prompt": format!("{debut} {}", demande["messages"]) });
+            let outils = demande.get("tools").map(Value::to_string).unwrap_or_default();
+            let texte = json!({ "prompt": format!("{debut} {outils}{}", demande["messages"]) });
             ([(header::CONTENT_TYPE, "application/json")], texte.to_string()).into_response()
         }
         None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+async fn decouper(State(gabarit): State<Arc<Gabarit>>, corps: Bytes) -> Response {
+    if !gabarit.decoupe {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let demande: Value = serde_json::from_slice(&corps).unwrap();
+    let texte = demande["content"].as_str().unwrap();
+    let jetons: Vec<u32> = texte.chars().map(u32::from).collect();
+    axum::Json(json!({ "tokens": jetons })).into_response()
 }
 
 async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, corps: Bytes) -> Response {
@@ -750,11 +765,15 @@ async fn relecture(State(dictee): State<Arc<Dictee>>, entetes: HeaderMap, corps:
     if !autorise(&dictee.cle, &entetes) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    // Des jetons, et rien à écrire : il les a lus.
+    if demande["n_predict"] == 0 {
+        return axum::Json(json!({})).into_response();
+    }
     let rang = dictee.passages.fetch_add(1, Ordering::SeqCst);
     let Some(texte) = dictee.apercu.get(rang).or(dictee.apercu.last()) else {
         return StatusCode::NOT_IMPLEMENTED.into_response();
     };
-    let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
     let question = demande["prompt"]["prompt_string"].as_str().unwrap_or_default();
     assert!(
         question.contains("<|im_start|>user\n<__media_essai__><|im_end|>"),

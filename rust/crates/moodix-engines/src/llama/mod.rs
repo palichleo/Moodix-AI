@@ -18,6 +18,7 @@ pub mod carte;
 pub mod choix;
 mod comptes;
 pub mod constats;
+mod debut;
 mod devine;
 mod devineur;
 mod ecoute;
@@ -29,6 +30,7 @@ pub mod occupee;
 pub mod part;
 mod patience;
 mod places;
+mod porte;
 mod reprise;
 pub mod retenues;
 pub mod sonde;
@@ -57,6 +59,7 @@ use moodix_models::placement::{MIO, Memoire, Placement, Savoir, marge_de_carte, 
 use moodix_models::profils::{self, Architecture, Dense, Lancement as LancementProfil, Profil};
 use moodix_models::reglages::{self as reglages_llm, Mtp};
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 
 pub use arguments::{Entrees, arguments, cle_placee};
@@ -65,13 +68,16 @@ use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
 use comptes::Comptes;
 use constats::{Constats, Note, Suivi};
+use debut::Debuts;
+pub use debut::Pour;
 use devineur::{Devineur, avec_dflash, sait_dflash, tete_mtp};
 use environnement::Variables;
 use invites::Invites;
 use lecture::Facon;
 use patience::{Patience, Signes};
 use places::EnCours;
-use reprise::{Ouvert, Porte, Reprise};
+use porte::Porte;
+use reprise::{Ouvert, Reprise};
 use veille::Veille;
 
 use crate::etat::{EtatModele, EtatModeleChat};
@@ -185,7 +191,8 @@ pub struct Options {
     pub creation: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// Le dossier de son journal sur le disque ; rien : la page seule le montre.
     pub journaux: Option<PathBuf>,
-    /// Le dossier où la conversation attend que le modèle revienne d'une création (reprise.rs) ; rien : elle est relue.
+    /// Le dossier où la conversation attend que le modèle revienne d'une création (reprise.rs), et où le début commun à toutes
+    /// est gardé (debut.rs) ; rien : tout est relu.
     pub reprise: Option<PathBuf>,
     /// Dit, juste avant qu'il réponde, que toutes ses places sont vides, sauf celle où cette conversation l'attend.
     pub places_vides: Option<Arc<dyn Fn(Option<u16>) + Send + Sync>>,
@@ -317,6 +324,8 @@ pub struct Moteur {
     invites: OnceLock<Invites>,
     /// La conversation que le modèle laisse quand une création prend sa carte.
     reprise: Option<Reprise>,
+    /// Ce que toutes ses conversations lisent d'abord.
+    debuts: Option<Arc<Debuts>>,
     client: Result<reqwest::Client, String>,
 }
 
@@ -396,6 +405,7 @@ impl Moteur {
     pub fn new(options: Options) -> Arc<Self> {
         let carnet = Carnet::new(options.journaux.clone());
         let reprise = options.reprise.clone().map(Reprise::new);
+        let debuts = options.reprise.clone().map(|dossier| Arc::new(Debuts::new(dossier)));
         Arc::new(Moteur {
             options,
             interieur: Mutex::new(Interieur {
@@ -433,6 +443,7 @@ impl Moteur {
             en_vue: Mutex::default(),
             invites: OnceLock::new(),
             reprise,
+            debuts,
             client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
         })
     }
@@ -1180,7 +1191,10 @@ impl Moteur {
             }
             (cle, facon)
         });
-        let ouvert = self.ouvert(contexte, &placement);
+        let ouvert = self.ouvert(contexte, &placement, devine);
+        if let Some(debuts) = &self.debuts {
+            debuts.ouvrir(ouvert.as_ref().map(|ouvert| ouvert.modele.clone()));
+        }
         // Des couches choisies à la main : le modèle est entier quand elles y sont toutes et que sa carte les tient.
         let mesure = contexte
             .comptes
@@ -1490,6 +1504,9 @@ impl Moteur {
                 moteur.noter_les_couches(id, &ligne);
                 moteur.noter_la_lecture(id, &ligne);
                 moteur.noter_la_mesure(id, &ligne);
+                if let Some(debuts) = &moteur.debuts {
+                    debuts.entendre(&ligne);
+                }
             }
         })
     }
@@ -1950,14 +1967,18 @@ impl Moteur {
             };
             if pret {
                 let sa_place = self.reprise.as_ref().and_then(Reprise::place_gardee);
-                let reprise = self.rendre_la_conversation(port, &arret).await;
-                let effort = self.ecouter(port, &arret).await;
+                let reprise = self.rendre_la_conversation(&arret).await;
+                // (Rendue à une autre place, la 0, celui qui la tenait ne la reconnaîtrait pas.)
+                let rendue = sa_place.filter(|place| reprise && *place < self.verrou().places);
+                if let (Some(debuts), Some(porte)) = (&self.debuts, self.porte()) {
+                    let prise = reprise.then(|| rendue.unwrap_or(0));
+                    debuts.au_depart(&porte, prise, self.lecture(), &arret).await;
+                }
+                let effort = self.ecouter(&arret).await;
                 let mut interieur = self.verrou();
                 if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
                     return false;
                 }
-                // (Rendue à une autre place, celui qui la tenait ne la reconnaîtrait pas.)
-                let rendue = sa_place.filter(|place| reprise && *place < interieur.places);
                 if let Some(vides) = &self.options.places_vides {
                     vides(rendue);
                 }
@@ -1971,6 +1992,7 @@ impl Moteur {
                 }
                 self.ecrire(DIT_PRET);
                 self.avertir();
+                self.dire_le_debut_qui_manque();
                 return true;
             }
             let maintenant = Instant::now();
@@ -2038,19 +2060,84 @@ impl Moteur {
         };
         self.arreter_pour(Raison::Creation).await;
         if etait_pret && !gardee {
-            self.oublier_la_conversation();
+            self.oublier_la_reprise();
         }
     }
 
     /// La conversation gardée pour le retour du modèle n'est plus sur le disque.
-    pub fn oublier_la_conversation(&self) {
+    pub fn oublier_la_reprise(&self) {
         if let Some(reprise) = &self.reprise {
             reprise.oublier();
         }
     }
 
+    /// Elle, et tout ce que l'utilisateur a écrit : les débuts où sont ses consignes.
+    pub fn oublier_la_conversation(&self) {
+        self.oublier_la_reprise();
+        if let Some(debuts) = &self.debuts {
+            debuts.oublier_les_consignes();
+        }
+    }
+
+    /// À appeler avant d'envoyer `corps` à cette place : vide, elle reçoit le début que le modèle a déjà lu (debut.rs).
+    pub async fn preparer_la_place(&self, place: u16, corps: &Value, pour: Pour, arret: &Annulation) {
+        if let (Some(debuts), Some(porte)) = (&self.debuts, self.porte()) {
+            let lecture = self.lecture();
+            debuts.preparer(&porte, place, corps, pour, lecture, arret).await;
+        }
+    }
+
+    /// À appeler dès qu'il répond : un début manque peut-être.
+    pub fn dire_le_debut_qui_manque(&self) {
+        if let Some(debuts) = &self.debuts {
+            debuts.dire_ce_qui_manque();
+        }
+    }
+
+    /// Attend qu'un début soit à lire, pour `lire_le_debut`.
+    pub async fn debut_voulu(&self) {
+        match &self.debuts {
+            Some(debuts) => debuts.voulu().await,
+            None => std::future::pending().await,
+        }
+    }
+
+    /// Lit d'avance, à cette place vide, le début qui manque, et le garde ; à lâcher dès que quelqu'un lui demande autre chose.
+    pub async fn lire_le_debut(&self, place: u16) {
+        let (par_jeton, ferme) = {
+            let interieur = self.verrou();
+            let par_jeton = interieur.ouvert.as_ref().map(|ouvert| ouvert.par_jeton);
+            let ferme = interieur.demarrage.as_ref().map(|demarrage| demarrage.arret.clone());
+            (par_jeton, ferme)
+        };
+        let (Some(debuts), Some(porte), Some(par_jeton), Some(ferme)) = (&self.debuts, self.porte(), par_jeton, ferme)
+        else {
+            return;
+        };
+        tokio::select! {
+            () = debuts.lire(&porte, place, self.lecture(), par_jeton) => {}
+            () = ferme.annulee() => {}
+        }
+    }
+
+    /// De quoi parler au programme lancé.
+    fn porte(&self) -> Option<Porte> {
+        let (port, cle) = self.verrou().adresse.clone()?;
+        let client = self.client().ok()?.clone();
+        Some(Porte { client, port, cle })
+    }
+
+    /// Les jetons qu'il lit par seconde, au mieux de ce qu'il a montré.
+    fn lecture(&self) -> Option<f64> {
+        let (constat, vue) = {
+            let interieur = self.verrou();
+            (interieur.constat.cle.clone(), interieur.constat.lecture)
+        };
+        reprise::lecture(&self.options.constats.lire(&constat).reponses, vue)
+    }
+
     /// Ce que ce lancement fera de sa conversation, d'après ce que son moteur sait garder et ce qu'elle pèse.
-    fn ouvert(&self, contexte: &Contexte, placement: &Placement) -> Option<Ouvert> {
+    fn ouvert(&self, contexte: &Contexte, placement: &Placement, devine: bool) -> Option<Ouvert> {
         self.reprise.as_ref().filter(|_| contexte.garde)?;
         let lancement = &contexte.lancement;
         let jetons = f64::from(lancement.contexte);
@@ -2065,71 +2152,54 @@ impl Moteur {
             let infos = std::fs::metadata(chemin).ok();
             infos.map(|infos| (infos.len(), infos.modified().ok()))
         };
-        let cle = format!(
-            "{lancement:?} {} {} {:?} {:?}",
-            contexte.remplacement,
-            genre.nom(),
-            fichier(&contexte.modele),
-            fichier(&lancement.moteur)
-        );
+        let distinguer = |lancement: &Lancement| {
+            format!(
+                "{lancement:?} {} {} {:?} {:?}",
+                contexte.remplacement,
+                genre.nom(),
+                fichier(&contexte.modele),
+                fichier(&lancement.moteur)
+            )
+        };
+        // Un début vaut à toutes les tailles de contexte ; pas quand ce qui devine les mots n'en a pas lu autant.
+        let sans_contexte = Lancement {
+            contexte: 0,
+            ..lancement.clone()
+        };
+        let modele = Sha256::digest(format!("{} {devine}", distinguer(&sans_contexte)));
         Some(Ouvert {
-            cle,
+            cle: distinguer(lancement),
+            modele: hex::encode(&modele[..8]),
             par_jeton: mesure.contexte / jetons,
         })
     }
 
     async fn garder_la_conversation(&self, place: u16) -> bool {
-        let (ouvert, constat, vue, porte) = {
-            let interieur = self.verrou();
-            (
-                interieur.ouvert.clone(),
-                interieur.constat.cle.clone(),
-                interieur.constat.lecture,
-                interieur.adresse.clone(),
-            )
-        };
-        let lecture = reprise::lecture(&self.options.constats.lire(&constat).reponses, vue);
-        let (Some(reprise), Some(ouvert), Some((port, cle)), Some(lecture), Ok(client)) =
-            (&self.reprise, ouvert, porte, lecture, self.client())
+        let ouvert = self.verrou().ouvert.clone();
+        let (Some(reprise), Some(ouvert), Some(porte), Some(lecture)) =
+            (&self.reprise, ouvert, self.porte(), self.lecture())
         else {
             return false;
-        };
-        let porte = Porte {
-            client,
-            port,
-            cle: &cle,
         };
         reprise.garder(&porte, place, &ouvert, lecture).await
     }
 
     /// Avant d'être dit prêt, le modèle qui revient d'une création reprend sa conversation.
-    async fn rendre_la_conversation(&self, port: u16, arret: &Annulation) -> bool {
-        let (ouvert, porte, places) = {
+    async fn rendre_la_conversation(&self, arret: &Annulation) -> bool {
+        let (ouvert, places) = {
             let interieur = self.verrou();
-            (interieur.ouvert.clone(), interieur.adresse.clone(), interieur.places)
+            (interieur.ouvert.clone(), interieur.places)
         };
-        let (Some(reprise), Some((_, cle)), Ok(client)) = (&self.reprise, porte, self.client()) else {
+        let (Some(reprise), Some(porte)) = (&self.reprise, self.porte()) else {
             return false;
-        };
-        let porte = Porte {
-            client,
-            port,
-            cle: &cle,
         };
         reprise.rendre(&porte, places, ouvert.as_ref(), arret).await
     }
 
     /// Ce que le gabarit du modèle de chat écoute de la réflexion (ecoute.rs), demandé avant sa première réponse.
-    async fn ecouter(&self, port: u16, arret: &Annulation) -> Option<Effort> {
-        let (tirage, cle) = {
-            let interieur = self.verrou();
-            (interieur.du_chat.clone()?.1, interieur.adresse.clone()?.1)
-        };
-        let porte = ecoute::Porte {
-            client: self.client().ok()?,
-            port,
-            cle: &cle,
-        };
+    async fn ecouter(&self, arret: &Annulation) -> Option<Effort> {
+        let tirage = self.verrou().du_chat.clone()?.1;
+        let porte = self.porte()?;
         tokio::select! {
             effort = porte.effort(tirage) => effort,
             () = arret.annulee() => None,

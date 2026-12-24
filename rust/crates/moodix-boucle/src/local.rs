@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::reseau::{LecteurSse, Lu, donnees};
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Precision, Reponse};
-use moodix_engines::llama::{Adresse, Moteur};
+use moodix_engines::llama::{Adresse, Moteur, Pour};
 use moodix_models::reglages::Temperature;
 
 /// Ce qu'un refus du moteur dit de son détail, au plus (`.slice(0, 3000)`).
@@ -27,6 +27,8 @@ pub struct ModeleLocal {
     pub vision: bool,
     /// Celle que l'utilisateur lui a choisie.
     pub temperature: Temperature,
+    /// L'utilisateur garde ses conversations : ce qu'il écrit peut rester sur le disque.
+    pub historique: bool,
 }
 
 impl ModeleLocal {
@@ -54,8 +56,20 @@ impl Fournisseur for ModeleLocal {
             // Où sa conversation est déjà lue. Une place que le modèle n'a plus (rouvert avec moins) ne se dit pas : il
             // l'attendrait sans fin.
             let places = self.moteur.places();
-            if places > 1 && demande.case < places {
-                corps["id_slot"] = json!(demande.case);
+            let case = if places > 1 { demande.case } else { 0 };
+            if case < places {
+                // Les consignes de Moodix ne sont que dans ses conversations.
+                let consignes = corps.pointer("/messages/0/content").and_then(Value::as_str);
+                let siennes = &moodix_agent::textes::consignes().ligne_locale;
+                let pour = Pour {
+                    conversation: consignes.is_some_and(|consignes| consignes.starts_with(siennes.as_str())),
+                    historique: self.historique,
+                };
+                let arret = &demande.annulation;
+                self.moteur.preparer_la_place(case, &corps, pour, arret).await;
+                if places > 1 {
+                    corps["id_slot"] = json!(case);
+                }
             }
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;
@@ -91,6 +105,7 @@ impl Fournisseur for ModeleLocal {
                         .avec("texte", moodix_store::texte::debut(&texte, DETAIL_MAX)),
                 ));
             }
+            self.moteur.dire_le_debut_qui_manque();
             if !en_flux {
                 let octets = reponse
                     .bytes()
