@@ -23,14 +23,12 @@ use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, texte};
 use crate::workspace::{Chemin, Lieu, Workspace, est_dans};
 
 pub const NOM: &str = "ask_each_file";
-/// Pas encore donné au modèle : ses textes se mesurent d'abord, avant et après (`banc-agent`).
-pub const OFFERT: bool = false;
 /// Au-delà, un motif a pris bien plus que ce qu'on lui demandait (tout un disque) : le modèle le resserre.
 const FICHIERS_MAX: usize = 10_000;
 /// Ce que la réponse cite des fichiers écartés.
 const CITES: usize = 10;
 
-const DESCRIPTION: &str = "Ask the same question of many files, each read separately, so that none is forgotten and this conversation stays small. Use it for more than about ten files; read fewer yourself. It works in the background and the user sees the progress: answer them in one sentence after calling it. You are called again when every file has been read, with the answers in a table file, the files that could not be read, and the values not found as such in their file: open those files before you rely on them.";
+const DESCRIPTION: &str = "Ask the same question of many files, each read in full and separately, so that none is forgotten and this conversation stays small. Use it as soon as the answer depends on what each of more than about ten files says: which ones are of a kind, a value from each, a count or a total. Searching for words would miss the files that say it differently, and reading them here would fill this conversation; read fewer yourself. It works in the background and the user sees the progress: answer them in one sentence after calling it. You are called again when every file has been read, with the answers in a table file, the files that could not be read, and the values not found as such in their file: open those files before you rely on them.";
 
 /// Une lecture à faire, telle que l'outil l'a vérifiée.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -201,14 +199,14 @@ impl ChaqueFichier {
                 parametres: json!({
                     "additionalProperties": false,
                     "properties": {
-                        "columns": liste("Optional short names, one per value to find. Without them, each file gets one short answer."),
+                        "columns": liste("Short names, one per value to find in each file (examples: \"vegetarian\", \"minutes\"). Numbers are then added up for you, and words counted. Leave it empty only to get one free sentence per file."),
                         "files": liste("Files, folders or glob patterns (examples: \"invoices\", \"contracts/**/*.pdf\")"),
                         "question": {
-                            "description": "What to find in each file. The reader sees one file and this question, nothing else.",
+                            "description": "What to find in each file, column by column. For what you will count, give the few words to choose from; for what you will add up, ask for a number (example: \"vegetarian: yes or no; minutes: the cooking time, a number\"). The reader sees one file and this question, nothing else.",
                             "type": "string",
                         },
                     },
-                    "required": ["files", "question"],
+                    "required": ["files", "question", "columns"],
                     "type": "object",
                 }),
             },

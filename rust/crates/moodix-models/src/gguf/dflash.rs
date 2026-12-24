@@ -61,9 +61,9 @@ fn en_commun(modele: &str, dflash: &str) -> usize {
 }
 
 /// Ce qu'il prend sur la carte en plus de son modèle, en octets : ses poids, sa mémoire de `contexte` jetons, gardée en
-/// 16 bits (une couche à fenêtre glissante n'en garde que sa fenêtre), et ce qu'il lit des couches du modèle. Rien : il
-/// n'est pas entier.
-pub fn octets(fichier: &Path, contexte: u32) -> Option<f64> {
+/// 16 bits (une couche à fenêtre glissante n'en garde que sa fenêtre, à chacune des `places` qui se la partagent), et ce
+/// qu'il lit des couches du modèle. Rien : il n'est pas entier.
+pub fn octets(fichier: &Path, contexte: u32, places: u16) -> Option<f64> {
     if defaut(fichier).is_some() {
         return None;
     }
@@ -79,7 +79,8 @@ pub fn octets(fichier: &Path, contexte: u32) -> Option<f64> {
     let glissantes = liste("attention.sliding_window_pattern").map_or(0.0, |couches| {
         couches.iter().filter(|glisse| **glisse == Value::Bool(true)).count() as f64
     });
-    let fenetre = dit("attention.sliding_window").map_or(jetons, |fenetre| (fenetre + CALCUL).min(jetons));
+    let fenetre =
+        dit("attention.sliding_window").map_or(jetons, |fenetre| (fenetre * f64::from(places) + CALCUL).min(jetons));
     let gardes = glissantes * fenetre + (couches - glissantes).max(0.0) * jetons;
     let visees = liste("target_layers").map_or(0.0, |visees| visees.len() as f64);
     let lues = visees * dit("embedding_length")? * 4.0 * LOT;
@@ -150,16 +151,19 @@ mod essais {
         let en_plus = |paires: &[Paire], contexte| {
             let octets = avec(paires, "fc.weight");
             std::fs::write(&chemin, &octets).unwrap();
-            octets_en_mio(super::octets(&chemin, contexte).unwrap() - octets.len() as f64)
+            octets_en_mio(super::octets(&chemin, contexte, 1).unwrap() - octets.len() as f64)
         };
         assert_eq!(en_plus(&paires, 32_768), 260 + 640);
         paires.push(paire_u32("dflash.attention.sliding_window", 2048));
         paires.push(liste("attention.sliding_window_pattern", 7, &vec![vec![1]; 5]));
         assert_eq!(en_plus(&paires, 32_768), 260 + 50);
         assert_eq!(en_plus(&paires, 1024), 260 + 20);
+        // Trois places : trois fenêtres.
+        let a = |places| super::octets(&chemin, 32_768, places).unwrap();
+        assert_eq!(octets_en_mio(a(3) - a(1)), 80);
         // Un téléchargement interrompu.
         std::fs::write(&chemin, &avec(&paires, "fc.weight")[..64]).unwrap();
-        assert_eq!(super::octets(&chemin, 8192), None);
+        assert_eq!(super::octets(&chemin, 8192, 1), None);
     }
 
     fn octets_en_mio(octets: f64) -> u64 {

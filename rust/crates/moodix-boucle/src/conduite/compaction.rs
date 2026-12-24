@@ -340,6 +340,7 @@ impl Conduite {
                 creations: self.services.creations.as_ref(),
                 tours: self.services.creations.tours(&self.vivant.id),
                 lectures: &mut lectures,
+                case: 0,
                 annulation: annulation.clone(),
                 agent: self.agent.as_deref(),
                 repete: &mut repete,
@@ -350,16 +351,9 @@ impl Conduite {
         )
         .await
         .ok()?;
-        // Une réponse du modèle à la fois : sa place, comme pour un passage.
+        // Sa place, comme pour un passage.
         let place = tokio::select! {
-            prise = self.services.file.prendre(
-                moodix_core::file::Demande::new(
-                    moodix_core::file::Genre::ReponseChat,
-                    &self.services.modeles.lieux_d_une_reponse(),
-                    true,
-                ),
-                Politique::Attendre,
-            ) => prise.ok()?,
+            prise = self.services.file.prendre(self.demande_de_place(), Politique::Attendre) => prise.ok()?,
             () = annulation.annulee() => return None,
         };
         let reponse = modele
@@ -367,6 +361,7 @@ impl Conduite {
             .repondre(DemandeAuModele {
                 corps: charge,
                 breve: false,
+                case: place.case(),
                 annulation: annulation.clone(),
             })
             .await

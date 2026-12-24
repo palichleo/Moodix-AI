@@ -209,8 +209,9 @@ pub fn lire(
     Ok(Some((lecture, fichiers)))
 }
 
-/// Un fichier a sa réponse, ou sa raison de ne pas en avoir ; `ms` : le temps qu'il a pris.
-pub fn repondre(connexion: &mut Connection, lecture: &Lecture, lu: &Fichier, ms: i64) -> Result<(), Probleme> {
+/// Un fichier a sa réponse, ou sa raison de ne pas en avoir ; `ms` : le temps qu'il a pris de plus. Faux : la lecture n'existe
+/// plus.
+pub fn repondre(connexion: &mut Connection, lecture: &Lecture, lu: &Fichier, ms: i64) -> Result<bool, Probleme> {
     let (valeurs, absentes) = (json!(lu.valeurs).to_string(), json!(lu.absentes).to_string());
     let transaction = connexion.transaction().sql()?;
     transaction
@@ -229,13 +230,14 @@ pub fn repondre(connexion: &mut Connection, lecture: &Lecture, lu: &Fichier, ms:
             ],
         )
         .sql()?;
-    transaction
+    let existe = transaction
         .execute(
             "UPDATE lectures SET ms = ms + ?3 WHERE conversation = ?1 AND numero = ?2",
             params![lecture.conversation, lecture.numero, ms],
         )
         .sql()?;
-    transaction.commit().sql()
+    transaction.commit().sql()?;
+    Ok(existe > 0)
 }
 
 /// Passe la lecture `numero` à `vers`, si elle est dans l'un des états `de` ; faux : un autre geste est passé avant. `avis` : ce

@@ -58,6 +58,7 @@ mod essais {
 
     const LENT: Placement = Placement {
         args: Vec::new(),
+        prises: Vec::new(),
         dit: String::new(),
         avis: None,
         attendu: None,

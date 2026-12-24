@@ -4,6 +4,13 @@
 use moodix_models::placement::Placement;
 use serde_json::{Value, json};
 
+use super::places;
+
+/// Ce que le moteur lit d'un coup (`--batch-size`) avant de rendre la main aux autres réponses, au lieu de 2 048. Mesuré le
+/// 24/12 à trois places : sur une carte, le premier mot vient trois fois plus tôt pendant que les autres lisent, et rien
+/// n'est perdu ; sur deux, qui se passent ces bouchées, la lecture perd un tiers.
+const BOUCHEE: &str = "512";
+
 /// Ce qu'un lancement décide avant d'écrire ses arguments.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entrees<'a> {
@@ -11,8 +18,11 @@ pub struct Entrees<'a> {
     pub modele: &'a str,
     pub port: u16,
     pub cle: &'a str,
-    /// Le contexte et les couches sur la carte, une fois le placement passé.
+    /// Le contexte de chaque réponse, combien il en écrit ensemble, et les couches sur la carte, une fois le placement passé.
     pub contexte: u32,
+    pub places: u16,
+    /// Tout le modèle est sur une seule carte ; ne compte qu'avec plusieurs places.
+    pub une_carte: bool,
     pub couches_gpu: i64,
     pub threads: Option<u32>,
     pub threads_batch: Option<u32>,
@@ -33,7 +43,7 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
         "--api-key",
         entrees.cle,
         "--ctx-size",
-        &entrees.contexte.to_string(),
+        &places::total(entrees.contexte, entrees.places).to_string(),
     ]
     .map(String::from)
     .to_vec();
@@ -41,17 +51,24 @@ pub fn arguments(entrees: &Entrees<'_>) -> Vec<String> {
     if !entrees.placement.ajuste {
         args.extend(["--n-gpu-layers".to_string(), entrees.couches_gpu.to_string()]);
     }
-    args.extend(
-        [
-            "--parallel",
-            "1",
-            "--jinja",
-            "--reasoning-format",
-            "deepseek",
-            "--offline",
-        ]
-        .map(String::from),
-    );
+    args.extend(["--parallel".to_string(), entrees.places.to_string()]);
+    // Une réserve commune, où chacune peut aller jusqu'au contexte choisi ; la conversation qui attend y reste.
+    if entrees.places > 1 {
+        let contexte = entrees.contexte.to_string();
+        args.extend(
+            [
+                "--kv-unified",
+                "--kv-unified-per-slot",
+                &contexte,
+                "--no-cache-idle-slots",
+            ]
+            .map(String::from),
+        );
+        if entrees.une_carte {
+            args.extend(["--batch-size", BOUCHEE].map(String::from));
+        }
+    }
+    args.extend(["--jinja", "--reasoning-format", "deepseek", "--offline"].map(String::from));
     // La dictée donne les fils qu'elle a mesurés ; le chat les laisse à llama.cpp.
     if let Some(threads) = entrees.threads.filter(|threads| *threads > 0) {
         args.extend(["--threads".to_string(), threads.to_string()]);
@@ -106,6 +123,8 @@ mod essais {
             port: 4321,
             cle: "cle",
             contexte: 8192,
+            places: 1,
+            une_carte: true,
             couches_gpu: 999,
             threads: None,
             threads_batch: None,
@@ -123,6 +142,23 @@ mod essais {
             "-m C:\\m\\modele.gguf --host 127.0.0.1 --port 4321 --api-key cle --ctx-size 8192 --n-gpu-layers 999 \
              --parallel 1 --jinja --reasoning-format deepseek --offline"
         );
+    }
+
+    #[test]
+    fn plusieurs_places_ont_une_reserve_commune_en_plus_du_contexte_choisi() {
+        let vide = Placement::vide();
+        let mut donnees = entrees(&vide);
+        (donnees.contexte, donnees.places) = (131_072, 3);
+        for (une_carte, bouchee) in [(true, "--batch-size 512 "), (false, "")] {
+            donnees.une_carte = une_carte;
+            assert_eq!(
+                arguments(&donnees)[8..].join(" "),
+                format!(
+                    "--ctx-size 163840 --n-gpu-layers 999 --parallel 3 --kv-unified --kv-unified-per-slot 131072 \
+                     --no-cache-idle-slots {bouchee}--jinja --reasoning-format deepseek --offline"
+                )
+            );
+        }
     }
 
     #[test]

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use serde_json::{Map, json};
 
 use super::{Placement, *};
-use crate::besoin::Mesures;
+use crate::besoin::{Mesure, Mesures};
+use crate::moe::TypeContexte;
 use crate::placement::{GIO, MIO, Savoir};
 
 const MIO_U: u64 = 1024 * 1024;
@@ -182,6 +183,41 @@ fn un_modele_qui_tient_va_tout_entier_sur_les_cartes() {
 }
 
 /// Trois cartes égales : chacune une part, à la même part de sa place.
+/// Ce que chaque carte tient d'un modèle entier : ensemble, ses poids et sa conversation une fois ; sur chacune, ses tampons.
+/// Rien n'en est dit quand il n'est pas entier.
+#[test]
+fn ce_qu_un_modele_entier_prend_sur_chaque_carte() {
+    let mesure = Mesure {
+        poids: 30_000.0 * MIO,
+        contexte: 3_000.0 * MIO,
+        calcul: 500.0 * MIO,
+    };
+    let mut materiel = materiel(131_072, 800.0 * MIO);
+    materiel.conversation = Some(TypeContexte::Q8_0);
+    materiel.mesures.poser(TypeContexte::Q8_0, Some(mesure));
+    // 28 couches d'experts de 1 000 Mio : le reste des 30 000 est hors d'eux.
+    let modele = modele(28, 0, 1000, &[]);
+    let cartes = [carte(24_576.0, 23_500.0), carte(16_384.0, 15_800.0)];
+    let placement = placer(&modele, &materiel, &cartes);
+    assert!(placement.entier, "{}", placement.dit);
+    let [grande, petite] = placement.prises[..] else {
+        panic!("{:?}", placement.prises);
+    };
+    let ensemble = mesure.poids + mesure.contexte + 2.0 * (mesure.calcul + MOTEUR) + octets_projecteur(800.0 * MIO);
+    assert!(
+        (grande + petite - ensemble).abs() < MIO,
+        "{} {}",
+        (grande + petite) / MIO,
+        ensemble / MIO
+    );
+    for (prise, carte) in [(grande, cartes[0]), (petite, cartes[1])] {
+        assert!(prise <= carte.libre - marge_de_carte(carte.totale), "{}", prise / MIO);
+    }
+    let trop_petites = [carte(24_576.0, 23_500.0), carte(8192.0, 7000.0)];
+    let placement = placer(&modele, &materiel, &trop_petites);
+    assert!(!placement.entier && placement.prises.is_empty(), "{}", placement.dit);
+}
+
 #[test]
 fn trois_cartes() {
     let cartes = [carte(12282.0, 11900.0); 3];

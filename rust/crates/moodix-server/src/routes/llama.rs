@@ -206,7 +206,6 @@ fn modele_libre(etat: &Etat) -> bool {
         )
     });
     !tenu
-        && !etat.moteurs.chat.occupe()
         && !matches!(
             etat.moteurs.chat.etat_seul(),
             EtatModele::Loading | EtatModele::Stopping

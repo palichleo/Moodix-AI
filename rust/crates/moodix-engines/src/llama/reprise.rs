@@ -1,5 +1,6 @@
 //! La conversation que le modèle a lue, gardée sur le disque pendant qu'une création prend sa carte : rouvert, il la
-//! reprend au lieu de tout relire. Une seule à la fois, dans un dossier à elle, vidé au lancement et à la fermeture.
+//! reprend au lieu de tout relire. Une seule à la fois, dans un dossier à elle, vidé au lancement et à la fermeture. Qui le
+//! fait céder dit laquelle, par sa place ; elle y est rendue, ou à la 0 s'il n'en a plus autant.
 //!
 //! Gardée seulement quand la garder et la reprendre va plus vite que la relire, d'après ce que ce modèle a montré ici et
 //! la vitesse de ce disque, et quand le disque en a la place. Reprise par le même modèle, le même moteur et les mêmes
@@ -44,6 +45,7 @@ pub(super) struct Ouvert {
 /// Une conversation gardée, et ce que la relire aurait pris.
 #[derive(Debug, Clone, PartialEq)]
 struct Gardee {
+    place: u16,
     cle: String,
     relire: Duration,
 }
@@ -69,23 +71,23 @@ pub(super) struct Porte<'a> {
 }
 
 impl Porte<'_> {
-    fn action(&self, action: &str) -> reqwest::RequestBuilder {
+    fn action(&self, action: &str, place: u16) -> reqwest::RequestBuilder {
         self.client
-            .post(format!("http://127.0.0.1:{}/slots/0?action={action}", self.port))
+            .post(format!("http://127.0.0.1:{}/slots/{place}?action={action}", self.port))
             .bearer_auth(self.cle)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(json!({ "filename": FICHIER }).to_string())
     }
 
-    /// Les jetons que le moteur tient, quand il ne répond à personne.
-    async fn jetons(&self) -> Option<f64> {
+    /// Les jetons que le moteur tient à cette place, quand il n'y répond à personne.
+    async fn jetons(&self, place: u16) -> Option<f64> {
         let demande = self
             .client
             .get(format!("http://127.0.0.1:{}/slots", self.port))
             .bearer_auth(self.cle)
             .timeout(QUESTION);
         let slots = crate::lire_json(demande.send().await.ok()?).await.ok()?;
-        let slot = slots.get(0)?;
+        let slot = slots.get(usize::from(place))?;
         let libre = slot.get("is_processing").and_then(Value::as_bool) == Some(false);
         slot.get("n_prompt_tokens")?.as_f64().filter(|_| libre)
     }
@@ -188,10 +190,10 @@ impl Reprise {
         gagne
     }
 
-    /// Garde la conversation que ce moteur tient, s'il y gagne ; à appeler juste avant de l'arrêter. Vrai : gardée.
-    /// `lecture` : les jetons qu'il lit par seconde.
-    pub(super) async fn garder(&self, porte: &Porte<'_>, ouvert: &Ouvert, lecture: f64) -> bool {
-        let Some(jetons) = porte.jetons().await else {
+    /// Garde la conversation que ce moteur tient à cette place, s'il y gagne ; à appeler juste avant de l'arrêter. Vrai :
+    /// gardée. `lecture` : les jetons qu'il lit par seconde.
+    pub(super) async fn garder(&self, porte: &Porte<'_>, place: u16, ouvert: &Ouvert, lecture: f64) -> bool {
+        let Some(jetons) = porte.jetons(place).await else {
             return false;
         };
         let (relire, octets) = (jetons / lecture, jetons * ouvert.par_jeton + *verrou(&self.en_plus));
@@ -211,7 +213,7 @@ impl Reprise {
         // Plus long que relire : il n'y gagne rien, et la création attend.
         let relire = Duration::from_secs_f64(relire);
         let depart = Instant::now();
-        let garde = porte.action("save").timeout(relire).send().await;
+        let garde = porte.action("save", place).timeout(relire).send().await;
         let garde = garde.is_ok_and(|reponse| reponse.status().is_success());
         let pris = depart.elapsed().as_secs_f64().max(0.001);
         *verrou(&self.debit) = Some(octets / pris);
@@ -228,6 +230,7 @@ impl Reprise {
                 *verrou(&self.debit) = Some(poids / pris);
             }
             *verrou(&self.gardee) = Some(Gardee {
+                place,
                 cle: ouvert.cle.clone(),
                 relire,
             });
@@ -235,16 +238,28 @@ impl Reprise {
         garde
     }
 
-    /// Rend au moteur qui vient de s'ouvrir la conversation gardée, si c'est bien la sienne ; elle n'est plus sur le
-    /// disque ensuite, reprise ou non. Vrai : reprise.
-    pub(super) async fn rendre(&self, porte: &Porte<'_>, ouvert: Option<&Ouvert>, arret: &Annulation) -> bool {
+    /// La place de la conversation gardée.
+    pub(super) fn place_gardee(&self) -> Option<u16> {
+        verrou(&self.gardee).as_ref().map(|gardee| gardee.place)
+    }
+
+    /// Rend au moteur qui vient de s'ouvrir avec `places` places la conversation gardée, si c'est bien la sienne ; elle n'est
+    /// plus sur le disque ensuite, reprise ou non. Vrai : reprise.
+    pub(super) async fn rendre(
+        &self,
+        porte: &Porte<'_>,
+        places: u16,
+        ouvert: Option<&Ouvert>,
+        arret: &Annulation,
+    ) -> bool {
         let Some(gardee) = verrou(&self.gardee).take() else {
             return false;
         };
+        let place = if gardee.place < places { gardee.place } else { 0 };
         let la_sienne = ouvert.is_some_and(|ouvert| ouvert.cle == gardee.cle);
         let rendue = la_sienne
             && tokio::select! {
-                rendue = porte.action("restore").timeout(gardee.relire).send() => {
+                rendue = porte.action("restore", place).timeout(gardee.relire).send() => {
                     rendue.is_ok_and(|reponse| reponse.status().is_success())
                 }
                 () = arret.annulee() => false,
@@ -355,23 +370,26 @@ mod essais {
         let (lecture, arret) = (12_000.0, Annulation::new());
         // Jamais vu : essayé, même sur un disque occupé.
         reprise.mesurer = OCCUPE;
-        assert!(reprise.garder(&porte, &ouvert, lecture).await, "la première");
-        assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
+        assert!(reprise.garder(&porte, 0, &ouvert, lecture).await, "la première");
+        assert!(reprise.rendre(&porte, 1, Some(&ouvert), &arret).await);
         // Il a déjà fait mieux : le mauvais moment ne compte pas.
         *verrou(&reprise.debit) = Some(1.3e9);
-        assert!(reprise.garder(&porte, &ouvert, lecture).await, "déjà fait");
-        assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
+        assert!(reprise.garder(&porte, 0, &ouvert, lecture).await, "déjà fait");
+        assert!(reprise.rendre(&porte, 1, Some(&ouvert), &arret).await);
         // Trop lente : abandonnée, puis plus essayée tant que le disque est occupé.
         lent.store(true, Ordering::SeqCst);
         *verrou(&reprise.debit) = Some(1.3e9);
-        assert!(!reprise.garder(&porte, &ouvert, lecture).await, "abandonnée");
+        assert!(!reprise.garder(&porte, 0, &ouvert, lecture).await, "abandonnée");
         lent.store(false, Ordering::SeqCst);
-        assert!(!reprise.garder(&porte, &ouvert, lecture).await, "encore occupé");
-        assert!(!reprise.rendre(&porte, Some(&ouvert), &arret).await, "rien à reprendre");
+        assert!(!reprise.garder(&porte, 0, &ouvert, lecture).await, "encore occupé");
+        assert!(
+            !reprise.rendre(&porte, 1, Some(&ouvert), &arret).await,
+            "rien à reprendre"
+        );
         // De nouveau au calme : gardée, et reprise.
         reprise.mesurer = CALME;
-        assert!(reprise.garder(&porte, &ouvert, lecture).await, "au calme");
-        assert!(reprise.rendre(&porte, Some(&ouvert), &arret).await);
+        assert!(reprise.garder(&porte, 0, &ouvert, lecture).await, "au calme");
+        assert!(reprise.rendre(&porte, 1, Some(&ouvert), &arret).await);
         // Presque plein : il n'y écrit rien.
         reprise.place = |_| {
             Ok(Place {
@@ -379,7 +397,7 @@ mod essais {
                 totale: TOTALE,
             })
         };
-        assert!(!reprise.garder(&porte, &ouvert, lecture).await, "presque plein");
+        assert!(!reprise.garder(&porte, 0, &ouvert, lecture).await, "presque plein");
     }
 
     #[test]

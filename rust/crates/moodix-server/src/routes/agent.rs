@@ -478,15 +478,15 @@ impl moodix_agent::passages::scene::Sources for SourcesDesImages {
     }
 }
 
-/// Le modèle de chat pour un passage dédié, tenu comme une réponse (`holdChat`) : une seule demande à la fois.
+/// Le modèle de chat pour un passage dédié, tenu comme une réponse (`holdChat`) : refusé quand il n'a pas de case libre.
 async fn modele_du_passage(
     etat: &Etat,
 ) -> Result<(crate::routes::tours::PourUnPassage, moodix_core::file::Place), Probleme> {
-    use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
+    use moodix_core::file::{Demande, Genre, Politique};
     let place = etat
         .file
         .prendre(
-            Demande::new(Genre::DemandeChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            Demande::new(Genre::DemandeChat, &crate::routes::tours::cases_du_chat(etat), true),
             Politique::SiLibre,
         )
         .await
@@ -502,6 +502,7 @@ async fn modele_du_passage(
                 vision: vue.vision,
                 local: vue.local,
             },
+            case: place.case(),
         },
         place,
     ))
@@ -722,17 +723,16 @@ fn scene_nombre(valeur: &Value) -> f64 {
 async fn animer(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> Resultat {
     use moodix_agent::passages::{plan, scene};
     let demande = corps::objet(&entetes, corps_, corps::LIMITE).await?;
-    if etat.file.en_cours().iter().any(|(genre, _)| {
-        matches!(
-            genre,
-            moodix_core::file::Genre::ReponseChat | moodix_core::file::Genre::DemandeChat
-        )
-    }) {
-        return Err(Probleme::new(Code::MoodixRepondAttendre).into());
-    }
     if etat.createur.active() {
         return Err(Probleme::new(Code::AttendreFinGenerationEnCours).into());
     }
+    let (modele, place) = modele_du_passage(&etat).await.map_err(|probleme| {
+        if probleme.code == Code::BoucleReponseEnCours {
+            Probleme::new(Code::MoodixRepondAttendre)
+        } else {
+            probleme
+        }
+    })?;
     let conversation = demande
         .get("conversationId")
         .and_then(Value::as_str)
@@ -788,7 +788,6 @@ async fn animer(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> R
         max: l.get("max").and_then(Value::as_f64).unwrap_or(0.0),
         habituelle: l.get("standard").and_then(Value::as_f64).unwrap_or(0.0),
     });
-    let (modele, place) = modele_du_passage(&etat).await?;
     let sources = SourcesDesImages { etat: etat.clone() };
     let lieux = scene::Lieux {
         sources: &sources,
@@ -853,12 +852,13 @@ async fn animer(State(etat): State<Etat>, entetes: HeaderMap, corps_: Body) -> R
 
 /// Le prompt d'un personnage mis dans une vidéo, écrit par le modèle de chat d'après la vidéo et l'image du personnage
 /// (`withScenePrompt`) : les arguments écrits, ou pourquoi ils restent tels quels. Demandé pendant la réponse du tour,
-/// qui tient déjà le modèle.
+/// qui tient déjà cette case du modèle.
 pub(crate) async fn ecrire_la_scene(
     etat: &Etat,
     arguments: &Value,
     messages: &[Value],
     conversation: &str,
+    case: u16,
 ) -> Result<Value, String> {
     use moodix_agent::passages::scene;
     let (fournisseur, vue) = crate::routes::tours::modele_actuel(etat).await.map_err(|p| p.texte())?;
@@ -871,6 +871,7 @@ pub(crate) async fn ecrire_la_scene(
             vision: vue.vision,
             local: vue.local,
         },
+        case,
     };
     let sources = SourcesDesImages { etat: etat.clone() };
     let lieux = scene::Lieux {

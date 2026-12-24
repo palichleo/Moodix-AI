@@ -81,6 +81,35 @@ impl Mesures {
         self
     }
 
+    /// Les mêmes, avec les tampons de calcul d'`autres`.
+    pub fn avec_les_tampons_de(mut self, autres: &Mesures) -> Self {
+        for genre in [TypeContexte::F16, TypeContexte::Q8_0, TypeContexte::Q4_0] {
+            let deux = self.de(genre).zip(autres.de(genre));
+            self.poser(
+                genre,
+                deux.map(|(sienne, autre)| Mesure {
+                    calcul: autre.calcul,
+                    ..sienne
+                }),
+            );
+        }
+        self
+    }
+
+    /// À `part` du chemin (de 0 à 1) vers `autres`, comptées pour une conversation plus longue : la place de celle-ci suit ;
+    /// les tampons, qui peuvent monter d'une marche, sont comptés aussi grands que les leurs.
+    pub fn vers(mut self, autres: &Mesures, part: f64) -> Self {
+        for genre in [TypeContexte::F16, TypeContexte::Q8_0, TypeContexte::Q4_0] {
+            let entre = self.de(genre).zip(autres.de(genre)).map(|(une, autre)| Mesure {
+                poids: une.poids,
+                contexte: une.contexte + (autre.contexte - une.contexte) * part,
+                calcul: une.calcul.max(autre.calcul),
+            });
+            self.poser(genre, entre);
+        }
+        self
+    }
+
     /// Les poids : les mêmes dans toutes.
     pub fn poids(&self) -> Option<f64> {
         [self.f16, self.q8, self.q4]
@@ -120,5 +149,22 @@ mod essais {
         for rien in ["Host 35226 694 606\n", "-c 131072 -ngl 29\n", ""] {
             assert_eq!(Mesure::lire(rien), None, "{rien}");
         }
+    }
+
+    #[test]
+    fn entre_deux_comptes_la_conversation_suit_sa_longueur() {
+        let compte = |contexte, calcul| Mesure {
+            poids: 20_000.0,
+            contexte,
+            calcul,
+        };
+        let (mut une, mut quatre) = (Mesures::default(), Mesures::default());
+        une.poser(TypeContexte::F16, Some(compte(3000.0, 500.0)));
+        une.poser(TypeContexte::Q8_0, Some(compte(1500.0, 500.0)));
+        quatre.poser(TypeContexte::F16, Some(compte(3900.0, 900.0)));
+        let trois = une.vers(&quatre, 2.0 / 3.0);
+        assert_eq!(trois.de(TypeContexte::F16), Some(compte(3600.0, 900.0)));
+        // Ce qui n'est compté qu'une fois ne se devine pas.
+        assert_eq!(trois.de(TypeContexte::Q8_0), None);
     }
 }

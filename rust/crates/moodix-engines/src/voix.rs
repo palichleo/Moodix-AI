@@ -678,6 +678,18 @@ impl Voix {
         })
     }
 
+    /// Ce qu'il lui faut de libre sur sa carte pour y parler, quand elle est installée, qu'un build l'y fait tourner et qu'elle
+    /// n'y est pas encore.
+    pub(crate) fn a_loger(&self) -> Option<f64> {
+        let installee = self.fichiers().iter().all(|(_, _, la)| *la) && self.sur_la_carte().is_some();
+        let dessus = self
+            .interne()
+            .en_marche
+            .as_ref()
+            .is_some_and(|(place, _)| *place == "gpu");
+        (installee && !dessus).then(|| self.modele().octets_carte)
+    }
+
     /// Où elle tourne maintenant : la carte quand elle a son build et la place, le processeur sinon.
     async fn place_maintenant(&self) -> Result<(&'static str, Build), Probleme> {
         let carte = self.sur_la_carte();

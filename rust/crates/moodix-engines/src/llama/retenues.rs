@@ -44,15 +44,19 @@ fn cle_ouvert(moteur: &Path, modele: &Path) -> Option<String> {
 }
 
 fn cle_mesure(demande: &AMesurer<'_>) -> Option<String> {
-    let dits = json!([
+    let mut dits = vec![
         fichier(demande.moteur)?,
         fichier(Path::new(demande.modele))?,
-        demande.contexte,
-        demande.genre.nom(),
-        demande.remplacement,
-        demande.cartes,
-    ]);
-    Some(dits.to_string())
+        json!(demande.contexte),
+        json!(demande.genre.nom()),
+        json!(demande.remplacement),
+        json!(demande.cartes),
+    ];
+    // Ce qui a été compté à une place le reste.
+    if demande.places > 1 {
+        dits.push(json!(demande.places));
+    }
+    Some(Value::from(dits).to_string())
 }
 
 impl Retenues {

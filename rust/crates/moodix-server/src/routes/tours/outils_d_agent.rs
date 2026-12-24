@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::apercu::Montrer;
-use moodix_outils::chaque_fichier::{self, ChaqueFichier};
+use moodix_outils::chaque_fichier::ChaqueFichier;
 use moodix_outils::commande::Interprete;
 use moodix_outils::empreintes::Registre;
 use moodix_outils::image::Images;
@@ -133,13 +133,9 @@ pub(super) async fn boite(
     } else {
         boite
     };
-    let boite = if chaque_fichier::OFFERT {
-        let lecteur = Arc::new(LecteurDuServeur::new(etat, conversation));
-        let workspace = boite.workspace.clone();
-        boite.avec(Box::new(ChaqueFichier::new(workspace, lecteur)))
-    } else {
-        boite
-    };
+    let lecteur = Arc::new(LecteurDuServeur::new(etat, conversation));
+    let workspace = boite.workspace.clone();
+    let boite = boite.avec(Box::new(ChaqueFichier::new(workspace, lecteur)));
     let boite = match du_tour {
         Some(du_tour) => boite.avec_dossiers(du_tour),
         None => boite,

@@ -184,6 +184,7 @@ pub async fn couches_sur_la_carte(
 pub async fn mesure(demande: &AMesurer<'_>, variables: &Variables) -> Option<Mesure> {
     let programme = a_cote(demande.moteur, "llama-fit-params")?;
     let (contexte, genre) = (demande.contexte.to_string(), demande.genre.nom());
+    let places = demande.places.to_string();
     let mut arguments = vec![
         "-m",
         demande.modele,
@@ -201,6 +202,9 @@ pub async fn mesure(demande: &AMesurer<'_>, variables: &Variables) -> Option<Mes
     }
     if !demande.remplacement.is_empty() {
         arguments.extend(["--override-kv", demande.remplacement]);
+    }
+    if demande.places > 1 {
+        arguments.extend(["--parallel", &places]);
     }
     let variables = en_texte(variables);
     let reponse = moodix_machine::commande::executer(&programme, &arguments, &variables, Duration::from_secs(30))

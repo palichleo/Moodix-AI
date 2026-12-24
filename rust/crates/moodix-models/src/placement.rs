@@ -120,6 +120,8 @@ pub struct Placement {
     pub cartes: Option<usize>,
     /// Tout le modèle sur la carte.
     pub entier: bool,
+    /// Ce qu'il prend alors sur chacune de ses cartes, tout compris ; vide : il n'est pas entier, ou personne ne l'a compté.
+    pub prises: Vec<f64>,
     /// La part des experts qui n'est pas sur la carte, quand la carte les prend elle-même dans une mémoire réservée.
     pub hors: Option<f64>,
     /// Laissé au placement de llama.cpp lui-même (une carte que personne n'a mesurée).

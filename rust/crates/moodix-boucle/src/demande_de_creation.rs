@@ -35,6 +35,8 @@ pub struct Lecture<'a> {
     pub directeur: Option<&'a moodix_agent::directeur::Etat>,
     /// Les lectures déjà comptées pour ce tour (`readsOf`).
     pub lectures: &'a mut i64,
+    /// La case du modèle que la réponse tient.
+    pub case: u16,
 }
 
 fn texte_de(demande: &Value, cle: &str) -> String {
@@ -287,7 +289,12 @@ pub async fn lire(lu: Lecture<'_>, appel: &crate::appels::Appel) -> Result<Optio
         donne.shift_remove("character");
         let ecrite = lu
             .creations
-            .ecrire_la_scene(Value::Object(donne.clone()), lu.page.to_vec(), conversation.clone())
+            .ecrire_la_scene(
+                Value::Object(donne.clone()),
+                lu.page.to_vec(),
+                conversation.clone(),
+                lu.case,
+            )
             .await;
         let (arguments, vue) = match ecrite {
             Ok(ecrits) => {

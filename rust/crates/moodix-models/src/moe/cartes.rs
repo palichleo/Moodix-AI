@@ -308,16 +308,41 @@ fn finir(trouve: Trouve, parties: &Parties, materiel: &Materiel, devine: usize) 
     if materiel.essai > 0 {
         dit.push_str(NOUVEL_ESSAI);
     }
+    let entier = !des_experts && !trouve.conversation.en_vive;
+    let suite = suite(&trouve, parties, materiel);
     Placement {
         args,
         dit,
         avis: Some(avis(trouve.conversation, -reste)),
         conversation_en_vive: trouve.conversation.en_vive,
-        suite: Some(suite(&trouve, parties, materiel)),
-        entier: !des_experts && !trouve.conversation.en_vive,
+        prises: if entier {
+            prises(&trouve, parties, &suite)
+        } else {
+            Vec::new()
+        },
+        suite: Some(suite),
+        entier,
         hors: (reserve && !trouve.conversation.en_vive).then(|| trouve.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }
+}
+
+/// Ce que chaque carte tient d'un modèle entier : ses couches, la sortie sur la dernière, et leur suite.
+fn prises(trouve: &Trouve, parties: &Parties, suite: &Suite) -> Vec<f64> {
+    let mut debut = 0;
+    let cartes = trouve.comptes.iter().zip(&suite.cartes);
+    let mut prises: Vec<f64> = cartes
+        .map(|(compte, suite)| {
+            let siennes = debut..debut + compte;
+            debut += compte;
+            let poids = |couche: usize| parties.fixes[couche] + parties.experts[couche];
+            siennes.map(poids).sum::<f64>() + suite + MOTEUR
+        })
+        .collect();
+    if let Some(derniere) = prises.last_mut() {
+        *derniere += parties.sortie;
+    }
+    prises
 }
 
 /// Ce que chaque carte prendra une fois les poids lus : la conversation de ses couches, et ses tampons ; la première, le

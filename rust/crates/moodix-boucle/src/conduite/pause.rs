@@ -42,11 +42,11 @@ impl Conduite {
         Ok(())
     }
 
-    /// Le moteur est tombé en devinant les mots suivants : rouvert sans, il refait la même réponse. Ce qui en était reçu
+    /// Le moteur est tombé en devinant les mots suivants, ou à plusieurs places : rouvert sans, il refait la même réponse. Ce qui en était reçu
     /// s'efface, le reste du tour est gardé.
     pub(super) async fn refaire_sans_deviner(&mut self, sans_reflexion: bool) -> Result<(), Arret> {
         tracing::warn!(
-            "Moteur arrêté en devinant les mots suivants, conversation {} : la réponse est refaite sans.",
+            "Moteur arrêté en devinant les mots suivants ou à plusieurs places, conversation {} : la réponse est refaite sans.",
             self.vivant.conversation
         );
         self.reponses_du_tour.rendre();

@@ -50,7 +50,7 @@ use moodix_agent::corps::{LECTURES_PAR_TOUR, PLAFOND_DES_LECTURES};
 use moodix_agent::reflexion::Reflexion;
 use moodix_agent::transcription;
 use moodix_core::evenements::{Fil, Genre as GenreEvenement};
-use moodix_core::file::{Acces, File, Lieu, Politique};
+use moodix_core::file::{Acces, File, Lieu, Politique, Rang};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::Fournisseur;
 use moodix_outils::Boite;
@@ -83,7 +83,7 @@ pub trait Modeles: Send + Sync {
     fn pret(&self) -> bool;
     /// Ce que le catalogue des créations donne aux outils.
     fn catalogue(&self) -> BoxFuture<'_, Result<CatalogueDuChat, Probleme>>;
-    /// Les lieux qu'une réponse tient dans la file de travail.
+    /// Les lieux qu'une réponse tient dans la file de travail, quel que soit son rang.
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)>;
     /// Les outils d'agent d'un tour dans le projet `projet`, quand la capacité Agent est allumée : sur son
     /// Workspace, leurs résultats à la taille de la fenêtre du modèle choisi. Rien : éteinte (le défaut de ce trait, pour les essais).
@@ -115,8 +115,8 @@ pub trait Modeles: Send + Sync {
     fn repond_a_la_fin_d_un_programme(&self) -> bool {
         false
     }
-    /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul en devinant les mots suivants ? Il se rouvrira sans : la
-    /// réponse coupée se refait.
+    /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul en devinant les mots suivants, ou en écrivant plusieurs
+    /// réponses à la fois ? Il se rouvrira sans : la réponse coupée se refait.
     fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
         Box::pin(async { false })
     }
@@ -1620,6 +1620,19 @@ impl Conduite {
         }
     }
 
+    /// Sa place pour demander quelque chose au modèle. Un sous-agent passe après ce que l'utilisateur attend, que la réponse
+    /// qui l'a lancé dure encore ou non ; chacun retrouve la case où sa conversation est déjà lue.
+    fn demande_de_place(&self) -> moodix_core::file::Demande {
+        let lieux = self.services.modeles.lieux_d_une_reponse();
+        let rang = match self.vivant.parent {
+            Some(_) => Rang::Agent,
+            None => Rang::Utilisateur,
+        };
+        moodix_core::file::Demande::new(moodix_core::file::Genre::ReponseChat, &lieux, true)
+            .de_rang(rang)
+            .de(&self.vivant.conversation)
+    }
+
     /// La boucle de `sendMessage`, un passage au modèle à la fois.
     async fn boucle(&mut self) -> Result<(), Arret> {
         let annulation = self.vivant.annulation.clone();
@@ -1706,10 +1719,13 @@ impl Conduite {
             self.ecrire(EtatTour::Modele, None, false).await?;
             // Sa place attendue derrière la réponse d'une autre conversation : « Arrêter » la quitte aussitôt. Pas libre
             // tout de suite, l'étape le dit (« Attend · son tour ») : la page le montre sur le bloc d'un sous-agent.
-            let lieux = self.services.modeles.lieux_d_une_reponse();
-            let demande_de_place =
-                || moodix_core::file::Demande::new(moodix_core::file::Genre::ReponseChat, &lieux, true);
-            let place = match self.services.file.prendre(demande_de_place(), Politique::SiLibre).await {
+            let demande_de_place = self.demande_de_place();
+            let place = match self
+                .services
+                .file
+                .prendre(demande_de_place.clone(), Politique::SiLibre)
+                .await
+            {
                 Ok(place) => place,
                 Err(_) => {
                     self.vivant.etape_commence(
@@ -1719,7 +1735,7 @@ impl Conduite {
                     self.ecrire(EtatTour::Modele, None, false).await?;
                     let file = self.services.file.clone();
                     let prise = tokio::select! {
-                        prise = file.prendre(demande_de_place(), Politique::Attendre) => {
+                        prise = file.prendre(demande_de_place, Politique::Attendre) => {
                             prise.map_err(|_| Arret::Arrete)
                         }
                         () = annulation.annulee() => Err(Arret::Arrete),
@@ -1790,6 +1806,7 @@ impl Conduite {
                     creations: self.services.creations.as_ref(),
                     tours: self.services.creations.tours(&self.vivant.id),
                     lectures: &mut lectures,
+                    case: place.case(),
                     annulation: passage_seul.arret.clone(),
                     agent: self.agent.as_deref(),
                     repete: &mut repete,

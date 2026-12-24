@@ -246,6 +246,8 @@ pub struct Entree<'a> {
     pub tours: i64,
     /// Les lectures comptées pour ce tour (`readsOf(turnId)`), augmentées ici.
     pub lectures: &'a mut i64,
+    /// La case qu'il tient (`moodix_core::file`).
+    pub case: u16,
     pub annulation: Annulation,
     /// Les outils d'agent, quand la capacité Agent est allumée : donnés au modèle avec ceux de la création.
     pub agent: Option<&'a Boite>,
@@ -390,6 +392,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         .repondre(DemandeAuModele {
             corps: charge,
             breve: false,
+            case: entree.case,
             annulation: entree.annulation.clone(),
         })
         .await
@@ -510,6 +513,7 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
         page: &page,
         vue: entree.vue,
         lectures: entree.lectures,
+        case: entree.case,
     };
     let demande = interpreter(lu, &appel).await?;
     if let Some(demande) = &demande {
@@ -678,6 +682,7 @@ struct Lecture<'a> {
     page: &'a [Value],
     vue: &'a VueDuModele,
     lectures: &'a mut i64,
+    case: u16,
 }
 
 /// L'appel tel que la conversation le garde (`nativeFields`).
@@ -918,6 +923,7 @@ async fn creation(
             effacees: &effacees,
             directeur: lu.catalogue.table.as_ref(),
             lectures: lu.lectures,
+            case: lu.case,
         },
         appel,
     )

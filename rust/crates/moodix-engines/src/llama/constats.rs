@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::garde::Garde;
 use super::lecture::{Facon, Lectures};
+use super::places::EnCours;
 
 /// Les réponses gardées : les plus vieilles s'effacent.
 const GARDEES: usize = 40;
@@ -39,7 +40,8 @@ pub struct Constat {
     pub acceptes: u64,
     /// Les marges de carte à laisser libres en plus : elle a débordé tant de fois de suite.
     pub crans: u32,
-    /// Les essais des mots devinés arrêtés en route : le moteur les refuse ou tombe (`REFUSE`), ou la mémoire manque (un).
+    /// Les essais des mots devinés, ou de plusieurs places, arrêtés en route : le moteur les refuse ou tombe (`REFUSE`), ou
+    /// la mémoire manque (un).
     pub refus: u32,
     /// Le temps de ses ouvertures, selon la façon de lire son fichier.
     #[serde(skip_serializing_if = "Lectures::vides")]
@@ -54,6 +56,8 @@ pub struct Suivi {
     pub deborde: bool,
     /// Il s'est ouvert sans une des cartes de ce réglage, prise par un autre programme : pareil.
     pub sans_une_carte: bool,
+    /// Les réponses qu'il écrit : ensemble, elles ne disent pas sa vitesse.
+    pub en_cours: EnCours,
     /// Ce que la réponse en cours a lu : jetons, secondes.
     lu: (f64, f64),
     /// Les jetons par seconde qu'il a lus au mieux depuis ce lancement, même quand la réponse, trop courte, ne compte pas.
@@ -193,7 +197,7 @@ impl Constats {
         });
     }
 
-    /// Ce modèle s'est arrêté tout seul en devinant les mots suivants, faute de mémoire ou non.
+    /// Ce modèle s'est arrêté tout seul en devinant les mots suivants, ou avec plusieurs places, faute de mémoire ou non.
     pub fn refuser(&self, cle: &str, memoire: bool) {
         self.changer(cle, |constat| constat.refus += if memoire { 1 } else { REFUSE });
     }

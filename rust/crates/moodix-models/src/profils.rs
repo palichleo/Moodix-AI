@@ -9,7 +9,7 @@ use moodix_core::{Code, Probleme};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use crate::besoin::Mesures;
+use crate::besoin::{Mesure, Mesures};
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe::{self, TypeContexte};
 use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte, utiles};
@@ -265,14 +265,21 @@ fn une_couche(dense: Dense, lancement: &Lancement) -> f64 {
 
 fn placer_dense_sur(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> Placement {
     if dense.ajuste {
-        let (genre, entier) = garder_dense(dense, cartes, lancement);
+        let seule = lancement.carte.map(|totale| Memoire {
+            totale,
+            libre: lancement.carte_libre.unwrap_or(totale),
+        });
+        let siennes = if cartes.is_empty() { seule.as_slice() } else { cartes };
+        let (genre, entier) = garder_dense(dense, siennes, lancement);
         let mut args = moe::garde(genre);
         if lancement.essai >= 2 && lancement.projecteur > 0.0 {
             args.push("--no-mmproj-offload".to_string());
         }
-        let suite = lancement.mesures.de(genre).filter(|_| entier && cartes.len() < 2);
+        let mesure = lancement.mesures.de(genre).filter(|_| entier);
+        let suite = mesure.filter(|_| cartes.len() < 2);
         return Placement {
             args,
+            prises: mesure.map_or_else(Vec::new, |mesure| prises_dense(mesure, siennes, lancement)),
             suite: suite.map(|mesure| Suite {
                 cartes: vec![mesure.contexte + mesure.calcul],
                 vive: 0.0,
@@ -298,15 +305,24 @@ fn placer_dense_sur(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> 
     }
 }
 
+/// Ce qu'un modèle dense entier prend sur chaque carte : llama.cpp partage ses couches d'après leur place libre, et met le
+/// projecteur sur la première.
+fn prises_dense(mesure: Mesure, cartes: &[Memoire], lancement: &Lancement) -> Vec<f64> {
+    let libre: f64 = cartes.iter().map(|carte| carte.libre).sum();
+    let mut prises: Vec<f64> = cartes
+        .iter()
+        .map(|carte| (mesure.poids + mesure.contexte) * carte.libre / libre + mesure.calcul + moe::MOTEUR)
+        .collect();
+    if let Some(premiere) = prises.first_mut() {
+        *premiere += moe::octets_projecteur(lancement.projecteur);
+    }
+    prises
+}
+
 /// Avec quoi garder la conversation d'un modèle dense : en 16 bits, ou en 8 quand c'est ainsi qu'il tient entier sur ses
 /// cartes, ou qu'au moins une couche de plus y tient ; le choix de l'utilisateur d'abord. Vrai : il y tient entier.
 /// Sans les comptes de son moteur : en 16 bits, et rien n'est sûr.
 fn garder_dense(dense: Dense, cartes: &[Memoire], lancement: &Lancement) -> (TypeContexte, bool) {
-    let seule = lancement.carte.map(|totale| Memoire {
-        totale,
-        libre: lancement.carte_libre.unwrap_or(totale),
-    });
-    let cartes = if cartes.is_empty() { seule.as_slice() } else { cartes };
     let tient = |genre: TypeContexte| -> Option<(bool, f64)> {
         let mesure = lancement.mesures.de(genre)?;
         let corps = mesure.poids + mesure.contexte;

@@ -180,7 +180,6 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
 /// comprise, que la file ne connaît pas), un modèle qui se charge ou s'arrête.
 pub(crate) async fn occupe(etat: &Etat) -> bool {
     !etat.file.en_cours().is_empty()
-        || etat.moteurs.chat.occupe()
         || matches!(
             etat.moteurs.chat.etat_seul(),
             EtatModele::Loading | EtatModele::Stopping

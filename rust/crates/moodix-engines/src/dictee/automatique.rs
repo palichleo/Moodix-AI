@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
+use moodix_models::profils::AUTRES;
 
 use super::Dictee;
 use super::ecart::Vu;
@@ -45,6 +46,12 @@ pub async fn appareils(moteur: &Path) -> Vec<String> {
 }
 
 impl Dictee {
+    /// Ce qu'elle prendra sur une carte, quand elle est installée, qu'un build l'y fait tourner et qu'elle n'y est pas encore.
+    pub(crate) fn a_loger(&self) -> Option<f64> {
+        let installee = self.fichiers().iter().all(|(_, _, la)| *la) && self.sur_la_carte().is_some();
+        (installee && self.place() != Some("gpu")).then(|| self.octets() as f64 + AUTRES)
+    }
+
     /// Où cette dictée tourne.
     pub(super) async fn choisir_sa_place(&self) -> &'static str {
         // Déjà là : sa propre mémoire compterait contre elle.

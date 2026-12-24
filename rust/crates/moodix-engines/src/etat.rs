@@ -20,6 +20,7 @@ pub enum EtatModele {
 pub struct EtatModeleChat {
     pub state: EtatModele,
     pub vision: bool,
+    /// Un modèle distant répond. Les réponses du modèle local se suivent par la file et par le fil : toujours faux.
     pub busy: bool,
     pub logs: Vec<String>,
     pub error: String,

@@ -26,7 +26,7 @@ use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations
 use moodix_boucle::local::ModeleLocal;
 use moodix_boucle::passage::{self, Relais};
 use moodix_boucle::tour::DemandeDuTour;
-use moodix_core::file::{Acces, Genre, Lieu};
+use moodix_core::file::{Acces, Demande as DemandeDePlace, Genre, Lieu, Politique, Rang, Refus};
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::{Demande as DemandeAuModele, Fournisseur, Reponse as ReponseDuModele};
 use moodix_engines::etat::EtatModele;
@@ -295,10 +295,11 @@ impl Creations for CreationsDuServeur {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
+        case: u16,
     ) -> BoxFuture<'_, Result<Value, String>> {
         async move {
             let etat = self.etat().map_err(|p| p.texte())?;
-            crate::routes::agent::ecrire_la_scene(&etat, &arguments, &messages, &conversation).await
+            crate::routes::agent::ecrire_la_scene(&etat, &arguments, &messages, &conversation, case).await
         }
         .boxed()
     }
@@ -631,17 +632,8 @@ impl Modeles for ModelesDuServeur {
     }
 
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
-        // Un modèle distant reçoit plusieurs réponses à la fois, autant que sa cadence le dit ; le modèle de cet
-        // ordinateur, une (llama.cpp lancé avec une case).
-        let cases = self.etat().ok().and_then(|etat| {
-            etat.distants
-                .modele_de_la_cadence()
-                .map(|m| etat.distants.cadence.cases(&m))
-        });
-        match cases {
-            Some(cases) => vec![(Lieu::ModeleChat, Acces::Parmi(cases))],
-            None => vec![(Lieu::ModeleChat, Acces::Seul)],
-        }
+        self.etat()
+            .map_or_else(|_| vec![(Lieu::ModeleChat, Acces::Seul)], |etat| cases_du_chat(&etat))
     }
 
     fn trop_de_demandes(&self) {
@@ -667,6 +659,16 @@ impl Modeles for ModelesDuServeur {
     ) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {
         async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers, &self.empreintes).await }.boxed()
     }
+}
+
+/// Ce que toute demande au modèle de chat prend dans la file : une de ses cases. Un modèle distant en a autant que sa cadence
+/// le dit ; celui de cet ordinateur, autant que de places ouvertes.
+pub(crate) fn cases_du_chat(etat: &Etat) -> Vec<(Lieu, Acces)> {
+    let cases = match etat.distants.modele_de_la_cadence() {
+        Some(modele) => etat.distants.cadence.cases(&modele),
+        None => etat.moteurs.chat.places(),
+    };
+    vec![(Lieu::ModeleChat, Acces::Parmi(cases))]
 }
 
 /// Ce qu'une réponse attend au plus du moteur des créations qui démarre (une à trois secondes, plus sur un disque occupé).
@@ -936,15 +938,14 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
     let place = etat
         .file
         .prendre(
-            moodix_core::file::Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
-            moodix_core::file::Politique::SiLibre,
+            DemandeDePlace::new(Genre::ReponseChat, &cases_du_chat(&etat), true),
+            Politique::SiLibre,
         )
         .await
         .map_err(|_| Probleme::new(Code::BoucleReponseEnCours))?;
     let (envoi, reception) = tokio::sync::mpsc::unbounded_channel::<String>();
     let suivi = etat.clone();
     tokio::spawn(async move {
-        let _place = place;
         let tour = demande
             .get("turnId")
             .and_then(Value::as_str)
@@ -971,6 +972,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 creations: suivi.boucle().services().creations.as_ref(),
                 tours: i64::from(suivi.createur.tours_du_tour(&tour)),
                 lectures: &mut lectures,
+                case: place.case(),
                 annulation: Annulation::new(),
                 agent: None,
                 repete: &mut moodix_boucle::repete::Repete::default(),
@@ -1084,6 +1086,8 @@ async fn compter(State(etat): State<Etat>, requete: Request) -> Resultat {
 pub(crate) struct PourUnPassage {
     pub(crate) fournisseur: Arc<dyn Fournisseur>,
     pub(crate) etat: EtatDuPassage,
+    /// La case tenue dans la file.
+    pub(crate) case: u16,
 }
 
 impl Demander for PourUnPassage {
@@ -1096,12 +1100,13 @@ impl Demander for PourUnPassage {
         corps: Value,
         bref: bool,
     ) -> impl Future<Output = Result<ReponseDuPassage, moodix_agent::passages::demande::Echec>> + Send {
-        let fournisseur = self.fournisseur.clone();
+        let (fournisseur, case) = (self.fournisseur.clone(), self.case);
         async move {
             let reponse = fournisseur
                 .repondre(DemandeAuModele {
                     corps,
                     breve: bref,
+                    case,
                     annulation: Annulation::new(),
                 })
                 .await;
@@ -1134,15 +1139,6 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
     if preferences.as_ref().and_then(|p| p.get("saveHistory")) == Some(&Value::Bool(false)) {
         return Err(Probleme::new(Code::HistoriqueDesactive).into());
     }
-    let distant = etat.distants.modele.connexion().is_some();
-    let occupe = etat
-        .file
-        .en_cours()
-        .iter()
-        .any(|(genre, _)| matches!(genre, Genre::ReponseChat | Genre::DemandeChat | Genre::Creation));
-    if occupe || (!distant && etat.moteurs.chat.etat_seul() != EtatModele::Ready) {
-        return Ok(json(StatusCode::OK, &json!({ "later": true })));
-    }
     let id = entree.get("id").cloned().unwrap_or(Value::Null);
     let deja = {
         let id = id.as_str().unwrap_or_default().to_string();
@@ -1160,6 +1156,19 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
     if formulation(&etat) != Formulation::Capable && config.gpu_layers == 0 {
         return Ok(json(StatusCode::OK, &json!({ "named": false })));
     }
+    let plus_tard = || Ok(json(StatusCode::OK, &json!({ "later": true })));
+    let de_fond = DemandeDePlace::new(Genre::Titre, &cases_du_chat(&etat), true).de_rang(Rang::Fond);
+    let place = match etat.file.prendre(de_fond.clone(), Politique::SiLibre).await {
+        // Une lecture la tient le temps d'un fichier : le nom passe avant le suivant.
+        Err(Refus::Occupe {
+            par: Genre::LectureFichiers,
+        }) => etat.file.prendre(de_fond, Politique::Attendre).await,
+        prise => prise,
+    };
+    let Ok(place) = place else { return plus_tard() };
+    if etat.distants.modele.connexion().is_none() && etat.moteurs.chat.etat_seul() != EtatModele::Ready {
+        return plus_tard();
+    }
     let (fournisseur, vue) = modele_actuel(&etat).await?;
     let donnes: Vec<Value> = match entree.get("contents").and_then(Value::as_array) {
         Some(contenus) => contenus.iter().take(3).cloned().collect(),
@@ -1169,7 +1178,7 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .iter()
         .find_map(|contenu| moodix_agent::passages::titre::demande(contenu, vue.vision))
     else {
-        return Ok(json(StatusCode::OK, &json!({ "later": true })));
+        return plus_tard();
     };
     let cle = moodix_agent::valeur::dit(Some(&id));
     let essais = etat.essais_de_nom(&cle);
@@ -1183,8 +1192,17 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
             vision: vue.vision,
             local: vue.local,
         },
+        case: place.case(),
     };
-    let nom = moodix_agent::passages::titre::nommer(&modele, demande).await;
+    let nom = tokio::select! {
+        nom = moodix_agent::passages::titre::nommer(&modele, demande) => nom,
+        // Un autre veut la place : ce n'était pas un essai.
+        () = place.annulation().annulee() => {
+            etat.rendre_l_essai_de_nom(&cle);
+            return plus_tard();
+        }
+    };
+    drop(place);
     if nom.is_empty() {
         return Ok(json(
             StatusCode::OK,
@@ -1196,7 +1214,7 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
         ));
     }
     if etat.arret.est_annulee() {
-        return Ok(json(StatusCode::OK, &json!({ "later": true })));
+        return plus_tard();
     }
     let dossier = etat.dossiers.historique.clone();
     let (avant, renommee) = etat
@@ -1306,8 +1324,8 @@ async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
     let place = etat
         .file
         .prendre(
-            moodix_core::file::Demande::new(Genre::DemandeChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
-            moodix_core::file::Politique::SiLibre,
+            DemandeDePlace::new(Genre::DemandeChat, &cases_du_chat(&etat), true),
+            Politique::SiLibre,
         )
         .await
         .map_err(|_| Probleme::new(Code::BoucleReponseEnCours))?;
@@ -1320,6 +1338,7 @@ async fn arranger(State(etat): State<Etat>, requete: Request) -> Resultat {
             vision: vue.vision,
             local: vue.local,
         },
+        case: place.case(),
     };
     // La longueur d.une prise est lue par une fonction que le passage garde pendant sa demande (`Longueur`, sans
     // `Sync`) : la demande est tenue sur ce fil, le temps d.attendre le modèle.

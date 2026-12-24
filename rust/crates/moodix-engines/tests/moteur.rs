@@ -10,6 +10,7 @@
 )]
 
 mod faux;
+mod places;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -156,6 +157,9 @@ fn main() -> ExitCode {
         ("une_carte_ou_deux_se_mesure_a_l_usage", || {
             une_carte_ou_deux_se_mesure_a_l_usage().boxed()
         }),
+        ("une_reponse_commencee_sous_une_creation_ne_compte_pas", || {
+            une_reponse_commencee_sous_une_creation_ne_compte_pas().boxed()
+        }),
         ("dense_une_carte_pleine_ne_recoit_rien", || {
             dense_une_carte_pleine_ne_recoit_rien().boxed()
         }),
@@ -188,6 +192,7 @@ fn main() -> ExitCode {
     jouer_les_essais(
         essais
             .into_iter()
+            .chain(places::essais())
             // Chaque essai sur son fil et son exécuteur, comme `#[tokio::test]`.
             .map(|(nom, essai)| {
                 Essai::new(nom, move || {
@@ -316,19 +321,21 @@ impl Lieu {
             creation: None,
             journaux: Some(self.dossier.join("journaux")),
             reprise: Some(self.dossier.join("gardee")),
+            places_vides: None,
             mtp_essaye: self.mtp_essaye,
         })
     }
 }
 
-/// Chaque carte est lue une fois avant le lancement, et une fois quand le modèle est prêt (déborde-t-elle ?).
+/// Chaque carte est lue deux fois avant le lancement (rend-elle encore de la place ?), et une fois quand le modèle est prêt
+/// (déborde-t-elle ?).
 async fn lues_avant_et_apres(lues: &AtomicUsize, cartes: usize) {
     attendre_vu("chaque carte lue avant et après", || {
         let lues = lues.load(Ordering::SeqCst);
-        if lues >= 2 * cartes { Ok(()) } else { Err(lues) }
+        if lues >= 3 * cartes { Ok(()) } else { Err(lues) }
     })
     .await;
-    assert_eq!(lues.load(Ordering::SeqCst), 2 * cartes);
+    assert_eq!(lues.load(Ordering::SeqCst), 3 * cartes);
 }
 
 async fn attendre_etat(moteur: &Moteur, voulu: impl Fn(EtatModele) -> bool) -> EtatModele {
@@ -514,7 +521,6 @@ async fn pas_llama_server() {
 /// Une réponse en flux demandée au faux : ce qui est reçu avant la fin, et comment elle finit.
 async fn demander(moteur: &Arc<Moteur>, contenu: &str) -> (String, bool) {
     let adresse = moteur.adresse().unwrap();
-    let occupation = moteur.occuper().unwrap();
     let client = moteur.client().unwrap().clone();
     let corps = json!({ "messages": [{ "role": "user", "content": contenu }], "stream": true });
     let reponse = client
@@ -528,13 +534,10 @@ async fn demander(moteur: &Arc<Moteur>, contenu: &str) -> (String, bool) {
     let mut recu = String::new();
     use futures_util::StreamExt;
     loop {
-        tokio::select! {
-            morceau = flux.next() => match morceau {
-                Some(Ok(octets)) => recu.push_str(&String::from_utf8_lossy(&octets)),
-                Some(Err(_)) => return (recu, false),
-                None => return (recu, true),
-            },
-            () = occupation.annulation.annulee() => return (recu, false),
+        match flux.next().await {
+            Some(Ok(octets)) => recu.push_str(&String::from_utf8_lossy(&octets)),
+            Some(Err(_)) => return (recu, false),
+            None => return (recu, true),
         }
     }
 }
@@ -552,8 +555,7 @@ async fn plantage_en_pleine_reponse() {
         moteur.erreur(),
         "Le moteur s’est arrêté (code 3). Consultez les journaux."
     );
-    let vu = moteur.etat();
-    assert!(!vu.busy && !vu.vision);
+    assert!(!moteur.etat().vision);
     assert!(!moteur.tourne());
     plus_rien(&lieu);
     // « Arrêter » après un plantage : arrêté, sans erreur.
@@ -572,11 +574,14 @@ async fn arret_sans_attendre_la_reponse() {
         tokio::spawn(async move { demander(&moteur, "lent").await })
     };
     attendre_vu("le modèle qui répond", || {
-        if moteur.occupe() { Ok(()) } else { Err("il attend") }
+        if dites(&moteur, "Température : ") > 0 {
+            Ok(())
+        } else {
+            Err("il attend")
+        }
     })
     .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert!(moteur.etat().busy);
     let debut = Instant::now();
     moteur.arreter().await;
     assert!(debut.elapsed() < AU_PLUS, "{:?}", debut.elapsed());
@@ -584,7 +589,6 @@ async fn arret_sans_attendre_la_reponse() {
     plus_rien(&lieu);
     let (_, entiere) = tokio::time::timeout(AU_PLUS, reponse).await.unwrap().unwrap();
     assert!(!entiere);
-    assert!(!moteur.occupe());
 }
 
 async fn port_deja_pris() {
@@ -1772,11 +1776,11 @@ const REPRISE: &str = "Conversation reprise où elle en était";
 async fn la_conversation_attend_la_fin_d_une_creation() {
     let (lieu, moteur, lancement) = modele_qui_a_lu("reprise", 5_000, json!({})).await;
     for tour in 1..=2 {
-        moteur.ceder(true).await;
+        moteur.ceder(Some(0)).await;
         assert_eq!(moteur.etat_seul(), EtatModele::Stopped);
         assert!(gardees(&lieu).1, "gardée : {:?}", gardees(&lieu));
         // Une seconde création avant qu'il soit revenu : elle attend toujours.
-        moteur.ceder(true).await;
+        moteur.ceder(Some(0)).await;
         assert!(gardees(&lieu).1);
         moteur.demarrer(lancement.clone()).await.unwrap();
         pret(&moteur).await;
@@ -1795,14 +1799,14 @@ async fn la_conversation_attend_la_fin_d_une_creation() {
 /// et rien n'en reste sur le disque.
 async fn la_conversation_est_relue_sans_un_mot() {
     let (lieu, moteur, _) = modele_qui_a_lu("reprise-courte", 100, json!({})).await;
-    moteur.ceder(true).await;
+    moteur.ceder(Some(0)).await;
     assert_eq!(gardees(&lieu), (vec![], false));
     let (lieu, moteur, _) = modele_qui_a_lu("reprise-sans", 5_000, json!({})).await;
-    moteur.ceder(false).await;
+    moteur.ceder(None).await;
     assert_eq!(gardees(&lieu), (vec![], false));
     let save = ("save".to_string(), true);
     let (lieu, moteur, mut lancement) = modele_qui_a_lu("reprise-autre", 5_000, json!({})).await;
-    moteur.ceder(true).await;
+    moteur.ceder(Some(0)).await;
     lancement.contexte = 131_072;
     moteur.demarrer(lancement).await.unwrap();
     pret(&moteur).await;
@@ -1811,12 +1815,12 @@ async fn la_conversation_est_relue_sans_un_mot() {
     moteur.arreter().await;
     let refuse = json!({ "refuseReprise": true });
     let (lieu, moteur, lancement) = modele_qui_a_lu("reprise-refusee", 5_000, refuse).await;
-    moteur.ceder(true).await;
+    moteur.ceder(Some(0)).await;
     moteur.demarrer(lancement).await.unwrap();
     pret(&moteur).await;
     assert_eq!(gardees(&lieu), (vec![save, ("restore".to_string(), false)], false));
     assert_eq!((dites(&moteur, REPRISE), moteur.erreur()), (0, String::new()));
-    moteur.ceder(true).await;
+    moteur.ceder(Some(0)).await;
     assert!(gardees(&lieu).1);
     moteur.oublier_la_conversation();
     assert!(!lieu.dossier.join("gardee").exists());
@@ -2492,8 +2496,9 @@ async fn une_carte_pleine_ne_recoit_rien() {
 }
 
 /// Un modèle dont un cinquième des experts reste hors de la 3090 seule, ses cartes en Automatique : combien il en reçoit à
-/// chaque ouverture. Chacune est un nouveau Moodix. `prise` : ce qu'un autre programme tient de la 3090, en Mio.
-async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation: bool) -> Vec<usize> {
+/// chaque ouverture. Chacune est un nouveau Moodix. `prise` : ce qu'un autre programme tient de la 3090, en Mio ; `creation` :
+/// en tourne-t-il une, d'après le journal du moteur ?
+async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation: fn(&[String]) -> bool) -> Vec<usize> {
     let config = ConfigLlm {
         engine_path: lieu.moteur.to_string_lossy().into_owned(),
         model_path: qwen4(&lieu.dossier).to_string_lossy().into_owned(),
@@ -2544,7 +2549,11 @@ async fn les_cartes_recues(lieu: &Lieu, ouvertures: usize, prise: f64, creation:
             Box::pin(async move { Some(donnees) }) as BoxFuture<'static, _>
         }));
         options.parts = Arc::new(Parts::new(Some(lieu.dossier.join("moteur-cartes.json"))));
-        options.creation = Some(Arc::new(move || creation));
+        let observe = lui.clone();
+        options.creation = Some(Arc::new(move || {
+            let moteur = observe.get().and_then(Weak::upgrade);
+            creation(&moteur.map(|moteur| moteur.journal()).unwrap_or_default())
+        }));
         options.journaux = Some(lieu.dossier.join("journaux"));
         let moteur = Moteur::new(options);
         assert!(lui.set(Arc::downgrade(&moteur)).is_ok());
@@ -2618,7 +2627,7 @@ async fn une_carte_ou_deux_se_mesure_a_l_usage() {
     ];
     join_all(cas.map(async |(nom, reglage, attendues, dit)| {
         let lieu = Lieu::new(nom, reglage);
-        let recues = les_cartes_recues(&lieu, 6, 0.0, false).await;
+        let recues = les_cartes_recues(&lieu, 6, 0.0, JAMAIS).await;
         let journal = journal(&lieu);
         assert_eq!(recues, attendues, "{nom} : {journal}");
         assert_eq!(journal.matches("Essai, pendant l’usage ordinaire").count(), 1, "{nom}");
@@ -2629,12 +2638,42 @@ async fn une_carte_ou_deux_se_mesure_a_l_usage() {
     .await;
     // Ce qui est vu à côté d'une création, ou d'un autre programme sur la carte, ne compte pas : rien ne s'essaie.
     let lieu = Lieu::new("part-rien", a(150.0));
-    assert_eq!(les_cartes_recues(&lieu, 3, 0.0, true).await, [1, 1, 1]);
-    assert_eq!(les_cartes_recues(&lieu, 3, 4_000.0, false).await, [1, 1, 1]);
-    assert_eq!(les_cartes_recues(&lieu, 3, 0.0, false).await, [1, 1, 2]);
+    assert_eq!(les_cartes_recues(&lieu, 3, 0.0, TOUJOURS).await, [1, 1, 1]);
+    assert_eq!(les_cartes_recues(&lieu, 3, 4_000.0, JAMAIS).await, [1, 1, 1]);
+    assert_eq!(les_cartes_recues(&lieu, 3, 0.0, JAMAIS).await, [1, 1, 2]);
     // Rien ne s'essaie non plus quand il s'ouvre à côté d'une création : elle compte sur l'autre carte.
-    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, true).await, [1]);
-    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, false).await, [2]);
+    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, TOUJOURS).await, [1]);
+    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, JAMAIS).await, [2]);
+    plus_rien(&lieu);
+}
+
+const JAMAIS: fn(&[String]) -> bool = |_| false;
+const TOUJOURS: fn(&[String]) -> bool = |_| true;
+
+/// Une création finie pendant que la réponse s'écrivait l'a ralentie au début : cette réponse ne dit rien des cartes, les
+/// suivantes si.
+async fn une_reponse_commencee_sous_une_creation_ne_compte_pas() {
+    let une = [
+        "slot launch_slot_: id  0 | task 0 | processing task, is_child = 0",
+        "slot print_timing: id  0 | task 0 | prompt eval time =     500.00 ms /  1000 tokens (    0.50 ms per token,  \
+         2000.00 tokens per second)",
+        "slot print_timing: id  0 | task 0 |        eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,   \
+         100.00 tokens per second)",
+    ];
+    let mut lignes = [une; 3].concat();
+    lignes.push(LU);
+    let reglage = json!({ "version": "version: 13010 (faux)", "aide": RESERVE, "lignes": lignes });
+    let lieu = Lieu::new("part-debut", reglage);
+    // Elle finit entre le début de la première réponse et ses vitesses.
+    let au_debut = |journal: &[String]| {
+        let dite = |mots: &str| journal.iter().any(|ligne| ligne.contains(mots));
+        dite("launch_slot_") && !dite("eval time")
+    };
+    assert_eq!(les_cartes_recues(&lieu, 1, 0.0, au_debut).await, [1]);
+    let notees: Value =
+        serde_json::from_slice(&std::fs::read(lieu.dossier.join("moteur-cartes.json")).unwrap()).unwrap();
+    let (_, part) = notees.as_object().unwrap().iter().next().unwrap();
+    assert_eq!(part["une"]["reponses"].as_array().unwrap().len(), 2, "{notees}");
     plus_rien(&lieu);
 }
 

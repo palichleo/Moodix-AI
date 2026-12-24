@@ -135,6 +135,14 @@ impl Etat {
         toutes.insert(tour.to_string(), lectures);
     }
 
+    /// Celle qui vient d'être comptée a été coupée : elle n'a rien essayé.
+    pub fn rendre_l_essai_de_nom(&self, id: &str) {
+        let mut essais = self.essais_de_nom.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(faits) = essais.get_mut(id) {
+            *faits = faits.saturating_sub(1);
+        }
+    }
+
     /// Les demandes de nom déjà faites pour une conversation ; celle-ci comptée (deux au plus).
     pub fn essais_de_nom(&self, id: &str) -> u32 {
         let mut essais = self.essais_de_nom.lock().unwrap_or_else(PoisonError::into_inner);

@@ -34,7 +34,9 @@ use crate::builds::{Build, Genres, builds_dans};
 pub struct AMesurer<'a> {
     pub moteur: &'a Path,
     pub modele: &'a str,
+    /// Celui que toutes ses places se partagent.
     pub contexte: u32,
+    pub places: u16,
     pub genre: TypeContexte,
     pub remplacement: &'a str,
     /// Il a une table lue sur le disque à la demande.

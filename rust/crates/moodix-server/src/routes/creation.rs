@@ -395,7 +395,7 @@ impl ModeleDeChat for ChatDuServeur {
                     let preferences = reglages::lire(&etat.base, Cle::Preferences).await.ok().flatten();
                     let historique =
                         preferences.as_ref().and_then(|p| p.get("saveHistory")) != Some(&Value::Bool(false));
-                    etat.moteurs.ceder_la_carte(historique).await
+                    etat.moteurs.ceder_la_carte(&etat.file, historique).await
                 }
                 None => false,
             }

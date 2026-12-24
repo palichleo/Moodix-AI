@@ -61,6 +61,9 @@ struct FauxModele {
     /// Une réponse qui commence par `{"attendre": true}` ne vient qu'une fois la porte ouverte : l'essai écrit
     /// pendant qu'elle s'écrit. Plus loin dans la réponse, sa suite attend de même.
     porte: Arc<tokio::sync::Notify>,
+    /// La case de chaque demande reçue, et combien de réponses il écrit ensemble (0 : une).
+    cases: Mutex<Vec<u16>>,
+    places: std::sync::atomic::AtomicU16,
     /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
     creation: std::sync::atomic::AtomicBool,
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
@@ -83,6 +86,7 @@ impl Fournisseur for FauxModele {
 
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         self.recus.lock().unwrap().push(demande.corps.clone());
+        self.cases.lock().unwrap().push(demande.case);
         let morceaux = {
             let mut reponses = self.reponses.lock().unwrap();
             if reponses.is_empty() {
@@ -267,12 +271,12 @@ impl Modeles for ModelesAgent {
     }
 
     fn lieux_d_une_reponse(&self) -> Vec<(Lieu, Acces)> {
-        // Un modèle en ligne (`chez`) répond à plusieurs à la fois.
-        let acces = match *self.modele.chez.lock().unwrap() {
-            Some(_) => Acces::Parmi(4),
-            None => Acces::Seul,
+        // Un modèle en ligne (`chez`) répond à plusieurs à la fois ; celui de cet ordinateur, à ses `places`.
+        let cases = match *self.modele.chez.lock().unwrap() {
+            Some(_) => 4,
+            None => self.modele.places.load(std::sync::atomic::Ordering::SeqCst),
         };
-        vec![(Lieu::ModeleChat, acces)]
+        vec![(Lieu::ModeleChat, Acces::Parmi(cases))]
     }
 
     fn passages_max(&self) -> u32 {
@@ -2365,8 +2369,9 @@ impl Creations for CreationRatee {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
+        case: u16,
     ) -> BoxFuture<'_, Result<Value, String>> {
-        SANS.ecrire_la_scene(arguments, messages, conversation)
+        SANS.ecrire_la_scene(arguments, messages, conversation, case)
     }
 
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {
@@ -4575,6 +4580,56 @@ async fn attendre_l_enfant(monde: &Monde, enfant: &str, attendu: &str, est: impl
 /// La conversation `enfant` n'a plus de tour vivant.
 async fn attendre_son_arret(monde: &Monde, enfant: &str) {
     attendre_l_enfant(monde, enfant, "le sous-agent arrêté", Value::is_null).await;
+}
+
+/// Trois sous-agents travaillent ou attendent leur tour quand l'utilisateur écrit ailleurs : sa réponse vient tout de suite s'il
+/// y a plusieurs places, et après la seule réponse commencée s'il n'y en a qu'une, jamais derrière ceux qui attendent. La case 0
+/// ne sert qu'à lui.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_ne_passe_jamais_derriere_les_sous_agents_qui_attendent() {
+    for places in 1..=4u16 {
+        let mut reponses = vec![plusieurs_task(&["un", "deux", "trois"])];
+        reponses.resize(6, vec![attendre(), texte("Fait."), fin("stop")]);
+        let monde = monde(reponses);
+        monde.modele.places.store(places, std::sync::atomic::Ordering::SeqCst);
+        let tour = monde.boucle.commencer(nouveau("Délègue.")).await.unwrap();
+        let ensemble = usize::from(places.max(2) - 1);
+        attendre_la_demande(&monde, ensemble).await;
+        attendre_les_sous_agents(&monde, 3).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let demandes = || monde.modele.recus.lock().unwrap().len();
+        assert_eq!(demandes(), 1 + ensemble, "{places} places");
+
+        let ailleurs = nouveau_dans(AUTRE, "Et le temps ?");
+        let ailleurs = monde.boucle.commencer(ailleurs).await.unwrap();
+        if places == 1 {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert_eq!(demandes(), 2, "la réponse commencée n'est pas coupée");
+            monde.modele.porte.notify_one();
+        }
+        attendre_la_demande(&monde, 1 + ensemble).await;
+        let derniere = monde.modele.recus.lock().unwrap()[1 + ensemble]["messages"].to_string();
+        assert!(derniere.contains("Et le temps ?"), "{places} places : {derniere}");
+        let cases = monde.modele.cases.lock().unwrap().clone();
+        let agents: Vec<u16> = (1..=ensemble)
+            .map(|rang| if places == 1 { 0 } else { rang as u16 })
+            .collect();
+        assert_eq!(
+            (cases[0], &cases[1..=ensemble], cases[1 + ensemble]),
+            (0, &agents[..], 0)
+        );
+
+        for tour in [&tour, &ailleurs] {
+            let id = tour["id"].as_str().unwrap();
+            attendre_que("la fin", async || {
+                monde.modele.porte.notify_one();
+                let etat = monde.boucle.lire(id).await.unwrap()["etat"].clone();
+                if etat == "fini" { Ok(()) } else { Err(etat) }
+            })
+            .await;
+        }
+        assert_eq!(demandes(), 6, "chacun a eu sa réponse, une fois");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

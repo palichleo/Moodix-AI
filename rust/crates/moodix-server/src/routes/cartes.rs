@@ -351,8 +351,7 @@ impl Affectation {
         };
         let en_cours = |voulus: &[Genre]| file.en_cours().iter().any(|(genre, _)| voulus.contains(genre));
         let creation = en_cours(&[Genre::Creation]);
-        let reponse =
-            etat.moteurs.chat.occupe() || (local(&etat) && en_cours(&[Genre::ReponseChat, Genre::DemandeChat]));
+        let reponse = local(&etat) && en_cours(&[Genre::ReponseChat, Genre::DemandeChat]);
         if !creation && !reponse {
             return Voisin::Aucun;
         }

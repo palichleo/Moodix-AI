@@ -13,7 +13,7 @@ use moodix_agent::passages::arrangeur::bobine::{self, secondes_de_prise};
 use moodix_agent::passages::arrangeur::lecture::{self, PLAN_AJOUTS};
 use moodix_agent::passages::arrangeur::{self, demande, tenue};
 use moodix_boucle::film::{AEcrire, Ecrit, PlanEcrit};
-use moodix_core::file::{Acces, Demande as DemandeDePlace, Genre, Lieu, Politique};
+use moodix_core::file::{Demande as DemandeDePlace, Genre, Politique};
 use moodix_core::{Code, Probleme};
 use moodix_distants::flux::Morceau;
 use moodix_distants::{Demande as DemandeAuModele, Echec, Reponse};
@@ -22,7 +22,7 @@ use moodix_store::reglages::{self, Cle};
 use moodix_store::{instants, texte::debut};
 use serde_json::{Value, json};
 
-use super::tours::{creations_du_projet, membres_du_projet, modele_actuel};
+use super::tours::{cases_du_chat, creations_du_projet, membres_du_projet, modele_actuel};
 use crate::etat::Etat;
 
 /// Le plus long silence du modèle au milieu d'un film.
@@ -129,7 +129,7 @@ impl EnTrain<'_> {
         let distribution = membres_du_projet(self.etat, &self.film.projet).await;
         let (fournisseur, vue) = modele_actuel(self.etat).await?;
         let place = self.etat.file.prendre(
-            DemandeDePlace::new(Genre::DemandeChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            DemandeDePlace::new(Genre::DemandeChat, &cases_du_chat(self.etat), true),
             Politique::Attendre,
         );
         let place = tokio::select! {
@@ -310,6 +310,7 @@ impl EnTrain<'_> {
         let demande = fournisseur.repondre(DemandeAuModele {
             corps,
             breve: false,
+            case: place.case(),
             annulation: place.annulation().clone(),
         });
         let reponse = tokio::time::timeout(SILENCE, demande)
@@ -549,7 +550,7 @@ mod essais {
             en_train.poser(&json!({ "text": texte, "seconds": 10 })).await.unwrap();
         }
         let place = etat.file.prendre(
-            DemandeDePlace::new(Genre::DemandeChat, &[(Lieu::ModeleChat, Acces::Seul)], true),
+            DemandeDePlace::new(Genre::DemandeChat, &cases_du_chat(etat), true),
             Politique::Attendre,
         );
         let place = place.await.ok().unwrap();

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use futures_util::{FutureExt, StreamExt};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::reseau::{LecteurSse, Lu, donnees};
@@ -50,7 +50,13 @@ impl Fournisseur for ModeleLocal {
             let Some(adresse) = self.moteur.adresse() else {
                 return Err(dit(Code::BoucleMoteurPasPret));
             };
-            let corps = self.corps(&adresse, &demande.corps);
+            let mut corps = self.corps(&adresse, &demande.corps);
+            // Où sa conversation est déjà lue. Une place que le modèle n'a plus (rouvert avec moins) ne se dit pas : il
+            // l'attendrait sans fin.
+            let places = self.moteur.places();
+            if places > 1 && demande.case < places {
+                corps["id_slot"] = json!(demande.case);
+            }
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;
             let envoyer = async |corps: &Value| {
@@ -213,7 +219,6 @@ fn lire_flux(lecteur: LecteurSse, annulation: Annulation) -> Flux {
 #[cfg(test)]
 mod essais {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn une_trame_se_lit_comme_readsse_la_lisait() {

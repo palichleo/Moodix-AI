@@ -111,12 +111,13 @@ pub trait Creations: Send + Sync {
     /// Les prises rangées pour cet appel dans cette conversation, la plus ancienne d'abord.
     fn prises_de_l_appel<'a>(&'a self, conversation: &'a str, appel: &'a str) -> BoxFuture<'a, Vec<Value>>;
     /// Le prompt d'un personnage mis dans une vidéo, écrit d'après la vidéo et son image (`withScenePrompt`) : les
-    /// arguments écrits, ou pourquoi ils restent tels quels.
+    /// arguments écrits, ou pourquoi ils restent tels quels. `case` : celle du modèle de chat, que la réponse tient.
     fn ecrire_la_scene(
         &self,
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
+        case: u16,
     ) -> BoxFuture<'_, Result<Value, String>>;
     /// Les résultats de créations de cette conversation arrivés pendant qu'une réponse s'y fait, `(appel, contenu)`, le
     /// plus récent en dernier : écrits à la fin de cette réponse, mais lus par le modèle dès maintenant.
@@ -235,6 +236,7 @@ impl Creations for SansCreations {
         _arguments: Value,
         _messages: Vec<Value>,
         _conversation: String,
+        _case: u16,
     ) -> BoxFuture<'_, Result<Value, String>> {
         async { Err("raison inconnue".to_string()) }.boxed()
     }

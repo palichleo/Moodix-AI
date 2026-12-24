@@ -106,6 +106,8 @@ pub struct Demande {
     pub corps: Value,
     /// Quelques mots demandés à côté de la conversation (son nom) : une réponse courte, la réflexion la plus faible.
     pub breve: bool,
+    /// La case qu'elle tient dans la file de travail : le modèle de cet ordinateur y a déjà lu le début de ce demandeur.
+    pub case: u16,
     /// L'arrêt de l'utilisateur : la demande est coupée aussitôt.
     pub annulation: Annulation,
 }

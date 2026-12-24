@@ -397,9 +397,6 @@ async fn ce_qui_finit(etat: &Etat) -> Option<&'static str> {
         let a_vous = tours.iter().all(|tour| tour["etat"] == "attente");
         return Some(if a_vous { "vous" } else { "reponse" });
     }
-    if etat.moteurs.chat.occupe() {
-        return Some("reponse");
-    }
     if genres.contains(&Genre::Telechargement) || etat.llama.installation_en_cours() {
         return Some("telechargement");
     }

@@ -160,6 +160,7 @@ impl Moteur {
                     moteur: Path::new(&config.engine_path),
                     modele: &nom,
                     contexte: config.context_size,
+                    places: 1,
                     genre,
                     remplacement: "",
                     table: false,

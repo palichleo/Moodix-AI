@@ -168,6 +168,12 @@ impl Moteurs {
                 }),
                 journaux: chat.then(|| journaux.clone()),
                 reprise: chat.then(|| reprise.clone()),
+                // Et la file oublie qui était passé dans ses places.
+                places_vides: chat.then(|| {
+                    let file = file.clone();
+                    Arc::new(move |sauf: Option<u16>| file.vider(Lieu::ModeleChat, sauf))
+                        as Arc<dyn Fn(Option<u16>) + Send + Sync>
+                }),
                 ..Options::systeme()
             })
         };
@@ -259,7 +265,7 @@ impl Moteurs {
             })
         });
         Moteurs {
-            chat: moteur(Qui::Chat),
+            chat: moteur(Qui::Chat).avec_ses_invites(&dictee, &voix),
             rouvre: AtomicUsize::new(0),
             dictee,
             voix,
@@ -276,11 +282,12 @@ impl Moteurs {
 
     /// Une création prend la carte : le modèle de chat la rend, sauf tout entier sur d'autres cartes que la sienne
     /// (`chatApart`, alors la création ne l'appelle pas) ; la dictée aussi, sauf sur une carte que la génération
-    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là. `garder` : ce qu'il a lu peut attendre son
-    /// retour sur le disque.
-    pub async fn ceder_la_carte(&self, garder: bool) -> bool {
+    /// n'utilise pas ; la voix aussi. Rend vrai si le modèle de chat était là. `garder` : la conversation où l'utilisateur a
+    /// parlé en dernier, telle que le modèle l'a lue, peut attendre son retour sur le disque.
+    pub async fn ceder_la_carte(&self, file: &File, garder: bool) -> bool {
         let etait = matches!(self.chat.etat_seul(), EtatModele::Ready | EtatModele::Loading);
-        self.chat.ceder(garder).await;
+        let sa_place = || file.derniere_conversation(Lieu::ModeleChat).unwrap_or(0);
+        self.chat.ceder(garder.then(sa_place)).await;
         let dictee = async {
             if !self.cartes.dictee_a_part() {
                 self.dictee.ceder().await;
@@ -365,7 +372,7 @@ pub(super) fn occupe(etat: &Etat, genres: &[Genre]) -> bool {
 
 /// Une réponse du modèle de chat est-elle en cours (la sienne, ou une demande à part) ?
 fn reponse_en_cours(etat: &Etat) -> bool {
-    etat.moteurs.chat.occupe() || occupe(etat, &[Genre::ReponseChat, Genre::DemandeChat])
+    occupe(etat, &[Genre::ReponseChat, Genre::DemandeChat])
 }
 
 fn statut(etat: &Etat) -> Value {
@@ -463,7 +470,7 @@ async fn changer_le_contexte(State(etat): State<Etat>, entetes: HeaderMap, corps
     );
     let suivante = reglages_llm::normaliser(&Value::Object(voulue))?;
     let chat = &etat.moteurs.chat;
-    if chat.occupe() || occupe(&etat, &[Genre::Creation, Genre::ChargementModeleChat]) {
+    if reponse_en_cours(&etat) || occupe(&etat, &[Genre::Creation, Genre::ChargementModeleChat]) {
         return Err(Probleme::new(Code::MoteurArreterAvantReglages).into());
     }
     if suivante != avant {

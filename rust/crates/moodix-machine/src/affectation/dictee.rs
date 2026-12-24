@@ -20,11 +20,16 @@ fn marge(totale: f64) -> f64 {
     GIO.max(totale / 10.0)
 }
 
+/// Ce qu'une carte de cette taille doit avoir de libre pour que `besoin` y tienne avec sa marge.
+pub fn demande(besoin: f64, totale: f64) -> f64 {
+    besoin + marge(totale)
+}
+
 /// La plus libre de celles où `besoin` tient avec sa marge ; rien : le processeur.
 pub fn la_plus_libre(places: &[Place], besoin: f64) -> Option<&Place> {
     let mut assez: Vec<&Place> = places
         .iter()
-        .filter(|place| place.libre >= besoin + marge(place.totale))
+        .filter(|place| place.libre >= demande(besoin, place.totale))
         .collect();
     // Tri stable : à place égale, l'ordre de nvidia-smi.
     assez.sort_by(|a, b| b.libre.total_cmp(&a.libre));

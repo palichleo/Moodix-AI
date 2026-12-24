@@ -1,5 +1,6 @@
 //! La même question posée à chaque fichier, par le serveur lancé pour de vrai et un faux modèle (un service « compatible
-//! OpenAI » sur cet ordinateur) : aucun fichier oublié, aucune réponse perdue ni refaite, et tout le reste qui passe devant.
+//! OpenAI » sur cet ordinateur) : aucun fichier oublié, aucune réponse perdue ni refaite, et tout le reste qui passe devant, que
+//! le modèle réponde à un seul lecteur ou à plusieurs. Et le nom d'une conversation, qui prend sa place comme eux.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
@@ -26,6 +27,14 @@ const DEMANDE: &str = "Fais le total de ces notes.";
 struct Vu {
     fichiers: Vec<String>,
     conversation: Vec<Value>,
+    noms: usize,
+    /// Ceux à qui il répond en ce moment, et le plus qu'il en ait eu à la fois.
+    ensemble: usize,
+    au_plus: usize,
+    /// La porte est ouverte : il répond à ce qui l'attendait.
+    ouverte: bool,
+    /// Au-delà de tant à la fois, le service refuse (429).
+    limite: Option<usize>,
 }
 
 type Partage = Arc<Mutex<Vu>>;
@@ -47,7 +56,8 @@ async fn recevoir(flux: &mut TcpStream) -> Option<(String, Vec<u8>)> {
 }
 
 /// Le faux modèle. Un fichier : le nombre qu'il écrit après « Total », un mot (« illisible »), un refus, ou rien avant
-/// longtemps (« lent », la première fois seulement). La conversation : une phrase, en flux.
+/// longtemps (« lent », la première fois seulement), ou rien tant que la porte n'est pas ouverte (« porte »). La
+/// conversation : une phrase, en flux ; son nom : deux mots.
 async fn faux_modele(vu: Partage) -> String {
     let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", ecoute.local_addr().unwrap());
@@ -66,13 +76,26 @@ async fn faux_modele(vu: Partage) -> String {
                     .unwrap_or_default();
                 let (statut, genre, dit) = if consigne.starts_with("You read one file") {
                     let texte = messages[1]["content"].as_str().unwrap().to_string();
-                    let deja = {
+                    let (deja, trop) = {
                         let mut vu = vu.lock().unwrap();
                         vu.fichiers.push(texte.clone());
-                        vu.fichiers.iter().filter(|autre| **autre == texte).count()
+                        vu.ensemble += 1;
+                        vu.au_plus = vu.au_plus.max(vu.ensemble);
+                        let trop = vu.limite.is_some_and(|limite| vu.ensemble > limite);
+                        (vu.fichiers.iter().filter(|autre| **autre == texte).count(), trop)
                     };
+                    let _repond = Repond(vu.clone());
+                    if vu.lock().unwrap().limite.is_some() {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
                     if texte.contains("lent") && deja == 1 {
                         tokio::time::sleep(AU_PLUS).await;
+                    }
+                    while texte.contains("porte") && !vu.lock().unwrap().ouverte {
+                        let parti = tokio::time::timeout(Duration::from_millis(20), prise.read(&mut [0u8; 1])).await;
+                        if parti.is_ok() {
+                            return;
+                        }
                     }
                     let total = texte
                         .split("Total ")
@@ -83,10 +106,24 @@ async fn faux_modele(vu: Partage) -> String {
                         Some(total) => format!("{{\"total\": {total}, \"jour\": \"2026-03-05\"}}"),
                         None => "{\"total\": 999, \"jour\": null}".to_string(),
                     };
-                    let statut = if texte.contains("refuse") { 400 } else { 200 };
+                    let statut = match (trop, texte.contains("refuse")) {
+                        (true, _) => 429,
+                        (false, true) => 400,
+                        (false, false) => 200,
+                    };
                     let corps =
                         json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": dit } }] });
                     (statut, "application/json", corps.to_string())
+                } else if consigne.starts_with("You name conversations") {
+                    vu.lock().unwrap().noms += 1;
+                    while messages[1].to_string().contains("porte") && !vu.lock().unwrap().ouverte {
+                        let parti = tokio::time::timeout(Duration::from_millis(20), prise.read(&mut [0u8; 1])).await;
+                        if parti.is_ok() {
+                            return;
+                        }
+                    }
+                    let corps = json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": "Mes notes" } }] });
+                    (200, "application/json", corps.to_string())
                 } else if messages.is_empty() {
                     (
                         200,
@@ -107,6 +144,15 @@ async fn faux_modele(vu: Partage) -> String {
         }
     });
     base
+}
+
+/// Un fichier à qui le faux modèle répond, jusqu'à sa réponse ou au départ de qui la demandait.
+struct Repond(Partage);
+
+impl Drop for Repond {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().ensemble -= 1;
+    }
 }
 
 struct Banc {
@@ -188,6 +234,33 @@ impl Banc {
         let id = gardee["saved"]["id"].clone();
         let (statut, choisie) = self.poster("/api/remote/select", json!({ "id": id })).await;
         assert_eq!(statut, 200, "{choisie}");
+    }
+
+    /// Le modèle répond à tant de demandes à la fois (quatre au départ).
+    fn a_la_fois(&self, places: u16) {
+        let distants = &self.lance.etat.distants;
+        let modele = distants.modele_de_la_cadence().unwrap();
+        while distants.cadence.cases(&modele) > places {
+            distants.cadence.trop(&modele);
+        }
+    }
+
+    fn ouvrir(&self) {
+        self.vu.lock().unwrap().ouverte = true;
+    }
+
+    /// Les places que des lecteurs tiennent.
+    fn lecteurs(&self) -> usize {
+        let tenus = self.lance.etat.file.en_cours();
+        tenus
+            .iter()
+            .filter(|(genre, _)| *genre == Genre::LectureFichiers)
+            .count()
+    }
+
+    async fn nommer(&self, dit: &str) -> Value {
+        let demande = json!({ "id": UNE, "contents": [dit] });
+        self.poster("/api/history/title", demande).await.1
     }
 
     async fn poster(&self, chemin: &str, corps: Value) -> (u16, Value) {
@@ -414,6 +487,7 @@ async fn aucun_fichier_n_est_oublie_et_le_modele_finit_sa_reponse() {
 async fn un_fichier_trop_long_est_lu_en_partie_et_dit() {
     for contexte in [2048, 8192] {
         let banc = Banc::au_contexte(contexte).await;
+        banc.a_la_fois(1);
         banc.parler(DEMANDE).await;
         let long = format!(
             "Le 5 mars 2026\nTotal 2\n{}La fin",
@@ -455,38 +529,202 @@ async fn un_fichier_trop_long_est_lu_en_partie_et_dit() {
     }
 }
 
-/// En pause, puis Moodix fermé au milieu d'un fichier : rien ne reprend seul, et un clic ne relit rien de ce qui l'était.
+/// Autant de fichiers à la fois que le modèle en accepte, moins une place gardée à la conversation : un message n'en fait
+/// recommencer aucun, et personne ne paie deux fois le même. S'il n'y en a qu'une, elle est aux deux : le fichier la rend. Une
+/// création les attend tous rendus ; chacun est lu à la fin, et le temps dit est celui qui a passé, pas celui de chaque lecteur.
+#[tokio::test(flavor = "multi_thread")]
+async fn autant_de_fichiers_a_la_fois_que_de_places() {
+    for places in [1, 2, 4] {
+        let banc = Banc::new().await;
+        banc.a_la_fois(places);
+        let (lecteurs, recommence) = (usize::from(places.max(2) - 1), usize::from(places == 1));
+        banc.parler(DEMANDE).await;
+        for rang in 0..9 {
+            banc.ecrire(&format!("{rang}.txt"), &format!("Le 5 mars 2026, porte\nTotal {rang}"));
+        }
+        banc.poser(json!(["*.txt"])).await;
+        let pleins = async |demandes| {
+            banc.demandees(demandes).await;
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            assert_eq!(banc.vu.lock().unwrap().fichiers.len(), demandes, "{places} places");
+            assert_eq!((banc.lecteurs(), &banc.vue().await["attend"]), (lecteurs, &json!("")));
+        };
+        pleins(lecteurs).await;
+        banc.parler("Et ce mot, tu peux le corriger ?").await;
+        pleins(lecteurs + recommence).await;
+        let creation = Demande::new(Genre::Creation, &[(Lieu::ModeleChat, Acces::Seul)], true);
+        let place = tokio::time::timeout(AU_PLUS, banc.lance.etat.file.prendre(creation, Politique::Attendre));
+        let place = place.await.unwrap().unwrap();
+        assert_eq!(banc.lecteurs(), 0);
+        banc.attendre("l'attente dite", |vue| vue["attend"] == "reponse").await;
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(banc.vu.lock().unwrap().fichiers.len(), lecteurs + recommence);
+        // Tout ce qui sera lu l'est à partir d'ici.
+        let depart = std::time::Instant::now();
+        drop(place);
+        pleins(2 * lecteurs + recommence).await;
+        banc.ouvrir();
+        let vue = banc.attendre("la fin", |vue| vue["etat"] == "finie").await;
+        let passe = depart.elapsed().as_millis() as u64;
+        assert_eq!((&vue["etats"], &vue["faits"]), (&json!("ooooooooo"), &json!(9)));
+        assert!(
+            (400..=passe).contains(&vue["ms"].as_u64().unwrap()),
+            "{} sur {passe}",
+            vue["ms"]
+        );
+        let demandes = banc.demandes();
+        let sommes = (demandes.len(), demandes.values().sum::<usize>());
+        assert_eq!(sommes, (9, 9 + lecteurs + recommence));
+        assert_eq!(banc.vu.lock().unwrap().au_plus, lecteurs);
+        let tableau = banc.tableau();
+        for rang in 0..9 {
+            assert!(
+                tableau.contains(&format!("\n{rang}.txt,{rang},2026-03-05,,\n")),
+                "{tableau}"
+            );
+        }
+        banc.fermer().await;
+    }
+}
+
+/// En pause, puis Moodix fermé au milieu d'un fichier, ou de plusieurs : rien ne reprend seul, et un clic ne relit rien de ce qui
+/// l'était. (Les fichiers lents : autant que de lecteurs, chacun finit par en tenir un.)
 #[tokio::test(flavor = "multi_thread")]
 async fn une_pause_et_un_arret_ne_font_rien_relire() {
+    for (places, lents) in [(1, [&[7][..], &[14]]), (4, [&[2, 4, 7], &[9, 12, 15]])] {
+        let [premiers, seconds] = lents;
+        let (lecteurs, dernier) = (premiers.len(), |lents: &[usize]| lents[lents.len() - 1]);
+        let banc = Banc::new().await;
+        banc.a_la_fois(places);
+        banc.parler(DEMANDE).await;
+        for rang in 0..20 {
+            let lent = if lents.concat().contains(&rang) { "lent" } else { "" };
+            banc.ecrire(
+                &format!("{rang:02}.txt"),
+                &format!("Le 5 mars 2026 {lent}\nTotal {rang}"),
+            );
+        }
+        banc.poser(json!(["*.txt"])).await;
+        banc.demandees(dernier(premiers) + 1).await;
+        let pause = banc.geste("pause").await;
+        let lus = json!(dernier(premiers) + 1 - lecteurs);
+        assert_eq!((&pause["etat"], &pause["faits"]), (&json!("pause"), &lus));
+        assert_eq!(banc.geste("reprendre").await["etat"], "en-cours");
+        // Les lents de nouveau, puis jusqu'aux suivants.
+        banc.demandees(dernier(seconds) + 1 + lecteurs).await;
+        let banc = banc.rouvrir().await;
+        banc.a_la_fois(places);
+        let vue = banc.vue().await;
+        let lus = json!(dernier(seconds) + 1 - lecteurs);
+        assert_eq!((&vue["etat"], &vue["faits"]), (&json!("pause"), &lus));
+        let avant = banc.vu.lock().unwrap().fichiers.len();
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        assert_eq!(banc.vu.lock().unwrap().fichiers.len(), avant, "rien ne reprend seul");
+        banc.geste("reprendre").await;
+        banc.attendre("la fin", |vue| vue["etat"] == "finie").await;
+        // Ceux qui étaient en train d'être lus l'ont été de nouveau, aucun autre.
+        for (texte, combien) in banc.demandes() {
+            assert_eq!(combien, if texte.contains("lent") { 2 } else { 1 }, "{texte}");
+        }
+        assert_eq!(banc.tableau().lines().count(), 21);
+        banc.fermer().await;
+    }
+}
+
+/// Trois fichiers refusés de suite : ce n'est plus leur faute, la lecture se met en pause en disant pourquoi, et seuls les deux
+/// premiers sont dits illisibles. Séparés par un fichier lu, chacun garde sa faute, et elle finit.
+#[tokio::test(flavor = "multi_thread")]
+async fn trois_refus_de_suite_mettent_en_pause_a_un_comme_a_plusieurs() {
+    for places in [1, 2, 4] {
+        for (refuses, etats) in [("xxxxxxxx", "xx......"), ("xxoxxoxx", "xxoxxoxx")] {
+            let banc = Banc::new().await;
+            banc.a_la_fois(places);
+            banc.parler(DEMANDE).await;
+            for (rang, refuse) in refuses.chars().enumerate() {
+                let refuse = if refuse == 'x' { "refuse" } else { "le 5 mars 2026" };
+                banc.ecrire(&format!("{rang}.txt"), &format!("Total {rang} {refuse}"));
+            }
+            banc.poser(json!(["*.txt"])).await;
+            let vue = banc.attendre("sa fin", |vue| vue["etat"] != "en-cours").await;
+            let pause = etats.contains('.');
+            assert_eq!(vue["etats"], etats, "{places} places : {vue}");
+            assert_eq!(vue["etat"], if pause { "pause" } else { "finie" });
+            assert_eq!(vue["raison"].as_str().unwrap().is_empty(), !pause);
+            banc.fermer().await;
+        }
+    }
+}
+
+/// Un service qui en accepte moins qu'on ne lui en envoie : les refusés sont redemandés, moins à la fois, et la lecture finit
+/// sans se mettre en pause.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_service_qui_en_accepte_moins_recoit_moins_de_fichiers_a_la_fois() {
     let banc = Banc::new().await;
     banc.parler(DEMANDE).await;
-    for rang in 0..20 {
-        let lent = if rang == 7 || rang == 14 { "lent" } else { "" };
-        banc.ecrire(
-            &format!("{rang:02}.txt"),
-            &format!("Le 5 mars 2026 {lent}\nTotal {rang}"),
-        );
+    banc.vu.lock().unwrap().limite = Some(2);
+    for rang in 0..12 {
+        banc.ecrire(&format!("{rang:02}.txt"), &format!("Le 5 mars 2026\nTotal {rang}"));
     }
     banc.poser(json!(["*.txt"])).await;
-    banc.demandees(8).await;
-    let pause = banc.geste("pause").await;
-    assert_eq!((&pause["etat"], &pause["faits"]), (&json!("pause"), &json!(7)));
-    assert_eq!(banc.geste("reprendre").await["etat"], "en-cours");
-    // Le huitième de nouveau, puis jusqu'au quinzième.
-    banc.demandees(16).await;
-    let banc = banc.rouvrir().await;
-    let vue = banc.vue().await;
-    assert_eq!((&vue["etat"], &vue["faits"]), (&json!("pause"), &json!(14)));
-    let avant = banc.vu.lock().unwrap().fichiers.len();
-    tokio::time::sleep(Duration::from_millis(600)).await;
-    assert_eq!(banc.vu.lock().unwrap().fichiers.len(), avant, "rien ne reprend seul");
-    banc.geste("reprendre").await;
-    banc.attendre("la fin", |vue| vue["etat"] == "finie").await;
-    // Les deux qui étaient en train d'être lus l'ont été de nouveau, aucun autre.
-    for (texte, combien) in banc.demandes() {
-        assert_eq!(combien, if texte.contains("lent") { 2 } else { 1 }, "{texte}");
+    let vue = banc.attendre("la fin", |vue| vue["etat"] != "en-cours").await;
+    assert_eq!((&vue["etat"], &vue["etats"]), (&json!("finie"), &json!("oooooooooooo")));
+    let demandes = banc.demandes();
+    let refuses = demandes.values().sum::<usize>() - 12;
+    assert_eq!((demandes.len(), refuses), (12, 1), "{demandes:?}");
+    banc.fermer().await;
+}
+
+/// Le nom d'une conversation prend sa place, de fond : une lecture finit son fichier et le laisse passer avant le suivant ; ce que
+/// l'utilisateur écrit le coupe, et il se redemande autant de fois qu'il faut.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_nom_attend_un_fichier_et_laisse_passer_un_message() {
+    let banc = Banc::new().await;
+    banc.a_la_fois(1);
+    banc.parler(DEMANDE).await;
+    let gardee = |vue: Value| vue["conversation"]["title"].clone();
+    for _ in 0..3 {
+        let (nom, ()) = tokio::join!(banc.nommer("Fais le total, porte."), async {
+            attendre_que("le nom demandé", async || {
+                let noms = banc.lance.etat.file.en_cours();
+                let demande = noms.iter().any(|(genre, _)| *genre == Genre::Titre);
+                if demande { Ok(()) } else { Err(format!("{noms:?}")) }
+            })
+            .await;
+            banc.parler("Bonjour.").await;
+        });
+        assert_eq!(nom, json!({ "later": true }));
     }
-    assert_eq!(banc.tableau().lines().count(), 21);
+    let reponse = Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Parmi(1))], true);
+    let reponse = banc.lance.etat.file.prendre(reponse, Politique::SiLibre).await.unwrap();
+    assert_eq!(banc.nommer("Fais le total.").await, json!({ "later": true }));
+    drop(reponse);
+
+    banc.ecrire("1.txt", "Total 1 porte");
+    banc.ecrire("2.txt", "Total 2");
+    let avant = banc.vu.lock().unwrap().noms;
+    banc.poser(json!(["*.txt"])).await;
+    banc.demandees(1).await;
+    let (nom, ()) = tokio::join!(banc.nommer("Fais le total."), async {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert_eq!(banc.vu.lock().unwrap().noms, avant, "le fichier finit d'abord");
+        banc.ouvrir();
+    });
+    assert_eq!(gardee(nom), "Mes notes");
+    banc.attendre("la fin", |vue| vue["etat"] == "finie").await;
+    assert!(banc.demandes().values().all(|combien| *combien == 1));
+    banc.fermer().await;
+}
+
+/// Plusieurs places : le nom s'écrit pendant une réponse.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_nom_s_ecrit_a_cote_d_une_reponse_quand_il_y_a_une_place() {
+    let banc = Banc::new().await;
+    banc.a_la_fois(2);
+    banc.parler(DEMANDE).await;
+    let reponse = Demande::new(Genre::ReponseChat, &[(Lieu::ModeleChat, Acces::Parmi(2))], true).de(UNE);
+    let _reponse = banc.lance.etat.file.prendre(reponse, Politique::SiLibre).await.unwrap();
+    let nom = banc.nommer("Fais le total.").await;
+    assert_eq!(nom["conversation"]["title"], "Mes notes", "{nom}");
     banc.fermer().await;
 }
 
@@ -495,6 +733,7 @@ async fn une_pause_et_un_arret_ne_font_rien_relire() {
 #[tokio::test(flavor = "multi_thread")]
 async fn la_conversation_et_les_creations_passent_devant() {
     let banc = Banc::new().await;
+    banc.a_la_fois(1);
     banc.parler(DEMANDE).await;
     banc.ecrire("a.txt", "Total 1 lent");
     banc.ecrire("b.txt", "Total 2");
@@ -549,15 +788,18 @@ async fn rien_ne_part_chez_un_service_choisi_en_route() {
 /// n'a plus de bloc, donc plus de bouton : elle s'arrête aussitôt, au milieu d'un fichier ou en pause, sans rappeler personne.
 #[tokio::test(flavor = "multi_thread")]
 async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
-    for cas in ["modifier", "en pause", "regenerer"] {
+    let cas = ["modifier", "en pause", "regenerer"].into_iter();
+    for (cas, places) in cas.flat_map(|cas| [(cas, 1), (cas, 4)]) {
         let banc = Banc::new().await;
+        banc.a_la_fois(places);
         banc.parler("Bonjour.").await;
         let lue = demander(&banc.lance, &format!("GET /api/history/{UNE}"), None).await.1;
         let avant = lue["messages"].as_array().unwrap().clone();
         banc.ecrire("a.txt", "Total 1 lent");
         banc.ecrire("b.txt", "Total 2");
         let lu = banc.poser(json!(["*.txt"])).await;
-        banc.demandees(1).await;
+        let demandes = usize::from(places.min(2));
+        banc.demandees(demandes).await;
         let garder = async |messages: &[Value]| {
             let gardee = json!({ "id": UNE, "messages": messages, "incomplete": false });
             let (statut, rendu) = banc.poster("/api/history/save", gardee).await;
@@ -595,8 +837,8 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
         })
         .await;
         tokio::time::sleep(Duration::from_millis(600)).await;
-        let demandes = banc.demandes();
-        assert_eq!((demandes.len(), demandes["Total 1 lent"]), (1, 1), "{cas}");
+        let recues = banc.demandes();
+        assert_eq!((recues.len(), recues["Total 1 lent"]), (demandes, 1), "{cas}");
         let reponses = if cas == "regenerer" { 2 } else { 1 };
         assert_eq!(
             banc.vu.lock().unwrap().conversation.len(),
@@ -613,6 +855,7 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
 #[tokio::test(flavor = "multi_thread")]
 async fn chaque_fichier_garde_sa_faute_pour_lui() {
     let banc = Banc::new().await;
+    banc.a_la_fois(1);
     banc.parler(DEMANDE).await;
     banc.ecrire("1.txt", "Total 1 lent");
     banc.ecrire("2.txt", "Total 2");
@@ -664,7 +907,13 @@ async fn chaque_fichier_garde_sa_faute_pour_lui() {
 /// emporte tout.
 #[tokio::test(flavor = "multi_thread")]
 async fn l_arret_garde_ce_qui_est_lu_et_la_conversation_emporte_tout() {
+    arreter_puis_effacer(1).await;
+    arreter_puis_effacer(4).await;
+}
+
+async fn arreter_puis_effacer(places: u16) {
     let banc = Banc::new().await;
+    banc.a_la_fois(places);
     banc.parler(DEMANDE).await;
     banc.ecrire("a.txt", "Le 5 mars 2026. Total 1");
     banc.ecrire("b.txt", "Total 2 lent");

@@ -1153,8 +1153,9 @@ impl Creations for FaussesCreations {
         arguments: Value,
         messages: Vec<Value>,
         conversation: String,
+        case: u16,
     ) -> BoxFuture<'_, Result<Value, String>> {
-        SANS.ecrire_la_scene(arguments, messages, conversation)
+        SANS.ecrire_la_scene(arguments, messages, conversation, case)
     }
 
     fn refaire_les_copies<'a>(&'a self, conversation: &'a str, id: &'a str) -> BoxFuture<'a, ()> {

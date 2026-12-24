@@ -16,15 +16,19 @@ mod arret;
 mod carnet;
 pub mod carte;
 pub mod choix;
+mod comptes;
 pub mod constats;
 mod devine;
+mod devineur;
 mod ecoute;
 pub mod environnement;
 pub mod garde;
+mod invites;
 mod lecture;
 pub mod occupee;
 pub mod part;
 mod patience;
+mod places;
 mod reprise;
 pub mod retenues;
 pub mod sonde;
@@ -36,7 +40,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use choix::AMesurer;
@@ -44,7 +48,6 @@ use futures_util::future::BoxFuture;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
-use moodix_models::besoin::Mesures;
 use moodix_models::effort::{self, Effort};
 use moodix_models::gguf::Disposition;
 use moodix_models::leger::{self, Ordinaire, Ou};
@@ -60,10 +63,14 @@ pub use arguments::{Entrees, arguments, cle_placee};
 pub use arret::Raison;
 use carnet::Carnet;
 use carte::{EtatCarte, LireCarte, LireMemoire};
+use comptes::Comptes;
 use constats::{Constats, Note, Suivi};
+use devineur::{Devineur, avec_dflash, sait_dflash, tete_mtp};
 use environnement::Variables;
+use invites::Invites;
 use lecture::Facon;
 use patience::{Patience, Signes};
+use places::EnCours;
 use reprise::{Ouvert, Porte, Reprise};
 use veille::Veille;
 
@@ -101,11 +108,6 @@ const DIT_PORT: &str = "Port déjà pris : nouvel essai sur un autre port.";
 const DIT_PLUS_DE_PLACE: &str = "La carte avait débordé la dernière fois : une plus grande part en reste libre.";
 /// Une carte à qui il reste moins que cette part de sa marge est pleine.
 const CARTE_PLEINE: f64 = 0.25;
-/// Les mots devinés d'un coup : plus, et les essais ratés coûtent plus que les bons ne rapportent (mesuré le 21/12).
-const MOTS_DEVINES: &str = "2";
-/// Avec un fichier DFLASH, et comment ils sont tirés : le plus rapide mesuré le 24/12 (conversation, code, long document).
-const MOTS_DFLASH: &str = "7";
-const TIRAGE_DFLASH: &str = "probabilistic";
 /// Un moteur tombé : le temps d'apprendre comment, une fois sa connexion coupée.
 const CHUTE: Duration = Duration::from_secs(5);
 const DIT_CORRIGE: &str =
@@ -185,6 +187,8 @@ pub struct Options {
     pub journaux: Option<PathBuf>,
     /// Le dossier où la conversation attend que le modèle revienne d'une création (reprise.rs) ; rien : elle est relue.
     pub reprise: Option<PathBuf>,
+    /// Dit, juste avant qu'il réponde, que toutes ses places sont vides, sauf celle où cette conversation l'attend.
+    pub places_vides: Option<Arc<dyn Fn(Option<u16>) + Send + Sync>>,
     /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? Pas aujourd'hui : avec elle,
     /// llama.cpp peut s'arrêter au message qui suit une réponse vide (ggml-org/llama.cpp n° 35474, sans correction au
     /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur. Un fichier DFLASH,
@@ -209,6 +213,7 @@ impl Options {
             creation: None,
             journaux: None,
             reprise: None,
+            places_vides: None,
             mtp_essaye: false,
         }
     }
@@ -291,12 +296,13 @@ struct Interieur {
     partie_si_dit: Option<u64>,
     /// Le programme (son numéro) arrêté parce que ce qu'il doit encore prendre ne tient plus.
     a_l_etroit: Option<u64>,
-    /// Le modèle ouvert devine les mots suivants, d'une façon que son moteur n'essaiera plus s'il en tombe.
-    devine: bool,
-    /// Il en est tombé, une fois prêt.
+    /// Les réponses qu'il peut écrire ensemble (places.rs).
+    places: u16,
+    /// Le modèle est ouvert d'une façon que son moteur n'essaiera plus s'il en tombe : il devine les mots suivants, ou tient
+    /// plusieurs places.
+    a_l_essai: bool,
+    /// Il en est tombé, une fois prêt ; vrai jusqu'à ce qu'il soit rouvert.
     tombe: bool,
-    /// La réponse en cours (son numéro), arrêtée par un arrêt ou une fin du programme.
-    reponse: Option<(u64, Annulation)>,
 }
 
 pub struct Moteur {
@@ -307,31 +313,11 @@ pub struct Moteur {
     suffisants: Mutex<HashMap<String, Option<suffisance::Groupes>>>,
     /// Les modèles dont le nombre de cartes se mesure, par réglage.
     en_vue: Mutex<HashMap<String, suffisance::EnVue>>,
+    /// La dictée et la voix, qui viendront sur ses cartes ; rien : personne.
+    invites: OnceLock<Invites>,
     /// La conversation que le modèle laisse quand une création prend sa carte.
     reprise: Option<Reprise>,
     client: Result<reqwest::Client, String>,
-}
-
-/// Une réponse en cours : le moteur est occupé tant qu'elle est tenue.
-pub struct Occupation {
-    moteur: Arc<Moteur>,
-    numero: u64,
-    pub annulation: Annulation,
-}
-
-impl Drop for Occupation {
-    fn drop(&mut self) {
-        let mut interieur = self.moteur.verrou();
-        if interieur
-            .reponse
-            .as_ref()
-            .is_some_and(|(numero, _)| *numero == self.numero)
-        {
-            interieur.reponse = None;
-        }
-        drop(interieur);
-        self.moteur.avertir();
-    }
 }
 
 /// Le reste d'un démarrage, passé au suivi du programme.
@@ -358,7 +344,7 @@ struct Contexte {
     /// Ses couches (`block_count` de l'en-tête), quand il les dit.
     blocs: Option<u32>,
     /// Ce que son moteur a compté.
-    mesures: Mesures,
+    comptes: Comptes,
     /// De quoi deviner les mots suivants, que son moteur sait faire ; rien : toujours lancé sans.
     devineur: Option<Devineur>,
     /// Ce qui est dit de ce démarrage : un moteur choisi à la place de celui réglé, un réglage qui ne peut pas être
@@ -372,16 +358,6 @@ struct Contexte {
     peripheriques: Option<Peripheriques>,
     /// Envoyé (vrai) quand le dernier programme de ce démarrage est fini, ou qu'il ne sera jamais lancé.
     _fin: Fin,
-}
-
-/// Ce qui devine les mots suivants : la tête MTP du modèle, ou le fichier DFLASH posé à côté de lui.
-struct Devineur {
-    /// Ce que llama-server reçoit pour s'en servir.
-    args: Vec<String>,
-    /// Ce qu'il prend en plus du modèle, en octets.
-    prise: f64,
-    /// Un fichier DFLASH : sa clé dans les constats, avec ce moteur, quels que soient les réglages.
-    dflash: Option<String>,
 }
 
 struct Fin(watch::Sender<bool>);
@@ -409,6 +385,7 @@ struct Lance {
     lecteurs: Vec<tokio::task::JoinHandle<()>>,
     /// Il devine les mots suivants.
     devine: bool,
+    places: u16,
 }
 
 fn lire_variable(nom: &str) -> Option<std::ffi::OsString> {
@@ -447,13 +424,14 @@ impl Moteur {
                 entier_si_dit: None,
                 partie_si_dit: None,
                 a_l_etroit: None,
-                devine: false,
+                places: 1,
+                a_l_essai: false,
                 tombe: false,
-                reponse: None,
             }),
             numeros: AtomicU64::new(1),
             suffisants: Mutex::default(),
             en_vue: Mutex::default(),
+            invites: OnceLock::new(),
             reprise,
             client: moodix_net::client_local().map_err(|probleme| probleme.to_string()),
         })
@@ -476,7 +454,7 @@ impl Moteur {
         EtatModeleChat {
             state: interieur.etat,
             vision: interieur.vision,
-            busy: interieur.reponse.is_some(),
+            busy: false,
             logs: interieur.journal.iter().cloned().collect(),
             error: interieur.erreur.clone(),
             progress: if interieur.etat == EtatModele::Loading {
@@ -495,24 +473,30 @@ impl Moteur {
         self.verrou().etat
     }
 
-    /// Vient-il de s'arrêter tout seul, prêt, en devinant les mots suivants ? Il se rouvrira sans : la réponse qu'il
-    /// écrivait est à refaire. Demandé dès que sa connexion est coupée, avant que sa fin soit lue.
+    /// Combien de réponses le modèle ouvert peut écrire ensemble (places.rs) ; une seule tant qu'il n'est pas prêt.
+    pub fn places(&self) -> u16 {
+        let interieur = self.verrou();
+        if interieur.etat == EtatModele::Ready {
+            interieur.places
+        } else {
+            1
+        }
+    }
+
+    /// Vient-il de s'arrêter tout seul, prêt, en devinant les mots suivants ou avec plusieurs places ? Il se rouvrira sans :
+    /// ce qu'il écrivait est à refaire. Demandé dès que sa connexion est coupée, avant que sa fin soit lue.
     pub async fn tombe_en_devinant(&self) -> bool {
         let fin = Instant::now() + CHUTE;
         loop {
             {
                 let interieur = self.verrou();
-                let attendue = interieur.devine && interieur.etat == EtatModele::Ready;
+                let attendue = interieur.a_l_essai && interieur.etat == EtatModele::Ready;
                 if interieur.tombe || !attendue || Instant::now() >= fin {
                     return interieur.tombe;
                 }
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    }
-
-    pub fn occupe(&self) -> bool {
-        self.verrou().reponse.is_some()
     }
 
     pub fn erreur(&self) -> String {
@@ -556,29 +540,6 @@ impl Moteur {
         let interieur = self.verrou();
         interieur.du_chat.as_ref().filter(|(ouvert, _)| ouvert == chemin)?;
         interieur.effort.as_ref()?.tirage.get("temperature")?.as_f64()
-    }
-
-    /// Une réponse commence ; `None` si une autre est déjà en cours.
-    pub fn occuper(self: &Arc<Self>) -> Option<Occupation> {
-        let annulation = Annulation::new();
-        let numero = self.numeros.fetch_add(1, Ordering::Relaxed);
-        let creation = self.creation_en_cours();
-        {
-            let mut interieur = self.verrou();
-            if interieur.reponse.is_some() {
-                return None;
-            }
-            interieur.reponse = Some((numero, annulation.clone()));
-            if let Some(mesuree) = &mut interieur.mesuree {
-                mesuree.creation = creation;
-            }
-        }
-        self.avertir();
-        Some(Occupation {
-            moteur: self.clone(),
-            numero,
-            annulation,
-        })
     }
 
     pub fn client(&self) -> Result<&reqwest::Client, Probleme> {
@@ -631,7 +592,8 @@ impl Moteur {
             interieur.contexte = None;
             interieur.contexte_propose = None;
             interieur.ouvert = None;
-            (interieur.devine, interieur.tombe) = (false, false);
+            interieur.places = 1;
+            interieur.a_l_essai = false;
             interieur.avis.clear();
             interieur.carte_occupee = None;
             interieur.progression = None;
@@ -886,6 +848,7 @@ impl Moteur {
         });
         let avis_moteur = joindre([avis_moteur, sans.map(|code| Probleme::new(code).texte())]);
         let garde = lancement.chat && aide.as_ref().is_some_and(|aide| aide.connait("--slot-save-path"));
+        let plusieurs_places = lancement.chat && aide.as_deref().is_some_and(places::sait);
         let directe = lancement.chat
             && aide
                 .as_ref()
@@ -903,42 +866,32 @@ impl Moteur {
         });
         // Ce que le modèle demande à ses cartes, compté par son moteur ; sinon, nos formules.
         let cartes = peripheriques.as_ref().filter(|p| !p.cpu).map_or(1, |p| p.cards.len());
-        let mesures = if lancement.chat && lancement.couches_gpu > 0 && cartes > 0 {
+        let comptes = if lancement.chat && lancement.couches_gpu > 0 && cartes > 0 {
             let mut variables = variables.clone();
             environnement::poser(&mut variables, "LLAMA_ARG_FIT", "on");
-            let demande = |genre| AMesurer {
+            let genres = lancement
+                .options
+                .kv_cache
+                .genre()
+                .map_or_else(|| vec![TypeContexte::F16, TypeContexte::Q8_0], |voulu| vec![voulu]);
+            let a_compter = AMesurer {
                 moteur: Path::new(&lancement.moteur),
                 modele: &modele,
                 contexte: lancement.contexte,
-                genre,
+                places: 1,
+                genre: TypeContexte::F16,
                 remplacement: &remplacement,
                 table: compte
                     .as_ref()
                     .is_some_and(|compte| compte.tenseurs.contains_key("per_layer_token_embd.weight")),
                 cartes,
             };
-            let genres = lancement
-                .options
-                .kv_cache
-                .genre()
-                .map_or_else(|| vec![TypeContexte::F16, TypeContexte::Q8_0], |voulu| vec![voulu]);
-            let demandes: Vec<_> = genres.into_iter().map(demande).collect();
-            let dites = futures_util::future::join_all(
-                demandes
-                    .iter()
-                    .map(|demande| self.options.sondes.mesure(demande, &variables)),
-            );
-            let dites = tokio::select! {
-                dites = dites => dites,
+            tokio::select! {
+                comptes = Comptes::demander(&*self.options.sondes, a_compter, &genres, plusieurs_places, &variables) => comptes,
                 () = arret.annulee() => return Err(Probleme::new(Code::MoteurDemarrageInterrompu)),
-            };
-            let mut mesures = Mesures::default();
-            for (demande, dite) in demandes.iter().zip(dites) {
-                mesures.poser(demande.genre, dite);
             }
-            mesures
         } else {
-            Mesures::default()
+            Comptes::default()
         };
         let cle = hex::encode(rand::random::<[u8; 24]>());
         {
@@ -960,7 +913,7 @@ impl Moteur {
             dense,
             savoir,
             blocs,
-            mesures,
+            comptes,
             devineur,
             avis_moteur,
             projecteur,
@@ -1043,7 +996,8 @@ impl Moteur {
         // La carte telle qu'elle est maintenant : ce que le lancement d'avant en prenait est rendu.
         let carte: Option<EtatCarte> =
             if ((compte || ajustable) && lancement.couches_gpu > 0 && !plusieurs) || a_verifier {
-                (self.options.lire_carte)(carte_donnee.clone()).await
+                let lue = carte::au_calme(&self.options.lire_carte, std::slice::from_ref(&carte_donnee)).await;
+                lue.and_then(|lue| lue.first().copied())
             } else {
                 None
             };
@@ -1058,7 +1012,13 @@ impl Moteur {
         // tête MTP. Un fichier DFLASH, llama.cpp le répartit d'après la place qui reste : jamais plus que cela sur une carte.
         // `liberee` : le rang d'une carte, et ce qu'elle aurait de libre sans les autres programmes.
         let mesurees = cartes.clone();
-        let demander = |prise: f64, liberee: Option<(usize, f64)>| {
+        // Ses cartes, dans l'ordre où il les voit, et leur nom ; rien : la seule.
+        let vues: Vec<(Option<String>, Memoire)> = match carte {
+            Some(carte) => vec![(carte_donnee.clone(), carte.memoire())],
+            None => ordre.iter().cloned().map(Some).zip(cartes.iter().copied()).collect(),
+        };
+        let demander = |places: u16, devineur: Option<&Devineur>, liberee: Option<(usize, f64)>| {
+            let prise = devineur.map_or(0.0, |devineur| devineur.prise(places));
             let (mut cartes, mut carte) = (mesurees.clone(), carte);
             if let Some((rang, libre)) = liberee {
                 if let Some(la_sienne) = cartes.get_mut(rang) {
@@ -1075,7 +1035,7 @@ impl Moteur {
                 carte: carte.map(|c| c.totale),
                 carte_libre: carte.map(|c| (c.libre - retrait(c.totale) - prise).max(0.0)),
                 ram,
-                contexte: lancement.contexte,
+                contexte: places::total(lancement.contexte, places),
                 projecteur: contexte.projecteur,
                 couches_gpu: lancement.couches_gpu,
                 essai,
@@ -1083,21 +1043,25 @@ impl Moteur {
                 tete: prise,
                 dense: contexte.dense,
                 savoir: contexte.savoir,
-                mesures: contexte.mesures,
+                mesures: contexte.comptes.a(places),
                 conversation: lancement.options.kv_cache.genre(),
             };
             (cartes, demande)
         };
-        let placer_sur = |prise: f64, liberee: Option<(usize, f64)>| {
-            let (cartes, demande) = demander(prise, liberee);
-            profils::placer(contexte.compte.as_ref(), &cartes, &demande)
+        let placer_sur = |places: u16, devineur: Option<&Devineur>, liberee: Option<(usize, f64)>| {
+            let (cartes, demande) = demander(places, devineur, liberee);
+            let mut placement = profils::placer(contexte.compte.as_ref(), &cartes, &demande);
+            if let Some(derniere) = placement.prises.last_mut() {
+                *derniere += demande.tete;
+            }
+            placement
         };
-        let placer = |prise: f64| placer_sur(prise, None);
-        let mut placement = placer(devineur.map_or(0.0, |devineur| devineur.prise));
+        let placer = |devineur: Option<&Devineur>| placer_sur(1, devineur, None);
+        let mut placement = placer(devineur);
         // Essayés d'eux-mêmes, les mots devinés ne doivent pas se sentir : jamais avec une part du modèle au processeur, où
         // chaque mot mal deviné coûte cher (mesuré le 22/12 sur un mélange d'experts : trois fois plus lent).
         if automatique && devineur.is_some() && !placement.entier {
-            (devineur, placement) = (None, placer(0.0));
+            (devineur, placement) = (None, placer(None));
         }
         // La conversation et le modèle passent avant eux sur la carte ; avant un fichier DFLASH, le modèle entier.
         let chasse = |placement: &Placement| {
@@ -1108,14 +1072,14 @@ impl Moteur {
             )
         };
         if devineur.is_some() && chasse(&placement) != (false, false, false) {
-            let sans = placer(0.0);
+            let sans = placer(None);
             if chasse(&sans) != chasse(&placement) {
                 (devineur, placement) = (None, sans);
                 sans_lui = Some(Probleme::new(Code::MoteurMtpSansPlace).texte());
             }
         }
         let devine = devineur.is_some();
-        let prise = devineur.map_or(0.0, |devineur| devineur.prise);
+        let prise = devineur.map_or(0.0, |devineur| devineur.prise(1));
         // Ralenti par un autre programme : le dire, plutôt qu'accuser l'ordinateur ou le modèle.
         let occupee = self
             .options
@@ -1123,26 +1087,23 @@ impl Moteur {
             .as_ref()
             .filter(|_| lancement.chat)
             .and_then(|tenue| {
-                let vues: Vec<(Option<String>, Memoire)> = if cartes.is_empty() {
-                    let seule = |carte: EtatCarte| Memoire {
-                        totale: carte.totale,
-                        libre: carte.libre,
-                    };
-                    carte
-                        .map(|carte| (carte_donnee.clone(), seule(carte)))
-                        .into_iter()
-                        .collect()
-                } else {
-                    ordre.iter().cloned().map(Some).zip(cartes.iter().copied()).collect()
-                };
                 occupee::dire(&vues, tenue, &placement, |rang, libre| {
-                    placer_sur(prise, Some((rang, libre)))
+                    placer_sur(1, devineur, Some((rang, libre)))
                 })
             });
         // Ralenti faute de place : le contexte plus petit qui l'éviterait est dit, et seul l'utilisateur l'accepte.
         let propose = {
-            let (cartes, demande) = demander(prise, None);
+            let (cartes, demande) = demander(1, devineur, None);
             moodix_models::propose::contexte(contexte.compte.as_ref(), &cartes, &demande).filter(|_| lancement.chat)
+        };
+        let constat = if devine { avec } else { sans };
+        // Ce qui reste encore sur ses cartes devient des places ; une carte qui a débordé garde d'abord la sienne.
+        let refusees = self.options.constats.lire(&places::cle(&constat)).refus >= constats::REFUSE;
+        let (places, mut placement) = if contexte.comptes.a_plusieurs() && crans == 0.0 && !refusees {
+            let logis = self.logis(vues).await;
+            places::choisir(placement, &logis, |places| placer_sur(places, devineur, None))
+        } else {
+            (1, placement)
         };
         // Les cartes qu'il laisse ne reçoivent rien, pas même la place qu'un programme y prend en les ouvrant.
         if let Some(gardees) = placement.cartes {
@@ -1180,16 +1141,13 @@ impl Moteur {
             let vues = if plusieurs {
                 cartes.clone()
             } else {
-                let vue = |carte: EtatCarte| Memoire {
-                    totale: carte.totale,
-                    libre: carte.libre,
-                };
-                carte.map(vue).into_iter().collect()
+                carte.map(EtatCarte::memoire).into_iter().collect()
             };
             let ordinaire = Ordinaire {
                 fichiers: contexte.fichiers,
                 mesure: contexte
-                    .mesures
+                    .comptes
+                    .a(1)
                     .de(lancement.options.kv_cache.genre().unwrap_or(TypeContexte::F16)),
                 ou: if placement.ajuste {
                     Ou::Ajuste {
@@ -1220,7 +1178,8 @@ impl Moteur {
         let ouvert = self.ouvert(contexte, &placement);
         // Des couches choisies à la main : le modèle est entier quand elles y sont toutes et que sa carte les tient.
         let mesure = contexte
-            .mesures
+            .comptes
+            .a(1)
             .de(lancement.options.kv_cache.genre().unwrap_or(TypeContexte::F16));
         let entier_a_la_main = a_verifier
             && !ajustable
@@ -1239,6 +1198,8 @@ impl Moteur {
             port,
             cle: &cle,
             contexte: lancement.contexte,
+            places,
+            une_carte: cartes.len() < 2,
             couches_gpu: couches,
             threads: lancement.threads,
             threads_batch: lancement.threads_batch,
@@ -1384,8 +1345,11 @@ impl Moteur {
             interieur.avis.clone_from(&avis);
             interieur.carte_occupee.clone_from(&occupee);
             interieur.contexte_propose = propose;
-            interieur.devine = devineur.is_some_and(|devineur| automatique || devineur.dflash.is_some());
-            interieur.constat = Suivi::new(if devine { avec } else { sans });
+            interieur.places = places;
+            interieur.a_l_essai =
+                places > 1 || devineur.is_some_and(|devineur| automatique || devineur.dflash.is_some());
+            interieur.constat = Suivi::new(constat);
+            interieur.constat.en_cours = EnCours::new(places);
             interieur.constat.sans_une_carte = placement.cartes.is_some();
             interieur.mesuree = mesuree;
             interieur.lecture = lecture;
@@ -1480,6 +1444,7 @@ impl Moteur {
             depuis,
             lecteurs,
             devine,
+            places,
         }))
     }
 
@@ -1490,22 +1455,20 @@ impl Moteur {
         let Some(peripheriques) = peripheriques.filter(|p| p.cards.len() > 1) else {
             return (Vec::new(), Vec::new());
         };
-        let mut lues = Vec::new();
-        for id in &peripheriques.cards {
-            match (est_un_uuid(id), (self.options.lire_carte)(Some(id.clone())).await) {
-                (true, Some(carte)) => lues.push((id.clone(), carte)),
-                _ => return (Vec::new(), Vec::new()),
-            }
-        }
-        lues.sort_by(|a, b| b.1.libre.total_cmp(&a.1.libre));
-        let vue = |(id, carte): (String, EtatCarte)| {
-            let memoire = Memoire {
-                totale: carte.totale,
-                libre: carte.libre,
-            };
-            (id, memoire)
+        let siennes: Vec<Option<String>> = peripheriques.cards.iter().cloned().map(Some).collect();
+        let lues = if peripheriques.cards.iter().all(|id| est_un_uuid(id)) {
+            carte::au_calme(&self.options.lire_carte, &siennes).await
+        } else {
+            None
         };
-        lues.into_iter().map(vue).unzip()
+        let mut lues: Vec<_> = peripheriques
+            .cards
+            .iter()
+            .cloned()
+            .zip(lues.unwrap_or_default())
+            .collect();
+        lues.sort_by(|a, b| b.1.libre.total_cmp(&a.1.libre));
+        lues.into_iter().map(|(id, carte)| (id, carte.memoire())).unzip()
     }
 
     /// Ce que le programme `id` écrit, dans le journal ; lu au fil de l'eau pour ce qu'il dit de ses couches.
@@ -1576,12 +1539,18 @@ impl Moteur {
         }
     }
 
-    /// Une vitesse, ou des mots devinés, que le programme `id` vient d'écrire : gardés pour les prochains lancements.
+    /// Une vitesse, ou des mots devinés, que le programme `id` vient d'écrire : gardés pour les prochains lancements, quand
+    /// ils viennent d'une réponse écrite seule.
     fn noter_la_mesure(&self, id: u64, ligne: &str) {
-        let Some(mesure) = constats::mesure(ligne) else { return };
-        let creation = self.creation_en_cours();
+        let (mesure, commence) = (constats::mesure(ligne), places::commence(ligne));
+        let creation = (commence || mesure.is_some()) && self.creation_en_cours();
         let mut interieur = self.verrou();
         if interieur.enfant.as_ref().is_some_and(|(sien, _)| *sien == id) {
+            if let Some(mesuree) = interieur.mesuree.as_mut().filter(|_| commence) {
+                mesuree.creation = creation;
+            }
+            let seule = interieur.constat.en_cours.seule(ligne);
+            let Some(mesure) = mesure.filter(|_| seule) else { return };
             let note = interieur.constat.noter(mesure);
             let cle = interieur.constat.cle.clone();
             let mesuree = match &note {
@@ -1625,7 +1594,7 @@ impl Moteur {
             return;
         }
         interieur.constat.deborde = deborde;
-        let constat = interieur.constat.cle.clone();
+        let (constat, places) = (interieur.constat.cle.clone(), interieur.places);
         let avis = deborde.then(|| {
             // Des couches choisies à la main le restent : à l'utilisateur de les baisser.
             Probleme::new(if a_la_main {
@@ -1641,7 +1610,12 @@ impl Moteur {
         drop(interieur);
         let crans = f64::from(self.options.constats.lire(&constat).crans);
         let a_l_aise = lues.iter().all(|carte| marges(carte) >= crans + 2.0);
-        self.options.constats.carte(&constat, deborde && !a_la_main, a_l_aise);
+        if deborde && places > 1 {
+            // Ses places s'en vont, dès la première fois : la marge de ce réglage ne bouge pas.
+            self.options.constats.refuser(&places::cle(&constat), false);
+        } else {
+            self.options.constats.carte(&constat, deborde && !a_la_main, a_l_aise);
+        }
         if let Some(avis) = avis {
             self.ecrire(&avis);
             self.avertir();
@@ -1740,13 +1714,21 @@ impl Moteur {
             } else {
                 None
             };
+            // Avec plusieurs places, elles cèdent les premières : ni ce qui devine les mots, ni les couches n'y perdent.
+            let sans_places = lance.places > 1 && !port_pris && correction.is_none() && !contexte.arret.est_annulee();
+            if sans_places {
+                contexte.comptes.une_seule();
+                let cle = places::cle(&self.verrou().constat.cle);
+                self.options.constats.refuser(&cle, manque && chargeait);
+            }
+            let devinait = lance.devine && !sans_places;
             // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent. Un fichier DFLASH, même choisi :
             // ce moteur s'en souvient à tous les réglages. La mémoire qui manque à l'ouverture a droit à un autre essai ; en
             // pleine réponse, non : la réponse se refait, et retomberait.
             let automatique = contexte.lancement.options.mtp == Mtp::Auto;
             let dflash = contexte.devineur.as_ref().and_then(|devineur| devineur.dflash.clone());
-            let essai_mtp = lance.devine && !port_pris && correction.is_none() && (automatique || dflash.is_some());
-            let sans_mtp = lance.devine
+            let essai_mtp = devinait && !port_pris && correction.is_none() && (automatique || dflash.is_some());
+            let sans_mtp = devinait
                 && chargeait
                 && (essai_mtp || manque || (refuse && correction.is_none()))
                 && contexte.devineur.take().is_some();
@@ -1759,7 +1741,8 @@ impl Moteur {
                 }
             }
             if chargeait
-                && (relance_memoire
+                && (sans_places
+                    || relance_memoire
                     || relance_carte
                     || sans_mtp
                     || correction.is_some()
@@ -1772,6 +1755,11 @@ impl Moteur {
                     contexte.avis_moteur = joindre([contexte.avis_moteur.take(), dit]);
                 } else if let Some(correction) = correction {
                     contexte.remplacement = correction;
+                } else if sans_places {
+                    tracing::info!(
+                        "Le modèle ne s'ouvre pas avec {} places : rouvert avec une.",
+                        lance.places
+                    );
                 } else if relance_memoire {
                     essai += 1;
                     self.ecrire(DIT_MEMOIRE);
@@ -1799,13 +1787,10 @@ impl Moteur {
             }
             let mut interieur = self.verrou();
             contexte.arret.annuler();
-            if let Some((_, reponse)) = interieur.reponse.take() {
-                reponse.annuler();
-            }
             interieur.vision = false;
             interieur.progression = None;
             if interieur.etat != EtatModele::Stopping {
-                interieur.tombe = essai_mtp && interieur.etat == EtatModele::Ready;
+                interieur.tombe = (essai_mtp || sans_places) && interieur.etat == EtatModele::Ready;
                 interieur.etat = EtatModele::Error;
                 // Un build qui ne connaît pas l'architecture du modèle (la copie d'Ollama, un ancien llama.cpp) :
                 // quoi faire, plutôt qu'un code.
@@ -1959,13 +1944,20 @@ impl Moteur {
                 () = arret.annulee() => return false,
             };
             if pret {
+                let sa_place = self.reprise.as_ref().and_then(Reprise::place_gardee);
                 let reprise = self.rendre_la_conversation(port, &arret).await;
                 let effort = self.ecouter(port, &arret).await;
                 let mut interieur = self.verrou();
                 if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
                     return false;
                 }
+                // (Rendue à une autre place, celui qui la tenait ne la reconnaîtrait pas.)
+                let rendue = sa_place.filter(|place| reprise && *place < interieur.places);
+                if let Some(vides) = &self.options.places_vides {
+                    vides(rendue);
+                }
                 interieur.etat = EtatModele::Ready;
+                interieur.tombe = false;
                 interieur.effort = effort;
                 interieur.vision = vision;
                 drop(interieur);
@@ -2031,11 +2023,14 @@ impl Moteur {
         }
     }
 
-    /// Laisse la carte à une création. Ce que le modèle a lu est gardé pour son retour quand il y gagne (reprise.rs), et
-    /// que l'utilisateur garde ses conversations (`garder`).
-    pub async fn ceder(&self, garder: bool) {
+    /// Laisse la carte à une création. Ce que le modèle a lu à la place `garder` est gardé pour son retour quand il y gagne
+    /// (reprise.rs) ; rien : l'utilisateur ne garde pas ses conversations.
+    pub async fn ceder(&self, garder: Option<u16>) {
         let etait_pret = self.etat_seul() == EtatModele::Ready;
-        let gardee = garder && etait_pret && self.garder_la_conversation().await;
+        let gardee = match garder.filter(|_| etait_pret) {
+            Some(place) => self.garder_la_conversation(place).await,
+            None => false,
+        };
         self.arreter_pour(Raison::Creation).await;
         if etait_pret && !gardee {
             self.oublier_la_conversation();
@@ -2058,7 +2053,7 @@ impl Moteur {
             .into_iter()
             .find(|genre| placement.args.iter().any(|arg| arg == genre.nom()))
             .unwrap_or(TypeContexte::F16);
-        let mesure = contexte.mesures.de(genre);
+        let mesure = contexte.comptes.a(1).de(genre);
         let mesure = mesure.or_else(|| moodix_models::moe::estimer(contexte.compte.as_ref()?, jetons, genre))?;
         // Le même fichier au même endroit : un modèle ou un moteur remplacé ne reprend rien.
         let fichier = |chemin: &str| {
@@ -2078,12 +2073,9 @@ impl Moteur {
         })
     }
 
-    async fn garder_la_conversation(&self) -> bool {
+    async fn garder_la_conversation(&self, place: u16) -> bool {
         let (ouvert, constat, vue, porte) = {
             let interieur = self.verrou();
-            if interieur.reponse.is_some() {
-                return false;
-            }
             (
                 interieur.ouvert.clone(),
                 interieur.constat.cle.clone(),
@@ -2102,14 +2094,14 @@ impl Moteur {
             port,
             cle: &cle,
         };
-        reprise.garder(&porte, &ouvert, lecture).await
+        reprise.garder(&porte, place, &ouvert, lecture).await
     }
 
     /// Avant d'être dit prêt, le modèle qui revient d'une création reprend sa conversation.
     async fn rendre_la_conversation(&self, port: u16, arret: &Annulation) -> bool {
-        let (ouvert, porte) = {
+        let (ouvert, porte, places) = {
             let interieur = self.verrou();
-            (interieur.ouvert.clone(), interieur.adresse.clone())
+            (interieur.ouvert.clone(), interieur.adresse.clone(), interieur.places)
         };
         let (Some(reprise), Some((_, cle)), Ok(client)) = (&self.reprise, porte, self.client()) else {
             return false;
@@ -2119,7 +2111,7 @@ impl Moteur {
             port,
             cle: &cle,
         };
-        reprise.rendre(&porte, ouvert.as_ref(), arret).await
+        reprise.rendre(&porte, places, ouvert.as_ref(), arret).await
     }
 
     /// Ce que le gabarit du modèle de chat écoute de la réflexion (ecoute.rs), demandé avant sa première réponse.
@@ -2149,9 +2141,6 @@ impl Moteur {
     pub async fn arreter_pour(&self, raison: Raison) {
         let (fini, dit) = {
             let mut interieur = self.verrou();
-            if let Some((_, reponse)) = interieur.reponse.take() {
-                reponse.annuler();
-            }
             interieur.vision = false;
             let depuis = interieur.demarrage.as_ref().map(|demarrage| demarrage.depuis.elapsed());
             let dit = match interieur.etat {
@@ -2203,66 +2192,6 @@ fn joindre<const N: usize>(phrases: [Option<String>; N]) -> Option<String> {
         .flatten()
         .filter(|phrase| !phrase.is_empty())
         .reduce(|une, autre| format!("{une} {autre}"))
-}
-
-/// Le fichier DFLASH posé à côté de ce modèle, entier, prêt à deviner ses mots à ce contexte.
-fn avec_dflash(modele: &Path, moteur: &str, contexte: u32) -> Option<Devineur> {
-    let fichier = moodix_models::gguf::dflash::trouver(modele)?;
-    let prise = moodix_models::gguf::dflash::octets(&fichier, contexte)?;
-    let octets = std::fs::metadata(&fichier).ok()?.len();
-    let fichier = fichier.to_string_lossy().into_owned();
-    Some(Devineur {
-        dflash: Some(json!(["dflash", fichier, octets, moteur]).to_string()),
-        args: vec![
-            "--spec-type".into(),
-            "draft-dflash2".into(),
-            "--spec-draft-model".into(),
-            fichier,
-            "--spec-draft-n-max".into(),
-            MOTS_DFLASH.into(),
-            "--spec-draft-sampling".into(),
-            TIRAGE_DFLASH.into(),
-        ],
-        prise,
-    })
-}
-
-/// Ce moteur sait-il deviner avec un fichier DFLASH, tel qu'il lui serait demandé ?
-fn sait_dflash(aide: &sonde::Aide) -> bool {
-    aide.connait_valeur("--spec-type", "draft-dflash2")
-        && aide.connait_valeur("--spec-draft-sampling", TIRAGE_DFLASH)
-        && ["--spec-draft-model", "--spec-draft-n-max"]
-            .into_iter()
-            .all(|option| aide.connait(option))
-}
-
-/// La tête MTP du modèle, si son moteur sait s'en servir ; sinon, pourquoi il est lancé sans.
-fn tete_mtp(
-    disposition: Option<&Disposition>,
-    aide: Option<&sonde::Aide>,
-    contexte: u32,
-) -> (Option<Devineur>, Option<Code>) {
-    let Some(disposition) = disposition.filter(|disposition| moodix_models::gguf::mtp::present(disposition)) else {
-        return (None, Some(Code::MoteurMtpAbsent));
-    };
-    let connait = |genre| aide.is_some_and(|aide| aide.connait_valeur("--spec-type", genre));
-    if !connait("draft-mtp") {
-        return (None, Some(Code::MoteurMtpInconnu));
-    }
-    // Avec elle, les suites déjà écrites sont reprises : mesuré le 21/12, trois fois plus vite quand il recopie.
-    let genre = if connait("ngram-mod") {
-        "ngram-mod,draft-mtp"
-    } else {
-        "draft-mtp"
-    };
-    let devineur = Devineur {
-        args: ["--spec-type", genre, "--spec-draft-n-max", MOTS_DEVINES]
-            .map(String::from)
-            .to_vec(),
-        prise: moodix_models::gguf::mtp::octets(disposition, contexte),
-        dflash: None,
-    };
-    (Some(devineur), None)
 }
 
 /// Le modèle a un vocabulaire, mais ne dit pas comment une conversation s'y écrit.

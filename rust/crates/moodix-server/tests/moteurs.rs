@@ -62,6 +62,15 @@ fn main() -> ExitCode {
         ("une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation", || {
             une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation().boxed_local()
         }),
+        ("une_conversation_et_une_lecture_a_cote_d_une_reponse", || {
+            une_conversation_et_une_lecture_a_cote_d_une_reponse().boxed_local()
+        }),
+        ("chaque_conversation_retrouve_sa_place", || {
+            chaque_conversation_retrouve_sa_place().boxed_local()
+        }),
+        ("le_moteur_tombe_pendant_une_lecture_a_plusieurs", || {
+            le_moteur_tombe_pendant_une_lecture_a_plusieurs().boxed_local()
+        }),
         ("la_dictee_ecrite_par_son_moteur", || {
             la_dictee_ecrite_par_son_moteur().boxed_local()
         }),
@@ -84,6 +93,9 @@ fn main() -> ExitCode {
             la_dictee_sur_une_carte_que_llama_cpp_dit().boxed_local()
         }),
         ("la_voix_dite_et_gardee", || la_voix_dite_et_gardee().boxed_local()),
+        ("la_dictee_et_la_voix_gardent_leur_place_a_cote_du_chat", || {
+            la_dictee_et_la_voix_gardent_leur_place_a_cote_du_chat().boxed_local()
+        }),
         ("la_mise_en_service_d_un_build", || {
             la_mise_en_service_d_un_build().boxed_local()
         }),
@@ -327,6 +339,12 @@ async fn attendre(lance: &Lance, voulu: &str) -> Value {
     .await
 }
 
+/// Une réponse du modèle de chat en cours, telle que la file la tient.
+async fn une_reponse(lance: &Lance) -> moodix_core::file::Place {
+    let demande = Demande::new(Genre::ReponseChat, &[(Place::ModeleChat, Acces::Seul)], true);
+    lance.etat.file.prendre(demande, Politique::SiLibre).await.unwrap()
+}
+
 async fn arreter(lance: Lance) {
     lance.etat.arret.annuler();
     tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
@@ -429,8 +447,7 @@ async fn le_modele_de_chat_ses_refus_et_la_memoire() {
         (json!("ready"), 1)
     );
     // Une réponse en cours : la mémoire n'est pas rendue, rien n'est touché.
-    let occupation = lance.etat.moteurs.chat.occuper().unwrap();
-    assert_eq!(etat(&lance).await["busy"], true);
+    let reponse = une_reponse(&lance).await;
     let tenue = demander(&lance, "POST", "/api/memory/free", "{}").await;
     assert_eq!(
         (tenue.statut, tenue.json()["error"].clone()),
@@ -439,7 +456,7 @@ async fn le_modele_de_chat_ses_refus_et_la_memoire() {
     let studio = demander(&lance, "POST", "/api/studio/release", "{}").await.json();
     assert_eq!(studio["released"], false);
     assert_eq!(etat(&lance).await["state"], "ready");
-    drop(occupation);
+    drop(reponse);
     // Libérée : le modèle arrêté, la dictée et la voix rendues ; une seconde fois, rien de plus du chat.
     let liberee = demander(&lance, "POST", "/api/memory/free", "{}").await;
     assert_eq!(liberee.statut, 200, "{}", liberee.texte());
@@ -619,9 +636,9 @@ async fn le_contexte_accepte_rouvre_le_modele() {
     // Le même : rien ne bouge.
     assert_eq!(accepter(json!(65_536)).await.json()["status"]["state"], "ready");
     // Sous une réponse, ou une création : refusé, rien n'a changé.
-    let occupation = lance.etat.moteurs.chat.occuper().unwrap();
+    let reponse = une_reponse(&lance).await;
     assert_eq!(accepter(json!(32_768)).await.statut, 409);
-    drop(occupation);
+    drop(reponse);
     let creation = lance
         .etat
         .file
@@ -871,7 +888,7 @@ async fn une_creation_tient_la_carte() {
         .unwrap();
     // Ce que les courbes disent de la carte.
     assert_eq!(lance.etat.moteurs.qui(&lance.etat.file), "creation");
-    let etait = lance.etat.moteurs.ceder_la_carte(true).await;
+    let etait = lance.etat.moteurs.ceder_la_carte(&lance.etat.file, true).await;
     assert!(etait);
     assert_eq!(etat(&lance).await["state"], "stopped");
     assert!(vivants(&dossier).is_empty());
@@ -910,7 +927,7 @@ async fn une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation() {
     let fichiers = lieu.racine.join("notes");
     std::fs::create_dir_all(&fichiers).unwrap();
     std::fs::write(fichiers.join("a.txt"), "Total 12").unwrap();
-    let appel = json!({ "files": ["*.txt"], "question": "Le total ?" });
+    let appel = json!({ "files": ["*.txt"], "question": "Le total ?", "columns": [] });
     let demande = json!({ "conversationId": UNE, "dossier": fichiers, "appel": appel });
     let lue = demander(&lance, "POST", "/api/essai/lecture", &demande.to_string()).await;
     assert_eq!(lue.statut, 200, "{}", lue.texte());
@@ -958,6 +975,242 @@ async fn une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation() {
     // Le faux dit la température de chaque demande : celle d'une lecture est nulle, quel que soit le réglage.
     dites(|| lance.etat.moteurs.chat.etat().logs, "Température : 0", 1).await;
     arreter(lance).await;
+}
+
+/// Un modèle qui prend 5 556 Mio, et 500 de plus par place, que son moteur sait en tenir `plusieurs` ou non ; le dossier de ce
+/// moteur, réglé aussi par `plus`.
+async fn chat_a_places(lieu: &Lieu, lance: &Lance, plusieurs: bool, plus: Value) -> PathBuf {
+    let dossier = lieu.racine.join("chat");
+    let sait = "\n--kv-unified-per-slot N    context limit per parallel slot\n\
+                --kv-unified-preempt, --no-kv-unified-preempt    pause the newest request";
+    let mut reglage = json!({
+        "aide": format!(
+            "-fit,  --fit [on|off]    whether to adjust\n--slot-save-path PATH    path to save slot kv cache{}",
+            if plusieurs { sait } else { "" }
+        ),
+        "mesure": { "f16": ["CUDA0 3000 2000 300"], "q8_0": ["CUDA0 3000 1062 300"] },
+        "mesurePlaces": { "f16": ["CUDA0 3000 3500 300"], "q8_0": ["CUDA0 3000 1859 300"] },
+    });
+    for (cle, valeur) in plus.as_object().unwrap() {
+        reglage[cle] = valeur.clone();
+    }
+    let moteur = lieu.faux(&dossier, reglage);
+    let compteur = dossier.join(PROGRAMME.replace("llama-server", "llama-fit-params"));
+    std::fs::hard_link(&moteur, compteur).unwrap();
+    let modele = lieu.modeles.join("modele.gguf");
+    std::fs::write(&modele, faux::modele_et_son_dflash(2).0).unwrap();
+    let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 32768, "gpuLayers": 999 });
+    let regle = demander(lance, "POST", "/api/config", &config.to_string()).await;
+    assert_eq!(regle.statut, 200, "{}", regle.texte());
+    dossier
+}
+
+/// Ce modèle ouvert, avec tant de Mio libres sur sa carte de 12 Go : ses places.
+async fn ouvrir_avec(lance: &Lance, libre: f64) -> u16 {
+    une_carte_libre(lance, libre);
+    let memoire = moodix_engines::llama::carte::EtatCarte {
+        totale: 12_282.0 * MIO,
+        libre: libre * MIO,
+        prise: (12_282.0 - libre) * MIO,
+    };
+    lance.etat.moteurs.cartes.poser_les_moteurs(None, Some(memoire));
+    demander(lance, "POST", "/api/start", "{}").await;
+    attendre(lance, "ready").await;
+    lance.etat.moteurs.chat.places()
+}
+
+/// La même question posée à tous les `.txt` de `fichiers`, comme le modèle de `conversation` le ferait.
+async fn lire_les_notes(lance: &Lance, conversation: &str, fichiers: &Path) {
+    let appel = json!({ "files": ["*.txt"], "question": "Le total ?", "columns": [] });
+    let demande = json!({ "conversationId": conversation, "dossier": fichiers, "appel": appel });
+    let lue = demander(lance, "POST", "/api/essai/lecture", &demande.to_string()).await;
+    assert_eq!(lue.statut, 200, "{}", lue.texte());
+}
+
+async fn vue_de_la_lecture(lance: &Lance, conversation: &str) -> Value {
+    let vues = demander(lance, "GET", &format!("/api/lectures?conversation={conversation}"), "").await;
+    vues.json()["lectures"][0].clone()
+}
+
+/// Des conversations qui se suivent, chacune à la place où le modèle l'a déjà lue : la première la retrouve après trois neuves,
+/// et une de plus prend celle qui a servi il y a le plus longtemps. Une création garde celle où l'utilisateur a parlé en
+/// dernier. Rouvert, le modèle l'a toujours, et une autre qui revient ne la lui prend pas.
+async fn chaque_conversation_retrouve_sa_place() {
+    let lieu = Lieu::new("retrouve");
+    let lance = lieu.lancer().await;
+    let plus = json!({ "gabarit": { "pense": true }, "jetons": 5000 });
+    let dossier = chat_a_places(&lieu, &lance, true, plus).await;
+    assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+    let lignes = |nom: &str| -> Vec<Value> {
+        let journal = std::fs::read_to_string(dossier.join(nom)).unwrap_or_default();
+        journal
+            .lines()
+            .map(|ligne| serde_json::from_str(ligne).unwrap())
+            .collect()
+    };
+    // Un message, sa réponse, et la place où elle a été écrite.
+    let parler = async |qui: usize| {
+        let conversation = format!("aaaaaaaa-0000-4000-8000-00000000000{qui}");
+        let message = json!({ "conversationId": conversation, "thinking": false, "message": { "role": "user", "content": "Bonjour." } });
+        let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+        assert_eq!(parti.statut, 202, "{}", parti.texte());
+        let id = parti.json()["id"].as_str().unwrap().to_string();
+        attendre_que("la réponse", async || {
+            let vue = demander(&lance, "GET", &format!("/api/tours/{id}"), "").await.json();
+            if vue["etat"] == "fini" { Ok(()) } else { Err(vue) }
+        })
+        .await;
+        lignes("demandes.jsonl").last().unwrap()["id_slot"].clone()
+    };
+    for (qui, place) in [(1, 0), (2, 1), (3, 2), (4, 3), (1, 0), (5, 1), (3, 2)] {
+        assert_eq!(parler(qui).await, place, "la conversation {qui}");
+    }
+    assert!(lance.etat.moteurs.ceder_la_carte(&lance.etat.file, true).await);
+    let config = moodix_server_config(&lance).await;
+    lance.etat.moteurs.reprendre_la_carte(true, &config).await.unwrap();
+    attendre(&lance, "ready").await;
+    let gardee = lignes("slots.jsonl")
+        .iter()
+        .map(|note| json!([note["action"], note["place"], note["fait"]]))
+        .collect::<Vec<_>>();
+    assert_eq!(gardee, [json!(["save", 2, true]), json!(["restore", 2, true])]);
+    for (qui, place) in [(4, 0), (3, 2), (1, 1)] {
+        assert_eq!(parler(qui).await, place, "la conversation {qui}, au retour");
+    }
+    arreter(lance).await;
+}
+
+/// Le moteur tombe pendant que trois fichiers sont lus ensemble : personne ne sait lequel en est la cause, aucun n'est dit
+/// refusé. Il se rouvre de lui-même avec une place, et la lecture finit. S'il retombe sur l'un d'eux, lu seul, c'est celui-là
+/// et lui seul ; elle attend alors qu'on rouvre le modèle, comme toujours.
+async fn le_moteur_tombe_pendant_une_lecture_a_plusieurs() {
+    const UNE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    for (mot, etats, ouvertures) in [
+        ("tombe", "ooooo", &["4", "1"][..]),
+        ("plante", "oxooo", &["4", "1", "1"]),
+    ] {
+        let lieu = Lieu::new("chute");
+        let lance = lieu.lancer().await;
+        let dossier = chat_a_places(&lieu, &lance, true, json!({})).await;
+        assert_eq!(ouvrir_avec(&lance, 9000.0).await, 4);
+        let fichiers = lieu.racine.join("notes");
+        std::fs::create_dir_all(&fichiers).unwrap();
+        for rang in 0..5 {
+            let texte = if rang == 1 {
+                mot.to_string()
+            } else {
+                format!("Total {rang}")
+            };
+            std::fs::write(fichiers.join(format!("{rang}.txt")), texte).unwrap();
+        }
+        lire_les_notes(&lance, UNE, &fichiers).await;
+        let attendre_la_lecture = async |quoi: &str, est: &dyn Fn(&Value) -> bool| {
+            attendre_que(quoi, async || {
+                let vue = vue_de_la_lecture(&lance, UNE).await;
+                if est(&vue) { Ok(()) } else { Err(vue) }
+            })
+            .await;
+        };
+        if etats.contains('x') {
+            attendre_la_lecture("le fichier en cause", &|vue| {
+                vue["etats"].as_str().unwrap().contains('x') && vue["attend"] == "modele"
+            })
+            .await;
+            for geste in ["pause", "reprendre"] {
+                demander(&lance, "POST", &format!("/api/lectures/{UNE}/1/{geste}"), "{}").await;
+            }
+        }
+        attendre_la_lecture("la fin", &|vue| vue["etat"] == "finie").await;
+        assert_eq!(vue_de_la_lecture(&lance, UNE).await["etats"], etats);
+        let lances = Lieu::lancements(&dossier);
+        let places = lances.iter().map(|lance| {
+            let args: Vec<&str> = lance["args"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .collect();
+            args[args.iter().position(|arg| *arg == "--parallel").unwrap() + 1].to_string()
+        });
+        assert_eq!(places.collect::<Vec<_>>(), ouvertures);
+        arreter(lance).await;
+    }
+}
+
+/// Une réponse qui n'en finit pas, puis un message ailleurs et une lecture. Le modèle a plusieurs places : les deux avancent à
+/// côté d'elle, et chaque demande dit la sienne, la 0 jamais donnée à la lecture. Il n'en a qu'une : elles attendent, le message
+/// passe le premier, et rien n'est dit au moteur.
+async fn une_conversation_et_une_lecture_a_cote_d_une_reponse() {
+    const LENTE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    const AILLEURS: &str = "aaaaaaaa-0000-4000-8000-000000000002";
+    for places in [1, 4] {
+        let lieu = Lieu::new("places");
+        let lance = lieu.lancer().await;
+        let gabarit = json!({ "gabarit": { "pense": true } });
+        let dossier = chat_a_places(&lieu, &lance, places > 1, gabarit).await;
+        assert_eq!(ouvrir_avec(&lance, 9000.0).await, places);
+        let dire = async |conversation: &str, mots: &str| {
+            let message = json!({ "conversationId": conversation, "thinking": false, "message": { "role": "user", "content": mots } });
+            let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+            assert_eq!(parti.statut, 202, "{}", parti.texte());
+            parti.json()["id"].as_str().unwrap().to_string()
+        };
+        // Ce que le moteur a reçu : les derniers mots de chaque demande, et la place qu'elle dit.
+        let recues = || {
+            let lues = std::fs::read_to_string(dossier.join("demandes.jsonl")).unwrap_or_default();
+            let lues = lues.lines().map(|ligne| serde_json::from_str::<Value>(ligne).unwrap());
+            lues.map(|recue| {
+                let mots = recue["messages"].as_array().unwrap().last().unwrap()["content"].clone();
+                (
+                    mots.as_str().unwrap_or_default().to_string(),
+                    recue.get("id_slot").cloned(),
+                )
+            })
+            .collect::<Vec<_>>()
+        };
+        let attendre_recues = async |combien: usize| {
+            attendre_que("les demandes chez le moteur", async || {
+                let recues = recues();
+                if recues.len() >= combien {
+                    Ok(recues)
+                } else {
+                    Err(format!("{recues:?}"))
+                }
+            })
+            .await
+        };
+        let lente = dire(LENTE, "lent").await;
+        attendre_recues(1).await;
+
+        let fichiers = lieu.racine.join("notes");
+        std::fs::create_dir_all(&fichiers).unwrap();
+        std::fs::write(fichiers.join("a.txt"), "lent").unwrap();
+        lire_les_notes(&lance, LENTE, &fichiers).await;
+        if places == 1 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert_eq!(vue_de_la_lecture(&lance, LENTE).await["attend"], "reponse");
+        } else {
+            let recues = attendre_recues(2).await;
+            assert_eq!(recues[1], ("lent".into(), Some(json!(1))));
+        }
+        let avant = recues().len();
+        dire(AILLEURS, "Bonjour.").await;
+        if places == 1 {
+            tokio::time::sleep(Duration::from_millis(600)).await;
+            assert_eq!(recues().len(), 1, "la réponse commencée n'est pas coupée");
+            demander(&lance, "POST", &format!("/api/tours/{lente}/arreter"), "{}").await;
+        }
+        let toutes = attendre_recues(avant + 1).await;
+        assert_eq!(toutes[avant].0, "Bonjour.");
+        let dites: Vec<Option<Value>> = toutes.iter().map(|(_, place)| place.clone()).collect();
+        if places == 1 {
+            attendre_recues(3).await;
+            assert!(recues().iter().all(|(_, place)| place.is_none()));
+        } else {
+            assert_eq!((&dites[0], &dites[avant]), (&Some(json!(0)), &Some(json!(2))));
+        }
+        arreter(lance).await;
+    }
 }
 
 async fn moodix_server_config(lance: &Lance) -> moodix_engines::reglages::ConfigLlm {
@@ -1537,6 +1790,31 @@ async fn la_voix_dite_et_gardee() {
     arreter(lance).await;
 }
 
+/// Le modèle de chat s'ouvre avec les places que sa carte tient, sans prendre celle de la dictée ni de la voix installées. Il
+/// leur en manquait déjà à une seule : elles n'en refusent aucune.
+async fn la_dictee_et_la_voix_gardent_leur_place_a_cote_du_chat() {
+    let lieu = Lieu::new("invitees");
+    let lance = lieu.lancer().await;
+    chat_a_places(&lieu, &lance, true, json!({})).await;
+    let places = async |libre: f64| {
+        let places = ouvrir_avec(&lance, libre).await;
+        lance.etat.moteurs.chat.arreter().await;
+        places
+    };
+    // Rien d'installé : tout ce qui reste.
+    assert_eq!((places(9000.0).await, places(9500.0).await), (4, 4));
+    // La dictée : ses fichiers, un gibioctet, et la marge d'une carte de 12 Go.
+    dictee_et_build_de_carte(&lieu, json!({}));
+    assert_eq!((places(9000.0).await, places(7750.0).await), (3, 4));
+    // La voix aussi : 3,2 Gio, une fois la dictée posée. Puis il n'y a déjà la place que de la dictée.
+    lieu.fichiers("voice", ["ZONOS3-Mini-Q8_0.gguf", "mmproj-ZONOS3-Mini-F32.gguf"]);
+    assert_eq!((places(10_500.0).await, places(9000.0).await), (2, 3));
+    // La voix seule.
+    std::fs::remove_dir_all(lieu.modeles.join("dictation")).unwrap();
+    assert_eq!((places(9500.0).await, places(8000.0).await), (2, 4));
+    arreter(lance).await;
+}
+
 async fn la_mise_en_service_d_un_build() {
     let lieu = Lieu::new("build");
     let lance = lieu.lancer().await;
@@ -1614,7 +1892,13 @@ async fn l_arret_du_serveur_rend_tout() {
     assert_eq!(vivants(&chat).len(), 1);
     assert_eq!(vivants(&dictee).len(), 1);
     // Une réponse en cours : l'arrêt ne l'attend pas (il lui laisserait trente secondes).
-    let _occupation = lance.etat.moteurs.chat.occuper().unwrap();
+    let reponse = une_reponse(&lance).await;
+    // Comme un tour, elle rend sa place dès que l'arrêt le lui dit.
+    let coupee = reponse.annulation().clone();
+    tokio::spawn(async move {
+        coupee.annulee().await;
+        drop(reponse);
+    });
     let debut = Instant::now();
     arreter(lance).await;
     assert!(debut.elapsed() < Duration::from_secs(25), "{:?}", debut.elapsed());

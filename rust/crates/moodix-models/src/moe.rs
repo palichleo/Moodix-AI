@@ -590,6 +590,8 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
     if materiel.essai > 0 {
         dit.push_str(NOUVEL_ESSAI);
     }
+    // Tout sur la carte : rien de lui dans la mémoire vive qu'une création demanderait.
+    let entier = !des_experts && !plan.conversation.en_vive;
     Placement {
         args,
         dit,
@@ -597,8 +599,8 @@ fn dire(plan: &Plan, parties: &Parties, materiel: &Materiel) -> Placement {
         attendu: Some(plan.sur_carte),
         suite: Some(plan.conversation.suite(parties, materiel, 1).et(taille + projecteur)),
         conversation_en_vive: plan.conversation.en_vive,
-        // Tout sur la carte : rien de lui dans la mémoire vive qu'une création demanderait.
-        entier: !des_experts && !plan.conversation.en_vive,
+        entier,
+        prises: entier.then_some(plan.sur_carte).into_iter().collect(),
         hors: (reserve && !plan.conversation.en_vive).then(|| plan.hors / parties.experts.iter().sum::<f64>()),
         ..Placement::default()
     }

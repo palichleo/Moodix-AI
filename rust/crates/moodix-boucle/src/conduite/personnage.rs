@@ -10,6 +10,7 @@ use super::{Arret, Conduite, Reponse, Verdict};
 use crate::evenement::EvenementTour;
 use crate::tour::{Attente, Effet, EtatTour, Personnage};
 use moodix_agent::creation as mots;
+use moodix_core::file::Politique;
 use moodix_core::{Code, Probleme};
 use moodix_store::a_reprendre::Reprise;
 use moodix_store::etapes::Genre;
@@ -327,11 +328,21 @@ impl Conduite {
         }
         let consignes = self.consignes.clone().unwrap_or_default();
         let page = moodix_agent::transcription::messages_de_la_page(&self.messages, Some(&consignes), false, "");
+        // Sa place, comme pour un passage : celle de sa réponse est rendue.
+        let annulation = self.vivant.annulation.clone();
+        let place = tokio::select! {
+            prise = self.services.file.prendre(self.demande_de_place(), Politique::Attendre) => {
+                prise.map_err(|_| Rate::Arretee)?
+            }
+            () = annulation.annulee() => return Err(Rate::Arretee),
+        };
+        let conversation = self.vivant.conversation.clone();
         let ecrite = self
             .services
             .creations
-            .ecrire_la_scene(Value::Object(arguments.clone()), page, self.vivant.conversation.clone())
+            .ecrire_la_scene(Value::Object(arguments.clone()), page, conversation, place.case())
             .await;
+        drop(place);
         Ok(match ecrite {
             Ok(Value::Object(ecrits)) => (ecrits, Ok(())),
             Ok(_) => (arguments, Err("raison inconnue".into())),

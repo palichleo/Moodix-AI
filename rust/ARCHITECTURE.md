@@ -278,12 +278,28 @@ dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, 
 
 `moodix_core::file` : une seule pièce sait ce qui tourne et ce qui attend. Un travail (`Genre`) demande des lieux
 (`Lieu` : `Carte(n)`, `Processeur`, `Encodage`, `ModeleChat`, `MoteurCreation`, `ChoixFichier`, `Application`), chacun en
-partage ou seul. Deux travaux qui se gênent ne tournent pas ensemble ; l'ordre d'arrivée est tenu (un travail qui
-attend n'est jamais doublé). `Politique::SiLibre` refuse aussitôt en nommant qui tient la place (les « en cours,
+partage ou seul. Deux travaux qui se gênent ne tournent pas ensemble ; ceux qui attendent sont servis par rang, puis dans
+l'ordre d'arrivée (un travail qui attend n'est jamais doublé par un autre de son rang). `Politique::SiLibre` refuse aussitôt en nommant qui tient la place (les « en cours,
 attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `Politique::Attendre` prend son tour.
-Un travail de fond (`Demande::de_fond`, 24/12 :
-la lecture d'un fichier, `LectureFichiers`) ne retient personne : dès qu'un autre veut sa place, il reçoit son signal d'arrêt et la rend,
-et l'autre l'attend même en `SiLibre` ; lui ne fait jamais la queue.
+
+**Le rang et les cases (24/12).** Une demande dit pour qui elle est (`Demande::de_rang`) : `Utilisateur`, ce qu'il attend (d'office) ;
+`Agent`, un sous-agent, que la réponse qui l'a lancé dure encore ou non ; `Fond`, ce qui sait se refaire (un fichier lu, un titre).
+- Le modèle de chat a des cases numérotées, une par réponse qu'il écrit à la fois, et toute demande qui lui est faite en prend une
+  (`tours::cases_du_chat`, `Acces::Parmi`). Celui de cet ordinateur en a `Moteur::places()` ; un modèle distant, autant que sa cadence.
+  Dès qu'il y en a deux, une reste au rang `Utilisateur` : s'il n'en tient aucune, personne d'autre ne prend celle où il est passé en
+  dernier (la 0 avant cela). Un message a toujours où se mettre, sa conversation ne se relit pas, et en ligne il ne fait pas payer deux
+  fois le fichier qu'il aurait interrompu.
+- Parmi les cases libres auxquelles son rang a droit, une demande prend celle qu'elle avait si personne n'y est passé (`Demande::de`),
+  sinon une qui n'a servi à personne, sinon celle qui a servi il y a le plus longtemps. (Glimmer, 24/12 : sa place prise par une
+  conversation neuve, une de 9 500 jetons attendait son premier mot 33,7 s.)
+- Rien ne coupe une réponse commencée ; à une case comme à plusieurs, celle qui se libère va d'abord à ce que l'utilisateur attend.
+- Le fond ne retient que le fond : dès qu'un autre veut sa place, il reçoit son signal d'arrêt et la rend, et l'autre l'attend même
+  en `SiLibre`. Il n'en est pas rendu plus qu'il n'en est attendu.
+- `Seul` (une création, un changement de modèle) attend toutes les cases.
+- La case va jusqu'au moteur de cet ordinateur (`id_slot`, à deux places et plus) : ce qu'une conversation a déjà lu y est (mesuré
+  avec b13689). Rouvert, ses places sont vides : la file l'oublie (`File::vider`), sauf celle de la conversation rendue après une
+  création, où l'utilisateur a parlé en dernier (`File::derniere_conversation`, `llama/reprise.rs`).
+
 Une place est rendue quand elle est lâchée, ou quand la demande qui attendait est abandonnée. Un travail annulable
 reçoit son signal (`Annulation`) ; un travail qui attend quitte la file. Tout travail tient `Application` en
 partage : l'arrêt et la mise à jour la prennent seuls. Chaque changement est dit sur le fil (`file`). Les étapes
@@ -294,7 +310,7 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 | Aujourd'hui | Ce qu'il protège | Demain |
 |---|---|---|
 | `runtime.active`, `gpuBlocked` | la carte pendant une création (et rendue après) | `Creation` : `Carte(c)` seul + `MoteurCreation` seul, annulable ; la place est gardée jusqu'à la carte rendue |
-| `chat.busy`, `activeRequest`, `holdChat` | une réponse à la fois du modèle de chat (et la baguette, un plan, une bobine) | `ReponseChat`, `DemandeChat` : `ModeleChat` seul pour le modèle de cet ordinateur (llama.cpp à une case) ; un modèle distant, `ModeleChat` en `Parmi(n)` (21/12) : `n` réponses ensemble, `n` donné par sa cadence (`moodix_distants::cadence` : 4 au départ, une de moins par refus 429, une de plus après 20 réponses, entre 1 et 8 ; un 429 redemande la même réponse, trois fois au plus) ; changer de modèle (`ModeleChat` seul) attend toutes les cases. Pendant une création (21/12) : une création qui décharge le modèle de chat local prend aussi `ModeleChat` (après la réponse en cours, jamais coupée) jusqu'au modèle rendu ; les réponses attendent avant leur passage (`conduite/pause.rs`, étape « Attend · la fin de la création ») et reprennent seules ; un modèle distant ou à part répond |
+| `chat.busy`, `activeRequest`, `holdChat` | une réponse à la fois du modèle de chat (et la baguette, un plan, une bobine) | `ReponseChat`, `DemandeChat` : une case de `ModeleChat` (ci-dessus). La cadence d'un modèle distant (21/12, `moodix_distants::cadence`) : 4 au départ, une de moins par refus 429, une de plus après 20 réponses, entre 1 et 8 ; un 429 redemande la même réponse, trois fois au plus. Pendant une création (21/12) : une création qui décharge le modèle de chat local prend aussi `ModeleChat` (après la réponse en cours, jamais coupée) jusqu'au modèle rendu ; les réponses attendent avant leur passage (`conduite/pause.rs`, étape « Attend · la fin de la création ») et reprennent seules ; un modèle distant ou à part répond |
 | `engine.state` loading/stopping, `modelOperation` | un modèle de chat qui change | `ChargementModeleChat` : `ModeleChat` seul |
 | `exporting` | un film assemblé par le moteur | `ExportBobine` : `Encodage` seul, annulable. FFmpeg écrit en fond, à la plus basse priorité ; les fichiers des bobines attendent la fin d'une création et s'arrêtent quand une commence (comme `ReelExports`) |
 | `filmTurn` | un film de prise lu à la fois | `LectureFilm` : `Processeur` seul. **Décidé à l'étape 7 : une lecture n'attend jamais derrière un export.** Elle dure quelques secondes et la piste de la Bobine l'attend pour se dessiner ; un export peut durer des minutes. Aujourd'hui déjà, `filmTurn` et le Python des exports (`cpuEncoder`) tournaient ensemble. D'où deux lieux : `Processeur` (les lectures) et `Encodage` (les exports) |
@@ -307,8 +323,8 @@ Les verrous de server.mjs et ce qu'ils deviennent :
 
 Ce que l'étape 4 en a fait (moteurs) : `ChargementModeleChat` est un *changement* de modèle (`/api/config`, la mise en
 service d'un build) ; un démarrage (`/api/start`) ne prend pas la file, l'état du moteur refuse un second démarrage
-comme avant, et un arrêt ou une création peut le couper. Le moteur tient lui-même sa réponse en cours
-(`Moteur::occuper`, le `busy` de `/api/status`). Une création (`Creation`, `Carte(c)` seul) appelle
+comme avant, et un arrêt ou une création peut le couper. Une réponse en cours se lit dans la file, jamais dans le moteur
+(le `busy` de `/api/status` ne vaut que pour un modèle distant). Une création (`Creation`, `Carte(c)` seul) appelle
 `Moteurs::ceder_la_carte` (le modèle de chat, la dictée et la voix qui y tournent s'arrêtent, dans les cas d'avant)
 puis `reprendre_la_carte` ; la voix refuse de parler tant qu'une création tient la carte.
 
@@ -520,21 +536,30 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   - Dans la trace, `stop_program` est une étape `arrete` : la commande arrêtée, jamais son numéro. `POST /api/essai/programme`
     (mise au point seulement) lance un vrai programme sans modèle, pour essayer la page.
 - La même question à chaque fichier (24/12, `moodix_outils::chaque_fichier`, `moodix_agent::chaque_fichier`, `moodix_store::lectures`,
-  `routes/lectures.rs`) : l'outil `ask_each_file`, **pas encore offert** (`OFFERT`). Il liste et compte les fichiers (règles de `glob` et de
+  `routes/lectures.rs`) : l'outil `ask_each_file`. Une ligne des consignes le dit aussi : sans elle, « search first » l'emporte, et le modèle
+  fouille par mots des dizaines de fichiers (choisi 4 fois sur 8 quand il le faut, 15 sur 16 avec elle). Il liste et compte les fichiers (règles de `glob` et de
   `read`), écarte et nomme ce qui ne se lira pas, puis rend la main. Une demande au modèle par fichier, sans outil ni réflexion ni
   conversation. Rien n'y connaît un genre de fichier : tout ce qui est propre à une demande est dans la question du modèle.
   - Une réponse est écrite dans la base dès qu'elle est là ; la vue et le tableau (`history/<conversation>/lectures/<numéro>.csv`) s'en
-    refont. Arrêt, plantage ou pause : seul le fichier en cours se relit. Au lancement, tout est en pause : un clic reprend.
+    refont. Arrêt, plantage ou pause : seuls les fichiers en cours se relisent. Au lancement, tout est en pause : un clic reprend.
   - L'appel qui l'a lancée quitte la conversation (« Régénérer », « Modifier ») : elle s'arrête dans la même écriture, sans avis.
     La réponse refaite recommence une lecture entière.
   - Le tableau que l'utilisateur ouvre est un autre fichier (`<numéro>-tableur.csv`), en français (une `Raison` ne se fait que
     dans ses deux langues) et écrit pour le tableur de son ordinateur : le
     séparateur de liste et la décimale de Windows (`moodix_machine::tableur`), la marque de l'UTF-8. Celui du modèle ne change jamais.
   - Un fichier trop long pour la fenêtre du modèle : son début seul est lu, et c'est dit (tableau, avis de fin).
-  - Elle est de fond (§ 5), n'avance pas tant qu'une réponse avance avec le modèle local (elle prendrait la place entre deux
-    passages, et le moteur relirait la conversation), et n'ouvre jamais le modèle d'elle-même.
+  - Elle est de fond (§ 5) et lit autant de fichiers à la fois que la file lui donne de cases. Si le modèle de cet ordinateur n'en a
+    qu'une, elle n'avance pas tant qu'une réponse avance (elle prendrait la place entre deux passages, et le moteur relirait la
+    conversation).
+  - Elle n'ouvre jamais le modèle d'elle-même. Une exception : il tombe sous elle à plusieurs places, ou en devinant les mots suivants
+    (`tombe_en_devinant`). Il se rouvre sans, comme pour une réponse, et aucun fichier n'est dit refusé. Tombé en n'en lisant qu'un,
+    c'est ce fichier, et elle attend.
+  - Trois refus de suite (elle se met en pause) se comptent dans l'ordre des fichiers, pas dans celui où ils finissent. Son temps est
+    celui où un fichier au moins est lu. Un service qui en reçoit trop (429) a une minute pour se reprendre, moins de fichiers à la fois.
   - Chaque valeur est cherchée dans son fichier (`est_ecrite` : ses chiffres, son jour et son année, ses lettres) ; introuvable, elle est
     marquée, jamais corrigée.
+  - Le programme compte (`chaque_fichier/comptes.rs`) : la somme de chaque colonne de nombres, combien de fichiers pour chaque mot des autres,
+    et la somme pour chacun. Un modèle additionne mal cinquante montants, et relit tout pour vérifier.
   - Sa fin est un avis qui rappelle le modèle (`Arrivee::rappelle`), même après une autre réponse arrêtée ; arrêtée par l'utilisateur, il
     attend le message suivant. L'historique éteint, elle ne commence pas : rien ne s'écrirait.
   - Un modèle en ligne : une seule demande, qui dit combien de fichiers partent (`Genre::Envoi`), jamais retenue. Un autre service choisi
@@ -1053,10 +1078,20 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
   placé sur cette carte vide, et jamais de ce que Moodix y tient lui-même. La page garde l'avis une fois le modèle ouvert.
 - Une erreur de la carte pendant l'ouverture (« CUDA error ») vaut un seul nouvel essai, un cran plus bas ; puis l'erreur
   telle que le moteur la dit.
+- **Plusieurs réponses à la fois** (`llama/places.rs`, 24/12) : une à quatre places (`Moteur::places`), qui ne prennent que ce qui reste
+  sur les cartes. Le modèle entier est placé de nouveau avec une réserve de plus (par place, un huitième du contexte choisi, au moins
+  8 192 jetons ; rien à partir de 196 608, qu'une conversation n'emplit pas d'ordinaire) ; si autre chose que le partage des couches entre
+  les cartes en change, ou si la dictée ou la voix installées y perdaient la leur (`llama/invites.rs`), une de moins est essayée. `contexte()` reste
+  celui qui est choisi, le plafond de chaque réponse (`--kv-unified-per-slot`). Sur une carte, il lit par 512 jetons. Une seule, et la
+  ligne de lancement de toujours : moteur sans `--kv-unified-preempt`, part au processeur, carte pas mesurée ou qui a débordé, dictée, voix.
+  Un échec les retire les premières, avant le DFLASH et les couches (`constats.rs`), une carte pleine dès la première fois. Les vitesses ne s'apprennent que d'une réponse
+  écrite seule, d'après le journal du moteur.
 - Un modèle de chat arrêté l'écrit dans `journaux/moteur.log` avec sa raison (`llama/arret.rs`) : sans cela, une ouverture
   arrêtée s'y lit comme une ouverture bloquée.
 - La mémoire d'un modèle est comptée par son moteur (`llama-fit-params`, `besoin.rs`) ; nos formules ne servent que
-  s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`).
+  s'il se tait. Ce qu'un moteur a déjà dit est retenu (`llama/retenues.rs`). À plusieurs places, ses tampons de calcul sont ceux
+  d'une seule, au même contexte (`llama/comptes.rs`). Les cartes sont lues au calme : relues tant qu'elles rendent de la place, une
+  seconde au plus (`llama/carte.rs`).
 - En Automatique : le plus petit groupe de cartes qui suffit, une carte seule plutôt que deux, celle des créations en
   dernier. Jusqu'à 25 % des experts hors d'une carte seule, elle reste plus rapide que deux : c'est la règle de départ.
   Entre 12 et 50 %, chaque ordinateur mesure la sienne pendant l'usage ordinaire (`llama/part.rs`, `moteur-cartes.json`) :

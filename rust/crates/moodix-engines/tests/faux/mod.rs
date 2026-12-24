@@ -12,6 +12,10 @@
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
 //!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
+//! - `mesurePlaces` : la même, quand elle lui est demandée pour plusieurs places ; absente : il ne sait pas le faire ;
+//! - `refusePlaces` : il s'arrête en lisant le modèle quand il doit tenir plusieurs places (« memoire » : la carte n'a plus
+//!   de place). À deux et plus, il écrit ce que llama-server dit de chaque réponse, à la place de `id_slot` ou à la première
+//!   libre : elle commence, ses vitesses (2 000 jetons lus par seconde, 100 écrits), elle finit ;
 //! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants (« memoire » : la carte n'a
 //!   plus de place) ;
 //! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ; `lignesMtp` :
@@ -41,13 +45,14 @@
 //!
 //! À une réponse demandée, il dit la température reçue (`Température : 0.7`) et répond en flux ; « lent » ne finit jamais,
 //! « plante » s'arrête au milieu (code 3), « devine » aussi, mais seulement quand il devine les mots suivants, et
-//! « deborde » de même, en disant que la carte n'a plus de place.
+//! « deborde » de même, en disant que la carte n'a plus de place ; « tombe », quand il a plusieurs places. Une demande qui impose
+//! la forme de sa réponse (la lecture d'un fichier) la reçoit entière, un peu plus tard : ses derniers mots, tels quels.
 //! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
 
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
@@ -182,7 +187,12 @@ pub fn principal() {
             &dossier.join("mesures.jsonl"),
             &json!({ "args": args, "env": variables }),
         );
-        let Some(lignes) = reglage["mesure"][&genre].as_array() else {
+        let compte = if valeur("--parallel").is_some() {
+            "mesurePlaces"
+        } else {
+            "mesure"
+        };
+        let Some(lignes) = reglage[compte][&genre].as_array() else {
             std::process::exit(1);
         };
         for ligne in lignes {
@@ -310,6 +320,16 @@ pub fn principal() {
         eprintln!("srv load_model: failed to load draft model: cudaMalloc failed: out of memory");
         std::process::exit(1);
     }
+    let places: usize = valeur("--parallel").and_then(|places| places.parse().ok()).unwrap_or(1);
+    if !reglage["refusePlaces"].is_null() && places > 1 {
+        let dit = if reglage["refusePlaces"] == "memoire" {
+            "cudaMalloc failed: out of memory"
+        } else {
+            "failed to create context"
+        };
+        eprintln!("srv load_model: error loading model: {dit}");
+        std::process::exit(1);
+    }
     let dites = if devine && !reglage["lignesMtp"].is_null() {
         "lignesMtp"
     } else {
@@ -342,8 +362,13 @@ pub fn principal() {
         apercu_delai: reglage["apercuDelai"].as_u64().unwrap_or(0),
         passages: AtomicUsize::new(0),
     };
+    let places = Arc::new(Places {
+        prises: Mutex::new(vec![false; places]),
+        taches: AtomicUsize::new(0),
+    });
     let conversation = Arc::new(Conversation {
         cle: cle.clone(),
+        places: places.clone(),
         jetons: reglage["jetons"].as_u64().unwrap_or(0),
         refuse: reglage["refuseReprise"] == true,
         gardees: valeur("--slot-save-path").map(PathBuf::from),
@@ -353,6 +378,7 @@ pub fn principal() {
         cle: cle.clone(),
         reglage: reglage["gabarit"].clone(),
         dossier: dossier.clone(),
+        places,
     });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -392,7 +418,7 @@ pub fn principal() {
             .with_state(Arc::new(dictee));
         let slots = Router::new()
             .route("/slots", get(slots))
-            .route("/slots/0", post(slot))
+            .route("/slots/{place}", post(slot))
             .with_state(conversation);
         let routes = routes.merge(reponses).merge(sons).merge(slots);
         axum::serve(prise.listen(1024).unwrap(), routes).await.unwrap();
@@ -450,6 +476,64 @@ struct Gabarit {
     cle: String,
     reglage: Value,
     dossier: PathBuf,
+    places: Arc<Places>,
+}
+
+/// Les réponses qu'il écrit ensemble : quelles places sont prises.
+struct Places {
+    prises: Mutex<Vec<bool>>,
+    taches: AtomicUsize,
+}
+
+/// Une réponse à sa place, rendue quand elle finit.
+struct Ecriture {
+    places: Arc<Places>,
+    place: usize,
+    tache: usize,
+}
+
+impl Places {
+    fn prendre(self: &Arc<Self>, voulue: Option<u64>) -> Ecriture {
+        let mut prises = self.prises.lock().unwrap();
+        let libre = prises.iter().position(|prise| !prise).unwrap_or(0);
+        let place = voulue.map_or(libre, |place| usize::try_from(place).unwrap());
+        prises[place] = true;
+        drop(prises);
+        let ecriture = Ecriture {
+            places: self.clone(),
+            place,
+            tache: self.taches.fetch_add(1, Ordering::SeqCst),
+        };
+        ecriture.dire("launch_slot_", "processing task, is_child = 0");
+        ecriture
+    }
+}
+
+impl Ecriture {
+    /// À une seule place, rien : les essais disent eux-mêmes ce que son journal écrit (`lignes`).
+    fn dire(&self, quoi: &str, dit: &str) {
+        if self.places.prises.lock().unwrap().len() > 1 {
+            eprintln!("slot {quoi:>12}: id {:>2} | task {} | {dit}", self.place, self.tache);
+        }
+    }
+
+    fn dire_ses_vitesses(&self) {
+        self.dire(
+            "print_timing",
+            "prompt eval time =     500.00 ms /  1000 tokens (    0.50 ms per token,  2000.00 tokens per second)",
+        );
+        self.dire(
+            "print_timing",
+            "       eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,   100.00 tokens per second)",
+        );
+    }
+}
+
+impl Drop for Ecriture {
+    fn drop(&mut self) {
+        self.dire("release", "stop processing: n_tokens = 1400, truncated = 0");
+        self.places.prises.lock().unwrap()[self.place] = false;
+    }
 }
 
 impl Gabarit {
@@ -502,14 +586,20 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
         .unwrap_or_default()
         .to_string();
     let (envoi, reception) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(8);
+    let ecriture = gabarit.places.prendre(demande["id_slot"].as_u64());
+    let entiere = demande["response_format"].is_object();
+    let plusieurs = gabarit.places.prises.lock().unwrap().len() > 1;
     tokio::spawn(async move {
-        let _ = envoi
-            .send(Ok(evenement(
-                json!({ "choices": [{ "index": 0, "delta": { "content": "Je commence. " } }] }),
-            )))
-            .await;
+        if !entiere {
+            let _ = envoi
+                .send(Ok(evenement(
+                    json!({ "choices": [{ "index": 0, "delta": { "content": "Je commence. " } }] }),
+                )))
+                .await;
+        }
         match contenu.as_str() {
             mot if mot == "plante"
+                || (mot == "tombe" && plusieurs)
                 || (["devine", "deborde"].contains(&mot) && std::env::args().any(|arg| arg == "--spec-type")) =>
             {
                 tokio::time::sleep(Duration::from_millis(200)).await;
@@ -524,12 +614,20 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
                 }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             },
+            mots if entiere => {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                let dit = json!({ "answer": mots }).to_string();
+                let corps = json!({ "choices": [{ "index": 0, "message": { "role": "assistant", "content": dit } }] });
+                let _ = envoi.send(Ok(Bytes::from(corps.to_string()))).await;
+            }
             _ => {
                 let _ = envoi
                     .send(Ok(evenement(
                         json!({ "choices": [{ "index": 0, "delta": { "content": "Bonjour." } }] }),
                     )))
                     .await;
+                ecriture.dire_ses_vitesses();
+                drop(ecriture);
                 let _ = envoi.send(Ok(Bytes::from_static(b"data: [DONE]\n\n"))).await;
             }
         }
@@ -542,6 +640,7 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
 
 struct Conversation {
     cle: String,
+    places: Arc<Places>,
     jetons: u64,
     refuse: bool,
     gardees: Option<PathBuf>,
@@ -552,13 +651,19 @@ async fn slots(State(conversation): State<Arc<Conversation>>, entetes: HeaderMap
     if !autorise(&conversation.cle, &entetes) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    let slot = json!([{ "id": 0, "is_processing": false, "n_prompt_tokens": conversation.jetons }]);
-    ([(header::CONTENT_TYPE, "application/json")], slot.to_string()).into_response()
+    let prises = conversation.places.prises.lock().unwrap().clone();
+    let slots: Vec<Value> = prises
+        .iter()
+        .enumerate()
+        .map(|(id, prise)| json!({ "id": id, "is_processing": prise, "n_prompt_tokens": conversation.jetons }))
+        .collect();
+    ([(header::CONTENT_TYPE, "application/json")], json!(slots).to_string()).into_response()
 }
 
-/// `POST /slots/0?action=save|restore`, `{ "filename": … }`.
+/// `POST /slots/{place}?action=save|restore`, `{ "filename": … }`.
 async fn slot(
     State(conversation): State<Arc<Conversation>>,
+    axum::extract::Path(place): axum::extract::Path<u16>,
     uri: axum::http::Uri,
     entetes: HeaderMap,
     corps: Bytes,
@@ -576,7 +681,10 @@ async fn slot(
         "save" => std::fs::write(&fichier, conversation.jetons.to_string()).is_ok(),
         _ => !conversation.refuse && fichier.is_file(),
     };
-    noter(&conversation.journal, &json!({ "action": action, "fait": fait }));
+    noter(
+        &conversation.journal,
+        &json!({ "action": action, "fait": fait, "place": place }),
+    );
     if fait {
         ([(header::CONTENT_TYPE, "application/json")], "{}").into_response()
     } else {
