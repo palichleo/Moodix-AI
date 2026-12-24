@@ -7637,7 +7637,15 @@ try {
   state.fil.ecouter('etat', status => tabsUI.statut(status));
   tabsUI.suivre(state.fil, () => projectUI.takesChanged());
   tabsUI.statut(initial.status);
-  state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace, retire }) => {
+  state.fil.ecouter('projets', ({ projects }) => projectUI.recevoir(projects));
+  state.fil.ecouter('conversation', ({ id, revision, title, echec, ajoutes, remplace, retire, toutes }) => {
+    // Tout l'historique mis à la corbeille d'une autre fenêtre : les onglets qui ne sont pas à l'écran partent avec lui.
+    if (toutes) {
+      const parties = (state.historyItems ?? []).map(item => item.id).filter(une => une !== state.conversationId);
+      return void refreshHistory()
+        .then(() => parties.forEach(une => state.historyItems.some(item => item.id === une) || tabsUI.retiree(une)))
+        .catch(() => {});
+    }
     tabsUI.echec(id, echec);
     if (title) nameHere(id, title);
     // (Ce qu'une réponse y écrit se lit à sa fin : d'ici là, cette page garde la révision qu'elle a lue.)

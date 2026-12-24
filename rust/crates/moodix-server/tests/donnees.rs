@@ -427,6 +427,37 @@ async fn supprimee_puis_rendue_une_conversation_se_dit_aux_autres_fenetres() {
     arreter(lance).await;
 }
 
+/// « Tout supprimer » et un projet créé ou supprimé se disent aux autres fenêtres, chacun d'un seul mot.
+#[tokio::test]
+async fn tout_supprimer_et_les_projets_se_disent_aux_autres_fenetres() {
+    use moodix_core::evenements::{Genre, Recu};
+    let donnees = moodix_essais::dossier().unwrap();
+    fabriquer(donnees.path(), 3, 0);
+    let (lance, _page) = lancer_sur(donnees.path()).await;
+    let mut fil = lance.etat.fil.suivre(None);
+    let projet = poster(&lance, "/api/projects/save", json!({ "name": "Phare" }))
+        .await
+        .json()["project"]["id"]
+        .clone();
+    poster(&lance, "/api/projects/delete", json!({ "id": projet, "confirm": true })).await;
+    poster(&lance, "/api/history/clear", json!({ "confirm": true })).await;
+    let mut dits = Vec::new();
+    while dits.len() < 3 {
+        let recu = tokio::time::timeout(Duration::from_secs(5), fil.prochain())
+            .await
+            .unwrap();
+        if let Recu::Evenement(evenement) = recu
+            && matches!(evenement.genre, Genre::Conversation | Genre::Projets)
+        {
+            dits.push(evenement.donnees.clone());
+        }
+    }
+    let connu = |dit: &Value| dit["projects"].as_array().unwrap().iter().any(|un| un["id"] == projet);
+    assert_eq!((connu(&dits[0]), connu(&dits[1])), (true, false));
+    assert_eq!(dits[2], json!({ "toutes": true }));
+    arreter(lance).await;
+}
+
 #[tokio::test]
 async fn la_bibliotheque_et_la_liste_repondent_vite_a_dix_mille_prises() {
     let donnees = moodix_essais::dossier().unwrap();

@@ -450,6 +450,8 @@ async fn servir(ecoute: TcpListener, adresse: SocketAddr, routeur: Router, etat:
 /// L'arrêt propre : ce qui peut s'arrêter reçoit son signal, ce qui tourne est attendu (au plus `FIN_DU_TRAVAIL`),
 /// puis plus rien ne commence. Les moteurs et la base se ferment après (leurs étapes ajoutent leur fermeture ici).
 async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
+    // Les réponses d'abord : arrêté sous elles, le modèle qui s'ouvrait en faisait des échecs, dits au retour.
+    etat.boucle().fermer().await;
     etat.file.annuler_tout();
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.
     etat.distants.fermer();

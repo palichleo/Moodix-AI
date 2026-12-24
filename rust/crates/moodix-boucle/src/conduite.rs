@@ -461,6 +461,11 @@ impl Vivant {
         self.etat.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0
     }
 
+    /// Le tour de `conversation` ou d'un de ses sous-agents (sans elle : n'importe lequel).
+    fn est_de(&self, conversation: Option<&str>) -> bool {
+        conversation.is_none_or(|id| self.conversation == id || self.parent.as_deref() == Some(id))
+    }
+
     /// Donne la réponse de l'utilisateur ; rendue si le tour n'attendait rien.
     pub fn repondre(&self, reponse: Reponse) -> Result<(), Reponse> {
         if !self.etat().attend() {
@@ -2696,6 +2701,19 @@ fn trop_de_demandes(probleme: &Probleme) -> bool {
 }
 
 /// Les tours vivants du serveur : un par conversation au plus.
+/// Ces tours arrêtés, puis attendus cinq secondes au plus : chacun écrit sa fin.
+async fn arreter_et_attendre(vivants: &[Arc<Vivant>]) {
+    for vivant in vivants {
+        vivant.annulation.annuler();
+    }
+    for _ in 0..100 {
+        if vivants.iter().all(|v| v.etat().fini()) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
 #[derive(Clone)]
 pub struct Boucle {
     services: Arc<Services>,
@@ -2986,18 +3004,35 @@ impl Boucle {
         }
     }
 
-    /// L'arrêt du serveur : chaque tour arrêté, puis attendu (il écrit sa fin).
+    /// L'arrêt du serveur : chaque tour qui attend le modèle ou sa réponse est arrêté, puis attendu (il écrit sa fin).
+    /// Les autres (une question, une création, un outil) sont repris au lancement (`au_lancement`).
     pub async fn fermer(&self) {
-        let vivants: Vec<Arc<Vivant>> = self.vivants.lock().await.clone();
-        for vivant in &vivants {
-            vivant.annulation.annuler();
-        }
-        for _ in 0..100 {
-            if vivants.iter().all(|v| v.etat().fini()) {
-                return;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
+        let mut vivants = self.vivants.lock().await.clone();
+        vivants.retain(|v| matches!(v.etat(), EtatTour::Recu | EtatTour::Contexte | EtatTour::Modele));
+        arreter_et_attendre(&vivants).await;
+    }
+
+    /// Un tour travaille, sans attendre l'utilisateur ni la file (lui-même ou un de ses sous-agents) : dans
+    /// `conversation`, ou n'importe où. Entre deux réponses du modèle aussi : la file de travail, elle, n'en dit rien.
+    pub async fn travaille(&self, conversation: Option<&str>) -> bool {
+        let vivants = self.vivants.lock().await;
+        let attend = |v: &Vivant| {
+            v.etat().attend()
+                || vivants
+                    .iter()
+                    .any(|fils| fils.parent.as_deref() == Some(v.conversation.as_str()) && fils.etat().attend())
+        };
+        vivants
+            .iter()
+            .any(|v| v.est_de(conversation) && !v.etat().fini() && !attend(v))
+    }
+
+    /// `conversation` (ou toutes) part à la corbeille : son tour qui attend une réponse finit d'abord. Il la
+    /// réécrivait à sa fin, et elle en revenait.
+    pub async fn arreter_avant_la_corbeille(&self, conversation: Option<&str>) {
+        let mut vivants = self.vivants.lock().await.clone();
+        vivants.retain(|v| v.est_de(conversation) && !v.etat().fini());
+        arreter_et_attendre(&vivants).await;
     }
 
     /// Au lancement, chaque tour laissé ouvert par un arrêt ou un plantage : l'effet commencé retrouvé par sa trace

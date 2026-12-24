@@ -170,6 +170,24 @@ await api.lire('/api/start', {});
   verifier('… la réponse entière gardée, rien n’attend', lue.incomplete === false && dit === Array.from({ length: 8 }, (_, i) => `mot${i} `).join(''), JSON.stringify(dit.slice(0, 30)));
 }
 
+// 2 ter. Supprimée ou déplacée d'une autre fenêtre juste après l'envoi (son tour est reçu, le modèle pas encore demandé) :
+// refusé, comme pendant la réponse. La conversation revenait à la fin du tour.
+{
+  const conversation = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const { corps: tour } = await api.tour(conversation, 'Lentement encore. {{lent:4}}');
+  const refus = [];
+  for (const [chemin, corps] of [
+    ['/api/history/delete', { id: conversation, confirm: true }],
+    ['/api/history/clear', { confirm: true }],
+    ['/api/projects/move', { id: conversation, projectId: 'inbox' }],
+  ])
+    refus.push((await api.lire(chemin, corps)).statut);
+  const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+  verifier('supprimée ou déplacée juste après l’envoi : refusé, la réponse se finit', refus.join() === '409,409,409' && fin.etat === 'fini', `${refus} ${fin.etat}`);
+  const apres = await api.lire('/api/history/delete', { id: conversation, confirm: true });
+  verifier('… puis elle se supprime, et ne revient pas', apres.statut === 200 && (await api.lire(`/api/history/${conversation}`)).statut === 404, String(apres.statut));
+}
+
 // 3. Le serveur tué net au milieu d'une réponse, puis relancé : ce qui était reçu est gardé, rien n'est redemandé.
 {
   const conversation = uuid(3);

@@ -21,6 +21,8 @@ pub enum Genre {
     Tour,
     /// Une conversation écrite par le serveur : sa révision, pour les pages qui la montrent.
     Conversation,
+    /// Les projets, tels que `GET /api/projects` les répond, quand une fenêtre en change un.
+    Projets,
     /// Une prise changée par le serveur (un avis posé par l'agent).
     Prise,
     /// La file des créations : ce que `GET /api/file` répond, à chaque changement.
@@ -41,6 +43,7 @@ impl Genre {
             Genre::File => "file",
             Genre::Tour => "tour",
             Genre::Conversation => "conversation",
+            Genre::Projets => "projets",
             Genre::Prise => "prise",
             Genre::Creations => "creations",
             Genre::Bobine => "bobine",

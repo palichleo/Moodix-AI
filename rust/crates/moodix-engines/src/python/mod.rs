@@ -9,6 +9,7 @@
 pub mod echec;
 pub mod environnement;
 pub mod etat;
+mod eveil;
 pub mod materiel;
 pub mod moteur;
 pub mod progression;

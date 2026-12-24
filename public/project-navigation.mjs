@@ -285,16 +285,28 @@ export function setupProjectNavigation({
       const { moved = [] } = await (await api('projects/delete', { id, confirm: true })).json();
       const updated = new Map(moved.map(item => [item.id, item]));
       state.projects = state.projects.filter(item => item.id !== id);
-      onProjectGone(id);
-      state.historyItems = state.historyItems.map(item => updated.get(item.id) || item);
-      if (state.projectId === id) state.projectId = 'inbox';
-      // The conversation set aside too (0.6.87): taken back, its next save put it in a project gone.
-      // (21/12) Chacune de celles mises de côté.
-      for (const aside of state.asides?.values() ?? [])
-        if (aside.projectId === id) aside.projectId = updated.get(aside.conversationId)?.projectId || 'inbox';
+      projetParti(id, updated);
       render();
       onChange();
     });
+  }
+  /** Un projet n'est plus là : ce que la page tient de lui (onglets, brouillon, conversations de côté) va dans « Default project ». */
+  function projetParti(id, updated = new Map()) {
+    onProjectGone(id);
+    state.historyItems = (state.historyItems ?? []).map(item => updated.get(item.id) || (item.projectId === id ? { ...item, projectId: 'inbox' } : item));
+    if (state.projectId === id) state.projectId = 'inbox';
+    // The conversation set aside too (0.6.87): taken back, its next save put it in a project gone.
+    // (21/12) Chacune de celles mises de côté.
+    for (const aside of state.asides?.values() ?? [])
+      if (aside.projectId === id) aside.projectId = updated.get(aside.conversationId)?.projectId || 'inbox';
+  }
+  /** Les projets tels que le serveur vient de les dire : une autre fenêtre en a créé, renommé ou supprimé un. */
+  function recevoir(liste) {
+    const partis = (state.projects ?? []).filter(projet => projet.id !== 'inbox' && !liste.some(un => un.id === projet.id));
+    state.projects = liste;
+    for (const { id } of partis) projetParti(id);
+    render();
+    onChange();
   }
   /**
    * Before a move: the numbers its takes would take in the project chosen (they follow its counter), so that a change
@@ -453,6 +465,7 @@ export function setupProjectNavigation({
   return {
     render,
     refresh,
+    recevoir,
     sync,
     /** (0.6.942) Whether something holds the page now, be it for an instant (app.js, goTo). */
     held: () => Boolean(moving()),

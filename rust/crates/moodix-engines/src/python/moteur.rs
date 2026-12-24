@@ -768,7 +768,7 @@ impl Pilote {
             let (delai, sien) = (demande.delai, id.clone());
             demande.minuteur = Some(
                 tokio::spawn(async move {
-                    tokio::time::sleep(delai).await;
+                    super::eveil::attendre(delai).await;
                     let _ = ordres.send(Ordre::Delai(sien));
                 })
                 .abort_handle(),

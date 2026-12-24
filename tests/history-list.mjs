@@ -902,6 +902,15 @@ test('any page opens while a work goes on (0.6.81): the places and the panel sta
 });
 
 
+test('un projet supprimé dans une autre fenêtre : la page et ses conversations de côté passent dans « Default project »', t => {
+  const { state, ui } = fixture(t, { conversationId: null, messages: [], projectId: 'project' }),
+    aCote = { conversationId: 'loin', projectId: 'project' };
+  state.asides = new Map([['loin', aCote]]);
+  assert.ok(state.projects.some(projet => projet.id === 'project'));
+  ui.recevoir(state.projects.filter(projet => projet.id !== 'project'));
+  assert.deepEqual([state.projectId, aCote.projectId, state.historyItems.some(item => item.projectId === 'project')], ['inbox', 'inbox', false]);
+});
+
 test('« + » depuis l’accueil : les cartes récentes, dessinées pendant le changement, se cliquent encore après', t => {
   const { $, state, ui } = fixture(t, { conversationId: null, messages: [] }),
     grisees = () => [...$('resume-list').children].map(carte => carte.disabled);

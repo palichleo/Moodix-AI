@@ -149,6 +149,17 @@ test('une réponse conduite par une autre fenêtre : cette page ne prend pas sa 
   assert.deepEqual(enregistre(), []);
 });
 
+test('tout l’historique supprimé dans une autre fenêtre : la liste se relit une fois, les onglets partent, sauf celui à l’écran', async () => {
+  const { state, vu, dire } = page();
+  state.historyItems = [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }];
+  // (Relue, la liste a encore c3, revenue entre-temps.)
+  const relire = state.historyItems;
+  dire('conversation', { toutes: true });
+  relire.splice(0, 2);
+  await souffle();
+  assert.deepEqual([vu.listes, Array.from(vu.retirees), state.conversationId], [1, ['c2'], 'c1']);
+});
+
 test('relue pendant qu’une autre fenêtre y reçoit une réponse, elle la suit elle aussi, et le message reste à sa place', async () => {
   const { state, serveur, vu, champs, dire } = page();
   // Une création d'une autre fenêtre vient de s'y écrire, puis un message y est parti.

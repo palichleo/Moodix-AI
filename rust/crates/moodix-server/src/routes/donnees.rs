@@ -605,13 +605,19 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
     ) {
         return Err(refus(Code::AttendreAvantSuppressionConversation));
     }
+    let id = conversations::verifier_id(corps.get("id"))?;
+    if etat.boucle().travaille(Some(&id)).await {
+        return Err(refus(Code::AttendreAvantSuppressionConversation));
+    }
     let raison = corps
         .get("reason")
         .and_then(Value::as_str)
         .and_then(Raison::lire)
         .filter(|raison| raison.automatique())
         .unwrap_or(Raison::Utilisateur);
-    let id = conversations::verifier_id(corps.get("id"))?;
+    if !raison.automatique() {
+        etat.boucle().arreter_avant_la_corbeille(Some(&id)).await;
+    }
     // Ce que le modèle en gardait pour son retour d'une création part avec elle.
     etat.moteurs.chat.oublier_la_conversation();
     let onglet = onglet(&entetes);
@@ -715,9 +721,11 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
             Genre::DemandeChat,
             Genre::ChargementModeleChat,
         ],
-    ) {
+    ) || etat.boucle().travaille(None).await
+    {
         return Err(refus(Code::AttendreAvantSuppressionHistorique));
     }
+    etat.boucle().arreter_avant_la_corbeille(None).await;
     let onglet = onglet(&entetes);
     let mises = etat
         .base
@@ -732,6 +740,8 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
     {
         tracing::warn!("cache des prompts non vidé : {erreur}");
     }
+    // Les autres fenêtres relisent leur liste, d'un seul mot : une par conversation, elles la reliraient mille fois.
+    etat.fil.publier(Evenement::Conversation, json!({ "toutes": true }));
     ok(&json!({ "cleared": true, "trashed": mises }))
 }
 
@@ -843,12 +853,20 @@ async fn projets_liste(State(etat): State<Etat>) -> Resultat {
     ok(&json!({ "projects": liste }))
 }
 
+/// Les projets, dits aux autres fenêtres : écrire dans un projet supprimé par l'une était refusé à l'autre.
+async fn dire_les_projets(etat: &Etat) -> Result<(), Probleme> {
+    let liste = etat.base.faire(|connexion| projets::liste(connexion)).await?;
+    etat.fil.publier(Evenement::Projets, json!({ "projects": liste }));
+    Ok(())
+}
+
 async fn projet_enregistrer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let (_, corps) = lire_corps(requete).await?;
     let projet = etat
         .base
         .faire(move |connexion| projets::enregistrer(connexion, &corps))
         .await?;
+    dire_les_projets(&etat).await?;
     ok(&json!({ "project": projet }))
 }
 
@@ -861,7 +879,8 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
     if id == projets::INBOX {
         return Err(refus(Code::SansProjetGarde));
     }
-    if occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat]) {
+    if occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat]) || etat.boucle().travaille(None).await
+    {
         return Err(refus(Code::OperationEnCours));
     }
     etat.base
@@ -890,6 +909,7 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
         .faire(move |connexion| corbeille::supprimer_projet(connexion, &session, &cible, &onglet))
         .await?;
     super::file::dire(&etat).await;
+    dire_les_projets(&etat).await?;
     let vues: Vec<Value> = deplacees
         .into_iter()
         .map(|resume| vue_historique(&etat, resume))
@@ -900,7 +920,10 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
 async fn projet_deplacer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let (entetes, corps) = lire_corps(requete).await?;
     exiger_historique(&etat).await?;
-    if occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat]) {
+    let deplacee = conversations::verifier_id(corps.get("id"))?;
+    if occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat])
+        || etat.boucle().travaille(Some(&deplacee)).await
+    {
         return Err(refus(Code::OperationEnCours));
     }
     let onglet = onglet(&entetes);

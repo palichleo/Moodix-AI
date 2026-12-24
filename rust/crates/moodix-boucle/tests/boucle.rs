@@ -557,6 +557,72 @@ async fn un_message_dans_une_conversation_mise_a_la_corbeille_ailleurs_la_contin
     assert_eq!(resume.unwrap()["title"], "Le phare");
 }
 
+/// Sa question sans réponse, une conversation supprimée reste supprimée : son tour finit d'abord, il ne la réécrit plus.
+#[tokio::test(flavor = "multi_thread")]
+async fn le_tour_d_une_conversation_supprimee_s_arrete_avant_elle_et_ne_la_ramene_pas() {
+    let monde = monde(vec![Ecrite::Morceaux(vec![
+        texte("Je te demande."),
+        appel(
+            "ask_between",
+            &json!({"question": "Laquelle garder ?", "takes": [2, 3]}),
+        ),
+        fin("tool_calls"),
+    ])]);
+    let commence = monde
+        .boucle
+        .commencer(nouveau("Entre [Prise 2] et [Prise 3], aide-moi."))
+        .await
+        .unwrap();
+    // Tout juste reçu, rien n'est encore demandé au modèle : il travaille déjà, ici et pas ailleurs.
+    assert!(monde.boucle.travaille(Some(CONVERSATION)).await);
+    assert!(monde.boucle.travaille(None).await);
+    assert!(
+        !monde
+            .boucle
+            .travaille(Some("99999999-9999-4999-8999-999999999999"))
+            .await
+    );
+    let id = commence["id"].as_str().unwrap().to_string();
+    attendre_l_etat(&monde.boucle, &id, "attente").await;
+    // Il attend l'utilisateur : rien ne retient la suppression, qui l'arrête.
+    assert!(!monde.boucle.travaille(None).await);
+    monde.boucle.arreter_avant_la_corbeille(Some(CONVERSATION)).await;
+    assert_eq!(monde.boucle.lire(&id).await.unwrap()["etat"], "interrompu");
+    assert!(ouverts(&monde).await.is_empty(), "sa fin est écrite");
+}
+
+/// Moodix fermé pendant que le modèle s'ouvre ou répond : le tour s'arrête sans échec ; une question, elle, attend encore.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_fermeture_arrete_les_reponses_et_laisse_les_questions() {
+    let monde = monde(vec![
+        Ecrite::Jamais,
+        Ecrite::Morceaux(vec![
+            appel(
+                "ask_between",
+                &json!({"question": "Laquelle garder ?", "takes": [2, 3]}),
+            ),
+            fin("tool_calls"),
+        ]),
+    ]);
+    let repond = monde.boucle.commencer(nouveau("Réponds lentement.")).await.unwrap();
+    attendre_les_demandes(&monde, 1).await;
+    monde.boucle.fermer().await;
+    let vue = monde.boucle.lire(repond["id"].as_str().unwrap()).await.unwrap();
+    assert_eq!(
+        (&vue["etat"], &vue["fin"]["rendu"]),
+        (&json!("interrompu"), &json!(true))
+    );
+    let demande = monde
+        .boucle
+        .commencer(nouveau("Entre [Prise 2] et [Prise 3], aide-moi."))
+        .await
+        .unwrap();
+    let id = demande["id"].as_str().unwrap();
+    attendre_l_etat(&monde.boucle, id, "attente").await;
+    monde.boucle.fermer().await;
+    assert_eq!(monde.boucle.lire(id).await.unwrap()["etat"], "attente");
+}
+
 /// La fin impossible à écrire (ici le projet de la conversation effacé sous le tour, de quoi faire refuser son
 /// enregistrement) : le tour finit quand même, en échec, sa raison dans sa ligne et sur le fil ; rien ne reste
 /// « en cours ».
