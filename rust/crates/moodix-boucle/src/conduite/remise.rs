@@ -143,6 +143,7 @@ impl Boucle {
         })
         .await?;
         let remise = remise.ok_or_else(|| Probleme::new(Code::BoucleTourIntrouvable))?;
+        crate::maquettes::suivre_et_dire(&self.services, conversation, None).await;
         let message = note::note(&remise, sens);
         let revision = match &message {
             Some(message) => self.dire(conversation, message, historique).await,

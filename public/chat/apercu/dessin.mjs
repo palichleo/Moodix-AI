@@ -53,31 +53,61 @@ function coulisse(largeur, hauteur) {
   return hote;
 }
 
-export function verifierLesMaquettes({ fil, api, ouvrir = ouvrirUneMaquette, attendre = ms => new Promise(ok => setTimeout(ok, ms)) }) {
-  async function verifier({ id, conversationId, numero, largeur, hauteur, adresse }) {
+const dormir = ms => new Promise(ok => setTimeout(ok, ms));
+/** Ouvre une version dans la coulisse et rend ce qu'elle a vu ; `rouvrir` : même si elle s'était arrêtée. */
+export async function regarder({ nom, adresse, largeur, hauteur, demande, rouvrir = false, ouvrir = ouvrirUneMaquette, attendre = dormir }) {
+  const hote = coulisse(largeur, hauteur);
+  let cadre;
+  const vu = await new Promise(ok => {
+    cadre = ouvrir({
+      hote, adresse, largeur, hauteur, nom, rouvrir,
+      surPret: () => cadre.envoyer({ quoi: 'dessine', demande }),
+      surMessage: message => message.quoi === 'dessin' && message.demande === demande && ok(dessinLu(message)),
+      surArret: raison => ok({ etat: { boucle: 'arretee', partie: 'partie' }[raison] ?? 'impossible' }),
+    });
+    if (!cadre) return ok({ etat: 'arretee' });
+    void attendre(DELAI).then(() => ok({ etat: 'impossible' }));
+  });
+  cadre?.fermer();
+  hote.remove();
+  return vu;
+}
+
+/** `versions` (versions.mjs) : relues quand le serveur dit qu'elles ont changé, et l'image d'une version arrivée page cachée. */
+export function verifierLesMaquettes({ fil, api, versions, ouvrir, attendre = dormir }) {
+  /** Celles que la page, cachée, n'a pas pu dessiner : leur image se fait au retour. */
+  const enRetard = [];
+  function revenue() {
+    if (document.hidden) return;
+    document.removeEventListener('visibilitychange', revenue);
+    void (async () => {
+      for (const { conversationId, numero, largeur, hauteur } of enRetard.splice(0))
+        await versions.illustrer(conversationId, numero, { largeur, hauteur }).catch(() => {});
+    })();
+  }
+  async function dire(demande, vu) {
+    if (vu.etat === 'cachee' && versions) {
+      enRetard.push(demande);
+      document.addEventListener('visibilitychange', revenue);
+    }
+    await api(`apercus/dessins/${demande.id}`, vu);
+  }
+  async function verifier(demande) {
+    const { id, conversationId, numero, largeur, hauteur, adresse } = demande;
     if (typeof adresse !== 'string' || !adresse.startsWith('/apercu/')) return;
     // Une page cachée laisse passer celle qui se voit ; seule, elle le dit : le navigateur n'y dessine rien.
     if (document.hidden) await attendre(400);
     const { prise } = await (await api(`apercus/dessins/${id}/prendre`, {})).json();
     if (!prise) return;
-    if (document.hidden) return void (await api(`apercus/dessins/${id}`, { etat: 'cachee' }));
-    const hote = coulisse(largeur, hauteur);
-    let cadre;
-    const vu = await new Promise(ok => {
-      cadre = ouvrir({
-        hote, adresse, largeur, hauteur,
-        nom: `${conversationId}/${numero}`,
-        rouvrir: true,
-        surPret: () => cadre.envoyer({ quoi: 'dessine', demande: id }),
-        surMessage: message => message.quoi === 'dessin' && message.demande === id && ok(dessinLu(message)),
-        surArret: raison => ok({ etat: { boucle: 'arretee', partie: 'partie' }[raison] ?? 'impossible' }),
-      });
-      void attendre(DELAI).then(() => ok({ etat: 'impossible' }));
-    });
-    cadre?.fermer();
-    hote.remove();
+    if (document.hidden) return dire(demande, { etat: 'cachee' });
+    const vu = await regarder({ nom: `${conversationId}/${numero}`, adresse, largeur, hauteur, demande: id, rouvrir: true, ouvrir, attendre });
     // Cachée pendant qu'elle la vérifiait.
-    await api(`apercus/dessins/${id}`, vu.etat === 'impossible' && document.hidden ? { etat: 'cachee' } : vu);
+    await dire(demande, vu.etat === 'impossible' && document.hidden ? { etat: 'cachee' } : vu);
+  }
+  if (versions) {
+    fil.ecouter('maquettes', ({ conversationId }) => versions.changees(conversationId));
+    // Le fil a perdu des événements : l'une d'elles a pu changer.
+    fil.ecouter('trou', () => versions.changees());
   }
   return fil.ecouter('apercu', demande => void verifier(demande).catch(erreur => console.warn('maquette non vérifiée', erreur)));
 }

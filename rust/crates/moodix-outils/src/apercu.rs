@@ -1,5 +1,5 @@
-//! Montrer une maquette à l'utilisateur (`preview`) : une page HTML autonome que le modèle a écrite avec `write`, gardée
-//! telle quelle comme une version de la conversation, ouverte par une page de Moodix dans un cadre enfermé, et ce qui
+//! Montrer une maquette à l'utilisateur (`preview`) : une page HTML que le modèle a écrite avec `write`, gardée telle quelle,
+//! avec les fichiers qu'elle nomme à côté d'elle (`voisins`), comme une version de la conversation, ouverte par une page de Moodix dans un cadre enfermé, et ce qui
 //! n'y va pas rendu au modèle, avec la ligne de son fichier (`releve`). Son image ne lui est rendue que s'il la demande, et
 //! s'il voit les images : la relire à chaque fois abîme autant qu'elle aide.
 //!
@@ -19,17 +19,18 @@ use crate::accord::Contexte;
 use crate::image::Images;
 use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::taille::taille_dite;
 use crate::workspace::Workspace;
 
+pub mod balises;
+pub mod integrer;
 pub mod releve;
+pub mod voisins;
 
 use releve::Releve;
+use voisins::{Voisin, autour};
 
 /// Le nom de l'outil, tel que le modèle l'appelle.
 pub const NOM: &str = "preview";
-/// Le fichier d'une maquette, au plus.
-pub const FICHIER_MAX: u64 = 1024 * 1024;
 
 /// La taille de l'écran où la maquette s'ouvre, en pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,11 +100,12 @@ pub enum Aveugle {
 
 /// Qui garde les versions d'une conversation et les fait ouvrir.
 pub trait Vitrine: Send + Sync {
-    /// Garde `contenu`, celui du fichier `chemin`.
+    /// Garde `contenu`, celui du fichier `chemin`, et ses voisins.
     fn garder<'a>(
         &'a self,
         chemin: &'a Path,
         contenu: Vec<u8>,
+        voisins: Vec<Voisin>,
         ecran: Ecran,
     ) -> BoxFuture<'a, Result<Gardee, Probleme>>;
 
@@ -164,6 +166,20 @@ impl Montrer {
         }
     }
 
+    /// Les fichiers à côté d'elle. Hors du Workspace, ceux que la conversation ne connaît pas se demandent une fois : leur dossier.
+    async fn voisins(&self, fichier: &Path, html: &str, contexte: &Contexte<'_>) -> Result<Vec<Voisin>, Echec> {
+        let trouve = autour(&self.workspace, fichier, html, &|_| false);
+        let Some(dossier) = fichier.parent().filter(|_| trouve.a_demander) else {
+            return Ok(trouve.voisins);
+        };
+        let dossier = self.workspace.a_lire(dossier.to_owned());
+        let dit = self.workspace.afficher(&dossier.absolu);
+        contexte
+            .obtenir_la_lecture(&self.workspace, &dossier, NOM, &dit)
+            .await?;
+        Ok(autour(&self.workspace, fichier, html, &|_| true).voisins)
+    }
+
     async fn montrer(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let ecran = Ecran::lu(saisie.size.as_deref())?;
         let chemin = self.workspace.resoudre(&saisie.path)?;
@@ -176,7 +192,7 @@ impl Montrer {
         contexte
             .obtenir_la_lecture(&self.workspace, &chemin, NOM, &saisie.path)
             .await?;
-        lire_texte(&self.workspace, absolu, &saisie.path).map_err(|echec| {
+        let texte = lire_texte(&self.workspace, absolu, &saisie.path).map_err(|echec| {
             // (Un petit modèle prend l'outil pour celui qui la dessine, et cherche le bon nom au lieu de l'écrire : mesuré.)
             if absolu.exists() {
                 echec
@@ -185,20 +201,13 @@ impl Montrer {
             }
         })?;
         let contenu = fs::read(absolu).map_err(|erreur| Echec(format!("Unable to read {}: {erreur}", saisie.path)))?;
-        if contenu.len() as u64 > FICHIER_MAX {
-            return Err(Echec(format!(
-                "File is too large to preview ({}, at most {} MB): {}",
-                taille_dite(contenu.len()),
-                FICHIER_MAX / 1024 / 1024,
-                saisie.path
-            )));
-        }
         if contenu.iter().all(u8::is_ascii_whitespace) {
             return Err(Echec(format!("File is empty: {}", saisie.path)));
         }
+        let voisins = self.voisins(absolu, &texte, contexte).await?;
         let gardee = self
             .vitrine
-            .garder(absolu, contenu, ecran)
+            .garder(absolu, contenu, voisins, ecran)
             .await
             .map_err(|probleme| Echec(format!("Unable to keep the preview: {}", probleme.texte())))?;
         let vu = self.vitrine.regarder(gardee, ecran, contexte.annulation).await;

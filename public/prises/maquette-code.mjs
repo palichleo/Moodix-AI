@@ -7,12 +7,15 @@ export function codeDeLaMaquette({ zone, notice, copier = texte => navigator.cli
   let couche = null;
   return {
     ouvert: () => Boolean(couche),
-    montrer(code) {
+    /** Où en est sa lecture. */
+    defile: () => couche?.firstElementChild.scrollTop ?? 0,
+    /** `suite` : il était déjà ouvert sur la version d'avant ; là où l'on en était, sans prendre le clavier. */
+    montrer(code, suite = null) {
       this.fermer();
       const lignes = code.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n').length;
       couche = noeud(
         'div',
-        { classe: 'maquette-code neuf' },
+        { classe: suite ? 'maquette-code' : 'maquette-code neuf' },
         noeud(
           'div',
           { classe: 'maquette-code-texte defile', tabindex: '0', role: 'region', 'aria-label': 'Le code de la maquette' },
@@ -27,7 +30,8 @@ export function codeDeLaMaquette({ zone, notice, copier = texte => navigator.cli
         }),
       );
       zone.append(couche);
-      couche.firstElementChild?.focus({ preventScroll: true });
+      if (suite) couche.firstElementChild.scrollTop = suite.defile;
+      else couche.firstElementChild?.focus({ preventScroll: true });
     },
     fermer() {
       couche?.remove();

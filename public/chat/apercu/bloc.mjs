@@ -65,7 +65,7 @@ function blocDuFichier({ conversation, versions, ouvrir }) {
       arretee = vue.etat === 'arretee',
       verifiee = Number.isInteger(vue.defauts);
     // Lue ici, son adresse est déjà là : une conversation redessinée ne clignote pas.
-    let adresse = verifiee ? imageDe(versions.une(conversation, numero), ecran) : '';
+    let adresse = arretee ? '' : imageDe(versions.une(conversation, numero), ecran);
     if (verifiee && !adresse) {
       try {
         adresse = imageDe(await versions.avec(conversation, numero, ecran), ecran);
@@ -82,7 +82,10 @@ function blocDuFichier({ conversation, versions, ouvrir }) {
     cadre.ouvrir.setAttribute('aria-label', `Ouvrir la maquette ${nomDit(vue.nom, vue.version)}`);
     cadre.ouvrir.onclick = () => ouvrir(numero);
     if (arretee) poserLEchec(cadre, vue.erreur ?? '', [{ mot: 'Rouvrir', action: () => ouvrir(numero, { rouvrir: true }) }], 'arrete');
-    else if (!adresse) sansImage((!verifiee && vue.erreur) || SANS_IMAGE);
+    else if (!adresse) {
+      sansImage((!verifiee && vue.erreur) || SANS_IMAGE);
+      attendreLImage(vue, cle);
+    }
     else {
       cadre.image.alt = '';
       cadre.image.onerror = () => dite === cle && !cadre.image.hidden && sansImage(SANS_IMAGE);
@@ -94,6 +97,16 @@ function blocDuFichier({ conversation, versions, ouvrir }) {
     metal = null;
     if (arretee) fini?.arreter();
     else await fini?.finir(adresse);
+  }
+
+  /** Elle peut encore se faire : la fenêtre était réduite, ou on ouvre la maquette. */
+  function attendreLImage(vue, cle) {
+    const oter = versions.ecouter(changee => {
+      const ici = dite === cle && place.isConnected;
+      if (ici && (changee !== conversation || !imageDe(versions.une(conversation, vue.numero), vue))) return;
+      oter();
+      if (ici) void montrer(vue, cle);
+    });
   }
 
   function preparer(chemin) {
@@ -110,6 +123,8 @@ function blocDuFichier({ conversation, versions, ouvrir }) {
     element: place,
     /** `vue` : ce que l'étape garde de sa version ; à sa place, `chemin` : une nouvelle se prépare. Rend vrai si elle a changé. */
     dire(vue, chemin = '') {
+      // (L'agent n'a pas encore écrit le nom du fichier.)
+      if (!chemin && !vue) return false;
       const cle = JSON.stringify(chemin || vue);
       if (cle === dite) return false;
       dite = cle;

@@ -97,7 +97,11 @@ async fn arreter(lance: Lance) {
 /// Le fichier d'une maquette, écrit puis montré.
 async fn montrer(vitrine: &VitrineDuServeur, fichier: &Path, html: &str) -> moodix_outils::apercu::Gardee {
     std::fs::write(fichier, html).unwrap();
-    vitrine.garder(fichier, html.as_bytes().to_vec(), ECRAN).await.unwrap()
+    let voisins = Vec::new();
+    vitrine
+        .garder(fichier, html.as_bytes().to_vec(), voisins, ECRAN)
+        .await
+        .unwrap()
 }
 
 async fn versions(lance: &Lance) -> Vec<Value> {
@@ -247,6 +251,108 @@ async fn une_cle_fausse_un_chemin_qui_remonte_et_une_demande_de_la_maquette_sont
         let sans_cle = demander(&lance, &ligne, &[], "{}").await;
         assert_eq!(sans_cle.statut, 401, "{ligne}");
     }
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn ses_fichiers_voisins_sont_dans_la_page_et_ses_autres_pages_s_ouvrent_sans_rien_ouvrir_de_plus() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let voisins = [
+        ("style.css", "h1{color:red}"),
+        ("contact.html", "<link rel=stylesheet href=style.css><h1>Contact</h1>"),
+        ("à lire/prix.html", "<h1>Prix</h1>"),
+        ("photo.png", "P"),
+    ];
+    let html = "<!doctype html><link rel=stylesheet href=style.css><img src=photo.png><script src=absent.js></script>";
+    vitrine
+        .garder(
+            &dossier.path().join("accueil.html"),
+            html.as_bytes().to_vec(),
+            voisins.map(|(nom, contenu)| (nom.to_string(), contenu.into())).into(),
+            ECRAN,
+        )
+        .await
+        .unwrap();
+    let adresse = versions(&lance).await[0]["adresse"].as_str().unwrap().to_string();
+    let ouvrir = async |suite: &str| {
+        let cadre = [("Sec-Fetch-Dest", "iframe")];
+        demander(&lance, &format!("GET {adresse}{suite}"), &cadre, "").await
+    };
+    let accueil = ouvrir("").await;
+    assert!(accueil.corps.contains("h1{color:red}</style>") && accueil.corps.contains("data:image/png;base64,UA=="));
+    // Ce qui n'est pas là reste demandé, et la politique l'arrête : la même, au caractère près.
+    assert!(accueil.corps.contains("src=absent.js"));
+    for (page, voulu) in [
+        ("&page=accueil.html", "data:image/png"),
+        ("&page=contact.html", ">Contact</h1>"),
+        ("&page=%C3%A0%20lire%2Fprix.html", ">Prix</h1>"),
+    ] {
+        let ouverte = ouvrir(page).await;
+        assert_eq!((ouverte.statut, ouverte.corps.contains(voulu)), (200, true), "{page}");
+        assert_eq!(
+            ouverte.entete("content-security-policy"),
+            Some(POLITIQUE_D_UNE_MAQUETTE),
+            "{page}"
+        );
+        assert!(ouverte.corps.contains("<script>/*"), "{page}");
+    }
+    // Ni un autre de ses fichiers, ni rien hors d'elle.
+    for page in [
+        "style.css",
+        "absente.html",
+        "..%2F1.html",
+        "%2e%2e%2f1.html",
+        "C:%5Cx.html",
+        "",
+        ".",
+    ] {
+        assert_eq!(ouvrir(&format!("&page={page}")).await.statut, 404, "{page}");
+    }
+    arreter(lance).await;
+}
+
+#[tokio::test]
+async fn l_image_arrivee_apres_coup_est_gardee_et_les_pages_l_apprennent() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let mut fil = lance.etat.fil.suivre(None);
+    let mut dites = async || {
+        let dite = async {
+            loop {
+                if let Recu::Evenement(evenement) = fil.prochain().await
+                    && evenement.genre == Genre::Maquettes
+                {
+                    return evenement.donnees.clone();
+                }
+            }
+        };
+        tokio::time::timeout(AU_PLUS, dite).await.unwrap()
+    };
+    let changees = json!({"conversationId": CONV});
+    montrer(&vitrine, &dossier.path().join("a.html"), "<p>a</p>").await;
+    assert_eq!(dites().await, changees);
+    let route = format!("POST /api/apercus/{CONV}/1/image");
+    for (mauvaise, statut) in [
+        (
+            json!({"largeur": 1280, "hauteur": 800, "image": "data:text/html,x"}),
+            400,
+        ),
+        (json!({"largeur": 0, "hauteur": 800, "image": PNG}), 400),
+        (json!({"image": PNG}), 400),
+    ] {
+        assert_eq!(api(&lance, &route, mauvaise).await.statut, statut);
+    }
+    let bonne = json!({"largeur": 1280, "hauteur": 800, "image": PNG});
+    assert_eq!(demander(&lance, &route, &[], &bonne.to_string()).await.statut, 401);
+    let gardee = api(&lance, &route, bonne).await;
+    assert_eq!(gardee.statut, 200, "{}", gardee.corps);
+    assert_eq!(dites().await, changees);
+    assert!(versions(&lance).await[0]["images"]["1280x800"].is_string());
+    api(&lance, &format!("POST /api/apercus/{CONV}/1/revenir"), json!({})).await;
+    assert_eq!(dites().await, changees);
     arreter(lance).await;
 }
 

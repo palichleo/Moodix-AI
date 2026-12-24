@@ -55,6 +55,15 @@ fn renommer_avec(
     }
 }
 
+/// `nom`, un chemin écrit avec des `/`, reste dans le dossier d'où il part, et aucune de ses parties n'est cachée (`.git`).
+pub fn reste_dedans(nom: &str) -> bool {
+    nom.split('/').all(|partie| {
+        !partie.is_empty()
+            && !partie.starts_with('.')
+            && !partie.contains(|c: char| c.is_control() || "\\:".contains(c))
+    })
+}
+
 /// Le fichier en place n'est ni un lien ni autre chose qu'un fichier : on n'écrit jamais à travers.
 fn cible_sure(chemin: &Path) -> io::Result<()> {
     match fs::symlink_metadata(chemin) {

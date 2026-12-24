@@ -268,7 +268,7 @@ impl Workspace {
 
     /// `absolu` est-il l'un de ces fichiers, sous quelque nom que ce soit ? Un serveur du réseau n'est pas joint pour le
     /// savoir : là, le nom du fichier et celui de son dossier suffisent.
-    fn est_secret(&self, absolu: &Path) -> bool {
+    pub(crate) fn est_secret(&self, absolu: &Path) -> bool {
         if self.sur_un_autre_serveur(absolu) {
             let fin = |chemin: &Path| {
                 let mut noms = chemin

@@ -7797,7 +7797,7 @@ try {
     if (state.saveHistory && state.conversationId === id) void readAgain(id, { dit: false });
   });
   suivreLesAvis(state.fil);
-  verifierLesMaquettes({ fil: state.fil, api });
+  verifierLesMaquettes({ fil: state.fil, api, versions: state.maquettes.versions });
   // Une création finie ailleurs : la boule le dit (fenetre/annonce.mjs).
   annonceDesCreations({
     hote: $('top'),

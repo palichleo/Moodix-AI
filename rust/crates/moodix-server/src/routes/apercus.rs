@@ -1,9 +1,11 @@
 //! Les maquettes montrées dans une conversation (l'outil `preview`, `moodix_outils::apercu`) :
-//! - `GET /apercu/{conversation}/{numero}?key=` : une version, ouverte dans un cadre de la page. Elle porte sa propre politique
+//! - `GET /apercu/{conversation}/{numero}?key=` : une version, ouverte dans un cadre de la page ; `&page=contact.html` : une autre
+//!   page de la même maquette, gardée avec elle. Elle porte sa propre politique
 //!   (`POLITIQUE`) : enfermée, sans réseau, sans accès à la page ni au serveur. Celle du reste de Moodix ne change pas.
 //! - `GET /apercu/vide` : une page vide, sous la même politique ; la page l'ouvre pour savoir si une maquette boucle.
 //! - `GET /apercu/{conversation}/{numero}/{largeur}x{hauteur}.png?key=` : son image, prise par la page.
-//! - `GET /api/apercus/{conversation}` : ses versions, avec leurs adresses.
+//! - `GET /api/apercus/{conversation}` : ses versions, avec leurs adresses ; elles ont changé : événement `maquettes` du fil.
+//! - `POST /api/apercus/{conversation}/{numero}/image` `{largeur, hauteur, image}` : celle que la page n'avait pas pu prendre à temps.
 //! - `POST /api/apercus/{conversation}/{numero}/revenir` : le fichier d'origine remis comme cette version.
 //! - `GET /api/apercus/{conversation}/{numero}/code`, `POST /api/apercus/{conversation}/{numero}/dossier` : son code à lire, et le
 //!   dossier de son fichier ouvert (`gestes`).
@@ -18,7 +20,9 @@ use axum::response::Response;
 use axum::routing::{get as route_get, post as route_post};
 use serde_json::{Value, json};
 
+use moodix_core::evenements::Genre;
 use moodix_core::{Code, Probleme};
+use moodix_outils::apercu::integrer::{est_une_page, voisin_nomme};
 use moodix_store::apercus::{self, Ecran};
 
 use crate::corps;
@@ -44,6 +48,7 @@ pub fn routes() -> Router<Etat> {
         .route("/apercu/{conversation}/{numero}/{image}", route_get(image))
         .route("/api/apercus/{conversation}", route_get(lister))
         .route("/api/apercus/{conversation}/{numero}/revenir", route_post(revenir))
+        .route("/api/apercus/{conversation}/{numero}/image", route_post(garder_l_image))
         .route("/api/apercus/{conversation}/{numero}/code", route_get(gestes::code))
         .route(
             "/api/apercus/{conversation}/{numero}/dossier",
@@ -73,6 +78,19 @@ fn signee(conversation: &str) -> String {
 fn adresse(etat: &Etat, conversation: &str, numero: u32) -> String {
     let cle = cle_media(&etat.secret_medias, &signee(conversation), &numero.to_string());
     format!("/apercu/{conversation}/{numero}?key={cle}")
+}
+
+/// Les versions d'une conversation ont changé, ou ce que leurs fichiers contiennent : les pages qui les montrent les relisent.
+fn dire(etat: &Etat, conversation: &str) {
+    etat.fil
+        .publier(Genre::Maquettes, json!({ "conversationId": conversation }));
+}
+
+/// L'autre page que l'adresse demande (`&page=`), s'il y en a une.
+fn page_donnee(requete: Option<&str>) -> Option<String> {
+    let une = requete?.split('&').find_map(|une| une.strip_prefix("page="))?;
+    // (Illisible, ou hors du dossier : le nom d'aucune.)
+    Some(voisin_nomme("", une).unwrap_or_default())
 }
 
 fn numero_lu(numero: &str) -> Result<u32, Probleme> {
@@ -118,11 +136,28 @@ async fn ouvrir(
         return Err(Probleme::new(Code::RequeteExterneRefusee).into());
     }
     let numero = numero_lu(&numero)?;
-    let contenu = sur_le_disque(&etat, move |historique| {
-        apercus::contenu(historique, &conversation, numero)
+    let page = page_donnee(requete.as_deref());
+    let prete = sur_le_disque(&etat, move |historique| {
+        let version = apercus::une(historique, &conversation, numero)?;
+        let mut voisin = |nom: &str| apercus::voisin(historique, &conversation, &version, nom);
+        let (nom, contenu) = match page {
+            // Une page gardée avec cette version, jamais un autre de ses fichiers.
+            Some(page) if page != version.nom => {
+                let contenu = est_une_page(&page).then(|| voisin(&page)).flatten();
+                (
+                    page,
+                    contenu.ok_or_else(|| Probleme::new(Code::ApercuVersionIntrouvable))?,
+                )
+            }
+            _ => (
+                version.nom.clone(),
+                apercus::contenu(historique, &conversation, numero)?,
+            ),
+        };
+        Ok(copie::a_ouvrir(&String::from_utf8_lossy(&contenu), &nom, &mut voisin))
     })
     .await?;
-    Ok(enfermee(copie::a_ouvrir(&String::from_utf8_lossy(&contenu))))
+    Ok(enfermee(prete))
 }
 
 async fn image(
@@ -199,11 +234,42 @@ async fn revenir(State(etat): State<Etat>, Path((conversation, numero)): Path<(S
     })
     .await?
     .1;
+    dire(&etat, &conversation);
     let versions = versions(&etat, &conversation).await?;
     Ok(json(
         StatusCode::OK,
         &json!({ "gardee": gardee.map(|version| version.numero), "versions": versions }),
     ))
+}
+
+/// Une version vue sans être vérifiée (la fenêtre était réduite, ou l'agent ne l'a pas montrée) : la page en prend l'image.
+async fn garder_l_image(
+    State(etat): State<Etat>,
+    Path((conversation, numero)): Path<(String, String)>,
+    demande: Request,
+) -> Resultat {
+    let numero = numero_lu(&numero)?;
+    let (parties, corps_) = demande.into_parts();
+    let vu = Value::Object(corps::objet(&parties.headers, corps_, corps::LIMITE).await?);
+    let cote = |nom: &str| {
+        vu[nom]
+            .as_u64()
+            .and_then(|px| u32::try_from(px).ok())
+            .filter(|px| (1..=3840).contains(px))
+    };
+    let (Some(largeur), Some(hauteur)) = (cote("largeur"), cote("hauteur")) else {
+        return Err(Probleme::new(Code::ImageJointeInvalide).into());
+    };
+    let (id, image) = (
+        conversation.clone(),
+        vu["image"].as_str().unwrap_or_default().to_owned(),
+    );
+    sur_le_disque(&etat, move |historique| {
+        apercus::garder_l_image(historique, &id, numero, Ecran { largeur, hauteur }, &image)
+    })
+    .await?;
+    dire(&etat, &conversation);
+    Ok(json(StatusCode::OK, &json!({})))
 }
 
 async fn prendre(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {

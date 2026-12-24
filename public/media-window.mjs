@@ -1522,8 +1522,15 @@ export function setupMediaWindow({
       fichier = celleDuFichier(avant, thread.fichier),
       suivie = versionASuivre({ avant, apres, regardee: shown.record.maquette.numero, fichier });
     thread = { ...next, at, fichier: celleDuFichier(apres, fichier) };
-    if (suivie) return void show(next.entries[apres.indexOf(suivie)], undefined, { by: -1 });
+    if (suivie) return void show(next.entries[apres.indexOf(suivie)], undefined, { by: apres.indexOf(suivie) > at ? 1 : -1 });
     shown = { ...shown, record: next.entries[at].record };
+    // Une image arrivée après coup : son carré ne disait que son rang, sa carte était vide.
+    for (const entry of next.entries) if (stillOf(entry) && filDrawn.get(entry.key)?.querySelector('.media-fil-version')) filDrawn.delete(entry.key);
+    for (const { key, still } of scene.cards()) {
+      const entry = still.hidden && next.entries.find(autre => autre.key === key),
+        image = entry && stillOf(entry);
+      if (image) Object.assign(still, { src: image, hidden: false });
+    }
     drawFil();
     layScene();
     maquettes.redire(shown.record);
@@ -2541,6 +2548,7 @@ export function setupMediaWindow({
     /** Une autre conversation est à l'écran : sa maquette ne reste pas par-dessus. */
     quitterLaMaquette: conversation => {
       if (dialog.open && shown?.media === 'maquette' && shown.record.conversationId !== conversation) dialog.close();
+      void versions?.retrouver?.(conversation);
     },
     /** (0.6.897) The take shown made a character or a place (« En faire un personnage » on its tile): its sheet opens. */
     cast: kind => {

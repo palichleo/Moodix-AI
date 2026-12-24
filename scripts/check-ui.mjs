@@ -1838,6 +1838,24 @@ try {
       return bonne;
     });
     await run(
+      'Maquette à plusieurs fichiers : tout est dans sa page, et elle n’ajoute rien à l’historique',
+      async () => {
+        await writeFile(join(dossier, 'site.css'), 'body { margin: 0; background: #fff; }\nh1 { background: url(site.svg); }');
+        await writeFile(join(dossier, 'site.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>');
+        await writeFile(join(dossier, 'site.js'), "const avant = history.length;\nhistory.pushState({}, '', '#suite');\nalert('Bienvenue');\nif (history.length !== avant || confirm('Sûr ?')) throw 'historique';\nonload = () => { throw getComputedStyle(document.querySelector('h1')).backgroundImage.slice(0, 26); };");
+        await writeFile(join(dossier, 'site.html'), '<!doctype html>\n<link rel="stylesheet" href="site.css">\n<script src="site.js" defer></script>\n<h1>Site</h1>\n<script>\n  absente();\n</script>');
+        // (Dans sa propre conversation : les versions des étapes qui suivent gardent leurs numéros.)
+        vue = await development('essai/apercu', { conversationId: randomUUID(), dossier, appel: { path: 'site.html', size: '800x600' } });
+      },
+      async () => {
+        const dits = ['- line 6: script error: Uncaught ReferenceError: absente is not defined', "- script error: Uncaught url('data:image/svg+xml;ba (site.js, line 5)"],
+          bonne = vue.apercu.defauts === 2 && dits.every(dit => vue.texte.includes(dit));
+        if (!bonne) problems.push([step, 'relevé', vue.texte]);
+        return bonne;
+      },
+      { allowed: /absente|svg\+xml/ },
+    );
+    await run(
       'Maquette qui tourne sans fin : arrêtée, la page vit',
       async () => {
         await js(`window.__tics = 0; window.__horloge = setInterval(() => window.__tics++, 100); true`);
@@ -1930,6 +1948,20 @@ try {
         return js(`!document.querySelector('.maquette-code') && document.getElementById('original-dialog').open`);
       },
       { within: 3000 },
+    );
+    await run(
+      'Maquette : une version arrive, à la taille choisie, là où l’on en était',
+      async () => {
+        await js(`window.__cadre = null; true`);
+        await montrer('accueil.html', accueil.replace('corrigé', 'bleu'));
+      },
+      () =>
+        js(`(() => {
+          const cadre = ${vivante};
+          return /v3/.test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') && cadre?.offsetWidth === 390
+            && document.querySelector('#media-bar-middle [data-action="telephone"]').getAttribute('aria-pressed') === 'true';
+        })()`),
+      { within: 5000 },
     );
     await run(
       'Maquette : revenir à la version 1, le fichier la reprend',
@@ -2031,9 +2063,9 @@ try {
         const ou = await js(`(() => { const b = ${element}?.getBoundingClientRect(); return b?.width ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; })()`);
         return Boolean(ou) && souris(ou.x, ou.y);
       },
-      /** La version à l'écran, sa scène arrêtée. */
-      devant = version =>
-        until(() => js(`(() => { const b = ${vivante}?.getBoundingClientRect(); return new RegExp('v${version}$').test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') && Boolean(b) && Math.abs(b.x + b.width / 2 - innerWidth / 2) < 2; })()`), 8000),
+      /** La version à l'écran, sa scène arrêtée. `nom` : de cette maquette-là (la page relancée rouvre celle qu'on regardait). */
+      devant = (version, nom = '') =>
+        until(() => js(`(() => { const b = ${vivante}?.getBoundingClientRect(); return new RegExp('${nom}.*v${version}$').test(document.querySelector('.take-card.is-here .take-card-number')?.textContent ?? '') && Boolean(b) && Math.abs(b.x + b.width / 2 - innerWidth / 2) < 2; })()`), 8000),
       /** Ses versions relues, comme quand Moodix en montre une : la souris vient sur la bande. */
       relire = async () => {
         await souris(8, 300, ['mouseMoved']);
@@ -2107,8 +2139,8 @@ try {
       // (Chaque mot une fois : un premier clic se refait.)
       dits = () => js('[...new Set(window.__essais)].join(" | ")'),
       // Le premier clic : tout juste ouverte, le navigateur ne lui en donne aucun pendant un instant. Refait jusqu'à ce qu'elle dise `mot`.
-      premierClic = async (x, y, mot) =>
-        (await devant(1)) &&
+      premierClic = async (nom, x, y, mot) =>
+        (await devant(1, nom)) &&
         until(async () => {
           await dedans(x, y);
           return until(async () => mot.test(await dits()), 400);
@@ -2125,7 +2157,7 @@ try {
         await js(`window.__essais = []; window.addEventListener('message', ({ data }) => data?.essai && window.__essais.push(data.essai)); true`);
         await ouvrir();
         // Sans nom, le navigateur le réclame ; avec, son script reçoit l'envoi, puis sa fenêtre se ferme.
-        if (!(await premierClic(120, 150, /manque/))) return false;
+        if (!(await premierClic('contact', 120, 150, /manque/))) return false;
         await dedans(120, 50);
         await send('Input.insertText', { text: 'Ana' });
         await dedans(120, 150);
@@ -2188,13 +2220,13 @@ try {
         await until(() => js(`/dehors/.test([...document.querySelectorAll('#messages .maquettes')].at(-1)?.textContent ?? '')`), 6000);
         await js(`window.__essais = []; window.addEventListener('message', ({ data }) => data?.essai && window.__essais.push(data.essai)); true`);
         await ouvrir();
-        if (!(await premierClic(120, 150, /vrai clic/)) || !(await until(async () => /essais/.test(await dits()), 3000))) return false;
+        if (!(await premierClic('dehors', 120, 150, /vrai clic/)) || !(await until(async () => /essais/.test(await dits()), 3000))) return false;
         await pause(600);
         await js(`document.getElementById('original-dialog').close(); true`);
         await pause(300);
         // La suivante s'ouvre et répond : le navigateur n'a pas gardé celle-là.
         await js(`window.__essais.length = 0; [...document.querySelectorAll('#messages .maquettes')].at(-2).querySelector('.creation-image').click(); true`);
-        return premierClic(120, 150, /manque/);
+        return premierClic('contact', 120, 150, /manque/);
       },
       async () => {
         const dit = await dits();

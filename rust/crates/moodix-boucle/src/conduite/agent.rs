@@ -566,6 +566,13 @@ impl Conduite {
                 // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête.
                 Err(_) => return Err(Arret::Arrete),
             };
+            if !refuse && !crate::agent::ne_fait_que_lire(&nom) {
+                let conversation = self
+                    .famille
+                    .as_ref()
+                    .map_or(&self.vivant.conversation, |famille| &famille.parent);
+                crate::maquettes::suivre_et_dire(&self.services, conversation, Some(boite.workspace.clone())).await;
+            }
             if let Some(genre) = etape {
                 // Refusée : son étape s'est effacée devant l'attente de l'accord et n'a pas repris.
                 if !self.vivant.etape_ouverte() {

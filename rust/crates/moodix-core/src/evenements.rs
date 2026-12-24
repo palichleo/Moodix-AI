@@ -31,6 +31,8 @@ pub enum Genre {
     Conversion,
     /// Une maquette à dessiner pour l'outil `preview` : une page ouverte la prend.
     Apercu,
+    /// Les versions des maquettes d'une conversation, ou ce que leurs fichiers contiennent, ont changé.
+    Maquettes,
     /// Un programme laissé en marche par l'agent : il part, sa dernière ligne change, il finit.
     Programme,
     /// La même question posée à chaque fichier : la lecture avance, attend, se met en pause ou finit.
@@ -50,6 +52,7 @@ impl Genre {
             Genre::Bobine => "bobine",
             Genre::Conversion => "conversion",
             Genre::Apercu => "apercu",
+            Genre::Maquettes => "maquettes",
             Genre::Programme => "programme",
             Genre::Lecture => "lecture",
         }

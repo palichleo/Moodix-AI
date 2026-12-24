@@ -173,6 +173,35 @@ test('une maquette à vérifier : une seule page la prend, dans un cadre qui ne 
   assert.deepEqual(demandes.at(-1), ['apercus/dessins/d3', { etat: 'partie' }]);
 });
 
+test('arrivée la fenêtre réduite, son image se fait au retour', async t => {
+  poserPage(t);
+  const ecoutes = {},
+    retours = new Set(),
+    faites = [],
+    relues = [],
+    envois = [];
+  Object.assign(document, { hidden: true, addEventListener: (_, geste) => retours.add(geste), removeEventListener: (_, geste) => retours.delete(geste) });
+  verifierLesMaquettes({
+    fil: { ecouter: (genre, geste) => (ecoutes[genre] = geste) },
+    api: async (chemin, corps) => (envois.push([chemin, corps]), { json: async () => ({ prise: true }) }),
+    versions: { illustrer: async (...quoi) => void faites.push(quoi), changees: async id => void relues.push(id) },
+    attendre: async () => {},
+  });
+  ecoutes.apercu({ id: 'd1', conversationId: 'c', numero: 3, largeur: 390, hauteur: 844, adresse: '/apercu/c/3?key=x' });
+  for (let i = 0; i < 4; i++) await new Promise(ok => setImmediate(ok));
+  assert.deepEqual(envois.at(-1), ['apercus/dessins/d1', { etat: 'cachee' }]);
+  retours.forEach(geste => geste());
+  assert.deepEqual(faites, []);
+  document.hidden = false;
+  retours.forEach(geste => geste());
+  await new Promise(ok => setImmediate(ok));
+  assert.deepEqual([faites, retours.size], [[['c', 3, { largeur: 390, hauteur: 844 }]], 0]);
+  // Le serveur dit que des versions ont changé, ou le fil a perdu des événements.
+  ecoutes.maquettes({ conversationId: 'c' });
+  ecoutes.trou({});
+  assert.deepEqual(relues, ['c', undefined]);
+});
+
 test('une maquette s’ouvre enfermée, et n’est crue que pour sa provenance', async t => {
   poserMemoire();
   const fenetre = poserFenetre(t, (_, message, dire) => message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }));
@@ -190,6 +219,9 @@ test('une maquette s’ouvre enfermée, et n’est crue que pour sa provenance',
     fenetre.dire(cadre.element.contentWindow, 'texte');
     fenetre.dire(cadre.element.contentWindow, { moodix: 'apercu', quoi: 'dessin' });
     assert.deepEqual(recus, ['dessin']);
+    // Où l'on en est, gardé sans être lu ; trop long, ou autre chose qu'un texte : rien.
+    for (const place of ['ici', { a: 1 }, 'x'.repeat(70_000)]) fenetre.dire(cadre.element.contentWindow, { moodix: 'apercu', quoi: 'place', place });
+    assert.deepEqual([cadre.place, recus.length], ['ici', 1]);
     await fenetre.avancer(60_000);
     assert.ok(cadre.element, 'elle répond : elle reste');
     cadre.fermer();
@@ -237,6 +269,34 @@ test('une maquette qui tourne sans fin est arrêtée ; les autres, gelées avec 
     assert.ok(rouverte?.element);
     [...bonnes, rouverte].forEach(cadre => cadre.fermer());
     await fenetre.avancer(1000);
+  } finally {
+    await fenetre.rendre();
+  }
+});
+
+test('la même maquette ouverte deux fois, vérifiée hors de l’écran et regardée : aucune n’est crue arrêtée, sauf si elle l’est', async t => {
+  poserMemoire();
+  let muette = false;
+  const arrets = [],
+    fenetre = poserFenetre(t, (_, message, dire) => !muette && message.quoi === 'vie' && dire({ moodix: 'apercu', quoi: 'vie' }), () => muette && Boolean(document.querySelectorAll('.apercu-cadre').length));
+  try {
+    const ouvrirIci = nom => ouvrir(nom, { surArret: raison => arrets.push([nom, raison]) }),
+      verifiee = ouvrirIci('c/2'),
+      regardee = ouvrirIci('c/2');
+    assert.ok(verifiee?.element && regardee?.element, 'la vue s’ouvre pendant la vérification');
+    [verifiee, regardee].forEach(charger);
+    verifiee.fermer();
+    await fenetre.avancer(20_000);
+    assert.deepEqual([arrets, estArretee('c/2'), Boolean(regardee.element)], [[], false, true]);
+    regardee.fermer();
+    await fenetre.avancer(1000);
+    // Elle boucle : arrêtée des deux côtés, et notée.
+    muette = true;
+    [ouvrirIci('c/3'), ouvrirIci('c/3')].forEach(cadre => assert.ok(cadre));
+    await fenetre.avancer(9000);
+    assert.deepEqual([arrets, estArretee('c/3'), ouvrir('c/3')], [[['c/3', 'boucle'], ['c/3', 'boucle']], true, null]);
+    muette = false;
+    await fenetre.avancer(2000);
   } finally {
     await fenetre.rendre();
   }

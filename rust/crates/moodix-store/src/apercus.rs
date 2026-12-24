@@ -1,18 +1,23 @@
 //! Les versions des maquettes d'une conversation (l'outil `preview` de `moodix-outils`) : à chaque fois que Moodix en
 //! montre une, son fichier est copié tel quel dans le dossier de la conversation, à côté de ses pièces jointes.
 //!
-//! `history/<conversation>/apercus/` : `3.html` (la copie), `3.json` (d'où elle vient), `3-1280x800.png` (son image).
+//! `history/<conversation>/apercus/` : `3.html` (la copie), `3.json` (d'où elle vient), `3-1280x800.png` (son image), et les
+//! fichiers qu'elle nomme à côté d'elle, une fois chacun quelles que soient les versions (`<empreinte>.voisin`).
 //! Une version ne change jamais : ses fichiers sont créés, jamais réécrits. Elles partent avec le dossier de la conversation
 //! (`conversations::effacer_dossier`), et une copie de ce dossier les emporte : rien n'y nomme la conversation.
 //!
-//! Revenir à une version réécrit le fichier d'origine. Ce qu'il contenait, si aucune version ne l'a déjà, en devient une.
+//! Revenir à une version réécrit le fichier d'origine et ses voisins. Ce qu'ils contenaient, si aucune version ne l'a déjà, en
+//! devient une.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 use base64::Engine as _;
+use moodix_core::fichiers::reste_dedans;
 use moodix_core::{Code, Probleme};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,8 +29,10 @@ pub mod vue;
 
 /// Le dossier des versions, dans celui de la conversation.
 pub const DOSSIER: &str = "apercus";
-/// Le fichier d'une maquette, au plus.
-pub const FICHIER_MAX: usize = 1024 * 1024;
+/// Le fichier d'une maquette, au plus : ce que `read` lit d'un fichier.
+pub const FICHIER_MAX: usize = 10 * 1024 * 1024;
+/// Un fichier voisin, au plus.
+const VOISIN_MAX: usize = 20 * 1024 * 1024;
 /// L'image d'une version, au plus.
 pub const IMAGE_MAX: usize = 12 * 1024 * 1024;
 
@@ -34,6 +41,8 @@ pub const IMAGE_MAX: usize = 12 * 1024 * 1024;
 pub enum Origine {
     /// Moodix l'a montrée.
     Montree,
+    /// Moodix l'a changée sans la montrer.
+    Ecrite,
     /// Le fichier avait changé hors des versions, et revenir à l'une d'elles allait le remplacer.
     Remplacee,
 }
@@ -42,12 +51,13 @@ impl Origine {
     pub fn nom(self) -> &'static str {
         match self {
             Origine::Montree => "montree",
+            Origine::Ecrite => "ecrite",
             Origine::Remplacee => "remplacee",
         }
     }
 
     fn depuis(nom: &str) -> Option<Origine> {
-        [Origine::Montree, Origine::Remplacee]
+        [Origine::Montree, Origine::Ecrite, Origine::Remplacee]
             .into_iter()
             .find(|origine| origine.nom() == nom)
     }
@@ -92,6 +102,8 @@ pub struct Version {
     pub origine: Origine,
     /// Le SHA-256 du fichier gardé.
     pub empreinte: String,
+    /// Ses voisins : le chemin de chacun depuis le dossier du fichier, et son SHA-256.
+    pub voisins: BTreeMap<String, String>,
 }
 
 impl Version {
@@ -106,6 +118,7 @@ impl Version {
             "creeLe": self.cree_le,
             "origine": self.origine.nom(),
             "empreinte": self.empreinte,
+            "voisins": self.voisins,
         })
     }
 
@@ -129,11 +142,30 @@ impl Version {
             cree_le: texte("creeLe")?,
             origine: Origine::depuis(valeur.get("origine")?.as_str()?)?,
             empreinte: texte("empreinte")?,
+            // (Une version d'avant n'en a pas.)
+            voisins: valeur
+                .get("voisins")
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+                .filter(|(nom, _)| reste_dedans(nom))
+                .filter_map(|(nom, empreinte)| Some((nom.clone(), empreinte.as_str()?.to_owned())))
+                .collect(),
         })
     }
 
+    /// Le fichier et ses voisins sont comme elle, d'après leurs empreintes.
+    fn est_pareille(&self, empreinte: &str, voisins: &BTreeMap<String, String>) -> bool {
+        self.empreinte == empreinte && self.voisins == *voisins
+    }
+
+    /// … d'après ce qu'ils contiennent.
+    pub fn contient(&self, octets: &[u8], voisins: &[(String, Vec<u8>)]) -> bool {
+        self.est_pareille(&empreinte(octets), &empreintes(voisins))
+    }
+
     /// Elle vient de ce fichier.
-    fn est_de(&self, chemin: &str) -> bool {
+    pub fn est_de(&self, chemin: &str) -> bool {
         if cfg!(windows) {
             self.chemin.to_lowercase() == chemin.to_lowercase()
         } else {
@@ -146,6 +178,13 @@ fn empreinte(octets: &[u8]) -> String {
     hex::encode(Sha256::digest(octets))
 }
 
+fn empreintes(voisins: &[(String, Vec<u8>)]) -> BTreeMap<String, String> {
+    voisins
+        .iter()
+        .map(|(nom, contenu)| (nom.clone(), empreinte(contenu)))
+        .collect()
+}
+
 fn introuvable() -> Probleme {
     Probleme::new(Code::ApercuVersionIntrouvable)
 }
@@ -154,6 +193,17 @@ fn introuvable() -> Probleme {
 fn dossier(historique: &Path, conversation: &str) -> Result<PathBuf, Probleme> {
     let id = verifier_id(Some(&Value::String(conversation.to_string())))?;
     Ok(conversations::dossier(historique, &id).join(DOSSIER))
+}
+
+/// Une version de plus à la fois : deux agents peuvent travailler dans la même conversation.
+static GARDE: Mutex<()> = Mutex::new(());
+
+/// Le contenu du fichier d'une maquette ; rien quand il ne se lit pas, ou qu'il est sur le réseau, qui n'est pas joint sans raison.
+pub fn fichier(chemin: &str) -> Option<Vec<u8>> {
+    let chemin = Path::new(chemin);
+    (!chemin.starts_with(r"\\"))
+        .then(|| lire_ordinaire(chemin, FICHIER_MAX).ok())
+        .flatten()
 }
 
 /// Un fichier ordinaire, jamais un lien, lu en entier s'il tient dans `max`.
@@ -213,30 +263,50 @@ pub fn contenu(historique: &Path, conversation: &str, numero: u32) -> Result<Vec
     })
 }
 
-/// Garde `octets`, le contenu du fichier `chemin`, comme une nouvelle version. Pareil à la dernière du même fichier : c'est
-/// elle, rien n'est gardé deux fois.
+/// Un voisin d'une version, par son nom.
+pub fn voisin(historique: &Path, conversation: &str, version: &Version, nom: &str) -> Option<Vec<u8>> {
+    let gardes = dossier(historique, conversation).ok()?;
+    lire_ordinaire(&gardes.join(nom_du_voisin(version.voisins.get(nom)?)), VOISIN_MAX).ok()
+}
+
+fn nom_du_voisin(empreinte: &str) -> String {
+    format!("{empreinte}.voisin")
+}
+
+/// Garde `octets`, le contenu du fichier `chemin`, et ses voisins, comme une nouvelle version. Pareille à la dernière du même
+/// fichier : c'est elle, rien n'est gardé deux fois.
 pub fn garder(
     historique: &Path,
     conversation: &str,
     chemin: &Path,
     octets: &[u8],
+    voisins: &[(String, Vec<u8>)],
     ecran: Ecran,
     origine: Origine,
 ) -> Result<Version, Probleme> {
     if octets.len() > FICHIER_MAX {
         return Err(Probleme::new(Code::ApercuFichierTropLourd));
     }
+    let _seul = GARDE.lock().unwrap_or_else(PoisonError::into_inner);
     let dossier = dossier(historique, conversation)?;
-    let (empreinte, chemin_dit) = (empreinte(octets), chemin.to_string_lossy().into_owned());
+    let (ici, chemin_dit) = (empreinte(octets), chemin.to_string_lossy().into_owned());
+    let noms = empreintes(voisins);
     let versions = liste(historique, conversation)?;
     let siennes: Vec<&Version> = versions.iter().filter(|v| v.est_de(&chemin_dit)).collect();
-    if let Some(derniere) = siennes.last().filter(|derniere| derniere.empreinte == empreinte) {
+    if let Some(derniere) = siennes.last().filter(|derniere| derniere.est_pareille(&ici, &noms)) {
         return Ok((*derniere).clone());
     }
     if let Some(parent) = dossier.parent() {
         dossier_prive(parent)?;
     }
     dossier_prive(&dossier)?;
+    for (nom, contenu) in voisins {
+        let garde = dossier.join(nom_du_voisin(&noms[nom]));
+        // Le même contenu, déjà gardé par une autre version.
+        if !fs::symlink_metadata(&garde).is_ok_and(|infos| infos.len() == contenu.len() as u64) {
+            moodix_core::fichiers::ecrire_entier(&garde, contenu).map_err(Probleme::interne)?;
+        }
+    }
     let mut version = Version {
         numero: versions.last().map_or(0, |derniere| derniere.numero) + 1,
         version: siennes.last().map_or(0, |derniere| derniere.version) + 1,
@@ -247,7 +317,8 @@ pub fn garder(
         ecran,
         cree_le: instants::maintenant(),
         origine,
-        empreinte,
+        empreinte: ici,
+        voisins: noms,
     };
     // Un numéro déjà pris (une copie laissée sans sa fiche par un arrêt) n'est jamais réécrit : le suivant.
     loop {
@@ -317,34 +388,89 @@ pub fn images(historique: &Path, conversation: &str) -> Result<Vec<(u32, Ecran)>
     Ok(images)
 }
 
-/// La version que chaque fichier contient en ce moment, par numéro ; un fichier changé depuis n'en a pas.
-pub fn actuelles(versions: &[Version]) -> Vec<u32> {
-    let mut vus: Vec<&str> = Vec::new();
-    let mut actuelles = Vec::new();
+/// La dernière version de chaque fichier, la plus récente d'abord.
+pub fn dernieres(versions: &[Version]) -> Vec<&Version> {
+    let mut dernieres: Vec<&Version> = Vec::new();
     for version in versions.iter().rev() {
-        if vus.iter().any(|chemin| version.est_de(chemin)) {
-            continue;
+        if !dernieres.iter().any(|autre| version.est_de(&autre.chemin)) {
+            dernieres.push(version);
         }
-        vus.push(&version.chemin);
-        // (Un partage du réseau n'est pas joint pour une liste.)
-        if version.chemin.starts_with(r"\\") {
-            continue;
-        }
-        let Ok(octets) = lire_ordinaire(Path::new(&version.chemin), FICHIER_MAX) else {
-            continue;
-        };
-        let ici = empreinte(&octets);
-        let sienne = versions
-            .iter()
-            .rev()
-            .find(|autre| autre.est_de(&version.chemin) && autre.empreinte == ici);
-        actuelles.extend(sienne.map(|sienne| sienne.numero));
     }
-    actuelles
+    dernieres
 }
 
-/// Le fichier d'origine d'une version, remis comme elle ; ce qu'il contenait, gardé comme une version de plus quand aucune
-/// ne l'avait (rendue). Rien n'est réécrit tant que ce qu'il contenait n'est pas en sûreté.
+/// La version que chaque fichier contient en ce moment, ses voisins compris, par numéro ; un fichier changé depuis n'en a pas.
+pub fn actuelles(versions: &[Version]) -> Vec<u32> {
+    dernieres(versions)
+        .into_iter()
+        .filter_map(|derniere| {
+            let ici = empreinte(&fichier(&derniere.chemin)?);
+            let mut la = SurLeDisque::autour_de(&derniere.chemin);
+            versions
+                .iter()
+                .rev()
+                .find(|autre| autre.est_de(&derniere.chemin) && autre.empreinte == ici && la.a_les_voisins_de(autre))
+                .map(|sienne| sienne.numero)
+        })
+        .collect()
+}
+
+/// Les voisins d'un fichier tels qu'ils sont sur le disque, chacun lu une fois.
+struct SurLeDisque {
+    dossier: PathBuf,
+    /// Le contenu de chacun, et son empreinte ; rien : absent.
+    vus: BTreeMap<String, Option<(Vec<u8>, String)>>,
+}
+
+impl SurLeDisque {
+    fn autour_de(chemin: &str) -> SurLeDisque {
+        SurLeDisque {
+            dossier: Path::new(chemin).parent().unwrap_or(Path::new("")).to_owned(),
+            vus: BTreeMap::new(),
+        }
+    }
+
+    /// La place d'un voisin ; refusée quand un lien mène hors du dossier.
+    fn place(&self, nom: &str) -> io::Result<PathBuf> {
+        let place = nom
+            .split('/')
+            .fold(self.dossier.clone(), |chemin, partie| chemin.join(partie));
+        let Ok(racine) = self.dossier.canonicalize() else {
+            return Ok(place);
+        };
+        let reel = place.ancestors().skip(1).find_map(|parent| parent.canonicalize().ok());
+        if reste_dedans(nom) && reel.is_some_and(|reel| reel.starts_with(racine)) {
+            Ok(place)
+        } else {
+            Err(io::Error::other("hors du dossier de la maquette"))
+        }
+    }
+
+    fn lire(&mut self, nom: &str) -> io::Result<Option<&(Vec<u8>, String)>> {
+        if !self.vus.contains_key(nom) {
+            let lu = match lire_ordinaire(&self.place(nom)?, VOISIN_MAX) {
+                Ok(octets) => {
+                    let empreinte = empreinte(&octets);
+                    Some((octets, empreinte))
+                }
+                Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => None,
+                Err(erreur) => return Err(erreur),
+            };
+            self.vus.insert(nom.to_owned(), lu);
+        }
+        Ok(self.vus.get(nom).and_then(Option::as_ref))
+    }
+
+    fn a_les_voisins_de(&mut self, version: &Version) -> bool {
+        version
+            .voisins
+            .iter()
+            .all(|(nom, empreinte)| matches!(self.lire(nom), Ok(Some((_, la))) if la == empreinte))
+    }
+}
+
+/// Le fichier d'origine d'une version et ses voisins, remis comme elle ; ce qu'ils contenaient, gardé comme une version de plus
+/// quand aucune ne l'avait (rendue). Rien n'est réécrit tant que ce qui s'y trouvait n'est pas en sûreté.
 pub fn revenir(historique: &Path, conversation: &str, numero: u32) -> Result<(Version, Option<Version>), Probleme> {
     let voulue = une(historique, conversation, numero)?;
     let octets = contenu(historique, conversation, numero)?;
@@ -354,33 +480,67 @@ pub fn revenir(historique: &Path, conversation: &str, numero: u32) -> Result<(Ve
             .avec("fichier", &voulue.nom)
             .avec("raison", erreur)
     };
-    let remplacee = match lire_ordinaire(chemin, FICHIER_MAX) {
-        Ok(ici) if ici == octets => return Ok((voulue, None)),
-        Ok(ici) => {
-            let la = empreinte(&ici);
-            let connue = liste(historique, conversation)?
-                .iter()
-                .any(|version| version.est_de(&voulue.chemin) && version.empreinte == la);
-            if connue {
-                None
-            } else {
-                Some(garder(
-                    historique,
-                    conversation,
-                    chemin,
-                    &ici,
-                    voulue.ecran,
-                    Origine::Remplacee,
-                )?)
-            }
-        }
+    let ici = match lire_ordinaire(chemin, FICHIER_MAX) {
+        Ok(ici) => Some(ici),
         Err(erreur) if erreur.kind() == io::ErrorKind::NotFound => None,
         Err(erreur) => return Err(rate(erreur)),
     };
-    if let Some(parent) = chemin.parent() {
-        fs::create_dir_all(parent).map_err(rate)?;
+    let mut la = SurLeDisque::autour_de(&voulue.chemin);
+    // Ceux qui ne sont plus comme elle, et ce qu'ils effaceraient.
+    let mut a_remettre: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+    let mut effaces: Vec<String> = Vec::new();
+    for (nom, voulu) in &voulue.voisins {
+        match la.lire(nom).map_err(rate)? {
+            Some((_, empreinte)) if empreinte == voulu => continue,
+            Some((_, empreinte)) => effaces.push(empreinte.clone()),
+            None => {}
+        }
+        let garde = voisin(historique, conversation, &voulue, nom).ok_or_else(introuvable)?;
+        a_remettre.push((la.place(nom).map_err(rate)?, garde));
     }
-    moodix_core::fichiers::ecrire_entier(chemin, &octets).map_err(rate)?;
+    if a_remettre.is_empty() && ici.as_ref() == Some(&octets) {
+        return Ok((voulue, None));
+    }
+    let siennes = liste(historique, conversation)?;
+    let siennes: Vec<&Version> = siennes
+        .iter()
+        .filter(|version| version.est_de(&voulue.chemin))
+        .collect();
+    let html = ici.as_ref().unwrap_or(&octets);
+    let empreinte = empreinte(html);
+    let gardes = dossier(historique, conversation)?;
+    let en_surete = (ici.is_none()
+        || siennes
+            .iter()
+            .any(|autre| autre.empreinte == empreinte && la.a_les_voisins_de(autre)))
+        && effaces
+            .iter()
+            .all(|efface| gardes.join(nom_du_voisin(efface)).is_file());
+    let remplacee = if en_surete {
+        None
+    } else {
+        let noms: BTreeSet<&String> = siennes.iter().flat_map(|version| version.voisins.keys()).collect();
+        let voisins: Vec<(String, Vec<u8>)> = noms
+            .into_iter()
+            .filter_map(|nom| Some((nom.clone(), la.lire(nom).ok()??.0.clone())))
+            .collect();
+        let origine = Origine::Remplacee;
+        Some(garder(
+            historique,
+            conversation,
+            chemin,
+            html,
+            &voisins,
+            voulue.ecran,
+            origine,
+        )?)
+    };
+    for (place, contenu) in a_remettre.iter().chain([&(chemin.to_owned(), octets)]) {
+        if let Some(parent) = place.parent() {
+            fs::create_dir_all(parent).map_err(rate)?;
+        }
+        moodix_core::fichiers::ecrire_entier(place, contenu).map_err(rate)?;
+    }
     Ok((voulue, remplacee))
 }
 

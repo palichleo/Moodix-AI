@@ -22,6 +22,7 @@ pub mod evenement;
 pub mod film;
 pub mod lectures;
 pub mod local;
+pub mod maquettes;
 pub mod notes;
 pub mod passage;
 pub mod relire;

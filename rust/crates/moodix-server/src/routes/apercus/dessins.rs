@@ -13,6 +13,7 @@ use futures_util::future::BoxFuture;
 use moodix_core::evenements::Genre;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::apercu::releve::Releve;
+use moodix_outils::apercu::voisins::Voisin;
 use moodix_outils::apercu::{Aveugle, Ecran, Gardee, Regard, Vitrine};
 use moodix_store::apercus::{self, Origine};
 use serde_json::{Value, json};
@@ -96,13 +97,21 @@ impl VitrineDuServeur {
         })
     }
 
-    async fn garder_ici(&self, chemin: &Path, contenu: Vec<u8>, ecran: Ecran) -> Result<Gardee, Probleme> {
+    async fn garder_ici(
+        &self,
+        chemin: &Path,
+        contenu: Vec<u8>,
+        voisins: Vec<Voisin>,
+        ecran: Ecran,
+    ) -> Result<Gardee, Probleme> {
         let etat = Etat::depuis(&self.etat).ok_or_else(|| Probleme::new(Code::ApplicationFermeture))?;
         let (id, chemin) = (self.conversation.clone(), chemin.to_path_buf());
         let version = super::sur_le_disque(&etat, move |historique| {
-            apercus::garder(historique, &id, &chemin, &contenu, du_store(ecran), Origine::Montree)
+            let (ecran, origine) = (du_store(ecran), Origine::Montree);
+            apercus::garder(historique, &id, &chemin, &contenu, &voisins, ecran, origine)
         })
         .await?;
+        super::dire(&etat, &self.conversation);
         Ok(Gardee {
             numero: version.numero,
             version: version.version,
@@ -164,6 +173,7 @@ impl VitrineDuServeur {
             apercus::garder_l_image(historique, &id, numero, du_store(ecran), &image)
         })
         .await
+        .inspect(|_| super::dire(etat, &self.conversation))
         .map_err(|probleme| probleme.texte())
     }
 }
@@ -173,9 +183,10 @@ impl Vitrine for VitrineDuServeur {
         &'a self,
         chemin: &'a Path,
         contenu: Vec<u8>,
+        voisins: Vec<Voisin>,
         ecran: Ecran,
     ) -> BoxFuture<'a, Result<Gardee, Probleme>> {
-        Box::pin(self.garder_ici(chemin, contenu, ecran))
+        Box::pin(self.garder_ici(chemin, contenu, voisins, ecran))
     }
 
     fn regarder<'a>(

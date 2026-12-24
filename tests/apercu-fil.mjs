@@ -5,16 +5,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { memeFichier, maquettesDeReponse } from '../public/chat/apercu/bloc.mjs';
-import { enPrise } from '../public/chat/apercu/maquettes.mjs';
+import { enPrise, maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
 import { erreurDite } from '../public/chat/apercu/mots.mjs';
 import { duMemeFichier, imageDe, versionsDesMaquettes } from '../public/chat/apercu/versions.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { avisDansLaVue } from '../public/prises/avis.mjs';
+import { pageVisee } from '../public/prises/maquette.mjs';
 import { cadreDeLaMaquette } from '../public/prises/maquette-cadre.mjs';
 import { codeDeLaMaquette } from '../public/prises/maquette-code.mjs';
 import { boiteDeMaquette, celuiDe, ecransDe } from '../public/prises/maquette-ecrans.mjs';
 import { bandeDeLaMaquette } from '../public/prises/maquette-gestes.mjs';
 import { infosDeLaMaquette } from '../public/prises/maquette-infos.mjs';
+import { ouverteAvant, repriseDesMaquettes } from '../public/prises/maquette-reprise.mjs';
 import { celleDuFichier, versionASuivre } from '../public/prises/maquette-suite.mjs';
 import { BOX } from '../public/take-scene.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
@@ -37,7 +39,7 @@ function reponse(t, versions = []) {
     api = async (route, body) => {
       demandes.push([route, body]);
       if (route.endsWith('/revenir')) return { json: async () => ({ gardee: 4, versions: [...versions, version(4, 4, { origine: 'remplacee' })] }) };
-      return { json: async () => ({ versions }) };
+      return { json: async () => ({ versions: [...versions] }) };
     },
     connues = versionsDesMaquettes({ api }),
     fin = document.createElement('p');
@@ -133,7 +135,7 @@ test('aucune erreur écrite pour le modèle ne se montre telle quelle', () => {
   for (const [erreur, dite] of [
     ['File not found: x/a.html\n\nDid you mean one of these?\nb.html', 'a.html est introuvable.'],
     ['preview shows .html files only: a.txt', 'a.html n’est pas une page HTML.'],
-    ['File is too large to preview (3 MB)', 'a.html est trop lourd, 1 Mo au plus.'],
+    ['File is too large to preview (3 MB)', 'a.html est trop lourd, 10 Mo au plus.'],
     ['size must look like 1280x800 (…)', 'la taille d’écran demandée n’est pas possible.'],
     ['Unable to keep the preview: Le disque est plein.', 'a.html n’a pas pu être gardé. Le disque est plein.'],
   ])
@@ -186,9 +188,12 @@ test('la vue suit qui regarde la dernière version, ou celle du fichier après u
   assert.equal(celleDuFichier(change, celleDuFichier(revenu)), 1);
   assert.equal(suivie(1, { avant: change, fichier: 1 }), 4);
   assert.equal(suivie(2, { avant: revenu }), null);
-  // Le retour lui-même ne mène nulle part : ni la même liste, ni ce que le fichier contenait avant.
-  assert.equal(suivie(3, { apres: revenu }), null);
-  assert.equal(suivie(3, { apres: [version(4, 4, { origine: 'remplacee' }), ...revenu] }), null);
+  // Changée sans être montrée, elle se suit pareil.
+  assert.equal(suivie(3, { apres: [version(4, 4, { origine: 'ecrite', actuelle: true }), ...avant.slice(1)] }), 4);
+  // Le fichier redevenu la version 1 : qui le regardait l'y suit, qui venait d'y revenir y est déjà. Ce qu'il contenait avant un
+  // retour ne mène nulle part.
+  const remis = [version(4, 4, { origine: 'remplacee' }), ...revenu];
+  for (const apres of [revenu, remis]) assert.deepEqual([suivie(3, { apres }), suivie(2, { apres }), suivie(1, { apres })], [1, null, null]);
   assert.equal(suivie(1, { avant: [], fichier: null }), null);
 });
 
@@ -254,6 +259,152 @@ test('Échap tapé dans la maquette recule d’un pas dans la vue ; rien d’aut
   cadre.fermer();
   surMessage({ quoi: 'echap' });
   assert.equal(fois, 1);
+});
+
+test('un lien vers une autre page de la maquette : cliqué, il l’ouvre à sa place ; sa place se garde', t => {
+  poserPage(t);
+  const frame = document.createElement('div'),
+    element = document.createElement('iframe'),
+    ouvertes = [],
+    liens = [],
+    cadre = cadreDeLaMaquette({ frame, surLien: vers => liens.push(vers), ouvrir: quoi => (ouvertes.push(quoi), { element, place: 'ici', fermer() {} }) });
+  cadre.montrer({ nom: 'a.html', adresse: '/apercu/1?key=k', etat: 'affichee' }, 'c1/1', { largeur: 1280, hauteur: 800 }, 1, { place: 'avant' });
+  assert.deepEqual([ouvertes[0].adresse, ouvertes[0].place], ['/apercu/1?key=k', 'avant']);
+  // Écrit par son script, sans que personne n'ait cliqué chez elle : rien.
+  ouvertes[0].surMessage({ quoi: 'page', vers: 'contact.html' });
+  document.activeElement = element;
+  ouvertes[0].surMessage({ quoi: 'page', vers: 4 });
+  ouvertes[0].surMessage({ quoi: 'page', vers: 'contact.html' });
+  assert.deepEqual(liens, ['contact.html']);
+  assert.deepEqual(cadre.ou(), { page: '', place: 'ici' });
+  cadre.aller('pages/à propos.html#bas');
+  assert.deepEqual([ouvertes[1].adresse, ouvertes[1].place], ['/apercu/1?key=k&page=pages%2F%C3%A0%20propos.html#bas', '']);
+  cadre.relancer();
+  assert.deepEqual([ouvertes[2].adresse, ouvertes[2].place], ['/apercu/1?key=k', '']);
+
+  assert.deepEqual(pageVisee('../prix.html?x#a', 'pages/contact.html'), { nom: 'prix.html', ancre: '#a' });
+  assert.deepEqual(pageVisee('suite.html', 'pages/contact.html'), { nom: 'pages/suite.html', ancre: '' });
+  for (const dehors of ['../a.html', '/a.html', 'https://a.fr/d/a.html', '//m/a.html', '%2e%2e/a.html']) assert.equal(pageVisee(dehors, 'a.html'), null, dehors);
+});
+
+test('d’une version à la suivante, on reste où l’on en était ; la page relancée retrouve la vue', t => {
+  const garde = new Map(),
+    avant = globalThis.sessionStorage;
+  globalThis.sessionStorage = { getItem: cle => garde.get(cle) ?? null, setItem: (cle, valeur) => garde.set(cle, valeur), removeItem: cle => garde.delete(cle) };
+  t.after(() => (globalThis.sessionStorage = avant));
+  const prise = (numero, plus) => ({ conversationId: 'c1', maquette: version(numero, numero, plus) }),
+    ecrans = ecransDe({ largeur: 1280, hauteur: 800 }),
+    reprise = repriseDesMaquettes();
+  assert.equal(reprise.arriver(prise(1), true), null);
+  assert.equal(reprise.ecran(prise(1), ecrans), undefined, 'rien de choisi : le sien');
+  reprise.choisir(ecrans[0]);
+  reprise.partir({ page: 'b.html', place: 'ici', code: { defile: 40 } }, true);
+  const suite = reprise.arriver(prise(2), true);
+  assert.deepEqual([suite.page, suite.place, suite.code], ['b.html', 'ici', { defile: 40 }]);
+  assert.equal(reprise.ecran(prise(2), ecrans).id, 'telephone');
+  // Un autre fichier : ni la place, ni l'écran.
+  reprise.partir({ place: 'la' }, true);
+  assert.equal(reprise.arriver(prise(5, { chemin: 'C:\\travaux\\b.html' }), true), null);
+  assert.equal(reprise.ecran(prise(5, { chemin: 'C:\\travaux\\b.html' }), ecrans), undefined);
+  reprise.partir({}, true);
+  reprise.arriver(prise(2), true);
+  // La page relancée : la même vue, à la même taille, dans la même conversation seulement.
+  assert.deepEqual([ouverteAvant('c1').numero, ouverteAvant('c1').derniere, ouverteAvant('c2')], [2, true, null]);
+  assert.equal(repriseDesMaquettes().ecran(prise(2), ecrans).id, 'telephone');
+  // La vue fermée : l'écran choisi reste, la place non, et rien ne se rouvre.
+  reprise.partir({ place: 'ici' }, false);
+  assert.equal(ouverteAvant('c1'), null);
+  assert.equal(reprise.arriver(prise(3), true), null);
+  assert.equal(reprise.ecran(prise(3), ecrans).id, 'telephone');
+  garde.set('moodix.maquette', '{');
+  assert.equal(ouverteAvant('c1'), null);
+});
+
+test('la page relancée rouvre la maquette qui y était, une fois, sauf si une autre a été ouverte entre-temps', async t => {
+  let garde = null;
+  const avant = globalThis.sessionStorage,
+    noter = (conversation, numero, derniere) => (garde = JSON.stringify({ conversation, numero, derniere })),
+    vues = [];
+  globalThis.sessionStorage = { getItem: () => garde, setItem: (_, valeur) => (garde = valeur), removeItem: () => (garde = null) };
+  t.after(() => (globalThis.sessionStorage = avant));
+  const relancer = (pendant = () => {}) =>
+    maquettesDuChat({
+      api: async () => (pendant(), { json: async () => ({ versions: [version(1, 1), version(2, 2)] }) }),
+      voir: async ({ maquette }) => void vues.push(maquette.numero),
+      notice: assert.fail,
+      quandBouge() {},
+    }).versions;
+  noter('c1', 1, false);
+  const versions = relancer();
+  await versions.retrouver(null);
+  await versions.retrouver('c1');
+  await versions.retrouver('c1');
+  assert.deepEqual(vues, [1]);
+  // On regardait la plus récente : c'est elle, même arrivée depuis.
+  noter('c1', 1, true);
+  await relancer().retrouver('c1');
+  assert.deepEqual(vues, [1, 2]);
+  await relancer().retrouver('c2');
+  await relancer(() => noter('c1', 2, true)).retrouver('c1');
+  assert.deepEqual(vues, [1, 2]);
+});
+
+test('une version sans image : la page la prend une fois, et le bloc du fil la montre dès qu’elle est là', async t => {
+  const sans = version(2, 2, { origine: 'ecrite', images: {} }),
+    gardees = [sans],
+    a = reponse(t, gardees),
+    vus = [],
+    envois = [],
+    versions = versionsDesMaquettes({
+      api: async (route, corps) => (corps && envois.push([route, corps]), { json: async () => ({ versions: [sans] }) }),
+      voir: async quoi => (vus.push(quoi), { image: 'data:image/png;base64,AA' }),
+    }),
+    ecran = { largeur: 1280, hauteur: 800 };
+  await Promise.all([versions.illustrer('c1', 2, ecran), versions.illustrer('c1', 2, ecran)]);
+  await versions.illustrer('c1', 9, ecran);
+  assert.deepEqual([vus.length, vus[0].nom, vus[0].adresse], [1, 'c1/2', '/apercu/2/']);
+  assert.deepEqual(envois, [['apercus/c1/2/image', { ...ecran, image: 'data:image/png;base64,AA' }]]);
+  document.hidden = true;
+  await versions.illustrer('c1', 2, ecran);
+  assert.equal(vus.length, 1, 'cachée, elle ne dessine rien');
+  document.hidden = false;
+
+  a.maquettes.dire([montree('x', 2, 2, { defauts: undefined, erreur: 'Pas vérifiée : la fenêtre était réduite.' })], false);
+  await attendre();
+  assert.match(a.blocs()[0].textContent, /fenêtre était réduite/);
+  await a.connues.lire('c1');
+  gardees[0] = { ...sans, images: { '1280x800': '/image' } };
+  await a.connues.changees('c1');
+  await attendre();
+  assert.doesNotMatch(a.blocs()[0].textContent, /réduite/);
+  assert.match(a.blocs()[0].querySelector('.creation-image img').getAttribute('src') ?? a.blocs()[0].querySelector('.creation-image img').src, /\/image$/);
+});
+
+test('l’agent n’a pas encore écrit le nom du fichier : rien ne casse', async t => {
+  const a = reponse(t),
+    rates = [],
+    noter = erreur => rates.push(erreur);
+  process.on('unhandledRejection', noter);
+  t.after(() => process.off('unhandledRejection', noter));
+  const vivante = [etape('x', undefined, { resume: '', vivante: true })];
+  a.maquettes.dire(vivante, true);
+  await a.attendre();
+  a.maquettes.dire(vivante, true);
+  await attendre();
+  assert.deepEqual(rates, []);
+});
+
+test('les versions ont changé pendant qu’on les lisait : elles se relisent après', async () => {
+  let lectures = 0;
+  const versions = versionsDesMaquettes({ api: async () => (lectures++, { json: async () => ({ versions: [version(lectures, lectures)] }) }) });
+  await versions.changees('c1');
+  assert.equal(lectures, 0, 'une conversation que la page ne montre pas');
+  const premiere = versions.lire('c1');
+  await Promise.all([premiere, versions.changees('c1')]);
+  assert.deepEqual([lectures, versions.toutes('c1')[0].numero], [2, 2]);
+  await versions.changees();
+  await attendre();
+  assert.equal(lectures, 3);
 });
 
 test('la fenêtre cachée : rien ne s’ouvre, la maquette attend son retour', t => {

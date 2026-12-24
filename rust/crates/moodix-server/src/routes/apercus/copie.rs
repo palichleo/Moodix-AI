@@ -1,28 +1,55 @@
-//! La maquette telle qu'elle s'ouvre : la version gardée, avec deux ajouts que son fichier n'a pas. Chaque balise porte sa
-//! ligne (`data-moodix-ligne`), pour dire au modèle où est un défaut ; et le script de Moodix (`sonde.js`) passe avant tout le
-//! reste, pour répondre à la page et relever ce qui ne va pas.
+//! La maquette telle qu'elle s'ouvre : la version gardée, avec trois ajouts que son fichier n'a pas. Chaque balise porte sa
+//! ligne (`data-moodix-ligne`), pour dire au modèle où est un défaut ; ses fichiers voisins sont dans la page même
+//! (`moodix_outils::apercu::integrer`) ; et le script de Moodix (`sonde.js`) passe avant tout le reste, pour répondre à la page et
+//! relever ce qui ne va pas.
+
+use moodix_outils::apercu::balises::balises;
+use moodix_outils::apercu::integrer::{Retouche, integrer};
 
 /// Le script ajouté à la maquette. Il tourne enfermé avec elle.
 const SONDE: &str = include_str!("sonde.js");
+/// Sa place pour les lignes que les voisins ajoutent : `[la première, combien de plus, le fichier]`.
+const AJOUTS: &str = "[/* ajouts */]";
 
-/// Les balises dont le contenu n'est pas du HTML : rien n'y est marqué.
-const TEXTE_BRUT: [&str; 9] = [
-    "script", "style", "textarea", "title", "noscript", "iframe", "xmp", "noembed", "noframes",
-];
-
-/// La maquette prête à s'ouvrir.
-pub(super) fn a_ouvrir(html: &str) -> String {
+/// La page `nom` de la maquette, prête à s'ouvrir. `voisin` : le contenu d'un fichier gardé avec elle.
+pub(super) fn a_ouvrir(html: &str, nom: &str, voisin: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> String {
     let html = html.strip_prefix('\u{feff}').unwrap_or(html);
     let entree = apres_le_doctype(html);
-    let (avant, apres) = html.split_at(entree);
-    let lignes_avant = avant.matches('\n').count();
+    let mut retouches = marques(html);
+    retouches.extend(integrer(html, nom, voisin));
+    // (À la même place, la marque d'abord : c'est l'ordre où elles sont là.)
+    retouches.sort_by_key(|retouche| retouche.place.start);
+    let mut ajouts = Vec::new();
     let mut prete = String::with_capacity(html.len() * 5 / 4 + SONDE.len());
-    prete.push_str(avant);
-    prete.push_str("<script>");
-    prete.push_str(SONDE);
-    prete.push_str("</script>");
-    marquer(apres, lignes_avant + 1, &mut prete);
-    prete
+    let (mut ici, mut compte, mut ligne) = (entree, 0, 1 + html[..entree].matches('\n').count());
+    for Retouche { place, texte, nom } in retouches {
+        // Dans un morceau déjà remplacé, ou avant le début.
+        if place.start < ici {
+            continue;
+        }
+        prete.push_str(&html[ici..place.start]);
+        ligne += prete[compte..].matches('\n').count();
+        compte = prete.len();
+        let plus = texte.matches('\n').count();
+        let moins = html[place.clone()].matches('\n').count();
+        if nom.is_some() || plus != moins {
+            ajouts.push(serde_json::json!([
+                ligne,
+                plus as i64 - moins as i64,
+                nom.unwrap_or_default()
+            ]));
+        }
+        prete.push_str(&texte);
+        ici = place.end;
+    }
+    prete.push_str(&html[ici..]);
+    // (Un nom de fichier ne ferme pas la balise du script.)
+    let ajouts = serde_json::Value::Array(ajouts).to_string().replace('<', "\\u003c");
+    format!(
+        "{}<script>{}</script>{prete}",
+        &html[..entree],
+        SONDE.replace(AJOUTS, &ajouts)
+    )
 }
 
 /// La place juste après `<!doctype …>` (la page garde ainsi son mode d'affichage), ou le début quand il n'y en a pas.
@@ -48,86 +75,38 @@ fn apres_le_doctype(html: &str) -> usize {
     }
 }
 
-/// `html`, dont la première ligne est la `ligne`-ième du fichier, chaque balise ouvrante avec la sienne.
-fn marquer(html: &str, mut ligne: usize, sortie: &mut String) {
-    let octets = html.as_bytes();
-    // Ce qui est déjà recopié, et ce qui est déjà compté.
-    let (mut recopie, mut compte, mut ici) = (0, 0, 0);
-    while let Some(trouve) = html[ici..].find('<') {
-        let debut = ici + trouve;
-        let reste = &html[debut..];
-        if reste.starts_with("<!--") {
-            ici = reste[2..].find("-->").map_or(html.len(), |fin| debut + 2 + fin + 3);
-            continue;
-        }
-        if !octets.get(debut + 1).is_some_and(u8::is_ascii_alphabetic) {
-            ici = debut + 1;
-            continue;
-        }
-        let nom = &reste[1..];
-        let nom = &nom[..nom
-            .find(|c: char| c.is_ascii_whitespace() || c == '/' || c == '>')
-            .unwrap_or(nom.len())];
-        let apres_le_nom = debut + 1 + nom.len();
-        ligne += html[compte..debut].matches('\n').count();
-        compte = debut;
-        sortie.push_str(&html[recopie..apres_le_nom]);
-        sortie.push_str(&format!(" data-moodix-ligne=\"{ligne}\""));
-        recopie = apres_le_nom;
-        ici = fin_de_la_balise(octets, apres_le_nom);
-        let nom = nom.to_ascii_lowercase();
-        if TEXTE_BRUT.contains(&nom.as_str()) {
-            ici = fermeture(octets, ici, nom.as_bytes());
-        }
-    }
-    sortie.push_str(&html[recopie..]);
-}
-
-/// La place après le `>` qui ferme la balise ouverte, hors des valeurs entre guillemets.
-fn fin_de_la_balise(octets: &[u8], mut ici: usize) -> usize {
-    while let Some(octet) = octets.get(ici) {
-        ici += 1;
-        match octet {
-            b'>' => return ici,
-            b'=' => {
-                while octets.get(ici).is_some_and(u8::is_ascii_whitespace) {
-                    ici += 1;
-                }
-                if let Some(guillemet @ (b'"' | b'\'')) = octets.get(ici) {
-                    ici += 1;
-                    while octets.get(ici).is_some_and(|octet| octet != guillemet) {
-                        ici += 1;
-                    }
-                    ici += 1;
-                }
+/// La ligne de chaque balise ouvrante, à mettre après son nom.
+fn marques(html: &str) -> Vec<Retouche> {
+    let (mut ligne, mut compte) = (1, 0);
+    balises(html)
+        .map(|balise| {
+            ligne += html[compte..balise.debut].matches('\n').count();
+            compte = balise.debut;
+            Retouche {
+                place: balise.apres_le_nom..balise.apres_le_nom,
+                texte: format!(" data-moodix-ligne=\"{ligne}\""),
+                nom: None,
             }
-            _ => {}
-        }
-    }
-    octets.len()
-}
-
-/// La place de `</nom`, à partir de `ici` ; la fin sans elle.
-fn fermeture(octets: &[u8], ici: usize, nom: &[u8]) -> usize {
-    (ici..octets.len())
-        .find(|debut| {
-            octets[*debut] == b'<'
-                && octets.get(debut + 1) == Some(&b'/')
-                && octets
-                    .get(debut + 2..debut + 2 + nom.len())
-                    .is_some_and(|sien| sien.eq_ignore_ascii_case(nom))
         })
-        .unwrap_or(octets.len())
+        .collect()
 }
 
 #[cfg(test)]
 mod essais {
     use super::*;
 
+    /// La copie prête, sans le script de Moodix.
+    fn copie(html: &str, voisins: &[(&str, &str)]) -> String {
+        let prete = a_ouvrir(html, "accueil.html", &mut |nom| {
+            let voisin = voisins.iter().find(|(sien, _)| *sien == nom);
+            voisin.map(|(_, contenu)| contenu.as_bytes().to_vec())
+        });
+        let (avant, reste) = prete.split_once("<script>").unwrap();
+        format!("{avant}{}", reste.split_once("</script>").unwrap().1)
+    }
+
     fn marquee(html: &str) -> String {
-        let mut sortie = String::new();
-        marquer(html, 1, &mut sortie);
-        sortie
+        copie(html, &[])
     }
 
     /// Chaque balise marquée, avec sa ligne.
@@ -164,12 +143,13 @@ mod essais {
         // Une balise jamais fermée, un accent, une fin de fichier au milieu : rien ne casse.
         for casse in ["<script>x", "<p title=\"é", "é<", "<a", "<!--", "<p =", "<é>"] {
             marquee(casse);
-            a_ouvrir(casse);
+            copie(casse, &[("x", "")]);
         }
     }
 
     #[test]
     fn le_script_de_moodix_passe_avant_tout_mais_apres_le_doctype() {
+        let a_ouvrir = |html: &str| a_ouvrir(html, "a.html", &mut |_| None);
         let prete = a_ouvrir("\u{feff}<!-- a\n -->\n<!DOCTYPE html>\n<p>x</p>");
         assert!(prete.starts_with("<!-- a\n -->\n<!DOCTYPE html><script>"));
         assert!(prete.ends_with("</script>\n<p data-moodix-ligne=\"4\">x</p>"));
@@ -177,5 +157,31 @@ mod essais {
         assert!(a_ouvrir("<!-- x --><p>x</p>").starts_with("<script>"));
         // Il ne se ferme pas lui-même.
         assert!(!SONDE.to_ascii_lowercase().contains("</script") && !SONDE.contains("<!--"));
+    }
+
+    #[test]
+    fn ses_voisins_sont_dans_la_page_et_chaque_ligne_garde_la_sienne() {
+        let html = "<!doctype html>\n<link rel=stylesheet href=a.css>\n<script src=app.js></script>\n<script src=fin.js defer></script>\n<p>x</p>";
+        let voisins = [
+            ("a.css", "a{}\nb{}\n"),
+            ("app.js", "un\ndeux\ntrois"),
+            ("fin.js", "quatre"),
+        ];
+        assert_eq!(
+            copie(html, &voisins),
+            "<!doctype html>\n<style data-moodix-ligne=\"2\"  >a{}\nb{}\n</style>\n<script data-moodix-ligne=\"3\" >un\ndeux\ntrois</script>\n\n<p data-moodix-ligne=\"5\">x</p><script>quatre</script>"
+        );
+        // Le script de Moodix sait où chacun commence dans la copie, et combien de lignes il y ajoute.
+        let prete = a_ouvrir(html, "accueil.html", &mut |nom| {
+            voisins
+                .iter()
+                .find(|(sien, _)| *sien == nom)
+                .map(|(_, contenu)| contenu.as_bytes().to_vec())
+        });
+        assert!(
+            prete.contains(r#"[[2,2,"a.css"],[5,2,"app.js"],[9,0,"fin.js"]]"#),
+            "{prete}"
+        );
+        assert_eq!(SONDE.matches(AJOUTS).count(), 1);
     }
 }

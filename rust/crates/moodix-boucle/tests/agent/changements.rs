@@ -125,6 +125,74 @@ async fn remettre_une_reponse_rend_les_fichiers_et_le_message_suivant_le_dit_au_
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn une_maquette_deja_montree_suit_ce_que_l_agent_ecrit_et_ce_qui_est_remis() {
+    use moodix_core::evenements::Genre;
+    use moodix_store::apercus::{self, Ecran, Origine};
+
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("read", json!({"path": "a.html"})),
+                (
+                    "edit",
+                    json!({"path": "a.html", "oldString": "un", "newString": "deux"}),
+                ),
+                (
+                    "write",
+                    json!({"path": "autre.html", "content": "<p>jamais montrée</p>"}),
+                ),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("C'est fait."), fin("stop")],
+    ]);
+    let (page, historique) = (a(&monde, "a.html"), monde.services.historique_dossier.clone());
+    std::fs::write(&page, "<p>un</p>").unwrap();
+    let ecran = Ecran {
+        largeur: 1280,
+        hauteur: 800,
+    };
+    apercus::garder(
+        &historique,
+        CONVERSATION,
+        &page,
+        b"<p>un</p>",
+        &[],
+        ecran,
+        Origine::Montree,
+    )
+    .unwrap();
+    let mut fil = monde.services.fil.suivre(None);
+    let tour = un_tour(&monde, "Change le mot.").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let vues = || -> (Vec<(String, &'static str)>, Vec<u32>) {
+        let versions = apercus::liste(&historique, CONVERSATION).unwrap();
+        let dites = versions
+            .iter()
+            .map(|une| (une.nom.clone(), une.origine.nom()))
+            .collect();
+        (dites, apercus::actuelles(&versions))
+    };
+    let deux = || vec![("a.html".to_string(), "montree"), ("a.html".to_string(), "ecrite")];
+    assert_eq!(vues(), (deux(), vec![2]));
+    let dite = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let moodix_core::evenements::Recu::Evenement(evenement) = fil.prochain().await
+                && evenement.genre == Genre::Maquettes
+            {
+                return evenement.donnees.clone();
+            }
+        }
+    });
+    assert_eq!(dite.await.unwrap(), json!({"conversationId": CONVERSATION}));
+    // « Remettre » la réponse : le fichier est de nouveau la première, rien de plus à garder.
+    remettre(&monde, &tour, Sens::Remettre).await;
+    assert_eq!(vues(), (deux(), vec![1]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn pendant_une_reponse_qui_travaille_ou_qui_attend_rien_n_est_remis() {
     let mut reponses_du_modele = ecrit_et_modifie();
     reponses_du_modele.extend([

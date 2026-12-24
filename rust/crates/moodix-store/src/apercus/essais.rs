@@ -35,10 +35,26 @@ impl Monde {
             ICI,
             &self.fichier(),
             &octets,
+            &self.voisins(),
             BUREAU,
             Origine::Montree,
         )
         .unwrap()
+    }
+    /// Pose un voisin à côté du fichier : `montrer` le garde avec lui.
+    fn poser(&self, nom: &str, contenu: &str) {
+        let place = self.fichier().parent().unwrap().join(nom);
+        fs::create_dir_all(place.parent().unwrap()).unwrap();
+        fs::write(place, contenu).unwrap();
+    }
+    fn posee(&self, nom: &str) -> String {
+        fs::read_to_string(self.fichier().parent().unwrap().join(nom)).unwrap()
+    }
+    fn voisins(&self) -> Vec<(String, Vec<u8>)> {
+        ["css/style.css", "app.js"]
+            .into_iter()
+            .filter_map(|nom| Some((nom.to_owned(), fs::read(self.fichier().parent()?.join(nom)).ok()?)))
+            .collect()
     }
     fn lue(&self, numero: u32) -> String {
         String::from_utf8(contenu(&self.historique(), ICI, numero).unwrap()).unwrap()
@@ -62,6 +78,7 @@ fn chaque_etat_du_fichier_est_garde_une_fois_et_ne_change_plus() {
         ICI,
         &autre,
         b"<p>panier</p>",
+        &[],
         BUREAU,
         Origine::Montree,
     )
@@ -147,6 +164,88 @@ fn revenir_a_une_version_ne_perd_rien() {
     monde.ecrire(&"x".repeat(FICHIER_MAX + 1));
     assert_eq!(revenir(&historique, ICI, 1).unwrap_err().code, Code::ApercuNonReecrit);
     assert_eq!(fs::metadata(monde.fichier()).unwrap().len(), FICHIER_MAX as u64 + 1);
+}
+
+#[test]
+fn les_voisins_sont_gardes_avec_elle_et_reviennent_avec_elle() {
+    let monde = Monde::new();
+    let historique = monde.historique();
+    let la = || actuelles(&liste(&historique, ICI).unwrap());
+    monde.ecrire("<p>un</p>");
+    monde.poser("css/style.css", "p{color:red}");
+    monde.poser("app.js", "1");
+    let un = monde.montrer();
+    assert_eq!(voisin(&historique, ICI, &un, "app.js").unwrap(), b"1");
+    assert_eq!(voisin(&historique, ICI, &un, "autre.js"), None);
+    // La feuille de style change seule : une version de plus. Le script, pareil, n'est gardé qu'une fois.
+    monde.poser("css/style.css", "p{color:blue}");
+    assert!(la().is_empty());
+    let deux = monde.montrer();
+    assert_eq!((deux.version, la()), (2, vec![2]));
+    assert_eq!(monde.montrer(), deux);
+    let gardes = historique.join(ICI).join(DOSSIER);
+    let voisins = || {
+        let entrees = fs::read_dir(&gardes).unwrap().flatten();
+        entrees
+            .filter(|une| une.path().extension().is_some_and(|la| la == "voisin"))
+            .count()
+    };
+    assert_eq!(voisins(), 3);
+    // Revenir remet tout ; ce qui a changé hors de Moodix, même un seul voisin, est d'abord en sûreté.
+    assert_eq!(revenir(&historique, ICI, 1).unwrap().1, None);
+    assert_eq!((monde.posee("css/style.css").as_str(), la()), ("p{color:red}", vec![1]));
+    monde.poser("app.js", "à la main");
+    let gardee = revenir(&historique, ICI, 2).unwrap().1.unwrap();
+    assert_eq!((gardee.version, monde.posee("app.js").as_str()), (3, "1"));
+    assert_eq!(monde.posee("css/style.css"), "p{color:blue}");
+    revenir(&historique, ICI, 3).unwrap();
+    assert_eq!((monde.posee("app.js").as_str(), la()), ("à la main", vec![3]));
+    // Le dossier effacé, tout revient.
+    fs::remove_dir_all(monde.fichier().parent().unwrap()).unwrap();
+    revenir(&historique, ICI, 1).unwrap();
+    assert_eq!((monde.posee("app.js").as_str(), la()), ("1", vec![1]));
+}
+
+#[test]
+fn une_fiche_ne_fait_ecrire_aucun_voisin_hors_du_dossier() {
+    let monde = Monde::new();
+    monde.ecrire("<p>un</p>");
+    monde.poser("app.js", "1");
+    monde.montrer();
+    let fiche = monde.historique().join(ICI).join(DOSSIER).join("1.json");
+    for mauvais in ["../app.js", "C:/app.js", "a/../../app.js", ".git/app.js", ""] {
+        let mut lue: Value = serde_json::from_slice(&fs::read(&fiche).unwrap()).unwrap();
+        lue["voisins"] = json!({ mauvais: "00" });
+        fs::write(&fiche, lue.to_string()).unwrap();
+        assert!(
+            une(&monde.historique(), ICI, 1).unwrap().voisins.is_empty(),
+            "{mauvais}"
+        );
+    }
+    // Un sous-dossier devenu un lien vers ailleurs n'est pas suivi.
+    let (ailleurs, site) = (
+        monde.temp.path().join("ailleurs"),
+        monde.fichier().parent().unwrap().to_owned(),
+    );
+    fs::create_dir_all(&ailleurs).unwrap();
+    monde.poser("css/style.css", "p{}");
+    monde.ecrire("<p>deux</p>");
+    let deux = monde.montrer();
+    fs::remove_dir_all(site.join("css")).unwrap();
+    #[cfg(windows)]
+    std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .args([&site.join("css"), &ailleurs])
+        .output()
+        .unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&ailleurs, site.join("css")).unwrap();
+    assert!(site.join("css").is_dir());
+    assert_eq!(
+        revenir(&monde.historique(), ICI, deux.numero).unwrap_err().code,
+        Code::ApercuNonReecrit
+    );
+    assert_eq!(fs::read_dir(&ailleurs).unwrap().count(), 0);
 }
 
 #[test]

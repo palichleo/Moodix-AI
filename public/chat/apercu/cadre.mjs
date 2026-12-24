@@ -2,10 +2,11 @@
  * Une maquette ouverte dans son cadre enfermé (`sandbox="allow-scripts"`, sa politique vient du serveur) : elle ne peut que
  * tourner et envoyer des messages, dont l'appelant lit les champs qu'il attend.
  *
- *   const cadre = ouvrirUneMaquette({ hote, adresse, nom, largeur, hauteur, surArret, surMessage, surPret });
+ *   const cadre = ouvrirUneMaquette({ hote, adresse, nom, largeur, hauteur, place, surArret, surMessage, surPret });
  *   cadre.fermer();
  *
- * `hote` : l'élément qui la contient, à la page ; `nom` : `<conversation>/<numéro>`. Rien n'est rendu (`null`) quand elle est
+ * `hote` : l'élément qui la contient, à la page ; `nom` : `<conversation>/<numéro>` ; `place` : où l'on en était dans la version
+ * d'avant (`cadre.place` de celle-là), ce que sonde.js y a écrit et qu'elle seule relit. Rien n'est rendu (`null`) quand elle est
  * notée arrêtée (gardes.mjs) : `rouvrir: true` au clic de l'utilisateur seulement.
  *
  * La page lui demande un signe chaque seconde. Après cinq secondes de silence, elle est fermée et `surArret` dit pourquoi :
@@ -21,6 +22,8 @@ const CHAQUE = 1000,
   SILENCE = 5000,
   RELANCES = 3,
   ESSAIS = 20,
+  /** Ce qu'une maquette peut faire garder de sa place, au plus. */
+  PLACE_MAX = 65_536,
   VIDE = '/apercu/vide';
 
 const ouvertes = new Set();
@@ -85,7 +88,7 @@ function monter(cadre) {
   cadre.relances++;
   cadre.vecue = false;
   cadre.signe = performance.now();
-  cadre.element = iframe(cadre.adresse, { classe: 'apercu-cadre', title: cadre.titre, largeur: cadre.largeur, hauteur: cadre.hauteur });
+  cadre.element = iframe(cadre.adresse, { classe: 'apercu-cadre', title: cadre.titre, name: cadre.place, largeur: cadre.largeur, hauteur: cadre.hauteur });
   cadre.element.addEventListener('load', () => {
     cadre.prete = true;
     cadre.envoyer({ quoi: 'vie' });
@@ -110,7 +113,9 @@ function entendre({ source, data }) {
     cadre.relances = 1;
     oublierArretee(cadre.nom);
   }
-  if (data.quoi !== 'vie') cadre.surMessage?.(data);
+  if (data.quoi === 'place') {
+    if (typeof data.place === 'string' && data.place.length <= PLACE_MAX) cadre.place = data.place;
+  } else if (data.quoi !== 'vie') cadre.surMessage?.(data);
 }
 
 /** Celle qui boucle, parmi les muettes : celle qui n'a jamais répondu, sinon celle où l'utilisateur est, sinon la dernière. */
@@ -167,10 +172,11 @@ function retirer(cadre) {
   window.removeEventListener('message', entendre);
 }
 
-export function ouvrirUneMaquette({ hote, adresse, nom, largeur, hauteur, titre = 'Maquette', rouvrir = false, surArret, surMessage, surPret }) {
-  if (!rouvrir && estArretee(nom)) return null;
+export function ouvrirUneMaquette({ hote, adresse, nom, largeur, hauteur, titre = 'Maquette', place = '', rouvrir = false, surArret, surMessage, surPret }) {
+  // (Notée aussi le temps de s'ouvrir : la même s'ouvre ailleurs dans cette page, elle ne s'est pas arrêtée.)
+  if (!rouvrir && estArretee(nom) && ![...ouvertes].some(autre => autre.nom === nom)) return null;
   const cadre = {
-    hote, adresse, nom, largeur, hauteur, titre, surArret, surMessage, surPret,
+    hote, adresse, nom, largeur, hauteur, titre, place, surArret, surMessage, surPret,
     // Combien de fois elle a été ouverte sans avoir encore répondu : la première, ou rouverte après une autre.
     relances: 0,
     element: null,

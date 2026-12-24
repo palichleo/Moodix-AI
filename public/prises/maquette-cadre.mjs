@@ -9,10 +9,10 @@ import { noeud } from '../composants/noeud.mjs';
 import { signe } from '../composants/signe.mjs';
 
 /**
- * `frame` : le cadre de la prise ; `quandChange()` : ouverte ou arrêtée ; `surEchap()` : Échap, tapé dans la maquette ; `ouvrir` :
- * cadre.mjs.
+ * `frame` : le cadre de la prise ; `quandChange()` : ouverte ou arrêtée ; `surEchap()` : Échap, tapé dans la maquette ;
+ * `surLien(vers)` : un lien vers une autre de ses pages y a été cliqué ; `ouvrir` : cadre.mjs.
  */
-export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = () => {}, ouvrir = ouvrirUneMaquette }) {
+export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = () => {}, surLien = () => {}, ouvrir = ouvrirUneMaquette }) {
   let ici = null;
   /** Moodix revient à l'écran : celle qui l'attendait s'ouvre. */
   function revenue() {
@@ -44,7 +44,7 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
   }
   function partir({ rouvrir = false } = {}) {
     retirer();
-    const { maquette, nom, ecran } = ici,
+    const { maquette, nom, ecran, page, place } = ici,
       hote = noeud('div', { classe: 'maquette-hote', role: 'group', 'aria-label': `Maquette ${maquette.nom}` }),
       sienne = ici;
     Object.assign(ici, { hote, arret: null, arretee: false });
@@ -59,7 +59,8 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     }
     ici.cadre = ouvrir({
       hote,
-      adresse: maquette.adresse,
+      adresse: maquette.adresse + (page ? `&page=${page.split('#').map(encodeURIComponent).join('#')}` : ''),
+      place,
       nom,
       ...ecran,
       // (Sans `title` : sa bulle passerait sur la maquette. Son nom est celui de l'hôte.)
@@ -67,7 +68,11 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
       rouvrir,
       surPret: () => hote.classList.add('prete'),
       // Tout ce qu'elle peut demander, et seulement quand le clavier est chez elle : elle peut avoir écrit ce message elle-même.
-      surMessage: ({ quoi }) => quoi === 'echap' && ici === sienne && document.activeElement === ici.cadre?.element && surEchap(),
+      surMessage: ({ quoi, vers }) => {
+        if (ici !== sienne || document.activeElement !== ici.cadre?.element) return;
+        if (quoi === 'echap') surEchap();
+        else if (quoi === 'page' && typeof vers === 'string') surLien(vers.slice(0, 1000));
+      },
       surArret: raison => ici === sienne && dire(ARRETS[raison] ?? ARRETS.boucle, { rouvrir: raison !== 'figees' }),
     });
     if (!ici.cadre) return dire(maquette.erreur || ARRETS.boucle);
@@ -88,14 +93,28 @@ export function cadreDeLaMaquette({ frame, quandChange = () => {}, surEchap = ()
     ici = null;
   }
   return {
-    /** `maquette` (chat/apercu/maquettes.mjs, `enPrise`) ; `nom` : celui que `cadre.mjs` attend. */
-    montrer(maquette, nom, ecran, part) {
+    /**
+     * `maquette` (chat/apercu/maquettes.mjs, `enPrise`) ; `nom` : celui que `cadre.mjs` attend ; `page` : une autre de ses pages,
+     * avec son ancre ; `place` : où l'on en était dans la version d'avant.
+     */
+    montrer(maquette, nom, ecran, part, { page = '', place = '' } = {}) {
       fermer();
-      ici = { maquette, nom, ecran, part };
+      ici = { maquette, nom, ecran, part, page, place };
       partir();
     },
+    /** Une autre de ses pages, depuis le haut. */
+    aller(page) {
+      Object.assign(ici, { page, place: '' });
+      partir();
+    },
+    /** Sa page et sa place, pour la version suivante. */
+    ou: () => (ici ? { page: ici.page, place: ici.cadre?.place ?? ici.place } : {}),
     placer: (ecran, part) => ici && placer(ecran, part),
-    relancer: () => ici && partir({ rouvrir: true }),
+    relancer() {
+      if (!ici) return;
+      Object.assign(ici, { page: '', place: '' });
+      partir({ rouvrir: true });
+    },
     arretee: () => Boolean(ici?.arretee),
     fermer,
   };

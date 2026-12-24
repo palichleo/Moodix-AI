@@ -3,6 +3,7 @@
  * chacune s'ouvre, vivante, entourée des autres versions de son fichier.
  */
 import { maquettesDeReponse } from './bloc.mjs';
+import { ouverteAvant } from '../../prises/maquette-reprise.mjs';
 import { oublierArretee } from './gardes.mjs';
 import { duMemeFichier, imageDe, versionsDesMaquettes } from './versions.mjs';
 
@@ -41,6 +42,20 @@ export function maquettesDuChat({ api, voir, notice, quandBouge }) {
       notice(erreur.message);
     }
   }
+  /** La page s'est relancée sur une maquette ouverte. */
+  let relancee = true;
+  /** `conversation` est à l'écran : la maquette qui y était ouverte avant que la page se relance se rouvre, une fois. */
+  versions.retrouver = async conversation => {
+    if (!relancee || !conversation) return;
+    relancee = false;
+    const avant = ouverteAvant(conversation);
+    if (!avant) return;
+    await versions.lire(conversation).catch(() => {});
+    // Une autre a été ouverte pendant ce temps.
+    if (ouverteAvant(conversation)?.numero !== avant.numero) return;
+    const siennes = duMemeFichier(versions.toutes(conversation), avant.numero);
+    if (siennes.length) await ouvrir(conversation, avant.derniere ? siennes[0].numero : avant.numero);
+  };
   return {
     versions,
     ouvrir,

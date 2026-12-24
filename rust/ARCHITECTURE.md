@@ -732,11 +732,17 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   et chaque endroit s'y juge tel que la liste le trouvera (un lien qu'elle vient de déplacer mène ailleurs). « Toujours »
   y retient le dossier à retenir qui contient tous les autres, s'il y en a un. « Arrêter » agit pendant la copie d'un disque à
   l'autre (`moodix_machine::renommer::copier`) : l'original n'a pas bougé.
-- Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML autonome. Chaque version
-  montrée est gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change
-  jamais. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
+- Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML. Chaque version montrée est
+  gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change jamais.
+  Une fois montrée, son fichier est suivi : après un outil qui a pu écrire, une commande ou une remise, ce qu'il est devenu est une
+  version de plus (`moodix_boucle::maquettes`, origine `ecrite`), et l'événement `maquettes` du fil dit aux pages de relire. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
   (`sandbox allow-scripts`, rien du réseau) ; toute autre réponse garde celle de Moodix. La copie servie, pas le fichier gardé, porte
-  la ligne de chaque balise et le script `sonde.js`. `POST /api/apercus/{conversation}/{numero}/revenir` remet le fichier
+  la ligne de chaque balise et le script `sonde.js`.
+  Les fichiers qu'elle nomme à côté d'elle (24/12, `apercu::voisins`) sont gardés avec sa version, une fois par contenu, et mis dans la
+  page même à l'ouverture (`apercu::integrer`) : la politique ne change pas. Rien n'est lu hors de son dossier, liens suivis ; hors du
+  Workspace, seulement ce que la conversation connaît, ou après l'accord de lire ce dossier. Une autre de ses pages s'ouvre par
+  `&page=`, à la demande de la page de Moodix ; revenir remet aussi les voisins.
+  `POST /api/apercus/{conversation}/{numero}/revenir` remet le fichier
   d'origine comme cette version ; ce qui y était, changé hors de Moodix, devient d'abord une version.
 - L'outil `preview` (`moodix_outils::apercu`, ajouté par le serveur, offert avec les autres outils d'agent) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
   par le fil (`Genre::Apercu`), une page ouverte prend la demande une seule fois, ouvre la maquette dans un cadre invisible
@@ -745,16 +751,19 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   maquette : seuls les champs attendus sont lus, chaque texte tenu sur une ligne et coupé ; rien n'y accorde quoi que ce soit.
 - À l'écran, le fil n'a que l'image fixe de la dernière version, un bloc par fichier et par réponse (`public/chat/apercu/bloc.mjs`). La
   maquette vivante s'ouvre dans la vue des prises (`public/prises/maquette.mjs`), une seule à la fois : ce n'est pas une prise, elle
-  n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. Une nouvelle version arrive : la
-  vue la suit si l'on regardait la plus récente, ou celle qu'est devenu le fichier après un retour ; sinon elle reste où elle est
-  (`public/prises/maquette-suite.mjs`). `GET …/{numero}/code` rend le
+  n'entre ni dans les Archives ni dans ce que le modèle sait de la vue, et se ferme avec sa conversation. Une nouvelle version arrive, ou
+  le fichier en redevient une autre : la vue suit si l'on regardait la plus récente, ou celle du fichier ; sinon elle reste où elle est
+  (`public/prises/maquette-suite.mjs`). La taille choisie, la place, ce qui est écrit (jamais un mot de passe) et le code ouvert passent
+  d'une version à l'autre (`maquette-reprise.mjs`) ; la maquette dit sa place, et la relit dans le nom de son cadre, sans que la page
+  de Moodix la lise. `GET …/{numero}/code` rend le
   fichier gardé, `POST …/{numero}/dossier` ouvre le dossier que la version a noté, jamais un chemin donné par la page.
 - Un formulaire de maquette (24/12) : l'enfermement n'a pas `allow-forms`, et le navigateur arrête l'envoi sans prévenir la page.
   `sonde.js` fait le reste : champ réclamé, événement `submit`, fenêtre `method="dialog"` fermée. Rien ne sort. Avec `allow-forms`, une
   maquette qui boucle après un clic sur « Envoyer » tournait encore neuf secondes après sa fermeture (mesuré, Brave et Edge 159).
 - Une maquette qui tourne sans fin (`public/chat/apercu/cadre.mjs`) : le navigateur fait tourner toutes les maquettes ensemble, à part
   de la page. Muette cinq secondes, elle est fermée et notée : elle ne se rouvre pas seule. Un cadre vide (`/apercu/vide`) ouvert puis
-  fermé fait lâcher au navigateur celle qui boucle ; attendre sans lui ne suffit pas (mesuré avec Chromium 159).
+  fermé fait lâcher au navigateur celle qui boucle ; attendre sans lui ne suffit pas (mesuré avec Chromium 159). Il ne la lâche pas,
+  dix secondes et plus, si une maquette a ajouté une page à l'historique (un lien `#ancre`, `pushState`) : `sonde.js` les remplace.
 - Ce que les outils demandent (`moodix_outils::accord`) : une lecture (`read`, `glob`, `grep`) hors du Workspace ou
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau

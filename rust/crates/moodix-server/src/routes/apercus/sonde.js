@@ -4,6 +4,8 @@
  *   { quoi: 'vie' }                     sa réponse au même message de la page : la maquette ne tourne pas sans fin
  *   { quoi: 'dessin', demande, … }      ce qui ne va pas, et son image, quand la page le demande (`dessine`)
  *   { quoi: 'echap' }                   Échap, tapé dans la maquette, qui ne s'en sert pas : aucune autre touche ne sort d'ici
+ *   { quoi: 'page', vers }              un lien vers une autre page de la maquette, cliqué
+ *   { quoi: 'place', place }            où l'on en est, pour la version suivante : elle la reçoit dans le nom de son cadre
  */
 (() => {
   'use strict';
@@ -11,8 +13,23 @@
     // Les erreurs de script disent une ligne de cette copie : celles de ce script sont en trop.
     decalage = moi.textContent.split('\n').length - 1,
     page = window.parent,
-    dire = message => page.postMessage({ moodix: 'apercu', ...message }, '*');
+    dire = message => page.postMessage({ moodix: 'apercu', ...message }, '*'),
+    // Les lignes que ses fichiers voisins ajoutent à cette copie : [la première, combien de plus, le fichier] (copie.rs).
+    AJOUTS = [/* ajouts */],
+    place = window.name;
   moi.remove();
+  window.name = '';
+  /** Une ligne de cette copie : celle du fichier de la maquette, ou d'un de ses voisins. */
+  const vraie = copie => {
+    let ligne = copie - decalage,
+      plus = 0;
+    for (const [de, combien, nom] of AJOUTS) {
+      if (ligne < de) break;
+      if (nom && ligne <= de + combien) return { nom, ligne: ligne - de + 1 };
+      plus += combien;
+    }
+    return { nom: '', ligne: Math.max(0, ligne - plus) };
+  };
 
   // Ce qu'une page enfermée n'a pas, et que les maquettes attendent : une petite mémoire, vidée à chaque ouverture.
   const memoire = () => {
@@ -37,6 +54,9 @@
     if (navigator.userActivation?.hasBeenActive) prendreLeCurseur.apply(this, choix);
   };
   window.focus = () => {};
+  // Ni page de plus dans l'historique : le navigateur garderait en vie une maquette qui boucle, une fois fermée (mesuré), et les
+  // suivantes attendraient avec elle.
+  history.pushState = (...quoi) => history.replaceState(...quoi);
   // Un formulaire ne part jamais d'ici : l'enfermement l'arrête avant même de prévenir la maquette. Ce script fait donc le reste,
   // comme le navigateur : ce qui manque est réclamé, son script reçoit l'envoi, sa fenêtre se ferme.
   const envoyer = (formulaire, bouton = null) => {
@@ -76,15 +96,89 @@
     },
     true,
   );
-  // Un lien vers une autre page ne mène nulle part ici : il ne fait rien, au lieu de faire partir la maquette.
+  // Un lien vers une autre page ne fait jamais partir la maquette. Une autre de ses pages, c'est Moodix qui l'ouvre, si la maquette
+  // n'a pas déjà fait quelque chose de ce clic ; une adresse du web ne mène nulle part.
+  const lienDe = evenement => evenement.target.closest?.('a[href], area[href]'),
+    sansAncre = adresse => adresse.split('#')[0],
+    ici = lien => sansAncre(lien.href) === sansAncre(location.href);
   addEventListener(
     'click',
     evenement => {
-      const lien = evenement.target.closest?.('a[href], area[href]');
-      if (lien && /^https?:/.test(lien.protocol) && lien.href.split('#')[0] !== location.href.split('#')[0]) evenement.preventDefault();
+      const lien = lienDe(evenement);
+      if (!lien || !/^https?:/.test(lien.protocol) || ici(lien)) return;
+      evenement.preventDefault();
+      const vers = lien.getAttribute('href').trim();
+      if (/^([a-z][a-z\d+.-]*:|\/\/)/i.test(vers)) return;
+      let sien = false;
+      evenement.preventDefault = () => (sien = true);
+      setTimeout(() => sien || dire({ quoi: 'page', vers }));
     },
     true,
   );
+  // Une ancre y mène comme d'habitude, sans page de plus dans l'historique.
+  addEventListener('click', evenement => {
+    const lien = lienDe(evenement);
+    if (evenement.defaultPrevented || !lien?.hash || !ici(lien)) return;
+    evenement.preventDefault();
+    location.replace(lien.href);
+  });
+
+  // `alert` et `confirm` : l'enfermement les rend muets, leur fenêtre s'ouvre donc dans la maquette. Une question n'attend pas sa
+  // réponse : c'est d'abord « non », et « OK » rejoue le geste qui l'a posée, avec « oui ».
+  const fenetres = new Set();
+  function fenetre(texte, boutons) {
+    // (Une maquette qui en ouvre sans cesse.)
+    if (fenetres.size >= 3) return;
+    const hote = document.createElement('div'),
+      boite = document.createElement('dialog'),
+      dit = document.createElement('p'),
+      fermer = () => (fenetres.delete(hote), hote.remove());
+    dit.textContent = texte;
+    dit.style.cssText = 'margin:0 0 16px;white-space:pre-wrap;overflow-wrap:anywhere';
+    boite.style.cssText = 'position:fixed;inset:0;margin:auto;max-width:min(420px,80vw);max-height:80vh;overflow:auto;font:16px system-ui;z-index:2147483647';
+    boite.append(
+      dit,
+      ...boutons.map(([mot, geste]) => {
+        const bouton = document.createElement('button');
+        bouton.textContent = mot;
+        bouton.style.cssText = 'font:inherit;padding:6px 16px;margin-right:8px';
+        bouton.onclick = () => (fermer(), geste?.());
+        return bouton;
+      }),
+    );
+    boite.addEventListener('close', fermer);
+    boite.addEventListener('keydown', evenement => evenement.key === 'Escape' && (evenement.preventDefault(), fermer()));
+    hote.attachShadow({ mode: 'closed' }).append(boite);
+    (document.body ?? document.documentElement).append(hote);
+    fenetres.add(hote);
+    // (Avant un clic, elle ne prend pas le curseur.)
+    if (navigator.userActivation?.hasBeenActive) boite.showModal();
+    else boite.setAttribute('open', '');
+  }
+  window.alert = (texte = '') => fenetre(String(texte), [['OK']]);
+  let oui = 0,
+    deja = 0,
+    demandee = null;
+  window.confirm = (texte = '') => {
+    if (oui > 0) return Boolean(oui--);
+    const evenement = window.event,
+      { type, target: cible, submitter: bouton } = evenement ?? {},
+      fois = deja + 1,
+      geste = { click: () => (cible.click ? cible.click() : cible.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))), submit: () => envoyer(cible, bouton) }[type];
+    // (Ce geste a déjà posé sa question : une seule à la fois.)
+    if (evenement && demandee === evenement) return false;
+    demandee = evenement;
+    const rejouer = () => {
+      oui = deja = fois;
+      try {
+        geste();
+      } finally {
+        oui = deja = 0;
+      }
+    };
+    fenetre(String(texte), geste ? [['OK', rejouer], ['Annuler']] : [['OK']]);
+    return false;
+  };
 
   // Échap rend la main à Moodix, même après un clic ici ; la maquette qui s'en sert (`preventDefault`) le garde.
   addEventListener(
@@ -110,7 +204,10 @@
   addEventListener(
     'error',
     ({ message, lineno, target }) => {
-      if (message) erreurs.push({ valeur: message, ligne: Math.max(0, lineno - decalage) });
+      if (message) {
+        const { nom, ligne } = vraie(lineno);
+        erreurs.push(nom ? { valeur: `${message} (${nom}, line ${ligne})`, ligne: 0 } : { valeur: message, ligne });
+      }
       else if (target instanceof Element) manquants.set(ecrite(target.src || target.href || ''), ligneDe(target));
     },
     true,
@@ -119,7 +216,7 @@
   document.addEventListener('securitypolicyviolation', ({ blockedURI, lineNumber }) => {
     const adresse = ecrite(blockedURI),
       porteur = [...document.querySelectorAll('[src], [href]')].find(el => ecrite(el.src || el.href) === adresse);
-    manquants.set(adresse, porteur ? ligneDe(porteur) : manquants.get(adresse) || Math.max(0, (lineNumber || 0) - decalage));
+    manquants.set(adresse, porteur ? ligneDe(porteur) : manquants.get(adresse) || (lineNumber ? vraie(lineNumber).ligne : 0));
   });
 
   const ligneDe = el => Number(el.closest('[data-moodix-ligne]')?.dataset.moodixLigne ?? 0);
@@ -372,6 +469,84 @@
     return toile.toDataURL('image/png');
   }
 
+  // Où l'on en est, d'une version à la suivante : ce qui a défilé, et ce qui a été écrit ou coché à la main, jamais un mot de passe.
+  // La page de Moodix le garde sans le lire.
+  const defiles = new Map(),
+    remplis = new Map();
+  let touchee = false,
+    aDire = 0;
+  for (const nom of ['wheel', 'pointerdown', 'keydown', 'touchstart']) addEventListener(nom, () => (touchee = true), { capture: true, passive: true });
+  const cheminDe = el => {
+    const pas = [];
+    for (let a = el; a && a !== racine; a = a.parentElement) {
+      if (a.id) {
+        pas.unshift(`#${CSS.escape(a.id)}`);
+        break;
+      }
+      pas.unshift(`${a.localName}:nth-child(${[...(a.parentElement?.children ?? [a])].indexOf(a) + 1})`);
+    }
+    return pas.join('>') || ':root';
+  };
+  const coche = el => /^(checkbox|radio)$/.test(el.type);
+  function direLaPlace() {
+    aDire ||= setTimeout(() => {
+      aDire = 0;
+      const liste = garde => [...garde].slice(-40);
+      dire({ quoi: 'place', place: JSON.stringify({ defiles: liste(defiles), remplis: liste(remplis) }) });
+    }, 120);
+  }
+  addEventListener(
+    'scroll',
+    ({ target }) => {
+      if (!touchee) return;
+      const el = target === document ? racine : target;
+      defiles.set(cheminDe(el), [el.scrollLeft, el.scrollTop]);
+      direLaPlace();
+    },
+    { capture: true, passive: true },
+  );
+  for (const nom of ['input', 'change'])
+    addEventListener(
+      nom,
+      ({ target: el, isTrusted }) => {
+        if (!isTrusted || !el.matches?.('input, textarea, select') || /^(password|file|hidden)$/.test(el.type)) return;
+        remplis.set(cheminDe(el), [el.type, coche(el) ? el.checked : el.value]);
+        direLaPlace();
+      },
+      true,
+    );
+  function reprendre() {
+    let lue = {};
+    try {
+      lue = JSON.parse(place);
+    } catch {
+      return;
+    }
+    const la = chemin => {
+      try {
+        return document.querySelector(chemin);
+      } catch {
+        return null;
+      }
+    };
+    for (const [chemin, [type, valeur]] of lue.remplis ?? []) {
+      const el = la(chemin);
+      if (el?.type !== type) continue;
+      remplis.set(chemin, [type, valeur]);
+      if (el[coche(el) ? 'checked' : 'value'] === valeur) continue;
+      el[coche(el) ? 'checked' : 'value'] = valeur;
+      for (const nom of ['input', 'change']) el.dispatchEvent(new Event(nom, { bubbles: true }));
+    }
+    const defiler = () => {
+      if (!touchee) for (const [chemin, [left, top]] of lue.defiles ?? []) la(chemin)?.scrollTo({ left, top, behavior: 'instant' });
+    };
+    defiler();
+    // (Ce que ses scripts posent encore après.)
+    setTimeout(defiler, 80);
+    for (const [chemin, ou] of lue.defiles ?? []) defiles.set(chemin, ou);
+  }
+  if (place) addEventListener('load', reprendre);
+
   const attendre = ms => new Promise(ok => setTimeout(ok, ms)),
     deuxImages = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
   async function dessiner(demande) {
@@ -381,6 +556,8 @@
     await Promise.race([deuxImages(), attendre(300)]);
     // Dans une page cachée, le navigateur lui donne un écran de 0 sur 0 : rien ne s'y mesure.
     if (document.hidden || !innerWidth || !innerHeight) return dire({ quoi: 'dessin', demande, releve: null, image: '', erreur: 'hidden' });
+    // Un `alert` à l'ouverture ne cache pas la page qu'on regarde.
+    for (const hote of fenetres) hote.remove();
     scrollTo(0, 0);
     const bouges = finir(),
       releve = defauts();

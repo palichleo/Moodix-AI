@@ -9,6 +9,7 @@ use crate::appel::{Boite, Sortie};
 /// Garde ce qu'on lui montre, et regarde comme on le lui a dit.
 struct FausseVitrine {
     gardes: Mutex<Vec<(PathBuf, Vec<u8>, Ecran)>>,
+    voisins: Mutex<Vec<String>>,
     regard: Result<Regard, Aveugle>,
 }
 
@@ -17,8 +18,10 @@ impl Vitrine for FausseVitrine {
         &'a self,
         chemin: &'a Path,
         contenu: Vec<u8>,
+        voisins: Vec<Voisin>,
         ecran: Ecran,
     ) -> BoxFuture<'a, Result<Gardee, Probleme>> {
+        *self.voisins.lock().unwrap() = voisins.into_iter().map(|(nom, _)| nom).collect();
         let mut gardes = self.gardes.lock().unwrap();
         gardes.push((chemin.to_path_buf(), contenu, ecran));
         let numero = gardes.len() as u32;
@@ -62,6 +65,7 @@ impl Monde {
         fs::write(temp.path().join("travail/accueil.html"), "<h1>Accueil</h1>\r\n").unwrap();
         let vitrine = Arc::new(FausseVitrine {
             gardes: Mutex::default(),
+            voisins: Mutex::default(),
             regard,
         });
         let workspace = Arc::new(Workspace::dossier(&temp.path().join("travail")).unwrap());
@@ -231,7 +235,7 @@ async fn ce_qui_ne_se_montre_pas_est_dit_exactement_et_rien_n_est_garde() {
     let monde = Monde::new(releve(json!([])), true);
     let travail = monde.temp.path().join("travail");
     fs::write(travail.join("vide.html"), " \n").unwrap();
-    fs::write(travail.join("gros.html"), "x".repeat(FICHIER_MAX as usize + 1)).unwrap();
+    fs::write(travail.join("gros.html"), "x".repeat(10 * 1024 * 1024 + 1)).unwrap();
     fs::write(travail.join("style.css"), "a{}").unwrap();
     for (arguments, erreur) in [
         (
@@ -245,7 +249,7 @@ async fn ce_qui_ne_se_montre_pas_est_dit_exactement_et_rien_n_est_garde() {
         (json!({"path": "vide.html"}), "Error: File is empty: vide.html"),
         (
             json!({"path": "gros.html"}),
-            "Error: File is too large to preview (1.0 MB, at most 1 MB): gros.html",
+            "Error: File is too large to read (10.0 MB): gros.html. Use grep or the shell to extract what you need.",
         ),
         (
             json!({"path": "accueil.html", "size": "grand"}),
@@ -274,6 +278,70 @@ async fn hors_du_workspace_elle_se_demande_comme_une_lecture() {
         "Error: the user did not allow this preview call (read). Do not retry it unchanged."
     );
     assert!(monde.vitrine.gardes.lock().unwrap().is_empty());
+}
+
+/// Note chaque accord demandé, et accorde tout, ou la première demande seulement.
+struct Compteur {
+    demandes: Mutex<Vec<String>>,
+    accordees: usize,
+}
+
+impl Accord for Compteur {
+    fn demander<'a>(&'a self, demande: &'a crate::accord::Demande) -> BoxFuture<'a, bool> {
+        let mut demandes = self.demandes.lock().unwrap();
+        demandes.push(demande.detail.clone());
+        let oui = demandes.len() <= self.accordees;
+        Box::pin(async move { oui })
+    }
+}
+
+#[tokio::test]
+async fn ses_voisins_sont_gardes_avec_elle_et_hors_du_workspace_leur_dossier_se_demande_une_fois() {
+    const PAGE: &str = "<link rel=stylesheet href=style.css><script src=app.js></script><img src=photo.png>";
+    let monde = Monde::new(releve(json!([])), true);
+    let poser = |dossier: &Path| {
+        fs::create_dir_all(dossier).unwrap();
+        for (nom, contenu) in [
+            ("page.html", PAGE),
+            ("style.css", "a{}"),
+            ("app.js", "1"),
+            ("photo.png", "P"),
+        ] {
+            fs::write(dossier.join(nom), contenu).unwrap();
+        }
+    };
+    let voisins = || monde.vitrine.voisins.lock().unwrap().clone();
+    poser(&monde.temp.path().join("travail"));
+    // Dans le Workspace, rien ne se demande.
+    assert!(!monde.montrer(json!({"path": "page.html"})).await.echoue);
+    assert_eq!(voisins(), ["app.js", "photo.png", "style.css"]);
+    let dehors = monde.temp.path().join("dehors");
+    poser(&dehors);
+    let compteur = |accordees| Compteur {
+        demandes: Mutex::default(),
+        accordees,
+    };
+    let tout = compteur(9);
+    assert!(
+        !monde
+            .montrer_avec(json!({"path": dehors.join("page.html")}), &tout)
+            .await
+            .echoue
+    );
+    assert_eq!((voisins().len(), tout.demandes.lock().unwrap().len()), (3, 2));
+    // La page accordée, son dossier refusé : rien n'en est lu, et le modèle lit le refus.
+    let gardees = monde.vitrine.gardes.lock().unwrap().len();
+    let une = compteur(1);
+    let sortie = monde
+        .montrer_avec(json!({"path": dehors.join("page.html")}), &une)
+        .await;
+    assert!(
+        sortie
+            .rendu
+            .texte()
+            .contains("the user did not allow this preview call")
+    );
+    assert_eq!(monde.vitrine.gardes.lock().unwrap().len(), gardees);
 }
 
 #[test]
