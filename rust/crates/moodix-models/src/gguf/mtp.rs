@@ -2,7 +2,7 @@
 //! llama.cpp les lit telles quelles depuis longtemps ; un moteur plus ancien les refuse, et les ouvre avec deux
 //! valeurs remplacées au lancement (`--override-kv`). Le fichier n'est jamais réécrit, ni copié.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::Disposition;
 use crate::moe;
@@ -25,16 +25,33 @@ pub fn present(disposition: &Disposition) -> bool {
             .any(|nom| nom.ends_with(".nextn.eh_proj.weight"))
 }
 
+/// Un nombre, plus grand que zéro, que l'en-tête d'un modèle dit de lui.
+pub(super) fn nombre(architecture: &str, metadonnees: &Map<String, Value>, cle: &str) -> Option<f64> {
+    metadonnees
+        .get(&format!("{architecture}.{cle}"))
+        .and_then(Value::as_f64)
+        .filter(|nombre| *nombre > 0.0)
+}
+
+/// Ce qu'une couche garde d'un jeton, en 16 bits : en octets.
+pub(super) fn par_jeton(architecture: &str, metadonnees: &Map<String, Value>) -> f64 {
+    let nombre = |cle: &str| nombre(architecture, metadonnees, cle);
+    let largeur = nombre("embedding_length").unwrap_or(LARGEUR);
+    let tetes = nombre("attention.head_count").unwrap_or(1.0);
+    let gardees = nombre("attention.head_count_kv").unwrap_or(tetes);
+    let cle = nombre("attention.key_length").unwrap_or(largeur / tetes);
+    let valeur = nombre("attention.value_length").unwrap_or(cle);
+    gardees * (cle + valeur) * 2.0
+}
+
+/// La largeur d'un modèle qui ne la dit pas.
+const LARGEUR: f64 = 4096.0;
+
 /// Ce que la tête MTP prend sur la carte en plus du modèle, en octets : ses poids, que llama.cpp laisse de côté sans
 /// elle, sa propre mémoire de `contexte` jetons, gardée en 16 bits, et ses tampons de calcul.
 pub fn octets(disposition: &Disposition, contexte: u32) -> f64 {
-    let nombre = |cle: &str| {
-        disposition
-            .metadonnees
-            .get(&format!("{}.{cle}", disposition.architecture))
-            .and_then(Value::as_f64)
-            .filter(|nombre| *nombre > 0.0)
-    };
+    let (architecture, metadonnees) = (&disposition.architecture, &disposition.metadonnees);
+    let nombre = |cle: &str| nombre(architecture, metadonnees, cle);
     let sienne = |nom: &str| {
         let reste = nombre("block_count").unwrap_or(0.0) - annoncees(disposition) as f64;
         nom.strip_prefix("blk.")
@@ -47,14 +64,9 @@ pub fn octets(disposition: &Disposition, contexte: u32) -> f64 {
         .filter(|(nom, _)| sienne(nom))
         .map(|(_, octets)| *octets)
         .sum();
-    let largeur = nombre("embedding_length").unwrap_or(4096.0);
-    let tetes = nombre("attention.head_count").unwrap_or(1.0);
-    let gardees = nombre("attention.head_count_kv").unwrap_or(tetes);
-    let cle = nombre("attention.key_length").unwrap_or(largeur / tetes);
-    let valeur = nombre("attention.value_length").unwrap_or(cle);
     let jetons = f64::from(contexte);
-    let memoire = annoncees(disposition) as f64 * gardees * (cle + valeur) * 2.0 * jetons;
-    poids as f64 + memoire + moe::tampons(largeur, jetons)
+    let memoire = annoncees(disposition) as f64 * par_jeton(architecture, metadonnees) * jetons;
+    poids as f64 + memoire + moe::tampons(nombre("embedding_length").unwrap_or(LARGEUR), jetons)
 }
 
 /// Les valeurs qui retirent la couche annoncée sans poids, pour un moteur qui refuse le fichier. Rien quand tout est

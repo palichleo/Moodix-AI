@@ -1,6 +1,7 @@
 //! Les fichiers GGUF des LLM : leurs morceaux, leur en-tête (l'architecture, les nombres et les mots de leurs
 //! métadonnées), la place de chaque tenseur, lus dans l'en-tête seul, jamais dans les poids.
 
+pub mod dflash;
 pub mod lecteur;
 pub mod mtp;
 pub mod nature;

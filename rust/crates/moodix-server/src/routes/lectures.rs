@@ -85,6 +85,31 @@ pub async fn mettre_en_pause(etat: &Etat, conversation: Option<String>) {
     }
 }
 
+/// `conversation` vient de s'enregistrer : une lecture qui s'est arrêtée là (son appel n'y est plus) lâche son fichier aussitôt.
+pub async fn suivre_la_conversation(etat: &Etat, conversation: &str) -> Result<(), Probleme> {
+    if !etat
+        .lectures_en_fond
+        .tenir()
+        .keys()
+        .any(|(sienne, _)| sienne == conversation)
+    {
+        return Ok(());
+    }
+    let ici = conversation.to_string();
+    let siennes = etat
+        .base
+        .faire(move |connexion| lectures::liste(connexion, &ici))
+        .await?;
+    let arretee = |numero: u32| {
+        siennes
+            .iter()
+            .any(|une| une.numero == numero && une.etat == Etape::Arretee)
+    };
+    etat.lectures_en_fond
+        .arreter(|(sienne, numero)| sienne == conversation && arretee(*numero));
+    Ok(())
+}
+
 fn vue(etat: &Etat, (lecture, fichiers): &(Lecture, Vec<Fichier>)) -> Value {
     let mut vue = lectures::vue(lecture, fichiers);
     let suivies = etat.lectures_en_fond.tenir();
@@ -226,10 +251,13 @@ impl Une {
     /// Elle part, ou repart d'un clic (`a_la_main` : il ouvre le modèle s'il est fermé).
     fn partir(&self, a_la_main: bool) {
         let arret = Annulation::new();
-        let suivie = (arret.clone(), "");
+        let modeles = ModelesDuServeur::new(&self.etat);
+        // Il s'ouvre d'abord : aucun fichier n'est encore en train d'être lu.
+        let attend = if modeles.pret() { "" } else { "modele" };
+        let suivie = (arret.clone(), attend);
         self.etat.lectures_en_fond.tenir().insert(self.cle.clone(), suivie);
         let mut en_train = EnTrain {
-            modeles: ModelesDuServeur::new(&self.etat),
+            modeles,
             une: self.clone(),
             arret,
             refuses: 0,
@@ -492,8 +520,10 @@ impl EnTrain {
                 self.modeles.trop_de_demandes();
             }
             self.attendre(self.modeles.attente_apres_trop() * pannes).await?;
-            // Refusé, ou le modèle est tombé en le lisant : c'est ce fichier. Fermé par quelqu'un : il est attendu.
-            let tombe = modele.local && self.une.etat.moteurs.chat.etat_seul() == EtatModele::Error;
+            // Refusé, ou le modèle est tombé en le lisant : c'est ce fichier. Fermé par quelqu'un, ou tombé en devinant les
+            // mots suivants : il est attendu.
+            let chat = &self.une.etat.moteurs.chat;
+            let tombe = modele.local && chat.etat_seul() == EtatModele::Error && !chat.tombe_en_devinant().await;
             if tombe || matches!(echec.code, Code::MoteurRefuseRequete | Code::DistantRefuse) {
                 return Err(Arret::Refus(Raison::new(Code::LectureRefusee, &[], echec.texte())));
             }

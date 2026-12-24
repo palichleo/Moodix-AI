@@ -30,7 +30,8 @@ impl Conversation {
     }
 }
 
-/// « Deviner les mots suivants (MTP) », avec la tête que certains modèles ont pour cela.
+/// « Deviner les mots suivants (MTP) », avec la tête que certains modèles ont pour cela, ou le fichier DFLASH posé à
+/// côté d'eux.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mtp {

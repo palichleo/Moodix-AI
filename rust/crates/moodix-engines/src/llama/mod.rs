@@ -103,6 +103,11 @@ const DIT_PLUS_DE_PLACE: &str = "La carte avait débordé la dernière fois : un
 const CARTE_PLEINE: f64 = 0.25;
 /// Les mots devinés d'un coup : plus, et les essais ratés coûtent plus que les bons ne rapportent (mesuré le 21/12).
 const MOTS_DEVINES: &str = "2";
+/// Avec un fichier DFLASH, et comment ils sont tirés : le plus rapide mesuré le 24/12 (conversation, code, long document).
+const MOTS_DFLASH: &str = "7";
+const TIRAGE_DFLASH: &str = "probabilistic";
+/// Un moteur tombé : le temps d'apprendre comment, une fois sa connexion coupée.
+const CHUTE: Duration = Duration::from_secs(5);
 const DIT_CORRIGE: &str =
     "Ce modèle annonce une couche MTP sans ses poids : elle est retirée au lancement. Son fichier reste inchangé.";
 const DIT_PAS_CUDA: &str =
@@ -182,7 +187,8 @@ pub struct Options {
     pub reprise: Option<PathBuf>,
     /// « Deviner les mots suivants : Automatique » essaie-t-il la tête MTP (devine.rs) ? Pas aujourd'hui : avec elle,
     /// llama.cpp peut s'arrêter au message qui suit une réponse vide (ggml-org/llama.cpp n° 35474, sans correction au
-    /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur.
+    /// 22/12/2026). À remettre avec une version corrigée. « Toujours » reste au choix de l'utilisateur. Un fichier DFLASH,
+    /// lui, est essayé.
     pub mtp_essaye: bool,
 }
 
@@ -285,6 +291,10 @@ struct Interieur {
     partie_si_dit: Option<u64>,
     /// Le programme (son numéro) arrêté parce que ce qu'il doit encore prendre ne tient plus.
     a_l_etroit: Option<u64>,
+    /// Le modèle ouvert devine les mots suivants, d'une façon que son moteur n'essaiera plus s'il en tombe.
+    devine: bool,
+    /// Il en est tombé, une fois prêt.
+    tombe: bool,
     /// La réponse en cours (son numéro), arrêtée par un arrêt ou une fin du programme.
     reponse: Option<(u64, Annulation)>,
 }
@@ -349,8 +359,8 @@ struct Contexte {
     blocs: Option<u32>,
     /// Ce que son moteur a compté.
     mesures: Mesures,
-    /// Ce que son moteur sait faire de sa tête MTP, pour deviner les mots suivants ; rien : toujours lancé sans.
-    mtp: Option<TeteMtp>,
+    /// De quoi deviner les mots suivants, que son moteur sait faire ; rien : toujours lancé sans.
+    devineur: Option<Devineur>,
     /// Ce qui est dit de ce démarrage : un moteur choisi à la place de celui réglé, un réglage qui ne peut pas être
     /// suivi.
     avis_moteur: Option<String>,
@@ -364,11 +374,14 @@ struct Contexte {
     _fin: Fin,
 }
 
-/// La tête MTP d'un modèle, prête à servir.
-struct TeteMtp {
-    /// La façon de deviner, telle que `--spec-type` la prend.
-    genre: String,
-    disposition: Disposition,
+/// Ce qui devine les mots suivants : la tête MTP du modèle, ou le fichier DFLASH posé à côté de lui.
+struct Devineur {
+    /// Ce que llama-server reçoit pour s'en servir.
+    args: Vec<String>,
+    /// Ce qu'il prend en plus du modèle, en octets.
+    prise: f64,
+    /// Un fichier DFLASH : sa clé dans les constats, avec ce moteur, quels que soient les réglages.
+    dflash: Option<String>,
 }
 
 struct Fin(watch::Sender<bool>);
@@ -434,6 +447,8 @@ impl Moteur {
                 entier_si_dit: None,
                 partie_si_dit: None,
                 a_l_etroit: None,
+                devine: false,
+                tombe: false,
                 reponse: None,
             }),
             numeros: AtomicU64::new(1),
@@ -478,6 +493,22 @@ impl Moteur {
 
     pub fn etat_seul(&self) -> EtatModele {
         self.verrou().etat
+    }
+
+    /// Vient-il de s'arrêter tout seul, prêt, en devinant les mots suivants ? Il se rouvrira sans : la réponse qu'il
+    /// écrivait est à refaire. Demandé dès que sa connexion est coupée, avant que sa fin soit lue.
+    pub async fn tombe_en_devinant(&self) -> bool {
+        let fin = Instant::now() + CHUTE;
+        loop {
+            {
+                let interieur = self.verrou();
+                let attendue = interieur.devine && interieur.etat == EtatModele::Ready;
+                if interieur.tombe || !attendue || Instant::now() >= fin {
+                    return interieur.tombe;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     pub fn occupe(&self) -> bool {
@@ -600,6 +631,7 @@ impl Moteur {
             interieur.contexte = None;
             interieur.contexte_propose = None;
             interieur.ouvert = None;
+            (interieur.devine, interieur.tombe) = (false, false);
             interieur.avis.clear();
             interieur.carte_occupee = None;
             interieur.progression = None;
@@ -734,7 +766,12 @@ impl Moteur {
         }
         let demande = lancement.contexte;
         let modele = premier.to_string_lossy().into_owned();
-        let (profil, compte, blocs, tirage) = tokio::task::spawn_blocking(move || {
+        let choix = lancement.options.mtp;
+        // Des couches choisies à la main ne laissent pas sa place à un essai.
+        let devinable = lancement.chat
+            && (choix == Mtp::Always || (choix == Mtp::Auto && lancement.couches_gpu == TOUTES_LES_COUCHES));
+        let moteur = lancement.moteur.clone();
+        let (profil, compte, blocs, tirage, dflash) = tokio::task::spawn_blocking(move || {
             // Un contexte au-delà de ce que le modèle dit accepter est refusé.
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(moodix_models::contexte::du_modele);
@@ -753,7 +790,8 @@ impl Moteur {
             });
             let profil = profils::profil(&premier);
             let compte = profils::disposition_comptee(&premier);
-            Ok::<_, Probleme>((profil, compte, blocs, tirage))
+            let dflash = devinable.then(|| avec_dflash(&premier, &moteur, demande)).flatten();
+            Ok::<_, Probleme>((profil, compte, blocs, tirage, dflash))
         })
         .await
         .map_err(Probleme::interne)??;
@@ -810,17 +848,9 @@ impl Moteur {
         }
         let a_ajuster = lancement.chat && lancement.couches_gpu == TOUTES_LES_COUCHES && compte.is_none();
         // Ce que ce moteur sait faire, demandé à lui-même.
-        let mtp_voulu = lancement.chat
-            && match lancement.options.mtp {
-                Mtp::Always => true,
-                Mtp::Never => false,
-                // Des couches choisies à la main ne lui laissent pas sa place.
-                Mtp::Auto => {
-                    self.options.mtp_essaye
-                        && lancement.couches_gpu == TOUTES_LES_COUCHES
-                        && disposition.as_ref().is_some_and(moodix_models::gguf::mtp::present)
-                }
-            };
+        let mtp_voulu = devinable
+            && (choix == Mtp::Always
+                || (self.options.mtp_essaye && disposition.as_ref().is_some_and(moodix_models::gguf::mtp::present)));
         let sur_carte = lancement.couches_gpu > 0;
         let aide = if mtp_voulu || (sur_carte && (lancement.chat || compte.is_some())) {
             tokio::select! {
@@ -836,14 +866,25 @@ impl Moteur {
             ajuste: !coupe && aide.as_ref().is_some_and(|aide| aide.connait("--fit")),
             blocs,
         });
-        let (mtp, sans_mtp) = if mtp_voulu {
-            tete_mtp(disposition, aide.as_deref())
-        } else {
-            (None, None)
+        // Le fichier DFLASH d'abord : il ne sert qu'à cela, et ne se mesure que sur une carte.
+        let a_un_dflash = dflash.is_some();
+        let dflash = dflash.filter(|_| sur_carte && aide.as_deref().is_some_and(sait_dflash));
+        let (devineur, sans) = match dflash {
+            Some(dflash) => (Some(dflash), None),
+            None if mtp_voulu => tete_mtp(disposition.as_ref(), aide.as_deref(), lancement.contexte),
+            None => (None, None),
         };
         // Automatique : ce que Moodix essaie de lui-même ne se dit pas.
-        let sans_mtp = sans_mtp.filter(|_| lancement.options.mtp == Mtp::Always);
-        let avis_moteur = joindre([avis_moteur, sans_mtp.map(|code| Probleme::new(code).texte())]);
+        let sans = sans.filter(|_| choix == Mtp::Always).map(|code| {
+            if code != Code::MoteurMtpAbsent || !a_un_dflash {
+                code
+            } else if sur_carte {
+                Code::MoteurMtpInconnu
+            } else {
+                Code::MoteurMtpSansPlace
+            }
+        });
+        let avis_moteur = joindre([avis_moteur, sans.map(|code| Probleme::new(code).texte())]);
         let garde = lancement.chat && aide.as_ref().is_some_and(|aide| aide.connait("--slot-save-path"));
         let directe = lancement.chat
             && aide
@@ -920,7 +961,7 @@ impl Moteur {
             savoir,
             blocs,
             mesures,
-            mtp,
+            devineur,
             avis_moteur,
             projecteur,
             fichiers,
@@ -978,15 +1019,25 @@ impl Moteur {
             ])
             .to_string()
         };
-        let (sans, avec) = (constat(Mtp::Auto), constat(Mtp::Always));
+        let (sans, mut avec) = (constat(Mtp::Auto), constat(Mtp::Always));
         let automatique = lancement.options.mtp == Mtp::Auto;
-        let (su_sans, su_avec) = (self.options.constats.lire(&sans), self.options.constats.lire(&avec));
-        let tete = contexte
-            .mtp
+        // Un fichier DFLASH a les siens ; il a fait tomber ce moteur une fois : plus jamais avec lui, à aucun réglage.
+        let dflash = contexte
+            .devineur
             .as_ref()
-            .filter(|_| !automatique || devine::voulu(&su_sans, &su_avec));
-        // Une carte qui a débordé la dernière fois garde plus de place libre, la tête MTP en plus ou non.
-        let en_plus = tete.map_or(0, |_| su_avec.crans);
+            .and_then(|devineur| devineur.dflash.as_deref());
+        if let Some(dflash) = dflash {
+            avec = json!([avec, dflash]).to_string();
+        }
+        let refuse = dflash.is_some_and(|dflash| self.options.constats.lire(dflash).refus >= constats::REFUSE);
+        let mut sans_lui = (refuse && !automatique).then(|| Probleme::new(Code::MoteurMtpRefuse).texte());
+        let (su_sans, su_avec) = (self.options.constats.lire(&sans), self.options.constats.lire(&avec));
+        let mut devineur = contexte
+            .devineur
+            .as_ref()
+            .filter(|_| !refuse && (!automatique || devine::voulu(&su_sans, &su_avec)));
+        // Une carte qui a débordé la dernière fois garde plus de place libre, avec ce qui devine ou non.
+        let en_plus = devineur.map_or(0, |_| su_avec.crans);
         let crans = f64::from(su_sans.crans.max(en_plus));
         let retrait = |totale: f64| crans * marge_de_carte(totale);
         // La carte telle qu'elle est maintenant : ce que le lancement d'avant en prenait est rendu.
@@ -1003,7 +1054,8 @@ impl Moteur {
                 (Vec::new(), Vec::new())
             };
         let ram = (self.options.lire_memoire)();
-        // `prise` : ce que la tête MTP prend sur la carte de la dernière couche, où llama.cpp la met.
+        // `prise` : ce que prend ce qui devine les mots, compté sur la carte de la dernière couche, où llama.cpp met la
+        // tête MTP. Un fichier DFLASH, llama.cpp le répartit d'après la place qui reste : jamais plus que cela sur une carte.
         // `liberee` : le rang d'une carte, et ce qu'elle aurait de libre sans les autres programmes.
         let mesurees = cartes.clone();
         let demander = |prise: f64, liberee: Option<(usize, f64)>| {
@@ -1041,29 +1093,29 @@ impl Moteur {
             profils::placer(contexte.compte.as_ref(), &cartes, &demande)
         };
         let placer = |prise: f64| placer_sur(prise, None);
-        let mut mtp = tete.map(|tete| {
-            (
-                tete,
-                moodix_models::gguf::mtp::octets(&tete.disposition, lancement.contexte),
-            )
-        });
-        let mut placement = placer(mtp.map_or(0.0, |(_, prise)| prise));
-        let mut sans_place = None;
+        let mut placement = placer(devineur.map_or(0.0, |devineur| devineur.prise));
         // Essayés d'eux-mêmes, les mots devinés ne doivent pas se sentir : jamais avec une part du modèle au processeur, où
         // chaque mot mal deviné coûte cher (mesuré le 22/12 sur un mélange d'experts : trois fois plus lent).
-        if automatique && mtp.is_some() && !placement.entier {
-            (mtp, placement) = (None, placer(0.0));
+        if automatique && devineur.is_some() && !placement.entier {
+            (devineur, placement) = (None, placer(0.0));
         }
-        // La conversation et le modèle passent avant eux sur la carte.
-        if mtp.is_some() && (placement.conversation_en_vive || placement.couches_gpu == Some(0)) {
+        // La conversation et le modèle passent avant eux sur la carte ; avant un fichier DFLASH, le modèle entier.
+        let chasse = |placement: &Placement| {
+            (
+                placement.conversation_en_vive,
+                placement.couches_gpu == Some(0),
+                dflash.is_some() && !placement.entier,
+            )
+        };
+        if devineur.is_some() && chasse(&placement) != (false, false, false) {
             let sans = placer(0.0);
-            if (sans.conversation_en_vive, sans.couches_gpu) != (placement.conversation_en_vive, placement.couches_gpu)
-            {
-                (mtp, placement) = (None, sans);
-                sans_place = Some(Probleme::new(Code::MoteurMtpSansPlace).texte());
+            if chasse(&sans) != chasse(&placement) {
+                (devineur, placement) = (None, sans);
+                sans_lui = Some(Probleme::new(Code::MoteurMtpSansPlace).texte());
             }
         }
-        let devine = mtp.is_some();
+        let devine = devineur.is_some();
+        let prise = devineur.map_or(0.0, |devineur| devineur.prise);
         // Ralenti par un autre programme : le dire, plutôt qu'accuser l'ordinateur ou le modèle.
         let occupee = self
             .options
@@ -1083,14 +1135,13 @@ impl Moteur {
                 } else {
                     ordre.iter().cloned().map(Some).zip(cartes.iter().copied()).collect()
                 };
-                let prise = mtp.map_or(0.0, |(_, prise)| prise);
                 occupee::dire(&vues, tenue, &placement, |rang, libre| {
                     placer_sur(prise, Some((rang, libre)))
                 })
             });
         // Ralenti faute de place : le contexte plus petit qui l'éviterait est dit, et seul l'utilisateur l'accepte.
         let propose = {
-            let (cartes, demande) = demander(mtp.map_or(0.0, |(_, prise)| prise), None);
+            let (cartes, demande) = demander(prise, None);
             moodix_models::propose::contexte(contexte.compte.as_ref(), &cartes, &demande).filter(|_| lancement.chat)
         };
         // Les cartes qu'il laisse ne reçoivent rien, pas même la place qu'un programme y prend en les ouvrant.
@@ -1175,13 +1226,14 @@ impl Moteur {
             && !ajustable
             && contexte.blocs.is_some_and(|blocs| couches > i64::from(blocs))
             && mesure.zip(carte).is_some_and(|(mesure, carte)| {
-                mesure.total() + octets_projecteur(contexte.projecteur) + marge_de_carte(carte.totale) <= carte.libre
+                mesure.total() + octets_projecteur(contexte.projecteur) + prise + marge_de_carte(carte.totale)
+                    <= carte.libre
             });
         // Son moteur ne compte pas : la ligne de son journal le dit, quand il l'écrit encore.
         let entier_si_dit = a_verifier
             && mesure.is_none()
             && couches > 0
-            && carte.is_some_and(|carte| contexte.fichiers > 0.0 && contexte.fichiers <= carte.libre);
+            && carte.is_some_and(|carte| contexte.fichiers > 0.0 && contexte.fichiers + prise <= carte.libre);
         let mut args = arguments(&Entrees {
             modele: &contexte.modele,
             port,
@@ -1194,9 +1246,7 @@ impl Moteur {
             remplacement: &contexte.remplacement,
             placement: &placement,
         });
-        if let Some((tete, _)) = mtp {
-            args.extend(["--spec-type", &tete.genre, "--spec-draft-n-max", MOTS_DEVINES].map(String::from));
-        }
+        args.extend(devineur.iter().flat_map(|devineur| devineur.args.iter().cloned()));
         if let Some(dossier) = self
             .reprise
             .as_ref()
@@ -1259,8 +1309,8 @@ impl Moteur {
         {
             Some(blocs) => {
                 let mut prevues = variables.clone();
-                // La tête MTP, qu'il ne compte pas non plus, va sur la dernière.
-                if let (Some(derniere), Some((_, prise))) = (marges.last_mut(), mtp) {
+                // Ce qui devine les mots, qu'il ne compte pas non plus, va sur la dernière.
+                if let Some(derniere) = marges.last_mut().filter(|_| devine) {
                     *derniere += prise;
                     environnement::poser(&mut prevues, "LLAMA_ARG_FIT_TARGET", &en_mio(&marges));
                 }
@@ -1307,7 +1357,7 @@ impl Moteur {
         };
         let avis = joindre([
             contexte.avis_moteur.clone(),
-            sans_place.clone(),
+            sans_lui.clone(),
             lent.clone(),
             propose_dit.clone(),
         ])
@@ -1334,6 +1384,7 @@ impl Moteur {
             interieur.avis.clone_from(&avis);
             interieur.carte_occupee.clone_from(&occupee);
             interieur.contexte_propose = propose;
+            interieur.devine = devineur.is_some_and(|devineur| automatique || devineur.dflash.is_some());
             interieur.constat = Suivi::new(if devine { avec } else { sans });
             interieur.constat.sans_une_carte = placement.cartes.is_some();
             interieur.mesuree = mesuree;
@@ -1343,7 +1394,7 @@ impl Moteur {
             interieur.partie_si_dit = None;
             interieur.a_l_etroit = None;
         }
-        for avis in [&sans_place, &lent, &propose_dit].into_iter().flatten() {
+        for avis in [&sans_lui, &lent, &propose_dit].into_iter().flatten() {
             if !avis.is_empty() {
                 self.ecrire(avis);
             }
@@ -1689,15 +1740,23 @@ impl Moteur {
             } else {
                 None
             };
-            // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent.
-            let essai_mtp = lance.devine && contexte.lancement.options.mtp == Mtp::Auto && !port_pris;
+            // Un essai arrêté tout seul : ce moteur et ces réglages s'en souviennent. Un fichier DFLASH, même choisi :
+            // ce moteur s'en souvient à tous les réglages. La mémoire qui manque à l'ouverture a droit à un autre essai ; en
+            // pleine réponse, non : la réponse se refait, et retomberait.
+            let automatique = contexte.lancement.options.mtp == Mtp::Auto;
+            let dflash = contexte.devineur.as_ref().and_then(|devineur| devineur.dflash.clone());
+            let essai_mtp = lance.devine && !port_pris && correction.is_none() && (automatique || dflash.is_some());
             let sans_mtp = lance.devine
                 && chargeait
                 && (essai_mtp || manque || (refuse && correction.is_none()))
-                && contexte.mtp.take().is_some();
+                && contexte.devineur.take().is_some();
             if essai_mtp && !contexte.arret.est_annulee() {
                 let cle = self.verrou().constat.cle.clone();
+                let manque = manque && chargeait;
                 self.options.constats.refuser(&cle, manque);
+                if let Some(dflash) = dflash.filter(|_| !manque) {
+                    self.options.constats.refuser(&dflash, false);
+                }
             }
             if chargeait
                 && (relance_memoire
@@ -1709,7 +1768,7 @@ impl Moteur {
                 if sans_mtp {
                     let avis = Probleme::new(Code::MoteurMtpRefuse).texte();
                     self.ecrire(&avis);
-                    let dit = (!essai_mtp).then_some(avis);
+                    let dit = (!automatique).then_some(avis);
                     contexte.avis_moteur = joindre([contexte.avis_moteur.take(), dit]);
                 } else if let Some(correction) = correction {
                     contexte.remplacement = correction;
@@ -1746,6 +1805,7 @@ impl Moteur {
             interieur.vision = false;
             interieur.progression = None;
             if interieur.etat != EtatModele::Stopping {
+                interieur.tombe = essai_mtp && interieur.etat == EtatModele::Ready;
                 interieur.etat = EtatModele::Error;
                 // Un build qui ne connaît pas l'architecture du modèle (la copie d'Ollama, un ancien llama.cpp) :
                 // quoi faire, plutôt qu'un code.
@@ -2145,9 +2205,44 @@ fn joindre<const N: usize>(phrases: [Option<String>; N]) -> Option<String> {
         .reduce(|une, autre| format!("{une} {autre}"))
 }
 
+/// Le fichier DFLASH posé à côté de ce modèle, entier, prêt à deviner ses mots à ce contexte.
+fn avec_dflash(modele: &Path, moteur: &str, contexte: u32) -> Option<Devineur> {
+    let fichier = moodix_models::gguf::dflash::trouver(modele)?;
+    let prise = moodix_models::gguf::dflash::octets(&fichier, contexte)?;
+    let octets = std::fs::metadata(&fichier).ok()?.len();
+    let fichier = fichier.to_string_lossy().into_owned();
+    Some(Devineur {
+        dflash: Some(json!(["dflash", fichier, octets, moteur]).to_string()),
+        args: vec![
+            "--spec-type".into(),
+            "draft-dflash2".into(),
+            "--spec-draft-model".into(),
+            fichier,
+            "--spec-draft-n-max".into(),
+            MOTS_DFLASH.into(),
+            "--spec-draft-sampling".into(),
+            TIRAGE_DFLASH.into(),
+        ],
+        prise,
+    })
+}
+
+/// Ce moteur sait-il deviner avec un fichier DFLASH, tel qu'il lui serait demandé ?
+fn sait_dflash(aide: &sonde::Aide) -> bool {
+    aide.connait_valeur("--spec-type", "draft-dflash2")
+        && aide.connait_valeur("--spec-draft-sampling", TIRAGE_DFLASH)
+        && ["--spec-draft-model", "--spec-draft-n-max"]
+            .into_iter()
+            .all(|option| aide.connait(option))
+}
+
 /// La tête MTP du modèle, si son moteur sait s'en servir ; sinon, pourquoi il est lancé sans.
-fn tete_mtp(disposition: Option<Disposition>, aide: Option<&sonde::Aide>) -> (Option<TeteMtp>, Option<Code>) {
-    let Some(disposition) = disposition.filter(moodix_models::gguf::mtp::present) else {
+fn tete_mtp(
+    disposition: Option<&Disposition>,
+    aide: Option<&sonde::Aide>,
+    contexte: u32,
+) -> (Option<Devineur>, Option<Code>) {
+    let Some(disposition) = disposition.filter(|disposition| moodix_models::gguf::mtp::present(disposition)) else {
         return (None, Some(Code::MoteurMtpAbsent));
     };
     let connait = |genre| aide.is_some_and(|aide| aide.connait_valeur("--spec-type", genre));
@@ -2160,8 +2255,14 @@ fn tete_mtp(disposition: Option<Disposition>, aide: Option<&sonde::Aide>) -> (Op
     } else {
         "draft-mtp"
     };
-    let genre = genre.to_string();
-    (Some(TeteMtp { genre, disposition }), None)
+    let devineur = Devineur {
+        args: ["--spec-type", genre, "--spec-draft-n-max", MOTS_DEVINES]
+            .map(String::from)
+            .to_vec(),
+        prise: moodix_models::gguf::mtp::octets(disposition, contexte),
+        dflash: None,
+    };
+    (Some(devineur), None)
 }
 
 /// Le modèle a un vocabulaire, mais ne dit pas comment une conversation s'y écrit.

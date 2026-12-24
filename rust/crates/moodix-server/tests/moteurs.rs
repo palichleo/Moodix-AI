@@ -53,6 +53,9 @@ fn main() -> ExitCode {
         ("un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete", || {
             un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete().boxed_local()
         }),
+        ("le_moteur_tombe_en_devinant_la_reponse_se_refait", || {
+            le_moteur_tombe_en_devinant_la_reponse_se_refait().boxed_local()
+        }),
         ("une_creation_tient_la_carte", || {
             une_creation_tient_la_carte().boxed_local()
         }),
@@ -808,6 +811,49 @@ async fn un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete() {
     arreter(lance).await;
 }
 
+/// Le moteur s'arrête en pleine réponse avec le fichier DFLASH du modèle : il est rouvert sans lui, et la même réponse se
+/// refait seule. L'utilisateur n'a qu'une réponse entière ; un moteur qui tombe sans lui reste dit.
+async fn le_moteur_tombe_en_devinant_la_reponse_se_refait() {
+    let lieu = Lieu::new("tombe");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.racine.join("chat");
+    let moteur = lieu.faux(&dossier, json!({ "aide": faux::AIDE_DFLASH }));
+    let (octets, dflash) = faux::modele_et_son_dflash(2);
+    let modele = lieu.modeles.join("modele.gguf");
+    std::fs::write(&modele, octets).unwrap();
+    std::fs::write(lieu.modeles.join("dflash-modele.gguf"), dflash).unwrap();
+    let config = json!({ "enginePath": moteur, "modelPath": modele, "projectorPath": "", "contextSize": 32768, "gpuLayers": 999, "mtp": "always" });
+    let regle = demander(&lance, "POST", "/api/config", &config.to_string()).await;
+    assert_eq!(regle.statut, 200, "{}", regle.texte());
+    for (rang, (mots, complete)) in [("devine", true), ("plante", false)].into_iter().enumerate() {
+        let conversation = format!("aaaaaaaa-0000-4000-8000-00000000007{rang}");
+        let message = json!({ "conversationId": conversation, "thinking": false, "message": { "role": "user", "content": mots } });
+        let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+        assert_eq!(parti.statut, 202, "{}", parti.texte());
+        let id = parti.json()["id"].as_str().unwrap().to_string();
+        let tour = attendre_que("le tour fini", async || {
+            let vue = demander(&lance, "GET", &format!("/api/tours/{id}"), "").await.json();
+            if vue["fin"].is_object() { Ok(vue) } else { Err(vue) }
+        })
+        .await;
+        let gardee = demander(&lance, "GET", &format!("/api/history/{conversation}"), "")
+            .await
+            .json();
+        assert_eq!(tour["fin"]["complet"], complete, "{tour}");
+        if complete {
+            assert_eq!(gardee["messages"].as_array().unwrap().len(), 2, "{gardee}");
+            assert_eq!(gardee["messages"][1]["content"], "Je commence. Bonjour.", "{gardee}");
+        }
+    }
+    let devines: Vec<bool> = Lieu::lancements(&dossier)
+        .iter()
+        .map(|lancement| lancement["args"].to_string().contains("--spec-type"))
+        .collect();
+    assert_eq!(devines[..2], [true, false], "{devines:?}");
+    assert!(devines[2..].iter().all(|devine| !devine), "{devines:?}");
+    arreter(lance).await;
+}
+
 async fn une_creation_tient_la_carte() {
     let lieu = Lieu::new("creation");
     let lance = lieu.lancer().await;
@@ -889,11 +935,26 @@ async fn une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation() {
     attend("modele").await;
     assert_eq!(etat(&lance).await["state"], "stopped");
     assert!(!dossier.join("lancements.jsonl").exists(), "elle ne l'a pas ouvert");
+    // Il met un temps à s'ouvrir : d'ici là, aucun fichier n'est en train d'être lu, et la page le sait.
+    Lieu::regler_le_faux(&dossier, json!({ "chargement": 700 }));
     for geste in ["pause", "reprendre"] {
         let fait = demander(&lance, "POST", &format!("/api/lectures/{UNE}/1/{geste}"), "{}").await;
         assert_eq!(fait.statut, 200, "{}", fait.texte());
+        if geste == "reprendre" {
+            assert_eq!(fait.json()["lecture"]["attend"], "modele");
+        }
     }
-    attendre(&lance, "ready").await;
+    loop {
+        let vues = demander(&lance, "GET", &format!("/api/lectures?conversation={UNE}"), "")
+            .await
+            .json();
+        let pret = etat(&lance).await["state"] == "ready";
+        if pret {
+            break;
+        }
+        assert_eq!(vues["lectures"][0]["attend"], "modele");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     // Le faux dit la température de chaque demande : celle d'une lecture est nulle, quel que soit le réglage.
     dites(|| lance.etat.moteurs.chat.etat().logs, "Température : 0", 1).await;
     arreter(lance).await;

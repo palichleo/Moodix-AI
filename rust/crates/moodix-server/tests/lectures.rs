@@ -545,6 +545,69 @@ async fn rien_ne_part_chez_un_service_choisi_en_route() {
     banc.fermer().await;
 }
 
+/// « Régénérer » et « Modifier » retirent de la conversation l'échange qu'ils reprennent. La lecture que cet échange avait lancée
+/// n'a plus de bloc, donc plus de bouton : elle s'arrête aussitôt, au milieu d'un fichier ou en pause, sans rappeler personne.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
+    for cas in ["modifier", "en pause", "regenerer"] {
+        let banc = Banc::new().await;
+        banc.parler("Bonjour.").await;
+        let lue = demander(&banc.lance, &format!("GET /api/history/{UNE}"), None).await.1;
+        let avant = lue["messages"].as_array().unwrap().clone();
+        banc.ecrire("a.txt", "Total 1 lent");
+        banc.ecrire("b.txt", "Total 2");
+        let lu = banc.poser(json!(["*.txt"])).await;
+        banc.demandees(1).await;
+        let garder = async |messages: &[Value]| {
+            let gardee = json!({ "id": UNE, "messages": messages, "incomplete": false });
+            let (statut, rendu) = banc.poster("/api/history/save", gardee).await;
+            assert_eq!(statut, 200, "{rendu}");
+        };
+        // L'appel et son résultat, comme la réponse qui l'a lancée les garde ; puis un échange de plus : l'appel est toujours là.
+        let appel =
+            json!({ "id": "appel_1", "type": "function", "function": { "name": "ask_each_file", "arguments": "{}" } });
+        let mut avec = avant.clone();
+        avec.push(json!({ "role": "user", "content": DEMANDE }));
+        avec.push(json!({ "role": "assistant", "content": "", "tool_calls": [appel] }));
+        avec.push(json!({ "role": "tool", "tool_call_id": "appel_1", "content": lu }));
+        avec.push(json!({ "role": "assistant", "content": "Je lis." }));
+        garder(&avec).await;
+        let mut plus = avec.clone();
+        plus.push(json!({ "role": "user", "content": "Et un mot pour mon comptable ?" }));
+        garder(&plus).await;
+        garder(&avec).await;
+        assert_eq!(banc.vue().await["etat"], "en-cours", "{cas}");
+        if cas == "en pause" {
+            banc.geste("pause").await;
+        }
+        if cas == "regenerer" {
+            let demande = json!({ "conversationId": UNE, "project": "inbox", "regenerer": true });
+            let (statut, tour) = banc.poster("/api/tours", demande).await;
+            assert!(statut < 300, "{tour}");
+        } else {
+            garder(&avant).await;
+        }
+        assert_eq!(banc.vue().await["etat"], "arretee", "{cas}");
+        attendre_que("le fichier en cours lâché", async || {
+            let tenus = banc.lance.etat.file.en_cours();
+            let lit = tenus.iter().any(|(genre, _)| *genre == Genre::LectureFichiers);
+            if lit { Err(format!("{tenus:?}")) } else { Ok(()) }
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let demandes = banc.demandes();
+        assert_eq!((demandes.len(), demandes["Total 1 lent"]), (1, 1), "{cas}");
+        let reponses = if cas == "regenerer" { 2 } else { 1 };
+        assert_eq!(
+            banc.vu.lock().unwrap().conversation.len(),
+            reponses,
+            "personne n'est rappelé"
+        );
+        assert_eq!(banc.geste("reprendre").await["etat"], "arretee");
+        banc.fermer().await;
+    }
+}
+
 /// Ce qui ne va pas d'un fichier reste le sien : disparu, réponse illisible deux fois, refusé, valeur qu'il n'écrit pas. Ce qu'il
 /// ordonne n'est qu'un texte : il part comme les autres, sans outil.
 #[tokio::test(flavor = "multi_thread")]

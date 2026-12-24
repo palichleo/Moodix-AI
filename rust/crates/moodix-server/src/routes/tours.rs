@@ -593,6 +593,16 @@ impl Modeles for ModelesDuServeur {
         })
     }
 
+    fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
+        async move {
+            match self.etat() {
+                Ok(etat) => etat.moteurs.chat.tombe_en_devinant().await,
+                Err(_) => false,
+            }
+        }
+        .boxed()
+    }
+
     fn repond_pendant_une_creation(&self) -> bool {
         // Avant même qu'elle ne prenne la carte : une création qui la prendra compte déjà.
         self.pret()
@@ -725,6 +735,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .await?
         .and_then(|c| c.as_str().map(str::to_string))
         .unwrap_or_default();
+    let reprise = conversation.clone();
     let nouveau = Nouveau {
         conversation,
         projet: contexte::projet_de(&json!({"project": entree.get("project")})),
@@ -767,6 +778,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
     // Pendant une création, la réponse commence et attend qu'elle rende la carte du modèle de chat, s'il y est
     // (`conduite/pause.rs`) ; un modèle distant ou sur une autre carte répond aussitôt.
     let vue = etat.boucle().commencer(nouveau).await?;
+    super::lectures::suivre_la_conversation(&etat, &reprise).await?;
     Ok(json(StatusCode::ACCEPTED, &vue))
 }
 

@@ -524,6 +524,7 @@ pub fn enregistrer_dans(
     // reprend ne l'avait peut-être pas relue.
     if let Some(garde) = gardee.as_ref() {
         let precedents = messages_de(connexion, &id)?;
+        crate::lectures::suivre_la_conversation(connexion, &id, &precedents, &normalises)?;
         if retire_des_messages(&precedents, &normalises) {
             let avant = enregistrement(&id, garde, &precedents);
             connexion

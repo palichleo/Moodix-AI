@@ -9,7 +9,7 @@ use std::time::SystemTime;
 
 use serde_json::{Map, Value};
 
-use super::{LIMITE_ENTETE, lire_debut, lire_disposition, lire_metadonnees};
+use super::{LIMITE_ENTETE, dflash, lire_debut, lire_disposition, lire_metadonnees};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Nature {
@@ -19,7 +19,7 @@ pub enum Nature {
     Projecteur,
     /// Il range des textes par leur sens (« embeddings »), il ne répond pas.
     Classement,
-    /// Une pièce faite pour un autre modèle : une table, une tête MTP, un LoRA.
+    /// Une pièce faite pour un autre modèle : une table, une tête MTP, un fichier DFLASH, un LoRA.
     Piece,
     /// Son en-tête ne se lit pas.
     #[default]
@@ -32,6 +32,10 @@ pub struct Fiche {
     pub nature: Nature,
     /// La largeur des mots qu'un modèle lit, ou de ceux qu'un projecteur écrit : égales, ils vont ensemble.
     pub largeur: Option<u64>,
+    /// Ses couches (`block_count`), quand il les dit.
+    pub couches: Option<u64>,
+    /// Les couches de son modèle qu'un fichier DFLASH lit (`dflash.rs`) ; vide pour tous les autres.
+    pub visees: Vec<u64>,
     /// Ce qui est pareil dans toutes les versions compressées d'un même fichier.
     pub famille: String,
 }
@@ -65,16 +69,22 @@ fn decrire(architecture: &str, metadonnees: &Map<String, Value>, tenseurs: Optio
                 dit("block_count"),
                 dit("embedding_length")
             ),
+            ..Fiche::default()
         };
     }
     let sien = |suite: &str| format!("{architecture}.{suite}");
+    let devine = architecture == dflash::ARCHITECTURE;
+    let visees = metadonnees
+        .get(&sien("target_layers"))
+        .filter(|_| devine)
+        .and_then(Value::as_array);
     // Un en-tête qui n'annonce aucun tenseur (le premier morceau d'un modèle coupé, parfois) n'en dit rien.
     let sans_mots = !metadonnees.contains_key("tokenizer.ggml.model")
         && tenseurs.is_some_and(|tenseurs| !tenseurs.is_empty() && !tenseurs.contains_key("token_embd.weight"));
     let classe = nombre(metadonnees, &sien("pooling_type")).is_some_and(|genre| genre > 0)
         || metadonnees.get(&sien("attention.causal")) == Some(&Value::Bool(false));
     Fiche {
-        nature: if sans_mots || !matches!(genre, "" | "model") {
+        nature: if sans_mots || devine || !matches!(genre, "" | "model") {
             Nature::Piece
         } else if classe {
             Nature::Classement
@@ -82,6 +92,11 @@ fn decrire(architecture: &str, metadonnees: &Map<String, Value>, tenseurs: Optio
             Nature::Discussion
         },
         largeur: nombre(metadonnees, &sien("embedding_length")),
+        couches: nombre(metadonnees, &sien("block_count")),
+        // Une couche qui ne se lit pas : ce fichier ne va à personne.
+        visees: visees.map_or_else(Vec::new, |visees| {
+            visees.iter().map(|visee| visee.as_u64().unwrap_or(u64::MAX)).collect()
+        }),
         famille: format!("{architecture} {:?}", nombre(metadonnees, &sien("block_count"))),
     }
 }
@@ -152,6 +167,24 @@ pub mod essais {
         avec(&[paire_texte("general.architecture", "qwen4exp-mtp")], "eh_proj.weight")
     }
 
+    /// Un fichier DFLASH pour un modèle de cette largeur, dont il lit ces couches. Comme les vrais, il a un vocabulaire.
+    pub fn dflash(largeur: u32, couches: &[u32]) -> Vec<u8> {
+        let mut visees = u32(4);
+        visees.extend(u64(couches.len() as u64));
+        visees.extend(couches.iter().flat_map(|couche| u32(*couche)));
+        avec(
+            &[
+                paire_texte("general.architecture", "dflash"),
+                paire_texte("general.type", "model"),
+                paire_u32("dflash.block_count", 5),
+                paire_u32("dflash.embedding_length", largeur),
+                ("dflash.target_layers".into(), 9, visees),
+                paire_texte("tokenizer.ggml.model", "gpt2"),
+            ],
+            "fc.weight",
+        )
+    }
+
     pub fn avec(paires: &[Paire], tenseur: &str) -> Vec<u8> {
         let mut octets = gguf(3, paires, &[(tenseur.into(), vec![4], 0, 0)]);
         octets.resize(octets.len() + 64, 0);
@@ -171,6 +204,8 @@ pub mod essais {
         assert_eq!(lue(&projecteur(2048, 27)).nature, Nature::Projecteur);
         assert_eq!(lue(&projecteur(2048, 27)).largeur, Some(2048));
         assert_eq!(lue(&piece()).nature, Nature::Piece);
+        assert_eq!(lue(&dflash(4096, &[2, 14])).nature, Nature::Piece);
+        assert_eq!(lue(&dflash(4096, &[2, 14])).visees, [2, 14]);
         for (cle, genre, valeur) in [("bert.pooling_type", 4, u32(1)), ("bert.attention.causal", 7, vec![0])] {
             let octets = avec(
                 &[

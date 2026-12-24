@@ -203,7 +203,7 @@ pub struct FaitsLlm {
     pub automatic: bool,
     /// Le plus grand contexte qu'on peut lui donner : celui que son en-tête dit, dans les bornes de tous les LLM.
     pub context_max: u32,
-    /// Il a une tête MTP, poids compris : il sait deviner les mots suivants.
+    /// Il a une tête MTP, poids compris, ou un fichier DFLASH à côté de lui : il sait deviner les mots suivants.
     pub mtp: bool,
     /// La température de ses réponses tant que l'utilisateur ne l'a pas réglée.
     pub temperature: f64,
@@ -213,7 +213,10 @@ static GARDES: LazyLock<Mutex<HashMap<String, FaitsLlm>>> = LazyLock::new(|| Mut
 
 /// Les faits du LLM dont le fichier principal est `chemin` ; rien quand il ne se lit pas.
 pub fn faits(chemin: &Path) -> Option<FaitsLlm> {
-    faits_avec(chemin, profils::entete)
+    let faits = faits_avec(chemin, profils::entete)?;
+    // Cherché à chaque fois : ce fichier arrive ou part sans que celui du modèle change.
+    let mtp = faits.mtp || gguf::dflash::trouver(chemin).is_some();
+    Some(FaitsLlm { mtp, ..faits })
 }
 
 pub fn faits_avec(chemin: &Path, lire: impl Fn(&Path) -> Option<Entete>) -> Option<FaitsLlm> {
@@ -298,6 +301,17 @@ mod essais {
         assert_eq!(taille_lisible("9b"), "9 B");
         assert_eq!(taille_lisible("  autre  "), "autre");
         assert_eq!(taille_lisible(&"x".repeat(25)), "");
+    }
+
+    #[test]
+    fn un_fichier_dflash_pose_apres_coup_se_voit() {
+        use crate::gguf::nature::essais::{dflash, modele};
+        let dossier = tempfile::tempdir().unwrap();
+        let chemin = dossier.path().join("m.gguf");
+        fs::write(&chemin, modele("muse", 4096)).unwrap();
+        assert!(!faits(&chemin).unwrap().mtp);
+        fs::write(dossier.path().join("dflash-m.gguf"), dflash(4096, &[2, 14])).unwrap();
+        assert!(faits(&chemin).unwrap().mtp);
     }
 
     #[test]

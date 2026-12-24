@@ -12,7 +12,8 @@
 //!
 //! - `mesure` : la mémoire que `llama-fit-params --fit-print on` dit (noté dans `mesures.jsonl`), par façon de garder la
 //!   conversation (`{ "f16": ["CUDA0 7000 3500 300"] }`) ; absente : il ne sait pas le faire ;
-//! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants ;
+//! - `refuseMtp` : il s'arrête en lisant le modèle quand il doit deviner les mots suivants (« memoire » : la carte n'a
+//!   plus de place) ;
 //! - `lignes` : ce qu'il écrit avant d'être prêt (ses vitesses, comme llama-server après une réponse) ; `lignesMtp` :
 //!   les mêmes, quand il devine les mots suivants ;
 //! - `plusieurs` : les réglages qui changent quand il voit plusieurs cartes ;
@@ -39,7 +40,8 @@
 //!   absent : ce moteur ne sait pas le faire), `apercuDelai` : après combien de ms.
 //!
 //! À une réponse demandée, il dit la température reçue (`Température : 0.7`) et répond en flux ; « lent » ne finit jamais,
-//! « plante » s'arrête au milieu (code 3).
+//! « plante » s'arrête au milieu (code 3), « devine » aussi, mais seulement quand il devine les mots suivants, et
+//! « deborde » de même, en disant que la carte n'a plus de place.
 //! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
 
 use std::io::Write;
@@ -58,6 +60,71 @@ use serde_json::{Value, json};
 
 /// Les lancements arrêtés parce qu'un essai voisin avait pris leur port, par leur numéro : Moodix en relance un autre.
 pub const PORTS_PRIS: &str = "ports-pris.jsonl";
+
+/// Un modèle de chat ordinaire de quatre couches, et le fichier DFLASH fait pour lui (`couches` : les siennes) : leurs
+/// en-têtes, sans poids.
+pub fn modele_et_son_dflash(couches: u32) -> (Vec<u8>, Vec<u8>) {
+    let mots = |valeur: &str| [&(valeur.len() as u64).to_le_bytes()[..], valeur.as_bytes()].concat();
+    let texte = |cle: &str, valeur: &str| [mots(cle), 8u32.to_le_bytes().to_vec(), mots(valeur)].concat();
+    let nombre = |cle: &str, valeur: u32| [&mots(cle)[..], &4u32.to_le_bytes(), &valeur.to_le_bytes()].concat();
+    let fichier = |paires: &[Vec<u8>], tenseur: &str| {
+        let mut octets = [&b"GGUF"[..], &3u32.to_le_bytes(), &1u64.to_le_bytes()].concat();
+        octets.extend((paires.len() as u64).to_le_bytes());
+        octets.extend(paires.concat());
+        octets.extend(mots(tenseur));
+        octets.extend(
+            [
+                &1u32.to_le_bytes()[..],
+                &8u64.to_le_bytes(),
+                &0u32.to_le_bytes(),
+                &0u64.to_le_bytes(),
+            ]
+            .concat(),
+        );
+        octets.resize(octets.len() + 64, 0);
+        octets
+    };
+    let modele = [
+        texte("general.architecture", "muse"),
+        nombre("muse.block_count", 4),
+        nombre("muse.embedding_length", 2048),
+        texte("tokenizer.ggml.model", "gpt2"),
+        texte("tokenizer.chat_template", "{{ messages }}"),
+    ];
+    let visees = [
+        &mots("dflash.target_layers")[..],
+        &9u32.to_le_bytes(),
+        &4u32.to_le_bytes(),
+        &2u64.to_le_bytes(),
+        &1u32.to_le_bytes(),
+        &3u32.to_le_bytes(),
+    ]
+    .concat();
+    let dflash = [
+        texte("general.architecture", "dflash"),
+        nombre("dflash.block_count", couches),
+        nombre("dflash.embedding_length", 2048),
+        nombre("dflash.attention.head_count", 8),
+        nombre("dflash.attention.key_length", 256),
+        visees,
+        texte("tokenizer.ggml.model", "gpt2"),
+    ];
+    (
+        fichier(&modele, "token_embd.weight"),
+        fichier(&dflash, "blk.0.attn_q.weight"),
+    )
+}
+
+/// L'aide d'un moteur qui sait deviner avec un fichier DFLASH.
+pub const AIDE_DFLASH: &str = "----- common params -----\n\n\
+    -fit,  --fit [on|off]                   whether to adjust unset arguments to fit\n\
+    --spec-draft-model, -md, --model-draft FNAME\n\
+    \x20                                       draft model for speculative decoding\n\
+    --spec-draft-n-max N                    number of tokens to draft\n\
+    --spec-draft-sampling [greedy|probabilistic]\n\
+    \x20                                       how the drafted tokens are chosen\n\
+    --spec-type none,draft-mtp,draft-dflash,draft-dflash2\n\
+    \x20                                       comma-separated list of types of speculative decoding";
 
 /// Ce que son journal dit après ses poids lus.
 pub const CHARGE: &str = "srv  server_run_i: model loaded";
@@ -237,6 +304,10 @@ pub fn principal() {
     let devine = args.iter().any(|arg| arg == "--spec-type");
     if reglage["refuseMtp"] == true && devine {
         eprintln!("srv load_model: error loading model: failed to create MTP context");
+        std::process::exit(1);
+    }
+    if reglage["refuseMtp"] == "memoire" && devine {
+        eprintln!("srv load_model: failed to load draft model: cudaMalloc failed: out of memory");
         std::process::exit(1);
     }
     let dites = if devine && !reglage["lignesMtp"].is_null() {
@@ -438,8 +509,13 @@ async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, cor
             )))
             .await;
         match contenu.as_str() {
-            "plante" => {
+            mot if mot == "plante"
+                || (["devine", "deborde"].contains(&mot) && std::env::args().any(|arg| arg == "--spec-type")) =>
+            {
                 tokio::time::sleep(Duration::from_millis(200)).await;
+                if mot == "deborde" {
+                    eprintln!("ggml_backend_cuda_buffer_type_alloc_buffer: cudaMalloc failed: out of memory");
+                }
                 std::process::exit(3);
             }
             "lent" => loop {

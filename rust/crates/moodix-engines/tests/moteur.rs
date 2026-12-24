@@ -73,6 +73,18 @@ fn main() -> ExitCode {
         ("les_mots_devines_quand_ils_sont_choisis", || {
             les_mots_devines_quand_ils_sont_choisis().boxed()
         }),
+        ("le_fichier_dflash_essaye_de_lui_meme", || {
+            le_fichier_dflash_essaye_de_lui_meme().boxed()
+        }),
+        ("le_fichier_dflash_qui_fait_tomber_le_moteur", || {
+            le_fichier_dflash_qui_fait_tomber_le_moteur().boxed()
+        }),
+        ("le_fichier_dflash_quand_il_est_choisi", || {
+            le_fichier_dflash_quand_il_est_choisi().boxed()
+        }),
+        ("le_fichier_dflash_sur_deux_cartes", || {
+            le_fichier_dflash_sur_deux_cartes().boxed()
+        }),
         ("hors_contexte", || hors_contexte().boxed()),
         ("memoire_insuffisante_puis_assez", || {
             memoire_insuffisante_puis_assez().boxed()
@@ -882,7 +894,7 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
             "blk.2.attn_norm.weight",
             Mtp::Always,
             "",
-            "Ce modèle ne sait pas deviner les mots suivants (MTP) : il est lancé sans.",
+            "Ce modèle ne sait pas deviner les mots suivants : il est lancé sans.",
         ),
         (
             "mtp-inconnu",
@@ -890,7 +902,7 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
             TETE_MTP,
             Mtp::Always,
             "",
-            "Ce llama.cpp ne sait pas deviner les mots suivants (MTP) : le modèle est lancé sans.",
+            "Ce llama.cpp ne sait pas deviner les mots suivants : le modèle est lancé sans.",
         ),
         (
             "mtp-refuse",
@@ -898,7 +910,7 @@ async fn les_mots_devines_quand_ils_sont_choisis() {
             TETE_MTP,
             Mtp::Always,
             "",
-            "Ce modèle ne s’ouvre pas en devinant les mots suivants (MTP) : il est lancé sans.",
+            "Deviner les mots suivants arrête ce moteur : le modèle est lancé sans.",
         ),
     ] {
         let lieu = Lieu::new(nom, reglage);
@@ -999,6 +1011,278 @@ async fn les_mots_devines_essayes_d_eux_memes() {
         moteur.arreter().await;
     }
     plus_rien(&lieu);
+}
+
+/// Un modèle et le fichier DFLASH posé à côté de lui, dont la conversation prend 64 Mio par couche à 8 192 jetons ; son
+/// moteur écrit dix réponses, à 100 jetons par seconde sans lui et à `avec` avec lui.
+fn lieu_dflash(nom: &str, avec: f64, couches: u32, plus: &Value) -> Lieu {
+    let reponses = |vitesse: f64| {
+        let mut dites = vec![
+            format!(
+                "eval time =    4000.00 ms /   400 tokens (   10.00 ms per token,  {vitesse:.2} tokens per second)"
+            );
+            10
+        ];
+        dites.push(LU.to_string());
+        dites
+    };
+    let mut reglage = json!({
+        "aide": faux::AIDE_DFLASH,
+        "mesure": { "f16": ["CUDA0 7000 3500 300"], "q8_0": ["CUDA0 7000 1860 300"] },
+        "lignes": reponses(100.0),
+        "lignesMtp": reponses(avec),
+    });
+    for (cle, valeur) in plus.as_object().unwrap() {
+        reglage[cle] = valeur.clone();
+    }
+    let lieu = Lieu::new(nom, reglage).avec_fit_params();
+    let (modele, dflash) = faux::modele_et_son_dflash(couches);
+    std::fs::write(&lieu.modele, modele).unwrap();
+    std::fs::write(lieu.dossier.join("dflash-modele.gguf"), dflash).unwrap();
+    lieu
+}
+
+impl Lieu {
+    /// Le modèle, toutes ses couches sur la carte.
+    fn lancement_entier(&self) -> Lancement {
+        Lancement {
+            couches_gpu: 999,
+            ..self.lancement()
+        }
+    }
+
+    /// Pour chaque lancement : devine-t-il les mots suivants ?
+    fn devines(&self) -> Vec<bool> {
+        let lances = self.lancements();
+        lances
+            .iter()
+            .map(|lance| arguments_de(lance).contains("--spec-type"))
+            .collect()
+    }
+}
+
+/// Le fichier DFLASH d'un modèle se trouve à côté de lui et s'essaie dès le deuxième lancement. Un gain net se voit en
+/// quelques réponses : gardé aussitôt. Un moteur qui ne connaît pas une de ses options, une carte où il ne tient pas : le
+/// modèle est lancé comme sans lui. Rien n'en est dit.
+async fn le_fichier_dflash_essaye_de_lui_meme() {
+    let sans_option = |option: &str| json!({ "aide": faux::AIDE_DFLASH.replace(option, "autre") });
+    let rien = json!({});
+    let cas = [
+        ("dflash-net", 180.0, 2, rien.clone(), 24576.0, [false, true, true, true]),
+        (
+            "dflash-peu",
+            110.0,
+            2,
+            rien.clone(),
+            24576.0,
+            [false, true, false, true],
+        ),
+        (
+            "dflash-perd",
+            60.0,
+            2,
+            rien.clone(),
+            24576.0,
+            [false, true, false, false],
+        ),
+        // Le modèle y tient entier, mais pas avec 2 Gio de plus.
+        ("dflash-serre", 180.0, 32, rien, 12282.0, [false; 4]),
+        (
+            "dflash-genre",
+            180.0,
+            2,
+            sans_option("draft-dflash2"),
+            24576.0,
+            [false; 4],
+        ),
+        (
+            "dflash-tirage",
+            180.0,
+            2,
+            sans_option("probabilistic"),
+            24576.0,
+            [false; 4],
+        ),
+        // La mémoire manque avec lui : relancé sans aussitôt, essayé une seconde fois, puis plus.
+        (
+            "dflash-manque",
+            180.0,
+            2,
+            json!({ "refuseMtp": "memoire" }),
+            24576.0,
+            [false, true, false, true],
+        ),
+    ];
+    join_all(cas.map(async |(nom, avec, couches, plus, carte, attendus)| {
+        let lieu = lieu_dflash(nom, avec, couches, &plus);
+        while lieu.lancements().len() < attendus.len() {
+            let moteur = lieu.moteur_avec(carte_de(carte));
+            moteur.demarrer(lieu.lancement_entier()).await.unwrap();
+            pret(&moteur).await;
+            vitesses_lues(&moteur).await;
+            assert_eq!(moteur.etat().notice, "", "{nom}");
+            moteur.arreter().await;
+        }
+        assert_eq!(lieu.devines()[..4], attendus, "{nom}");
+        if attendus[1] {
+            let args = arguments_de(&lieu.lancements()[1]);
+            let fichier = lieu.dossier.join("dflash-modele.gguf");
+            let attendu = format!(
+                "--spec-type draft-dflash2 --spec-draft-model {} --spec-draft-n-max 7 --spec-draft-sampling probabilistic",
+                fichier.display()
+            );
+            assert!(args.contains(&attendu), "{nom} : {args}");
+        }
+        plus_rien(&lieu);
+    }))
+    .await;
+}
+
+/// Il fait tomber le moteur, en s'ouvrant ou en pleine réponse : ce moteur ne l'essaie plus, même à un autre contexte ; un
+/// autre moteur, si. Un moteur arrêté en pleine réponse sans lui n'est pas à refaire.
+async fn le_fichier_dflash_qui_fait_tomber_le_moteur() {
+    for (nom, mots, plus) in [
+        ("dflash-refuse", None, json!({ "refuseMtp": true })),
+        ("dflash-tombe", Some("devine"), json!({})),
+        ("dflash-deborde", Some("deborde"), json!({})),
+    ] {
+        let lieu = lieu_dflash(nom, 180.0, 2, &plus);
+        let mut contextes = [8192, 8192, 16384, 16384].into_iter();
+        let mut lancer = async || {
+            let moteur = lieu.moteur_avec(carte_de(24576.0));
+            let contexte = contextes.next().unwrap();
+            let lancement = Lancement {
+                contexte,
+                ..lieu.lancement_entier()
+            };
+            moteur.demarrer(lancement).await.unwrap();
+            pret(&moteur).await;
+            vitesses_lues(&moteur).await;
+            moteur
+        };
+        lancer().await.arreter().await;
+        let moteur = lancer().await;
+        if let Some(mots) = mots {
+            demander(&moteur, mots).await;
+            assert!(moteur.tombe_en_devinant().await);
+            assert_eq!(moteur.etat_seul(), EtatModele::Error);
+        }
+        moteur.arreter().await;
+        for _ in 0..2 {
+            let moteur = lancer().await;
+            demander(&moteur, "plante").await;
+            assert!(!moteur.tombe_en_devinant().await);
+            moteur.arreter().await;
+        }
+        let devines = lieu.devines();
+        assert_eq!(devines[..2], [false, true], "{nom}");
+        assert!(devines[2..].iter().all(|devine| !devine), "{nom} : {devines:?}");
+        // La version suivante de llama.cpp, dans son dossier : mesurée sans, puis avec.
+        let suivante = lieu.dossier.join("suivante");
+        std::fs::create_dir(&suivante).unwrap();
+        for fichier in std::fs::read_dir(&lieu.dossier)
+            .unwrap()
+            .map(|entree| entree.unwrap().path())
+        {
+            let nom = fichier.file_name().unwrap().to_string_lossy().into_owned();
+            if nom.starts_with("llama-") {
+                std::fs::copy(&fichier, suivante.join(nom)).unwrap();
+            }
+        }
+        for attendu in [false, true] {
+            let moteur = lieu.moteur_avec(carte_de(24576.0));
+            let lancement = Lancement {
+                moteur: suivante
+                    .join(lieu.moteur.file_name().unwrap())
+                    .to_string_lossy()
+                    .into_owned(),
+                ..lieu.lancement_entier()
+            };
+            let avant = lieu.devines().len();
+            moteur.demarrer(lancement).await.unwrap();
+            pret(&moteur).await;
+            vitesses_lues(&moteur).await;
+            moteur.arreter().await;
+            assert_eq!(lieu.devines()[avant], attendu, "{nom}");
+        }
+        plus_rien(&lieu);
+    }
+}
+
+/// « Toujours » : pris dès le premier lancement, sans tête MTP dans le modèle ; ce qui empêche de le suivre est dit.
+async fn le_fichier_dflash_quand_il_est_choisi() {
+    let inconnu = json!({ "aide": aide_mtp("none,draft-mtp") });
+    for (nom, couches, plus, carte, devines, avis) in [
+        ("dflash-choisi", 2, json!({}), 24576.0, &[true, true][..], ""),
+        (
+            "dflash-inconnu",
+            2,
+            inconnu,
+            24576.0,
+            &[false, false],
+            "Ce llama.cpp ne sait pas deviner les mots suivants : le modèle est lancé sans.",
+        ),
+        (
+            "dflash-sans-place",
+            32,
+            json!({}),
+            12282.0,
+            &[false, false],
+            "La carte graphique n’a pas la place de deviner les mots suivants : le modèle est lancé sans.",
+        ),
+        // Refusé une fois : relancé sans, puis plus jamais demandé à ce moteur, et c'est dit à chaque fois.
+        (
+            "dflash-choisi-refuse",
+            2,
+            json!({ "refuseMtp": true }),
+            24576.0,
+            &[true, false, false],
+            "Deviner les mots suivants arrête ce moteur : le modèle est lancé sans.",
+        ),
+    ] {
+        let lieu = lieu_dflash(nom, 180.0, couches, &plus);
+        let mut lancement = lieu.lancement_entier();
+        lancement.options.mtp = Mtp::Always;
+        for _ in 0..2 {
+            let (_, dit) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(carte)), lancement.clone()).await;
+            assert_eq!(dit, avis, "{nom}");
+        }
+        assert_eq!(lieu.devines(), devines, "{nom}");
+        // « Jamais » : jamais.
+        lancement.options.mtp = Mtp::Never;
+        let (lance, dit) = lancer_et_lire(&lieu, &lieu.moteur_avec(carte_de(carte)), lancement).await;
+        assert!(!arguments_de(&lance).contains("--spec-type") && dit.is_empty(), "{nom}");
+        plus_rien(&lieu);
+    }
+}
+
+/// Sur deux cartes, sa place compte aussi : pris quand elles tiennent le modèle et lui, laissé quand elles ne tiennent que
+/// le modèle.
+async fn le_fichier_dflash_sur_deux_cartes() {
+    let mesure = json!({ "mesure": {
+        "f16": ["CUDA0 7000 750 300", "CUDA1 7000 750 300"],
+        "q8_0": ["CUDA0 7000 400 300", "CUDA1 7000 400 300"],
+    } });
+    for (couches, pris) in [(2, true), (80, false)] {
+        let lieu = lieu_dflash("dflash-deux", 180.0, couches, &mesure);
+        for _ in 0..2 {
+            let deux = Peripheriques {
+                cpu: false,
+                cards: vec![RTX4070.into(), RTX3090.into()],
+                env: Vec::new(),
+                card: None,
+                several: true,
+            };
+            let moteur = lieu.moteur_sur(carte_de(12282.0), Some(deux), Arc::default());
+            moteur.demarrer(lieu.lancement_entier()).await.unwrap();
+            pret(&moteur).await;
+            vitesses_lues(&moteur).await;
+            assert!(moteur.pose().unwrap().entier, "{couches}");
+            moteur.arreter().await;
+        }
+        assert_eq!(lieu.devines(), [false, pris], "{couches}");
+        plus_rien(&lieu);
+    }
 }
 
 /// Un modèle qui dit accepter 64 K : demandé à 128 K, il est refusé avant tout lancement et son plafond est dit ;

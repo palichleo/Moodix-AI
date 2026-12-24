@@ -572,6 +572,7 @@ async fn enregistrer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .base
         .faire(move |connexion| conversations::enregistrer(connexion, &historique, &corps, &options))
         .await?;
+    super::lectures::suivre_la_conversation(&etat, resume["id"].as_str().unwrap_or_default()).await?;
     ok(&json!({ "conversation": vue_historique(&etat, resume) }))
 }
 

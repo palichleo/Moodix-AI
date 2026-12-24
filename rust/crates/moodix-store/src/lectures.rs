@@ -272,6 +272,37 @@ pub fn passer(
     Ok(true)
 }
 
+/// Le début de ce que l'outil répond d'une lecture commencée : son numéro ; rien pour tout autre message.
+fn commencee(message: &Value) -> Option<u32> {
+    let dit = message.get("content").filter(|_| message["role"] == "tool")?.as_str()?;
+    dit.strip_prefix("Reading ")?.split_once(" has started")?.0.parse().ok()
+}
+
+/// La conversation s'enregistre sans des messages d'avant (« Régénérer », « Modifier ») : une lecture dont l'appel part avec eux
+/// n'a plus de bloc à l'écran, et s'arrête. La conversation ne la connaît plus : rien ne lui en est dit.
+pub(crate) fn suivre_la_conversation(
+    connexion: &Connection,
+    conversation: &str,
+    avant: &[Value],
+    apres: &[Value],
+) -> Result<(), Probleme> {
+    let restent: Vec<u32> = apres.iter().filter_map(commencee).collect();
+    for numero in avant
+        .iter()
+        .filter_map(commencee)
+        .filter(|numero| !restent.contains(numero))
+    {
+        connexion
+            .execute(
+                "UPDATE lectures SET etat = 'arretee', raison = '' \
+                 WHERE conversation = ?1 AND numero = ?2 AND etat IN ('en-cours', 'pause')",
+                params![conversation, numero],
+            )
+            .sql()?;
+    }
+    Ok(())
+}
+
 /// Celles qui avançaient sont en pause : au lancement, ou quand `conversation` part à la corbeille. Rien ne reprend sans un clic.
 pub fn mettre_en_pause(connexion: &Connection, conversation: Option<&str>) -> Result<usize, Probleme> {
     connexion

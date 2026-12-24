@@ -1,7 +1,8 @@
-//! « Deviner les mots suivants (MTP) : Automatique ». La tête MTP d'un modèle prend de la place sur la carte, lit plus
-//! lentement et écrit souvent plus vite : personne ne sait d'avance si elle fait gagner du temps ici. Moodix l'essaie
-//! donc un lancement sur deux, sans jamais en ajouter, et ne la garde que si ses propres réponses le prouvent. Un modèle
-//! dont une part irait au processeur ne l'essaie pas : l'essai se sentirait (`Moteur::lancer`).
+//! « Deviner les mots suivants (MTP) : Automatique ». La tête MTP d'un modèle, ou le fichier DFLASH posé à côté de lui,
+//! prend de la place sur la carte, lit plus lentement et écrit souvent plus vite : personne ne sait d'avance si elle fait
+//! gagner du temps ici. Moodix l'essaie donc un lancement sur deux, sans jamais en ajouter, et ne la garde que si ses
+//! propres réponses le prouvent. Un modèle dont une part irait au processeur ne l'essaie pas : l'essai se sentirait
+//! (`Moteur::lancer`).
 
 use super::constats::{Constat, REFUSE};
 
@@ -9,9 +10,11 @@ use super::constats::{Constat, REFUSE};
 /// change d'un texte à l'autre.
 const REPONSES: usize = 30;
 const LANCEMENTS: u32 = 2;
-/// Assez pour arrêter un essai qui fait perdre beaucoup de temps. Huit réponses se trompent de 6 % (mesuré le 22/12).
+/// Assez pour arrêter un essai qui fait perdre beaucoup de temps, ou garder ce qui en fait gagner beaucoup. Huit réponses
+/// se trompent de 6 % (mesuré le 22/12).
 const SOUPCON: usize = 8;
 const PERTE: f64 = 0.10;
+const GAIN_NET: f64 = 0.20;
 /// La part de temps qui compte : en dessous, sa place sur la carte vaut mieux qu'elle.
 const GAIN: f64 = 0.05;
 /// Elle a fait déborder la carte tant de fois de plus : elle n'y tient pas.
@@ -23,8 +26,8 @@ pub fn voulu(sans: &Constat, avec: &Constat) -> bool {
         return false;
     }
     let gain = gain(&sans.reponses, &avec.reponses);
-    if sans.reponses.len().min(avec.reponses.len()) >= SOUPCON && gain <= -PERTE {
-        return false;
+    if sans.reponses.len().min(avec.reponses.len()) >= SOUPCON && (gain <= -PERTE || gain >= GAIN_NET) {
+        return gain > 0.0;
     }
     let connu = |constat: &Constat| constat.reponses.len() >= REPONSES && constat.lancements >= LANCEMENTS;
     match (connu(sans), connu(avec)) {
@@ -132,6 +135,17 @@ mod essais {
             ..Constat::default()
         };
         assert!(voulu(&sans, &deborde(1)) && !voulu(&sans, &deborde(2)));
+    }
+
+    #[test]
+    fn un_gain_net_se_garde_apres_huit_reponses() {
+        let sans = constat(1, 8, 1300.0, 42.0);
+        assert!(voulu(&sans, &constat(1, 8, 1300.0, 75.0)));
+        // Trop peu de réponses, ou un gain trop petit pour le dire déjà : un lancement sur deux.
+        assert!(!voulu(&sans, &constat(1, 7, 1300.0, 75.0)));
+        assert!(!voulu(&sans, &constat(1, 8, 1300.0, 48.0)));
+        // Gardé, puis devenu plus lent : il se retire.
+        assert!(!voulu(&sans, &constat(5, 40, 1300.0, 36.0)));
     }
 
     #[test]

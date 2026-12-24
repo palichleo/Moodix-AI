@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use super::{Arret, Conduite};
+use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
 use moodix_core::{Code, Probleme, textes};
 use moodix_store::etapes::Genre;
@@ -39,6 +40,37 @@ impl Conduite {
         self.modele_rendu().await?;
         self.laisser_arriver(sans_resultat, finie).await;
         Ok(())
+    }
+
+    /// Le moteur est tombé en devinant les mots suivants : rouvert sans, il refait la même réponse. Ce qui en était reçu
+    /// s'efface, le reste du tour est gardé.
+    pub(super) async fn refaire_sans_deviner(&mut self, sans_reflexion: bool) -> Result<(), Arret> {
+        tracing::warn!(
+            "Moteur arrêté en devinant les mots suivants, conversation {} : la réponse est refaite sans.",
+            self.vivant.conversation
+        );
+        self.reponses_du_tour.rendre();
+        self.changer(|d| {
+            d.compteurs.sans_reflexion = sans_reflexion;
+            d.texte.clear();
+            d.raisonnement.clear();
+        });
+        self.publier(EvenementTour::Redemande { note: String::new() });
+        self.attendre_le_modele().await
+    }
+
+    /// Le modèle prêt à répondre, ouvert s'il le faut ; la page dit qu'il se charge.
+    pub(super) async fn attendre_le_modele(&self) -> Result<(), Arret> {
+        let annulation = &self.vivant.annulation;
+        let attend = || self.publier(EvenementTour::AttendModele { apres: false });
+        match self.services.modeles.attendre_pret(annulation, &attend).await {
+            Ok(()) => Ok(()),
+            Err(_) if annulation.est_annulee() => Err(Arret::Arrete),
+            Err(probleme) => Err(Arret::Probleme {
+                probleme,
+                modele_absent: true,
+            }),
+        }
     }
 
     /// Après une création qui a pris sa carte, le modèle de chat local revient : attendu comme après une création du

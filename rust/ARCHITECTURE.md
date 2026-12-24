@@ -371,8 +371,13 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   changer ne rouvre pas le modèle, et se fait pendant qu'il tourne.
 - **Deviner les mots suivants (MTP), en Automatique** (`llama/devine.rs`) : essayé un lancement sur deux, sans lancement
   en plus et seulement quand le modèle reste entier sur ses cartes. Gardé si les réponses de cet ordinateur
-  (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise. Retiré dès qu'il fait perdre du temps,
-  que le moteur le refuse ou s'arrête. Rien n'en est dit.
+  (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise ; dès huit réponses quand il en fait gagner
+  20 %. Retiré dès qu'il fait perdre du temps, que le moteur le refuse ou s'arrête. Rien n'en est dit.
+- **Un fichier DFLASH posé à côté d'un modèle** (`gguf/dflash.rs`, 24/12) suit le même réglage et la même règle, avant la tête
+  MTP. Reconnu à son en-tête (même largeur, couches lues que le modèle a), son nom départage. Sa place compte dans le
+  placement ; le modèle n'y perd jamais d'être entier sur la carte. Il fait tomber le moteur : ce llama.cpp ne l'essaie plus, à
+  aucun réglage, même sur « Toujours » (c'est alors dit) ; en pleine réponse, le modèle se rouvre sans lui et la même réponse
+  se refait (`Modeles::tombe_en_devinant`).
 - **Automatique suit les choix faits à la main** (`moodix_machine::cartes::placement` et son jumeau
   `public/graphics-cards.mjs`) : le LLM se place par rapport à la génération en vigueur ; la génération passe d'abord (la plus grande carte qui peut générer).
 - Un autre choix pour la génération pendant que son moteur démarre est appliqué une fois le démarrage fini.
@@ -520,6 +525,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   conversation. Rien n'y connaît un genre de fichier : tout ce qui est propre à une demande est dans la question du modèle.
   - Une réponse est écrite dans la base dès qu'elle est là ; la vue et le tableau (`history/<conversation>/lectures/<numéro>.csv`) s'en
     refont. Arrêt, plantage ou pause : seul le fichier en cours se relit. Au lancement, tout est en pause : un clic reprend.
+  - L'appel qui l'a lancée quitte la conversation (« Régénérer », « Modifier ») : elle s'arrête dans la même écriture, sans avis.
+    La réponse refaite recommence une lecture entière.
   - Le tableau que l'utilisateur ouvre est un autre fichier (`<numéro>-tableur.csv`), en français (une `Raison` ne se fait que
     dans ses deux langues) et écrit pour le tableur de son ordinateur : le
     séparateur de liste et la décimale de Windows (`moodix_machine::tableur`), la marque de l'UTF-8. Celui du modèle ne change jamais.

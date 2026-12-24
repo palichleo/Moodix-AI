@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::familles;
-use crate::gguf::nature::essais::{modele, piece, projecteur};
+use crate::gguf::nature::essais::{dflash, modele, piece, projecteur};
 
 struct Banc {
     _dossier: tempfile::TempDir,
@@ -173,6 +173,25 @@ fn un_projecteur_pose_va_au_modele_de_sa_largeur() {
     gguf_avec(&llms, "Quatrieme-9B-Q4.gguf", &modele("quatrieme", 4096));
     let vus = paires(&banc.chercher(&Donnees::default()));
     assert_eq!(vus[1], paire("Neuf-9B-Q4_K_M", ""));
+}
+
+/// Muse Glimmer 1.5, tel que ses auteurs le livrent : deux versions, leur projecteur et leur fichier DFLASH, qui a un
+/// vocabulaire comme elles. Il n'est jamais un LLM ; ouvert seul, il dit ce qu'il est.
+#[test]
+fn un_fichier_dflash_n_est_pas_un_llm() {
+    let banc = banc();
+    let dossier = banc.modeles.join("LLMs").join("Muse-9B");
+    gguf_avec(&dossier, "Muse-9B-INT4.gguf", &modele("muse", 4096));
+    gguf_avec(&dossier, "Muse-9B-Q8_0.gguf", &modele("muse", 4096));
+    gguf_avec(&dossier, "mmproj-Muse-9B-INT4.gguf", &projecteur(4096, 27));
+    let sien = gguf_avec(&dossier, "dflash-Muse-9B-INT4.gguf", &dflash(4096, &[2, 14]));
+    let trouves = banc.chercher(&Donnees::default());
+    let noms: Vec<String> = paires(&trouves).into_iter().map(|(nom, _)| nom).collect();
+    assert_eq!(noms, ["Muse-9B-INT4", "Muse-9B-Q8_0"]);
+    assert_eq!(
+        discute(Path::new(&sien)).unwrap_err().texte(),
+        "« dflash-Muse-9B-INT4.gguf » est une pièce faite pour un autre modèle : il ne s’ouvre pas seul."
+    );
 }
 
 /// Un dossier de plusieurs modèles les donne tous ; une pièce ou un modèle qui classe n'y est pas un LLM.

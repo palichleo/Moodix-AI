@@ -115,6 +115,11 @@ pub trait Modeles: Send + Sync {
     fn repond_a_la_fin_d_un_programme(&self) -> bool {
         false
     }
+    /// Le modèle de cet ordinateur vient-il de s'arrêter tout seul en devinant les mots suivants ? Il se rouvrira sans : la
+    /// réponse coupée se refait.
+    fn tombe_en_devinant(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
     /// Le modèle distant a refusé une réponse pour trop de demandes (429) : une case de moins (`moodix_distants::cadence`).
     fn trop_de_demandes(&self) {}
     /// Une réponse du modèle reçue : assez de suite, une case de plus.
@@ -1621,27 +1626,9 @@ impl Conduite {
     async fn boucle(&mut self) -> Result<(), Arret> {
         let annulation = self.vivant.annulation.clone();
         self.ecrire(EtatTour::Contexte, None, false).await?;
-        let vivant = self.vivant.clone();
-        let fil = self.services.fil.clone();
-        let attend = move || {
-            crate::evenement::publier(
-                &fil,
-                &vivant.id,
-                &vivant.conversation,
-                &EvenementTour::AttendModele { apres: false },
-            );
-        };
         // Une création tient la carte du modèle : la réponse attend sa fin avant de le faire revenir.
         self.attendre_la_creation().await?;
-        if let Err(probleme) = self.services.modeles.attendre_pret(&annulation, &attend).await {
-            if annulation.est_annulee() {
-                return Err(Arret::Arrete);
-            }
-            return Err(Arret::Probleme {
-                probleme,
-                modele_absent: true,
-            });
-        }
+        self.attendre_le_modele().await?;
         self.lire_l_agent().await;
         if let Some(depuis) = self.donnees().vu_depuis {
             let jusqu_a = self.donnees().message_le.unwrap_or_else(|| self.cree_le.clone());
@@ -1846,6 +1833,20 @@ impl Conduite {
                     self.vivant.conversation
                 );
                 self.redemander_sans_reflexion(notes::REFLEXION_EN_ROND);
+                continue;
+            }
+            let coupee_en_route = resultat.as_ref().is_err_and(|probleme| {
+                matches!(
+                    probleme.code,
+                    Code::BoucleConnexionCoupee | Code::BoucleConnexionInterrompue
+                )
+            });
+            if coupee_en_route
+                && !distant
+                && !annulation.est_annulee()
+                && self.services.modeles.tombe_en_devinant().await
+            {
+                self.refaire_sans_deviner(sans_reflexion).await?;
                 continue;
             }
             let mut sortie = match resultat {
