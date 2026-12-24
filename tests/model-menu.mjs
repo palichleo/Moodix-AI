@@ -136,7 +136,7 @@ const ROUTER_MODELS = [
 ];
 
 /** Le menu dans une page à lui ; `api` répond comme le serveur. */
-function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], faits, localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0 } = {}) {
+function monter({ status = { state: 'ready', remote: null, busy: false }, locals: gardes = LOCALS, trouves = [], faits, localPath = gardes[0].modelPath, recents = [], connections = CONNECTIONS, thinking = 'medium', unusable = '', hold = null, refuse = 0, enPanne = '' } = {}) {
   const locals = [...gardes];
   const page = new FakeNode(null, '#document');
   page.page = page;
@@ -184,6 +184,10 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
       return Response.json({ status: current });
     }
     if (route === 'remote/choice') {
+      // Son service ne répond pas : rien ne change sur le serveur.
+      if (enPanne) throw Error(enPanne);
+      const connection = connections.find(item => item.id === body.id);
+      if (connection) current = { ...current, remote: { id: connection.id, name: connection.name, model: connection.model, effort: '' } };
       current = { ...current, remote: { ...current.remote, ...(body.model ? { model: body.model } : {}), ...(body.effort ? { effort: body.effort } : {}) } };
       const model = current.remote.model;
       return Response.json({
@@ -198,7 +202,8 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
     }
     throw Error('inattendu : ' + route);
   };
-  const local = [];
+  const local = [],
+    said = [];
   const control = setupModelChoice({
     $: id => ids[id],
     api,
@@ -214,6 +219,7 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
     setRecents: async next => (kept = next),
     onLocal: selected => local.push(selected),
     onStatus: next => (current = next),
+    notice: text => said.push(text),
   });
   const root = ids['model-choice-menu'];
   const texts = () =>
@@ -223,7 +229,7 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
       .map(text => text.trim());
   const levels = () => root.querySelectorAll('.model-menu-level').map(item => item.textContent + (item.getAttribute('aria-checked') === 'true' ? '*' : ''));
   const key = value => root.querySelector(`[data-key="${value}"]`);
-  return { page, control, root, asked, texts, levels, key, ids, local, status: () => current, recents: () => kept, thinking: () => reflecting, path: () => path };
+  return { page, control, root, asked, said, texts, levels, key, ids, local, status: () => current, recents: () => kept, thinking: () => reflecting, path: () => path };
 }
 
 test('la quantification d’un LLM se lit dans le nom de son fichier', () => {
@@ -394,6 +400,20 @@ test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la car
   assert.equal(distant.status().remote, null);
 });
 
+test('un modèle choisi chez un service en panne : l’erreur est dite, le chat garde son modèle d’avant', async () => {
+  const ui = monter({ enPanne: 'Le service ne répond pas.' });
+  ui.ids['model-choice'].onclick();
+  await settled();
+  ui.key('service:c-claude').onclick();
+  await settled();
+  ui.key('remote:c-claude:claude-opus-5-5').onclick();
+  await settled();
+  assert.deepEqual(ui.said, ['Le service ne répond pas.']);
+  assert.equal(ui.status().remote, null);
+  assert.equal(ui.ids['model-choice-text'].textContent, LOCALS[0].name);
+  assert.deepEqual(ui.recents(), []);
+});
+
 test('un service s’ouvre dans la même fenêtre, ses récents d’abord, une flèche pour revenir ; un modèle choisi fait de lui le service du chat', async () => {
   const ui = monter({ recents: [{ kind: 'remote', id: 'c-claude', model: 'claude-haiku-5-5', name: 'Claude Haiku 5.5', note: 'Claude' }] });
   ui.ids['model-choice'].onclick();
@@ -420,7 +440,7 @@ test('un service s’ouvre dans la même fenêtre, ses récents d’abord, une f
   await settled();
   assert.deepEqual(
     ui.asked.filter(([route]) => ['remote/select', 'remote/choice'].includes(route)),
-    [['remote/select', { id: 'c-claude' }], ['remote/choice', { model: 'claude-opus-5-5' }]],
+    [['remote/choice', { id: 'c-claude', model: 'claude-opus-5-5' }]],
   );
   // La fenêtre reste sur ce service, le modèle choisi coché, les lignes à leur place.
   assert.equal(ui.root.hidden, false);

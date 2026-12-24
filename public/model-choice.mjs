@@ -109,8 +109,8 @@ const same = (a, b) => a?.kind === b?.kind && a?.id === b?.id && (a.kind === 'lo
  *   computer, each with its quantization; GRATUIT: the free models of OpenRouter, when it is connected; CLOUD: one
  *   line per service connected. A service opens its models in the same window (its recent ones first), an arrow back.
  * - A local LLM is chosen here as in Paramètres › Moodix AI (POST /api/models/select): another one that ran leaves
- *   the card, the one chosen starts with the next message. A remote model: its service made the one of the chat
- *   (POST /api/remote/select, the local model leaving the card), then its model (POST /api/remote/choice).
+ *   the card, the one chosen starts with the next message. A remote model: its service and itself in one request
+ *   (POST /api/remote/choice, the local model leaving the card): refused, the chat keeps the model it had.
  * - The levels at the foot, centred, without a word before them: those the model in use takes, and only those.
  * - The list fades into the foot only while models remain below.
  * - (Léo le 20/12 : « quand on clique sur un fournisseur […] il charge. Alors qu'avant, ça ne chargeait pas ») The
@@ -561,14 +561,13 @@ export function setupModelChoice({
       onStatus(selected.status);
       await remember({ kind: 'local', id: local.id, name: local.name, note: quantOf(local.modelPath) }, left);
     });
-  /** A remote model: its service made the one of the chat first, the local model leaving the card. */
+  /** A remote model, and its service when the chat answers with another one: both are taken, or neither. */
   const chooseRemote = (connection, model, name) =>
     connection &&
     working_(async () => {
       const left = current();
-      if (getStatus()?.remote?.id !== connection.id)
-        onStatus((await (await api('remote/select', { id: connection.id })).json()).status);
-      const result = await (await api('remote/choice', { model })).json();
+      const service = getStatus()?.remote?.id === connection.id ? {} : { id: connection.id },
+        result = await (await api('remote/choice', { ...service, model })).json();
       options = result.options;
       of = getStatus()?.remote?.id ?? null;
       onStatus(result.status);

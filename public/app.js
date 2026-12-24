@@ -23,6 +23,7 @@ import { setupComputerLive } from './computer-live.mjs';
 import { setupInterfaceSettings } from './parametres/interface.mjs';
 import { setupHelpTips, wholeWhenCut } from './help-tips.mjs';
 import { HELD_WORDS } from './creation-mots.mjs';
+import { etatDeLEnvoi } from './chat/envoi.mjs';
 import { blocDeLaFile, fileDesCreations } from './studio/file.mjs';
 import { parLaFile } from './studio/lancer.mjs';
 import { retourALOnglet } from './fenetre/retour.mjs';
@@ -1395,8 +1396,7 @@ function updateControls() {
   // (0.6.602) The pill of the conversation says what goes on now.
   state.corner?.say();
   const toolBusy = !!s.toolJob,
-    // Le modèle répond à quelqu'un. Pas pour des agents en fond : ils ne retiennent rien, et vous laissent passer entre deux réponses.
-    occupe = s.busy && !state.sousAgents?.enFond();
+    occupe = leModeleRepond();
   // A generation runs (the model's answer or a take): the room stops its grain, so that the page
   // takes nothing from the GPU while it works (vivant/fond.css).
   document.documentElement.dataset.generating = String(Boolean(state.generating || toolBusy));
@@ -1475,39 +1475,16 @@ function updateControls() {
     waiting = Boolean(turnOf(state.conversationId)?.waitingForModel),
     // A proposal waits in the Studio: a new message declines it.
     proposing = Boolean(state.studio?.proposing?.()) && !proposalAway();
-  // Whether a message would not leave now, whatever it says (0.6.90): « Régénérer » asks nothing then
-  // (takeBack), its question would let the conversation set aside go for a message that stays.
-  state.sendHeld = Boolean(
-    state.projectWorking ||
-      held ||
-      !state.connected ||
-      s.state === 'stopping' ||
-      // (21/12) Le modèle occupé par les réponses de cette page n'attend pas : le serveur les reçoit, chacune à sa
-      // place. Occupé par un autre onglet, comme avant.
-      (occupe && !proposing && !anyTurn()) ||
-      (busy && !proposing) ||
-      state.preparing ||
-      state.operation ||
-      state.loadingHistory,
-  );
-  // (0.6.452) Nor while the dictation listens or writes in the box: its words are not there yet. (0.6.514) Lit then,
-  // the box empty or not, unless something else holds it: a press ends the listening, and the message leaves with its
-  // words (sendAfterDictation). Its bubble and its name say so.
-  // Une dictée envoyée pendant la réponse d'ici attend au serveur, comme un message écrit : la flèche reste.
-  const retenu = state.sendHeld && !reponseQuiPrend(),
-    dictating = state.dictation?.busy('chat') ? (!retenu && state.dictation.sendTip?.('chat')) || DICTATING : '';
-  // Écrit pendant que Moodix répond ici : Envoyer paraît à côté d'Arrêter, et le message attend dans le fil.
-  const attendra = peutAttendre();
-  $('send').disabled =
-    !attendra && (dictating ? retenu : state.sendHeld || (!$('prompt').value.trim() && !state.images.length && !state.videos.length));
   // Une question à la place de la saisie (chat/demandes/question.mjs) : Envoyer est au bout de ses réponses.
   const question = state.demandes?.question(),
-    sendName = dictating && !retenu ? dictating : question ? 'Envoyer la réponse' : 'Envoyer le message';
-  if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
-  $('send').hidden = !attendra && !(dictating && !retenu) && busy && !proposing;
-  // Une icône seule a sa bulle : ce qu'elle fait, ou ce qui la retient.
-  const sendTip = dictating || (held && HELD_WORDS) || (question && !attendra && 'Choisissez une réponse, ou écrivez la vôtre') || 'Envoyer (Entrée)';
-  if ($('send').dataset && $('send').dataset.tip !== sendTip) $('send').dataset.tip = sendTip;
+    envoi = lEnvoi();
+  // Whether a message would not leave now, whatever it says (0.6.90): « Régénérer » asks nothing then
+  // (takeBack), its question would let the conversation set aside go for a message that stays.
+  state.sendHeld = Boolean(envoi.retenue);
+  $('send').disabled = envoi.grise;
+  $('send').hidden = envoi.cache;
+  if ($('send').getAttribute?.('aria-label') !== envoi.nom) $('send').setAttribute?.('aria-label', envoi.nom);
+  if ($('send').dataset && $('send').dataset.tip !== envoi.bulle) $('send').dataset.tip = envoi.bulle;
   // Interrompre only while Moodix answers here (16/11). A proposal waiting for the user runs nothing: a new message
   // declines it. (0.6.466) With requests of the Studio after it: what it does to them (they wait for « Reprendre »).
   $('cancel').hidden = proposing || !busy;
@@ -1593,6 +1570,27 @@ function updateControls() {
     $('send').hidden = false;
     $('cancel').hidden ||= !question.saisie.arret;
   }
+}
+/** Ce qui se passe si l'on envoie maintenant, et pourquoi le bouton est grisé (chat/envoi.mjs). */
+function lEnvoi() {
+  const s = state.status;
+  return etatDeLEnvoi({
+    carte: Boolean(s.toolJob?.blocked),
+    connecte: state.connected,
+    moteur: s.state,
+    operation: state.projectWorking || state.preparing || state.operation || state.loadingHistory,
+    repond: busyHere(),
+    // (21/12) Le modèle occupé par les réponses de cette page n'attend pas : le serveur les reçoit, chacune à sa place.
+    ailleurs: leModeleRepond() && !anyTurn(),
+    propose: Boolean(state.studio?.proposing?.()) && !proposalAway(),
+    prend: reponseQuiPrend(),
+    ecrit: Boolean($('prompt').value.trim()),
+    joint: state.images.length > 0 || state.videos.length > 0,
+    dictee: state.dictation?.busy('chat')
+      ? { occupe: true, bulle: state.dictation.sendTip?.('chat') || DICTATING, attendre: DICTATING }
+      : { occupe: false },
+    question: Boolean(state.demandes?.question()),
+  });
 }
 // What POST /api/settings keeps of the generation (native-workflow-ui.mjs, values): its folders, kept once their
 // field is left (0.6.800). (22/12) Ses interrupteurs ne sont plus des réglages.
@@ -3809,6 +3807,13 @@ function anyTurn() {
   return Boolean(state.turns?.size);
 }
 /**
+ * Le modèle répond à quelqu'un, d'ici ou d'un autre onglet. Pas pour des agents en fond : ils ne retiennent rien, et vous laissent
+ * passer entre deux réponses.
+ */
+function leModeleRepond() {
+  return Boolean(state.status?.busy) && !state.sousAgents?.enFond();
+}
+/**
  * (21/12) La boîte du chat de la conversation montrée attend-elle : Moodix AI y répond. Ni la réponse d'une autre
  * conversation, ni une création, ici ou ailleurs : le serveur donne la carte à chacun à son tour.
  */
@@ -4157,7 +4162,7 @@ function sendAfterDictation() {
   const pressedIn = state.conversationId ?? '';
   state.dictation.sendAfter(
     'chat',
-    state.sendHeld && !reponseQuiPrend()
+    lEnvoi().retenu
       ? null
       : () => {
           if ((state.conversationId ?? '') !== pressedIn) return;
@@ -5736,7 +5741,7 @@ const studioUI = setupStudio({
   // the work of the page is: not held by it, wherever the page is meanwhile.
   blocked: (own = false) =>
     (own ? '' : workHeld()) ||
-    (state.generating || (state.status.busy && !state.sousAgents.enFond())
+    (state.generating || leModeleRepond()
       ? 'Attendez la fin de la réponse en cours.'
       : state.preparing || state.loadingHistory || state.updating || state.closingApp
         ? 'Attendez la fin de l’opération en cours.'
@@ -5914,14 +5919,11 @@ const retour = retourALOnglet({
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
   state.leaving = false;
-  state.studio?.leaving?.(false);
 });
 window.addEventListener('pagehide', () => {
   // (0.6.469) The page goes away (reloaded, closed): from here its requests fail by themselves. What they asked for
   // goes on at the server: nothing is cancelled nor taken back for it.
   state.leaving = true;
-  // (0.6.470) The queue of the Studio kept in this tab stays as it is now.
-  state.studio?.leaving?.(true);
   retour.garder();
   // The generation this tab started: another tab may follow it at once (0.6.86); reloaded, this
   // same tab follows it again.

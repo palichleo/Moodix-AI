@@ -199,15 +199,23 @@ async fn oublier(State(etat): State<Etat>, requete: Request) -> Resultat {
     vue_et_statut(&etat, avant).await
 }
 
-/// Le modèle et la force choisis dans la barre du chat, gardés comme le dernier choix.
+/// Le modèle et la force choisis dans la barre du chat, gardés comme le dernier choix. `id` : le modèle d'un autre
+/// service, pris avec lui ; refusé, le chat garde le sien.
 async fn choix(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
     let _place = tenir_le_chat(&etat, Code::AttendreFinGeneration).await?;
-    let options = etat
-        .distants
-        .modele
-        .choisir(entree.get("model"), entree.get("effort"))
-        .await?;
+    let modele = &etat.distants.modele;
+    let options = match entree.get("id") {
+        None => modele.choisir(entree.get("model"), entree.get("effort")).await?,
+        Some(id) => {
+            let id = connexions::id_donne(Some(id))?;
+            let (options, liberer) = modele.choisir_ailleurs(id, entree.get("model")).await?;
+            if liberer {
+                etat.moteurs.chat.arreter_pour(Raison::ModeleEnLigne).await;
+            }
+            options
+        }
+    };
     Ok(json(
         StatusCode::OK,
         &json!({ "options": options, "status": crate::routes::systeme::statut(&etat) }),

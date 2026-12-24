@@ -248,6 +248,29 @@ impl ModeleDistant {
         let connexion = self
             .connexion()
             .ok_or_else(|| Probleme::new(Code::DistantModeleLocalParSaReflexion))?;
+        let relue = self.garder_le_choix(connexion, modele, effort).await?;
+        self.etat().connexion = Some(relue);
+        Ok(self.options(false, &Annulation::new()).await.unwrap_or(Value::Null))
+    }
+
+    /// Un modèle d'une autre connexion : pris avec elle, ou rien ne change. Rend ce que la barre du chat propose, et si
+    /// le modèle local quitte la carte.
+    pub async fn choisir_ailleurs(&self, id: Uuid, modele: Option<&Value>) -> Result<(Value, bool), Probleme> {
+        let connexion = self.connexions.une(id).await?;
+        let relue = self.garder_le_choix(connexion, modele, None).await?;
+        let liberer = self.utiliser(Some(id)).await?;
+        self.etat().connexion = Some(relue);
+        let options = self.options(false, &Annulation::new()).await.unwrap_or(Value::Null);
+        Ok((options, liberer))
+    }
+
+    /// Le dernier choix de cette connexion, qui n'est gardé que si ses modèles se lisent et le proposent.
+    async fn garder_le_choix(
+        &self,
+        connexion: AvecCle,
+        modele: Option<&Value>,
+        effort: Option<&Value>,
+    ) -> Result<AvecCle, Probleme> {
         let annulation = Annulation::new();
         let modeles = self.modeles_de(&connexion, false, &annulation).await.map_err(|echec| {
             Probleme::new(Code::DistantModelesIllisibles).avec("detail", format!(" ({})", echec.probleme().texte()))
@@ -300,8 +323,7 @@ impl ModeleDistant {
         if effort.is_some() {
             self.etat().allegements.remove(&cle_de(&relue));
         }
-        self.etat().connexion = Some(relue);
-        Ok(self.options(false, &annulation).await.unwrap_or(Value::Null))
+        Ok(relue)
     }
 
     /// Le chat répondu désormais par la connexion `id`, ou par le modèle local (rien). Rend vrai quand un modèle

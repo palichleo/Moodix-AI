@@ -5,6 +5,7 @@ import test from 'node:test';
 import { runInNewContext } from 'node:vm';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as chatVideos from '../public/chat-videos.mjs';
+import { etatDeLEnvoi } from '../public/chat/envoi.mjs';
 
 /** Une page de rien : ce que le module lit et écrit d'un élément. */
 class Faux {
@@ -549,6 +550,7 @@ test('download failure keeps configuration, file selection and composer controls
   const context = {
     ...sessionCopies,
     ...chatVideos,
+    etatDeLEnvoi,
     projectUI: { sync() {} },
     // (0.6.510) The cards of the films say what they wait for (public/film-card.mjs).
     tuneFilms() {},

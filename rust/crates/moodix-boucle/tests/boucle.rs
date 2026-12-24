@@ -2875,6 +2875,24 @@ async fn une_reflexion_qui_tourne_en_rond_est_arretee_et_la_reponse_redemandee()
     assert_eq!(gardes[1]["etapes"][0]["genre"], "pense", "{gardes:?}");
 }
 
+/// Un modèle dont le calcul déraille écrit « //// » sans fin dans sa réponse : elle s'arrête, gardée avec ce qu'il pensait,
+/// et l'erreur se dit. D'un service en ligne aussi.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_reponse_d_un_seul_motif_sans_fin_est_arretee_et_gardee() {
+    for distant in [false, true] {
+        let mut morceaux = vec![dit(json!({"reasoning_content": "Un phare."})).json(), texte("Voici : ")];
+        morceaux.extend((0..200).map(|_| texte(&"/".repeat(40))));
+        let (monde, fini) = un_tour_qui_finit(json!(true), distant, vec![Ecrite::SansFin(morceaux)]).await;
+        assert_eq!(fini["etat"], "echec", "{fini}");
+        assert_eq!(fini["fin"]["code"], Code::BoucleErreurInattendue.cle(), "{fini}");
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+        let (gardes, _) = messages(&monde).await;
+        assert_eq!(gardes.len(), 2, "{gardes:?}");
+        assert!(gardes[1]["content"].as_str().unwrap().starts_with("Voici : ////"));
+        assert_eq!(gardes[1]["reasoning_content"], "Un phare.");
+    }
+}
+
 /// Coupé encore, une fois tout expliqué au modèle de cet ordinateur : la vraie cause et son remède. Un service en ligne,
 /// payant, n'est pas redemandé.
 #[tokio::test(flavor = "multi_thread")]

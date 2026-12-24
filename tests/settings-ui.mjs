@@ -7,6 +7,7 @@ import { setupSettingsAutosave, watchSettingsFields } from '../public/settings-a
 import { DICTATING } from '../public/dictation.mjs';
 import { whereLine } from '../public/dictation-settings.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
+import { etatDeLEnvoi } from '../public/chat/envoi.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
 import { suivreLaCarteOccupee } from '../public/chat/carte-occupee.mjs';
 import { suivreLeDossierDesModeles } from '../public/dossier-modeles.mjs';
@@ -250,6 +251,7 @@ async function settingsUI({
     setupInterfaceSettings: () => ({ load() {}, dirty: () => false, save: async () => {}, revert() {} }),
     // The dictation (0.6.452): no microphone here, and its settings keep nothing of their own.
     DICTATING,
+    etatDeLEnvoi,
     whereLine,
     setupDictation: () => ({ adopt() {}, watch() {}, busy: () => false }),
     setupDictationSettings: () => ({
@@ -418,6 +420,28 @@ async function settingsUI({
     temperature,
   };
 }
+
+test('« Envoyer » grisé dit ce qui le retient, dans sa bulle ; libre ou vide, il dit ce qu’il fait', async () => {
+  const ui = await settingsUI(),
+    bulle = () => (ui.updateControls(), [ui.$('send').disabled, ui.$('send').dataset.tip]);
+  ui.$('prompt').value = 'Un renard';
+  assert.deepEqual(bulle(), [false, 'Envoyer (Entrée)']);
+  for (const [retient, dit] of [
+    [{ connected: false }, 'Connexion interrompue'],
+    [{ loadingHistory: true }, 'Attendez la fin de l’opération en cours.'],
+    [{ status: { ...ui.state.status, state: 'stopping' } }, 'Arrêt en cours…'],
+    // Le modèle répond pour un autre onglet.
+    [{ status: { ...ui.state.status, busy: true } }, 'Attendez la fin de la réponse en cours.'],
+    [{ status: { ...ui.state.status, toolJob: { id: 'j', blocked: true } } }, HELD_WORDS],
+  ]) {
+    const avant = Object.fromEntries(Object.keys(retient).map(nom => [nom, ui.state[nom]]));
+    Object.assign(ui.state, retient);
+    assert.deepEqual(bulle(), [true, dit]);
+    Object.assign(ui.state, avant);
+  }
+  ui.$('prompt').value = '';
+  assert.deepEqual(bulle(), [true, 'Envoyer (Entrée)']);
+});
 
 test('the button that stops says what it stops: the answer of Moodix, a message that waits (0.6.180)', async () => {
   // (Audit of 21/11, B4: « Interrompre la réponse » stopped a take of the Bobine too, where the Studio says « Arrêter la génération ».)

@@ -130,6 +130,50 @@ async fn faux_service() -> (String, Arc<Mutex<Vec<String>>>) {
 }
 
 #[tokio::test]
+async fn un_modele_d_un_autre_service_est_pris_avec_lui_ou_rien_ne_change() {
+    let donnees = moodix_essais::dossier().unwrap();
+    let public = moodix_essais::dossier().unwrap();
+    std::fs::write(public.path().join("index.html"), "<!doctype html>").unwrap();
+    let lance = lancer(Options {
+        port: 0,
+        dossiers: Dossiers::depuis(donnees.path().to_path_buf(), None, public.path().to_path_buf()),
+        coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
+    })
+    .await
+    .unwrap();
+    let muet = PortMuet::new().unwrap();
+    let en_panne = format!("http://127.0.0.1:{}/v1", muet.port());
+    let (ici, ailleurs) = (faux_service().await.0, faux_service().await.0);
+    let mut ids = Vec::new();
+    for adresse in [&ici, &en_panne, &ailleurs] {
+        let connexion =
+            json!({ "preset": "custom", "name": "Service", "baseUrl": adresse, "model": "essai-1", "key": CLE });
+        let (statut, garde) = poster(&lance, "/api/remote/save", connexion).await;
+        assert_eq!(statut, 200, "{garde}");
+        ids.push(garde["saved"]["id"].clone());
+    }
+    let en_usage = async || {
+        let distant = lire(&lance, "/api/status").await.1["remote"].take();
+        (distant["id"].clone(), distant["model"].clone())
+    };
+    // Le modèle local répond : un service en panne ne le remplace pas.
+    let choix = |rang: usize, modele: &str| json!({ "id": ids[rang], "model": modele });
+    let (statut, panne) = poster(&lance, "/api/remote/choice", choix(1, "essai-2")).await;
+    assert_ne!(statut, 200, "{panne}");
+    assert_eq!(en_usage().await, (Value::Null, Value::Null));
+    // Un service répond : ni celui en panne, ni un modèle que l'autre ne propose pas.
+    assert_eq!(poster(&lance, "/api/remote/choice", choix(0, "essai-2")).await.0, 200);
+    for refuse in [choix(1, "essai-2"), choix(2, "inconnu")] {
+        assert_ne!(poster(&lance, "/api/remote/choice", refuse).await.0, 200);
+        assert_eq!(en_usage().await, (ids[0].clone(), json!("essai-2")));
+    }
+    let (statut, pris) = poster(&lance, "/api/remote/choice", choix(2, "essai-2")).await;
+    assert_eq!((statut, &pris["options"]["model"]), (200, &json!("essai-2")));
+    assert_eq!(en_usage().await, (ids[2].clone(), json!("essai-2")));
+}
+
+#[tokio::test]
 async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
     let donnees = moodix_essais::dossier().unwrap();
     let public = moodix_essais::dossier().unwrap();

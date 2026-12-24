@@ -1196,6 +1196,8 @@ struct RelaisDuFil {
     retenue: Option<(muet::Retenue, Annulation)>,
     /// Un passage qui réfléchit : de quoi voir qu'il tourne en rond, et l'arrêter.
     en_rond: Option<(en_rond::EnRond, Annulation)>,
+    /// De quoi voir que sa réponse n'est plus qu'un motif sans fin, et l'arrêter.
+    sans_fin: (en_rond::EnRond, Annulation),
 }
 
 impl RelaisDuFil {
@@ -1250,6 +1252,10 @@ impl Relais for RelaisDuFil {
                 && !raison.is_empty()
                 && en_rond.lire(&etat.1.raisonnement)
             {
+                arret.annuler();
+            }
+            let (sans_fin, arret) = &mut self.sans_fin;
+            if !mots.is_empty() && sans_fin.lire_la_reponse(&etat.1.texte) {
                 arret.annuler();
             }
         }
@@ -1733,6 +1739,7 @@ impl Conduite {
                 ecriture: appel_ecrit::Ecriture::new(self.agent.clone()),
                 retenue: retenue.then(|| (muet::Retenue::default(), passage_seul.arret.clone())),
                 en_rond: reflechit.then(|| (en_rond::EnRond::default(), passage_seul.arret.clone())),
+                sans_fin: (en_rond::EnRond::default(), passage_seul.arret.clone()),
             };
             self.vitesses
                 .lock()
@@ -1816,6 +1823,17 @@ impl Conduite {
                 );
                 self.redemander_sans_reflexion(notes::REFLEXION_EN_ROND);
                 continue;
+            }
+            if relais.sans_fin.0.constate() && resultat.is_err() && !annulation.est_annulee() {
+                tracing::warn!(
+                    "Réponse arrêtée dans la conversation {} : le modèle n'écrivait plus qu'un même motif, sans fin.",
+                    self.vivant.conversation
+                );
+                if self.silencieux {
+                    self.se_taire();
+                    return Ok(());
+                }
+                return Err(Probleme::new(Code::BoucleErreurInattendue).into());
             }
             let coupee_en_route = resultat.as_ref().is_err_and(|probleme| {
                 matches!(
@@ -2015,11 +2033,7 @@ impl Conduite {
                 });
             }
             if self.silencieux && sortie.demande.is_none() {
-                self.changer(|d| {
-                    d.texte.clear();
-                    d.raisonnement.clear();
-                });
-                self.publier(EvenementTour::Silence {});
+                self.se_taire();
                 return Ok(());
             }
             // Une annonce vide sous un budget nul : ce modèle s'arrête là au lieu de répondre.
@@ -2223,6 +2237,15 @@ impl Conduite {
                 }
             }
         }
+    }
+
+    /// Un passage qui ne pouvait qu'enchaîner un outil n'en a appelé aucun : rien de ce qu'il a écrit ne reste.
+    fn se_taire(&self) {
+        self.changer(|d| {
+            d.texte.clear();
+            d.raisonnement.clear();
+        });
+        self.publier(EvenementTour::Silence {});
     }
 
     /// Une réponse du modèle que d'autres suivront dans ce tour, et ses appels, ajoutés à la conversation.

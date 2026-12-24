@@ -399,6 +399,8 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
 - Un autre choix pour la génération pendant que son moteur démarre est appliqué une fois le démarrage fini.
 - Le relevé des cartes réussi (ou nvidia-smi absent) est gardé pour la session ; raté (pas de réponse à temps), il
   est refait à la demande suivante, au plus une fois toutes les 30 s (`moodix_machine::direct::Releve`).
+- Un modèle d'un autre service (24/12) : `POST /api/remote/choice` avec son `id`, pris avec son service en une seule demande.
+  Le service ne répond pas, ou ne le propose pas : le chat garde celui qu'il avait.
 - Un modèle distant choisi : le modèle local ne démarre pas avec l'application, et une création ne le fait ni partir
   ni revenir (`ChatDuServeur::local`).
 
@@ -464,6 +466,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   renoncé. Une réponse arrêtée ou une création ratée l'annule. Un message le devance sans l'attendre (`ceder`) : il quitte
   les tours vivants, et la suite reste due. Conversation écrite ailleurs ou déplacée pendant lui : il recommence,
   cinq essais au plus, puis elle attend la réponse suivante ; effacée, rien ne la fait revenir.
+  « Que se passe-t-il si j'envoie, et pourquoi est-ce grisé ? » (24/12) : `public/chat/envoi.mjs` seul le dit, au bouton, à sa bulle,
+  à Entrée et à la dictée.
   La page (`public/chat/attente.mjs`, maquette du 22/12) : écrit pendant que le serveur répond dans la conversation
   montrée (texte seul, rien n'y étant proposé), le message part aussitôt et attend au bout du fil, en bulle estompée :
   Modifier le ramène dans la saisie, Retirer l'efface. `livres` : il rejoint la conversation, sous ce que
@@ -871,8 +875,9 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   un passage dont aucun appel n'est attendu (annonce, résumé, suite muette d'une création).
 - Une réflexion qui tourne en rond (23/12, `conduite/en_rond.rs`) : le modèle local réécrit le même passage, mot pour mot, trois fois de
   suite et sur 4 000 octets au moins. Le passage est arrêté et la réponse redemandée sans réflexion, comme après une réflexion trop
-  longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte, et seule la réflexion est lue : l'utilisateur voit le
-  reste, et un tableau peut avoir raison de se répéter.
+  longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte. La réponse, elle, peut avoir raison de se répéter (un
+  tableau, une page) : elle n'est arrêtée, et gardée, que si ses 4 000 derniers octets ne sont qu'un motif de 16 au plus (24/12,
+  « //// » d'un calcul qui déraille), d'où que vienne le modèle.
 
 ## 8. Erreurs, journal, arrêt, instance
 
