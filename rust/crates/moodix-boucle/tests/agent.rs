@@ -3372,6 +3372,48 @@ async fn une_longue_conversation_sans_outil_voit_son_debut_remplace_par_un_resum
     );
 }
 
+/// Le modèle a vidé son plan : le résumé du début de la conversation ne ramène pas celui d'avant.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_plan_vide_ne_revient_pas_dans_le_resume_de_la_conversation() {
+    let essai = monde_a_fenetre(vec![vec![texte("Oui."), fin("stop")]], None, false);
+    un_tour(&essai, "Bonjour.").await;
+    let fixe = moodix_agent::compaction::estimation::fixe(&essai.modele.recus.lock().unwrap()[0]);
+    let monde = monde_a_fenetre(
+        vec![vec![texte("Voilà."), fin("stop")]],
+        Some(fixe + 6_000 + 4_096),
+        false,
+    );
+    let mut gardee = vec![
+        json!({"role": "user", "content": "Fais un plan."}),
+        json!({"role": "assistant", "content": "Voilà le plan.", "taches": [{"texte": "Peindre la porte", "etat": "a-faire"}]}),
+        json!({"role": "user", "content": "Laisse tomber."}),
+        json!({"role": "assistant", "content": "", "tool_calls": [{"id": "call_0", "type": "function",
+            "function": {"name": "todowrite", "arguments": "{\"todos\":[]}"}}]}),
+        json!({"role": "tool", "tool_call_id": "call_0", "content": "[]"}),
+        json!({"role": "assistant", "content": "Plan vidé."}),
+    ];
+    for rang in 0..10 {
+        gardee.push(json!({"role": "user", "content": format!("Demande {rang} : {}", "détail ".repeat(150))}));
+        gardee.push(json!({"role": "assistant", "content": format!("Réponse {rang} : {}", "texte ".repeat(150))}));
+    }
+    let dossier = monde.services.historique_dossier.clone();
+    let a_garder = Value::Array(gardee);
+    let garder = move |connexion: &mut _| {
+        let mut entree = Map::new();
+        entree.insert("id".into(), json!(CONVERSATION));
+        entree.insert("messages".into(), a_garder);
+        entree.insert("projectId".into(), json!("inbox"));
+        let options = moodix_store::conversations::Options::default();
+        moodix_store::conversations::enregistrer(connexion, &dossier, &entree, &options).map(|_| ())
+    };
+    monde.services.base.faire(garder).await.unwrap();
+    un_tour_qui_finit(&monde, "Et maintenant ?").await;
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    let bloc = recus[0]["messages"][1]["content"].as_str().unwrap();
+    assert!(bloc.starts_with("<conversation-summary>"), "{bloc}");
+    assert!(!bloc.contains("Peindre la porte"), "{bloc}");
+}
+
 /// Un monde au modèle sans outil d'agent, dont la conversation gardée fait dix échanges, et une fenêtre où la
 /// demande du message suivant (très long) déborde alors que la conversation d'avant tient encore.
 async fn monde_a_resumer(reponses: Vec<Vec<Value>>) -> Monde {
@@ -4336,6 +4378,82 @@ async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_so
     assert!(attendu >= 400);
     assert!(attendu + delegue <= ecoule, "{attendu} + {delegue} sur {ecoule}");
     assert_eq!(resultats_relus(&monde, 2), ["1: loin\n\n(End - 1 lines in total)"]);
+}
+
+/// La question d'un sous-agent attend votre réponse : l'outil en cours de la conversation principale continue, et ce que sa
+/// commande écrit se voit toujours.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_question_d_un_sous_agent_n_arrete_pas_l_affichage_de_la_commande_en_cours() {
+    let ailleurs = moodix_essais::dossier().unwrap();
+    std::fs::write(ailleurs.path().join("loin.txt"), "loin\n").unwrap();
+    let loin = ailleurs.path().join("loin.txt").to_string_lossy().into_owned();
+    // Elle écrit « pendant » une fois « porte » posé, « après » une fois « fin » posé, et finit une fois « bout » posé.
+    let commande = if Interprete::detecter().nom == "PowerShell" {
+        "while (-not (Test-Path porte)) { Start-Sleep -Milliseconds 100 }; 'pen' + 'dant'; while (-not (Test-Path fin)) { Start-Sleep -Milliseconds 100 }; 'ap' + 'res'; while (-not (Test-Path bout)) { Start-Sleep -Milliseconds 100 }"
+    } else {
+        "while [ ! -f porte ]; do sleep 0.1; done; echo pen''dant; while [ ! -f fin ]; do sleep 0.1; done; echo ap''res; while [ ! -f bout ]; do sleep 0.1; done"
+    };
+    let monde = monde(vec![
+        vec![
+            appels(&[
+                ("shell", json!({"command": commande})),
+                (
+                    "task",
+                    json!({"description": "Lire au loin", "prompt": "Lis loin.txt.", "subagent_type": "explore"}),
+                ),
+            ]),
+            fin("tool_calls"),
+        ],
+        vec![texte("Tout est là."), fin("stop")],
+    ]);
+    monde.modele.a_chacun.lock().unwrap().insert(
+        "Lis loin.txt.".into(),
+        vec![
+            vec![
+                json!({"attendre": "lire"}),
+                appels(&[("read", json!({"path": loin}))]),
+                fin("tool_calls"),
+            ],
+            vec![texte("Il dit loin."), fin("stop")],
+        ],
+    );
+    *monde.modele.chez.lock().unwrap() = Some(moodix_boucle::accords::Fournisseur::local());
+    regler(&monde, "toujours-demander").await;
+    let tour = commencer(&monde, "Lance-la, et délègue la lecture.").await;
+    let (_, la_commande) = attendre_l_accord(&monde, &tour).await;
+    repondre(&monde, &tour, &la_commande, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "effet").await;
+    monde.modele.porte_de("lire").annuler();
+    let (vue, sa_question) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["qui"], "Lire au loin");
+    std::fs::write(monde.workspace.path().join("porte"), "").unwrap();
+    attendre_que(
+        "ce que la commande écrit, la question attendant toujours",
+        async || {
+            let dits = json!(dit_sur_le_fil(&monde).await).to_string();
+            if dits.contains("pendant") { Ok(()) } else { Err(dits) }
+        },
+    )
+    .await;
+    assert_eq!(monde.boucle.lire(&tour).await.unwrap()["etat"], "attente");
+    repondre(&monde, &tour, &sa_question, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "effet").await;
+    std::fs::write(monde.workspace.path().join("fin"), "").unwrap();
+    // La commande reprend sa place à l'écran, ce qu'elle a écrit pendant la question compris : une page rechargée le lit.
+    attendre_la_vue(&monde.boucle, &tour, "tout ce que la commande a écrit", |vue| {
+        let sortie = vue["etape"]["sortie"].as_str().unwrap_or_default();
+        sortie.contains("pendant") && sortie.contains("apres")
+    })
+    .await;
+    std::fs::write(monde.workspace.path().join("bout"), "").unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Tout est là.");
+    let demandes = monde.modele.recus.lock().unwrap().len();
+    let relus = resultats_relus(&monde, demandes - 1);
+    assert!(
+        relus[0].contains("pendant") && relus[1].contains("Il dit loin."),
+        "{relus:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

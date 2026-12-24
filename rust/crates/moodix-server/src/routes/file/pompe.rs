@@ -940,6 +940,81 @@ mod essais {
         }
     }
 
+    /// Ratée puis relancée depuis la file, du Chat ou lancée à la main : la conversation dit de nouveau qu'elle attend, et
+    /// plus son ancien échec.
+    #[tokio::test]
+    async fn une_creation_relancee_de_la_file_n_affiche_plus_son_echec() {
+        for du_chat in [true, false] {
+            let (_donnees, _public, lance) = un_serveur().await;
+            let etat = &lance.etat;
+            // En pause : relancée, elle ne part pas pendant l'essai.
+            etat.base
+                .faire(|connexion| file_creations::mettre_en_pause(connexion, true))
+                .await
+                .unwrap();
+            let ligne = if du_chat {
+                let (_place, confiee) = une_creation_du_chat(etat).await;
+                let billet = etat.a_creer.billets().remove(0);
+                chat::recevoir(etat, billet, confiee).await.unwrap()
+            } else {
+                let ligne = Ligne {
+                    media: "image".into(),
+                    prompt: "Un phare.".into(),
+                    demande: json!({ "name": "create_image", "arguments": { "prompt": "Un phare." }, "callId": "a" }),
+                    ..super::super::ligne_neuve(CONVERSATION.into(), "inbox".into(), Lieu::Studio)
+                };
+                let gardee = ligne.clone();
+                etat.base
+                    .faire(move |connexion| file_creations::recevoir(connexion, &gardee))
+                    .await
+                    .unwrap();
+                let appel =
+                    json!({"id": "a", "type": "function", "function": {"name": "create_image", "arguments": "{}"}});
+                crate::routes::traces::annoncer(etat, &ligne, &appel).await;
+                ligne
+            };
+            let attendre = |statut: &'static str| {
+                moodix_essais::attendre_que("son résultat dans la conversation", async move || {
+                    let resultat = son_resultat_ou_rien(etat).await;
+                    if resultat.contains(statut) {
+                        Ok(())
+                    } else {
+                        Err(resultat)
+                    }
+                })
+            };
+            if !du_chat {
+                attendre("queued").await;
+            }
+            echouer(etat, &ligne, &Probleme::new(Code::CreationInterrompue)).await;
+            attendre("\"error\"").await;
+            let mut entetes = axum::http::HeaderMap::new();
+            entetes.insert("content-type", "application/json".parse().unwrap());
+            let corps = axum::body::Body::from(json!({ "id": ligne.id }).to_string());
+            assert!(
+                super::super::relancer(axum::extract::State(etat.clone()), entetes, corps)
+                    .await
+                    .is_ok()
+            );
+            attendre("queued").await;
+            assert_eq!(la_file(etat).await[0].etat, EtatDeLigne::Attend, "du Chat : {du_chat}");
+            lance.etat.arret.annuler();
+            lance.fini.await.unwrap();
+        }
+    }
+
+    /// `son_resultat`, vide tant que la conversation n'en a pas.
+    async fn son_resultat_ou_rien(etat: &Etat) -> String {
+        let historique = etat.dossiers.historique.clone();
+        let lue = etat
+            .base
+            .faire(move |connexion| moodix_store::conversations::lire(connexion, &historique, CONVERSATION))
+            .await;
+        lue.ok()
+            .and_then(|lue| lue["messages"][2]["content"].as_str().map(str::to_string))
+            .unwrap_or_default()
+    }
+
     #[tokio::test]
     async fn rien_de_la_file_ne_part_tant_qu_une_mise_a_jour_annonce_le_redemarrage() {
         let (_donnees, _public, lance) = un_serveur().await;

@@ -709,6 +709,41 @@ test('(0.6.919) the wheel: a take a notch, at once, three notches three takes; a
   assert.equal(dialog.open, false);
 });
 
+test('Échap ferme d’abord le panneau d’infos, puis la vue', async t => {
+  const run = {
+    id: 'e1',
+    conversationId: 'c',
+    workflowName: 'Krea 2',
+    prompt: 'Une planche',
+    createdAt: new Date(Date.UTC(2026, 11, 5)).toISOString(),
+    parameters: {},
+    outputs: [{ source: { filename: 'e1.png' }, take: 1 }],
+  };
+  const { ui, $ } = await fixture(t, {
+    projects: { inbox: [run] },
+    gallery: () => new Response(new Blob(['png'], { type: 'image/png' })),
+  });
+  const dialog = $('original-dialog'),
+    press = key => dialog.listeners.keydown.forEach(fn => fn({ key, target: dialog, preventDefault() {} })),
+    etat = () => [dialog.open, $('media-panel').classList.contains('is-open')];
+  await ui.viewOutput(run, 0);
+  await tick();
+  press('i');
+  assert.deepEqual(etat(), [true, true]);
+  press('Escape');
+  assert.deepEqual(etat(), [true, false]);
+  press('Escape');
+  assert.equal(dialog.open, false);
+  // Le même, le clavier à côté de la vue (app.js).
+  await ui.viewOutput(run, 0);
+  await tick();
+  press('i');
+  ui.reculerDeLaVue();
+  assert.deepEqual(etat(), [true, false]);
+  ui.reculerDeLaVue();
+  assert.equal(dialog.open, false);
+});
+
 test('(0.6.913) a conversation of 400 takes: nine squares at most in the page, the same ones kept from one to the next', async t => {
   const runs = Array.from({ length: 400 }, (_, at) => ({
     id: 'r' + at,

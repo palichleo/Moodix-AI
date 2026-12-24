@@ -395,14 +395,24 @@ pub(super) fn du_chat(ligne: &Ligne) -> Option<moodix_boucle::creations::Confiee
     chat::de(ligne)
 }
 
+/// Un échec relancé attend de nouveau son tour : sa conversation ne dit plus cet échec, mais qu'il attend.
 async fn relancer(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let id = texte(&corps::objet(&entetes, corps, corps::LIMITE).await?, "id");
-    if !etat
+    let relancee = etat
         .base
-        .faire(move |connexion| file_creations::relancer(connexion, &id))
-        .await?
-    {
+        .faire(move |connexion| {
+            let relancee = file_creations::relancer(connexion, &id)?;
+            Ok(file_creations::toutes(connexion)?
+                .into_iter()
+                .find(|l| relancee && l.id == id))
+        })
+        .await?;
+    let Some(ligne) = relancee else {
         return Err(Probleme::new(Code::FileIntrouvable).into());
+    };
+    match chat::de(&ligne) {
+        Some(confiee) => chat::attend(&etat, &ligne, &confiee).await,
+        None => traces::relancee(&etat, &ligne).await,
     }
     rendre(&etat).await
 }

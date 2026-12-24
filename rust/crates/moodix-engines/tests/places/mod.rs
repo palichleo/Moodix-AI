@@ -204,7 +204,7 @@ async fn plusieurs_places_sur_deux_cartes() {
                 totale: 64.0 * GIO,
                 libre: 48.0 * GIO,
             }),
-            ..Options::systeme()
+            ..systeme()
         });
         let mut lancement = lieu.lancement_entier();
         lancement.modele = qwen4(&lieu.dossier).to_string_lossy().into_owned();
@@ -332,7 +332,7 @@ async fn une_carte_pleine_retire_les_places() {
                 Box::pin(async move { vue })
             }),
             constats: Arc::new(Constats::new(Some(lieu.dossier.join("moteur-constats.json")))),
-            ..Options::systeme()
+            ..systeme()
         });
         moteur.demarrer(lieu.lancement_entier()).await.unwrap();
         pret(&moteur).await;
@@ -474,7 +474,7 @@ async fn une_conversation_est_gardee_a_sa_place_pendant_une_creation() {
             })),
             constats: Arc::new(Constats::new(Some(lieu.dossier.join("moteur-constats.json")))),
             reprise: Some(lieu.dossier.join("gardee")),
-            ..Options::systeme()
+            ..systeme()
         });
         moteur.demarrer(lieu.lancement_entier()).await.unwrap();
         pret(&moteur).await;

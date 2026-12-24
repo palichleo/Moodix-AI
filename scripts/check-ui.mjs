@@ -7711,7 +7711,10 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     await run(
       'Échap (chaque sorte de prise)',
       async () => {
+        // Le panneau d’abord (ouvert par l’étape d’avant), la fenêtre ensuite.
         await js(`document.getElementById('original-dialog').focus()`);
+        await key('Escape', 'Escape', 27);
+        if (!(await until(() => js(`document.getElementById('original-dialog').open && document.getElementById('media-panel').inert`), 1500))) return false;
         return key('Escape', 'Escape', 27);
       },
       noDialog, { soon: true },

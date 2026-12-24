@@ -943,10 +943,13 @@ export function setupMediaWindow({
     castKey = '';
     if (castOn) cast?.close();
   });
-  /** Échap : l'image à 100 % redevient entière, le code d'une maquette se ferme, sinon la vue. */
+  /** Échap : l'image à 100 % redevient entière, le code d'une maquette se ferme, puis le panneau, puis la vue. */
   function reculer() {
     if (zoom) unzoom();
-    else if (!maquettes?.fermerLeCode()) dialog.close();
+    else if (!maquettes?.fermerLeCode()) {
+      if (panelOpen) togglePanel(false);
+      else dialog.close();
+    }
   }
   dialog.addEventListener('keydown', event => {
     // (0.6.911) Échap closes it (no longer a modal dialog: the browser does not), or with the image at 100 %, makes it
@@ -2546,5 +2549,6 @@ export function setupMediaWindow({
       void openCast(kind, shown.record, shown.index);
     },
     close: () => dialog.open && dialog.close(),
+    reculer: () => dialog.open && reculer(),
   };
 }

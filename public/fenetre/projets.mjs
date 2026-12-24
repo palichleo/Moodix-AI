@@ -25,6 +25,7 @@ import { ouvrirMenu } from '../composants/menu.mjs';
 import { eteindre, eteint, icone, noeud } from '../composants/noeud.mjs';
 import { basculer, fermer, ouvertIci, panneau } from '../composants/panneau.mjs';
 import { signe } from '../composants/signe.mjs';
+import { wholeWhenCut } from '../help-tips.mjs';
 import { surPlace } from './surplace.mjs';
 
 /** Les conversations montrées sous un projet, avant « Voir les autres ». */
@@ -157,7 +158,9 @@ export function poserProjets(hote) {
     const autre = speciale(cle);
     if (autre) return autre;
     const chemin = un.dossier && noeud('span', { classe: 'projets-chemin coupe', texte: un.dossier, data: { tip: un.dossier } }),
-      rang = ligne(cle, 'projet', icone('dossier'), noeud('span', { classe: 'projets-tete' }, noeud('span', { classe: 'coupe', texte: un.nom }), chemin));
+      nom = noeud('span', { classe: 'coupe', texte: un.nom }),
+      rang = ligne(cle, 'projet', icone('dossier'), noeud('span', { classe: 'projets-tete' }, nom, chemin));
+    wholeWhenCut(nom);
     if (!un.defaut)
       gestes(rang, `Renommer ou supprimer ${un.nom}`, () => [
         { mot: 'Renommer', icone: 'ecrit', action: () => nommer(cle, un.nom, 80, nom => hote.nommerProjet(un.id, nom)) },

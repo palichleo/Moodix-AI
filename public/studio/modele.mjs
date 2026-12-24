@@ -77,6 +77,13 @@ export function boutonDuModele({ liste, choisi, change, absent = false, tenu = '
       { nom: 'Modèle', aligne: 'start' },
     );
   };
+  // Un nom coupé est entier dans la bulle, avec ce qu'elle disait déjà.
+  element.addEventListener?.('pointerover', () => {
+    if (eteint(element)) return;
+    const dit = [nom.scrollWidth > nom.clientWidth + 1 && nom.textContent, bulle].filter(Boolean).join('\n');
+    if (dit) element.dataset.tip = dit;
+    else delete element.dataset.tip;
+  });
   if (tenu) eteindre(element, tenu);
   return element;
 }

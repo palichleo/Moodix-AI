@@ -53,6 +53,10 @@
 .atelier-neuf[data-prises='fermees'] > .bord-gauche {
   display: none;
 }
+/* Sans les Prises, la barre de l'écran va jusqu'au bord : ses boutons laissent son coin à la boule de Moodix AI. */
+.atelier-neuf[data-prises='fermees'] .scene :is(.studio-screen-bar, .montage-transport) {
+  padding-right: calc(var(--boule) + 26px);
+}
 @media (prefers-reduced-motion: reduce) {
   #atelier.atelier-neuf {
     transition: none;

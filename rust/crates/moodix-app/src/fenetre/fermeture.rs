@@ -1,5 +1,5 @@
-//! Fermer alors qu'un programme de l'agent tourne encore, ou qu'un agent travaille en fond : Alt+F4 et la barre des tâches posent la
-//! même question que la croix, une seule fois.
+//! Fermer alors qu'un programme de l'agent tourne encore, qu'un agent travaille en fond, ou qu'une bobine n'a pas pu être
+//! enregistrée : Alt+F4 et la barre des tâches posent la même question que la croix, une seule fois.
 //!
 //! La croix la pose avant de fermer (public/fenetre/fenetre.mjs) ; Alt+F4, la barre des tâches et la croix acceptée
 //! arrivent ensuite ici, et le système ne les distingue pas. La page, qui pose la question, dit où elle en est
@@ -74,12 +74,12 @@ pub(super) fn permise(handle: &AppHandle) -> bool {
         return false;
     }
     let avant = derniere.replace(Instant::now()).map(|quand| quand.elapsed());
-    let voulue = if un_travail_s_arreterait(handle) && la_page_se_voit(handle) {
+    let voulue = if la_page_se_voit(handle) && (la_page_a_a_garder(handle) || un_travail_s_arreterait(handle)) {
         let reponse = demander_a_la_page(handle, "window.moodixFermeture?.()");
         let question = question(reponse.as_deref());
         let voulue = suite(question, avant);
         if voulue != Suite::Rien {
-            tracing::info!("fermer alors qu'un programme ou un agent travaille : {question:?}, {voulue:?}");
+            tracing::info!("fermer avec un travail en cours ou une bobine non gardée : {question:?}, {voulue:?}");
         }
         voulue
     } else {
@@ -97,6 +97,11 @@ pub(super) fn permise(handle: &AppHandle) -> bool {
         }
         Suite::Rien => false,
     }
+}
+
+/// Une bobine que le serveur a refusée (disque plein) : la page seule le sait.
+fn la_page_a_a_garder(handle: &AppHandle) -> bool {
+    demander_a_la_page(handle, "window.moodixAGarder?.()").as_deref() == Some("true")
 }
 
 /// Un programme lancé par l'agent, ou un agent en fond, s'arrêterait avec Moodix : pas sur un serveur que la fenêtre ne conduit pas.

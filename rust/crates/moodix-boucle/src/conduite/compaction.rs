@@ -221,12 +221,7 @@ impl Conduite {
         if !du_tour.is_empty() {
             return du_tour;
         }
-        self.messages
-            .iter()
-            .rev()
-            .find_map(|m| m.get(taches::CHAMP))
-            .map(taches::lire)
-            .unwrap_or_default()
+        crate::taches::dernier(&self.messages)
     }
 
     /// Le niveau 4 : le début de `marquees` remplacé par un résumé, posé sur le premier message gardé : le cadre que

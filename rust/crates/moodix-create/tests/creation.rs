@@ -495,6 +495,27 @@ async fn une_serie_propose_ses_images_une_a_une() {
     );
 }
 
+/// Le modèle par défaut changé pendant une série : ses images suivantes restent sur celui que la première montrait.
+#[tokio::test]
+async fn une_serie_garde_son_modele_quand_le_defaut_change() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.monde.par_defaut.lock().unwrap() = Some(workflow_de("krea2"));
+    let arguments = json!({ "prompt": "Un chat", "series": ["Un chien"] });
+    let premiere = banc
+        .createur
+        .proposer(&[appel("create_image", arguments)], a_la_main())
+        .await
+        .unwrap();
+    let serie = premiere["series"]["id"].as_str().unwrap().to_string();
+    banc.createur.accepter(accepter(&premiere, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    *banc.monde.par_defaut.lock().unwrap() = Some(workflow_de("moss"));
+    let seconde = banc.createur.suivante(&serie).await.unwrap();
+    assert_eq!(seconde["workflowName"], premiere["workflowName"], "{seconde}");
+    assert_eq!(seconde["autoAllow"], true, "elle suit la première");
+}
+
 #[tokio::test]
 async fn le_studio_liste_les_modeles_prets_de_chaque_verbe() {
     use moodix_create::monde::Monde;

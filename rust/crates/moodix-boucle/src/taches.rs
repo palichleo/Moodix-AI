@@ -48,6 +48,31 @@ pub fn poser(taches: &[Value], messages: &mut [Value]) {
     }
 }
 
+/// Le plan que la conversation porte encore : le dernier gardé, sauf si le modèle l'a vidé depuis. Un plan vide n'est
+/// gardé sur aucun message : seul son appel le dit.
+pub fn dernier(messages: &[Value]) -> Vec<Tache> {
+    for message in messages.iter().rev() {
+        if let Some(taches) = message.get(CHAMP) {
+            return moodix_store::taches::lire(taches);
+        }
+        if vide_le_plan(message) {
+            break;
+        }
+    }
+    Vec::new()
+}
+
+fn vide_le_plan(message: &Value) -> bool {
+    let appels = message["tool_calls"].as_array().into_iter().flatten();
+    appels
+        .filter(|appel| appel["function"]["name"] == plan::NOM)
+        .any(|appel| {
+            let ecrit = appel["function"]["arguments"].as_str().unwrap_or_default();
+            let saisis = serde_json::from_str::<Value>(ecrit);
+            saisis.is_ok_and(|saisis| plan::lire(&saisis).is_ok_and(|taches| taches.is_empty()))
+        })
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

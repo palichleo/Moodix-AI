@@ -63,6 +63,8 @@ struct FauxModele {
     distant: AtomicBool,
     /// En ligne, l'utilisateur sait que les copies partent chez son service.
     annonce: AtomicBool,
+    /// Son service refuse toute demande qui porte une image (« ce modèle ne les voit pas »).
+    refuse_les_images: AtomicBool,
     /// Une création tient sa carte (`Modeles::creation_tient_le_chat`).
     creation: AtomicBool,
     /// Il répond pendant une création (`Modeles::repond_pendant_une_creation`).
@@ -79,6 +81,11 @@ impl Fournisseur for FauxModele {
 
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
         self.recus.lock().unwrap().push(demande.corps.clone());
+        if self.refuse_les_images.load(Ordering::SeqCst) && demande.corps["messages"].to_string().contains("image_url")
+        {
+            let probleme = moodix_core::Probleme::new(moodix_core::Code::DistantSansImages);
+            return async move { Err(Echec::dit(probleme)) }.boxed();
+        }
         let dernier = demande.corps["messages"]
             .as_array()
             .and_then(|messages| messages.last())
@@ -1982,6 +1989,34 @@ async fn un_modele_qui_ne_voit_pas_en_recoit_les_mots() {
     assert!(
         !vu.to_string().contains("jointe") && vu.to_string().contains("PRISE 5"),
         "{vu}"
+    );
+}
+
+/// Un service qui refuse les images refuse le message qui en porte une ; ceux d'après passent, les images d'avant dites
+/// en mots. Gardées telles quelles, elles faisaient refuser la conversation à chaque message.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_image_refusee_par_le_service_ne_bloque_pas_la_suite() {
+    let monde = monde(Vec::new());
+    monde.modele.voit.store(true, Ordering::SeqCst);
+    monde.modele.distant.store(true, Ordering::SeqCst);
+    monde.modele.refuse_les_images.store(true, Ordering::SeqCst);
+    let png = [137u8, 80, 78, 71, 13, 10, 26, 10];
+    let gardee = moodix_store::conversations::ajouter_original(&monde.services.historique_dossier, CONVERSATION, &png);
+    let fichier = gardee.unwrap()["file"].as_str().unwrap().to_string();
+    let mut avec_image = nouveau("");
+    avec_image.message = json!({"role": "user", "content": [{"type": "text", "text": "Regarde."},
+        {"type": "image_url", "file": fichier, "image_url": {"url": COPIE}}]});
+    let vue = monde.boucle.commencer(avec_image).await.unwrap();
+    // Celle du message d'aujourd'hui n'est pas retirée en silence : il est refusé, et le dit.
+    attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "echec").await;
+    // La page rend la copie réduite de chaque image de la conversation.
+    let mut suite = nouveau("Et sans la voir ?");
+    suite.copies.insert(fichier, json!(COPIE));
+    dire(&monde, suite).await;
+    let recu = monde.modele.recus.lock().unwrap().last().unwrap().to_string();
+    assert!(
+        !recu.contains("image_url") && recu.contains("Image jointe non montrée") && recu.contains("Regarde."),
+        "{recu}"
     );
 }
 

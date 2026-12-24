@@ -558,6 +558,7 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   - La croix, Alt+F4 et la barre des tâches posent la même question, une fois, si un programme tourne ou si un agent travaille en
     fond : la fenêtre demande à la
     page où elle en est (`fenetre/fermeture.rs`, `window.moodixFermeture`). Au moindre doute ou si l'on insiste, elle se ferme.
+    Pareil pour une bobine que le serveur a refusée (disque plein) : la page seule le sait (`window.moodixAGarder`).
   - Arrêté (par vous, par le modèle, sa conversation supprimée), il a trois secondes pour finir ce qu'il écrit, avec tout ce qu'il a
     lancé : un film arrêté se lit. Puis il est coupé. Windows n'a pas de `SIGTERM` : `moodix prier <pid>` (`processus::messager`), un
     petit processus dans le Job du programme, entre dans sa console invisible, vérifie que personne d'autre n'y est, et lui
@@ -818,7 +819,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   l'agent lit part chez ce service, et une copie réduite des créations s'il voit les images (`annonceDistante`), puis le
   retient (`POST /api/agent/averti`, `avertis` du réglage `agent`, 200 au plus) ; une petite marque reste sur la puce,
   l'annonce dans sa bulle. Tant que les copies n'ont pas été dites pour ce service, le serveur ne lui en joint aucune
-  (`reglage_agent::copies_dites`) : il n'a que les mots.
+  (`reglage_agent::copies_dites`) : il n'a que les mots. S'il refuse les images de la conversation et que le dernier
+  message n'en a pas, la requête repart une fois sans elles (`passage.rs`).
 - Les étapes d'un appel d'agent : `lit`, `cherche`, `ecrit`, `commande` (`moodix-store/src/etapes.rs`).
 - L'historique garde jusqu'à 8 appels par message et les noms des outils d'agent (`messages::OUTILS_D_AGENT`).
 
@@ -1039,7 +1041,8 @@ routes et les phrases ne changent pas.
   (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La page fermée ou la
   conversation supprimée n'y changent rien : le serveur range, pas la page.
 - **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, expirées en 6 h, 16 au plus. Le modèle
-  de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou.
+  de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou. La série
+  reste du modèle de sa dernière image, même si le modèle par défaut change pendant qu'elle avance.
 - **Le modèle de chat**, vu de la création : le trait `ModeleDeChat` (local ou non, prêt, arrêter, démarrer, ce qu'il
   pèse). Tant que le serveur Rust ne fait pas tourner llama.cpp, `PasDeModeleLocal` : après une création, les modèles
   restent sur la carte cinq minutes, comme avec un modèle distant.

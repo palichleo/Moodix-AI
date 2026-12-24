@@ -3027,10 +3027,12 @@ test('what a bobine could not keep is not kept in the name of the one that takes
   f.pick(id(910));
   for (let turn = 0; turn < 4; turn++) await settle();
   assert.deepEqual([f.ui.state().montage.id, f.saves().length, f.notices.at(-1)], [id(900), 2, RESTE]);
+  // (24/12) La fenêtre qu'on ferme le demande tant qu'elle n'est pas gardée.
+  assert.equal(f.ui.refusee(), true);
   delete fail['montages/save'];
   f.pick(id(910));
   for (let turn = 0; turn < 4; turn++) await settle();
-  assert.equal(f.ui.state().montage.id, id(910));
+  assert.deepEqual([f.ui.state().montage.id, f.ui.refusee()], [id(910), false]);
   await f.later();
   await f.ui.leave();
   assert.deepEqual(f.saves().map(call => call.body.montage.id), [id(900), id(900), id(900)]);

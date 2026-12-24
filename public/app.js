@@ -1,6 +1,6 @@
 import { refreshLight, showTakeReady } from './room.mjs';
 import { setupFond } from './vivant/fond.mjs';
-import { imageReference, withReference, withoutReference } from './reference-tokens.mjs';
+import { imageReference, taper, withReference, withoutReference } from './reference-tokens.mjs';
 import { markReferences, removedNotice, setupReferencePeek, setupReferencePicker } from './reference-picker.mjs';
 import { setupUnexpectedErrors } from './unexpected-errors.mjs';
 import { setupLibrary } from './prises/archives.mjs';
@@ -3176,17 +3176,19 @@ function renderAttachments() {
   });
 }
 
-/** « #ref3 » written in the message where the cursor is. */
-function writeReference(label) {
+/** « #ref3 » written in the message where the cursor is, or from `start` (the « #re » being typed). */
+function writeReference(label, start) {
   const box = $('prompt'),
-    written = withReference(box.value, label, box.selectionStart ?? box.value.length, box.selectionEnd ?? undefined);
-  box.value = written.text;
-  box.setSelectionRange?.(written.caret, written.caret);
+    written = withReference(box.value, label, start ?? box.selectionStart ?? box.value.length, box.selectionEnd ?? undefined);
+  taper(box, written.text, written.caret);
+  // Écrit comme au clavier, il rouvrait la liste des références sous le « #ref » qu'elle vient d'écrire.
+  referencePicker.close();
   updateControls();
 }
 /** « #ref3 » taken out of the message with its attachment. */
 function unwriteReference(label) {
-  $('prompt').value = withoutReference($('prompt').value, label);
+  const box = $('prompt');
+  taper(box, withoutReference(box.value, label));
   updateControls();
 }
 
@@ -7401,8 +7403,8 @@ document.addEventListener('keydown', event => {
   // The small window of the chat folds back into Moodix AI; over a take, only with the focus in it.
   if (document.body.dataset.chat === 'open' && (!mediaDialog.open || $('chat-panel').contains(event.target)))
     void closeChat({ refocus: true });
-  // (0.6.911) A take open, the focus beside its window (Moodix AI in the bar): it closes, as from the window itself.
-  else if (mediaDialog.open) assetsUI.closeWindow();
+  // (0.6.911) A take open, the focus beside its window (Moodix AI in the bar): Échap does what it does in the window.
+  else if (mediaDialog.open) assetsUI.reculerDeLaVue();
 });
 // Images need the vision projector (checked when they are added); videos go to the library.
 $('attach').onclick = () => $('image-input').click();
@@ -7794,19 +7796,13 @@ void refreshLight(api).then(newest => {
 // The references of the project at hand: « # » in the message box lists them, « #ref3 » in a
 // message shows its picture under the pointer.
 const projectReferences = () => assetsUI.references(state.projectId || 'inbox');
-setupReferencePicker({
+const referencePicker = setupReferencePicker({
   input: $('prompt'),
   host: document.body,
   anchor: $('chat-form'),
   node,
   references: projectReferences,
-  onPick: (item, typed) => {
-    const box = $('prompt'),
-      written = withReference(box.value, item.label, typed.start, box.selectionStart ?? box.value.length);
-    box.value = written.text;
-    box.setSelectionRange?.(written.caret, written.caret);
-    updateControls();
-  },
+  onPick: (item, typed) => writeReference(item.label, typed.start),
 });
 setupReferencePeek({
   root: $('messages'),
@@ -7821,6 +7817,24 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshStatus();
 });
 
+/** Une bobine refusée au disque (plein) serait perdue avec la fenêtre : un dernier essai, puis la question. */
+let bobineDemandee = false;
+async function laisserLaBobine() {
+  const bobine = state.studio?.bobine?.();
+  if (!bobine?.refusee?.()) return true;
+  bobineDemandee = true;
+  try {
+    return (
+      (await bobine.garder()) ||
+      (await demander('Fermer Moodix ?', { mots: 'La bobine n’a pas été enregistrée.', oui: 'Fermer' }))
+    );
+  } finally {
+    bobineDemandee = false;
+  }
+}
+// (Ce que la fenêtre ne peut pas savoir du serveur : fermeture.rs le demande avant de fermer.)
+globalThis.moodixAGarder = () => Boolean(state.studio?.bobine?.()?.refusee?.());
+
 // Le démarrage vient après tout le reste : il dessine le fil, qui se sert de ce qui précède. (Un nom déclaré plus bas
 // n'existait pas encore : la page rechargée sur une réponse citant « #ref1 » s'arrêtait là. tests/demarrage.mjs.)
 try {
@@ -7828,8 +7842,8 @@ try {
   // the server answers. Une prise ouverte : un clic dans son vide la ferme.
   setupWindowBar({
     clic: { attendu: () => mediaDialog.open, faire: () => mediaDialog.close() },
-    avantDeFermer: () => state.programmes.laisserPartir(),
-    questionOuverte: () => state.programmes.questionOuverte(),
+    avantDeFermer: async () => (await laisserLaBobine()) && state.programmes.laisserPartir(),
+    questionOuverte: () => bobineDemandee || state.programmes.questionOuverte(),
   });
   poserDecoupe({ barre: $('window-bar') });
   const response = await fetch('/api/bootstrap');

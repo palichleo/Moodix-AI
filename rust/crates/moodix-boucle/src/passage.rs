@@ -326,6 +326,11 @@ fn messages_de(demande: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+fn porte_une_image(message: &Value) -> bool {
+    let parties = message.get("content").and_then(Value::as_array);
+    parties.is_some_and(|parties| parties.iter().any(|partie| partie["type"] == "image_url"))
+}
+
 /// Fait un passage entier.
 pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sortie, Probleme> {
     let construit = contexte::construire(
@@ -432,17 +437,27 @@ pub async fn passer(entree: Entree<'_>, relais: &mut dyn Relais) -> Result<Sorti
             return Ok(sortie);
         }
     }
-    let reponse = entree
-        .fournisseur
-        .repondre(DemandeAuModele {
-            corps: charge,
+    // Un service peut dire que ce modèle ne voit pas les images. Celle du message d'aujourd'hui : il est refusé, et le
+    // dit. Celles d'avant faisaient refuser chaque message suivant : la demande repart en les disant en mots, comme à un
+    // modèle connu pour ne pas les voir.
+    let d_aujourd_hui = page.iter().rfind(|message| messages::ecrit_par_l_utilisateur(message));
+    let en_mots = (!d_aujourd_hui.is_some_and(porte_une_image) && messages_de(&charge).iter().any(porte_une_image))
+        .then(|| moodix_agent::corps::sans_images(&charge));
+    let repondre = |corps| {
+        entree.fournisseur.repondre(DemandeAuModele {
+            corps,
             breve: false,
             case: entree.case,
             annulation: entree.annulation.clone(),
         })
-        .await
-        .map_err(echec_en_probleme)?;
-    let Reponse::Flux(mut flux) = reponse else {
+    };
+    let reponse = match (repondre(charge).await, en_mots) {
+        (Err(Echec::Dit { probleme, .. }), Some(en_mots)) if probleme.code == Code::DistantSansImages => {
+            repondre(en_mots).await
+        }
+        (reponse, _) => reponse,
+    };
+    let Reponse::Flux(mut flux) = reponse.map_err(echec_en_probleme)? else {
         return Err(Probleme::new(Code::BoucleErreurInattendue));
     };
     let mut appels: Vec<Appel> = Vec::new();

@@ -23,6 +23,30 @@ export function withReference(text, label, start = text.length, end = start) {
   return { text: before + written + after, caret: before.length + written.length };
 }
 
+/**
+ * La saisie `box` devient `texte`, le curseur à `curseur` : écrit comme au clavier, pour que Ctrl+Z l'annule et garde ce
+ * qui était tapé avant (posé dans `value`, la saisie oubliait tout). Seul ce qui change est tapé ; le focus reste où il
+ * était. Une saisie qui ne le prend pas (fermée, grisée) reçoit son texte tel quel.
+ */
+export function taper(box, texte, curseur = texte.length, page = box.ownerDocument) {
+  const avant = box.value;
+  if (texte === avant) return;
+  let debut = 0,
+    fin = 0;
+  while (debut < avant.length && avant[debut] === texte[debut]) debut++;
+  while (fin < Math.min(avant.length, texte.length) - debut && avant.at(-1 - fin) === texte.at(-1 - fin)) fin++;
+  const tenait = page?.activeElement,
+    piece = texte.slice(debut, texte.length - fin);
+  box.focus?.({ preventScroll: true });
+  box.setSelectionRange?.(debut, avant.length - fin);
+  if (page?.activeElement !== box || !page.execCommand?.(piece ? 'insertText' : 'delete', false, piece)) box.value = texte;
+  box.setSelectionRange?.(curseur, curseur);
+  if (tenait && tenait !== box) {
+    box.blur?.();
+    tenait.focus?.({ preventScroll: true });
+  }
+}
+
 /** `text` without `label` (« #ref3 », never « #ref31 »), and without the space it brought. */
 export function withoutReference(text, label) {
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

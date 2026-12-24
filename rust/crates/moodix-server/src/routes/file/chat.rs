@@ -168,23 +168,22 @@ pub(super) async fn reprendre(
         etat.createur.reprendre_a_la_file(id);
         return Err(probleme);
     }
+    attend(etat, &ligne, &confiee).await;
+    Ok(ligne)
+}
+
+/// Elle attend son tour dans la file : la conversation le dit à la place de son résultat.
+pub(super) async fn attend(etat: &Etat, ligne: &Ligne, confiee: &Confiee) {
     let contenu = if confiee.contenus.is_empty() {
         mots::en_file()
     } else {
-        serie::contenu_en_cours(&confiee.contenus, confiee.total, est_une_video(&confiee))
+        serie::contenu_en_cours(&confiee.contenus, total_de(confiee), est_une_video(confiee))
     };
-    let reprise = reprise_de(&confiee, false);
-    repondre(
-        etat,
-        &ligne,
-        &confiee,
-        Resultat {
-            reprise,
-            ..contenu.into()
-        },
-    )
-    .await;
-    Ok(ligne)
+    let resultat = Resultat {
+        reprise: reprise_de(confiee, false),
+        ..contenu.into()
+    };
+    repondre(etat, ligne, confiee, resultat).await;
 }
 
 /// Combien de créations cette proposition fait, elle comprise.

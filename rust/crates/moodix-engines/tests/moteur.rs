@@ -1605,7 +1605,7 @@ fn moteur_qui_lit(
             vu.store(pid, Ordering::SeqCst);
             lus
         }),
-        ..Options::systeme()
+        ..systeme()
     });
     let mut lancement = lieu.lancement();
     lancement.modele = modele.to_string_lossy().into_owned();
@@ -2047,12 +2047,8 @@ fn moteur_du_chat(racine: &Path) -> Arc<Moteur> {
             Box::pin(async move { Some(une) }) as BoxFuture<'static, _>
         })),
         lire_carte: Arc::new(|_| Box::pin(async { carte_de_12_go() })),
-        lire_memoire: Arc::new(|| Memoire {
-            totale: 32.0 * GIO,
-            libre: 24.0 * GIO,
-        }),
         builds: Some(racine.to_path_buf()),
-        ..Options::systeme()
+        ..systeme()
     })
 }
 
@@ -2208,6 +2204,17 @@ async fn poids_lus(moteur: &Moteur) {
     .await;
 }
 
+/// Le système, sauf sa mémoire vive : 32 Go dont 24 libres, quoi que fasse l'ordinateur qui essaie.
+fn systeme() -> Options {
+    Options {
+        lire_memoire: Arc::new(|| Memoire {
+            totale: 32.0 * GIO,
+            libre: 24.0 * GIO,
+        }),
+        ..Options::systeme()
+    }
+}
+
 impl Lieu {
     fn regler(&self, mut reglage: Value) {
         reglage["journal"] = json!(self.dossier.join("lancements.jsonl"));
@@ -2222,7 +2229,7 @@ impl Lieu {
             lire_carte: Arc::new(|_| Box::pin(async { carte_de(24576.0) })),
             constats: Arc::new(Constats::new(Some(self.dossier.join("moteur-constats.json")))),
             creation: Some(Arc::new(move || creation)),
-            ..Options::systeme()
+            ..systeme()
         });
         moteur.demarrer(self.lancement_dense()).await.unwrap();
         pret(&moteur).await;
@@ -2378,11 +2385,7 @@ async fn deux_cartes_la_plus_libre_d_abord() {
                 })
             })
         }),
-        lire_memoire: Arc::new(|| Memoire {
-            totale: 32.0 * GIO,
-            libre: 24.0 * GIO,
-        }),
-        ..Options::systeme()
+        ..systeme()
     });
     let mut lancement = lieu.lancement();
     lancement.modele = modele.to_string_lossy().into_owned();
@@ -2451,11 +2454,7 @@ fn la_grande_carte_est_remplie() -> Options {
                 })
             })
         }),
-        lire_memoire: Arc::new(|| Memoire {
-            totale: 32.0 * GIO,
-            libre: 24.0 * GIO,
-        }),
-        ..Options::systeme()
+        ..systeme()
     }
 }
 
@@ -2842,7 +2841,7 @@ async fn dense_sur_deux_cartes_une_marge_par_carte() {
         card: None,
         several: true,
     };
-    let mut options = Options::systeme();
+    let mut options = systeme();
     options.cartes = Some(Arc::new(move || {
         let deux = deux.clone();
         Box::pin(async move { Some(deux) }) as BoxFuture<'static, _>
@@ -3092,7 +3091,7 @@ async fn dense_entier_d_apres_le_compte_de_son_moteur() {
                 Arc::new(moodix_engines::llama::choix::Systeme),
                 Some(lieu.dossier.join("moteur-reponses.json")),
             )),
-            ..Options::systeme()
+            ..systeme()
         })
     };
     let lancement = lieu.lancement_dense();

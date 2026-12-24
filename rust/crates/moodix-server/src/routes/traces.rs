@@ -223,6 +223,18 @@ pub(super) async fn annoncer(etat: &Etat, ligne: &Ligne, appel: &Value) {
     }
 }
 
+/// Relancée de la file : sa place dans la conversation dit de nouveau qu'elle attend. Sa demande reprise ou effacée de la
+/// conversation, rien n'y revient ici : elle reprendra une place à son départ.
+pub(super) async fn relancee(etat: &Etat, ligne: &Ligne) {
+    let Some(appel) = a_sa_place(ligne) else { return };
+    let messages = a_reprendre::messages_de(etat, &ligne.conversation)
+        .await
+        .unwrap_or_default();
+    if let Some((_, appel)) = a_reprendre::appel_dans(&messages, &appel) {
+        annoncer(etat, ligne, &appel).await;
+    }
+}
+
 /// Retirée de la file avant de se faire : ses messages s'en vont.
 pub(super) async fn retirer(etat: &Etat, ligne: &Ligne) {
     finir(etat, ligne, Ecriture::Retrait).await;

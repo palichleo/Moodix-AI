@@ -118,6 +118,8 @@ export function setupAssets({
     castShown: kind => mediaWindow.cast(kind),
     /** (0.6.841) Its window closed, when it is open. */
     closeWindow: () => mediaWindow.close(),
+    /** Échap, le clavier à côté de la vue : comme dans la vue. */
+    reculerDeLaVue: () => mediaWindow.reculer(),
     /** Waits for the references being kept. */
     async flush() {
       await activity;

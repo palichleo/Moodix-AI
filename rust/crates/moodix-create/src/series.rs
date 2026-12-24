@@ -190,6 +190,13 @@ impl Createur {
             "prompt".into(),
             json!(gardee.prompts.front().cloned().unwrap_or_default()),
         );
+        // La série reste du modèle de sa dernière image : un autre, choisi par défaut depuis, ne prend pas sa place en
+        // silence. Changé sur sa carte, c'est ce changement qui la suit (`comme_la_precedente`).
+        if let Some(faite) = self.derniere_faite(&gardee.id)
+            && !faite.modifs.iter().any(|modif| modif.get("workflow").is_some())
+        {
+            arguments.insert("workflow".into(), json!(faite.workflow.id()));
+        }
         let mut appel = gardee.appel.clone();
         appel["function"]["arguments"] = json!(moodix_core::json::ecrire(&Value::Object(arguments)));
         self.proposer(

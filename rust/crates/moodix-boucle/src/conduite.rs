@@ -418,16 +418,12 @@ impl Vivant {
     }
 
     /// Ce que la commande de l'appel `appel` vient d'écrire.
-    fn etape_sortie(&self, appel: &str, texte: &str) {
-        if let Some(ouverte) = self
-            .etape
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    fn etape_sortie(&self, appel: &str, texte: &str) -> bool {
+        let mut etape = self.etape.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let sienne = etape
             .as_mut()
-            .filter(|ouverte| ouverte.genre == Genre::Commande && ouverte.appel.as_deref() == Some(appel))
-        {
-            ouverte.ecrit(texte);
-        }
+            .filter(|ouverte| ouverte.genre == Genre::Commande && ouverte.appel.as_deref() == Some(appel));
+        sienne.map(|ouverte| ouverte.ecrit(texte)).is_some()
     }
 
     /// L'étape en cours finit : elle rejoint celles du tour. `resume` : ce qu'elle était, quand on ne le sait qu'à

@@ -6220,6 +6220,7 @@ export function setupMontage({
      * (22/12) Moodix va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter, les bobines laissées
      * dans un autre projet comprises. Faux : quelque chose n'a pas pu l'être.
      */
+    refusee: () => refus !== null || laissees.size > 0,
     async garder() {
       const ouverte = await gardee();
       for (const laissee of [...laissees.values()]) await renvoyer(laissee);

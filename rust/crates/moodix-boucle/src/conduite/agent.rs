@@ -132,11 +132,23 @@ struct EnDirect {
     vivant: Arc<Vivant>,
     fil: Arc<moodix_core::evenements::Fil>,
     appel: String,
+    /// Écrit pendant que son étape est de côté (la question d'un sous-agent) : elle le reprend en revenant.
+    retenu: std::sync::Mutex<String>,
+}
+
+impl EnDirect {
+    fn ranger(&self, texte: &str) {
+        let mut retenu = self.retenu.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        retenu.push_str(texte);
+        if self.vivant.etape_sortie(&self.appel, &retenu) {
+            retenu.clear();
+        }
+    }
 }
 
 impl Ecoute for EnDirect {
     fn sortie(&self, texte: &str) {
-        self.vivant.etape_sortie(&self.appel, texte);
+        self.ranger(texte);
         crate::evenement::publier(
             &self.fil,
             &self.vivant.id,
@@ -477,6 +489,7 @@ impl Conduite {
                 vivant: self.vivant.clone(),
                 fil: self.services.fil.clone(),
                 appel: id.clone(),
+                retenu: Default::default(),
             };
             let contexte = Contexte {
                 accord: &accord,
@@ -531,13 +544,23 @@ impl Conduite {
                                     reportees.insert(autre, accord);
                                 }
                             }
+                            // La question attend votre réponse : l'outil en cours continue, et ce que sa commande écrit
+                            // se voit toujours.
                             demande @ (DemandeALaConduite::Accord(_) | DemandeALaConduite::Continuer(..)) => {
-                                self.repondre_a_la_famille(&effet, demande).await?;
+                                let mut repond = std::pin::pin!(self.repondre_a_la_famille(&effet, demande));
+                                tokio::select! {
+                                    repondu = &mut repond => repondu?,
+                                    fait = &mut en_cours => {
+                                        repond.await?;
+                                        break fait?;
+                                    }
+                                }
                             }
                         },
                     }
                 }
             };
+            en_direct.ranger("");
             let sortie = match fait {
                 Ok(sortie) => sortie,
                 // Arrêté par l'utilisateur : l'appel reste sans résultat, le tour s'arrête.

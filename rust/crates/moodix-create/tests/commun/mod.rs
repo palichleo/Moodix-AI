@@ -13,7 +13,10 @@ use std::sync::{Arc, Mutex};
 
 use moodix_core::file::File;
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_create::monde::{Besoin, CarteChoisie, Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal};
+use moodix_create::distant::creation::Proposer;
+use moodix_create::monde::{
+    Besoin, CarteChoisie, Directeur, Dirige, Dirigee, Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal,
+};
 use moodix_create::{Createur, OptionsCreateur};
 use moodix_machine::eveil::{Eveil, Veille};
 use moodix_media::image_fixe::{ImageFixe, Laquelle};
@@ -249,9 +252,36 @@ pub struct MondeFaux {
     pub offre: Option<Value>,
     /// Le dossier des LoRA de l'utilisateur (vide tant qu'un essai n'y met rien).
     pub loras: PathBuf,
+    /// Le modèle choisi par défaut (Paramètres › Modèles), que le directeur donne à un appel qui n'en nomme pas.
+    pub par_defaut: Mutex<Option<String>>,
+}
+
+impl Directeur for MondeFaux {
+    fn diriger<'a>(&'a self, demande: Dirigee<'a>) -> Futur<'a, Result<Option<Dirige>, Probleme>> {
+        Box::pin(async move {
+            let choisi = self.par_defaut.lock().unwrap().clone();
+            let choisi = choisi.filter(|_| !demande.arguments.contains_key("workflow"));
+            Ok(choisi.map(|id| {
+                let mut arguments = demande.arguments.clone();
+                arguments.insert("workflow".into(), json!(id));
+                Dirige::Local {
+                    arguments,
+                    notes: Vec::new(),
+                }
+            }))
+        })
+    }
+
+    fn proposer_cloud(&self, _entree: Value, _demande: Proposer) -> Futur<'_, Result<Value, Probleme>> {
+        Box::pin(async { Err(Probleme::new(Code::AppelExpire)) })
+    }
 }
 
 impl Monde for MondeFaux {
+    fn directeur(&self) -> Option<&dyn Directeur> {
+        Some(self)
+    }
+
     fn workflows(&self) -> Futur<'_, Result<Vec<Value>, Probleme>> {
         Box::pin(async move {
             Ok(self
@@ -459,6 +489,7 @@ fn banc_complet(
         lecture: Mutex::new(std::time::Duration::ZERO),
         offre,
         loras: dossier.join("loras"),
+        par_defaut: Mutex::new(None),
     });
     let file = File::new(None);
     let veille = VeilleFausse::default();

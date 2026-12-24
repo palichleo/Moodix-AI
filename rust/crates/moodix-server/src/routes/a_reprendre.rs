@@ -16,7 +16,7 @@ fn dit<'v>(objet: &'v Value, cle: &str) -> &'v str {
 }
 
 /// L'appel `id` dans une conversation, et le message qui le porte.
-fn appel_dans(messages: &[Value], id: &str) -> Option<(usize, Value)> {
+pub(super) fn appel_dans(messages: &[Value], id: &str) -> Option<(usize, Value)> {
     messages.iter().enumerate().find_map(|(rang, message)| {
         let appels = message.get("tool_calls")?.as_array()?;
         let sien = appels.iter().find(|appel| dit(appel, "id") == id)?;
@@ -31,7 +31,7 @@ fn resultat_dans<'v>(messages: &'v [Value], id: &str) -> Option<&'v Value> {
         .find(|message| message["role"] == "tool" && dit(message, "tool_call_id") == id)
 }
 
-async fn messages_de(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Probleme> {
+pub(super) async fn messages_de(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Probleme> {
     let id = conversation.to_string();
     etat.base
         .faire(move |connexion| conversations::messages_de(connexion, &id))
