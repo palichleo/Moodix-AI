@@ -2150,7 +2150,6 @@ function renderLLMList() {
     return row;
   });
   const lines = [...rows, ...(state.remoteUI?.lines?.(off) ?? [])];
-  state.llmLines = lines;
   paintAccountWay();
   if (!lines.length) {
     list.replaceChildren(node('p', 'settings-note llm-empty', 'Aucun LLM pour l’instant : ajoutez-en un.'));

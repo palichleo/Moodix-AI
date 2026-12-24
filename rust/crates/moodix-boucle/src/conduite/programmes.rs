@@ -15,6 +15,8 @@ use serde_json::json;
 use tokio::sync::Mutex as MutexAsync;
 
 use super::arrivees::{DeLaBoite, messages_de};
+use super::debut::commencer_avec;
+use super::vivant::une_reponse_en_cours;
 use super::{Boucle, Nouveau, Services, Suivis, Vivant};
 use crate::tour::{Donnees, EtatTour};
 use moodix_core::{Code, Probleme};
@@ -45,9 +47,7 @@ pub(super) async fn repondre(
 ) {
     let occupee = {
         let vivants = vivants.lock().await;
-        vivants
-            .iter()
-            .any(|vivant| vivant.conversation == conversation && !vivant.etat().fini())
+        une_reponse_en_cours(&vivants, &conversation)
     };
     // La réponse en cours les lira ; finie sans les avoir lus, elle repasse par ici.
     if occupee {
@@ -59,7 +59,7 @@ pub(super) async fn repondre(
         Err(probleme) => return tracing::warn!("Fin d'un programme non lue : {probleme}"),
     };
     // Un message arrivé entre-temps passe devant : les avis retournent dans la boîte, et partent avec lui.
-    match super::commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
+    match commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
         Ok(_) => {}
         Err(probleme) if probleme.code == Code::BoucleTourEnCours => {}
         Err(probleme) => tracing::info!("Fin d'un programme pas dite : {probleme}"),

@@ -4,9 +4,10 @@
 
 use serde_json::{Map, Value, json};
 
-use super::{Boucle, GenreEvenement, Services, remise, sous_agents, suite};
+use super::{Boucle, Services, remise, sous_agents, suite};
 use crate::changements::note::est_une_note;
 use moodix_agent::transcription::appels_fermes;
+use moodix_core::evenements::Genre as GenreEvenement;
 use moodix_core::{Code, Drapeaux, Probleme};
 use moodix_store::arrivees::est_un_avis;
 use moodix_store::conversations;
@@ -115,7 +116,7 @@ impl Boucle {
         let mut vivants = remise::vivants_libres(&self.services, &self.vivants, &conversation).await;
         let en_memoire = suite::ceder(&mut vivants, &conversation);
         let sien = vivants.iter().find(|vivant| vivant.conversation == conversation);
-        if sien.is_some_and(|vivant| !vivant.etat().fini()) {
+        if sien.is_some_and(|vivant| vivant.repond_dans(&conversation)) {
             return Err(Probleme::new(Code::BoucleTourEnCours));
         }
         let mut entree = match historique {

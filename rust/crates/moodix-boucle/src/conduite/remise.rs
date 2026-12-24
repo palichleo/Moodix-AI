@@ -86,10 +86,7 @@ impl Boucle {
         loop {
             // Sous le verrou : rien ne commence entre la question et la place prise.
             let vivants = self.vivants.lock().await;
-            if vivants
-                .iter()
-                .any(|vivant| vivant.est_de(Some(conversation)) && !vivant.etat().fini())
-            {
+            if vivants.iter().any(|vivant| vivant.travaille_pour(Some(conversation))) {
                 return None;
             }
             let la = dossier(&self.services, conversation);

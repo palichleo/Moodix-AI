@@ -15,7 +15,9 @@ use std::sync::atomic::Ordering;
 use serde_json::{Value, json};
 use tokio::sync::Mutex as MutexAsync;
 
-use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant, remettre_les_copies};
+use super::debut::{commencer_avec, remettre_les_copies};
+use super::vivant::une_reponse_en_cours;
+use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant};
 use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
 use moodix_agent::valeur::ecrit_par_l_utilisateur;
@@ -266,10 +268,7 @@ pub(super) async fn relancer(
             return;
         }
         // Finie, elle reste là jusqu'à la suivante : ses appels se relisent même quand rien n'est gardé.
-        if gardes
-            .iter()
-            .any(|vivant| vivant.conversation == conversation && !vivant.etat().fini())
-        {
+        if une_reponse_en_cours(&gardes, &conversation) {
             return;
         }
         let conversation = conversation.clone();
@@ -305,7 +304,7 @@ pub(super) async fn relancer(
         ids,
         suite: None,
     };
-    if let Err(probleme) = super::commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
+    if let Err(probleme) = commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
         tracing::warn!("Réponse suivante non lancée : {probleme}");
     }
 }

@@ -636,6 +636,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   n'est jamais gardée : seule l'est celle de l'appel qui se fait. Essais : `tests/trace.mjs`, `tests/trace-etapes.mjs`, `tests/trace-contenu.mjs`.
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
+- L'arbre de `conduite/` (24/12) : `registre.rs` (les tours vivants, ce que les routes en demandent), `debut.rs` (ce qui commence un
+  tour), `passages.rs` (ce qui le mène), `demandes.rs` (ce que chaque appel du modèle fait faire), `ecriture.rs` et `fin.rs` ;
+  `au_lancement.rs` décide une fois ce qu'un tour coupé reprend, un module par cas. « Une réponse est en cours » se demande à
+  `vivant::une_reponse_en_cours` ; dans la page, à `answering`.
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,
   instructions, revision, regenerer}` (`regenerer` : « Repartir du dernier message », plus haut) ; `message` est celui que la page faisait (`userContent`), ses images avec leur
   fichier ; `copies` : les copies réduites des images jointes de la conversation, par nom de fichier, faites par la

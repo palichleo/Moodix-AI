@@ -6,7 +6,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::un_agent_en_fond;
-use crate::conduite::{Boucle, Vivant, ms_du_bilan, vue_du_tour};
+use crate::conduite::vivant::{ms_du_bilan, vue_du_tour};
+use crate::conduite::{Boucle, Vivant};
 use crate::tour::{Attente, Donnees, EtatTour};
 use moodix_core::Probleme;
 use moodix_store::tours;

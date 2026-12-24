@@ -22,7 +22,8 @@ use tokio::sync::{Mutex as MutexAsync, oneshot};
 
 use super::Famille;
 use super::rapport::fin_de;
-use crate::conduite::{Boucle, Conduite, Services, Suivis, Vivant, arreter_et_attendre, programmes};
+use crate::conduite::vivant::arreter_et_attendre;
+use crate::conduite::{Boucle, Conduite, Services, Suivis, Vivant, programmes};
 use crate::evenement::EvenementTour;
 use crate::tour::{Donnees, EtatTour, Fond};
 use moodix_core::evenements::Fil;

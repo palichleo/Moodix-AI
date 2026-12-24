@@ -19,6 +19,8 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex as MutexAsync;
 
 use super::arrivees::DeLaBoite;
+use super::debut::commencer_avec;
+use super::vivant::une_reponse_en_cours;
 use super::{Arret, Boucle, Conduite, Nouveau, Services, Suivis, Vivant};
 use crate::tour::{Donnees, EtatTour, Fin};
 use moodix_agent::creation::est_en_file;
@@ -141,7 +143,7 @@ pub(super) async fn encore_dues(base: &Base, conversation: &str, depart: &Depart
 pub(super) fn ceder(vivants: &mut Vec<Arc<Vivant>>, conversation: &str) -> Option<Vec<Value>> {
     let rang = vivants
         .iter()
-        .position(|vivant| vivant.conversation == conversation && !vivant.etat().fini() && vivant.ceder())?;
+        .position(|vivant| vivant.repond_dans(conversation) && vivant.ceder())?;
     vivants.remove(rang).gardee()?.get("messages")?.as_array().cloned()
 }
 
@@ -174,10 +176,7 @@ pub(super) async fn enchainer(
 ) {
     loop {
         let gardes = vivants.lock().await;
-        if !gardes
-            .iter()
-            .any(|vivant| vivant.conversation == conversation && !vivant.etat().fini())
-        {
+        if !une_reponse_en_cours(&gardes, &conversation) {
             break;
         }
         drop(gardes);
@@ -205,7 +204,7 @@ pub(super) async fn enchainer(
             }),
         };
         let (services, vivants, suivis) = (services.clone(), vivants.clone(), suivis.clone());
-        match super::commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
+        match commencer_avec(services, nouveau, vivants, suivis, Some(boite), None).await {
             Ok(_) => return,
             // Un message, ou une autre création, écrit pendant qu'elle se préparait : la note ne le citait pas.
             Err(probleme) if probleme.code == Code::BoucleConversationChangee => {}
