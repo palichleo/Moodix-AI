@@ -130,6 +130,70 @@ fn l_avis_d_un_programme_part_avec_les_messages_sans_en_etre_un() {
     assert_eq!(textes(&prendre(&connexion, UNE, usize::MAX).unwrap()), ["Et le PNG."]);
 }
 
+/// Le rapport d'un sous-agent resté en fond rappelle le modèle, mais pas seul : ceux qui travaillent encore sont attendus. Arrêté,
+/// il est lu sans rappeler personne.
+#[test]
+fn le_rapport_d_un_sous_agent_attend_les_autres_pour_rappeler_le_modele() {
+    let (_dossier, connexion) = base();
+    deposer_un_rapport(
+        &connexion,
+        UNE,
+        "agent-1",
+        "<task id=\"agent-1\" state=\"error\">",
+        false,
+    )
+    .unwrap();
+    assert!(!un_rappel_attend(&connexion, UNE, false).unwrap());
+    deposer_un_rapport(
+        &connexion,
+        UNE,
+        "agent-2",
+        "<task id=\"agent-2\" state=\"completed\">",
+        true,
+    )
+    .unwrap();
+    assert!(!un_rappel_attend(&connexion, UNE, true).unwrap());
+    assert!(un_rappel_attend(&connexion, UNE, false).unwrap());
+    // Une lecture finie, elle, n'attend personne.
+    deposer_un_avis(&connexion, UNE, 1, "Tout est lu.", true).unwrap();
+    assert!(un_rappel_attend(&connexion, UNE, true).unwrap());
+    let id = connexion.last_insert_rowid();
+    assert!(en_attente(&connexion, UNE).unwrap().is_empty() && retirer(&connexion, UNE, id).is_err());
+    let pris = prendre(&connexion, UNE, usize::MAX).unwrap();
+    assert_eq!(
+        pris.iter().map(|un| un.origine).collect::<Vec<_>>(),
+        [Origine::SousAgent, Origine::SousAgent, Origine::Programme]
+    );
+    assert_eq!(pris[0].nouveau["message"]["internal"], true);
+}
+
+/// Plus long que ce qu'une conversation garde d'un message, un rapport l'empêcherait de s'écrire pour toujours.
+#[test]
+fn un_rapport_trop_long_est_garde_jusqu_ou_un_message_le_peut() {
+    let (_dossier, connexion) = base();
+    deposer_un_rapport(&connexion, UNE, "a", &"é".repeat(crate::messages::TEXTE_MAX + 5), true).unwrap();
+    let pris = prendre(&connexion, UNE, 1).unwrap();
+    assert_eq!(crate::js::longueur(&textes(&pris)[0]), crate::messages::TEXTE_MAX);
+}
+
+#[test]
+fn les_trois_avis_se_reconnaissent_a_leur_debut() {
+    let dit = |interne: bool, contenu: &str| json!({"role": "user", "internal": interne, "content": contenu});
+    for avis in [
+        "<moodix_program>\nx",
+        "<moodix_reading number=\"1\">\nx",
+        "<task id=\"a\" state=\"completed\">\nx",
+    ] {
+        assert!(est_un_avis(&dit(true, avis)), "{avis}");
+        // Le même texte, écrit par l'utilisateur, reste le sien ; rendu à un appel, c'est son résultat.
+        assert!(!est_un_avis(&dit(false, avis)));
+        assert!(!est_un_avis(
+            &json!({"role": "tool", "tool_call_id": "a", "content": avis})
+        ));
+    }
+    assert!(!est_un_avis(&dit(true, "Studio · Image : <task id=\"a\">")));
+}
+
 #[test]
 fn chaque_message_part_une_seule_fois_et_rien_n_est_perdu_apres_un_arret() {
     let (_dossier, connexion) = base();

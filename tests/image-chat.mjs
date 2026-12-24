@@ -268,7 +268,7 @@ test('(24/12) une lecture de fichiers relue : son bloc au bout de sa réponse, e
       { role: 'assistant', content: 'Je lis.', bilan: { ms: 6000 } },
       { role: 'user', content: 'Un mot à mon comptable.' },
       { role: 'assistant', content: 'Bonjour.', bilan: { ms: 4000 } },
-      { role: 'user', internal: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' },
+      { role: 'user', internal: true, suite: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' },
       { role: 'assistant', content: 'Le total est de 12 €.', bilan: { ms: 41_000 } },
     ],
     suite = reponse => reponse.children.filter(un => !un.hidden && /message-body|lecture/.test(un.className) && (un.textContent || un.className === 'lecture')).map(un => (un.className === 'lecture' ? un.querySelector('.lecture-carres').children.length : un.textContent)),

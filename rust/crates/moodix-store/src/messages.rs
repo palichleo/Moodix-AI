@@ -86,7 +86,7 @@ pub const ARGUMENTS_MAX: usize = 96_000;
 /// résultat). Son poids a sa propre borne (`conversations::ENREGISTREMENT_MAX`).
 pub const MESSAGES_MAX: usize = 10_000;
 /// Un texte de l'historique, au plus (en unités UTF-16).
-const TEXTE_MAX: usize = 200_000;
+pub const TEXTE_MAX: usize = 200_000;
 
 fn probleme(code: Code) -> Probleme {
     Probleme::new(code)
@@ -276,13 +276,9 @@ fn un_message(message: &Value, image: &mut Image<'_>) -> Result<Value, Probleme>
     if let Some(part) = crate::a_reprendre::part(message) {
         forme.insert(crate::a_reprendre::PART.into(), part);
     }
-    // La note qui ouvre la suite d'une création.
+    // Il ouvre un tour que l'utilisateur n'a pas écrit.
     if let Some(suite) = crate::suite::garde(message) {
         forme.insert(crate::suite::CHAMP.into(), suite);
-    }
-    // Déposé au nom d'un sous-agent : de qui il vient.
-    if let Some(origine) = crate::sous_agents::garde(message) {
-        forme.insert(crate::sous_agents::CHAMP.into(), origine);
     }
     Ok(Value::Object(forme))
 }

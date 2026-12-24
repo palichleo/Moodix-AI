@@ -1,5 +1,5 @@
-//! Fermer alors qu'un programme de l'agent tourne encore : Alt+F4 et la barre des tâches posent la même question que la
-//! croix, une seule fois.
+//! Fermer alors qu'un programme de l'agent tourne encore, ou qu'un agent travaille en fond : Alt+F4 et la barre des tâches posent la
+//! même question que la croix, une seule fois.
 //!
 //! La croix la pose avant de fermer (public/fenetre/fenetre.mjs) ; Alt+F4, la barre des tâches et la croix acceptée
 //! arrivent ensuite ici, et le système ne les distingue pas. La page, qui pose la question, dit où elle en est
@@ -74,12 +74,12 @@ pub(super) fn permise(handle: &AppHandle) -> bool {
         return false;
     }
     let avant = derniere.replace(Instant::now()).map(|quand| quand.elapsed());
-    let voulue = if un_programme_s_arreterait(handle) && la_page_se_voit(handle) {
+    let voulue = if un_travail_s_arreterait(handle) && la_page_se_voit(handle) {
         let reponse = demander_a_la_page(handle, "window.moodixFermeture?.()");
         let question = question(reponse.as_deref());
         let voulue = suite(question, avant);
         if voulue != Suite::Rien {
-            tracing::info!("fermer alors qu'un programme tourne : {question:?}, {voulue:?}");
+            tracing::info!("fermer alors qu'un programme ou un agent travaille : {question:?}, {voulue:?}");
         }
         voulue
     } else {
@@ -99,20 +99,36 @@ pub(super) fn permise(handle: &AppHandle) -> bool {
     }
 }
 
-/// Un programme lancé par l'agent tourne, et s'arrêterait avec Moodix : pas sur un serveur que la fenêtre ne conduit pas.
-fn un_programme_s_arreterait(handle: &AppHandle) -> bool {
+/// Un programme lancé par l'agent, ou un agent en fond, s'arrêterait avec Moodix : pas sur un serveur que la fenêtre ne conduit pas.
+fn un_travail_s_arreterait(handle: &AppHandle) -> bool {
     let etat = etat(handle);
     let (conduit, jeton) = {
         let serveur = etat.serveur();
         (serveur.conduit, serveur.jeton.clone())
     };
+    let lire = |chemin| {
+        let reponse = get(etat.port(), chemin, jeton.as_deref(), REPONSE).ok()?;
+        serde_json::from_str::<Value>(&reponse.corps).ok()
+    };
     // (`ecoute` : un serveur parti se sait tout de suite.)
     conduit
         && ecoute(etat.port())
-        && get(etat.port(), "/api/programmes", jeton.as_deref(), REPONSE)
-            .ok()
-            .and_then(|reponse| serde_json::from_str::<Value>(&reponse.corps).ok())
-            .is_some_and(|dit| dit["programmes"].as_array().is_some_and(|vivants| !vivants.is_empty()))
+        && lire("/api/programmes").is_some_and(|dit| {
+            // (Muet une fois, il n'est pas attendu une seconde.)
+            un_programme(&dit) || lire("/api/tours").is_some_and(|dit| un_agent(&dit))
+        })
+}
+
+/// `GET /api/programmes` : l'un d'eux tourne.
+fn un_programme(dit: &Value) -> bool {
+    dit["programmes"].as_array().is_some_and(|vivants| !vivants.is_empty())
+}
+
+/// `GET /api/tours` : l'un d'eux est à un agent que plus aucune réponse n'attend. (Une réponse en cours, elle, se voit.)
+fn un_agent(dit: &Value) -> bool {
+    dit["tours"]
+        .as_array()
+        .is_some_and(|tours| tours.iter().any(|tour| tour["fond"].is_object()))
 }
 
 /// Rien n'est posé devant la page : ni l'écran de démarrage, ni la panne.
@@ -122,6 +138,8 @@ fn la_page_se_voit(handle: &AppHandle) -> bool {
 
 #[cfg(test)]
 mod essais {
+    use serde_json::json;
+
     use super::*;
 
     const JUSTE_AVANT: Option<Duration> = Some(Duration::from_millis(500));
@@ -144,6 +162,16 @@ mod essais {
         assert_eq!(suite(Question::Ouverte, PLUS_TOT), Suite::Fermer);
         // Celle de la croix, ou d'un redémarrage : la fenêtre n'avait encore rien demandé.
         assert_eq!(suite(Question::Ouverte, None), Suite::Fermer);
+    }
+
+    #[test]
+    fn un_programme_ou_un_agent_en_fond_fait_poser_la_question_une_reponse_en_cours_non() {
+        let programmes = |lus: Value| un_programme(&json!({ "programmes": lus }));
+        assert!(programmes(json!([{"numero": 1}])) && !programmes(json!([])) && !un_programme(&json!({})));
+        let reponse = json!({"id": "r", "etat": "modele"});
+        let agent = json!({"id": "a", "etat": "modele", "fond": {"principale": "c", "nom": "Devis Martin"}});
+        assert!(un_agent(&json!({"tours": [reponse, agent]})));
+        assert!(!un_agent(&json!({"tours": [reponse]})) && !un_agent(&json!({"error": "Interdit."})));
     }
 
     /// Figée, pas encore chargée, d'une autre version : aucune réponse connue ne retient la fenêtre.

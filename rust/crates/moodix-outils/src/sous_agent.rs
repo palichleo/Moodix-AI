@@ -1,8 +1,9 @@
 //! L'outil des sous-agents (`task`, sous-agents-plan.md § 4.2) : le modèle confie une tâche à un agent neuf, d'un des
 //! deux genres, et lit son rapport comme le résultat de son appel (Moodix attend : plusieurs appels d'une même réponse
-//! travaillent ensemble et reviennent ensemble). Le texte est celui de l'ancien `task` d'OpenCode (v1.19.6, licence
-//! MIT, « Copyright (c) 2025 opencode », THIRD_PARTY_NOTICES.md), sans sa phrase sur l'arrière-plan : Moodix attend
-//! toujours. Écarts : pas d'argument `model` (un modèle pour tout Moodix), pas de `command`, deux genres seulement ; les
+//! travaillent ensemble et reviennent ensemble). L'utilisateur écrit pendant ce temps : l'appel rend « running », et le
+//! rapport vient dans un message suivant. Le texte est celui de l'ancien `task` d'OpenCode (v1.19.6, licence
+//! MIT, « Copyright (c) 2025 opencode », THIRD_PARTY_NOTICES.md), sans sa phrase sur l'arrière-plan : le modèle ne le choisit
+//! pas. Écarts : pas d'argument `model` (un modèle pour tout Moodix), pas de `command`, deux genres seulement ; les
 //! outils sont nommés comme ceux de Moodix (`read`, `glob`, `grep`, `shell`), et `explore` parle de fichiers et de
 //! dossiers, pas seulement de code.
 //!
@@ -132,6 +133,23 @@ pub fn rendu(id: &str, fin: &Fin, messages: &[String]) -> String {
         format!("<task_messages>\n{}\n</task_messages>\n", messages.join("\n\n"))
     };
     format!("<task id=\"{id}\" state=\"{etat}\">\n{ecrits}<{balise}>\n{texte}\n</{balise}>\n</task>")
+}
+
+/// Le résultat d'un appel dont l'utilisateur n'attend plus la fin pour parler : le sous-agent continue, son rapport viendra dans
+/// un message (`rendu`).
+pub fn en_fond(id: &str) -> String {
+    format!(
+        "<task id=\"{id}\" state=\"running\">\nThe user wrote to you while this agent works. Answer them now. The agent keeps working; its report will come to you in a later message. Do not start this task again and do not guess its result.\n</task>"
+    )
+}
+
+/// Ce résultat est celui d'un sous-agent laissé en fond (`en_fond`).
+pub fn est_en_fond(resultat: &str) -> bool {
+    resultat.starts_with("<task id=\"")
+        && resultat
+            .lines()
+            .next()
+            .is_some_and(|un| un.ends_with(" state=\"running\">"))
 }
 
 /// Où va le message d'un sous-agent : la boucle le montre aussitôt dans la conversation principale et le garde pour

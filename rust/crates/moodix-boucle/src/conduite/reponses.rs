@@ -6,9 +6,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::{Value, json};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{Mutex, mpsc};
 
-use super::agent::DemandeALaConduite;
+use super::agent::{DemandeALaConduite, Pose, Retour};
 use super::{Arret, Conduite, Reponse};
 use crate::accords::Choix;
 use crate::tour::{Attente, Effet, EtatTour};
@@ -80,9 +80,14 @@ impl Reponses {
     }
 }
 
-/// Ce que la page montre au-dessus de la saisie : la question, et le nombre de réponses déjà faites.
-pub fn question(id: &str, faites: u32) -> Value {
-    json!({"kind": "continuer", "id": id, "reponses": faites})
+/// Ce que la page montre au-dessus de la saisie : la question, et le nombre de réponses déjà faites ; `qui` : le sous-agent en fond
+/// qui la pose.
+fn question(id: &str, faites: u32, qui: Option<&str>) -> Value {
+    let mut question = json!({"kind": "continuer", "id": id, "reponses": faites});
+    if let Some(qui) = qui {
+        question["qui"] = json!(qui);
+    }
+    question
 }
 
 impl Conduite {
@@ -99,28 +104,37 @@ impl Conduite {
         if !reponses.depasse() {
             return Ok(());
         }
-        let continuer = match self.famille.as_ref().and_then(|famille| famille.accords.clone()) {
-            Some(principale) => self.continuer_par_la_principale(&principale).await?,
-            None => self.demander_de_continuer(None, None).await?,
-        };
-        if continuer { Ok(()) } else { Err(Arret::Arrete) }
+        let mut pose = Pose::neuve();
+        let mut continuer = None;
+        let famille = self.famille.as_ref().filter(|_| !self.vivant.en_fond());
+        if let Some(principale) = famille.and_then(|famille| famille.accords.clone()) {
+            continuer = self.continuer_par_la_principale(&principale, &mut pose).await?;
+        }
+        if continuer.is_none() {
+            continuer = self.demander_de_continuer(pose, None, None).await?;
+        }
+        if continuer == Some(true) {
+            Ok(())
+        } else {
+            Err(Arret::Arrete)
+        }
     }
 
-    /// Un sous-agent : la conversation principale pose la question, où l'utilisateur la voit ; lui attend.
+    /// Un sous-agent : la conversation principale pose la question, où l'utilisateur la voit ; lui attend. Rien : il est passé en
+    /// fond avant la réponse, et la pose lui-même.
     async fn continuer_par_la_principale(
         &mut self,
         principale: &mpsc::UnboundedSender<DemandeALaConduite>,
-    ) -> Result<bool, Arret> {
-        let (retour, recu) = oneshot::channel();
-        if principale.send(DemandeALaConduite::Continuer(retour)).is_err() {
-            return Ok(false);
-        }
+        pose: &mut Pose,
+    ) -> Result<Option<bool>, Arret> {
+        let (retour, recu) = Retour::neuf(Some(self.vivant.clone()));
+        let (confiee, est_posee) = pose.confiee(false);
+        let _ = principale.send(DemandeALaConduite::Continuer(confiee, retour));
         self.vivant.etape_attend_l_accord("", None);
         self.ecrire(EtatTour::Contexte, None, false).await?;
-        let annulation = self.vivant.annulation.clone();
-        let continuer = tokio::select! {
-            dit = recu => dit.unwrap_or(false),
-            () = annulation.annulee() => false,
+        let continuer = match self.vivant.question_posee(est_posee).await {
+            Some(_) => self.vivant.question_decidee(recu).await,
+            None => None,
         };
         self.vivant.etape_finie(None);
         self.ecrire(EtatTour::Contexte, None, false).await?;
@@ -128,37 +142,45 @@ impl Conduite {
     }
 
     /// « Continuer ? » posé dans cette conversation, le tour en attente jusqu'à la réponse. `effet` et `demandeur` : un
-    /// sous-agent la fait poser pendant cet appel ; arrêté entre-temps, sa question s'efface (faux).
+    /// sous-agent la fait poser pendant cet appel ; arrêté ou passé en fond entre-temps, sa question s'efface d'ici (rien).
     pub(super) async fn demander_de_continuer(
         &mut self,
+        pose: Pose,
         effet: Option<&Effet>,
-        demandeur: Option<&mut oneshot::Sender<bool>>,
-    ) -> Result<bool, Arret> {
+        demandeur: Option<&mut Retour>,
+    ) -> Result<Option<bool>, Arret> {
         let reponses = self.reponses_du_tour.clone();
-        let id = uuid::Uuid::new_v4().to_string();
         let faites = reponses.faites().saturating_sub(1);
+        let montree = question(&pose.id, faites, self.nom_montre(None));
         let suspendue = self.vivant.etape_suspendue();
         self.vivant.etape_commence(Genre::Attend, "");
         let reprise = effet.and_then(|effet| self.a_reprendre(effet.appel(), None));
         self.changer(|d| {
             d.attente = Some(Attente::Accord {
                 appel: effet.map(|effet| effet.appel().to_string()).unwrap_or_default(),
-                demande: question(&id, faites),
+                demande: montree,
                 reprise,
             });
         });
         self.ecrire(EtatTour::Attente, effet, false).await?;
-        let choix = self.reponse_a(&id, demandeur).await;
+        if let Some(posee) = pose.posee {
+            let _ = posee.send(());
+        }
+        let choix = self.reponse_a(&pose.id, demandeur).await;
         self.vivant.etape_finie(None);
         self.vivant.etape_reprise(suspendue);
         self.changer(|d| d.attente = None);
         let continuer = match choix {
             Some(Choix::Autoriser | Choix::ToujoursAutoriser) => {
                 reponses.continuer();
-                true
+                Some(true)
             }
-            None if !self.vivant.annulation.est_annulee() => false,
-            Some(Choix::Refuser | Choix::Revoir) | None => return Err(Arret::Arrete),
+            None if !self.vivant.annulation.est_annulee() => None,
+            Some(Choix::Refuser | Choix::Revoir) => {
+                self.vivant.ne_continue_pas();
+                return Err(Arret::Arrete);
+            }
+            None => return Err(Arret::Arrete),
         };
         let etat = if effet.is_some() {
             EtatTour::Effet
@@ -170,18 +192,19 @@ impl Conduite {
     }
 
     /// Ce que l'utilisateur répond à la demande `id`. Rien : le tour s'arrête, ou le sous-agent qui la faisait poser
-    /// (`demandeur`) n'attend plus.
-    pub(super) async fn reponse_a(&mut self, id: &str, demandeur: Option<&mut oneshot::Sender<bool>>) -> Option<Choix> {
+    /// (`demandeur`) ne l'attend plus ici. Une réponse déjà là passe avant.
+    pub(super) async fn reponse_a(&mut self, id: &str, demandeur: Option<&mut Retour>) -> Option<Choix> {
         let annulation = self.vivant.annulation.clone();
         let parti = async {
             match demandeur {
-                Some(demandeur) => demandeur.closed().await,
+                Some(demandeur) => demandeur.parti().await,
                 None => std::future::pending().await,
             }
         };
         tokio::pin!(parti);
         loop {
             let recue = tokio::select! {
+                biased;
                 reponse = self.reponses.recv() => reponse,
                 () = annulation.annulee() => None,
                 () = &mut parti => None,

@@ -5,8 +5,9 @@
 //! page, l'appel pendant lequel un sous-agent demandait) garde son résultat et n'est jamais refait.
 //!
 //! La ligne du tour garde pour cela la réponse en cours (`EnCours`) ; sans elle (une version d'avant), ou si la
-//! conversation ne lui correspond plus, le tour finit interrompu. Un sous-agent, lui, est coupé : sa demande devient
-//! « Continuer ? », et le modèle lit qu'il peut le reprendre.
+//! conversation ne lui correspond plus, le tour finit interrompu. Un sous-agent que la réponse attendait est coupé : sa demande
+//! devient « Continuer ? », et le modèle lit qu'il peut le reprendre. En fond, il posait sa question lui-même : elle se remontre
+//! comme les autres.
 
 use std::collections::HashMap;
 
@@ -34,7 +35,7 @@ pub(super) struct Donnee {
     pub choix: Choix,
     /// Ce que le modèle lit d'un refus.
     pub refus: String,
-    /// La question telle qu'elle était montrée, et ce qu'elle demandait exactement.
+    /// La question telle qu'elle était montrée, sans le nom de qui la pose, et ce qu'elle demandait exactement.
     question: Value,
     montree: String,
 }
@@ -86,10 +87,12 @@ pub(super) fn a_remontrer(attente: &Attente, messages: &[Value]) -> Option<(Valu
         return (continuer && appel.is_empty()).then(|| (demande.clone(), None));
     };
     rang_de(en_cours, messages)?;
-    // Un autre identifiant : une page d'avant montre encore « Autoriser », qui ne vaut pas « Continuer ».
     let question = match demande.get("qui") {
+        // Celle de l'appel lui-même, ou de ce sous-agent en fond.
+        _ if en_cours.montree.is_some() => demande.clone(),
+        // Un autre identifiant : une page d'avant montre encore « Autoriser », qui ne vaut pas « Continuer ».
         Some(qui) => json!({"kind": "continuer", "id": uuid::Uuid::new_v4().to_string(), "qui": qui}),
-        None if continuer || en_cours.montree.is_some() => demande.clone(),
+        None if continuer => demande.clone(),
         None => return None,
     };
     Some((question, Some(en_cours.clone())))
@@ -152,7 +155,7 @@ impl Conduite {
     pub(super) async fn reprendre_l_accord(
         &mut self,
         appel: String,
-        question: Value,
+        mut question: Value,
         en_cours: Option<EnCours>,
     ) -> Result<(), Arret> {
         let continuer = question["kind"] == "continuer";
@@ -168,6 +171,7 @@ impl Conduite {
         self.vivant.etape_finie(None);
         self.changer(|d| d.attente = None);
         if continuer && matches!(choix, Choix::Refuser | Choix::Revoir) {
+            self.vivant.ne_continue_pas();
             return Err(Arret::Arrete);
         }
         self.prendre_le_projet().await?;
@@ -188,6 +192,9 @@ impl Conduite {
             if let (false, Choix::Autoriser | Choix::ToujoursAutoriser | Choix::Refuser, Some(montree)) =
                 (continuer, choix, en_cours.montree)
             {
+                if let Some(objet) = question.as_object_mut() {
+                    objet.shift_remove("qui");
+                }
                 self.deja.reponse = Some(Donnee {
                     appel,
                     choix,

@@ -171,10 +171,9 @@ function dessinerLeBloc(faire) {
 const cleDe = ({ conversation, numero }) => `${conversation}/${numero}`;
 
 /**
- * Les blocs des conversations de la page. `api(route, corps)` comme la page ; `notice` dit une erreur ; `quandFinie(conversation)` :
- * tout est lu, et Moodix va répondre de lui-même.
+ * Les blocs des conversations de la page. `api(route, corps)` comme la page ; `notice` dit une erreur.
  */
-export function lecturesDuChat({ api, notice = () => {}, quandFinie = () => {}, view = globalThis }) {
+export function lecturesDuChat({ api, notice = () => {}, view = globalThis }) {
   // Une lecture montrée, par sa clé : `{conversation, numero, vue, bloc, rang, recu, occupee}` ; `rang` : le numéro de
   // l'événement qui a dit sa vue, `recu` : quand.
   const montrees = new Map();
@@ -197,11 +196,9 @@ export function lecturesDuChat({ api, notice = () => {}, quandFinie = () => {}, 
   function apprendre(vue, rang = null) {
     const une = montrees.get(cleDe(vue));
     if (!une || typeof vue.etats !== 'string' || (rang !== null && rang <= une.rang)) return;
-    const avant = une.vue.etat;
     Object.assign(une, { vue, recu: ++horloge, rang: rang ?? une.rang });
     une.bloc.element.hidden = false;
     dire(une);
-    if (vue.etat === 'finie' && avant === 'en-cours') quandFinie(vue.conversation);
   }
 
   function montrer(conversation, { numero, total }) {

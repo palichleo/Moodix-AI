@@ -7,6 +7,7 @@
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
 #![cfg(test)]
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -41,6 +42,8 @@ use moodix_store::prises::Session;
 
 #[path = "agent/changements.rs"]
 mod changements;
+#[path = "agent/fond.rs"]
+mod fond;
 #[path = "agent/programmes.rs"]
 mod programmes;
 
@@ -55,6 +58,8 @@ struct FauxModele {
     /// Le Workspace choisi depuis le départ de l'essai ; rien : celui du monde.
     choisi: Mutex<Option<std::path::PathBuf>>,
     reponses: Mutex<Vec<Vec<Value>>>,
+    /// Les réponses de chaque sous-agent, par sa consigne : plusieurs travaillent ensemble, dans un ordre qui ne se choisit pas.
+    a_chacun: Mutex<HashMap<String, Vec<Vec<Value>>>>,
     recus: Mutex<Vec<Value>>,
     /// Il dit combien de jetons il a lus (l'estimation de la demande, comme un moteur qui compte).
     compte: std::sync::atomic::AtomicBool,
@@ -64,6 +69,8 @@ struct FauxModele {
     /// La case de chaque demande reçue, et combien de réponses il écrit ensemble (0 : une).
     cases: Mutex<Vec<u16>>,
     places: std::sync::atomic::AtomicU16,
+    /// `{"attendre": "nom"}` : la porte de ce nom, qui reste ouverte une fois ouverte.
+    portes: Mutex<HashMap<String, Annulation>>,
     /// Une création tient la carte du modèle (`Modeles::creation_tient_le_chat`).
     creation: std::sync::atomic::AtomicBool,
     /// Ce que la cadence a appris : refus pour trop de demandes, réponses reçues.
@@ -79,22 +86,56 @@ struct FauxModele {
     rappele: std::sync::atomic::AtomicBool,
 }
 
+impl FauxModele {
+    fn porte_de(&self, nom: &str) -> Annulation {
+        self.portes.lock().unwrap().entry(nom.to_string()).or_default().clone()
+    }
+
+    /// Ce que la suite d'une réponse attend (`{"attendre": …}`).
+    fn passage(&self, attente: &Value) -> BoxFuture<'static, ()> {
+        let (porte, nommee) = (self.porte.clone(), attente.as_str().map(|nom| self.porte_de(nom)));
+        async move {
+            match nommee {
+                Some(nommee) => nommee.annulee().await,
+                None => porte.notified().await,
+            }
+        }
+        .boxed()
+    }
+
+    /// La réponse suivante : celle du sous-agent dont la demande porte la consigne, sinon la première de la liste commune.
+    fn suivante(&self, corps: &Value) -> Vec<Value> {
+        let premier = corps["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|m| m["role"] == "user");
+        let consigne = premier
+            .and_then(|m| m["content"].as_str())
+            .and_then(|dit| dit.strip_prefix(moodix_outils::sous_agent::DEBUT));
+        let mut a_chacun = self.a_chacun.lock().unwrap();
+        let mut communes = self.reponses.lock().unwrap();
+        let siennes = match consigne.and_then(|consigne| a_chacun.get_mut(consigne)) {
+            Some(siennes) => siennes,
+            None => &mut *communes,
+        };
+        if siennes.is_empty() {
+            Vec::new()
+        } else {
+            siennes.remove(0)
+        }
+    }
+}
+
 impl Fournisseur for FauxModele {
     fn modeles<'a>(&'a self, _: &'a Annulation) -> BoxFuture<'a, Result<Vec<ModeleOffert>, Echec>> {
         async { Ok(Vec::new()) }.boxed()
     }
 
     fn repondre(&self, demande: Demande) -> BoxFuture<'_, Result<Reponse, Echec>> {
+        let morceaux = self.suivante(&demande.corps);
         self.recus.lock().unwrap().push(demande.corps.clone());
         self.cases.lock().unwrap().push(demande.case);
-        let morceaux = {
-            let mut reponses = self.reponses.lock().unwrap();
-            if reponses.is_empty() {
-                Vec::new()
-            } else {
-                reponses.remove(0)
-            }
-        };
         // Une réponse `{"refus": texte}` : le moteur refuse la demande, comme llama.cpp quand elle déborde.
         if let Some(texte) = morceaux.first().and_then(|m| m.get("refus")).and_then(Value::as_str) {
             let probleme = Probleme::new(moodix_core::Code::MoteurRefuseRequete)
@@ -115,31 +156,36 @@ impl Fournisseur for FauxModele {
         }
         let mut morceaux = morceaux;
         let attendre = morceaux.first().is_some_and(|m| m.get("attendre").is_some());
-        if attendre {
-            morceaux.remove(0);
-        }
-        let porte = &self.porte;
+        let attendu = attendre.then(|| self.passage(&morceaux.remove(0)["attendre"]));
+        // Les portes de la suite, dans l'ordre.
+        let suite: Vec<BoxFuture<'static, ()>> = morceaux
+            .iter()
+            .filter_map(|m| m.get("attendre"))
+            .map(|attente| self.passage(attente))
+            .collect();
+        let suite = Arc::new(Mutex::new(std::collections::VecDeque::from(suite)));
         if self.compte.load(std::sync::atomic::Ordering::Relaxed) {
             let lus = moodix_agent::compaction::estimation::charge(&demande.corps);
             morceaux.push(json!({"choices": [], "usage": {"prompt_tokens": lus, "completion_tokens": 1}}));
         }
         async move {
-            if attendre {
+            if let Some(attendu) = attendu {
                 // Arrêté, il se coupe de lui-même, comme un vrai modèle.
                 tokio::select! {
-                    () = porte.notified() => {}
+                    () = attendu => {}
                     () = demande.annulation.annulee() => return Err(Echec::Arrete),
                 }
             }
-            let (porte, arret) = (porte.clone(), demande.annulation.clone());
+            let arret = demande.annulation.clone();
             let flux: Flux = Box::pin(futures_util::stream::iter(morceaux).filter_map(move |m| {
-                let (porte, arret) = (porte.clone(), arret.clone());
+                let (suite, arret) = (suite.clone(), arret.clone());
                 async move {
                     if m.get("attendre").is_none() {
                         return Some(Ok(Morceau::Json(m)));
                     }
+                    let attendu = suite.lock().unwrap().pop_front().unwrap();
                     tokio::select! {
-                        () = porte.notified() => None,
+                        () = attendu => None,
                         () = arret.annulee() => Some(Err(Echec::Arrete)),
                     }
                 }

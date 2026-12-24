@@ -101,8 +101,9 @@ function raisonDite(demande) {
 /** La phrase sous la demande : qui la fait, quand c'est un sous-agent, et pourquoi. */
 export function phraseDe(demande) {
   const qui = quiDemande(demande);
-  // Coupé avec Moodix, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là.
-  if (qui && demande.kind === 'continuer') return `Le sous-agent « ${qui} » attendait votre accord quand Moodix s’est fermé.`;
+  // Coupé avec Moodix, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là. (En fond, il demande lui-même, et dit
+  // combien de réponses il a faites.)
+  if (qui && demande.kind === 'continuer' && !demande.reponses) return `Le sous-agent « ${qui} » attendait votre accord quand Moodix s’est fermé.`;
   // (D'un rangement, seulement ce qui compte pour répondre : ce qui se lance tout seul, un accord qui vaut plus que lui.)
   const range = estUnRangement(demande);
   return [qui && `Demandé par « ${qui} ».`, (!range || demande.raison === 'se-lance' || demande.unique) && raisonDite(demande), range && phraseDuRangement(demande)]

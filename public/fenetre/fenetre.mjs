@@ -68,7 +68,7 @@ export function setupWindowBar({
     fenetre.close();
   };
   doc.getElementById('window-close').onclick = fermer;
-  // La croix, Alt+F4 et la barre des tâches font la même demande au système ; un programme de l'agent tourne encore, la
+  // La croix, Alt+F4 et la barre des tâches font la même demande au système ; un programme ou un agent travaille encore, la
   // fenêtre demande ici où en est la question (rust/crates/moodix-app/src/fenetre/fermeture.rs), et veut un mot tout de suite.
   win.moodixFermeture = () => {
     if (maintenant() - acceptee < ACCEPTEE) return 'acceptee';

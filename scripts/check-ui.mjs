@@ -29,6 +29,7 @@ import { HINT } from '../public/prompt-examples.mjs';
 // (0.6.876) What it went through is noted when it passes: a commit of that very code does not run it again.
 import { fingerprint, notePassed } from './check-ui-passed.mjs';
 import { LANCEE, PART, SEULE, lancer, part, remettre, reunir, sansControle } from './check-ui-parts.mjs';
+import { fauxModele } from './faux-modele.mjs';
 import { reunies } from './feuilles.mjs';
 
 // (0.6.877) `MOODIX_CHECK_TIMES=<file>`: where the time of the check goes, written there as JSON when it ends: each
@@ -3952,6 +3953,200 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     detail();
     for (const id of [conversationId, sans]) await development('history/delete', { id, confirm: true });
     if (!(await putBack(gardait))) problems.push(['programmes', 'nettoyage', 'la page ne s’est pas rouverte']);
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    laidOut = disposee;
+  }
+
+  /**
+   * (24/12) Parler pendant que des agents travaillent, à 1280 × 720. Rien n'est imité que le modèle (faux-modele.mjs) : le serveur mène
+   * les vrais tours. Trois agents attendus ont leur ligne dans la réponse ; vous écrivez, la réponse arrive et leurs lignes passent
+   * au-dessus de la saisie, qui ne bouge pas ; un clic ouvre la conversation de l'un ; un autre demande un accord, à son nom, sans
+   * qu'aucune réponse ne se fasse ; un carré en arrête un ; la page rechargée les retrouve ; « Fermer » les nomme ; le dernier fini,
+   * Moodix reprend une fois, dans une réponse à part, qui l'est encore une fois la page rechargée.
+   */
+  async function agentsEnFond() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const DEMANDE = 'Compare mes trois devis de toiture.',
+      QUESTION = 'En attendant, le HT, c’est quoi ?',
+      COMMANDE = 'node --version',
+      [MARTIN, TOITURE, LEBRUN] = ['Devis Martin', 'Devis Toiture 44', 'Devis Lebrun'],
+      dossier = join(data, 'agents-verif'),
+      // Chaque agent attend sa porte avant de finir.
+      portes = Object.fromEntries([MARTIN, TOITURE, LEBRUN].map(nom => [nom, Promise.withResolvers()])),
+      ouvrir = nom => portes[nom].resolve();
+    await mkdir(dossier, { recursive: true });
+    for (const nom of [MARTIN, TOITURE, LEBRUN]) await writeFile(join(dossier, nom + '.txt'), 'Total TTC : 8 940 €');
+    const modele = await fauxModele(async ({ messages, dernier, agent }) => {
+        const nom = [MARTIN, TOITURE, LEBRUN].find(un => agent?.includes(un));
+        if (nom) {
+          if (!messages.some(({ role }) => role === 'tool')) return { appels: [{ nom: 'read', args: { path: nom + '.txt' } }] };
+          await portes[nom].promise;
+          // (Refusée, il rend quand même ce qu'il a lu.)
+          return nom === TOITURE && !messages.some(({ tool_calls }) => tool_calls?.some(un => un.function.name === 'shell')) ? { appels: [{ nom: 'shell', args: { command: COMMANDE } }] } : { dit: `${nom} : 8 940 €.` };
+        }
+        if (dernier === DEMANDE) return { dit: 'Un agent par devis.', appels: [MARTIN, TOITURE, LEBRUN].map(un => ({ nom: 'task', args: { description: un, prompt: `Lis « ${un}.txt ».`, subagent_type: 'general' } })) };
+        if (dernier === QUESTION) return { dit: 'Le prix sans la taxe.' };
+        return { dit: dernier.startsWith('<task id=') ? 'Voici le tableau.' : 'Les devis' };
+      }),
+      rappels = () => modele.demandes.filter(({ agent, dernier }) => !agent && dernier.startsWith('<task id='));
+    const gardait = await keptForAStep(true),
+      { project } = await development('projects/save', { name: 'Toiture' }),
+      { saved } = await development('remote/save', { preset: 'custom', name: 'Essai', baseUrl: modele.base, model: 'essai', key: '', contextSize: 32768 });
+    await development('agent/workspace', { project: project.id, path: dossier });
+    await development('remote/select', { id: saved.id });
+    let vu = '',
+      bas = 0,
+      avant = null;
+    const detail = () => results.at(-1)?.[1] || problems.push([step, 'détail', vu]),
+      ecrire = async texte => {
+        await js(`(() => { const p = document.getElementById('prompt'); p.value = ${JSON.stringify(texte)}; p.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+        return (await until(() => js(`!document.getElementById('send').disabled && !document.getElementById('send').hidden`), 5000)) && click('#send');
+      },
+      /** Le carré, ou la ligne, de l'agent `nom` dans la bande. (Ils partent ensemble : l'ordre de leurs lignes est celui de leur départ.) */
+      deLaBande = (nom, quoi) => `#programmes > .programme[aria-label=${JSON.stringify(nom)}] > ${quoi}`,
+      /** Le fil et la bande : ce que disent les réponses, les lignes dans la réponse, celles au-dessus de la saisie, et si rien n'a bougé. */
+      voir = async () => {
+        const la = await js(`(() => {
+          const bande = document.getElementById('programmes'), saisie = document.getElementById('chat-form').getBoundingClientRect(), boite = bande.getBoundingClientRect(),
+            texte = (racine, classe) => racine.querySelector(classe)?.textContent ?? '';
+          return { reponses: [...document.querySelectorAll('#messages > article.message.assistant')].map(un => [...un.querySelectorAll('.message-body')].map(corps => corps.textContent.trim()).filter(Boolean).join('|')),
+            dansLeFil: [...document.querySelectorAll('#messages .sous-agent')].filter(un => !un.closest('.trace')).map(un => texte(un, '.ligne-verbe')).sort(),
+            bande: bande.hidden ? [] : [...bande.children].map(un => [texte(un, '.programme-nom'), un.querySelector('.programme-signe [role="img"]')?.getAttribute('aria-label'), texte(un, '.programme-dit')].join(', ')).sort(),
+            temps: [...bande.children].every(un => /^(\\d+ s|\\d+ min \\d+)$/.test(texte(un, '.programme-temps'))),
+            colle: bande.hidden || Math.round(saisie.top - boite.bottom) === 8, bas: Math.round(saisie.bottom), page: document.documentElement.scrollHeight <= innerHeight && scrollY === 0,
+            demande: texte(document, '#demandes .demande-phrase'), libre: !document.getElementById('prompt').disabled && document.getElementById('cancel').hidden };
+        })()`);
+        vu = JSON.stringify([la, rappels().length]);
+        return la;
+      },
+      pareil = (un, autre) => JSON.stringify(un) === JSON.stringify(autre),
+      pense = nom => `${nom}, En cours, Pense`,
+      TOUS = [LEBRUN, MARTIN, TOITURE];
+    await run(
+      'agents en fond : attendus, leurs lignes sont dans la réponse, rien au-dessus de la saisie',
+      async () => {
+        if (!(await reloaded())) return false;
+        await click('#chat-open');
+        if ((await until(view('chat'), 3000)) !== true) return false;
+        await newTalkIn('Toiture');
+        await wait(400);
+        await newTalkCame();
+        return ecrire(DEMANDE);
+      },
+      async () => {
+        // (Partie de l'accueil, la saisie glisse à sa place : elle n'en bougera plus.)
+        await saisiePosee();
+        const la = await voir();
+        bas = la.bas;
+        return pareil(la.dansLeFil, TOUS) && !la.bande.length && !la.libre && la.page && modele.demandes.filter(({ agent }) => agent).length === 6;
+      },
+      { within: 15000 },
+    );
+    detail();
+    await run(
+      'agents en fond : vous écrivez, la réponse arrive ; leurs lignes sont au-dessus de la saisie, qui n’a pas bougé',
+      () => ecrire(QUESTION),
+      async () => {
+        const la = await voir();
+        return pareil(la.bande, TOUS.map(pense)) && la.temps && !la.dansLeFil.length && la.reponses.at(-1).endsWith('Le prix sans la taxe.') && la.colle && la.bas === bas && la.libre && la.page;
+      },
+      { within: 10000 },
+    );
+    detail();
+    await run(
+      'agents en fond : un clic sur la ligne ouvre sa conversation, Échap en revient',
+      async () => {
+        if (!(await tap(deLaBande(MARTIN, '.programme-corps'))) || !(await until(() => js(`!document.getElementById('vue-sous-agent').hidden`), 4000))) return false;
+        vu = await js(`document.querySelector('.vue-barre').textContent`);
+        await key('Escape', 'Escape', 27);
+        return vu.endsWith('/' + MARTIN);
+      },
+      async () => pareil((await voir()).bande, TOUS.map(pense)) && js(`document.getElementById('vue-sous-agent').hidden`),
+      { within: 4000 },
+    );
+    detail();
+    await run(
+      'agents en fond : l’un demande un accord, à son nom, sans qu’aucune réponse ne se fasse ; la saisie reste à vous',
+      () => (ouvrir(TOITURE), true),
+      async () => {
+        const la = await voir();
+        return la.demande.startsWith(`Demandé par « ${TOITURE} ».`) && pareil(la.bande, [pense(LEBRUN), pense(MARTIN), `${TOITURE}, À vous, ${COMMANDE}`]) && la.libre && la.bas === bas && !(await js(`document.getElementById('prompt').placeholder.startsWith('Ou ')`));
+      },
+      { within: 8000 },
+    );
+    detail();
+    await run(
+      'agents en fond : la page rechargée les retrouve, et la question avec eux',
+      async () => {
+        avant = (await voir()).reponses;
+        return (await reloaded()) && until(() => js(`document.querySelectorAll('#programmes > .programme').length === 3`), 8000);
+      },
+      async () => {
+        const la = await voir();
+        return la.demande.startsWith(`Demandé par « ${TOITURE} ».`) && pareil(la.bande, [pense(LEBRUN), pense(MARTIN), `${TOITURE}, À vous, ${COMMANDE}`]) && pareil(la.reponses, avant);
+      },
+      { within: 5000 },
+    );
+    detail();
+    await run(
+      'agents en fond : refusé, il finit ; un carré en arrête un autre ; rien n’est encore repris',
+      async () => {
+        if (!(await js(`(() => { const bouton = [...document.querySelectorAll('#demandes button')].find(un => un.textContent === 'Refuser'); bouton?.click(); return Boolean(bouton); })()`))) return false;
+        if (!(await until(async () => (await voir()).bande.length === 2, 8000))) return false;
+        return (await js(`document.querySelector(${JSON.stringify(deLaBande(LEBRUN, '.programme-arret'))}).getAttribute('aria-label')`)) === 'Arrêter cet agent' && tap(deLaBande(LEBRUN, '.programme-arret'));
+      },
+      async () => {
+        const la = await voir();
+        return pareil(la.bande, [pense(MARTIN)]) && !la.demande && !rappels().length && la.bas === bas;
+      },
+      { within: 5000 },
+    );
+    detail();
+    await run(
+      'agents en fond : « Fermer » nomme celui qui travaille encore ; Échap, et Moodix reste ouvert',
+      async () => {
+        if (!(await click('#settings-open')) || !(await until(() => js(`document.getElementById('settings').open && !document.getElementById('shutdown-app').disabled`), 5000))) return false;
+        await click('#settings-tab-application');
+        await click('#shutdown-app');
+        if (!(await until(() => js(`Boolean(document.querySelector('dialog.question:not([id])'))`), 4000))) return false;
+        vu = await js(`document.querySelector('dialog.question:not([id])').textContent`);
+        await press('Escape', 'Escape', 27);
+        await until(() => js(`!document.querySelector('dialog.question:not([id])')`), 3000);
+        await click('#settings-open');
+        return vu === `Fermer Moodix ?L’agent « ${MARTIN} » travaille encore : il s’arrêtera aussi.AnnulerFermer`;
+      },
+      () => js(`!document.getElementById('settings').open`),
+      { within: 3000 },
+    );
+    detail();
+    const fini = la => la.reponses.at(-1) === 'Voici le tableau.' && la.reponses.at(-2).endsWith('Le prix sans la taxe.') && !la.bande.length && la.colle && la.bas === bas && la.libre && la.page;
+    await run(
+      'agents en fond : le dernier fini, Moodix reprend une seule fois, dans une réponse à part ; la bande n’est plus là',
+      () => (ouvrir(MARTIN), true),
+      async () => {
+        if (!fini(await voir())) return false;
+        await wait(500);
+        const [un, ...autres] = rappels(),
+          dit = etat => un.dernier.split(`state="${etat}"`).length - 1;
+        return fini(await voir()) && !autres.length && dit('completed') === 2 && dit('error') === 1;
+      },
+      { within: 10000 },
+    );
+    detail();
+    await run('agents en fond : rechargée, la page montre encore cette réponse à part', reloaded, async () => fini(await voir()), { within: 6000 });
+    detail();
+    // Tout est rendu, même après une étape manquée : les agents, le modèle, la conversation, le projet.
+    TOUS.forEach(ouvrir);
+    for (const { id } of (await development('tours')).tours) await development(`tours/${id}/arreter`, {});
+    await until(async () => !(await development('tours')).tours.length, 8000);
+    await development('remote/remove', { id: saved.id });
+    await modele.fermer();
+    for (const { id, projectId } of (await development('history')).conversations) if (projectId === project.id) await development('history/delete', { id, confirm: true });
+    await development('projects/delete', { id: project.id, confirm: true });
+    if (!(await putBack(gardait))) problems.push(['agents en fond', 'nettoyage', 'la page ne s’est pas rouverte']);
     await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
     laidOut = disposee;
   }
@@ -15295,6 +15490,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await sousAgents();
   // The programs the agent leaves running: their strip above the message box, stopped by a click, asked before closing.
   await programmesDeLAgent();
+  // You speak while agents work: their lines above the message box, a question of one, stopped by a click, one answer at the end.
+  await agentsEnFond();
   // The same question asked of each file: its block under the answer that started it, stopped by a click, nothing moving.
   await lectureDeFichiers();
   // The path, the looked-at reference, the sent picture, the frieze of failures.

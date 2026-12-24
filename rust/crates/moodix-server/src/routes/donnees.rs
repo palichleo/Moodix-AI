@@ -113,6 +113,14 @@ fn occupe(etat: &Etat, genres: &[Genre]) -> bool {
     etat.file.en_cours().iter().any(|(genre, _)| genres.contains(genre))
 }
 
+/// Ce qui retient une suppression, sans les réponses : celle d'un agent en fond s'arrête avec sa conversation.
+const SANS_LES_REPONSES: &[Genre] = &[
+    Genre::Creation,
+    Genre::ExportBobine,
+    Genre::DemandeChat,
+    Genre::ChargementModeleChat,
+];
+
 /// Une création en cours : la carte est prise, ses fichiers et ses prises s'écrivent.
 fn creation_en_cours(etat: &Etat) -> bool {
     occupe(etat, &[Genre::Creation, Genre::ExportBobine])
@@ -572,7 +580,9 @@ async fn enregistrer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .base
         .faire(move |connexion| conversations::enregistrer(connexion, &historique, &corps, &options))
         .await?;
-    super::lectures::suivre_la_conversation(&etat, resume["id"].as_str().unwrap_or_default()).await?;
+    let id = resume["id"].as_str().unwrap_or_default();
+    super::lectures::suivre_la_conversation(&etat, id).await?;
+    etat.boucle().suivre_la_conversation(id).await?;
     ok(&json!({ "conversation": vue_historique(&etat, resume) }))
 }
 
@@ -594,20 +604,8 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
     if corps.get("confirm") != Some(&Value::Bool(true)) {
         return Err(refus(Code::ConfirmerSuppressionConversation));
     }
-    if occupe(
-        &etat,
-        &[
-            Genre::Creation,
-            Genre::ExportBobine,
-            Genre::ReponseChat,
-            Genre::DemandeChat,
-            Genre::ChargementModeleChat,
-        ],
-    ) {
-        return Err(refus(Code::AttendreAvantSuppressionConversation));
-    }
     let id = conversations::verifier_id(corps.get("id"))?;
-    if etat.boucle().travaille(Some(&id)).await {
+    if occupe(&etat, SANS_LES_REPONSES) || etat.boucle().repond(Some(&id)).await {
         return Err(refus(Code::AttendreAvantSuppressionConversation));
     }
     let raison = corps
@@ -616,6 +614,18 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .and_then(Raison::lire)
         .filter(|raison| raison.automatique())
         .unwrap_or(Raison::Utilisateur);
+    // Ses agents en fond s'arrêtent avec elle ; une réponse d'ailleurs, elle, la retient, et n'en arrête aucun pour rien.
+    if occupe(&etat, &[Genre::ReponseChat]) && etat.boucle().au_modele_ailleurs(&id).await {
+        return Err(refus(Code::AttendreAvantSuppressionConversation));
+    }
+    if !raison.automatique() {
+        etat.boucle()
+            .arreter_ceux_en_fond(|principale, _| principale == id)
+            .await;
+    }
+    if occupe(&etat, &[Genre::ReponseChat]) {
+        return Err(refus(Code::AttendreAvantSuppressionConversation));
+    }
     if !raison.automatique() {
         etat.boucle().arreter_avant_la_corbeille(Some(&id)).await;
     }
@@ -720,20 +730,13 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
     if corps.get("confirm") != Some(&Value::Bool(true)) {
         return Err(refus(Code::ConfirmerSuppressionHistorique));
     }
-    if occupe(
-        &etat,
-        &[
-            Genre::Creation,
-            Genre::ExportBobine,
-            Genre::ReponseChat,
-            Genre::DemandeChat,
-            Genre::ChargementModeleChat,
-        ],
-    ) || etat.boucle().travaille(None).await
-    {
+    if occupe(&etat, SANS_LES_REPONSES) || etat.boucle().repond(None).await {
         return Err(refus(Code::AttendreAvantSuppressionHistorique));
     }
     etat.boucle().arreter_avant_la_corbeille(None).await;
+    if occupe(&etat, &[Genre::ReponseChat]) {
+        return Err(refus(Code::AttendreAvantSuppressionHistorique));
+    }
     let onglet = onglet(&entetes);
     let mises = etat
         .base
@@ -891,8 +894,7 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
     if id == projets::INBOX {
         return Err(refus(Code::SansProjetGarde));
     }
-    if occupe(&etat, &[Genre::Creation, Genre::ReponseChat, Genre::DemandeChat]) || etat.boucle().travaille(None).await
-    {
+    if occupe(&etat, &[Genre::Creation, Genre::DemandeChat]) || etat.boucle().repond(None).await {
         return Err(refus(Code::OperationEnCours));
     }
     etat.base
@@ -901,6 +903,11 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
             move |connexion| projets::exiger(connexion, &id)
         })
         .await?;
+    // Les agents en fond de ses conversations y travaillaient : ils s'arrêtent avec lui.
+    etat.boucle().arreter_ceux_en_fond(|_, projet| projet == id).await;
+    if occupe(&etat, &[Genre::ReponseChat]) {
+        return Err(refus(Code::OperationEnCours));
+    }
     // Les références, les bobines et la Distribution suivent d'abord : une suppression arrêtée après eux laisse le
     // projet, ses conversations et leurs prises, et se refait entière.
     references::deplacer_projet(&etat.base, &id, projets::INBOX).await?;

@@ -88,7 +88,7 @@ fn chaque_reponse_est_gardee_des_qu_elle_est_la_et_la_fin_se_dit_une_fois() {
     assert!(!finir(&[Etat::EnCours], Etat::Finie), "elle est en pause");
     assert!(finir(&[Etat::Pause], Etat::Finie));
     assert!(!finir(&[Etat::EnCours, Etat::Pause], Etat::Arretee), "déjà finie");
-    assert!(arrivees::un_rappel_attend(&connexion, UNE).unwrap());
+    assert!(arrivees::un_rappel_attend(&connexion, UNE, false).unwrap());
     assert_eq!(arrivees::prendre(&connexion, UNE, 9).unwrap().len(), 1);
     // Arrêtée, elle dépose le même avis sans rappeler personne.
     assert!(
@@ -101,7 +101,7 @@ fn chaque_reponse_est_gardee_des_qu_elle_est_la_et_la_fin_se_dit_une_fois() {
         )
         .unwrap()
     );
-    assert!(!arrivees::un_rappel_attend(&connexion, UNE).unwrap());
+    assert!(!arrivees::un_rappel_attend(&connexion, UNE, false).unwrap());
     vider(&connexion, UNE).unwrap();
     assert!(liste(&connexion, UNE).unwrap().is_empty());
 }

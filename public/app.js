@@ -65,8 +65,9 @@ import { setupModelChoice, thinkingLevel } from './model-choice.mjs';
 import { quiDemande } from './chat/demandes/accords.mjs';
 import { blocageDit } from './chat/demandes/blocage.mjs';
 import { demandesDuChat } from './chat/demandes/demandes.mjs';
-import { estUnSousAgent, registreDesSousAgents } from './chat/sous-agents.mjs';
+import { estUnSousAgent, registreDesSousAgents, resultatDe } from './chat/sous-agents.mjs';
 import { vueSousAgent } from './chat/vue-sous-agent.mjs';
+import { bandeDuChat } from './chat/bande.mjs';
 import { programmesDuChat } from './chat/programmes.mjs';
 import { estUneLecture, lecturesDuChat } from './chat/lectures.mjs';
 import { messagesEnAttente, poserLesLivres, texteDe as texteEnAttente } from './chat/attente.mjs';
@@ -1062,8 +1063,8 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
       if (aLaMain) laisser();
       // Le plan d'un film montré plus haut : il y est déjà.
       if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
-      // La suite d'une création : une réponse à part, sous celle au message écrit entre-temps.
-      if (message.internal && ouvreUnTour(message, index, messages)) laisser();
+      // La suite d'une création, un avis qui a rappelé Moodix : une réponse à part, sous celle au message écrit entre-temps.
+      if (message.internal && ouvreUnTour(message)) laisser();
       if (message.internal || message.role === 'tool') continue;
       if (message.role === 'user') {
         laisser();
@@ -1105,10 +1106,7 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
             view,
             talkId: state.conversationId,
             vivante: Boolean(live) && index > demande,
-            appels: tasks.map(call => ({
-              appel: call,
-              resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
-            })),
+            appels: tasks.map(call => ({ appel: call, resultat: resultatDe(messages, call) })),
           });
         for (const call of (message.tool_calls ?? []).filter(estUneLecture)) {
           const bloc = state.lectures?.deLAppel(state.conversationId, messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id));
@@ -1386,6 +1384,7 @@ function updateControls() {
   state.demandes?.suivre();
   state.arrivees?.suivre();
   state.programmes?.suivre(state.conversationId, state.messages);
+  state.sousAgents?.suivre(state.conversationId);
   state.plan?.suivre();
   state.workspace?.peindre?.();
   if (state.workspace && state.agentReadFor !== (state.projectId || 'inbox')) {
@@ -1395,7 +1394,9 @@ function updateControls() {
   if (state.placeAsked) goAsked();
   // (0.6.602) The pill of the conversation says what goes on now.
   state.corner?.say();
-  const toolBusy = !!s.toolJob;
+  const toolBusy = !!s.toolJob,
+    // Le modèle répond à quelqu'un. Pas pour des agents en fond : ils ne retiennent rien, et vous laissent passer entre deux réponses.
+    occupe = s.busy && !state.sousAgents?.enFond();
   // A generation runs (the model's answer or a take): the room stops its grain, so that the page
   // takes nothing from the GPU while it works (vivant/fond.css).
   document.documentElement.dataset.generating = String(Boolean(state.generating || toolBusy));
@@ -1458,7 +1459,7 @@ function updateControls() {
     state.updating ||
     state.operation ||
     state.generating ||
-    s.busy ||
+    occupe ||
     toolBusy ||
     state.savingPreferences ||
     state.clearingHistory ||
@@ -1483,7 +1484,7 @@ function updateControls() {
       s.state === 'stopping' ||
       // (21/12) Le modèle occupé par les réponses de cette page n'attend pas : le serveur les reçoit, chacune à sa
       // place. Occupé par un autre onglet, comme avant.
-      (s.busy && !proposing && !anyTurn()) ||
+      (occupe && !proposing && !anyTurn()) ||
       (busy && !proposing) ||
       state.preparing ||
       state.operation ||
@@ -3914,6 +3915,7 @@ function turnOf(id) {
 function answering(id = state.conversationId) {
   return Boolean(turnOf(id));
 }
+
 /** (21/12) Un tour en cours, dans n'importe quelle conversation. */
 function anyTurn() {
   return Boolean(state.turns?.size);
@@ -4712,12 +4714,13 @@ function reponseQuiPrend() {
  */
 async function repondreEnMots(question) {
   const text = $('prompt').value.trim(),
-    sousAgent = state.vueSousAgent?.ouverte();
+    sousAgent = state.vueSousAgent?.ouverte(),
+    pourMoodix = !sousAgent && state.demandes.enCours()?.demande.fond;
   if (!text) return;
   question.occuper(true);
   // (La vue d'un sous-agent ouverte : ils sont pour lui. Refusés, ils sont encore dans la saisie.)
   const partis = sousAgent ? (await state.vueSousAgent.envoyer(text), $('prompt').value.trim() !== text) : (await mettreEnAttente()) === true;
-  if (partis) question.enMots();
+  if (partis && !pourMoodix) question.enMots();
   else question.occuper(false);
 }
 
@@ -4802,24 +4805,15 @@ async function suivreLaSuite(talkId) {
 }
 
 /**
- * (23/12) Le serveur fait la suite d'une création (« une image, puis sa vidéo », un message écrit entre les deux) : aucun
- * message ne l'a lancée d'ici. Elle est suivie dès qu'elle se montre, une fois finie la réponse que cette page suit.
+ * (23/12) Une réponse qu'aucun message n'a lancée : la suite d'une création (« une image, puis sa vidéo », un message écrit entre les
+ * deux), ou Moodix qui reprend la parole (une lecture finie, le dernier de ses agents en fond). Elle est suivie dès qu'elle se montre,
+ * une fois finie la réponse que cette page suit.
  */
-async function suivreLaCreationQuiSuit(id) {
+async function suivreLaReponseQuiVientSeule(id) {
   while (answering(id)) await turnOf(id).ended;
   if (state.saveHistory) return readAgain(id, { dit: false });
   const live = shownHere(id) && (await tourVivant(api, id));
   if (live && !answering(id)) await followServerTurn(id, live);
-}
-
-/**
- * (24/12) Une lecture de la conversation `id` est finie : le serveur rappelle Moodix, tout de suite ou après la réponse en
- * cours. Sa réponse est suivie ici ; brève, elle est relue. (Un message attend : `suivreLaSuite` montre la réponse qui les prend tous.)
- */
-async function suivreLaFinDUneLecture(id) {
-  while (answering(id)) await turnOf(id).ended;
-  for (let essai = 0; essai < 10 && !(await tourVivant(api, id)); essai++) await new Promise(fin => setTimeout(fin, 200));
-  if (state.saveHistory && shownHere(id) && !answering(id) && !state.arrivees?.de(id).length) await readAgain(id, { dit: false });
 }
 
 /** The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
@@ -5831,7 +5825,7 @@ const studioUI = setupStudio({
   // the work of the page is: not held by it, wherever the page is meanwhile.
   blocked: (own = false) =>
     (own ? '' : workHeld()) ||
-    (state.generating || state.status.busy
+    (state.generating || (state.status.busy && !state.sousAgents.enFond())
       ? 'Attendez la fin de la réponse en cours.'
       : state.preparing || state.loadingHistory || state.updating || state.closingApp
         ? 'Attendez la fin de l’opération en cours.'
@@ -6699,11 +6693,11 @@ state.demandes = demandesDuChat({
   saisie: { cadre: $('chat-form'), texte: $('prompt'), chat: $('chat-panel'), libre: () => !state.dicte },
   repondre: (tourId, id, choix) => api(`tours/${tourId}/reponse`, { accord: { id, choix } }),
   choisirUnDossier: () => state.workspace.choisir(),
-  // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et « Continuer ? », qui vaut pour
-  // toute la famille. (La carte restée prise retient toutes les conversations.)
+  // (21/12) La vue d'un sous-agent ouverte : seulement les demandes faites à son nom, et le « Continuer ? » de la réponse, qui vaut
+  // pour toute la famille. (La carte restée prise retient toutes les conversations.)
   montree: (talkId, demande) =>
     state.vueSousAgent?.ouverte()
-      ? shownHere(talkId) && (demande.kind === 'continuer' || quiDemande(demande) === state.vueSousAgent.nom())
+      ? shownHere(talkId) && ((demande.kind === 'continuer' && !demande.fond) || quiDemande(demande) === state.vueSousAgent.nom())
       : demande.kind === 'carte' || (shownHere(talkId) && demande.film?.isConnected !== false),
   prisesDe: async talkId => {
     const numeros = new Map();
@@ -6789,17 +6783,22 @@ state.arrivees = messagesEnAttente({
   notice,
   quandChange: () => scrollToBottom(),
 });
-// Les programmes que l'agent laisse tourner, au-dessus de la saisie ; ils s'arrêtent avec Moodix, qui le demande avant.
-state.programmes = programmesDuChat({ racine: $('programmes'), api, notice, saisir: () => $('prompt').focus(), joint: () => state.connected });
 // Les lectures de nombreux fichiers : leur bloc, au bout de la réponse qui les a lancées.
-state.lectures = lecturesDuChat({ api, notice, quandFinie: id => void suivreLaFinDUneLecture(id) });
-// Les sous-agents : leurs lignes dans la réponse de Moodix, et la conversation de l'un d'eux à la place de la principale.
+state.lectures = lecturesDuChat({ api, notice });
+// Ce qui travaille sans qu'une réponse ne l'attende, au-dessus de la saisie : les agents en fond, puis les programmes.
+const enMarche = bandeDuChat({ racine: $('programmes'), saisir: () => $('prompt').focus() });
+// Les sous-agents : leurs lignes dans la réponse de Moodix ou dans la bande, et la conversation de l'un d'eux à la place de la principale.
 state.sousAgents = registreDesSousAgents({
   api,
+  bande: enMarche,
   ouvrir: fiche => state.vueSousAgent.ouvrir(fiche),
+  accorder: args => state.demandes.accord(args),
   rendre: (target, text) => renderText(target, text),
   dossier: dossierDuProjet,
+  notice,
 });
+// Les programmes que l'agent laisse tourner. Eux et les agents s'arrêtent avec Moodix, qui le demande avant.
+state.programmes = programmesDuChat({ bande: enMarche, api, notice, joint: () => state.connected, agents: () => state.sousAgents.auDepart() });
 state.vueSousAgent = vueSousAgent({
   racine: $('vue-sous-agent'),
   principal: $('messages'),
@@ -7575,7 +7574,11 @@ function lookPicture(frame) {
 }
 const inputLook = node('span', 'conv-look');
 /** (22/12, maquette) Moodix attend une réponse de l'utilisateur : la saisie dit qu'elle en est une autre. */
-const asksYou = () => ![undefined, 'carte', 'remise'].includes(state.demandes?.enCours()?.demande.kind) || Boolean(state.studio?.proposing?.());
+const asksYou = () => {
+  const demande = state.demandes?.enCours()?.demande;
+  // (Un agent en fond ne retient rien : la saisie reste celle de Moodix.)
+  return (!demande?.fond && ![undefined, 'carte', 'remise'].includes(demande?.kind)) || Boolean(state.studio?.proposing?.());
+};
 /** Ce qu'elle dit alors ; '' : rien n'attend. */
 const invite = () => (!asksYou() ? '' : state.demandes.question() ? 'Ou répondez avec vos mots…' : 'Ou dites-lui autre chose…');
 let invited = '';
@@ -7857,12 +7860,12 @@ try {
     }
   }
   // Une réponse finie que cette page ne suivait pas (une autre fenêtre, ou finie avant qu'elle ne la suive).
-  let suite = null;
+  const seules = new Set();
   state.fil.ecouter('tour', ({ quoi, etat, id: tourId, tour, conversationId: id }) => {
     if (quoi === 'etat') state.remises?.repond(id);
-    if (quoi === 'etat' && tour?.suite && tourId !== suite) {
-      suite = tourId;
-      void suivreLaCreationQuiSuit(id);
+    if (quoi === 'etat' && tour?.suite && !seules.has(tourId)) {
+      seules.add(tourId);
+      void suivreLaReponseQuiVientSeule(id);
       return;
     }
     if (quoi !== 'etat' || !['fini', 'interrompu', 'echec'].includes(etat)) return;

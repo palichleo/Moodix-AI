@@ -330,6 +330,17 @@ fn si_lisible<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
     Ok(serde_json::from_value(Value::deserialize(lu)?).ok())
 }
 
+/// Un sous-agent en fond (`conduite::sous_agents::fond`) : de qui il vient, pour la page comme après un arrêt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fond {
+    /// La conversation qui l'a lancé, l'appel qui l'a fait, et la réponse de cet appel.
+    pub principale: String,
+    pub appel: String,
+    pub reponse: String,
+    pub nom: String,
+    pub genre: String,
+}
+
 /// Ce qu'une ligne de `tours` garde dans son JSON.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -387,6 +398,12 @@ pub struct Donnees {
     /// Ce tour de suite n'a encore rien fait : ni la conversation ni la page ne le connaissent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub cachee: bool,
+    /// Un avis de la boîte a rappelé le modèle (`conduite::programmes`) : aucun message ne l'a commencé.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rappel: bool,
+    /// Un sous-agent que plus aucune réponse n'attend.
+    #[serde(default, deserialize_with = "si_lisible", skip_serializing_if = "Option::is_none")]
+    pub fond: Option<Fond>,
 }
 
 #[cfg(test)]

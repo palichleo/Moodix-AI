@@ -4,9 +4,10 @@
 //! conversation, puis l'efface (`effacer`) dans la même écriture. Chaque message part une seule fois ; après un arrêt
 //! du serveur entre la prise et l'écriture, il redevient en attente (`remettre`) : rien n'est perdu.
 //!
-//! La fin d'un programme laissé en marche (`programmes`, format 13) y attend aussi, comme un avis (`Origine::Programme`) :
-//! il part avec les messages (`prendre`), mais ne compte pas comme l'un d'eux. La page ne le voit pas, et il ne lance
-//! aucune réponse ; celui d'une lecture finie (`lectures`), si.
+//! Ce que Moodix annonce au modèle y attend aussi : la fin d'un programme laissé en marche (`programmes`, format 13), celle d'une
+//! lecture (`lectures`), le rapport d'un sous-agent resté en fond (`Origine::SousAgent`). Un avis part avec les messages
+//! (`prendre`), mais ne compte pas comme l'un d'eux : la page ne le voit pas. Il ne lance aucune réponse, sauf s'il rappelle le
+//! modèle (`Arrivee::rappelle`).
 
 use moodix_core::{Code, Probleme};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -19,8 +20,10 @@ use crate::Sql;
 pub enum Origine {
     /// Un message écrit.
     Utilisateur,
-    /// L'avis de la fin d'un programme.
+    /// L'avis de la fin d'un programme, ou d'une lecture.
     Programme,
+    /// Le rapport d'un sous-agent que plus aucune réponse n'attendait.
+    SousAgent,
 }
 
 /// Un message de la boîte.
@@ -59,6 +62,7 @@ fn lue(ligne: &rusqlite::Row<'_>) -> rusqlite::Result<Arrivee> {
         id: ligne.get(0)?,
         origine: match origine.as_str() {
             "programme" => Origine::Programme,
+            "sous-agent" => Origine::SousAgent,
             _ => Origine::Utilisateur,
         },
         conversation: ligne.get(1)?,
@@ -111,13 +115,44 @@ pub fn deposer_un_avis(
     avis: &str,
     rappelle: bool,
 ) -> Result<(), Probleme> {
+    annoncer(
+        connexion,
+        conversation,
+        ("programme", &numero.to_string()),
+        avis,
+        rappelle,
+    )
+}
+
+/// Dépose le rapport du sous-agent `agent` (sa conversation), resté en fond. `rappelle` : comme pour un avis ; faux quand il a été
+/// arrêté.
+pub fn deposer_un_rapport(
+    connexion: &Connection,
+    conversation: &str,
+    agent: &str,
+    rapport: &str,
+    rappelle: bool,
+) -> Result<(), Probleme> {
+    // Plus long qu'un message gardé, il empêcherait la conversation de s'écrire, elle et tout ce qui y serait dit ensuite.
+    let rapport = crate::texte::debut(rapport, crate::messages::TEXTE_MAX);
+    annoncer(connexion, conversation, ("sous-agent", agent), rapport, rappelle)
+}
+
+fn annoncer(
+    connexion: &Connection,
+    conversation: &str,
+    (origine, de): (&str, &str),
+    avis: &str,
+    rappelle: bool,
+) -> Result<(), Probleme> {
     let nouveau = json!({"message": {"role": "user", "internal": true, "content": avis}, "rappelle": rappelle});
     connexion
         .execute(
-            "INSERT INTO arrivees (conversation, origine, de, nouveau, depose_le) VALUES (?1, 'programme', ?2, ?3, ?4)",
+            "INSERT INTO arrivees (conversation, origine, de, nouveau, depose_le) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 conversation,
-                numero.to_string(),
+                origine,
+                de,
                 nouveau.to_string(),
                 crate::instants::maintenant()
             ],
@@ -126,20 +161,36 @@ pub fn deposer_un_avis(
     Ok(())
 }
 
+/// Ce message de la conversation est un avis de la boîte : la fin d'un programme, celle d'une lecture, le rapport d'un
+/// sous-agent. Il reste vrai sans la réponse où il est arrivé (« Régénérer », « Modifier »). Son jumeau dans la page :
+/// `estUnAvis` (public/transcript.mjs).
+pub fn est_un_avis(message: &Value) -> bool {
+    const DEBUTS: [&str; 3] = ["<moodix_program>", "<moodix_reading ", "<task id=\""];
+    message["role"] == "user"
+        && message["internal"] == true
+        && message["content"]
+            .as_str()
+            .is_some_and(|dit| DEBUTS.iter().any(|debut| dit.starts_with(debut)))
+}
+
 /// Oublie les avis qui attendent dans la boîte de `conversation`.
 pub fn oublier_les_avis(connexion: &Connection, conversation: &str) -> Result<(), Probleme> {
     connexion
         .execute(
-            "DELETE FROM arrivees WHERE conversation = ?1 AND origine = 'programme'",
+            "DELETE FROM arrivees WHERE conversation = ?1 AND origine <> 'utilisateur'",
             params![conversation],
         )
         .sql()?;
     Ok(())
 }
 
-/// Un avis de la boîte de `conversation` rappelle-t-il le modèle ?
-pub fn un_rappel_attend(connexion: &Connection, conversation: &str) -> Result<bool, Probleme> {
-    Ok(attendent(connexion, conversation)?.iter().any(Arrivee::rappelle))
+/// Un avis de la boîte de `conversation` rappelle-t-il le modèle ? `en_fond` : d'autres sous-agents y travaillent encore ; un
+/// rapport attend le leur, et ne le rappelle pas seul.
+pub fn un_rappel_attend(connexion: &Connection, conversation: &str, en_fond: bool) -> Result<bool, Probleme> {
+    let avis = attendent(connexion, conversation)?;
+    Ok(avis
+        .iter()
+        .any(|avis| avis.rappelle() && !(en_fond && avis.origine == Origine::SousAgent)))
 }
 
 fn attendent(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>, Probleme> {
@@ -152,7 +203,7 @@ fn attendent(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>,
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
 }
 
-/// Les messages qui attendent dans la boîte de `conversation`, dans l'ordre ; pas les avis des programmes.
+/// Les messages qui attendent dans la boîte de `conversation`, dans l'ordre ; pas les avis.
 pub fn en_attente(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>, Probleme> {
     let mut messages = attendent(connexion, conversation)?;
     messages.retain(|arrivee| arrivee.origine == Origine::Utilisateur);
@@ -165,7 +216,7 @@ pub fn modifier(connexion: &Connection, conversation: &str, id: i64, message: &V
         .query_row(
             &format!(
                 "SELECT {COLONNES} FROM arrivees \
-                 WHERE id = ?1 AND conversation = ?2 AND etat = 'attente' AND origine <> 'programme'"
+                 WHERE id = ?1 AND conversation = ?2 AND etat = 'attente' AND origine = 'utilisateur'"
             ),
             params![id, conversation],
             lue,
@@ -191,7 +242,7 @@ pub fn retirer(connexion: &Connection, conversation: &str, id: i64) -> Result<()
     let retires = connexion
         .execute(
             "DELETE FROM arrivees \
-             WHERE id = ?1 AND conversation = ?2 AND etat = 'attente' AND origine <> 'programme'",
+             WHERE id = ?1 AND conversation = ?2 AND etat = 'attente' AND origine = 'utilisateur'",
             params![id, conversation],
         )
         .sql()?;
@@ -201,7 +252,7 @@ pub fn retirer(connexion: &Connection, conversation: &str, id: i64) -> Result<()
     Ok(())
 }
 
-/// Prend ce qui attend dans la boîte de `conversation` (au plus `combien`), avis des programmes compris, dans l'ordre :
+/// Prend ce qui attend dans la boîte de `conversation` (au plus `combien`), avis compris, dans l'ordre :
 /// tout est marqué parti, et ne se modifie plus. Il s'efface une fois écrit dans la conversation (`effacer`).
 pub fn prendre(connexion: &Connection, conversation: &str, combien: usize) -> Result<Vec<Arrivee>, Probleme> {
     let transaction = connexion.unchecked_transaction().sql()?;

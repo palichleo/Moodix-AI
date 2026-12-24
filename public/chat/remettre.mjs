@@ -6,7 +6,7 @@
  */
 import { boutonIcone } from '../composants/bouton.mjs';
 import { eteindre, icone, noeud } from '../composants/noeud.mjs';
-import { AGENT_TOOLS } from '../transcript.mjs';
+import { AGENT_TOOLS, estUnAvis } from '../transcript.mjs';
 import { blocDeRemise, blocDuDepart, ecartDit, iconeDite, motsDe, remisDits, rienNeRevient } from './demandes/remise.mjs';
 
 /** Le temps où l'icône dit que c'est fait, comme « Copié ». */
@@ -16,8 +16,8 @@ const CLE = 'remise';
 /** Le début de la note que le serveur ajoute à la conversation, pour le modèle (moodix-boucle, `changements/note.rs`). */
 const NOTE = 'Note from Moodix, not written by the user:';
 export const estUneNote = message => message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith(NOTE);
-/** Ce que Moodix a noté pour le modèle et qui reste vrai sans la réponse où c'est arrivé : une remise, la fin d'un programme (moodix-outils, `programmes/textes.rs`). */
-export const resteVraie = message => estUneNote(message) || (message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith('<moodix_program>'));
+/** Ce que Moodix a noté pour le modèle et qui reste vrai sans la réponse où c'est arrivé : une remise, ou un avis. */
+export const resteVraie = message => estUneNote(message) || estUnAvis(message);
 /** Le dernier message de la conversation gardée (`archive`), quand il attend dans la saisie : il n'est pas dans le fil (`messages`), que ces notes peuvent finir. Sinon null. */
 export function pasParti(archive, messages) {
   const dernier = archive?.incomplete ? archive.messages?.at(-1) : null;

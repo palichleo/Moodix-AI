@@ -139,6 +139,20 @@ test('au lancement, et après un trou du fil, chaque onglet dit ce que le serveu
   assert.deepEqual(dits(), ['en-cours', 'non-vu', '']);
 });
 
+test('un agent en fond : son onglet travaille avec lui, page rechargée comprise, et n’en garde rien une fois qu’il a fini', async t => {
+  const fond = { principale: 'b', appel: 'x', reponse: 'r', nom: 'Devis Martin', genre: 'explore' },
+    { barre } = ouvertes(t, { toursEnCours: async () => [{ id: 't1', conversationId: 'agent', racine: 'b', etat: 'modele', fond }] }),
+    ecoutes = {},
+    dire = etat => ecoutes.tour({ quoi: 'etat', id: 't1', conversationId: 'agent', etat, tour: { fond } });
+  barre.suivre({ ecouter: (nom, geste) => (ecoutes[nom] = geste) });
+  await attendre();
+  assert.equal(barre.ditDe('b').signe, 'en-cours');
+  dire('attente');
+  assert.equal(barre.ditDe('b').signe, 'a-vous');
+  dire('fini');
+  assert.equal(barre.ditDe('b').signe, 'non-vu');
+});
+
 test('un clic ouvre, × et le clic du milieu ferment, « + » commence une conversation dans le même projet', async t => {
   const { faits, onglets, noms, $, state } = ouvertes(t);
   onglets()[0].querySelector('.onglet-corps').click();

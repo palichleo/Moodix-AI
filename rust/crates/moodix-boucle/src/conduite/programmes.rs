@@ -1,20 +1,20 @@
-//! Un programme laissé en marche (`moodix_outils::programmes`) finit pendant que sa conversation ne répond pas : l'avis de sa
-//! fin attend dans la boîte, et le modèle le lit avec le message suivant.
+//! Ce que Moodix annonce (`moodix_store::arrivees`) pendant que la conversation ne répond pas attend dans la boîte, et le modèle le
+//! lit avec le message suivant. Certains avis le rappellent tout de suite, avec eux pour seul message : il répond, ou fait la suite
+//! demandée. À la différence d'une suite (`suite`), ses mots seuls se montrent : c'est eux que l'utilisateur attend. Cette réponse
+//! est la sienne, à part dans le fil (`moodix_store::suite`). Jamais quand un message attend : il les emmène.
 //!
-//! Proposé, pas allumé (`Modeles::repond_a_la_fin_d_un_programme`) : le geste d'une création finie (`suite`). Le modèle est
-//! rappelé avec cet avis pour seul message, et répond (« Vos 200 vidéos sont converties. ») ou fait la suite demandée.
-//! À la différence d'une suite, ses mots seuls se montrent : c'est eux que l'utilisateur attend. Jamais après une réponse
-//! arrêtée ou ratée, ni quand un message attend, ni l'historique éteint ; un programme arrêté n'appelle personne.
-//!
-//! La fin d'une lecture (`moodix_store::lectures`) passe par ici, toujours allumée : l'utilisateur a posé une question, et sa
-//! réponse est au bout. Son avis le dit lui-même (`Arrivee::rappelle`). Une autre réponse arrêtée entre-temps n'y change rien.
+//! - La fin d'une lecture (`moodix_store::lectures`), et le rapport d'un sous-agent en fond une fois que le dernier de la conversation
+//!   a fini : l'utilisateur a posé une question, et sa réponse est au bout. L'avis le dit lui-même (`Arrivee::rappelle`). Une autre
+//!   réponse arrêtée entre-temps n'y change rien.
+//! - La fin d'un programme laissé en marche (`moodix_outils::programmes`) : proposé, pas allumé
+//!   (`Modeles::repond_a_la_fin_d_un_programme`). Jamais après une réponse arrêtée ou ratée ; un programme arrêté n'appelle personne.
 
 use std::sync::Arc;
 
-use serde_json::{Value, json};
+use serde_json::json;
 use tokio::sync::Mutex as MutexAsync;
 
-use super::arrivees::{DeLaBoite, message_de};
+use super::arrivees::{DeLaBoite, messages_de};
 use super::{Boucle, Nouveau, Services, Suivis, Vivant};
 use crate::tour::{Donnees, EtatTour};
 use moodix_core::{Code, Probleme};
@@ -52,7 +52,7 @@ pub(super) async fn repondre(
     if occupee {
         return;
     }
-    let (nouveau, boite) = match preparer(&services, &conversation).await {
+    let (nouveau, boite) = match preparer(&services, &vivants, &conversation).await {
         Ok(Some(pret)) => pret,
         Ok(None) => return,
         Err(probleme) => return tracing::warn!("Fin d'un programme non lue : {probleme}"),
@@ -65,7 +65,21 @@ pub(super) async fn repondre(
     }
 }
 
-async fn preparer(services: &Services, conversation: &str) -> Result<Option<(Nouveau, DeLaBoite)>, Probleme> {
+async fn preparer(
+    services: &Services,
+    vivants: &MutexAsync<Vec<Arc<Vivant>>>,
+    conversation: &str,
+) -> Result<Option<(Nouveau, DeLaBoite)>, Probleme> {
+    // L'historique éteint, la conversation n'est que là : sa dernière réponse la tient, tant qu'aucune autre ne commence.
+    let (gardee, en_fond) = {
+        let vivants = vivants.lock().await;
+        let sienne = vivants.iter().find(|vivant| vivant.conversation == conversation);
+        (
+            sienne.and_then(|vivant| vivant.gardee()),
+            super::sous_agents::un_agent_en_fond(&vivants, conversation),
+        )
+    };
+    let historique = gardee.is_none();
     let (dossier, ici) = (services.historique_dossier.clone(), conversation.to_string());
     let programmes = services.modeles.repond_a_la_fin_d_un_programme();
     let lu = services
@@ -74,56 +88,54 @@ async fn preparer(services: &Services, conversation: &str) -> Result<Option<(Nou
             let Some(ligne) = tours::dernier_message_de(connexion, &ici)? else {
                 return Ok(None);
             };
-            let la = conversations::resume_de(connexion, &ici)?.is_some()
-                && !conversations::a_la_corbeille(connexion, &ici)?;
-            let rappel = arrivees::un_rappel_attend(connexion, &ici)?;
-            let voulu = rappel || (programmes && ligne.etat == EtatTour::Fini.nom());
+            let la = !historique
+                || (conversations::resume_de(connexion, &ici)?.is_some()
+                    && !conversations::a_la_corbeille(connexion, &ici)?);
+            let rappel = arrivees::un_rappel_attend(connexion, &ici, en_fond)?;
+            let voulu = rappel || (programmes && historique && ligne.etat == EtatTour::Fini.nom());
             if !la || !voulu || !arrivees::en_attente(connexion, &ici)?.is_empty() {
                 return Ok(None);
             }
-            let lue = conversations::lire(connexion, &dossier, &ici)?;
+            let lue = match gardee {
+                Some(gardee) => gardee,
+                None => conversations::lire(connexion, &dossier, &ici)?,
+            };
             if lue["incomplete"] == true && !rappel {
                 return Ok(None);
             }
             Ok(Some((ligne, lue, arrivees::prendre(connexion, &ici, usize::MAX)?)))
         })
         .await?;
-    let Some((ligne, lue, mut avis)) = lu else {
+    let Some((ligne, lue, avis)) = lu else {
         return Ok(None);
     };
-    let Some(dernier) = avis.pop() else {
+    let mut avant = messages_de(&avis);
+    let Some(mut message) = avant.pop() else {
         return Ok(None);
     };
+    // Personne ne lui a écrit : ce qu'il a à en faire. Ceux qui rappellent le disent déjà.
+    if !avis.iter().any(Arrivee::rappelle) {
+        message["content"] = json!(format!("{}\n{A_DIRE}", message["content"].as_str().unwrap_or_default()));
+    }
     let donnees: Donnees = serde_json::from_value(ligne.json).map_err(Probleme::interne)?;
     let messages = lue["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
     let nouveau = Nouveau {
         conversation: conversation.to_string(),
         projet: lue["projectId"].as_str().unwrap_or(&donnees.projet).to_string(),
-        message: a_dire(&dernier),
+        message,
         copies: services.creations.copies_jointes(conversation, messages).await,
         demande: donnees.demande,
         consignes: lue["instructions"].as_str().map(str::to_string),
         revision: None,
-        historique: true,
+        historique,
         messages: None,
         consignes_globales: String::new(),
         regenerer: false,
     };
-    let ids = avis.iter().map(|un| un.id).chain([dernier.id]).collect();
     let boite = DeLaBoite {
-        avant: avis,
-        ids,
+        avant,
+        ids: avis.iter().map(|un| un.id).collect(),
         suite: None,
     };
     Ok(Some((nouveau, boite)))
-}
-
-/// L'avis, et ce que le modèle a à en faire : personne ne lui a écrit. Celui d'une lecture le dit déjà.
-fn a_dire(avis: &Arrivee) -> Value {
-    let mut message = message_de(avis);
-    if avis.rappelle() {
-        return message;
-    }
-    message["content"] = json!(format!("{}\n{A_DIRE}", message["content"].as_str().unwrap_or_default()));
-    message
 }

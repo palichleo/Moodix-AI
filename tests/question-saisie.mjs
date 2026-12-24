@@ -341,12 +341,12 @@ const fonction = nom => {
   return SOURCE.slice(debut, SOURCE.indexOf('\n}\n', debut) + 3);
 };
 /** L'envoi de la page, une question à la place de la saisie ; `fait` : tout ce qui part, dans l'ordre. */
-function lEnvoi({ entend = true, mots = true, sousAgent = null, refus = null, images = [] } = {}) {
+function lEnvoi({ entend = true, mots = true, sousAgent = null, refus = null, images = [], fond = false } = {}) {
   const fait = [],
     prompt = { value: 'Finis 2025', focus() {} },
     question = { saisie: { mots }, entend: () => entend, occuper: oui => fait.push(['occupée', oui]), enMots: () => fait.push(['répondue']) },
     vue = { ouverte: () => Boolean(sousAgent), envoyer: async texte => (fait.push(['au sous-agent', texte]), sousAgent === 'prend' && (prompt.value = ''), true) },
-    state = { demarree: true, conversationId: 'A', view: 'chat', images, videos: [], demandes: { enCours: () => ({ demande: { kind: 'continuer' } }), question: () => question }, vueSousAgent: vue, arrivees: { ajouter: () => fait.push(['attend']) }, turns: new Map([['A', { atServer: true, controller: new AbortController() }]]) },
+    state = { demarree: true, conversationId: 'A', view: 'chat', images, videos: [], demandes: { enCours: () => ({ demande: { kind: 'continuer', fond } }), question: () => question }, vueSousAgent: vue, arrivees: { ajouter: () => fait.push(['attend']) }, turns: new Map([['A', { atServer: true, controller: new AbortController() }]]) },
     contexte = vm.createContext({
       state,
       Boolean,
@@ -406,6 +406,15 @@ test('dans la vue d’un sous-agent, vos mots sont pour lui ; qu’il ne peut pa
   const fini = lEnvoi({ sousAgent: 'a fini' });
   await fini.envoyer();
   assert.deepEqual([fini.fait, fini.prompt.value], [[['occupée', true], ['au sous-agent', 'Finis 2025'], ['occupée', false]], 'Finis 2025']);
+});
+
+test('« Continuer ? » d’un agent en fond : vos mots sont pour Moodix et ne lui répondent pas, sauf dans sa conversation', async () => {
+  const { fait, prompt, envoyer } = lEnvoi({ fond: true });
+  await envoyer();
+  assert.deepEqual([fait, prompt.value], [[['occupée', true], ['tours', 'Finis 2025'], ['attend'], ['occupée', false]], '']);
+  const chezLui = lEnvoi({ fond: true, sousAgent: 'prend' });
+  await chezLui.envoyer();
+  assert.deepEqual(chezLui.fait.at(-1), ['répondue']);
 });
 
 test('les prises d’une question ont leur image : ce qui la lit dans la page se sert de noms que la page connaît', async () => {

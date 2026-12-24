@@ -6,11 +6,16 @@
  * L'état vient du tour du sous-agent, suivi sur le fil par sa conversation, et de la demande d'accord que la
  * conversation principale pose à son nom ; une conversation rouverte le relit dans le résultat de l'appel (`<task …>`)
  * et dans `GET /api/sous-agents`.
+ *
+ * Vous écrivez pendant qu'il travaille : plus aucune réponse ne l'attend, et son tour le dit (`fond`). Sa ligne quitte la réponse
+ * pour la bande au-dessus de la saisie (bande.mjs) ; ses questions, il les pose lui-même ; son rapport arrive plus tard, dans un message
+ * que Moodix lit et que la page ne montre pas (`resultatDe`).
  */
 import { icone, noeud } from '../composants/noeud.mjs';
 import { signe } from '../composants/signe.mjs';
 import { wholeWhenCut } from '../help-tips.mjs';
-import { avecSonChemin, dureeDite, etapeLue, ligneDite } from './trace/etapes.mjs';
+import { estUnAvis } from '../transcript.mjs';
+import { avecSonChemin, dureeDite, etapeLue, ligneDite, tempsDit } from './trace/etapes.mjs';
 
 /** Le nom de l'outil qui lance un sous-agent. */
 const OUTIL = 'task';
@@ -20,6 +25,9 @@ export const ARRETE_PAR_VOUS = 'The user stopped this subagent.';
 export const COUPE = 'Interrupted before it finished. To continue its work, call task again with this id as task_id.';
 
 const FINIS = ['fini', 'interrompu', 'echec'];
+/** Les questions qu'il pose lui-même, en fond (demandes/accords.mjs). */
+const QUESTIONS = ['accord', 'continuer'];
+const ARRETER = 'Arrêter cet agent';
 
 /** Chaque état, en mots. */
 const BULLES = {
@@ -68,8 +76,8 @@ function entre(texte, balise, depuis = 0) {
 /**
  * Le résultat d'un appel `task` (`<task id="…" state="completed|error">[<task_messages>…]<task_result|task_error>…`),
  * lu : `{conversationId, fini, arrete, erreur, resultat, messages}` ; `messages` : ce que le sous-agent a écrit en
- * route, tel quel ('' sans). Un sous-agent jamais parti (`Error: …`) : en échec, sans conversation. Rien d'autre (un
- * appel resté sans résultat) : null.
+ * route, tel quel ('' sans). `enFond` : il travaillait encore quand vous avez parlé (`state="running"`), son rapport vient
+ * ailleurs. Un sous-agent jamais parti (`Error: …`) : en échec, sans conversation. Rien d'autre (un appel resté sans résultat) : null.
  */
 export function lireLeRapport(contenu) {
   const texte = typeof contenu === 'string' ? contenu : '';
@@ -78,6 +86,7 @@ export function lireLeRapport(contenu) {
     if (!texte.startsWith('Error: ')) return null;
     return { conversationId: '', fini: false, arrete: false, erreur: texte.slice(7).trim(), resultat: '', messages: '' };
   }
+  if (tete[2] === 'running') return { conversationId: tete[1], enFond: true, fini: false, arrete: false, erreur: '', resultat: '', messages: '' };
   let messages = '',
     suite = tete[0].length;
   const ouverts = texte.indexOf('<task_messages>', suite);
@@ -96,6 +105,25 @@ export function lireLeRapport(contenu) {
   const resultat = fini ? (entre(texte.replace(/\n<\/task>\s*$/, ''), 'task_result', suite) ?? '') : '';
   const erreur = fini ? '' : (entre(texte.replace(/\n<\/task>\s*$/, ''), 'task_error', suite) ?? '').trim();
   return { conversationId: tete[1], fini, arrete: !fini && erreur === ARRETE_PAR_VOUS, erreur, resultat, messages };
+}
+
+/**
+ * Ce que la conversation garde de l'appel `appel` : le message de son résultat ; laissé en fond, son rapport, une fois arrivé dans
+ * l'un des messages qui suivent (plusieurs y sont parfois, l'un sous l'autre).
+ */
+export function resultatDe(messages, appel) {
+  const rang = messages.findIndex(message => message?.role === 'tool' && message.tool_call_id === appel?.id),
+    rendu = messages[rang] ?? null,
+    lu = lireLeRapport(rendu?.content);
+  if (!lu?.enFond) return rendu;
+  const debut = `<task id="${lu.conversationId}" state="`;
+  for (const message of messages.slice(rang + 1).filter(estUnAvis)) {
+    const la = ('\n' + message.content).indexOf('\n' + debut);
+    if (la < 0) continue;
+    const suivant = message.content.indexOf('\n<task id="', la + 1);
+    return { ...message, content: message.content.slice(la, suivant < 0 ? undefined : suivant) };
+  }
+  return rendu;
 }
 
 /** Un texte sur une ligne, sans les signes de sa mise en forme : ses premiers mots. */
@@ -119,9 +147,10 @@ export function etatDuSousAgent({ tour = null, rapport = null, accord = false, v
     if (rapport.arrete) return dit('arrete');
     return dit(rapport.erreur === COUPE ? 'interrompu' : 'echec');
   }
-  // Arrêté pendant que la page le suivait : par vous, ou avec la réponse principale.
+  // Arrêté pendant que la page le suivait : par vous, ou avec la réponse principale ; en fond, sinon, c'est Moodix qui s'est fermé.
+  if (tour?.etat === 'interrompu' && tour.fond && !tour.fin?.arrete) return dit('interrompu');
   if (tour && FINIS.includes(tour.etat)) return dit({ fini: 'fini', interrompu: 'arrete', echec: 'echec' }[tour.etat]);
-  if (accord || tour?.etape?.accord === true || (tour?.etat === 'attente' && tour.attente?.kind === 'accord')) return dit('accord');
+  if (accord || tour?.etape?.accord === true || (tour?.etat === 'attente' && QUESTIONS.includes(tour.attente?.kind))) return dit('accord');
   if (tour) {
     const etape = tour.etape;
     if (etape?.genre === 'attend' && etape.resume === SON_TOUR) return dit('son-tour');
@@ -172,6 +201,9 @@ export function ligneDuSousAgent({ etat, bulle }, { tour = null, rapport = null,
   }
 }
 
+/** Un sous-agent en fond, pas encore fini. */
+const travailleEnFond = fiche => Boolean(fiche.tour?.fond) && !FINIS.includes(fiche.tour.etat);
+
 /** La ligne dessinée ; `dire(ce que rend ligneDuSousAgent)` la met à jour. */
 function dessinerLaLigne(nom, ouvrir) {
   const place = noeud('span', { classe: 'ligne-signe' }),
@@ -205,19 +237,24 @@ function dessinerLeMessage(nom, texte, rendre) {
 }
 
 /**
- * Les sous-agents des réponses montrées. `fil` : le fil des événements (fil.mjs) ; `api(chemin)` comme la page ;
- * `ouvrir(fiche)` ouvre la conversation d'un sous-agent ; `rendre(cible, texte)` met un message en forme ; `dossier()` :
- * celui où ils travaillent ; `now` et `every`, l'horloge.
+ * Les sous-agents des réponses montrées, et ceux en fond de toutes les conversations. `fil` : le fil des événements (fil.mjs) ;
+ * `api(chemin, corps)` comme la page ; `bande` : celle au-dessus de la saisie (bande.mjs) ; `ouvrir(fiche)` ouvre la conversation d'un
+ * sous-agent ; `accorder({tourId, talkId, demande})` : la question qu'il pose lui-même, ou plus aucune ; `rendre(cible, texte)` met un
+ * message en forme ; `dossier()` : celui où ils travaillent ; `notice` dit une erreur ; `now` et `every`, l'horloge.
  *
- * Une fiche par appel `task` : `{appel, conversationId, nom, genre, consigne, principale, tour, recu, rapport, bilan,
- * dansLeFil, dansLaTrace, messages}` ; `recu` : quand la vue de son tour est arrivée ; `messages` : ce qu'il a écrit.
+ * Une fiche par appel `task` : `{appel, conversationId, nom, genre, consigne, principale, tour, recu, entendu, rapport, bilan,
+ * dansLeFil, dansLaTrace, messages}` ; `recu` : quand la vue de son tour est arrivée ; `entendu` : son rang parmi ce que le fil a dit ;
+ * `messages` : ce qu'il a écrit.
  */
 export function registreDesSousAgents({
   fil = null,
   api = null,
+  bande = null,
   ouvrir = () => {},
+  accorder = () => {},
   rendre = null,
   dossier = () => '',
+  notice = () => {},
   now = () => globalThis.performance?.now?.() ?? Date.now(),
   every = (faire, ms) => {
     const minuterie = globalThis.setInterval?.(faire, ms);
@@ -232,7 +269,10 @@ export function registreDesSousAgents({
     accords = new Map(),
     // Les conversations principales dont la réponse tourne.
     vivantes = new Set();
-  let arreter = null;
+  let arreter = null,
+    ici = null,
+    horloge = 0,
+    peindreLaBande = () => {};
 
   /** La demande d'accord est la sienne : par son appel, deux sous-agents pouvant porter le même nom ; sans lui, par son nom. */
   function demande(fiche) {
@@ -253,15 +293,58 @@ export function registreDesSousAgents({
     if (etat !== 'travaille') return fiche.tour?.bilan?.ms ?? fiche.bilan?.ms ?? null;
     return Number.isFinite(fiche.tour?.ms) ? fiche.tour.ms + Math.max(0, now() - fiche.recu) : null;
   }
+  const ligneDe = (fiche, etat) => ligneDuSousAgent(etat, { ...fiche, ms: tempsDe(fiche, etat.etat), dossier: dossier() });
   function repeindre(fiche) {
-    const etat = etatDe(fiche),
-      ligne = ligneDuSousAgent(etat, { ...fiche, ms: tempsDe(fiche, etat.etat), dossier: dossier() });
+    const ligne = ligneDe(fiche, etatDe(fiche));
     fiche.dansLeFil?.dire(ligne);
     fiche.dansLaTrace?.dire(ligne);
   }
+  /** Ceux de la conversation montrée qui travaillent en fond, dans l'ordre où ils ont été lancés, pour la bande. */
+  function lignesEnFond() {
+    return deLaPrincipale(ici)
+      .filter(travailleEnFond)
+      .map(fiche => {
+        const etat = etatDe(fiche),
+          { signe: dessin, objet, bulle } = ligneDe(fiche, etat),
+          // Il attend : son temps ne passe plus, il reste dit.
+          ms = tempsDe(fiche, etat.etat) ?? fiche.tour.ms;
+        return { cle: `agent/${fiche.appel}`, nom: fiche.nom, dit: objet || bulle, temps: Number.isFinite(ms) ? tempsDit(ms) : '', signe: dessin };
+      });
+  }
+  const ficheDeLaBande = cle => parAppel.get(cle.slice('agent/'.length));
+  /** Le carré de sa ligne : lui seul s'arrête, et son rapport le dira. */
+  async function arreterEnFond(cle) {
+    const fiche = ficheDeLaBande(cle);
+    if (!fiche?.tour?.id) return;
+    try {
+      const fini = new Promise(suite => (fiche.quandFini = suite));
+      await api(`tours/${encodeURIComponent(fiche.tour.id)}/arreter`, {});
+      await fini;
+    } catch (erreur) {
+      // (Fini pendant ce temps : c'est ce que vous vouliez.)
+      if (travailleEnFond(fiche)) notice(erreur?.message ?? String(erreur));
+    }
+  }
+  /** Ce que le serveur dit du tour de `fiche` ; null : il ne le connaît plus. */
+  function entendre(fiche, tour) {
+    const avant = fiche.tour,
+      travaillait = travailleEnFond(fiche);
+    Object.assign(fiche, { tour, recu: now(), entendu: ++horloge });
+    // Plus aucune réponse ne l'attend : sa ligne n'est plus dans la sienne.
+    if (tour?.fond && fiche.dansLeFil) retirerDuFil(fiche);
+    if (tour?.fond || avant?.fond) {
+      const attend = tour?.etat === 'attente' && QUESTIONS.includes(tour.attente?.kind);
+      // (`fond` : ce que vous écrivez pendant ce temps est pour Moodix, et n'y répond pas.)
+      accorder({ tourId: (tour ?? avant).id, talkId: fiche.principale, demande: attend ? { ...tour.attente, fond: true } : null });
+    }
+    repeindre(fiche);
+    const travaille = travailleEnFond(fiche);
+    if (!travaille) fiche.quandFini?.();
+    if (travaillait || travaille) peindreLaBande();
+  }
   /** Le temps de ceux qui travaillent avance, chaque seconde, tant qu'il y en a. */
   function battre() {
-    const auTravail = [...parAppel.values()].filter(fiche => vivantes.has(fiche.principale) && etatDe(fiche).etat === 'travaille');
+    const auTravail = [...parAppel.values()].filter(fiche => (vivantes.has(fiche.principale) || travailleEnFond(fiche)) && etatDe(fiche).etat === 'travaille');
     for (const fiche of auTravail) repeindre(fiche);
     if (auTravail.length && !arreter) arreter = every(battre, 1000);
     if (!auTravail.length && arreter) arreter = void arreter();
@@ -278,6 +361,7 @@ export function registreDesSousAgents({
       principale: null,
       tour: null,
       recu: 0,
+      entendu: 0,
       rapport: null,
       bilan: null,
       dansLeFil: null,
@@ -298,14 +382,15 @@ export function registreDesSousAgents({
     view.placer(lue.dansLeFil.element);
     repeindre(lue);
   }
-  /** La réponse finie, le fil ne garde que ses mots : lignes et messages ne sont plus que dans la trace. */
+  /** Sa ligne et ses messages ne sont plus que dans la trace. */
+  function retirerDuFil(lue) {
+    lue.dansLeFil.element.remove();
+    lue.dansLeFil = null;
+    for (const message of lue.messages) message.remove();
+  }
+  /** La réponse finie, le fil ne garde que ses mots. */
   function rentrer(principale) {
-    for (const lue of deLaPrincipale(principale)) {
-      if (!lue.dansLeFil) continue;
-      lue.dansLeFil.element.remove();
-      lue.dansLeFil = null;
-      for (const message of lue.messages) message.remove();
-    }
+    for (const lue of deLaPrincipale(principale)) if (lue.dansLeFil) retirerDuFil(lue);
   }
   function principaleVivante(principale, vivante) {
     if (vivante) vivantes.add(principale);
@@ -314,16 +399,16 @@ export function registreDesSousAgents({
     battre();
   }
 
+  /** La fiche d'un sous-agent en fond, d'après ce que son tour dit de lui : sa réponse n'est peut-être pas dans cette page. */
+  const enFondDe = (conversationId, { principale, appel, nom, genre }) => fiche(appel, { conversationId, principale, nom, genre });
+
   /** Le fil : l'état de chaque sous-agent suivi par sa conversation, et la demande d'accord posée à son nom. */
-  function brancher(lefil) {
+  function ecouter(lefil) {
     lefil?.ecouter?.('tour', evenement => {
       if (!['etat', 'etape'].includes(evenement?.quoi)) return;
-      const sienne = parConversation.get(evenement.conversationId);
-      if (sienne) {
-        sienne.tour = { ...(evenement.tour ?? {}), etat: evenement.etat ?? evenement.tour?.etat };
-        sienne.recu = now();
-        repeindre(sienne);
-      }
+      const tour = evenement.tour,
+        sienne = tour?.fond ? enFondDe(evenement.conversationId, tour.fond) : parConversation.get(evenement.conversationId);
+      if (sienne) entendre(sienne, { ...(tour ?? {}), etat: evenement.etat ?? tour?.etat });
       // (L'étape seule a changé : la réponse, elle, en est au même point.)
       if (evenement.quoi === 'etape') return;
       const principale = evenement.conversationId;
@@ -339,25 +424,42 @@ export function registreDesSousAgents({
       for (const principale of new Set([...parAppel.values()].map(lue => lue.principale).filter(Boolean))) void relire(principale);
     });
   }
-  brancher(fil);
+  ecouter(fil);
 
   /** Les sous-agents de `principale` relus au serveur : leur conversation, leur tour, leur temps (une page rechargée). */
   async function relire(principale) {
     if (!api || !principale) return;
+    const depart = horloge;
     let lus = [];
     try {
       lus = (await (await api(`sous-agents?conversation=${encodeURIComponent(principale)}`)).json())?.sousAgents ?? [];
     } catch {
       return;
     }
+    const la = new Set();
     for (const lu of lus) {
-      if (!lu?.appel || !parAppel.has(lu.appel)) continue;
+      if (!lu?.appel) continue;
+      if (lu.tour?.fond) enFondDe(lu.conversationId, lu.tour.fond);
+      else if (!parAppel.has(lu.appel)) continue;
       const lue = fiche(lu.appel, { conversationId: lu.conversationId, principale, bilan: lu.bilan });
-      if (lu.tour) Object.assign(lue, { tour: lu.tour, recu: now() });
-      repeindre(lue);
+      if (lu.tour) la.add(lue);
+      // (Ce que le fil a dit pendant la relecture est plus récent.)
+      if (lu.tour && lue.entendu <= depart) entendre(lue, lu.tour);
+      else repeindre(lue);
     }
+    // Fini sans que cette page l'entende, et le serveur ne le connaît plus : aucune ligne ne reste de lui.
+    for (const lue of deLaPrincipale(principale)) if (travailleEnFond(lue) && !la.has(lue) && lue.entendu <= depart) entendre(lue, null);
     battre();
   }
+  /** Tous les tours en fond, d'après le serveur. */
+  const auServeur = async () => ((await (await api('tours')).json())?.tours ?? []).filter(tour => tour?.fond);
+  /** Ceux des conversations dont cette page ne connaît encore aucun sous-agent. */
+  async function ceuxDAilleurs() {
+    const tours = await auServeur().catch(() => []);
+    for (const principale of new Set(tours.map(tour => tour.fond.principale))) if (!deLaPrincipale(principale).length) await relire(principale);
+  }
+
+  if (bande) peindreLaBande = bande.source({ arret: ARRETER, lignes: lignesEnFond, arreter: arreterEnFond, ouvrir: cle => ouvrir(ficheDeLaBande(cle)) });
 
   return {
     /** (Le fil) Un sous-agent démarre dans la réponse `view` de `talkId` : sa ligne, là où la réponse en est. */
@@ -396,16 +498,18 @@ export function registreDesSousAgents({
       for (const { appel, resultat } of appels) {
         if (!estUnSousAgent(appel) || !appel.id) continue;
         const demande = argumentsDuSousAgent(appel),
-          rapport = lireLeRapport(resultat?.content),
+          lu = lireLeRapport(resultat?.content),
+          // En fond, il n'a pas encore rendu le sien : son tour dit où il en est.
+          rapport = lu?.enFond ? null : lu,
           lue = fiche(appel.id, {
-            conversationId: rapport?.conversationId || demande.reprend,
+            conversationId: lu?.conversationId || demande.reprend,
             nom: demande.nom,
             genre: demande.genre,
             consigne: demande.consigne,
             principale: talkId,
           });
         Object.assign(lue, { rapport, dansLaTrace: null, messages: rapport?.messages ? [dessinerLeMessage(lue.nom, rapport.messages, rendre)] : [] });
-        if (!vivante) continue;
+        if (!vivante || lu?.enFond) continue;
         poser(view, lue);
         for (const message of lue.messages) view.placer(message);
       }
@@ -422,8 +526,26 @@ export function registreDesSousAgents({
     /** La réponse de `principale` tourne, ou plus. */
     principale: (principale, { vivante }) => principaleVivante(principale, vivante),
     relire,
-    /** Le fil de la page, quand il est prêt (créé après le registre). */
-    brancher,
+    /** La conversation montrée : la bande a les siens. */
+    suivre(conversation) {
+      if (conversation === ici) return;
+      ici = conversation;
+      peindreLaBande();
+    },
+    /** Il y en a en fond, où que ce soit : le modèle travaille pour eux, et vous laisse passer. */
+    enFond: () => [...parAppel.values()].some(travailleEnFond),
+    /** Ceux que Moodix arrêterait en se fermant, d'après le serveur ; muet, ce que la page en sait : `[{nom}]`. */
+    auDepart: () =>
+      auServeur().then(
+        tours => tours.map(tour => ({ nom: tour.fond.nom })),
+        () => [...parAppel.values()].filter(travailleEnFond).map(({ nom }) => ({ nom })),
+      ),
+    /** Le fil de la page, quand il est prêt (créé après le registre) ; ceux déjà en fond sont lus, où qu'ils soient. */
+    brancher(lefil) {
+      ecouter(lefil);
+      lefil?.ecouter?.('trou', ceuxDAilleurs);
+      return ceuxDAilleurs();
+    },
     /** La fiche du sous-agent de la conversation `conversationId`. */
     de: conversationId => parConversation.get(conversationId) ?? null,
   };

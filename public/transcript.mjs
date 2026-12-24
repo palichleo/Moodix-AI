@@ -324,20 +324,17 @@ const written = message =>
         .join('\n');
 
 /**
- * (23/12) Ce message commence un tour de Moodix : l'utilisateur l'a écrit, ou c'est la note sous laquelle le serveur fait
- * la suite d'une création (« une image, puis sa vidéo », un message écrit entre les deux ; moodix-boucle, `conduite::suite`).
- * `rang` : sa place dans `messages`.
+ * (23/12) Ce message commence un tour de Moodix : l'utilisateur l'a écrit, ou le serveur l'a marqué (`suite`) parce qu'aucun
+ * message ne l'a commencé (moodix-store, `suite`) : la suite d'une création, ou un avis qui a rappelé Moodix. Sa réponse est la sienne,
+ * pas la suite de la dernière, qui répondait peut-être à autre chose. Le même avis lu en pleine réponse n'est pas marqué.
  */
-export const ouvreUnTour = (message, rang, messages) =>
-  message?.role === 'user' && (!message.internal || message.suite === true || finDeLecture(message, rang, messages));
-/**
- * (24/12) L'avis de la fin d'une lecture (chat/lectures.mjs) rappelle Moodix : sa réponse est la sienne, pas la suite de la
- * dernière, qui répondait peut-être à autre chose. Arrivé pendant une réponse, il n'en commence pas : le modèle y utilisait un outil.
- */
-function finDeLecture({ content }, rang, messages) {
-  if (typeof content !== 'string' || !content.startsWith('<moodix_reading ') || !messages) return false;
-  return messages.slice(0, rang).findLast(message => message?.role !== 'user')?.role !== 'tool';
-}
+export const ouvreUnTour = message => message?.role === 'user' && (!message.internal || message.suite === true);
+
+/** Comment commence ce que Moodix annonce au modèle, sans le montrer : la fin d'un programme, celle d'une lecture, le rapport d'un sous-agent. */
+const AVIS = ['<moodix_program>', '<moodix_reading ', '<task id="'];
+/** Ce message est l'un de ces avis (moodix-store, `arrivees::est_un_avis`). */
+export const estUnAvis = message =>
+  message?.role === 'user' && message.internal === true && typeof message.content === 'string' && AVIS.some(debut => message.content.startsWith(debut));
 
 /**
  * Where the last message the user wrote sits, when it can be taken back to be edited or sent

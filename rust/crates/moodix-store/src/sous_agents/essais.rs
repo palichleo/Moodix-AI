@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::*;
 use crate::Base;
@@ -104,22 +104,4 @@ fn elle_suit_son_parent_a_la_corbeille_dans_un_autre_projet_et_quand_il_est_supp
         .query_row("SELECT COUNT(*) FROM conversations", [], |l| l.get(0))
         .unwrap();
     assert_eq!(restants, 0);
-}
-
-#[test]
-fn l_origine_d_un_message_depose_au_nom_d_un_sous_agent_est_gardee_si_elle_a_sa_forme() {
-    let bonne = json!({"role": "user", "internal": true, "content": "Rapport.",
-        "origine": {"genre": "sous-agent", "conversation": ENFANT, "nom": "Tests des exports", "autre": 1}});
-    assert_eq!(
-        garde(bonne.as_object().unwrap()),
-        Some(json!({"genre": "sous-agent", "conversation": ENFANT, "nom": "Tests des exports"}))
-    );
-    for mauvaise in [
-        json!({"origine": {"genre": "page", "conversation": ENFANT, "nom": "x"}}),
-        json!({"origine": {"genre": "sous-agent", "conversation": "pas-un-uuid", "nom": "x"}}),
-        json!({"origine": {"genre": "sous-agent", "conversation": ENFANT}}),
-        json!({"origine": "sous-agent"}),
-    ] {
-        assert_eq!(garde(mauvaise.as_object().unwrap()), None, "{mauvaise}");
-    }
 }

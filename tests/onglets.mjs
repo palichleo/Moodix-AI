@@ -149,6 +149,7 @@ test('(sous-agents, § 8.3) les signes d’un onglet viennent de tous ses tours,
   assert.equal(signeDe(apres({ attend: true }, selonLesTours(['file']), true)), 'en-cours');
   assert.equal(ongletDuTour({ conversationId: 'c' }), 'c');
   assert.equal(ongletDuTour({ conversationId: 'sous', parent: 'c' }), 'c');
+  assert.equal(ongletDuTour({ conversationId: 'sous', tour: { fond: { principale: 'c' } } }), 'c');
   assert.equal(ongletDuTour({}), null);
 });
 

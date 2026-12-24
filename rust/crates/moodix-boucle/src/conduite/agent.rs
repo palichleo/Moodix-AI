@@ -62,6 +62,71 @@ pub(super) struct Demandeur {
     appel: String,
 }
 
+/// Comment une question se pose à l'utilisateur, s'il le faut.
+#[derive(Default)]
+pub(super) struct Pose {
+    /// Son identifiant : le même quand un sous-agent passé en fond la reprend à la réponse qui la posait pour lui.
+    pub id: String,
+    /// L'adresse de la page est déjà dans la conversation du sous-agent (`vues::vue`).
+    vue: bool,
+    /// Où dire qu'elle est posée à l'utilisateur : une demande que la règle décide ne l'est jamais.
+    pub posee: Option<oneshot::Sender<()>>,
+}
+
+impl Pose {
+    pub(super) fn neuve() -> Pose {
+        Pose {
+            id: uuid::Uuid::new_v4().to_string(),
+            ..Pose::default()
+        }
+    }
+
+    /// La même, confiée à la réponse principale : la question, et ce qui dit qu'elle est posée.
+    pub(super) fn confiee(&self, vue: bool) -> (Pose, oneshot::Receiver<()>) {
+        let (posee, est_posee) = oneshot::channel();
+        let pose = Pose {
+            id: self.id.clone(),
+            vue,
+            posee: Some(posee),
+        };
+        (pose, est_posee)
+    }
+}
+
+/// À qui va la réponse d'une question. Lâché sans être donné : elle n'est pas décidée.
+pub(super) struct Retour {
+    envoi: oneshot::Sender<bool>,
+    /// Le sous-agent qui la fait poser.
+    sous_agent: Option<Arc<Vivant>>,
+}
+
+impl Retour {
+    pub(super) fn neuf(sous_agent: Option<Arc<Vivant>>) -> (Retour, oneshot::Receiver<bool>) {
+        let (envoi, recu) = oneshot::channel();
+        (Retour { envoi, sous_agent }, recu)
+    }
+
+    /// Plus personne n'attend la réponse ici : son outil arrêté, ou le sous-agent passé en fond, qui la demande lui-même.
+    fn est_parti(&self) -> bool {
+        self.envoi.is_closed() || self.sous_agent.as_ref().is_some_and(|lui| lui.en_fond())
+    }
+
+    /// Rend la main quand plus personne ne l'attend.
+    pub(super) async fn parti(&mut self) {
+        match &self.sous_agent {
+            None => self.envoi.closed().await,
+            Some(lui) => tokio::select! {
+                () = self.envoi.closed() => {}
+                () = lui.passe_en_fond() => {}
+            },
+        }
+    }
+
+    fn donner(self, accorde: bool) {
+        let _ = self.envoi.send(accorde);
+    }
+}
+
 /// Ce qu'une commande écrit, dit à la page pendant qu'elle tourne.
 struct EnDirect {
     vivant: Arc<Vivant>,
@@ -102,20 +167,17 @@ pub(super) struct DemandeDAccord {
     demande: Box<Demande>,
     /// Le sous-agent qui la fait ; rien : la conversation elle-même.
     qui: Option<Demandeur>,
-    /// L'adresse de la page est déjà dans la conversation du sous-agent (`vues::vue`).
-    vue: bool,
+    pose: Pose,
     /// L'appel de la lecture qui la fait, partie avec ses voisines : posée à son tour seulement.
     lecture: Option<String>,
-    /// Où dire qu'elle est posée à l'utilisateur : une demande que la règle décide ne l'est jamais.
-    posee: Option<oneshot::Sender<()>>,
-    retour: oneshot::Sender<bool>,
+    retour: Retour,
 }
 
 /// Ce qu'une conduite fait pour ses outils et ses sous-agents pendant qu'ils travaillent.
 pub(super) enum DemandeALaConduite {
     Accord(DemandeDAccord),
     /// Un sous-agent passe le bloc de réponses : la question « Continuer ? » de toute la famille.
-    Continuer(oneshot::Sender<bool>),
+    Continuer(Pose, Retour),
 }
 
 /// L'accord qu'un outil demande, passé à la conduite qui le décide : la règle, puis la page.
@@ -130,13 +192,12 @@ struct ParLaConduite {
 impl Accord for ParLaConduite {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            let (retour, recu) = oneshot::channel();
+            let (retour, recu) = Retour::neuf(None);
             let envoyee = self.envoi.send(DemandeALaConduite::Accord(DemandeDAccord {
                 demande: Box::new(demande.clone()),
                 qui: None,
-                vue: false,
+                pose: Pose::neuve(),
                 lecture: self.lecture.clone(),
-                posee: None,
                 retour,
             }));
             let accorde = envoyee.is_ok() && recu.await.unwrap_or(false);
@@ -159,6 +220,15 @@ fn image_lue(id: &str, legende: &str, adresse: &str) -> Value {
             {"type": "image_url", "image_url": {"url": adresse}},
         ],
     })
+}
+
+/// L'adresse de la page que `demande` veut lire, ou le serveur du réseau, est-elle déjà dans cette conversation ?
+pub(super) fn adresse_dite(messages: &[Value], demande: &Demande) -> bool {
+    match demande.genre {
+        Demandee::Web => crate::vues::vue(messages, &demande.detail),
+        Demandee::Lecture => crate::vues::serveur_nomme(messages, &demande.chemin),
+        Demandee::Ecriture | Demandee::Commande | Demandee::Recherche | Demandee::Envoi { .. } => false,
+    }
 }
 
 /// L'outil qu'un appel nomme.
@@ -401,7 +471,7 @@ impl Conduite {
                 .map(|famille| super::sous_agents::MessagerDuSousAgent {
                     services: self.services.clone(),
                     famille,
-                    conversation: self.vivant.conversation.clone(),
+                    vivant: self.vivant.clone(),
                 });
             let en_direct = EnDirect {
                 vivant: self.vivant.clone(),
@@ -456,12 +526,12 @@ impl Conduite {
                                     {
                                         self.note_parti(autre);
                                     }
-                                    let _ = accord.retour.send(accorde);
+                                    accord.retour.donner(accorde);
                                 } else if let Some(autre) = accord.lecture.clone() {
                                     reportees.insert(autre, accord);
                                 }
                             }
-                            demande @ (DemandeALaConduite::Accord(_) | DemandeALaConduite::Continuer(_)) => {
+                            demande @ (DemandeALaConduite::Accord(_) | DemandeALaConduite::Continuer(..)) => {
                                 self.repondre_a_la_famille(&effet, demande).await?;
                             }
                         },
@@ -548,44 +618,55 @@ impl Conduite {
     /// Ce qu'un outil de cette conduite, ou un de ses sous-agents, lui demande pendant l'appel `effet`.
     async fn repondre_a_la_famille(&mut self, effet: &Effet, demande: DemandeALaConduite) -> Result<(), Arret> {
         let (retour, accorde) = match demande {
-            DemandeALaConduite::Continuer(mut retour) => {
-                let continuer = self.demander_de_continuer(Some(effet), Some(&mut retour)).await?;
+            DemandeALaConduite::Continuer(pose, mut retour) => {
+                let continuer = self.demander_de_continuer(pose, Some(effet), Some(&mut retour)).await?;
                 (retour, continuer)
             }
             DemandeALaConduite::Accord(DemandeDAccord {
                 demande,
                 qui,
-                vue,
+                mut pose,
                 lecture: _,
-                posee,
                 mut retour,
             }) => {
-                let principale = self.famille.as_ref().and_then(|famille| {
-                    let demandeur = Demandeur {
-                        nom: famille.nom.clone(),
-                        appel: famille.appel.clone(),
-                    };
-                    Some((famille.accords.clone()?, demandeur))
-                });
-                let accorde = match principale {
-                    // Un sous-agent : sa demande va à la conversation principale, qui la pose avec son nom (`explore`
-                    // refuse d'abord tout ce qui ne fait pas que lire).
-                    Some((principale, demandeur)) => {
-                        !self.refuse_par_le_genre(&demande)
-                            && self
-                                .accord_de_la_principale(effet, &principale, &demande, demandeur, vue)
-                                .await?
-                    }
-                    None => {
-                        self.accord(effet, &demande, qui.as_ref(), vue, posee, &mut retour)
-                            .await?
-                    }
-                };
+                // Un sous-agent que sa réponse attend : sa demande va à la conversation principale, qui la pose avec son nom
+                // (`explore` refuse d'abord tout ce qui ne fait pas que lire). En fond, ou passé en fond avant la réponse, il la
+                // pose lui-même.
+                let mut accorde = None;
+                if let Some((principale, demandeur)) = self.principale_qui_attend()
+                    && !self.refuse_par_le_genre(&demande)
+                {
+                    accorde = self
+                        .accord_de_la_principale(effet, &principale, &demande, demandeur, &pose)
+                        .await?;
+                }
+                if accorde.is_none() {
+                    pose.vue = pose.vue || self.vue_par_la_principale(&demande).await;
+                    accorde = self.accord(effet, &demande, qui.as_ref(), pose, &mut retour).await?;
+                }
                 (retour, accorde)
             }
         };
-        let _ = retour.send(accorde);
+        if let Some(accorde) = accorde {
+            retour.donner(accorde);
+        }
         Ok(())
+    }
+
+    /// La conversation principale, tant que l'une de ses réponses attend ce sous-agent, et le nom qu'elle lui donne.
+    fn principale_qui_attend(&self) -> Option<(mpsc::UnboundedSender<DemandeALaConduite>, Demandeur)> {
+        let famille = self.famille.as_ref().filter(|_| !self.vivant.en_fond())?;
+        let demandeur = Demandeur {
+            nom: famille.nom.clone(),
+            appel: famille.appel.clone(),
+        };
+        Some((famille.accords.clone()?, demandeur))
+    }
+
+    /// Qui demande, que la zone dit devant la question : le sous-agent qui passe par ici, ou celui-ci, en fond.
+    pub(super) fn nom_montre<'a>(&'a self, qui: Option<&'a Demandeur>) -> Option<&'a str> {
+        let soi = self.famille.as_ref().map(|famille| famille.nom.as_str());
+        qui.map(|qui| qui.nom.as_str()).or(soi)
     }
 
     /// L'appel `id` est parti avant son tour : après un arrêt de Moodix, il ne se refait pas.
@@ -625,46 +706,36 @@ impl Conduite {
     }
 
     /// La demande d'un sous-agent, décidée par la conversation principale. Le temps qu'elle vous est posée, son étape
-    /// attend votre accord ; décidée par la règle, rien n'en paraît.
+    /// attend votre accord ; décidée par la règle, rien n'en paraît. Rien : il est passé en fond avant qu'elle ne réponde.
     async fn accord_de_la_principale(
         &mut self,
         effet: &Effet,
         principale: &mpsc::UnboundedSender<DemandeALaConduite>,
         demande: &Demande,
         demandeur: Demandeur,
-        vue: bool,
-    ) -> Result<bool, Arret> {
-        let (retour, mut recu) = oneshot::channel();
-        let (posee, est_posee) = oneshot::channel();
-        let envoyee = principale.send(DemandeALaConduite::Accord(DemandeDAccord {
+        pose: &Pose,
+    ) -> Result<Option<bool>, Arret> {
+        let (retour, recu) = Retour::neuf(Some(self.vivant.clone()));
+        // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
+        let (confiee, est_posee) = pose.confiee(pose.vue || self.adresse_vue(demande));
+        let _ = principale.send(DemandeALaConduite::Accord(DemandeDAccord {
             demande: Box::new(demande.clone()),
             qui: Some(demandeur),
-            // Une page que le sous-agent a vue (rendue par ses outils) l'est pour lui.
-            vue: vue || self.adresse_vue(demande),
+            pose: confiee,
             lecture: None,
-            posee: Some(posee),
             retour,
         }));
-        if envoyee.is_err() {
-            return Ok(false);
-        }
-        let annulation = self.vivant.annulation.clone();
-        // Posée, ou décidée sans l'être : la réponse arrive alors avec la fin de `posee`.
-        let attend = tokio::select! {
-            posee = est_posee => posee.is_ok(),
-            () = annulation.annulee() => return Ok(false),
+        let Some(attend) = self.vivant.question_posee(est_posee).await else {
+            return Ok(None);
         };
         if attend {
             self.vivant.etape_attend_l_accord(&demande.detail, Some(effet.appel()));
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
         }
-        let accorde = tokio::select! {
-            accorde = &mut recu => accorde.unwrap_or(false),
-            () = annulation.annulee() => return Ok(false),
-        };
+        let accorde = self.vivant.question_decidee(recu).await;
         if attend {
             self.vivant.etape_finie(None);
-            if accorde {
+            if accorde == Some(true) {
                 self.etape_de_l_outil(demande, effet.appel());
             }
             self.ecrire(EtatTour::Effet, Some(effet), false).await?;
@@ -689,29 +760,25 @@ impl Conduite {
 
     /// L'adresse de la page que `demande` veut lire, ou le serveur du réseau, est-elle déjà dans cette conversation ?
     fn adresse_vue(&self, demande: &Demande) -> bool {
-        use moodix_outils::Genre as Quoi;
-        match demande.genre {
-            Quoi::Web => crate::vues::vue(&self.messages, &demande.detail),
-            Quoi::Lecture => crate::vues::serveur_nomme(&self.messages, &demande.chemin),
-            Quoi::Ecriture | Quoi::Commande | Quoi::Recherche | Quoi::Envoi { .. } => false,
-        }
+        adresse_dite(&self.messages, demande)
     }
 
-    /// `vue` : l'adresse de la page est déjà dans la conversation du sous-agent qui demande ; `posee` : à qui dire que
-    /// la demande vous est posée ; `demandeur` : fermé, il n'attend plus la réponse (un sous-agent arrêté).
+    /// Rien : elle n'est pas décidée, plus personne ne l'attendant ici (`Retour::parti`), ou la réponse arrêtée.
     async fn accord(
         &mut self,
         effet: &Effet,
         demande: &Demande,
         qui: Option<&Demandeur>,
-        vue: bool,
-        posee: Option<oneshot::Sender<()>>,
-        demandeur: &mut oneshot::Sender<bool>,
-    ) -> Result<bool, Arret> {
-        if demandeur.is_closed() || self.refuse_par_le_genre(demande) {
-            return Ok(false);
+        pose: Pose,
+        demandeur: &mut Retour,
+    ) -> Result<Option<bool>, Arret> {
+        if demandeur.est_parti() {
+            return Ok(None);
         }
-        let decision = self.regle(demande, vue).await;
+        if self.refuse_par_le_genre(demande) {
+            return Ok(Some(false));
+        }
+        let decision = self.regle(demande, pose.vue).await;
         // La réponse donnée à cet appel après un arrêt de Moodix ne vaut que pour ce qui était montré : autre chose est
         // redemandé, même ce que les réglages permettent.
         let donnee = self
@@ -730,8 +797,8 @@ impl Conduite {
             decision => decision,
         };
         let question = match decision {
-            None => return Ok(false),
-            Some(Decision::Accorde) => return Ok(true),
+            None => return Ok(Some(false)),
+            Some(Decision::Accorde) => return Ok(Some(true)),
             Some(Decision::Demander(question)) => question,
         };
         if let Some(donnee) = la_meme.filter(|donnee| donnee.repond_a(&question, &demande.outil)) {
@@ -739,9 +806,9 @@ impl Conduite {
             if let Some(retenu) = retenu {
                 self.retenir(retenu).await;
             }
-            return Ok(accorde);
+            return Ok(Some(accorde));
         }
-        self.demander_l_accord(effet, demande, question, vue, qui, posee, demandeur)
+        self.demander_l_accord(effet, demande, question, qui, pose, demandeur)
             .await
     }
 
@@ -838,36 +905,31 @@ impl Conduite {
     /// La demande posée à l'utilisateur, le tour en attente jusqu'à sa réponse. Arrêté : refusé (l'appel est ensuite
     /// dit arrêté). Le sous-agent qui demandait arrêté : la demande s'efface. « Revoir » : jugée de nouveau, elle est
     /// accordée sans rien demander, ou reposée avec sa raison du moment.
-    #[expect(clippy::too_many_arguments, reason = "la demande, sa question, et qui les attend")]
     async fn demander_l_accord(
         &mut self,
         effet: &Effet,
         demande: &Demande,
         mut question: Question,
-        vue: bool,
         qui: Option<&Demandeur>,
-        mut posee: Option<oneshot::Sender<()>>,
-        demandeur: &mut oneshot::Sender<bool>,
-    ) -> Result<bool, Arret> {
+        pose: Pose,
+        demandeur: &mut Retour,
+    ) -> Result<Option<bool>, Arret> {
+        let Pose { mut id, vue, mut posee } = pose;
         // La demande d'un sous-agent n'interrompt pas ce que la conversation principale fait elle-même : son étape
         // revient ensuite. Celle de son propre outil s'efface : il n'a encore rien fait.
         let suspendue = self.vivant.etape_suspendue().filter(|_| qui.is_some());
         let appel = qui.map_or(effet.appel(), |demandeur| demandeur.appel.as_str());
         self.vivant.etape_attend_l_accord(&question.detail, Some(appel));
         let choisi = loop {
-            let id = uuid::Uuid::new_v4().to_string();
             let reprise = self.a_reprendre(effet.appel(), qui.is_none().then_some(demande));
+            let mut montree = question.json(&id, &demande.outil);
+            if let (Some(nom), Some(objet)) = (self.nom_montre(qui), montree.as_object_mut()) {
+                objet.insert("qui".into(), json!(nom));
+            }
             self.changer(|d| {
                 d.attente = Some(Attente::Accord {
                     appel: effet.appel().to_string(),
-                    demande: {
-                        // Demandé par un sous-agent : son nom, que la zone dit devant la question.
-                        let mut json = question.json(&id, &demande.outil);
-                        if let (Some(qui), Some(objet)) = (qui, json.as_object_mut()) {
-                            objet.insert("qui".into(), json!(qui.nom));
-                        }
-                        json
-                    },
+                    demande: montree,
                     reprise,
                 });
             });
@@ -878,6 +940,7 @@ impl Conduite {
             match self.reponse_a(&id, Some(&mut *demandeur)).await {
                 Some(Choix::Revoir) => {
                     self.revoir_le_workspace().await;
+                    id = uuid::Uuid::new_v4().to_string();
                     match self.regle(demande, vue).await {
                         Some(Decision::Accorde) => break Some((true, None)),
                         Some(Decision::Demander(autre)) => question = autre,
@@ -895,7 +958,7 @@ impl Conduite {
             if !self.vivant.annulation.est_annulee() {
                 self.ecrire(EtatTour::Effet, Some(effet), false).await?;
             }
-            return Ok(false);
+            return Ok(None);
         };
         if let Some(retenu) = retenu {
             self.retenir(retenu).await;
@@ -905,7 +968,7 @@ impl Conduite {
             self.etape_de_l_outil(demande, effet.appel());
         }
         self.ecrire(EtatTour::Effet, Some(effet), false).await?;
-        Ok(accorde)
+        Ok(Some(accorde))
     }
 
     /// La fin du tour pour les dossiers de travail du projet par défaut : une fiche à ceux que le modèle a laissés sans

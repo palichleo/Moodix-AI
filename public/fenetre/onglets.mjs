@@ -163,8 +163,8 @@ export function selonLesTours(etats = []) {
   };
 }
 
-/** L'onglet d'un tour : celui de sa conversation, ou de sa conversation principale quand le fil dit son `parent`. */
-export const ongletDuTour = evenement => evenement?.racine || evenement?.parent || evenement?.conversationId || null;
+/** L'onglet d'un tour : celui de sa conversation, ou de sa conversation principale quand le fil dit son `parent`, ou qu'il est en fond. */
+export const ongletDuTour = evenement => evenement?.racine || evenement?.parent || evenement?.tour?.fond?.principale || evenement?.conversationId || null;
 
 /** Les échecs déjà vus, gardés au redémarrage : par conversation, l'appel de la création ratée (`echec` de la liste). */
 export const CLE_VUS = 'moodix.onglets.echecs-vus';

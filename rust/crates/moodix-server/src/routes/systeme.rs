@@ -206,10 +206,21 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
     if etat.llama.installation_en_cours() {
         return Err(Probleme::new(Code::LlamaAvantRelance).into());
     }
-    if etat.arret.est_annulee() || occupe(&etat).await {
+    let toujours = demande.get("always") == Some(&Value::Bool(true));
+    // « Redémarrer » arrête les agents en fond, la page l'a demandé avant ; pas quand autre chose le retient.
+    let retenu = etat.arret.est_annulee()
+        || etat
+            .file
+            .en_cours()
+            .iter()
+            .any(|(genre, _)| *genre != TravailFile::ReponseChat)
+        || etat.boucle().repond(None).await;
+    if toujours && !retenu {
+        etat.boucle().arreter_ceux_en_fond(|_, _| true).await;
+    }
+    if retenu || occupe(&etat).await {
         return Err(Probleme::new(Code::RelanceOccupee).into());
     }
-    let toujours = demande.get("always") == Some(&Value::Bool(true));
     if !toujours {
         let page = etat.dossiers.page.clone();
         let actuelle = tokio::task::spawn_blocking(move || crate::page::Page::lire(&page))

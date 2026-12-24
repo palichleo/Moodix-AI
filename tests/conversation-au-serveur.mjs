@@ -115,6 +115,7 @@ function page({ messages = [dit('user', 'Un'), dit('assistant', 'Un.')], films =
       morceau("/**\n * Ce que l'historique a déjà", '\n/** « Mettre à la corbeille »'),
       morceau('function saveBeforeLeaving(', '\nasync function loadConversation('),
       morceau('async function mettreEnAttente(', '\n/**\n * (21/12) Une réponse finie avec des messages en attente'),
+      morceau('async function suivreLaReponseQuiVientSeule(', '\n/** The verbs of a creation'),
       morceau('async function keptByServer(', '\n// (0.6.92: no « ● Studio »'),
       morceau('/** La conversation `id` dessinée de nouveau', '\n/**\n * The conversation shown, drawn again'),
       morceau('/** La ligne interne d’une création lancée à la main'.replace('’', "'"), '\n/**\n * Ce que `appel` a donné'),
@@ -180,6 +181,30 @@ test('historique éteint : la note n’a pas de révision, elle entre dans la pa
   dire('conversation', { id: 'c1', revision: null, ajoutes: [NOTE] });
   await souffle();
   assert.deepEqual([contenus(state.messages), state.revisions.get('c1')], [['Un', 'Un.', NOTE.content], 3]);
+});
+
+test('une réponse qu’aucun message n’a lancée (une lecture finie, le dernier agent en fond) est suivie une fois, après celle qui se fait', async () => {
+  const { state, vu, serveur, dire, beginTurn, endTurn } = page(),
+    seule = (id, etat = 'contexte', conversationId = 'c1') => ({ quoi: 'etat', etat, id, conversationId, tour: { id, etat, suite: true } });
+  vu.tours.c1 = { id: 'r1', etat: 'modele' };
+  // La page suit encore la réponse à votre message : la reprise attend sa fin.
+  const encours = beginTurn('c1');
+  dire('tour', seule('r1'));
+  dire('tour', seule('r9', 'contexte', 'c2'));
+  dire('tour', seule('r1', 'modele'));
+  await souffle();
+  assert.deepEqual(vu.suivis, []);
+  serveur.c1 = { ...serveur.c1, messages: [...serveur.c1.messages, dit('user', '<task id="a" state="completed">', { internal: true, suite: true })], revision: 4 };
+  endTurn('c1', encours);
+  await souffle();
+  assert.deepEqual(vu.suivis, [['c1', 'r1']]);
+  assert.equal(state.messages.at(-1).suite, true);
+  // Finie avant d'être trouvée : relue, avec elle.
+  vu.tours = {};
+  serveur.c1 = { ...serveur.c1, messages: [...serveur.c1.messages, dit('assistant', 'Voici le tableau.')], revision: 5 };
+  dire('tour', seule('r2'));
+  await souffle();
+  assert.deepEqual([contenus(state.messages).at(-1), vu.suivis.length], ['Voici le tableau.', 1]);
 });
 
 test('ouverte pendant une réponse, la page tenait le modèle pour occupé : elle le relit à la fin, jusqu’à ce qu’il soit libre', async () => {

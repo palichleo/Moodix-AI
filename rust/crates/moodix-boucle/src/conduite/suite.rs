@@ -25,7 +25,7 @@ use moodix_agent::creation::est_en_file;
 use moodix_agent::serie;
 use moodix_agent::valeur::ecrit_par_l_utilisateur;
 use moodix_core::{Code, Probleme};
-use moodix_store::suite::est_la_note;
+use moodix_store::suite::ouvre_un_tour;
 use moodix_store::{Base, arrivees, conversations, tours};
 use rusqlite::Connection;
 
@@ -112,18 +112,15 @@ pub(super) fn poser_le_venu(messages: &mut [Value], venu: Option<&(String, Strin
     }
 }
 
-/// Le premier message du tour de suite : ce qui se pose sur « le dernier message de Moodix du tour » ne remonte pas à la
-/// réponse d'avant.
-pub(super) fn debut(donnees: &Donnees, messages: &[Value]) -> usize {
-    if donnees.suites.is_empty() {
-        return 0;
-    }
-    messages.iter().rposition(est_la_note).unwrap_or(0)
+/// Le premier message du tour quand aucun message de l'utilisateur ne l'a commencé (une suite, un rappel) : ce qui se pose sur « le
+/// dernier message de Moodix du tour » ne remonte pas à la réponse d'avant.
+pub(super) fn debut(messages: &[Value]) -> usize {
+    messages.iter().rposition(ouvre_un_tour).unwrap_or(0)
 }
 
 /// Les messages d'un tour encore caché, sans sa note.
 pub(super) fn sans_la_note(messages: &[Value]) -> &[Value] {
-    let dernier = messages.last().is_some_and(est_la_note);
+    let dernier = messages.last().is_some_and(ouvre_un_tour);
     &messages[..messages.len() - usize::from(dernier)]
 }
 
@@ -428,7 +425,7 @@ impl Conduite {
         if !self.vivant.montrer() {
             return Err(Arret::Arrete);
         }
-        if let Some(sienne) = self.messages.iter_mut().rev().find(|message| est_la_note(message)) {
+        if let Some(sienne) = self.messages.iter_mut().rev().find(|message| ouvre_un_tour(message)) {
             *sienne = note::faite();
         }
         Ok(())

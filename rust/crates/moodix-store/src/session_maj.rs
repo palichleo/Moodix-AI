@@ -254,8 +254,8 @@ fn message(entree: &Value) -> Result<Value, Probleme> {
     if let Some(part) = crate::a_reprendre::part(objet) {
         sortie.insert(crate::a_reprendre::PART.into(), part);
     }
-    if let Some(origine) = crate::sous_agents::garde(objet) {
-        sortie.insert(crate::sous_agents::CHAMP.into(), origine);
+    if let Some(suite) = crate::suite::garde(objet) {
+        sortie.insert(crate::suite::CHAMP.into(), suite);
     }
     Ok(Value::Object(sortie))
 }

@@ -450,7 +450,12 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   lui, avec le message suivant. `GET /api/arrivees?conversation=`, `POST /api/arrivees/{id}/modifier`
   `{conversationId, message}` et `/retirer` `{conversationId}` ; parti : `arrivee-deja-partie` (409). Au lancement,
   un message pris mais jamais écrit redevient en attente ; une réponse qui ne commence pas, ou dont l'écriture échoue,
-  l'y remet aussi. Pensée pour servir aussi aux sous-agents (`origine`).
+  l'y remet aussi. Un sous-agent a la sienne, pour vos messages. Celle d'une conversation reçoit aussi ce que Moodix annonce au
+  modèle sans le montrer, un avis (`origine` ; `est_un_avis`, `estUnAvis` dans la page) : la fin d'un programme, celle d'une lecture,
+  le rapport d'un sous-agent en fond. Les avis passent devant vos messages, les rapports arrivés ensemble dans un seul message. Un avis
+  qui rappelle le modèle (`rappelle`) ouvre un tour quand aucune réponse ne le lit : son message porte `suite: true`
+  (`moodix_store::suite`), et la page en fait une réponse à part (`ouvreUnTour`) qu'elle suit d'elle-même. Régénérer et Modifier
+  gardent les avis.
   Après une création du tour, faite ou ratée (23/12), un message qui attend ouvre la réponse suivante : le tour finit sur
   sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
   Ce qui devait suivre cette création (« une image, puis sa vidéo ») n'est pas perdu (23/12, `conduite/suite.rs`) : le tour
@@ -478,8 +483,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   demander), jamais la création ni `task` (une profondeur), le même modèle, la même réflexion, les mêmes accords
   retenus ; le compte des réponses du message est partagé (« Continuer ? »). Un rapport de `task` n'est jamais effacé
   par l'allègement (le relire voudrait tout relancer). Les `task` d'une même réponse sont tous lancés avant que ses
-  appels ne se suivent (ils travaillent ensemble, autant que les cases du modèle le permettent ; ce qui reste quand la
-  réponse s'arrête en route s'arrête avec elle, `ArretALaFin`). Les demandes d'accord d'un sous-agent passent par le
+  appels ne se suivent (ils travaillent ensemble, autant que les cases du modèle le permettent ; ce qui reste attendu quand la
+  réponse s'arrête en route s'arrête avec elle, `ArretALaFin`). Attendu, les demandes d'accord d'un sous-agent passent par le
   canal de la réponse principale (`DemandeDAccord`) : posées dans sa zone, une à la fois, avec son nom (`qui`),
   répondues comme les autres ; `explore` refuse avant. « Continuer ? » passe par le même canal
   (`DemandeALaConduite`). Un sous-agent arrêté pendant sa question : elle s'efface, la suivante vient. Clé de cache :
@@ -504,6 +509,26 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   redessinée à la relecture depuis les résultats et `/api/sous-agents`) et `public/chat/vue-sous-agent.mjs` (sa
   conversation à la place de la principale, sous une barre « le titre / son nom » ; sa saisie dépose dans sa boîte ;
   Échap revient à l'endroit quitté). Essais : `tests/sous-agents.mjs`.
+- Parler pendant que des sous-agents travaillent (24/12, `conduite/sous_agents/fond.rs`, la règle à ce seul endroit). Vous écrivez :
+  ceux que la réponse attendait passent en fond et n'en reviennent pas. Chaque `task` pas fini rend `state="running"`
+  (`sous_agent::en_fond`), votre message part, et ni la fin de cette réponse ni « Interrompre » ne les arrêtent plus. Vous n'écrivez
+  rien : rien ne change. `Donnees::fond` le dit dans la ligne du tour et dans sa vue (`fond: {principale, appel, reponse, nom, genre}`).
+  - Le rapport est déposé dans l'écriture même de la fin du tour (`Conduite::ecrire`) : une fois, Moodix coupé à cet instant ou non. Fini
+    juste quand vous écrivez, il va à l'appel ou à la boîte, jamais aux deux. Le dernier fini rappelle le modèle une fois pour tous ;
+    écrivez avant, et votre réponse lit ceux déjà finis.
+  - Un accord et « Continuer ? », il les pose dans son propre tour, à son nom : la page les montre dans la conversation principale,
+    même sans réponse en cours, et ils se retrouvent après un arrêt. Celui que la réponse posait pour lui garde son identifiant. Ce que
+    vous écrivez alors est pour Moodix et n'y répond pas.
+  - Arrêté par vous (`POST /api/tours/{id}/arreter`), son rapport le dit ; tous arrêtés, le modèle n'est pas rappelé. Moodix fermé :
+    interrompus, dits au message suivant, et rien ne repart seul.
+  - Son appel quitte la conversation (Régénérer, Modifier, une autre page) : il s'arrête, sans rapport. À la corbeille, ou son projet
+    supprimé : il s'arrête d'abord, et ne retient pas la suppression (`Boucle::repond`) ; une autre conversation au modèle la retient,
+    comme avant. « Redémarrer » les arrête une fois la question acceptée ; une mise à jour attend leur fin.
+  - Ils ne retiennent ni une création, ni une lecture, ni un message.
+  - La page : `public/chat/bande.mjs`, au-dessus de la saisie, une seule sorte de ligne pour deux sources, les agents en fond
+    (`sous-agents.mjs`) et les programmes (`programmes.mjs`). `GET /api/tours` dit ceux de toutes les conversations : la page
+    rechargée les y retrouve, et la question avant de fermer les nomme. Essais : `moodix-boucle/tests/agent/fond.rs`,
+    `moodix-server/tests/agents_en_fond.rs`, `tests/agents-en-fond.mjs` ; contrôle d'interface : `agentsEnFond` (vrais tours, faux modèle).
 - Les formules d'une réponse (24/12, `public/formules.mjs`, `public/composants/formule.mjs`, `public/chat/texte.mjs`) : `$…$`, `$$…$$`, `\(…\)`
   et `\[…\]` sont retirées du texte avant toute mise en forme, puis dessinées par KaTeX (`public/vendor/katex`, chargé à la première), par
   son arbre et non par `katex.render`, qui pose des attributs « style » que la page refuse. Jamais dans du code ni dans un message de
@@ -525,7 +550,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   - Il ne retient ni une fermeture, ni une relance, ni une mise à jour, ni un serveur que sa fenêtre a perdu : il s'arrête
     avec Moodix. `GET /api/programmes` dit ce qui tourne, à demander avant. Encore `en-cours` dans la base au lancement, il
     était à un Moodix qui a planté : dit arrêté avant la première demande. Sa conversation à la corbeille l'arrête aussi.
-  - La croix, Alt+F4 et la barre des tâches posent la même question, une fois, si un programme tourne : la fenêtre demande à la
+  - La croix, Alt+F4 et la barre des tâches posent la même question, une fois, si un programme tourne ou si un agent travaille en
+    fond : la fenêtre demande à la
     page où elle en est (`fenetre/fermeture.rs`, `window.moodixFermeture`). Au moindre doute ou si l'on insiste, elle se ferme.
   - Arrêté (par vous, par le modèle, sa conversation supprimée), il a trois secondes pour finir ce qu'il écrit, avec tout ce qu'il a
     lancé : un film arrêté se lit. Puis il est coupé. Windows n'a pas de `SIGTERM` : `moodix prier <pid>` (`processus::messager`), un

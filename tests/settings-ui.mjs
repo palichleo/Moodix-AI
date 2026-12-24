@@ -200,8 +200,9 @@ async function settingsUI({
     texteEnAttente: () => '',
     // (21/12) The sub-agents: their lines and their view (chat/sous-agents.mjs, chat/vue-sous-agent.mjs): nothing of these tests.
     // (24/12) Les programmes que l'agent laisse tourner (chat/programmes.mjs) : aucun ne tourne.
+    bandeDuChat: () => ({ source: () => () => {} }),
     programmesDuChat: () => ({ brancher() {}, suivre() {}, relire: async () => {}, laisserPartir: async () => true }),
-    registreDesSousAgents: () => ({ brancher() {}, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
+    registreDesSousAgents: () => ({ brancher() {}, suivre() {}, enFond: () => false, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
     vueSousAgent: () => ({ ouverte: () => false, suivre() {}, peindre() {}, touche: () => false, arreter: () => false }),
     estUnSousAgent: () => false,
     lecturesDuChat: () => ({ brancher() {}, relire: async () => {}, toutRelire() {}, deLAppel: () => null }),
@@ -476,6 +477,19 @@ test('la carte restée prise : le fil le dit, avec les mots du Studio ; Envoyer 
   ui.state.status = { ...ui.state.status, toolJob: null };
   ui.updateControls();
   assert.deepEqual([ui.carte()[0], line.textContent, ui.$('send').dataset.tip], [false, '', 'Envoyer (Entrée)']);
+});
+
+test('des agents en fond occupent le modèle : envoyer, et fermer Moodix, restent possibles ; occupé pour une autre fenêtre, non', async () => {
+  let enFond = false;
+  const registre = { brancher() {}, suivre() {}, enFond: () => enFond, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} },
+    ui = await settingsUI({ pieces: { registreDesSousAgents: () => registre } });
+  ui.$('prompt').value = 'C’est quoi, le HT ?';
+  ui.state.status = { ...ui.state.status, busy: true };
+  ui.updateControls();
+  assert.deepEqual([ui.$('send').disabled, ui.$('shutdown-app').disabled, ui.$('restart-app').disabled], [true, true, true]);
+  enFond = true;
+  ui.updateControls();
+  assert.deepEqual([ui.$('send').disabled, ui.$('shutdown-app').disabled, ui.$('restart-app').disabled], [false, false, false]);
 });
 
 test('an older settings load cannot unlock the next dialog', async () => {

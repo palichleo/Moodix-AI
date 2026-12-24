@@ -1,12 +1,13 @@
-//! La note qui ouvre la suite d'une création (« une image, puis sa vidéo », un message écrit entre les deux) : interne, elle
-//! commence un tour que l'utilisateur n'a pas écrit. La page y ouvre un bloc à part.
+//! Un message interne qui commence un tour que l'utilisateur n'a pas écrit : la note qui ouvre la suite d'une création (« une image,
+//! puis sa vidéo », un message écrit entre les deux), ou l'avis qui rappelle le modèle (`arrivees`). La page y ouvre une réponse à
+//! part ; le même avis lu en pleine réponse ne porte pas cette marque.
 
 use serde_json::{Map, Value};
 
 pub const CHAMP: &str = "suite";
 
-/// Ce message est cette note.
-pub fn est_la_note(message: &Value) -> bool {
+/// Ce message ouvre un tour sans l'utilisateur.
+pub fn ouvre_un_tour(message: &Value) -> bool {
     message.as_object().and_then(garde).is_some()
 }
 

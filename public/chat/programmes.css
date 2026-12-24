@@ -1,4 +1,5 @@
-/* Les programmes que l'agent laisse tourner : une bande au-dessus de la saisie, une ligne chacun (programmes.mjs). */
+/* Ce qui travaille sans qu'une réponse ne l'attende, les agents en fond et les programmes laissés en marche : une bande au-dessus de
+   la saisie, une ligne chacun (bande.mjs). */
 .programmes {
   --programme: 40px;
   flex: none;
@@ -29,6 +30,18 @@
 }
 .programme + .programme {
   border-top: 1px solid var(--fil);
+}
+/* Tout sauf le carré : d'un agent, un clic ouvre sa conversation. */
+.programme-corps {
+  display: grid;
+  grid-column: 1 / 5;
+  grid-template-columns: subgrid;
+  align-items: center;
+  height: 100%;
+  text-align: left;
+}
+button.programme-corps:hover {
+  color: var(--ivoire);
 }
 .programme-signe {
   display: flex;

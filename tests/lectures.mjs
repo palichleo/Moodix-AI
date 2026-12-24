@@ -25,7 +25,6 @@ function monde(t, { reponses = () => ({ lectures: [] }) } = {}) {
   const { corps } = poserPage(t),
     appels = [],
     dits = [],
-    finies = [],
     ecouteurs = {};
   let rang = 0,
     mesurer = null;
@@ -36,14 +35,14 @@ function monde(t, { reponses = () => ({ lectures: [] }) } = {}) {
       return { json: async () => dit };
     },
     notice: mots => dits.push(mots),
-    quandFinie: id => finies.push(id),
+
     view: { ResizeObserver: class { constructor(faire) { mesurer = width => faire([{ contentRect: { width } }]); } observe() {} } },
   });
   lectures.brancher({ ecouter: (genre, rappel) => (ecouteurs[genre] = rappel) });
   const bloc = lectures.deLAppel('c1', RESULTAT);
   corps.append(bloc);
   return {
-    lectures, bloc, corps, appels, dits, finies,
+    lectures, bloc, corps, appels, dits,
     dire: (dite, numero = ++rang) => ecouteurs.lecture(dite, (rang = Math.max(rang, numero)) && numero),
     trou: () => ecouteurs.trou({}, null),
     largeur: pixels => mesurer(pixels),
@@ -128,7 +127,7 @@ test('une lecture restée sur un autre ordinateur n’a pas de bloc ; le serveur
 
 test('le fil la fait avancer ; un événement en retard ou d’une autre conversation n’y change rien', async t => {
   let repondre;
-  const { lectures, dire, trou, mots, carres, appels, finies } = monde(t, { reponses: () => new Promise(suite => (repondre = suite)) });
+  const { lectures, dire, trou, mots, carres, appels } = monde(t, { reponses: () => new Promise(suite => (repondre = suite)) });
   dire(vue({ etats: 'oooo......' }), 5);
   dire(vue({ etats: 'oo........' }), 4);
   dire(vue({ conversation: 'c2', etats: 'ooooooooo.' }), 6);
@@ -140,18 +139,17 @@ test('le fil la fait avancer ; un événement en retard ou d’une autre convers
   repondre({ lectures: [vue({ etats: 'ooooo.....' })] });
   await attendre();
   assert.deepEqual([appels, mots()[0]], [['lectures?conversation=c1'], '7 sur 10']);
-  assert.deepEqual(finies, []);
   dire(vue({ etat: 'finie', etats: 'oooooooooo' }), 2);
   dire(vue({ etat: 'finie', etats: 'oooooooooo' }), 3);
-  assert.deepEqual([finies, mots()[0]], [['c1'], '10 fichiers lus']);
+  assert.equal(mots()[0], '10 fichiers lus');
   await lectures.relire('c3');
   assert.equal(appels.length, 1);
 });
 
-test('déjà finie quand la conversation s’ouvre : personne n’est attendu', async t => {
-  const { lectures, finies, mots } = monde(t, { reponses: () => ({ lectures: [vue({ etat: 'finie', etats: 'oooooooooo' })] }) });
+test('déjà finie quand la conversation s’ouvre : elle le dit', async t => {
+  const { lectures, mots } = monde(t, { reponses: () => ({ lectures: [vue({ etat: 'finie', etats: 'oooooooooo' })] }) });
   await lectures.relire('c1');
-  assert.deepEqual([mots()[0], finies], ['10 fichiers lus', []]);
+  assert.equal(mots()[0], '10 fichiers lus');
 });
 
 test('pause, reprendre, arrêter : le même bouton garde le clavier, et la réponse suffit', async t => {
@@ -235,7 +233,9 @@ test('un nom de dossier reste du texte, ses signes cachés montrés', t => {
 
 // ---------- sa place dans la conversation
 const APPEL = { role: 'assistant', content: '', tool_calls: [{ id: 'a', function: { name: 'ask_each_file', arguments: '{}' } }] },
-  AVIS = { role: 'user', internal: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' };
+  AVIS = { role: 'user', internal: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' },
+  // Celui qui a rappelé Moodix : le serveur le marque (moodix-store, `suite`).
+  RAPPEL = { ...AVIS, suite: true };
 
 test('l’outil n’est pas une création', () => {
   assert.ok(estUneLecture(APPEL.tool_calls[0]));
@@ -246,9 +246,9 @@ test('la réponse à la fin d’une lecture est la sienne : ni son temps ni ses 
   const messages = [
     { role: 'user', content: 'Le total ?' }, APPEL, { ...RESULTAT, tool_call_id: 'a' }, { role: 'assistant', content: 'Je lis.', bilan: { ms: 6000 } },
     { role: 'user', content: 'Un mot pour mon comptable.' }, { role: 'assistant', content: 'Bonjour.', etapes: [{ genre: 'pense', ms: 1 }], bilan: { ms: 4000 } },
-    AVIS, { role: 'assistant', content: 'Le total est de 12 €.', bilan: { ms: 41_000 } },
+    RAPPEL, { role: 'assistant', content: 'Le total est de 12 €.', bilan: { ms: 41_000 } },
   ];
-  assert.equal(ouvreUnTour(AVIS, 6, messages), true);
+  assert.equal(ouvreUnTour(RAPPEL, 6, messages), true);
   assert.equal(bilanDuTour(messages, 5).ms, 4000);
   assert.equal(bilanDuTour(messages, 7).ms, 41_000);
   assert.deepEqual(departDuBloc(messages.slice(0, 7)), { debut: 0, avant: 0, posees: 0 });

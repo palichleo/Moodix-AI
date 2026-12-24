@@ -149,6 +149,24 @@ fn les_textes_ne_nomment_que_des_outils_qui_existent() {
     assert!(lus > 8, "les textes ne sont plus lus ({lus})");
 }
 
+#[test]
+fn un_sous_agent_laisse_en_fond_le_dit_dans_la_forme_d_un_resultat() {
+    let dit = en_fond("abc");
+    assert_eq!(
+        dit,
+        "<task id=\"abc\" state=\"running\">\nThe user wrote to you while this agent works. Answer them now. The agent keeps working; its report will come to you in a later message. Do not start this task again and do not guess its result.\n</task>"
+    );
+    assert!(est_en_fond(&dit));
+    // Un rapport qui en cite un, ou un autre résultat, n'en est pas un.
+    for autre in [
+        rendu("abc", &Fin::Fini(dit.clone()), &[]),
+        format!("Lu : {dit}"),
+        String::new(),
+    ] {
+        assert!(!est_en_fond(&autre), "{autre}");
+    }
+}
+
 #[tokio::test]
 async fn sans_lanceur_un_sous_agent_ne_lance_rien() {
     let outil = SousAgent::new();
