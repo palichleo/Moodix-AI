@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use moodix_agent::formulation::Formulation;
 use moodix_agent::passages::demande::{Demander, EtatModele as EtatDuPassage, Reponse as ReponseDuPassage};
 use moodix_boucle::conduite::creation::Decision;
-use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Nouveau, Reponse, Services, Verdict};
+use moodix_boucle::conduite::{Boucle, ModeleActuel, Modeles, Modifier, Nouveau, Reponse, Services, Verdict};
 use moodix_boucle::contexte::{self, CatalogueDuChat, VueDuModele};
 use moodix_boucle::creations::{Accord, Contexte as ContexteDeCreation, Creations, PlaceEnFile, Reglages};
 use moodix_boucle::local::ModeleLocal;
@@ -43,6 +43,7 @@ use crate::reponse::{Resultat, json};
 pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/tours", route_post(commencer).get(de_la_conversation))
+        .route("/api/tours/modifier", route_post(modifier))
         .route("/api/tours/{id}", route_get(lire))
         .route("/api/sous-agents", route_get(sous_agents))
         .route("/api/history/{conversation}/appels/{appel}", route_get(appel))
@@ -779,9 +780,31 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
     };
     // Pendant une création, la réponse commence et attend qu'elle rende la carte du modèle de chat, s'il y est
     // (`conduite/pause.rs`) ; un modèle distant ou sur une autre carte répond aussitôt.
-    let vue = etat.boucle().commencer(nouveau).await?;
+    let mut vue = etat.boucle().commencer(nouveau).await?;
     super::lectures::suivre_la_conversation(&etat, &reprise).await?;
+    if let Some(conversation) = vue.get_mut("conversation").map(Value::take) {
+        vue["conversation"] = crate::routes::donnees::vue_historique(&etat, conversation);
+    }
     Ok(json(StatusCode::ACCEPTED, &vue))
+}
+
+/// « Modifier » le dernier message : `{conversationId, message, revision}`, et `messages` quand l'historique est éteint. Rend la
+/// conversation gardée, ce message le dernier (`{conversation: {id, messages, revision}}`).
+async fn modifier(State(etat): State<Etat>, requete: Request) -> Resultat {
+    let entree = objet(requete).await?;
+    let conversation = uuid_de(entree.get("conversationId"))?;
+    let historique = crate::routes::donnees::historique_garde(&etat).await?;
+    let reprise = Modifier {
+        conversation: conversation.clone(),
+        message: entree.get("message").cloned().unwrap_or(Value::Null),
+        revision: entree.get("revision").and_then(Value::as_i64),
+        historique,
+        messages: entree.get("messages").and_then(Value::as_array).cloned(),
+    };
+    let gardee = etat.boucle().modifier(reprise).await?;
+    super::lectures::suivre_la_conversation(&etat, &conversation).await?;
+    let vue = crate::routes::donnees::vue_historique(&etat, gardee);
+    Ok(json(StatusCode::OK, &json!({ "conversation": vue })))
 }
 
 /// « La génération utilise le GPU. » quand une création tient la carte (`runtime.active`).

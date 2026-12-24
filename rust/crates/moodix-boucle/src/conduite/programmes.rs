@@ -20,6 +20,7 @@ use crate::tour::{Donnees, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_outils::programmes::A_DIRE;
 use moodix_store::arrivees::{self, Arrivee};
+use moodix_store::messages::attend_sa_reponse;
 use moodix_store::{conversations, tours};
 
 impl Boucle {
@@ -101,6 +102,13 @@ async fn preparer(
                 None => conversations::lire(connexion, &dossier, &ici)?,
             };
             if lue["incomplete"] == true && !rappel {
+                return Ok(None);
+            }
+            // Repris dans la saisie (« Modifier »), un message est peut-être en train de se récrire : l'avis partira avec lui. Rendu
+            // par une réponse arrêtée, il ne retient rien, et reste dans la conversation.
+            let messages = lue["messages"].as_array().map_or(&[][..], Vec::as_slice);
+            let en_saisie = lue["incomplete"] == true && attend_sa_reponse(messages);
+            if en_saisie && ligne.json["fin"]["rendu"] != true {
                 return Ok(None);
             }
             Ok(Some((ligne, lue, arrivees::prendre(connexion, &ici, usize::MAX)?)))

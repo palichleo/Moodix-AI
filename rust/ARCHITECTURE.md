@@ -454,8 +454,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   modèle sans le montrer, un avis (`origine` ; `est_un_avis`, `estUnAvis` dans la page) : la fin d'un programme, celle d'une lecture,
   le rapport d'un sous-agent en fond. Les avis passent devant vos messages, les rapports arrivés ensemble dans un seul message. Un avis
   qui rappelle le modèle (`rappelle`) ouvre un tour quand aucune réponse ne le lit : son message porte `suite: true`
-  (`moodix_store::suite`), et la page en fait une réponse à part (`ouvreUnTour`) qu'elle suit d'elle-même. Régénérer et Modifier
-  gardent les avis.
+  (`moodix_store::suite`), et la page en fait une réponse à part (`ouvreUnTour`) qu'elle suit d'elle-même. Un message repris dans la
+  saisie (« Modifier ») retient ce rappel : l'avis part avec lui.
   Après une création du tour, faite ou ratée (23/12), un message qui attend ouvre la réponse suivante : le tour finit sur
   sa prise (`silence`), et la question vient sous elle. Jamais dans le passage muet, dont les mots sont jetés.
   Ce qui devait suivre cette création (« une image, puis sa vidéo ») n'est pas perdu (23/12, `conduite/suite.rs`) : le tour
@@ -473,6 +473,11 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   livré entre une proposition annoncée et les mots qui l'annoncent. Une réponse finie avec des messages en attente : la page suit celle qu'ils lancent
   (`suivreLaSuite`, `followServerTurn`) ; finie avant d'être trouvée, la conversation est redessinée. Une création qui s'y fait
   garde alors ses cadres, qui passent dans la nouvelle réponse (`rejoindre`, public/chat/creations). Contrôle d'interface : `messageEnAttente` (réponse imitée).
+- Repartir du dernier message (24/12, `conduite/repartir.rs`) : le serveur seul décide de ce qui reste (`couper` : les notes de remise et
+  les avis, le reste part), arrête les agents et les lectures partis, écrit et répond ; la page montre la `conversation` reçue.
+  « Régénérer » est un tour (`regenerer`) : prise et écrite avec lui, la réponse d'avant ne se perd pas si la demande n'aboutit pas.
+  « Modifier » : `POST /api/tours/modifier` `{conversationId, message, revision, messages}`. Un autre `message` que celui de la page, ou une
+  autre révision : rien ne change (`perime`), la page relit. Elle garde ce qui se demande avant (prises, fichiers changés).
 - Les sous-agents (21/12, sous-agents-plan.md, option A ; `moodix-outils/src/sous_agent.rs`,
   `moodix-boucle/src/conduite/sous_agents.rs`, base au format 5) : l'Agent allumé, la conversation principale reçoit
   l'outil `task` (texte de l'ancien `task` d'OpenCode, genres `explore` et `general`). Un appel lance un tour dans une
@@ -627,7 +632,7 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 
 Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
 - `POST /api/tours` reçoit `{conversationId, project, message, copies, screen, lookedBefore, inStudio, thinking,
-  instructions, revision, regenerer}` ; `message` est celui que la page faisait (`userContent`), ses images avec leur
+  instructions, revision, regenerer}` (`regenerer` : « Repartir du dernier message », plus haut) ; `message` est celui que la page faisait (`userContent`), ses images avec leur
   fichier ; `copies` : les copies réduites des images jointes de la conversation, par nom de fichier, faites par la
   page comme avant (`fillCopies`, son canevas) : le modèle lit les mêmes octets qu'avant. `GET /api/tours?conversation=`
   rend le tour qui tourne dans une conversation (une page qui l'ouvre le suit). `POST /api/tours/{id}/reponse`

@@ -27,7 +27,8 @@ use moodix_store::messages::TEXTE_MAX;
 /// Ce que donne un message envoyé : une réponse qui commence, ou un message mis en attente (une réponse tourne déjà
 /// dans sa conversation).
 pub enum Commence {
-    Tour(Arc<Vivant>),
+    /// Régénérée : ce que la conversation garde, son message le dernier.
+    Tour(Arc<Vivant>, Option<Vec<Value>>),
     EnAttente(Arrivee),
 }
 

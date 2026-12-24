@@ -169,7 +169,7 @@ impl LanceurDuTour {
         )
         .await;
         let refus = match commence {
-            Ok(Commence::Tour(vivant)) => {
+            Ok(Commence::Tour(vivant, _)) => {
                 // La page de la conversation principale dessine son bloc et suit son tour.
                 crate::evenement::publier(
                     &self.services.fil,

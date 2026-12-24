@@ -530,7 +530,7 @@ export async function tourParLeServeur(t) {
     // Une réponse s'y faisait déjà, demandée d'une autre fenêtre : le message attend au serveur, comme écrit pendant elle.
     if (tour.enAttente) throw Object.assign(new Error('Moodix répond déjà dans cette conversation.'), { enAttente: tour.enAttente });
     id = tour.id;
-    t.recu?.();
+    t.recu?.(tour);
     traiter = enchainer;
     for (const evenement of vus.splice(0))
       if (evenement.id === id) {

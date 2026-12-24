@@ -779,8 +779,8 @@ Décidé en le codant :
 | E12 | refus « changée dans un autre onglet » (`staleIds`, révision) | la révision que la page tient, donnée avec la demande : 409 `stale` comme avant | fait |
 | E13 | `waitForModel` (le modèle se charge, « Le modèle se charge ») | état `contexte` : le tour attend le modèle prêt ; l'événement `tour` dit `attend-modele` | fait |
 | E14 | `takenElsewhere` (un autre onglet a repris la conversation pendant l'attente) | disparaît : un seul tour par conversation, au serveur | décidé |
-| E15 | « Modifier » (`takeBack(false)`) | page (la conversation raccourcie par `/api/history/save`, comme avant) | page |
-| E16 | « Régénérer » (`takeBack(true)`) | page (`takeBack`, la conversation raccourcie par `/api/history/save`), puis un tour comme un autre ; `POST /api/tours` sait aussi `regenerer` (le serveur retire le dernier échange) | fait |
+| E15 | « Modifier » (`takeBack(false)`) | serveur (`POST /api/tours/modifier`, `conduite/repartir.rs`) ; la page rend le message à la saisie | fait |
+| E16 | « Régénérer » (`takeBack(true)`) | serveur (`POST /api/tours`, `regenerer`, `conduite/repartir.rs`) | fait |
 
 ### La boucle (un passage par demande au modèle)
 

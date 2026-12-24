@@ -19,6 +19,8 @@ mod personnage;
 mod programmes;
 pub(crate) mod regard;
 mod remise;
+mod repartir;
+pub use repartir::Reprise as Modifier;
 mod reponses;
 mod reprise;
 mod resultats;
@@ -166,7 +168,7 @@ pub struct Nouveau {
     pub messages: Option<Vec<Value>>,
     /// Les consignes de tous (`globalInstructions`), pour une conversation sans message.
     pub consignes_globales: String,
-    /// « Régénérer » : le dernier échange retiré, le même message renvoyé.
+    /// « Régénérer » : le dernier échange retiré, son message renvoyé (`repartir`). `message` est celui que la page montre.
     pub regenerer: bool,
 }
 
@@ -299,6 +301,11 @@ impl Vivant {
         if let Some(messages) = messages.and_then(Value::as_array_mut) {
             messages.push(message.clone());
         }
+    }
+
+    /// Remplace la conversation qu'il tient, l'historique éteint.
+    fn garder_ceci(&self, conversation: Value) {
+        *self.gardee.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(conversation);
     }
 
     /// La conversation qu'il tient en mémoire, l'historique éteint.
@@ -737,13 +744,7 @@ async fn commencer_dedans(
             famille.parent
         );
     }
-    let mut gardes = vivants.lock().await;
-    // Ses fichiers sont en train d'être remis comme avant : elle commence après, et le modèle le lira.
-    while remise::se_fait(&services, &nouveau.conversation) {
-        drop(gardes);
-        remise::attendre().await;
-        gardes = vivants.lock().await;
-    }
+    let mut gardes = remise::vivants_libres(&services, &vivants, &nouveau.conversation).await;
     let suite = boite.as_ref().and_then(|boite| boite.suite.clone());
     if let Some(suite) = &suite {
         let occupee = gardes
@@ -855,57 +856,29 @@ async fn commencer_dedans(
     let id = uuid::Uuid::new_v4().to_string();
     let conversation = nouveau.conversation.clone();
     let historique = nouveau.historique;
-    let dossier = services.historique_dossier.clone();
-    // Un message de l'utilisateur dans une conversation qu'une autre fenêtre a mise à la corbeille : elle en sort
-    // entière. Lue comme absente, ce message seul prenait la place de tout ce qu'elle disait.
-    let de_l_utilisateur = suite.is_none() && famille.is_none();
-    let session = services.session.clone();
-    let lue = {
-        let conversation = conversation.clone();
-        services
-            .base
-            .faire(move |connexion| {
-                if !historique {
-                    return Ok(None);
-                }
-                if de_l_utilisateur && conversations::a_la_corbeille(connexion, &conversation)? {
-                    let id = json!(conversation);
-                    moodix_store::corbeille::rendre_conversation(connexion, &session, Some(&id), "serveur")?;
-                }
-                match conversations::lire(connexion, &dossier, &conversation) {
-                    Ok(lue) => Ok(Some(lue)),
-                    Err(probleme) if probleme.code == Code::ConversationOuImageIntrouvable => Ok(None),
-                    Err(probleme) => Err(probleme),
-                }
-            })
-            .await?
+    let lue = match historique {
+        true => repartir::lue(&services, &conversation, suite.is_none() && famille.is_none()).await?,
+        false => None,
     };
     // Effacée pendant que la suite se préparait : elle ne revient pas.
     if suite.is_some() && historique && lue.is_none() {
         return Err(Probleme::new(Code::ConversationOuImageIntrouvable));
     }
+    // Commencée par un avis : personne n'a de message à reprendre si elle s'arrête, et elle est à part dans le fil.
+    let rappel = suite.is_none() && !nouveau.regenerer && nouveau.message["internal"] == true;
+    let incomplete = lue.as_ref().is_some_and(|lue| lue["incomplete"] == true);
     let (mut messages, revision, consignes) = match &lue {
         Some(lue) => {
-            if let (Some(tenue), Some(garde)) = (nouveau.revision, lue.get("revision").and_then(Value::as_i64))
-                && tenue != garde
-            {
-                return Err(
-                    Probleme::new(Code::BoucleConversationChangee).drapeaux(moodix_core::Drapeaux {
-                        perime: true,
-                        ..moodix_core::Drapeaux::default()
-                    }),
-                );
+            if repartir::a_change(lue, nouveau.revision) {
+                return Err(repartir::perimee(Code::BoucleConversationChangee));
             }
-            let mut messages = transcription::appels_fermes(
-                lue.get("messages")
-                    .and_then(Value::as_array)
-                    .map(Vec::as_slice)
-                    .unwrap_or_default(),
-            );
+            let mut messages = repartir::messages_de(lue);
             // Son dernier message jamais parti attend dans la boîte de la page : c'est lui qui repart. Celui d'un
-            // sous-agent n'attend nulle part ailleurs : il reste.
+            // sous-agent n'attend nulle part ailleurs : il reste ; de même quand Moodix reprend seul, personne ne le renvoie.
             if famille.is_none()
-                && lue.get("incomplete") == Some(&Value::Bool(true))
+                && !rappel
+                && !nouveau.regenerer
+                && incomplete
                 && moodix_store::messages::attend_sa_reponse(&messages)
             {
                 messages.pop();
@@ -922,22 +895,9 @@ async fn commencer_dedans(
         }
     };
     let message = if nouveau.regenerer {
-        let Some(rang) = messages
-            .iter()
-            .rposition(moodix_store::messages::ecrit_par_l_utilisateur)
-        else {
-            return Err(Probleme::new(Code::BoucleRienARegenerer));
-        };
-        let message = messages[rang].clone();
-        // Ce que l'utilisateur a remis depuis reste vrai des réponses d'avant, comme ce que Moodix y a annoncé.
-        let vrais: Vec<Value> = messages
-            .drain(rang..)
-            .filter(|message| {
-                crate::changements::note::est_une_note(message) || moodix_store::arrivees::est_un_avis(message)
-            })
-            .collect();
-        messages.extend(vrais);
-        message
+        let depart = repartir::couper(messages, incomplete, &nouveau.message)?;
+        messages = depart.restent;
+        depart.message
     } else {
         nouveau.message.clone()
     };
@@ -978,8 +938,6 @@ async fn commencer_dedans(
         }
     };
     crate::bilan::clore(&mut messages);
-    // Commencée par un avis : personne n'a de message à reprendre si elle s'arrête, et elle est à part dans le fil.
-    let rappel = suite.is_none() && message["internal"] == true;
     let mut message = message;
     if rappel {
         message[moodix_store::suite::CHAMP] = json!(true);
@@ -1091,6 +1049,7 @@ async fn commencer_dedans(
     conduite.a_effacer = boite.ids;
     conduite.ecrire(EtatTour::Recu, None, true).await?;
     sous_agents::suivre(&gardes, &conversation, &conduite.messages);
+    let repartie = nouveau.regenerer.then(|| a_garder(&conduite.messages));
     gardes.push(vivant.clone());
     drop(gardes);
     let relance = (services, vivants.clone(), suivis, conversation, vivant.clone());
@@ -1099,7 +1058,7 @@ async fn commencer_dedans(
         let (services, vivants, suivis, conversation, vivant) = relance;
         arrivees::relancer(services, vivants, suivis, conversation, etat, vivant, essais).await;
     });
-    Ok(Commence::Tour(vivant))
+    Ok(Commence::Tour(vivant, repartie))
 }
 
 /// Les tours finis s'en vont. Rend les messages que celui de `conversation` tenait, l'historique éteint.
@@ -1430,11 +1389,7 @@ impl Conduite {
             entree
         });
         if let (false, Some(entree)) = (self.historique, &gardee) {
-            *self
-                .vivant
-                .gardee
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Value::Object(entree.clone()));
+            self.vivant.garder_ceci(Value::Object(entree.clone()));
         }
         let a_ecrire = gardee.filter(|_| self.historique && !donnees.cachee);
         let dossier = self.services.historique_dossier.clone();
@@ -2870,7 +2825,8 @@ impl Boucle {
     }
 
     /// Un tour neuf ; ce que la page en lit aussitôt.
-    /// La vue du tour qui commence ; ou, une réponse tournant déjà dans la conversation, le message mis en attente
+    /// La vue du tour qui commence (régénérée, avec ce que la conversation garde : `conversation: {id, messages}`, son message le
+    /// dernier) ; ou, une réponse tournant déjà dans la conversation, le message mis en attente
     /// (`{enAttente: {id, conversationId, message, deposeLe}}`).
     pub async fn commencer(&self, nouveau: Nouveau) -> Result<Value, Probleme> {
         let commence = commencer(
@@ -2881,7 +2837,12 @@ impl Boucle {
         )
         .await?;
         Ok(match commence {
-            Commence::Tour(vivant) => vivant.vue(),
+            Commence::Tour(vivant, None) => vivant.vue(),
+            Commence::Tour(vivant, Some(messages)) => {
+                let mut vue = vivant.vue();
+                vue["conversation"] = json!({ "id": vivant.conversation, "messages": messages });
+                vue
+            }
             Commence::EnAttente(arrivee) => json!({ "enAttente": arrivee.json() }),
         })
     }

@@ -94,6 +94,15 @@ fn note_commencee(reste: &str) -> bool {
     [NOTE_STUDIO, NOTE_BOBINE].iter().any(|note| note.starts_with(reste))
 }
 
+/// La ligne interne d'une création lancée à la main, au Studio ou d'une bobine : elle n'est la réponse à aucun message.
+pub fn est_une_creation_du_studio(message: &Value) -> bool {
+    message["role"] == "user"
+        && message["internal"] == true
+        && message["content"]
+            .as_str()
+            .is_some_and(|dit| motifs::ligne_studio().is_match(dit))
+}
+
 /// Un titre sans la note du Studio, même coupée (`withoutStudioNote`).
 pub fn sans_note_studio(texte: &str) -> String {
     if !motifs::ligne_studio().is_match(texte) {

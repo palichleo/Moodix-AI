@@ -1,0 +1,182 @@
+//! Repartir du dernier message de l'utilisateur : « Régénérer » le renvoie tel quel (`Nouveau::regenerer`), « Modifier » le rend à
+//! la saisie (`Boucle::modifier`). Ce que la conversation en garde se décide ici, une seule fois (`couper`) ; la page montre ce
+//! qu'elle reçoit. Ce qui part reste dans les versions gardées de la conversation (`moodix_store::conversations`).
+
+use serde_json::{Map, Value, json};
+
+use super::{Boucle, GenreEvenement, Services, remise, sous_agents, suite};
+use crate::changements::note::est_une_note;
+use moodix_agent::transcription::appels_fermes;
+use moodix_core::{Code, Drapeaux, Probleme};
+use moodix_store::arrivees::est_un_avis;
+use moodix_store::conversations;
+use moodix_store::messages::{ecrit_par_l_utilisateur, mots_et_images};
+use moodix_store::texte::est_une_creation_du_studio;
+
+/// « Modifier » : le message que la page montre, et la conversation où elle l'a lu.
+#[derive(Debug, Clone)]
+pub struct Reprise {
+    pub conversation: String,
+    pub message: Value,
+    /// La révision que la page tient : une autre, et rien ne change.
+    pub revision: Option<i64>,
+    pub historique: bool,
+    /// L'historique éteint, la conversation n'est que dans la page, qui la donne.
+    pub messages: Option<Vec<Value>>,
+}
+
+/// Une conversation dont on repart.
+pub(super) struct Depart {
+    pub restent: Vec<Value>,
+    pub message: Value,
+}
+
+pub(super) fn perimee(code: Code) -> Probleme {
+    Probleme::new(code).drapeaux(Drapeaux {
+        perime: true,
+        ..Drapeaux::default()
+    })
+}
+
+/// Repart du dernier message de l'utilisateur. Ce qui le suit part, sauf ce qui reste vrai sans la réponse où c'est arrivé : ce que
+/// l'utilisateur a remis comme avant, la fin d'un programme ou d'une lecture, le rapport d'un agent. Le modèle le lira encore.
+///
+/// `voulu` : le message que la page montre (sans mots ni image : le dernier, quel qu'il soit). Un autre est venu : rien ne part.
+/// `incomplete` : le dernier n'est jamais parti ; effacé de la saisie, on peut repartir de celui d'avant.
+pub(super) fn couper(mut messages: Vec<Value>, incomplete: bool, voulu: &Value) -> Result<Depart, Probleme> {
+    let rien = || Probleme::new(Code::BoucleRienARegenerer);
+    let mut rang = messages.iter().rposition(ecrit_par_l_utilisateur).ok_or_else(rien)?;
+    let voulu = mots_et_images(voulu);
+    let est_le_sien = |message: &Value| voulu == Default::default() || mots_et_images(message) == voulu;
+    if !est_le_sien(&messages[rang]) {
+        let jamais_parti = incomplete && rang + 1 == messages.len();
+        rang = messages[..rang]
+            .iter()
+            .rposition(ecrit_par_l_utilisateur)
+            .filter(|avant| jamais_parti && est_le_sien(&messages[*avant]))
+            .ok_or_else(|| perimee(Code::ConversationPerimee))?;
+        messages.pop();
+    }
+    let mut suite = messages.split_off(rang);
+    let message = suite.remove(0);
+    // Faite à la main depuis : elle n'est pas de sa réponse, et partirait avec elle.
+    if suite.iter().any(est_une_creation_du_studio) {
+        return Err(rien());
+    }
+    suite.retain(|message| est_une_note(message) || est_un_avis(message));
+    messages.extend(suite);
+    Ok(Depart {
+        restent: messages,
+        message,
+    })
+}
+
+/// La conversation de l'historique ; rien quand elle n'y est pas. `rendre` : à la corbeille (une autre fenêtre), elle en sort
+/// entière. Lue comme absente, un message seul prendrait la place de tout ce qu'elle disait.
+pub(super) async fn lue(services: &Services, conversation: &str, rendre: bool) -> Result<Option<Value>, Probleme> {
+    let (dossier, session) = (services.historique_dossier.clone(), services.session.clone());
+    let id = conversation.to_string();
+    services
+        .base
+        .faire(move |connexion| {
+            if rendre && conversations::a_la_corbeille(connexion, &id)? {
+                moodix_store::corbeille::rendre_conversation(connexion, &session, Some(&json!(id)), "serveur")?;
+            }
+            match conversations::lire(connexion, &dossier, &id) {
+                Ok(lue) => Ok(Some(lue)),
+                Err(probleme) if probleme.code == Code::ConversationOuImageIntrouvable => Ok(None),
+                Err(probleme) => Err(probleme),
+            }
+        })
+        .await
+}
+
+/// Écrite ailleurs depuis que la page l'a lue ?
+pub(super) fn a_change(lue: &Value, tenue: Option<i64>) -> bool {
+    tenue.is_some_and(|tenue| lue["revision"].as_i64().is_some_and(|gardee| gardee != tenue))
+}
+
+pub(super) fn messages_de(lue: &Value) -> Vec<Value> {
+    appels_fermes(lue["messages"].as_array().map_or(&[], Vec::as_slice))
+}
+
+impl Boucle {
+    /// « Modifier » : la conversation s'arrête à ce message, le dernier, pas parti ; il revient dans la saisie de la page, et de toute
+    /// page qui l'ouvrira. `{id, messages, revision}`, tels que la conversation les garde.
+    pub async fn modifier(&self, reprise: Reprise) -> Result<Value, Probleme> {
+        let Reprise {
+            conversation,
+            message,
+            revision,
+            historique,
+            messages,
+        } = reprise;
+        // D'ici à la fin, rien ne commence dans la conversation.
+        let mut vivants = remise::vivants_libres(&self.services, &self.vivants, &conversation).await;
+        let en_memoire = suite::ceder(&mut vivants, &conversation);
+        let sien = vivants.iter().find(|vivant| vivant.conversation == conversation);
+        if sien.is_some_and(|vivant| !vivant.etat().fini()) {
+            return Err(Probleme::new(Code::BoucleTourEnCours));
+        }
+        let mut entree = match historique {
+            true => {
+                let absente = || Probleme::new(Code::ConversationOuImageIntrouvable);
+                let lue = lue(&self.services, &conversation, true).await?.ok_or_else(absente)?;
+                if a_change(&lue, revision) {
+                    return Err(perimee(Code::ConversationPerimee));
+                }
+                let Value::Object(mut entree) = lue else {
+                    return Err(Probleme::interne("conversation inattendue"));
+                };
+                entree.retain(|cle, _| ["instructions", "revision", "incomplete", "messages"].contains(&cle.as_str()));
+                entree
+            }
+            false => {
+                let gardee = || sien.and_then(|vivant| vivant.gardee()?["messages"].as_array().cloned());
+                let messages = messages.or(en_memoire).or_else(gardee).unwrap_or_default();
+                Map::from_iter([("messages".to_string(), Value::Array(messages))])
+            }
+        };
+        let gardee = Value::Object(entree.clone());
+        let Depart { mut restent, message } = couper(messages_de(&gardee), gardee["incomplete"] == true, &message)?;
+        restent.push(message);
+        entree.insert("id".into(), json!(conversation));
+        entree.insert("messages".into(), json!(restent));
+        entree.insert("incomplete".into(), json!(true));
+        let revision = match historique {
+            true => self.enregistrer(entree).await?,
+            false => {
+                if let Some(vivant) = sien {
+                    vivant.garder_ceci(Value::Object(entree));
+                }
+                Value::Null
+            }
+        };
+        sous_agents::suivre(&vivants, &conversation, &restent);
+        Ok(json!({ "id": conversation, "messages": super::a_garder(&restent), "revision": revision }))
+    }
+
+    /// Écrit la conversation, le dit aux pages ouvertes, et rend sa révision.
+    async fn enregistrer(&self, entree: Map<String, Value>) -> Result<Value, Probleme> {
+        let dossier = self.services.historique_dossier.clone();
+        let options = conversations::Options {
+            onglet: "serveur".into(),
+            ..conversations::Options::default()
+        };
+        let ecrire = move |connexion: &mut _| conversations::enregistrer(connexion, &dossier, &entree, &options);
+        let resume = self.services.base.faire(ecrire).await?;
+        self.services.fil.publier(
+            GenreEvenement::Conversation,
+            json!({
+                "id": resume["id"],
+                "revision": resume["revision"],
+                "title": resume["title"],
+                "echec": resume["echec"],
+            }),
+        );
+        Ok(resume["revision"].clone())
+    }
+}
+
+#[cfg(test)]
+mod essais;

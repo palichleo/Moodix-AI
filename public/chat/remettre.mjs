@@ -16,12 +16,12 @@ const CLE = 'remise';
 /** Le début de la note que le serveur ajoute à la conversation, pour le modèle (moodix-boucle, `changements/note.rs`). */
 const NOTE = 'Note from Moodix, not written by the user:';
 export const estUneNote = message => message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith(NOTE);
-/** Ce que Moodix a noté pour le modèle et qui reste vrai sans la réponse où c'est arrivé : une remise, ou un avis. */
-export const resteVraie = message => estUneNote(message) || estUnAvis(message);
+/** Ce que Moodix a noté pour le modèle, sans le montrer : une remise, ou un avis. */
+const deMoodix = message => estUneNote(message) || estUnAvis(message);
 /** Le dernier message de la conversation gardée (`archive`), quand il attend dans la saisie : il n'est pas dans le fil (`messages`), que ces notes peuvent finir. Sinon null. */
 export function pasParti(archive, messages) {
   const dernier = archive?.incomplete ? archive.messages?.at(-1) : null;
-  return dernier?.role === 'user' && !dernier.internal && messages.findLast(message => !resteVraie(message))?.role !== 'user' ? dernier : null;
+  return dernier?.role === 'user' && !dernier.internal && messages.findLast(message => !deMoodix(message))?.role !== 'user' ? dernier : null;
 }
 
 const appelsDe = messages => messages.flatMap(message => message?.tool_calls ?? []);
@@ -40,8 +40,9 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     epuisees = new Set(),
     traces = new WeakMap(),
     boutons = new WeakMap(),
-    /** Les conversations dont une remise partie d'ici se fait. */
-    enRoute = new Set();
+    /** Les conversations dont une remise partie d'ici se fait, et la révision où la dernière a été notée. */
+    enRoute = new Set(),
+    notees = new Map();
   let ici = '',
     lue = '', // le repère de la conversation, déjà demandée
     lecture = null, // la demande qui se fait
@@ -66,8 +67,9 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
         }),
     );
   }
-  async function relire(talkId) {
-    if (enRoute.has(talkId)) return;
+  async function relire(talkId, revision = null) {
+    // (Celle d'ici, que le fil redit : déjà lue, et la question suivante est peut-être posée.)
+    if (enRoute.has(talkId) || (revision !== null && notees.get(talkId) === revision)) return;
     if (question?.talkId === talkId) retirer();
     try {
       const { reponses } = await lire(route(talkId));
@@ -264,6 +266,7 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
       const fait = await (await api(route(talkId, reponse, sens), {})).json(),
         sienne = fait.reponses?.find(autre => autre.id === reponse);
       lues.set(talkId, fait.reponses ?? []);
+      notees.set(talkId, fait.revision);
       // Remis tout ce qui pouvait l'être : ce qui reste ne le peut pas.
       if (sens === 'remettre' && sienne?.aRemettre && sienne.aRemettre <= fait.laisses.length) epuisees.add(reponse);
       else epuisees.delete(reponse);

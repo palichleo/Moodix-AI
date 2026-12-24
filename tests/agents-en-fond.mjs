@@ -8,7 +8,7 @@ import test from 'node:test';
 import { bandeDuChat } from '../public/chat/bande.mjs';
 import { phraseDe } from '../public/chat/demandes/accords.mjs';
 import { programmesDuChat, questionDuDepart } from '../public/chat/programmes.mjs';
-import { pasParti, resteVraie } from '../public/chat/remettre.mjs';
+import { pasParti } from '../public/chat/remettre.mjs';
 import { lireLeRapport, registreDesSousAgents, resultatDe } from '../public/chat/sous-agents.mjs';
 import { estUnAvis, ouvreUnTour } from '../public/transcript.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
@@ -244,15 +244,15 @@ test('le message d’un rapport ouvre une réponse à part quand il a rappelé M
   assert.deepEqual([ouvreUnTour({ ...lu, suite: true }), ouvreUnTour(lu), ouvreUnTour({ role: 'user', content: 'Alors ?' })], [true, false, true]);
 });
 
-test('les trois avis de Moodix restent vrais sans la réponse où ils sont arrivés', () => {
+test('les trois avis de Moodix se reconnaissent, et ne cachent pas le message qui attend dans la saisie', () => {
   for (const dit of ['<moodix_program>\nx', '<moodix_reading number="1">\nx', FINI('c1', 'Lu.')]) {
-    assert.ok(estUnAvis(avis(dit)) && resteVraie(avis(dit)), dit);
+    assert.ok(estUnAvis(avis(dit)), dit);
     assert.ok(!estUnAvis({ role: 'user', content: dit }) && !estUnAvis({ role: 'tool', content: dit }), dit);
     const vous = { role: 'user', content: 'Encore' },
       un = [{ role: 'user', content: 'Un' }, { role: 'assistant', content: 'Un.' }, avis(dit)];
     assert.equal(pasParti({ incomplete: true, messages: [...un, vous] }, un), vous);
   }
-  assert.equal(resteVraie(avis('Studio · Image : un phare')), false);
+  assert.equal(estUnAvis(avis('Studio · Image : un phare')), false);
 });
 
 test('avant de fermer : le nom d’un agent, leur nombre, et les programmes avec eux', () => {

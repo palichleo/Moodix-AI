@@ -625,6 +625,27 @@ test('deux réponses partiraient ensemble : une question chacune, la dernière d
   assert.equal(parti(), true);
 });
 
+test('la première annulée, la seconde question reste, même quand le fil redit la remise qui vient de se faire', async t => {
+  const page = chat(t, {
+    messages: [...RANGEE, { role: 'user', internal: true, suite: true, content: 'La suite.' }, appelle('call_2', 'write'), ECRITE],
+    routes: { 'changements/c1': { reponses: [reponse(), reponse({ id: 'r2', appels: ['call_2'] })] }, [PREVU]: prevision({ reviennent: 1 }), 'changements/c1/r2?sens=remettre': prevision({ reviennent: 3 }),
+      'changements/c1/r2/remettre': { revenus: 3, laisses: [], reponses: [reponse(), reponse({ id: 'r2', appels: ['call_2'], aRemettre: 0, aRetablir: 1 })], message: NOTE, revision: 7 } },
+  });
+  await page.tracer();
+  const parti = partir(page, 'refaire');
+  await souffle();
+  page.reponse('Annuler les changements').click();
+  await souffle();
+  const seconde = 'Avant de régénérer, que faire du fichier changé par cette réponse ?';
+  await page.remises.relire('c1', 7);
+  await souffle();
+  assert.deepEqual([parti(), page.question() && lue(page.question())[0]], [undefined, seconde]);
+  // Une autre, faite ailleurs : ce que la question annonce n'est plus sûr.
+  await page.remises.relire('c1', 8);
+  await souffle();
+  assert.deepEqual([parti(), page.question()], [false, null]);
+});
+
 test('la ligne reste où la réponse est partie ; « Remettre » n’en ajoute pas, et n’en déplace aucune', async t => {
   const partie = (id, plus) => reponse({ id, appels: ['parti-' + id], aRemettre: 0, aRetablir: 1, fichiers: [fichier({ chemin: id, etat: 'remis' })], ...plus }),
     gardee = (id, chemin) => partie(id, { aRemettre: 1, aRetablir: 0, fichiers: [fichier({ chemin, etat: 'fait' })] }),

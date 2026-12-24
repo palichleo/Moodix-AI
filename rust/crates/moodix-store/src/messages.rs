@@ -366,6 +366,21 @@ pub fn ecrit_par_l_utilisateur(message: &Value) -> bool {
     message.get("role").and_then(Value::as_str) == Some("user") && message.get("internal") != Some(&Value::Bool(true))
 }
 
+/// Ce que dit un message : ses mots, et les fichiers de ses images. Le même, qu'il vienne d'une page ou de la base.
+pub fn mots_et_images(message: &Value) -> (String, Vec<&str>) {
+    let parties = match message.get("content") {
+        Some(Value::String(texte)) => return (texte.clone(), Vec::new()),
+        Some(Value::Array(parties)) => parties.as_slice(),
+        _ => &[],
+    };
+    let mots: Vec<&str> = parties.iter().filter_map(|partie| partie["text"].as_str()).collect();
+    let images = parties.iter().filter(|partie| partie["type"] == "image_url");
+    (
+        mots.join("\n"),
+        images.map(|image| image["file"].as_str().unwrap_or_default()).collect(),
+    )
+}
+
 /// Le dernier message est de l'utilisateur, encore sans réponse.
 pub fn attend_sa_reponse(messages: &[Value]) -> bool {
     messages.last().is_some_and(ecrit_par_l_utilisateur)

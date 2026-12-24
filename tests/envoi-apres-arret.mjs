@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
-import { resteVraie } from '../public/chat/remettre.mjs';
 
 const SOURCE = (await readFile(new URL('../public/app.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 /** La fonction `nom` de app.js, telle quelle. */
@@ -32,16 +31,9 @@ function page() {
     thinkingLevel: () => 'auto',
     notice: mots => fait.push(['dit', mots]),
     busyHere: () => false,
-    lastExchange: () => 0,
-    resteVraie,
-    savedUser: message => ({ text: message.content, images: [], videos: [] }),
-    leavingQuestion: () => '',
-    mayBeginBeside: () => true,
-    ...Object.fromEntries(['updateControls', 'renderTranscript', 'turnActions', 'unsentNote', 'renderAttachments'].map(nom => [nom, () => {}])),
-    contextMeter: { schedule() {} },
-    persistConversation: async () => contexte.pendantLEnregistrement?.(),
+    updateControls() {},
   });
-  for (const nom of ['mettreEnAttente', 'envoyerApres', 'takeBack']) if (SOURCE.includes(`async function ${nom}(`)) vm.runInContext(fonction(nom), contexte);
+  for (const nom of ['mettreEnAttente', 'envoyerApres']) if (SOURCE.includes(`async function ${nom}(`)) vm.runInContext(fonction(nom), contexte);
   const tour = (plus = {}) => {
     const controller = new AbortController(),
       un = { controller, ...plus };
@@ -52,15 +44,6 @@ function page() {
   return { state, champs, contexte, fait, tour };
 }
 const souffle = () => new Promise(suite => setTimeout(suite, 5));
-
-test('« Régénérer » garde la note de ce que vous avez remis : elle passe devant le message qui repart', async () => {
-  const { state, contexte } = page(),
-    note = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid…' };
-  state.messages = [{ role: 'user', content: 'Range.' }, { role: 'assistant', content: 'C’est rangé.' }, note, { role: 'user', internal: true, content: 'Autre chose.' }];
-  await contexte.takeBack(true);
-  assert.deepEqual(Array.from(state.messages), [note]);
-  assert.deepEqual(Array.from(state.archiveSnapshot.messages, message => message.content), [note.content, 'Range.']);
-});
 
 test('écrit juste après « Arrêter », le message part seul dès que la réponse a fini et que sa conversation est relue', async () => {
   const { champs, contexte, fait, tour } = page();
@@ -134,19 +117,4 @@ test('coupée ou arrêtée après un outil, la réponse dit pourquoi une seule f
     await contexte.keptByServer('A', { output: '', reasoning: '', usedTool: true, nothing: false, complete: false, view });
   }
   assert.deepEqual(poses, ['La connexion a été coupée.', 'Interrompu.']);
-});
-
-test('« Régénérer », puis une autre conversation ouverte pendant l’enregistrement : rien ne part de celle-là', async () => {
-  const { state, champs, contexte, fait } = page();
-  state.messages = [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'Réponse' }];
-  contexte.pendantLEnregistrement = () => (state.conversationId = 'B');
-  await contexte.takeBack(true);
-  assert.deepEqual(fait, []);
-  // (Ailleurs, la saisie est celle de l'autre.)
-  champs.prompt.value = '';
-  state.conversationId = 'A';
-  state.messages = [{ role: 'user', content: 'Question' }, { role: 'assistant', content: 'Réponse' }];
-  contexte.pendantLEnregistrement = null;
-  await contexte.takeBack(true);
-  assert.deepEqual(fait, [['envoyé', 'A']]);
 });

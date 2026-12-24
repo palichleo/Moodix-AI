@@ -46,6 +46,8 @@ mod changements;
 mod fond;
 #[path = "agent/programmes.rs"]
 mod programmes;
+#[path = "agent/repartir.rs"]
+mod repartir;
 
 const CONVERSATION: &str = "11111111-1111-4111-8111-111111111111";
 /// Les réponses d'un tour, au plus, dans ces essais (`PASSAGES_MAX` ailleurs) : la limite se voit vite.
@@ -5518,7 +5520,7 @@ async fn une_reponse_arretee_sous_un_message_livre_ne_continue_pas_dans_la_suiva
         attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
         let suivant = Nouveau {
             regenerer,
-            ..nouveau("Reprends.")
+            ..nouveau(if regenerer { "Et le Markdown." } else { "Reprends." })
         };
         let tour = monde.boucle.commencer(suivant).await.unwrap()["id"]
             .as_str()

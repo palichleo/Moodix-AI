@@ -788,7 +788,7 @@ async fn rien_ne_part_chez_un_service_choisi_en_route() {
 /// n'a plus de bloc, donc plus de bouton : elle s'arrête aussitôt, au milieu d'un fichier ou en pause, sans rappeler personne.
 #[tokio::test(flavor = "multi_thread")]
 async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
-    let cas = ["modifier", "en pause", "regenerer"].into_iter();
+    let cas = ["une page l'enregistre", "en pause", "modifier", "regenerer"].into_iter();
     for (cas, places) in cas.flat_map(|cas| [(cas, 1), (cas, 4)]) {
         let banc = Banc::new().await;
         banc.a_la_fois(places);
@@ -826,6 +826,19 @@ async fn une_lecture_dont_l_appel_quitte_la_conversation_s_arrete() {
             let demande = json!({ "conversationId": UNE, "project": "inbox", "regenerer": true });
             let (statut, tour) = banc.poster("/api/tours", demande).await;
             assert!(statut < 300, "{tour}");
+            // Ce que la page montre : la conversation gardée, le message qui repart le dernier.
+            let gardes = tour["conversation"]["messages"].as_array().unwrap();
+            assert_eq!(gardes.len(), avant.len() + 1);
+            assert_eq!(gardes.last().unwrap()["content"], DEMANDE);
+        } else if cas == "modifier" {
+            let demande = json!({ "conversationId": UNE, "message": { "role": "user", "content": DEMANDE } });
+            let (statut, rendue) = banc.poster("/api/tours/modifier", demande).await;
+            assert_eq!(statut, 200, "{rendue}");
+            let gardee = demander(&banc.lance, &format!("GET /api/history/{UNE}"), None).await.1;
+            assert_eq!(gardee["incomplete"], true);
+            for cle in ["id", "messages", "revision"] {
+                assert_eq!(rendue["conversation"][cle], gardee[cle]);
+            }
         } else {
             garder(&avant).await;
         }

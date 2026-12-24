@@ -23,7 +23,9 @@ import {
 import * as chatVideos from '../public/chat-videos.mjs';
 import { imageReference } from '../public/reference-tokens.mjs';
 import { leavingQuestion } from '../public/detached-takes.mjs';
-import { pasParti, resteVraie } from '../public/chat/remettre.mjs';
+import { pasParti } from '../public/chat/remettre.mjs';
+import { beforeSending } from '../public/model-ready.mjs';
+import { withoutCopies } from '../public/session-copies.mjs';
 
 const call = (name, id = 'c1') => ({ id, type: 'function', function: { name, arguments: '{}' } });
 const result = (content, id = 'c1') => ({ role: 'tool', tool_call_id: id, content: JSON.stringify(content) });
@@ -163,17 +165,19 @@ test('the last message the user wrote can be taken back, not one the application
 // creation of the page, one at a time), 'elsewhere' (Moodix AI answers in another conversation only); false: nothing.
 // `fichiers` : ce que dit chat/remettre.mjs des fichiers changés par la réponse qui partirait (vrai : elle le peut), et ce qui arrive
 // dans la page pendant sa question ; sans lui, rien n'est demandé.
-async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque, fichiers, dictee = false } = {}) {
+async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque, fichiers, dictee = false, garde, refus } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
   const done = [],
     debloquees = [],
     bloques = [];
+  let enregistree = true;
   const context = {
     ...chatVideos,
     imageReference,
     lastExchange,
-    resteVraie,
+    withoutCopies,
+    beforeSending,
     // The takes of the exchange taken back are said first (0.6.99); `yes`: the user's answer.
     leavingQuestion,
     // (`pendant` : ce qui arrive dans la page pendant que la question attend.)
@@ -184,6 +188,8 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
       images: [],
       videos: [],
       status: { toolJob: busy === 'creation' ? { id: 'j1' } : null },
+      config: { enginePath: 'moteur', modelPath: 'modele' },
+      saveHistory: true,
       generating: Boolean(busy),
       turns: new Map(busy === 'answer' ? [['c1', {}]] : busy === 'elsewhere' ? [['c2', {}]] : []),
       // Le bloc d'un message resté sans réponse s'en va avec lui (chat/demandes/).
@@ -194,11 +200,25 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
     DICTATING: 'La dictée n’a pas encore écrit son texte.',
     $: id => fields[id] ?? (fields[id] = { requestSubmit: () => done.push('envoi') }),
     notice: text => done.push('avis : ' + text),
-    renderTranscript: shown => done.push('affiche ' + shown.length),
+    redessiner: () => done.push('affiche ' + context.state.messages.length),
+    holderOf: () => context.state,
+    noterGardee() {},
+    readAgain: async id => void done.push('relit ' + id),
+    openSettings: () => done.push('réglages'),
+    settingsTabs: { select() {} },
+    // (Ce que « Régénérer » renvoie : sendMessage a ses propres essais, tests/repartir.mjs.)
+    sendMessage: async ({ refaire }) => void done.push('renvoie ' + (refaire.content[0].text ?? refaire.content)),
     // Nothing set aside beside it (0.6.90): « Régénérer » may begin.
     mayBeginBeside: () => true,
     bloquer: (id, raison) => bloques.push([id, raison.erreur]),
-    api: async route => (done.push(route), { json: async () => ({ tour: null, bloque }) }),
+    // Le serveur : ce qu'il garde quand on repart d'un message (`garde` ; sinon, ce qui le précède), ce message le dernier.
+    api: async (route, corps) => {
+      done.push(route);
+      if (route !== 'tours/modifier') return { json: async () => ({ tour: null, bloque }) };
+      if (refus) throw refus;
+      const restent = garde ?? context.state.messages.slice(0, lastExchange(context.state.messages));
+      return { json: async () => ({ conversation: { id: corps.conversationId, revision: 8, messages: [...restent, corps.message] } }) };
+    },
     shownHere: id => id === 'c1',
     // The line of a message waiting in the box (0.6.103), drawn by the page.
     unsentNote() {},
@@ -206,12 +226,13 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
     renderAttachments() {},
     updateControls() {},
     contextMeter: { schedule() {} },
-    persistConversation: async () => done.push('enregistre'),
+    persistConversation: async () => (done.push('enregistre'), enregistree),
   };
   // The functions that read a saved message back, or see one without an answer, then the one under test.
   const whole = name => source.slice(source.indexOf(name), source.indexOf('\n}', source.indexOf(name)) + 2);
   runInNewContext(
     whole('function savedUser(') +
+      whole('function remettreDansLaSaisie(') +
       whole('const resteSeul =').split('\n')[0] + '\n' +
       whole('async function sansReponse(') +
       source.slice(source.indexOf('async function takeBack('), source.indexOf('function assistantMessage(')) +
@@ -220,7 +241,7 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
       ';this.takeBack=takeBack;this.sansReponse=sansReponse;',
     context,
   );
-  return { ...context, fields, done, debloquees, bloques };
+  return { ...context, fields, done, debloquees, bloques, gardeeAuServeur: oui => (enregistree = oui) };
 }
 const exchange = () => [
   { role: 'user', content: 'premier' },
@@ -269,16 +290,18 @@ test('« Modifier » puts the last message back in the message box and removes i
   // Its reply had an image: said first, in the user's words (0.6.99).
   assert.deepEqual(done, [
     'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives.',
+    'tours/modifier',
     'affiche 2',
-    'enregistre',
   ]);
+  assert.equal(state.revisions.get('c1'), 8);
 });
 
 test('« Régénérer » sends the same message again, unless another one is being written', async () => {
   const again = await page(exchange());
   await again.takeBack(true);
-  assert.equal(again.fields.prompt.value, 'second');
-  assert.deepEqual(again.done.slice(1), ['affiche 2', 'enregistre', 'envoi']);
+  // Rien ne quitte la page, ni la saisie n'est touchée, avant que le serveur ait pris la demande.
+  assert.deepEqual([again.fields.prompt.value, again.state.messages.length], ['', 5]);
+  assert.deepEqual(again.done.slice(1), ['renvoie second']);
   assert.match(again.done[0], /^question : Cette réponse a 1 image/);
   const writing = await page(exchange(), { prompt: 'autre chose' });
   await writing.takeBack(true);
@@ -297,10 +320,9 @@ test('nothing is taken back while a reply or a generation is running', async () 
 });
 
 test('(21/12) a reply of another conversation does not hold « Régénérer » here: each conversation its own', async () => {
-  const { state, done, takeBack } = await page(exchange(), { busy: 'elsewhere' });
+  const { done, takeBack } = await page(exchange(), { busy: 'elsewhere' });
   await takeBack(true);
-  assert.equal(state.messages.length, 2);
-  assert.deepEqual(done.slice(1), ['affiche 2', 'enregistre', 'envoi']);
+  assert.deepEqual(done.slice(1), ['renvoie second']);
 });
 
 test('« Modifier » and « Régénérer » say first the takes that would leave with the reply; « Non » changes nothing (0.6.99)', async () => {
@@ -325,12 +347,12 @@ test('« Modifier » and « Régénérer » say first the takes that would leave
     { role: 'assistant', content: 'un' },
   ]);
   await words.takeBack(false);
-  assert.deepEqual(words.done, ['affiche 0', 'enregistre']);
+  assert.deepEqual(words.done, ['tours/modifier', 'affiche 0']);
 });
 
 test('les fichiers changés par la réponse : demandés en dernier, avant que rien ne parte ; renoncé, rien ne change', async () => {
   const IMAGES = 'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives.';
-  for (const [resend, geste, apres] of [[true, 'refaire', ['affiche 2', 'enregistre', 'envoi']], [false, 'ecrit', ['affiche 2', 'enregistre']]]) {
+  for (const [resend, geste, apres] of [[true, 'refaire', ['renvoie second']], [false, 'ecrit', ['tours/modifier', 'affiche 2']]]) {
     const parti = await page(exchange(), { fichiers: () => true });
     await parti.takeBack(resend);
     assert.deepEqual(parti.done, [IMAGES, `fichiers : ${geste} depuis 2`, ...apres]);
@@ -374,24 +396,54 @@ test('la page a continué sous la question des fichiers : rien ne part, et ce qu
   assert.deepEqual(Array.from(modifier.state.images, image => image.name), ['Image enregistrée 1', 'croquis.png']);
 });
 
-test('ses fichiers remis au passage, la note du serveur reste, devant le message qui repart', async () => {
-  const NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid…' },
-    { state, takeBack } = await page(exchange(), { fichiers: ({ state }) => ((state.messages = [...state.messages, NOTE]), true) });
+// (Ce qui reste d'une conversation dont on repart : rust/crates/moodix-boucle/src/conduite/repartir/essais.rs.)
+test('la page montre ce que le serveur garde, tel quel : la note d’une remise, la fin d’un programme', async () => {
+  const garde = [
+      ...exchange().slice(0, 2),
+      { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid…' },
+      { role: 'user', internal: true, content: '<moodix_program>\nx\n</moodix_program>' },
+    ],
+    { state, takeBack } = await page(exchange(), { garde });
   await takeBack(false);
-  assert.deepEqual(Array.from(state.messages, message => message.content), ['premier', 'un', NOTE.content]);
-  assert.deepEqual(Array.from(state.archiveSnapshot.messages, message => message.role), ['user', 'assistant', 'user', 'user']);
+  assert.deepEqual([...state.messages], garde);
+  assert.deepEqual([state.archiveSnapshot.messages.length, state.archiveSnapshot.incomplete], [5, true]);
+  assert.equal(state.archiveSnapshot.messages.at(-1).internal, undefined, 'le message repris reste le dernier');
 });
 
-test('la fin d’un programme lue pendant la réponse reste vraie : elle ne part pas avec elle ; ses copies d’images, si', async () => {
-  const AVIS = { role: 'user', internal: true, content: '<moodix_program>\nAdded by Moodix, not written by the user.\nProgram 1 (`npm run dev`) ended by itself.\n</moodix_program>' },
-    COPIE = { role: 'user', internal: true, content: [{ type: 'text', text: 'Copies' }] };
-  for (const resend of [false, true]) {
-    const { state, takeBack } = await page([...exchange(), COPIE, AVIS, { role: 'assistant', content: 'deux' }]);
-    await takeBack(resend);
-    assert.deepEqual(Array.from(state.messages, message => message.content), ['premier', 'un', AVIS.content]);
-    assert.deepEqual(state.archiveSnapshot.messages.at(-1).role, 'user');
-    assert.equal(state.archiveSnapshot.messages.at(-1).internal, undefined, 'le message qui repart reste le dernier');
+test('« Modifier » refusé par le serveur : rien ne bouge, c’est dit ; changée ailleurs, la conversation est relue', async () => {
+  for (const [refus, apres] of [
+    [new Error('Moodix ne répond pas.'), ['avis : Moodix ne répond pas.']],
+    [Object.assign(new Error('Changée ailleurs.'), { stale: true }), ['avis : Changée ailleurs.', 'relit c1']],
+  ]) {
+    const { state, fields, done, debloquees, takeBack } = await page(exchange(), { refus, prompt: 'déjà écrit' });
+    await takeBack(false);
+    assert.deepEqual(done.slice(1), ['tours/modifier', ...apres]);
+    assert.deepEqual([state.messages.length, state.archiveSnapshot, fields.prompt.value, state.preparing, debloquees.length], [5, undefined, 'déjà écrit', false, 0]);
   }
+});
+
+test('ce qui n’est encore que dans la page va d’abord au serveur ; il ne peut pas l’y mettre : rien ne part', async () => {
+  for (const [resend, geste] of [[true, ['renvoie second']], [false, ['tours/modifier', 'affiche 2']]])
+    for (const garde of [true, false]) {
+      const une = await page(exchange());
+      une.state.historyDirty = true;
+      une.gardeeAuServeur(garde);
+      await une.takeBack(resend);
+      assert.deepEqual(une.done.slice(1), ['enregistre', ...(garde ? geste : [])]);
+      if (!garde) assert.equal(une.state.messages.length, 5);
+    }
+});
+
+test('« Régénérer » quand rien ne peut partir : la réponse reste, et ce qui manque est dit', async () => {
+  const occupe = await page(exchange());
+  occupe.state.sendHeld = true;
+  await occupe.takeBack(true);
+  assert.match(occupe.done.join(), /^avis : Attendez la fin/);
+  const sans = await page(exchange());
+  sans.state.config = {};
+  await sans.takeBack(true);
+  assert.match(sans.done.join(' ; '), /^avis : Choisissez votre LLM .* ; réglages$/);
+  for (const { state } of [occupe, sans]) assert.equal(state.messages.length, 5);
 });
 
 test('le message resté dans la saisie se reconnaît, même quand une note de Moodix est la dernière', () => {

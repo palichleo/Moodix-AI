@@ -4,12 +4,13 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use tokio::sync::{Mutex as MutexAsync, MutexGuard as MutexGuardAsync};
 
-use super::{Boucle, Services};
+use super::{Boucle, Services, Vivant};
 use crate::changements::{self, Sens, note};
 use moodix_core::evenements::Genre;
 use moodix_core::{Code, Probleme};
@@ -34,18 +35,30 @@ impl Drop for Place {
     }
 }
 
-/// Une remise se fait-elle dans `conversation` ? Regardé sous le verrou des tours vivants, comme elle prend sa place.
-pub(super) fn se_fait(services: &Services, conversation: &str) -> bool {
-    en_route().contains(&dossier(services, conversation))
-}
-
 fn dossier(services: &Services, conversation: &str) -> PathBuf {
     conversations::dossier(&services.historique_dossier, conversation)
 }
 
 /// Attend un instant la fin d'une remise.
-pub(super) async fn attendre() {
+async fn attendre() {
     tokio::time::sleep(REGARD).await;
+}
+
+/// Les tours vivants, tenus une fois qu'aucune remise ne se fait dans `conversation` : ce qui y commence, ou y change, vient après
+/// elle, et le modèle la lira.
+pub(super) async fn vivants_libres<'a>(
+    services: &Services,
+    vivants: &'a MutexAsync<Vec<Arc<Vivant>>>,
+    conversation: &str,
+) -> MutexGuardAsync<'a, Vec<Arc<Vivant>>> {
+    loop {
+        let gardes = vivants.lock().await;
+        if !en_route().contains(&dossier(services, conversation)) {
+            return gardes;
+        }
+        drop(gardes);
+        attendre().await;
+    }
 }
 
 /// Un travail sur le disque, hors des tâches du serveur.

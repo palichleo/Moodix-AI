@@ -3,6 +3,7 @@
 //! s'arrête.
 
 use super::*;
+use moodix_boucle::conduite::Modifier;
 use moodix_outils::sous_agent::en_fond;
 use std::sync::atomic::Ordering;
 
@@ -710,6 +711,29 @@ async fn un_agent_suit_l_appel_qui_l_a_lance() {
     attendre_son_arret(&monde, &agent(&monde, "deux").await).await;
     rien_ne_part(&monde).await;
     assert!(dans_la_boite(&monde).await.is_empty());
+}
+
+/// « Modifier » le message qui les a fait lancer : ils s'arrêtent, sans rappeler personne, et la conversation n'a plus que lui.
+#[tokio::test(flavor = "multi_thread")]
+async fn modifier_le_message_qui_les_a_lances_arrete_les_agents() {
+    let monde = monde_en_fond(&["un"], vec![dit(HT), dit("Jamais.")]);
+    parler(&monde, 1).await;
+    // Ils lui répondent encore : le dernier message, écrit pendant leur travail, se reprend sans les arrêter.
+    let reprise = |mots: &str| Modifier {
+        conversation: CONVERSATION.into(),
+        message: json!({"role": "user", "content": mots}),
+        revision: None,
+        historique: true,
+        messages: None,
+    };
+    monde.boucle.modifier(reprise(AUTRE_CHOSE)).await.unwrap();
+    en_fond_qui(&monde, "un", "il travaille toujours", |vue| vue["etat"] == "modele").await;
+    monde.boucle.modifier(reprise(PRINCIPALE)).await.unwrap();
+    attendre_son_arret(&monde, &agent(&monde, "un").await).await;
+    rien_ne_part(&monde).await;
+    assert!(dans_la_boite(&monde).await.is_empty());
+    assert_eq!(echanges(&monde).await, [format!("user : {PRINCIPALE}")]);
+    assert!(incomplete(&monde).await);
 }
 
 /// La conversation part à la corbeille, ou son projet : les agents s'arrêtent, sans rappeler Moodix, même quand un autre avait fini.
