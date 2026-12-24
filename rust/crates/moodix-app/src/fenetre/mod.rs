@@ -38,12 +38,14 @@
 #[cfg(windows)]
 mod affichage;
 mod fermeture;
+mod lancements;
+mod places;
 mod salle;
+mod serveur;
 
-use std::net::TcpListener;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -54,19 +56,18 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::PageLoadEvent;
 use tauri::window::Color;
 use tauri::{
-    AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, RunEvent, Url, Webview, WebviewBuilder, WebviewUrl,
+    AppHandle, LogicalSize, Manager, PhysicalSize, RunEvent, Url, Webview, WebviewBuilder, WebviewUrl,
     WebviewWindowBuilder, Window, WindowBuilder, WindowEvent,
 };
 
-use crate::lanceur::controle::{Conduite, Fin};
-use crate::lanceur::http::ecoute;
-use crate::lanceur::une_fenetre::{self, Ouverture, Verrou};
-use crate::lanceur::{
-    self, Bref, Cible, Echec, Identite, Present, RELANCE, Trouve, attendre, lancer_et_attendre, present,
-    trouver_ou_lancer,
-};
+use crate::lanceur::controle::Conduite;
+use crate::lanceur::une_fenetre::{self, Ouverture};
+use crate::lanceur::{self, Cible, Echec, Identite};
 
+use lancements::{lancements, noter};
+use places::{MINIMUM, Place, a_l_ouverture, cadrer, dessous, disposer, disposer_bientot, sur_la_page};
 pub use salle::{SALLES, en_css, lire_css, salle_enregistree};
+use serveur::{aller_a_la_page, echec_dit, fin_du_programme, repondre_aux_suivantes, veiller};
 
 /// La barre de titre, puis le cadre à gauche, à droite et en bas.
 const BARRE: f64 = 40.0;
@@ -83,9 +84,6 @@ const DROITS_DE_LA_PAGE: [&str; 5] = [
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
 ];
-/// Ce que le serveur peut mettre à répondre ; puis ce que la page peut mettre à se dire prête.
-const ATTENTE_SERVEUR: Duration = Duration::from_secs(90);
-const PRETE_EN: Duration = Duration::from_secs(25);
 /// L'Éclipse de l'écran de démarrage s'efface sur place devant une page qui ne pose pas la scène (dist/scene.js,
 /// EFFACE), puis il se ferme.
 const EFFACEMENT: Duration = Duration::from_millis(470);
@@ -94,9 +92,6 @@ const SCENE: &str = include_str!("../../dist/scene.js");
 /// Ce que la page dit à la fenêtre par son titre, et le cadre qu'elle sait (voir ces deux fichiers).
 const VEILLE: &str = include_str!("veille.js");
 const CADRE: &str = include_str!("cadre.js");
-/// Les temps des derniers lancements, gardés pour les prévoir : la scène en prend les médianes.
-const LANCEMENTS: &str = "demarrage.json";
-const GARDES: usize = 40;
 /// La petite fenêtre de la fermeture : sa taille, son écart aux bords, le temps qu'elle reste.
 const NOTICE: (f64, f64) = (340.0, 76.0);
 const NOTICE_ECART: f64 = 16.0;
@@ -114,12 +109,6 @@ const MONTREE: &str = "scène";
 const UTILISABLE: &str = "utilisable";
 /// « Fermer l'application » (Paramètres) : le serveur est arrêté, la fenêtre se ferme aussi.
 const FERME: &str = "Moodix · fermé";
-/// Le serveur parti proprement sans dire « restarting » (un serveur lancé à la main, relancé) : le temps laissé au
-/// suivant avant de dire la panne.
-const SUIVANT_EN: Duration = Duration::from_secs(20);
-/// Fermée par la croix ou « Fermer Moodix » : ce que le serveur conduit a pour finir proprement.
-const FIN_DU_SERVEUR: Duration = Duration::from_secs(10);
-
 /// Ce que la fenêtre reçoit du programme.
 pub struct Options {
     pub cible: Cible,
@@ -246,33 +235,6 @@ fn etat(handle: &AppHandle) -> tauri::State<'_, Etat> {
     handle.state::<Etat>()
 }
 
-/// La place des vues sous la barre, en pixels de l'écran, pour l'intérieur de la fenêtre (`interieur`, en pixels) à
-/// l'échelle `echelle` : dans le cadre, ou jusqu'aux bords de la fenêtre agrandie.
-fn dessous(interieur: PhysicalSize<u32>, echelle: f64, pleine: bool) -> Place {
-    let pixels = |logique: f64| (logique * echelle).round() as u32;
-    let (bord, barre) = (if pleine { 0 } else { pixels(BORD) }, pixels(BARRE));
-    Place {
-        position: PhysicalPosition::new(bord as i32, barre as i32),
-        taille: PhysicalSize::new(
-            interieur.width.saturating_sub(2 * bord),
-            interieur.height.saturating_sub(barre + bord),
-        ),
-    }
-}
-
-/// La place de la page : depuis le haut de la fenêtre (elle dessine la barre), dans le cadre à gauche, à droite et en
-/// bas, ou jusqu'aux bords de la fenêtre agrandie.
-fn sur_la_page(interieur: PhysicalSize<u32>, echelle: f64, pleine: bool) -> Place {
-    let bord = if pleine { 0 } else { (BORD * echelle).round() as u32 };
-    Place {
-        position: PhysicalPosition::new(bord as i32, 0),
-        taille: PhysicalSize::new(
-            interieur.width.saturating_sub(2 * bord),
-            interieur.height.saturating_sub(bord),
-        ),
-    }
-}
-
 /// La règle qui donne à la page ses droits sur la fenêtre (`DROITS_DE_LA_PAGE`) : sa vue seulement, servie par le
 /// serveur de Moodix sur ce port seulement, jamais une page des fichiers du programme.
 fn droits_de_la_page(port: u16) -> tauri::ipc::CapabilityBuilder {
@@ -283,57 +245,6 @@ fn droits_de_la_page(port: u16) -> tauri::ipc::CapabilityBuilder {
             .webview("page"),
         |regle, droit| regle.permission(*droit),
     )
-}
-
-/// La place d'une vue dans la fenêtre, en pixels de l'écran.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Place {
-    position: PhysicalPosition<i32>,
-    taille: PhysicalSize<u32>,
-}
-
-impl Place {
-    /// La barre : toute la fenêtre.
-    fn toute(interieur: PhysicalSize<u32>) -> Self {
-        Place {
-            position: PhysicalPosition::new(0, 0),
-            taille: interieur,
-        }
-    }
-
-    fn rect(self) -> Rect {
-        Rect {
-            position: self.position.into(),
-            size: self.taille.into(),
-        }
-    }
-}
-
-/// La place qu'a une vue maintenant, lue du système ; rien si elle ne se lit pas.
-fn place_de(vue: &Webview) -> Option<Place> {
-    Some(Place {
-        position: vue.position().ok()?,
-        taille: vue.size().ok()?,
-    })
-}
-
-/// Remet `vue` à `voulue` si elle n'y est pas (une place lue qui diffère, ou illisible).
-fn placer(vue: &Webview, voulue: Place) {
-    if place_de(vue) != Some(voulue) {
-        let _ = vue.set_bounds(voulue.rect());
-        #[cfg(windows)]
-        {
-            *etat(vue.app_handle())
-                .vues_placees
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        }
-    }
-}
-
-/// Dit à une vue sous la barre si elle a un cadre (ses coins arrondis, son liseré) ou si elle va jusqu'aux bords.
-fn cadrer(vue: &Webview, pleine: bool) {
-    let _ = vue.eval(format!("window.moodixCadre?.({pleine})"));
 }
 
 /// L'heure, en ms depuis 1970 : celle que les pages lisent (performance.timeOrigin + performance.now()).
@@ -347,72 +258,6 @@ fn epoque_ms() -> f64 {
 /// Le temps depuis le lancement de ce programme, en ms.
 fn ecoule(handle: &AppHandle) -> u64 {
     u64::try_from(etat(handle).debut.elapsed().as_millis()).unwrap_or(u64::MAX)
-}
-
-/// Les lancements notés sur cet ordinateur (demarrage.json des données), les plus récents à la fin ; aucun sans
-/// fichier, ou s'il est illisible.
-pub fn lancements(donnees: &std::path::Path) -> Vec<Value> {
-    std::fs::read_to_string(donnees.join(LANCEMENTS))
-        .ok()
-        .and_then(|texte| serde_json::from_str::<Value>(&texte).ok())
-        .and_then(|garde| garde["lancements"].as_array().cloned())
-        .unwrap_or_default()
-        .into_iter()
-        .filter(Value::is_object)
-        .collect()
-}
-
-/// Ajoute `fiche` aux lancements notés ; les `GARDES` derniers sont gardés, le fichier écrit à côté puis renommé.
-pub fn noter_lancement(donnees: &std::path::Path, fiche: Value) {
-    let mut gardes = lancements(donnees);
-    gardes.push(fiche);
-    let gardes = gardes.split_off(gardes.len().saturating_sub(GARDES));
-    let Ok(texte) = serde_json::to_string_pretty(&json!({ "lancements": gardes })) else {
-        return;
-    };
-    let ecrit = donnees.join(format!("{LANCEMENTS}.{}", std::process::id()));
-    if std::fs::write(&ecrit, texte).is_ok() && std::fs::rename(&ecrit, donnees.join(LANCEMENTS)).is_err() {
-        let _ = std::fs::remove_file(&ecrit);
-    }
-}
-
-/// Ce lancement noté, une fois, quand la page se dit prête : ses temps, sa sorte et la version.
-fn noter(handle: &AppHandle) {
-    let etat = etat(handle);
-    let fiche = {
-        let mut demarrage = etat.demarrage();
-        if demarrage.note {
-            return;
-        }
-        demarrage.note = true;
-        let mut fiche = json!({
-            "depart": etat.depart.round() as u64,
-            "version": moodix_core::VERSION,
-            "sorte": etat.sorte,
-        });
-        let moments = [
-            ("serveur", demarrage.serveur),
-            ("page", demarrage.page),
-            ("utilisable", demarrage.utilisable),
-            ("pret", demarrage.pret),
-        ];
-        for (nom, moment) in moments {
-            if let Some(ms) = moment {
-                fiche[nom] = json!(ms);
-            }
-        }
-        fiche
-    };
-    let donnees = etat.cible.donnees.clone();
-    std::thread::spawn(move || noter_lancement(&donnees, fiche));
-}
-
-/// Ce que l'écran de démarrage dit d'un échec : la raison, en texte JavaScript sûr (guillemets, retours).
-pub fn echec_dit(raison: &str) -> String {
-    format!(
-        "window.moodixEchec?.({})",
-        serde_json::to_string(raison).unwrap_or_else(|_| "''".into())
-    )
 }
 
 /// La salle change : la fenêtre, ses vues et la barre de titre (son `--bg`, dist/bar.html) prennent son fond.
@@ -432,50 +277,6 @@ fn teinter(handle: &AppHandle, couleur: Color) {
             let _ = vue.eval(&script);
         }
     }
-}
-
-/// Les vues suivent la fenêtre : la barre est toute la fenêtre (le cadre), les autres dans le cadre. La taille de la
-/// fenêtre et celle de chaque vue sont relues à chaque fois, et seule une vue qui n'est pas à sa place est remise : on
-/// l'appelle sans compter (après la création des vues, au chargement de la page, à chaque changement de taille, de
-/// place, d'écran, d'échelle, et quand la fenêtre revient devant). Un changement de taille arrivé pendant la création
-/// des vues n'est jamais vu par `on_window_event` (son écoute s'inscrit par la file de la boucle, après lui) : sans
-/// ces relectures, la page gardait la taille d'avant.
-fn disposer(fenetre: &Window) {
-    // Réduite, elle n'a plus de taille : rien ne bouge jusqu'à son retour.
-    if fenetre.is_minimized().unwrap_or(false) {
-        return;
-    }
-    let (Ok(interieur), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
-        return;
-    };
-    let pleine = fenetre.is_maximized().unwrap_or(false);
-    let changee = fenetre.state::<Etat>().pleine.swap(pleine, Ordering::SeqCst) != pleine;
-    if let Some(barre) = fenetre.get_webview("bar") {
-        placer(&barre, Place::toute(interieur));
-    }
-    for nom in DESSOUS {
-        if let Some(vue) = fenetre.get_webview(nom) {
-            let place = if nom == "page" {
-                sur_la_page(interieur, echelle, pleine)
-            } else {
-                dessous(interieur, echelle, pleine)
-            };
-            placer(&vue, place);
-            if changee {
-                cadrer(&vue, pleine);
-            }
-        }
-    }
-}
-
-/// `disposer` depuis le fil de la fenêtre, après ce qu'elle a déjà à faire.
-fn disposer_bientot(handle: &AppHandle) {
-    let encore = handle.clone();
-    let _ = handle.run_on_main_thread(move || {
-        if let Some(fenetre) = encore.get_window("main") {
-            disposer(&fenetre);
-        }
-    });
 }
 
 /// « Relancer Moodix », de la vue de la panne seulement.
@@ -766,257 +567,6 @@ fn partir(handle: &AppHandle) {
     finir(handle, "fermée par l'utilisateur (la croix)");
 }
 
-/// Le serveur, hors du fil de la fenêtre : repris s'il tourne, lancé sinon (déjà fait avant la fenêtre quand rien
-/// n'écoutait), attendu ; puis sa page sous l'écran de démarrage, et la veille jusqu'à la fin.
-fn veiller(handle: AppHandle, lance_avant: Option<Child>) {
-    let etat = etat(&handle);
-    let abandon = || etat.quitte.load(Ordering::SeqCst);
-    let obtenu = match lance_avant {
-        Some(enfant) => lancer_et_attendre(&etat.cible(), Some(enfant), true, ATTENTE_SERVEUR, &abandon)
-            .map(|(bref, enfant)| (bref, Some(enfant))),
-        None => trouver_ou_lancer(&etat.cible(), &*etat.identite, true, &abandon).map(|trouve| match trouve {
-            Trouve::Ouvert(bref) => (bref, None),
-            Trouve::Lance(bref, enfant) => (bref, Some(enfant)),
-        }),
-    };
-    let (bref, enfant) = match obtenu {
-        Ok(obtenu) => obtenu,
-        Err(_) if abandon() => return,
-        Err(echec) => return echouer(&handle, &echec),
-    };
-    adopter(&handle, &bref, enfant);
-    // Le serveur répond : noté, et dit à l'écran de démarrage (sa ligne, si elle était là).
-    let repondu = ecoule(&handle);
-    etat.demarrage().serveur = Some(repondu);
-    if let Some(ecran) = handle.get_webview("splash") {
-        let _ = ecran.eval(format!("window.moodixEtape?.('serveur', {repondu})"));
-    }
-    aller_a_la_page(&handle);
-    // Une page qui ne pose pas la scène et ne se dit jamais prête : montrée quand même.
-    let encore = handle.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(PRETE_EN);
-        devoiler(&encore);
-    });
-    suivre(&handle);
-}
-
-/// Le serveur de la fenêtre : `bref`, conduit s'il a été lancé pour une fenêtre.
-fn adopter(handle: &AppHandle, bref: &Bref, enfant: Option<Child>) {
-    changer_de_port(handle, bref.port);
-    let etat = etat(handle);
-    let conduit = enfant.is_some()
-        || lanceur::instance(&etat.cible.donnees)
-            .is_some_and(|instance| instance.controle && Some(instance.pid) == bref.pid);
-    let mut serveur = etat.serveur();
-    serveur.jeton = Some(bref.jeton.clone());
-    serveur.conduit = conduit;
-    if enfant.is_some() {
-        serveur.enfant = enfant;
-    }
-}
-
-/// Le port choisi a été pris avant que le serveur y écoute, et il en a un autre : la page y reçoit ses droits, et les
-/// fenêtres lancées ensuite y trouvent celle-ci.
-fn changer_de_port(handle: &AppHandle, port: u16) {
-    let etat = etat(handle);
-    if etat.port.swap(port, Ordering::SeqCst) == port {
-        return;
-    }
-    if let Err(erreur) = handle.add_capability(droits_de_la_page(port)) {
-        tracing::error!("la page n'a pas reçu ses droits sur la fenêtre : {erreur}");
-    }
-    if let Verrou::Tenu(ecoute) = une_fenetre::reclamer(port, &etat.dossier, Duration::ZERO) {
-        let (handle, dossier) = (handle.clone(), etat.dossier.clone());
-        std::thread::spawn(move || repondre_aux_suivantes(ecoute, &dossier, &|| Some(&handle)));
-    }
-}
-
-/// Les fenêtres lancées après celle-ci. `fenetre` : rien tant qu'elle n'existe pas, et elle arrive d'elle-même devant.
-fn repondre_aux_suivantes<'a>(ecoute: TcpListener, dossier: &str, fenetre: &dyn Fn() -> Option<&'a AppHandle>) {
-    une_fenetre::repondre(
-        ecoute,
-        dossier,
-        &|| fenetre().is_some_and(|handle| etat(handle).quitte.load(Ordering::SeqCst)),
-        &|| {
-            if let Some(handle) = fenetre() {
-                rouvrir(handle);
-            }
-        },
-    );
-}
-
-fn aller_a_la_page(handle: &AppHandle) {
-    let Some(page) = handle.get_webview("page") else {
-        return;
-    };
-    if let Ok(adresse) = etat(handle).cible().adresse().parse::<Url>() {
-        let _ = page.navigate(adresse);
-    }
-}
-
-/// L'échec du lancement, dit par l'écran de démarrage (gardé pour lui s'il se charge après).
-fn echouer(handle: &AppHandle, echec: &Echec) {
-    tracing::error!("la fenêtre n'a pas pu ouvrir Moodix : {}", echec.texte());
-    let script = echec_dit(&echec.texte());
-    etat(handle).demarrage().echec = Some(script.clone());
-    if let Some(ecran) = handle.get_webview("splash") {
-        let _ = ecran.eval(&script);
-    }
-}
-
-/// Ce que la fenêtre voit du serveur qu'elle ne conduit pas : il répond (même jeton), un autre le remplace (relancé),
-/// ou plus rien.
-fn surveiller(handle: &AppHandle, jeton: &str) -> Fin {
-    let etat = etat(handle);
-    loop {
-        std::thread::sleep(Duration::from_secs(1));
-        if etat.quitte.load(Ordering::SeqCst) {
-            return Fin::Arrete;
-        }
-        match present(etat.port(), Duration::from_secs(5)) {
-            Ok(Present::Moodix(bref)) if bref.jeton == jeton => {}
-            Ok(Present::Muet) => {}
-            Ok(Present::Moodix(_)) => return Fin::Relance,
-            // Le serveur conduit par un autre (le terminal de `moodix --navigateur`) puis repris : le même jeton.
-            Ok(Present::Personne) | Err(_) => return Fin::Perdu,
-        }
-    }
-}
-
-/// Jusqu'à la fin de la fenêtre : le serveur conduit (ou surveillé) ; relancé, il est attendu ; planté, la panne.
-fn suivre(handle: &AppHandle) {
-    let etat = etat(handle);
-    let abandon = || etat.quitte.load(Ordering::SeqCst);
-    loop {
-        let (Some(jeton), conduit) = ({
-            let serveur = etat.serveur();
-            (serveur.jeton.clone(), serveur.conduit)
-        }) else {
-            return;
-        };
-        let fin = if conduit {
-            match etat.conduite.conduire(etat.port(), &jeton, &mut || {}) {
-                // Un autre le conduit (une autre fenêtre ne peut pas : le terminal de `moodix --navigateur`).
-                Fin::DejaTenu => {
-                    etat.serveur().conduit = false;
-                    continue;
-                }
-                autre @ (Fin::Arrete | Fin::Relance | Fin::Perdu | Fin::Refuse) => autre,
-            }
-        } else {
-            surveiller(handle, &jeton)
-        };
-        if abandon() {
-            return;
-        }
-        let suivant = match fin {
-            // Arrêté proprement sans que la fenêtre le demande (« Fermer l'application », un arrêt d'ailleurs).
-            Fin::Arrete => return finir(handle, "le serveur s'est arrêté sans relance"),
-            Fin::Relance => attendre(&etat.cible(), Some(&jeton), RELANCE, None, &abandon).ok(),
-            Fin::Perdu | Fin::Refuse => match present(etat.port(), Duration::from_millis(1500)) {
-                // Lent à répondre, ou le même : le flux est redemandé.
-                Ok(Present::Muet) => continue,
-                Ok(Present::Moodix(bref)) if bref.jeton == jeton => continue,
-                Ok(Present::Moodix(bref)) => Some(*bref),
-                // Parti proprement sans le dire (un serveur lancé à la main, relancé) : le suivant est attendu un
-                // peu. Planté (moodix.instance laissé) : la panne.
-                Ok(Present::Personne) | Err(_) if !lanceur::instance_laissee(&etat.cible.donnees) => {
-                    attendre(&etat.cible(), Some(&jeton), SUIVANT_EN, None, &abandon).ok()
-                }
-                Ok(Present::Personne) | Err(_) => None,
-            },
-            Fin::DejaTenu => continue,
-        };
-        if abandon() {
-            return;
-        }
-        match suivant {
-            // La page se recharge seule sur un nouveau jeton (public/app.js, serverRestarted).
-            Some(bref) => adopter(handle, &bref, None),
-            None => {
-                if !panne(handle) {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-/// Le serveur s'est arrêté sans qu'on le lui demande : la vue de la panne le dit, avec la fin de son journal, et
-/// attend « Relancer ». Relancé, la page le reprend. Faux si la fenêtre se ferme entre-temps.
-fn panne(handle: &AppHandle) -> bool {
-    let etat = etat(handle);
-    let mut raison = String::new();
-    loop {
-        let (relance, demandee): (Sender<()>, Receiver<()>) = channel();
-        *etat.relance.lock().unwrap_or_else(PoisonError::into_inner) = Some(relance);
-        montrer_panne(handle, &raison);
-        // Attendue sans fin : la fenêtre qui se ferme coupe tout (le programme finit).
-        while demandee.recv_timeout(Duration::from_millis(500)).is_err() {
-            if etat.quitte.load(Ordering::SeqCst) {
-                return false;
-            }
-        }
-        let avant = etat.port();
-        let relance = lancer_et_attendre(&etat.cible(), None, true, ATTENTE_SERVEUR, &|| {
-            etat.quitte.load(Ordering::SeqCst)
-        });
-        match relance {
-            Ok((bref, enfant)) => {
-                adopter(handle, &bref, Some(enfant));
-                if let Some(vue) = handle.get_webview("panne") {
-                    let _ = vue.close();
-                }
-                // La page déjà ouverte reprend seule le serveur suivant (public/app.js, serverRestarted) : rechargée,
-                // elle perdait le message en train d'être écrit. Sur un autre port, elle ne le trouverait pas.
-                if etat.demarrage().pret.is_none() || etat.port() != avant {
-                    aller_a_la_page(handle);
-                }
-                return true;
-            }
-            Err(echec) => raison = echec.texte(),
-        }
-    }
-}
-
-/// La vue de la panne, posée sur la page (recréée à chaque fois, avec sa raison et la fin du journal).
-fn montrer_panne(handle: &AppHandle, raison: &str) {
-    if raison.is_empty() {
-        tracing::error!("la fenêtre dit la panne : le serveur s'est arrêté sans qu'on le lui demande");
-    } else {
-        tracing::error!("la fenêtre dit la panne : la relance a échoué ({raison})");
-    }
-    let etat = etat(handle);
-    if let Some(ancienne) = handle.get_webview("panne") {
-        let _ = ancienne.close();
-    }
-    let Some(fenetre) = handle.get_window("main") else {
-        return;
-    };
-    let (Ok(interieur), Ok(echelle)) = (fenetre.inner_size(), fenetre.scale_factor()) else {
-        return;
-    };
-    let pleine = etat.pleine.load(Ordering::SeqCst);
-    let place = dessous(interieur, echelle, pleine);
-    let journal = lanceur::fin_du_journal(&etat.cible.donnees, 40);
-    let titre = Probleme::new(Code::ServeurArrete).texte();
-    let dit = json!({ "titre": titre, "raison": raison, "journal": journal });
-    let fond = *etat.fond.lock().unwrap_or_else(PoisonError::into_inner);
-    let debut = format!(
-        "window.moodixFondDepart = '{}';\nwindow.moodixPanne = {dit};\ndocument.documentElement.dataset.fenetre = '{}';",
-        en_css(fond),
-        if pleine { "plein" } else { "cadre" }
-    );
-    let builder = vue(
-        WebviewBuilder::new("panne", WebviewUrl::App("panne.html".into()))
-            .background_color(fond)
-            .initialization_script(&debut),
-        &etat,
-    );
-    let _ = fenetre.add_child(builder, place.position, place.taille);
-}
-
 /// La barre au fond, toute la fenêtre : son haut est la barre de titre, le reste le cadre des vues.
 fn poser_la_barre(fenetre: &Window, interieur: PhysicalSize<u32>) -> tauri::Result<()> {
     let etat = fenetre.state::<Etat>();
@@ -1210,25 +760,23 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         .invoke_handler(tauri::generate_handler![relancer])
         .setup(move |app| {
             let ici = app.state::<Etat>();
-            // À l'ouverture, la fenêtre prend la plus grande part de l'écran, au milieu : 78 % de sa largeur, 81,5 %
-            // de sa hauteur (1498 × 880 sur 1920 × 1080). Jamais sous 1280 × 720.
-            let (large, haute) = app
+            let (taille, minimum) = app
                 .primary_monitor()
                 .ok()
                 .flatten()
                 .map(|ecran| {
-                    let taille = ecran.size().to_logical::<f64>(ecran.scale_factor());
-                    (
-                        (taille.width * 0.78).round().max(1280.0),
-                        (taille.height * 0.815).round().max(720.0),
+                    let echelle = ecran.scale_factor();
+                    a_l_ouverture(
+                        ecran.size().to_logical(echelle),
+                        ecran.work_area().size.to_logical(echelle),
                     )
                 })
-                .unwrap_or((1280.0, 720.0));
+                .unwrap_or((LogicalSize::new(1280.0, 720.0), MINIMUM));
             let builder = WindowBuilder::new(app, "main")
                 .title("Moodix")
-                .inner_size(large, haute)
+                .inner_size(taille.width, taille.height)
                 .center()
-                .min_inner_size(1168.0, 720.0)
+                .min_inner_size(minimum.width, minimum.height)
                 .decorations(false)
                 .shadow(true)
                 .background_color(fond);
@@ -1372,45 +920,6 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
         }
     });
     Ok(())
-}
-
-/// Le programme finit : le serveur conduit par la fenêtre est arrêté proprement et attendu un peu (jamais tué : il
-/// finit seul s'il tarde). Un serveur lancé à la main reste ouvert.
-fn fin_du_programme(handle: &AppHandle) {
-    let etat = etat(handle);
-    etat.quitte.store(true, Ordering::SeqCst);
-    let (conduit, jeton) = {
-        let serveur = etat.serveur();
-        (serveur.conduit, serveur.jeton.clone())
-    };
-    if !conduit {
-        tracing::info!("la fenêtre est fermée ; le serveur qu'elle ne conduisait pas reste ouvert");
-        etat.conduite.couper();
-        return;
-    }
-    tracing::info!("la fenêtre est fermée : elle arrête son serveur");
-    let port = etat.port();
-    let debut = Instant::now();
-    // Un serveur qui démarrait encore (fermé dès l'écran de démarrage) est arrêté dès qu'il répond.
-    let mut demande = jeton.as_deref().is_some_and(|jeton| lanceur::arreter(port, jeton));
-    while debut.elapsed() < FIN_DU_SERVEUR {
-        if !demande {
-            demande = match present(port, Duration::from_secs(1)) {
-                Ok(Present::Moodix(bref)) => lanceur::arreter(port, &bref.jeton),
-                Ok(Present::Personne) => break,
-                Ok(Present::Muet) | Err(_) => false,
-            };
-        } else if !ecoute(port) {
-            break;
-        }
-        if let Some(enfant) = etat.serveur().enfant.as_mut()
-            && matches!(enfant.try_wait(), Ok(Some(_)))
-        {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(150));
-    }
-    etat.conduite.couper();
 }
 
 /// Ce que la page dit par son titre (veille.js) : la scène dessinée, utilisable, prête dans sa salle, ou

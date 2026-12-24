@@ -1,8 +1,9 @@
 //! Le lanceur de Moodix, posé à la racine de l'installation (`Moodix.exe`, `moodix`, `Moodix.app/Contents/MacOS/
 //! Moodix`) : c'est lui que les raccourcis visent. Il lit `actuelle.json` et lance la version en place avec les
 //! mêmes arguments ; la version d'avant si celle-ci manque ; si plus aucune n'est là (un antivirus les a retirées),
-//! l'installeur posé à côté s'ouvre, pour réparer : un double clic ne reste jamais sans réponse. `--appliquer-maj <plan>` : il applique une mise à jour
-//! (moodix_setup::mise_a_jour), détaché du serveur qui l'a préparée.
+//! l'installeur posé à côté s'ouvre, pour réparer : un double clic ne reste jamais sans réponse. Une mise à jour coupée par
+//! le courant se finit d'abord. `--appliquer-maj <plan>` : il applique une mise à jour (moodix_setup::mise_a_jour),
+//! détaché du serveur qui l'a préparée.
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -59,6 +60,18 @@ fn main() -> ExitCode {
     // Ce qu'une mise à jour ou une réparation a mis de côté en remplaçant un programme qui tournait.
     for outil in [installation.lanceur(), installation.installeur()] {
         let _ = std::fs::remove_file(moodix_setup::paquet::avec_suffixe(&outil, ".ancien"));
+    }
+    // Une mise à jour coupée par le courant : finie, ou défaite, avant d'ouvrir. (Sans argument : le double clic.)
+    if arguments.is_empty()
+        && let Some(statut) = mise_a_jour::finir_la_coupee(&installation)
+    {
+        noter(
+            Some(&installation.racine),
+            &format!(
+                "mise à jour vers {} coupée : {} {}",
+                statut.version, statut.state, statut.error
+            ),
+        );
     }
     let Some(programme) = programme(&installation) else {
         noter(

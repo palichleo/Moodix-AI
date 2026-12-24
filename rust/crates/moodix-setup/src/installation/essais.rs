@@ -196,3 +196,102 @@ async fn une_premiere_installation_coupee_se_retrouve_ou_se_defait() {
     assert!(!maison.exists(), "la première tentative n'a rien laissé");
     nettoyer(&ailleurs);
 }
+
+/// Une mise à jour vers 0.7.1 coupée, puis 0.7.0 reposée par-dessus elle-même, et ratée : la version en place, qui
+/// était là avant, n'est jamais retirée.
+#[tokio::test]
+async fn ratee_apres_une_mise_a_jour_coupee_la_version_en_place_reste() {
+    let ici = tempfile::tempdir().unwrap();
+    let choix = choix(&ici.path().join("racine"));
+    let ancien = faux_paquet(ici.path(), "0.7.0");
+    let (disposition, _) = installer_le_programme(&choix, &locale(&ancien), &Muet::new())
+        .await
+        .unwrap();
+    let suivi = Muet {
+        arret_a: Some(1),
+        ..Muet::new()
+    };
+    let neuf = faux_paquet(ici.path(), "0.7.1");
+    installer_le_programme(&choix, &locale(&neuf), &suivi)
+        .await
+        .unwrap_err();
+    // Un fichier à la place du dossier des modèles : l'installation échoue une fois la version vérifiée.
+    fs::remove_dir(&choix.emplacements.modeles).unwrap();
+    fs::write(&choix.emplacements.modeles, b"pas un dossier").unwrap();
+    let erreur = installer_le_programme(&choix, &locale(&ancien), &Muet::new())
+        .await
+        .unwrap_err();
+    assert_eq!(erreur.code, Code::InstallationDossierRefuse);
+    assert_eq!(disposition.actuelle().unwrap().version, "0.7.0");
+    assert!(
+        disposition.programme_actuel().unwrap().is_file(),
+        "Moodix se lance encore"
+    );
+    nettoyer(&choix);
+}
+
+/// Le courant coupé juste après la bascule, avant la fin : Moodix a pu s'ouvrir depuis et changer sa base. La version en
+/// place le reste, que l'installeur rouvert abandonne la mise à jour ou la rate.
+#[tokio::test]
+async fn coupee_apres_la_bascule_la_version_en_place_le_reste() {
+    let ici = tempfile::tempdir().unwrap();
+    let choix = choix(&ici.path().join("racine"));
+    let ancien = faux_paquet(ici.path(), "0.7.0");
+    let (disposition, _) = installer_le_programme(&choix, &locale(&ancien), &Muet::new())
+        .await
+        .unwrap();
+    let neuf = faux_paquet(ici.path(), "0.7.1");
+    let couper = || async {
+        let suivi = Muet {
+            arret_a: Some(1),
+            ..Muet::new()
+        };
+        installer_le_programme(&choix, &locale(&neuf), &suivi)
+            .await
+            .unwrap_err();
+        // La suite, jusqu'à la bascule.
+        let place = disposition.version("0.7.1");
+        if !place.is_dir() {
+            fs::rename(paquet::avec_suffixe(&place, ".partie"), &place).unwrap();
+        }
+        let precedente = Some("0.7.0".into());
+        let version = "0.7.1".into();
+        disposition.basculer(&Actuelle { version, precedente }).unwrap();
+        fs::write(disposition.programme_actuel().unwrap(), b"programme0.7.1").unwrap();
+    };
+    couper().await;
+    assert!(annuler_interrompue(&choix.emplacements.programme).is_empty());
+    assert!(interrompue(&choix.emplacements.programme).is_none());
+    assert_eq!(disposition.actuelle().unwrap().version, "0.7.1");
+    assert!(disposition.programme_actuel().unwrap().is_file());
+
+    disposition
+        .basculer(&Actuelle {
+            version: "0.7.0".into(),
+            precedente: None,
+        })
+        .unwrap();
+    couper().await;
+    fs::remove_dir(&choix.emplacements.modeles).unwrap();
+    fs::write(&choix.emplacements.modeles, b"pas un dossier").unwrap();
+    installer_le_programme(&choix, &locale(&neuf), &Muet::new())
+        .await
+        .unwrap_err();
+    assert_eq!(disposition.actuelle().unwrap().version, "0.7.1");
+    assert!(disposition.programme_actuel().unwrap().is_file());
+    nettoyer(&choix);
+}
+
+/// Le nouveau lanceur retiré par un antivirus avant d'être mis à sa place : celui que les raccourcis visent y est encore.
+#[test]
+fn un_outil_qui_ne_se_pose_pas_laisse_celui_d_avant() {
+    let ici = tempfile::tempdir().unwrap();
+    let place = ici.path().join("Moodix.exe");
+    fs::write(&place, b"d'avant").unwrap();
+    assert!(mettre_en_place(&ici.path().join("Moodix.exe.neuf"), &place).is_err());
+    assert_eq!(fs::read(&place).unwrap(), b"d'avant");
+    fs::write(ici.path().join("Moodix.exe.neuf"), b"neuf").unwrap();
+    mettre_en_place(&ici.path().join("Moodix.exe.neuf"), &place).unwrap();
+    assert_eq!(fs::read(&place).unwrap(), b"neuf");
+    assert_eq!(fs::read_dir(ici.path()).unwrap().count(), 1, "rien d'autre ne reste");
+}

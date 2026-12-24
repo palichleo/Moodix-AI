@@ -88,10 +88,11 @@ fn suivre(etat: &Arc<Etat>) -> impl Fn(u64, u64) + Send + Sync + use<> {
 /// version en place est vérifiée fichier par fichier, et ce qui manque remis.
 pub(super) fn reparer(etat: &Arc<Etat>) {
     seul(etat, |etat| {
-        let (disposition, temporaire) = {
+        let (programme, temporaire) = {
             let e = garde(&etat.emplacements);
-            (Disposition::depuis_dossier(&e.programme), e.temporaire.clone())
+            (e.programme.clone(), e.temporaire.clone())
         };
+        let disposition = Disposition::depuis_dossier(&programme);
         let version = || disposition.actuelle().map(|a| a.version).unwrap_or_default();
         let a_finir = entretien::mise_a_jour_a_finir(&disposition);
         let a_poser = assistant::plus_recent(&etat.options, &version())
@@ -114,15 +115,15 @@ pub(super) fn reparer(etat: &Arc<Etat>) {
             return;
         }
         // Une mise à jour coupée dont le paquet n'est pas là : défaite avant de réparer.
-        if let Some(journal) = &a_finir {
-            let restes = entretien::abandonner_la_mise_a_jour(&disposition, journal);
+        if a_finir.is_some() {
+            let restes = crate::installation::annuler_interrompue(&programme);
             if !restes.is_empty() {
                 tracing::warn!("mise à jour coupée défaite, des restes : {restes:?}");
             }
         }
         // Rien à remettre : le paquet n'est cherché (et téléchargé) que s'il sert.
         let version = version();
-        let abime = entretien::verifier(&disposition, &avancee).is_ok_and(|(_, _, abimes)| !abimes.is_empty());
+        let abime = !entretien::verifier(&disposition, &avancee).is_ok_and(|(_, _, abimes)| abimes.is_empty());
         let locale = abime
             .then(|| {
                 etat.execution

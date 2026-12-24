@@ -26,7 +26,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use webview2_com::ProcessFailedEventHandler;
 
-use super::{DESSOUS, dessous, disposer_bientot, etat, place_de, refaire_les_vues};
+use super::places::place_de;
+use super::{DESSOUS, dessous, disposer_bientot, etat, refaire_les_vues};
 
 /// Le retour devant, ou une panne : le temps laissé à la page pour se dessiner.
 const APRES: Duration = Duration::from_secs(2);

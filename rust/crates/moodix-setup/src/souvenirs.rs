@@ -87,8 +87,13 @@ pub fn gardees(donnees: &Path) -> bool {
     donnees.join("moodix.sqlite").is_file()
 }
 
-fn rempli(dossier: &Path) -> bool {
-    fs::read_dir(dossier).is_ok_and(|mut entrees| entrees.next().is_some())
+/// Un fichier au moins, à n'importe quelle profondeur : des dossiers vides ne tiennent rien.
+pub fn rempli(dossier: &Path) -> bool {
+    fs::read_dir(dossier).is_ok_and(|entrees| {
+        entrees
+            .flatten()
+            .any(|entree| !entree.file_type().is_ok_and(|genre| genre.is_dir()) || rempli(&entree.path()))
+    })
 }
 
 /// Les emplacements proposés, corrigés de ce que ces notes disent.

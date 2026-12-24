@@ -123,7 +123,7 @@ async fn moodix_ouvert_refuse_la_desinstallation() {
     );
     assert!(disposition.actuelle().is_some(), "rien n'a été retiré");
     drop(ecoute);
-    assert!(!moodix_ouvert(&choix.emplacements.donnees));
+    assert_eq!(ouvert::port(&choix.emplacements.donnees), None);
     desinstaller(&disposition, false, false).unwrap();
 }
 
@@ -181,8 +181,8 @@ async fn une_mise_a_jour_coupee_se_finit_ou_se_defait() {
     let plus_neuf = ici.path().join("plus-neuf");
     fs::create_dir_all(&plus_neuf).unwrap();
     couper(&faux_paquet(&plus_neuf, "0.7.2")).await;
-    let journal = mise_a_jour_a_finir(&disposition).unwrap();
-    let restes = abandonner_la_mise_a_jour(&disposition, &journal);
+    assert!(mise_a_jour_a_finir(&disposition).is_some());
+    let restes = installation::annuler_interrompue(&choix.emplacements.programme);
     assert!(restes.is_empty(), "{restes:?}");
     assert!(mise_a_jour_a_finir(&disposition).is_none());
     assert_eq!(disposition.actuelle().unwrap().version, "0.7.1");
@@ -323,4 +323,42 @@ async fn un_installeur_lance_d_ailleurs_connait_les_dossiers_de_l_installation()
         (&e.programme, &e.donnees, &e.modeles)
     );
     desinstaller(&disposition, true, true).unwrap();
+}
+
+/// Le manifeste de la version en place disparu ou abîmé : le paquet le remet, comme le reste.
+#[tokio::test]
+async fn reparer_remet_aussi_le_manifeste() {
+    let ici = tempfile::tempdir().unwrap();
+    let (disposition, _, paquet) = installe(ici.path(), &ici.path().join("r"), |_| {}).await;
+    let version = disposition.version("0.7.0");
+    let manifeste = version.join(paquet::MANIFESTE);
+    let juste = fs::read(&manifeste).unwrap();
+    fs::write(&manifeste, b"").unwrap();
+    fs::remove_file(version.join("public/index.html")).unwrap();
+    let sans = reparer(&disposition, None, |_, _| {}).unwrap_err();
+    assert_eq!(sans.code, Code::ReparationSansPaquet);
+    let fait = reparer(&disposition, Some(&SourcePaquet::Fichier(paquet)), |_, _| {}).unwrap();
+    assert_eq!(fait.remis, ["public/index.html"]);
+    assert_eq!(fs::read(&manifeste).unwrap(), juste);
+    desinstaller(&disposition, false, false).unwrap();
+}
+
+/// Les conversations rangées sous le dossier des modèles : retirer les modèles ne les emporte pas.
+#[tokio::test]
+async fn les_modeles_retires_laissent_les_conversations_rangees_dedans() {
+    let ici = tempfile::tempdir().unwrap();
+    let modeles = ici.path().join("Modeles");
+    let (disposition, choix, _) = installe(ici.path(), &ici.path().join("r"), |c| {
+        c.emplacements.modeles = modeles.clone();
+        c.emplacements.donnees = modeles.join("Moodix").join("Conversations");
+    })
+    .await;
+    let donnees = &choix.emplacements.donnees;
+    fs::write(donnees.join("moodix.sqlite"), b"mes conversations").unwrap();
+    fs::write(modeles.join("Moodix").join("modele.gguf"), b"gguf").unwrap();
+    fs::create_dir_all(modeles.join("loras")).unwrap();
+    let fait = desinstaller(&disposition, false, true).unwrap();
+    assert!(fait.restes.is_empty(), "{:?}", fait.restes);
+    assert_eq!(fs::read(donnees.join("moodix.sqlite")).unwrap(), b"mes conversations");
+    assert!(!modeles.join("loras").exists() && !modeles.join("Moodix").join("modele.gguf").exists());
 }

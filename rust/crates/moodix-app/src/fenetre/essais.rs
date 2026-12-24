@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::json;
 use tauri::window::Color;
 
+use super::lancements::{LANCEMENTS, noter_lancement};
 use super::*;
 
 /// Le `--room-bg` que la page prend pour chaque salle : la dernière règle de la feuille (les plus récentes passent
@@ -223,4 +224,29 @@ fn l_ecran_de_demarrage_reste_devant_une_page_pas_encore_a_sa_place() {
     // Jamais plus de 1,5 s devant elle : la veille des surfaces continue sans lui.
     assert_eq!(relais_apres(5, ms(1499)), Relais::Attendre);
     assert_eq!(relais_apres(5, ms(1500)), Relais::Fermer);
+}
+
+/// Un portable à 175 ou 200 % : plus grande que l'écran et mise au milieu, sa barre (Réduire, Agrandir, Fermer) en sortait.
+#[test]
+fn la_fenetre_s_ouvre_toujours_entiere_dans_l_ecran() {
+    let ouverte = |pixels: (f64, f64), echelle: f64| {
+        // La barre des tâches prend 48 pixels à 100 %.
+        let ecran = LogicalSize::new(pixels.0 / echelle, pixels.1 / echelle);
+        let libre = LogicalSize::new(ecran.width, ecran.height - 48.0);
+        let (taille, minimum) = a_l_ouverture(ecran, libre);
+        assert!(
+            taille.width <= libre.width && taille.height <= libre.height,
+            "{pixels:?} à {echelle} : {taille:?}"
+        );
+        assert!(minimum.width <= taille.width && minimum.height <= taille.height);
+        (taille.width, taille.height)
+    };
+    // Là où elle tenait, rien ne change.
+    assert_eq!(ouverte((1920.0, 1080.0), 1.0), (1498.0, 880.0));
+    assert_eq!(ouverte((3840.0, 2160.0), 1.5), (1997.0, 1174.0));
+    assert_eq!(ouverte((1920.0, 1080.0), 1.25), (1280.0, 720.0));
+    for echelle in [1.5, 1.75, 2.0] {
+        ouverte((1920.0, 1080.0), echelle);
+        ouverte((1366.0, 768.0), echelle);
+    }
 }

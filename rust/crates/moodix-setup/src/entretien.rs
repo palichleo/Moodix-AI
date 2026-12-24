@@ -20,6 +20,7 @@ use serde::Serialize;
 use crate::disposition::{self, Disposition, Installation};
 use crate::installation::{self, Choix};
 use crate::integration;
+use crate::ouvert;
 use crate::paquet::{self, Manifeste};
 use crate::source::SourcePaquet;
 use crate::souvenirs;
@@ -57,21 +58,34 @@ pub fn reparer(
     mut avancee: impl FnMut(u64, u64),
 ) -> Result<Reparation, Probleme> {
     let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
-    let (version, local, mut abimes) = verifier(disposition, &mut avancee)?;
+    let lu = verifier(disposition, &mut avancee);
+    let version = disposition.actuelle().map(|a| a.version).unwrap_or_default();
     let dossier = disposition.version(&version);
     let mut paquet = match source.map(SourcePaquet::ouvrir).transpose()? {
         Some(paquet) if paquet.manifeste.version == version => Some(paquet),
         Some(_) | None => None,
     };
-    if let Some(paquet) = &paquet
-        && paquet.manifeste != local
-    {
-        abimes.extend(paquet::fichiers_abimes(&dossier, &paquet.manifeste, |_, _| {}));
-    }
+    let (verifies, sans_manifeste, abimes) = match (lu, &paquet) {
+        (Ok((_, local, mut abimes)), paquet) => {
+            if let Some(paquet) = paquet
+                && paquet.manifeste != local
+            {
+                abimes.extend(paquet::fichiers_abimes(&dossier, &paquet.manifeste, |_, _| {}));
+            }
+            (local.fichiers.len(), false, abimes)
+        }
+        // Le manifeste lui-même a disparu : celui du paquet revient avec le reste.
+        (Err(probleme), Some(paquet)) if probleme.code == Code::ReparationSansPaquet => (
+            paquet.manifeste.fichiers.len(),
+            true,
+            paquet::fichiers_abimes(&dossier, &paquet.manifeste, |_, _| {}),
+        ),
+        (Err(probleme), _) => return Err(probleme),
+    };
     let installation = disposition
         .installation()
         .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
-    if !abimes.is_empty() {
+    if sans_manifeste || !abimes.is_empty() {
         let paquet = paquet
             .as_mut()
             .ok_or_else(|| Probleme::new(Code::ReparationSansPaquet).avec("version", &version))?;
@@ -86,7 +100,7 @@ pub fn reparer(
     }
     reposer_le_systeme(disposition, &installation, &version)?;
     Ok(Reparation {
-        verifies: local.fichiers.len(),
+        verifies,
         remis: abimes.into_iter().collect(),
     })
 }
@@ -220,19 +234,18 @@ pub struct Desinstallation {
     pub restes: Vec<String>,
 }
 
-/// Moodix tourne sur ces données : `moodix.instance` dit son port, et le port répond.
-pub fn moodix_ouvert(donnees: &Path) -> bool {
-    let Some(instance) = disposition::lire_json::<serde_json::Value>(&donnees.join("moodix.instance")) else {
-        return false;
+/// Ce qui part de `dossier` quand `garde`, rangé dedans, doit rester.
+fn autour(dossier: &Path, garde: &Path) -> Vec<PathBuf> {
+    if dossier == garde {
+        return Vec::new();
+    }
+    if !garde.starts_with(dossier) {
+        return vec![dossier.to_path_buf()];
+    }
+    let Ok(entrees) = fs::read_dir(dossier) else {
+        return Vec::new();
     };
-    let Some(port) = instance["port"].as_u64().and_then(|p| u16::try_from(p).ok()) else {
-        return false;
-    };
-    std::net::TcpStream::connect_timeout(
-        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
-        std::time::Duration::from_millis(500),
-    )
-    .is_ok()
+    entrees.flatten().flat_map(|e| autour(&e.path(), garde)).collect()
 }
 
 /// Désinstalle. `donnees`, `modeles` : les deux cases, décochées par défaut.
@@ -240,7 +253,7 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
     let installation = disposition
         .installation()
         .ok_or_else(|| disposition::non_installe(&disposition.racine))?;
-    if moodix_ouvert(&installation.donnees) {
+    if ouvert::port(&installation.donnees).is_some() {
         return Err(Probleme::new(Code::InstallationMoodixOuvert));
     }
     let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
@@ -259,9 +272,16 @@ pub fn desinstaller(disposition: &Disposition, donnees: bool, modeles: bool) -> 
         Ok(()) => fait.retires.push(chemin.to_path_buf()),
         Err(erreur) => fait.restes.push(format!("{} : {erreur}", chemin.display())),
     };
-    // Les modèles d'abord (ils peuvent être dans les données) : seulement cochés, et créés par l'installeur.
+    // Les modèles d'abord (ils peuvent être dans les données, et l'inverse) : seulement cochés, et créés par l'installeur.
     if modeles && installation.modeles_crees {
-        retirer(&installation.modeles, &mut fait);
+        let partent = if donnees {
+            vec![installation.modeles.clone()]
+        } else {
+            autour(&installation.modeles, &installation.donnees)
+        };
+        for chemin in partent {
+            retirer(&chemin, &mut fait);
+        }
     }
     if donnees {
         let garder_modeles = installation.modeles.starts_with(&installation.donnees) && installation.modeles.exists();
@@ -337,17 +357,6 @@ pub fn paquet_pour_finir(journal: &installation::Journal, locale: Option<SourceP
     let locale = locale?;
     let manifeste = crate::source::manifeste(&locale).ok()?;
     (!journal.version.is_empty() && manifeste.version == journal.version).then_some(locale)
-}
-
-/// Sans le paquet de sa version, la mise à jour coupée est défaite : la version d'avant reste (ou redevient) celle qui
-/// se lance ; ce que la mise à jour a ajouté part. Les données, les modèles et l'installation ne sont jamais touchés.
-pub fn abandonner_la_mise_a_jour(disposition: &Disposition, journal: &installation::Journal) -> Vec<String> {
-    let mut journal = journal.clone();
-    if journal.installation_existante {
-        // Les raccourcis et l'entrée du système qu'elle a reposés sont ceux de l'installation : ils restent.
-        journal.integration = crate::disposition::Integration::default();
-    }
-    installation::defaire(disposition, &journal)
 }
 
 /// Une réinstallation : les choix d'une installation existante, pour la refaire par-dessus (réparer avec un

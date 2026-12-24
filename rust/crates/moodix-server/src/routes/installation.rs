@@ -267,6 +267,11 @@ impl Default for Installation {
 
 /// Au lancement : les mises à jour cherchées (le moteur du chat, l'installeur l'a écrit dans la base).
 pub async fn au_lancement(etat: &Etat) {
+    // Une mise à jour coupée par le courant, et Moodix rouvert : elle est finie, ou elle n'a pas abouti. (Lancé par elle, le
+    // lanceur le dira.)
+    if etat.mises_a_jour.disposition.is_some() && jeton_de_relance().is_empty() {
+        mise_a_jour::dire_la_fin(&etat.dossiers.donnees, moodix_core::VERSION);
+    }
     let pour = etat.clone();
     tokio::spawn(async move { pour.mises_a_jour.chercher(&pour.dossiers.donnees).await });
 }

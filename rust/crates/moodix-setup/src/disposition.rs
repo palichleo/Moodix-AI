@@ -15,8 +15,6 @@ use std::path::{Path, PathBuf};
 use moodix_core::{Code, Probleme};
 use serde::{Deserialize, Serialize};
 
-use crate::version::Version;
-
 pub const ACTUELLE: &str = "actuelle.json";
 pub const INSTALLATION: &str = "installation.json";
 pub const VERSIONS: &str = "versions";
@@ -129,7 +127,7 @@ impl Disposition {
         let dossier = outil.parent()?;
         [dossier.to_path_buf(), dossier.join("..").join("Resources")]
             .into_iter()
-            .find(|racine| racine.join(ACTUELLE).is_file())
+            .find(|racine| [ACTUELLE, INSTALLATION].iter().any(|nom| racine.join(nom).is_file()))
             .map(|racine| Disposition { racine })
     }
 
@@ -191,22 +189,6 @@ impl Disposition {
             self.racine.join("installer-moodix")
         }
     }
-
-    /// Les versions présentes, des plus récentes aux plus anciennes (les dossiers dont le nom est une version).
-    pub fn versions_presentes(&self) -> Vec<Version> {
-        let mut versions: Vec<Version> = fs::read_dir(self.versions())
-            .map(|entrees| {
-                entrees
-                    .flatten()
-                    .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-                    .filter_map(|e| Version::lire(&e.file_name().to_string_lossy()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        versions.sort();
-        versions.reverse();
-        versions
-    }
 }
 
 pub fn lire_json<T: for<'a> Deserialize<'a>>(chemin: &Path) -> Option<T> {
@@ -260,6 +242,13 @@ mod essais {
         };
         disposition.basculer(&a).unwrap();
         assert_eq!(disposition.actuelle(), Some(a));
+        assert_eq!(
+            Disposition::de_l_outil(&ici.path().join("Moodix.exe")),
+            Some(disposition.clone())
+        );
+        // `actuelle.json` perdu : l'installation se reconnaît encore, et son lanceur ouvre l'installeur pour réparer.
+        fs::write(ici.path().join(INSTALLATION), "{}").unwrap();
+        fs::remove_file(ici.path().join(ACTUELLE)).unwrap();
         assert_eq!(
             Disposition::de_l_outil(&ici.path().join("Moodix.exe")),
             Some(disposition)

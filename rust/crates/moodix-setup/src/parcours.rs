@@ -20,6 +20,7 @@ use crate::disposition::{self, Disposition};
 use crate::installation::{self, Choix, EtatTravail, Provenance, Suivi, Travail};
 use crate::moteurs::{self, Avancee};
 use crate::mots;
+use crate::souvenirs;
 use crate::suite::{self, Suite};
 
 /// Ce qu'un élément pèse dans la barre quand sa taille n'est pas encore connue (mesures du premier lancement).
@@ -108,6 +109,10 @@ pub struct Parcours {
     provenance: Option<Provenance>,
     /// Une installation était déjà là : l'annulation ne la retire pas.
     existante: bool,
+    /// Ce que ces dossiers tenaient avant elle (les créations, les modèles d'un Moodix désinstallé) : l'annulation ne
+    /// l'emporte jamais.
+    creations_d_avant: bool,
+    modeles_d_avant: bool,
     interne: Mutex<Interne>,
     annulation: Annulation,
     avis: Box<dyn Fn() + Send + Sync>,
@@ -169,6 +174,8 @@ impl Parcours {
         coffre: moodix_core::coffre::ChoixCoffre,
     ) -> Arc<Parcours> {
         Arc::new(Parcours {
+            creations_d_avant: souvenirs::rempli(&choix.emplacements.donnees),
+            modeles_d_avant: souvenirs::rempli(&choix.emplacements.modeles),
             choix,
             provenance,
             existante,
@@ -652,7 +659,7 @@ impl Parcours {
         let mut restes = Vec::new();
         let moodix = self.moodix.lock().await.take();
         if let Some(moodix) = moodix {
-            if !self.existante {
+            if !self.existante && !self.creations_d_avant {
                 moodix.oublier_les_comptes().await;
             }
             drop(moodix);
@@ -664,7 +671,9 @@ impl Parcours {
         } else if !self.existante
             && let Some(posee) = disposition.installation()
         {
-            match crate::entretien::desinstaller(&disposition, posee.donnees_creees, posee.modeles_crees) {
+            let donnees = posee.donnees_creees && !self.creations_d_avant;
+            let modeles = posee.modeles_crees && !self.modeles_d_avant;
+            match crate::entretien::desinstaller(&disposition, donnees, modeles) {
                 Ok(fait) => restes.extend(fait.restes),
                 Err(probleme) => restes.push(probleme.texte()),
             }

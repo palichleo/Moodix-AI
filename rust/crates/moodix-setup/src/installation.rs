@@ -108,7 +108,6 @@ pub struct Journal {
     pub outils_poses: bool,
     /// `actuelle.json` avant la bascule (rien : pas encore d'installation).
     pub actuelle_avant: Option<Actuelle>,
-    pub bascule_faite: bool,
     pub integration: Integration,
     /// Le paquet téléchargé, effacé une fois extrait.
     pub telecharge: Option<PathBuf>,
@@ -121,6 +120,19 @@ fn journal_de(disposition: &Disposition) -> PathBuf {
 /// L'installation interrompue dans ce dossier, s'il y en a une.
 pub fn interrompue(programme: &Path) -> Option<Journal> {
     disposition::lire_json(&journal_de(&Disposition::depuis_dossier(programme)))
+}
+
+impl Journal {
+    /// La version a déjà pris la place de celle d'avant dans une installation qui était là : elle est installée. Moodix a pu
+    /// s'ouvrir depuis et changer le format de ses données, que celle d'avant ne lirait plus : rien ne se défait.
+    fn posee(&self, disposition: &Disposition) -> bool {
+        self.installation_existante && self.basculee(disposition)
+    }
+
+    /// Lu, jamais noté : le courant peut se couper entre la bascule et sa note.
+    fn basculee(&self, disposition: &Disposition) -> bool {
+        disposition.actuelle().is_some_and(|a| a.version == self.version)
+    }
 }
 
 fn existe(chemin: &Path) -> bool {
@@ -149,15 +161,24 @@ pub fn poser_outil(source: &Path, place: &Path) -> Result<(), Probleme> {
     let neuf = paquet::avec_suffixe(place, ".neuf");
     fs::copy(source, &neuf).map_err(paquet::ecriture)?;
     paquet::rendre_executable(&neuf, true).map_err(paquet::ecriture)?;
+    mettre_en_place(&neuf, place).map_err(paquet::ecriture)
+}
+
+/// `neuf` à la place de `place`, d'un seul geste s'il ne tourne pas. S'il ne se pose pas, celui d'avant y revient : c'est
+/// lui que les raccourcis visent.
+fn mettre_en_place(neuf: &Path, place: &Path) -> std::io::Result<()> {
+    if fs::rename(neuf, place).is_ok() {
+        return Ok(());
+    }
     let ancien = paquet::avec_suffixe(place, ".ancien");
     let _ = fs::remove_file(&ancien);
-    if existe(place) && fs::rename(place, &ancien).is_err() {
-        // Pas mis de côté : le remplacement direct dira pourquoi.
-    }
-    moodix_core::fichiers::renommer_avec_reessai(&neuf, place, moodix_core::fichiers::ESSAIS_LONGS)
-        .map_err(paquet::ecriture)?;
-    let _ = fs::remove_file(&ancien);
-    Ok(())
+    let de_cote = fs::rename(place, &ancien).is_ok();
+    let pose = moodix_core::fichiers::renommer_avec_reessai(neuf, place, moodix_core::fichiers::ESSAIS_LONGS);
+    let _ = match (&pose, de_cote) {
+        (Err(_), true) => fs::rename(&ancien, place),
+        (Ok(()), _) | (Err(_), false) => fs::remove_file(&ancien),
+    };
+    pose
 }
 
 /// La version du paquet face à ce qui est installé : jamais une plus ancienne par-dessus une plus récente.
@@ -195,6 +216,11 @@ pub fn disque_de(chemin: &Path) -> String {
 
 const MARGE: u64 = 64 << 20;
 
+/// La place d'un paquet à télécharger, puis à décompresser à côté de la version en place.
+pub fn place_du_paquet(racine: &Path, paquet: &Telechargeable) -> Result<(), Probleme> {
+    verifier_place(racine, paquet.taille.saturating_mul(3) + MARGE)
+}
+
 /// Installe le programme (le premier temps). `journal` : celui d'une installation interrompue, à reprendre.
 pub async fn installer_le_programme(
     choix: &Choix,
@@ -206,7 +232,8 @@ pub async fn installer_le_programme(
     let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO)?;
     let chemin_journal = journal_de(&disposition);
     oublier_l_ailleurs(choix, &disposition);
-    let mut journal = match disposition::lire_json::<Journal>(&chemin_journal) {
+    let commence = disposition::lire_json::<Journal>(&chemin_journal);
+    let mut journal = match commence.filter(|journal| !journal.posee(&disposition)) {
         Some(journal) => journal,
         None => {
             // Un dossier créé par une installation d'avant, puis gardé par sa désinstallation, reste à Moodix.
@@ -226,7 +253,6 @@ pub async fn installer_le_programme(
                 version_creee: false,
                 outils_poses: false,
                 actuelle_avant: disposition.actuelle(),
-                bascule_faite: false,
                 integration: Integration::default(),
                 telecharge: None,
             }
@@ -311,7 +337,7 @@ async fn installer_avec_journal(
     let locale = match provenance {
         Provenance::Locale(source) => source.clone(),
         Provenance::Canal(paquet) => {
-            verifier_place(&disposition.racine, paquet.taille.saturating_mul(3) + MARGE)?;
+            place_du_paquet(&disposition.racine, paquet)?;
             let vers = disposition.versions().join(".telechargements").join(
                 paquet
                     .adresse
@@ -362,11 +388,12 @@ async fn installer_avec_journal(
         .version()
         .ok_or_else(|| Probleme::new(Code::PaquetInvalide).avec("raison", "version"))?;
     verifier_version(disposition, &version)?;
-    journal.version = version.to_string();
-    let dossier_version = disposition.version(&journal.version);
-    if !journal.version_creee {
+    let dossier_version = disposition.version(&version.to_string());
+    // Le journal d'une autre version, coupée : ce qu'elle avait créé ne dit rien de celle-ci.
+    if !journal.version_creee || journal.version != version.to_string() {
         journal.version_creee = !existe(&dossier_version);
     }
+    journal.version = version.to_string();
     ecrire_journal(journal)?;
     if journal.version_creee || !dossier_version.join(paquet::MANIFESTE).is_file() {
         verifier_place(&disposition.racine, manifeste.taille() + MARGE)?;
@@ -451,8 +478,6 @@ async fn installer_avec_journal(
         version: journal.version.clone(),
         precedente,
     })?;
-    journal.bascule_faite = true;
-    ecrire_journal(journal)?;
 
     // Le système.
     let mut integration = journal.integration.clone();
@@ -478,7 +503,7 @@ async fn installer_avec_journal(
 pub fn defaire(disposition: &Disposition, journal: &Journal) -> Vec<String> {
     let mut restes = integration::retirer(&journal.integration, &journal.choix.emplacements.programme);
     let mut noter = |quoi: &Path, erreur: std::io::Error| restes.push(format!("{} : {erreur}", quoi.display()));
-    if journal.bascule_faite {
+    if journal.basculee(disposition) {
         let remis = match &journal.actuelle_avant {
             Some(avant) => disposition
                 .basculer(avant)
@@ -563,10 +588,15 @@ pub fn effacer_anciennes_versions(disposition: &Disposition) {
     }
 }
 
-/// Annule une installation interrompue : défait ce que son journal dit.
+/// Annule une installation interrompue : défait ce que son journal dit. Une mise à jour revient à la version d'avant ;
+/// déjà en place, elle reste, et « Réparer » repose ce qui la suivait (les raccourcis).
 pub fn annuler_interrompue(programme: &Path) -> Vec<String> {
     let disposition = Disposition::depuis_dossier(programme);
     match disposition::lire_json::<Journal>(&journal_de(&disposition)) {
+        Some(journal) if journal.posee(&disposition) => {
+            let _ = fs::remove_file(journal_de(&disposition));
+            Vec::new()
+        }
         Some(journal) => defaire(&disposition, &journal),
         None => Vec::new(),
     }

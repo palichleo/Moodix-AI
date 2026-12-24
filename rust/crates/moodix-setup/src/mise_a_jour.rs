@@ -8,8 +8,11 @@
 //!    sauvegardée, la bascule (`actuelle.json`), la nouvelle version lancée sur le même port ; si elle ne répond pas
 //!    avec sa version et le jeton donné dans la minute, elle est arrêtée, la base remise, la version d'avant
 //!    rebasculée et relancée. Ce que la page lit : `update-status.json` des données, comme avant.
+//! 4. Coupée entre la bascule et la réponse de la nouvelle version (le courant) : le double clic suivant la finit
+//!    (`finir_la_coupee`), par le même chemin.
 
 use std::fs;
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -32,6 +35,11 @@ pub const STATUT: &str = "update-status.json";
 /// La dernière version qui n'a pas démarré : elle n'est plus proposée (une plus récente, si).
 const REFUSEE: &str = "version-refusee.json";
 const DOSSIER: &str = "mises-a-jour";
+const PLAN: &str = "plan.json";
+/// La version d'avant est en train de revenir : coupé là, ce retour se finit, la nouvelle version n'est plus essayée.
+const REVIENT: &str = "rolling-back";
+/// La base, et le journal que laisse un serveur qui a planté.
+const BASE: [&str; 2] = ["moodix.sqlite", "moodix.sqlite-wal"];
 
 pub fn dossier(donnees: &Path) -> PathBuf {
     donnees.join(DOSSIER)
@@ -97,6 +105,8 @@ pub async fn preparer(
     if deja_prete(&disposition.version(&nom), &nom) {
         return Ok(());
     }
+    // Dit d'avance : le disque rempli, Moodix ouvert ne pourrait plus rien enregistrer.
+    installation::place_du_paquet(&disposition.racine, paquet)?;
     let telechargement = disposition
         .versions()
         .join(".telechargements")
@@ -135,9 +145,10 @@ pub async fn preparer(
         }
         Ok(())
     })();
-    // Annulée : gardé, il est déjà vérifié ; « Mettre à jour » de nouveau ne le télécharge pas une seconde fois.
+    // Annulée : tout est gardé, et déjà vérifié ; « Mettre à jour » de nouveau ne le télécharge pas une seconde fois.
     if !annulation.est_annulee() {
         let _ = fs::remove_file(&telechargement);
+        let _ = sur::effacer_dossier(&partie);
     }
     resultat
 }
@@ -182,7 +193,7 @@ pub fn ecrire_statut(donnees: &Path, state: &str, version: &str, error: &str, pi
 
 /// Écrit le plan et lance le lanceur de la racine qui l'appliquera, détaché du serveur.
 pub fn lancer_l_assistant(disposition: &Disposition, plan: &Plan) -> Result<(), Probleme> {
-    let chemin = dossier(&plan.donnees).join("plan.json");
+    let chemin = dossier(&plan.donnees).join(PLAN);
     disposition::ecrire_json(&chemin, plan)?;
     let mut commande = Command::new(disposition.lanceur());
     commande
@@ -239,17 +250,22 @@ fn attendre_l_arret(plan: &Plan) -> bool {
 /// La base copiée avant la bascule : la nouvelle version peut changer son format (moodix-store garde aussi sa copie
 /// avant une migration), et la version d'avant ne lirait plus une base plus récente.
 pub fn sauvegarder_la_base(donnees: &Path, version: &str) -> Result<Option<PathBuf>, Probleme> {
-    let base = donnees.join("moodix.sqlite");
-    if !base.is_file() {
+    if !donnees.join(BASE[0]).is_file() {
         return Ok(None);
     }
     let sauvegardes = donnees.join("sauvegardes");
     let dossier = sauvegardes.join(format!("avant-{version}"));
+    // Refaite de rien : le journal d'une tentative d'avant se rejouerait sur la base de maintenant.
+    sur::effacer_dossier(&dossier).map_err(paquet::ecriture)?;
     fs::create_dir_all(&dossier).map_err(paquet::ecriture)?;
-    for nom in ["moodix.sqlite", "moodix.sqlite-wal"] {
+    for nom in BASE {
         let source = donnees.join(nom);
         if source.is_file() {
-            fs::copy(&source, dossier.join(nom)).map_err(paquet::ecriture)?;
+            let copie = dossier.join(nom);
+            fs::copy(&source, &copie).map_err(paquet::ecriture)?;
+            // Sur le disque avant la bascule : le courant coupé, c'est elle qui revient.
+            let ecrite = fs::OpenOptions::new().write(true).open(&copie);
+            ecrite.and_then(|copie| copie.sync_all()).map_err(paquet::ecriture)?;
         }
     }
     // Les trois dernières seulement.
@@ -268,34 +284,29 @@ pub fn sauvegarder_la_base(donnees: &Path, version: &str) -> Result<Option<PathB
     Ok(Some(dossier))
 }
 
-/// La base remise telle qu'avant la bascule, si la nouvelle version l'a changée.
-fn remettre_la_base(plan: &Plan, sauvegarde: &Path) -> Result<(), Probleme> {
-    let copie = sauvegarde.join("moodix.sqlite");
-    // Tuée avant d'avoir fini, la nouvelle version a pu ne changer que le journal de la base (`-wal`), son format compris.
-    let meme =
-        |nom: &str| paquet::empreinte(&plan.donnees.join(nom)).ok() == paquet::empreinte(&sauvegarde.join(nom)).ok();
-    if copie.is_file() && !(meme("moodix.sqlite") && meme("moodix.sqlite-wal")) {
-        // Copiés à côté d'abord : la place manque, et rien de la base n'a encore bougé.
-        let pret = |nom: &str| plan.donnees.join(format!("{nom}.remis"));
-        let mut noms = vec!["moodix.sqlite", "moodix.sqlite-wal"];
-        noms.retain(|nom| sauvegarde.join(nom).is_file());
-        for nom in &noms {
-            fs::copy(sauvegarde.join(nom), pret(nom)).map_err(|erreur| {
-                let _ = fs::remove_file(pret(nom));
-                paquet::ecriture(erreur)
-            })?;
+/// La base remise telle qu'avant la bascule : sa copie reprend sa place, d'un renommage. Rien à recopier (un disque plein
+/// n'empêche pas de revenir), et coupée n'importe où, elle se finit en étant refaite.
+fn remettre_la_base(donnees: &Path, sauvegarde: &Path) -> Result<(), Probleme> {
+    let [base, journal] = BASE;
+    let remettre = |nom: &str| {
+        moodix_core::fichiers::renommer_avec_reessai(
+            &sauvegarde.join(nom),
+            &donnees.join(nom),
+            moodix_core::fichiers::ESSAIS_LONGS,
+        )
+        .map_err(paquet::ecriture)
+    };
+    if sauvegarde.join(base).is_file() {
+        // Le journal de la nouvelle version d'abord : laissé, il se rejouerait sur la base remise.
+        for nom in [journal, "moodix.sqlite-shm"] {
+            sur::retirer_fichier(&donnees.join(nom)).map_err(paquet::ecriture)?;
         }
-        // Le journal d'abord : laissé, il se rejouerait sur la base remise.
-        for nom in ["moodix.sqlite-wal", "moodix.sqlite-shm"] {
-            match fs::remove_file(plan.donnees.join(nom)) {
-                Err(erreur) if erreur.kind() != std::io::ErrorKind::NotFound => return Err(paquet::ecriture(erreur)),
-                Ok(()) | Err(_) => {}
-            }
-        }
-        for nom in noms {
-            fs::rename(pret(nom), plan.donnees.join(nom)).map_err(paquet::ecriture)?;
-        }
+        remettre(base)?;
     }
+    if sauvegarde.join(journal).is_file() {
+        remettre(journal)?;
+    }
+    let _ = sur::effacer_dossier(sauvegarde);
     Ok(())
 }
 
@@ -345,24 +356,26 @@ fn lancer_et_confirmer(plan: &Plan, disposition: &Disposition, version: &str) ->
     Err(format!("la version {version} n’a pas répondu dans le temps donné"))
 }
 
+/// L'état final, écrit pour la page et rendu.
+fn finir(plan: &Plan, state: &str, error: String, pid: Option<u32>) -> Statut {
+    ecrire_statut(&plan.donnees, state, &plan.version, &error, pid);
+    Statut {
+        state: state.into(),
+        version: plan.version.clone(),
+        error,
+        pid,
+    }
+}
+
 /// Applique un plan (le lanceur, détaché). Rend l'état final écrit dans `update-status.json`.
 pub fn appliquer(plan: &Plan) -> Statut {
     let disposition = Disposition {
         racine: plan.racine.clone(),
     };
-    let lire = || disposition::lire_json::<Statut>(&plan.donnees.join(STATUT));
-    let finir = |state: &str, error: String, pid: Option<u32>| {
-        ecrire_statut(&plan.donnees, state, &plan.version, &error, pid);
-        lire().unwrap_or(Statut {
-            state: state.into(),
-            version: plan.version.clone(),
-            error,
-            pid,
-        })
-    };
     ecrire_statut(&plan.donnees, "installing", &plan.version, "", None);
     if !attendre_l_arret(plan) {
         return finir(
+            plan,
             "error",
             "Moodix ne s’est pas arrêté : la mise à jour attend le prochain lancement.".into(),
             None,
@@ -383,9 +396,67 @@ pub fn appliquer(plan: &Plan) -> Statut {
     }) {
         return rouvrir(plan, &disposition, &probleme.texte());
     }
+    confirmer(plan, &disposition, sauvegarde.as_deref())
+}
+
+/// Une mise à jour coupée une fois la version basculée, avant qu'elle n'ait répondu (le courant, un arrêt brutal) : elle
+/// n'a jamais été vue marcher. Elle est essayée comme elle allait l'être, et la version d'avant revient si elle ne
+/// démarre pas. Rien si aucune n'a été coupée, ou si un autre lanceur l'applique en ce moment. Un Moodix qui s'est ouvert
+/// sur cette version l'a déjà dite finie (`dire_la_fin`) : son travail n'est jamais défait.
+pub fn finir_la_coupee(disposition: &Disposition) -> Option<Statut> {
+    let donnees = disposition.installation()?.donnees;
+    let mut plan: Plan = disposition::lire_json(&dossier(&donnees).join(PLAN))?;
+    let coupee = || {
+        let statut: Statut = disposition::lire_json(&donnees.join(STATUT))?;
+        let basculee = disposition.actuelle()?.version == plan.version && statut.version == plan.version;
+        (basculee && statut.state != "done").then_some(statut)
+    };
+    coupee()?;
+    let _verrou = verrou::ecrire_dans(&disposition.racine, Duration::ZERO).ok()?;
+    // Relu une fois seul : elle a pu se finir entre-temps.
+    let Statut { state, error, .. } = coupee()?;
+    plan.donnees.clone_from(&donnees);
+    // La fenêtre que ce double clic ouvrira conduit le serveur.
+    plan.controle = true;
+    // Le port d'alors a pu être pris depuis : ce n'est pas la faute de cette version.
+    if let Ok(libre) = TcpListener::bind((Ipv4Addr::LOCALHOST, plan.port))
+        .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
+        .and_then(|ecoute| ecoute.local_addr())
+    {
+        plan.port = libre.port();
+    }
+    let sauvegarde = donnees.join("sauvegardes").join(format!("avant-{}", plan.version));
+    let sauvegarde = sauvegarde.is_dir().then_some(sauvegarde);
+    let sauvegarde = sauvegarde.as_deref();
+    Some(match state.as_str() {
+        REVIENT => revenir(&plan, disposition, sauvegarde, &error),
+        "error" => revenir(&plan, disposition, sauvegarde, ""),
+        _ => confirmer(&plan, disposition, sauvegarde),
+    })
+}
+
+/// Un Moodix s'ouvre de lui-même (`version`), sans qu'une mise à jour l'ait lancé : celle que le courant avait coupée est
+/// finie si c'est elle qui tourne, et n'a pas abouti sinon.
+pub fn dire_la_fin(donnees: &Path, version: &str) {
+    let Some(statut) = disposition::lire_json::<Statut>(&donnees.join(STATUT)) else {
+        return;
+    };
+    let ici = Some(std::process::id());
+    match statut.state.as_str() {
+        "done" | "rolled-back" => {}
+        _ if statut.version == version => ecrire_statut(donnees, "done", version, "", ici),
+        "error" => {}
+        _ => ecrire_statut(donnees, "rolled-back", &statut.version, &statut.error, ici),
+    }
+}
+
+/// La version basculée est lancée : elle répond, la mise à jour est finie ; sinon, celle d'avant revient.
+fn confirmer(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>) -> Statut {
     ecrire_statut(&plan.donnees, "restarting", &plan.version, "", None);
-    match lancer_et_confirmer(plan, &disposition, &plan.version) {
+    match lancer_et_confirmer(plan, disposition, &plan.version) {
         Ok(enfant) => {
+            // Dite finie d'abord : ce qui suit peut attendre un antivirus, et l'utilisateur travaille déjà.
+            let fini = finir(plan, "done", String::new(), Some(enfant.id()));
             let version = disposition.version(&plan.version);
             for (outil, place) in [
                 (disposition::outil_lanceur(), disposition.lanceur()),
@@ -397,43 +468,40 @@ pub fn appliquer(plan: &Plan) -> Statut {
                     tracing::warn!("{} : {probleme}", place.display());
                 }
             }
-            installation::effacer_anciennes_versions(&disposition);
-            finir("done", String::new(), Some(enfant.id()))
+            installation::effacer_anciennes_versions(disposition);
+            fini
         }
-        Err(raison) => revenir(plan, &disposition, sauvegarde.as_deref(), &raison),
+        Err(raison) => revenir(plan, disposition, sauvegarde, &raison),
     }
 }
 
 /// Rien n'a encore changé, mais la mise à jour ne peut pas se faire (le disque est plein, un installeur écrit) : Moodix,
 /// déjà fermé, se rouvre dans sa version. Cette version-là reste proposée.
 fn rouvrir(plan: &Plan, disposition: &Disposition, raison: &str) -> Statut {
-    let (state, error, pid) = match lancer_et_confirmer(plan, disposition, &plan.precedente) {
-        Ok(enfant) => ("rolled-back", raison.to_string(), Some(enfant.id())),
-        Err(autre) => ("error", format!("{raison} Moodix ne redémarre pas ({autre})."), None),
-    };
-    ecrire_statut(&plan.donnees, state, &plan.version, &error, pid);
-    Statut {
-        state: state.into(),
-        version: plan.version.clone(),
-        error,
-        pid,
+    match lancer_et_confirmer(plan, disposition, &plan.precedente) {
+        Ok(enfant) => finir(plan, "rolled-back", raison.to_string(), Some(enfant.id())),
+        Err(autre) => finir(
+            plan,
+            "error",
+            format!("{raison} Moodix ne redémarre pas ({autre})."),
+            None,
+        ),
     }
 }
 
+/// La version d'avant revient : sa base, la bascule, puis elle est relancée. Coupé, ce retour se finit au double clic
+/// suivant (`finir_la_coupee`).
 fn revenir(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>, raison: &str) -> Statut {
-    let finir = |state: &str, error: String, pid: Option<u32>| {
-        ecrire_statut(&plan.donnees, state, &plan.version, &error, pid);
-        Statut {
-            state: state.into(),
-            version: plan.version.clone(),
-            error,
-            pid,
-        }
-    };
+    ecrire_statut(&plan.donnees, REVIENT, &plan.version, raison, None);
+    // Cette version ne sera plus proposée : seule une plus récente le sera.
+    if let Err(probleme) = disposition::ecrire_json(&dossier(&plan.donnees).join(REFUSEE), &plan.version) {
+        tracing::warn!("{probleme}");
+    }
     if let Some(sauvegarde) = sauvegarde
-        && let Err(probleme) = remettre_la_base(plan, sauvegarde)
+        && let Err(probleme) = remettre_la_base(&plan.donnees, sauvegarde)
     {
         return finir(
+            plan,
             "error",
             format!(
                 "La mise à jour a échoué ({raison}), et la base n’a pas pu être remise : sa copie est dans {}. {}",
@@ -449,23 +517,22 @@ fn revenir(plan: &Plan, disposition: &Disposition, sauvegarde: Option<&Path>, ra
     });
     if let Err(probleme) = retour {
         return finir(
+            plan,
             "error",
             format!("La mise à jour a échoué ({raison}). {}", probleme.texte()),
             None,
         );
     }
-    // Cette version ne sera plus proposée : seule une plus récente le sera. Son dossier part.
-    if let Err(probleme) = disposition::ecrire_json(&dossier(&plan.donnees).join(REFUSEE), &plan.version) {
-        tracing::warn!("{probleme}");
-    }
     let _ = sur::effacer_dossier(&disposition.version(&plan.version));
     match lancer_et_confirmer(plan, disposition, &plan.precedente) {
         Ok(enfant) => finir(
+            plan,
             "rolled-back",
             format!("La mise à jour a échoué ; la version précédente a été restaurée. {raison}"),
             Some(enfant.id()),
         ),
         Err(autre) => finir(
+            plan,
             "error",
             format!("La mise à jour a échoué ({raison}), et la version précédente ne redémarre pas ({autre})."),
             None,
@@ -512,17 +579,7 @@ mod essais {
         for nom in ["moodix.sqlite", "moodix.sqlite-wal"] {
             fs::copy(vive.join(nom), donnees.join(nom)).unwrap();
         }
-        let plan = Plan {
-            racine: ici.path().to_path_buf(),
-            version: "0.9.9".into(),
-            precedente: "0.9.8".into(),
-            port: 0,
-            donnees: donnees.clone(),
-            configuration: None,
-            controle: false,
-            delai: 5,
-        };
-        remettre_la_base(&plan, &sauvegarde).unwrap();
+        remettre_la_base(&donnees, &sauvegarde).unwrap();
         // Rien d'autre que la base d'avant : ni son journal neuf, ni ce qui l'a préparée.
         let mut restes: Vec<_> = fs::read_dir(&donnees)
             .unwrap()
@@ -532,6 +589,104 @@ mod essais {
         restes.sort();
         assert_eq!(restes, ["moodix.sqlite", "sauvegardes"]);
         moodix_store::Base::ouvrir(&donnees.join("moodix.sqlite")).unwrap();
+    }
+
+    /// Une première copie avec le journal d'un serveur planté, puis une seconde sans : ce vieux journal, rejoué sur la base
+    /// remise, y mêlerait d'anciennes pages.
+    #[test]
+    fn la_copie_de_la_base_ne_garde_rien_d_une_tentative_d_avant() {
+        let ici = tempfile::tempdir().unwrap();
+        fs::write(ici.path().join("moodix.sqlite"), b"hier").unwrap();
+        fs::write(ici.path().join("moodix.sqlite-wal"), b"journal d'hier").unwrap();
+        sauvegarder_la_base(ici.path(), "0.9.9").unwrap();
+        fs::write(ici.path().join("moodix.sqlite"), b"aujourd'hui").unwrap();
+        fs::remove_file(ici.path().join("moodix.sqlite-wal")).unwrap();
+        let copie = sauvegarder_la_base(ici.path(), "0.9.9").unwrap().unwrap();
+        assert_eq!(fs::read(copie.join("moodix.sqlite")).unwrap(), b"aujourd'hui");
+        assert!(!copie.join("moodix.sqlite-wal").exists());
+    }
+
+    /// Ce que le double clic suivant lit : une version qui s'est ouverte et a servi n'est plus jamais défaite.
+    #[test]
+    fn un_moodix_qui_s_ouvre_dit_la_fin_de_la_mise_a_jour_coupee() {
+        let ici = tempfile::tempdir().unwrap();
+        dire_la_fin(ici.path(), "0.7.1");
+        assert!(!ici.path().join(STATUT).exists(), "aucune mise à jour : rien à dire");
+        for (etat, ouverte, fin) in [
+            ("installing", "0.7.0", "rolled-back"),
+            ("restarting", "0.7.1", "done"),
+            (REVIENT, "0.7.0", "rolled-back"),
+            ("error", "0.7.0", "error"),
+            ("rolled-back", "0.7.0", "rolled-back"),
+            ("done", "0.7.2", "done"),
+        ] {
+            ecrire_statut(ici.path(), etat, "0.7.1", "", None);
+            dire_la_fin(ici.path(), ouverte);
+            let dit: Statut = disposition::lire_json(&ici.path().join(STATUT)).unwrap();
+            assert_eq!((dit.state.as_str(), dit.version.as_str()), (fin, "0.7.1"), "{etat}");
+        }
+    }
+
+    /// Une préparation ratée ne garde pas des centaines de Mo sur le disque.
+    #[tokio::test]
+    async fn une_preparation_ratee_ne_laisse_rien() {
+        let ici = tempfile::tempdir().unwrap();
+        let paquet = crate::essais_communs::faux_paquet(ici.path(), "0.9.9");
+        let (sha256, taille) = paquet::empreinte(&paquet).unwrap();
+        let disposition = Disposition {
+            racine: ici.path().join("racine"),
+        };
+        let decrit = Telechargeable {
+            systeme: std::env::consts::OS.into(),
+            processeur: std::env::consts::ARCH.into(),
+            adresse: servir(fs::read(&paquet).unwrap(), 1),
+            taille,
+            sha256,
+        };
+        let partie = paquet::avec_suffixe(&disposition.version("0.9.9"), ".partie");
+        fs::create_dir_all(&partie).unwrap();
+        fs::write(partie.join("public"), b"un fichier, pas un dossier").unwrap();
+        let version = Version::lire("0.9.9").unwrap();
+        preparer(&disposition, &version, &decrit, &Annulation::new(), |_, _, _| {})
+            .await
+            .unwrap_err();
+        assert!(!partie.exists());
+        assert!(!disposition.version("0.9.9").exists());
+    }
+
+    /// Le disque plein : rien ne se copie plus. La version d'avant revient quand même, avec sa base.
+    #[test]
+    fn sans_place_pour_une_copie_la_version_d_avant_revient_avec_sa_base() {
+        let ici = tempfile::tempdir().unwrap();
+        let disposition = Disposition {
+            racine: ici.path().join("racine"),
+        };
+        let donnees = ici.path().join("donnees");
+        fs::create_dir_all(&donnees).unwrap();
+        fs::write(donnees.join("moodix.sqlite"), b"mes conversations").unwrap();
+        let sauvegarde = sauvegarder_la_base(&donnees, "0.9.9").unwrap().unwrap();
+        fs::write(donnees.join("moodix.sqlite"), b"format suivant").unwrap();
+        // Là où la base se recopiait.
+        fs::create_dir_all(donnees.join("moodix.sqlite.remis")).unwrap();
+        disposition
+            .basculer(&Actuelle {
+                version: "0.9.9".into(),
+                precedente: Some("0.9.8".into()),
+            })
+            .unwrap();
+        let plan = Plan {
+            racine: disposition.racine.clone(),
+            version: "0.9.9".into(),
+            precedente: "0.9.8".into(),
+            port: 0,
+            donnees: donnees.clone(),
+            configuration: None,
+            controle: false,
+            delai: 5,
+        };
+        revenir(&plan, &disposition, Some(&sauvegarde), "essai");
+        assert_eq!(disposition.actuelle().unwrap().version, "0.9.8");
+        assert_eq!(fs::read(donnees.join("moodix.sqlite")).unwrap(), b"mes conversations");
     }
 
     #[tokio::test]
@@ -564,6 +719,15 @@ mod essais {
         assert!(matches!(dites.last(), Some((Pas::Installation, fait, total)) if fait == total && *total > 0));
         let installe = dites.iter().position(|(pas, ..)| *pas == Pas::Installation).unwrap();
         assert!(dites[installe..].iter().all(|(pas, ..)| *pas == Pas::Installation));
+
+        // Pas la place : dit avant de remplir le disque où Moodix écrit les conversations.
+        let immense = Telechargeable {
+            taille: 1 << 58,
+            ..decrit.clone()
+        };
+        let ailleurs = Version::lire("0.9.10").unwrap();
+        let sans_place = preparer(&disposition, &ailleurs, &immense, &annulation, |_, _, _| {}).await;
+        assert_eq!(sans_place.unwrap_err().code, Code::InstallationPlaceManquante);
 
         // Annulée au dernier moment puis redemandée : plus rien n'écoute, et elle est prête quand même.
         preparer(&disposition, &version, &decrit, &annulation, |_, _, _| {})

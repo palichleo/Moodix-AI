@@ -929,6 +929,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   (données, modèles, ce que l'installeur a créé et posé dans le système). `MOODIX_CONFIGURATION` remplace le dossier
   de configuration (une installation d'essai : le lanceur la donne). `--public-dir` la donne ; sinon le premier `public/`
   avec `index.html` à côté du programme ou au-dessus (le programme de travail trouve celle du dépôt).
+- **Une mise à jour coupée** (le courant) ne laisse jamais une version qui n'a pas répondu : au double clic suivant, le lanceur la finit,
+  ou remet la version d'avant et sa base (`mise_a_jour::finir_la_coupee`, d'après `update-status.json`). La base revient d'un
+  renommage : un disque plein ne l'empêche pas. Un Moodix qui s'ouvre dit la fin (`dire_la_fin`) : une version qui a servi n'est
+  plus défaite, et l'installeur rouvert ne défait pas non plus celle qui est déjà en place.
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur pour CETTE installation
   (`donnees` d'`installation.json`, à la racine au-dessus de `versions/<version>/moodix`), sinon `dossiers.json` du
   dossier de configuration (`%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`) :

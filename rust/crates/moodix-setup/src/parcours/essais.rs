@@ -178,3 +178,31 @@ async fn ce_qui_reste_apres_une_fermeture_se_finit_au_lancement_suivant() {
     assert!(disposition.installation().is_some());
     crate::entretien::desinstaller(&disposition, true, true).unwrap();
 }
+
+/// Désinstallé en gardant ses créations, réinstallé, puis « Annuler » : ce qui était là avant cette installation reste.
+#[tokio::test]
+async fn annulee_une_reinstallation_garde_les_creations_et_les_modeles_d_avant() {
+    let ici = tempfile::tempdir().unwrap();
+    let racine = ici.path().join("racine");
+    let premier = choix(&racine);
+    let provenance = Provenance::Locale(SourcePaquet::Fichier(faux_paquet(ici.path(), "0.7.0")));
+    let suivi = crate::essais_communs::Muet::new();
+    let (disposition, _) = installation::installer_le_programme(&premier, &provenance, &suivi)
+        .await
+        .unwrap();
+    let e = &premier.emplacements;
+    let (image, modele) = (e.donnees.join("output/image.png"), e.modeles.join("modele.gguf"));
+    std::fs::create_dir_all(e.donnees.join("output")).unwrap();
+    std::fs::write(&image, b"png").unwrap();
+    std::fs::write(&modele, b"gguf").unwrap();
+    drop(moodix_store::Base::ouvrir(&e.donnees.join("moodix.sqlite")).unwrap());
+    crate::entretien::desinstaller(&disposition, false, false).unwrap();
+    let parcours = Parcours::avec_coffre(choix(&racine), provenance, Box::new(|| {}), ChoixCoffre::Memoire);
+    parcours.lancer();
+    assert!(jusqu_a_la_fin(&parcours).await.programme);
+    parcours.annuler().await;
+    assert!(!e.programme.exists(), "le programme part");
+    assert!(e.donnees.join("moodix.sqlite").is_file(), "les conversations restent");
+    assert!(image.is_file(), "les créations restent");
+    assert!(modele.is_file(), "les modèles restent");
+}

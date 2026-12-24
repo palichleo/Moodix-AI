@@ -1,14 +1,13 @@
 //! Moodix ouvert sur ces données : ce qu'il fait, et le fermer proprement quand il ne fait rien. L'installeur n'a donc
 //! pas à demander à l'utilisateur de le fermer ; il ne coupe jamais une création ni une réponse, il les attend.
 
-use std::net::{SocketAddr, TcpStream};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::disposition;
-use crate::local;
+use crate::local::{self, repond};
 
 /// Ce que Moodix fait en ce moment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,16 +22,17 @@ pub enum Etat {
     Muet,
 }
 
-/// Quelque chose écoute-t-il sur ce port de cet ordinateur ?
-fn ecoute(port: u16) -> bool {
-    TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), Duration::from_millis(500)).is_ok()
+/// Le port de Moodix ouvert sur ces données : `moodix.instance` le dit, et il répond.
+pub fn port(donnees: &Path) -> Option<u16> {
+    let instance = disposition::lire_json::<Value>(&donnees.join("moodix.instance"))?;
+    u16::try_from(instance["port"].as_u64()?)
+        .ok()
+        .filter(|port| repond(*port))
 }
 
-/// Lu dans `moodix.instance` des données, puis demandé au serveur lui-même.
+/// Demandé au serveur lui-même.
 pub fn etat(donnees: &Path) -> Etat {
-    let port = disposition::lire_json::<Value>(&donnees.join("moodix.instance"))
-        .and_then(|instance| u16::try_from(instance["port"].as_u64()?).ok());
-    let Some(port) = port.filter(|port| ecoute(*port)) else {
+    let Some(port) = port(donnees) else {
         return Etat::Ferme;
     };
     match local::bootstrap(port) {
@@ -73,7 +73,7 @@ pub fn fermer(port: u16, jeton: &str, pid: Option<u32>, delai: Duration) -> bool
     }
     let fin = Instant::now() + delai;
     // La fenêtre tient le port d'avant celui du serveur (moodix-app, `une_fenetre`) jusqu'à sa fin.
-    let la = || ecoute(port) || ecoute(port.wrapping_sub(1)) || pid.is_some_and(moodix_machine::processus::vivant);
+    let la = || repond(port) || repond(port.wrapping_sub(1)) || pid.is_some_and(moodix_machine::processus::vivant);
     while la() {
         if Instant::now() >= fin {
             return false;
