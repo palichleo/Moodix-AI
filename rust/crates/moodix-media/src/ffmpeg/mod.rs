@@ -10,6 +10,7 @@
 
 pub mod encodeur;
 pub mod installation;
+pub mod relais;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -37,6 +38,7 @@ const FILTRES: &[&str] = &[
     "pad",
     "crop",
     "setsar",
+    "setparams",
     "format",
     "color",
     "anullsrc",
@@ -49,6 +51,7 @@ const FILTRES: &[&str] = &[
     "concat",
     "adelay",
     "amix",
+    "anull",
     "overlay",
     "showinfo",
 ];
@@ -78,6 +81,8 @@ pub struct Ffmpeg {
     encodeur: OnceCell<Encodeur>,
     /// Les encodeurs qu'il connaît, pour l'essai de ceux des cartes.
     encodeurs: Vec<String>,
+    /// Ce que des fichiers lui ont déjà dit (`sonde::sonder`).
+    pub(crate) sondes: crate::sonde::Sondes,
 }
 
 /// Ce qu'un FFmpeg sait faire, lu de ses listes.
@@ -246,6 +251,7 @@ impl Ffmpeg {
             origine,
             encodeur: OnceCell::new(),
             encodeurs: trouvees.encodeurs,
+            sondes: crate::sonde::Sondes::default(),
         })
     }
 
@@ -269,8 +275,6 @@ impl Ffmpeg {
 /// Comment lancer FFmpeg pour un travail.
 #[derive(Debug, Default)]
 pub struct Lancement<'a> {
-    /// Le dossier où il tourne (des noms relatifs y sont lus).
-    pub dossier: Option<&'a Path>,
     /// À la plus basse priorité du processeur (les fichiers des bobines).
     pub priorite_basse: bool,
     /// Le plus long qu'il peut durer.
@@ -339,35 +343,13 @@ pub async fn lancer(
         return Err(Echec::Annule);
     }
     let mut commande = Commande::new(programme).arguments(arguments);
-    if let Some(dossier) = lancement.dossier {
-        commande = commande.dossier(dossier);
-    }
     if lancement.priorite_basse {
         commande = commande.priorite_basse();
     }
     let mut enfant = processus::lancer(commande).await.map_err(Echec::Lancement)?;
     let sortie = enfant.sortie();
-    let erreurs = enfant.erreurs();
     let suit_progression = lancement.total.is_some();
-    // Les erreurs lues à part : un tuyau plein arrêterait FFmpeg.
-    let lecture_erreurs = tokio::spawn(async move {
-        let mut gardees = String::new();
-        if let Some(erreurs) = erreurs {
-            let mut lignes = Lignes::new(erreurs);
-            while let Ok(Some(ligne)) = lignes.suivante().await {
-                gardees.push_str(&ligne);
-                gardees.push('\n');
-                if gardees.len() > ERREURS_GARDEES * 2 {
-                    let coupe = gardees.len() - ERREURS_GARDEES;
-                    let coupe = (coupe..gardees.len())
-                        .find(|&rang| gardees.is_char_boundary(rang))
-                        .unwrap_or(gardees.len());
-                    gardees.drain(..coupe);
-                }
-            }
-        }
-        gardees
-    });
+    let lecture_erreurs = garder_les_erreurs(enfant.erreurs());
     let travail = async {
         let mut rendu = Vec::new();
         if let Some(mut sortie) = sortie {
@@ -413,14 +395,41 @@ pub async fn lancer(
     if fin.success() {
         return Ok(rendu);
     }
-    if let Some(ecrit) = lancement.ecrit_dans {
+    Err(raison_de(&erreurs, lancement.ecrit_dans))
+}
+
+/// Les erreurs d'un FFmpeg lues à part (un tuyau plein l'arrêterait), leur fin gardée.
+fn garder_les_erreurs(erreurs: Option<tokio::process::ChildStderr>) -> tokio::task::JoinHandle<String> {
+    tokio::spawn(async move {
+        let mut gardees = String::new();
+        if let Some(erreurs) = erreurs {
+            let mut lignes = Lignes::new(erreurs);
+            while let Ok(Some(ligne)) = lignes.suivante().await {
+                gardees.push_str(&ligne);
+                gardees.push('\n');
+                if gardees.len() > ERREURS_GARDEES * 2 {
+                    let coupe = gardees.len() - ERREURS_GARDEES;
+                    let coupe = (coupe..gardees.len())
+                        .find(|&rang| gardees.is_char_boundary(rang))
+                        .unwrap_or(gardees.len());
+                    gardees.drain(..coupe);
+                }
+            }
+        }
+        gardees
+    })
+}
+
+/// Pourquoi un FFmpeg a fini en erreur : le disque où il écrivait est plein, sinon ce qu'il a dit.
+fn raison_de(erreurs: &str, ecrit_dans: Option<&Path>) -> Echec {
+    if let Some(ecrit) = ecrit_dans {
         let dossier = ecrit.parent().unwrap_or(ecrit);
         let plein = moodix_core::disque::place(dossier).is_ok_and(|place| place.libre < PLACE_MIN);
-        if plein || dit_disque_plein(&erreurs) {
-            return Err(Echec::DisquePlein(ecrit.to_path_buf()));
+        if plein || dit_disque_plein(erreurs) {
+            return Echec::DisquePlein(ecrit.to_path_buf());
         }
     }
-    Err(Echec::Erreur(erreurs.trim().to_owned()))
+    Echec::Erreur(erreurs.trim().to_owned())
 }
 
 /// Les premiers arguments de chaque appel : rien demandé au clavier, les erreurs seulement.

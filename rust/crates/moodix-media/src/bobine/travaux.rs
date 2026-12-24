@@ -27,7 +27,7 @@ use super::export::{
     lire_manifeste,
 };
 use super::{Bobine, Fichiers};
-use crate::assemblage::Filigrane;
+use crate::assemblage::{Filigrane, est_provisoire};
 
 /// Ce que les fichiers des bobines lisent du reste de Moodix : le store, la galerie, la file, les réglages.
 pub trait Monde: Send + Sync + 'static {
@@ -307,22 +307,14 @@ impl<M: Monde> Bobines<M> {
         });
     }
 
-    /// Ce qu'un arrêt a laissé : les fichiers en cours d'écriture.
+    /// Ce qu'un arrêt a laissé : les fichiers en cours d'écriture, ceux des bobines et un film exporté à la main.
     fn balayer(&self) {
-        let travail = self.sorties.join("bobines").join(EN_COURS);
-        if let Ok(entrees) = fs::read_dir(&travail) {
-            for entree in entrees.flatten() {
-                let nom = entree.file_name().to_string_lossy().into_owned();
-                let ecrit = nom.len() == 7
-                    && nom[..3].chars().all(|chiffre| chiffre.is_ascii_digit())
-                    && (nom.ends_with(".mp4") || nom.ends_with(".wav"));
-                let provisoire = nom.starts_with('.') && (nom.ends_with(".tmp.mp4") || nom.ends_with(".tmp.wav"));
-                if ecrit || provisoire {
-                    let _ = fs::remove_file(entree.path());
-                }
+        let _ = fs::remove_dir_all(self.sorties.join("bobines").join(EN_COURS));
+        for entree in fs::read_dir(self.sorties.join("video")).into_iter().flatten().flatten() {
+            if est_provisoire(&entree.file_name().to_string_lossy()) {
+                let _ = fs::remove_file(entree.path());
             }
         }
-        let _ = fs::remove_dir(&travail);
     }
 
     /// Chaque bobine dont le dossier dit de quoi ses fichiers sont faits, et celles qu'un arrêt a laissées en

@@ -640,6 +640,34 @@ async fn le_dossier_d_une_bobine_le_suivant_libre_et_renomme_avec_elle() {
     assert!(!banc.sorties.join("bobines").join(format!("{DOSSIER} 2")).exists());
 }
 
+/// Moodix coupé net pendant un export : le lancement suivant efface ce qui s'écrivait, et rien d'autre.
+#[tokio::test]
+async fn un_arret_brutal_ne_laisse_rien_au_lancement_suivant() {
+    let banc = banc();
+    let video = banc.sorties.join("video");
+    let en_cours = banc.sorties.join("bobines").join(EN_COURS);
+    fs::create_dir_all(&video).unwrap();
+    fs::create_dir_all(en_cours.join("à moitié")).unwrap();
+    let coupe = ".film.mp4.0123456789abcdef0123456789abcdef.tmp.mp4";
+    for fichier in [
+        en_cours.join("100.mp4"),
+        en_cours.join("à moitié").join("01.mp4"),
+        video.join(coupe),
+        video.join("film.mp4"),
+        video.join("le mien.tmp.mp4"),
+    ] {
+        fs::write(fichier, b"x").unwrap();
+    }
+    banc.bobines.demarrer();
+    assert!(!en_cours.exists());
+    let mut restes: Vec<_> = fs::read_dir(&video)
+        .unwrap()
+        .map(|entree| entree.unwrap().file_name().into_string().unwrap())
+        .collect();
+    restes.sort();
+    assert_eq!(restes, ["film.mp4", "le mien.tmp.mp4"]);
+}
+
 #[tokio::test]
 async fn un_fichier_par_prise_dans_un_dossier_neuf() {
     let banc = banc();
@@ -665,6 +693,9 @@ async fn un_fichier_par_prise_dans_un_dossier_neuf() {
         )
     );
     assert_eq!(banc.faux.prises_des_films(), [vec![12], vec![15]]);
+    let racine = banc.sorties.join("bobines");
+    assert!(racine.join(DOSSIER).join("02.mp4").is_file());
+    assert!(!racine.join(EN_COURS).exists(), "rien de laissé à côté");
     // Un dossier déjà là n'est jamais écrit : le suivant.
     let (dossier, _) =
         crate::bobine::export::exporter_prises(&lue, &banc.sorties, &banc.faux, &banc.faux, None, &annulation)

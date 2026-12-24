@@ -251,7 +251,6 @@ codes! {
     FichierSansSon => "fichier-sans-son", 422;
     AssemblageEchoue => "assemblage-echoue", 422;
     SonNonEcrit => "son-non-ecrit", 422;
-    MontageTropLong => "montage-trop-long", 422;
     PriseIllisible => "prise-illisible", 422;
     VideoIllisible => "video-illisible", 422;
     SonFormat => "son-format", 415;

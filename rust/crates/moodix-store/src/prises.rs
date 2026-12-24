@@ -1041,16 +1041,17 @@ pub fn liste(
 
 /// La plus récente d'abord ; à date égale, l'ordre d'avant (celui des identifiants) reste.
 pub fn trier(liste: &mut [Map<String, Value>]) {
-    liste.sort_by(|a, b| {
-        let date = |creation: &Map<String, Value>| {
-            creation
-                .get("createdAt")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        };
-        date(b).cmp(&date(a))
-    });
+    liste.sort_by(|a, b| date(b).cmp(date(a)));
+}
+
+fn date(creation: &Map<String, Value>) -> &str {
+    creation.get("createdAt").and_then(Value::as_str).unwrap_or_default()
+}
+
+/// L'ordre où les prises prennent leurs numéros : celui de leur création.
+fn plus_ancienne(a: &Map<String, Value>, b: &Map<String, Value>) -> std::cmp::Ordering {
+    let id_de = |creation| Map::get(creation, "id").and_then(Value::as_str);
+    date(a).cmp(date(b)).then_with(|| id_de(a).cmp(&id_de(b)))
 }
 
 /// Les créations de plusieurs conversations (`Gallery.lists`) : pour chacune, sa liste, la plus récente d'abord.
@@ -1245,19 +1246,7 @@ pub fn renumeroter(
     for conversation in conversations {
         creations.extend(liste(connexion, session, conversation, false, false)?);
     }
-    creations.sort_by(|a, b| {
-        let cle = |creation: &Map<String, Value>| {
-            (
-                creation
-                    .get("createdAt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
-                creation.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
-            )
-        };
-        cle(a).cmp(&cle(b))
-    });
+    creations.sort_by(plus_ancienne);
     let nombre: usize = creations
         .iter()
         .map(|creation| {
@@ -1580,18 +1569,20 @@ fn retirer_parties(connexion: &Connection, creation: &str, rangs: &[usize]) -> R
 }
 
 /// Les prises d'une conversation effacée pour de bon, dans `connexion` (une transaction) : toutes ses créations
-/// partent, leurs numéros gardés seuls dans `projet`. Ce qui est parti.
+/// partent, leurs numéros gardés seuls dans `projet` (celui d'une prise déjà à la corbeille : dans le projet où elle l'a
+/// reçu, sa conversation a pu en changer depuis). Ce qui est parti.
 pub fn effacer_conversation(connexion: &Connection, conversation: &str, projet: &str) -> Result<Vec<Partie>, Probleme> {
     let lues = lire_creations(connexion, "c.conversation = ?1", &[&conversation])?;
     let parties: Vec<Partie> = lues.iter().flat_map(|lue| parties_de(lue, None)).collect();
     connexion
         .execute("DELETE FROM creations WHERE conversation = ?1", params![conversation])
         .sql()?;
-    noter_effaces(
-        connexion,
-        projet,
-        &parties.iter().filter_map(|partie| partie.prise).collect::<Vec<_>>(),
-    )?;
+    for ligne in lues.iter().flat_map(|lue| &lue.sorties) {
+        if let Some(prise) = ligne.sortie.get("take").and_then(Value::as_i64) {
+            let la = ligne.corbeille.as_ref().map_or(projet, |(_, _, la)| la.as_str());
+            noter_effaces(connexion, la, &[prise])?;
+        }
+    }
     Ok(parties)
 }
 
@@ -1639,19 +1630,7 @@ pub fn numerotees(creations: &[Map<String, Value>], dernier: i64) -> (Numeros, i
         .filter_map(|sortie| sortie.get("take").and_then(Value::as_i64))
         .fold(dernier.max(0), i64::max);
     let mut ordre: Vec<&Map<String, Value>> = creations.iter().collect();
-    ordre.sort_by(|a, b| {
-        let cle = |creation: &Map<String, Value>| {
-            (
-                creation
-                    .get("createdAt")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string(),
-                creation.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
-            )
-        };
-        cle(a).cmp(&cle(b))
-    });
+    ordre.sort_by(|a, b| plus_ancienne(a, b));
     let mut changees = Vec::new();
     for creation in ordre {
         let sorties = creation["outputs"].as_array().cloned().unwrap_or_default();

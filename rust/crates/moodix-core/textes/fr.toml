@@ -229,7 +229,6 @@
 "fichier-sans-son" = "Ce fichier n’a pas de son."
 "assemblage-echoue" = "L’assemblage du film a échoué."
 "son-non-ecrit" = "Le son n’a pas pu être écrit."
-"montage-trop-long" = "Ce montage compte trop de plans pour un seul export."
 # Le film d'une prise, l'image d'une vidéo : la raison est déjà une phrase, dans les mots de l'utilisateur.
 "prise-illisible" = "{raison}"
 "video-illisible" = "{raison}"

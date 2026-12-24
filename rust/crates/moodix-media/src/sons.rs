@@ -13,7 +13,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -109,14 +109,19 @@ fn pourquoi(echec: Echec, raison: &str) -> Probleme {
     }
 }
 
-/// Les échantillons d'un WAV écrit par FFmpeg (PCM 16 bits) : la taille de son morceau `data`.
+/// Les échantillons d'un WAV écrit par FFmpeg (PCM 16 bits) : la taille de son morceau `data`. Ses en-têtes seuls sont
+/// lus : deux heures de stéréo pèsent 1,4 Go.
 fn taille_des_donnees(chemin: &Path) -> io::Result<u64> {
-    let octets = fs::read(chemin)?;
-    let mut a = 12usize;
-    while a + 8 <= octets.len() {
-        let taille = u32::from_le_bytes([octets[a + 4], octets[a + 5], octets[a + 6], octets[a + 7]]) as usize;
-        if &octets[a..a + 4] == b"data" {
-            return Ok(taille.min(octets.len() - a - 8) as u64);
+    let mut fichier = fs::File::open(chemin)?;
+    let entier = fichier.metadata()?.len();
+    let mut a = 12u64;
+    while a + 8 <= entier {
+        let mut entete = [0u8; 8];
+        fichier.seek(SeekFrom::Start(a))?;
+        fichier.read_exact(&mut entete)?;
+        let taille = u64::from(u32::from_le_bytes([entete[4], entete[5], entete[6], entete[7]]));
+        if &entete[..4] == b"data" {
+            return Ok(taille.min(entier - a - 8));
         }
         a += 8 + taille + taille % 2;
     }

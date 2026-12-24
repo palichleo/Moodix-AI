@@ -989,15 +989,13 @@ pub async fn exporter_prises(
     }
     let base = nom_de_dossier(&bobine.nom);
     let racine = sorties.join("bobines");
-    let mut dossier = base.clone();
-    let mut compte = 2;
-    while existe(&racine.join(&dossier)) {
-        if compte > 99 {
-            return Err(Probleme::new(Code::BobineAucunDossierPrises));
-        }
-        dossier = format!("{base} {compte}");
-        compte += 1;
-    }
+    let libre = || {
+        std::iter::once(base.clone())
+            .chain((2..=99).map(|compte| format!("{base} {compte}")))
+            .find(|dossier| !existe(&racine.join(dossier)))
+            .ok_or_else(|| Probleme::new(Code::BobineAucunDossierPrises))
+    };
+    libre()?;
     let largeur = faites.len().to_string().len().max(2);
     let debuts = bobine.debuts();
     // Les fichiers de toutes les prises trouvés avant le premier encodé : une prise disparue arrêtait l'export une fois
@@ -1027,22 +1025,27 @@ pub async fn exporter_prises(
         }
         demandes.push(demande);
     }
-    let ici = racine.join(&dossier);
+    // Rempli à côté, puis mis à sa place d'un seul renommage : un dossier à moitié rempli n'est jamais montré, et ce
+    // qu'un arrêt brutal en laisse part au lancement suivant (`travaux`).
+    let travail = racine.join(EN_COURS);
+    let ici = travail.join(uuid::Uuid::new_v4().to_string());
     fs::create_dir_all(&ici).map_err(Probleme::interne)?;
-    let mut ecrits = Vec::new();
-    for (rang, demande) in demandes.iter().enumerate() {
-        let fichier = format!("{:0largeur$}.mp4", rang + 1);
-        if let Err(probleme) = ecriture.film(demande, &ici.join(&fichier), annulation).await {
-            // Arrêté sur l'un d'eux : ceux écrits avant partent, et leur dossier, fait pour cet export seul.
-            for ecrit in &ecrits {
-                let _ = fs::remove_file(ici.join(ecrit));
-            }
-            let _ = fs::remove_dir(&ici);
-            return Err(probleme);
+    let fait = async {
+        let mut ecrits = Vec::new();
+        for (rang, demande) in demandes.iter().enumerate() {
+            let fichier = format!("{:0largeur$}.mp4", rang + 1);
+            ecriture.film(demande, &ici.join(&fichier), annulation).await?;
+            ecrits.push(fichier);
         }
-        ecrits.push(fichier);
+        let dossier = libre()?;
+        moodix_core::fichiers::renommer_avec_reessai(&ici, &racine.join(&dossier), ESSAIS_RENOMMAGE)
+            .map_err(Probleme::interne)?;
+        Ok((format!("bobines/{dossier}"), ecrits))
     }
-    Ok((format!("bobines/{dossier}"), ecrits))
+    .await;
+    let _ = fs::remove_dir_all(&ici);
+    let _ = fs::remove_dir(&travail);
+    fait
 }
 
 /// L'écriture des fichiers des bobines par FFmpeg, en fond : à la plus basse priorité, trois heures au plus par

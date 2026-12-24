@@ -285,6 +285,19 @@ fn un_fichier_qu_une_autre_prise_nomme_n_est_jamais_efface() {
 }
 
 #[test]
+fn le_numero_d_une_prise_effacee_est_dit_dans_le_projet_ou_elle_l_a_recu() {
+    let lieu = lieu();
+    let noms = ["a.png", "b.png"];
+    mettre_ecrite(&lieu, creation(&run(1), CONV, &noms, "2026-12-01T10:00:00.000Z"));
+    let connexion = lieu.base.tenir();
+    mettre_a_la_corbeille(&connexion, CONV, &run(1), Some(0), INBOX).unwrap();
+    // Sa conversation a changé de projet entre-temps, puis est effacée : la prise 1 de l'autre projet n'est pas celle-ci.
+    effacer_conversation(&connexion, CONV, "voyage").unwrap();
+    assert_eq!(numeros_effaces(&connexion, INBOX).unwrap(), [1]);
+    assert_eq!(numeros_effaces(&connexion, "voyage").unwrap(), [2]);
+}
+
+#[test]
 fn les_prises_d_une_conversation_a_la_corbeille_partent_et_reviennent_avec_elle() {
     let lieu = lieu();
     enregistrer_conversation(&lieu, CONV, None);

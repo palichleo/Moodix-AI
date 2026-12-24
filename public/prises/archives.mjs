@@ -211,7 +211,6 @@ export function setupLibrary({
     /** (0.6.830) The height of the rows of the sheet, in px; `zoom(px)` sets it as the cursor would. */
     row: () => a.row,
     zoom: next => a.zoomTo(next),
-    /** Leaving the Pellicule: the sound that plays stops. */
     /**
      * (0.6.907) The Distribution of a project changed, or is read: the tiles in the page say whose image they are.
      * (0.6.920) The sheet too, as DISTRIBUTION counts and filters them.

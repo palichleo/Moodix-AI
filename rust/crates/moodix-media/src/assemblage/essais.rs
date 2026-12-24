@@ -196,25 +196,28 @@ fn un_instant_va_aussi_loin_qu_un_film_peut_aller() {
     assert!(raison(&dans_le_fichier).contains("Plan 1: invalid time"));
 }
 
-/// Le graphe de `Folder.asked` avec L'Éclipse, au caractère près, tel que le moteur Python le faisait.
+/// Le graphe de `Folder.asked` avec L'Éclipse, au caractère près : celui du moteur Python, les couleurs en plus.
 const GRAPHE_FILIGRANE: &str = concat!(
-    "[0:v]fps=24,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,",
+    "[0:v]fps=24:start_time=0,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,",
     "scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,trim=end_frame=36,",
     "setsar=1,format=yuv420p[v0];",
     "anullsrc=r=48000:cl=stereo,atrim=end_sample=72000[a0];",
-    "[1:v]fps=24,trim=start_frame=12:end_frame=36,tpad=stop_mode=clone:stop_duration=1,setpts=PTS-STARTPTS,",
+    "[1:v]fps=24:start_time=0,trim=start_frame=12:end_frame=36,tpad=stop_mode=clone:stop_duration=1,setpts=PTS-STARTPTS,",
     "scale=320:180:force_original_aspect_ratio=increase,crop=320:180,trim=end_frame=24,setsar=1,format=yuv420p[v1];",
-    "[1:a]atrim=start=0.5:end=1.5,asetpts=PTS-STARTPTS,volume=0.5,aresample=48000,",
+    "[1:a]atrim=start=0.5:end=1.5,asetpts=PTS-0.5/TB,volume=0.5,aresample=48000:first_pts=0,",
     "aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=end_sample=48000[a1];",
-    "[2:v]scale=320:180:force_original_aspect_ratio=decrease,pad=320:180:(ow-iw)/2:(oh-ih)/2:black,fps=24,",
-    "tpad=stop_mode=clone:stop_duration=1,trim=end_frame=24,setsar=1,format=yuv420p[v2];",
+    "[2:v]scale=320:180:force_original_aspect_ratio=decrease:out_color_matrix=smpte170m:out_range=tv,",
+    "pad=320:180:(ow-iw)/2:(oh-ih)/2:black,fps=24,",
+    "tpad=stop_mode=clone:stop_duration=1,trim=end_frame=24,setsar=1,format=yuv420p,",
+    "setparams=range=unknown:color_primaries=unknown:color_trc=unknown:colorspace=unknown[v2];",
     "anullsrc=r=48000:cl=stereo,atrim=end_sample=48000[a2];",
     "[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[plain][clips];",
-    "[3:a]atrim=start=0:end=3,asetpts=PTS-STARTPTS,volume=0.3,aresample=48000,",
+    "[3:a]atrim=start=0:end=3,asetpts=PTS-0/TB,volume=0.3,aresample=48000:first_pts=0,",
     "aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=500:all=1[s0];",
+    "[clips][s0]amix=inputs=2:duration=first:normalize=0[sound];",
     "[4:v]scale=28:28:flags=area,format=rgba[mark];",
-    "[plain][mark]overlay=x=292:y=152:format=auto,format=yuv420p[film];",
-    "[clips][s0]amix=inputs=2:duration=first:normalize=0[sound]",
+    "[plain][mark]overlay=x=292:y=152:format=auto,format=yuv420p,",
+    "setparams=range=tv:color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m[film]",
 );
 
 const ENTENDUS: [bool; 3] = [false, true, false];
@@ -226,22 +229,21 @@ fn chaque_plan_est_coupe_mis_a_taille_et_a_sa_longueur_puis_joint_et_mele() {
     let (entrees, filtres, son, total) = graphe(&film, &ENTENDUS, None);
     assert_eq!((son, total), ("[sound]", 3.5));
     assert_eq!(entrees.len(), 4);
-    // Une image est montrée pendant sa longueur ; les vidéos sont lues telles quelles.
-    assert_eq!(entrees[2].boucle.as_deref(), Some("1"));
-    assert!(entrees[0].boucle.is_none());
+    // Une image est lue une fois, puis tenue pendant sa longueur.
+    assert!(filtres.contains("fps=24,tpad=stop_mode=clone:stop_duration=1,trim=end_frame=24"));
     let parts: Vec<&str> = filtres.split(';').collect();
     assert!(parts[0].starts_with(
-        "[0:v]fps=24,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,scale=320:180:force_original_aspect_ratio=decrease"
+        "[0:v]fps=24:start_time=0,trim=start_frame=0:end_frame=36,tpad=stop_mode=clone:stop_duration=1.5,setpts=PTS-STARTPTS,scale=320:180:force_original_aspect_ratio=decrease"
     ));
     assert!(parts[0].contains("pad=320:180:(ow-iw)/2:(oh-ih)/2:black,trim=end_frame=36,"));
-    assert!(parts[2].starts_with("[1:v]fps=24,trim=start_frame=12:end_frame=36,"));
+    assert!(parts[2].starts_with("[1:v]fps=24:start_time=0,trim=start_frame=12:end_frame=36,"));
     assert!(parts[2].contains("scale=320:180:force_original_aspect_ratio=increase,crop=320:180,trim=end_frame=24"));
     assert_eq!(parts[1], "anullsrc=r=48000:cl=stereo,atrim=end_sample=72000[a0]");
-    assert!(parts[3].contains("[1:a]atrim=start=0.5:end=1.5,asetpts=PTS-STARTPTS,volume=0.5,"));
+    assert!(parts[3].contains("[1:a]atrim=start=0.5:end=1.5,asetpts=PTS-0.5/TB,volume=0.5,"));
     assert!(parts[3].ends_with("apad,atrim=end_sample=48000[a1]"));
     assert!(parts[4].starts_with("[2:v]scale="));
-    assert_eq!(parts[6], "[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[film][clips]");
-    assert!(parts[7].contains("[3:a]atrim=start=0:end=3,asetpts=PTS-STARTPTS,volume=0.3,"));
+    assert_eq!(parts[6], "[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[plain][clips]");
+    assert!(parts[7].contains("[3:a]atrim=start=0:end=3,asetpts=PTS-0/TB,volume=0.3,"));
     assert!(parts[7].ends_with("adelay=500:all=1[s0]"));
     assert_eq!(parts[8], "[clips][s0]amix=inputs=2:duration=first:normalize=0[sound]");
     // Sans son posé dessous, le film a le son de ses clips ; un son posé après sa fin est laissé de côté.
@@ -279,7 +281,7 @@ fn un_trou_avant_un_plan_est_noir_et_muet() {
         film.plans.iter().map(|plan| plan.a).collect::<Vec<_>>(),
         [0.5, 3.0, 4.0]
     );
-    assert_eq!((duree(&film), trous(&film)), (5.0, vec![(0, 0.5), (1, 1.0)]));
+    assert_eq!(duree(&film), 5.0);
     let (entrees, filtres, son, total) = graphe(&film, &ENTENDUS, None);
     let parts: Vec<&str> = filtres.split(';').collect();
     assert_eq!(
@@ -288,12 +290,8 @@ fn un_trou_avant_un_plan_est_noir_et_muet() {
     );
     assert_eq!(parts[1], "anullsrc=r=48000:cl=stereo,atrim=end_sample=24000[h0]");
     assert!(parts.contains(&"color=c=black:s=320x180:r=24,trim=end_frame=24,setsar=1,format=yuv420p[g1]"));
-    assert_eq!(
-        *parts.last().unwrap(),
-        "[g0][h0][v0][a0][g1][h1][v1][a1][v2][a2]concat=n=5:v=1:a=1[film][clips]"
-    );
+    assert!(parts.contains(&"[g0][h0][v0][a0][g1][h1][v1][a1][v2][a2]concat=n=5:v=1:a=1[plain][clips]"));
     assert_eq!((son, total, entrees.len()), ("[clips]", 5.0, 3));
-    assert!(trous(&verifier(&dossier.demande()).unwrap()).is_empty());
     demande.plans[1].a = Some(1.9);
     assert!(raison(&demande).contains("Plan 2: starts before the end of the plan before it"));
     demande.plans[1].a = Some(-1.0);
@@ -386,7 +384,7 @@ fn le_filigrane_est_un_des_notres_et_pose_en_dernier() {
     let image = dossier.racine.join("filigrane.png");
     let (entrees, filtres, son, _) = graphe(&film, &ENTENDUS, Some(&image));
     assert_eq!(entrees.len(), 5);
-    assert_eq!(entrees[4].chemin, image);
+    assert_eq!(entrees[4], image);
     assert_eq!(filtres, GRAPHE_FILIGRANE);
     assert_eq!(son, "[sound]");
     let (entrees, filtres, _, _) = graphe(&verifier(&dossier.demande()).unwrap(), &ENTENDUS, None);
@@ -431,7 +429,7 @@ fn le_filigrane_n_est_jamais_pose_sur_une_prise_qui_en_porte_un() {
     let dossier = Dossier::new();
     assert_eq!(
         pose(&dossier, dossier.demande(), &[1]),
-        "[plain][mark]overlay=x=292:y=152:format=auto:enable='not(between(n,36,59))',format=yuv420p[film]"
+        "[plain][mark]overlay=x=292:y=152:format=auto:enable='not(between(n,36,59))',format=yuv420p,setparams=range=tv:color_primaries=smpte170m:color_trc=smpte170m:colorspace=smpte170m[film]"
     );
     assert_eq!(
         quand(&dossier, dossier.demande(), &[0, 2]),
@@ -474,18 +472,59 @@ fn le_filigrane_n_est_jamais_pose_sur_une_prise_qui_en_porte_un() {
 }
 
 #[test]
-fn une_ligne_trop_longue_se_lit_depuis_le_dossier_commun() {
-    let commun = dossier_commun([
-        Path::new("/a/b/sortie/video/x.mp4"),
-        Path::new("/a/b/sortie/image/y.png"),
-        Path::new("/a/b/montages/p/sons/z.wav"),
-    ]);
-    assert_eq!(commun, Some(PathBuf::from("/a/b")));
+fn un_long_film_se_coupe_en_morceaux_sur_ses_images() {
+    let dossier = Dossier::new();
+    let mut demande = dossier.demande();
+    // Des longueurs qui ne tombent pas sur une image, un trou au début du troisième morceau et un avant le premier.
+    demande.plans = (0..19)
+        .map(|rang| PlanDemande {
+            a: Some(milli(
+                0.3 + f64::from(rang) * 1.063 + if rang >= 8 { 0.71 } else { 0.0 },
+            )),
+            ..plan(
+                dossier.chemin("video", "silent.mp4"),
+                GenrePlan::Video,
+                0.0,
+                1.063,
+                Cadre::Ajuste,
+                1.0,
+            )
+        })
+        .collect();
+    let film = verifier(&demande).unwrap();
+    let coupes = morceaux(&film);
     assert_eq!(
-        relatif(Path::new("/a/b/sortie/video/x.mp4"), Path::new("/a/b")),
-        Some(PathBuf::from("./sortie/video/x.mp4"))
+        coupes.iter().map(|morceau| morceau.plans.len()).collect::<Vec<_>>(),
+        [4, 4, 4, 4, 3]
     );
-    assert_eq!(relatif(Path::new("/c/x.mp4"), Path::new("/a/b")), None);
+    // Chaque plan à l'image où le film entier le met, et toutes ses images, une fois.
+    assert_eq!(
+        coupes.iter().flat_map(images_des_plans).collect::<Vec<_>>(),
+        images_des_plans(&film)
+    );
+    assert_eq!(coupes.iter().map(images).sum::<u64>(), images(&film));
+    assert!(coupes.iter().all(|morceau| morceau.sons.is_empty()));
+    // Le trou est à celui dont il précède le premier plan.
+    assert!(graphe(&coupes[2], &[], None).1.contains("trim=end_frame=17,"));
+}
+
+#[test]
+fn les_couleurs_d_un_clip_sont_celles_que_le_lecteur_lui_donne() {
+    let clip = |hauteur, couleurs_dites| sonde::Video {
+        largeur: 640,
+        hauteur,
+        duree: None,
+        debut: 0.0,
+        couleurs_dites,
+    };
+    assert_eq!(Couleurs::du_clip(&clip(768, false), 1088), Couleurs::DuFilm);
+    assert_eq!(Couleurs::du_clip(&clip(448, false), 576), Couleurs::DuFilm);
+    assert_eq!(
+        Couleurs::du_clip(&clip(448, false), 768),
+        Couleurs::Devinees("smpte170m")
+    );
+    assert_eq!(Couleurs::du_clip(&clip(768, false), 576), Couleurs::Devinees("bt709"));
+    assert_eq!(Couleurs::du_clip(&clip(768, true), 768), Couleurs::Dites);
 }
 
 #[test]
@@ -1003,4 +1042,254 @@ async fn une_creation_sur_la_carte_fait_ecrire_le_film_par_le_processeur() {
     assert_eq!(fait.encodeur, Encodeur::Libx264);
     let octets = fs::read(&sortie).unwrap();
     assert!(octets.windows(4).any(|morceau| morceau == b"x264"), "écrit par libx264");
+}
+
+/// La couleur du milieu d'une image d'un film, lue comme son fichier la dit.
+async fn milieu(ffmpeg: &Ffmpeg, film: &Path, rang: usize, (largeur, hauteur): (usize, usize)) -> [i32; 3] {
+    let images = images_rvb(ffmpeg, film, largeur, hauteur).await;
+    point(&images[rang], largeur, largeur / 2, hauteur / 2)
+}
+
+/// Le même vert partout : une image, un clip qui dit ses couleurs, un qui ne les dit pas. Un film de 768 de haut les
+/// montrait plus sombres (ses couleurs non dites étaient lues comme de la haute définition, écrites comme avant).
+#[tokio::test]
+async fn les_couleurs_sont_les_memes_dans_le_film_que_dans_ses_prises() {
+    let Some(ffmpeg) = ffmpeg_d_essai("les couleurs").await else {
+        return;
+    };
+    let vrai = vrais_fichiers(&ffmpeg).await;
+    let annulation = Annulation::new();
+    let vert = |taille: &str| format!("color=c=0x20C020:s={taille}:r=24:d=1,format=rgb24");
+    let image = lavfi(
+        &ffmpeg,
+        &vrai.racine.join("vert.png"),
+        &[&vert("640x640")],
+        &["-frames:v", "1"],
+    )
+    .await;
+    let encode = ["-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv420p"];
+    // Sans rien dire, 448 de haut : lu comme la télévision d'avant, et écrit ainsi.
+    let petit = lavfi(&ffmpeg, &vrai.racine.join("petit.mp4"), &[&vert("768x448")], &encode).await;
+    let mut dit = vec!["-vf", "scale=out_color_matrix=bt709:out_range=tv"];
+    dit.extend(encode);
+    let dit = lavfi(&ffmpeg, &vrai.racine.join("dit.mp4"), &[&vert("1344x768")], &dit).await;
+    for (largeur, hauteur) in [(1344, 768), (768, 448)] {
+        let demande = Demande {
+            largeur,
+            hauteur,
+            cadence: 24,
+            plans: vec![
+                plan(image.clone(), GenrePlan::Image, 0.0, 0.5, Cadre::Remplit, 1.0),
+                plan(petit.clone(), GenrePlan::Video, 0.0, 0.5, Cadre::Remplit, 1.0),
+                plan(dit.clone(), GenrePlan::Video, 0.0, 0.5, Cadre::Remplit, 1.0),
+            ],
+            sons: vec![],
+            filigrane: None,
+        };
+        let sortie = vrai.racine.join(format!("couleurs {hauteur}.mp4"));
+        let travail = travail(&ffmpeg, &vrai, &annulation);
+        assembler(&demande, &sortie, Ecriture::Neuf, &travail, |_, _| {})
+            .await
+            .unwrap();
+        let sonde = crate::sonde::sonder(&ffmpeg, &sortie, &annulation).await.unwrap();
+        assert!(sonde.video.unwrap().couleurs_dites, "le film dit ses couleurs");
+        for rang in [6, 18, 30] {
+            let vu = milieu(&ffmpeg, &sortie, rang, (largeur as usize, hauteur as usize)).await;
+            let ecart = vu.iter().zip([0x20, 0xc0, 0x20]).map(|(a, b)| (a - b).abs()).max();
+            assert!(ecart <= Some(6), "film de {hauteur}, image {rang} : {vu:?}");
+        }
+    }
+}
+
+/// Un clip dont le son commence une demi-seconde après l'image (ou l'inverse) : chacun à sa place dans le film.
+#[tokio::test]
+async fn un_son_ou_une_image_en_retard_garde_sa_place() {
+    let Some(ffmpeg) = ffmpeg_d_essai("le son en retard").await else {
+        return;
+    };
+    let vrai = vrais_fichiers(&ffmpeg).await;
+    let annulation = Annulation::new();
+    let mut plans = Vec::new();
+    for (nom, retard) in [("son", "1:a"), ("image", "0:v")] {
+        let cible = vrai.racine.join(format!("{nom} en retard.mp4"));
+        let mut arguments = debut();
+        for entree in [
+            "color=c=white:size=320x180:rate=24:duration=2",
+            "sine=frequency=440:duration=2",
+        ] {
+            let est_en_retard = (retard == "1:a") == entree.starts_with("sine");
+            if est_en_retard {
+                arguments.extend(args(["-itsoffset", "0.5"]));
+            }
+            arguments.extend(args(["-f", "lavfi", "-i", entree]));
+        }
+        arguments.extend(args(["-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac"]));
+        arguments.push(fichier(&cible));
+        ffmpeg::lancer(&ffmpeg.ffmpeg, &arguments, Lancement::default(), &annulation, |_| {})
+            .await
+            .unwrap();
+        plans.push(plan(cible, GenrePlan::Video, 0.0, 2.0, Cadre::Ajuste, 1.0));
+    }
+    let demande = Demande {
+        plans,
+        sons: vec![],
+        ..vrai.demande()
+    };
+    let sortie = vrai.racine.join("retards.mp4");
+    let fait = assembler(
+        &demande,
+        &sortie,
+        Ecriture::Neuf,
+        &travail(&ffmpeg, &vrai, &annulation),
+        |_, _| {},
+    )
+    .await
+    .unwrap();
+    assert_eq!(fait.images, 96);
+    let son = son_mono(&ffmpeg, &sortie, 48_000).await;
+    assert!(force(&son, 48_000, 0.05, 0.45) < 0.005, "le silence d'avant est rendu");
+    assert!(force(&son, 48_000, 0.6, 1.9) > 0.05);
+    assert!(
+        force(&son, 48_000, 2.05, 3.9) > 0.05,
+        "le son est là dès le début du plan"
+    );
+}
+
+/// Un film de plus d'un morceau : la même image et le même son que d'un coup, à l'octet près, et rien de laissé.
+#[tokio::test]
+async fn un_film_par_morceaux_est_le_meme_que_d_un_coup() {
+    let Some(ffmpeg) = ffmpeg_d_essai("les morceaux").await else {
+        return;
+    };
+    let vrai = vrais_fichiers(&ffmpeg).await;
+    let annulation = Annulation::new();
+    let base = vrai.demande();
+    let mut plans: Vec<PlanDemande> = base.plans.iter().cycle().take(11).cloned().collect();
+    plans[8].a = Some(12.0);
+    let demande = Demande {
+        plans,
+        filigrane: Some(Filigrane::Eclipse),
+        ..base
+    };
+    let mut film = verifier(&demande).unwrap();
+    let travail = travail(&ffmpeg, &vrai, &annulation);
+    let entendus = lire_les_fichiers(&travail, &mut film).await.unwrap();
+    let dossier = vrai.travail.join("deux façons");
+    fs::create_dir_all(&dossier).unwrap();
+    let filigrane = dossier.join("filigrane.png");
+    fs::write(&filigrane, place_du_filigrane(Filigrane::Eclipse, 320, 180).4).unwrap();
+    let mut lus = Vec::new();
+    for morceaux in [false, true] {
+        let sortie = vrai.racine.join(format!("morceaux {morceaux}.mp4"));
+        let atelier = Atelier {
+            film: &film,
+            entendus: &entendus,
+            filigrane: Some(&filigrane),
+            dossier: &dossier,
+            sortie: &sortie,
+            encodeur: Encodeur::Libx264,
+            travail: &travail,
+        };
+        if morceaux {
+            atelier.par_morceaux(&mut |_| {}).await.unwrap();
+        } else {
+            atelier.d_un_coup(&mut |_| {}).await.unwrap();
+        }
+        lus.push((
+            images_rvb(&ffmpeg, &sortie, 320, 180).await,
+            son_mono(&ffmpeg, &sortie, 48_000).await,
+        ));
+    }
+    assert_eq!(lus[0].0.len() as u64, images(&film));
+    assert!(lus[0].0 == lus[1].0, "les mêmes images");
+    assert!(lus[0].1 == lus[1].1, "le même son");
+    // Par le chemin ordinaire : son progrès va au bout, rien ne reste.
+    fs::remove_dir_all(&dossier).unwrap();
+    let sortie = vrai.racine.join("entier.mp4");
+    let mut dits = Vec::new();
+    let fait = assembler(&demande, &sortie, Ecriture::Neuf, &travail, |faites, _| {
+        dits.push(faites)
+    })
+    .await;
+    assert_eq!(fait.unwrap().images, images(&film));
+    assert!(dits.is_sorted() && dits.len() > 2);
+    assert_eq!(fs::read_dir(&vrai.travail).unwrap().count(), 0);
+}
+
+/// L'encodeur d'une carte refuse le film (ici, celui des Mac : aucun ailleurs) : refait par le processeur, en entier.
+#[tokio::test]
+async fn un_film_par_morceaux_que_la_carte_refuse_est_fait_par_le_processeur() {
+    let Some(ffmpeg) = ffmpeg_d_essai("la carte qui refuse").await else {
+        return;
+    };
+    let vrai = vrais_fichiers(&ffmpeg).await;
+    let ffmpeg = ffmpeg.avec_encodeur(Encodeur::VideoToolbox);
+    let annulation = Annulation::new();
+    let base = vrai.demande();
+    let demande = Demande {
+        plans: base.plans.iter().cycle().take(6).cloned().collect(),
+        ..base
+    };
+    let sortie = vrai.racine.join("refusé.mp4");
+    let travail = travail(&ffmpeg, &vrai, &annulation);
+    let fait = assembler(&demande, &sortie, Ecriture::Neuf, &travail, |_, _| {})
+        .await
+        .unwrap();
+    assert!(cfg!(target_os = "macos") || fait.encodeur == Encodeur::Libx264);
+    assert_eq!(images_rvb(&ffmpeg, &sortie, 320, 180).await.len() as u64, fait.images);
+}
+
+/// Arrêté au milieu des morceaux, ou l'un d'eux illisible : l'erreur est dite, rien n'est laissé.
+#[tokio::test]
+async fn un_film_par_morceaux_arrete_ou_abime_ne_laisse_rien() {
+    let Some(ffmpeg) = ffmpeg_d_essai("les morceaux arrêtés").await else {
+        return;
+    };
+    let vrai = vrais_fichiers(&ffmpeg).await;
+    let annulation = Annulation::new();
+    let base = vrai.demande();
+    let mut long = Demande {
+        largeur: 1920,
+        hauteur: 1080,
+        plans: vec![plan(vrai.rouge.clone(), GenrePlan::Image, 0.0, 600.0, Cadre::Ajuste, 1.0); 9],
+        sons: vec![],
+        ..base
+    };
+    let sortie = vrai.racine.join("arrêté.mp4");
+    let arret = annulation.clone();
+    let tache = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        arret.annuler();
+    });
+    let refus = assembler(
+        &long,
+        &sortie,
+        Ecriture::Neuf,
+        &travail(&ffmpeg, &vrai, &annulation),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    tache.await.unwrap();
+    assert_eq!(refus.code, Code::TravailArrete);
+    assert!(!sortie.exists());
+    assert_eq!(fs::read_dir(&vrai.travail).unwrap().count(), 0);
+    let abimee = vrai.racine.join("abîmée.png");
+    fs::write(&abimee, b"pas une image").unwrap();
+    for plan in &mut long.plans {
+        plan.jusqua = 0.2;
+    }
+    long.plans[8].chemin = abimee;
+    let refus = assembler(
+        &long,
+        &sortie,
+        Ecriture::Neuf,
+        &travail(&ffmpeg, &vrai, &Annulation::new()),
+        |_, _| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refus.code, Code::AssemblageEchoue);
+    assert!(!sortie.exists());
+    assert_eq!(fs::read_dir(&vrai.travail).unwrap().count(), 0);
 }

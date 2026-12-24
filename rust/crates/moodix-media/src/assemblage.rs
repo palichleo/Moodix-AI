@@ -19,21 +19,27 @@
 //! - Ce qui sort de Moodix peut porter un filigrane : une des images de `filigranes/`, amenée à la taille du film et
 //!   posée dessus, en bas à droite, ou en haut à gauche en 9:16, là où TikTok ne couvre rien. Jamais sur un plan qui
 //!   en porte déjà un (un film exporté avant, `deja_marque`) : un seul sur chaque image.
+//! - Les couleurs du film sont dites dans son fichier, celles qu'un lecteur devine pour sa hauteur (`matrice`). Une
+//!   image, un clip qui dit les siennes ou qu'un lecteur devinerait autrement y sont amenés (`Couleurs`).
+//! - Au-delà de `ENSEMBLE` plans, il est fait par morceaux (`ffmpeg::relais`) : le même film, sans les ouvrir tous.
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use moodix_core::{Annulation, Code, Probleme};
 
-use crate::ffmpeg::{self, Echec, Encodeur, Ffmpeg, Lancement, args, debut, fichier};
+use crate::ffmpeg::{self, Echec, Encodeur, Ffmpeg, Lancement, args, debut, fichier, relais};
 use crate::sonde;
 
 /// La fréquence du son du film.
 pub const FREQUENCE: u32 = 48_000;
-const SON: &str = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo";
+/// Le son d'un fichier, mis au format du film ; il commence plus tard que l'image : le silence d'avant est rendu.
+const SON: &str = "aresample=48000:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo";
 pub const PLANS_MAX: usize = 200;
 pub const SONS_MAX: usize = 64;
 pub const PLUS_COURT: f64 = 0.1;
@@ -47,8 +53,8 @@ pub const CADENCES: (u32, u32) = (1, 60);
 const ANIMES: &[&str] = &["mp4", "webm"];
 const FIXES: &[&str] = &["png", "jpg", "jpeg", "webp"];
 const ENTENDUS: &[&str] = &["wav", "mp4", "webm"];
-/// Ce que Windows donne à un programme sur sa ligne de commande (32 767), avec de la marge.
-const LIGNE_MAX: usize = 30_000;
+/// Les plans qu'un seul FFmpeg ouvre ensemble.
+const ENSEMBLE: usize = 4;
 
 /// Un plan : une vidéo de `de` à `jusqua` secondes, ou une image montrée aussi longtemps.
 #[derive(Debug, Clone, PartialEq, Eq, Copy)]
@@ -161,6 +167,53 @@ pub struct Demande {
     pub filigrane: Option<Filigrane>,
 }
 
+/// Les couleurs d'un plan, face à celles du film.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Couleurs {
+    /// Celles du film : gardées telles quelles.
+    DuFilm,
+    /// Le fichier les dit (une image, un clip d'un service) : amenées à celles du film.
+    Dites,
+    /// Non dites, et un lecteur les devine autrement que celles du film : celles-là, amenées à celles du film.
+    Devinees(&'static str),
+}
+
+/// Les couleurs qu'un lecteur donne à une vidéo qui ne les dit pas : celles de la télévision d'avant sous 720 de haut,
+/// celles de la haute définition ensuite (Chromium, `AVStreamToVideoDecoderConfig`).
+fn matrice(hauteur: u32) -> &'static str {
+    if hauteur < 720 { "smpte170m" } else { "bt709" }
+}
+
+impl Couleurs {
+    fn du_clip(video: &sonde::Video, film: u32) -> Couleurs {
+        if video.couleurs_dites {
+            Couleurs::Dites
+        } else if matrice(video.hauteur) == matrice(film) {
+            Couleurs::DuFilm
+        } else {
+            Couleurs::Devinees(matrice(video.hauteur))
+        }
+    }
+
+    /// Ce que la mise à la taille ajoute pour les amener à celles d'un film de cette hauteur, et la fin du plan : ses
+    /// images ne disent plus leurs couleurs, comme celles des autres plans (FFmpeg convertirait l'un vers l'autre).
+    fn filtres(self, hauteur: u32) -> (String, &'static str) {
+        const MUETTES: &str = ",setparams=range=unknown:color_primaries=unknown:color_trc=unknown:colorspace=unknown";
+        let vers = format!(":out_color_matrix={}:out_range=tv", matrice(hauteur));
+        match self {
+            Couleurs::DuFilm => (String::new(), ""),
+            Couleurs::Dites => (vers, MUETTES),
+            Couleurs::Devinees(lues) => (format!(":in_color_matrix={lues}{vers}"), MUETTES),
+        }
+    }
+}
+
+/// Ce que le fichier du film dit de ses couleurs.
+fn dire_les_couleurs(hauteur: u32) -> String {
+    let matrice = matrice(hauteur);
+    format!("setparams=range=tv:color_primaries={matrice}:color_trc={matrice}:colorspace={matrice}")
+}
+
 /// Un plan vérifié, à son instant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Plan {
@@ -172,6 +225,7 @@ pub struct Plan {
     pub cadre: Cadre,
     pub volume: f64,
     pub deja_marque: bool,
+    pub couleurs: Couleurs,
 }
 
 /// Le film vérifié : chaque valeur dans ses bornes, chaque fichier un fichier du bon genre.
@@ -180,6 +234,8 @@ pub struct Film {
     pub largeur: u32,
     pub hauteur: u32,
     pub cadence: u32,
+    /// L'image où il commence : 0, sauf un morceau de film.
+    pub depart: u64,
     pub plans: Vec<Plan>,
     pub sons: Vec<SonDemande>,
     pub filigrane: Option<Filigrane>,
@@ -300,6 +356,10 @@ pub fn verifier(demande: &Demande) -> Result<Film, Probleme> {
             cadre: plan.cadre,
             volume: volume(plan.volume, &etiquette)?,
             deja_marque: plan.deja_marque,
+            couleurs: match plan.genre {
+                GenrePlan::Video => Couleurs::DuFilm,
+                GenrePlan::Image => Couleurs::Dites,
+            },
         });
     }
     let mut sons = Vec::new();
@@ -322,6 +382,7 @@ pub fn verifier(demande: &Demande) -> Result<Film, Probleme> {
         largeur: demande.largeur,
         hauteur: demande.hauteur,
         cadence: demande.cadence,
+        depart: 0,
         plans,
         sons,
         filigrane: demande.filigrane,
@@ -342,7 +403,7 @@ fn echantillon(image: u64, cadence: u32) -> u64 {
 /// (sa première image, ses images) de chaque plan dans le film. Un film est fait d'images entières.
 pub fn images_des_plans(film: &Film) -> Vec<(u64, u64)> {
     let mut trouves = Vec::new();
-    let mut fin = 0;
+    let mut fin = film.depart;
     for plan in &film.plans {
         let premiere = fin.max(image_a(plan.a, film.cadence));
         fin = (premiere + 1).max(image_a(plan.a + plan.jusqua - plan.de, film.cadence));
@@ -351,30 +412,35 @@ pub fn images_des_plans(film: &Film) -> Vec<(u64, u64)> {
     trouves
 }
 
-/// La durée du film : jusqu'à la fin de son dernier plan, en images entières.
-pub fn duree(film: &Film) -> f64 {
-    let (premiere, compte) = images_des_plans(film).last().copied().unwrap_or((0, 0));
-    milli((premiere + compte) as f64 / f64::from(film.cadence))
-}
-
-/// Ses images.
+/// Ses images : jusqu'à la fin de son dernier plan.
 pub fn images(film: &Film) -> u64 {
     images_des_plans(film)
         .last()
-        .map_or(0, |(premiere, compte)| premiere + compte)
+        .map_or(0, |(premiere, compte)| premiere + compte - film.depart)
 }
 
-/// [(rang du plan après lui, secondes)] : les trous du film, noirs et muets.
-pub fn trous(film: &Film) -> Vec<(usize, f64)> {
-    let mut trouves = Vec::new();
-    let mut fin = 0.0;
-    for (rang, plan) in film.plans.iter().enumerate() {
-        if plan.a - fin > 0.0005 {
-            trouves.push((rang, milli(plan.a - fin)));
-        }
-        fin = milli(plan.a + plan.jusqua - plan.de);
-    }
-    trouves
+/// Sa durée, en images entières.
+pub fn duree(film: &Film) -> f64 {
+    milli(images(film) as f64 / f64::from(film.cadence))
+}
+
+/// Le film en morceaux d'au plus `ENSEMBLE` plans, chacun à partir de l'image où l'autre s'arrête ; sans ses sons, qui
+/// se mêlent au film entier.
+fn morceaux(film: &Film) -> Vec<Film> {
+    let mut depart = film.depart;
+    film.plans
+        .chunks(ENSEMBLE)
+        .map(|plans| {
+            let morceau = Film {
+                depart,
+                plans: plans.to_vec(),
+                sons: Vec::new(),
+                ..film.clone()
+            };
+            depart += images(&morceau);
+            morceau
+        })
+        .collect()
 }
 
 /// Où va le filigrane sur un film de cette taille : (largeur et hauteur une fois amené au film, x, y de son coin
@@ -409,21 +475,14 @@ pub fn place_du_filigrane(filigrane: Filigrane, largeur: u32, hauteur: u32) -> (
     )
 }
 
-/// Une entrée de la commande : un fichier, montré `duree` secondes en boucle s'il est une image.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Entree {
-    pub chemin: PathBuf,
-    pub boucle: Option<String>,
-}
-
-/// Le graphe d'un film : (entrées de la commande, le graphe des filtres, l'étiquette de son son, sa durée).
+/// Le graphe d'un film : (les fichiers qu'il lit, dans leur ordre, le graphe des filtres, l'étiquette de son son, sa durée).
 /// `entendus[rang]` : le fichier de ce plan a un son à lui. `filigrane` : le fichier de son image, la dernière entrée.
-pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<Entree>, String, &'static str, f64) {
+pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<PathBuf>, String, &'static str, f64) {
     let (largeur, hauteur, cadence, total) = (film.largeur, film.hauteur, film.cadence, duree(film));
     let mut entrees = Vec::new();
     let mut filtres: Vec<String> = Vec::new();
     let mut joints = String::new();
-    let mut fin = 0;
+    let mut fin = film.depart;
     let places = images_des_plans(film);
     let mut compte_joints = 0;
     for (rang, (plan, (debut, compte))) in film.plans.iter().zip(&places).enumerate() {
@@ -445,17 +504,14 @@ pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<
         let entendu = echantillon(fin, cadence) - echantillon(debut, cadence);
         let longueur = secondes(plan.jusqua - plan.de);
         let fixe = plan.genre == GenrePlan::Image;
-        entrees.push(Entree {
-            chemin: plan.chemin.clone(),
-            boucle: fixe.then(|| longueur.clone()),
-        });
+        entrees.push(plan.chemin.clone());
         let ouverture = image_a(plan.de, cadence);
         let tenu = format!("tpad=stop_mode=clone:stop_duration={longueur}");
         let coupe = if fixe {
             String::new()
         } else {
             format!(
-                "fps={cadence},trim=start_frame={ouverture}:end_frame={},{tenu},setpts=PTS-STARTPTS,",
+                "fps={cadence}:start_time=0,trim=start_frame={ouverture}:end_frame={},{tenu},setpts=PTS-STARTPTS,",
                 ouverture + compte
             )
         };
@@ -464,21 +520,22 @@ pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<
         } else {
             String::new()
         };
+        let (vers, muettes) = plan.couleurs.filtres(hauteur);
         let taille = match plan.cadre {
             Cadre::Remplit => {
-                format!("scale={largeur}:{hauteur}:force_original_aspect_ratio=increase,crop={largeur}:{hauteur}")
+                format!("scale={largeur}:{hauteur}:force_original_aspect_ratio=increase{vers},crop={largeur}:{hauteur}")
             }
             Cadre::Ajuste => format!(
-                "scale={largeur}:{hauteur}:force_original_aspect_ratio=decrease,pad={largeur}:{hauteur}:(ow-iw)/2:(oh-ih)/2:black"
+                "scale={largeur}:{hauteur}:force_original_aspect_ratio=decrease{vers},pad={largeur}:{hauteur}:(ow-iw)/2:(oh-ih)/2:black"
             ),
         };
         filtres.push(format!(
-            "[{rang}:v]{coupe}{taille}{cadence_fixe},trim=end_frame={compte},setsar=1,format=yuv420p[v{rang}]"
+            "[{rang}:v]{coupe}{taille}{cadence_fixe},trim=end_frame={compte},setsar=1,format=yuv420p{muettes}[v{rang}]"
         ));
         if entendus.get(rang).copied().unwrap_or(false) && plan.volume > 0.0 {
+            let de = secondes(plan.de);
             filtres.push(format!(
-                "[{rang}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,volume={},{SON},apad,atrim=end_sample={entendu}[a{rang}]",
-                secondes(plan.de),
+                "[{rang}:a]atrim=start={de}:end={},asetpts=PTS-{de}/TB,volume={},{SON},apad,atrim=end_sample={entendu}[a{rang}]",
                 secondes(plan.jusqua),
                 volume_ecrit(plan.volume)
             ));
@@ -490,42 +547,15 @@ pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<
         let _ = write!(joints, "[v{rang}][a{rang}]");
         compte_joints += 1;
     }
-    let marque = film.filigrane.is_some() && filigrane.is_some();
-    filtres.push(format!(
-        "{joints}concat=n={compte_joints}:v=1:a=1[{}][clips]",
-        if marque { "plain" } else { "film" }
-    ));
-    let mut meles = vec!["[clips]".to_owned()];
-    let premier = film.plans.len();
-    for (rang, son) in film.sons.iter().enumerate() {
-        // Ce qui reste du film quand il commence : un son n'allonge jamais le film.
-        let longueur = (son.jusqua - son.de).min(total - son.a);
-        if longueur <= 0.0 {
-            continue;
-        }
-        entrees.push(Entree {
-            chemin: son.chemin.clone(),
-            boucle: None,
-        });
-        let numero = premier + meles.len() - 1;
-        filtres.push(format!(
-            "[{numero}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,volume={},{SON},adelay={}:all=1[s{rang}]",
-            secondes(son.de),
-            secondes(son.de + longueur),
-            volume_ecrit(son.volume),
-            (son.a * 1000.0).round_ties_even() as u64
-        ));
-        meles.push(format!("[s{rang}]"));
-    }
+    filtres.push(format!("{joints}concat=n={compte_joints}:v=1:a=1[plain][clips]"));
+    let dites = dire_les_couleurs(hauteur);
+    let son = meler("[clips]", film, &mut entrees, &mut filtres);
     if let (Some(nom), Some(image)) = (film.filigrane, filigrane) {
         // Son image, la dernière entrée, amenée au film et posée sur chaque image (une image fixe : la pose la
         // répète jusqu'au bout).
         let (large, haut, x, y, _) = place_du_filigrane(nom, largeur, hauteur);
-        let numero = premier + meles.len() - 1;
-        entrees.push(Entree {
-            chemin: image.to_path_buf(),
-            boucle: None,
-        });
+        let numero = entrees.len();
+        entrees.push(image.to_path_buf());
         filtres.push(format!("[{numero}:v]scale={large}:{haut}:flags=area,format=rgba[mark]"));
         // Jamais sur un plan qui en porte déjà un : de sa première image à sa dernière, les images du film comme
         // la pose les compte (`n`, depuis 0).
@@ -534,7 +564,10 @@ pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<
             .iter()
             .zip(&places)
             .filter(|(plan, _)| plan.deja_marque)
-            .map(|(_, (debut, compte))| format!("between(n,{debut},{})", debut + compte - 1))
+            .map(|(_, (debut, compte))| {
+                let debut = debut - film.depart;
+                format!("between(n,{debut},{})", debut + compte - 1)
+            })
             .collect();
         let sauf = if portes.is_empty() {
             String::new()
@@ -542,11 +575,37 @@ pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<
             format!(":enable='not({})'", portes.join("+"))
         };
         filtres.push(format!(
-            "[plain][mark]overlay=x={x}:y={y}:format=auto{sauf},format=yuv420p[film]"
+            "[plain][mark]overlay=x={x}:y={y}:format=auto{sauf},format=yuv420p,{dites}[film]"
         ));
+    } else {
+        filtres.push(format!("[plain]{dites}[film]"));
+    }
+    (entrees, filtres.join(";"), son, total)
+}
+
+/// Les sons posés sous le film, mêlés à celui de ses clips (`clips`) : leurs entrées et leurs filtres ajoutés ; rend
+/// l'étiquette de tout son son.
+fn meler(clips: &'static str, film: &Film, entrees: &mut Vec<PathBuf>, filtres: &mut Vec<String>) -> &'static str {
+    let total = duree(film);
+    let mut meles = vec![clips.to_owned()];
+    for (rang, son) in film.sons.iter().enumerate() {
+        // Ce qui reste du film quand il commence : un son n'allonge jamais le film.
+        let longueur = (son.jusqua - son.de).min(total - son.a);
+        if longueur <= 0.0 {
+            continue;
+        }
+        entrees.push(son.chemin.clone());
+        let (numero, de) = (entrees.len() - 1, secondes(son.de));
+        filtres.push(format!(
+            "[{numero}:a]atrim=start={de}:end={},asetpts=PTS-{de}/TB,volume={},{SON},adelay={}:all=1[s{rang}]",
+            secondes(son.de + longueur),
+            volume_ecrit(son.volume),
+            (son.a * 1000.0).round_ties_even() as u64
+        ));
+        meles.push(format!("[s{rang}]"));
     }
     if meles.len() == 1 {
-        return (entrees, filtres.join(";"), "[clips]", total);
+        return clips;
     }
     // normalize=0 : chacun garde le volume qu'on lui a donné, le mélange ne les baisse pas tous.
     filtres.push(format!(
@@ -554,43 +613,7 @@ pub fn graphe(film: &Film, entendus: &[bool], filigrane: Option<&Path>) -> (Vec<
         meles.concat(),
         meles.len()
     ));
-    (entrees, filtres.join(";"), "[sound]", total)
-}
-
-/// Le chemin `chemin` vu depuis `dossier` (`./…`), s'il est dedans.
-fn relatif(chemin: &Path, dossier: &Path) -> Option<PathBuf> {
-    let reste = chemin.strip_prefix(dossier).ok()?;
-    reste
-        .components()
-        .all(|partie| matches!(partie, Component::Normal(_)))
-        .then(|| Path::new(".").join(reste))
-}
-
-/// Le plus long dossier commun à tous ces chemins.
-fn dossier_commun<'a>(chemins: impl IntoIterator<Item = &'a Path>) -> Option<PathBuf> {
-    let mut commun: Option<PathBuf> = None;
-    for chemin in chemins {
-        let parent = chemin.parent()?.to_path_buf();
-        commun = Some(match commun {
-            None => parent,
-            Some(avant) => {
-                let mut garde = PathBuf::new();
-                for (a, b) in avant.components().zip(parent.components()) {
-                    if a != b {
-                        break;
-                    }
-                    garde.push(a.as_os_str());
-                }
-                garde
-            }
-        });
-    }
-    commun.filter(|dossier| dossier.components().count() > 1)
-}
-
-/// Ce qu'une commande prend de la ligne de Windows : chaque partie, ses guillemets et son espace.
-fn longueur_ligne(arguments: &[OsString]) -> usize {
-    arguments.iter().map(|partie| partie.len() + 3).sum()
+    "[sound]"
 }
 
 /// Comment le film s'écrit.
@@ -634,10 +657,6 @@ fn provisoire(sortie: &Path, extension: &str) -> PathBuf {
     sortie.with_file_name(format!(".{nom}.{}.tmp.{extension}", uuid::Uuid::new_v4().simple()))
 }
 
-fn a_un_son(sonde: &sonde::Sonde) -> bool {
-    sonde.son.is_some()
-}
-
 /// Assemble `demande` dans `sortie` (un MP4) ; `progression(secondes faites, total)` en chemin. Le film est écrit à
 /// côté puis mis à sa place : jamais un fichier à moitié écrit, rien laissé s'il échoue ou s'il est arrêté.
 pub async fn assembler(
@@ -647,29 +666,18 @@ pub async fn assembler(
     travail: &Travail<'_>,
     mut progression: impl FnMut(f64, f64),
 ) -> Result<Assemble, Probleme> {
-    let film = verifier(demande)?;
+    let mut film = verifier(demande)?;
     if ecriture == Ecriture::Neuf && sortie.exists() {
         return Err(Probleme::new(Code::FichierDejaLa));
     }
-    let mut entendus = Vec::new();
-    for (rang, plan) in film.plans.iter().enumerate() {
-        entendus.push(match plan.genre {
-            GenrePlan::Image => false,
-            GenrePlan::Video => a_un_son(&lire(travail, &plan.chemin, &format!("Plan {}", rang + 1)).await?),
-        });
-    }
-    for (rang, son) in film.sons.iter().enumerate() {
-        let etiquette = format!("Son {}", rang + 1);
-        if !a_un_son(&lire(travail, &son.chemin, &etiquette).await?) {
-            return Err(Probleme::new(Code::SonSansSon).avec("etiquette", etiquette));
-        }
-    }
+    let entendus = lire_les_fichiers(travail, &mut film).await?;
     let dossier = travail.travail.join(format!("film-{}", uuid::Uuid::new_v4().simple()));
     fs::create_dir_all(&dossier).map_err(Probleme::interne)?;
     if let Some(parent) = sortie.parent() {
         fs::create_dir_all(parent).map_err(Probleme::interne)?;
     }
     let temporaire = provisoire(sortie, "mp4");
+    let total = duree(&film);
     let fait = async {
         let image_filigrane = match film.filigrane {
             Some(nom) => {
@@ -680,84 +688,29 @@ pub async fn assembler(
             }
             None => None,
         };
-        let (entrees, filtres, son, total) = graphe(&film, &entendus, image_filigrane.as_deref());
-        // Le graphe grandit avec les plans : lu dans un fichier, il n'a pas de limite de longueur.
-        let script = dossier.join("graphe.txt");
-        fs::write(&script, filtres.as_bytes()).map_err(Probleme::interne)?;
         let mut encodeur = if travail.processeur_seul {
             Encodeur::Libx264
         } else {
             travail.ffmpeg.encodeur(travail.travail).await
         };
         loop {
-            let commande = |depuis: Option<&Path>| {
-                let nom = |chemin: &Path| match depuis.and_then(|dossier| relatif(chemin, dossier)) {
-                    Some(proche) => fichier(&proche),
-                    None => fichier(chemin),
-                };
-                let mut arguments = debut();
-                arguments.extend(args(["-progress", "pipe:1", "-nostats"]));
-                for entree in &entrees {
-                    if let Some(duree) = &entree.boucle {
-                        arguments.extend(args(["-loop", "1", "-t", duree.as_str()]));
-                    }
-                    arguments.push("-i".into());
-                    arguments.push(nom(&entree.chemin));
-                }
-                arguments.extend(args(["-/filter_complex"]));
-                arguments.push(script.clone().into_os_string());
-                arguments.extend(args(["-map", "[film]", "-map", son, "-r"]));
-                arguments.push(film.cadence.to_string().into());
-                arguments.extend(args(["-fps_mode", "cfr"]));
-                arguments.extend(encodeur.arguments());
-                arguments.extend(args([
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "192k",
-                    "-movflags",
-                    "+faststart",
-                    "-f",
-                    "mp4",
-                ]));
-                arguments.push(nom(&temporaire));
-                arguments
+            let atelier = Atelier {
+                film: &film,
+                entendus: &entendus,
+                filigrane: image_filigrane.as_deref(),
+                dossier: &dossier,
+                sortie: &temporaire,
+                encodeur,
+                travail,
             };
-            let mut arguments = commande(None);
-            let mut depuis = None;
-            if longueur_ligne(&arguments) > LIGNE_MAX {
-                // Trop longue avec le chemin entier de chaque fichier (200 plans et 64 sons, le dossier loin dans le
-                // disque) : FFmpeg tourne dans leur dossier commun et lit chacun depuis là.
-                depuis = dossier_commun(
-                    entrees
-                        .iter()
-                        .map(|entree| entree.chemin.as_path())
-                        .chain([temporaire.as_path()]),
-                );
-                arguments = commande(depuis.as_deref());
-            }
-            if longueur_ligne(&arguments) > LIGNE_MAX {
-                return Err(Probleme::new(Code::MontageTropLong));
-            }
-            let lancement = Lancement {
-                dossier: depuis.as_deref(),
-                priorite_basse: travail.priorite_basse,
-                delai: travail.delai,
-                total: Some(total),
-                ecrit_dans: Some(&temporaire),
+            let mut avancer = |faites: f64| progression((faites.clamp(0.0, total) * 100.0).round() / 100.0, total);
+            let fin = if film.plans.len() > ENSEMBLE {
+                atelier.par_morceaux(&mut avancer).await
+            } else {
+                atelier.d_un_coup(&mut avancer).await
             };
-            let fin = ffmpeg::lancer(
-                &travail.ffmpeg.ffmpeg,
-                &arguments,
-                lancement,
-                travail.annulation,
-                |faites| {
-                    progression((faites.clamp(0.0, total) * 100.0).round() / 100.0, total);
-                },
-            )
-            .await;
             match fin {
-                Ok(_) => break,
+                Ok(()) => break,
                 // L'encodeur de la carte a refusé ce film (une taille qu'il ne prend pas) : refait par le processeur.
                 Err(Echec::Erreur(texte)) if encodeur != Encodeur::Libx264 => {
                     tracing::warn!("{} a refusé un film, refait par libx264 : {texte}", encodeur.nom());
@@ -788,6 +741,189 @@ pub async fn assembler(
     let _ = fs::remove_file(&temporaire);
     let _ = fs::remove_dir_all(&dossier);
     fait
+}
+
+/// Un film qui s'écrit : ce qu'il est, où, par quel encodeur.
+struct Atelier<'a> {
+    film: &'a Film,
+    entendus: &'a [bool],
+    filigrane: Option<&'a Path>,
+    /// Ses fichiers le temps du travail.
+    dossier: &'a Path,
+    sortie: &'a Path,
+    encodeur: Encodeur,
+    travail: &'a Travail<'a>,
+}
+
+/// La fin d'une commande qui écrit le film : son son, son fichier.
+const SON_ET_FICHIER: &[&str] = &["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-f", "mp4"];
+
+impl Atelier<'_> {
+    /// Le début d'une commande : ses entrées, et son graphe lu dans un fichier (il grandit avec les plans, et n'a ainsi
+    /// pas de limite de longueur).
+    fn commande(&self, nom: &str, entrees: &[PathBuf], graphe: &str) -> Result<Vec<OsString>, Echec> {
+        let script = self.dossier.join(nom);
+        fs::write(&script, graphe).map_err(|erreur| Echec::Erreur(erreur.to_string()))?;
+        let mut arguments = debut();
+        for entree in entrees {
+            // Deux fils pour le décoder : le film se décode bien plus vite qu'il ne s'encode, et chaque fil tient des images.
+            arguments.extend(args(["-threads", "2", "-i"]));
+            arguments.push(fichier(entree));
+        }
+        arguments.push("-/filter_complex".into());
+        arguments.push(script.into_os_string());
+        Ok(arguments)
+    }
+
+    /// La cadence des images écrites : celle du film, sans une de plus ni de moins.
+    fn cadence(&self) -> Vec<OsString> {
+        args(["-r", &self.film.cadence.to_string(), "-fps_mode", "cfr"])
+    }
+
+    fn lancement(&self) -> Lancement<'_> {
+        Lancement {
+            priorite_basse: self.travail.priorite_basse,
+            delai: self.travail.delai,
+            ecrit_dans: Some(self.sortie),
+            ..Lancement::default()
+        }
+    }
+
+    async fn lancer(&self, mut arguments: Vec<OsString>, progression: &mut impl FnMut(f64)) -> Result<(), Echec> {
+        arguments.extend(args(["-progress", "pipe:1", "-nostats"]));
+        let lancement = Lancement {
+            total: Some(duree(self.film)),
+            ..self.lancement()
+        };
+        let ffmpeg = &self.travail.ffmpeg.ffmpeg;
+        ffmpeg::lancer(ffmpeg, &arguments, lancement, self.travail.annulation, progression)
+            .await
+            .map(|_| ())
+    }
+
+    /// Le film entier dans un seul FFmpeg.
+    async fn d_un_coup(&self, progression: &mut impl FnMut(f64)) -> Result<(), Echec> {
+        let (entrees, filtres, son, _) = graphe(self.film, self.entendus, self.filigrane);
+        let mut arguments = self.commande("graphe.txt", &entrees, &filtres)?;
+        arguments.extend(args(["-map", "[film]", "-map", son]));
+        arguments.extend(self.cadence());
+        arguments.extend(self.encodeur.arguments());
+        arguments.extend(args(SON_ET_FICHIER));
+        arguments.push(fichier(self.sortie));
+        self.lancer(arguments, progression).await
+    }
+
+    /// Le film par morceaux : leurs images encodées par un seul FFmpeg (`relais`), leur son gardé à côté tel quel ; puis
+    /// ses images recopiées, son son mêlé et encodé.
+    async fn par_morceaux(&self, progression: &mut impl FnMut(f64)) -> Result<(), Echec> {
+        let film = self.film;
+        let mut commandes = Vec::new();
+        let mut clips = OsString::from("concat:");
+        for (rang, (morceau, entendus)) in morceaux(film).iter().zip(self.entendus.chunks(ENSEMBLE)).enumerate() {
+            let (entrees, filtres, son, _) = graphe(morceau, entendus, self.filigrane);
+            let mut arguments = self.commande(&format!("graphe-{rang}.txt"), &entrees, &filtres)?;
+            arguments.extend(args(["-map", "[film]"]));
+            arguments.extend(self.cadence());
+            arguments.extend(args(["-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"]));
+            arguments.extend(args(["-map", son, "-f", "f32le"]));
+            let son = fichier(&self.dossier.join(format!("clips-{rang}.f32")));
+            if rang > 0 {
+                clips.push("|");
+            }
+            clips.push(&son);
+            arguments.push(son);
+            commandes.push(arguments);
+        }
+        let images = self.dossier.join("images.mp4");
+        let mut arguments = debut();
+        arguments.extend(args(["-f", "rawvideo", "-pix_fmt", "yuv420p", "-video_size"]));
+        arguments.push(format!("{}x{}", film.largeur, film.hauteur).into());
+        arguments.extend(args(["-framerate", &film.cadence.to_string(), "-i", "pipe:0", "-vf"]));
+        arguments.push(dire_les_couleurs(film.hauteur).into());
+        arguments.extend(self.cadence());
+        arguments.extend(self.encodeur.arguments());
+        arguments.extend(args(["-f", "mp4"]));
+        arguments.push(fichier(&images));
+        let image = f64::from(film.largeur) * f64::from(film.hauteur) * 1.5 * f64::from(film.cadence);
+        let ffmpeg = &self.travail.ffmpeg.ffmpeg;
+        let annulation = self.travail.annulation;
+        relais::relayer(ffmpeg, &arguments, &commandes, self.lancement(), annulation, |verses| {
+            progression(verses as f64 / image);
+        })
+        .await?;
+        let (mut entrees, mut filtres) = (Vec::new(), Vec::new());
+        let son = meler("[clips]", film, &mut entrees, &mut filtres);
+        filtres.push(format!("[{}:a]anull[clips]", entrees.len()));
+        let mut arguments = self.commande("graphe-son.txt", &entrees, &filtres.join(";"))?;
+        arguments.extend(args(["-f", "f32le", "-ar", &FREQUENCE.to_string(), "-ac", "2", "-i"]));
+        arguments.push(clips);
+        arguments.push("-i".into());
+        arguments.push(fichier(&images));
+        arguments.extend(args([
+            "-map",
+            &format!("{}:v", entrees.len() + 1),
+            "-c:v",
+            "copy",
+            "-map",
+            son,
+        ]));
+        arguments.extend(args(SON_ET_FICHIER));
+        arguments.push(fichier(self.sortie));
+        self.lancer(arguments, &mut |_| {}).await
+    }
+}
+
+/// Ce que disent les fichiers du film : ses clips qui ont un son, leurs couleurs (gardées dans leur plan) ; un son posé
+/// sous le film doit en être un. Quatre fichiers lus en même temps : 200 prises l'une après l'autre, c'est le plus long.
+async fn lire_les_fichiers(travail: &Travail<'_>, film: &mut Film) -> Result<Vec<bool>, Probleme> {
+    let clips = film.plans.iter().enumerate();
+    let mut a_lire: Vec<(&Path, String)> = clips
+        .filter(|(_, plan)| plan.genre == GenrePlan::Video)
+        .map(|(rang, plan)| (plan.chemin.as_path(), format!("Plan {}", rang + 1)))
+        .collect();
+    let sons = film.sons.iter().enumerate();
+    a_lire.extend(sons.map(|(rang, son)| (son.chemin.as_path(), format!("Son {}", rang + 1))));
+    let suivant = AtomicUsize::new(0);
+    let lues = Mutex::new(vec![None; a_lire.len()]);
+    let lecteur = || async {
+        while let Some((rang, (chemin, etiquette))) = {
+            let rang = suivant.fetch_add(1, Ordering::Relaxed);
+            a_lire.get(rang).map(|un| (rang, un))
+        } {
+            let lue = lire(travail, chemin, etiquette).await?;
+            lues.lock().unwrap_or_else(PoisonError::into_inner)[rang] = Some(lue);
+        }
+        Ok::<_, Probleme>(())
+    };
+    tokio::try_join!(lecteur(), lecteur(), lecteur(), lecteur())?;
+    let mut lues = lues
+        .into_inner()
+        .unwrap_or_else(PoisonError::into_inner)
+        .into_iter()
+        .flatten();
+    let mut entendus = Vec::new();
+    for plan in &mut film.plans {
+        let lue = if plan.genre == GenrePlan::Video {
+            lues.next()
+        } else {
+            None
+        };
+        if let Some(video) = lue.as_ref().and_then(|lue| lue.video.as_ref()) {
+            plan.couleurs = Couleurs::du_clip(video, film.hauteur);
+        }
+        entendus.push(lue.is_some_and(|lue| lue.son.is_some()));
+    }
+    for (rang, lue) in lues.enumerate() {
+        if lue.son.is_none() {
+            return Err(Probleme::new(Code::SonSansSon).avec("etiquette", format!("Son {}", rang + 1)));
+        }
+    }
+    Ok(entendus)
+}
+
+/// Un nom que `provisoire` a donné : ce qu'un arrêt brutal a laissé à côté d'un film.
+pub(crate) fn est_provisoire(nom: &str) -> bool {
+    nom.starts_with('.') && (nom.ends_with(".tmp.mp4") || nom.ends_with(".tmp.wav"))
 }
 
 fn nom_de(chemin: &Path) -> String {
@@ -821,7 +957,7 @@ pub async fn ecrire_son(
     sortie: &Path,
     travail: &Travail<'_>,
 ) -> Result<(), Probleme> {
-    if !a_un_son(&lire(travail, chemin, "Son").await?) {
+    if lire(travail, chemin, "Son").await?.son.is_none() {
         return Err(Probleme::new(Code::FichierSansSon));
     }
     let temporaire = provisoire(sortie, "wav");
@@ -829,7 +965,7 @@ pub async fn ecrire_son(
     arguments.extend(args(["-ss", &secondes(de), "-t", &secondes(longueur), "-i"]));
     arguments.push(fichier(chemin));
     arguments.extend(args(["-map", "0:a:0", "-af"]));
-    arguments.push(format!("volume={}", nombre_js(volume)).into());
+    arguments.push(format!("volume={},aresample=first_pts=0", nombre_js(volume)).into());
     arguments.extend(args(["-c:a", "pcm_s16le", "-f", "wav"]));
     arguments.push(fichier(&temporaire));
     let lancement = Lancement {
