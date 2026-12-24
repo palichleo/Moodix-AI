@@ -159,7 +159,7 @@ fn resume(ligne: &Row<'_>) -> rusqlite::Result<Value> {
     }))
 }
 
-/// Les conversations de l'historique, la plus récemment créée d'abord : `{conversations, skipped}`.
+/// Les conversations de l'historique, la plus récemment créée d'abord.
 pub fn liste(connexion: &Connection) -> Result<Vec<Value>, Probleme> {
     let mut requete = connexion
         .prepare_cached(&format!(
@@ -393,8 +393,6 @@ fn enregistrement(id: &str, garde: &Gardee, messages: &[Value]) -> Value {
 /// Ce qu'un enregistrement reçoit en plus de la conversation.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// Un déplacement qui ne change aucun message : les pages qui la tiennent gardent leur révision.
-    pub garder_revision: bool,
     /// L'onglet qui enregistre, pour le journal.
     pub onglet: String,
     /// Le projet nommé doit exister (l'enregistrement d'une page, pas un déplacement fait par le serveur).
@@ -452,12 +450,8 @@ pub fn enregistrer_dans(
     let mut titre = texte::titre_depuis(&normalises);
     let mut donne: Option<String> = None;
     let gardee = gardee(connexion, &id)?;
-    // Une conversation à la corbeille et enregistrée de nouveau (un onglet qui l'avait encore) en sort : comme
-    // l'ancien serveur, l'enregistrement est pris tel quel, sans révision à comparer ; son nom et sa date restent.
-    let vivante = gardee.as_ref().filter(|garde| !garde.corbeille);
     let mut cree_le = instants::maintenant();
-    let mut projet_avant = projets::INBOX.to_string();
-    if let Some(garde) = vivante {
+    if let Some(garde) = &gardee {
         if let Some(revision) = entree.get("revision").and_then(Value::as_i64)
             && entree
                 .get("revision")
@@ -469,9 +463,6 @@ pub fn enregistrer_dans(
                 ..Drapeaux::default()
             }));
         }
-        projet_avant = garde.projet.clone();
-    }
-    if let Some(garde) = &gardee {
         cree_le = garde.cree_le.clone();
         if garde.donne.is_some() {
             titre = garde.titre.clone();
@@ -489,26 +480,23 @@ pub fn enregistrer_dans(
             Err(erreur) => return Err(Probleme::interne(erreur)),
         }
     }
-    let revision_avant = vivante.map_or(0, |garde| garde.revision);
-    let projet = match (vivante.is_some() && !options.garder_revision, &projet_demande) {
-        (true, _) | (false, None) => projet_avant.clone(),
-        (false, Some(demande)) => demande.clone(),
+    // Elle ne change de projet que par un déplacement (`corbeille::deplacer`) : ses prises y prennent d'autres numéros.
+    let exiger_projet = projet_demande.is_some() && options.exiger_projet;
+    let projet = match &gardee {
+        Some(garde) => garde.projet.clone(),
+        None => projet_demande.unwrap_or_else(|| projets::INBOX.into()),
     };
-    if projet_demande.is_some() && options.exiger_projet {
+    if exiger_projet {
         projets::exiger(connexion, &projet)?;
     }
     let nouvelle = Gardee {
         titre: titre.clone(),
         donne: donne.clone(),
-        projet: projet.clone(),
+        projet,
         cree_le: cree_le.clone(),
         modifie_le: instants::maintenant(),
         incomplete: entree.get("incomplete") == Some(&Value::Bool(true)),
-        revision: if options.garder_revision {
-            revision_avant
-        } else {
-            revision_avant + 1
-        },
+        revision: gardee.as_ref().map_or(0, |garde| garde.revision) + 1,
         consignes: Some(consignes.clone()).filter(|texte| !texte.is_empty()),
         corbeille: false,
     };
@@ -517,8 +505,6 @@ pub fn enregistrer_dans(
     if taille > ENREGISTREMENT_MAX {
         return Err(Probleme::new(Code::ConversationTropLourde));
     }
-    // Une conversation de la corbeille garde aussi la version que cet enregistrement raccourcit : l'onglet qui la
-    // reprend ne l'avait peut-être pas relue.
     if let Some(garde) = gardee.as_ref() {
         let precedents = messages_de(connexion, &id)?;
         crate::lectures::suivre_la_conversation(connexion, &id, &precedents, &normalises)?;
@@ -962,6 +948,8 @@ pub fn expirees(connexion: &Connection, maintenant_ms: i64) -> Result<Vec<String
 /// Ce que l'effacement d'une conversation dit d'elle au journal, et son projet.
 pub struct Effacee {
     pub projet: String,
+    /// Les conversations de ses sous-agents, parties avec elle : leurs dossiers aussi (`effacer_dossier`).
+    pub sous_agents: Vec<String>,
 }
 
 /// Une conversation de la corbeille effacée pour de bon, dans `connexion` (une transaction) : sa ligne et ses
@@ -986,28 +974,31 @@ pub fn effacer(
         return Ok(None);
     };
     let prises = nombre_de_prises(connexion, id)?;
-    connexion
-        .execute("DELETE FROM conversations WHERE id = ?1", params![id])
-        .sql()?;
-    // Les conversations de ses sous-agents partent avec elle (leurs dossiers, avec les jamais enregistrés).
-    for enfant in crate::sous_agents::enfants(connexion, id)? {
-        connexion
-            .execute("DELETE FROM conversations WHERE id = ?1", params![enfant])
-            .sql()?;
-        crate::arrivees::vider(connexion, &enfant)?;
+    let sous_agents = crate::sous_agents::enfants(connexion, id)?;
+    for une in sous_agents.iter().map(String::as_str).chain([id]) {
+        crate::journal::oublier(connexion, une).sql()?;
+        crate::arrivees::vider(connexion, une)?;
+        crate::programmes::vider(connexion, une)?;
+        crate::lectures::vider(connexion, une)?;
+        // Les mots de ses réponses, le prompt de ses créations.
+        for (table, colonne) in [
+            ("tours", "conversation"),
+            ("traces", "conversation"),
+            ("file_creations", "conversation"),
+            ("conversations", "id"),
+        ] {
+            connexion
+                .execute(&format!("DELETE FROM {table} WHERE {colonne} = ?1"), params![une])
+                .sql()?;
+        }
     }
-    crate::journal::oublier(connexion, id).sql()?;
-    // Ses messages en attente partent avec elle, et ce que ses programmes ont laissé.
-    crate::arrivees::vider(connexion, id)?;
-    crate::programmes::vider(connexion, id)?;
-    crate::lectures::vider(connexion, id)?;
     noter(
         connexion,
         evenement,
         entree! { "id": id, "messages": nombre, "takes": prises, "reason": raison, "tab": onglet },
     )
     .sql()?;
-    Ok(Some(Effacee { projet }))
+    Ok(Some(Effacee { projet, sous_agents }))
 }
 
 /// Le dossier des fichiers d'une conversation effacée, retiré du disque (réessayé quand Windows le tient un instant).
@@ -1196,12 +1187,13 @@ pub fn ids_du_projet(connexion: &Connection, projet: &str) -> Result<Vec<String>
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
 }
 
-/// Une conversation qui change de projet sans qu'aucun message ne change : sa révision reste, sa date aussi.
+/// Une conversation qui change de projet sans qu'aucun message ne change : sa révision reste, et sa date, celle de sa dernière
+/// activité.
 pub fn changer_de_projet(connexion: &Connection, id: &str, projet: &str) -> Result<(), Probleme> {
     connexion
         .execute(
-            "UPDATE conversations SET projet = ?1, modifie_le = ?2 WHERE id = ?3 OR parent = ?3",
-            params![projet, instants::maintenant(), id],
+            "UPDATE conversations SET projet = ?1 WHERE id = ?2 OR parent = ?2",
+            params![projet, id],
         )
         .sql()?;
     Ok(())

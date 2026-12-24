@@ -99,7 +99,6 @@ impl Conduite {
                         let options = conversations::Options {
                             onglet: "serveur".into(),
                             exiger_projet: true,
-                            ..conversations::Options::default()
                         };
                         match conversations::enregistrer_dans(&transaction, &dossier, &entree, &options) {
                             // Enregistrée ailleurs pendant le tour (un autre onglet) : le tour, qui la conduit, l'écrit

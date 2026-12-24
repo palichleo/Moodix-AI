@@ -55,6 +55,28 @@ fn une_seule_part_a_la_fois_et_jamais_deux_fois() {
     assert!(ids(&c).is_empty());
 }
 
+/// Rien ne se crée pour une conversation à la corbeille ; rendue, ce qu'elle attendait reprend sa place.
+#[test]
+fn ce_qu_attend_une_conversation_a_la_corbeille_attend_avec_elle() {
+    let (base, dossier) = base();
+    let mut c = base.tenir();
+    let id = "11111111-2222-4333-8444-555555555555";
+    let entree = json!({ "id": id, "messages": [{ "role": "user", "content": "Un phare" }] });
+    let options = crate::conversations::Options::default();
+    crate::conversations::enregistrer(&mut c, dossier.path(), entree.as_object().unwrap(), &options).unwrap();
+    let sienne = Ligne {
+        conversation: id.into(),
+        ..une("a", None)
+    };
+    ajouter(&mut c, vec![sienne, une("b", None)]).unwrap();
+    crate::conversations::mettre_a_la_corbeille(&c, id, crate::conversations::Raison::Utilisateur, "").unwrap();
+    assert_eq!(ids(&c), [("b".to_string(), "attend")]);
+    // « Vider la file » ne touche pas ce qu'elle ne montre pas.
+    vider(&c).unwrap();
+    crate::conversations::rendre(&c, Some(&json!(id)), "").unwrap();
+    assert_eq!(ids(&c), [("a".to_string(), "attend")]);
+}
+
 #[test]
 fn en_pause_rien_ne_part() {
     let (base, _dossier) = base();

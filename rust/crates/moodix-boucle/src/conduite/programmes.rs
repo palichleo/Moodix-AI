@@ -129,7 +129,7 @@ async fn preparer(
     let messages = lue["messages"].as_array().map(Vec::as_slice).unwrap_or_default();
     let nouveau = Nouveau {
         conversation: conversation.to_string(),
-        projet: lue["projectId"].as_str().unwrap_or(&donnees.projet).to_string(),
+        projet: donnees.projet,
         message,
         copies: services.creations.copies_jointes(conversation, messages).await,
         demande: donnees.demande,

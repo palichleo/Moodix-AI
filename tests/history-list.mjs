@@ -4,6 +4,7 @@ import { setupProjectNavigation, projectGroups, projectLabel, shortDate } from '
 import { bulleDe } from '../public/fenetre/barre.mjs';
 import { RESUME, restauration } from '../public/conversations/restaurer.mjs';
 import { vues } from '../public/fenetre/vues.mjs';
+import { demarrage } from '../public/page/demarrage.mjs';
 import { versLeServeur } from '../public/page/serveur.mjs';
 import { assembler, poserLeMonde } from './fixtures/moodix.mjs';
 import { attendre, leBouton, poserPage } from './fixtures/page.mjs';
@@ -36,6 +37,7 @@ function fixture(t, patch = {}) {
     icon: name => Object.assign(document.createElement('svg'), { className: name }),
     api: async (route, body) => {
       if (route === 'projects') return Response.json({ projects: state.projects });
+      if (state.refuse === route) throw new Error('Déjà pris.');
       if (route === 'agent/travaux') return Response.json(state.works ?? { path: '', travaux: [] });
       // (0.6.937) The takes of each conversation, read for the panel: what it shows, not what is done.
       if (route === 'takes/conversations') return Response.json({ conversations: state.takes ?? [] });
@@ -52,6 +54,7 @@ function fixture(t, patch = {}) {
     openConversation: id => calls.push(['open', id]),
     // (21/12) The « + » of a project: a new tab in it.
     newTab: id => calls.push(['tab', id]),
+    onMoved: (id, project) => (state.onglets = { ...state.onglets, [id]: project }),
     removeConversation: item => calls.push(['delete', item.id]),
     setTitle: title => calls.push(['title', title]),
     notice: text => calls.push(['notice', text]),
@@ -864,6 +867,35 @@ test('un projet supprimé dans une autre fenêtre : la page et ses conversations
   assert.ok(state.projects.some(projet => projet.id === 'project'));
   ui.recevoir(state.projects.filter(projet => projet.id !== 'project'));
   assert.deepEqual([state.projectId, aCote.projectId, state.historyItems.some(item => item.projectId === 'project')], ['inbox', 'inbox', false]);
+});
+
+test('renommée ou déplacée dans une autre fenêtre, une conversation l’est ici : la liste, son onglet, la page, celle de côté', t => {
+  const { $, state, ui, calls } = fixture(t),
+    aCote = { conversationId: 'past', projectId: 'project', title: 'Past' },
+    ecouteurs = {};
+  state.asides = new Map([['past', aCote]]);
+  state.fil = { ecouter: (genre, suite) => (ecouteurs[genre] = suite) };
+  demarrage({ $, state, projectUI: ui, tabsUI: { echec() {} }, nameHere() {} }).ecouterLesConversations();
+  const dit = (id, title, projet) => ecouteurs.conversation({ id, revision: 1, title, echec: null, projet });
+  dit('past', 'Le phare', 'inbox');
+  assert.deepEqual([aCote.title, aCote.projectId], ['Le phare', 'inbox']);
+  dit('current', 'Le port', 'inbox');
+  assert.equal(state.projectId, 'inbox');
+  assert.deepEqual(calls.filter(([quoi]) => quoi === 'title'), [['title', 'Le port']]);
+  assert.deepEqual(state.onglets, { past: 'inbox', current: 'inbox' });
+  assert.deepEqual(
+    state.historyItems.map(item => [item.id, item.title, item.projectId]),
+    [['past', 'Le phare', 'inbox'], ['current', 'Le port', 'inbox']],
+  );
+});
+
+test('un déplacement refusé par le serveur laisse son onglet dans son projet', async t => {
+  const { state, calls, open, talks, menu, press } = fixture(t, { refuse: 'projects/move', preview: { count: 0 } });
+  open();
+  await press(menu(talks('A project').find(line => line.name === 'Past')).choice('Default project'));
+  assert.deepEqual(calls.at(-1), ['notice', 'Déjà pris.']);
+  assert.equal(state.onglets, undefined);
+  assert.equal(state.historyItems[0].projectId, 'project');
 });
 
 test('« + » depuis l’accueil : les cartes récentes, dessinées pendant le changement, se cliquent encore après', t => {

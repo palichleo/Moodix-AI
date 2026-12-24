@@ -22,6 +22,7 @@ export function whereLine(engine) {
   return (/^[aeiou]/i.test(card) ? 'sur l’' : 'sur la ') + card;
 }
 const FIRST_INSTALL = 'Installez d’abord le modèle.';
+const UNPLUGGED = 'Ce micro n’est pas branché.';
 const REMOVE_WORDS = (size, own) =>
   own
     ? `Son modèle (${size}) et sa version de llama.cpp sont effacés : il faudra les télécharger à nouveau pour dicter.`
@@ -311,6 +312,12 @@ export function setupDictationSettings({
       });
       if (trial !== mine) return stream.getTracks().forEach(track => track.stop());
       mine.stream = stream;
+      for (const track of stream.getAudioTracks())
+        track.addEventListener('ended', () => {
+          if (trial !== mine) return;
+          stopTrial();
+          say(UNPLUGGED);
+        });
       const context = (mine.context = new (page.AudioContext || page.webkitAudioContext)());
       await context.audioWorklet.addModule(WORKLET);
       if (trial !== mine) return;
@@ -345,7 +352,7 @@ export function setupDictationSettings({
         error?.name === 'NotAllowedError' || error?.name === 'SecurityError'
           ? 'Le micro est bloqué pour cette page. Autorisez-le dans le navigateur (le cadenas à gauche de l’adresse), puis réessayez.'
           : error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError'
-            ? 'Ce micro n’est pas branché.'
+            ? UNPLUGGED
             : error?.name === 'NotReadableError'
               ? 'Le micro est pris par un autre programme. Fermez-le, puis réessayez.'
               : `Le micro n’a pas pu s’ouvrir (${error?.message || error}).`,

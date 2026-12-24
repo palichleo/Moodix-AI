@@ -234,8 +234,10 @@ async fn commencer_dedans(
         None
     };
     let essais = suite.as_ref().map_or(0, |suite| suite.essais);
+    // Celui où elle est maintenant : une autre fenêtre a pu la déplacer depuis que celle-ci l'a lue.
+    let projet = lue.as_ref().and_then(|lue| lue["projectId"].as_str());
     let donnees = Donnees {
-        projet: nouveau.projet.clone(),
+        projet: projet.unwrap_or(&nouveau.projet).to_string(),
         demande: nouveau.demande.clone(),
         // Un sous-agent n'a jamais les outils de création : ceux de l'agent seuls.
         compteurs: Compteurs {

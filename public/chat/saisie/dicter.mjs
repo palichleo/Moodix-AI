@@ -1,10 +1,13 @@
 /**
  * Une dictée du Chat : elle part à sa fin, et ses mots vont à sa conversation même quand on l'a quittée.
  */
+import { withVideos } from '../../chat-videos.mjs';
 import { thinkingLevel } from '../../model-choice.mjs';
+import { copiesDe } from '../../tours.mjs';
+import { userContent } from './joindre.mjs';
 
 export function dicteeDuChat(moodix) {
-  const { $, state, api, notice, lEnvoi, updateControls, asideOf, draftLeft, keepDraft, holderOf } = moodix;
+  const { $, state, api, notice, lEnvoi, updateControls, asideOf, draftLeft, keepDraft, holderOf, storeAttachments, remettreDansLaSaisie } = moodix;
   /**
    * (0.6.514) « Envoyer » or Entrée while the dictation listens or writes in the box: it ends as at a second click on the
    * microphone, and the message leaves once its words are written, once, in the conversation where it was pressed (his
@@ -44,24 +47,33 @@ export function dicteeDuChat(moodix) {
    * conversation ») A dictation sent in the Chat is its conversation's: its words, come while another one is shown, leave
    * in it all the same, at the server (its answer begins, or they wait in its box while it answers: their pill when it is
    * shown again); its tab shows its ring. False when it is no more (never begun, deleted) or not kept (no history): the
-   * dictation says its words then.
+   * dictation says its words then. What was typed and joined when it was sent, kept as its draft since, leaves with them:
+   * `placer` puts them in it.
    */
-  function dictatedAway(id, words) {
+  function dictatedAway(id, words, placer) {
     const item = (state.historyItems || []).find(entry => entry.id === id && !entry.parent);
     if (!id || !item || !state.saveHistory) return false;
+    const aside = asideOf(id),
+      { text = '', images = [], videos = [] } = aside?.draft ?? draftLeft(id) ?? {},
+      sent = { text: placer(text), images, videos };
+    if (aside) aside.draft = { text: '', images: [], videos: [] };
     void (async () => {
       try {
+        const content = userContent(withVideos(sent.text, videos), await storeAttachments(images, id)),
+          message = { role: 'user', content };
         const read = await (
           await api('tours', {
             conversationId: id,
             project: holderOf(id).projectId || item.projectId || 'inbox',
-            message: { role: 'user', content: words },
+            message,
+            copies: await copiesDe([message], { api, conversationId: id }),
             film: true,
             thinking: thinkingLevel(state.thinking),
           })
         ).json();
         if (read?.enAttente) state.arrivees.ajouter(read.enAttente);
       } catch (error) {
+        remettreDansLaSaisie(id, sent);
         notice(`${error?.message || error} Votre dictée n’est pas partie : « ${words} ».`);
       }
     })();

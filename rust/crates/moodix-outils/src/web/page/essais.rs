@@ -119,6 +119,18 @@ fn sans_icone_dite_c_est_celle_du_site() {
 }
 
 #[test]
+fn les_adresses_partent_de_la_base_que_la_page_donne() {
+    let page = markdown(
+        r#"<head><base href="/manuel/"><link rel="icon" href="i.png"></head><body><a href="a.html">A</a></body>"#,
+    );
+    assert_eq!(page.texte, "[A](https://site.test/manuel/a.html)");
+    assert_eq!(
+        page.icone.as_ref().map(Url::as_str),
+        Some("https://site.test/manuel/i.png")
+    );
+}
+
+#[test]
 fn une_page_faite_en_javascript_est_reconnue() {
     let page = markdown(
         r#"<html><head><title>App</title><script src="/app.js"></script></head><body><div id="app"></div><noscript>Activez JavaScript</noscript></body></html>"#,
@@ -161,6 +173,22 @@ fn les_octets_sont_lus_dans_leur_jeu_de_caracteres() {
     // UTF-8 par défaut ; un octet faux remplacé, jamais une erreur.
     assert_eq!(decoder("été".as_bytes(), None, true), ("été".into(), None));
     assert_eq!(decoder(b"a\xffb", None, false).0, "a\u{fffd}b");
+    // Une vieille page qui n'annonce rien : comme un navigateur, windows-1252. Pas une page en UTF-8 à l'octet abîmé.
+    let muette = b"<body>L'\xe9t\xe9 \xe0 No\xebl</body>";
+    assert!(decoder(muette, None, true).0.contains("L'été à Noël"));
+    let abimee = ["<body>L'été à Noël ".as_bytes(), b"\xff</body>"].concat();
+    assert!(decoder(&abimee, None, true).0.contains("L'été à Noël \u{fffd}"));
+    // L'euro et « œ » d'ISO-8859-15.
+    assert_eq!(
+        decoder(b"\xa4 \xbduvre \xe9", Some("iso-8859-15"), true),
+        ("€ œuvre é".into(), None)
+    );
+    // UTF-16, dit par l'en-tête ou par ses premiers octets, qui passent avant ce qui est annoncé.
+    let petit: Vec<u8> = "\u{feff}Été 🎬".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let grand: Vec<u8> = "Été 🎬".encode_utf16().flat_map(u16::to_be_bytes).collect();
+    assert_eq!(decoder(&petit, None, true), ("Été 🎬".into(), None));
+    assert_eq!(decoder(&petit, Some("iso-8859-1"), true), ("Été 🎬".into(), None));
+    assert_eq!(decoder(&grand, Some("utf-16be"), true), ("Été 🎬".into(), None));
     // Un jeu inconnu est lu comme de l'UTF-8, et dit.
     assert_eq!(
         decoder(b"abc", Some("shift_jis"), false),

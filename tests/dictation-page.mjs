@@ -22,7 +22,9 @@ import {
   wavOf,
 } from '../public/dictation.mjs';
 import { pcm64 } from '../public/dictee/apercu.mjs';
+import { dicteeDuChat } from '../public/chat/saisie/dicter.mjs';
 import { meterSegments, modelLine, setupDictationSettings, whereLine } from '../public/dictation-settings.mjs';
+import { poserLeMonde } from './fixtures/moodix.mjs';
 
 const GIB = 1024 ** 3;
 
@@ -1118,6 +1120,73 @@ test('(21/12) sent in one conversation, another one shown meanwhile: its words l
   assert.equal(fake.notices.at(-1), 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « une vague »');
 });
 
+test('envoyée puis quittée, une dictée part avec ce qui était déjà écrit et joint, à sa place ; refusée, tout revient', async () => {
+  const fake = dictationOn({ text: 'une vague' });
+  let conversation = 'a';
+  const parties = [],
+    rendus = [],
+    avis = [],
+    aCote = new Map(),
+    laisses = new Map(),
+    item = { id: 'a', projectId: 'p1' };
+  let refus = null;
+  const { dictatedAway } = dicteeDuChat({
+    state: { saveHistory: true, historyItems: [item], arrivees: { ajouter() {} } },
+    api: async (route, corps) => {
+      if (refus) throw refus;
+      parties.push([route, corps]);
+      return Response.json({});
+    },
+    notice: dit => avis.push(dit),
+    asideOf: id => aCote.get(id) ?? null,
+    draftLeft: id => {
+      const laisse = laisses.get(id);
+      laisses.delete(id);
+      return laisse ?? null;
+    },
+    holderOf: id => ({ conversationId: id }),
+    storeAttachments: async images => images.map(image => ({ ...image, file: 'original-1.png' })),
+    remettreDansLaSaisie: (id, brouillon) => rendus.push([id, brouillon]),
+  });
+  fake.dictation.adopt(fake.chatMic, 'chat', { scope: () => conversation, away: dictatedAway });
+  await fake.dictation.refresh();
+  const { then } = sender(fake);
+  const dicter = async garder => {
+    conversation = 'a';
+    fake.prompt.value = 'Dessine , la nuit';
+    fake.prompt.setSelectionRange(8, 8);
+    let answer;
+    const deja = fake.asked('dictation/transcribe').length;
+    fake.said.wait = new Promise(done => (answer = done));
+    await fake.dictation.toggle('chat');
+    hear(fake, 1);
+    fake.dictation.sendAfter('chat', then);
+    await settled(() => fake.asked('dictation/transcribe').length === deja + 1);
+    garder({ text: fake.prompt.value, images: [{ url: 'data:image/png;base64,AA' }], videos: [] });
+    conversation = 'b';
+    fake.prompt.value = '';
+    answer();
+    await settled(() => !fake.dictation.busy());
+  };
+  // Quittée pendant qu'elle travaille (de côté), ou sans rien qui la retienne (son brouillon laissé).
+  for (const garder of [brouillon => aCote.set('a', { draft: brouillon }), brouillon => (aCote.clear(), laisses.set('a', brouillon))]) {
+    await dicter(garder);
+    await settled(() => parties.length === 1);
+    const [[route, corps]] = parties.splice(0);
+    assert.deepEqual([route, corps.conversationId, corps.project], ['tours', 'a', 'p1']);
+    assert.equal(corps.message.content[0].text, 'Dessine une vague, la nuit');
+    assert.deepEqual([corps.message.content[1].file, corps.copies], ['original-1.png', { 'original-1.png': 'data:image/png;base64,AA' }]);
+    // Parti, il ne revient pas dans sa saisie.
+    assert.equal(aCote.get('a')?.draft.text || '', '');
+    assert.equal(laisses.size, 0);
+  }
+  refus = new Error('Moodix ne répond pas.');
+  await dicter(brouillon => laisses.set('a', brouillon));
+  await settled(() => rendus.length === 1);
+  assert.deepEqual([rendus[0][0], rendus[0][1].text, rendus[0][1].images.length], ['a', 'Dessine une vague, la nuit', 1]);
+  assert.equal(avis.at(-1), 'Moodix ne répond pas. Votre dictée n’est pas partie : « une vague ».');
+});
+
 // ------------------------------------------------------------------ Paramètres › Moodix AI › Dictée
 function settingsOn({
   status,
@@ -1282,6 +1351,18 @@ test('(0.6.455) Paramètres › Dictée: tips, microphones plugged in, « Essaye
   fake.nodes[0].port.onmessage({ data: { level: 0.1 } });
   assert.equal(fake.tracks.at(-1).stopped, true);
   assert.equal(elements['dictation-try'].textContent, 'Essayer');
+});
+
+test('débranché pendant « Essayer », le micro est lâché et la raison dite', async t => {
+  poserLeMonde({ Option: class extends Element {} }, t);
+  const { ui, elements, fake } = settingsOn({ status: { ...STATUS, installed: true } });
+  await ui.load();
+  elements['dictation-try'].onclick();
+  await settled(() => Boolean(fake.nodes[0]?.port.onmessage));
+  for (const run of fake.tracks.at(-1).ended) run();
+  assert.equal(fake.tracks.at(-1).stopped, true);
+  assert.equal(elements['dictation-try'].textContent, 'Essayer');
+  assert.equal(elements['dictation-state'].textContent, 'Ce micro n’est pas branché.');
 });
 
 test('(0.6.455) the microphone chosen is said unplugged only where the browser says which are there', async t => {

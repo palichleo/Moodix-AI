@@ -3074,6 +3074,7 @@ dependencies = [
 name = "moodix-net"
 version = "0.7.0-dev"
 dependencies = [
+ "flate2",
  "futures-util",
  "hex",
  "moodix-core",

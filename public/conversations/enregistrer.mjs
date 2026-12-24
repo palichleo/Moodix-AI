@@ -78,20 +78,8 @@ export function enregistrement(moodix) {
       renderHistory();
       return;
     }
-    const result = await (await api('history')).json();
-    state.historyItems = result.conversations;
+    state.historyItems = (await (await api('history')).json()).conversations;
     renderHistory();
-    // By their names (0.6.103): one whose file could not be read and whose version before was taken
-    // back; one that cannot be read at all, listed as such (it was left out, a count said so).
-    const named = items => items.map(item => `« ${item.title || 'Sans titre'} »`).join(', '),
-      recovered = result.recovered ?? [],
-      damaged = (result.conversations ?? []).filter(item => item.unreadable);
-    if (recovered.length)
-      notice(`${named(recovered)} : son fichier était abîmé, sa version précédente a été reprise.`);
-    else if (damaged.length)
-      notice(`${named(damaged)} ne peut pas être lue : son fichier est gardé tel quel. Ouvrez-la dans la liste pour savoir quoi faire.`);
-    else if (result.skipped)
-      notice(`${result.skipped} conversation(s) illisible(s) ignorée(s). Les fichiers restent sur disque.`);
   }
   async function changePreferences(patch) {
     if (state.savingPreferences) return false;

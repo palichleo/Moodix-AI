@@ -5,11 +5,12 @@
 //! Chaque effacement est une transaction : la ligne, les prises, leurs numéros gardés seuls, leurs vignettes, et
 //! leurs fichiers mis dans la file des effacements ; puis la file est vidée hors de la transaction.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use moodix_core::{Code, Probleme};
 use rusqlite::Connection;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::effacement::{self, Bilan, Lieux};
 use crate::prises::{self, Partie, Session};
@@ -100,7 +101,9 @@ pub fn effacer_conversation(
     )?;
     transaction.commit().sql()?;
     session.oublier_conversation(id);
-    conversations::effacer_dossier(dossiers.historique, id);
+    for une in effacee.sous_agents.iter().map(String::as_str).chain([id]) {
+        conversations::effacer_dossier(dossiers.historique, une);
+    }
     vider(connexion, session, dossiers, occupe);
     Ok(Some(origines(id, &parties)))
 }
@@ -233,17 +236,43 @@ pub fn rendre_conversation(
     onglet: &str,
 ) -> Result<Value, Probleme> {
     let transaction = connexion.transaction().sql()?;
-    let mut resume = conversations::rendre(&transaction, id, onglet)?;
+    let resume = rendre_dans(&transaction, session, id, onglet)?;
+    transaction.commit().sql()?;
+    Ok(resume)
+}
+
+fn rendre_dans(connexion: &Connection, session: &Session, id: Option<&Value>, onglet: &str) -> Result<Value, Probleme> {
+    let resume = conversations::rendre(connexion, id, onglet)?;
     let id = conversations::verifier_id(id)?;
-    match projets::exiger(&transaction, resume["projectId"].as_str().unwrap_or(projets::INBOX)) {
-        Ok(_) => {}
+    match projets::exiger(connexion, resume["projectId"].as_str().unwrap_or(projets::INBOX)) {
+        Ok(_) => Ok(resume),
         Err(probleme) if probleme.code == Code::ProjetIntrouvable => {
-            prises::renumeroter(&transaction, session, std::slice::from_ref(&id), projets::INBOX)?;
-            conversations::changer_de_projet(&transaction, &id, projets::INBOX)?;
-            resume = conversations::resume_de(&transaction, &id)?.unwrap_or(Value::Null);
+            prises::renumeroter(connexion, session, std::slice::from_ref(&id), projets::INBOX)?;
+            conversations::changer_de_projet(connexion, &id, projets::INBOX)?;
+            Ok(conversations::resume_de(connexion, &id)?.unwrap_or(Value::Null))
         }
-        Err(probleme) => return Err(probleme),
+        Err(probleme) => Err(probleme),
     }
+}
+
+/// Une conversation enregistrée par une page (`conversations::enregistrer`). À la corbeille depuis une autre fenêtre, elle
+/// en sort d'abord, comme rendue ; la page qui l'a encore est prise telle quelle, sans révision à comparer : ce qu'elle
+/// n'avait pas relu reste dans une version gardée.
+pub fn enregistrer(
+    connexion: &mut Connection,
+    session: &Session,
+    historique: &Path,
+    entree: &Map<String, Value>,
+    options: &conversations::Options,
+) -> Result<Value, Probleme> {
+    let transaction = connexion.transaction().sql()?;
+    let id = entree.get("id");
+    let mut entree = Cow::Borrowed(entree);
+    if conversations::a_la_corbeille(&transaction, &conversations::verifier_id(id)?)? {
+        rendre_dans(&transaction, session, id, &options.onglet)?;
+        entree.to_mut().remove("revision");
+    }
+    let resume = conversations::enregistrer_dans(&transaction, historique, &entree, options)?;
     transaction.commit().sql()?;
     Ok(resume)
 }
@@ -348,3 +377,6 @@ pub fn prises_a_la_corbeille(connexion: &Connection) -> Result<Vec<Value>, Probl
         })
         .collect())
 }
+
+#[cfg(test)]
+mod essais;

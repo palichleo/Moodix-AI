@@ -405,9 +405,16 @@ async fn supprimee_puis_rendue_une_conversation_se_dit_aux_autres_fenetres() {
     let id = "11111111-0000-4000-8000-000000000000";
     let mut fil = lance.etat.fil.suivre(None);
     let mut revisions = Vec::new();
+    let suite = json!([{ "role": "user", "content": "Encore." }]);
     for (route, corps) in [
         ("/api/history/delete", json!({ "id": id, "confirm": true })),
         ("/api/history/restore", json!({ "id": id })),
+        ("/api/history/delete", json!({ "id": id, "confirm": true })),
+        // Une page qui l'avait encore l'enregistre : elle en sort.
+        (
+            "/api/history/save",
+            json!({ "id": id, "projectId": "inbox", "messages": suite }),
+        ),
     ] {
         assert_eq!(poster(&lance, route, corps).await.statut, 200);
         let dit = loop {
@@ -423,7 +430,48 @@ async fn supprimee_puis_rendue_une_conversation_se_dit_aux_autres_fenetres() {
         assert_eq!(dit["id"], id);
         revisions.push(dit.get("revision").and_then(Value::as_i64));
     }
-    assert_eq!(revisions, [None, Some(1)]);
+    assert_eq!(revisions, [None, Some(1), None, Some(2)]);
+    arreter(lance).await;
+}
+
+/// Renommée ou déplacée dans une fenêtre, une conversation l'est dans les autres.
+#[tokio::test]
+async fn renommee_ou_deplacee_une_conversation_se_dit_aux_autres_fenetres() {
+    use moodix_core::evenements::{Genre, Recu};
+    let donnees = moodix_essais::dossier().unwrap();
+    fabriquer(donnees.path(), 1, 0);
+    let (lance, _page) = lancer_sur(donnees.path()).await;
+    let id = "11111111-0000-4000-8000-000000000000";
+    let projet = poster(&lance, "/api/projects/save", json!({ "name": "Phare" }))
+        .await
+        .json()["project"]["id"]
+        .clone();
+    let mut fil = lance.etat.fil.suivre(None);
+    for (route, corps, dits) in [
+        (
+            "/api/history/rename",
+            json!({ "id": id, "title": "Le phare" }),
+            ("Le phare", json!("inbox")),
+        ),
+        (
+            "/api/projects/move",
+            json!({ "id": id, "projectId": projet }),
+            ("Le phare", projet.clone()),
+        ),
+    ] {
+        assert_eq!(poster(&lance, route, corps).await.statut, 200);
+        let dit = loop {
+            let recu = tokio::time::timeout(Duration::from_secs(5), fil.prochain())
+                .await
+                .unwrap_or_else(|_| panic!("{route} ne se dit pas"));
+            if let Recu::Evenement(evenement) = recu
+                && evenement.genre == Genre::Conversation
+            {
+                break evenement.donnees.clone();
+            }
+        };
+        assert_eq!((dit["title"].as_str().unwrap(), dit["projet"].clone()), dits);
+    }
     arreter(lance).await;
 }
 

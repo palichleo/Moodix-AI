@@ -283,8 +283,7 @@ async fn preparer(
     };
     let nouveau = Nouveau {
         conversation: conversation.to_string(),
-        // Celui où elle est maintenant : elle a pu changer de projet depuis la demande.
-        projet: lue["projectId"].as_str().unwrap_or(&prete.donnees.projet).to_string(),
+        projet: prete.donnees.projet.clone(),
         message: note::a_faire(&messages, &prete.appel),
         copies: services.creations.copies_jointes(conversation, &messages).await,
         demande: prete.donnees.demande.clone(),

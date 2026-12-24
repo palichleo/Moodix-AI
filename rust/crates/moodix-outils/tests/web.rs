@@ -23,6 +23,15 @@ use tokio::net::TcpListener;
 
 /// Un faux site : chaque chemin a son type et son corps.
 async fn site(pages: Vec<(&'static str, u16, &'static str, Vec<u8>)>) -> (u16, Arc<Mutex<usize>>) {
+    site_qui(pages, |_| {}).await
+}
+
+/// Un faux site qui dit chaque chemin demandé à `vu` avant d'y répondre.
+async fn site_qui(
+    pages: Vec<(&'static str, u16, &'static str, Vec<u8>)>,
+    vu: impl Fn(&str) + Send + Sync + 'static,
+) -> (u16, Arc<Mutex<usize>>) {
+    let vu = Arc::new(vu);
     let ecoute = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = ecoute.local_addr().unwrap().port();
     let vues = Arc::new(Mutex::new(0));
@@ -30,7 +39,7 @@ async fn site(pages: Vec<(&'static str, u16, &'static str, Vec<u8>)>) -> (u16, A
     let pages = Arc::new(pages);
     tokio::spawn(async move {
         while let Ok((mut flux, _)) = ecoute.accept().await {
-            let (pages, notees) = (pages.clone(), notees.clone());
+            let (pages, notees, vu) = (pages.clone(), notees.clone(), vu.clone());
             tokio::spawn(async move {
                 let mut lu = Vec::new();
                 let mut tampon = [0u8; 4096];
@@ -43,6 +52,7 @@ async fn site(pages: Vec<(&'static str, u16, &'static str, Vec<u8>)>) -> (u16, A
                 *notees.lock().unwrap() += 1;
                 let demande = String::from_utf8_lossy(&lu).to_string();
                 let chemin = demande.split(' ').nth(1).unwrap_or("/").to_string();
+                vu(&chemin);
                 let (statut, genre, corps) = pages
                     .iter()
                     .find(|(c, ..)| *c == chemin)
@@ -424,6 +434,61 @@ async fn l_icone_du_site_est_gardee_une_fois_et_jamais_un_svg() {
     let icones = essai.temp.path().join("icones");
     assert!(!icones.join("svg.test").exists());
     assert!(icones.join("svg.test.absente").exists());
+}
+
+/// Arrêtée pendant qu'elle cherche l'icône, la lecture ne note pas le site sans icône.
+#[tokio::test]
+async fn l_arret_ne_prive_pas_un_site_de_son_icone() {
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let annulation = Annulation::new();
+    let (port, _) = {
+        let arret = annulation.clone();
+        site_qui(
+            vec![("/a", 200, "text/html", PAGE.as_bytes().to_vec())],
+            move |chemin| {
+                if chemin == "/i.png" {
+                    arret.annuler();
+                }
+            },
+        )
+        .await
+    };
+    let contexte = Contexte {
+        accord: &Repond::new(true),
+        annulation: &annulation,
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+        temoin: None,
+    };
+    let demande = json!({"url": format!("http://site.test:{port}/a")}).to_string();
+    let _ = boite.appeler("webfetch", &demande, &contexte).await;
+    assert!(!essai.temp.path().join("icones").join("site.test.absente").exists());
+}
+
+/// Un million de blocs l'un dans l'autre : la page se lirait pendant des minutes. L'arrêt et le délai valent pour elle aussi, et
+/// le reste de Moodix répond pendant ce temps.
+#[tokio::test]
+async fn une_page_sans_fin_a_lire_s_arrete_au_delai() {
+    let (port, _) = site(vec![("/a", 200, "text/html", "<div>".repeat(1_000_000).into_bytes())]).await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let url = format!("http://site.test:{port}/a");
+    let debut = std::time::Instant::now();
+    let dit = texte(&boite, json!({"url": url, "timeout": 2}), &Repond::new(true)).await;
+    assert_eq!(dit, "Error: Request timed out after 2 s");
+    assert!(debut.elapsed() < std::time::Duration::from_secs(20));
+}
+
+#[tokio::test]
+async fn un_delai_demesure_est_ramene_au_plus_long() {
+    let (port, _) = site(vec![("/a", 200, "text/plain", b"Bonjour.".to_vec())]).await;
+    let essai = Essai::new();
+    let boite = essai.boite(50 * 1024, None);
+    let url = format!("http://site.test:{port}/a");
+    let dit = texte(&boite, json!({"url": url, "timeout": 1e30}), &Repond::new(true)).await;
+    assert!(dit.ends_with("Bonjour."), "{dit}");
 }
 
 /// Un faux Exa sur le faux Internet : la même réponse à toute recherche.

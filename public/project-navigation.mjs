@@ -331,25 +331,29 @@ export function setupProjectNavigation({
     return work(async () => {
       let saved = item;
       if (title && title !== item.title) saved = (await (await api('history/rename', { id: item.id, title })).json()).conversation;
-      if (projectId !== (item.projectId || 'inbox')) onMoved(item.id, projectId);
       if (projectId !== (item.projectId || 'inbox'))
         saved = (await (await api('projects/move', { id: item.id, projectId })).json()).conversation;
-      state.historyItems = state.historyItems.map(entry => (entry.id === item.id ? saved : entry));
-      if (item.id === state.conversationId) {
-        state.projectId = saved.projectId || 'inbox';
-        setTitle(saved.title);
-      }
-      // The conversation set aside, moved while another is shown (0.6.87): taken back, its next save put it back in
-      // the project it had left.
-      // (21/12) Celle-ci parmi celles mises de côté.
-      const aside = state.asides?.get(item.id);
-      if (aside) {
-        aside.projectId = saved.projectId || 'inbox';
-        aside.title = saved.title;
-      }
-      render();
-      onChange();
+      devenue(saved);
     });
+  }
+  /** Son nom et son projet, tels que le serveur les garde maintenant, changés d'ici ou d'une autre fenêtre. */
+  function devenue({ id, title, projectId }) {
+    const avant = listed(id),
+      projet = projectId || 'inbox';
+    if (!avant || (avant.title === title && (avant.projectId || 'inbox') === projet)) return;
+    state.historyItems = state.historyItems.map(entry => (entry === avant ? { ...avant, title, projectId: projet } : entry));
+    onMoved(id, projet);
+    if (id === state.conversationId) {
+      state.projectId = projet;
+      setTitle(title);
+    }
+    // The conversation set aside, moved while another is shown (0.6.87): taken back, its next save put it back in
+    // the project it had left.
+    // (21/12) Celle-ci parmi celles mises de côté.
+    const aside = state.asides?.get(id);
+    if (aside) Object.assign(aside, { title, projectId: projet });
+    render();
+    onChange();
   }
 
   $('thread-pill').onclick = () => panel.ouvrir($('thread-pill'));
@@ -466,6 +470,7 @@ export function setupProjectNavigation({
     render,
     refresh,
     recevoir,
+    devenue,
     sync,
     /** (0.6.942) Whether something holds the page now, be it for an instant (fenetre/vues.mjs, goTo). */
     held: () => Boolean(moving()),

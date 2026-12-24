@@ -92,10 +92,15 @@ fn ligne(rangee: &Row<'_>) -> rusqlite::Result<Ligne> {
     })
 }
 
+/// Ce qu'attend une conversation à la corbeille attend avec elle : ni montré, ni créé, tant qu'elle n'est pas rendue.
+const HORS_CORBEILLE: &str = "conversation NOT IN (SELECT id FROM conversations WHERE corbeille_le IS NOT NULL)";
+
 /// Toute la file, dans l'ordre où elle a été demandée.
 pub fn toutes(connexion: &Connection) -> Result<Vec<Ligne>, Probleme> {
     let mut requete = connexion
-        .prepare(&format!("SELECT {COLONNES} FROM file_creations ORDER BY cree_le, rang"))
+        .prepare(&format!(
+            "SELECT {COLONNES} FROM file_creations WHERE {HORS_CORBEILLE} ORDER BY cree_le, rang"
+        ))
         .sql()?;
     let lignes = requete.query_map([], ligne).sql()?;
     lignes.collect::<rusqlite::Result<Vec<_>>>().sql()
@@ -287,7 +292,10 @@ pub(crate) fn renommer_la_bobine(connexion: &Connection, projet: &str, de: &str,
 /// Tout ce qui attend ou a échoué s'en va ; celle qui se crée finit.
 pub fn vider(connexion: &Connection) -> Result<(), Probleme> {
     connexion
-        .execute("DELETE FROM file_creations WHERE etat <> 'encours'", [])
+        .execute(
+            &format!("DELETE FROM file_creations WHERE etat <> 'encours' AND {HORS_CORBEILLE}"),
+            [],
+        )
         .sql()?;
     Ok(())
 }

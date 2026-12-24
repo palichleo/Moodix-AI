@@ -109,7 +109,8 @@ pub async fn garder(toile: &Toile, dossier: &Path, page: &Url, annoncee: Option<
         .await
         .ok()
         .filter(|reponse| reponse.type_contenu != "image/svg+xml" && type_d_icone(&reponse.corps).is_some());
-    if std::fs::create_dir_all(dossier).is_err() {
+    // (Arrêtée par l'utilisateur, la recherche ne dit rien du site.)
+    if (lue.is_none() && annulation.est_annulee()) || std::fs::create_dir_all(dossier).is_err() {
         return;
     }
     let _ = match lue {

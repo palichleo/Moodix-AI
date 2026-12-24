@@ -865,10 +865,10 @@ async fn une_coupure_apres_la_fin_dite_n_est_pas_une_erreur() {
 /// Une passerelle peut vouloir sa clé dans son adresse : un échec du réseau ne l'écrit ni dans la phrase ni au journal.
 #[tokio::test]
 async fn un_echec_du_reseau_ne_garde_pas_l_adresse_entiere() {
-    let port = {
-        let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        ecoute.local_addr().unwrap().port()
-    };
+    // Un port pris où rien n'écoute : relâché, un autre essai pouvait y répondre.
+    let prise = tokio::net::TcpSocket::new_v4().unwrap();
+    prise.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let port = prise.local_addr().unwrap().port();
     let service = connexion(
         "custom",
         &format!("http://127.0.0.1:{port}/sk-dans-l-adresse/v1"),

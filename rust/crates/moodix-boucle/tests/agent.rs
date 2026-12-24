@@ -27,7 +27,7 @@ use moodix_boucle::creations::{
 };
 use moodix_boucle::tour::DemandeDuTour;
 use moodix_core::evenements::Fil;
-use moodix_core::file::{Acces, File, Lieu};
+use moodix_core::file::{Acces, EtatTravail, File, Lieu};
 use moodix_core::{Annulation, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
@@ -1768,6 +1768,31 @@ async fn apres_une_relance_un_autre_projet_fait_redemander() {
     repondre(&monde, &tour, &neuve, Choix::Autoriser).await.unwrap();
     attendre_l_etat(&monde.boucle, &tour, "fini").await;
     assert_eq!(lancements(&monde), 1);
+}
+
+/// Déplacée depuis une autre fenêtre, la conversation que celle-ci croit encore dans l'ancien projet travaille dans le sien :
+/// son dossier, ses accords.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_d_une_fenetre_en_retard_travaille_dans_le_projet_de_la_conversation() {
+    let mut reponses = vec![vec![texte("Bonjour."), fin("stop")]];
+    reponses.extend(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let monde = monde(reponses);
+    let projet = un_projet(&monde).await;
+    un_tour(&monde, "Bonjour.").await;
+    let la = projet.clone();
+    let deplacer =
+        move |connexion: &mut _| moodix_store::conversations::changer_de_projet(connexion, CONVERSATION, &la);
+    monde.services.base.faire(deplacer).await.unwrap();
+    let vue = monde.boucle.commencer(nouveau("Lance la commande.")).await.unwrap();
+    let tour = vue["id"].as_str().unwrap().to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let retenus = move |connexion: &mut _| {
+        let combien = |projet: &str| moodix_store::accords::liste(connexion, projet).map(|liste| liste.len());
+        Ok((combien("inbox")?, combien(&projet)?))
+    };
+    assert_eq!(monde.services.base.faire(retenus).await.unwrap(), (0, 1));
 }
 
 /// Le fichier que la conversation avait lu, changé pendant que Moodix était fermé, n'est pas écrasé.
@@ -4778,14 +4803,22 @@ async fn un_message_ne_passe_jamais_derriere_les_sous_agents_qui_attendent() {
         let ailleurs = nouveau_dans(AUTRE, "Et le temps ?");
         let ailleurs = monde.boucle.commencer(ailleurs).await.unwrap();
         if places == 1 {
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            // Les deux autres agents et lui sont dans la file : c'est elle qui choisit.
+            attendre_que("trois qui attendent leur tour", async || {
+                let vue = monde.services.file.vue();
+                let attendent = vue.iter().filter(|un| un.etat == EtatTravail::Attente).count();
+                if attendent == 3 { Ok(()) } else { Err(attendent) }
+            })
+            .await;
             assert_eq!(demandes(), 2, "la réponse commencée n'est pas coupée");
             monde.modele.porte.notify_one();
         }
         attendre_la_demande(&monde, 1 + ensemble).await;
         let derniere = monde.modele.recus.lock().unwrap()[1 + ensemble]["messages"].to_string();
         assert!(derniere.contains("Et le temps ?"), "{places} places : {derniere}");
-        let cases = monde.modele.cases.lock().unwrap().clone();
+        let mut cases = monde.modele.cases.lock().unwrap().clone();
+        // (Partis ensemble : le premier arrivé chez le modèle peut être n'importe lequel.)
+        cases[1..=ensemble].sort_unstable();
         let agents: Vec<u16> = (1..=ensemble)
             .map(|rang| if places == 1 { 0 } else { rang as u16 })
             .collect();

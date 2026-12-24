@@ -190,7 +190,7 @@ function verifier({ api, ui, id, talkId, record, signal, fromStudio }) {
 }
 
 /** Les copies réduites des images jointes de la conversation, par nom de fichier (`fillCopies`, faites ici). */
-async function copiesDe(history, { api, conversationId, signal }) {
+export async function copiesDe(history, { api, conversationId, signal }) {
   await fillCopies(history, { api, conversationId, signal });
   const copies = {};
   for (const message of history)

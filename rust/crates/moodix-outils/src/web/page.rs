@@ -91,10 +91,14 @@ fn icone(document: &Document, base: &Url) -> Option<Url> {
         .or_else(|| base.join("/favicon.ico").ok())
 }
 
-/// Lit `html`, venu de `base`.
-pub fn lire_html(html: &str, base: &Url, format: Format) -> Page {
+/// Lit `html`, venu de `adresse`.
+pub fn lire_html(html: &str, adresse: &Url, format: Format) -> Page {
     let document = Document::from(html);
     let titre = titre(&document);
+    // D'où partent ses adresses : ce que dit sa balise `<base>`, sinon la sienne.
+    let donnee = document.select("base[href]").attr("href");
+    let base = donnee.and_then(|href| adresse.join(href.trim()).ok());
+    let base = base.as_ref().unwrap_or(adresse);
     let icone = icone(&document, base);
     if format == Format::Html {
         return Page {
@@ -168,24 +172,70 @@ fn jeu_annonce(octets: &[u8]) -> Option<String> {
     (!jeu.is_empty()).then_some(jeu)
 }
 
-/// Les octets d'une page en texte : le jeu dit par l'en-tête, sinon par la page, sinon UTF-8. Rend aussi le jeu
-/// inconnu qui a été lu comme de l'UTF-8 (rien quand il a été compris).
+fn windows_1252(octets: &[u8]) -> String {
+    let lire = |&o: &u8| match o {
+        0x80..=0x9f => WINDOWS_1252[usize::from(o - 0x80)],
+        _ => char::from(o),
+    };
+    octets.iter().map(lire).collect()
+}
+
+/// ISO-8859-15 : ISO-8859-1, huit signes changés (l'euro, « œ »).
+fn iso_8859_15(octets: &[u8]) -> String {
+    let lire = |&o: &u8| match o {
+        0xa4 => '€',
+        0xa6 => 'Š',
+        0xa8 => 'š',
+        0xb4 => 'Ž',
+        0xb8 => 'ž',
+        0xbc => 'Œ',
+        0xbd => 'œ',
+        0xbe => 'Ÿ',
+        _ => char::from(o),
+    };
+    octets.iter().map(lire).collect()
+}
+
+fn utf_16(octets: &[u8], lire: fn([u8; 2]) -> u16) -> String {
+    let unites = octets.as_chunks().0.iter().map(|deux| lire(*deux));
+    char::decode_utf16(unites)
+        .map(|lu| lu.unwrap_or(char::REPLACEMENT_CHARACTER))
+        .collect()
+}
+
+/// Les octets d'une page en texte : le jeu dit par ses premiers octets, sinon par l'en-tête, sinon par la page, sinon UTF-8.
+/// Rend aussi le jeu inconnu qui a été lu comme de l'UTF-8 (rien quand il a été compris).
 pub fn decoder(octets: &[u8], jeu_entete: Option<&str>, html: bool) -> (String, Option<String>) {
+    match octets {
+        [0xff, 0xfe, reste @ ..] => return (utf_16(reste, u16::from_le_bytes), None),
+        [0xfe, 0xff, reste @ ..] => return (utf_16(reste, u16::from_be_bytes), None),
+        _ => {}
+    }
     let jeu = jeu_entete
         .map(str::to_ascii_lowercase)
         .or_else(|| if html { jeu_annonce(octets) } else { None });
     match jeu.as_deref() {
+        None if html => {
+            let texte = String::from_utf8_lossy(octets);
+            let perdus = texte.matches(char::REPLACEMENT_CHARACTER).count();
+            // Une vieille page qui n'annonce rien : comme un navigateur.
+            let vieille = perdus > 0 && texte.chars().filter(|c| !c.is_ascii()).count() == perdus;
+            (
+                if vieille {
+                    windows_1252(octets)
+                } else {
+                    texte.into_owned()
+                },
+                None,
+            )
+        }
         None | Some("utf-8" | "utf8" | "unicode-1-1-utf-8") => (String::from_utf8_lossy(octets).into_owned(), None),
         Some("iso-8859-1" | "latin1" | "l1" | "windows-1252" | "cp1252" | "us-ascii" | "ascii") => {
-            let texte = octets
-                .iter()
-                .map(|&o| match o {
-                    0x80..=0x9f => WINDOWS_1252[usize::from(o - 0x80)],
-                    _ => char::from(o),
-                })
-                .collect();
-            (texte, None)
+            (windows_1252(octets), None)
         }
+        Some("iso-8859-15" | "latin9" | "l9") => (iso_8859_15(octets), None),
+        Some("utf-16" | "utf-16le") => (utf_16(octets, u16::from_le_bytes), None),
+        Some("utf-16be") => (utf_16(octets, u16::from_be_bytes), None),
         Some(autre) => (String::from_utf8_lossy(octets).into_owned(), Some(autre.to_string())),
     }
 }

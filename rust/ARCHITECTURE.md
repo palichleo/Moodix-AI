@@ -276,6 +276,9 @@ renommage ; puis les fiches en une transaction dans une base neuve ; messages au
 **Corbeilles** : une conversation à la corbeille garde ses pièces jointes à leur place (`history/<id>/`) et ses prises ;
 seule sa ligne change. Les pièces jointes d'une conversation jamais enregistrée sont effacées 30 jours après leur
 dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, marquée de son lot (`corbeille_lot`).
+Une page qui enregistre encore une conversation à la corbeille l'en sort, comme rendue (`corbeille::enregistrer`) : ses
+sous-agents, son projet, sa révision qui continue. Ce qu'elle attendait de la file attend avec elle (`file_creations::toutes`).
+Effacée, elle n'est plus nommée dans aucune table (`corbeille/essais.rs` les regarde toutes ; une neuve s'y ajoute).
 
 ## 5. La file de travail
 
@@ -624,7 +627,7 @@ Aujourd'hui `sendMessage` (public/chat/saisie/envoyer.mjs) conduit le tour : ell
   d'OpenCode) passe par `moodix_net::toile`, le seul client qui joint un site choisi par le modèle : http(s) sans
   identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
   résolveur donné à reqwest, à chaque redirection suivie à la main), sans proxy, 5 Mio, 30 s. La page devient du
-  markdown par `dom_query` (déjà dans le programme). L'accord (genre `Web`) : « Dans le Workspace » lit seule une
+  markdown par `dom_query` (déjà dans le programme), sur un fil à elle : le délai et l'arrêt valent aussi pour sa lecture. L'accord (genre `Web`) : « Dans le Workspace » lit seule une
   adresse déjà dans la conversation (`moodix-boucle/src/vues.rs` : écrite par vous, trouvée sur le web ou dans un de vos
   fichiers) et demande une adresse écrite par le modèle, même répétée ensuite par un outil, confiée à un sous-agent ou
   recomposée de morceaux (une commande, un fichier qu'il a écrit) ;
@@ -659,7 +662,7 @@ Ce que l'étape 6 a décidé en le codant (`moodix-boucle`, `routes/tours.rs`) :
   tel que `/api/chat` le relayait), `attend-modele`, `texte`, `note`, `suite` (un nouveau bloc de la réponse),
   `redemande`, `fin-de-reponse`, `silence`, `appel`, `film`, `references-retirees`, `etape` (le modèle écrit l'appel d'un outil : la vue
   du tour, sans toucher à ses mots)), `conversation` (`{id, revision,
-  title}` après chaque écriture) et `prise` (un avis posé).
+  title}` après chaque écriture ; `projet` en plus quand elle est renommée, déplacée ou rendue : les autres fenêtres la suivent) et `prise` (un avis posé).
 - La conversation est écrite par le serveur seul pendant un tour : la page qui le suit ne l'enregistre pas
   (`serverTurns`). Écrite quand même ailleurs entre-temps (un autre onglet), le tour la récrit à sa révision du moment ;
   ce qu'il remplace reste dans les versions gardées quand des messages en partent. Un tour finit toujours : sa fin

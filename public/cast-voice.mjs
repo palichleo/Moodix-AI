@@ -12,10 +12,10 @@
 let known = null;
 let reading = null;
 
-/** L'état de la voix (GET /api/voice), lu une fois puis gardé ; `fresh` le relit. */
+/** L'état de la voix (GET /api/voice), lu puis gardé une fois qu'elle est prête ; `fresh` le relit. */
 export function voiceState(api, fresh = false) {
   if (fresh) known = null;
-  if (known) return Promise.resolve(known);
+  if (known?.installed) return Promise.resolve(known);
   reading ??= (async () => {
     try {
       known = await (await api('voice')).json();
@@ -246,23 +246,27 @@ export function voiceLine({
     download.setAttribute('aria-label', `Télécharger les voix (${size})`);
     row.append(download);
   }
+  /** Le téléchargement, demandé d'ici ou déjà en cours, jusqu'à sa fin. */
+  async function follow() {
+    for (let tries = 0; tries < 1200; tries++) {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      state = await voiceState(api, true);
+      if (state.installed || state.job?.state !== 'running') break;
+    }
+    fill();
+    offer();
+  }
   download.onclick = async () => {
     download.disabled = true;
     try {
       await api('voice/download', {});
       notice(`Téléchargement de ${state.model.name}…`);
-      for (let tries = 0; tries < 1200; tries++) {
-        await new Promise(resolve => setTimeout(resolve, 3000));
-        state = await voiceState(api, true);
-        if (state.installed || state.job?.state !== 'running') break;
-      }
+      await follow();
       if (state.job?.state === 'error') notice('Téléchargement arrêté : ' + state.job.error);
     } catch (error) {
       notice('Téléchargement refusé : ' + error.message);
     } finally {
       download.disabled = false;
-      fill();
-      offer();
     }
   };
   settle();
@@ -270,6 +274,7 @@ export function voiceLine({
     state = read;
     fill();
     offer();
+    if (!state.installed && state.job?.state === 'running') void follow();
   });
   return box;
 }

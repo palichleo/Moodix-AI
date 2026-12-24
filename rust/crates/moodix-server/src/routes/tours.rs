@@ -1253,6 +1253,7 @@ async fn nommer(State(etat): State<Etat>, requete: Request) -> Resultat {
             Ok((avant, renommee))
         })
         .await?;
+    crate::routes::donnees::dire_la_conversation(&etat, &renommee);
     super::film::renommer(&etat, &avant, &renommee).await;
     Ok(json(
         StatusCode::OK,

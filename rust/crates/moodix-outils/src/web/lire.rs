@@ -12,15 +12,16 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use moodix_net::toile::{self, Reponse, Toile};
+use moodix_net::toile::{self, ErreurWeb, Reponse, Toile};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use url::Url;
 
 use super::icone;
-use super::page::{Format, decoder, lire_html};
+use super::page::{Format, Page, decoder, lire_html};
 use crate::accord::{Contexte, Demande, Genre};
 use crate::image::Images;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, texte};
@@ -118,10 +119,11 @@ impl LirePage {
         let format = Format::depuis(saisie.format.as_deref());
         let delai = saisie
             .timeout
-            .filter(|secondes| secondes.is_finite() && *secondes > 0.0)
+            .filter(|secondes| *secondes > 0.0)
             .map_or(toile::DELAI, |secondes| {
-                Duration::from_secs_f64(secondes).min(toile::DELAI_MAX)
+                Duration::from_secs_f64(secondes.min(toile::DELAI_MAX.as_secs_f64()))
             });
+        let debut = Instant::now();
         let reponse = self
             .toile
             .charger(
@@ -135,7 +137,34 @@ impl LirePage {
             )
             .await
             .map_err(|erreur| Echec(erreur.pour_le_modele()))?;
-        self.rendre(reponse, format, contexte).await
+        self.rendre(reponse, format, contexte, (delai, debut)).await
+    }
+
+    /// La page lue sur un fil à elle, sous le même délai et le même arrêt que son site : des blocs par centaines de milliers l'un
+    /// dans l'autre l'occupent des minutes. Lâché, ce fil finit seul, ou avec Moodix.
+    async fn lire_la_page(
+        &self,
+        html: String,
+        adresse: &Url,
+        format: Format,
+        contexte: &Contexte<'_>,
+        (delai, debut): (Duration, Instant),
+    ) -> Result<Page, Echec> {
+        let (rendre, rendue) = tokio::sync::oneshot::channel();
+        let base = adresse.clone();
+        std::thread::spawn(move || {
+            let _ = rendre.send(lire_html(&html, &base, format));
+        });
+        let erreur = tokio::select! {
+            biased;
+            () = contexte.annulation.annulee() => ErreurWeb::Arrete,
+            fini = tokio::time::timeout(delai.saturating_sub(debut.elapsed()), rendue) => match fini {
+                Ok(Ok(page)) => return Ok(page),
+                Ok(Err(_)) => ErreurWeb::Reseau("the page could not be read".into()),
+                Err(_) => ErreurWeb::Delai(delai),
+            }
+        };
+        Err(Echec(erreur.pour_le_modele()))
     }
 
     /// Le dossier des icônes : à côté de celui des sorties gardées ; rien sans lui.
@@ -147,7 +176,13 @@ impl LirePage {
             .map(|dossier| dossier.join(icone::DOSSIER))
     }
 
-    async fn rendre(&self, reponse: Reponse, format: Format, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
+    async fn rendre(
+        &self,
+        reponse: Reponse,
+        format: Format,
+        contexte: &Contexte<'_>,
+        temps: (Duration, Instant),
+    ) -> Result<Rendu, Echec> {
         let genre = reponse.type_contenu.as_str();
         if genre.starts_with("image/") && genre != "image/svg+xml" {
             return self.image(&reponse, contexte).await;
@@ -161,7 +196,9 @@ impl LirePage {
         let (texte, jeu_inconnu) = decoder(&reponse.corps, reponse.jeu.as_deref(), est_html);
         let mut lignes = vec![format!("URL: {}", reponse.adresse)];
         let corps = if est_html {
-            let page = lire_html(&texte, &reponse.adresse, format);
+            let page = self
+                .lire_la_page(texte, &reponse.adresse, format, contexte, temps)
+                .await?;
             if let Some(icones) = self.icones() {
                 icone::garder(
                     &self.toile,

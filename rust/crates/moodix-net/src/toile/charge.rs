@@ -2,9 +2,10 @@
 //! défi anti-robot reconnu, l'erreur de réseau ramenée à sa cause (un refus de l'annuaire en premier).
 
 use std::error::Error as _;
+use std::io::Read;
 use std::net::IpAddr;
 
-use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
+use reqwest::header::{ACCEPT, ACCEPT_LANGUAGE, CONTENT_ENCODING, CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
 use reqwest::{StatusCode, Url};
 
 use super::adresse::{Refus, verifier};
@@ -31,10 +32,10 @@ pub(super) async fn charger(
             .map_err(reseau)?;
         let statut = reponse.status();
         if statut.is_redirection()
-            && let Some(vers) = reponse.headers().get(LOCATION).and_then(|v| v.to_str().ok())
+            && let Some(vers) = reponse.headers().get(LOCATION)
         {
             adresse = adresse
-                .join(vers)
+                .join(&String::from_utf8_lossy(vers.as_bytes()))
                 .map_err(|erreur| ErreurWeb::AdresseInvalide(erreur.to_string()))?;
             continue;
         }
@@ -63,6 +64,7 @@ pub(super) async fn charger(
             return Err(ErreurWeb::TropGros(demande.max_octets));
         }
         let corps = lire(&mut reponse, demande.max_octets, true).await?;
+        let corps = deplier(corps, &reponse, demande.max_octets)?;
         return Ok(Reponse {
             adresse,
             statut: statut.as_u16(),
@@ -119,6 +121,26 @@ async fn lire(reponse: &mut reqwest::Response, max: usize, strict: bool) -> Resu
         corps.extend_from_slice(&morceau);
     }
     Ok(corps)
+}
+
+/// Une page que son site compresse sans qu'on l'ait demandé, dépliée jusqu'à `max` octets.
+fn deplier(corps: Vec<u8>, reponse: &reqwest::Response, max: usize) -> Result<Vec<u8>, ErreurWeb> {
+    let codage = reponse.headers().get(CONTENT_ENCODING).and_then(|v| v.to_str().ok());
+    match codage.unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "" | "identity" => Ok(corps),
+        "gzip" | "x-gzip" => {
+            let mut deplie = Vec::new();
+            flate2::read::MultiGzDecoder::new(corps.as_slice())
+                .take(max as u64 + 1)
+                .read_to_end(&mut deplie)
+                .map_err(|erreur| ErreurWeb::Reseau(erreur.to_string()))?;
+            if deplie.len() > max {
+                return Err(ErreurWeb::TropGros(max));
+            }
+            Ok(deplie)
+        }
+        autre => Err(ErreurWeb::Reseau(format!("unsupported content encoding: {autre}"))),
+    }
 }
 
 /// Le type (`text/html`) et le jeu de caractères dits par `Content-Type`.

@@ -312,7 +312,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
    * gets its strip back (`place`). (0.6.455) `scope()` says whose text its box holds (the conversation, the mode of
    * the Studio): another one there when the words come, they are not written in it. (21/12) `away(scope, words)`: the
    * message sent (its arrow pressed), then another one there when its words come: they leave in its own (true), or
-   * cannot (false: said, as for a box gone).
+   * cannot (false: said, as for a box gone). `away` gets too what puts them in the text typed at the press, at its cursor.
    * `garder(scope, words)` : les mots d'une conversation quittée sans les envoyer, gardés dans sa saisie ; true s'ils le sont.
    */
   function adopt(button, where, { held = null, scope = null, away = null, garder = null } = {}) {
@@ -604,7 +604,11 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     if (!mine.armed || !away(mine)) return false;
     mine.armed = null;
     try {
-      return mics.get(mine.where).away(mine.scope, words) === true;
+      const placer = text => {
+        const made = landing(mine, text, words);
+        return made ? text.slice(0, made.from) + made.piece + text.slice(made.to) : text;
+      };
+      return mics.get(mine.where).away(mine.scope, words, placer) === true;
     } catch (error) {
       notice(error?.message || String(error));
       return false;
@@ -702,17 +706,17 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     changed();
   }
 
-  /** Where the words go in the box as it is now: at the cursor of the click, or at its end if the box changed since. */
-  function landing(mine, field, words) {
+  /** Where the words go in `text`, the box as it is now: at the cursor of the click, or at its end if it changed since. */
+  function landing(mine, text, words) {
     const { value, start, end: stop } = mine.saved,
-      at = field.value === value ? [start, stop] : [field.value.length, field.value.length];
-    return insertion(field.value, at[0], at[1], words);
+      at = text === value ? [start, stop] : [text.length, text.length];
+    return insertion(text, at[0], at[1], words);
   }
   /** The preview in grey where its words will go; not over the text of another conversation or mode. */
   function showWords(mine) {
     const field = fieldOf(mine.where),
       scope = mics.get(mine.where)?.scope,
-      made = mine.dits && field && !(scope && scope() !== mine.scope) ? landing(mine, field, mine.dits) : null;
+      made = mine.dits && field && !(scope && scope() !== mine.scope) ? landing(mine, field.value, mine.dits) : null;
     if (!made) return mots.retirer();
     mine.montre = field.value;
     mots.montrer(field, { avant: field.value.slice(0, made.from), dits: made.piece, apres: field.value.slice(made.to) });
@@ -732,7 +736,7 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     const ailleurs = Boolean(scope && scope() !== mine.scope);
     if (ailleurs && mics.get(mine.where).garder?.(mine.scope, words)) return notice(GARDEE);
     if (!field || field.disabled || field.readOnly || ailleurs) return notice(CLOSED + words + ' »');
-    const made = landing(mine, field, words);
+    const made = landing(mine, field.value, words);
     if (!made) return;
     let { piece } = made;
     const room = field.maxLength > 0 ? field.maxLength - (field.value.length - (made.to - made.from)) : Infinity,

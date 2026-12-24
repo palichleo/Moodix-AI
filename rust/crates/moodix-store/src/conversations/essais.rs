@@ -31,8 +31,9 @@ fn lieu() -> Lieu {
 
 fn enregistrer_simple(lieu: &Lieu, entree: Value) -> Result<Value, Probleme> {
     let mut connexion = lieu.base.tenir();
-    enregistrer(
+    crate::corbeille::enregistrer(
         &mut connexion,
+        &crate::prises::Session::default(),
         &lieu.historique,
         entree.as_object().unwrap(),
         &Options {

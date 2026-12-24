@@ -522,8 +522,7 @@ async fn historique(State(etat): State<Etat>) -> Resultat {
     exiger_historique(&etat).await?;
     let liste = etat.base.faire(|connexion| conversations::liste(connexion)).await?;
     let vues: Vec<Value> = liste.into_iter().map(|fiche| vue_historique(&etat, fiche)).collect();
-    // Une conversation illisible est réparée par la reprise, une fois : il n'y a plus rien à dire ici.
-    ok(&json!({ "conversations": vues, "skipped": 0, "recovered": [] }))
+    ok(&json!({ "conversations": vues }))
 }
 
 async fn conversation(State(etat): State<Etat>, Path(id): Path<String>) -> Resultat {
@@ -571,19 +570,38 @@ async fn enregistrer(State(etat): State<Etat>, requete: Request) -> Resultat {
     let (entetes, corps) = lire_corps(requete).await?;
     exiger_historique(&etat).await?;
     let options = conversations::Options {
-        garder_revision: false,
         onglet: onglet(&entetes),
         exiger_projet: true,
     };
-    let historique = etat.dossiers.historique.clone();
-    let resume = etat
+    let (historique, session) = (etat.dossiers.historique.clone(), etat.session.clone());
+    let (revient, resume) = etat
         .base
-        .faire(move |connexion| conversations::enregistrer(connexion, &historique, &corps, &options))
+        .faire(move |connexion| {
+            let id = conversations::verifier_id(corps.get("id"))?;
+            let revient = conversations::a_la_corbeille(connexion, &id)?;
+            let resume = corbeille::enregistrer(connexion, &session, &historique, &corps, &options)?;
+            Ok((revient, resume))
+        })
         .await?;
+    if revient {
+        dire_la_conversation(&etat, &resume);
+        super::file::dire(&etat).await;
+    }
     let id = resume["id"].as_str().unwrap_or_default();
     super::lectures::suivre_la_conversation(&etat, id).await?;
     etat.boucle().suivre_la_conversation(id).await?;
     ok(&json!({ "conversation": vue_historique(&etat, resume) }))
+}
+
+/// Une conversation rendue, renommée ou déplacée, dite aux autres fenêtres : son nom et son projet d'avant y restaient.
+pub(crate) fn dire_la_conversation(etat: &Etat, resume: &Value) {
+    etat.fil.publier(
+        Evenement::Conversation,
+        json!({
+            "id": resume["id"], "revision": resume["revision"], "title": resume["title"], "echec": resume["echec"],
+            "projet": resume["projectId"],
+        }),
+    );
 }
 
 async fn renommer(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -596,6 +614,7 @@ async fn renommer(State(etat): State<Etat>, requete: Request) -> Resultat {
             conversations::renommer(connexion, &id, corps.get("title"), false)
         })
         .await?;
+    dire_la_conversation(&etat, &resume);
     ok(&json!({ "conversation": vue_historique(&etat, resume) }))
 }
 
@@ -672,6 +691,7 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
     // Les autres fenêtres la retirent de leur liste (sans révision : elle n'y est plus).
     if mise {
         etat.fil.publier(Evenement::Conversation, json!({ "id": id }));
+        super::file::dire(&etat).await;
     }
     ok(&json!({ "deleted": id, "trashed": mise }))
 }
@@ -686,16 +706,10 @@ async fn rendre(State(etat): State<Etat>, requete: Request) -> Resultat {
         .base
         .faire(move |connexion| corbeille::rendre_conversation(connexion, &session, Some(&demande), &onglet))
         .await?;
-    etat.fil.publier(
-        Evenement::Conversation,
-        json!({ "id": id, "revision": resume.get("revision"), "title": resume.get("title"), "echec": resume.get("echec") }),
-    );
-    let vue = if resume.is_null() {
-        Value::Null
-    } else {
-        vue_historique(&etat, resume)
-    };
-    ok(&json!({ "restored": id, "conversation": vue }))
+    dire_la_conversation(&etat, &resume);
+    // Ce qu'elle attendait de la file l'attend de nouveau.
+    super::file::dire(&etat).await;
+    ok(&json!({ "restored": id, "conversation": vue_historique(&etat, resume) }))
 }
 
 async fn effacer(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -763,6 +777,7 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
     }
     // Les autres fenêtres relisent leur liste, d'un seul mot : une par conversation, elles la reliraient mille fois.
     etat.fil.publier(Evenement::Conversation, json!({ "toutes": true }));
+    super::file::dire(&etat).await;
     ok(&json!({ "cleared": true, "trashed": mises }))
 }
 
@@ -969,6 +984,7 @@ async fn projet_deplacer(State(etat): State<Etat>, requete: Request) -> Resultat
             corbeille::deplacer(connexion, &session, &id, &projet, &onglet)
         })
         .await?;
+    dire_la_conversation(&etat, &resume);
     ok(&json!({ "conversation": vue_historique(&etat, resume) }))
 }
 

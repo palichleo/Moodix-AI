@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { poserLeMonde } from './fixtures/moodix.mjs';
 import { trialLine, voiceLine, voiceOfValue, voiceState, voiceValue } from '../public/cast-voice.mjs';
 
 /** (0.6.723) La ligne « Voix » de la fiche d'un personnage (public/cast-voice.mjs), sur une page simulée. */
@@ -197,6 +198,30 @@ test('without its model the line is greyed, the reason in its bubble', async () 
   }
   // No button to download when nothing is said of its files.
   assert.deepEqual(view.box.find('cast-voice-download'), []);
+});
+
+test('ce qui manquait est relu à la fiche suivante : un serveur muet un instant, un llama.cpp installé depuis', async () => {
+  const lire = async state => (await voiceState(async () => (state instanceof Error ? Promise.reject(state) : Response.json(state)))).installed;
+  await voiceState(async () => Response.json({ installed: false }), true);
+  assert.equal(await lire(new Error('muet')), false);
+  assert.equal(await lire({ ...STATE, installed: false }), false);
+  assert.equal(await lire(STATE), true);
+  // Prête, elle n'est plus demandée.
+  assert.equal(await lire(new Error('jamais demandée')), true);
+});
+
+test('une fiche ouverte pendant le téléchargement des voix les a dès qu’elles sont là', async t => {
+  const vrai = setTimeout;
+  poserLeMonde({ setTimeout: suite => vrai(suite, 0) }, t);
+  const job = { state: 'running' },
+    absente = { ...STATE, installed: false, reason: 'Voix indisponible.', job },
+    etats = [absente, absente, { ...STATE, job: { state: 'done' } }],
+    api = async () => Response.json(etats.length > 1 ? etats.shift() : etats[0]);
+  void voiceState(api, true);
+  const box = voiceLine({ api, node, member: { id: 'm1', name: 'Estelle', voice: null }, choose() {} }),
+    [pick] = box.find('cast-voice-pick');
+  await new Promise(fin => vrai(fin, 50));
+  assert.equal(pick.disabled, false);
 });
 
 test('its files not here: (0.6.916) a small button beside « Écouter », what and how much in its bubble, the model and its licence', async () => {

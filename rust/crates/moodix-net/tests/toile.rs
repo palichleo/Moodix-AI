@@ -256,6 +256,50 @@ async fn les_redirections_sont_suivies_dix_fois_au_plus() {
     assert_eq!(reponse.adresse.as_str(), format!("http://autre.test:{autre}/fin"));
 }
 
+/// Une adresse de redirection écrite avec ses accents, comme beaucoup de sites français le font.
+#[tokio::test]
+async fn une_redirection_ecrite_avec_ses_accents_est_suivie() {
+    let (port, _) = site(|chemin| match chemin {
+        "/" => redirection("/été"),
+        _ => page(200, chemin),
+    })
+    .await;
+    let reponse = charger(&toile(), &format!("http://site.test:{port}/")).await.unwrap();
+    assert_eq!(reponse.corps, b"/%C3%A9t%C3%A9");
+}
+
+/// Compressée sans qu'on l'ait demandé, une page se lit quand même ; dépliée, elle a la même taille permise ; dans un format
+/// inconnu, elle est refusée au lieu d'être lue comme du bruit.
+#[tokio::test]
+async fn une_page_compressee_est_depliee_dans_la_taille_permise() {
+    use std::io::Write;
+    let plier = |corps: &[u8]| {
+        let mut plie = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+        plie.write_all(corps).unwrap();
+        plie.finish().unwrap()
+    };
+    let (petite, bombe) = (plier("L'été.".as_bytes()), plier(&vec![b'a'; 20 * 1024 * 1024]));
+    let (port, _) = site(move |chemin| {
+        let mut rendue = page(200, "");
+        let codage = if chemin == "/br" { "br" } else { "gzip" };
+        rendue.entetes.push(("Content-Encoding".into(), codage.into()));
+        rendue.corps = match chemin {
+            "/bombe" => bombe.clone(),
+            "/coupee" => petite[..petite.len() - 6].to_vec(),
+            _ => petite.clone(),
+        };
+        rendue
+    })
+    .await;
+    let toile = toile();
+    let lire = async |chemin: &str| charger(&toile, &format!("http://site.test:{port}{chemin}")).await;
+    assert_eq!(lire("/").await.unwrap().corps, "L'été.".as_bytes());
+    assert_eq!(lire("/bombe").await, Err(ErreurWeb::TropGros(1024 * 1024)));
+    for chemin in ["/br", "/coupee"] {
+        assert!(matches!(lire(chemin).await, Err(ErreurWeb::Reseau(_))), "{chemin}");
+    }
+}
+
 #[tokio::test]
 async fn une_page_trop_grosse_s_arrete_net() {
     let (port, _) = site(|chemin| Repondu {
