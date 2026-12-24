@@ -9899,7 +9899,8 @@ test('drawn again, Réglages and Entrée stay where they were scrolled to; « Pl
     settings: [{ key: 'steps', type: 'integer', min: 1, max: 50, default: 8 }],
   };
   const page = await studioPage({ create_image: [image] }, {}, { querySelector });
-  const settings = '#studio-view .studio-block.is-settings > .studio-block-body',
+  // (24/12) Les réglages sont une fenêtre, dont les lignes défilent.
+  const settings = '#studio-view .studio-settings-window > .studio-rare',
     input = '#studio-view .studio-block.is-input',
     rare = '#studio-view .studio-rare';
   try {
@@ -14102,5 +14103,318 @@ test('refusée, au Studio ou d’une autre page, le mode d’avant revient avec 
     } finally {
       page.restore();
     }
+  }
+});
+
+// ------------------------------------------------------------------ ce que l'utilisateur prépare ne change pas en silence
+/** Krea 2, Clip, sa suite : `film`, une vidéo de la conversation, et `phare`, une image. */
+const outilsDeSuite = () => {
+    const outils = lookModels(),
+      [clip] = outils.create_video;
+    return { ...outils, extend_video: [{ ...clip, verb: 'extend_video', roles: { source: { count: 1, media: ['video'], required: true } } }] };
+  },
+  prisesDeSuite = () => [
+    { id: 'film', conversationId: 'c1', mediaType: 'video', provider: 'native', workflowId: 'v', prompt: 'la mer', parameters: { width: 768, height: 448, replay_args: { workflow_id: 'v' } }, outputs: [{ take: 2, originalUrl: '/film.mp4', thumbUrl: '/film.jpg' }] },
+    { id: 'phare', conversationId: 'c1', mediaType: 'image', provider: 'native', workflowId: 'k', prompt: 'un phare', parameters: { width: 1024, height: 1024, replay_args: { workflow_id: 'k' } }, outputs: [{ take: 1, originalUrl: '/phare.png' }] },
+  ],
+  refaite = route => (route === 'tools/remake' ? body => ({ requestId: 'r1', approvalToken: 'a', plan: { parameters: {} }, asked: { name: 'create_image', arguments: { prompt: body.id } } }) : undefined),
+  /** Le mot des cases remplies : « À prolonger » quand une vidéo se prolonge. */
+  casesDites = ({ body }) => body.find('studio-prolong').map(piece => piece.find('studio-piece-word')[0].textContent);
+
+test('une vidéo qu’on prolonge reste celle qu’on prolonge quand une création qu’on n’a pas demandée d’ici finit', async () => {
+  // « Refaire » d'une autre prise, puis un plan que le serveur fait (Relancer, une page rechargée).
+  let element = null;
+  const page = await queueStudio({ tools: outilsDeSuite(), runs: prisesDeSuite(), extra: { unknown: () => element, project: () => 'inbox' } }, refaite);
+  try {
+    takeMenuOf(page, 'film').entry('Prolonger').onclick();
+    page.type('puis la tempête');
+    assert.deepEqual(casesDites(page), ['À prolonger']);
+    takeMenuOf(page, 'phare').entry('Refaire').onclick();
+    await until(() => page.takes.length === 1);
+    page.finish();
+    await until(() => page.label() === 'Créer');
+    assert.deepEqual([casesDites(page), page.prompt().value], [['À prolonger'], 'puis la tempête']);
+    element = { id: 'e1', etat: 'encours', media: 'video', projet: 'inbox', conversationId: 'c1', prompt: 'un plan' };
+    page.studio.fileChanged();
+    element = null;
+    await until(() => page.takes.length === 2);
+    page.finish({ made: true });
+    await until(() => page.label() === 'Créer');
+    assert.deepEqual(casesDites(page), ['À prolonger']);
+    page.press();
+    await until(() => page.takes.length === 3);
+    assert.deepEqual([page.takes[2].verb, page.takes[2].args.source], ['extend_video', { output: 'film' }]);
+  } finally {
+    page.restore();
+  }
+});
+
+test('« Revenir » rend toujours les réglages d’avant, une création qu’on n’a pas demandée d’ici finie entre-temps', async () => {
+  const page = await queueStudio({ tools: outilsDeSuite(), runs: prisesDeSuite() }, refaite);
+  try {
+    page.mode('image');
+    page.type('mon brouillon');
+    page.studio.show(page.runs.find(run => run.id === 'phare'));
+    assert.equal(page.prompt().value, 'un phare');
+    takeMenuOf(page, 'phare').entry('Refaire').onclick();
+    await until(() => page.takes.length === 1);
+    page.finish();
+    await until(() => page.label() === 'Créer');
+    page.body.find('studio-look-back')[0].onclick();
+    assert.equal(page.prompt().value, 'mon brouillon');
+  } finally {
+    page.restore();
+  }
+});
+
+test('« Modifier » une création ratée, puis « Revenir » : une prise du Chat arrive ensuite, le Studio la montre', async () => {
+  const page = await queueStudio({ runs: prisesDeSuite() });
+  try {
+    page.type('trop grand');
+    page.press();
+    await until(() => page.takes.length === 1);
+    page.finish({ error: 'Mémoire vidéo insuffisante.' });
+    await until(() => page.label() === 'Créer');
+    page.studio.reprise.faire(page.file.elements()[0]);
+    page.body.find('studio-look-back')[0].onclick();
+    page.runs.unshift({ id: 'chat', conversationId: 'c1', workflowId: 'k', prompt: 'un lièvre', parameters: { width: 1024, height: 1024 }, outputs: [{ take: 3, originalUrl: '/chat.png' }] });
+    page.studio.invalidate();
+    await page.studio.open();
+    assert.equal(page.body.find('studio-frame-result')[0].src, '/chat.png');
+  } finally {
+    page.restore();
+  }
+});
+
+/** Un Studio dont la bobine a une prise à créer, « Il lève les yeux. », réglée dans le panneau. */
+async function plaqueDeLaBobine({ plans, ...options } = {}) {
+  const stored = {
+      schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
+      plans: plans ?? [{ id: 'a', kind: 'video', todo: { prompt: 'Il lève les yeux.' }, from: 0, to: 5, frame: 'fit', volume: 1 }],
+      createdAt: '2026-12-24T03:00:00.000Z',
+      updatedAt: '2026-12-24T03:00:00.000Z',
+    },
+    garde = [];
+  const page = await queueStudio({ tools: outilsDeSuite(), video: ltxBobine(), runs: prisesDeSuite(), ...options }, route =>
+    route === 'montages/save'
+      ? body => (garde.push(body.montage), { ...body.montage, createdAt: 'a', updatedAt: 'b' })
+      : /^montages\/[^/]+\/m1$/.test(route)
+        ? () => stored
+        : /^montages\/[^/]+$/.test(route)
+          ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+          : undefined,
+  );
+  const desk = page.studio.bobine().desk();
+  await until(() => desk.find('montage-piece').length === 1);
+  return {
+    ...page,
+    garde,
+    regler: async () => {
+      desk.find('montage-piece')[0].onclick({ detail: 1 });
+      await until(() => page.body.find('studio-reel-link').length === 1);
+    },
+    texte: () => page.studio.bobine().element('a').prompt,
+  };
+}
+
+test('« Modifier » une création ratée pendant qu’une prise de la bobine est dans le panneau : cette prise garde son texte', async () => {
+  const page = await plaqueDeLaBobine();
+  try {
+    page.mode('video');
+    page.type('une vidéo trop longue');
+    page.press();
+    await until(() => page.takes.length === 1);
+    page.finish({ error: 'Mémoire vidéo insuffisante.' });
+    await until(() => page.label() === 'Créer');
+    page.type('mon brouillon');
+    await page.regler();
+    page.studio.reprise.faire(page.file.elements()[0]);
+    assert.deepEqual([page.prompt().value, page.body.find('studio-reel-link').length], ['une vidéo trop longue', 0]);
+    await new Promise(resolve => setTimeout(resolve, 350));
+    assert.equal(page.texte(), 'Il lève les yeux.');
+    page.body.find('studio-look-back')[0].onclick();
+    assert.equal(page.prompt().value, 'mon brouillon');
+  } finally {
+    page.restore();
+  }
+});
+
+test('Moodix redémarre pendant qu’une prise de la bobine est dans le panneau : ce qui était écrit dans Vidéo revient, pas elle', async () => {
+  const page = await plaqueDeLaBobine();
+  try {
+    page.mode('video');
+    page.type('mon brouillon');
+    page.mode('image');
+    await page.regler();
+    const garde = JSON.parse(JSON.stringify(page.studio.garder())),
+      [, gardee] = garde.laisses.find(([cle]) => cle === 'c1');
+    assert.deepEqual([gardee.mode, gardee.drafts.video.prompt], ['image', 'mon brouillon']);
+    // Et la prise reste réglée dans le panneau : garder ne change rien à l'écran.
+    assert.equal(page.prompt().value, 'Il lève les yeux.');
+  } finally {
+    page.restore();
+  }
+});
+
+test('une prise mise à la corbeille ne revient pas avec « Revenir », ni quand la prise de la bobine quitte le panneau', async () => {
+  const page = await plaqueDeLaBobine();
+  try {
+    takeMenuOf(page, 'film').entry('Prolonger').onclick();
+    page.studio.show(page.runs.find(run => run.id === 'phare'));
+    await page.studio.remove(page.runs.find(run => run.id === 'film'));
+    page.body.find('studio-look-back')[0].onclick();
+    assert.deepEqual(casesDites(page), []);
+    page.runs.push(...prisesDeSuite().filter(run => run.id === 'film'));
+    await page.studio.open();
+    takeMenuOf(page, 'film').entry('Prolonger').onclick();
+    await page.regler();
+    await page.studio.remove(page.runs.find(run => run.id === 'film'));
+    page.body.find('studio-reel-link').at(0);
+    page.mode('image');
+    page.mode('video');
+    assert.deepEqual(casesDites(page), []);
+  } finally {
+    page.restore();
+  }
+});
+
+test('le menu d’une prise pendant une création : ce qui en ferait une autre est grisé, et dit pourquoi', async () => {
+  const page = await queueStudio({ tools: outilsDeSuite(), runs: prisesDeSuite() });
+  const etats = (id, mots) => mots.map(mot => {
+      const entree = takeMenuOf(page, id).entry(mot);
+      return [mot, entree.attributes['aria-disabled'] ?? null, /Attendez la fin de la génération en cours\./.test(entree.dataset.tip)];
+    });
+  try {
+    const video = ['Prolonger'],
+      image = ['Modifier', 'Animer'];
+    assert.deepEqual([...etats('film', video), ...etats('phare', image)], [...video, ...image].map(mot => [mot, null, false]));
+    page.type('un phare');
+    page.press();
+    await until(() => page.takes.length === 1);
+    assert.deepEqual([...etats('film', video), ...etats('phare', image)], [...video, ...image].map(mot => [mot, 'true', true]));
+    // « Ouvrir » et « Supprimer » ne font aucune prise.
+    assert.equal(takeMenuOf(page, 'phare').entry('Ouvrir').attributes['aria-disabled'], undefined);
+  } finally {
+    page.restore();
+  }
+});
+
+test('« Animer » garde le modèle choisi dans Vidéo quand il part d’une image', async () => {
+  const wan = { ...wanStudio(), id: 'wan2', name: 'Wan 2.2 Caméra' };
+  const page = await studioPage({ create_image: lookModels().create_image, create_video: [wanStudio(), wan] }, { 'tools/actions': () => ({ animate: ['image'] }) }, { runs: prisesDeSuite() });
+  try {
+    page.mode('video');
+    const choix = () => page.body.find('studio-model-pick')[0];
+    choix().value = 'wan2';
+    choix().onchange();
+    page.mode('image');
+    takeMenuOf(page, 'phare').entry('Animer').onclick();
+    assert.deepEqual([page.body.dataset.mode, choix().value], ['video', 'wan2']);
+  } finally {
+    page.restore();
+  }
+});
+
+test('une prise arrivée d’ailleurs ne défait pas la suite qu’on prépare, et ne change pas la page', async () => {
+  const page = await queueStudio({ tools: outilsDeSuite(), runs: prisesDeSuite() }),
+    vue = globalThis.document.body.dataset.view;
+  try {
+    takeMenuOf(page, 'film').entry('Prolonger').onclick();
+    page.runs.unshift({ id: 'autre', conversationId: 'c1', workflowId: 'k', prompt: 'un lièvre', parameters: { width: 1024, height: 1024 }, outputs: [{ take: 3, originalUrl: '/autre.png' }] });
+    globalThis.document.body.dataset.view = 'studio';
+    page.studio.arrivees();
+    await settle();
+    assert.deepEqual([page.body.dataset.mode, casesDites(page)], ['video', ['À prolonger']]);
+  } finally {
+    globalThis.document.body.dataset.view = vue;
+    page.restore();
+  }
+});
+
+test('« Prolonger » du menu d’une prise pendant qu’une prise de la bobine est dans le panneau : elle le quitte, sans rien perdre', async () => {
+  const page = await plaqueDeLaBobine();
+  try {
+    await page.regler();
+    takeMenuOf(page, 'film').entry('Prolonger').onclick();
+    assert.deepEqual([page.body.find('studio-reel-link').length, casesDites(page)], [0, ['À prolonger']]);
+    page.type('puis la tempête');
+    await new Promise(resolve => setTimeout(resolve, 350));
+    assert.equal(page.texte(), 'Il lève les yeux.');
+  } finally {
+    page.restore();
+  }
+});
+
+test('« Revenir » rend aussi la page « Agrandir » d’avant', async () => {
+  const outils = { ...lookModels(), upscale: [{ id: 'u', name: 'SeedVR2', verb: 'upscale', media: 'image', roles: { source: { count: 1, media: ['image'], required: true } }, settings: [], finish: { factor: 2 } }] },
+    page = await queueStudio({ tools: outils, runs: prisesDeSuite() }, route => (route === 'tools/actions' ? () => ({ upscale: ['image'] }) : undefined));
+  const cas = () => page.body.find('studio-finish').length;
+  try {
+    page.studio.finish(page.runs.find(run => run.id === 'phare'), 'upscale');
+    assert.equal(cas(), 1);
+    page.studio.show(page.runs.find(run => run.id === 'film'));
+    assert.equal(cas(), 0);
+    page.body.find('studio-look-back')[0].onclick();
+    assert.equal(cas(), 1);
+  } finally {
+    page.restore();
+  }
+});
+
+test('une action pressée sur la bobine, puis sa page quittée : une autre création de la même image n’y remplace rien', async () => {
+  const angle = { id: 'q', name: 'Qwen Image Edit', camera: 'turn', roles: { source: { count: 1, media: ['image'] } }, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [] },
+    outils = { ...outilsDeSuite(), create_image: [...lookModels().create_image, angle] },
+    plans = [{ id: 'p', kind: 'image', source: { conversationId: 'c1', runId: 'phare', output: 0 }, from: 0, to: 3, frame: 'fit', volume: 1 }];
+  /** Le Studio, la bobine à l'écran sur l'image du phare, « Changer d'angle » pressé là. */
+  const presse = async suite => {
+    const page = await plaqueDeLaBobine({ tools: outils, plans });
+    page.runs.find(run => run.id === 'phare').outputs[0].take = 7;
+    try {
+      page.studio.lookAtBobine();
+      const geste = () => page.studio.bobine().desk().find('output-action-reangle')[0];
+      await until(() => geste());
+      geste().onclick();
+      assert.equal(page.body.dataset.mode, 'image');
+      suite(page);
+      await until(() => page.takes.length === 1);
+      page.finish();
+      page.runs[0].parameters = { references: [{ role: 'source_image', output_id: 'phare' }] };
+      await until(() => page.label() === 'Créer');
+      await settle();
+      return page.studio.bobine().desk().find('montage-piece').map(piece => piece.children[0].textContent);
+    } finally {
+      page.restore();
+    }
+  };
+  // Demandé là : l'image vue d'un autre angle prend la place de la première.
+  assert.deepEqual(await presse(page => void (page.type('de côté'), page.press())), ['Prise 1']);
+  // Quitté pour Vidéo, la même image en « Début » : la vidéo est une prise à part.
+  assert.deepEqual(
+    await presse(page => {
+      page.mode('video');
+      const debut = page.body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0');
+      priseOf(page, 'phare').ondragstart({ dataTransfer: { setData() {} } });
+      debut.ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], setData() {} } });
+      page.type('la mer monte');
+      page.press();
+    }),
+    ['Prise 7'],
+  );
+});
+
+test('un fichier déposé sur la scène, une création lancée pendant qu’il se copie : pourquoi il n’est pas montré est dit', async () => {
+  let copie = null;
+  const page = await queueStudio({ importFiles: () => new Promise(fini => (copie = fini)) });
+  try {
+    page.type('un phare');
+    page.body.find('studio-stage')[0].ondrop({ preventDefault() {}, dataTransfer: { types: ['Files'], files: [{ name: 'photo.png', type: 'image/png' }] } });
+    await until(() => copie);
+    page.press();
+    await until(() => page.takes.length === 1);
+    copie([{ id: 'r1', label: '#ref1', name: 'photo.png', previewUrl: '/photo.png', width: 10, height: 10 }]);
+    await settle();
+    assert.equal(page.notices.at(-1), 'Une création est en cours : attendez sa fin pour en regarder une autre.');
+  } finally {
+    page.restore();
   }
 });

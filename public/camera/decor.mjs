@@ -36,7 +36,7 @@ if(mon>.5){float y=q.y*.5+.5;vec3 g=mix(vec3(.010,.010,.0097),vec3(.034,.0335,.0
 S=vec4(pow(c,vec3(.4545)),a);}`;
 
 /** Le sol d'un relief : là où pose le bas de ce qui est proche. Le buste a le sien. */
-export const SOL_BUSTE = -0.62;
+const SOL_BUSTE = -0.62;
 export function solDe({ info, depths }) {
   const { width, height, distance, fov } = info,
     tan = Math.tan((fov * Math.PI) / 360),

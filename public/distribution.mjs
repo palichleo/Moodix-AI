@@ -80,6 +80,9 @@ export function setupDistribution({
     shelved = new Map();
   const shelfKey = picture => [picture.conversationId, picture.runId, picture.output ?? 0].join('|');
   let describing = null;
+  // Ce qu'on a écrit pour décrire chacun, tant que son image n'est pas faite (id → texte) : la fiche refaite, ou la création
+  // ratée, ne l'effacent pas.
+  const descriptions = new Map();
 
   const button = (className, text, onclick, glyph, tip = '') => {
     const control = node('button', className);
@@ -115,7 +118,6 @@ export function setupDistribution({
     const place = project();
     if (readFor === place && reading) return reading;
     readFor = place;
-    if (members && readFor !== place) members = null;
     reading = (async () => {
       try {
         const answer = await (await api(`distribution/${encodeURIComponent(place)}`)).json();
@@ -739,7 +741,7 @@ export function setupDistribution({
   /** Le champ de la description et « Créer l'image », sous la fiche, le temps d'écrire. */
   function describeBox(member) {
     const box = node('div', 'cast-describe'),
-      words = Object.assign(node('textarea', 'cast-field-input cast-describe-words'), { rows: 2, maxLength: 1200 }),
+      words = Object.assign(node('textarea', 'cast-field-input cast-describe-words'), { rows: 2, maxLength: 1200, value: descriptions.get(member.id) ?? '' }),
       why = () => busyWith() || (create ? '' : 'La création d’images n’est pas disponible ici.'),
       go = button('cast-describe-go', 'Créer l’image', () => {
         const text = words.value.trim();
@@ -751,14 +753,16 @@ export function setupDistribution({
           verb: 'create_image',
           args: { prompt: describePrompt(member.kind, text, draftOf(member.id)?.always), intention: `Image de ${member.name}, décrit dans sa fiche de la distribution.` },
           size: member.kind === 'place' ? { width: 1344, height: 768 } : { width: 896, height: 1152 },
-        }, 'Création de son image…');
+        }, 'Création de son image…').then(faite => faite && descriptions.delete(member.id));
       }),
       cancel = button('cast-describe-cancel', 'Annuler', () => {
         describing = null;
+        descriptions.delete(member.id);
         if (sheet?.id === member.id) drawSheet(draftOf(member.id));
       });
     words.placeholder = member.kind === 'place' ? 'An old red and white lighthouse on a cliff, at dusk' : 'A young woman, long dark hair, red raincoat';
     words.title = 'Ce que l’image montre, de préférence en anglais : la ligne « Toujours » est ajoutée';
+    words.oninput = () => void descriptions.set(member.id, words.value);
     words.onkeydown = event => {
       if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) go.click();
     };
@@ -798,11 +802,13 @@ export function setupDistribution({
     };
     input.click();
   }
-  /** Une image faite par le Studio (décrite, ou sa planche) : ajoutée à ses images, sans remplacer sa référence. */
+  /** Une image faite par le Studio (décrite, ou sa planche) : ajoutée à ses images, sans remplacer sa référence. Vrai une fois faite. */
   async function makePicture(id, wanted, word, again = false) {
-    if (!create) return void notice('La création d’images n’est pas disponible ici.');
-    const held = busyWith();
-    if (held) return void notice(held);
+    const held = create ? busyWith() : 'La création d’images n’est pas disponible ici.';
+    if (held) {
+      notice(held);
+      return false;
+    }
     making.set(id, word);
     if (sheet?.id === id) drawSheet(draftOf(id));
     redraw();
@@ -820,6 +826,7 @@ export function setupDistribution({
     else if (member) await withPicture({ id }, record);
     else if (sheet?.id === id) drawSheet(draftOf(id));
     redraw();
+    return Boolean(record);
   }
   /** (0.6.843) Un personnage a sa planche : une de ses images est une prise du projet faite par « Planche ». */
   const hasSheet = member => member.pictures.some(picture => isSheet(recordOf(picture)));
@@ -919,10 +926,10 @@ export function setupDistribution({
 
   // Le choix d'une image ---------------------------------------------------------------------------------------------
   /**
-   * Les images du projet, en petit, contre `anchor` : un clic en prend une (`done(record)`). `blank` : une première
-   * ligne « Sans image » (done(null)). Une prise se glisse aussi, sans passer par lui.
+   * Les images du projet, en petit, contre `anchor` : un clic en prend une (`done(record)`). Une prise se glisse aussi, sans
+   * passer par lui. `more` : le membre à qui les deux autres chemins d'une image sont offerts dessous.
    */
-  function openChooser(anchor, done, { blank = false, kind = 'character', more = null } = {}) {
+  function openChooser(anchor, done, { more = null } = {}) {
     if (chooser?.anchor === anchor) return closeChooser();
     closeChooser();
     const menu = node('div', 'cast-chooser'),
@@ -943,13 +950,6 @@ export function setupDistribution({
       grid.append(choice);
     }
     if (pictures.length) menu.append(grid);
-    if (blank)
-      menu.append(
-        button('cast-chooser-blank', kind === 'place' ? 'Un lieu sans image' : 'Un personnage sans image', () => {
-          closeChooser();
-          done(null);
-        }),
-      );
     // (0.6.695) Les deux autres chemins d'une image : l'ordinateur, une description.
     if (more)
       menu.append(

@@ -63,7 +63,10 @@
   position: absolute;
   top: 18px;
   right: 18px;
+  display: flex;
+  flex-direction: column;
   width: min-content;
+  max-height: calc(100% - 36px);
   min-width: 190px;
   background: rgba(9, 9, 8, 0.86);
   border-radius: var(--r-petit);
@@ -77,6 +80,11 @@
 }
 .plateau-titre ~ .plateau-retour[data-cote='gauche'] {
   top: 46px;
+  max-height: calc(100% - 64px);
+}
+/* Dans une petite fenêtre, la note défile : elle passait sur les commandes. */
+.plateau-retour > :not(.plateau-note) {
+  flex: none;
 }
 .plateau-voit {
   display: block;
@@ -108,7 +116,9 @@
   color: var(--gris-2);
 }
 .plateau-note {
+  min-height: 0;
   padding: 9px 13px 11px;
+  overflow: auto;
   border-top: 1px solid var(--fil);
   color: var(--gris-1);
   font-size: var(--t-petit);

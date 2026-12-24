@@ -14,7 +14,6 @@ import { ORBIT_WARNS, orbitBounds, orbitRefusal, orbitWorst } from '../camera-or
 import { ease, poseAlong } from '../maquette.mjs';
 
 const borne = (v, a, b) => Math.min(b, Math.max(a, v));
-const FACE = { azimuth: 0, elevation: 0, distance: 1 };
 const AILLEURS = 'LTX 2.5 avec une image de début, ou Wan 2.2 Caméra';
 
 /**
@@ -306,7 +305,6 @@ export function poseA(boule, t, { fov, duree = 5, allure: { part, doux } = { par
 /** Le champ d'une image sans relief connu : son grand côté sous 63° (runner/scene.py, LONG_SIDE_FOV). */
 export const champDe = ({ width, height }) =>
   (Math.atan((Math.tan((63 * Math.PI) / 360) * height) / Math.max(width, height)) * 360) / Math.PI;
-export { FACE };
 /** Le sol, quand rien n'en donne un. */
 export const SOL = -0.62;
 /** La façon de bouger où ouvrir le plateau : celle du geste déjà fait. */

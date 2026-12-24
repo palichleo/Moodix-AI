@@ -44,45 +44,6 @@ function stagesOf(manifest, workflow) {
   if (stage.policy === 'fixed') return [stage.value];
   return stage.choices ?? manifest?.parameters?.stage?.choices ?? Object.keys(workflow.profiles);
 }
-const shownChoice = value => choiceLabels[value] ?? (value === '' ? 'vide' : String(value).replace('.', ','));
-/**
- * Why a setting of a workflow changes nothing in what is made, or '' when it does (17/11: in the
- * editor, half the fields of some workflows did nothing). `part`: the whole `parameter`, its
- * `value` (a fixed value, or the default of one left to the assistant), its `description` (what
- * the assistant is told of it), or its value in the `draft` or `final` profile. `workflow`: its
- * parameters (policies) and profiles as they stand.
- */
-export function inertSetting(manifest, workflow, name, part) {
-  const spec = manifest?.parameters?.[name] ?? {},
-    policy = workflow.parameters?.[name];
-  // Declared by the family, read by no engine of it (`attention` from the time of ComfyUI).
-  if (spec.unused) return spec.unused;
-  // One value only: any other is refused, and that one is the model's own (LTX's 8 steps).
-  if (spec.choices?.length === 1)
-    return `Seule valeur que ${manifest.label} accepte : ${shownChoice(spec.choices[0])}.`;
-  if (part === 'draft' || part === 'final') {
-    const stages = stagesOf(manifest, workflow);
-    if (!stages.includes(part))
-      return workflow.parameters?.stage
-        ? `Jamais utilisé : « ${labels.stage} » ne prend pas cette version.`
-        : `Jamais utilisé : ce modèle n’a pas de réglage « ${labels.stage} ».`;
-    // The router always passes a length (the one asked, else the default): the profile's is never used.
-    if (name === 'frames' && policy?.policy === 'model')
-      return `La durée est celle demandée, sinon « ${labels.frames} » des réglages de génération.`;
-    return '';
-  }
-  if (part === 'value') {
-    if (name === 'frames' && policy?.policy === 'model') return '';
-    const stages = stagesOf(manifest, workflow);
-    if (stages.length && stages.every(stage => Object.hasOwn(workflow.profiles[stage]?.parameters ?? {}, name)))
-      return 'Remplacé par « Brouillon et vidéo finale », plus bas : c’est là qu’il se règle.';
-    return '';
-  }
-  // A clip length is asked of the model in seconds: what is said of the frame count never reaches it.
-  if (part === 'description' && name === 'frames' && workflow.mediaType === 'video')
-    return 'Le modèle donne une durée en secondes : cette consigne ne lui est pas transmise.';
-  return '';
-}
 /**
  * What a setting does that the user would not expect, or '': at a denoise of 1, Krea 2 starts from
  * pure noise and the image to modify is encoded, then ignored (runner/pipelines/krea2.py).
@@ -1285,8 +1246,7 @@ export function setupNativeWorkflows(options) {
   /**
    * What the draft and the final of a video replace (`profiles`): the size of each on its line, and
    * each other setting they hold on one line when both make it the same (the frames a second), on
-   * one a version when they differ. A version the workflow never makes, and what the request
-   * decides (the length), have no line: they stay as written.
+   * one a version when they differ. A version the workflow never makes has no line: it stays as written.
    */
   function profileLines(name) {
     const manifest = familyOf(draft.pipeline),
@@ -1371,15 +1331,10 @@ export function setupNativeWorkflows(options) {
       }
       return lines;
     }
-    // What the request decides (the length of a clip), a version never made: no line.
-    const shown = stages.filter(stage => {
-      const reason = inertSetting(manifest, draft, name, stage);
-      return !reason || spec.choices?.length === 1;
-    });
-    if (!shown.length) return lines;
-    const same = shown.every(stage => of(draft.profiles, stage) === of(draft.profiles, shown[0])),
+    if (!stages.length) return lines;
+    const same = stages.every(stage => of(draft.profiles, stage) === of(draft.profiles, stages[0])),
       single = spec.choices?.length === 1;
-    for (const group of same ? [shown] : shown.map(stage => [stage])) {
+    for (const group of same ? [stages] : stages.map(stage => [stage])) {
       const stage = group[0],
         title = (labels[name] || name) + (same ? '' : ' · ' + called(stage)),
         id = same ? 'native-value-' + name : `native-profile-${stage}-${name}`,

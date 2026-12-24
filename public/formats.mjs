@@ -220,14 +220,6 @@ export function resolutionChoices(format, { limits = {}, family = null, media = 
     return { id: step.id, ...size, off: sizeRefusal(size, limits, name) };
   });
 }
-/** The step a size is near, whatever the model (a draft of 768 × 448: 480p), or null (288 × 512 is none). */
-export function nearestResolution(size, media = 'video') {
-  if (!(size?.width > 0 && size?.height > 0)) return null;
-  let best = null;
-  for (const step of RESOLUTIONS[kindOf(media)])
-    if (stepNear(step, size) && (!best || stepDistance(step, size) < stepDistance(best, size))) best = step;
-  return best?.id ?? null;
-}
 /**
  * (0.6.865, his word of 10/12: « La résolution doit être affichée de la même manière absolument partout ») A size as
  * Moodix says it everywhere, images and videos, Studio and Bobine: its pixels, « 1280 × 720 ». No more « 0,38K » nor

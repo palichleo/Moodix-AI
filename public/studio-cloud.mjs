@@ -191,7 +191,7 @@ export function cloudSizing(workflow, draft) {
   const formats = FORMATS.filter(format => (workflow.cloud.formats ?? []).includes(format.id));
   if (formats.length && !formats.some(format => format.id === draft.format))
     draft.format = (formats.find(format => format.id === '16:9') ?? formats[0]).id;
-  return { formats, sizes: [], final: null };
+  return { formats };
 }
 /** Pourquoi le format est grisé : un modèle CLOUD qui ne dit pas ses formats choisit le sien. */
 export const cloudShapeHeld = workflow =>

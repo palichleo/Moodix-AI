@@ -6,7 +6,6 @@ import {
   formatOf,
   formatsFor,
   nearestFormat,
-  nearestResolution,
   nearestSize,
   resolutionChoices,
   resolutionIn,
@@ -158,11 +157,6 @@ test('(0.6.518) the named resolutions', () => {
   const krea = { limits: grid(4096, 8, 64), family: 'krea2', media: 'image' };
   assert.deepEqual(sizes('1:1', krea), ['1024x1024', '1536x1536', '2048x2048']);
   assert.deepEqual(sizes('16:9', krea), ['1344x768', '1920x1088', '2560x1440']);
-  // The named resolution a size is near, whatever the model (the size a model starts from).
-  assert.equal(nearestResolution({ width: 768, height: 448 }), '480p');
-  assert.equal(nearestResolution({ width: 512, height: 288 }), null, 'the draft of LTX 2.5 is below them all');
-  assert.equal(nearestResolution({ width: 288, height: 512 }), null, 'upright too');
-  assert.equal(nearestResolution({ width: 1024, height: 1024 }, 'image'), '1K');
   // (0.6.865) Said everywhere by its pixels, images and videos; the usual name of a video size beside, when it is one.
   assert.deepEqual(
     [sizeLabel({ width: 1024, height: 576 }), sizeLabel({ width: 384, height: 384 }), sizeLabel({ width: 0, height: 9 })],

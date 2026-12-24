@@ -1,12 +1,12 @@
 import { menuDUnePrise } from './prises/menu.mjs';
 import { FORMATS, formatOf, formatsFor, nearestFormat, nearestSize, sizeFits, sizesFor } from './formats.mjs';
-import { RESOLUTIONS, nearestResolution, resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
+import { resolutionChoices, sizeLabel, sizeTag, sizesShown } from './formats.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { creationEnCours, imageDeDepart } from './studio/encours.mjs';
 import { remakeHeld } from './take-remake.mjs';
 import { vif } from './vivant/vif.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
-import { ACTION_TIPS, outputActions } from './output-actions.mjs';
+import { ACTIONS, ACTION_TIPS, outputActions } from './output-actions.mjs';
 import { closePopup, openPopup } from './glass-menu.mjs';
 import { cadreDuFormat } from './studio/format.mjs';
 import { fileInfo } from './media-info.mjs';
@@ -391,7 +391,9 @@ const KEPT = {
 const figures = value => twoFigures(value) + ' S';
 const sizeKey = size => size.width + 'x' + size.height;
 // (0.6.600) « Changer la caméra » of an image without a model that turns the view of an image here.
-const REANGLE_NONE = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.';
+const REANGLE_NONE = 'Aucun modèle ne sait changer l’angle d’une image ici : il faut Qwen Image Edit.',
+  EDIT_NONE = 'Aucun modèle ne sait modifier une image.',
+  PROPOSE = 'Moodix AI est en train de proposer';
 // The box the format frame fits in before its stage is laid out.
 const FRAME = { width: 264, height: 176 };
 // The tools of the Studio are read again in the background past this age.
@@ -400,13 +402,14 @@ const TOOLS_TTL_MS = 60000;
 const INPUTS = '#studio-view .studio-block.is-input .studio-inputs';
 // (0.6.775) The text of the prompt, which fades at its foot only while text is left under it.
 const PROMPT_TEXT = '#studio-view .studio-block.is-input .studio-prompt-field > textarea';
+// Les lignes de la fenêtre des réglages, qui défilent quand la place manque dessous (showMore).
+const REGLAGES = '#studio-view .studio-settings-window > .studio-rare';
 // (0.6.102) What scrolls in itself in the Studio, kept where it was from one drawing to the next:
-// the column of Entrée (the block, studio/colonne.css) and the body of Réglages (0.6.98).
+// the column of Entrée (the block, studio/colonne.css), les lignes des réglages.
 const SCROLLED = [
+  REGLAGES,
   '#studio-view .studio-block.is-input',
   '#studio-view .studio-block.is-input > .studio-block-body',
-  '#studio-view .studio-block.is-settings',
-  '#studio-view .studio-block.is-settings > .studio-block-body',
   // (0.6.773) The cases and the Caméra under the prompt, which scroll in themselves when they do not fit.
   INPUTS,
 ];
@@ -684,7 +687,6 @@ export function setupStudio({
     failure = '',
     billed = '', // (0.6.747) a CLOUD take billed more than agreed, said under the screen (studio-cloud.mjs, cloudBilled)
     advanced = false, // « Plus de réglages » is open
-    sizesOpen = false, // (0.6.518) « ··· » of the resolution is open: every size of the format
     pieceOpen = null, // (0.6.204) { role, index }: the piece given whose small window is open
     pieceFocus = false, // (0.6.204) that window was just opened by a click: the focus goes into it
     cameraOpen = false, // (22/12) the plateau of the camera stands in the place of the take (public/camera/)
@@ -1055,33 +1057,28 @@ export function setupStudio({
     onGreyed: button => queueMicrotask(() => sayTip(button)),
     // (0.6.466, D7) While a take of the Studio is made, what makes a take of this one waits, greyed, and says why.
     held: () => (ownWork() ? RAIL_HELD : ''),
-    // (0.6.600) « Changer la caméra » of an image: greyed with why without a model that turns the view, and while a
-    // take of the Studio is made, as « Animer ».
-    // « Modifier » : sans modèle qui part d'une image, grisé, et pourquoi.
-    refuse: id =>
-      id === 'edit' ? (editor() ? '' : 'Aucun modèle ne sait modifier une image.') : id !== 'reangle' ? '' : ownWork() ? RAIL_HELD : turner() ? '' : REANGLE_NONE,
+    refuse: id => empeche(id),
   });
   // (0.6.868, maquette « lecteur V7 ») The same actions at the right of the bobine on the screen, for the take under its
   // head (reelActs). What they make goes on the bobine: « Changer de caméra », « Interpoler », « Upscale » in the place
-  // of that take, « Prolonger » as a new plan after it (reelSwap, settled once the take is made: settleSwap).
+  // of that take, « Prolonger » as a new plan after it (reelSwap, laid once the take is made: laySwap).
   let reelAim = null,
     reelSwap = null;
+  const SWAP_VERBS = { extend: 'extend_video', refilm: 'refilm_video', reangle: 'create_image' };
   const reelActions = outputActions({
     api,
     node,
     icon: nom => icone(nom),
     onAction: (record, index, id) => {
       const plan = reelAim?.record === record.id ? reelAim.plan : null;
+      if (empeche(id)) return takeAction(record, id);
       takeAction(record, id);
-      reelSwap =
-        plan && ['extend', 'refilm', 'interpolate', 'upscale', 'reangle'].includes(id)
-          ? { plan, from: record.id, verb: id, at: where(), seen: new Set(runs.map(run => run.id)) }
-          : null;
+      reelSwap = plan && (FINISH[id] || SWAP_VERBS[id]) ? { plan, from: record.id, verb: id } : null;
     },
     greyable,
     onGreyed: button => queueMicrotask(() => sayTip(button)),
     held: () => (ownWork() ? RAIL_HELD : ''),
-    refuse: id => (id !== 'reangle' ? '' : ownWork() ? RAIL_HELD : turner() ? '' : REANGLE_NONE),
+    refuse: id => empeche(id),
   });
   /** (0.6.868) The column of the actions of the take `record`, the plan `plan` of the bobine under its head; or null. */
   function reelActs(record, plan) {
@@ -1093,17 +1090,19 @@ export function setupStudio({
     if (row.inert) row.classList.add('is-held');
     return row;
   }
+  /**
+   * (24/12) L'action de la bobine que cette demande fait, ou null : une autre création partie de la même prise n'y va pas (la
+   * page de l'action quittée, l'image posée ailleurs, une demande du Chat).
+   */
+  const swapOf = ({ verb, args, finish }) =>
+    reelSwap && (finish ? finish.verb === reelSwap.verb && finish.record.id === reelSwap.from : SWAP_VERBS[reelSwap.verb] === verb && args.source?.output === reelSwap.from)
+      ? reelSwap
+      : null;
   /** (0.6.868) The take an action of the bobine asked for is made: on the bobine, in the place of its plan or after it. */
-  function settleSwap() {
-    if (!reelSwap) return;
-    if (reelSwap.at !== where()) return void (reelSwap = null);
-    const made = runs.find(
-      run => !reelSwap.seen.has(run.id) && (run.parameters?.references ?? []).some(ref => ref.output_id === reelSwap.from),
-    );
-    if (!made) return;
-    const { plan, verb } = reelSwap,
+  function laySwap(swap, made) {
+    const { plan, verb } = swap,
       take = made.outputs?.[0]?.take;
-    reelSwap = null;
+    if (reelSwap === swap) reelSwap = null;
     if (montage.putFromAction(plan, made, { after: verb === 'extend' }))
       notice(
         (Number.isInteger(take) ? 'La prise ' + take : 'La prise') +
@@ -1784,7 +1783,7 @@ export function setupStudio({
     piece.classList.add(role === 'reference' && !workflow.follows ? 'mot-entree' : media === 'audio' ? 'mot-entree' : 'cadre-entree');
     piece.append(tile, said);
     if (opened) {
-      const pane = pieceWindow(workflow, { role, index, label, media, value, takeBack, held: '' }),
+      const pane = pieceWindow(workflow, { role, index, label, media, value, takeBack }),
         focus = pieceFocus;
       pieceFocus = false;
       piece.append(pane);
@@ -1855,10 +1854,9 @@ export function setupStudio({
   /**
    * (0.6.204, capture 97) The small window of a piece given, one of our lists of glass hung under its case: its
    * whole name, what is set with it (windowLines), and at its foot what it is (saidOf), « Changer… » and
-   * « Retirer ». Under a proposal of Moodix AI its images are its own: « Changer… » greyed with that reason
-   * (`held`), no « Retirer » (`takeBack` null), as its case has no ×.
+   * « Retirer ».
    */
-  function pieceWindow(workflow, { role, index, label, media, value, takeBack, held, said = saidOf(value), about = '', change = true, foot: last = null }) {
+  function pieceWindow(workflow, { role, index, label, media, value, takeBack, said = saidOf(value), about = '', change = true, foot: last = null }) {
     const pane = node('div', 'neuf panneau studio-piece-window'),
       foot = node('div', 'studio-window-foot');
     pane.setAttribute('role', 'dialog');
@@ -1871,17 +1869,12 @@ export function setupStudio({
         closeWindow();
         openPicker(role, index, media);
       });
-      // (Its word says what it does: a tooltip only for why it cannot be pressed.)
-      if (held) other.title = held;
-      other.disabled = Boolean(held);
+      other.disabled = locked();
       foot.append(other);
     }
-    // (0.6.207) `foot`: the one way out of a continuation, « Retirer », or « Nouvelle vidéo » under a proposal.
-    if (last) {
-      const way = button('studio-window-button', last.text, last.run);
-      if (last.title) way.title = last.title;
-      foot.append(way);
-    } else if (takeBack) foot.append(button('studio-window-button', 'Retirer', takeBack));
+    // (0.6.207) `foot`: the one way out of a continuation, « Retirer ».
+    if (last) foot.append(button('studio-window-button', last.text, last.run));
+    else if (takeBack) foot.append(button('studio-window-button', 'Retirer', takeBack));
     pane.append(node('p', 'studio-window-title', label));
     // (0.6.207) `about`: what a continuation continues, in the words of its banner of before.
     if (about) pane.append(node('p', 'studio-window-about', about));
@@ -2906,7 +2899,6 @@ export function setupStudio({
   }
 
   // ------------------------------------------------------------------ size, length
-  /** The formats and sizes a workflow offers, with the draft settled on one of each. */
   /**
    * (0.6.102) Whether a part of a workflow (a setting by its key, `lora:<id>`, `profiles`: changedParts
    * in moodix-models/workflows/mod.rs) was changed in Paramètres › Workflows after `time` (of a take, of a
@@ -2926,7 +2918,7 @@ export function setupStudio({
       format = base?.width > 0 && base?.height > 0 ? nearestFormat(base.width, base.height) : null;
     Object.assign(draft, { format: format?.id ?? null, size: format ? sizeKey(base) : null, formatChosen: false });
     // (0.6.518) No named resolution in hand: the size it starts from is its own, exactly as before (768 × 448 for
-    // Wan 2.2, measured at it), its cran lit only when it is that cran's size (resolutionLine).
+    // Wan 2.2, measured at it), its cran lit only when it is that cran's size (resolutionMenu).
     draft.resolution = null;
   }
   /** (0.6.518) What the named resolutions and « ··· » of a model are computed with (public/formats.mjs). */
@@ -2970,6 +2962,7 @@ export function setupStudio({
     const best = made.reduce((near, item) => (Math.abs(item.index - at) < Math.abs(near.index - at) ? item : near));
     return { width: best.step.width, height: best.step.height };
   }
+  /** The formats a workflow offers, with the draft settled on one of them and on a size it makes there. */
   function sizing(workflow) {
     if (workflow?.cloud) return cloudStudio.cloudSizing(workflow, drafts[mode]);
     const draft = drafts[mode],
@@ -2982,9 +2975,6 @@ export function setupStudio({
       if (!draft.size && draft.format && nearestFormat(base.width, base.height)?.id === draft.format)
         draft.size = sizeKey(base);
     }
-    // (0.6.518) The sizes it makes in that format: those of « ··· » it is not refused (sizesFor kept those of the list
-    // alone, and Wan 2.2 had no 1280 × 720).
-    const sizes = shownSizes(workflow, draft.format, null).filter(item => !item.off);
     const proposed = proposal?.mode === mode && proposal.values?.size === draft.size;
     // (0.6.518) A named resolution chosen by hand is kept across a format and a model: its size for them (the defect
     // seen on 30/11: 1920 × 1088, then 9:16, gave back 448 × 768, the draft of MiniMax H3). Not over a proposal shown.
@@ -2999,7 +2989,7 @@ export function setupStudio({
       const { sizes: listed, nearest } = sizeChoices(workflow, draft.format, base.width * base.height);
       if (!listed.some(size => sizeKey(size) === draft.size)) draft.size = nearest ? sizeKey(nearest) : null;
     }
-    return { formats, sizes, final: workflow.final && sizeKey(workflow.final) };
+    return { formats };
   }
   /** Draft or final, from the size: a large picture is a final, a small one a draft. */
   function stageOf(workflow, size = drafts[mode].size) {
@@ -3019,14 +3009,6 @@ export function setupStudio({
     return { key, list: lengths.seconds, value: draft[key], nearest };
   }
   // ------------------------------------------------------------------ the bars and blocks of Réglages
-  /**
-   * The colour of a bar at a place between its ends (0 to 1): the ivory of the room all along
-   * (studio-maquette.md, « glissières à poignée ronde »; the four colours of moodix-design.md 12 are
-   * those of before).
-   */
-  function barColour() {
-    return 'rgb(238, 232, 222)';
-  }
   /**
    * A thin bar (2 px, its handle 8 px) over `count` choices, at `index`: its filled part in the
    * gradient of all the bars, as far as `share(index)` between its ends (the gradient spreads over
@@ -3058,16 +3040,11 @@ export function setupStudio({
       value.textContent = text(place);
       bar.setAttribute('aria-valuetext', text(place));
       marks.forEach((mark, at) => {
-        mark.style.background = at <= place ? barColour(share(at)) : '';
+        mark.style.background = at <= place ? 'rgb(238, 232, 222)' : '';
         mark.classList.toggle('is-passed', at <= place);
       });
     };
     show(index);
-    if (key === 'duration' && span)
-      span.syncSetting = place => {
-        bar.value = String(place);
-        show(place);
-      };
     bar.oninput = () => {
       const place = Number(bar.value);
       show(place);
@@ -3259,11 +3236,11 @@ export function setupStudio({
     return note;
   }
   /**
-   * Bloc Durée + Taille: the length the model allows, step by step (its counts of frames at 24 a
-   * second: MiniMax H3 from 5.17 s, LTX 2.5 from 0.71 s; a sound, its own setting), and the sizes
-   * of the format chosen, a notch each; a fine line between them.
+   * The length the model allows, step by step (its counts of frames at 24 a second: MiniMax H3 from 5.17 s, LTX 2.5 from
+   * 0.71 s), and the fineness of an object; a fine line between them. (0.6.600) The resolution is under the screen
+   * (resolutionMenu); the draft is settled here on one the model makes (sizing).
    */
-  function shapeBlock(workflow, { resolution = true } = {}) {
+  function shapeBlock(workflow) {
     const lines = [],
       length = lengthOf(workflow);
     // (0.6.861) The length of a video has its sliding pill on the pieces line (framesRow, `adjustable`):
@@ -3283,18 +3260,7 @@ export function setupStudio({
         }),
       );
     }
-    // (0.6.518) The named resolutions in the place of the bar of sizes (resolutionLine). A size outside them all, of a
-    // proposal (kept from a source) or of a take (asked in the Chat), is shown as it is, « ··· » lit, and in its list
-    // among the others by its points (shownSizes). Above the length, under the format (studio-maquette.md).
-    // (0.6.600) Not in the window of the Réglages: the resolution is under the screen (resolutionMenu).
-    if (workflow.limits && !extending) {
-      sizing(workflow);
-      const line = resolution ? resolutionLine(workflow) : null;
-      if (line) lines.unshift(line);
-    } else if (resolution && workflow.limits && extending && mode === 'video') {
-      // (0.6.518) A continuation keeps the size of its clip: shown greyed with why, no longer left out unsaid.
-      lines.unshift(resolutionLine(workflow, { clip: clipSize() }));
-    }
+    if (workflow.limits && !extending) sizing(workflow);
     // (0.6.555) Objet 3D: its fineness in three words (capture 1b), what each keeps in its bubble, no figure.
     const detail =
       workflow.verb === 'create_object' ? workflow.settings.find(setting => setting.key === 'detail') : null;
@@ -3383,132 +3349,6 @@ export function setupStudio({
       parts = known ? [nearestFormat(clip.width, clip.height)?.id, sizeLabel(clip)] : [];
     const said = parts.filter(Boolean).join(' · ');
     return 'Une suite garde le format et la taille de sa vidéo' + (said ? ' : ' + said + '.' : '.');
-  }
-  /**
-   * (0.6.518, maquette « format et résolution » of 30/11, variant A) The line « Résolution »: its word and the exact
-   * size at its right as before, and under them, in the place of the bar, the named resolutions in chips like those
-   * of the format above (480p · 720p · 1080p for a video, 1K · 1,5K · 2K for an image), then « ··· » for every size
-   * of the format. One the model does not make is greyed, why in its bubble (« 1920 × 1088 : Wan 2.2 fait au plus
-   * 1280 px de côté. »), never left out. Draft or final still follows the size (stageOf): no setting of its own.
-   * `clip`: the size of a clip continued, which the continuation keeps: all greyed, why said under them.
-   */
-  function resolutionLine(workflow, { clip = null } = {}) {
-    const draft = drafts[mode],
-      kind = workflow.media ?? mode,
-      held = clip ? keptShape() : '',
-      sizeText = clip ? (clip.width > 0 && clip.height > 0 ? sizeKey(clip) : '') : draft.size,
-      [width, height] = /^\d+x\d+$/.test(sizeText ?? '') ? sizeText.split('x').map(Number) : [],
-      formatId = clip ? (width ? nearestFormat(width, height)?.id : null) : draft.format,
-      format = FORMATS.find(item => item.id === formatId) ?? null,
-      steps = format
-        ? resolutionChoices(format, resolutionSpec(workflow))
-        : RESOLUTIONS[kind === 'image' ? 'image' : 'video'].map(step => ({ id: step.id, width: 0, height: 0 })),
-      lit = clip
-        ? width
-          ? nearestResolution(clip, kind)
-          : null
-        : (steps.find(step => step.width === width && step.height === height)?.id ?? null);
-    if (!clip && !format) return null;
-    const row = node('div', 'studio-bar-line studio-res-line' + (clip ? ' is-locked' : '')),
-      group = aiTarget(node('div', 'studio-crans'), 'size'),
-      value = node('output', 'studio-bar-value', width ? `${width} × ${height}` : '');
-    // (0.6.586, his word of 2/12: « c'est moche de le voir deux fois ») The exact size no longer at the right of
-    // « Résolution »: it is in the bubble of its chip (« 720p · 768 × 1344 »), or of « ··· » for another size.
-    value.hidden = true;
-    group.setAttribute('role', 'radiogroup');
-    group.setAttribute('aria-label', 'Résolution');
-    for (const step of steps) {
-      const shown = step.width ? `${step.width} × ${step.height}` : '',
-        chip = greyable(
-          button('studio-cran', step.id, () => {
-            if (clip || step.off || locked()) return;
-            Object.assign(draft, { size: sizeKey(step), resolution: step.id });
-            sizesOpen = false;
-            render();
-          }),
-        );
-      chip.setAttribute('role', 'radio');
-      chip.setAttribute('aria-checked', String(step.id === lit));
-      chip.title = held || (step.off ? [shown, step.off].filter(Boolean).join(' : ') : `${step.id} · ${shown}`);
-      if (!held && !step.off && longer(step, kind)) chip.title += ' · plus long à générer';
-      chip.disabled = locked() || Boolean(held || step.off);
-      group.append(chip);
-    }
-    // « ··· », lit when the size in hand is none of the three (a size of « ··· », of a take, of a proposal).
-    const extra = !clip && !lit && Boolean(width),
-      menu = node('div', 'glass-menu studio-size-menu'),
-      more = greyable(
-        button('studio-cran is-more' + (extra ? ' is-on' : ''), '···', () => {
-          if (clip || locked()) return;
-          sizesOpen = !sizesOpen;
-          if (sizesOpen) showSizes(menu, more);
-          else closePopup(menu);
-          more.setAttribute('aria-expanded', String(sizesOpen));
-        }),
-      );
-    more.setAttribute('aria-label', 'Toutes les tailles');
-    more.setAttribute('aria-haspopup', 'listbox');
-    more.setAttribute('aria-expanded', String(sizesOpen && !clip));
-    if (extra) {
-      more.setAttribute('role', 'radio');
-      more.setAttribute('aria-checked', 'true');
-    }
-    more.title =
-      held ||
-      (format ? 'Toutes les tailles en ' + format.id : 'Toutes les tailles') + (extra ? ` · ${width} × ${height}` : '');
-    more.disabled = locked() || Boolean(held);
-    group.append(more);
-    menu.setAttribute('role', 'listbox');
-    menu.setAttribute('aria-label', 'Toutes les tailles');
-    menu.hidden = !sizesOpen || Boolean(clip);
-    if (!clip && format) menu.append(...sizeItems(workflow, format, { width, height, kind }));
-    const wrap = node('div', 'studio-crans-wrap');
-    wrap.append(group, menu);
-    row.append(node('span', 'studio-bar-label', 'Résolution'), wrap, value);
-    if (held) {
-      const why = node('p', 'studio-res-why', held);
-      why.setAttribute('role', 'note');
-      row.append(why);
-    }
-    // Left open while the Studio is drawn again: shown once it is on the page.
-    if (sizesOpen && !clip) globalThis.queueMicrotask?.(() => menu.isConnected && sizesOpen && showSizes(menu, more));
-    return row;
-  }
-  /** (0.6.518) The lines of « ··· »: its title, then each size of the format, its name and its exact size. */
-  function sizeItems(workflow, format, { width, height, kind }) {
-    const listed = sizesFor(format, {}, workflow.family),
-      grid = workflow.limits?.width?.multipleOf,
-      items = [node('p', 'studio-size-title', 'Toutes les tailles · ' + format.id)];
-    for (const item of shownSizes(workflow, format.id)) {
-      const chosen = item.width === width && item.height === height,
-        option = button('glass-menu-item studio-size-item' + (chosen ? ' is-chosen' : ''));
-      if (item.off) option.className += ' is-off';
-      option.onclick = () => {
-        if (item.off || locked()) return;
-        Object.assign(drafts[mode], { size: sizeKey(item), resolution: item.step, sized: sizeKey(item) });
-        closeSizes();
-        render();
-      };
-      // Said under it: the size of a named resolution computed for this model (none of the list), a large one longer.
-      const computed = item.step && grid && !listed.some(size => sizeKey(size) === sizeKey(item)),
-        notes = [
-          computed ? `Calculée pour ${workflow.name} (multiples de ${grid})` : '',
-          longer(item, kind) ? 'Plus long à générer' : '',
-        ];
-      option.setAttribute('role', 'option');
-      option.setAttribute('aria-selected', String(chosen));
-      option.append(node('span', 'studio-size-name', sizeTag(item, kind)));
-      option.append(node('span', 'studio-size-px', `${item.width} × ${item.height}`));
-      const note = item.off ? '' : notes.filter(Boolean).join(' · ');
-      if (note) option.append(node('span', 'studio-size-note', note));
-      if (item.off) {
-        option.setAttribute('aria-disabled', 'true');
-        // Why, at the right of the list where it is read (glass-menu.mjs): above, the bubble hid the line before.
-        Object.assign(option.dataset, { tip: item.off, tipSide: 'right' });
-      }
-      items.push(option);
-    }
-    return items;
   }
   /** What depends on the length, kept in step while its bar moves: the line from start to end. */
   function lengthMoved() {
@@ -5212,7 +5052,8 @@ export function setupStudio({
       edits = { ...wanted.edits };
     if ('seed' in args) args.seed = seed;
     else if ('seed' in edits || Number.isSafeInteger(workflow?.seedFixed)) edits.seed = seed;
-    return { ...wanted, args, edits };
+    // (Sur la bobine, la première seulement.)
+    return { ...wanted, args, edits, swap: null };
   }
 
   // ------------------------------------------------------------------ generation
@@ -5390,19 +5231,31 @@ export function setupStudio({
    */
   function takeAction(record, id) {
     // (0.6.260) Said, never silent: from the Chat or the Archives, the Studio opened and nothing happened in it.
-    if (working) return notice(whyNot() || BUSY_HERE);
-    if (proposal) return notice('Moodix AI est en train de proposer');
+    const why = working ? whyNot() || BUSY_HERE : empeche(id);
+    if (why) return notice(why);
     // (0.6.600) The page takes the take: the screen shows what it makes of it, no longer the take looked at. A take of
     // the bobine set in the panel is let go first.
     newTakeScreen();
-    if (id === 'edit') return editImage(record);
-    if (id === 'reangle') return reangleImage(record);
-    if (id === 'animate') return animateImage(record);
-    if (id === 'object') return objectFrom(record);
-    if (id === 'extend') return actionsOf(record).find(action => action.id === 'extend')?.run();
-    if (id === 'refilm') return actionsOf(record).find(action => action.id === 'refilm')?.run();
     // (0.6.256, lot 4) Agrandir and Interpoler prepare their page and wait for its button: made at once before.
-    if (id === 'upscale' || id === 'interpolate') finishTake(record, id);
+    const geste = { edit: editImage, reangle: reangleImage, animate: animateImage, object: objectFrom, extend: extendTake, refilm: refilmTake }[id];
+    return geste ? geste(record) : finishTake(record, id);
+  }
+  /**
+   * Pourquoi une action ne part pas d'une prise maintenant, '' quand elle le peut : la même raison sous la scène, sur la bobine
+   * et au menu d'une prise, où elle est grisée avec elle.
+   */
+  function empeche(id) {
+    if (id === 'edit' && !editor()) return EDIT_NONE;
+    if (working) return RAIL_HELD;
+    if (proposal) return PROPOSE;
+    if (id === 'reangle') return turner() ? '' : REANGLE_NONE;
+    const sans = () => ACTIONS.find(action => action.id === id).missing('video');
+    if (id === 'animate') return animator() ? '' : sans();
+    // No workflow continues a video here: set all the same, the Studio said « Aucun workflow prêt », nothing to come back with.
+    const outils = { extend: 'extend_video', refilm: 'refilm_video' }[id];
+    if (!outils) return '';
+    const list = info?.tools?.[outils] ?? [];
+    return list.some(item => !item.unavailable) ? '' : list[0]?.unavailable || sans();
   }
   /**
    * (0.6.474) Animer or Prolonger pressed in the viewer of the Sortie or in the Archives: what the buttons of the
@@ -5427,8 +5280,6 @@ export function setupStudio({
    * factor, « ▶ Agrandir » under the screen. Pressed again on its page, or its × pressed: left, as Prolonger is.
    */
   function finishTake(record, verb) {
-    if (working) return notice(whyNot() || BUSY_HERE);
-    if (proposal) return notice('Moodix AI est en train de proposer');
     if (finishOn()?.verb === verb && finishing.record.id === record.id) return leaveFinish();
     const kind = mediaOf(record);
     leaveLook();
@@ -5532,6 +5383,8 @@ export function setupStudio({
       // (0.6.909) Asked for a place of the track: said with the request, laid once made.
       const slot = !onTake && mode === 'image' && !wanted.finish ? slotNow() : null;
       if (slot) wanted = { ...wanted, slot: { id: slot.id, side: slot.side } };
+      const swap = onTake ? null : swapOf(wanted);
+      if (swap) wanted = { ...wanted, swap };
     } catch (error) {
       failure = error.message;
       return render();
@@ -5609,7 +5462,7 @@ export function setupStudio({
         ...(element?.bobine ? { place: element.bobine, tell: () => working === work && montage.busyChanged() } : {}),
         ...(look ? { look } : wanted?.remake ? { look: { mode: mediaOf(wanted.remake) } } : element ? { look: { mode: MODES.some(item => item.id === element.media) ? element.media : mode } } : {}),
       },
-      flight = { work, reel, project: element?.projet ?? project(), conversation: element?.conversationId ?? wanted?.remake?.conversationId ?? null },
+      flight = { work, project: element?.projet ?? project(), conversation: element?.conversationId ?? wanted?.remake?.conversationId ?? null },
       // Where the creation will be kept once made: the mode it was asked in.
       asked = look?.mode ?? element?.media ?? (wanted?.remake ? mediaOf(wanted.remake) : mode),
       before = launching;
@@ -5764,12 +5617,12 @@ export function setupStudio({
         if (halted) spent = done.error ?? '';
         throw Error(done.error || 'La génération a échoué.');
       } else made = done.record.id;
-      // (0.6.466) The page of a creation is left only by that very one: the form was free meanwhile.
-      if (extending && (!look || look.extending?.id === extending.id)) extending = null;
+      // (0.6.466) The page of a creation is left only by that very one: the form was free meanwhile. (24/12) Jamais par une
+      // création qui ne vient pas du panneau (`look`) : « Refaire », « Relancer », un plan que le serveur fait.
+      if (look && extending && look.extending?.id === extending.id) extending = null;
       // (0.6.256) A video made from the picture « Animer » put: its screen shows the take, not the picture. (0.6.261)
-      // Once made only: refused or stopped, the picture stays under « DÉBUT » (it went as the video left). Not a take of
-      // the Bobine, which has nothing to do with it.
-      if (asked === 'video' && !reel && (!look || look.animated === animated)) animated = null;
+      // Once made only: refused or stopped, the picture stays under « DÉBUT » (it went as the video left).
+      if (look && asked === 'video' && look.animated === animated) animated = null;
     } catch (error) {
       halted ||= controller.signal.aborted;
       // Pas encore dans la file : sa proposition ne reste pas à attendre au serveur.
@@ -5817,13 +5670,14 @@ export function setupStudio({
           if (record && !reel && flight.project === project()) {
             kept[asked] = record;
             if (wanted?.slot) laySlot(wanted.slot, record);
+            if (wanted?.swap) laySwap(wanted.swap, record);
             // (0.6.539) A creation made: what Moodix AI had set is lit no more (stopped, it stayed lit).
             if (lit?.mode === asked) lit = null;
             // (0.6.256) Agrandie or interpolée: on the screen, its page left (as a continuation is once made).
             if (wanted?.finish && finishing?.record.id === wanted.finish.record.id) finishing = null;
             // Made from what was looked at: those settings are the user's now, nothing to come back to.
             // (0.6.466) Only by the request asked from it: the form was free meanwhile.
-            if (!look || look.looked) endLook();
+            if (look?.looked) endLook();
           }
           // (0.6.251) A clip filmed again: the server has learnt what this computer took for it (`refilm.made`),
           // which the tools read before do not say. Read again at the next change of camera.
@@ -5863,13 +5717,14 @@ export function setupStudio({
     if (locked() || proposal || checking || ai) return notice(whyNot() || BUSY_HERE);
     const look = demandees.get(element.id);
     if (!look) return notice(empecheReprise(element));
-    looked ??= { mode, drafts: structuredClone(drafts), advanced, kept: { ...kept }, pinned, extending, refilmId };
+    newTakeScreen();
+    looked ??= asItIs();
     mode = look.mode;
     const draft = drafts[mode];
     for (const key of Object.keys(draft)) if (!(key in look.draft)) delete draft[key];
     Object.assign(draft, structuredClone(look.draft));
     ({ extending, refilmId, finishing, animated } = look);
-    sizesOpen = cameraOpen = false;
+    cameraOpen = false;
     pieceOpen = null;
     failure = element.erreur || '';
     render();
@@ -6099,10 +5954,7 @@ export function setupStudio({
       reprise = null;
       // (0.6.600) What it proposes is the next creation: on the screen, with its summary at the top; a take of the
       // bobine set in the panel is let go first (what Moodix AI sets is not hers).
-      dropElement();
-      watched = bare = null;
-      screenOn = 'media';
-      sayScreen();
+      newTakeScreen();
       // (0.6.554) Held by the server after its « Générer » (a setting changed since): that « Préparation… » is over.
       if (request.askedAgain && working?.external) working = null;
       // Its conversation, the one shown (0.6.81): left meanwhile, the proposal waits there.
@@ -6955,7 +6807,6 @@ export function setupStudio({
       workflow = modelOfRequest(request, list);
     if (!modelsOf(target).length) return null;
     mode = target;
-    sizesOpen = false;
     // An action on a take (Agrandir, Interpoler), a model the Studio has not: its mode alone. (0.6.261) Nor one it has
     // (lot 4: the Studio lists them): shown as a creation of its mode, the prompt of Image was emptied the whole take.
     if (!workflow || FINISH[verb]) {
@@ -7069,7 +6920,7 @@ export function setupStudio({
     // (Its count with it: the next work counts from its own go.)
     elapsed.stop();
   }
-  /** The Studio as it is, kept to be put back (asItWas): before a take it follows, of the Chat or of the Bobine. */
+  /** The Studio as it is, kept to be put back: before a take it follows (asItWas), before a look (« Revenir », leaveLook). */
   function asItIs() {
     return {
       mode,
@@ -7080,6 +6931,8 @@ export function setupStudio({
       extending,
       // (0.6.321) The clip in hand filmed again (« Changer la caméra »), not continued: see putBack.
       refilmId,
+      finishing,
+      animated,
       // What a model showed first, for « Enregistrer » (paintSave): not the settings of the take followed.
       presetShown: { ...presetShown },
       baselines: { ...baselines },
@@ -7222,12 +7075,13 @@ export function setupStudio({
       watchedShown() ?? kept[mode] ?? (bare === mode ? null : ownRuns().find(item => mediaOf(item) === mode)) ?? null
     );
   }
-  /** The image model « Modifier » works with: the one in hand when it takes an image to modify, else the first that does. */
-  function editor() {
-    const list = offered('create_image').filter(item => !item.unavailable && takesImages(item, 'source')),
-      held = modelsOf('image').find(item => item.id === drafts.image.workflow);
-    return list.find(item => item.id === held?.id) ?? list[0] ?? null;
+  /** Le modèle prêt qui sait le faire : celui que l'utilisateur a en main dans ce mode, sinon le premier. */
+  function modeleQui(id, sait) {
+    const list = offered(modeOf(id).verb).filter(item => !item.unavailable && sait(item));
+    return list.find(item => item.id === drafts[id].workflow) ?? list[0] ?? null;
   }
+  /** Celui avec lequel « Modifier » part d'une image. */
+  const editor = () => modeleQui('image', item => takesImages(item, 'source'));
   // Agrandie (Real-ESRGAN) or interpolée (RIFE): made from a clip too (its « source_video »), but the
   // whole clip again, not its continuation (17/11: they were said « ↳ SUITE », their length « + »).
   // (0.6.256) An image agrandie too (SeedVR2, Real-ESRGAN): made from its « source_image ».
@@ -7297,17 +7151,18 @@ export function setupStudio({
         delete kept[key];
         if (pinned === record.id) pinned = null;
       }
+      for (const key of Object.keys(looked?.kept ?? {})) if (matches(looked.kept[key])) delete looked.kept[key];
       // (0.6.300) Nor anything else of it. Looked at (« Afficher dans le Studio »), it kept the Studio on it:
       // the next take of the Chat no longer chose the mode. Laid in a case (« Animer », « Modifier », dropped
       // there), its case stayed filled, and « Générer » sent a take that was gone, refused by the server.
       // (In the drafts in hand, in those the page goes back to after a look, in those of the other conversations.)
-      // (Et dans ce qu'un refus rendrait.)
-      const avants = [proposal?.avant, proposal?.reprise?.avant, reprise?.avant].filter(Boolean);
-      for (const avant of avants) {
-        if (matches(avant.extending)) avant.extending = null;
-        if (matches(avant.finishing?.record)) avant.finishing = null;
+      // (Et dans ce que rendraient un refus, « Revenir », la prise de la bobine qui quitte le panneau.)
+      const cotes = [proposal?.avant, proposal?.reprise?.avant, reprise?.avant, looked, freeDraft].filter(Boolean);
+      for (const cote of cotes) {
+        if (matches(cote.extending)) cote.extending = null;
+        if (matches(cote.finishing?.record)) cote.finishing = null;
       }
-      const emptied = [drafts, looked?.drafts, avants.map(avant => avant.draft), ...[...leftDrafts.values()].map(left => left.drafts)].map(set =>
+      const emptied = [drafts, looked?.drafts, cotes.map(cote => cote.draft), ...[...leftDrafts.values()].map(left => left.drafts)].map(set =>
         withoutTake(set, record.id, index),
       );
       if (emptied[0]) notice('La prise supprimée a été retirée de sa case.');
@@ -7339,8 +7194,6 @@ export function setupStudio({
    */
   function editImage(record) {
     const model = editor();
-    if (!model || working) return;
-    if (proposal?.mode === 'image') return notice('Moodix AI est en train de proposer');
     // (0.6.298) Another page than « Agrandir » or « Interpoler », when one of them is open: it stayed (the same
     // medium keeps it, setMode), its model took the name of the model to edit with, and the image went in a
     // case of the draft hidden behind it. The click seemed to do nothing.
@@ -7356,10 +7209,7 @@ export function setupStudio({
    * plateau open. « Modifier » with the camera, as one would do it by hand.
    */
   function reangleImage(record) {
-    if (working) return notice(whyNot() || BUSY_HERE);
-    if (proposal) return notice('Moodix AI est en train de proposer');
     const model = turner();
-    if (!model) return notice(REANGLE_NONE);
     finishing = null;
     leaveLook();
     setMode('image');
@@ -7374,20 +7224,12 @@ export function setupStudio({
     render();
   }
   /** (0.6.600) The model of the images that turns the view of an image (Qwen Image Edit), when one is ready here. */
-  function turner() {
-    return (
-      offered('create_image').find(
-        item => !item.unavailable && item.camera === 'turn' && takesImages(item, 'source'),
-      ) ?? null
-    );
-  }
+  const turner = () => modeleQui('image', item => item.camera === 'turn' && takesImages(item, 'source'));
   /**
    * (0.6.555, capture 1f) « En objet 3D »: the image in the case of the page Objet 3D, which opens; « Générer » there
    * makes the object. Its model is the first of that page (TRELLIS), greyed with why when it cannot run here.
    */
   function objectFrom(record) {
-    if (working) return notice(whyNot() || BUSY_HERE);
-    if (proposal) return notice('Moodix AI est en train de proposer');
     finishing = null;
     leaveLook();
     setMode('object');
@@ -7397,7 +7239,7 @@ export function setupStudio({
   /** (0.6.566) The image of the object, dropped on the screen of the page Objet 3D: a take of the Sortie or a file. */
   function objectImage({ record = null, file = null }) {
     if (working) return notice(whyNot() || BUSY_HERE);
-    if (proposal) return notice('Moodix AI est en train de proposer');
+    if (proposal) return notice(PROPOSE);
     if (record) return putCreation(record, 'source', 0);
     void fill('source', 0, file);
   }
@@ -7409,29 +7251,22 @@ export function setupStudio({
     render();
   }
   /**
-   * Where « Animer » puts a picture. (0.6.256, lot 4, captures A07 and A08) Always its start image (« Début »), with
-   * the first video model that takes one: among its references before (Sujet), the video did not start from it.
+   * The video model « Animer » starts from a picture with. (0.6.256, lot 4, captures A07 and A08) Always as its start image
+   * (« Début »): among its references before (Sujet), the video did not start from it.
    */
-  function animation() {
-    const video = offered('create_video').find(item => !item.unavailable && takesImages(item, 'start_image'));
-    return video ? { video, role: 'start_image' } : null;
-  }
+  const animator = () => modeleQui('video', item => takesImages(item, 'start_image'));
   /**
-   * « Animer » (7 bis 11): the picture goes to the first video model that starts from an image, as its start image,
+   * « Animer » (7 bis 11): the picture goes to a video model that starts from an image, as its start image,
    * in place of the one there. (0.6.256) The page Vidéo opens with it: on its screen at half its light, « DÉBUT » at
    * its top left (animatedStart), the format its own (greyed meanwhile, why said), « × 1 » again, the cursor in the
    * prompt, « Décrivez le mouvement… » when it is empty; the picture flies from the screen to its case. Not while a
    * proposal of Moodix AI waits.
    */
   function animateImage(record) {
-    if (!record) return;
-    const target = animation();
-    if (!target || working) return;
-    if (proposal) return notice('Moodix AI est en train de proposer');
+    const video = animator();
     // Les fichiers déposés et les modèles de chat sans vision gardent le départ manuel.
     if (onAnimate(record)) return;
-    const { video } = target,
-      draft = drafts.video;
+    const draft = drafts.video;
     // Where it flies from: the picture of the screen (the take of Image), before Vidéo is drawn.
     const from = flightStart();
     // (0.6.298) « Interpoler » or « Agrandir » of a video left for it, as for « Modifier » (editImage).
@@ -7576,12 +7411,13 @@ export function setupStudio({
         ? { ...entry, run: () => void remove(record).then(went => went && gone(record)) }
         : entry.id === 'details'
           ? entry
-          : { ...entry, run: () => act(entry.run) },
+          : { ...entry, run: () => act(() => takeAction(record, entry.id)) },
     );
     entries.push(...actions);
     for (const [id, label] of [['upscale', 'Upscale'], ...(mediaOf(record) === 'video' ? [['interpolate', 'Interpoler']] : [])]) {
       if (!['image', 'video'].includes(mediaOf(record))) break;
-      const why = takeActions.why(id, mediaOf(record));
+      const sans = takeActions.why(id, mediaOf(record)),
+        why = empeche(id) || sans;
       entries.push({ id, label, title: why || ACTION_TIPS[id], off: Boolean(why), run: () => act(() => takeAction(record, id)) });
     }
     if (mediaOf(record) !== 'object')
@@ -7693,141 +7529,63 @@ export function setupStudio({
     },
     true,
   );
-  /**
-   * Why a clip cannot be continued now, or '' when it can: a proposal of Moodix AI waits (the Studio
-   * shows what it will make, as for « Animer »), or no workflow continues a video here. Then
-   * « Prolonger » is greyed with that reason, as on the bar of the screen (output-actions.mjs): set
-   * all the same, it left the Studio with « Aucun workflow prêt » and nothing to come back with.
-   */
-  function cannotExtend() {
-    if (proposal) return 'Moodix AI est en train de proposer';
-    const list = info?.tools?.extend_video ?? [];
-    if (list.some(item => !item.unavailable)) return '';
-    return list[0]?.unavailable || 'Aucun modèle ne sait prolonger une vidéo.';
+  /** « Prolonger » : la suite d'une vidéo, dans Vidéo d'où qu'on la demande. */
+  function extendTake(record) {
+    if (mode !== 'video') setMode('video');
+    extending = record;
+    finishing = null;
+    // (0.6.244) Continued, not filmed again: the same clip whose camera was being changed (or was, a
+    // moment ago) is an ordinary clip again.
+    refilmId = null;
+    failure = '';
+    render();
+    $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
   }
-  /** What can be done with a creation: Prolonger or Animer first, then Modifier, Ouvrir, Supprimer. */
+  /** (0.6.240) « Changer la caméra »: the same clip filmed again from a camera placed by hand, with a model made for it. */
+  function refilmTake(record) {
+    // Made in Vidéo, as a continuation is: the clip takes the place of the start of a new video.
+    if (mode !== 'video') setMode('video');
+    extending = record;
+    finishing = null;
+    refilmId = record.id;
+    failure = '';
+    // Its plateau is there at once: it is what the action is for.
+    pieceOpen = null;
+    tableFocus = true;
+    render();
+    // (0.6.251) After a change of camera made here: its tools read again, for the time it took (the bar
+    // of the size says it), then drawn with them while the clip is still the one in hand.
+    if (toolsStale)
+      void load()
+        .then(() => {
+          if (refilming() && extending?.id === record.id && !working) render();
+        })
+        .catch(() => {});
+    $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
+  }
+  /** Ce qu'on peut faire d'une prise, pour son menu : ses mots, et grisé avec sa raison (empeche). */
   function actionsOf(record) {
     const media = mediaOf(record),
-      list = [];
+      list = [],
+      peut = (id, label, tip, { ligne = false } = {}) => {
+        const why = empeche(id);
+        list.push({ id, label, title: why ? (ligne ? tip + '\n' : '') + why : tip, off: Boolean(why) });
+      };
     if (media === 'video') {
-      const held = cannotExtend();
-      list.push({
-        id: 'extend',
-        label: 'Prolonger',
-        glyph: 'act-extend',
-        title: held ? 'Prolonger · écrire la suite de ce clip\n' + held : 'Prolonger · écrire la suite de ce clip',
-        off: Boolean(held),
-        run: () => {
-          if (working) return;
-          const refused = cannotExtend();
-          if (refused) return notice(refused);
-          // A continuation is made in Vidéo. The Sortie shows the whole project in every mode: pressed
-          // from Image or Son, the clip made of that mode a continuation without its banner (no
-          // « Annuler », no format, « Générer la suite » sending the clip as the source of an image).
-          if (mode !== 'video') setMode('video');
-          extending = record;
-          finishing = null;
-          // (0.6.244) Continued, not filmed again: the same clip whose camera was being changed (or was, a
-          // moment ago) is an ordinary clip again.
-          refilmId = null;
-          failure = '';
-          render();
-          $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
-        },
-      });
+      peut('extend', 'Prolonger', 'Prolonger · écrire la suite de ce clip', { ligne: true });
+      if (info?.tools?.refilm_video?.length) peut('refilm', 'Changer d’angle', ACTION_TIPS.refilm, { ligne: true });
     }
-    // (0.6.240) « Changer la caméra »: the same clip filmed again from a camera placed by hand, with a model
-    // made for it. Greyed with its reason while that model lacks its files.
-    if (media === 'video' && (info?.tools?.refilm_video ?? []).length) {
-      const able = info.tools.refilm_video.find(item => !item.unavailable),
-        held = proposal ? 'Moodix AI est en train de proposer' : able ? '' : info.tools.refilm_video[0].unavailable || 'Indisponible.';
-      list.push({
-        id: 'refilm',
-        label: 'Changer d’angle',
-        glyph: 'camera',
-        title: held ? ACTION_TIPS.refilm + '\n' + held : ACTION_TIPS.refilm,
-        off: Boolean(held),
-        run: () => {
-          if (working) return;
-          if (held) return notice(held);
-          // Made in Vidéo, as a continuation is: the clip takes the place of the start of a new video.
-          if (mode !== 'video') setMode('video');
-          extending = record;
-          finishing = null;
-          refilmId = record.id;
-          failure = '';
-          // Its plateau is there at once: it is what the action is for.
-          pieceOpen = null;
-          tableFocus = true;
-          render();
-          // (0.6.251) After a change of camera made here: its tools read again, for the time it took (the bar
-          // of the size says it), then drawn with them while the clip is still the one in hand.
-          if (toolsStale)
-            void load()
-              .then(() => {
-                if (refilming() && extending?.id === record.id && !working) render();
-              })
-              .catch(() => {});
-          $('studio-view')?.scrollTo?.({ top: 0, behavior: 'smooth' });
-        },
-      });
-    }
-    if (media === 'image' && animation())
-      list.push({
-        id: 'animate',
-        label: 'Animer',
-        glyph: 'act-animate',
-        // (0.6.198) The words of the bar of a take (« Animer · en faire une vidéo » before).
-        title: proposal ? 'Moodix AI est en train de proposer' : ACTION_TIPS.animate,
-        off: Boolean(proposal),
-        run: () => animateImage(record),
-      });
-    // (0.6.600, his choice 13 of 04/12) « Changer la caméra » of an image: Qwen Image Edit, the Caméra open; greyed
-    // with why when no model of the images turns a view here.
     if (media === 'image') {
-      const none = turner() ? '' : REANGLE_NONE;
-      list.push({
-        id: 'reangle',
-        label: 'Changer d’angle',
-        glyph: 'camera',
-        title: proposal
-          ? 'Moodix AI est en train de proposer'
-          : none || 'Changer d’angle : la même image, vue d’un autre angle',
-        off: Boolean(proposal || none),
-        run: () => reangleImage(record),
-      });
+      // (0.6.198) The words of the bar of a take (« Animer · en faire une vidéo » before).
+      if (animator()) peut('animate', 'Animer', ACTION_TIPS.animate);
+      peut('reangle', 'Changer d’angle', ACTION_TIPS.reangle);
+      if (editor()) peut('edit', 'Modifier', 'Modifier · repartir de cette image');
+      // (0.6.555) « En objet 3D », in its menu, with a model of the page Objet 3D ready here.
+      if ((info?.tools?.create_object ?? []).some(item => !item.unavailable && !item.missing)) peut('object', 'En objet 3D', ACTION_TIPS.object);
     }
-    // Not in the design, kept: an image starts the next one, with a model that takes one. Held while
-    // Moodix AI proposes an image: the slots of Image are those of its proposal.
-    if (media === 'image' && editor())
-      list.push({
-        id: 'edit',
-        label: 'Modifier',
-        glyph: 'edit',
-        title: proposal?.mode === 'image' ? 'Moodix AI est en train de proposer' : 'Modifier · repartir de cette image',
-        off: proposal?.mode === 'image',
-        run: () => editImage(record),
-      });
-    // (0.6.555) « En objet 3D », in its menu, with a model of the page Objet 3D ready here.
-    if (media === 'image' && (info?.tools?.create_object ?? []).some(item => !item.unavailable && !item.missing))
-      list.push({
-        id: 'object',
-        label: 'En objet 3D',
-        glyph: 'cube',
-        title: proposal ? 'Moodix AI est en train de proposer' : ACTION_TIPS.object,
-        off: Boolean(proposal),
-        run: () => objectFrom(record),
-      });
     // (0.6.198) « Ouvrir », as the bar of a take opens the same page (« Détails » before).
-    list.push({ id: 'details', label: 'Ouvrir', glyph: 'info', title: ACTION_TIPS.details, run: () => showDetails(record) });
-    list.push({
-      id: 'delete',
-      label: 'Supprimer',
-      glyph: 'trash',
-      title: DELETE_TIP,
-      danger: true,
-      run: () => void remove(record),
-    });
+    list.push({ id: 'details', label: 'Ouvrir', title: ACTION_TIPS.details, run: () => showDetails(record) });
+    list.push({ id: 'delete', label: 'Supprimer', title: DELETE_TIP, danger: true });
     return list;
   }
   /** The length of a creation (`added`: what a continuation adds to its clip). */
@@ -8199,7 +7957,7 @@ export function setupStudio({
       pane = null;
     if (engine && !gone) line.title = alone ? engine : `${line.textContent} ${engine}`;
     if (running) {
-      // Its bar, its figures (sayFetch), « Arrêter » after a rule, as a take being made.
+      // Its bar, its figures (sayFetch), « Arrêter », as a take being made.
       go.disabled = true;
       go.title = missingWhy(workflow);
       go.setAttribute('role', 'progressbar');
@@ -8207,12 +7965,10 @@ export function setupStudio({
       go.setAttribute('aria-valuemax', '100');
       go.setAttribute('aria-label', 'Téléchargement de ' + name);
       const cancel = () => void api('downloads/cancel', {}).catch(error => notice(error.message)),
-        rule = node('span', 'studio-go-rule'),
         halt = button('studio-stop', '', cancel, 'stop');
-      rule.setAttribute('aria-hidden', 'true');
       halt.setAttribute('aria-label', 'Arrêter le téléchargement');
       halt.title = 'Arrêter le téléchargement';
-      glass.append(go, rule, halt);
+      glass.append(go, halt);
       line = node('p', 'studio-absent-line', missingWhy(workflow));
       // (0.6.479) Its line too: what the download does changes from its files to the engine (sayFetch). Filled at once:
       // drawn again meanwhile (the tools read again as the engine is prepared), the button stood empty a second.
@@ -8492,7 +8248,7 @@ export function setupStudio({
     if (next !== mode) fetchError = '';
     mode = next;
     failure = '';
-    sizesOpen = cameraOpen = false;
+    cameraOpen = false;
     pieceOpen = null;
     if (next !== 'video') extending = null;
     // (0.6.256) The page Agrandir (Interpoler) of a take is left for another kind, as Prolonger is.
@@ -8760,7 +8516,7 @@ export function setupStudio({
     montage.releaseElement(bound.id);
     bound = null;
     if (freeDraft) {
-      drafts[freeDraft.kind ?? 'video'] = freeDraft.draft;
+      drafts[freeDraft.kind] = freeDraft.draft;
       ({ mode, extending, refilmId, finishing, animated } = freeDraft);
     }
     freeDraft = null;
@@ -9495,7 +9251,6 @@ export function setupStudio({
     const key = sizeKey(size);
     Object.assign(draft, { format: formatId, formatChosen: true, size: key, resolution: size.step ?? null });
     if (!size.step) draft.sized = key;
-    sizesOpen = false;
     if (!live) return render();
     const page = globalThis.document,
       frame = page?.querySelector?.('#studio-view .studio-frame');
@@ -9680,14 +9435,12 @@ export function setupStudio({
     }
     const desk = node('div', 'studio-desk'),
       write = node('section', 'studio-block is-input studio-write'),
-      preview = node('section', 'studio-block is-preview studio-center'),
-      settings = node('section', 'studio-block is-settings studio-settings');
+      preview = node('section', 'studio-block is-preview studio-center');
     write.setAttribute('aria-label', 'Entrée');
     preview.setAttribute('aria-label', 'Aperçu et génération');
     // (0.6.821) It takes the keys of its player when it is pressed, as the screen of the bobine does (screenKeys).
     preview.tabIndex = -1;
     preview.onkeydown = screenKeys;
-    settings.setAttribute('aria-label', 'Réglages');
 
     // Entrée: what the user writes and hands over.
     // (0.6.207) A continuation has no banner above the prompt any more (« Suite de la prise 5 : … », « Annuler »):
@@ -9811,7 +9564,7 @@ export function setupStudio({
       // its page of Paramètres › Modèles).
       finishSize = finish ? finishBlock(workflow, finish) : null,
       // (0.6.250) A clip filmed again: the size it is brought to, in the place of the length.
-      shape = finish ? null : refilming() ? refilmBlock(workflow) : shapeBlock(workflow, { resolution: false }),
+      shape = finish ? null : refilming() ? refilmBlock(workflow) : shapeBlock(workflow),
       // Those of the user show on a proposal of Moodix AI too: it is made with them (edits).
       styled = workflow.styled && mode !== 'audio' && !extending,
       loras = finish ? null : loraBlock(workflow, styled),
@@ -10169,7 +9922,6 @@ export function setupStudio({
    * is no longer drawn (the camera taken away with its ×) : le dernier qui répond, se voit et sert.
    */
   let refocusTo = null;
-  // (0.6.466) « Vider la file » too.
   const REFOCUSED = [
     'studio-tries',
     'camera-block-open',
@@ -10177,7 +9929,6 @@ export function setupStudio({
     'studio-duration',
     'studio-go',
     'studio-stop',
-    'studio-clear',
   ];
   function focusKey(element) {
     if (!element?.matches?.(':focus-visible') || ['TEXTAREA', 'INPUT', 'SELECT'].includes(element.tagName)) return null;
@@ -10239,6 +9990,12 @@ export function setupStudio({
       moreWatches.set(key, watch);
     }
   }
+  /** Où en était chaque bloc de SCROLLED au dernier dessin. */
+  let tops = [];
+  function scrollAgain(selector, at) {
+    const block = tops[at] ? document.querySelector?.(selector) : null;
+    if (block) block.scrollTop = tops[at];
+  }
   function render() {
     aimed = [];
     kinds();
@@ -10282,9 +10039,9 @@ export function setupStudio({
       }
       return keepKinds(body);
     }
-    // (0.6.102) Where the blocks that scroll in themselves were, Réglages and Entrée: drawn again, they stay there (a
-    // LoRA switched, « Plus de réglages » opened, a case filled sent them back to their top).
-    const tops = SCROLLED.map(selector => document.querySelector?.(selector)?.scrollTop ?? 0);
+    // (0.6.102) Where the blocks that scroll in themselves were: drawn again, they stay there (a LoRA switched, a case
+    // filled sent them back to their top).
+    tops = SCROLLED.map(selector => document.querySelector?.(selector)?.scrollTop ?? 0);
     const desk = form();
     if (sketched) desk.classList.add('is-arriving');
     sketched = false;
@@ -10311,10 +10068,7 @@ export function setupStudio({
     tableFocus = false;
     // (0.6.540) What Moodix AI understood, its words whole in its bubble when they are cut, as long as it is shown.
     if (explaining && explaining.element.isConnected !== false) explaining.measure();
-    SCROLLED.forEach((selector, at) => {
-      const block = tops[at] ? document.querySelector?.(selector) : null;
-      if (block) block.scrollTop = tops[at];
-    });
+    SCROLLED.forEach(scrollAgain);
     moreBelow(document.querySelector?.(INPUTS));
     moreBelow(document.querySelector?.(PROMPT_TEXT), 'prompt');
     if (working) progress();
@@ -10377,7 +10131,6 @@ export function setupStudio({
     // (0.6.148) The bobine shows the takes of the project too: one made or removed is shown there. (0.6.600) Under the
     // Studio now.
     if (globalThis.document?.body?.dataset?.view === 'studio') montage.refreshed();
-    settleSwap();
   }
   /**
    * Reads the tools of the Studio (the server checks the files of every workflow: most of a
@@ -10746,7 +10499,7 @@ export function setupStudio({
       // left as they were, the format and the size shown were those of the take before.
       const format = nearestFormat(made.width, made.height);
       // (0.6.518) Its size as it was. No named resolution in hand: none was chosen here (a cran clicked is kept from
-      // one model to another, a size put back is not); its cran is lit when it is one (resolutionLine).
+      // one model to another, a size put back is not); its cran is lit when it is one (resolutionMenu).
       if (format)
         Object.assign(draft, { format: format.id, size: sizeKey(made), formatChosen: true, resolution: null });
     }
@@ -10873,8 +10626,8 @@ export function setupStudio({
       siens = ecrits();
     for (const item of MODES) {
       if (fresh && !fresh.has(item.id)) continue;
-      // (Écrit là depuis, la suivante à créer : elle reste.)
-      if (siens.includes(item.id)) continue;
+      // (Écrit là depuis, la suivante à créer : elle reste. De même la vidéo qu'on prolonge ou qu'on refilme.)
+      if (siens.includes(item.id) || (extending && item.id === 'video')) continue;
       // The last take of the mode that one of its models made (not an enlargement, which has no settings).
       const models = new Set(modelsOf(item.id).map(model => model.id)),
         last = own.find(record => mediaOf(record) === item.id && models.has(record.workflowId));
@@ -10886,8 +10639,7 @@ export function setupStudio({
     // The screen shows that newest take: its mode (when a model makes that kind here), and no longer
     // a take the Studio kept on it; one opened from the chat (« Afficher dans le Studio ») stays.
     for (const kind of Object.keys(kept)) if (kept[kind].id !== pinned) delete kept[kind];
-    if (!pinned && modelsOf(mediaOf(own[0])).length) mode = mediaOf(own[0]);
-    extending = null;
+    if (!pinned && !extending && modelsOf(mediaOf(own[0])).length) mode = mediaOf(own[0]);
     // (0.6.261) The page Agrandir (Interpoler) of a take no longer on its screen: left, as Prolonger is. It still said
     // « À agrandir · PRISE 1 » and made it larger with the take of the Chat shown, « PRISE 2 ».
     if (finishing && kept[mediaOf(finishing.record)]?.id !== finishing.record.id) finishing = null;
@@ -10948,7 +10700,7 @@ export function setupStudio({
     Object.assign(kept, before.kept);
     // (0.6.321) With the clip in hand, whether its camera was being changed: « Prolonger » of it while another take
     // was looked at, then « Revenir », and « Changer la caméra » came back as « Générer la suite ».
-    ({ mode, advanced, pinned, extending, refilmId, poses } = before);
+    ({ mode, advanced, pinned, extending, refilmId, finishing, animated, poses } = before);
   }
   /**
    * A creation put on the screen to see what made it (16/11): dropped there from the Sortie or from
@@ -10963,7 +10715,7 @@ export function setupStudio({
   function cannotLook(kind) {
     // (0.6.528) An object in 3D had no screen in the Studio: its window showed it (Ouvrir). (0.6.555) Its page now.
     if (working) return 'Une création est en cours : attendez sa fin pour en regarder une autre.';
-    if (proposal || ai) return 'Moodix AI est en train de proposer';
+    if (proposal || ai) return PROPOSE;
     // Nor while a character waits for its check (0.6.88): looked at, the image to check left the screen.
     if (checking) return 'Un personnage attend votre réponse dans le Studio : « OK », « Autre image » ou « Annuler ».';
     // A kind no model makes here has no screen: the Studio would only say so.
@@ -10975,18 +10727,14 @@ export function setupStudio({
     const refused = cannotLook(mediaOf(record));
     if (refused) return notice(refused);
     // (0.6.600) Its page and its settings are those of the take: on the screen as the page shows it.
-    dropElement();
-    watched = bare = null;
-    screenOn = 'media';
-    sayScreen();
-    looked ??= { mode, drafts: structuredClone(drafts), advanced, kept: { ...kept }, pinned, extending, refilmId, poses: { ...poses } };
+    newTakeScreen();
+    looked ??= asItIs();
     const target = mediaOf(record);
     mode = target;
     kept[target] = record;
     pinned = record.id;
     extending = null;
     finishing = animated = null;
-    sizesOpen = false;
     failure = '';
     if (info && madeWith(target, record)) {
       // (0.6.206, point 5 of LOTS.md) « Plus de réglages » is not opened for it any more: a window now, it
@@ -11013,7 +10761,6 @@ export function setupStudio({
     // put back under it, went with « Générer » as changes of the user.
     if (!looked || working || proposal || checking || ai) return;
     leaveLook();
-    sizesOpen = false;
     failure = '';
     render();
   }
@@ -11039,12 +10786,14 @@ export function setupStudio({
     if (known) return inspect(known);
     let resource = null;
     if (kind !== 'audio') [resource = null] = await assets.importFiles([file], { project: project() }).catch(() => []);
-    if (working || proposal || ai) return;
     if (moved())
       return notice(
         (resource ? 'Fichier gardé dans les références du projet, mais pas montré' : 'Fichier non montré') +
           ' : la conversation a changé entre-temps.',
       );
+    // (Une création, une proposition venues entre-temps : dit.)
+    const tard = cannotLook(kind);
+    if (tard) return notice(tard);
     const address = resource ? resource.originalUrl || resource.previewUrl : (globalThis.URL?.createObjectURL?.(file) ?? '');
     if (!address) return notice('Ce fichier n’a pas pu être lu.');
     inspect(
@@ -11111,61 +10860,6 @@ export function setupStudio({
     if (!document.querySelector('dialog[open]')) shortcut(event);
   });
   /**
-   * (0.6.518) The list « ··· » of the resolution: a window of glass at the left of the column of the Réglages, over the
-   * preview, as « Plus de réglages », level with its line (maquette « format et résolution », capture 2b); it closes at
-   * a press outside it, at Échap (the focus back on « ··· »), at a size chosen. One list open at a time.
-   */
-  function showSizes(menu, more) {
-    if (advanced) closeMore();
-    const column = document.querySelector?.('#studio-view .studio-block.is-settings'),
-      line = more.closest?.('.studio-res-line');
-    openPopup(menu, more, { beside: column });
-    const top = line?.getBoundingClientRect?.().top,
-      tall = menu.getBoundingClientRect?.().height;
-    if (Number.isFinite(top) && Number.isFinite(tall))
-      menu.style.top = Math.round(Math.max(8, Math.min(top - 24, (globalThis.innerHeight ?? 800) - tall - 8))) + 'px';
-    const first =
-      menu.querySelector?.('.is-chosen:not(.is-off)') ?? menu.querySelector?.('.studio-size-item:not(.is-off)');
-    first?.focus?.();
-  }
-  function closeSizes({ refocus = false } = {}) {
-    sizesOpen = false;
-    const menu = document.querySelector?.('#studio-view .studio-size-menu'),
-      more = document.querySelector?.('#studio-view .studio-cran.is-more');
-    if (menu) closePopup(menu);
-    more?.setAttribute?.('aria-expanded', 'false');
-    if (refocus) more?.focus?.();
-  }
-  document.addEventListener?.('pointerdown', event => {
-    if (!sizesOpen || event.target?.closest?.('.studio-crans-wrap')) return;
-    closeSizes();
-  });
-  // The list left open while the window changes size is placed again beside the column, which moved with it.
-  globalThis.addEventListener?.('resize', () => {
-    const menu = document.querySelector?.('#studio-view .studio-size-menu'),
-      more = document.querySelector?.('#studio-view .studio-cran.is-more');
-    if (sizesOpen && menu && more && !menu.hidden) showSizes(menu, more);
-  });
-  document.addEventListener?.(
-    'keydown',
-    event => {
-      if (!sizesOpen || document.querySelector?.('dialog[open]')) return;
-      const menu = document.querySelector?.('#studio-view .studio-size-menu');
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation?.();
-        return closeSizes({ refocus: true });
-      }
-      // The arrows go from one size it makes to the next, as in the lists of glass (glass-menu.mjs).
-      if (!['ArrowDown', 'ArrowUp'].includes(event.key) || !menu?.contains?.(document.activeElement)) return;
-      event.preventDefault();
-      const items = [...menu.querySelectorAll('[role="option"]:not(.is-off)')],
-        at = items.indexOf(document.activeElement);
-      items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus?.();
-    },
-    true,
-  );
-  /**
    * The window of the settings of the model.
    */
   function showMore(pane, more) {
@@ -11177,6 +10871,8 @@ export function setupStudio({
     // À droite de la colonne : jamais sur « Créer ».
     const edge = more?.closest?.('.studio-block')?.getBoundingClientRect?.().right;
     if (edge > 0) pane.style.left = Math.max(edge + 6, parseFloat(pane.style.left) || 0) + 'px';
+    // (Montrée seulement maintenant : cachée, elle ne gardait pas sa place.)
+    scrollAgain(REGLAGES, SCROLLED.indexOf(REGLAGES));
     // Opened by its pill, the focus goes into it (its first field): the pill drawn again had lost it.
     if (moreFocus) pane.querySelector?.('input, select, textarea, button')?.focus?.();
     moreFocus = false;
@@ -11202,8 +10898,7 @@ export function setupStudio({
   document.addEventListener?.(
     'keydown',
     event => {
-      // (One Échap closes one thing: « ··· » of the formats, open too, has taken it; a list open in the
-      // window takes it first.)
+      // (One Échap closes one thing: a list open in the window takes it first.)
       if (event.key !== 'Escape' || event.defaultPrevented || !advanced || document.querySelector?.('dialog[open]')) return;
       if (event.target?.closest?.('[role="listbox"]')) return;
       event.preventDefault();
@@ -11293,7 +10988,7 @@ export function setupStudio({
     watch,
     show,
     // (0.6.240) « Changer la caméra » of a take, asked from the Chat or the Archives.
-    refilm: record => actionsOf(record).find(action => action.id === 'refilm')?.run(),
+    refilm: record => takeAction(record, 'refilm'),
     // (0.6.612) « Changer la caméra » of an image, asked from the window of a take: as under the screen (reangleImage,
     // 0.6.600), its tools and the takes of the conversation read first (actFromAfar).
     turn: record => actFromAfar(record, 'reangle'),
@@ -11307,7 +11002,7 @@ export function setupStudio({
     // (0.6.907) The image is nobody's any more: (0.6.916) « Ne plus en faire un personnage » at the foot of its sheet.
     castLeave: record => distribution.leaveTake(record),
     // (0.6.256) The page Agrandir or Interpoler of a take, asked from the Chat or the Archives.
-    finish: (record, verb) => finishTake(record, verb),
+    finish: (record, verb) => takeAction(record, verb),
     // (0.6.474) Animer or Prolonger of a take, asked from the viewer of the Sortie or the Archives: as on the screen.
     act: (record, id) => actFromAfar(record, id),
     // (0.6.260) Why that page cannot open now ('' when it can): asked there before the Chat is left.
@@ -11330,8 +11025,7 @@ export function setupStudio({
       if (stage && stage !== request.plan?.stage && request.plan?.editable?.stages?.includes(stage)) edits.stage = stage;
       return edits;
     },
-    finishBlocked: () =>
-      working ? whyNot() || BUSY_HERE : proposal ? 'Moodix AI est en train de proposer' : '',
+    finishBlocked: () => (working ? whyNot() || BUSY_HERE : proposal ? PROPOSE : ''),
     conversationChanged,
     invalidate,
     modelsFolderChanged,
@@ -11372,7 +11066,9 @@ export function setupStudio({
     garder() {
       // Une prise regardée pour ce qui l'a faite : le Studio d'avant, pas celui de cette prise.
       const laisses = [...leftDrafts];
-      if (draftsKey !== null) laisses.push([draftsKey, laissee(drafts, looked ?? undefined)]);
+      // (Une prise de la bobine dans le panneau est à la bobine : ce qui y était avant elle.)
+      const libre = freeDraft && { mode: freeDraft.mode, drafts: { ...drafts, [freeDraft.kind]: freeDraft.draft }, poses };
+      if (draftsKey !== null) laisses.push([draftsKey, laissee(drafts, looked ?? libre ?? undefined)]);
       // L'adresse d'un fichier de cette page ne mène nulle part dans la suivante.
       return { laisses: JSON.parse(JSON.stringify(laisses, (_, valeur) => (typeof valeur === 'string' && valeur.startsWith('blob:') ? '' : valeur))) };
     },

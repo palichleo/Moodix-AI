@@ -29,7 +29,7 @@ const tous = racine => [racine, ...racine.children.flatMap(un => (un instanceof 
 const tour = () => new Promise(fini => setTimeout(fini, 5));
 
 /** Deux lieux au serveur, « Le phare » et « La digue » ; la fiche du phare ouverte dans la fenêtre de son image. */
-async function ouverte() {
+async function ouverte(options = {}) {
   const membre = (id, name) => ({ id, kind: 'place', name, aliases: [], always: '', pictures: [], voice: null }),
     serveur = [membre('phare', 'Le phare'), membre('digue', 'La digue')],
     dits = [],
@@ -53,6 +53,7 @@ async function ouverte() {
     runs: () => [],
     page: null,
     timers: { set: () => 1, clear() {} },
+    ...options,
   });
   cast.projectChanged();
   await tour();
@@ -63,7 +64,8 @@ async function ouverte() {
     champ(classe).value = texte;
     champ(classe).oninput();
   };
-  return { cast, serveur, dits, envois, page, champ, ecrire, nom: () => cast.members().find(un => un.id === 'phare').name };
+  const boutons = () => tous(hote).filter(un => un.tagName === 'BUTTON');
+  return { cast, boutons, serveur, dits, envois, page, champ, ecrire, nom: () => cast.members().find(un => un.id === 'phare').name };
 }
 
 test('un nom déjà pris, puis « Toujours » écrit et la fiche fermée : « Toujours » est gardé, le nom d’avant revient', async () => {
@@ -95,4 +97,26 @@ test('un autre projet choisi juste après avoir écrit : gardé dans le projet d
   f.cast.projectChanged();
   await tour();
   assert.deepEqual([f.envois, f.serveur[0].always], [['inbox'], 'white lighthouse']);
+});
+
+test('ce qu’on écrit pour décrire un personnage reste quand la fiche se redessine et quand la création rate', async () => {
+  let faite = null;
+  const f = await ouverte({ create: async () => faite ?? Promise.reject(new Error('Mémoire vidéo insuffisante.')), bound: () => 'plan' }),
+    presser = mot => f.boutons().find(un => un.children.some(enfant => enfant.text === mot)).onclick(),
+    ecrit = () => f.champ('cast-describe-words')?.value;
+  presser('La décrire');
+  f.ecrire('cast-describe-words', 'An old lighthouse on a cliff');
+  // Posé dans la prise réglée à gauche : toute la fiche est refaite.
+  presser('Mettre dans la prise réglée');
+  await tour();
+  assert.equal(ecrit(), 'An old lighthouse on a cliff');
+  presser('Créer l’image');
+  await tour();
+  assert.deepEqual([f.dits.at(-1), ecrit()], ['Mémoire vidéo insuffisante.', undefined]);
+  presser('La décrire');
+  assert.equal(ecrit(), 'An old lighthouse on a cliff');
+  faite = { id: 'i1', conversationId: 'c1', mediaType: 'image', outputs: [{}] };
+  presser('Créer l’image');
+  await tour();
+  assert.deepEqual(f.serveur[0].pictures, [{ conversationId: 'c1', runId: 'i1', output: 0 }]);
 });

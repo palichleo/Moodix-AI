@@ -604,10 +604,7 @@
 .colonne .is-working .studio-go-bar {
   opacity: 0.6;
 }
-.colonne .studio-go-rule {
-  display: none;
-}
-.colonne :is(.studio-stop, .studio-clear) {
+.colonne .studio-stop {
   display: flex;
   flex: none;
   align-items: center;
@@ -618,10 +615,10 @@
   color: var(--gris-1);
   font-size: var(--t-bouton);
 }
-.colonne :is(.studio-stop, .studio-clear):hover {
+.colonne .studio-stop:hover {
   color: var(--ivoire);
 }
-.colonne :is(.studio-stop, .studio-clear) > svg {
+.colonne .studio-stop > svg {
   width: 15px;
   height: 15px;
 }
