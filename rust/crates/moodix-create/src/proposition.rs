@@ -2,8 +2,6 @@
 //! § 11). Ce qu'elle dit à la page (`#propose`, `#followView` de lib/tool-runtime.mjs) se construit ici, clé par clé
 //! dans l'ordre de l'ancien serveur.
 
-use std::time::{Duration, Instant};
-
 use moodix_agent::camera::{self, Camera};
 use moodix_agent::catalogue::{Catalogue, note_des_tenues};
 use moodix_models::familles::Familles;
@@ -15,12 +13,8 @@ use crate::Media;
 use crate::choix::Carte;
 use crate::monde::{Besoin, Monde};
 
-/// Le temps qu'une proposition attend l'accord.
-pub const DUREE_ACCORD: Duration = Duration::from_secs(15 * 60);
-/// Le temps qu'attend une proposition dont la carte propose le téléchargement de son modèle (40,7 Go : des heures
-/// sur une ligne lente).
-pub const DUREE_OFFRE: Duration = Duration::from_secs(24 * 60 * 60);
-/// Les propositions gardées, au plus.
+/// Les propositions gardées, au plus. Rien d'autre ne les fait partir : ce qui a pu changer depuis (le workflow, les
+/// références, les fichiers) est vérifié à l'accord.
 pub const PROPOSITIONS_MAX: usize = 32;
 
 /// Comment une proposition part (`auto`, `waits`, `follows`).
@@ -44,13 +38,13 @@ impl Depart {
 }
 
 /// Où en est une proposition gardée.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Vie {
     Proposee,
-    /// Acceptée, elle attend son tour dans la file : elle n'expire pas.
+    /// Acceptée, elle attend son tour dans la file.
     DansLaFile,
-    /// Sa carte propose de télécharger le modèle choisi (`offering`) : elle attend 24 h.
-    AttendUnTelechargement(String),
+    /// Sa carte propose de télécharger le modèle choisi (`offering`).
+    AttendUnTelechargement,
 }
 
 /// La maquette d'une vidéo de LTX 2.5 : demandée, puis son guide donné par la page.
@@ -127,7 +121,6 @@ impl PlaceEnSerie {
 pub struct Proposition {
     pub id: String,
     pub jeton: String,
-    pub creee: Instant,
     pub vie: Vie,
     pub depart: Depart,
     /// L'appel (`call`) : son identifiant, son verbe, ses arguments en texte.
@@ -183,16 +176,6 @@ pub struct Proposition {
 }
 
 impl Proposition {
-    /// Encore valable (`alive`).
-    pub fn vivante(&self, maintenant: Instant) -> bool {
-        let duree = match self.vie {
-            Vie::Proposee => DUREE_ACCORD,
-            Vie::AttendUnTelechargement(_) => DUREE_OFFRE,
-            Vie::DansLaFile => return true,
-        };
-        maintenant.duration_since(self.creee) <= duree
-    }
-
     pub fn verbe(&self) -> &str {
         self.appel
             .get("function")
@@ -577,11 +560,6 @@ pub fn vue(proposition: &mut Proposition, monde: &dyn Monde, familles: &Familles
         }
     }
     vue.insert("approvalToken".into(), json!(proposition.jeton));
-    let duree = match proposition.vie {
-        Vie::Proposee => DUREE_ACCORD,
-        Vie::AttendUnTelechargement(_) | Vie::DansLaFile => DUREE_OFFRE,
-    };
-    vue.insert("expiresIn".into(), json!(duree.as_millis() as u64));
     let mut plan = Map::new();
     plan.insert("defaultReferences".into(), json!([]));
     mettre(&mut plan, "stage", parametres.get("stage").cloned());

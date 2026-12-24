@@ -9,7 +9,7 @@
 use std::sync::Arc;
 
 use moodix_core::Probleme;
-use moodix_store::js::nombre;
+use moodix_store::js::{nombre, vrai};
 use serde_json::{Map, Value, json};
 
 use super::creation::demande_de;
@@ -333,7 +333,7 @@ impl Distant {
                 UsagePage::Bruitages,
             ]
             .into_iter()
-            .find(|usage| usage.verbe() == *verbe && super::vrai(choix.defauts.get(usage.id())));
+            .find(|usage| usage.verbe() == *verbe && vrai(choix.defauts.get(usage.id())));
             let Some(id) = usage.and_then(|usage| choix.defauts.get(usage.id())) else {
                 continue;
             };
@@ -354,7 +354,7 @@ impl Distant {
             UsagePage::Bruitages,
         ] {
             let verbe = usage.verbe();
-            let id = choix.defauts.get(usage.id()).filter(|id| super::vrai(Some(id)));
+            let id = choix.defauts.get(usage.id()).filter(|id| vrai(Some(id)));
             let Some(id) = id.filter(|_| plus_tard && !vus.contains(&verbe)) else {
                 continue;
             };

@@ -658,6 +658,10 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
         })
         .await?;
     etat.session.oublier_conversation(&id);
+    if mise {
+        etat.createur.oublier_conversation(&id);
+        etat.distant.oublier_les_propositions(Some(&id));
+    }
     // Ce qu'elle laissait tourner s'arrête avec elle.
     if mise || !raison.automatique() {
         etat.programmes
@@ -743,6 +747,8 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
         .faire(move |connexion| conversations::tout_a_la_corbeille(connexion, &onglet))
         .await?;
     etat.session.vider();
+    etat.createur.vider();
+    etat.distant.oublier_les_propositions(None);
     etat.programmes
         .arreter_ceux_de(None, moodix_outils::programmes::Cause::Conversation)
         .await;

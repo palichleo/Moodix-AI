@@ -116,7 +116,7 @@ Abréviations :
 | an image of Moodix AI whose model does not take every image given: said in its notes and its record | Grille (« Moodix AI · image, une référence » : notes et `routing_notes`). |
 | a video of Moodix AI is made by LTX 2.5, never by MiniMax H3 Omni in its place (0.6.493) | Grille (« Moodix AI · vidéo… », cinq cas). |
 | what no model here takes whole is proposed, not refused in the words of the router (0.6.493) | Grille (« Moodix AI · vidéo, sujets ») ; le téléchargement : sans essai. |
-| a proposal whose card downloads a model waits for its files, then is made for it; else it expires | L’offre et la proposition qui attend : suites (monde « manque ») ; faite pour lui quand les fichiers sont là (`foreseen`), expirée après 24 h : sans essai. |
+| a proposal whose card downloads a model waits for its files, then is made for it; else it expires | L’offre et la proposition qui attend : suites (monde « manque ») ; faite pour lui quand les fichiers sont là (`foreseen`) ; elle n'expire plus. |
 | the length, the seed and the version chosen on the card stay through the changes of its model | Suites (« modèle : graine, version, durée gardées », « … durée choisie sur la carte », « … sans version (Wan 2.2) puis avec »). |
 | a model greyed in the list of the card is never the one the bubble of an input says to choose | `moodix-agent::catalogue` (`leftWhy`), sans essai à part. |
 | (0.6.549) the maquette of the Studio: asked by hand, its guide given first, read by the job | `moodix-server/tests/creation.rs` `la_maquette_dit_ce_qui_lui_manque_et_refuse_en_mots`, `moodix-agent::passages::maquette` (6) ; le guide lu par le travail : `travail_du_moteur`, sans essai. |

@@ -54,3 +54,27 @@ async fn la_limite_de_generations_d_un_message_compte_le_cloud() {
     assert_eq!(refus.code, Code::CloudLimiteGenerations);
     assert_eq!(faux.envois("/api/v1/videos"), 100);
 }
+
+/// Ce qu'une création coûterait en temps, demandé par la Bobine : rien n'en est gardé, payante comprise.
+#[tokio::test]
+async fn une_estimation_ne_garde_aucune_proposition_payante() {
+    let faux = faux_cloud::openrouter(1).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = commun::banc_dans(&dossier.path().join("ici"));
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(Value::Null)))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    let prevue = banc.createur.prevue(&monde.distant, &proposition).await;
+    assert_eq!(prevue["workflowName"], proposition["workflowName"]);
+    assert!(
+        monde
+            .distant
+            .proposition(proposition["requestId"].as_str().unwrap())
+            .is_none()
+    );
+}

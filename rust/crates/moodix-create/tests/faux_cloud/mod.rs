@@ -5,7 +5,8 @@
 //! Le prompt décide du scénario : « CREDIT » (402), « PERSON » (vraie personne refusée), « BOOM » (panne à l'envoi),
 //! « FAIL » (la tâche échoue chez le fournisseur), « HANG » (la connexion coupée après l'envoi), « SLOW » (aucune
 //! réponse), « HTML » (une page à la place du fichier), « REJECT » / « REFUSE » (Runware : refus dans `errors`),
-//! « GONE » (la création est faite, son fichier ne se récupère plus).
+//! « GONE » (la création est faite, son fichier ne se récupère plus), « LATE » (la vidéo est prise, la réponse tarde),
+//! « GHOST » (la vidéo est prise, le premier suivi ne la connaît pas encore).
 
 #![allow(dead_code, reason = "chaque fichier d'essais n'utilise pas tout le faux service")]
 
@@ -92,6 +93,8 @@ pub struct Faux {
 enum Reponse {
     Json(u16, Value),
     Octets(&'static str, Vec<u8>, Vec<(&'static str, &'static str)>),
+    /// Le travail est pris ; la réponse n'arrive qu'après un moment.
+    Tardive(u16, Value),
     /// La connexion coupée sans réponse.
     Coupee,
     /// Aucune réponse, jamais.
@@ -233,6 +236,10 @@ async fn servir(faux: Faux, mut flux: TcpStream) {
     };
     let (statut, genre, octets, en_plus) = match reponse {
         Reponse::Json(statut, valeur) => (statut, "application/json", valeur.to_string().into_bytes(), Vec::new()),
+        Reponse::Tardive(statut, valeur) => {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            (statut, "application/json", valeur.to_string().into_bytes(), Vec::new())
+        }
         Reponse::Octets(genre, octets, en_plus) => (200, genre, octets, en_plus),
         Reponse::Coupee => return,
         Reponse::Rien => {
@@ -316,14 +323,17 @@ fn openrouter_repond(faux: &Faux, recue: &Recue) -> Reponse {
                 rate: prompt.contains("FAIL"),
                 html: prompt.contains("HTML"),
                 perdu: prompt.contains("GONE"),
+                lent: prompt.contains("GHOST"),
                 ..Travail::default()
             },
         );
         etat.ordre.push(id.clone());
-        return Reponse::Json(
-            202,
-            json!({ "id": id, "polling_url": format!("{origine}/api/v1/videos/{id}"), "status": "pending" }),
-        );
+        let pris = json!({ "id": id, "polling_url": format!("{origine}/api/v1/videos/{id}"), "status": "pending" });
+        return if prompt.contains("LATE") {
+            Reponse::Tardive(202, pris)
+        } else {
+            Reponse::Json(202, pris)
+        };
     }
     if let Some(id) = chemin
         .strip_prefix("/api/v1/videos/")
@@ -345,6 +355,9 @@ fn openrouter_repond(faux: &Faux, recue: &Recue) -> Reponse {
             return Reponse::Json(404, json!({ "error": { "code": 404, "message": "Not found" } }));
         };
         travail.suivis += 1;
+        if travail.lent && travail.suivis == 1 {
+            return Reponse::Json(404, json!({ "error": { "code": 404, "message": "Not found" } }));
+        }
         if travail.suivis <= suivis {
             return Reponse::Json(
                 200,

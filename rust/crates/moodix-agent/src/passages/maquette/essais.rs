@@ -247,6 +247,28 @@ async fn le_guide_ses_images_ecrites_une_a_une_faites_video_le_dossier_parti() {
     assert_eq!(refus.texte(), "Les images du relief sont illisibles.");
 }
 
+/// Une vidéo guidée attend dans la file depuis la veille : dessiner le guide d'une autre n'efface pas le sien.
+#[tokio::test]
+async fn un_guide_attend_avec_sa_video_les_plus_vieux_partent() {
+    let racine = tempfile::tempdir().unwrap();
+    let m = maquette(racine.path(), true);
+    let mut anciens = Vec::new();
+    for jours in [1, 8] {
+        let guide = m
+            .guide(&corps(&[png(960, 544), png(960, 544)]), None)
+            .await
+            .unwrap()
+            .chemin;
+        let fichier = std::fs::File::options().write(true).open(&guide).unwrap();
+        let alors = std::time::SystemTime::now() - Duration::from_secs(jours * 24 * 60 * 60);
+        fichier.set_modified(alors).unwrap();
+        anciens.push(guide);
+    }
+    m.guide(&corps(&[png(960, 544), png(960, 544)]), None).await.unwrap();
+    assert!(anciens[0].exists(), "celui d'hier sert encore");
+    assert!(!anciens[1].exists(), "celui de la semaine passée part");
+}
+
 #[tokio::test]
 async fn ce_qui_manque_au_cube_le_lora_le_modele_de_profondeur_chacun_avec_ou_le_poser() {
     let racine = tempfile::tempdir().unwrap();

@@ -3,7 +3,6 @@
 //! et que le modèle de chat ne quitte la carte.
 
 use std::collections::VecDeque;
-use std::time::Instant;
 
 use moodix_agent::camera::{self, Camera};
 use moodix_agent::catalogue::{Catalogue, Fournies, OptionsRoute, Origine};
@@ -17,10 +16,9 @@ use crate::createur::{Createur, Serie};
 use crate::monde::{Dirige, Dirigee};
 use crate::proposition::{self, Depart, Maquette, PlaceEnSerie, Proposition, Vie, verbe_de_regle};
 
-/// Au plus 19 images après la première dans une série (`SERIES_MAX`), 16 séries gardées, 6 h chacune.
+/// Au plus 19 images après la première dans une série (`SERIES_MAX`), 16 séries gardées.
 const SERIE_MAX: usize = 19;
 const SERIES_MAX: usize = 16;
-const DUREE_D_UNE_SERIE: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
 /// Les verbes faits d'un prompt et d'images : une image que l'utilisateur nomme et qu'une proposition laisse est dite.
 const CITANTS: [&str; 4] = ["create_image", "create_video", "extend_video", "replace_character"];
 /// Ce qu'une proposition garde elle-même quand son modèle est choisi sur sa carte (`CHOSEN_KEPT`).
@@ -415,9 +413,7 @@ impl Createur {
                 .cloned()
                 .unwrap_or_default();
         } else {
-            let route = self
-                .router(&nom, &appel, &mut arguments, &contexte, &mut notes, &mut avant)
-                .await?;
+            let route = self.router(&nom, &appel, &mut arguments, &contexte, &mut notes).await?;
             match route {
                 Routee::Cloud(proposee) => return Ok(proposee),
                 Routee::Manque(workflow) => return self.manquant(&workflow, &appel).await,
@@ -814,7 +810,6 @@ impl Createur {
         let mut proposition = Proposition {
             id: uuid::Uuid::new_v4().to_string(),
             jeton: uuid::Uuid::new_v4().to_string(),
-            creee: Instant::now(),
             vie: Vie::Proposee,
             depart: Depart::ParClic,
             appel,
@@ -899,7 +894,6 @@ impl Createur {
                 prompts: VecDeque::new(),
                 rang: 1,
                 total: 0,
-                creee: Instant::now(),
                 convenue: false,
                 meme: false,
             },
@@ -934,14 +928,12 @@ impl Createur {
         vue
     }
 
-    /// Range une série parmi celles qui attendent, à la place de la plus ancienne quand il y en a trop.
+    /// Range une série parmi celles qui attendent ; quand il y en a trop, la plus ancienne que personne n'a commencée part.
     pub(crate) fn garder_la_serie(&self, serie: Serie) {
         let mut etat = self.etat();
-        let maintenant = Instant::now();
-        etat.series
-            .retain(|s| maintenant.duration_since(s.creee) <= DUREE_D_UNE_SERIE);
         if etat.series.len() >= SERIES_MAX {
-            etat.series.remove(0);
+            let rang = etat.series.iter().position(|s| !s.convenue).unwrap_or(0);
+            etat.series.remove(rang);
         }
         etat.series.push(serie);
     }
@@ -954,7 +946,6 @@ impl Createur {
         arguments: &mut Map<String, Value>,
         contexte: &Contexte,
         notes: &mut Vec<String>,
-        _avant: &mut Vec<String>,
     ) -> Result<Routee, Probleme> {
         let workflows = self.monde().workflows().await?;
         let familles = self.monde().familles();

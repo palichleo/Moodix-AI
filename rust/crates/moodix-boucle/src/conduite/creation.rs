@@ -897,17 +897,18 @@ impl Conduite {
                 .await
                 .map_err(Rate::Echec)?;
             let mut accord = accord;
-            let mut accepte = self.services.creations.accepter(accord.clone()).await;
+            let mut accepte = self.accepter(&accord).await;
             if let Err(probleme) = &accepte
                 && probleme.code == Code::AppelExpire
                 && accord.proposition == celle_ci
+                && !annulation.est_annulee()
                 && let Some(nouvelle) = self.reproposer(demande).await
             {
-                // Expirée pendant qu'elle attendait (la page fermée longtemps) : la même, proposée de nouveau.
+                // Écartée par de plus récentes pendant qu'elle attendait : la même, proposée de nouveau.
                 *demande = nouvelle;
                 accord.proposition = texte(demande, "requestId");
                 accord.jeton = Some(texte(demande, "approvalToken"));
-                accepte = self.services.creations.accepter(accord.clone()).await;
+                accepte = self.accepter(&accord).await;
             }
             match accepte {
                 Ok(vue) => {
@@ -920,6 +921,13 @@ impl Conduite {
                     // Le créateur ne l'a pas lancée : rien n'a été généré.
                     self.vivant.etape_oubliee();
                     self.changer(|d| d.creation = None);
+                    if annulation.est_annulee() {
+                        self.services.creations.refuser(&accord.proposition);
+                        if let Some(retour) = retour {
+                            let _ = retour.send(Err(probleme));
+                        }
+                        return Err(Rate::Arretee);
+                    }
                     // Un réglage changé depuis, ou, payante, elle ne part pas pendant qu'autre chose tourne : elle attend
                     // de nouveau l'utilisateur, à qui la page la redemande.
                     if probleme.drapeaux.retenue || probleme.code == Code::CloudCreationEnCours {
@@ -1094,7 +1102,22 @@ impl Conduite {
         }
     }
 
-    /// La même proposition, faite de nouveau par le créateur (expirée, ou le serveur relancé).
+    /// L'accord donné au créateur. La réponse arrêtée pendant qu'il vérifie (le moteur démarre, le compte et le prix sont
+    /// relus), la création l'est aussitôt : elle ne part pas.
+    async fn accepter(&self, accord: &Accord) -> Result<Value, Probleme> {
+        let creations = &self.services.creations;
+        let mut acceptation = creations.accepter(accord.clone());
+        tokio::select! {
+            biased;
+            accepte = &mut acceptation => accepte,
+            () = self.vivant.annulation.annulee() => {
+                creations.refuser(&accord.proposition);
+                acceptation.await
+            }
+        }
+    }
+
+    /// La même proposition, faite de nouveau par le créateur (écartée, ou le serveur relancé).
     pub(super) async fn reproposer(&mut self, demande: &Value) -> Option<Value> {
         let appel = demande.get("call").cloned()?;
         let rang = self
@@ -1168,7 +1191,9 @@ impl Conduite {
                     }
                     if matches!(etat.as_str(), "done" | "error" | "cancelled") {
                         // Arrêtée trop tard, sa prise est faite : elle se dit comme telle, et le tour s'arrête ensuite.
-                        if arretee.is_some() && !vue.get("record").is_some_and(Value::is_object) {
+                        if (arretee.is_some() || annulation.est_annulee())
+                            && !vue.get("record").is_some_and(Value::is_object)
+                        {
                             return Err(Rate::Arretee);
                         }
                         if etat != "cancelled" {

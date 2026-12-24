@@ -976,7 +976,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
   registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
   perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :
-  jamais un second envoi automatique. Une création à la fois, cloud compris : `Genre::Creation`, `MoteurCreation` seul.
+  jamais un second envoi automatique. Arrêtée pendant son envoi, une vidéo attend encore 15 s que le service nomme son
+  travail ; un service qui répond ne pas la connaître (404, 410) ne la rend pas ratée : comptée, à retrouver (24/12). Une création à la fois, cloud compris : `Genre::Creation`, `MoteurCreation` seul.
 
 ## 11. Vérifier
 
@@ -1016,11 +1017,12 @@ routes et les phrases ne changent pas.
   entrées résolues (`Entree` : sa place, son rôle, son nom, d'où elle vient), celles tenues et grisées, les notes, ce que
   l'utilisateur a choisi (LoRA, caméra, distribution, maquette, caméra d'un clip refilmé), son départ (`Depart` : seule
   si les réglages le disent, attend « Générer », suit sa série) et sa place dans une série. Elle vit dans
-  `Propositions` (32 au plus, la plus ancienne part d'abord sauf celle qui attend un téléchargement) ; ses états sont
-  fermés (`Vie` : proposée, attend un téléchargement) et elle en sort de quatre façons, chacune sous le verrou :
-  **acceptée** (retirée, elle devient un travail : deux acceptations n'en lancent qu'une), **refusée** (`cancel`),
-  **remplacée** (une révision rend une nouvelle proposition, nouvel identifiant et nouveau jeton) ou **expirée**
-  (15 min ; 24 h quand sa carte attend un téléchargement).
+  `Propositions` ; ses états sont fermés (`Vie` : proposée, dans la file, attend un téléchargement) et elle en sort de
+  quatre façons, chacune sous le verrou : **acceptée** (retirée, elle devient un travail : deux acceptations n'en lancent
+  qu'une), **refusée** (`cancel`), **remplacée** (une révision rend une nouvelle proposition, nouvel identifiant et nouveau
+  jeton) ou **écartée** (32 au plus : la plus ancienne qui n'attend ni la file ni un téléchargement). Le temps n'en fait
+  partir aucune, d'ici ou payante (24/12) : ce qui a pu changer est relu à l'accord (workflow, références, fichiers ;
+  compte, plafond, prix et ce que le modèle fait).
 - **`Travail`** (`travail.rs`) : une création acceptée, ses états fermés (`EtatTravail` : vérification, libération,
   génération, rendu, relance, faite, échouée, arrêtée ; écrits `checking`… comme avant). Il prend sa place dans la file
   (`Genre::Creation` : `Carte(c)` seul et `MoteurCreation` seul, annulable) à l'accord et la garde jusqu'à la carte
@@ -1038,9 +1040,10 @@ routes et les phrases ne changent pas.
   restante est reprise : le fichier du moteur trouvé sous son nom, la prise est rangée (même identifiant : rangée deux
   fois, c'est la même) ; sinon les fichiers à moitié écrits sont effacés et la ligne retirée. De même quand le moteur
   répond une erreur, ou que « Arrêter » arrive, après avoir écrit le fichier ENTIER et sa fiche : la prise est rangée
-  (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La page fermée ou la
+  (`reponse_ecrite` : chaque fichier à sa place et non vide) ; sinon rien. La base la refuse (un disque plein) : montrée dans
+  cette session, sa ligne reste, et le lancement suivant la range ; payante, sa ligne du registre reste à retrouver (24/12). La page fermée ou la
   conversation supprimée n'y changent rien : le serveur range, pas la page.
-- **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, expirées en 6 h, 16 au plus. Le modèle
+- **Les séries** (`Series`) : les prompts qui restent, le contexte de l'appel, 16 au plus (une commencée part la dernière). Le modèle
   de chat local laissé hors de la carte entre deux images (« dû ») : un minuteur de la série, pas un verrou. La série
   reste du modèle de sa dernière image, même si le modèle par défaut change pendant qu'elle avance.
 - **Le modèle de chat**, vu de la création : le trait `ModeleDeChat` (local ou non, prêt, arrêter, démarrer, ce qu'il

@@ -18,10 +18,12 @@
 
 mod choix;
 pub mod creation;
+pub mod envoi;
 pub mod modele;
 pub mod nombres;
 pub mod openrouter;
 pub mod perdues;
+mod rangement;
 pub mod registre;
 pub mod runware;
 pub mod service;
@@ -38,12 +40,14 @@ use moodix_core::file::File;
 use moodix_core::{Code, Probleme};
 use moodix_machine::eveil::Eveil;
 use moodix_store::Base;
+use moodix_store::js::vrai;
 use moodix_store::prises::Session;
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
-use self::creation::{Proposition, Sources, Travail};
+use self::creation::{Proposition, Sources};
+use self::envoi::Travail;
 use self::modele::{Compte, Demande, Estimation, Media, ModeleDistant, SourceDeCle};
 use self::nombres::dollars;
 use self::table::{Entree, Route};
@@ -219,17 +223,6 @@ impl Reglages {
     /// Le plafond du compte, s'il en a un.
     pub fn plafond(&self, compte: Compte) -> Option<f64> {
         self.compte(compte).get("cap").and_then(Value::as_f64)
-    }
-}
-
-/// Une valeur JSON vraie au sens de JavaScript.
-pub fn vrai(valeur: Option<&Value>) -> bool {
-    match valeur {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(vrai)) => *vrai,
-        Some(Value::Number(nombre)) => nombre.as_f64().is_some_and(|nombre| nombre != 0.0 && !nombre.is_nan()),
-        Some(Value::String(texte)) => !texte.is_empty(),
-        Some(Value::Array(_) | Value::Object(_)) => true,
     }
 }
 

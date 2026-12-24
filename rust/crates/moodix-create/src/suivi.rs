@@ -1,6 +1,5 @@
-//! Ce que la boucle de l'agent lit du créateur pendant un tour : les créations acceptées dans ce tour (`turns`), les
-//! prises d'un appel (retrouvées après un arrêt), et si un appel donne une consigne à un modèle qui retouche les
-//! images (`readsInstruction`).
+//! Ce que la boucle de l'agent lit du créateur pendant un tour : les prises d'un appel (retrouvées après un arrêt), et si
+//! un appel donne une consigne à un modèle qui retouche les images (`readsInstruction`).
 
 use moodix_core::Probleme;
 use serde_json::{Map, Value};
@@ -9,11 +8,6 @@ use crate::createur::Createur;
 use crate::demande::Contexte;
 
 impl Createur {
-    /// Les créations acceptées dans le tour `tour` (`turns`).
-    pub fn tours_du_tour(&self, tour: &str) -> u32 {
-        self.etat().tours_de(tour)
-    }
-
     /// Les prises rangées pour l'appel `appel` dans la conversation, la plus ancienne d'abord.
     pub async fn prises_de_l_appel_rangees(&self, conversation: &str, appel: &str) -> Vec<Map<String, Value>> {
         let mut fiches: Vec<Map<String, Value>> = self
@@ -107,11 +101,7 @@ impl Createur {
             ..Contexte::default()
         };
         let mut notes = Vec::new();
-        let mut avant = Vec::new();
-        match self
-            .router(&nom, appel, &mut arguments, &contexte, &mut notes, &mut avant)
-            .await
-        {
+        match self.router(&nom, appel, &mut arguments, &contexte, &mut notes).await {
             Ok(crate::demande::Routee::Faite(route)) => {
                 let pipeline = route
                     .workflow

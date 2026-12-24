@@ -7,13 +7,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_store::js::nombre;
+use moodix_store::js::{nombre, vrai};
 use moodix_store::{instants, prises};
 use serde_json::{Map, Value, json};
 
-use super::creation::Rangement;
+use super::envoi::Fin;
 use super::modele::{Compte, Media};
 use super::nombres::{dollars, nombre_lu, texte_js};
+use super::rangement::Rangement;
 use super::registre::{self, Ligne, depense};
 use super::service::{Panne, Suivi, chaine};
 use super::{Distant, depassement, tenir};
@@ -51,7 +52,7 @@ fn ouverte(ligne: &Ligne) -> bool {
             .get("job")
             .and_then(Value::as_str)
             .is_some_and(|travail| !travail.is_empty())
-        && !super::vrai(ligne.get("take"))
+        && !vrai(ligne.get("take"))
 }
 
 impl Distant {
@@ -70,7 +71,7 @@ impl Distant {
                     .and_then(Value::as_str)
                     .and_then(instants::ms)
                     .is_some_and(|le| le >= depuis);
-                ouverte(ligne) && !miennes.contains(&id) && (toutes || (!super::vrai(ligne.get("seen")) && recente))
+                ouverte(ligne) && !miennes.contains(&id) && (toutes || (!vrai(ligne.get("seen")) && recente))
             })
             .map(|ligne| {
                 let compte = ligne.get("account").cloned().unwrap_or(Value::Null);
@@ -101,7 +102,7 @@ impl Distant {
                         .unwrap_or(Value::Null),
                 );
                 perdue.insert("price".into(), json!(dollars(depense(ligne))));
-                if let Some(appel) = ligne.get("callId").filter(|appel| super::vrai(Some(appel))) {
+                if let Some(appel) = ligne.get("callId").filter(|appel| vrai(Some(appel))) {
                     perdue.insert("callId".into(), appel.clone());
                 }
                 perdue.insert(
@@ -309,15 +310,15 @@ impl Distant {
             notes: &notes,
             duree_ms: 0,
         };
-        let fiche = match self.ranger(&rangement, fait).await {
-            Ok(fiche) => fiche,
+        let (fiche, gardee) = match self.ranger(&rangement, fait).await {
+            Ok(rangee) => rangee,
             Err(fin) => {
                 let said = match fin {
-                    super::creation::Fin::Dit(probleme) => probleme.texte(),
-                    super::creation::Fin::Echec(probleme) => Probleme::new(Code::CloudPriseNonRangee)
+                    Fin::Dit(probleme) => probleme.texte(),
+                    Fin::Echec(probleme) => Probleme::new(Code::CloudPriseNonRangee)
                         .avec("raison", probleme.texte())
                         .texte(),
-                    super::creation::Fin::Arret => Probleme::new(Code::CloudArretee).texte(),
+                    Fin::Arret => Probleme::new(Code::CloudArretee).texte(),
                 };
                 return Ok(dit("error", said));
             }
@@ -330,9 +331,12 @@ impl Distant {
             &self.base,
             id,
             Map::from_iter([
-                ("state".to_owned(), json!("done")),
+                ("state".to_owned(), json!(if gardee { "done" } else { "unknown" })),
                 ("cost".to_owned(), cout.clone()),
-                ("take".to_owned(), prise.clone().unwrap_or(Value::Null)),
+                (
+                    "take".to_owned(),
+                    prise.clone().filter(|_| gardee).unwrap_or(Value::Null),
+                ),
             ]),
         )
         .await?;

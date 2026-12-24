@@ -978,6 +978,8 @@ struct FaussesCreations {
     /// L'arrêt de la réponse arrive trop tard : sa prise est déjà faite.
     trop_tard: bool,
     arretee: AtomicBool,
+    /// Le créateur la vérifie encore (le moteur, le compte) : son accord n'aboutit que si elle est refusée entre-temps.
+    en_verification: Option<Arc<tokio::sync::Notify>>,
     /// Pourquoi le créateur ne la lance pas, la première fois.
     refus: std::sync::Mutex<Option<Probleme>>,
     /// Elle a une place dans la file : son tour vient quand l'essai le dit.
@@ -1052,6 +1054,13 @@ impl Creations for FaussesCreations {
             self.finie.store(false, Ordering::SeqCst);
         }
         self.demandees.lock().unwrap().push(accord.proposition);
+        if let Some(refusee) = &self.en_verification {
+            return async move {
+                refusee.notified().await;
+                Err(Probleme::new(Code::CloudArreteeAvantEnvoi))
+            }
+            .boxed();
+        }
         if let Some(refus) = self.refus.lock().unwrap().take() {
             return async { Err(refus) }.boxed();
         }
@@ -1059,7 +1068,11 @@ impl Creations for FaussesCreations {
         async { Ok(json!({"id": TRAVAIL, "state": "running"})) }.boxed()
     }
 
-    fn refuser(&self, _: &str) {}
+    fn refuser(&self, _: &str) {
+        if let Some(refusee) = &self.en_verification {
+            refusee.notify_one();
+        }
+    }
 
     fn resultats_arrives(&self, conversation: &str) -> Vec<(String, String)> {
         assert_eq!(conversation, CONVERSATION);
@@ -2542,6 +2555,38 @@ async fn une_creation_arretee_trop_tard_garde_sa_prise() {
     );
     assert!(gardes[2].get("part").is_none() && gardes[2].get("reprise").is_none());
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 1, "la réponse s'arrête là");
+}
+
+/// « Arrêter » juste après « Générer », pendant que le créateur la vérifie : elle est arrêtée là, avant de partir (et d'être
+/// payée), sans attendre.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_creation_arretee_pendant_sa_verification_ne_part_pas() {
+    let creations = Arc::new(FaussesCreations {
+        en_verification: Some(Arc::default()),
+        ..FaussesCreations::default()
+    });
+    let (monde, id) = un_tour_qui_propose(creations.clone()).await;
+    let accord = Accord {
+        proposition: PROPOSITION.into(),
+        permission: Some("once".into()),
+        jeton: Some("jeton".into()),
+        ..Accord::default()
+    };
+    let decision = Decision::Executer(Box::new(accord));
+    let (refus, ()) = tokio::join!(monde.boucle.decider(&id, PROPOSITION.into(), decision), async {
+        attendre_que("la vérification", async || {
+            (!creations.demandees.lock().unwrap().is_empty())
+                .then_some(())
+                .ok_or("pas encore")
+        })
+        .await;
+        monde.boucle.arreter(&id).await.unwrap();
+    });
+    assert_eq!(refus.unwrap_err().code, Code::CloudArreteeAvantEnvoi);
+    attendre_l_etat(&monde.boucle, &id, "interrompu").await;
+    let (gardes, _) = messages(&monde).await;
+    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(resultat["status"], "cancelled", "{gardes:?}");
 }
 
 /// Payante, elle ne part pas pendant qu'autre chose tourne : rien n'est perdu, elle attend toujours l'utilisateur, et le

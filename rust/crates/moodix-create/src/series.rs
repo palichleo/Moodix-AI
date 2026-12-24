@@ -4,7 +4,6 @@
 //! s'arrête, ou quand aucune image ne suit pendant une minute (la page partie).
 
 use std::collections::VecDeque;
-use std::time::Instant;
 
 use serde_json::{Value, json};
 
@@ -12,7 +11,7 @@ use moodix_core::{Code, Probleme};
 
 use crate::createur::{Createur, Serie};
 use crate::demande::Contexte;
-use crate::proposition::{self, Depart, PlaceEnSerie, Proposition, Vie};
+use crate::proposition::{self, Depart, PlaceEnSerie, Proposition};
 
 /// Le plus grand entier que la page lit sans le changer : une graine n'est jamais plus grande.
 const GRAINE_MAX: u64 = 9_007_199_254_740_991;
@@ -102,7 +101,6 @@ impl Createur {
             prompts: VecDeque::new(),
             rang: 1,
             total: nombre,
-            creee: Instant::now(),
             convenue: false,
             meme: true,
         });
@@ -175,8 +173,6 @@ impl Createur {
         }
         meme.id = uuid::Uuid::new_v4().to_string();
         meme.jeton = uuid::Uuid::new_v4().to_string();
-        meme.creee = Instant::now();
-        meme.vie = Vie::Proposee;
         let vue = proposition::vue(&mut meme, self.monde(), &self.monde().familles(), true);
         self.etat().garder(meme);
         Ok(vue)

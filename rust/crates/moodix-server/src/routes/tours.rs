@@ -113,15 +113,18 @@ impl Creations for CreationsDuServeur {
             let etat = self.etat()?;
             if etat.distant.proposition(&accord.proposition).is_some() {
                 return etat
-                    .distant
-                    .generer(moodix_create::distant::creation::Generer {
-                        requete: accord.proposition,
-                        permission: accord.permission,
-                        jeton: accord.jeton,
-                        accord: accord.accord_cloud,
-                        onglet: accord.onglet,
-                        tour_plein: false,
-                    })
+                    .createur
+                    .generer_dans_le_cloud(
+                        &etat.distant,
+                        moodix_create::distant::creation::Generer {
+                            requete: accord.proposition,
+                            permission: accord.permission,
+                            jeton: accord.jeton,
+                            accord: accord.accord_cloud,
+                            onglet: accord.onglet,
+                            tour_plein: false,
+                        },
+                    )
                     .await;
             }
             etat.createur
@@ -141,17 +144,15 @@ impl Creations for CreationsDuServeur {
     fn refuser(&self, proposition: &str) {
         if let Ok(etat) = self.etat()
             && !etat.distant.refuser(proposition)
+            && !etat.distant.arreter(Some(proposition), None)
         {
             let _ = etat.createur.arreter(Some(proposition), None);
         }
     }
 
     fn connue(&self, proposition: &str) -> bool {
-        let Ok(etat) = self.etat() else { return false };
-        // Le créateur ne dit d'une proposition, sans y toucher, que ce qu'en lit le guide d'une maquette : vivante, elle
-        // répond autre chose qu'« expirée ».
-        etat.distant.proposition(proposition).is_some()
-            || !matches!(etat.createur.guide_voulu(proposition), Err(probleme) if probleme.code == Code::AppelExpire)
+        self.etat()
+            .is_ok_and(|etat| etat.distant.proposition(proposition).is_some() || etat.createur.connait(proposition))
     }
 
     fn retenir(&self, proposition: &str) {
@@ -207,8 +208,7 @@ impl Creations for CreationsDuServeur {
     }
 
     fn tours(&self, tour: &str) -> i64 {
-        self.etat()
-            .map_or(0, |etat| i64::from(etat.createur.tours_du_tour(tour)))
+        self.etat().map_or(0, |etat| i64::from(etat.createur.tours(tour)))
     }
 
     fn reglages(&self) -> BoxFuture<'_, Reglages> {
@@ -993,7 +993,7 @@ async fn chat(State(etat): State<Etat>, requete: Request) -> Resultat {
                 catalogue: &catalogue,
                 fournisseur: fournisseur.as_ref(),
                 creations: suivi.boucle().services().creations.as_ref(),
-                tours: i64::from(suivi.createur.tours_du_tour(&tour)),
+                tours: i64::from(suivi.createur.tours(&tour)),
                 lectures: &mut lectures,
                 case: place.case(),
                 annulation: Annulation::new(),

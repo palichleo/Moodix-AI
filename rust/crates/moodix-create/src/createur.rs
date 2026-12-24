@@ -1,7 +1,8 @@
 //! Le créateur : ce que les routes et la boucle de l'agent appellent pour proposer, réviser, accepter, refuser,
 //! arrêter et suivre une création (lib/tool-runtime.mjs, `ToolRuntime`, découpé en types : ARCHITECTURE.md § 11).
-//! Le travail d'une demande est dans `demande.rs` (proposer), `revision.rs` (réviser), `execution.rs` (lancer,
-//! suivre, ranger), `entrees.rs` (les entrées résolues), `series.rs` (les séries) et `reprise.rs` (au lancement).
+//! Le travail d'une demande est dans `demande.rs` (proposer), `revision.rs` (réviser), `attente.rs` (avant l'accord),
+//! `execution.rs` (lancer, suivre), `rangement.rs` (ranger), `relance.rs` (relancer, refaire), `entrees.rs` (les entrées
+//! résolues), `series.rs` (les séries) et `reprise.rs` (au lancement).
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -66,7 +67,6 @@ pub(crate) struct Serie {
     pub prompts: VecDeque<String>,
     pub rang: usize,
     pub total: usize,
-    pub creee: Instant,
     /// Sa première image est partie : les suivantes suivent seules (`agreed`).
     pub convenue: bool,
     /// La même création refaite, une graine par prise : aucun autre prompt.
@@ -116,11 +116,8 @@ impl Etat {
         }
     }
 
-    /// Une proposition gardée : les expirées partent d'abord ; au-delà de 32, la plus ancienne, sauf celle qui attend un
-    /// téléchargement.
+    /// Une proposition gardée ; au-delà de 32, la plus ancienne part, sauf celle qui attend son tour ou un téléchargement.
     pub fn garder(&mut self, proposition: Proposition) {
-        let maintenant = Instant::now();
-        self.propositions.retain(|p| p.vivante(maintenant));
         if self.propositions.len() >= PROPOSITIONS_MAX {
             let rang = self
                 .propositions
@@ -266,16 +263,6 @@ impl Createur {
     /// Une création tient la carte (`active`).
     pub fn active(&self) -> bool {
         self.etat().active()
-    }
-
-    /// La création en cours écrit sa prise dans la conversation `id` (`writes`).
-    pub fn ecrit(&self, id: &str) -> bool {
-        !id.is_empty()
-            && self
-                .etat()
-                .travail
-                .as_ref()
-                .is_some_and(|t| t.en_cours() && t.conversation == id)
     }
 
     /// Les propositions et ce qui a été fait d'une conversation effacée sont oubliés (`forgetConversation`).

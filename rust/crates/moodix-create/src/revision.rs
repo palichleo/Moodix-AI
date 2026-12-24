@@ -2,8 +2,6 @@
 //! `#addReference`, `#moveReferences`, `#removeInput`, `#placeInputs`, `#inputsOf` de lib/tool-runtime.mjs). La
 //! proposition est faite de nouveau (même graine sauf changée) et remplacée par une nouvelle, avec un nouveau jeton.
 
-use std::time::Instant;
-
 use moodix_agent::catalogue::{Catalogue, Fournies, OptionsRoute, et_liste, ou_liste, reference_de, sujets_pris};
 use moodix_core::{Code, Probleme};
 use moodix_models::familles::Familles;
@@ -148,7 +146,7 @@ fn image_du_format(entrees: &[Map<String, Value>]) -> String {
 }
 
 impl Createur {
-    /// Une proposition refaite de son appel (expirée, ou Moodix relancé) reprend ce que l'utilisateur avait changé sur
+    /// Une proposition refaite de son appel (écartée, ou Moodix relancé) reprend ce que l'utilisateur avait changé sur
     /// sa carte (`modifs` de celle d'avant). La suivante d'une série ne la recommence pas. Faux : l'un d'eux ne se fait
     /// plus, elle est rendue telle qu'avant lui.
     pub async fn reprendre_les_modifs(&self, refaite: Value, avant: &Value) -> (Value, bool) {
@@ -188,10 +186,9 @@ impl Createur {
             .to_string();
         let proposition = {
             let mut etat = self.etat();
-            match etat.proposition(&id) {
-                Some(p) if p.vivante(Instant::now()) => p.clone(),
-                Some(_) | None => return Err(Probleme::new(Code::AppelExpire)),
-            }
+            etat.proposition(&id)
+                .cloned()
+                .ok_or_else(|| Probleme::new(Code::AppelExpire))?
         };
         if demande.get("approvalToken").and_then(Value::as_str) != Some(proposition.jeton.as_str()) {
             return Err(Probleme::new(Code::PropositionNonModifiable));
@@ -587,10 +584,10 @@ impl Createur {
         let mut nouvelle = Proposition {
             id: uuid::Uuid::new_v4().to_string(),
             jeton: uuid::Uuid::new_v4().to_string(),
-            creee: Instant::now(),
-            vie: match &offre {
-                Some(o) => Vie::AttendUnTelechargement(moodix_agent::valeur::dit(o.get("workflowId"))),
-                None => Vie::Proposee,
+            vie: if offre.is_some() {
+                Vie::AttendUnTelechargement
+            } else {
+                Vie::Proposee
             },
             workflow,
             arguments: args,
@@ -944,7 +941,6 @@ impl Createur {
         let mut nouvelle = Proposition {
             id: uuid::Uuid::new_v4().to_string(),
             jeton: uuid::Uuid::new_v4().to_string(),
-            creee: Instant::now(),
             vie: Vie::Proposee,
             empreinte: choisi.empreinte().to_string(),
             workflow: choisi,

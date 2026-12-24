@@ -1130,7 +1130,7 @@ async fn refaire_une_video_guidee_garde_sa_camera() {
     let fiche = Value::Object(prises_de(&banc).await[0].clone());
     assert_eq!(fiche["parameters"]["guide_camera"], camera);
 
-    // Le guide dessiné parti (il ne vit que quelques heures) : celui gardé avec la prise sert.
+    // Le guide dessiné parti (il ne vit que quelques jours) : celui gardé avec la prise sert.
     std::fs::remove_file(&guide).unwrap();
     let refaite = banc.createur.refaire(CONVERSATION, &prise, 0).await.unwrap();
     assert_eq!((&refaite["maquette"], &refaite["guide"]), (&json!(true), &json!(true)));
@@ -1396,4 +1396,76 @@ async fn une_serie_ne_lache_pas_la_veille_entre_deux_images() {
     assert_eq!(attendre(&banc).await["state"], "done");
     assert_eq!(banc.veille.journal(), ["retenue"]);
     banc.veille.attendre_le_journal(&["retenue", "rendue"]).await;
+}
+
+/// Lancée par la file, ratée, puis revenue par « Modifier » : elle se laisse de nouveau à la file.
+#[tokio::test]
+async fn une_creation_de_la_file_revenue_y_retourne() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
+    let laisser = |vue: &Value| {
+        let dit = |cle: &str| vue[cle].as_str().unwrap().to_string();
+        banc.createur
+            .laisser_a_la_file(&dit("requestId"), &dit("approvalToken"), CONVERSATION)
+    };
+    let proposee = proposer_une_image(&banc, 8).await;
+    laisser(&proposee).unwrap();
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "error");
+    let id = proposee["requestId"].as_str().unwrap();
+    let revenue = banc.createur.relancer(id, true).await.unwrap();
+    assert!(laisser(&revenue).is_ok(), "{:?}", laisser(&revenue).err());
+}
+
+/// Une série commencée (vingt images, des heures) n'est pas oubliée parce que d'autres sont proposées entre-temps.
+#[tokio::test]
+async fn une_serie_commencee_survit_aux_series_proposees_apres_elle() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let demande = || {
+        appel(
+            "create_image",
+            json!({ "prompt": "Un chat", "series": ["Un chien"], "workflow": workflow_de("krea2") }),
+        )
+    };
+    let commencee = banc.createur.proposer(&[demande()], a_la_main()).await.unwrap();
+    banc.createur.accepter(accepter(&commencee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    for _ in 0..20 {
+        banc.createur.proposer(&[demande()], a_la_main()).await.unwrap();
+    }
+    let suivante = banc
+        .createur
+        .suivante(commencee["series"]["id"].as_str().unwrap())
+        .await;
+    assert_eq!(suivante.unwrap()["plan"]["prompt"], "Un chien");
+}
+
+/// La base refuse la prise (un disque plein) : elle se voit dans cette session, et le lancement suivant la range.
+#[tokio::test]
+async fn une_prise_que_la_base_refuse_est_rangee_au_lancement_suivant() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let id = {
+        let banc = banc_dans(dossier.path());
+        sql(
+            &banc,
+            "CREATE TRIGGER plein BEFORE INSERT ON creations BEGIN SELECT RAISE(ABORT, 'plein'); END",
+        )
+        .await;
+        let proposee = proposer_une_image(&banc, 6).await;
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        let fini = attendre(&banc).await;
+        assert_eq!(fini["state"], "done", "{fini}");
+        assert!(fini["warning"].as_str().unwrap().contains("non enregistré"), "{fini}");
+        sql(&banc, "DROP TRIGGER plein").await;
+        fini["record"]["id"].as_str().unwrap().to_string()
+    };
+    let relance = banc_dans(dossier.path());
+    assert_eq!(relance.createur.reprendre_au_lancement().await.unwrap().rangees, [id]);
+    assert_eq!(prises_de(&relance).await.len(), 1);
+}
+
+async fn sql(banc: &Banc, texte: &'static str) {
+    banc.base.avec(move |c| c.execute_batch(texte)).await.unwrap();
 }

@@ -80,13 +80,13 @@ pub trait Creations: Send + Sync {
     fn proposer(&self, appel: Value, contexte: Contexte) -> BoxFuture<'_, Result<Value, Probleme>>;
     /// Une proposition acceptée : l'état de la création qui part.
     fn accepter(&self, accord: Accord) -> BoxFuture<'_, Result<Value, Probleme>>;
-    /// Une proposition refusée (`cancel` par son identifiant).
+    /// Une proposition refusée (`cancel` par son identifiant) ; déjà acceptée, la création s'arrête.
     fn refuser(&self, proposition: &str);
     /// Une proposition qui attend encore sa décision (locale ou cloud), sans y toucher.
     fn connue(&self, proposition: &str) -> bool;
     /// Une proposition gardée pour « Générer » quoi que disent les réglages (`hold`).
     fn retenir(&self, proposition: &str);
-    /// Une proposition acceptée qui attend son tour dans la file : elle n'expire pas.
+    /// Une proposition acceptée qui attend son tour dans la file : de plus récentes ne l'écartent pas.
     fn garder_pour_la_file(&self, _proposition: &str) {}
     /// La création en cours arrêtée pour de bon.
     fn arreter(&self, travail: &str);

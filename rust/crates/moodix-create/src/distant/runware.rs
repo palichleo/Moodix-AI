@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_net::service::{Appel, ErreurService, Lecture, Reponse, adresse_de_fichier, appeler};
-use moodix_store::js::{arrondi, nombre};
+use moodix_store::js::{arrondi, nombre, vrai};
 use serde_json::{Map, Value, json};
 
 use super::modele::{
@@ -749,7 +749,7 @@ pub async fn suivre(
             progression: nombre_lu(element.and_then(|element| element.get("progress"))),
         });
     };
-    let erreur = element.get("error").filter(|erreur| erreur_vraie(erreur));
+    let erreur = element.get("error").filter(|erreur| vrai(Some(erreur)));
     if element.get("status") == Some(&json!("error")) || erreur.is_some() {
         let dit = chaine(element.pointer("/error/message"));
         return Ok(Suivi::Rate(
@@ -759,17 +759,6 @@ pub async fn suivre(
     Ok(Suivi::Fait(
         resultat(Some(element), media, base, dossier, annulation).await?,
     ))
-}
-
-/// Une valeur JSON vraie au sens de JavaScript.
-fn erreur_vraie(valeur: &Value) -> bool {
-    match valeur {
-        Value::Null => false,
-        Value::Bool(vrai) => *vrai,
-        Value::Number(nombre) => nombre.as_f64().is_some_and(|nombre| nombre != 0.0 && !nombre.is_nan()),
-        Value::String(texte) => !texte.is_empty(),
-        Value::Array(_) | Value::Object(_) => true,
-    }
 }
 
 /// Une panne de Runware (`{ errors: [{ code, message }] }`), en français.

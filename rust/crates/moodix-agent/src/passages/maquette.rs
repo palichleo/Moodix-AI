@@ -27,9 +27,10 @@ const FICHIERS_PROFONDEUR: [&str; 3] = ["config.json", "preprocessor_config.json
 /// Les images d'un guide : 24 par seconde, comme le travail ; au plus 20 s de PNG de 4096 × 4096.
 pub const GUIDE_IMAGES_MAX: usize = 481;
 pub const GUIDE_OCTETS_MAX: u64 = 1536 * 1024 * 1024;
-/// Les copies d'images de début et les guides gardés pour le moteur : les plus récents, pendant six heures.
+/// Les copies d'images de début gardées pour le moteur : les plus récentes.
 const IMAGES_GARDEES: usize = 16;
-const GUIDE_HEURES: u64 = 6;
+/// Un guide attend avec sa vidéo, une nuit de file ou plus : gardé une semaine.
+const GUIDE_GARDE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const PNG: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 fn extension(mime: &str) -> Option<&'static str> {
@@ -457,7 +458,7 @@ impl<M: Moteur> Maquette<M> {
 
     async fn elaguer_guides(&self, garde: &Path) {
         let dossier = self.dossier_des_guides();
-        let avant = SystemTime::now().checked_sub(Duration::from_secs(GUIDE_HEURES * 3600));
+        let avant = SystemTime::now().checked_sub(GUIDE_GARDE);
         let Ok(mut lus) = tokio::fs::read_dir(&dossier).await else {
             return;
         };

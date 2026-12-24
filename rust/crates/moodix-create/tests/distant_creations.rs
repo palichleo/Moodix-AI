@@ -137,7 +137,6 @@ async fn une_creation_cloud_prix_accord_a_chaque_fois_envoi_suivi_prise_et_fiche
         json!({ "prompt": "A red fox runs through snow.", "duration": 5, "format": "16:9" })
     );
     assert_eq!(proposition["mediaType"], json!("video"));
-    assert_eq!(proposition["expiresIn"], json!(900_000));
     // Rien ne part sans l'accord de cette demande à ce prix, au clic.
     for (permission, accord) in [
         (Some("auto"), Some(proposition["cloud"]["agreement"].clone())),
@@ -1116,10 +1115,9 @@ async fn un_arret_vise_une_seule_creation_cloud() {
     assert_eq!(monde.fini().await["state"], json!("cancelled"));
 }
 
-/// Une réponse du modèle de chat en cours : « Générer » d'une création cloud est refusé, comme l'ancien serveur le
-/// faisait (« Une création est déjà en cours : une à la fois. ») ; la réponse finie, elle part.
+/// Elle ne prend ni la carte ni le modèle de chat : une réponse qui s’écrit ne retient pas « Générer ».
 #[tokio::test]
-async fn une_creation_cloud_attend_la_fin_d_une_reponse_du_chat() {
+async fn une_creation_cloud_part_pendant_une_reponse_du_chat() {
     use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
     let faux = faux_cloud::openrouter(1).await;
     let dossier = moodix_essais::dossier().unwrap();
@@ -1139,12 +1137,9 @@ async fn une_creation_cloud_attend_la_fin_d_une_reponse_du_chat() {
         )
         .await
         .unwrap();
-    let refus = monde.generer(&proposition).await.unwrap_err();
-    assert_eq!(refus.code, Code::CloudCreationEnCours);
-    assert_eq!(faux.envois("/api/v1/videos"), 0);
-    drop(reponse);
     monde.generer(&proposition).await.unwrap();
     assert_eq!(monde.fini().await["state"], json!("done"));
+    drop(reponse);
 }
 
 /// Un monde relié à Runware seul, qui crée.
@@ -1239,4 +1234,116 @@ async fn une_creation_cloud_retient_la_veille_jusqu_a_sa_fin() {
         (!tenue()).then_some(()).ok_or("encore tenue")
     })
     .await;
+}
+
+/// Un monde relié à OpenRouter seul, qui crée.
+async fn monde_openrouter(dossier: &std::path::Path, faux: &faux_cloud::Faux) -> commun_cloud::Monde {
+    let monde = monde(dossier, adresses(Some(faux), None));
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    monde
+}
+
+/// La seule création perdue de vue se retrouve chez son service, sans nouvel envoi ni seconde dépense.
+async fn elle_se_retrouve(monde: &commun_cloud::Monde) {
+    let resume = monde.resume().await;
+    let id = resume["lost"][0]["id"].as_str().expect("perdue de vue, à retrouver");
+    let trouvee = monde.distant.retrouver(id).await.unwrap();
+    assert_eq!(trouvee["state"], json!("done"), "{trouvee}");
+    let lignes = monde.lignes().await;
+    assert_eq!((lignes.len(), &lignes[0]["state"]), (1, &json!("done")));
+}
+
+/// « Arrêter » pendant que la demande est chez le service, avant sa réponse : la vidéo est prise et payée, elle se
+/// retrouve.
+#[tokio::test]
+async fn une_video_arretee_avant_la_reponse_du_service_se_retrouve() {
+    let faux = faux_cloud::openrouter(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let monde = monde_openrouter(dossier.path(), &faux).await;
+    let proposition = monde.video(json!({ "prompt": "LATE" })).await.unwrap();
+    monde.generer(&proposition).await.unwrap();
+    attendre_que("la vidéo prise par OpenRouter", async || {
+        (!faux.travaux().is_empty()).then_some(()).ok_or("aucun travail")
+    })
+    .await;
+    assert!(monde.distant.arreter(None, None));
+    let travail = monde.fini().await;
+    assert_eq!(travail["state"], json!("cancelled"), "{travail}");
+    elle_se_retrouve(&monde).await;
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+}
+
+/// Un service qui ne connaît pas (encore) la vidéo qu'il vient de prendre ne dit pas qu'elle a raté : elle reste comptée,
+/// et se retrouve.
+#[tokio::test]
+async fn un_suivi_introuvable_ne_rate_pas_la_video() {
+    let faux = faux_cloud::openrouter(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let monde = monde_openrouter(dossier.path(), &faux).await;
+    let proposition = monde.video(json!({ "prompt": "GHOST" })).await.unwrap();
+    monde.generer(&proposition).await.unwrap();
+    assert_eq!(monde.fini().await["state"], json!("error"));
+    let resume = monde.resume().await;
+    assert_eq!(resume["month"]["label"], json!("0,38 $"), "toujours comptée");
+    elle_se_retrouve(&monde).await;
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+}
+
+async fn sql(monde: &commun_cloud::Monde, texte: &'static str) {
+    monde.base.avec(move |c| c.execute_batch(texte)).await.unwrap();
+}
+
+/// La base refuse la prise payée (un disque plein) : elle se voit dans cette session, et se retrouve au lancement suivant.
+#[tokio::test]
+async fn une_prise_payee_que_la_base_refuse_se_retrouve_au_lancement_suivant() {
+    let faux = faux_cloud::openrouter(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    {
+        let monde = monde_openrouter(dossier.path(), &faux).await;
+        sql(
+            &monde,
+            "CREATE TRIGGER plein BEFORE INSERT ON creations BEGIN SELECT RAISE(ABORT, 'plein'); END",
+        )
+        .await;
+        let proposition = monde.video(json!({})).await.unwrap();
+        monde.generer(&proposition).await.unwrap();
+        assert_eq!(monde.fini().await["state"], json!("done"));
+        sql(&monde, "DROP TRIGGER plein").await;
+    }
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    monde.cle_openrouter();
+    elle_se_retrouve(&monde).await;
+    assert_eq!(faux.envois("/api/v1/videos"), 1);
+}
+
+/// La vidéo de Runware est notée avec son identifiant dès sa ligne : rien n'est à écrire ensuite pour la retrouver.
+#[tokio::test]
+async fn une_video_runware_a_son_identifiant_des_sa_ligne() {
+    let faux = faux_cloud::runware(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    {
+        let monde = monde_runware(dossier.path(), &faux).await;
+        sql(
+            &monde,
+            "CREATE TRIGGER plein BEFORE UPDATE ON depenses_cloud BEGIN SELECT RAISE(ABORT, 'plein'); END",
+        )
+        .await;
+        let proposition = monde.video(json!({ "prompt": "LOST" })).await.unwrap();
+        monde.generer(&proposition).await.unwrap();
+        assert_eq!(monde.fini().await["state"], json!("error"));
+        sql(&monde, "DROP TRIGGER plein").await;
+    }
+    let monde = monde(dossier.path(), adresses(None, Some(&faux)));
+    monde
+        .distant
+        .garder_la_cle(Compte::Runware, &json!("rw-test"))
+        .await
+        .unwrap();
+    elle_se_retrouve(&monde).await;
+    assert_eq!(faux.taches("videoInference"), 1);
 }
