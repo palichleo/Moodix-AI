@@ -49,14 +49,33 @@ import { bordsDuStudio } from './studio/bords.mjs';
 import { ICONES as ICONES_DES_PRISES } from './studio/file.mjs';
 import { boutonDuModele, ceQuIlPrend, sorteEtNom, touchesDesSortes } from './studio/modele.mjs';
 import { dureeReglable, plusProche } from './studio/duree.mjs';
+import { dragGhost, flightStart, fly } from './studio/glisser.mjs';
+import { loupeDuStudio } from './studio/loupe.mjs';
+import {
+  BAR_HELP,
+  ONLY_WITH,
+  SETTING_HELP,
+  WHO,
+  fineSetting,
+  fineValue,
+  freeStrength,
+  keptSettings,
+  onlyInputs,
+  onlyRole,
+  pieceOf,
+  rareSetting,
+  settingRead,
+  settingValue,
+  strengthText,
+  strengths,
+} from './studio/reglages.mjs';
+import { missingSize, telechargementDuModele } from './studio/telecharger.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { setupMontage } from './montage.mjs';
 import { DICTATING } from './dictation.mjs';
 import { ACCEPTEE, REMPLACEE, heldCause } from './creation-mots.mjs';
-import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
+import { engineOnly } from './missing-file.mjs';
 import { dossierIntrouvable } from './dossier-modeles.mjs';
-import { licenseBlock, restrictedOf } from './model-licenses.mjs';
-import { licenseSentence } from './models-page.mjs';
 import { DETAILS, OBJECT_KIND, OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { mountViewer } from './object-viewer.mjs';
 import { MAQUETTE_SAID, createMaquette } from './maquette.mjs';
@@ -156,35 +175,6 @@ const ADD = {
 // (« Étapes », « Son »): never by its key (« steps »). (0.6.198) `settingName` of setting-names.mjs, which
 // holds the short names of the Studio (« Durée (s) », « Qui remplacer »): the card of a proposal says the same.
 /**
- * (0.6.102) A value of a setting as a creation takes it: a switch is true or false; a number within
- * the bounds of its workflow (the nearest one when it is beyond them), whole and in its steps when it
- * must be; '' when nothing is typed (the workflow's own value then). The Studio shows what it sends.
- */
-function settingValue(setting, value) {
-  if (value === undefined || value === null || value === '') return '';
-  if (setting.type === 'boolean') return value === true || value === 'true' || value === 1 || value === '1';
-  if (setting.type !== 'number' && setting.type !== 'integer') return String(value);
-  if (setting.choices?.length) {
-    const number = Number(value);
-    return setting.choices.includes(number) ? number : value;
-  }
-  let number = Number(String(value).replace(',', '.'));
-  if (!Number.isFinite(number)) return value;
-  if (Number.isFinite(setting.min)) number = Math.max(setting.min, number);
-  if (Number.isFinite(setting.max)) number = Math.min(setting.max, number);
-  if (setting.multipleOf) {
-    const base = Number.isFinite(setting.min) ? setting.min : 0;
-    number = base + Math.round((number - base) / setting.multipleOf) * setting.multipleOf;
-    if (Number.isFinite(setting.max) && number > setting.max) number -= setting.multipleOf;
-  }
-  if (setting.type === 'integer') {
-    number = Math.round(number);
-    if (Number.isFinite(setting.max) && number > setting.max) number = Math.floor(setting.max);
-    if (Number.isFinite(setting.min) && number < setting.min) number = Math.ceil(setting.min);
-  }
-  return Math.round(number * 1e6) / 1e6;
-}
-/**
  * (0.6.102) What the Studio says when an input the model cannot do without is missing, by its role:
  * the video to follow and the character of a replacement, the image to modify, the start and end
  * images, a subject (0.6.190: « Ajoutez un sujet. », no longer « une image de référence »).
@@ -281,90 +271,17 @@ function greyable(control) {
   });
   return control;
 }
-// What the values of a setting on a bar do, said under it (measured on Krea 2, 17/11).
-const BAR_HELP = { denoise: '0,6 garde la composition et change l’ambiance ; 0,7 laisse la composition changer.' };
-// Why a setting the model only reads with an input is greyed while the case of that input is empty.
-const ONLY_WITH = { source: 'Sert seulement avec une image à modifier.' };
-// The settings on a bar that « Enregistrer » keeps for a model (moodix-create/prereglages.rs checks each).
-const KEPT_SETTINGS = ['denoise'];
-// Who is who, for a character put in a video: said in a few words, not among the rare settings. Read by a
-// detector that knows English words. (0.6.204) Each in the window of its piece (`piece`, the role of that
-// piece: the video to follow, the character), no longer in a block of their own beside the inputs.
-const WHO = {
-  subject: {
-    piece: 'source',
-    hint: 'girl, handkerchief',
-    help:
-      'La personne ou l’animal de la vidéo à remplacer, en quelques mots d’anglais : « girl », « penguin », ' +
-      'ou « man in red jacket » quand la vidéo montre plusieurs personnes.\n' +
-      'Après une virgule, un objet qu’elle tient reste tel quel : « girl, handkerchief ».\n' +
-      '« person » suffit quand il n’y a qu’une personne.',
-  },
-  reference_subject: {
-    piece: 'reference',
-    hint: 'woman',
-    help:
-      'Le personnage à prendre dans l’image, en un ou deux mots d’anglais : « woman », « robot », « cartoon cat ». ' +
-      'Le décor de l’image est laissé de côté.\n' +
-      '« person » suffit pour un humain.',
-  },
-};
-/**
- * (0.6.206) Whether a setting of a workflow is one of « Plus de réglages »: not the lyrics of a song (under the
- * prompt), nor who is who (in the windows of its pieces), nor the length of a sound (on the bar of Durée). One
- * rule for its lines and for Moodix AI, which opens its window for them.
- */
-const rareSetting = setting =>
-  !(setting.key === 'lyrics' && setting.type === 'string') &&
-  !(WHO[setting.key] && setting.type === 'string') &&
-  !(setting.key === 'seconds' && setting.type === 'number');
 const VIDEO_TYPES = ['video/mp4', 'video/webm'];
 // (0.6.722) The reply of LTX 2.5, a WAV (moodix-engines/voix.rs).
 const SOUND_TYPES = ['audio/wav', 'audio/x-wav', 'audio/wave', '.wav'];
 // (0.6.742) Why the case « Réplique » is greyed for a take of the bobine.
 const BOBINE_REPLY = 'Une prise de la bobine ne prend pas de réplique : détachez-la (×) pour la créer avec un son.';
-const SETTING_HELP = { lyrics: 'Vide pour un morceau instrumental. Balises : [Verse], [Chorus], [Bridge]…' };
 const MAX_STYLES = 3;
 // (0.6.518) A video of this many points or more is said longer to make (1920 × 1088; 1600 × 896 is not): a note, no
 // figure, as long as none was measured on this computer (maquette « format et résolution », « Grisé, jamais caché »).
 const longer = (size, kind) => kind === 'video' && size.width * size.height >= 1600000;
 // The key that goes with Entrée to generate, as the keyboard names it.
 const MODIFIER = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl';
-const strengthText = value => (Math.round(value * 100) / 100).toFixed(2).replace('.', ',');
-/**
- * A decimal setting between two close bounds (the denoise of Krea 2, 0.6 to 0.7): the Studio shows
- * it on a bar, by hundredths. A wider one, or a whole number, keeps its field.
- */
-const fineSetting = setting =>
-  setting.type === 'number' &&
-  !setting.choices &&
-  Number.isFinite(setting.min) &&
-  Number.isFinite(setting.max) &&
-  setting.max > setting.min &&
-  setting.max - setting.min <= 1;
-/** A value of such a setting within its bounds, at a hundredth; its default when there is none. */
-function fineValue(setting, value) {
-  const given = value === undefined || value === null || value === '' ? (setting.default ?? setting.min) : value,
-    number = Number(given);
-  if (!Number.isFinite(number)) return setting.min;
-  return Math.round(Math.min(setting.max, Math.max(setting.min, number)) * 100) / 100;
-}
-/**
- * Whether a setting is read with these inputs (`roles`: their roles, as the family names its slots):
- * one the engine only reads with an input (`onlyWith`: the denoise of Krea 2 with an image to
- * modify) is none of a creation made without it, whose record then says another value (1).
- */
-const onlyRoles = setting => (setting.onlyWith ? (setting.onlyWith.roles ?? [setting.onlyWith.role]) : []);
-const settingRead = (setting, roles) => !setting.onlyWith || onlyRoles(setting).some(role => roles.includes(role));
-/**
- * The case of the input a setting is only read with (by the role the Studio gives that input:
- * `inputs` of its workflow), or null for a setting read whatever the inputs.
- */
-const onlyInputs = (workflow, setting) => onlyRoles(setting).map(role => workflow.inputs?.[role] ?? role);
-const onlyRole = (workflow, setting) => onlyInputs(workflow, setting)[0] ?? null;
-/** The settings on a bar of a model that « Enregistrer » keeps. */
-const keptSettings = workflow =>
-  (workflow.settings ?? []).filter(setting => KEPT_SETTINGS.includes(setting.key) && fineSetting(setting));
 const leaf = name =>
   String(name)
     .split(/[\\/]/)
@@ -690,8 +607,6 @@ export function setupStudio({
     pieceOpen = null, // (0.6.204) { role, index }: the piece given whose small window is open
     pieceFocus = false, // (0.6.204) that window was just opened by a click: the focus goes into it
     cameraOpen = false, // (22/12) the plateau of the camera stands in the place of the take (public/camera/)
-    comparing = true, // (0.6.258) the loupe over an image made larger (« Comparer » pressed)
-    loupeShown = null, // (0.6.258) the loupe of the screen drawn last: { hide }
     moreFocus = false, // (0.6.206) the same for the window of « Plus de réglages », opened by its pill
     drawn = null, // the size the frame was last drawn at, to ease from
     watching = null, // follows the size of the stage
@@ -721,19 +636,8 @@ export function setupStudio({
     toolsStale = false,
     shownMedia = null, // { key, element }: what the screen shows, kept from one drawing to the next
     draftsKey = null, // the conversation whose settings are in the Studio (draftKey)
-    // (0.6.480) The model in hand downloaded from here, in the place of « Générer »: { id, name, offer, stage:
-    // 'confirm' | 'running', received, total }; why it could not be (above the buttons); the model of another download
-    // under way meanwhile (its name: « Télécharger » waits for its end); the button and its words as last drawn
-    // (sayFetch fills them, the Studio not drawn again); the next look at the download.
-    fetching = null,
-    fetchError = '',
-    fetchOther = '',
-    fetchLive = null,
-    fetchTimer = null,
-    // (0.6.480) The models not on this computer the user chose in the list (current keeps them in hand), and those
-    // whose download under way elsewhere was looked for (watchFetch), until the tools are read again.
+    // (0.6.480) The models not on this computer the user chose in the list (current keeps them in hand).
     pickedAbsent = new Set(),
-    fetchWatched = new Set(),
     // (0.6.480) The next reading of the tools while the generation engine starts (waitEngine).
     engineTimer = null,
     // 0.6.81: a work held here (a take made, a proposal of Moodix AI, a character checked) keeps the
@@ -1032,7 +936,7 @@ export function setupStudio({
     draft.workflow = id;
     // (0.6.480) One that is not on this computer, chosen by hand: it stays in hand (current), to be downloaded.
     if (offered().find(item => item.id === id)?.missing) pickedAbsent.add(id);
-    fetchError = '';
+    telechargement.oublierErreur();
     // Its saved settings come back with it (« Enregistrer »), those its workflow leaves free.
     const chosen = current();
     if (chosen) applyPreset(chosen);
@@ -3061,12 +2965,6 @@ export function setupStudio({
     row.append(node('span', 'studio-bar-label', label), track, value);
     return row;
   }
-  /** The choices of a strength, at 0.05 apart between its ends. */
-  function strengths(min, max) {
-    const list = [];
-    for (let step = 0; min + step * 0.05 <= max + 1e-9; step++) list.push(Math.round((min + step * 0.05) * 100) / 100);
-    return list;
-  }
   // ------------------------------------------------------------------ « Enregistrer »
   /** A value written the same way whatever the order of its keys: settings compared as text. */
   const canonical = value =>
@@ -3505,21 +3403,6 @@ export function setupStudio({
    * modify) is greyed while the case of that input is empty, and its tip says why in place of that
    * help: never unavailable without its reason.
    */
-  /**
-   * (0.6.205, captures 99 and 109; his decision N2 of 21/11) The piece a setting is set with, by its role: one
-   * the engine reads with a single input (`onlyWith`, one role) that the model in hand takes lives in the window
-   * of that piece (« Débruitage » with the image to modify of Krea 2, « Influence de l’image de fin » with the
-   * end of LTX 2.5), no longer under « Plus de réglages », greyed there while its case was empty: a setting is
-   * shown where it is read. null for any other setting (one read with two inputs stays under « Plus de
-   * réglages »). (0.6.207) The clip of a continuation is a piece too, « À prolonger »: « Images de
-   * chevauchement » is set in its window.
-   */
-  function pieceOf(workflow, setting) {
-    if (!setting?.onlyWith) return null;
-    const inputs = [...new Set(onlyInputs(workflow, setting))],
-      [role] = inputs;
-    return inputs.length !== 1 || !workflow.roles?.[role]?.count ? null : role;
-  }
   /**
    * Why a setting the model only reads with an input changes nothing now, the case of that input
    * empty ('' when it is read): said in its tip, the setting greyed. (0.6.102) A continuation reads
@@ -4003,7 +3886,7 @@ export function setupStudio({
       ),
     );
     blankLines = null;
-    loupeShown = null;
+    loupe.oublier();
     if (mode === 'audio') {
       const bars = node('div', 'studio-bars');
       bars.setAttribute('aria-hidden', 'true');
@@ -4047,7 +3930,7 @@ export function setupStudio({
         const band = node('span', 'studio-finish-band');
         band.setAttribute('aria-hidden', 'true');
         frame.append(band);
-      } else if (enlarged(last)) frame.append(...magnifier(last, frame));
+      } else if (enlarged(last)) frame.append(...loupe.poser(last, result(last), frame));
     } else if (!working) {
       // Nothing made in this mode yet (etats-maquette.md, 55). (0.6.253, generer-maquette.md, A00) No sentence of
       // help any more, nor the Éclipse: the format and the size of what will be made, in mono, in the middle
@@ -4288,7 +4171,7 @@ export function setupStudio({
         measuredOnScreen(record, element.naturalWidth, element.naturalHeight);
         // (0.6.258) An image made larger: its size at the bottom right, read from its file once it is.
         const badge = globalThis.document?.querySelector?.('#studio-view .studio-frame-size');
-        if (badge && onStage()?.id === record.id) sayEnlarged(badge, enlargedSize(record, element));
+        if (badge && onStage()?.id === record.id) loupe.dire(badge, loupe.taille(record, element));
       };
     }
     return element;
@@ -4358,125 +4241,8 @@ export function setupStudio({
     return control;
   }
   /** (0.6.258, lot 6) An image made larger (SeedVR2, Real-ESRGAN): the loupe and its size are on it. */
-  const enlarged = record => mediaOf(record) === 'image' && transformOf(record) === 'AGRANDIE';
-  /**
-   * (0.6.258) The image it was made larger from, when it is still in the Sortie: the address of its file. (0.6.262) Or
-   * still among the references of the project (a photo of the computer put on the screen, then made larger: its
-   * source is a reference, `resource_id`): its size alone was said, no « Comparer ».
-   */
-  function enlargedFrom(record) {
-    if (!enlarged(record)) return null;
-    const reference = record.parameters?.references?.find(ref => ref.role === 'source_image'),
-      original = reference?.output_id ? runs.find(item => item.id === reference.output_id) : null,
-      resource = !original && reference?.resource_id ? assets.resource?.(reference.resource_id) : null,
-      url = original
-        ? (original.outputs?.[reference.output_index ?? 0]?.originalUrl ?? original.outputs?.[0]?.originalUrl)
-        : resource?.originalUrl || resource?.previewUrl;
-    return url ? { url } : null;
-  }
-  /** (0.6.258) Its size: that of its file once it is read, else that of its output (never of what it was asked). */
-  function enlargedSize(record, picture) {
-    if (picture?.complete && picture.naturalWidth > 0 && picture.naturalHeight > 0)
-      return { width: picture.naturalWidth, height: picture.naturalHeight };
-    const { width, height } = record.outputs?.[0] ?? {};
-    return width > 0 && height > 0 ? { width, height } : null;
-  }
-  /** (0.6.258) « 2048 × 2048 », in mono, at the bottom right of the image (its shape for the sheet, --media-ratio). */
-  function sayEnlarged(badge, size) {
-    badge.hidden = !size;
-    badge.textContent = size ? size.width + ' × ' + size.height : '';
-    if (size) badge.style.setProperty?.('--media-ratio', (size.width / size.height).toFixed(4));
-  }
-  const LOUPE = 200;
-  /**
-   * (0.6.258, lot 6, captures A06 and B10) Over an image made larger, its size at the bottom right; under the pointer,
-   * a round loupe of 200 px that follows it. It shows the image at 100 % (a pixel of its file for a pixel of the
-   * page), cut in two by a line: at the left the image it was made from, at the same size, at the right the image
-   * made larger. Not with « Comparer » released, nor by touch (nothing goes under a finger), nor without the image
-   * it was made from (deleted): its size alone.
-   */
-  function magnifier(record, frame) {
-    const picture = result(record),
-      badge = node('span', 'studio-frame-size'),
-      pair = enlargedFrom(record);
-    badge.title = 'Taille de l’image agrandie';
-    sayEnlarged(badge, enlargedSize(record, picture));
-    if (!pair) return [badge];
-    const loupe = node('div', 'studio-loupe'),
-      before = node('span', 'studio-loupe-half is-before'),
-      after = node('span', 'studio-loupe-half is-after'),
-      was = node('img'),
-      now = node('img');
-    Object.assign(was, { src: pair.url, alt: '', draggable: false, decoding: 'async' });
-    Object.assign(now, { src: record.outputs[0].originalUrl, alt: '', draggable: false, decoding: 'async' });
-    before.append(was);
-    after.append(now);
-    loupe.append(before, after, node('span', 'studio-loupe-line'));
-    loupe.setAttribute('aria-hidden', 'true');
-    // (0.6.262) Above the page (a popover, as our lists of glass): in the frame, the frame, the stage and the block of
-    // the screen cut it, the image 8 px from the edges of its frame. Not round 92 px from an edge of the image (62 %
-    // of it at 1912 × 948, 93 % at 1280 × 720), the image of before nearly gone at its left. Placed in the window.
-    loupe.setAttribute('popover', 'manual');
-    loupe.hidden = true;
-    const lift = shown => {
-      try {
-        const open = Boolean(loupe.matches?.(':popover-open'));
-        if (shown && !open) loupe.showPopover?.();
-        else if (!shown && open) loupe.hidePopover?.();
-      } catch {
-        // Not in the page any more (drawn again meanwhile): nothing to show.
-      }
-    };
-    const hide = () => {
-      loupe.hidden = true;
-      lift(false);
-    };
-    frame.onpointermove = event => {
-      if (!comparing || event.pointerType === 'touch') return hide();
-      const box = picture.getBoundingClientRect?.();
-      if (!box?.width || !box.height) return hide();
-      const x = (event.clientX - box.left) / box.width,
-        y = (event.clientY - box.top) / box.height;
-      if (x < 0 || x > 1 || y < 0 || y > 1) return hide();
-      // At 100 %: the size of its file; never smaller than on the screen.
-      const size = enlargedSize(record, picture),
-        width = Math.max(size?.width ?? 0, box.width),
-        height = (width * box.height) / box.width;
-      loupe.hidden = false;
-      lift(true);
-      loupe.style.transform = `translate(${Math.round(event.clientX - LOUPE / 2)}px, ${Math.round(event.clientY - LOUPE / 2)}px)`;
-      for (const image of [was, now]) {
-        image.style.width = Math.round(width) + 'px';
-        image.style.height = Math.round(height) + 'px';
-        image.style.transform = `translate(${Math.round(LOUPE / 2 - x * width)}px, ${Math.round(LOUPE / 2 - y * height)}px)`;
-      }
-    };
-    frame.onpointerleave = hide;
-    loupeShown = { hide };
-    return [badge, loupe];
-  }
-  /**
-   * (0.6.258, lot 6) « Comparer », 8 px under the actions of an image made larger: pressed (at first), the loupe comes
-   * under the pointer over the image; released, it does not. Said in place, the focus kept on it.
-   */
-  function compareButton() {
-    const control = button('output-action output-action-compare', 'Comparer', () => {
-      comparing = !comparing;
-      sayCompare(control);
-      if (!comparing) loupeShown?.hide();
-    }, 'act-compare');
-    sayCompare(control);
-    return control;
-  }
-  function sayCompare(control) {
-    const words = comparing
-      ? 'Comparer : la loupe au survol de l’image, l’originale à gauche, l’agrandie à droite'
-      : 'Comparer : remettre la loupe au survol de l’image';
-    control.setAttribute('aria-pressed', String(comparing));
-    control.setAttribute('aria-label', words);
-    // (0.6.821) An icon alone under the screen, as the actions beside it: its words in its bubble too.
-    control.title = words;
-  }
+  const enlarged = record => mediaOf(record) === 'image' && transformOf(record) === 'AGRANDIE',
+    loupe = loupeDuStudio({ node, button, agrandie: enlarged, prises: () => runs, reference: id => assets.resource?.(id) ?? null });
   /** The number of a creation in the Sortie: the first made is #1, the newest the largest. */
   function numberOf(record) {
     // One count for all the creations of the Sortie, images, clips and sounds together: counted
@@ -4487,8 +4253,6 @@ export function setupStudio({
 
 
   // ------------------------------------------------------------------ LoRA of the workflow
-  /** Whether the strength of a LoRA of the workflow is left to whoever asks (a range) or fixed there. */
-  const freeStrength = lora => !Object.hasOwn(lora.strength, 'value');
   /**
    * What this creation does with a LoRA of its workflow: on or off, and how strongly. What the
    * workflow fixes follows it (switched there, it is so here at once); the rest is chosen here.
@@ -4704,12 +4468,12 @@ export function setupStudio({
     // (missingWhy), as form() draws it.
     // (0.6.767) Nor « Créer » with a CLOUD model, which needs no engine of this computer (RAPPORT-STUDIO, 05/12).
     const cloudNow = workflow?.cloud && !kind;
-    if (engineStarts() && !working && !cloudNow && !(workflow?.missing && downloading())) return { text: engineHeld() };
+    if (engineStarts() && !working && !cloudNow && !(workflow?.missing && telechargement.enCours())) return { text: engineHeld() };
     // A take made, the card held: « Générer » is the bar of the work, or « Libérer la carte »; generate() answers.
     if (!workflow || (working && kind !== 'next') || gpuBlocked()) return null;
     // (0.6.480) Not on this computer: « Télécharger » stands in the place of « Générer », its keys never download.
     // (Merged with the queue: nor « Générer ensuite » while a take is made, greyed with the same words.)
-    if (workflow.missing) return { text: missingWhy(workflow) };
+    if (workflow.missing) return { text: telechargement.pourquoi(workflow) };
     const held = kind === 'next' ? nextHeld() : '';
     if (held) return { text: held };
     if (workflow.unavailable) return { text: workflow.unavailable };
@@ -7304,44 +7068,6 @@ export function setupStudio({
       same = from?.resource !== undefined ? 'file:' + from.resource === animated : from?.output === animated;
     return same && start.preview ? start : null;
   }
-  /** (0.6.256) Where the picture of « Animer » leaves from: the take on the screen, measured before Vidéo is drawn. */
-  function flightStart() {
-    const picture = document.querySelector?.('#studio-view .studio-frame-result img, #studio-view .studio-frame-result');
-    const box = picture?.getBoundingClientRect?.();
-    return box?.width ? { left: box.left, top: box.top, width: box.width, height: box.height } : null;
-  }
-  /**
-   * (0.6.256, capture A07b) The picture flies from the screen to its case « Début » (0.9 s after 0.3 s), then its case
-   * lights up for a moment. Neither with the animations reduced, nor without a page to draw in.
-   */
-  function fly(from, src) {
-    const page = globalThis.document;
-    if (!from || !src || !page?.createElement || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    const tile = page.querySelector?.('#studio-view .studio-slot[data-slot="start_image-0"]'),
-      to = tile?.getBoundingClientRect?.();
-    if (!to?.width) return;
-    const ghost = page.createElement('img');
-    ghost.src = src;
-    ghost.alt = '';
-    ghost.className = 'studio-flight';
-    Object.assign(ghost.style, { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px' });
-    page.body.append(ghost);
-    const move = `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width}, ${to.height / from.height})`;
-    const flight = ghost.animate?.([{ transform: 'none' }, { transform: move }], {
-      duration: 900,
-      delay: 300,
-      easing: 'cubic-bezier(0.5, 0, 0.2, 1)',
-      fill: 'forwards',
-    });
-    if (!flight) return void ghost.remove();
-    flight.onfinish = flight.oncancel = () => {
-      ghost.remove();
-      const now = page.querySelector?.('#studio-view .studio-slot[data-slot="start_image-0"]');
-      if (!now) return;
-      now.classList.add('is-landed');
-      setTimeout(() => now.classList.remove('is-landed'), 900);
-    };
-  }
   /** « Ouvrir » a creation (« Détails » before 0.6.198): shown whole, its details beside it (what a click on it does). */
   function showDetails(record) {
     render();
@@ -7603,142 +7329,7 @@ export function setupStudio({
       height = output.height ?? record.parameters?.height ?? measuredSize?.height;
     return width > 0 && height > 0 ? { width, height } : null;
   }
-  /**
-   * What the hand carries (studio-maquette.md, « Glisser »; 16/11): the picture at the size of a slot
-   * of the inputs (one on the screen gives it, 52 px otherwise) and 104 %, tilted by −3°, with its
-   * shadow and « PRISE n » at its top left; a sound, its grey stripes. Drawn at once on a canvas from
-   * the picture the tile already holds: nothing is loaded while the drag starts. (0.6.169) `size`: the
-   * Bobine gives its own, that of a take on its track.
-   */
-  function dragGhost(pick, transfer, media, take = null, size = null) {
-    const page = globalThis.document;
-    if (!transfer?.setDragImage || !page?.createElement || !page.body) return;
-    const slot = size ? null : page.querySelector?.('#studio-view .studio-slot')?.getBoundingClientRect?.(),
-      width = Math.round((size?.width || slot?.width || 52) * 1.04),
-      height = Math.round((size?.height || slot?.height || 52) * 1.04),
-      // Room around it for the tilt and the shadow.
-      room = 16,
-      full = [width + room * 2, height + room * 2],
-      ratio = globalThis.devicePixelRatio || 1,
-      canvas = page.createElement('canvas'),
-      context = canvas.getContext?.('2d');
-    if (!context) return;
-    canvas.width = Math.round(full[0] * ratio);
-    canvas.height = Math.round(full[1] * ratio);
-    Object.assign(canvas.style, {
-      position: 'fixed',
-      top: '-1000px',
-      left: '-1000px',
-      width: full[0] + 'px',
-      height: full[1] + 'px',
-      pointerEvents: 'none',
-    });
-    const shape = () => {
-      context.beginPath();
-      if (context.roundRect) context.roundRect(0, 0, width, height, 6);
-      else context.rect(0, 0, width, height);
-    };
-    context.scale(ratio, ratio);
-    context.translate(full[0] / 2, full[1] / 2);
-    context.rotate((-3 * Math.PI) / 180);
-    context.translate(-width / 2, -height / 2);
-    context.save();
-    context.shadowColor = 'rgba(0, 0, 0, 0.55)';
-    context.shadowBlur = 14;
-    context.shadowOffsetY = 6;
-    shape();
-    context.fillStyle = '#000';
-    context.fill();
-    context.restore();
-    context.save();
-    shape();
-    context.clip();
-    const source = pick.querySelector?.('img, video'),
-      sourceWidth = source?.naturalWidth || source?.videoWidth,
-      sourceHeight = source?.naturalHeight || source?.videoHeight,
-      // A picture still loading has its size and no pixels yet.
-      drawable = source?.tagName === 'VIDEO' ? source.readyState >= 2 : source?.complete !== false;
-    if (media !== 'audio' && sourceWidth && sourceHeight && drawable) {
-      const scale = Math.max(width / sourceWidth, height / sourceHeight),
-        drawn = [sourceWidth * scale, sourceHeight * scale];
-      context.drawImage(source, (width - drawn[0]) / 2, (height - drawn[1]) / 2, ...drawn);
-    } else if (media === 'audio') {
-      context.fillStyle = '#6e7480';
-      for (let x = 7; x < width - 7; x += 7) context.fillRect(x, height * 0.34, 3, height * 0.32);
-    } else {
-      // Its picture not there yet: the slot's size all the same, framed in grey.
-      context.strokeStyle = '#6e7480';
-      context.lineWidth = 2;
-      context.strokeRect(1, 1, width - 2, height - 2);
-    }
-    context.restore();
-    // « PRISE n » at its top left, as on the screen.
-    if (Number.isInteger(take)) {
-      const word = 'PRISE ' + take,
-        mono = globalThis.getComputedStyle?.(page.documentElement)?.getPropertyValue?.('--mono')?.trim() || 'monospace';
-      context.font = `400 8.5px ${mono}`;
-      context.letterSpacing = '0.8px';
-      const chip = context.measureText(word).width + 10;
-      context.fillStyle = 'rgba(12, 11, 14, 0.78)';
-      context.beginPath();
-      if (context.roundRect) context.roundRect(4, 4, chip, 15, 4);
-      else context.rect(4, 4, chip, 15);
-      context.fill();
-      context.fillStyle = '#eee8de';
-      context.fillText(word, 9, 14.5);
-    }
-    page.body.append(canvas);
-    transfer.setDragImage(canvas, full[0] / 2, full[1] / 2);
-    // Its picture is taken as the drag starts: the canvas can go.
-    setTimeout(() => canvas.remove(), 0);
-  }
 
-  // ------------------------------------------------------------------ a model not on this computer (0.6.480)
-  /**
-   * What a model not on this computer leaves to download, as its button says it (« 17,7 Go »). (0.6.479) With the
-   * engine of a new installation, which the same click prepares: « 2,1 Go » for that engine alone ((0.6.506) as
-   * measured on 27/11, « 3,0 Go » before).
-   */
-  const missingSize = workflow =>
-    sizeText(withEngine(workflow.missing.left || workflow.missing.bytes, workflow.missing));
-  /** (0.6.479) Whether a download is under way: of the model in hand (`fetching`), or of another (`fetchOther`). */
-  const downloading = () => fetching?.stage === 'running' || Boolean(fetchOther);
-  /**
-   * (0.6.479) What the download in hand does, above its button: its files, then the engine of a new installation
-   * (`engine`, from GET /api/downloads), which uv prepares without telling its bytes (sayFetch).
-   */
-  const fetchSaid = name => {
-    // (0.6.506) On the page Agrandir or Interpoler, its own button comes back (the engine alone fetched there).
-    const back = `« ${finishOn() ? FINISH[finishing.verb].go : 'Créer'} » revient à la fin.`;
-    return fetching?.engine !== 'preparing'
-      ? `${name} se télécharge : ${back}`
-      : /^Démarrage/.test(fetching.current || '')
-        ? `Le moteur de génération démarre : ${back}`
-        : `Le moteur de génération s’installe, une seule fois : ${back}`;
-  };
-  /**
-   * Why nothing is made with a model not on this computer, in the bubble of its button (and of the keys of « Générer »,
-   * greyedWhy): its download under way, another one meanwhile, the account its source asks for, or what it lacks.
-   */
-  function missingWhy(workflow) {
-    const { name, missing } = workflow,
-      mine = fetching?.stage === 'running' && fetching.id === workflow.id,
-      other = fetching?.stage === 'running' && !mine ? fetching.name : fetchOther;
-    if (mine) return fetchSaid(name);
-    if (other) return `${other} se télécharge : attendez sa fin.`;
-    if (folderGone(missing)) return folderGone(missing);
-    // (0.6.479) Where the token is made, said as the Bobine and the card of the chat say it (« un jeton de lecture »
-    // told a beginner nothing, 27/11).
-    if (missing.needsToken)
-      return (
-        `${name} demande un compte Hugging Face : acceptez sa licence${missing.page ? ' sur ' + missing.page : ''} ` +
-        'avec ce compte, créez un jeton de lecture sur huggingface.co/settings/tokens, ' +
-        'puis enregistrez votre jeton dans Paramètres › Cloud › Hugging Face.'
-      );
-    // (0.6.479) Its files all here: the engine of a new installation is what it lacks.
-    if (engineOnly(missing)) return engineText(missing);
-    return `${name} n’est pas sur cet ordinateur : téléchargez-le d’abord.`;
-  }
   /**
    * The Studio drawn again while the prompt may be in the hand (a download begins or ends): its caret and its
    * selection stay. render gives the focus back to the controls of the keys alone, never to a field.
@@ -7752,262 +7343,26 @@ export function setupStudio({
     again?.focus?.({ preventScroll: true });
     again?.setSelectionRange?.(...held);
   }
-  /**
-   * « Télécharger » pressed, as in the Bobine (montage.mjs, download): a licence with conditions is read first on the
-   * screen, accepted or refused, and nothing is downloaded before (the server asks for it). Then the download, its bar
-   * and its figures in the button (sayFetch), until the model is there (fetched): « Générer » then, the prompt kept.
-   */
-  async function fetchModel(workflow, { accepted = false } = {}) {
-    const offer = workflow?.missing;
-    if (!offer || offer.needsToken || fetchOther || fetching?.stage === 'running') return;
-    fetchError = '';
-    // (0.6.474) Nor what was said of a take before (the line above the buttons says one sentence: form()): the download,
-    // or its licence, is what it says now.
-    failure = '';
-    if (!accepted && restrictedOf(offer.files).length) {
-      fetching = { id: workflow.id, name: workflow.name, offer, stage: 'confirm' };
-      return redraw();
-    }
-    // (0.6.479) With the engine of a new installation, which the server counts in the job too; prepared first when a
-    // file is converted by it (`engine` 'preparing' at once, moodix-models/telechargements.rs).
-    const total = withEngine(offer.bytes, offer);
-    fetching = { id: workflow.id, name: workflow.name, offer, stage: 'running', received: 0, total };
-    redraw();
-    try {
-      const asked = { id: offer.workflowId, ...(accepted ? { accepted: true } : {}) },
-        job = await (await api('downloads/start', asked)).json();
-      if (fetching?.id !== workflow.id) return;
-      Object.assign(fetching, {
-        received: job.received ?? 0,
-        total: job.total || total,
-        engine: job.engine,
-        current: job.current,
-      });
-    } catch (error) {
-      if (fetching?.id === workflow.id) fetching = null;
-      fetchError = 'Téléchargement impossible : ' + error.message;
-      return redraw();
-    }
-    sayFetch();
-    followLater();
-  }
-  /** The next look at the download under way (GET /api/downloads), once a second as in the Bobine. */
-  function followLater() {
-    clearTimeout(fetchTimer);
-    fetchTimer = setTimeout(() => void followFetch().catch(() => {}), 1000);
-    fetchTimer?.unref?.();
-  }
-  /**
-   * The download made from here as it goes, until the model is there, stopped or failed. Or the one of another model
-   * (`fetchOther`: from Paramètres › Modèles, the Bobine, a card of the chat), until its end: « Télécharger » waits.
-   */
-  async function followFetch() {
-    fetchTimer = null;
-    const id = fetching?.stage === 'running' ? fetching.offer.workflowId : '';
-    if (!id && !fetchOther) return;
-    let job;
-    try {
-      ({ job } = await (await api('downloads')).json());
-    } catch {
-      return followLater();
-    }
-    // (An answer of before: the download it was asked for is not the one in hand any more.)
-    if ((fetching?.stage === 'running' ? fetching.offer.workflowId : '') !== id) return;
-    if (job?.state === 'running' && id && job.workflowId === id) {
-      // (0.6.479) And what it does once its files are there: the engine of a new installation being prepared.
-      Object.assign(fetching, {
-        received: job.received ?? 0,
-        total: job.total || fetching.total,
-        engine: job.engine,
-        current: job.current,
-      });
-      sayFetch();
-      return followLater();
-    }
-    if (job?.state === 'running') {
-      const name = job.name || 'Un autre modèle';
-      if (id || fetchOther !== name) {
-        fetching = null;
-        fetchOther = name;
-        redraw();
-      }
-      return followLater();
-    }
-    // Its end: there, stopped or failed. What is left of it is read again with the tools.
-    if (id && job?.state === 'error') fetchError = 'Téléchargement impossible : ' + job.error;
-    fetching = null;
-    fetchOther = '';
-    await fetched();
-  }
-  /** A download ended: the tools read again (the model is there now, or what is left of it to fetch), then drawn. */
-  async function fetched() {
-    invalidate({ tools: true });
-    // (A reading under way was asked before the end: one more after it.)
-    await loading?.catch(() => {});
-    await load().catch(() => {});
-    redraw();
-  }
-  /** The bar and the figures of the download in its button (« 3,4 / 17,7 Go »), the Studio not drawn again. */
-  function sayFetch() {
-    if (!fetchLive || fetching?.stage !== 'running') return;
-    const { received = 0, total = 0 } = fetching,
-      part = total ? Math.min(1, Math.max(0, received / total)) : 0,
-      // (What has come, in the unit of the whole.)
-      giga = total >= 1024 ** 3,
-      come = !received
-        ? '0'
-        : giga
-          ? (received / 1024 ** 3).toFixed(1).replace('.', ',')
-          : Math.round(received / 1024 ** 2).toLocaleString('fr-FR'),
-      // (0.6.479) The engine of a new installation, once its files are there: « Préparation… », its bar going and
-      // coming (uv does not tell its bytes), as a take whose advance is unknown (progress). In the button alone: the
-      // screen of the engine that starts (engineWait) is not drawn meanwhile (form).
-      engine = fetching.engine === 'preparing',
-      said = fetchSaid(fetching.name);
-    fetchLive.button.classList?.toggle('is-indeterminate', engine);
-    fetchLive.button.style.setProperty?.('--studio-progress', String(Math.round(part * 1000) / 1000));
-    if (engine) fetchLive.button.removeAttribute?.('aria-valuenow');
-    else fetchLive.button.setAttribute('aria-valuenow', String(Math.round(part * 100)));
-    fetchLive.button.setAttribute(
-      'aria-label',
-      !engine
-        ? 'Téléchargement de ' + fetching.name
-        : /^Démarrage/.test(fetching.current || '')
-          ? 'Démarrage du moteur de génération'
-          : 'Préparation du moteur de génération',
-    );
-    // (Its first word: the glass under way is 206 px wide, « Arrêter » in it.)
-    fetchLive.label.textContent = engine
-      ? `${(fetching.current || 'Préparation').split(' ')[0]}…`
-      : `${come} / ${sizeText(total)}`;
-    // Its bubble and its line above the buttons say what it does.
-    fetchLive.button.title = said;
-    if (fetchLive.line && fetchLive.line.textContent !== said) fetchLive.line.textContent = said;
-  }
-  /**
-   * A download of this model already under way (from Paramètres › Modèles, the Bobine, a card of the chat), or of
-   * another one: followed here. Asked once a model each time the tools are read (`fetchWatched`).
-   */
-  function watchFetch(workflow) {
-    const offer = workflow.missing;
-    if (!offer || fetching || fetchOther || fetchWatched.has(workflow.id)) return;
-    fetchWatched.add(workflow.id);
-    void api('downloads')
-      .then(response => response.json())
-      .then(({ job } = {}) => {
-        if (job?.state !== 'running' || fetching || fetchOther) return;
-        const { id, name } = workflow,
-          // (0.6.479) With the engine of a new installation, and what the download does (its files, the engine).
-          total = job.total || withEngine(offer.bytes, offer);
-        if (job.workflowId === offer.workflowId)
-          fetching = {
-            id,
-            name,
-            offer,
-            stage: 'running',
-            received: job.received ?? 0,
-            total,
-            engine: job.engine,
-            current: job.current,
-          };
-        else fetchOther = job.name || 'Un autre modèle';
-        redraw();
-        followLater();
-      })
-      .catch(() => {});
-  }
-  /**
-   * What stands in the place of « Générer » for a model not on this computer (maquette-studio-sans-modele, 27/11), as
-   * in the Bobine: « Télécharger · 17,7 Go » in the same glass, its licences in its bubble. One with conditions is
-   * read first on the screen (`pane`, « Refuser » under it), and the button says « J’ai lu, télécharger ». Under way,
-   * the glass is its bar, « 3,4 / 17,7 Go », « Arrêter » at its right. Greyed, and why, while its source asks for an
-   * account or another model downloads. `line`: what it lacks, in amber above the buttons (0.6.474: in the line kept
-   * there, form()), or why it could not be.
-   */
-  function absentGo(workflow) {
-    const { name, missing: offer } = workflow,
-      size = missingSize(workflow),
-      running = fetching?.stage === 'running' && fetching.id === workflow.id,
-      held = !running && Boolean(fetching?.stage === 'running' || fetchOther),
-      gone = running ? '' : folderGone(offer),
-      confirm = !running && !held && !gone && !offer.needsToken && fetching?.stage === 'confirm' && fetching.id === workflow.id,
-      glass = node('div', 'studio-go-glass' + (running ? ' is-working' : '')),
-      // Greyed, it still answers (greyable): why, in its bubble (pressGo), and nothing is downloaded.
-      press = () => (go.disabled ? pressGo(go) : void fetchModel(workflow, { accepted: confirm })),
-      go = aiTarget(greyable(button('primary studio-go studio-get', '', press, running ? '' : 'download')), 'generate'),
-      words = running ? '' : (confirm ? 'J’ai lu, télécharger · ' : 'Télécharger · ') + size,
-      label = node('span', 'studio-go-label', words),
-      fill = node('span', 'studio-go-bar');
-    fill.setAttribute('aria-hidden', 'true');
-    go.append(label, fill);
-    // (0.6.479) The engine of a new installation, which the same click prepares, said in its bubble; alone (its files
-    // all here), what it is, and its line above the buttons says what lacks: never « pas sur cet ordinateur ».
-    const named = licenseSentence(offer.files) || `Télécharger ${name} (${size})`,
-      engine = engineText(offer),
-      alone = engineOnly(offer);
-    go.title = alone ? engine : engine ? `${named.replace(/\.?$/, '.')} ${engine}` : named;
-    let line = node(
-        'p',
-        'studio-absent-line',
-        gone ||
-          (alone
-            ? `Les fichiers de ${name} sont là : il manque le moteur de génération.`
-            : `${name} n’est pas sur cet ordinateur.`),
-      ),
-      pane = null;
-    if (engine && !gone) line.title = alone ? engine : `${line.textContent} ${engine}`;
-    if (running) {
-      // Its bar, its figures (sayFetch), « Arrêter », as a take being made.
-      go.disabled = true;
-      go.title = missingWhy(workflow);
-      go.setAttribute('role', 'progressbar');
-      go.setAttribute('aria-valuemin', '0');
-      go.setAttribute('aria-valuemax', '100');
-      go.setAttribute('aria-label', 'Téléchargement de ' + name);
-      const cancel = () => void api('downloads/cancel', {}).catch(error => notice(error.message)),
-        halt = button('studio-stop', '', cancel, 'stop');
-      halt.setAttribute('aria-label', 'Arrêter le téléchargement');
-      halt.title = 'Arrêter le téléchargement';
-      glass.append(go, halt);
-      line = node('p', 'studio-absent-line', missingWhy(workflow));
-      // (0.6.479) Its line too: what the download does changes from its files to the engine (sayFetch). Filled at once:
-      // drawn again meanwhile (the tools read again as the engine is prepared), the button stood empty a second.
-      fetchLive = { button: go, label, line };
-      sayFetch();
-    } else {
-      glass.append(go);
-      if (gone) {
-        // Greyed with the reason, its line saying the same.
-        go.disabled = true;
-        go.title = gone;
-      } else if (confirm) {
-        // Its licence on the screen, scrolled in itself; the line above the buttons stays (without it the screen grew,
-        // and the button went down under the pointer). Refused, nothing is downloaded.
-        pane = node('div', 'studio-license-pane');
-        const block = licenseBlock({ node, files: offer.files, confirm: true }),
-          no = button('secondary studio-decline', 'Refuser', () => ((fetching = null), redraw()));
-        no.title = `Ne pas télécharger ${name}`;
-        if (block) pane.append(block);
-        pane.append(no);
-      } else if (held || offer.needsToken) {
-        go.disabled = true;
-        go.title = missingWhy(workflow);
-        // An account: where its token goes, in a line; the whole sentence in its bubble.
-        line = node(
-          'p',
-          'studio-absent-line',
-          held ? go.title : `${name} demande un compte Hugging Face : Paramètres › Cloud › Hugging Face.`,
-        );
-        line.title = go.title;
-      } else watchFetch(workflow);
-    }
-    if (fetchError && !gone) {
-      line = node('p', 'studio-error', fetchError);
-      line.setAttribute('role', 'alert');
-    }
-    return { glass, go, line, pane };
-  }
-
+  const telechargement = telechargementDuModele({
+    api,
+    node,
+    button,
+    greyable,
+    aiTarget,
+    notice,
+    folderGone,
+    // (0.6.506) On the page Agrandir or Interpoler, its own button comes back (the engine alone fetched there).
+    revient: () => (finishOn() ? FINISH[finishing.verb].go : 'Créer'),
+    commence: () => void (failure = ''),
+    async relire() {
+      invalidate({ tools: true });
+      // (A reading under way was asked before the end: one more after it.)
+      await loading?.catch(() => {});
+      await load().catch(() => {});
+    },
+    redraw,
+    pressGo: go => pressGo(go),
+  });
   // ------------------------------------------------------------------ the engine that starts (0.6.480)
   /** The generation engine starts, or is installed the first time: no model is ready meanwhile. */
   const engineStarts = () => ['starting', 'installing'].includes(info?.engine?.state);
@@ -8245,7 +7600,7 @@ export function setupStudio({
     if (next !== mode) tries = 1;
     // (0.6.479) Nor why the download of a model of another page could not be: it stayed above the « Télécharger » of
     // this one's model (failure, beside it, was let go).
-    if (next !== mode) fetchError = '';
+    if (next !== mode) telechargement.oublierErreur();
     mode = next;
     failure = '';
     cameraOpen = false;
@@ -9403,7 +8758,7 @@ export function setupStudio({
    */
   function form() {
     // (0.6.480) The button of a download as last drawn (sayFetch fills it): drawn again below, or not at all.
-    fetchLive = null;
+    telechargement.dessine();
     const draft = drafts[mode],
       list = offered(),
       workflow = current();
@@ -9413,14 +8768,14 @@ export function setupStudio({
     // (0.6.479) Not while a download prepares it (a new installation) and the model in hand shows it: its button says
     // so, « Préparation… » (sayFetch); this screen beside it said the engine started. A download under way elsewhere is
     // looked for first (watchFetch).
-    if (engineStarts() && !list.some(item => !item.unavailable) && !(workflow?.missing && downloading())) {
-      if (workflow?.missing) watchFetch(workflow);
+    if (engineStarts() && !list.some(item => !item.unavailable) && !(workflow?.missing && telechargement.enCours())) {
+      if (workflow?.missing) telechargement.guetter(workflow);
       return engineWait();
     }
     // (0.6.480) Nor while it is stopped or failed: that, and not the models, is what to look at.
     if (!workflow && engineDown()) return message(engineDown());
     // (0.6.480) A licence to read for another model than the one in hand now: left (« Télécharger » again).
-    if (fetching?.stage === 'confirm' && fetching.id !== workflow?.id) fetching = null;
+    telechargement.enMain(workflow);
     if (!workflow)
       return message(
         mode === 'audio'
@@ -9658,7 +9013,7 @@ export function setupStudio({
         pressed.setAttribute('aria-pressed', 'true');
       }
       // (0.6.258, lot 6) An image made larger, the image it was made from still there: « Comparer ».
-      if (enlargedFrom(onScreen)) row.append(compareButton());
+      if (loupe.depuis(onScreen)) row.append(loupe.bouton());
       acts.append(row);
     } else {
       const turns = objectTools();
@@ -9808,7 +9163,7 @@ export function setupStudio({
     // the place of « Créer », in its glass; what it lacks in amber above them. (Merged with the queue, 0.6.466) Nor
     // between two requests of the queue (`next`): « Créer ensuite » stays, greyed with that reason (greyedWhy).
     const absent =
-      workflow.missing && !enChemin() && !working && !next && !answering() && !checking && !heldGpu ? absentGo(workflow) : null;
+      workflow.missing && !enChemin() && !working && !next && !answering() && !checking && !heldGpu ? telechargement.bouton(workflow) : null;
     if (absent) {
       group.replaceChildren(absent.glass);
       goButton = absent.go;
@@ -10145,7 +9500,7 @@ export function setupStudio({
         toolsAt = Date.now();
         toolsStale = false;
         // (0.6.480) A model said missing is looked for again among the downloads under way (watchFetch).
-        fetchWatched.clear();
+        telechargement.outilsRelus();
         // (0.6.184) A work followed again before they were read: its settings, now (drawn by who asked).
         showLate();
         // La création que la file faisait déjà quand la page s'est ouverte.
@@ -10240,7 +9595,7 @@ export function setupStudio({
    * when they are the same, its words depending on it.
    */
   async function modelsFolderChanged() {
-    fetchError = '';
+    telechargement.oublierErreur();
     invalidate({ tools: true });
     await prefetch();
     if (!info || ai) return;
