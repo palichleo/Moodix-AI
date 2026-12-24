@@ -50,6 +50,17 @@ test('la page suit la file du serveur : à l’ouverture, à chaque événement,
   assert.deepEqual([vues, file.enCours()], [[2, 4, 0], null]);
 });
 
+test('la file est pleine quand le serveur la dit pleine : un film compte pour une, ni un échec ni celle d’une réponse', async () => {
+  const plan = id => un(id, { bobine: { projet: 'inbox', id: 'film', plan: id } }),
+    s = serveur([...['p1', 'p2', 'p3', 'p4'].map(plan), un('r', { etat: 'echec' }), un('t', { tour: true })]),
+    file = fileDesCreations(s);
+  await file.lire();
+  assert.equal(file.pleine(), false);
+  s.vue.elements.push(un('x', { etat: 'encours' }), un('y'));
+  await file.lire();
+  assert.equal(file.pleine(), true);
+});
+
 test('une création mise dans la file part telle que demandée, et la file la montre aussitôt', async () => {
   const s = serveur(),
     file = fileDesCreations(s),

@@ -23,6 +23,8 @@ pub struct Reprise {
     pub a_la_main: Option<Value>,
     /// Ce que l'utilisateur avait changé sur sa carte, dans l'ordre.
     pub modifs: Vec<Value>,
+    /// Le modèle que sa carte montrait : un autre ne prend pas sa place sans se dire.
+    pub modele: Option<String>,
     /// D'une série : combien sont faites, sur combien.
     pub faites: usize,
     pub total: usize,
@@ -65,7 +67,9 @@ impl Reprise {
             }
         }
         modifs.retain(|modif| modif.as_object().is_some_and(|m| !m.is_empty()));
+        let modele = demande.get("workflowName").and_then(Value::as_str);
         Reprise {
+            modele: modele.filter(|nom| !nom.is_empty()).map(str::to_string),
             modifs,
             faites,
             total,
@@ -85,6 +89,7 @@ impl Reprise {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default(),
+            modele: garde.get("modele").and_then(Value::as_str).map(str::to_string),
             faites: nombre("faites"),
             total: nombre("total").max(1),
         }
@@ -113,6 +118,9 @@ impl Reprise {
         }
         if !self.modifs.is_empty() {
             dite.insert("modifs".into(), json!(self.modifs));
+        }
+        if let Some(modele) = &self.modele {
+            dite.insert("modele".into(), json!(modele));
         }
         if self.total > 1 {
             dite.insert("faites".into(), json!(self.faites));
@@ -170,6 +178,10 @@ pub(crate) fn garde(message: &Map<String, Value>) -> Option<Value> {
         }
         sure.insert("modifs".into(), json!(modifs));
     }
+    let modele = reprise.get("modele").and_then(Value::as_str);
+    if let Some(modele) = modele.filter(|nom| longueur(nom) <= 200) {
+        sure.insert("modele".into(), json!(modele));
+    }
     if let (Some(faites), Some(total)) = (
         reprise.get("faites").and_then(Value::as_u64),
         reprise.get("total").and_then(Value::as_u64),
@@ -213,6 +225,10 @@ mod essais {
         );
         assert_eq!((premiere.faites, premiere.modifs), (0, vec![json!({ "nombre": 3 })]));
         assert_eq!(Reprise::de(&json!({}), false).json(), json!({}));
+        // Le modèle que la carte montrait.
+        let sien = Reprise::de(&json!({ "workflowName": "Krea 2" }), false).json();
+        let message = json!({ "role": "tool", "content": "{}", "reprise": sien });
+        assert_eq!(Reprise::lire(&message).modele.as_deref(), Some("Krea 2"));
     }
 
     #[test]

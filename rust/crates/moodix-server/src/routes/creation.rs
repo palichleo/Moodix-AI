@@ -1214,14 +1214,11 @@ async fn serie(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Res
     ok(&etat.createur.suivante(&id).await?)
 }
 
-/// `POST /api/tools/remake` : « Refaire » d'une prise.
+/// `POST /api/tools/remake` : « Refaire » d'une prise. Une création se fait déjà : la file la mettra à la suite.
 async fn refaire(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     let demande = corps::objet(&entetes, corps, corps::LIMITE).await?;
     if chat_occupe(&etat) {
         return Err(Probleme::new(Code::MoodixRepondAttendre).into());
-    }
-    if etat.createur.active() {
-        return Err(Probleme::new(Code::AttendreFinGenerationEnCours).into());
     }
     let conversation = demande
         .get("conversationId")

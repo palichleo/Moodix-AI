@@ -839,6 +839,28 @@ async fn arretee_pendant_la_verification_du_moteur_est_dite_arretee() {
     assert!(!banc.createur.active());
 }
 
+/// Arrêtée au même moment, vue de la file et de la boucle : partie puis arrêtée, qu'elles suivent comme une autre. Un vrai
+/// refus reste un refus.
+#[tokio::test]
+async fn arretee_pendant_la_verification_elle_se_suit_comme_une_creation_arretee() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    *banc.moteur.demarrage.lock().unwrap() = Duration::from_secs(60 * 60);
+    let proposee = proposer_une_image(&banc, 41).await;
+    let arret = async {
+        attendre_que("la vérification du moteur", async || {
+            let etat = banc.createur.etat_dit(false).unwrap_or_default();
+            if etat["state"] == "checking" { Ok(()) } else { Err(etat) }
+        })
+        .await;
+        banc.createur.arreter(None, None).unwrap();
+    };
+    let (suivie, ()) = tokio::join!(banc.createur.accepter_et_suivre(accepter(&proposee, "")), arret);
+    assert_eq!(suivie.unwrap()["state"], "cancelled");
+    let encore = banc.createur.accepter_et_suivre(accepter(&proposee, "")).await;
+    assert!(encore.is_err(), "{encore:?}");
+}
+
 /// Une image d'une série qui échoue, « Relancer » : refaite seule, plus une image de sa série ; « Modifier la
 /// proposition » (0.6.558) attend « Générer » quels que soient les réglages.
 #[tokio::test]

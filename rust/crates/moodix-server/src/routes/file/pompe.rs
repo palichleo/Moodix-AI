@@ -372,6 +372,17 @@ fn sans_ses_fichiers(nom: &str) -> Probleme {
         .avec("raison", "il n’est pas sur cet ordinateur.")
 }
 
+/// Une création proposée de nouveau (relancée, Moodix redémarré) reste du modèle qu'elle montrait : un autre, par défaut
+/// depuis, ou le sien parti, ne prend pas sa place en silence.
+pub(super) fn du_modele(proposee: &Value, modele: &str) -> Result<(), Probleme> {
+    let sien = super::dit(proposee, "workflowName");
+    // Encore là telle que montrée, elle ne redit pas son modèle : c'est le même.
+    if modele.is_empty() || sien.is_empty() || sien == modele {
+        return Ok(());
+    }
+    Err(Probleme::new(Code::ModeleChangeDepuis).avec("nom", modele))
+}
+
 /// Ce que devient un départ.
 enum Issue {
     /// Partie : son travail, à suivre.
@@ -469,9 +480,16 @@ async fn lancer(etat: &Etat, ligne: &Ligne, demande: &Value, appel: &str) -> Iss
         oublier_la_proposition(etat, &proposee);
         return Issue::Refusee(sans_ses_fichiers(&super::dit(&proposee, "workflowName")));
     }
+    // (Le modèle d'un plan est lu dans sa bobine à l'instant.)
+    if ligne.plan.is_none()
+        && let Err(probleme) = du_modele(&proposee, &ligne.modele)
+    {
+        oublier_la_proposition(etat, &proposee);
+        return Issue::Refusee(probleme);
+    }
     let acceptee = etat
         .createur
-        .accepter(Acceptation {
+        .accepter_et_suivre(Acceptation {
             id: id_de(&proposee),
             // Demandée d'un clic, ou par un film que l'utilisateur a accepté en entier.
             permission: Some("once".into()),
@@ -511,7 +529,7 @@ async fn lancer_du_chat(etat: &Etat, ligne: &Ligne, confiee: moodix_boucle::crea
     let accord = confiee.accord;
     let acceptee = etat
         .createur
-        .accepter(Acceptation {
+        .accepter_et_suivre(Acceptation {
             id: accord.proposition.clone(),
             permission: accord.permission,
             jeton: accord.jeton,
@@ -731,6 +749,14 @@ async fn echouer(etat: &Etat, ligne: &Ligne, probleme: &Probleme) -> bool {
 #[cfg(test)]
 mod essais {
     use super::*;
+
+    #[test]
+    fn une_creation_reproposee_garde_le_modele_qu_elle_montrait() {
+        assert!(du_modele(&json!({ "workflowName": "Krea 2" }), "Krea 2").is_ok());
+        assert!(du_modele(&json!({ "requestId": "r" }), "Krea 2").is_ok());
+        let autre = du_modele(&json!({ "workflowName": "MOSS Image" }), "Krea 2").unwrap_err();
+        assert!(autre.texte().starts_with("Krea 2 n’est plus le modèle"), "{autre}");
+    }
     use crate::serveur::{ChoixCoffre, Options, lancer};
     use moodix_boucle::creations::{Accord, Confiee, PlaceEnFile};
     use moodix_core::chemins::Dossiers;

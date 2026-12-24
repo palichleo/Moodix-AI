@@ -50,7 +50,11 @@ export function fileDesCreations({ api }) {
     elements: () => vue.elements,
     attendent: () => vue.elements.filter(un => un.etat === 'attend'),
     enCours: () => vue.elements.find(un => un.etat === 'encours') ?? null,
-    pleine: () => vue.elements.filter(un => un.etat === 'attend').length >= vue.max,
+    /** Comme le serveur compte (`places`) : un film pour une, celle qui se fait comprise ; ni un échec, ni celle qu'une réponse conduit. */
+    pleine() {
+      const prises = vue.elements.filter(un => un.etat !== 'echec' && !un.tour);
+      return new Set(prises.map(un => un.bobine?.id ?? un.id)).size >= vue.max;
+    },
     /**
      * Une création au bout de la file. Rend `{ element }`, ou `{ element: null, proposition }` quand un fichier lui manque.
      * `corps` : ce que prend `POST /api/tools/action`, ou une proposition déjà montrée (`requestId`, `approvalToken`).

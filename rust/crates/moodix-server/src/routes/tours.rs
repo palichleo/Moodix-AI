@@ -128,7 +128,7 @@ impl Creations for CreationsDuServeur {
                     .await;
             }
             etat.createur
-                .accepter(moodix_create::execution::Acceptation {
+                .accepter_et_suivre(moodix_create::execution::Acceptation {
                     id: accord.proposition,
                     permission: accord.permission,
                     jeton: accord.jeton,

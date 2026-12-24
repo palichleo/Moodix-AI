@@ -123,6 +123,8 @@ for await (const ligne of readline.createInterface({ input: process.stdin })) {
       resultat = { released: true, allocatedGiB: 0, freedRamGiB: 0 };
       break;
     case 'preflight':
+      // « VÉRIFIE-LENT-JUGE » : la vérification dure, comme un moteur qui démarre (arrêter ou fermer avant la carte).
+      if (String(params?.parameters?.prompt ?? '').includes('VÉRIFIE-LENT-JUGE')) await new Promise(ok => setTimeout(ok, 5000));
       resultat = { ok: true };
       break;
     case 'generate':

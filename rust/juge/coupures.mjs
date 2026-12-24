@@ -516,6 +516,43 @@ else {
     verifier('… relancée à la main, elle se fait', vide && (await prises(un)) === 1 && (await etats()) === '', await etats());
   }
   {
+    // Arrêtée, ou Moodix fermé, pendant que le moteur la vérifie : jamais « ratée ».
+    const [arretee, fermee, duChat] = [numero(120), numero(121), numero(122)];
+    const verifiee = async () => {
+      for (let essai = 0; essai < 200; essai++) {
+        const job = (await api.lire('/api/tools/job')).corps;
+        if (job?.state === 'checking') return job.id;
+        await pause(50);
+      }
+      return '';
+    };
+    await enFile(arretee, 'VÉRIFIE-LENT-JUGE A tin drum');
+    await api.lire('/api/tools/cancel', { jobId: await verifiee() });
+    const partie = await fileFinie(10000);
+    verifier('arrêtée pendant la vérification du moteur : elle quitte la file sans échec', partie && (await etats()) === '' && (await resultat(arretee)).status === 'cancelled', `« ${await etats()} » ${(await resultat(arretee)).status}`);
+    await seules(true);
+    const { corps: tour } = await api.tour(duChat, 'Une image. ' + image('VÉRIFIE-LENT-JUGE A brass drum'));
+    await api.lire('/api/tools/cancel', { jobId: await verifiee() });
+    const fin = await api.attendre(tour.id, ['fini', 'echec', 'interrompu']);
+    await seules(false);
+    verifier('… celle d’une réponse du Chat aussi : la réponse finit', fin.etat === 'fini' && (await resultat(duChat)).status === 'cancelled', `${fin.etat} ${(await resultat(duChat)).status}`);
+    await enFile(fermee, 'VÉRIFIE-LENT-JUGE A copper drum');
+    await verifiee();
+    await api.lire('/api/shutdown', {});
+    await tuer();
+    await pret();
+    const vide = await fileFinie();
+    verifier('Moodix fermé pendant la vérification : elle repart seule, une prise', vide && (await etats()) === '' && (await prises(fermee)) === 1, `« ${await etats()} » ${await prises(fermee)}`);
+    // « Refaire » pendant qu'une autre se fait : elle se propose, la file la mettra à la suite.
+    const [prise] = (await api.lire(`/api/gallery/${fermee}`)).corps?.runs ?? [];
+    await enFile(numero(123), 'LENT-JUGE A wooden drum');
+    await seCree();
+    const refaite = await api.lire('/api/tools/remake', { conversationId: fermee, id: prise?.id, project: 'inbox' });
+    const suite = await api.lire('/api/file', { requestId: refaite.corps?.requestId, approvalToken: refaite.corps?.approvalToken, trace: 'studio', conversationId: fermee, project: 'inbox' });
+    await fileFinie();
+    verifier('« Refaire » pendant une création : à la suite', refaite.statut === 200 && suite.statut === 202 && (await prises(fermee)) === 2, `${refaite.statut} ${suite.statut} ${await prises(fermee)}`);
+  }
+  {
     const [ratee, bonne] = [numero(29), numero(30)];
     await enFile(ratee, 'ÉCHEC-JUGE A clay pot');
     await enFile(bonne, 'A tin pot');

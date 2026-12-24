@@ -1191,6 +1191,7 @@
 "une-generation-a-la-fois" = "Le modèle doit demander une seule génération à la fois."
 "version-finale-reste-finale" = "Une version finale reste en profil final."
 "version-indisponible" = "Version indisponible pour ce workflow."
+"modele-change-depuis" = "{nom} n’est plus le modèle proposé pour cette création : « Modifier » vous laisse en choisir un autre."
 "workflow-change-depuis" = "Le workflow a changé depuis : demandez la génération de nouveau."
 "workflow-modifie-autorisation" = "Le workflow a été modifié. Une nouvelle autorisation est nécessaire."
 "workflow-modifie-relancer" = "Le workflow a été modifié. Relancez la demande."

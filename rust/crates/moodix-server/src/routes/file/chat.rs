@@ -93,9 +93,10 @@ pub(super) async fn proposer(etat: &Etat, ligne: &Ligne, mut confiee: Confiee) -
         .unwrap_or_default();
     let refaite = a_reprendre::proposer(etat, &ligne.conversation, &messages, appel, !confiee.gardee).await?;
     let (refaite, entiere) = etat.createur.reprendre_les_modifs(refaite, &confiee.demande).await;
-    if !entiere {
+    let meme_modele = super::pompe::du_modele(&refaite, &dit(&confiee.demande, "workflowName"));
+    if !entiere || meme_modele.is_err() {
         let _ = etat.createur.arreter(Some(&dit(&refaite, "requestId")), None);
-        return Err(Probleme::new(Code::AppelExpire));
+        return Err(meme_modele.err().unwrap_or_else(|| Probleme::new(Code::AppelExpire)));
     }
     confiee.accord.proposition = dit(&refaite, "requestId");
     confiee.accord.jeton = Some(dit(&refaite, "approvalToken"));

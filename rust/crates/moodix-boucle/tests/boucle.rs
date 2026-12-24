@@ -2332,7 +2332,7 @@ async fn une_creation_refusee_garde_ses_reglages() {
     let (gardes, _) = messages(&monde).await;
     assert_eq!(
         gardes[2]["reprise"],
-        json!({"modifs": [{"width": 768, "height": 448}, {"nombre": 2}], "faites": 0, "total": 2})
+        json!({"modele": "Krea 2", "modifs": [{"width": 768, "height": 448}, {"nombre": 2}], "faites": 0, "total": 2})
     );
     assert!(gardes[2]["content"].as_str().unwrap().contains("denied"));
     assert!(gardes[2].get("part").is_none());
@@ -2363,7 +2363,7 @@ async fn une_creation_arretee_garde_ou_elle_en_etait() {
     let (gardes, _) = messages(&monde).await;
     assert_eq!(
         (&gardes[2]["part"], &gardes[2]["reprise"]),
-        (&json!(0.42), &json!({})),
+        (&json!(0.42), &json!({"modele": "Krea 2"})),
         "{gardes:?}"
     );
 }
@@ -2563,7 +2563,7 @@ async fn une_creation_arretee_seule_n_est_pas_un_echec() {
     let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
     assert_eq!(
         (&resultat["status"], &gardes[2]["part"], &gardes[2]["reprise"]),
-        (&json!("cancelled"), &json!(0.42), &json!({}))
+        (&json!("cancelled"), &json!(0.42), &json!({"modele": "Krea 2"}))
     );
     assert_eq!(
         monde.modele.recus.lock().unwrap().len(),

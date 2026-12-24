@@ -148,6 +148,21 @@ impl Createur {
             .map_err(Probleme::interne)?
     }
 
+    /// `accepter`, pour qui la suit ensuite jusqu'à sa fin : arrêtée (ou Moodix fermé) pendant que le moteur démarrait ou la
+    /// vérifiait, elle est partie puis arrêtée, comme une autre ; ce n'est pas un échec.
+    pub async fn accepter_et_suivre(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
+        let id = acceptation.id.clone();
+        self.accepter(acceptation).await.or_else(|probleme| {
+            let arretee = probleme.code != Code::AppelExpire
+                && self
+                    .etat()
+                    .travail
+                    .as_ref()
+                    .is_some_and(|t| t.proposition == id && t.etat == EtatTravail::Arretee);
+            arretee.then(|| self.etat_dit(false)).flatten().ok_or(probleme)
+        })
+    }
+
     async fn accepter_jusqu_au_bout(&self, acceptation: Acceptation) -> Result<Value, Probleme> {
         self.ouvert()?;
         if self.active() {

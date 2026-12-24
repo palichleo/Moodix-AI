@@ -128,7 +128,8 @@ fn appel_a_refaire(garde: &Value, reprise: &Reprise) -> Result<(Value, bool), Pr
     Ok((appel, true))
 }
 
-/// La demande revenue : elle attend toujours l'utilisateur. `reproposed` : un réglage qu'il avait changé ne se fait plus.
+/// La demande revenue : elle attend toujours l'utilisateur. `reproposed` : un réglage qu'il avait changé ne se fait plus, ou
+/// ce n'est plus le modèle qu'il avait vu (un autre par défaut, un fichier parti) ; « Refaire » la montre alors d'abord.
 pub(super) async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> Result<Value, Probleme> {
     let refuse = || Probleme::new(Code::NePeutPlusEtreRelancee);
     let messages = messages_de(etat, conversation).await?;
@@ -174,7 +175,10 @@ pub(super) async fn reproposer(etat: &Etat, conversation: &str, appel: &str) -> 
     etat.createur.retenir(dit(&refaite, "requestId"));
     refaite["autoAllow"] = json!(false);
     refaite["remplace"] = json!(appel);
-    if !entiere {
+    let autre_modele = reprise
+        .modele
+        .is_some_and(|modele| modele != dit(&refaite, "workflowName"));
+    if !entiere || autre_modele {
         refaite["reproposed"] = json!(true);
     }
     Ok(refaite)

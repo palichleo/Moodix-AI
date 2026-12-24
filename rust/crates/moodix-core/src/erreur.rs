@@ -983,6 +983,7 @@ codes! {
     VersionFinaleResteFinale => "version-finale-reste-finale", 400;
     VersionIndisponible => "version-indisponible", 400;
     WorkflowChangeDepuis => "workflow-change-depuis", 409;
+    ModeleChangeDepuis => "modele-change-depuis", 409;
     WorkflowModifieAutorisation => "workflow-modifie-autorisation", 409;
     WorkflowModifieRelancer => "workflow-modifie-relancer", 409;
     WorkflowNeSeFaitPasSans => "workflow-ne-se-fait-pas-sans", 400;
