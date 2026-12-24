@@ -16,6 +16,7 @@
 // Rien de ce qui est fabriqué n'entre dans git (rust/target/ est ignoré). La signature du manifeste du canal est
 // une étape à part, faite par qui garde la clé (rust/outils/CLES.md).
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, chmodSync, copyFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,7 +33,10 @@ const sansFenetre = process.argv.includes('--sans-fenetre');
 const cibleTravail = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(rust, 'target');
 // Le programme livré se compile à part (rust/outils/livrer) ; les outils de l'installeur avec lui. Ce dossier est
 // décidé ici seulement et dit à chaque compilation : on lit le programme là où elle l'écrit.
-const cible = travail ? cibleTravail : join(cibleTravail, 'livraison');
+// Un CARGO_TARGET_DIR peut servir à plusieurs copies du dépôt, et cargo y prend pour à jour ce qu'une autre a compilé : le Moodix
+// d'une vieille copie aurait été emballé sans un mot. Chaque copie y a donc son dossier à elle.
+const copie = process.env.CARGO_TARGET_DIR ? '-' + createHash('sha256').update(depot).digest('hex').slice(0, 8) : '';
+const cible = travail && !copie ? cibleTravail : join(cibleTravail, (travail ? 'travail' : 'livraison') + copie);
 const profil = travail ? 'debug' : 'release';
 const exe = process.platform === 'win32' ? '.exe' : '';
 const systeme = { win32: 'windows', linux: 'linux', darwin: 'macos' }[process.platform];
@@ -70,7 +74,7 @@ if (travail) {
   // Rien d'une fabrication d'avant : ce qui est là ensuite vient de celle-ci.
   rmSync(programme, { force: true });
   rmSync(bibliotheques, { force: true });
-  lancer('cargo', ['run', '--locked', '--release', '-p', 'moodix-livrer', '--', '--compilation', cible], env);
+  lancer('cargo', ['run', '--locked', '--release', '--target-dir', cible, '-p', 'moodix-livrer', '--', '--compilation', cible], env);
 }
 // Le programme emballé est celui qui vient d'être compilé, sinon rien n'est emballé.
 if (!existsSync(programme)) {

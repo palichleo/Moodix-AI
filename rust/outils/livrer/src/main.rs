@@ -11,7 +11,8 @@
 //!
 //! La compilation va dans `livraison/` du dossier de compilation (`rust/target/`, ou `CARGO_TARGET_DIR`), à part de
 //! celle de travail : d'autres options du compilateur la referaient en entier à chaque fois. Le programme et sa
-//! liste vont dans son sous-dossier `moodix/`. `--compilation <dossier>` le donne : `fabriquer.mjs` sait ainsi où les lire.
+//! liste vont dans son sous-dossier `moodix/`. `--compilation <dossier>` le donne : `fabriquer.mjs` sait ainsi où les lire, et
+//! n'y met jamais deux copies du dépôt.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -129,7 +130,9 @@ fn compilation(espace: &Path, arguments: &[OsString], cible_dir: Option<OsString
 }
 
 fn livrer() -> Result<String, String> {
-    let espace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    // Le dépôt d'où cargo lance ce programme ; celui où il a été compilé peut en être un autre (un dossier de compilation partagé).
+    let ici = std::env::var_os("CARGO_MANIFEST_DIR").unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into());
+    let espace = Path::new(&ici).join("../..");
     // Sans le préfixe `\\?\` que Windows donne aux chemins canoniques : l'éditeur de liens ne les lit pas tous.
     let espace = espace
         .canonicalize()

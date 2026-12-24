@@ -238,7 +238,7 @@ impl Lire {
             spec: spec(
                 "read",
                 format!(
-                    "Read a file or list a directory. File lines are returned with a line-number prefix such as `12: `, which is not part of the file. A call returns at most 2000 lines or {ko} KB. Use offset and limit to read a large file in sections, and use grep to find specific content in it.{image}"
+                    "Read a file or list a directory. File lines are returned with a line-number prefix such as `12: `, which is not part of the file. A call returns at most 2000 lines or {ko} KB. Use offset and limit to read a large file in sections, and use grep to find specific content in it. Word, Excel, PowerPoint and PDF files are returned as text.{image}"
                 ),
                 &[
                     (

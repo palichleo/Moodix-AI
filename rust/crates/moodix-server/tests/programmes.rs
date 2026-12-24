@@ -586,10 +586,80 @@ async fn la_page_s_essaie_avec_un_vrai_programme_sans_modele() {
     banc.arreter().await;
 }
 
-/// Rien n'en est offert au modèle : ce serveur n'a que la construction pour l'allumer.
+/// Un faux service « compatible OpenAI » : il répond « Bien. » à tout, et rend la première demande qui donne des outils.
+fn faux_service() -> (String, std::sync::mpsc::Receiver<Value>) {
+    let ecoute = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let base = format!("http://{}/v1", ecoute.local_addr().unwrap());
+    let (dire, dit) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for client in ecoute.incoming() {
+            let (mut client, mut lu, mut morceau) = (client.unwrap(), Vec::new(), [0; 16 * 1024]);
+            let entiere = |lu: &[u8]| -> Option<Vec<u8>> {
+                let fin = lu.windows(4).position(|suite| suite == b"\r\n\r\n")? + 4;
+                let tete = String::from_utf8_lossy(&lu[..fin]).to_lowercase();
+                let longueur = tete
+                    .lines()
+                    .find_map(|ligne| ligne.strip_prefix("content-length:")?.trim().parse().ok());
+                Some(lu.get(fin..fin + longueur.unwrap_or(0))?.to_vec())
+            };
+            let corps = loop {
+                if let Some(corps) = entiere(&lu) {
+                    break corps;
+                }
+                match client.read(&mut morceau) {
+                    Ok(n) if n > 0 => lu.extend_from_slice(&morceau[..n]),
+                    _ => break Vec::new(),
+                }
+            };
+            let demande: Value = serde_json::from_slice(&corps).unwrap_or_default();
+            if demande["tools"].is_array() {
+                let _ = dire.send(demande);
+            }
+            let reponse = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Bien.\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+            let _ = write!(
+                client,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{reponse}",
+                reponse.len()
+            );
+        }
+    });
+    (base, dit)
+}
+
+/// Ce qu'un vrai serveur donne au modèle : de quoi ranger, et laisser tourner un programme là où ses demandes se reconnaissent.
 #[tokio::test(flavor = "multi_thread")]
-async fn les_programmes_ne_sont_pas_offerts() {
+async fn le_modele_recoit_de_quoi_ranger_et_laisser_tourner() {
     let banc = Banc::new().await;
-    assert!(!banc.lance.etat.programmes.offerts());
+    let (base, demandes) = faux_service();
+    let poster = async |chemin: &str, corps: Value| {
+        let (statut, dit) = banc.demander(&format!("POST {chemin}"), corps).await;
+        assert!((200..300).contains(&statut), "{chemin} : {statut} {dit}");
+        dit
+    };
+    let service = json!({"preset": "custom", "name": "Essai", "baseUrl": base, "model": "essai", "key": "essai"});
+    let id = poster("/api/remote/save", service).await["saved"]["id"].clone();
+    poster("/api/remote/select", json!({"id": id})).await;
+    let travail = banc.travail.path().to_string_lossy().into_owned();
+    poster("/api/agent/workspace", json!({"project": "inbox", "path": travail})).await;
+    let message = json!({"role": "user", "content": "Bonjour."});
+    poster(
+        "/api/tours",
+        json!({"conversationId": UNE, "project": "inbox", "message": message}),
+    )
+    .await;
+    let demande = tokio::task::spawn_blocking(move || demandes.recv_timeout(AU_PLUS))
+        .await
+        .unwrap()
+        .unwrap();
+    let outils = demande["tools"].as_array().unwrap();
+    let outil = |nom: &str| outils.iter().find(|un| un["function"]["name"] == nom);
+    assert!(outil("move").is_some(), "{outils:?}");
+    let offerts = moodix_outils::programmes::OFFERTS;
+    assert_eq!(outil("stop_program").is_some(), offerts);
+    let shell = outil("shell").unwrap();
+    assert_eq!(
+        shell["function"]["parameters"]["properties"]["background"].is_object(),
+        offerts
+    );
     banc.arreter().await;
 }

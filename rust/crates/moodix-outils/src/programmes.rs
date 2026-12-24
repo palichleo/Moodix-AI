@@ -8,8 +8,6 @@
 //! - Un programme est fini quand sa commande l'est : ce qu'elle avait lancé s'arrête avec elle.
 //! - `PLACES` à la fois. Un programme bavard est lu à un débit borné, et n'écrit qu'un peu sur le disque.
 //! - Ce que la page et la base en savent passe par un `Carnet`, que le serveur donne.
-//!
-//! **Pas offert au modèle** : `OFFERTS`.
 
 mod adresse;
 pub mod arreter;
@@ -37,9 +35,9 @@ use epure::Epure;
 use journal::Journal;
 pub use textes::{A_DIRE, avis_de_fin, dernieres_lignes};
 
-/// Le choix de construction : le modèle peut-il laisser tourner un programme ? Faux, rien de ce qu'il lit ne change, et
-/// une commande s'arrête au bout de son délai, comme avant.
-pub const OFFERTS: bool = false;
+/// Le modèle peut-il laisser tourner un programme ? Jamais là où le serveur ne reconnaît pas leurs demandes : une commande
+/// s'y arrête au bout de son délai.
+pub const OFFERTS: bool = agent::RECONNUES;
 /// Les programmes qui tournent à la fois, toutes conversations comprises.
 pub const PLACES: usize = 8;
 /// Les programmes finis dont la commande reste connue, au plus.
@@ -327,7 +325,6 @@ struct Interieur {
     /// Moodix s'arrête : plus rien ne commence.
     ferme: AtomicBool,
     port: AtomicU16,
-    offerts: AtomicBool,
 }
 
 /// Tous les programmes qui tournent.
@@ -356,24 +353,12 @@ impl Programmes {
             finis: Mutex::default(),
             ferme: AtomicBool::new(false),
             port: AtomicU16::new(0),
-            offerts: AtomicBool::new(OFFERTS),
         }))
     }
 
     /// Le port de Moodix : aucun programme ne s'y annonce.
     pub fn port_de_moodix(&self, port: u16) {
         self.0.port.store(port, Ordering::Relaxed);
-    }
-
-    /// Le modèle peut-il en laisser tourner ? Jamais là où le serveur ne reconnaît pas leurs demandes.
-    pub fn offerts(&self) -> bool {
-        agent::RECONNUES && self.0.offerts.load(Ordering::Relaxed)
-    }
-
-    /// Offerts dans les essais, malgré `OFFERTS`.
-    #[doc(hidden)]
-    pub fn offrir(&self) {
-        self.0.offerts.store(true, Ordering::Relaxed);
     }
 
     /// Ceux qui tournent, dans l'ordre où ils ont été lancés ; `conversation` : les siens seulement.

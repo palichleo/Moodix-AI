@@ -247,7 +247,6 @@ impl Banc {
             ..Cahier::default()
         });
         let programmes = Programmes::new(cahier.clone());
-        programmes.offrir();
         Self {
             temp,
             cahier,
@@ -783,18 +782,16 @@ async fn arreter_la_reponse_pendant_l_observation_arrete_le_programme() {
     assert_eq!((fins[0].0.etat, &fins[0].1), (Etat::Arrete(Cause::Utilisateur), &None));
 }
 
-/// Le choix de construction : rien n'est offert, et la description d'aujourd'hui reste celle que `tests/commande.rs` tient au
-/// caractère près. La nouvelle vit à côté ; un sous-agent garde l'ancienne.
+/// Offerts à la conversation, jamais à un sous-agent : sa commande garde la description que `tests/commande.rs` tient au caractère
+/// près, et rien de ce qu'il lance ne lui survit.
 #[test]
-fn eteint_partout_et_un_sous_agent_garde_la_commande_d_aujourd_hui() {
+fn un_sous_agent_garde_la_commande_qui_ne_laisse_rien_tourner() {
     let banc = Banc::new();
-    let neufs = Programmes::new(banc.cahier.clone());
-    assert!(!neufs.offerts(), "les programmes ne sont pas offerts au modèle");
     let noms = |boite: &Boite| -> Vec<String> { boite.outils().iter().map(|outil| outil.spec().nom.clone()).collect() };
     let (sans, avec) = (banc.sans(), banc.boite(UNE));
     assert_eq!(
         noms(&sans),
-        ["read", "glob", "grep", "edit", "write", "shell", "todowrite"]
+        ["read", "glob", "grep", "edit", "write", "move", "shell", "todowrite"]
     );
     assert_eq!(
         noms(&avec),
@@ -804,6 +801,7 @@ fn eteint_partout_et_un_sous_agent_garde_la_commande_d_aujourd_hui() {
             "grep",
             "edit",
             "write",
+            "move",
             "shell",
             "stop_program",
             "todowrite"

@@ -78,6 +78,7 @@ impl Genre {
                 "grep",
                 "edit",
                 "write",
+                "move",
                 "shell",
                 "webfetch",
                 "websearch",

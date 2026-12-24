@@ -5,8 +5,6 @@
 //!
 //! D'un disque à l'autre, un fichier est copié sous un nom de travail, relu, mis à sa place, puis retiré de la sienne ; un
 //! dossier est refusé. Un lien est déplacé lui-même, jamais ce qu'il désigne.
-//!
-//! L'outil n'est pas offert : `avec_les_deplacements` l'ajoute à une boîte, et rien ne l'appelle encore.
 
 use std::fs;
 use std::io;
@@ -46,7 +44,7 @@ const LUS_MAX: u64 = 256 * 1024 * 1024;
 /// Le temps qu'une liste passe au plus à attendre des fichiers tenus un instant par un autre programme.
 const PATIENCE: Duration = Duration::from_secs(3);
 
-/// Courte : elle partira avec chaque message. Pas encore mesurée sur les modèles locaux.
+/// Courte : elle part avec chaque message.
 const DESCRIPTION: &str = "Move or rename files and folders, many in one call. Nothing is ever overwritten: a move whose source is missing or whose destination already exists is skipped and reported, the others are done, in order. Missing parent folders are created. Use it instead of a shell command: the user can undo it.";
 
 pub struct Deplacer {

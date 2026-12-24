@@ -4,7 +4,7 @@
 //! avec elle, et rien ne lui survit si Moodix s'arrête. Une commande demande toujours l'accord, dans le Workspace
 //! comme ailleurs.
 //!
-//! Avec un accès aux programmes (`programmes`, pas offert aujourd'hui), elle peut continuer : lancée pour durer
+//! Avec un accès aux programmes (`programmes`), elle peut continuer : lancée pour durer
 //! (`background`), ou d'elle-même au bout de son délai.
 
 mod direct;

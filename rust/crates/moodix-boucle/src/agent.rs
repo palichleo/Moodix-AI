@@ -311,6 +311,7 @@ mod essais {
                 "grep",
                 "edit",
                 "write",
+                "move",
                 "shell",
                 "webfetch",
                 "websearch",
@@ -332,6 +333,7 @@ mod essais {
                 Some("lit"),
                 Some("cherche"),
                 Some("cherche"),
+                Some("ecrit"),
                 Some("ecrit"),
                 Some("ecrit"),
                 Some("commande"),
@@ -507,7 +509,7 @@ mod essais {
         });
         let mut definitions = vec![creation.clone()];
         ajouter(&mut charge, &mut definitions, &boite);
-        assert_eq!(definitions.len(), 10);
+        assert_eq!(definitions.len(), 11);
         assert_eq!(charge["tools"][0], creation);
         assert_eq!(charge["tools"][1]["function"]["name"], "read");
         assert_eq!(charge["parallel_tool_calls"], true);
@@ -526,7 +528,7 @@ mod essais {
         let mut seule = json!({"messages": [{"role": "system", "content": "Moodix."}]});
         let mut aucune = Vec::new();
         ajouter(&mut seule, &mut aucune, &boite);
-        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(9));
+        assert_eq!(seule["tools"].as_array().map(Vec::len), Some(10));
         assert_eq!(seule["tool_choice"], "auto");
         // Un sous-agent n'a pas d'autres consignes : rien devant les siennes.
         let siennes = boite.consignes_d_un_sous_agent().to_string();

@@ -12,7 +12,7 @@ use moodix_boucle::changements::{Auteur, TemoinDuTour};
 use moodix_core::Annulation;
 use moodix_core::chemins::Dossiers;
 use moodix_essais::AU_PLUS;
-use moodix_outils::{Accord, Contexte, Demande, Limites, Workspace, avec_les_deplacements, outils_d_agent};
+use moodix_outils::{Accord, Contexte, Demande, Limites, Workspace, outils_d_agent};
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -96,7 +96,7 @@ async fn une_reponse(lance: &Lance, travail: &Path) {
     for nom in ["a.txt", "b.txt"] {
         fs::write(travail.join(nom), "avant").unwrap();
     }
-    let boite = avec_les_deplacements(outils_d_agent(moodix_outils::Options {
+    let boite = outils_d_agent(moodix_outils::Options {
         creation: false,
         workspace: Workspace::dossier(travail).unwrap(),
         limites: Limites {
@@ -107,7 +107,7 @@ async fn une_reponse(lance: &Lance, travail: &Path) {
         interprete: Some(moodix_outils::commande::Interprete::detecter()),
         web: None,
         recherche: None,
-    }));
+    });
     let historique = lance.etat.dossiers.historique.clone();
     for (appel, outil, arguments) in [
         ("call_0", "write", json!({"path": "a.txt", "content": "après"})),

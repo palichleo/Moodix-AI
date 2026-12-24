@@ -4,9 +4,7 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use moodix_core::Annulation;
-use moodix_outils::{
-    Accord, Boite, Contexte, Demande, Limites, Options, Workspace, avec_les_deplacements, outils_d_agent,
-};
+use moodix_outils::{Accord, Boite, Contexte, Demande, Limites, Options, Workspace, outils_d_agent};
 
 use super::*;
 
@@ -38,7 +36,7 @@ impl Monde {
             fs::create_dir_all(fichier.parent().unwrap()).unwrap();
             fs::write(fichier, contenu).unwrap();
         }
-        let boite = avec_les_deplacements(outils_d_agent(Options {
+        let boite = outils_d_agent(Options {
             creation: false,
             workspace: Workspace::dossier(&racine).unwrap(),
             limites: Limites {
@@ -49,7 +47,7 @@ impl Monde {
             interprete: None,
             web: None,
             recherche: None,
-        }));
+        });
         Monde {
             temp,
             boite,

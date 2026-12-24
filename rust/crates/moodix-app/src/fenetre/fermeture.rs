@@ -77,8 +77,11 @@ pub(super) fn permise(handle: &AppHandle) -> bool {
     let voulue = if un_programme_s_arreterait(handle) && la_page_se_voit(handle) {
         let reponse = demander_a_la_page(handle, "window.moodixFermeture?.()");
         let question = question(reponse.as_deref());
-        tracing::info!("fermer alors qu'un programme tourne : la question, {question:?}");
-        suite(question, avant)
+        let voulue = suite(question, avant);
+        if voulue != Suite::Rien {
+            tracing::info!("fermer alors qu'un programme tourne : {question:?}, {voulue:?}");
+        }
+        voulue
     } else {
         Suite::Fermer
     };

@@ -20,9 +20,9 @@
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
 //!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
-//! - `deplacer` (`move`) : déplacer et renommer sans jamais écraser. Complet, mais pas offert (`avec_les_deplacements`).
-//! - `programmes` : les commandes qui continuent après leur réponse, et l'outil qui les arrête (`stop_program`). Complets,
-//!   essayés, et pas offerts au modèle (`programmes::OFFERTS`).
+//! - `deplacer` (`move`) : déplacer et renommer sans jamais écraser.
+//! - `programmes` : les commandes qui continuent après leur réponse, et l'outil qui les arrête (`stop_program`) ; ajoutés par le
+//!   serveur, qui les suit.
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
 //!   et ne parle pas que de fichiers : il pourra être offert à la création aussi. Aujourd'hui, il n'est donné qu'avec
 //!   les outils d'agent (`outils_d_agent`).
@@ -113,12 +113,6 @@ pub fn avec_les_sous_agents(boite: Boite) -> Boite {
     boite.avec(Box::new(sous_agent::SousAgent::new()))
 }
 
-/// La boîte avec `move`. Rien ne l'appelle encore : l'outil s'allumera ici une fois ses textes mesurés sur les modèles.
-pub fn avec_les_deplacements(boite: Boite) -> Boite {
-    let workspace = boite.workspace.clone();
-    boite.avec(Box::new(deplacer::Deplacer::new(workspace)))
-}
-
 pub fn outils_d_agent(options: Options) -> Boite {
     let aujourd_hui = jiff::ZonedDateTime::now().date();
     let consignes_de = |pour| {
@@ -146,6 +140,7 @@ pub fn outils_d_agent(options: Options) -> Boite {
         Box::new(chercher::Contenu::new(workspace.clone(), limites.clone())),
         Box::new(modifier::Modifier::new(workspace.clone())),
         Box::new(ecrire::Ecrire::new(workspace.clone())),
+        Box::new(deplacer::Deplacer::new(workspace.clone())),
     ];
     if let Some(interprete) = options.interprete {
         outils.push(Box::new(commande::Lancer::new(

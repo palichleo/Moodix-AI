@@ -390,6 +390,7 @@ fn la_description_de_la_commande_est_celle_d_agentix_et_dit_que_rien_ne_survit()
             "grep",
             "edit",
             "write",
+            "move",
             "shell",
             "webfetch",
             "websearch",
@@ -420,8 +421,6 @@ fn les_noms_des_outils_d_agent_sont_tous_dans_noms() {
         .collect();
     // Celui-ci est ajouté par le serveur, qui garde les maquettes et les fait ouvrir.
     noms.push(moodix_outils::apercu::NOM.to_string());
-    // Celui-là n'est pas encore offert, mais une conversation peut déjà garder ses appels.
-    noms.push(moodix_outils::deplacer::NOM.to_string());
     noms.sort();
     let mut attendus: Vec<String> = moodix_outils::NOMS.iter().map(|nom| (*nom).to_string()).collect();
     attendus.sort();

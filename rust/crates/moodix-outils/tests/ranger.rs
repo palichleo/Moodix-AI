@@ -18,9 +18,7 @@ use moodix_core::Annulation;
 use moodix_outils::changements::{Acte, Annonce, Arrivee, Contenu, Issue, Temoin};
 use moodix_outils::deplacer::Deplacements;
 use moodix_outils::remettre::{ADefaire, Disque, Raison};
-use moodix_outils::{
-    Accord, Boite, Contexte, Demande, Limites, Options, Workspace, avec_les_deplacements, outils_d_agent,
-};
+use moodix_outils::{Accord, Boite, Contexte, Demande, Limites, Options, Workspace, outils_d_agent};
 use serde_json::Value;
 
 #[path = "ranger/deplacer.rs"]
@@ -236,7 +234,7 @@ impl Monde {
     }
 
     fn boite_sur(&self, workspace: Workspace) -> Boite {
-        avec_les_deplacements(outils_d_agent(Options {
+        outils_d_agent(Options {
             creation: false,
             workspace,
             limites: Limites {
@@ -247,7 +245,7 @@ impl Monde {
             interprete: Some(moodix_outils::commande::Interprete::detecter()),
             web: None,
             recherche: None,
-        }))
+        })
     }
 
     async fn avec(&self, boite: &Boite, outil: &str, arguments: Value, accord: &Repond) -> Result<String, String> {

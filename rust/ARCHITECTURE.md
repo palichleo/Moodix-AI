@@ -482,8 +482,7 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   son arbre et non par `katex.render`, qui pose des attributs « style » que la page refuse. Jamais dans du code ni dans un message de
   l'utilisateur. Une réponse qui s'écrit ne refait que le bloc où elle en est : tout remettre en page à chaque mot figeait la page.
 - Les programmes laissés en marche (24/12, `moodix_outils::programmes`, `moodix_store::programmes`, `routes/programmes.rs`).
-  **Pas offerts au modèle** : `programmes::OFFERTS` est faux ; la description de `shell` et ce qu'une commande fait au bout de
-  son délai sont ceux d'avant. Allumé, `shell` reçoit `background` (la commande part, Moodix la regarde cinq secondes au plus,
+  `shell` reçoit `background` (la commande part, Moodix la regarde cinq secondes au plus,
   puis rend son numéro, ses premières lignes et le fichier de sa sortie, que `read` lit) ; une commande qui atteint son délai
   continue au lieu d'être arrêtée ; `stop_program` en arrête un par son numéro.
   - Un programme est fini quand sa commande l'est : ce qu'elle avait lancé s'arrête avec elle, comme pour toute commande. Il
@@ -498,6 +497,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   - Il ne retient ni une fermeture, ni une relance, ni une mise à jour, ni un serveur que sa fenêtre a perdu : il s'arrête
     avec Moodix. `GET /api/programmes` dit ce qui tourne, à demander avant. Encore `en-cours` dans la base au lancement, il
     était à un Moodix qui a planté : dit arrêté avant la première demande. Sa conversation à la corbeille l'arrête aussi.
+  - La croix, Alt+F4 et la barre des tâches posent la même question, une fois, si un programme tourne : la fenêtre demande à la
+    page où elle en est (`fenetre/fermeture.rs`, `window.moodixFermeture`). Au moindre doute ou si l'on insiste, elle se ferme.
   - Arrêté (par vous, par le modèle, sa conversation supprimée), il a trois secondes pour finir ce qu'il écrit, avec tout ce qu'il a
     lancé : un film arrêté se lit. Puis il est coupé. Windows n'a pas de `SIGTERM` : `moodix prier <pid>` (`processus::messager`), un
     petit processus dans le Job du programme, entre dans sa console invisible, vérifie que personne d'autre n'y est, et lui
@@ -622,7 +623,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
 - `move` (24/12, `moodix_outils::deplacer`) : une liste de déplacements, un seul accord, jamais d'écrasement (le système le garantit).
   L'accord doit valoir pour chaque endroit de la liste (`Demande::deplacements`) ; c'est le nom qui bouge, donc son dossier qui
   compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas. « Toujours »
-  y retient le dossier à retenir qui contient tous les autres, s'il y en a un. Complet et essayé, mais pas offert : `avec_les_deplacements`, que rien n'appelle avant la mesure de ses textes.
+  y retient le dossier à retenir qui contient tous les autres, s'il y en a un.
 - Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML autonome. Chaque version
   montrée est gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change
   jamais. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique

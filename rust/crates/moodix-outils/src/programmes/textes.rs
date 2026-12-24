@@ -1,5 +1,4 @@
-//! Ce que le modèle lit des programmes de l'agent, en anglais comme ses autres outils. Rien de cela ne lui est envoyé tant
-//! que `OFFERTS` est faux.
+//! Ce que le modèle lit des programmes de l'agent, en anglais comme ses autres outils.
 
 use std::path::Path;
 use std::time::Duration;

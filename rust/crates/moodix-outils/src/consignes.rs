@@ -53,7 +53,7 @@ pub fn systeme(
         .map(|interprete| format!("- The shell tool runs {}\n", interprete.nom))
         .unwrap_or_default();
     let utiliser_le_shell = if interprete.is_some() {
-        "- Use the shell to run programs, tests and builds. Prefer the dedicated tools for reading, searching and editing files.\n"
+        "- Move or rename files with move, not the shell.\n- Use the shell to run programs, tests and builds. Prefer the dedicated tools for reading, searching and editing files.\n"
     } else {
         ""
     };
@@ -99,7 +99,7 @@ mod essais {
         // Le jour, jamais l'heure : le début de la demande reste le même toute la journée.
         assert!(avec.contains("\n- Today's date: 2026-12-21\n"));
         assert!(avec.contains("- The shell tool runs bash\n- Network: not available\n"));
-        assert!(avec.contains("- Use the shell to run programs"));
+        assert!(avec.contains("\n- Move or rename files with move, not the shell.\n- Use the shell to run programs"));
         assert!(avec.ends_with("- When the task is done, stop calling tools and answer."));
         // Sans commande, rien ne parle du shell.
         let sans = systeme(&workspace, None, false, toute, jour);

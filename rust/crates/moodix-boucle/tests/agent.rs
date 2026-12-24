@@ -2588,7 +2588,17 @@ async fn apres_une_creation_ratee_l_agent_garde_ses_outils_et_perd_ceux_de_la_cr
     assert!(avant.iter().any(|nom| nom == "shell"), "{avant:?}");
     assert_eq!(
         apres,
-        ["read", "glob", "grep", "edit", "write", "shell", "todowrite", "task"]
+        [
+            "read",
+            "glob",
+            "grep",
+            "edit",
+            "write",
+            "move",
+            "shell",
+            "todowrite",
+            "task"
+        ]
     );
     // La note dit que les outils de création sont partis et que les autres restent, jamais « aucun outil ».
     let note = note_de_l_echec(&monde);
@@ -3477,7 +3487,7 @@ async fn un_outil_inconnu_rend_l_erreur_exacte_au_modele_qui_se_corrige_et_la_re
     assert_eq!(fini["texte"], "Il dit bonjour.");
     assert_eq!(
         note_interne_relue(&monde, 1),
-        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, shell, todowrite, task."
+        "Error: the tool \"lire_fichier\" does not exist; this call was not run. Available tools: read, glob, grep, edit, write, move, shell, todowrite, task."
     );
     assert_eq!(resultats_relus(&monde, 2), ["1: bonjour\n\n(End - 1 lines in total)"]);
     // La conversation s'enregistre : l'appel inconnu n'y est pas gardé comme un appel, la frise ne dit que la lecture.
@@ -4181,6 +4191,7 @@ async fn un_sous_agent_ne_recoit_rien_de_la_creation() {
                 "grep",
                 "edit",
                 "write",
+                "move",
                 "shell",
                 "todowrite",
                 "send_message"

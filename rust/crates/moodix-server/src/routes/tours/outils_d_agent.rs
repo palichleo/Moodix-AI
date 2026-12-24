@@ -126,8 +126,7 @@ pub(super) async fn boite(
         VitrineDuServeur::new(etat, conversation),
     );
     let boite = boite.avec(Box::new(montrer));
-    // Pas offerts aujourd'hui (`moodix_outils::programmes::OFFERTS`) : rien de ce que le modèle lit ne change.
-    let boite = if etat.programmes.offerts() {
+    let boite = if moodix_outils::programmes::OFFERTS {
         boite.avec_programmes(&etat.programmes.pour(conversation))
     } else {
         boite
