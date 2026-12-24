@@ -46,8 +46,8 @@ fn lire_dedans(racine: &Path, chemin: &Path) -> Option<Debut> {
         .take(MAX as u64 + 1)
         .read_to_end(&mut octets)
         .ok()?;
-    // Un fichier binaire, ou en UTF-16, ne se donne pas comme du texte.
-    if octets.contains(&0) {
+    // Un fichier binaire ne se donne pas comme du texte.
+    if octets::est_binaire(&octets) {
         return None;
     }
     let entier = octets.len() <= MAX;

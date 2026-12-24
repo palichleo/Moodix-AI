@@ -1090,6 +1090,32 @@ async fn une_modification_ne_touche_que_son_passage() {
     assert_eq!(octets("mixte.txt"), b"un\ndeux\r\n3\nquatre\n");
 }
 
+/// Ce que `commande > sortie.txt` écrit sous Windows PowerShell.
+#[tokio::test]
+async fn un_fichier_en_utf_16_se_lit_se_cherche_et_se_modifie() {
+    let en_utf_16 = |texte: &str| -> Vec<u8> {
+        format!("\u{feff}{texte}")
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    };
+    let d = Dossier::new(&[("sortie.txt", &en_utf_16("été un\r\ndeux\r\n"))]);
+    let b = d.boite(8192, None);
+    let lu = appeler(&b, "read", json!({"path":"sortie.txt"})).await.unwrap();
+    assert!(lu.contains("été un\n2: deux\n"), "{lu}");
+    let trouve = appeler(&b, "grep", json!({"pattern":"deux"})).await.unwrap();
+    assert!(trouve.contains("2: deux"), "{trouve}");
+    appeler(
+        &b,
+        "edit",
+        json!({"path":"sortie.txt","oldString":"deux","newString":"→ 2\n3"}),
+    )
+    .await
+    .unwrap();
+    let ecrit = fs::read(d.travail().join("sortie.txt")).unwrap();
+    assert_eq!(ecrit, en_utf_16("été un\r\n→ 2\r\n3\r\n"));
+}
+
 #[tokio::test]
 async fn un_fichier_reecrit_garde_sa_marque_et_ses_fins_de_ligne() {
     let d = Dossier::new(&[

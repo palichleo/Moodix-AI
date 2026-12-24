@@ -95,7 +95,7 @@ pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBu
             taille_dite(meta.len() as usize)
         )));
     }
-    if debut.contains(&0) {
+    if octets::est_binaire(&debut) {
         return Err(Echec(format!("Cannot read binary file: {saisi}")));
     }
     let octets = fs::read(&absolu).map_err(illisible)?;

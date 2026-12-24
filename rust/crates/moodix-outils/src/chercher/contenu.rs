@@ -54,9 +54,9 @@ fn extrait(ligne: &str, a: usize) -> String {
     )
 }
 
-/// Un fichier dont le début a un octet nul n'est pas du texte.
+/// Un fichier dont le début a un octet nul n'est pas du texte, sauf en UTF-16.
 fn est_binaire(debut: &[u8]) -> bool {
-    debut.iter().take(8192).any(|octet| *octet == 0)
+    octets::est_binaire(&debut[..debut.len().min(8192)])
 }
 
 /// Le début d'un gros fichier dit si c'est du texte ; illisible, il est passé comme les autres.
