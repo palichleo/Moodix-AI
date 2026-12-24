@@ -54,7 +54,7 @@ import { lookedBubble, lookedOnScreen, lookedSent, sameLook } from './conversati
 import { setupDictationSettings, whereLine } from './dictation-settings.mjs';
 import { setupGraphicsCards } from './graphics-cards-ui.mjs';
 import { generationPlace, namedCards } from './graphics-cards.mjs';
-import { setupTokenControls, setupComputeControls } from './settings-controls.mjs';
+import { setupTokenControls, setupComputeControls, setupTemperatureControl } from './settings-controls.mjs';
 import { beforeSending, waitForModel } from './model-ready.mjs';
 import { setupRemoteModels } from './remote-llm-ui.mjs';
 import { computeNames, localLine } from './llm-lines.mjs';
@@ -1427,6 +1427,8 @@ function updateControls() {
     !state.connected;
   // (0.6.657) The memory and the computing of a LLM are locked while it runs, those of the others not.
   $('config-fields').disabled = settingsLocked || (running && llmPageIsActive());
+  // Sa température part avec chaque réponse : elle se règle aussi pendant qu'il tourne.
+  $('llm-answer-fields').disabled = settingsLocked;
   if ($('llm-stop')) $('llm-stop').hidden = !(running && llmPageIsActive());
   // (0.6.802) The engine of the chat, in Application › Ordinateur et moteurs: its group is no longer locked as a
   // whole (« Arrêter » was in it, and could never be pressed); each button is greyed for its own reason, said in
@@ -2086,12 +2088,13 @@ const memoryOf = values => ({
   // (`null` : « Automatique ».)
   maxOutputTokens: values?.maxOutputTokens ?? null,
   gpuLayers: values?.gpuLayers,
-  // Les deux d'« Avancé », s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
+  // Les deux d'« Avancé » et la température, s'ils sont dits : absents, ils valent « auto » et rien n'en est envoyé.
   ...(values?.kvCache ? { kvCache: values.kvCache } : {}),
   ...(values?.mtp ? { mtp: values.mtp } : {}),
+  ...(values?.temperature != null ? { temperature: values.temperature } : {}),
 });
 const sameMemory = (one, other) => {
-  const whole = values => JSON.stringify({ kvCache: 'auto', mtp: 'auto', ...memoryOf(values) });
+  const whole = values => JSON.stringify({ kvCache: 'auto', mtp: 'auto', temperature: 'auto', ...memoryOf(values) });
   return whole(one) === whole(other);
 };
 /** The memory and the computing of a LLM as the page shows them: changed and not saved, else its own. */
@@ -2362,11 +2365,13 @@ function paintLLMPage() {
     // Its scale of context ends at what this model takes (its facts).
     tokenControls.setValues({ ...values, contextMax: facts?.contextMax });
     computeControls.setValues(values);
+    temperatureControl.setValues({ temperature: values.temperature, automatic: facts?.temperature });
     paintAdvanced(values, item);
   } catch {
     // Values the page cannot show (written by hand): those of the configuration.
     tokenControls.setValues(state.config);
     computeControls.setValues(state.config);
+    temperatureControl.setValues({ temperature: state.config.temperature, automatic: facts?.temperature });
   }
   // (0.6.657) A model Moodix places itself (Qwen4): « Carte graphique (automatique) », not « tout ».
   const names = computeNames(Boolean(facts?.automatic));
@@ -2448,7 +2453,7 @@ for (const [group] of ADVANCED) {
 function rememberLLMValues() {
   let values;
   try {
-    values = { ...tokenControls.values(), ...computeControls.values(), ...advancedValues() };
+    values = { ...tokenControls.values(), ...computeControls.values(), ...advancedValues(), ...temperatureControl.values() };
   } catch (error) {
     // Said once the field is left (a number of layers that is none).
     return error;
@@ -5010,6 +5015,7 @@ const creerParLaFile = (proposal, options) => (proposal?.cloud ? runInStudio(pro
 
 const tokenControls = setupTokenControls($);
 const computeControls = setupComputeControls($);
+const temperatureControl = setupTemperatureControl($);
 // The one tooltip of the page: the « ? » of the settings and of the Studio, the names of the
 // controls (their titles become its tips), in one bubble (help-tips.mjs).
 const helpTips = setupHelpTips(document.body);
@@ -6380,9 +6386,13 @@ globalThis.addEventListener?.('resize', () => {
 // (0.6.657) The memory and the computing of the LLM whose page is open, in hand for it as they change. (0.6.800) Kept
 // once a slider is let go, at a choice of « Où il tourne »; the number of layers, once its field is left
 // (settingsFields).
-for (const id of ['context-size', 'output-tokens', 'gpu-layers'])
+for (const id of ['context-size', 'output-tokens', 'gpu-layers', 'llm-temperature'])
   $(id).addEventListener('input', () => rememberLLMValues());
-for (const id of ['context-size', 'output-tokens']) $(id).addEventListener('change', () => keepLLMMemory());
+for (const id of ['context-size', 'output-tokens', 'llm-temperature']) $(id).addEventListener('change', () => keepLLMMemory());
+$('temperature-auto').addEventListener('click', () => {
+  temperatureControl.retablir();
+  keepLLMMemory();
+});
 $('compute-segments').addEventListener('click', () => queueMicrotask(() => keepLLMMemory()));
 $('llm-name').addEventListener('input', () => {
   if ($('llm-page-title')) $('llm-page-title').textContent = $('llm-name').value.trim() || 'Nouveau LLM';

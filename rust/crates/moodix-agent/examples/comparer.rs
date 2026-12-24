@@ -202,6 +202,7 @@ fn corps_entier(cas: &Value, familles: &moodix_models::familles::Familles) -> St
     let envoye = match texte(Some(cas), "preset") {
         None => corps::corps_local(
             texte(Some(cas), "profile").and_then(moodix_models::profils::Architecture::depuis),
+            moodix_models::reglages::Temperature::Auto,
             &charge,
         ),
         Some("chatgpt" | "claude") => charge.clone(),

@@ -100,6 +100,8 @@ async function settingsUI({
     refreshes = [],
     // The sub-page each tab of the settings shows (settings-pages.mjs).
     subPages = {},
+    // La température que montre la page d'un LLM.
+    temperature = { choisie: 'auto', setValues({ temperature }) { this.choisie = temperature ?? 'auto'; }, values() { return { temperature: this.choisie }; }, retablir() { this.choisie = 'auto'; } },
     windowListeners = {};
   let workflowOptions,
     meterOptions,
@@ -288,6 +290,7 @@ async function settingsUI({
       },
       values: () => ({ gpuLayers: 999 }),
     }),
+    setupTemperatureControl: () => temperature,
     setupNativeWorkflows: options => {
       workflowOptions = options;
       return workflowsUI;
@@ -400,6 +403,7 @@ async function settingsUI({
     },
     /** What was sent to POST /api/settings, in order. */
     kept: () => calls.filter(call => call.route === 'settings').map(call => call.body),
+    temperature,
   };
 }
 
@@ -1609,7 +1613,7 @@ test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the o
   // (0.6.800) Let go: kept for that LLM alone, that part alone (the configuration of the one in use is not sent).
   for (const listener of ui.$('context-size').listeners.change) listener();
   await ui.settingsAutosave.flush();
-  const mine = { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999 };
+  const mine = { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature: 'auto' };
   assert.deepEqual(ui.kept(), [{ llms: { [other.id]: mine } }]);
   assert.deepEqual(JSON.parse(JSON.stringify(ui.state.llmValues[other.id])), mine);
   assert.equal(JSON.stringify(ui.state.llmDrafts), '{}');
@@ -1639,6 +1643,36 @@ test('(0.6.657) the memory of a LLM set in its page is saved for it alone; the o
   await ui.settingsAutosave.flush();
   assert.equal(ui.$('config-error').textContent, 'Attendez la fin de l’opération en cours.');
   assert.equal(JSON.stringify(ui.state.llmDrafts), '{}');
+});
+
+test('la température d’un LLM se garde pour lui seul, aussi pendant qu’il tourne ; « Rétablir » la rend', async () => {
+  const active = { id: 'a'.repeat(64), name: 'Active', modelPath: 'saved.gguf', projectorPath: '' };
+  const ui = await settingsUI({
+    request: call =>
+      call.route === 'models'
+        ? Response.json({ models: [active], detected: [], errors: [], active: active.id, settings: { [active.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature: 0 } }, facts: {} })
+        : undefined,
+  });
+  await ui.open();
+  assert.equal(ui.openLLMPage(active.id), true);
+  // Celle qui est gardée (zéro en est une) est montrée ; rien n'est changé tant qu'on n'y touche pas.
+  assert.equal(ui.temperature.choisie, 0);
+  for (const listener of ui.$('llm-temperature').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), []);
+  // Le modèle tourne : sa mémoire est verrouillée, sa température non.
+  ui.state.status = { ...ui.state.status, state: 'ready' };
+  ui.context.updateControls();
+  assert.deepEqual([ui.$('config-fields').disabled, ui.$('llm-answer-fields').disabled], [true, false]);
+  const envoyee = temperature => ({ llms: { [active.id]: { contextSize: 4096, maxOutputTokens: 2048, gpuLayers: 999, temperature } } });
+  ui.temperature.choisie = 1.2;
+  ui.$('llm-temperature').listeners.input[0]();
+  for (const listener of ui.$('llm-temperature').listeners.change) listener();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept(), [envoyee(1.2)]);
+  for (const listener of ui.$('temperature-auto').listeners.click) listener();
+  await ui.settingsAutosave.flush();
+  assert.deepEqual(ui.kept()[1], envoyee('auto'));
 });
 
 test('saving an older conversation never moves it ahead of a newer creation', async () => {

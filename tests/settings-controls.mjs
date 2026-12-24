@@ -109,6 +109,37 @@ test('the scale of the context ends at what the model takes, 1 M when it does no
   assert.equal(ui.values().contextSize, 262144);
   assert.equal($('context-size').max, '3');
 });
+test('la température : automatique à la valeur du modèle, choisie dès qu’on la bouge, rendue par « Rétablir »', () => {
+  const nodes = new Map(
+      ['llm-temperature', 'temperature-value', 'temperature-auto', 'temperature-marks'].map(id => [
+        id,
+        { value: '', attributes: {}, style: { setProperty() {} }, setAttribute: function (nom, valeur) { this.attributes[nom] = valeur; } },
+      ]),
+    ),
+    $ = id => nodes.get(id),
+    ui = settingsControls.setupTemperatureControl($),
+    saisie = $('llm-temperature'),
+    dite = () => [$('temperature-value').textContent, saisie.attributes['aria-valuetext'], $('temperature-auto').hidden];
+  // Jamais réglée : celle de tout modèle, puis celle que ses auteurs conseillent.
+  assert.deepEqual([ui.values(), saisie.value, dite()], [{ temperature: 'auto' }, '70', ['Automatique · 0,7', 'Automatique · 0,7', true]]);
+  ui.setValues({ temperature: undefined, automatic: 1 });
+  assert.deepEqual([ui.values(), dite()], [{ temperature: 'auto' }, ['Automatique · 1', 'Automatique · 1', true]]);
+  // Bougée, elle est choisie, même revenue sur la même valeur ; zéro en est une.
+  for (const [valeur, attendue, mots] of [['100', 1, '1'], ['35', 0.35, '0,35'], ['0', 0, '0'], ['200', 2, '2']]) {
+    saisie.value = valeur;
+    saisie.oninput();
+    assert.deepEqual([ui.values(), dite()], [{ temperature: attendue }, [mots, mots, false]]);
+  }
+  ui.retablir();
+  assert.deepEqual([ui.values(), saisie.value, dite()[0]], [{ temperature: 'auto' }, '100', 'Automatique · 1']);
+  ui.setValues({ temperature: 0, automatic: 1 });
+  assert.deepEqual([ui.values(), dite()], [{ temperature: 0 }, ['0', '0', false]]);
+  // Une valeur écrite à la main entre deux sauts reste la sienne.
+  ui.setValues({ temperature: 0.63 });
+  assert.deepEqual([ui.values(), saisie.step], [{ temperature: 0.63 }, '1']);
+  ui.setValues({ temperature: 0.65 });
+  assert.equal(saisie.step, '5');
+});
 test('settings close on a backdrop click and stay open after inside clicks or slider drags', () => {
   const listeners = {};
   let closed = 0;

@@ -14,6 +14,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::reseau::{LecteurSse, Lu, donnees};
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Precision, Reponse};
 use moodix_engines::llama::Moteur;
+use moodix_models::reglages::Temperature;
 
 /// Ce qu'un refus du moteur dit de son détail, au plus (`.slice(0, 3000)`).
 const DETAIL_MAX: usize = 3000;
@@ -24,6 +25,8 @@ pub struct ModeleLocal {
     pub moteur: Arc<Moteur>,
     /// Le modèle lancé a un projecteur : il voit les images.
     pub vision: bool,
+    /// Celle que l'utilisateur lui a choisie.
+    pub temperature: Temperature,
 }
 
 fn dit(code: Code) -> Echec {
@@ -40,7 +43,7 @@ impl Fournisseur for ModeleLocal {
             let Some(adresse) = self.moteur.adresse() else {
                 return Err(dit(Code::BoucleMoteurPasPret));
             };
-            let corps = moodix_agent::corps::corps_local(adresse.architecture, &demande.corps);
+            let corps = moodix_agent::corps::corps_local(adresse.architecture, self.temperature, &demande.corps);
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;
             let envoyer = async |corps: &Value| {
@@ -96,7 +99,7 @@ impl Fournisseur for ModeleLocal {
         async move {
             let adresse = self.moteur.adresse().ok_or_else(|| dit(Code::BoucleMoteurPasPret))?;
             let client = self.moteur.client()?;
-            let charge = moodix_agent::corps::corps_local(adresse.architecture, corps);
+            let charge = moodix_agent::corps::corps_local(adresse.architecture, self.temperature, corps);
             let compte = moodix_engines::contexte::compter(client, &adresse, &charge)
                 .await
                 .map_err(Echec::dit)?;

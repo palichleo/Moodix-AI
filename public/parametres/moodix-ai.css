@@ -569,7 +569,24 @@
   color: var(--text-3);
   font: 400 12px/1 var(--mono);
 }
-/* Les crans : la même largeur pour les deux curseurs, un rail de 2 px, des crans de 6 px allumés jusqu'à la valeur, une
+/* La température choisie, et de quoi reprendre l'automatique, sur la même ligne. */
+#settings .token-dit {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+#settings .token-dit > button {
+  color: var(--gris-1);
+  font: 400 var(--t-petit) / 1 var(--jost);
+  transition: color var(--d-couleur);
+}
+#settings .token-dit > button:hover {
+  color: var(--ivoire);
+}
+#settings .token-dit > button[hidden] {
+  display: none;
+}
+/* Les crans : la même largeur pour les curseurs, un rail de 2 px, des crans de 6 px allumés jusqu'à la valeur, une
    poignée de 14 px, les nombres dessous. */
 .notch-scale {
   position: relative;
@@ -711,12 +728,12 @@
 #settings .reg-ai .llm-fields .config-error {
   margin: 0;
 }
-#settings .reg-ai .llm-memory .token-settings {
+#settings .reg-ai :is(.llm-memory, .llm-answers) .token-settings {
   display: block;
   margin: 0;
   padding: 0;
 }
-#settings .reg-ai .llm-memory .token-field {
+#settings .reg-ai :is(.llm-memory, .llm-answers) .token-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 348px;
   align-items: center;
@@ -733,6 +750,10 @@
   margin: 0;
   color: var(--ivoire);
   font-weight: 500;
+}
+/* (Celle-ci va aussi entre deux crans : son nombre se lit.) */
+#settings .reg-ai .llm-answers .token-title {
+  gap: 5px;
 }
 /* (Le cran choisi dit déjà le nombre ; il reste pour qui n'y voit pas.) */
 #settings .reg-ai .llm-memory .token-title output {

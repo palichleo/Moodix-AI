@@ -13,6 +13,7 @@ use moodix_agent::formulation::Formulation;
 use moodix_agent::references::{message_des_citees, outil_references, texte_du_catalogue};
 use moodix_agent::sorties::outil_sortie;
 use moodix_agent::textes::consignes;
+use moodix_models::reglages::Temperature;
 use serde_json::{Value, json};
 
 fn racine() -> PathBuf {
@@ -152,7 +153,7 @@ fn une_demande_entiere_arrive_a_llama_cpp_comme_dans_la_reference() {
         table: None,
     };
     corps::avec_outils(&mut charge, &contexte);
-    let envoye = corps::corps_local(None, &charge);
+    let envoye = corps::corps_local(None, Temperature::Auto, &charge);
     let recu = json!({"messages": envoye["messages"], "tools": envoye["tools"], "tool_choice": envoye["tool_choice"]});
     assert_eq!(
         moodix_agent::json::ecrire(&recu),
@@ -197,7 +198,7 @@ fn une_image_jointe_dit_son_numero_de_reference_juste_avant_elle() {
     let demande = json!({ "messages": cas["sent"], "project": "inbox" });
     let charge = corps::charge(&demande, true, &json!(4096), false).unwrap();
     assert_eq!(
-        moodix_agent::json::ecrire(&corps::corps_local(None, &charge)["messages"]),
+        moodix_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &charge)["messages"]),
         moodix_agent::json::ecrire(&cas["received"])
     );
     // `{"image": n}` compte les images, pas leurs numéros.
@@ -322,8 +323,8 @@ fn les_etapes_gardees_avec_un_message_ne_partent_pas_au_modele() {
     ])));
     assert_eq!(moodix_agent::json::ecrire(&avec), moodix_agent::json::ecrire(&sans));
     assert_eq!(
-        moodix_agent::json::ecrire(&corps::corps_local(None, &avec)),
-        moodix_agent::json::ecrire(&corps::corps_local(None, &sans))
+        moodix_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &avec)),
+        moodix_agent::json::ecrire(&corps::corps_local(None, Temperature::Auto, &sans))
     );
     let connexion = corps::Connexion {
         preset: "openrouter",

@@ -346,6 +346,10 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
   demandée par `/api/tools/execute` reste refusée (`OperationGpuEnCours`) ; par la file ou le Chat, elle attend son tour.
 - La mémoire qui manque est dite pour tout modèle (`moteur-memoire-carte`, « choisissez une autre carte » avec
   plusieurs) ; la relance avec plus de modèle sur le processeur reste pour les modèles que Moodix compte.
+- **La température d'un modèle local** (`moodix-models/src/reglages.rs`, 24/12) : « Automatique », celle que ses auteurs conseillent
+  (`profils::temperature_automatique`), sinon 0,7 ; ou celle de l'utilisateur, de 0 à 2. Elle vaut pour ce qu'il écrit dans une
+  conversation (réponses, sous-agents, résumé) ; un titre, un prompt du Studio gardent la leur. Elle part avec chaque demande : la
+  changer ne rouvre pas le modèle, et se fait pendant qu'il tourne.
 - **Deviner les mots suivants (MTP), en Automatique** (`llama/devine.rs`) : essayé un lancement sur deux, sans lancement
   en plus et seulement quand le modèle reste entier sur ses cartes. Gardé si les réponses de cet ordinateur
   (`moteur-constats.json`) prouvent au moins 5 % de temps gagné, lecture comprise. Retiré dès qu'il fait perdre du temps,

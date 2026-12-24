@@ -13,6 +13,7 @@ use crate::besoin::Mesures;
 use crate::gguf::{self, Disposition, Entete, LIMITE_DISPOSITION, LIMITE_ENTETE};
 use crate::moe::{self, TypeContexte};
 use crate::placement::{GIO, Materiel, Memoire, Placement, Savoir, Suite, marge_de_carte, utiles};
+use crate::reglages::Temperature;
 
 /// Le tirage que le chat demande à tout modèle local (`chatPayload`).
 pub const TIRAGE_CHAT: (f64, f64, i64) = (0.7, 0.95, 20);
@@ -74,6 +75,14 @@ impl Architecture {
             Architecture::Qwen4 => json!({ "temperature": 1, "top_p": 0.95, "top_k": 20, "min_p": 0 }),
         }
     }
+}
+
+/// La température des réponses d'un modèle que l'utilisateur n'a pas réglée : celle que ses auteurs conseillent, sinon
+/// celle du chat.
+pub fn temperature_automatique(architecture: Option<Architecture>) -> f64 {
+    architecture
+        .and_then(|connue| connue.tirage()["temperature"].as_f64())
+        .unwrap_or(TIRAGE_CHAT.0)
 }
 
 /// Ce que la table dit d'une architecture, pour la page d'un LLM (`architectureFacts`).
@@ -570,16 +579,18 @@ pub fn modele_illisible_par(raison: &str) -> String {
     format!("Ce moteur llama.cpp ne sait pas lire ce modèle ({raison}). Installez la version récente : {INSTALLER}.")
 }
 
-/// Une requête au modèle local telle que son profil la veut : `corps` tel quel, sans profil. Avec un : son mot
-/// pour une réflexion coupée, et son tirage à la place de celui du chat (une requête qui demande le sien, comme
-/// les prompts du Studio, le garde).
-pub fn requete_locale(architecture: Option<Architecture>, corps: &Value) -> Value {
-    let (Some(architecture), Value::Object(objet)) = (architecture, corps) else {
+/// Une requête au modèle local telle que son profil la veut : `corps` tel quel, sans profil ni réglage. Avec un profil :
+/// son mot pour une réflexion coupée, et son tirage à la place de celui du chat. Puis la `temperature` que l'utilisateur
+/// lui a choisie. (Une requête qui demande son tirage, comme les titres et les prompts du Studio, le garde.)
+pub fn requete_locale(architecture: Option<Architecture>, temperature: Temperature, corps: &Value) -> Value {
+    let Value::Object(objet) = corps else {
         return corps.clone();
     };
     let mut resultat: Map<String, Value> = objet.clone();
-    if let (Some(silence), Some(Value::Object(options))) = (architecture.silence(), objet.get("chat_template_kwargs"))
-        && options.get("enable_thinking") == Some(&Value::Bool(false))
+    if let (Some(silence), Some(Value::Object(options))) = (
+        architecture.and_then(Architecture::silence),
+        objet.get("chat_template_kwargs"),
+    ) && options.get("enable_thinking") == Some(&Value::Bool(false))
     {
         let mut options = options.clone();
         if let Value::Object(silence) = silence {
@@ -588,13 +599,14 @@ pub fn requete_locale(architecture: Option<Architecture>, corps: &Value) -> Valu
         resultat.insert("chat_template_kwargs".into(), Value::Object(options));
     }
     let egal = |cle: &str, valeur: f64| objet.get(cle).and_then(Value::as_f64) == Some(valeur);
-    let (temperature, top_p, top_k) = TIRAGE_CHAT;
-    if egal("temperature", temperature)
-        && egal("top_p", top_p)
-        && egal("top_k", top_k as f64)
-        && let Value::Object(tirage) = architecture.tirage()
-    {
-        resultat.extend(tirage);
+    let (chaleur, top_p, top_k) = TIRAGE_CHAT;
+    if egal("temperature", chaleur) && egal("top_p", top_p) && egal("top_k", top_k as f64) {
+        if let Some(Value::Object(tirage)) = architecture.map(Architecture::tirage) {
+            resultat.extend(tirage);
+        }
+        if let Some(choisie) = temperature.valeur() {
+            resultat.insert("temperature".into(), json!(choisie));
+        }
     }
     Value::Object(resultat)
 }

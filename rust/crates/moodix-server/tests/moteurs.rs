@@ -44,6 +44,9 @@ fn main() -> ExitCode {
         ("le_contexte_accepte_rouvre_le_modele", || {
             le_contexte_accepte_rouvre_le_modele().boxed_local()
         }),
+        ("la_temperature_choisie_arrive_au_moteur", || {
+            la_temperature_choisie_arrive_au_moteur().boxed_local()
+        }),
         ("une_creation_tient_la_carte", || {
             une_creation_tient_la_carte().boxed_local()
         }),
@@ -380,6 +383,39 @@ async fn le_modele_de_chat_ses_refus_et_la_memoire() {
         reglage.json()["error"],
         "Arrêtez le moteur avant de modifier sa configuration."
     );
+    // Sa température, si : elle part avec chaque réponse. Le modèle reste ouvert.
+    let garde = moodix_server_config(&lance).await;
+    let id = moodix_models::bibliotheque::identifiant(&garde.model_path, &garde.projector_path);
+    let regler = async |plus: Value| {
+        let mut valeurs =
+            json!({ "contextSize": garde.context_size, "maxOutputTokens": null, "gpuLayers": garde.gpu_layers });
+        valeurs
+            .as_object_mut()
+            .unwrap()
+            .extend(plus.as_object().unwrap().clone());
+        demander(
+            &lance,
+            "POST",
+            "/api/settings",
+            &json!({ "llms": { id.clone(): valeurs } }).to_string(),
+        )
+        .await
+    };
+    let chaude = regler(json!({ "temperature": 0.35 })).await;
+    assert_eq!(chaude.statut, 200, "{}", chaude.texte());
+    assert_eq!(chaude.json()["config"]["temperature"], 0.35);
+    let refus = regler(json!({ "temperature": 0.35, "contextSize": 65536 })).await;
+    assert_eq!(
+        (refus.statut, refus.json()["error"].clone()),
+        (409, json!("Arrêtez le modèle avant de modifier ses réglages."))
+    );
+    let rendue = regler(json!({ "temperature": "auto" })).await;
+    assert_eq!(rendue.statut, 200, "{}", rendue.texte());
+    assert!(rendue.json()["config"].get("temperature").is_none());
+    assert_eq!(
+        (etat(&lance).await["state"].clone(), vivants(&dossier).len()),
+        (json!("ready"), 1)
+    );
     // Une réponse en cours : la mémoire n'est pas rendue, rien n'est touché.
     let occupation = lance.etat.moteurs.chat.occuper().unwrap();
     assert_eq!(etat(&lance).await["busy"], true);
@@ -586,6 +622,67 @@ async fn le_contexte_accepte_rouvre_le_modele() {
     assert_eq!(accepter(json!(32_768)).await.statut, 409);
     drop(creation);
     assert_eq!(contextes(), lances);
+    arreter(lance).await;
+}
+
+/// La température réglée pendant que le modèle est ouvert part avec le message suivant, et il n'est pas rouvert pour elle.
+async fn la_temperature_choisie_arrive_au_moteur() {
+    let lieu = Lieu::new("temperature");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({})).await;
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let garde = moodix_server_config(&lance).await;
+    let id = moodix_models::bibliotheque::identifiant(&garde.model_path, &garde.projector_path);
+    let voulues = [json!("auto"), json!(0.35), json!(0), json!(2), json!("auto")];
+    for (rang, temperature) in voulues.iter().enumerate() {
+        let valeurs = json!({ "contextSize": garde.context_size, "maxOutputTokens": null, "gpuLayers": garde.gpu_layers, "temperature": temperature });
+        let corps = json!({ "llms": { id.clone(): valeurs } }).to_string();
+        // (Pas sous une réponse : le titre de la conversation d'avant peut s'écrire encore.)
+        attendre_que("la température gardée", async || {
+            let reponse = demander(&lance, "POST", "/api/settings", &corps).await;
+            if reponse.statut == 200 {
+                Ok(())
+            } else {
+                Err(reponse.texte())
+            }
+        })
+        .await;
+        let conversation = format!("aaaaaaaa-0000-4000-8000-0000000000{}", 40 + rang);
+        let message = json!({ "conversationId": conversation, "message": { "role": "user", "content": "Bonjour." } });
+        let parti = demander(&lance, "POST", "/api/tours", &message.to_string()).await;
+        assert_eq!(parti.statut, 202, "{}", parti.texte());
+        attendre_que("la réponse", async || {
+            let gardee = demander(&lance, "GET", &format!("/api/history/{conversation}"), "")
+                .await
+                .json();
+            let messages = gardee["messages"].as_array().cloned().unwrap_or_default();
+            if messages.last().is_some_and(|dernier| dernier["role"] == "assistant") {
+                Ok(())
+            } else {
+                Err(format!("{messages:?}"))
+            }
+        })
+        .await;
+    }
+    // Les titres gardent la leur (0,2) ; chaque réponse, celle du moment : 0,7 tant que rien n'est choisi.
+    let recues = attendre_que("chaque réponse et sa température", async || {
+        let journal = lance.etat.moteurs.chat.journal();
+        let recues: Vec<String> = journal
+            .iter()
+            .filter_map(|ligne| ligne.strip_prefix("Température : ").map(str::to_string))
+            .filter(|recue| recue != "0.2")
+            .collect();
+        if recues.len() == voulues.len() {
+            Ok(recues)
+        } else {
+            Err(format!("{journal:?}"))
+        }
+    })
+    .await;
+    assert_eq!(recues, ["0.7", "0.35", "0", "2", "0.7"]);
+    // Tout cela sans rouvrir le modèle.
+    assert_eq!(Lieu::lancements(&dossier).len(), 1);
     arreter(lance).await;
 }
 

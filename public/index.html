@@ -197,6 +197,15 @@
  <p id="llm-error" class="config-error" role="alert" hidden></p>
 </div></fieldset></div>
 </section>
+<fieldset id="llm-answer-fields" class="settings-fieldset">
+<section class="settings-block llm-answers" data-settings-section="Réponses"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Propre à ce LLM, dès sa réponse suivante. Basse : des réponses régulières, mieux pour le code et les calculs. Haute : plus variées, parfois moins justes. Automatique : celle que Moodix prend pour ce modèle." data-help="Propre à ce LLM, dès sa réponse suivante. Basse : des réponses régulières, mieux pour le code et les calculs. Haute : plus variées, parfois moins justes. Automatique : celle que Moodix prend pour ce modèle.">?</span><h3>Réponses</h3>
+<div class="settings-card"><div data-settings-item data-settings-name="Température" data-settings-keywords="température temperature réponses hasard créativité variété précision automatique">
+<div class="token-settings">
+<div class="field-group token-field"><div class="token-title"><label for="llm-temperature">Température</label><span class="token-dit"><output id="temperature-value" for="llm-temperature" aria-live="polite"></output><button type="button" id="temperature-auto" title="Reprendre celle que Moodix prend pour ce modèle" hidden>Rétablir</button></span></div><div class="notch-scale"><div id="temperature-marks" class="notch-marks" aria-hidden="true"></div><input id="llm-temperature" class="token-range" type="range" min="0" max="200" step="5" value="70"></div></div>
+</div>
+</div></div>
+</section>
+</fieldset>
 <fieldset id="config-fields" class="settings-fieldset">
 <section class="settings-block llm-memory" data-settings-section="Mémoire"><span class="help-tip" tabindex="0" role="img" aria-label="Aide : Propres à ce LLM. Contexte total : ce que le modèle garde en mémoire pendant une conversation. Sortie maximale : la longueur d’une réponse, réflexion comprise. Automatique : toute la place que le contexte lui laisse." data-help="Propres à ce LLM. Contexte total : ce que le modèle garde en mémoire pendant une conversation. Sortie maximale : la longueur d’une réponse, réflexion comprise. Automatique : toute la place que le contexte lui laisse.">?</span><h3>Mémoire</h3>
 <div class="settings-card"><div data-settings-item data-settings-name="Contexte total et sortie maximale" data-settings-keywords="contexte total tokens sortie maximale réponse mémoire automatique coupée">

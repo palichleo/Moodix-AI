@@ -135,7 +135,7 @@ impl Lancement {
             threads_batch: None,
             cache_des_prompts: true,
             chat: true,
-            options: config.options,
+            options: config.options.du_lancement(),
         }
     }
 }

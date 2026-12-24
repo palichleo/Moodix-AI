@@ -112,8 +112,9 @@ fn la_requete_sans_profil_le_meme_objet_inkling_sa_reflexion_coupee_et_son_tirag
         "temperature": 0.7, "top_p": 0.95, "top_k": 20,
         "chat_template_kwargs": { "enable_thinking": false }
     });
-    assert_eq!(requete_locale(None, &corps), corps);
-    let change = requete_locale(Some(Architecture::Inkling2), &corps);
+    let auto = Temperature::Auto;
+    assert_eq!(requete_locale(None, auto, &corps), corps);
+    let change = requete_locale(Some(Architecture::Inkling2), auto, &corps);
     assert_eq!(
         change.to_string(),
         json!({
@@ -124,18 +125,48 @@ fn la_requete_sans_profil_le_meme_objet_inkling_sa_reflexion_coupee_et_son_tirag
     );
     let reflechit = json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 20, "chat_template_kwargs": { "enable_thinking": true } });
     assert_eq!(
-        requete_locale(Some(Architecture::Inkling2), &reflechit)["chat_template_kwargs"],
+        requete_locale(Some(Architecture::Inkling2), auto, &reflechit)["chat_template_kwargs"],
         json!({ "enable_thinking": true })
     );
     let studio = json!({ "messages": [], "temperature": 0.2, "chat_template_kwargs": { "enable_thinking": false } });
-    let garde = requete_locale(Some(Architecture::Inkling2), &studio);
+    let garde = requete_locale(Some(Architecture::Inkling2), auto, &studio);
     assert_eq!(garde["temperature"], 0.2);
     assert!(garde.get("top_k").is_none());
-    let qwen4 = requete_locale(Some(Architecture::Qwen4), &corps);
+    let qwen4 = requete_locale(Some(Architecture::Qwen4), auto, &corps);
     assert_eq!(qwen4["temperature"], 1);
     assert_eq!(qwen4["top_p"], 0.95);
     assert_eq!(qwen4["min_p"], 0);
     assert_eq!(qwen4["chat_template_kwargs"], json!({ "enable_thinking": false }));
+}
+
+/// Celle que l'utilisateur a choisie remplace celle des réponses, et elle seule : le reste du tirage est celui du modèle, une
+/// demande qui a le sien (un titre, un prompt du Studio) n'en sait rien.
+#[test]
+fn la_temperature_choisie_part_avec_chaque_reponse() {
+    let corps = json!({ "messages": [], "temperature": 0.7, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 });
+    let choisie = Temperature::Choisie(35);
+    assert_eq!(
+        requete_locale(None, choisie, &corps).to_string(),
+        json!({ "messages": [], "temperature": 0.35, "top_p": 0.95, "top_k": 20, "max_tokens": 4096 }).to_string()
+    );
+    let qwen4 = requete_locale(Some(Architecture::Qwen4), choisie, &corps);
+    assert_eq!(
+        (&qwen4["temperature"], &qwen4["top_p"], &qwen4["min_p"]),
+        (&json!(0.35), &json!(0.95), &json!(0))
+    );
+    assert_eq!(
+        requete_locale(None, Temperature::Choisie(0), &corps)["temperature"],
+        0.0
+    );
+    let titre = json!({ "messages": [], "temperature": 0.2 });
+    assert_eq!(requete_locale(Some(Architecture::Qwen4), choisie, &titre), titre);
+    // Ce que la page dit d'un modèle jamais réglé est ce qui part.
+    for architecture in [None, Some(Architecture::Qwen4), Some(Architecture::Inkling2)] {
+        assert_eq!(
+            requete_locale(architecture, Temperature::Auto, &corps)["temperature"].as_f64(),
+            Some(temperature_automatique(architecture))
+        );
+    }
 }
 
 #[test]

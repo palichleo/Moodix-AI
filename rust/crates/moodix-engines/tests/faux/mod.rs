@@ -32,7 +32,8 @@
 //! - `apercu` : ce que chaque passage de l'aperçu écrit de toute sa fenêtre, l'un après l'autre (le dernier ensuite ;
 //!   absent : ce moteur ne sait pas le faire), `apercuDelai` : après combien de ms.
 //!
-//! À une réponse demandée, il répond en flux ; « lent » ne finit jamais, « plante » s'arrête au milieu (code 3).
+//! À une réponse demandée, il dit la température reçue (`Température : 0.7`) et répond en flux ; « lent » ne finit jamais,
+//! « plante » s'arrête au milieu (code 3).
 //! Il écrit sur sa sortie ce qu'il reçoit de la dictée et de la voix (`Reçu : {…}`), lu dans le journal du moteur.
 
 use std::io::Write;
@@ -350,6 +351,7 @@ async fn completion(State(cle): State<String>, entetes: HeaderMap, corps: Bytes)
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    println!("Température : {}", demande["temperature"]);
     let contenu = demande["messages"]
         .as_array()
         .and_then(|messages| messages.last())

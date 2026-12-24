@@ -17,7 +17,7 @@ pub struct ConfigLlm {
     pub context_size: u32,
     pub max_output_tokens: Sortie,
     pub gpu_layers: u32,
-    /// La mémoire de la conversation et les mots devinés de ce modèle.
+    /// La mémoire de la conversation, les mots devinés et la température de ce modèle.
     #[serde(flatten)]
     pub options: Options,
 }
@@ -130,6 +130,14 @@ pub fn relire(garde: Option<&Value>) -> ConfigLlm {
 }
 
 impl ConfigLlm {
+    /// Ce qu'un modèle ouvert ne peut pas changer en route : tout, sauf sa température.
+    pub fn a_l_arret(&self) -> ConfigLlm {
+        ConfigLlm {
+            options: self.options.du_lancement(),
+            ..self.clone()
+        }
+    }
+
     /// La forme JSON de `config.json`, ses clés dans l'ordre de l'ancien serveur.
     pub fn en_json(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)

@@ -1099,7 +1099,10 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     }
     let change = suivante != avant;
     let chat = &etat.moteurs.chat;
-    if change && (chat.tourne() || matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Stopping)) {
+    // Sa température se règle aussi pendant qu'il est ouvert : elle part avec sa réponse suivante.
+    if suivante.a_l_arret() != avant.a_l_arret()
+        && (chat.tourne() || matches!(chat.etat_seul(), EtatModele::Loading | EtatModele::Stopping))
+    {
         return Err(Probleme::new(Code::MoteurArreterAvantReglages).into());
     }
     if let Some(generation) = &generation

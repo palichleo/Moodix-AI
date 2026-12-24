@@ -636,9 +636,14 @@ pub fn corps_allege(corps: &Value, niveau: u8) -> Value {
     }
 }
 
-/// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs).
-pub fn corps_local(architecture: Option<moodix_models::profils::Architecture>, charge: &Value) -> Value {
-    moodix_models::profils::requete_locale(architecture, charge)
+/// Le corps tel que le modèle local le reçoit (`localRequest` du profil de son architecture, lib/llm-profiles.mjs), à la
+/// température que l'utilisateur lui a choisie.
+pub fn corps_local(
+    architecture: Option<moodix_models::profils::Architecture>,
+    temperature: moodix_models::reglages::Temperature,
+    charge: &Value,
+) -> Value {
+    moodix_models::profils::requete_locale(architecture, temperature, charge)
 }
 
 #[cfg(test)]

@@ -484,6 +484,7 @@ pub(crate) async fn modele_actuel(etat: &Etat) -> Result<(Arc<dyn Fournisseur>, 
         Arc::new(ModeleLocal {
             moteur: etat.moteurs.chat.clone(),
             vision,
+            temperature: config.options.temperature,
         }),
         VueDuModele {
             formulation: formulation(etat),

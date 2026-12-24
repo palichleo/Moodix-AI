@@ -13665,6 +13665,23 @@ try {
     return advancedPick('never', 'q8');
   }, async () => (await advancedKept()) === 1, { within: 4000 });
   await run('Moodix AI : « Avancé », « Automatique » revient', () => advancedPick('auto', 'auto'), async () => (await advancedKept()) === 0, { within: 4000 });
+  // La température : gardée pour ce LLM dès qu'on la lâche ; « Rétablir » rend celle que Moodix prend.
+  const temperatureKept = () => js(`(async () => {
+    const token = (await (await fetch('/api/bootstrap?brief=1')).json()).token;
+    const library = await (await fetch('/api/models', { headers: { Authorization: 'Bearer ' + token } })).json();
+    return Object.values(library.settings || {}).map(kept => kept.temperature ?? 'auto').join() + ' ' + document.getElementById('temperature-value').textContent;
+  })()`);
+  await run('Moodix AI : la température d’un LLM se garde seule', () => js(`(() => {
+    const field = document.getElementById('llm-temperature');
+    if (field.matches(':disabled')) return false;
+    field.value = '35';
+    for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+    return true;
+  })()`), async () => /(^|,)0\.35(,| ).*0,35$/.test(await temperatureKept()), { within: 4000 });
+  await run('Moodix AI : « Rétablir » rend la température automatique', () => click('#temperature-auto'), async () => {
+    const kept = await temperatureKept();
+    return !kept.includes('0.35') && kept.endsWith('Automatique · 0,7');
+  }, { within: 4000 });
   await click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]');
   await run('Moodix AI : le LLM de l’essai retiré', async () => {
     await click('#llm-list button[aria-label="Réglages de Essai-Q4"]');

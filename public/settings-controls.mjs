@@ -27,15 +27,15 @@ export function contextsUpTo(contextMax) {
 
 /**
  * The notches of a control on the scale: its rail (in the accent up to the value), a notch of 6 px
- * and its label for each choice, the value's label lit. The range of the page lies over its notches,
- * its steps on theirs.
+ * and its label for each of `labels`, the value's label lit. The range of the page lies over its notches,
+ * its steps on theirs. `selected`: the rank of the value (one between two notches: a continuous control).
  */
-function drawScale(control, marks, choices, selected) {
-  const step = choices.length > 1 ? (SCALE - 2 * EDGE) / (choices.length - 1) : 0,
+function drawScale(control, marks, labels, selected) {
+  const step = labels.length > 1 ? (SCALE - 2 * EDGE) / (labels.length - 1) : 0,
     start = EDGE,
     at = index => start + index * step;
   control.style.setProperty('--notch-left', start - THUMB / 2 + 'px');
-  control.style.setProperty('--notch-width', (choices.length - 1) * step + THUMB + 'px');
+  control.style.setProperty('--notch-width', (labels.length - 1) * step + THUMB + 'px');
   const page = marks?.ownerDocument;
   if (!page?.createElement) return;
   const make = (className, style = {}, text = '') => {
@@ -46,13 +46,13 @@ function drawScale(control, marks, choices, selected) {
     return element;
   };
   const parts = [
-    make('notch-rail', { left: at(0) + 'px', width: (choices.length - 1) * step + 'px' }),
+    make('notch-rail', { left: at(0) + 'px', width: (labels.length - 1) * step + 'px' }),
     make('notch-rail is-lit', { left: at(0) + 'px', width: selected * step + 'px' }),
   ];
-  choices.forEach((tokens, index) => {
+  labels.forEach((label, index) => {
     parts.push(
       make('notch' + (index <= selected ? ' is-lit' : ''), { left: at(index) + 'px' }),
-      make('notch-label' + (index === selected ? ' is-chosen' : ''), { left: at(index) + 'px' }, short(tokens)),
+      make('notch-label' + (index === selected ? ' is-chosen' : ''), { left: at(index) + 'px' }, label),
     );
   });
   marks.replaceChildren(...parts);
@@ -79,8 +79,8 @@ export function setupTokenControls($) {
       limit = value(output, outputs);
     display(context, 'context-value', size);
     display(output, 'output-value', limit);
-    drawScale(context, $('context-marks'), contexts, contexts.indexOf(size));
-    drawScale(output, $('output-marks'), outputs, outputs.indexOf(limit));
+    drawScale(context, $('context-marks'), contexts.map(short), contexts.indexOf(size));
+    drawScale(output, $('output-marks'), outputs.map(short), outputs.indexOf(limit));
   }
   /**
    * `contextMax`: what the model of these values takes at most (its facts), the scale of the context ending there;
@@ -115,6 +115,56 @@ export function setupTokenControls($) {
   return {
     setValues,
     values: () => ({ contextSize: value(context, contexts), maxOutputTokens: value(output, outputs) }),
+  };
+}
+
+/** Les crans de la température, de 0 à 2, et ce que les flèches et la poignée sautent : cinq centièmes. */
+const TEMPERATURES = ['0', '0,5', '1', '1,5', '2'],
+  PAS = 5;
+/**
+ * La température d'un LLM local (`Temperature`, moodix-models/src/reglages.rs), tenue en centièmes. « Automatique » : la poignée est à
+ * celle que Moodix prend pour ce modèle ; la bouger en choisit une, « Rétablir » rend l'automatique.
+ */
+export function setupTemperatureControl($) {
+  const saisie = $('llm-temperature'),
+    retablir = $('temperature-auto');
+  let automatique = 70,
+    choisie = false;
+  const dite = centiemes => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 }).format(centiemes / 100);
+  function montrer() {
+    const centiemes = Number(saisie.value),
+      mots = choisie ? dite(centiemes) : `Automatique · ${dite(centiemes)}`;
+    $('temperature-value').textContent = mots;
+    saisie.setAttribute('aria-valuetext', mots);
+    retablir.hidden = !choisie;
+    drawScale(saisie, $('temperature-marks'), TEMPERATURES, centiemes / 50);
+  }
+  function mettre(centiemes) {
+    // (Une valeur écrite à la main entre deux sauts reste la sienne : la glissière ne l'arrondit pas.)
+    saisie.step = String(centiemes % PAS ? 1 : PAS);
+    saisie.value = String(centiemes);
+    montrer();
+  }
+  /** `temperature` : « auto » ou la sienne ; `automatic` : celle que Moodix prend pour ce modèle (ses faits). */
+  function setValues({ temperature = 'auto', automatic = 0.7 } = {}) {
+    automatique = Math.round(automatic * 100);
+    choisie = temperature !== 'auto';
+    mettre(choisie ? Math.round(temperature * 100) : automatique);
+  }
+  saisie.oninput = () => {
+    choisie = true;
+    montrer();
+  };
+  setValues();
+  return {
+    setValues,
+    values: () => ({ temperature: choisie ? Number(saisie.value) / 100 : 'auto' }),
+    /** « Rétablir » : l'automatique de ce modèle. */
+    retablir() {
+      choisie = false;
+      mettre(automatique);
+      saisie.focus?.();
+    },
   };
 }
 
