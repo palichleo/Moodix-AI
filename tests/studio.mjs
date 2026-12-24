@@ -880,7 +880,7 @@ async function studioPage(tools, routes = {}, options = {}) {
           route === 'studio'
             ? {
                 enabled: true,
-                styles: ['a.safetensors', 'b.safetensors'],
+                styles: options.styles ?? ['a.safetensors', 'b.safetensors'],
                 tools: listed,
                 // (0.6.461) The models of the Bobine, one by family (videoModels), when the test gives them.
                 ...(options.video ? { video: options.video } : {}),
@@ -13257,6 +13257,34 @@ test('les gestes sur le lecteur de la bobine portent leur dessin, ceux du jeu «
     await settle();
     assert.ok(page.body.find('output-action').length > 0, 'aucun geste');
     assert.deepEqual(demandes.filter(nom => ['prol', 'angle', 'upsc', 'fluid'].includes(nom)), []);
+  } finally {
+    page.restore();
+  }
+});
+
+test('les LoRA de même nom se disent avec leur dossier ; un LoRA gardé dont le fichier a disparu est nommé', async () => {
+  const video = { id: 'h', name: 'Clip', styled: true, settings: [], roles: {}, size: { width: 768, height: 448 } };
+  const page = await studioPage(
+    { create_video: [video] },
+    {},
+    {
+      styles: ['ltx\\detail.safetensors', 'wan\\detail.safetensors', 'seul\\grain.safetensors'],
+      presets: {
+        h: { styles: [{ name: 'wan\\detail.safetensors', strength: 1 }, { name: 'gone.safetensors', strength: 1 }], savedAt: 'hier' },
+      },
+    },
+  );
+  try {
+    page.mode('video');
+    assert.equal(page.notices.at(-1), 'Un LoRA de vos réglages gardés n’est plus dans le dossier loras : gone.');
+    const [row] = page.body.find('studio-lora-row'),
+      [list] = row.children;
+    assert.deepEqual(list.children.map(option => option.text ?? option.textContent), [
+      'detail (ltx)',
+      'detail (wan)',
+      'grain',
+    ]);
+    assert.equal(list.title, 'detail (wan)');
   } finally {
     page.restore();
   }

@@ -22,6 +22,9 @@ import { setupGrille } from '../public/prises/grille.mjs';
 import { setupFiltersFold, FOLD_KEY } from '../public/prises/filtres.mjs';
 import { lengthText } from '../public/take-tile.mjs';
 import { deleteWords, montageWords } from '../public/take-delete.mjs';
+import { setupChoix } from '../public/prises/choix.mjs';
+import { setupTuiles } from '../public/prises/tuile.mjs';
+import { Element, fausseLaPage } from './faux/page.mjs';
 import { filmStrip, completeStrip, stripRatio } from '../public/reel-pictures.mjs';
 
 test('la bande de chaque bobine montre ses seules prises, sans vide ni limite de trois ou quatre', () => {
@@ -407,4 +410,92 @@ test('une recherche reprend la feuille de son haut, comme un filtre : descendue,
   $('library-search').value = 'phare';
   $('library-search').oninput();
   assert.equal(box.scrollTop, 0);
+});
+
+// Le choix des Archives, seul : ce que choix.mjs demande à la page.
+function choixSeul(t, { removeAll } = {}) {
+  const { $, page } = fausseLaPage(t),
+    node = (...args) => {
+      const element = new Element(...args);
+      element.remove = () => (element.gone = true);
+      return element;
+    },
+    records = [30, 29, 28].map(id => ({ id, conversationId: 'c', outputs: [{ take: id, originalUrl: '/f' + id }] })),
+    focused = [];
+  const a = {
+    $, node, icon: () => node('svg'), notice() {}, busy: () => '', removeAll,
+    keyOf: record => String(record.id),
+    model: records.map(record => ({ key: String(record.id), record })),
+    grid: node('div'), inPage: new Map(), scroller: () => null, hideFiche() {},
+    refresh: async () => {}, focusKey: key => focused.push(key),
+  };
+  const heard = {};
+  $('library-bar').addEventListener = (type, listener) => (heard[type] = listener);
+  setupChoix(a);
+  const bar = $('library-bar'),
+    all = element => [element, ...element.children.flatMap(all)],
+    act = name => all(bar).find(element => element.dataset.act === name),
+    question = () => all(bar).find(element => element.className === 'studio-item-confirm' && !element.gone),
+    yes = () => all(question()).find(element => element.className === 'studio-confirm-yes');
+  return { a, $, page, node, records, focused, heard, act, question, yes, pick: id => a.toggle({ key: String(id) }) };
+}
+
+test('le choix changé, la question « Supprimer » ouverte s’en va : une prise laissée ne part pas', t => {
+  const asked = [],
+    seul = choixSeul(t, { removeAll: async records => (asked.push(records.map(record => record.id)), records) });
+  for (const id of [30, 29, 28]) seul.pick(id);
+  seul.act('remove').onclick();
+  assert.ok(seul.question());
+  seul.pick(28);
+  assert.equal(seul.question(), undefined);
+  // Redemandée, elle porte sur ce qui est choisi ; la feuille redessinée sans changement la laisse.
+  seul.act('remove').onclick();
+  seul.a.keepShown();
+  seul.yes().onclick();
+  assert.deepEqual(asked, [[30, 29]]);
+});
+
+test('après une suppression, la main prise ailleurs y reste ; sinon la prise suivante la reçoit', async t => {
+  let pendant = () => {};
+  const seul = choixSeul(t, { removeAll: async records => (pendant(), (seul.a.model = seul.a.model.filter(item => !records.includes(item.record))), records) }),
+    supprimer = async id => {
+      seul.pick(id);
+      seul.act('remove').onclick();
+      seul.yes().onclick();
+      await new Promise(fini => setTimeout(fini));
+    };
+  await supprimer(30);
+  assert.deepEqual(seul.focused, ['29']);
+  pendant = () => (seul.page.activeElement = seul.node('input'));
+  await supprimer(29);
+  assert.deepEqual(seul.focused, ['29']);
+});
+
+test('Échap sur la bande du choix lâche tout, comme son × le dit', t => {
+  const seul = choixSeul(t);
+  seul.pick(30);
+  let prevented = false;
+  seul.heard.keydown({ key: 'Escape', preventDefault: () => (prevented = true), stopPropagation() {} });
+  assert.deepEqual([prevented, seul.$('library-bar').hidden, seul.page.activeElement === seul.$('library-all')], [true, true, true]);
+});
+
+test('une prise supprimée par son menu : la main à celle qui prend sa place', async t => {
+  const { $, node, page } = fausseLaPage(t),
+    records = [30, 29, 28].map(take => ({ id: 'r' + take, conversationId: 'c', outputs: [{ take }] })),
+    asked = [],
+    a = {
+      $, node, icon: () => node('svg'), cards: new Map(), owners: new WeakMap(), filter: {}, drawn: 0,
+      projectName: () => 'P', titleOf: () => 'C', hideFiche() {}, paintWindow() {}, unwant() {}, leave() {},
+      takeMenu: (record, card, pick, hooks) => asked.push(hooks),
+      model: records.map(record => ({ key: record.id, record })),
+      refresh: async () => {
+        a.model = a.model.filter(item => item.record !== records[1]);
+      },
+    };
+  setupTuiles(a);
+  const tiles = new Map(records.map(record => [record.id, a.tile(record, record.id)]));
+  tiles.get('r29').card.oncontextmenu({ preventDefault() {} });
+  asked[0].gone();
+  await new Promise(fini => setTimeout(fini));
+  assert.equal(page.activeElement, tiles.get('r28').pick);
 });

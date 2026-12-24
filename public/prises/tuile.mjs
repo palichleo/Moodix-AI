@@ -114,7 +114,7 @@ export function setupTuiles(a) {
       if (!a.takeMenu) return;
       event.preventDefault?.();
       a.hideFiche();
-      a.takeMenu(kept.record, card, pick, { gone: () => void a.refresh() });
+      a.takeMenu(kept.record, card, pick, { gone: () => void forgotten(kept.key) });
     };
     pick.addEventListener?.('focus', () => pick.matches?.(':focus-visible') && a.hover(kept));
     pick.addEventListener?.('blur', () => a.unhover(kept));
@@ -273,6 +273,16 @@ export function setupTuiles(a) {
     if (now?.record) focusKey(now.key);
   }
   /** (0.6.598) A take of the sheet in hand: its row put in the page if it is not, its picture focused. */
+  /** Une prise supprimée par son menu : la main à celle qui prend sa place, comme après la bande du choix. */
+  async function forgotten(key) {
+    const tiles = () => a.model.filter(item => item.record),
+      at = tiles().findIndex(item => item.key === key);
+    await a.refresh();
+    const held = globalThis.document?.activeElement;
+    if (at < 0 || (held && held !== globalThis.document.body)) return;
+    const next = tiles()[at] ?? tiles().at(-1);
+    if (next) focusKey(next.key);
+  }
   function focusKey(key) {
     a.focused = key;
     a.paintWindow(true);

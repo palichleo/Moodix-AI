@@ -17,6 +17,8 @@ export function setupChoix(a) {
   // The takes of the tile chosen last (a pile folded: all its tries), where Maj + clic starts from.
   let anchor = null;
   const choosing = () => chosen.size > 0;
+  // Les prises de la question ouverte (« Supprimer ces 3 prises ? ») : le choix changé, elle s'en va.
+  let asked = [];
   /** The takes of a tile of the sheet: the tries of a pile folded, else its own. */
   const takesOf = item => item.members ?? [item.record];
   /** The keys of the takes shown, in the order of the sheet. */
@@ -60,6 +62,11 @@ export function setupChoix(a) {
   }
   /** What the page shows of the choice: the boxes, the tiles chosen, the box above the sheet, the bar at the foot. */
   function sayChoice() {
+    // Une prise laissée après la question partait quand même à la corbeille.
+    if (asked.length && (asked.length !== chosen.size || !asked.every(key => chosen.has(key)))) {
+      asked = [];
+      choice.unask();
+    }
     a.grid.classList.toggle('is-choosing', choosing());
     for (const kept of a.inPage.values()) paintChosen(kept);
     if (choosing()) a.hideFiche();
@@ -94,6 +101,16 @@ export function setupChoix(a) {
       chooseAll();
     }
   });
+
+  // Échap depuis la bande (son × le dit : « Tout désélectionner (Échap) ») ou la case au-dessus de la feuille.
+  for (const place of [a.$('library-bar'), allBox])
+    place.addEventListener?.('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !choosing()) return;
+      event.preventDefault?.();
+      event.stopPropagation?.();
+      letGo();
+      allBox.focus?.();
+    });
 
   // (0.6.623) ---------------------------------------------------------------- the bar of the choice
   // At the foot of the page, in its middle: « 4 prises choisies », its acts, a × that lets go of all; what cannot be
@@ -183,6 +200,7 @@ export function setupChoix(a) {
       why = a.busy();
     if (!records.length) return;
     if (why) return void a.notice(why);
+    asked = records.map(a.keyOf);
     const montages = [...new Set(records.flatMap(record => outputOf(record).montages ?? []))];
     choice.ask(
       deleteQuestion({
@@ -207,6 +225,9 @@ export function setupChoix(a) {
     const gone = a.removeAll ? await a.removeAll(records) : await removeEach(records);
     for (const record of gone) chosen.delete(a.keyOf(record));
     await a.refresh();
+    // La main prise ailleurs pendant la suppression (la recherche, un filtre) y reste.
+    const held = globalThis.document?.activeElement;
+    if (held && held !== globalThis.document.body && !a.grid.contains?.(held)) return;
     // (0.6.624) A tile of the sheet (a pile folded: the one in sight).
     const tiles = a.model.filter(item => item.record),
       next = tiles.find(item => keys.indexOf(item.key) >= at) ?? tiles.at(-1);

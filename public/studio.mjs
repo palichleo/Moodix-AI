@@ -3146,11 +3146,15 @@ export function setupStudio({
         Object.assign(draft, { format: saved.format, size: saved.size, resolution: null });
     }
     if (typeof saved.seed === 'string' && workflow.seeded && !newer('seed')) draft.seed = saved.seed;
-    if (Array.isArray(saved.styles) && workflow.styled && mode !== 'audio')
+    if (Array.isArray(saved.styles) && workflow.styled && mode !== 'audio') {
       draft.styles = saved.styles
         .filter(style => info.styles.includes(style.name))
         .slice(0, MAX_STYLES)
         .map(({ name, strength }) => ({ name, strength }));
+      // Un LoRA gardé dont le fichier n'est plus là : dit, jamais retiré en silence.
+      const gone = saved.styles.filter(style => !info.styles.includes(style.name)).map(style => leaf(style.name));
+      if (gone.length) notice(goneLoras(gone, 'vos réglages gardés'));
+    }
     for (const lora of workflow.loras ?? []) {
       const entry = saved.loras?.[lora.id];
       if (!entry || newer('lora:' + lora.id)) continue;
@@ -3577,22 +3581,28 @@ export function setupStudio({
     row.append(lock);
     return row;
   }
+  /** Le nom d'un LoRA dans sa liste ; deux fichiers du même nom se distinguent par leur dossier. */
+  function styleName(file) {
+    const short = leaf(file),
+      folder = String(file).split(/[\\/]/).slice(0, -1).join('/');
+    return folder && info.styles.some(other => other !== file && leaf(other) === short) ? `${short} (${folder})` : short;
+  }
   /** A LoRA added here: its name (a click opens the list), its strength from 0 to 2, × to remove it. */
   function styleRow(style, index) {
     const draft = drafts[mode],
       list = strengths(0, 2),
       row = node('div', 'studio-lora-row'),
       name = select(
-        info.styles.map(file => [file, leaf(file)]),
+        info.styles.map(file => [file, styleName(file)]),
         style.name,
         value => {
           style.name = value;
-          name.title = leaf(value);
+          name.title = styleName(value);
           paintSave();
         },
       ),
       { track, value } = slider({
-        label: 'Force du LoRA ' + leaf(style.name),
+        label: 'Force du LoRA ' + styleName(style.name),
         count: list.length,
         index: Math.max(0, Math.min(list.length - 1, Math.round(style.strength / 0.05))),
         share: place => list[place] / 2,
@@ -3611,7 +3621,7 @@ export function setupStudio({
       );
     remove.append(icone('x', 'petite'));
     name.className = 'studio-lora-pick';
-    name.title = leaf(style.name);
+    name.title = styleName(style.name);
     // (0.6.549) A LoRA that is no style (« Layout to Render », which the maquette takes alone): greyed in the list,
     // why in its bubble (glass-menu.mjs), as the rule is: greyed, not hidden.
     for (const option of name.options ?? [])
