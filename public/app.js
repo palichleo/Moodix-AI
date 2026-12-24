@@ -38,7 +38,7 @@ import { setupSettingsAutosave, watchSettingsFields } from './settings-autosave.
 import { setupContextMeter } from './context-meter.mjs';
 import { setupMiseAJour } from './fenetre/mise-a-jour.mjs';
 import { brouillonsAilleurs, brouillonsDeRetour, compactSession, placeDuFil, remettreLaPlace } from './fenetre/reprise.mjs';
-import { markdownToHtml } from './markdown.mjs';
+import { poserLeTexte } from './chat/texte.mjs';
 import { setupNativeWorkflows } from './native-workflow-ui.mjs';
 import { dataBlob, prepareImages } from './images.mjs';
 import { isVideo, splitVideos, withVideos } from './chat-videos.mjs';
@@ -3231,11 +3231,15 @@ function pinChat(area) {
   else area.scrollTop = area.scrollHeight;
 }
 
-function renderText(target, text) {
+/** `vivante` : le modèle écrit encore (une formule pas finie n'y montre pas son code). */
+function renderText(target, text, { vivante = false } = {}) {
   target.classList.add('markdown');
-  target.innerHTML = markdownToHtml(text);
-  // « #ref3 » marked: its picture under the pointer.
-  markReferences(target, node);
+  poserLeTexte(target, text, {
+    vivante,
+    // « #ref3 » marked: its picture under the pointer.
+    marquer: block => markReferences(block, node),
+    quandTard: () => state.filLeger?.remesurer(target.closest('.message')),
+  });
 }
 
 /** A clip joined to a message, in the player of a take; null when its reference is not there. */
@@ -4806,7 +4810,7 @@ const toursUI = {
   // après lui.
   assistantMessage: (parent, talkId) => assistantMessage(parent, parent ? {} : { host: messagesOf(talkId), talkId }),
   modeleSeCharge: () => state.status?.state === 'loading',
-  renderText: (target, text) => renderText(target, text),
+  renderText: (target, text, comment) => renderText(target, text, comment),
   scrollToBottom: () => scrollToBottom(),
   shownHere: id => shownHere(id),
   notice: message => notice(message),
@@ -6277,7 +6281,7 @@ const contextMeter = setupContextMeter({
   getConversation: () => state.conversationId,
 });
 // À gauche du fil, un trait par échange ; à droite, le plan que Moodix s'est donné, pendant sa réponse.
-filLeger({ messages: $('messages') });
+state.filLeger = filLeger({ messages: $('messages') });
 $('chat-panel').append(chapitres({ node, zone: $('chat-area'), messages: $('messages') }).element);
 state.plan = panneauDuPlan({
   zone: $('chat-area'),

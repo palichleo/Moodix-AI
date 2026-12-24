@@ -45,6 +45,15 @@ test('chaque message est mesuré une fois, par petits groupes, les derniers d’
   assert.ok(page.siens().every(un => un.vus === 1));
 });
 
+test('un message dont le dedans a changé de taille se mesure de nouveau, lui seul', () => {
+  const page = monter(10);
+  page.finir();
+  page.fil.remesurer(page.siens()[3]);
+  page.fil.remesurer(null);
+  page.finir();
+  assert.deepEqual(page.siens().map(un => un.vus), Array.from({ length: 10 }, (_, i) => (i === 3 ? 2 : 1)));
+});
+
 test('une autre largeur les fait mesurer de nouveau ; page cachée ou autre vue, rien ne bouge', () => {
   const page = monter(10);
   page.veilles.taille();

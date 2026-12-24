@@ -237,9 +237,10 @@ export async function tourParLeServeur(t) {
   };
   const vus = [];
   const poser = () => t.poser({ output, reasoning, complete, usedTool, view });
-  function render() {
+  /** `vivante` : le modèle écrit encore ces mots (une formule pas finie n'y montre pas son code). */
+  function render({ vivante = false } = {}) {
     view.trace.pensee(reasoning);
-    if (output) ui.renderText(view.body, output);
+    if (output) ui.renderText(view.body, output, { vivante });
     else view.body.replaceChildren();
     if (ui.shownHere(talkId)) ui.citedTakes.show(view, output);
     ui.scrollToBottom();
@@ -302,7 +303,7 @@ export async function tourParLeServeur(t) {
       leaked = true;
     }
     complete = vue.etat === 'fini';
-    render();
+    render({ vivante: vue.etat === 'modele' });
     if (questionManquee(vue, demandee)) {
       question.retirer();
       const demande = vue.attente;
@@ -360,7 +361,7 @@ export async function tourParLeServeur(t) {
         }
         reasoning += delta.reasoning_content || '';
         dessinerLeMorceau(view, chunk, delta);
-        if (performance.now() - lastRender > 55) render();
+        if (performance.now() - lastRender > 55) render({ vivante: true });
         return;
       }
       case 'texte':
@@ -627,10 +628,10 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   };
   let dessinee = 0,
     charge = null;
-  const render = () => {
+  const render = ({ vivante = false } = {}) => {
     dessinee = performance.now();
     view.trace.pensee(reasoning);
-    if (output) ui.renderText(view.body, output);
+    if (output) ui.renderText(view.body, output, { vivante });
     ui.scrollToBottom();
   };
   const modeleAttendu = apres => (charge ??= ui.modelLoading(view, apres ? PRISES_PRETES : undefined)).show();
@@ -641,7 +642,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
   if (tour.note) view.note.textContent = tour.note;
   blocs.dessiner(view, tour.etat, tour);
   suivreLePlan(ui, { id, talkId: conversationId, etat: tour.etat, tour });
-  render();
+  render({ vivante: tour.etat === 'modele' });
   if (tour.etat === 'contexte' && ui.modeleSeCharge?.()) modeleAttendu();
   let verification = null,
     demandee,
@@ -704,7 +705,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         output += delta.content || '';
         reasoning += delta.reasoning_content || '';
         dessinerLeMorceau(view, evenement.morceau, delta);
-        if (performance.now() - dessinee > ENTRE_DEUX_DESSINS) render();
+        if (performance.now() - dessinee > ENTRE_DEUX_DESSINS) render({ vivante: true });
         return;
       }
       case 'texte':
@@ -766,7 +767,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         return;
       case 'etat':
         if (MODELE_LA.includes(evenement.etat)) modeleRevenu();
-        render();
+        render({ vivante: evenement.etat === 'modele' });
         finie = evenement.tour;
         blocs.dessiner(view, evenement.etat, evenement.tour);
         suivreLAccord(ui, { id, talkId: conversationId, etat: evenement.etat, tour: evenement.tour });
@@ -797,7 +798,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         // (Ce que la page a déjà et qui en dit plus vient d'arriver par le fil : gardé.)
         if (!output.startsWith(vue.texte ?? '')) output = vue.texte;
         if (!reasoning.startsWith(vue.raisonnement ?? '')) reasoning = vue.raisonnement;
-        render();
+        render({ vivante: vue.etat === 'modele' });
         blocs.dessiner(view, vue.etat, vue);
         suivreLAccord(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue });
         suivreLePlan(ui, { id, talkId: conversationId, etat: vue.etat, tour: vue });

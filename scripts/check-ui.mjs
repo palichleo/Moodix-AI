@@ -2650,6 +2650,159 @@ try {
   }
 
   /**
+   * (24/12) Une réponse avec de vraies formules (public/chat/texte.mjs, composants/formule.mjs) : dessinées par KaTeX sous la règle de
+   * sécurité de la page (toute erreur de la console arrête le contrôle), à leur place à trois tailles de fenêtre et dans le petit chat,
+   * jamais leur code pendant qu'elles s'écrivent, leur code dans une copie. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
+   */
+  async function formules() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`),
+      gardait = await keptForAStep(true),
+      fenetre = (width, height) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
+      photo = async nom => {
+        if (!process.env.MOODIX_CHECK_SHOTS) return;
+        const { data } = await send('Page.captureScreenshot', { format: 'png' });
+        await writeFile(join(process.env.MOODIX_CHECK_SHOTS, nom + '.png'), Buffer.from(data, 'base64'));
+      };
+    await fenetre(1280, 720);
+    const longue = Array.from({ length: 30 }, (_, i) => 'a_{' + i + '} x^{' + i + '}').join(' + '),
+      reponse = [
+        '## Le calcul de $x_1$', '',
+        'On vérifie : $2*3*3 - 5*3 - 3 = 0$, avec $|x_{1}| < 3$ et $\\vec{u}$.', '',
+        '$$\\Delta = b^2 - 4ac = 49$$', '',
+        '\\[', '\\begin{cases} x + y = 3{,}5 \\\\ x - y = 1 \\\\ x \\ge 0 \\\\ y \\ge 0 \\end{cases}', '\\]', '',
+        '- Trop longue : $$' + longue + '$$', '- D’un seul tenant : $\\frac{' + longue + '}{2}$ et la suite.', '',
+        '| Cas | Valeur |', '| --- | --- |', '| $|x| < 1$ | \\(\\frac{1}{1 - x}\\) |', '',
+        'Celle-ci est fausse, $\\frac{a}{\\inconnue}$, et le prix reste 5 $ ou 10 $ ; le code aussi : `$x_1$`.',
+      ].join('\n'),
+      derniere = `[...document.querySelectorAll('#messages > article.message.assistant')].at(-1)`,
+      /** Ce qui sort de sa place : la page qui défile, une formule hors du texte, une ligne coupée. */
+      deborde = `(() => { const corps = ${derniere}.querySelector('.message-body'), la = corps.getBoundingClientRect(), dit = [];
+        if (document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollWidth > innerWidth + 1) dit.push('la page défile');
+        for (const f of corps.querySelectorAll('.formule')) { const b = f.getBoundingClientRect(), nom = (f.dataset.source ?? '').slice(0, 24);
+          if (b.left < la.left - 1 || b.right > la.right + 1) dit.push(nom + ' sort du texte');
+          if (!f.matches('.seule') && f.closest('p, li') && b.width && !f.matches('.large') && [...f.querySelectorAll('.katex-base')].some(un => un.getBoundingClientRect().right > la.right + 1)) dit.push(nom + ' sort de sa ligne');
+          if (f.matches('.seule') && f.scrollHeight > f.clientHeight + 2) dit.push(nom + ' est coupée en hauteur'); }
+        return dit; })()`;
+    let vu = '';
+    const detail = () => results.at(-1)?.[1] || problems.push([step, 'détail', vu]);
+    await development('history/save', {
+      id: randomUUID(),
+      incomplete: false,
+      projectId: 'inbox',
+      messages: [{ role: 'user', content: 'Combien vaut $x_1$ ?' }, { role: 'assistant', content: reponse, etapes: [], bilan: { ms: 2000 } }],
+    });
+    await run(
+      'formules : dessinées dans la réponse, KaTeX chargé pour elles seules ; ce que vous écrivez, un prix et du code restent tels quels',
+      async () => {
+        if (!(await reloaded())) return false;
+        await click('#chat-open');
+        await newTalkIn('Default project');
+        await wait(400);
+        await newTalkCame();
+        if (!(await until(() => js(`document.querySelector('.resume-item')?.disabled === false`), 5000))) return false;
+        if (await js(`Boolean(window.katex || document.querySelector('link[href*="katex"]'))`)) return problems.push([step, 'état', 'KaTeX est chargé avant toute formule']) < 0;
+        await wait(600);
+        return tap('.resume-item');
+      },
+      async () => {
+        vu = await js(`(() => { const article = ${derniere}, corps = article?.querySelector('.message-body'); if (!corps) return 'pas de réponse';
+          const toutes = [...corps.querySelectorAll('.formule')], p = [...corps.querySelectorAll(':scope > p')].at(-1);
+          return JSON.stringify([toutes.length, toutes.filter(f => f.querySelector('.katex-html')).length, toutes.filter(f => f.querySelector('math')).length,
+            document.querySelector('#messages > .message.user .message-body').textContent, corps.querySelectorAll('td').length, p?.querySelector('.fausse > code')?.textContent,
+            p?.querySelector('.fausse > code')?.dataset.tip, p?.textContent.includes('5 $ ou 10 $'), [...(p?.querySelectorAll('code') ?? [])].at(-1)?.textContent]); })()`);
+        return vu === JSON.stringify([11, 10, 10, 'Combien vaut $x_1$ ?', 2, '$\\frac{a}{\\inconnue}$', 'Commande inconnue : \\inconnue', true, '$x_1$']);
+      },
+      { within: 5000 },
+    );
+    detail();
+    await photo('formules');
+    for (const [width, height] of [[1280, 720], [800, 600], [560, 420]])
+      await run(
+        `formules : rien ne sort de sa place, la page ne défile pas (${width} × ${height})`,
+        async () => {
+          await fenetre(width, height);
+          await wait(400);
+          await photo('formules ' + width);
+        },
+        async () => {
+          const dit = await js(deborde);
+          for (const quoi of dit) problems.push([step, 'état', quoi]);
+          return !dit.length;
+        },
+      );
+    await fenetre(1280, 720);
+    await run(
+      'formules : écrites mot après mot, leur code ne se voit jamais, et ce qui est fini reste en place',
+      async () => {
+        vu = await js(`(async () => {
+          const { poserLeTexte } = await import('/chat/texte.mjs'), hote = document.createElement('div'), texte = ${JSON.stringify(reponse.slice(0, reponse.indexOf('- D’un seul')))}, fautes = [];
+          hote.className = 'message-body markdown';
+          ${derniere}.append(hote);
+          let haut = 0, faites = 0, premier = null;
+          for (let fin = 1; fin <= texte.length; fin++) {
+            poserLeTexte(hote, texte.slice(0, fin), { vivante: true });
+            const toutes = [...hote.querySelectorAll('.formule')], ici = toutes.filter(f => f.querySelector('.katex')).length, reste = hote.cloneNode(true);
+            reste.querySelectorAll('.formule').forEach(f => f.remove());
+            if (/[\\\\\\\\$^{}]/.test(reste.textContent)) fautes.push('du code : ' + reste.textContent.slice(-20));
+            if (toutes.some(f => !f.querySelector('.katex') && f.textContent && getComputedStyle(f).visibility !== 'hidden')) fautes.push('une formule montre son code');
+            if (ici < faites || hote.offsetHeight < haut - 1) fautes.push('un saut à ' + fin + ' : ' + [haut, hote.offsetHeight, faites, ici]);
+            haut = hote.offsetHeight; faites = ici;
+            if (fin === 60) premier = hote.querySelector('h2 .katex');
+          }
+          if (!premier || premier !== hote.querySelector('h2 .katex')) fautes.push('la première formule a été refaite');
+          hote.remove();
+          return JSON.stringify([faites, fautes.slice(0, 4)]);
+        })()`);
+        return true;
+      },
+      () => vu === '[7,[]]',
+    );
+    detail();
+    await run(
+      'formules : « Copier la réponse » et une sélection rendent leur code, une fois',
+      async () => {
+        vu = await js(`(async () => {
+          const article = ${derniere}, corps = article.querySelector('.message-body'), prise = { mots: '' }, vrai = navigator.clipboard.writeText;
+          navigator.clipboard.writeText = async mots => void (prise.mots = mots);
+          article.querySelector('[aria-label="Copier la réponse"]').click();
+          await new Promise(fini => setTimeout(fini, 50));
+          navigator.clipboard.writeText = vrai;
+          const donnees = new DataTransfer();
+          getSelection().selectAllChildren(corps);
+          corps.firstElementChild.dispatchEvent(new ClipboardEvent('copy', { clipboardData: donnees, bubbles: true, cancelable: true }));
+          getSelection().removeAllRanges();
+          return JSON.stringify([prise.mots, donnees.getData('text/plain')].map(mots => ['$2*3*3 - 5*3 - 3 = 0$', '$$\\\\Delta = b^2 - 4ac = 49$$', '$|x| < 1$'].map(code => mots.split(code).length - 1)));
+        })()`);
+        return true;
+      },
+      () => vu === '[[1,1,1],[1,1,1]]',
+    );
+    detail();
+    await run(
+      'formules : dans le petit chat, rien ne sort de sa place',
+      async () => {
+        await click('#studio-open');
+        await wait(600);
+        await click('#agent-open');
+        await until(() => js(`document.body.dataset.chat === 'open'`), 4000);
+        await wait(600);
+        await photo('formules petit chat');
+      },
+      async () => {
+        const dit = await js(deborde);
+        for (const quoi of dit) problems.push([step, 'état', quoi]);
+        return !dit.length;
+      },
+    );
+    await click('#conv-fold');
+    await click('#chat-open');
+    await fenetre(taille.largeur, taille.hauteur);
+    if (!(await putBack(gardait))) problems.push(['formules', 'nettoyage', 'la page ne s’est pas rouverte']);
+    laidOut = disposee;
+  }
+  /**
    * (23/12) Quatre retours sur le Chat : la frise garde ses ratés visibles à tout nombre d'étapes ; une référence regardée
    * se dit dans la trace, pas dans la réponse ; un chemin dit son dossier et se clique (l'ouverture est remplacée dans la
    * page : aucune fenêtre ne s'ouvre) ; une référence envoyée s'agrandit. Avec MOODIX_CHECK_SHOTS=<dossier>, des images.
@@ -14334,6 +14487,8 @@ try {
   await sousAgents();
   // The path, the looked-at reference, the sent picture, the frieze of failures.
   await retoursDuChat();
+  // Real formulas in an answer: drawn, whole, never their code while they come, their code in what is copied.
+  await formules();
   // What Moodix does during an answer: one line, then its trace once opened (web, commands, what failed), closed at the end.
   await traceDeLaReponse();
   await send('Fetch.disable');

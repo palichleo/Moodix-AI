@@ -469,6 +469,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   redessinée à la relecture depuis les résultats et `/api/sous-agents`) et `public/chat/vue-sous-agent.mjs` (sa
   conversation à la place de la principale, sous une barre « le titre / son nom » ; sa saisie dépose dans sa boîte ;
   Échap revient à l'endroit quitté). Essais : `tests/sous-agents.mjs`.
+- Les formules d'une réponse (24/12, `public/formules.mjs`, `public/composants/formule.mjs`, `public/chat/texte.mjs`) : `$…$`, `$$…$$`, `\(…\)`
+  et `\[…\]` sont retirées du texte avant toute mise en forme, puis dessinées par KaTeX (`public/vendor/katex`, chargé à la première), par
+  son arbre et non par `katex.render`, qui pose des attributs « style » que la page refuse. Jamais dans du code ni dans un message de
+  l'utilisateur. Une réponse qui s'écrit ne refait que le bloc où elle en est : tout remettre en page à chaque mot figeait la page.
 - Lire un document (24/12, `moodix-outils/src/document/`) : `read` rend en texte `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`
   et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent. Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un

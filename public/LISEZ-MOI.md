@@ -38,6 +38,7 @@ menuChoix({ nom: 'Autorisations', choix: [{ id, mot }], choisi, change });
 ouvrirMenu(ancre, [{ mot, icone, note, action }, null, { mot, eteint: 'La raison' }, { intitule: 'Un groupe' }]);
 const p = panneau({ nom, titre, parties: [bloc] });  bouton.onclick = () => basculer(p, bouton, { aligne: 'end' });
 signe('en-cours');                                         // a-vous, a-venir, fait, non-vu, rate, arrete, refuse
+poserLeTexte(element, texte);                              // chat/texte.mjs : un texte du modèle, mis en forme, ses formules dessinées
 // Une question avant tout le reste (jamais celle du navigateur) : la suite attend, Entrée répond oui, Échap non.
 if (!(await demander('Retirer la clé Exa ?', { mots: 'La recherche continue sans clé.', oui: 'Retirer' }))) return;
 ```

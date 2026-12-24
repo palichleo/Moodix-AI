@@ -33,6 +33,7 @@ import { tintOf } from './thumbnails.mjs';
 import { layoutCaption } from './layout-boxes.mjs';
 import { wholeWhenCut } from './help-tips.mjs';
 import { markdownToHtml } from './markdown.mjs';
+import { dessinerLesFormules } from './composants/formule.mjs';
 import { livePreview } from './live-preview.mjs';
 import { CARD_LIGHT, cardLightPixels, channelsOf, glowMask, paintLight } from './media-light.mjs';
 import { avancer, vif } from './vivant/vif.mjs';
@@ -1087,6 +1088,7 @@ export function setupMediaWindow({
     } else if (item.markdown) {
       value = node('dd', 'media-text media-analysis');
       value.innerHTML = markdownToHtml(item.text);
+      dessinerLesFormules(value);
       label.classList?.add('media-text-label');
     } else if (item.text !== undefined) {
       value = node('dd', 'media-text', item.text);

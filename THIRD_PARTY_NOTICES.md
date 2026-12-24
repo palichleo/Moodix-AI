@@ -68,13 +68,20 @@ The interface uses three fonts served by the application itself (`public/fonts/`
 
 None of them comes from a third party: the textures and marks of the interface (`public/assets/`), its icons (`public/favicon.*`, `public/apple-touch-icon.png`, `public/icon-512.png`), those of the window (`rust/crates/moodix-app/icons/`, `dist/tramage-64.png`), the watermarks of the exports (`runner/video/watermark/`, `rust/crates/moodix-media/filigranes/`) and the screenshots of `docs/captures/` are Moodix's own. The small files under `rust/crates/moodix-store/essais/ancien/` are made for the tests by `essais/fabriquer.mjs`.
 
-## Library included in this repository
+## Libraries included in this repository
 
 The grey maquette of a video in the Studio (0.6.548, `public/maquette.mjs`) is drawn with three.js, served by the application itself: the unmodified `build/three.module.min.js` of its npm release, never a dependency of `package.json`.
 
 | Library  | File                                | Version | Copyright                                                 | License                    |
 | -------- | ----------------------------------- | ------- | --------------------------------------------------------- | -------------------------- |
 | three.js | `public/vendor/three.module.min.js` | 0.170.0 | Copyright © 2010-2024 three.js authors (https://threejs.org) | MIT (`public/vendor/three.LICENSE`) |
+| KaTeX | `public/vendor/katex/katex.min.js`, `public/vendor/katex/katex.min.css` | 0.19.1 | Copyright (c) 2013-2020 Khan Academy and other contributors (https://katex.org) | MIT (`public/vendor/katex/katex.LICENSE`) |
+
+The formulas of an answer (24/12/2026, `public/composants/formule.mjs`) are drawn with KaTeX, served by the application itself: the unmodified `dist/katex.min.js`, `dist/katex.min.css` and the twenty WOFF2 fonts of its npm release, never a dependency of `package.json`. The repository of these fonts (https://github.com/KaTeX/katex-fonts) carries the MIT license of Khan Academy, but each font declares the SIL Open Font License 1.1, with a second author: Moodix follows what the fonts say.
+
+| Fonts | Files | Copyright | License |
+| ----- | ----- | --------- | ------- |
+| KaTeX_AMS, KaTeX_Caligraphic, KaTeX_Fraktur, KaTeX_Main, KaTeX_Math, KaTeX_SansSerif, KaTeX_Script, KaTeX_Size1 to KaTeX_Size4, KaTeX_Typewriter | `public/vendor/katex/fonts/` (20 `.woff2` files) | Copyright (c) 2009-2010 Design Science, Inc.; Copyright (c) 2014-2018 Khan Academy | OFL-1.1 (`public/vendor/katex/fonts/OFL-KaTeX.txt`) |
 
 ## The program of Moodix (`rust/`)
 

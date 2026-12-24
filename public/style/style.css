@@ -29,6 +29,7 @@
 @import url('../composants/question-prise.css') layer(composants);
 @import url('../composants/dictee.css') layer(composants);
 @import url('../composants/liste.css') layer(composants);
+@import url('../composants/formule.css') layer(composants);
 
 @import url('../vivant/vif.css') layer(composants);
 @import url('../vivant/fond.css') layer(lieux);

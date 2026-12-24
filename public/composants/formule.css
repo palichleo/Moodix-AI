@@ -1,0 +1,45 @@
+/* Une formule d'une réponse (formule.mjs). Son dessin est à KaTeX (vendor/katex) ; ici, sa place dans le texte. */
+.formule {
+  overflow-wrap: normal;
+}
+/* KaTeX compte ses traits en dehors de ses mesures ; la page (style/base.css), dedans. */
+.formule * {
+  box-sizing: content-box;
+}
+/* Elle a sa ligne : à gauche avec le texte ; trop longue, elle y défile. */
+.formule.seule {
+  display: block;
+  margin: 1px 0;
+  /* (Ses barres, ses accolades dépassent de sa ligne : la place de ne rien couper.) */
+  padding: 7px 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+}
+/* Dans une phrase, d'un seul tenant et peut-être plus large qu'elle : elle défile dans sa place, posée sur la même ligne. */
+.formule.large {
+  display: inline-flex;
+  max-width: 100%;
+}
+.formule.large > .katex {
+  min-width: 0;
+  margin: -6px 0;
+  padding: 6px 0;
+  overflow: auto hidden;
+}
+/* Pas finie, ou KaTeX se charge : sa place, sans son code. */
+.formule.en-suspens {
+  display: inline-block;
+  max-width: 100%;
+  min-height: 1.45em;
+  overflow: hidden;
+  vertical-align: bottom;
+  visibility: hidden;
+}
+.formule.seule.en-suspens {
+  display: block;
+  min-height: 1.9em;
+}
+/* Fausse : son code, tel que le modèle l'a écrit. */
+.formule.fausse {
+  overflow-wrap: anywhere;
+}

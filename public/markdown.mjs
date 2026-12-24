@@ -1,4 +1,5 @@
 import { estUnChemin } from './chat/chemins.mjs';
+import { MARQUES, releverLesFormules } from './formules.mjs';
 
 const escaped = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escapeHtml = text => text.replace(/[&<>"']/g, character => escaped[character]);
@@ -36,13 +37,26 @@ function safeLink(destination) {
   }
 }
 
+/** Les formules du texte qui se met en forme (formules.mjs) : leur marque les remplace jusqu'ici. */
+let formules = [];
+/** Le texte tel que le modèle l'a écrit, ses formules à leur place : dans du code, un lien, un chemin. */
+const brut = texte => (formules.length ? texte.replace(MARQUES, (signe, rang) => formules[rang]?.source ?? signe) : texte);
+/** Une formule : son code, que composants/formule.mjs dessine ; pas finie, sa place seulement. */
+const formule = ({ source, seule, attend }) => `<span class="formule${seule ? ' seule' : ''}${attend ? ' en-suspens' : ''}">${escapeHtml(source)}</span>`;
+
 function inline(source, depth = 0) {
-  if (depth > 12) return escapeHtml(source);
+  if (depth > 12) return escapeHtml(brut(source));
   let html = '';
   for (let i = 0; i < source.length;) {
-    if (source[i] === '\\' && /[\\`*{}\[\]()#+\-.!_>~|]/.test(source[i + 1] || '')) {
+    if (source[i] === '\\' && /[\\`*{}\[\]()#+\-.!_>~|$]/.test(source[i + 1] || '')) {
       html += escapeHtml(source[i + 1]);
       i += 2;
+      continue;
+    }
+    const marquee = formules.length && source[i] === '\uE000' ? source.slice(i).match(/^\uE000(\d+)\uE001/) : null;
+    if (marquee && formules[marquee[1]]) {
+      html += formule(formules[marquee[1]]);
+      i += marquee[0].length;
       continue;
     }
     // Un chemin entier écrit dans la phrase (`F:/dossier/x.css`, sans accents graves) : jusqu'à la première espace.
@@ -52,7 +66,7 @@ function inline(source, depth = 0) {
         .match(/^[a-z]:[\\/](?![\\/])[^\s<>|*?"`]+/i)?.[0]
         .replace(/[.,;:!?)\]}»”’']+$/, '');
       if (path && estUnChemin(path)) {
-        html += `<span${CHEMIN}>${escapeHtml(path)}</span>`;
+        html += `<span${CHEMIN}>${escapeHtml(brut(path))}</span>`;
         i += path.length;
         continue;
       }
@@ -61,7 +75,7 @@ function inline(source, depth = 0) {
       const marker = source.slice(i).match(/^`+/)[0];
       const end = source.indexOf(marker, i + marker.length);
       if (end !== -1) {
-        const code = source.slice(i + marker.length, end).replace(/\n/g, ' ');
+        const code = brut(source.slice(i + marker.length, end)).replace(/\n/g, ' ');
         html += `<code${estUnChemin(code) ? CHEMIN : ''}>${escapeHtml(code)}</code>`;
         i = end + marker.length;
         continue;
@@ -75,8 +89,9 @@ function inline(source, depth = 0) {
       const match = source.slice(i + Number(image)).match(/^\[([^\[\]\n]*)\]\(([^()\n]*)\)/);
       if (match) {
         let label = inline(match[1], depth + 1);
-        const href = safeLink(match[2]),
-          path = !image && !href ? localPath(match[2]) : null;
+        const vers = brut(match[2]),
+          href = safeLink(vers),
+          path = !image && !href ? localPath(vers) : null;
         // (Un chemin dans le texte d'un lien : le lien seul se clique.)
         if (href || path) label = label.replaceAll(CHEMIN, '');
         html += path
@@ -137,7 +152,7 @@ function tableStart(lines, i) {
 }
 
 function blocks(lines, depth = 0) {
-  if (depth > 12) return `<p>${escapeHtml(lines.join('\n'))}</p>`;
+  if (depth > 12) return `<p>${escapeHtml(brut(lines.join('\n')))}</p>`;
   let html = '';
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
@@ -153,7 +168,7 @@ function blocks(lines, depth = 0) {
       while (i < lines.length && !endFence.test(lines[i])) contents.push(lines[i++]);
       if (i < lines.length) i++;
       const language = code[2].trim().split(/\s+/)[0];
-      html += `<div class="code-block copy-block"><div class="copy-content">${language ? `<span class="code-label">${escapeHtml(language)}</span>` : ''}<pre><code>${escapeHtml(contents.join('\n'))}</code></pre></div>${copyButton('code')}</div>`;
+      html += `<div class="code-block copy-block"><div class="copy-content">${language ? `<span class="code-label">${escapeHtml(language)}</span>` : ''}<pre><code>${escapeHtml(brut(contents.join('\n')))}</code></pre></div>${copyButton('code')}</div>`;
       continue;
     }
     const title = heading(line);
@@ -237,6 +252,13 @@ function blocks(lines, depth = 0) {
 }
 
 // Only tags constructed above enter the DOM; model HTML and all attribute values are escaped.
-export function markdownToHtml(text) {
-  return blocks(String(text).replace(/\r\n?/g, '\n').split('\n'));
+/** `vivante` : le modèle écrit encore ; une formule pas finie garde sa place sans montrer son code. */
+export function markdownToHtml(text, { vivante = false } = {}) {
+  const releve = releverLesFormules(String(text).replace(/\r\n?/g, '\n'), { vivante });
+  formules = releve.formules;
+  try {
+    return blocks(releve.texte.split('\n'));
+  } finally {
+    formules = [];
+  }
 }

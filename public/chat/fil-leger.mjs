@@ -47,5 +47,11 @@ export function filLeger({ messages, view = globalThis }) {
     }).observe(messages);
   view.document.addEventListener?.('visibilitychange', bientot);
   bientot();
-  return { reste: () => aMesurer().length };
+  return {
+    reste: () => aMesurer().length,
+    /** Ce qui est dans ce message a changé de taille depuis sa mesure (des formules dessinées après lui). */
+    remesurer(message) {
+      if (connus.delete(message) && !groupe.length) bientot();
+    },
+  };
 }
