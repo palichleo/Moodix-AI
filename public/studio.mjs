@@ -828,6 +828,7 @@ export function setupStudio({
     workflow: null,
     prompt: '',
     before: null, // what was typed before « Enrichir le prompt », to come back to
+    ecrit: null, // le dernier texte que Moodix AI a mis dans le prompt : tel quel, il n'est pas de l'utilisateur
     styles: [],
     shelved: {}, // the LoRAs of the other families of models, for the way back
     workflowLoras: {}, // per workflow, its own LoRAs: { id: { on, strength } }
@@ -839,6 +840,7 @@ export function setupStudio({
     // (0.6.518) The size of « ··· » chosen by hand while it is the one in hand: another format keeps its points. Any
     // other size (the model's own, a take's, a proposal's) gives in another format the one nearest the model's own.
     sized: null,
+    formatChosen: false, // le format choisi à la main : l'image de début ne le change plus
     seed: '',
     length: null,
     extension: null,
@@ -855,6 +857,11 @@ export function setupStudio({
     layout: false,
   });
   const drafts = Object.fromEntries(MODES.map(item => [item.id, blank()]));
+  /** Moodix AI écrit le prompt : celui de l'utilisateur, et non un texte qu'elle y avait mis, reste à un clic (enrichRow). */
+  const parMoodix = (draft, texte, avant = draft.prompt) => {
+    if (draft.before === null || avant !== draft.ecrit) draft.before = avant;
+    draft.prompt = draft.ecrit = texte;
+  };
   // Ce que le panneau tenait quand une prise l'a réglé, ou quand une création en est partie, par mode. Écrit depuis, il est
   // à l'utilisateur : aucune prise n'en prend la place (settle).
   let poses = {};
@@ -1456,8 +1463,7 @@ export function setupStudio({
       return notice('Cette case attend une vidéo MP4 ou WebM.');
     if (media === 'image' && VIDEO_TYPES.includes(file.type))
       return notice('Cette case attend une image, pas une vidéo.');
-    const epoch = draftsEpoch,
-      asked = mode;
+    const avant = tenu();
     // Kept as a reference of the project (« #ref3 »), shared with its chats.
     const imported = await assets.importFiles([file], { project: project() });
     if (!imported.length)
@@ -1468,13 +1474,11 @@ export function setupStudio({
     // Its copy took a moment (a clip): another conversation or another mode is shown by now, or
     // Moodix AI proposes there. The slot of that name on the page is no longer the one it was given
     // to (a clip dropped on « Vidéo à suivre » became the image to modify of Image): not placed.
-    if (epoch !== draftsEpoch || asked !== mode || answering())
+    if (avant !== tenu() || answering())
       return notice(
         (media === 'video' ? 'Vidéo gardée' : 'Image gardée') +
           ' dans les références du projet, mais pas placée : ' +
-          (epoch === draftsEpoch && asked === mode
-            ? 'Moodix AI propose une création ici.'
-            : 'la conversation ou le mode a changé entre-temps. Déposez-la de nouveau dans sa case.'),
+          (avant === tenu() ? 'Moodix AI propose une création ici.' : partie(avant) + ' Déposez-la de nouveau dans sa case.'),
       );
     const [resource] = imported;
     (drafts[mode].inputs[role] ??= [])[index] = {
@@ -1497,8 +1501,7 @@ export function setupStudio({
   async function fillSound(role, index, file) {
     if (!SOUND_TYPES.includes(file.type) && !/\.wav$/i.test(file.name ?? ''))
       return notice('Cette case attend un son WAV.');
-    const epoch = draftsEpoch,
-      asked = mode;
+    const avant = tenu();
     let record;
     try {
       const conversationId = await ensureConversation(),
@@ -1507,7 +1510,7 @@ export function setupStudio({
     } catch (error) {
       return notice('Son non importé : ' + error.message);
     }
-    if (epoch !== draftsEpoch || asked !== mode || answering())
+    if (avant !== tenu() || answering())
       return notice('Son gardé dans les Archives, mais pas placé : déposez-le de nouveau dans sa case.');
     (drafts[mode].inputs[role] ??= [])[index] = {
       source: outputSource(record),
@@ -1554,6 +1557,11 @@ export function setupStudio({
     if (media) desk?.setAttribute?.('data-carrying', media);
     else desk?.removeAttribute?.('data-carrying');
   }
+  /** Ce que le panneau tient : la conversation, le mode, la prise de la bobine réglée, celle qu'on y regarde. */
+  const tenu = () => [draftsEpoch, mode, bound?.id ?? '', looked ? pinned : ''].join(':');
+  /** Pourquoi ce qui était demandé pour `avant` (tenu) n'y a plus sa place. */
+  const partie = avant =>
+    avant.startsWith(`${draftsEpoch}:${mode}:`) ? 'une autre prise est dans le panneau.' : 'la conversation ou le mode a changé entre-temps.';
   /** The file of the computer for a slot: what a click on it opens, empty or filled. */
   function openPicker(role, index, media) {
     picker.accept = (media === 'audio' ? SOUND_TYPES : media === 'video' ? VIDEO_TYPES : IMAGE_TYPES).join(',');
@@ -4956,8 +4964,8 @@ export function setupStudio({
     if (working) return notice(WAND_HELD);
     // (0.6.452) Nor on a prompt the dictation is still saying (Ctrl+E): its words come after.
     if (dictating()) return notice(DICTATING);
-    const draft = drafts[mode],
-      text = draft.prompt.trim(),
+    const typed = drafts[mode].prompt,
+      text = typed.trim(),
       scene = sceneInputs(),
       given = enrichInputs();
     if (!improves()) {
@@ -4970,11 +4978,10 @@ export function setupStudio({
     // take seconds to come back and to write: the user may open another conversation meanwhile.
     const verb = verbOf(),
       home = conversation(),
-      epoch = draftsEpoch,
-      asked = mode,
-      moved = () => epoch !== draftsEpoch || asked !== mode;
+      avant = tenu(),
+      moved = () => avant !== tenu() || drafts[mode].prompt !== typed;
     enriching = true;
-    enrichEpoch = epoch;
+    enrichEpoch = draftsEpoch;
     failure = '';
     render();
     const controller = new AbortController();
@@ -5000,22 +5007,24 @@ export function setupStudio({
       // Answered once another conversation or another mode is shown: the drafts are theirs now (the
       // same objects, emptied and set again), and the prompt of the one it was asked in is no
       // longer in the Studio. Written all the same, it replaced the prompt of the conversation open.
-      if (moved()) {
-        notice('Prompt non enrichi : la conversation ou le mode a changé entre-temps.');
-        return;
-      }
-      draft.before = text;
+      // Changé à la main pendant ce temps : ce que l'utilisateur a écrit reste.
+      const dropped = () =>
+        moved() && (notice('Prompt non enrichi : ' + (avant === tenu() ? 'vous l’avez changé entre-temps.' : partie(avant))), true);
+      if (dropped()) return;
       // The text rewritten writes itself in the box, in half a second (at once with less motion).
       const box = document.querySelector?.('#studio-view [data-ai="prompt"]');
       if (box && !stillAsked()) {
         const step = Math.max(2, Math.ceil(result.prompt.length / 36));
-        for (let index = step; index < result.prompt.length + step; index += step) {
+        for (let index = step; index < result.prompt.length + step && avant === tenu(); index += step) {
           box.value = result.prompt.slice(0, index);
           box.scrollTop = box.scrollHeight;
           await wait(14);
         }
       }
-      draft.prompt = result.prompt;
+      // (Une touche pressée pendant qu'il s'écrit tombe dans le texte montré : il s'écrit en entier.)
+      if (avant !== tenu()) return void dropped();
+      parMoodix(drafts[mode], result.prompt, typed === drafts[mode].ecrit ? typed : text);
+      if (bound) syncSoon();
       // (0.6.589) The images not looked at, said: the prompt was written from the words alone.
       notice(
         result.unseen === 'blind'
@@ -5064,9 +5073,8 @@ export function setupStudio({
       ).json();
       // The user wrote their own meanwhile: theirs stays.
       if (draft.prompt !== before) return;
-      draft.before = before;
       // (0.6.539) Written at once, as all that Moodix AI sets: lit as its own.
-      draft.prompt = result.prompt;
+      parMoodix(draft, result.prompt);
       lit?.values.set('prompt', draft.prompt);
     } catch (error) {
       // Stopped with the turn: nothing to say.
@@ -5142,7 +5150,7 @@ export function setupStudio({
   const micOf = () =>
     dictation?.mic('studio', {
       held: () => (enriching ? 'Moodix AI enrichit votre texte…' : ''),
-      scope: () => `${draftsEpoch}:${mode}`,
+      scope: tenu,
     }) ?? null;
   // The buttons follow the dictation, without drawing the Studio again (the prompt keeps its focus).
   dictation?.watch(() => {
@@ -6144,6 +6152,11 @@ export function setupStudio({
       draft.resolution = null;
     }
     current.seedBefore = draft.seed;
+    // Ce que l'utilisateur écrivait là revient d'un clic, sous la proposition comme après elle.
+    if (draft.prompt.trim() && draft.prompt !== values.prompt) {
+      if (draft.prompt !== draft.ecrit) draft.before = ecrits().includes(target) ? draft.prompt : null;
+      draft.ecrit = values.prompt;
+    }
     if (values.seed !== null) draft.seed = String(values.seed);
     // The LoRAs of the workflow as the proposal has them: on with their strength, the others off.
     if (values.loras && workflow.loras?.length) {

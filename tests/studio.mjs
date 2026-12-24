@@ -13303,3 +13303,220 @@ test('les LoRA de même nom se disent avec leur dossier ; un LoRA gardé dont le
     page.restore();
   }
 });
+
+// (24/12) Ce que l'utilisateur écrit ou dépose pendant qu'autre chose arrive.
+const deuxPages = () => {
+  const roles = { start_image: { count: 1, media: ['image'], many: false } };
+  return {
+    create_image: [{ id: 'i', name: 'Image', verb: 'create_image', roles: { source: { count: 3, media: ['image'], many: true } }, limits: sizes, size: { width: 1024, height: 1024 }, settings: [], seeded: true }],
+    create_video: [{ id: 'v', name: 'Clip', verb: 'create_video', roles, limits: sizes, size: { width: 768, height: 448 }, settings: [], seeded: true }],
+  };
+};
+const ecrire = (page, texte) => {
+  page.prompt().value = texte;
+  page.prompt().oninput();
+};
+const enAttente = () => {
+  let rendre;
+  const promesse = new Promise(resolve => (rendre = resolve));
+  return { promesse, rendre };
+};
+
+test('enrichir : ce qui est écrit dans le prompt pendant ce temps reste', async () => {
+  const attente = enAttente(),
+    page = await studioPage(deuxPages(), { 'studio/enrich': () => attente.promesse });
+  try {
+    ecrire(page, 'un phare la nuit');
+    const enrichi = page.body.find('studio-enrich-go')[0].onclick();
+    await settle();
+    ecrire(page, 'un phare la nuit, sous la neige');
+    attente.rendre({ prompt: 'A lighthouse at night.' });
+    await enrichi;
+    await settle();
+    assert.equal(page.prompt().value, 'un phare la nuit, sous la neige');
+    assert.match(page.notices.at(-1), /Prompt non enrichi : vous l’avez changé entre-temps/);
+  } finally {
+    page.restore();
+  }
+});
+
+test('enrichir deux fois : « Revenir à mon texte » rend le texte de l’utilisateur', async () => {
+  let fois = 0;
+  const page = await studioPage(deuxPages(), { 'studio/enrich': () => ({ prompt: 'A lighthouse, take ' + ++fois }) }),
+    baguette = () => page.body.find('studio-enrich-go')[0].onclick(),
+    retour = () => page.body.find('studio-enrich')[0].find('studio-link')[0];
+  try {
+    ecrire(page, 'un phare la nuit');
+    await baguette();
+    await baguette();
+    assert.equal(page.prompt().value, 'A lighthouse, take 2');
+    retour().onclick();
+    assert.equal(page.prompt().value, 'un phare la nuit');
+    // Changé à la main après un enrichissement : c'est ce texte-là qui revient.
+    await baguette();
+    ecrire(page, 'A lighthouse, en hiver');
+    await baguette();
+    retour().onclick();
+    assert.equal(page.prompt().value, 'A lighthouse, en hiver');
+  } finally {
+    page.restore();
+  }
+});
+
+test('enrichir : une autre conversation ouverte pendant que le texte s’écrit garde le sien', async () => {
+  let ici = 'c1';
+  const boite = { value: '', scrollTop: 0, scrollHeight: 0 },
+    page = await studioPage(
+      deuxPages(),
+      { 'studio/enrich': () => ({ prompt: 'A lighthouse at night, in the rain, seen from the sea.' }) },
+      { conversation: () => ici, querySelector: choix => (/data-ai="prompt"/.test(choix) ? boite : null), extra: { pace: 1 } },
+    ),
+    avant = globalThis.matchMedia;
+  globalThis.matchMedia = () => ({ matches: false });
+  try {
+    ecrire(page, 'un phare la nuit');
+    const enrichi = page.body.find('studio-enrich-go')[0].onclick();
+    for (let at = 0; at < 200 && !boite.value; at++) await new Promise(resolve => setTimeout(resolve, 2));
+    assert.ok(boite.value, 'le texte s’écrit');
+    ecrire(page, boite.value + 'x');
+    await enrichi;
+    assert.equal(page.prompt().value, 'A lighthouse at night, in the rain, seen from the sea.');
+    page.body.find('studio-enrich')[0].find('studio-link')[0].onclick();
+    assert.equal(page.prompt().value, 'un phare la nuit');
+    boite.value = '';
+    const encore = page.body.find('studio-enrich-go')[0].onclick();
+    for (let at = 0; at < 200 && !boite.value; at++) await new Promise(resolve => setTimeout(resolve, 2));
+    ici = 'c2';
+    page.studio.conversationChanged();
+    await encore;
+    await settle();
+    assert.equal(page.prompt().value, '');
+    ici = 'c1';
+    page.studio.conversationChanged();
+    await settle();
+    assert.equal(page.prompt().value, 'un phare la nuit');
+  } finally {
+    if (avant) globalThis.matchMedia = avant;
+    else delete globalThis.matchMedia;
+    page.restore();
+  }
+});
+
+test('enrichir, puis regarder une prise : son prompt n’est pas remplacé, « Revenir » rend le texte', async () => {
+  const attente = enAttente(),
+    prise = { id: 'p', prompt: 'une forêt', mediaType: 'image', workflowId: 'i', parameters: {}, outputs: [{ originalUrl: '/p' }] },
+    page = await studioPage(deuxPages(), { 'studio/enrich': () => attente.promesse });
+  try {
+    ecrire(page, 'un phare la nuit');
+    const enrichi = page.body.find('studio-enrich-go')[0].onclick();
+    await settle();
+    page.studio.show(prise);
+    attente.rendre({ prompt: 'A lighthouse at night.' });
+    await enrichi;
+    await settle();
+    assert.equal(page.prompt().value, 'une forêt');
+  } finally {
+    page.restore();
+  }
+});
+
+test('une image importée pendant qu’une prise de la bobine se met dans le panneau ne va pas dans cette prise', async () => {
+  const roles = { start_image: { count: 1, media: ['image'], many: false } },
+    attente = enAttente(),
+    enregistres = [],
+    stocke = {
+      schemaVersion: 1, id: 'm1', name: 'Film', format: '16:9', width: 1344, height: 768, fps: 24, sounds: [],
+      plans: [{ id: 'a', kind: 'video', todo: { prompt: 'Elle parle.' }, from: 0, to: 5, frame: 'fit', volume: 1 }],
+      createdAt: '2026-12-06T03:00:00.000Z',
+      updatedAt: '2026-12-06T03:00:00.000Z',
+    },
+    routes = new Proxy({}, {
+      get: (_, route) =>
+        typeof route !== 'string'
+          ? undefined
+          : route === 'tools/action'
+            ? () => ({ workflowName: 'LTX 2.5', seconds: 5.042 })
+            : route === 'montages/save'
+              ? body => (enregistres.push(body.montage), { ...body.montage, createdAt: 'a', updatedAt: 'b' })
+              : /^montages\/[^/]+\/m1$/.test(route)
+                ? () => stocke
+                : /^montages\/[^/]+$/.test(route)
+                  ? () => ({ montages: [{ id: 'm1', name: 'Film' }] })
+                  : undefined,
+    }),
+    page = await studioPage({ create_video: deuxPages().create_video }, routes, { video: ltxBobine(roles), importFiles: () => attente.promesse });
+  try {
+    const { body } = page,
+      desk = page.studio.bobine().desk(),
+      debut = () => body.find('studio-slot').find(tile => tile.dataset.slot === 'start_image-0');
+    await until(() => desk.find('montage-piece').length === 1);
+    page.mode('video');
+    debut().ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'a.png', type: 'image/png' }] } });
+    desk.find('montage-piece')[0].onclick({ detail: 1 });
+    await until(() => body.find('studio-reel-link').length === 1);
+    attente.rendre([{ id: 'r1', label: '#ref1', name: 'a.png', previewUrl: '/a.png', width: 1280, height: 720 }]);
+    await settle();
+    assert.doesNotMatch(debut().className, /is-filled/);
+    assert.match(page.notices.at(-1), /Image gardée.*une autre prise est dans le panneau/);
+  } finally {
+    page.restore();
+  }
+});
+
+test('un format choisi dans une conversation ne compte pas comme choisi au retour dans une autre', async () => {
+  let ici = 'c1';
+  const page = await studioPage({ create_video: [{ ...deuxPages().create_video[0], direct: true }] }, {
+      'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }),
+      'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }),
+    }, {
+      conversation: () => ici,
+      importFiles: async () => [{ id: 'r1', label: '#ref1', name: 'a.png', previewUrl: '/a.png', width: 768, height: 1344 }],
+    }),
+    prise = { id: 'p', prompt: 'une forêt', mediaType: 'video', workflowId: 'v', parameters: { width: 768, height: 448 }, outputs: [{ originalUrl: '/p' }] },
+    aller = async id => {
+      ici = id;
+      page.studio.conversationChanged();
+      await settle();
+    };
+  try {
+    page.mode('video');
+    ecrire(page, 'un phare');
+    page.runs.length = 0;
+    await aller('c2');
+    // Les réglages de la prise de c2 : son format est choisi, là.
+    page.runs.push({ ...prise, conversationId: 'c2' });
+    await page.studio.refresh?.();
+    await aller('c3');
+    await aller('c2');
+    page.runs.length = 0;
+    await aller('c1');
+    page.body.find('studio-slot')[0].ondrop({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [{ name: 'a.png', type: 'image/png' }] } });
+    await settle();
+    ecrire(page, 'un phare');
+    await page.body.find('studio-go')[0].onclick();
+    await settle();
+    const envoye = page.asked.filter(([route]) => route === 'tools/action').at(-1)[1],
+      { width, height } = envoye.arguments;
+    assert.ok(height > width, `${width} × ${height}`);
+  } finally {
+    page.restore();
+  }
+});
+
+test('une proposition remplit le prompt : le texte de l’utilisateur revient d’un clic après « Refuser »', async () => {
+  const { clip, request } = proposalOf(),
+    page = await studioPage({ create_video: [clip] }, {});
+  try {
+    page.mode('video');
+    ecrire(page, 'mon long texte à moi');
+    const reponse = page.studio.propose(request, new AbortController().signal);
+    await settle();
+    assert.notEqual(page.prompt().value, 'mon long texte à moi');
+    page.studio.decline();
+    assert.equal(await reponse, 'deny');
+    page.body.find('studio-enrich')[0].find('studio-link')[0].onclick();
+    assert.equal(page.prompt().value, 'mon long texte à moi');
+  } finally {
+    page.restore();
+  }
+});
