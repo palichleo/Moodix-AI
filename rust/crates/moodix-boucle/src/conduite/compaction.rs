@@ -279,7 +279,9 @@ impl Conduite {
         } else {
             None
         };
-        let bloc = cadre::bloc(&marquees[..debut], &self.plan_en_cours(), texte.as_deref(), octets);
+        // Raté, vide ou arrêté : le résumé d'avant reste.
+        let garde = texte.clone().or_else(|| cadre::resume_d_avant(&marquees[..debut]));
+        let bloc = cadre::bloc(&marquees[..debut], &self.plan_en_cours(), garde.as_deref(), octets);
         let message = marquees.get_mut(debut)?;
         let marque = Allege {
             resume: Some(bloc),

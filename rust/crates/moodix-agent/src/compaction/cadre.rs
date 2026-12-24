@@ -6,6 +6,7 @@
 
 use serde_json::Value;
 
+use moodix_store::allege::Allege;
 use moodix_store::taches::{Etat, Tache};
 
 use super::groupes::de_l_utilisateur;
@@ -147,6 +148,20 @@ fn plan(taches: &[Tache]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Ce que le modèle avait écrit dans le dernier résumé posé parmi `tete` (la fin de son bloc) : un résumé de plus qui rate le
+/// garde, sinon l'objectif et les décisions qu'il disait partaient avec lui.
+pub fn resume_d_avant(tete: &[Value]) -> Option<String> {
+    let bloc = tete.iter().rev().find_map(|message| Allege::de(message).resume)?;
+    let (_, texte) = bloc.rsplit_once("\n\n## Summary\n")?;
+    Some(
+        texte
+            .trim_end()
+            .trim_end_matches("</conversation-summary>")
+            .trim()
+            .to_owned(),
+    )
 }
 
 /// Le bloc qui remplace, pour le modèle, les messages `tete` : le cadre, et le texte du modèle s'il en a écrit un.

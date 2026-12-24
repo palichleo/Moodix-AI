@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use moodix_store::allege::{self, Allege};
 
 use super::groupes::de_l_utilisateur;
+use crate::corps::IMAGES_MAX;
 
 /// Un message tel que le modèle le relit.
 fn allege(message: &Value) -> Value {
@@ -50,14 +51,21 @@ pub fn vue(messages: &[Value]) -> Vec<Value> {
         .filter(|partie| partie.get("type").and_then(Value::as_str) == Some("image_url"))
         .cloned()
         .collect();
-    let contenu = if images.is_empty() {
-        Value::String(resume)
-    } else {
-        let mut parties = vec![json!({"type": "text", "text": resume})];
-        parties.extend(images);
-        Value::Array(parties)
-    };
-    let mut vus = vec![json!({"role": "user", "content": contenu})];
+    let mut vus = Vec::new();
+    if images.is_empty() {
+        vus.push(json!({"role": "user", "content": resume}));
+    }
+    // Un message n'en porte pas plus : la demande entière était refusée, et la conversation bloquée.
+    for (rang, siennes) in images.chunks(IMAGES_MAX).enumerate() {
+        let mut parties = Vec::with_capacity(siennes.len() + 1);
+        if rang == 0 {
+            parties.push(json!({"type": "text", "text": resume}));
+        } else {
+            vus.push(json!({"role": "assistant", "content": ACCORD}));
+        }
+        parties.extend_from_slice(siennes);
+        vus.push(json!({"role": "user", "content": parties}));
+    }
     if de_l_utilisateur(&messages[debut]) {
         vus.push(json!({"role": "assistant", "content": ACCORD}));
     }

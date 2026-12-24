@@ -144,3 +144,23 @@ fn un_second_resume_remplace_le_premier_et_un_resume_sans_image_est_du_texte() {
     assert_eq!(vu[1]["content"], "C'est corrigé.");
     assert_eq!(vu.len(), 3);
 }
+
+#[test]
+fn plus_d_images_qu_un_message_n_en_porte_se_suivent_dans_plusieurs() {
+    let image = json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo="}});
+    let jointes = |combien: usize| json!({"role": "user", "content": vec![image.clone(); combien]});
+    let mut suite = json!({"role": "user", "content": "Et maintenant ?"});
+    suite[allege::CHAMP] = json!({"resume": "Le résumé."});
+    let vus = vue(&[
+        jointes(40),
+        json!({"role": "assistant", "content": "Vu."}),
+        jointes(30),
+        json!({"role": "assistant", "content": "Vu."}),
+        suite,
+    ]);
+    let roles: Vec<&str> = vus.iter().map(|m| m["role"].as_str().unwrap()).collect();
+    assert_eq!(roles, ["user", "assistant", "user", "assistant", "user"]);
+    let parties = |rang: usize| vus[rang]["content"].as_array().unwrap().len();
+    assert_eq!((parties(0), parties(2)), (IMAGES_MAX + 1, 6));
+    assert_eq!(vus[0]["content"][0]["text"], "Le résumé.");
+}

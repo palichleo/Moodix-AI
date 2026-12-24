@@ -21,6 +21,8 @@ use moodix_core::{Code, Probleme};
 /// Les lectures d'images qu'un message peut faire quand la fenêtre du modèle n'est pas connue (`READS_PER_TURN`).
 /// Connue, la boucle donne le plafond selon la place (`PLAFOND_DES_LECTURES` dans la demande).
 pub const LECTURES_PAR_TOUR: i64 = 8;
+/// Les images d'un message, au plus.
+pub const IMAGES_MAX: usize = 64;
 /// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.
 pub const PLAFOND_DES_LECTURES: &str = "resourcesMax";
 
@@ -158,7 +160,9 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
                 }
                 Value::String(t.clone())
             }
-            Some(Value::Array(parties)) if !parties.is_empty() && parties.len() <= 65 && role == Some("user") => {
+            Some(Value::Array(parties))
+                if !parties.is_empty() && parties.len() <= IMAGES_MAX + 1 && role == Some("user") =>
+            {
                 let mut images = 0;
                 let mut gardees = Vec::with_capacity(parties.len());
                 for partie in parties {
@@ -173,7 +177,7 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
                         return Err(Probleme::new(Code::AgentImageSansVision));
                     }
                     images += 1;
-                    if images > 64 {
+                    if images > IMAGES_MAX {
                         return Err(Probleme::new(Code::AgentTropDImages));
                     }
                     let image = image_verifiee(partie)?;

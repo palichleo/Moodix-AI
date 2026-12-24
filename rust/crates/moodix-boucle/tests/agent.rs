@@ -2676,6 +2676,30 @@ async fn un_resume_vide_coupe_ou_un_appel_a_la_place_laisse_le_cadre_seul_et_la_
     }
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn un_second_resume_rate_garde_le_premier() {
+    let monde = monde_a_resumer(vec![
+        vec![texte("## Goal\nUn phare rouge.\n\n## Decisions\nLa nuit."), fin("stop")],
+        vec![texte("Voilà."), fin("stop")],
+        vec![texte("   "), fin("stop")],
+        vec![texte("Encore."), fin("stop")],
+    ])
+    .await;
+    for rang in 0..2 {
+        let long = format!("Voici le texte {rang} à relire : {}", "x".repeat(40_000));
+        let fini = un_tour_qui_finit(&monde, &long).await;
+        assert_eq!(fini["etat"], "fini", "{fini}");
+    }
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 4);
+    let bloc = recus[3]["messages"][1]["content"].as_str().unwrap();
+    assert!(bloc.contains("Voici le texte 0"), "{bloc}");
+    assert!(
+        bloc.ends_with("## Summary\n## Goal\nUn phare rouge.\n\n## Decisions\nLa nuit.\n</conversation-summary>"),
+        "{bloc}"
+    );
+}
+
 /// Un modèle qui réfléchit malgré un budget nul : le résumé est redemandé, réflexion coupée par le gabarit.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_resume_qui_reflechit_est_redemande_sans_reflexion() {
