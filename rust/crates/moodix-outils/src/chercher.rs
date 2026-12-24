@@ -66,18 +66,7 @@ async fn accord_de_lecture(
         return Ok(());
     }
     contexte
-        .obtenir(Demande {
-            outil: outil.to_owned(),
-            genre: Genre::Lecture,
-            detail,
-            chemin: absolu,
-            lieu,
-            lecture_seule: true,
-            supprime: false,
-            continue_: false,
-            ecrit: None,
-            deplacements: None,
-        })
+        .obtenir(Demande::lecture(outil, Genre::Lecture, detail, absolu, lieu))
         .await
 }
 

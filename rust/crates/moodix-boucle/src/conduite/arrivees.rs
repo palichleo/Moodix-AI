@@ -17,6 +17,7 @@ use tokio::sync::Mutex as MutexAsync;
 use super::{Arret, Conduite, Nouveau, Services, Suivis, Vivant, remettre_les_copies};
 use crate::evenement::EvenementTour;
 use crate::tour::EtatTour;
+use moodix_agent::valeur::ecrit_par_l_utilisateur;
 use moodix_store::arrivees::{self, Arrivee, Origine};
 use moodix_store::bilan::Bilan;
 
@@ -101,10 +102,11 @@ impl Conduite {
         }
         // Des programmes finis, rien d'autre : le modèle l'apprend, la page n'a rien à montrer.
         if pris.iter().all(|arrivee| arrivee.origine == Origine::Programme) {
-            for arrivee in &pris {
-                self.messages.push(message_de(arrivee));
-                self.a_effacer.push(arrivee.id);
-            }
+            // Devant un message encore sans réponse, comme à son départ : arrêté là, il est rendu, et doit être le dernier.
+            let sans_reponse = self.messages.last().is_some_and(ecrit_par_l_utilisateur);
+            let place = self.messages.len() - usize::from(sans_reponse);
+            self.messages.splice(place..place, pris.iter().map(message_de));
+            self.a_effacer.extend(pris.iter().map(|arrivee| arrivee.id));
             self.ecrire(EtatTour::Contexte, None, true).await?;
             return Ok(());
         }

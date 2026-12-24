@@ -254,7 +254,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let programmes = moodix_outils::programmes::Programmes::new(carnet.clone());
     programmes.port_de_moodix(adresse.port());
     let arret = Annulation::new();
-    let controle = Controle::new(options.controle, arret.clone(), file.clone());
+    let controle = Controle::new(options.controle, arret.clone());
     let etat = Etat::new(Interieur {
         installation: installation(&dossiers.donnees),
         revision: revision(&page),
@@ -307,6 +307,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::programmes::au_lancement(&etat).await;
     routes::lectures::mettre_en_pause(&etat, None).await;
     carnet.lier(&etat);
+    etat.controle.lier(&etat);
     cartes.lier(&etat);
     // Le premier compte, pour ce qui le lit sans attendre (la carte d'une création dans la file).
     tokio::spawn(async move {

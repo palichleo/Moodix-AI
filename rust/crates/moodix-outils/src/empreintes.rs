@@ -14,6 +14,7 @@ use std::hash::Hasher;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::couche::cle;
 use crate::octets;
 use crate::outil::Echec;
 use crate::workspace::plus_proche_reel;
@@ -58,6 +59,27 @@ impl Empreintes {
     /// La conversation connaît maintenant `contenu`, le texte du fichier `chemin`.
     pub(crate) fn noter(&self, chemin: &Path, contenu: &str) {
         prendre(&self.0).insert(plus_proche_reel(chemin), empreinte(contenu));
+    }
+
+    /// Ce qu'elle connaît de `de`, un fichier ou un dossier, vaut aussi à `vers`, où il vient d'être déplacé. L'ancienne place
+    /// garde ce qu'on en savait : « Remettre » l'y ramène.
+    pub(crate) fn deplacer(&self, de: &Path, vers: &Path) {
+        // C'est le nom qui a changé de place, pas ce qu'il désigne.
+        let place = |chemin: &Path| match (chemin.parent(), chemin.file_name()) {
+            (Some(dossier), Some(nom)) => plus_proche_reel(dossier).join(nom),
+            (_, _) => chemin.to_owned(),
+        };
+        let (de, vers) = (place(de), place(vers));
+        let mut connues = prendre(&self.0);
+        let venues: Vec<(PathBuf, u64)> = connues
+            .iter()
+            .filter(|(chemin, _)| cle(chemin).starts_with(cle(&de)))
+            .map(|(chemin, empreinte)| {
+                let relatif = chemin.components().skip(de.components().count());
+                (vers.components().chain(relatif).collect(), *empreinte)
+            })
+            .collect();
+        connues.extend(venues);
     }
 
     /// Tout ce qu'elle connaît, à garder pour plus tard ; un chemin qui ne s'écrit pas est laissé.

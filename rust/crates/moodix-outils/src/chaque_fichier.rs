@@ -23,8 +23,7 @@ use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, texte};
 use crate::workspace::{Chemin, Lieu, Workspace, est_dans};
 
 pub const NOM: &str = "ask_each_file";
-/// Pas encore donné au modèle : ses textes se mesurent d'abord, avant et après (`banc-agent`), et la page ne sait pas encore
-/// montrer une lecture.
+/// Pas encore donné au modèle : ses textes se mesurent d'abord, avant et après (`banc-agent`).
 pub const OFFERT: bool = false;
 /// Au-delà, un motif a pris bien plus que ce qu'on lui demandait (tout un disque) : le modèle le resserre.
 const FICHIERS_MAX: usize = 10_000;
@@ -220,18 +219,13 @@ impl ChaqueFichier {
 
     async fn demander(&self, genre: Genre, chemin: &Path, lieu: Lieu, contexte: &Contexte<'_>) -> Result<(), Echec> {
         contexte
-            .obtenir(Demande {
-                outil: NOM.into(),
+            .obtenir(Demande::lecture(
+                NOM,
                 genre,
-                detail: self.workspace.afficher(chemin),
-                chemin: chemin.to_path_buf(),
+                self.workspace.afficher(chemin),
+                chemin.to_path_buf(),
                 lieu,
-                lecture_seule: true,
-                supprime: false,
-                continue_: false,
-                ecrit: None,
-                deplacements: None,
-            })
+            ))
             .await
     }
 
@@ -266,6 +260,10 @@ impl ChaqueFichier {
         })
         .await
         .map_err(|erreur| Echec(format!("Search failed: {erreur}")))??;
+        // Arrêtée, la recherche rend ce qu'elle a : une partie des fichiers ne se lit pas pour le tout.
+        if contexte.annulation.est_annulee() {
+            return Err(Echec("Reading was stopped.".into()));
+        }
         let mises_a_part = self.a_part(&fichiers);
         let a_lire = fichiers.iter().filter(|(_, ecarte)| ecarte.is_none());
         let combien = a_lire.clone().count();

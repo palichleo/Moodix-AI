@@ -279,3 +279,16 @@ async fn une_commande_qui_ne_fait_pas_que_lire_est_notee() {
     let vu = monde.temoin.0.lock().unwrap();
     assert_eq!((vu.commandes, vu.finies), (3, 3));
 }
+
+/// « note: un.txt » : Windows cacherait le contenu derrière un fichier « note » vide.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_nom_avec_deux_points_est_refuse_au_lieu_de_cacher_le_contenu() {
+    let monde = Monde::new(&[]);
+    let refus = monde
+        .faire("write", json!({ "path": "note: un.txt", "content": "bonjour" }))
+        .await;
+    assert!(refus.unwrap_err().starts_with("Error: Unable to write note: un.txt"));
+    assert_eq!(monde.tout(), []);
+    assert_eq!(monde.temoin.annonces(), 0);
+}

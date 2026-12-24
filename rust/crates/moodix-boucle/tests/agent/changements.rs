@@ -302,6 +302,24 @@ async fn sans_historique_la_note_revient_a_la_page_et_rien_n_est_ecrit_dans_la_b
     assert_eq!(resume, None);
 }
 
+/// Un message resté sans réponse (le modèle l'a refusé), puis une réponse d'avant remise : la conversation dit toujours pourquoi il
+/// est resté là, et il en est encore le dernier.
+#[tokio::test(flavor = "multi_thread")]
+async fn remettre_garde_le_message_sans_reponse_et_sa_raison() {
+    let mut reponses_du_modele = ecrit_et_modifie();
+    reponses_du_modele.push(vec![json!({"refus": "trop long"})]);
+    let monde = monde(reponses_du_modele);
+    std::fs::write(a(&monde, "a.txt"), "avant").unwrap();
+    let vue = un_tour(&monde, "Change tout.").await;
+    let rate = monde.boucle.commencer(nouveau("Et la suite ?")).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, rate["id"].as_str().unwrap(), "echec").await;
+    assert_eq!(fini["fin"]["sansReponse"], true, "{fini}");
+    assert!(monde.boucle.bloque(CONVERSATION).await.unwrap().is_some());
+    remettre(&monde, vue["id"].as_str().unwrap(), Sens::Remettre).await;
+    assert!(monde.boucle.bloque(CONVERSATION).await.unwrap().is_some());
+    assert_eq!(messages(&monde).await.last().unwrap()["content"], "Et la suite ?");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn regenerer_garde_la_note_d_une_reponse_d_avant() {
     let mut reponses_du_modele = ecrit_et_modifie();

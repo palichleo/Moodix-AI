@@ -212,6 +212,120 @@ async fn la_fenetre_qui_plante_n_arrete_pas_une_creation_et_rouverte_retrouve_le
     assert!(s_arrete(lance).await);
 }
 
+/// Un faux modèle en ligne : il lance d'abord une commande de quelques secondes, puis répond.
+async fn faux_modele() -> std::net::SocketAddr {
+    let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let adresse = ecoute.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((mut prise, _)) = ecoute.accept().await {
+            tokio::spawn(async move {
+                let (mut lu, mut morceau) = (Vec::new(), [0u8; 8192]);
+                let corps = loop {
+                    let n = prise.read(&mut morceau).await.unwrap_or(0);
+                    lu.extend_from_slice(&morceau[..n]);
+                    let texte = String::from_utf8_lossy(&lu).into_owned();
+                    let Some((tete, corps)) = texte.split_once("\r\n\r\n") else {
+                        assert!(n > 0);
+                        continue;
+                    };
+                    let tete = tete.to_lowercase();
+                    let longueur = tete.lines().find_map(|ligne| ligne.strip_prefix("content-length:"));
+                    let longueur: usize = longueur.map_or(0, |n| n.trim().parse().unwrap());
+                    if n == 0 || corps.len() >= longueur {
+                        break corps.to_string();
+                    }
+                };
+                let (genre, dit) = if corps.is_empty() {
+                    ("application/json", json!({ "data": [{ "id": "essai" }] }).to_string())
+                } else {
+                    let (delta, fin) = if corps.contains("\"role\":\"tool\"") {
+                        (json!({ "content": "C'est fait." }), "stop")
+                    } else {
+                        let commande = json!({ "command": "sleep 4" }).to_string();
+                        let appel = json!({ "index": 0, "id": "appel1", "type": "function",
+                            "function": { "name": "shell", "arguments": commande } });
+                        (json!({ "tool_calls": [appel] }), "tool_calls")
+                    };
+                    let mots = json!({ "choices": [{ "index": 0, "delta": delta, "finish_reason": fin }] });
+                    ("text/event-stream", format!("data: {mots}\n\ndata: [DONE]\n\n"))
+                };
+                let texte = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {genre}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{dit}",
+                    dit.len()
+                );
+                let _ = prise.write_all(texte.as_bytes()).await;
+            });
+        }
+    });
+    adresse
+}
+
+const UNE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+/// Demande à Moodix AI une réponse, et attend que sa commande tourne : elle ne tient alors aucune place de la file de travail.
+async fn une_commande_tourne(lance: &Lance) {
+    let cle = lance.etat.jeton.clone();
+    let modele = faux_modele().await;
+    let poster = async |chemin: &str, corps: Value| {
+        let (statut, dit) = demander(lance, &format!("POST {chemin}"), Some(&cle), &corps.to_string()).await;
+        assert!(statut < 300, "{chemin} : {dit}");
+        dit
+    };
+    let connexion = json!({ "preset": "custom", "name": "Essai", "baseUrl": format!("http://{modele}/v1"),
+        "model": "essai", "key": "", "contextSize": 32_768 });
+    let gardee = poster("/api/remote/save", connexion).await;
+    poster("/api/remote/select", json!({ "id": gardee["saved"]["id"] })).await;
+    let niveau = json!({ "fournisseur": format!("service:{modele}"), "niveau": "tout-autoriser" });
+    poster("/api/agent/settings", niveau).await;
+    let message = json!({ "role": "user", "content": "Lance la conversion." });
+    poster(
+        "/api/tours",
+        json!({ "conversationId": UNE, "project": "inbox", "message": message }),
+    )
+    .await;
+    let commande = async || {
+        let tours = demander(lance, "GET /api/tours", Some(&cle), "").await.1;
+        let en_route = tours["tours"][0]["etat"] == "effet" && lance.etat.file.en_cours().is_empty();
+        if en_route { Ok(()) } else { Err(tours) }
+    };
+    attendre_que("la commande", commande).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn une_commande_de_l_agent_retient_une_relance() {
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+    page(public.path());
+    let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
+    let cle = lance.etat.jeton.clone();
+    une_commande_tourne(&lance).await;
+    let (statut, dit) = demander(&lance, "POST /api/relaunch", Some(&cle), r#"{"always":true}"#).await;
+    assert_eq!((statut, dit["code"].as_str()), (409, Some("relance-occupee")));
+    let demande = json!({ "onlyIfIdle": true, "installationId": lance.etat.installation,
+        "sourceRevision": lance.etat.revision });
+    let (statut, dit) = demander(&lance, "POST /api/shutdown", Some(&cle), &demande.to_string()).await;
+    assert_eq!(
+        (statut, dit["code"].as_str()),
+        (409, Some("operation-en-cours-relance"))
+    );
+    lance.etat.arret.annuler();
+    assert!(s_arrete(lance).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn la_fenetre_qui_plante_n_arrete_pas_une_commande_de_l_agent() {
+    let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+    page(public.path());
+    let lance = lancer_avec(donnees.path(), public.path(), regles(&Arc::default())).await;
+    une_commande_tourne(&lance).await;
+    let (_, flux) = FluxDeControle::ouvrir(&lance, &lance.etat.jeton).await;
+    drop(flux);
+    // Personne ne revient : il finit la réponse, puis s'arrête.
+    let base = lance.etat.base.clone();
+    assert!(s_arrete(lance).await);
+    let gardes = moodix_store::conversations::messages_de(&base.tenir(), UNE).unwrap();
+    assert_eq!(gardes.last().unwrap()["content"], "C'est fait.", "{gardes:?}");
+}
+
 #[tokio::test]
 async fn lance_pour_une_fenetre_qui_ne_vient_pas_il_s_arrete() {
     let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());

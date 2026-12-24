@@ -88,6 +88,21 @@ pub struct Etat {
 /// Ce qu'un dossier contient, trié : chaque chose par son chemin depuis lui, avec la taille d'un fichier.
 pub(crate) type Liste = Vec<(PathBuf, Option<u64>)>;
 
+/// Un fichier qui n'est pas sur cet ordinateur (OneDrive, une archive) : le lire le ferait revenir.
+#[cfg_attr(not(windows), expect(unused_variables, reason = "seul Windows le dit"))]
+fn est_ailleurs(infos: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const OFFLINE: u32 = 0x1000;
+        const RECALL_ON_OPEN: u32 = 0x4_0000;
+        const RECALL_ON_DATA_ACCESS: u32 = 0x40_0000;
+        infos.file_attributes() & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Tout ce que `dossier` contient, sans suivre aucun lien ; rien au-delà de `max`.
 pub(crate) fn lister(dossier: &Path, max: usize) -> io::Result<Option<Liste>> {
     let mut tout = Vec::new();
@@ -143,7 +158,8 @@ impl Etat {
 
     /// `reste` : ce qui peut encore être lu des contenus pour cette liste, en octets.
     pub(crate) fn lire(chemin: &Path, reste: &mut u64) -> io::Result<Etat> {
-        let mut etat = Etat::leger(chemin)?;
+        let infos = fs::symlink_metadata(chemin)?;
+        let mut etat = Etat::d_apres(chemin, &infos)?;
         match etat.nature {
             Nature::Lien => {}
             Nature::Dossier => {
@@ -153,7 +169,7 @@ impl Etat {
                 }
             }
             Nature::Fichier => {
-                if etat.taille <= CONTENU_MAX && etat.taille <= *reste {
+                if etat.taille <= CONTENU_MAX && etat.taille <= *reste && !est_ailleurs(&infos) {
                     *reste -= etat.taille;
                     // Tenu par un autre programme, il ne se lit pas : sa date dira s'il a changé.
                     etat.empreinte = fs::read(chemin).ok().map(|octets| Contenu::de(&octets).empreinte);

@@ -83,6 +83,34 @@ async fn la_fin_d_un_programme_pendant_une_reponse_part_avant_le_passage_suivant
     assert_eq!(reste(&monde).await, 0);
 }
 
+/// Il finit pendant que la réponse attend le modèle, puis l'utilisateur l'interrompt avant son premier mot : le message revenu
+/// dans la saisie, envoyé de nouveau, n'est pas deux fois dans la conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_rendu_apres_la_fin_d_un_programme_ne_se_garde_pas_deux_fois() {
+    let monde = monde(vec![
+        vec![texte("Lancé."), fin("stop")],
+        vec![json!({"attendre": true}), texte("Oui."), fin("stop")],
+        vec![texte("Oui."), fin("stop")],
+    ]);
+    un_tour(&monde, "Construis le site.").await;
+    monde.modele.creation.store(true, Ordering::SeqCst);
+    let vue = monde.boucle.commencer(nouveau("C'est fini ?")).await.unwrap();
+    deposer(&monde, AVIS).await;
+    monde.modele.creation.store(false, Ordering::SeqCst);
+    attendre_la_demande(&monde, 1).await;
+    let id = vue["id"].as_str().unwrap();
+    monde.boucle.arreter(id).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, id, "interrompu").await;
+    assert_eq!(fini["fin"]["rendu"], true, "{fini}");
+    un_tour(&monde, "C'est fini ?").await;
+    let gardes = messages(&monde).await;
+    let dits: Vec<&str> = gardes
+        .iter()
+        .filter_map(|message| message["content"].as_str())
+        .collect();
+    assert_eq!(dits, ["Construis le site.", "Lancé.", AVIS, "C'est fini ?", "Oui."]);
+}
+
 /// Un message écrit en même temps : lui se montre, l'avis non, et le modèle lit les deux dans l'ordre.
 #[tokio::test(flavor = "multi_thread")]
 async fn un_message_et_la_fin_d_un_programme_partent_ensemble() {

@@ -55,7 +55,7 @@ Règles :
   (`lancer_detache` : hors de tout Job, son propre groupe, sans console ; sa sortie dans `journaux/serveur.log`, celle du lancement d'avant dans `serveur.precedent.log`) et le
   retrouve par `moodix.instance` ; la fenêtre peut planter sans arrêter une création, le serveur n'est pas tué avec
   elle. Elle le conduit par `/api/lifecycle` (`moodix-server/src/controle.rs`) : flux perdu, le serveur attend 2 s une
-  reconnexion, finit ce qui tourne dans la file, puis s'arrête après 60 s sans travail ni fenêtre ; lancé pour une
+  reconnexion, finit ce qui tourne (la file, et une réponse pendant une commande de l’agent), puis s'arrête après 60 s sans travail ni fenêtre ; lancé pour une
   fenêtre (`--controle`), il s'arrête aussi si aucune ne le prend en 15 s, et démarre le modèle de chat local
   enregistré. Dernière ligne du flux : `restarting` pour une relance ou une mise à jour (`Controle::annoncer_relance`,
   la fenêtre attend alors 3 min le serveur suivant, même port), `stopped` sinon (la fenêtre se ferme). Flux coupé sans
@@ -659,7 +659,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   `GET …/{reponse}?sens=` prévoit la même remise sans rien toucher : le même code, sur un disque imaginé (`moodix_outils::couche`).
 - `move` (24/12, `moodix_outils::deplacer`) : une liste de déplacements, un seul accord, jamais d'écrasement (le système le garantit).
   L'accord doit valoir pour chaque endroit de la liste (`Demande::deplacements`) ; c'est le nom qui bouge, donc son dossier qui
-  compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas. « Toujours »
+  compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas,
+  et chaque endroit s'y juge tel que la liste le trouvera (un lien qu'elle vient de déplacer mène ailleurs). « Toujours »
   y retient le dossier à retenir qui contient tous les autres, s'il y en a un.
 - Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML autonome. Chaque version
   montrée est gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change

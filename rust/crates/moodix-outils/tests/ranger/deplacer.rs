@@ -622,3 +622,107 @@ async fn vers_un_serveur_du_reseau_rien_n_est_prevu() {
         "{lignes}"
     );
 }
+
+/// Un lien que la liste déplace d'abord mène encore dehors sous son nouveau nom, qu'il ait été écrit ou suivi par un autre.
+#[tokio::test]
+async fn ce_qui_passe_par_un_lien_que_la_liste_vient_de_deplacer_se_demande_dehors() {
+    for paires in [
+        [("lien", "d"), ("f.txt", "d/f.txt")],
+        [("lien", "vise"), ("f.txt", "autre/f.txt")],
+    ] {
+        let monde = Monde::new(&[("f.txt", b"f"), ("vise/x", b"x")]);
+        joindre(&monde.a("vise"), &monde.a("autre"));
+        fs::remove_dir_all(monde.a("vise")).unwrap();
+        joindre(&monde.temp.path().join("ailleurs"), &monde.a("lien"));
+        let accord = Repond::new(false);
+        monde
+            .avec(&monde.boite(), NOM, liste(&paires), &accord)
+            .await
+            .unwrap_err();
+        let demande = accord.demandes().remove(0);
+        assert_eq!(demande.lieu, Lieu::Dehors, "{paires:?}");
+        assert!(demande.chemin.ends_with("ailleurs"), "{:?}", demande.chemin);
+    }
+}
+
+#[tokio::test]
+async fn un_dossier_deplace_deux_fois_la_ou_ce_qu_il_contient_se_lance_se_demande() {
+    let monde = Monde::new(&[("x/settings.json", b"{}")]);
+    let accord = Repond::new(false);
+    monde
+        .avec(&monde.boite(), NOM, liste(&[("x", "y"), ("y", ".claude")]), &accord)
+        .await
+        .unwrap_err();
+    assert_eq!(accord.demandes()[0].lieu, Lieu::SeLance);
+}
+
+/// Windows ne distingue pas les majuscules : c'est le même dossier.
+#[cfg(windows)]
+#[tokio::test]
+async fn le_dossier_de_travail_ecrit_en_majuscules_ne_se_deplace_pas_non_plus() {
+    let monde = Monde::new(&[("a.txt", b"a")]);
+    let rendu = monde.faire(NOM, liste(&[("../TRAVAIL", "../parti")])).await;
+    assert!(
+        rendu.unwrap_err().contains("the working directory itself cannot move"),
+        "il est parti"
+    );
+    assert_eq!(monde.lire("a.txt").unwrap(), b"a");
+}
+
+#[tokio::test]
+async fn ce_que_la_conversation_a_lu_d_un_fichier_le_suit_sous_son_nouveau_nom() {
+    let monde = Monde::new(&[("d/a.txt", b"un"), ("x", b"x"), ("y", b"y")]);
+    let (boite, oui) = (monde.boite(), Repond::new(true));
+    let faire = async |outil: &str, arguments: Value| monde.avec(&boite, outil, arguments, &oui).await;
+    for lu in ["d/a.txt", "x", "y"] {
+        faire("read", json!({ "path": lu })).await.unwrap();
+    }
+    faire(NOM, liste(&[("d", "e"), ("e/a.txt", "b.txt")])).await.unwrap();
+    // L'utilisateur y écrit : le modèle ne l'efface pas sans l'avoir lu.
+    fs::write(monde.a("b.txt"), "de l'utilisateur").unwrap();
+    let refus = faire("write", json!({ "path": "b.txt", "content": "du modèle" })).await;
+    assert!(refus.unwrap_err().contains("b.txt has changed on disk"));
+    assert_eq!(monde.lire("b.txt").unwrap(), b"de l'utilisateur");
+    // Deux noms échangés : personne d'autre n'a rien changé.
+    faire(NOM, liste(&[("x", "z"), ("y", "x"), ("z", "y")])).await.unwrap();
+    faire("edit", json!({ "path": "x", "oldString": "y", "newString": "yy" }))
+        .await
+        .unwrap();
+    assert_eq!(monde.lire("x").unwrap(), b"yy");
+}
+
+/// Sa demande n'annonce pas un déplacement que Windows refusera, et rien ne se demande pour lui seul.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_nom_que_windows_refuse_se_sait_avant_de_demander() {
+    let monde = Monde::new(&[("a.txt", b"a"), ("b.txt", b"b")]);
+    let impossible = ("a.txt", "compte rendu : lundi.txt");
+    let (dite, _) = demande(&monde, &monde.boite(), &[impossible, ("b.txt", "c.txt")]).await;
+    assert_eq!((dite.total, dite.refuses), (2, 1));
+    let accord = Repond::new(true);
+    let refus = monde.avec(&monde.boite(), NOM, liste(&[impossible]), &accord).await;
+    assert!(refus.unwrap_err().contains("os error 123"));
+    assert!(accord.demandes().is_empty());
+}
+
+/// OneDrive marque ainsi un fichier resté en ligne ; le lire le téléchargerait.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_fichier_reste_en_ligne_se_deplace_sans_etre_lu_et_revient() {
+    let monde = Monde::new(&[("photo.jpg", b"photo")]);
+    let marque = std::process::Command::new("attrib")
+        .arg("+O")
+        .arg(monde.a("photo.jpg"))
+        .status()
+        .unwrap();
+    assert!(marque.success());
+    monde
+        .faire(NOM, liste(&[("photo.jpg", "Photos/photo.jpg")]))
+        .await
+        .unwrap();
+    let (_, arrivee) = monde.temoin.faits(0).remove(0);
+    let etat = arrivee.unwrap().etat.unwrap();
+    assert_eq!((etat.taille, etat.empreinte), (5, None));
+    assert_eq!(monde.temoin.defaire(0), [Ok(())]);
+    assert!(monde.a("photo.jpg").exists());
+}

@@ -9,12 +9,17 @@ use crate::accord::Accord;
 struct Temoin {
     service: Option<String>,
     refuse: bool,
+    /// L'utilisateur arrête la réponse juste avant la recherche des fichiers.
+    arrete: Option<Annulation>,
     confiees: Mutex<Vec<Neuve>>,
     demandes: Mutex<Vec<(Genre, Lieu)>>,
 }
 
 impl Lecteur for Temoin {
     fn service(&self) -> BoxFuture<'_, Result<Option<String>, Probleme>> {
+        if let Some(annulation) = &self.arrete {
+            annulation.annuler();
+        }
         Box::pin(async { Ok(self.service.clone()) })
     }
     fn commencer(&self, neuve: Neuve) -> BoxFuture<'_, Result<u32, Probleme>> {
@@ -42,7 +47,7 @@ fn dossier(fichiers: &[&str]) -> moodix_essais::Dossier {
 
 async fn poser(workspace: Workspace, temoin: &Arc<Temoin>, arguments: Value) -> Result<String, Echec> {
     let outil = ChaqueFichier::new(Arc::new(workspace), temoin.clone());
-    let annulation = Annulation::new();
+    let annulation = temoin.arrete.clone().unwrap_or_default();
     let contexte = Contexte {
         accord: &**temoin,
         annulation: &annulation,
@@ -128,6 +133,19 @@ async fn ce_qui_ne_se_lit_pas_est_ecarte_et_dit() {
         ("q", vec!["total".to_string(), "jour".into()])
     );
     assert!(neuve.dossier.ends_with("f") && neuve.racine.is_some());
+}
+
+#[tokio::test]
+async fn arretee_pendant_la_recherche_la_lecture_ne_commence_pas() {
+    let temp = dossier(&["a.txt", "b.txt"]);
+    let temoin = Arc::new(Temoin {
+        arrete: Some(Annulation::new()),
+        ..Temoin::default()
+    });
+    let workspace = Workspace::dossier(temp.path()).unwrap();
+    let arguments = json!({ "files": ["a.txt", "b.txt"], "question": "q" });
+    assert!(poser(workspace, &temoin, arguments).await.is_err());
+    assert!(temoin.confiees.lock().unwrap().is_empty());
 }
 
 /// Un modèle en ligne : une seule question, qui dit combien, même hors du Workspace ; refusée, rien ne commence. Un modèle de

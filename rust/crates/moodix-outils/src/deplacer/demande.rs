@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use super::{Saute, Voulu, juger};
-use crate::changements::{LISTE_MAX, Nature, lister};
+use crate::changements::Nature;
 use crate::couche::{Couche, cle};
 use crate::lances::se_lance;
 use crate::workspace::{Lieu, Workspace, plus_proche_reel};
@@ -33,9 +33,31 @@ pub(super) fn prevoir(
     workspace: &Workspace,
     lus: &[Result<Voulu, Saute>],
 ) -> (Deplacements, Option<Vec<Result<(), Saute>>>) {
+    let mut couche = Couche::default();
+    let mut endroits = Endroits::new(workspace);
+    let mut dossiers = 0;
+    let prevus: Vec<Result<(), Saute>> = lus
+        .iter()
+        .map(|lu| {
+            let voulu = lu.as_ref().map_err(Saute::clone)?;
+            // Vus tels que la liste les trouvera : ce qu'elle a déjà déplacé a pu changer où mène un chemin.
+            if endroits.noter(&couche, voulu) {
+                return Ok(());
+            }
+            let dossier = couche.leger(&voulu.de).is_ok_and(|etat| etat.nature == Nature::Dossier);
+            dossiers += usize::from(dossier);
+            juger(&couche, voulu)?;
+            couche.part(&voulu.de)?;
+            if couche.leger(&voulu.de)?.nature != Nature::Fichier {
+                endroits.reels.clear();
+            }
+            couche.deplacer(&voulu.de, &voulu.vers);
+            Ok(())
+        })
+        .collect();
     let voulus: Vec<&Voulu> = lus.iter().flatten().collect();
     let mut demande = Deplacements {
-        endroits: endroits(workspace, &voulus),
+        endroits: endroits.du_plus_exigeant(),
         total: lus.len(),
         dossier: commun(&voulus),
         ..Deplacements::default()
@@ -43,20 +65,7 @@ pub(super) fn prevoir(
     if demande.endroits.iter().any(|(_, lieu)| *lieu == Lieu::Reseau) {
         return (demande, None);
     }
-    let mut couche = Couche::default();
-    let prevus: Vec<Result<(), Saute>> = lus
-        .iter()
-        .map(|lu| {
-            let voulu = lu.as_ref().map_err(Saute::clone)?;
-            if couche.leger(&voulu.de).is_ok_and(|etat| etat.nature == Nature::Dossier) {
-                demande.dossiers += 1;
-            }
-            juger(&couche, voulu)?;
-            couche.part(&voulu.de)?;
-            couche.deplacer(&voulu.de, &voulu.vers);
-            Ok(())
-        })
-        .collect();
+    demande.dossiers = dossiers;
     for saute in prevus.iter().filter_map(|prevu| prevu.as_ref().err()) {
         *match saute {
             Saute::Prise | Saute::SousUnFichier => &mut demande.pris,
@@ -126,58 +135,87 @@ pub(super) fn lignes(
     lignes.join("\n")
 }
 
-/// Les endroits que la liste touche, chacun une fois, du plus exigeant au moins exigeant : le dossier de chaque départ et de
-/// chaque arrivée, et ce qui s'y lancerait tout seul.
-fn endroits(workspace: &Workspace, voulus: &[&Voulu]) -> Vec<(PathBuf, Lieu)> {
-    let mut reels: HashMap<PathBuf, (PathBuf, Lieu)> = HashMap::new();
-    let mut vus = HashSet::new();
-    let mut endroits = Vec::new();
-    let mut noter = |chemin: PathBuf, lieu: Lieu| {
-        if vus.insert(chemin.clone()) {
-            endroits.push((chemin, lieu));
+/// Les endroits que la liste touche, chacun une fois : le dossier de chaque départ et de chaque arrivée, et ce qui s'y lancerait
+/// tout seul.
+struct Endroits<'a> {
+    workspace: &'a Workspace,
+    /// Où mène vraiment chaque dossier déjà vu ; à oublier quand la liste déplace un dossier ou un lien.
+    reels: HashMap<PathBuf, (PathBuf, Lieu)>,
+    vus: HashSet<PathBuf>,
+    notes: Vec<(PathBuf, Lieu)>,
+}
+
+impl<'a> Endroits<'a> {
+    fn new(workspace: &'a Workspace) -> Self {
+        Self {
+            workspace,
+            reels: HashMap::new(),
+            vus: HashSet::new(),
+            notes: Vec::new(),
         }
-    };
-    let racine = workspace.racine();
-    for voulu in voulus {
+    }
+
+    fn un(&mut self, chemin: PathBuf, lieu: Lieu) {
+        if self.vus.insert(chemin.clone()) {
+            self.notes.push((chemin, lieu));
+        }
+    }
+
+    /// Note ceux de `voulu`, sur le disque tel que `couche` l'imagine. Vrai : l'un d'eux est sur un serveur du réseau, qui n'est
+    /// pas joint.
+    fn noter(&mut self, couche: &Couche, voulu: &Voulu) -> bool {
+        let racine = self.workspace.racine();
+        let mut du_reseau = false;
         for chemin in [&voulu.de, &voulu.vers] {
             // C'est le nom qui change de place, pas ce qu'il désigne : le dossier où il est compte, jamais son lien suivi.
             let parent = chemin.parent().unwrap_or(chemin);
-            let (reel, lieu) = reels.entry(parent.to_owned()).or_insert_with(|| {
-                let lieu = workspace.lieu(parent);
-                let reel = if lieu == Lieu::Reseau {
-                    parent.to_owned()
-                } else {
-                    plus_proche_reel(parent)
-                };
-                (reel, lieu)
-            });
+            let (reel, lieu) = self
+                .reels
+                .entry(parent.to_owned())
+                .or_insert_with(|| {
+                    let suivi = if self.workspace.sur_un_autre_serveur(parent) {
+                        parent.to_owned()
+                    } else {
+                        couche.suivre(parent)
+                    };
+                    let lieu = self.workspace.lieu(&suivi);
+                    let reel = if lieu == Lieu::Reseau {
+                        suivi
+                    } else {
+                        plus_proche_reel(&suivi)
+                    };
+                    (reel, lieu)
+                })
+                .clone();
+            du_reseau |= lieu == Lieu::Reseau;
             let entier = chemin.file_name().map_or_else(|| reel.clone(), |nom| reel.join(nom));
             if se_lance(chemin, racine) || se_lance(&entier, racine) {
-                noter(entier, Lieu::SeLance);
+                self.un(entier, Lieu::SeLance);
             } else {
-                noter(reel.clone(), *lieu);
+                self.un(reel, lieu);
             }
         }
         // Un dossier emporte ce qu'il contient : `x/settings.json` ne se lance pas, `.claude/settings.json` si.
-        if workspace.lieu(voulu.de.parent().unwrap_or(&voulu.de)) != Lieu::Reseau
-            && Couche::default()
-                .leger(&voulu.de)
-                .is_ok_and(|etat| etat.nature == Nature::Dossier)
-        {
-            match lister(&voulu.de, LISTE_MAX) {
+        if !du_reseau && couche.leger(&voulu.de).is_ok_and(|etat| etat.nature == Nature::Dossier) {
+            match couche.lister(&voulu.de) {
                 Ok(Some(liste)) => {
                     for (relatif, _) in liste {
                         let (avant, apres) = (voulu.de.join(&relatif), voulu.vers.join(&relatif));
                         if se_lance(&apres, racine) && !se_lance(&avant, racine) {
-                            noter(apres, Lieu::SeLance);
+                            self.un(apres, Lieu::SeLance);
                         }
                     }
                 }
                 // Trop grand, ou fermé : dans le doute, il se demande.
-                Ok(None) | Err(_) => noter(voulu.vers.clone(), Lieu::SeLance),
+                Ok(None) | Err(_) => self.un(voulu.vers.clone(), Lieu::SeLance),
             }
         }
+        du_reseau
     }
-    endroits.sort_by_key(|(_, lieu)| std::cmp::Reverse(lieu.exigence()));
-    endroits
+
+    /// Tous, du plus exigeant au moins exigeant.
+    fn du_plus_exigeant(mut self) -> Vec<(PathBuf, Lieu)> {
+        self.notes.sort_by_key(|(_, lieu)| std::cmp::Reverse(lieu.exigence()));
+        self.notes
+    }
 }

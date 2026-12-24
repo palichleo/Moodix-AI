@@ -107,18 +107,13 @@ impl LirePage {
             .verifier(&saisie.url)
             .map_err(|erreur| Echec(erreur.pour_le_modele()))?;
         contexte
-            .obtenir(Demande {
-                outil: NOM.into(),
-                genre: Genre::Web,
-                detail: adresse.to_string(),
-                chemin: PathBuf::new(),
-                lieu: Lieu::Dehors,
-                lecture_seule: true,
-                supprime: false,
-                continue_: false,
-                ecrit: None,
-                deplacements: None,
-            })
+            .obtenir(Demande::lecture(
+                NOM,
+                Genre::Web,
+                adresse.to_string(),
+                PathBuf::new(),
+                Lieu::Dehors,
+            ))
             .await?;
         let format = Format::depuis(saisie.format.as_deref());
         let delai = saisie

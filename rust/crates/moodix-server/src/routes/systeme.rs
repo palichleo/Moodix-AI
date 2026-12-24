@@ -161,7 +161,7 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
         if etat.llama.installation_en_cours() {
             return Err(Probleme::new(Code::LlamaAvantRelance).into());
         }
-        if occupe(&etat) {
+        if occupe(&etat).await {
             return Err(Probleme::new(Code::OperationEnCoursRelance).into());
         }
         // Celui qui le remplace le relance : la fenêtre attendra le serveur suivant au lieu de se fermer.
@@ -176,15 +176,16 @@ async fn shutdown(State(etat): State<Etat>, requete: Request) -> Resultat {
     Ok(json(StatusCode::ACCEPTED, &json!({ "stopping": true })))
 }
 
-/// Quelque chose tourne qu'une relance couperait : un travail de la file, une réponse du modèle de chat, un modèle
-/// qui se charge ou s'arrête.
-pub(crate) fn occupe(etat: &Etat) -> bool {
+/// Quelque chose tourne qu'une relance couperait : un travail de la file, une réponse de Moodix AI (une commande de l'agent
+/// comprise, que la file ne connaît pas), un modèle qui se charge ou s'arrête.
+pub(crate) async fn occupe(etat: &Etat) -> bool {
     !etat.file.en_cours().is_empty()
         || etat.moteurs.chat.occupe()
         || matches!(
             etat.moteurs.chat.etat_seul(),
             EtatModele::Loading | EtatModele::Stopping
         )
+        || etat.boucle().travaille(None).await
 }
 
 /// Le flux de qui conduit le serveur (la fenêtre) : voir `controle.rs`.
@@ -206,7 +207,7 @@ async fn relancer(State(etat): State<Etat>, requete: Request) -> Resultat {
     if etat.llama.installation_en_cours() {
         return Err(Probleme::new(Code::LlamaAvantRelance).into());
     }
-    if etat.arret.est_annulee() || occupe(&etat) {
+    if etat.arret.est_annulee() || occupe(&etat).await {
         return Err(Probleme::new(Code::RelanceOccupee).into());
     }
     let toujours = demande.get("always") == Some(&Value::Bool(true));

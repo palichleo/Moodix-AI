@@ -55,7 +55,6 @@ codes! {
     RequeteTropLourde => "requete-trop-lourde", 413;
     JsonInvalide => "json-invalide", 400;
     ObjetJsonAttendu => "objet-json-attendu", 400;
-    // Ce que le nouveau serveur ne sait pas encore faire.
     // L'application, son arrêt et son instance.
     ApplicationFermeture => "application-fermeture", 409;
     // La raison donnée au système pendant qu'une création le retient éveillé (`powercfg /requests`).
@@ -83,7 +82,6 @@ codes! {
     AncienneInstanceSeFerme => "ancienne-instance-se-ferme", 409;
     DemarrageNonConfirme => "demarrage-non-confirme", 500;
     ServeurArreteAuLancement => "serveur-arrete-au-lancement", 500;
-    MoodixNeRepondPas => "moodix-ne-repond-pas", 500;
     MoodixNaPasPuDemarrer => "moodix-n-a-pas-pu-demarrer", 500;
     ServeurArrete => "serveur-arrete", 500;
     ControlePerdu => "controle-perdu", 500;
@@ -145,7 +143,6 @@ codes! {
     CheminImageHistoriqueInvalide => "chemin-image-historique-invalide", 400;
     ImageEnregistreeEndommagee => "image-enregistree-endommagee", 400;
     ApercuIntrouvable => "apercu-introuvable", 404;
-    ApercuIndisponible => "apercu-indisponible", 404;
     ApercuEndommage => "apercu-endommage", 400;
     // Les versions des maquettes montrées par l'outil `preview` (moodix_store::apercus).
     ApercuVersionIntrouvable => "apercu-version-introuvable", 404;
@@ -180,7 +177,6 @@ codes! {
     GalerieTexteInvalide => "galerie-texte-invalide", 400;
     GalerieMetadonneesProfondes => "galerie-metadonnees-profondes", 400;
     GalerieImagesSeparees => "galerie-images-separees", 400;
-    GalerieMetadonneesInvalides => "galerie-metadonnees-invalides", 400;
     GalerieMetadonneesLourdes => "galerie-metadonnees-lourdes", 400;
     SourceSortieInvalide => "source-sortie-invalide", 400;
     CheminSortieInvalide => "chemin-sortie-invalide", 400;
@@ -435,7 +431,6 @@ codes! {
     DistributionTropDImages => "distribution-trop-d-images", 400;
     DistributionVoixInvalide => "distribution-voix-invalide", 400;
     DistributionIdentifiantInvalide => "distribution-identifiant-invalide", 400;
-    DistributionIllisible => "distribution-illisible", 500;
     DistributionMembreParti => "distribution-membre-parti", 404;
     DistributionTropDeMembres => "distribution-trop-de-membres", 400;
     DistributionMotPris => "distribution-mot-pris", 400;
@@ -638,7 +633,6 @@ codes! {
     BoucleParametresRessource => "boucle-parametres-ressource", 502;
     BoucleLecturesRestantes => "boucle-lectures-restantes", 400;
     BoucleConversationChangee => "boucle-conversation-changee", 409;
-    BoucleSauvegardeImpossible => "boucle-sauvegarde-impossible", 500;
     BoucleModelePasDemarre => "boucle-modele-pas-demarre", 503;
     BoucleTourEnCours => "boucle-tour-en-cours", 409;
     BoucleTourIntrouvable => "boucle-tour-introuvable", 404;
@@ -769,7 +763,6 @@ codes! {
     ModeleInvalide => "modele-invalide", 400;
     StylesInvalides => "styles-invalides", 400;
     StyleInvalide => "style-invalide", 400;
-    RouteGenerationIntrouvable => "route-generation-introuvable", 404;
     BobineExporte => "bobine-exporte", 409;
     // Les versions d'un modèle (lib/model-versions.mjs) et les réglages de la génération (lib/generation-service.mjs).
     VersionAucune => "version-aucune", 400;
@@ -893,7 +886,6 @@ codes! {
     DicteePasDemarreDit => "dictee-pas-demarre-dit", 502;
     DicteePasDemarre => "dictee-pas-demarre", 502;
     DicteeTropLongue => "dictee-trop-longue", 413;
-    DicteeAnnulee => "dictee-annulee", 499;
     DicteeDelai => "dictee-delai", 504;
     DicteeNeRepondPas => "dictee-ne-repond-pas", 502;
     DicteeSonNonEcrit => "dictee-son-non-ecrit", 502;
@@ -1259,7 +1251,6 @@ codes! {
     InstallationAutreSysteme => "installation-autre-systeme", 400;
     InstallationPlusRecente => "installation-plus-recente", 409;
     InstallationDossierRefuse => "installation-dossier-refuse", 400;
-    InstallationInterrompue => "installation-interrompue", 409;
     InstallationMoodixOuvert => "installation-moodix-ouvert", 409;
     InstallationOccupee => "installation-occupee", 409;
     InstallationFichierTenu => "installation-fichier-tenu", 500;

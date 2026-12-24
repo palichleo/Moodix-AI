@@ -107,18 +107,13 @@ impl Chercher {
             return Err(Echec::new("Websearch query is empty"));
         }
         contexte
-            .obtenir(Demande {
-                outil: NOM.into(),
-                genre: Genre::Recherche,
-                detail: requete.to_string(),
-                chemin: PathBuf::new(),
-                lieu: Lieu::Dehors,
-                lecture_seule: true,
-                supprime: false,
-                continue_: false,
-                ecrit: None,
-                deplacements: None,
-            })
+            .obtenir(Demande::lecture(
+                NOM,
+                Genre::Recherche,
+                requete.to_string(),
+                PathBuf::new(),
+                Lieu::Dehors,
+            ))
             .await?;
         let resultats = self
             .exa

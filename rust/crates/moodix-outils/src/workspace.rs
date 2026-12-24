@@ -64,7 +64,7 @@ fn simple(chemin: PathBuf) -> PathBuf {
 }
 
 /// Les liens suivis d'affilée, au plus : au-delà, ils tournent en rond.
-const LIENS: usize = 40;
+pub(crate) const LIENS: usize = 40;
 
 /// Le chemin réel de `cible` : sa plus longue partie qui existe, liens suivis, puis le reste tel quel. Un lien dont la
 /// cible n'existe pas encore est suivi aussi : écrire à travers lui la créerait là où il mène.
@@ -321,7 +321,7 @@ impl Workspace {
         self.lieu(absolu)
     }
 
-    fn sur_un_autre_serveur(&self, absolu: &Path) -> bool {
+    pub(crate) fn sur_un_autre_serveur(&self, absolu: &Path) -> bool {
         serveur(absolu).is_some_and(|nom| serveur(&self.depart).as_ref() != Some(&nom))
     }
 

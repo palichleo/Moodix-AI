@@ -14,15 +14,17 @@
 use std::convert::Infallible;
 use std::ffi::OsString;
 use std::fmt;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use axum::body::{Body, Bytes};
 use moodix_core::chemins::Dossiers;
-use moodix_core::file::File;
 use moodix_core::{Annulation, Code, Probleme};
 use tokio::sync::watch;
+
+use crate::etat::{Etat, Interieur};
+use crate::routes::systeme::occupe;
 
 /// Ce qu'une relance demande : remplacer le serveur de ce port et de ce dossier, quand il ne fait plus rien.
 #[derive(Debug, Clone)]
@@ -143,7 +145,8 @@ const EN_MARCHE: &str = "{\"state\":\"running\"}\n";
 pub struct Controle {
     regles: ReglesControle,
     arret: Annulation,
-    file: Arc<File>,
+    /// Ce qui dit si quelque chose tourne.
+    etat: OnceLock<Weak<Interieur>>,
     tenu: AtomicBool,
     deja: AtomicBool,
     relance: AtomicBool,
@@ -153,17 +156,29 @@ pub struct Controle {
 }
 
 impl Controle {
-    pub fn new(regles: ReglesControle, arret: Annulation, file: Arc<File>) -> Arc<Controle> {
+    pub fn new(regles: ReglesControle, arret: Annulation) -> Arc<Controle> {
         Arc::new(Controle {
             regles,
             arret,
-            file,
+            etat: OnceLock::new(),
             tenu: AtomicBool::new(false),
             deja: AtomicBool::new(false),
             relance: AtomicBool::new(false),
             tour: AtomicU64::new(0),
             fin: watch::channel(None).0,
         })
+    }
+
+    pub fn lier(&self, etat: &Etat) {
+        // Lié une fois, à l'assemblage du serveur.
+        let _ = self.etat.set(etat.faible());
+    }
+
+    async fn rien_ne_tourne(&self) -> bool {
+        match self.etat.get().and_then(Etat::depuis) {
+            Some(etat) => !occupe(&etat).await,
+            None => true,
+        }
     }
 
     pub fn regles(&self) -> &ReglesControle {
@@ -281,7 +296,7 @@ impl Controle {
                 if lui.arret.est_annulee() || lui.tenu() {
                     return;
                 }
-                if lui.file.en_cours().is_empty() {
+                if lui.rien_ne_tourne().await {
                     let depuis = *libre_depuis.get_or_insert_with(Instant::now);
                     if depuis.elapsed() >= lui.regles.apres_perte {
                         tracing::info!("plus personne ne conduit ce serveur et rien ne tourne : il s'arrête");

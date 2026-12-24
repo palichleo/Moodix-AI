@@ -144,6 +144,15 @@ pub(super) struct Relation {
     pub(super) dehors: bool,
 }
 
+/// La partie de cette nature parmi `relations` ; vide quand il n'y en a pas.
+pub(super) fn nommee(relations: &HashMap<String, Relation>, nature: &str) -> String {
+    relations
+        .values()
+        .find(|relation| relation.nature == nature && !relation.dehors)
+        .map(|relation| relation.cible.clone())
+        .unwrap_or_default()
+}
+
 pub(super) struct Archive {
     zip: ZipArchive<BufReader<Source>>,
     bornes: Rc<Bornes>,

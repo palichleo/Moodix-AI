@@ -78,6 +78,22 @@ pub struct Demande {
 }
 
 impl Demande {
+    /// Une demande qui ne fait que lire ou chercher.
+    pub fn lecture(outil: &str, genre: Genre, detail: String, chemin: PathBuf, lieu: Lieu) -> Demande {
+        Demande {
+            outil: outil.to_owned(),
+            genre,
+            detail,
+            chemin,
+            lieu,
+            lecture_seule: true,
+            supprime: false,
+            continue_: false,
+            ecrit: None,
+            deplacements: None,
+        }
+    }
+
     /// Ce que le modèle lit quand elle est refusée.
     pub fn refus(&self) -> Echec {
         Echec(format!(

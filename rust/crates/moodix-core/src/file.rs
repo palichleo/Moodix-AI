@@ -246,7 +246,9 @@ impl File {
             }
             // Un travail de fond ne gêne qu'un autre travail de fond.
             let gene_ferme = gene(etat.entrees.iter().filter(|e| demande.de_fond || !e.de_fond), &lieux);
-            let cedent = gene_ferme.is_none() && gene(etat.entrees.iter(), &lieux).is_some();
+            // Même derrière un autre qui le gêne aussi ; pas pour une demande refusée, qui n'attendra pas.
+            let prendra = gene_ferme.is_none() || politique == Politique::Attendre;
+            let cedent = !demande.de_fond && prendra && gene(etat.entrees.iter(), &lieux).is_some();
             if cedent {
                 let siens = |e: &&Entree| e.de_fond && (genent(&e.lieux, &lieux) || partagent(&e.lieux, &lieux));
                 etat.entrees.iter().filter(siens).for_each(|e| e.annulation.annuler());
@@ -545,6 +547,23 @@ mod essais {
             drop(tenu);
             bientot(arret).await.unwrap();
         }
+    }
+
+    /// Il laisse aussi sa place à qui attend d'abord un autre travail : sinon, celui-là attendrait ensuite toute sa fin.
+    #[tokio::test]
+    async fn un_travail_de_fond_laisse_sa_place_a_qui_attend_aussi_un_autre() {
+        let file = File::new(None);
+        let reponse = libre(&file, case(2)).await.unwrap();
+        let fond = libre(&file, case(2).de_fond()).await.unwrap();
+        let changer = || Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false);
+        // Refusé, il ne prendra pas la place : le travail de fond continue.
+        libre(&file, changer()).await.unwrap_err();
+        assert!(!fond.annulation().est_annulee());
+        let changer = attendre(&file, changer());
+        laisser_tourner().await;
+        assert!(fond.annulation().est_annulee());
+        drop((reponse, fond));
+        bientot(changer).await.unwrap();
     }
 
     #[tokio::test]

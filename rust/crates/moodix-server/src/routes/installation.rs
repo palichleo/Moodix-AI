@@ -403,7 +403,7 @@ async fn ce_qui_finit(etat: &Etat) -> Option<&'static str> {
     if genres.contains(&Genre::Telechargement) || etat.llama.installation_en_cours() {
         return Some("telechargement");
     }
-    crate::routes::systeme::occupe(etat).then_some("travail")
+    crate::routes::systeme::occupe(etat).await.then_some("travail")
 }
 
 fn occupee() -> Probleme {

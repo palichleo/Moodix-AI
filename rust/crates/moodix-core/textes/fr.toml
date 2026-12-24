@@ -48,7 +48,6 @@
 "ancienne-instance-se-ferme" = "L’ancienne instance termine sa fermeture. Relancez dans quelques secondes."
 "demarrage-non-confirme" = "Le démarrage de l’application n’a pas pu être confirmé."
 "serveur-arrete-au-lancement" = "Le serveur s’est arrêté au lancement."
-"moodix-ne-repond-pas" = "Moodix ne répond pas. Fermez-le par son icône près de l’horloge, puis relancez-le."
 "moodix-n-a-pas-pu-demarrer" = "Moodix n’a pas pu démarrer : {erreur}."
 "serveur-arrete" = "Le serveur de Moodix s’est arrêté."
 "controle-perdu" = "La connexion de contrôle a été interrompue."
@@ -86,7 +85,6 @@
 "raccourci-echoue" = "Le raccourci n’a pas pu être créé sur le Bureau ({raison})."
 "raccourci-absent" = "Le raccourci n’a pas pu être créé sur le Bureau."
 
-# Les téléchargements (moodix-net).
 # Les conversations, les projets, les prises, les préférences, la reprise (étape 2, moodix-store).
 "conversation-id-invalide" = "Identifiant de conversation invalide."
 "conversation-trop-lourde" = "La conversation dépasse la taille maximale de l’historique."
@@ -113,7 +111,6 @@
 "chemin-image-historique-invalide" = "Chemin d’image d’historique invalide."
 "image-enregistree-endommagee" = "Image enregistrée endommagée."
 "apercu-introuvable" = "Aperçu introuvable."
-"apercu-indisponible" = "Aperçu indisponible."
 "apercu-endommage" = "Aperçu endommagé."
 "apercu-version-introuvable" = "Cette version de la maquette est introuvable."
 "apercu-fichier-trop-lourd" = "Une maquette fait 1 Mo au plus."
@@ -145,7 +142,6 @@
 "galerie-texte-invalide" = "Texte de galerie invalide."
 "galerie-metadonnees-profondes" = "Métadonnées de galerie trop profondes."
 "galerie-images-separees" = "Les images doivent être des copies d’analyse séparées."
-"galerie-metadonnees-invalides" = "Métadonnées de galerie invalides."
 "galerie-metadonnees-lourdes" = "Métadonnées de galerie trop volumineuses."
 "source-sortie-invalide" = "Source de sortie invalide."
 "chemin-sortie-invalide" = "Chemin de sortie invalide."
@@ -402,7 +398,6 @@
 "distribution-trop-d-images" = "{max} images au plus."
 "distribution-voix-invalide" = "Voix invalide."
 "distribution-identifiant-invalide" = "Identifiant invalide."
-"distribution-illisible" = "La distribution de ce projet ne se lit pas."
 "distribution-membre-parti" = "Ce personnage ou ce lieu n’est plus dans la distribution."
 "distribution-trop-de-membres" = "{max} personnages et lieux au plus."
 "distribution-mot-pris" = "« {mot} » nomme déjà {qui} de la distribution."
@@ -527,7 +522,6 @@
 "boucle-parametres-ressource" = "Paramètres de ressource invalides."
 "boucle-lectures-restantes" = "Il reste {n} lecture{s} pour ce tour : lis-en moins, ou réponds sans lire."
 "boucle-conversation-changee" = "Cette conversation a changé dans un autre onglet : votre message n’est pas parti."
-"boucle-sauvegarde-impossible" = "Impossible de sauvegarder ce message. Vérifiez le dossier history ou désactivez l’historique."
 "boucle-modele-pas-demarre" = "Le modèle n’a pas démarré."
 "boucle-tour-en-cours" = "Attendez la fin de la réponse ou de la génération en cours."
 "boucle-tour-introuvable" = "Cette demande est introuvable."
@@ -656,7 +650,6 @@
 "modele-invalide" = "Modèle invalide."
 "styles-invalides" = "Styles invalides : trois LoRA au plus."
 "style-invalide" = "Style invalide : un LoRA de la liste et une force entre -4 et 4."
-"route-generation-introuvable" = "Route de génération introuvable."
 "bobine-exporte" = "La Bobine exporte un film. Attendez sa fin."
 
 # Les versions d'un modèle (lib/model-versions.mjs) et les réglages de la génération (lib/generation-service.mjs).
@@ -762,7 +755,6 @@
 "dictee-pas-demarre-dit" = "Le moteur de la dictée n’a pas démarré : llama.cpp dit « {dit} »"
 "dictee-pas-demarre" = "Le moteur de la dictée n’a pas démarré : {raison}"
 "dictee-trop-longue" = "La dictée dure deux minutes au plus."
-"dictee-annulee" = "Dictée annulée."
 "dictee-delai" = "Le moteur de la dictée n’a pas répondu à temps : il redémarrera à la prochaine dictée."
 "dictee-ne-repond-pas" = "Le moteur de la dictée ne répond pas."
 "dictee-son-non-ecrit" = "Le moteur de la dictée n’a pas pu écrire ce son ({statut})."
@@ -1004,7 +996,6 @@
 "installation-autre-systeme" = "Ce paquet est fait pour {systeme} ({processeur}), pas pour cet ordinateur."
 "installation-plus-recente" = "Une version plus récente de Moodix est déjà installée ({installee})."
 "installation-dossier-refuse" = "Ce dossier ne peut pas recevoir Moodix : {raison}"
-"installation-interrompue" = "Une installation a été interrompue dans {dossier} : reprenez-la ou annulez-la d’abord."
 "installation-moodix-ouvert" = "Moodix est ouvert : fermez-le avant de le désinstaller."
 "installation-occupee" = "Moodix s’installe ou se met déjà à jour. Attendez un instant, puis réessayez."
 "installation-fichier-tenu" = "Windows a refusé d’écrire un fichier de Moodix. Un antivirus ou un programme ouvert le tient sans doute : attendez un instant, puis réessayez."

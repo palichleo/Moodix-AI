@@ -4,7 +4,7 @@
 mod nombres;
 
 use super::Refus;
-use super::archive::Archive;
+use super::archive::{Archive, nommee};
 use super::feuille::{Feuille, Formules, MAX_COLONNES, adresse, classeur};
 use super::redaction::MAX_TEXTE;
 use super::xml::{Evenement, Lecteur, mesurer, vrai};
@@ -226,13 +226,7 @@ pub(super) fn lire(archive: &mut Archive) -> Result<String, Refus> {
         .principale()?
         .ok_or_else(|| Refus::Abime("its workbook is missing".into()))?;
     let relations = archive.parties(&principale)?;
-    let nommee = |nature: &str| {
-        relations
-            .values()
-            .find(|relation| relation.nature == nature && !relation.dehors)
-            .map(|relation| relation.cible.clone())
-            .unwrap_or_default()
-    };
+    let nommee = |nature: &str| nommee(&relations, nature);
     let (onglets, depuis_1904) = onglets(archive, &principale)?;
     let outils = Classeur {
         communs: Communs::lire(archive, &nommee("sharedStrings"))?,

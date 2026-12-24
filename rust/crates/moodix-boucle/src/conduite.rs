@@ -3363,13 +3363,7 @@ impl Boucle {
         {
             // La conversation gardée pendant l'attente donnait à son appel ouvert le résultat « resté sans suite »
             // (`closedCalls`) : il part, la réponse de l'utilisateur prend sa place.
-            conduite.messages.retain(|message| {
-                !(message["role"] == "tool"
-                    && message["tool_call_id"] == appel.as_str()
-                    && message["content"]
-                        .as_str()
-                        .is_some_and(|contenu| contenu.contains("\"unanswered\":true")))
-            });
+            sans_suite(&mut conduite.messages, &appel);
             self.vivants.lock().await.push(vivant);
             tokio::spawn(async move {
                 let fin = conduite.reprendre_l_attente(&appel).await;

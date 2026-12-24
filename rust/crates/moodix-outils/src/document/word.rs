@@ -10,7 +10,7 @@ mod styles;
 use std::collections::HashMap;
 
 use super::Refus;
-use super::archive::{Archive, Relation};
+use super::archive::{Archive, Relation, nommee};
 use super::redaction::{Bloc, Redaction, suivi};
 use super::xml::{Evenement, Lecteur};
 use numeros::Numeros;
@@ -237,13 +237,7 @@ pub(super) fn lire(archive: &mut Archive) -> Result<String, Refus> {
         .principale()?
         .ok_or_else(|| Refus::Abime("its text is missing".into()))?;
     let relations = archive.parties(&principale)?;
-    let nommee = |nature: &str| {
-        relations
-            .values()
-            .find(|relation| relation.nature == nature && !relation.dehors)
-            .map(|relation| relation.cible.clone())
-            .unwrap_or_default()
-    };
+    let nommee = |nature: &str| nommee(&relations, nature);
     let parties = [
         (Appel::Note, nommee("footnotes")),
         (Appel::NoteDeFin, nommee("endnotes")),

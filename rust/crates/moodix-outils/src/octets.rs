@@ -5,7 +5,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use crate::changements::{Suivi, suivre};
 
@@ -150,9 +150,24 @@ pub(crate) fn remplacer(octets: &[u8], places: &[Range<usize>], remplace: &str) 
     }
 }
 
+/// Refuse un nom que Windows ne donne à aucun fichier, avec son erreur. Il ne le dit pas toujours lui-même : écrire
+/// « note: un.txt » ferait un fichier « note » vide, le contenu caché derrière lui.
+pub(crate) fn nom_permis(chemin: &Path) -> io::Result<()> {
+    const ERROR_INVALID_NAME: i32 = 123;
+    let refuse = |partie: Component<'_>| match partie {
+        Component::Normal(nom) => nom.to_string_lossy().contains(['<', '>', ':', '"', '|', '?', '*']),
+        Component::Prefix(_) | Component::RootDir | Component::CurDir | Component::ParentDir => false,
+    };
+    if cfg!(windows) && chemin.components().any(refuse) {
+        return Err(io::Error::from_raw_os_error(ERROR_INVALID_NAME));
+    }
+    Ok(())
+}
+
 /// Écrit `octets` dans `chemin` pour le modèle, ses dossiers créés s'il le faut : toutes les écritures de l'agent passent
 /// ici, et laissent de quoi les défaire (`changements`).
 pub(crate) fn ecrire(chemin: &Path, octets: &[u8], suivi: Suivi<'_>) -> io::Result<()> {
+    nom_permis(chemin)?;
     suivre(chemin, octets, suivi, || {
         if let Some(parent) = chemin.parent() {
             fs::create_dir_all(parent)?;

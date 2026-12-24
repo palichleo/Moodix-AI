@@ -174,18 +174,13 @@ impl Montrer {
         // Le même accord que `read` : hors du Workspace, rien n'est lu avant.
         if lecture_demandee(chemin.lieu) {
             contexte
-                .obtenir(Demande {
-                    outil: NOM.into(),
-                    genre: Genre::Lecture,
-                    detail: saisie.path.clone(),
-                    chemin: chemin.absolu.clone(),
-                    lieu: chemin.lieu,
-                    lecture_seule: true,
-                    supprime: false,
-                    continue_: false,
-                    ecrit: None,
-                    deplacements: None,
-                })
+                .obtenir(Demande::lecture(
+                    NOM,
+                    Genre::Lecture,
+                    saisie.path.clone(),
+                    chemin.absolu.clone(),
+                    chemin.lieu,
+                ))
                 .await?;
         }
         let (absolu, _) = lire_texte(&self.workspace, &saisie.path).map_err(|echec| {

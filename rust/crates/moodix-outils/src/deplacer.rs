@@ -25,6 +25,7 @@ use crate::changements::{Acte, Annonce, Arrivee, Etat, Issue, Nature, Temoin};
 use crate::couche::{Couche, Ici, cle};
 use crate::ecrit::Ecrit;
 use crate::empreintes::seul_a_ecrire;
+use crate::octets::nom_permis;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments};
 use crate::workspace::Workspace;
 
@@ -161,6 +162,7 @@ pub(crate) fn juger(couche: &Couche, voulu: &Voulu) -> Result<(), Saute> {
     if nature == Nature::Dossier && !casse && cle(vers).starts_with(cle(de)) {
         return Err(Saute::DansLuiMeme);
     }
+    nom_permis(vers).map_err(|erreur| Saute::Refuse(erreur.to_string()))?;
     // Dit d'avance pour ne pas créer de dossier en vain ; c'est le renommage qui garantit que rien n'est écrasé.
     match couche.leger(vers) {
         Ok(_) if !casse => return Err(Saute::Prise),
@@ -433,6 +435,9 @@ impl Deplacer {
         let faits = tokio::task::spawn_blocking(move || tout(&voulus, temoin.as_deref(), &annulation, &Simplement))
             .await
             .map_err(ailleurs)?;
+        for (voulu, _) in lus.iter().flatten().zip(&faits).filter(|(_, fait)| fait.is_ok()) {
+            self.workspace.empreintes.deplacer(&voulu.de, &voulu.vers);
+        }
         let mut faits = faits.into_iter();
         let bilan: Vec<Result<(), Saute>> = lus
             .into_iter()
@@ -453,7 +458,7 @@ fn voulu(workspace: &Workspace, paire: &Paire) -> Result<Voulu, Saute> {
     {
         vers.push(nom);
     }
-    if workspace.depart().starts_with(&de) {
+    if cle(workspace.depart()).starts_with(cle(&de)) {
         return Err(Saute::Refuse("the working directory itself cannot move".into()));
     }
     if workspace.tient_un_secret(&de) {

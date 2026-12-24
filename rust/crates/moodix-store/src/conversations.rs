@@ -634,12 +634,11 @@ pub fn ajouter_une_note(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    let jamais_parti = lue.get("incomplete") == Some(&Value::Bool(true))
-        && messages.last().is_some_and(|dernier| {
-            dernier.get("role").and_then(Value::as_str) == Some("user")
-                && dernier.get("internal") != Some(&Value::Bool(true))
-        });
-    messages.insert(messages.len() - usize::from(jamais_parti), note.clone());
+    let sans_reponse = messages.last().is_some_and(|dernier| {
+        dernier.get("role").and_then(Value::as_str) == Some("user")
+            && dernier.get("internal") != Some(&Value::Bool(true))
+    });
+    messages.insert(messages.len() - usize::from(sans_reponse), note.clone());
     let mut entree = Map::new();
     entree.insert("id".into(), json!(id));
     for cle in ["instructions", "incomplete"] {

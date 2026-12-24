@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use moodix_machine::renommer;
 
 use crate::changements::{Contenu, Etat, LISTE_MAX, Liste, Nature, empreinte_de, lister};
-use crate::workspace::plus_proche_reel;
+use crate::workspace::{LIENS, defait, plus_proche_reel};
 
 /// Ce qu'on a mis quelque part.
 #[derive(Debug, Clone)]
@@ -83,6 +83,29 @@ impl Couche {
         Ici::Vrai(chemin.to_owned())
     }
 
+    /// Où mène `chemin` par les liens qui s'y trouvent, ceux qui viennent d'être déplacés compris ; sur le vrai disque, le
+    /// système les suit lui-même.
+    pub fn suivre(&self, chemin: &Path) -> PathBuf {
+        let mut chemin = chemin.to_owned();
+        if self.0.is_empty() {
+            return chemin;
+        }
+        for _ in 0..LIENS {
+            let ancetres: Vec<&Path> = chemin.ancestors().collect();
+            let par_un_lien = ancetres.into_iter().rev().find_map(|lien| {
+                let Ici::Vrai(ou) = self.ici(lien) else { return None };
+                let vers = fs::read_link(ou).ok()?;
+                let reste = chemin.strip_prefix(lien).ok()?;
+                Some(defait(&lien.parent()?.join(vers)).join(reste))
+            });
+            match par_un_lien {
+                Some(suite) => chemin = suite,
+                None => break,
+            }
+        }
+        chemin
+    }
+
     /// Ce qui a été mis sous `dossier`, à n'importe quelle profondeur.
     fn dessous<'a>(&'a self, dossier: &Path) -> impl Iterator<Item = (&'a PathBuf, &'a (PathBuf, Pose))> {
         let debut = cle(dossier);
@@ -148,7 +171,7 @@ impl Couche {
         self.enfants(dossier).is_ok_and(|enfants| enfants.is_empty())
     }
 
-    fn lister(&self, dossier: &Path) -> io::Result<Option<Liste>> {
+    pub fn lister(&self, dossier: &Path) -> io::Result<Option<Liste>> {
         if let (Ici::Vrai(ou), None) = (self.ici(dossier), self.dessous(dossier).next()) {
             return lister(&ou, LISTE_MAX);
         }

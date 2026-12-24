@@ -288,18 +288,13 @@ impl Lire {
         // Hors du Workspace, l'accord d'abord : rien n'est lu avant, pas même la liste du dossier d'un fichier absent.
         if lecture_demandee(chemin.lieu) && !sortie_d_un_programme {
             contexte
-                .obtenir(Demande {
-                    outil: self.spec.nom.clone(),
-                    genre: Genre::Lecture,
-                    detail: saisie.path.clone(),
-                    chemin: chemin.absolu.clone(),
-                    lieu: chemin.lieu,
-                    lecture_seule: true,
-                    supprime: false,
-                    continue_: false,
-                    ecrit: None,
-                    deplacements: None,
-                })
+                .obtenir(Demande::lecture(
+                    &self.spec.nom,
+                    Genre::Lecture,
+                    saisie.path.clone(),
+                    chemin.absolu.clone(),
+                    chemin.lieu,
+                ))
                 .await?;
         }
         let absolu = chemin.absolu;
