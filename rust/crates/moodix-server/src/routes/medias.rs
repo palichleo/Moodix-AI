@@ -190,8 +190,12 @@ async fn archive_demandee(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     let demandees: Vec<Value> = corps
         .get("takes")
         .and_then(Value::as_array)
-        .map(|prises| prises.iter().take(moodix_media::zip::FICHIERS).cloned().collect())
+        .cloned()
         .unwrap_or_default();
+    // Au-delà, refusé : une archive coupée sans un mot ferait croire que tout y est.
+    if demandees.len() > moodix_media::zip::FICHIERS {
+        return Err(Probleme::new(Code::TropDePrisesATelecharger).into());
+    }
     let session = etat.session.clone();
     let sorties = etat.dossiers.sorties.clone();
     let mut fichiers: Vec<moodix_media::zip::FichierZip> = etat

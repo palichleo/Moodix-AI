@@ -1987,6 +1987,25 @@ test('(Léo, 22/12) Échap dans un champ de la fiche le quitte et garde la prise
   assert.equal(dialog.open, false);
 });
 
+test('(24/12) sa tuile partie avec son fichier, la prise fermée rend la main à celle qui a pris sa place', async t => {
+  const { ui, $ } = await fixture(t),
+    record = { ...native('partie'), outputs: [{ source: { filename: 'partie.png' }, take: 1 }] },
+    page = {},
+    rendue = [],
+    tuile = nom => ({ isConnected: true, classList: ['library-pick'], focus: () => rendue.push(nom) }),
+    liste = { isConnected: true, tuiles: [tuile('avant'), tuile('elle'), tuile('après')], getElementsByClassName: () => liste.tuiles },
+    elle = liste.tuiles[1];
+  elle.parentElement = liste;
+  globalThis.document.body = page;
+  globalThis.document.activeElement = elle;
+  await ui.viewOutput(record, 0, new Blob(['x'], { type: 'image/png' }));
+  elle.isConnected = false;
+  liste.tuiles = [liste.tuiles[0], liste.tuiles[2]];
+  globalThis.document.activeElement = page;
+  $('original-dialog').close();
+  assert.deepEqual(rendue, ['après']);
+});
+
 test('(clavier) la prise fermée rend la main à ce qui l’avait ; un autre foyer pris entre-temps le garde', async t => {
   const { ui, $ } = await fixture(t),
     dialog = $('original-dialog'),

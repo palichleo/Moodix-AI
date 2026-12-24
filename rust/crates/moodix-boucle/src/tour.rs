@@ -277,6 +277,9 @@ pub struct Fin {
     /// Le message est revenu dans la boîte : rien n'a été reçu.
     #[serde(default)]
     pub rendu: bool,
+    /// « Interrompre » l'a arrêté, de n'importe quelle fenêtre (sans lui, le serveur s'est arrêté).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub arrete: bool,
     /// Le modèle n'est jamais venu : son message reste, la ligne dit pourquoi.
     #[serde(default)]
     pub modele_absent: bool,

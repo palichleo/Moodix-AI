@@ -205,6 +205,8 @@ pub struct Vivant {
     close: AtomicBool,
     /// Un message a été mis dans la boîte de sa conversation pendant qu'il tourne.
     message_depose: AtomicBool,
+    /// « Interrompre » demandé, ici ou d'une autre fenêtre : sa fin le dit, un arrêt du serveur ne le pose pas.
+    arret_demande: AtomicBool,
     /// Un sous-agent : la conversation qui l'a lancé.
     parent: Option<String>,
     /// L'étape en cours (il pense, lit, attend, génère) : dite à la page avec la vue du tour.
@@ -944,6 +946,7 @@ async fn commencer_dedans(
         etat: std::sync::Mutex::new((EtatTour::Recu, donnees)),
         close: AtomicBool::new(false),
         message_depose: AtomicBool::new(false),
+        arret_demande: AtomicBool::new(false),
         parent: famille.as_ref().map(|famille| famille.parent.clone()),
         etape: std::sync::Mutex::new(None),
         debut: Some(Instant::now()),
@@ -1460,6 +1463,7 @@ impl Conduite {
     /// La fin d'un tour (`finally` de sendMessage) : ce qui a été reçu est gardé, sinon le message revient à la page.
     async fn finir(&mut self, etat: EtatTour, mut fin: Fin) {
         self.ranger_les_dossiers();
+        fin.arrete = etat == EtatTour::Interrompu && self.vivant.arret_demande.load(Ordering::SeqCst);
         if self.vivant.cachee() {
             return self.finir_cachee(etat, &fin).await;
         }
@@ -2915,6 +2919,7 @@ impl Boucle {
     pub async fn arreter(&self, id: &str) -> Result<Value, Probleme> {
         let vivant = self.vivant(id).await;
         if let Some(vivant) = &vivant {
+            vivant.arret_demande.store(true, Ordering::SeqCst);
             vivant.annulation.annuler();
         }
         if vivant.as_ref().is_none_or(|vivant| vivant.etat().fini()) {
@@ -3029,6 +3034,12 @@ impl Boucle {
             .any(|v| v.est_de(conversation) && !v.etat().fini() && !attend(v))
     }
 
+    /// Un tour de `conversation` (ou d'un de ses sous-agents) n'est pas fini, qu'il travaille ou qu'il attende.
+    pub async fn pas_fini(&self, conversation: &str) -> bool {
+        let vivants = self.vivants.lock().await;
+        vivants.iter().any(|v| v.est_de(Some(conversation)) && !v.etat().fini())
+    }
+
     /// `conversation` (ou toutes) part à la corbeille : son tour qui attend une réponse finit d'abord. Il la
     /// réécrivait à sa fin, et elle en revenait.
     pub async fn arreter_avant_la_corbeille(&self, conversation: Option<&str>) {
@@ -3095,6 +3106,7 @@ impl Boucle {
             etat: std::sync::Mutex::new((etat, donnees.clone())),
             close: AtomicBool::new(false),
             message_depose: AtomicBool::new(false),
+            arret_demande: AtomicBool::new(false),
             parent: None,
             etape: std::sync::Mutex::new(None),
             debut: None,

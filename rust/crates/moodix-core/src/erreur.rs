@@ -61,6 +61,7 @@ codes! {
     InstanceChangee => "instance-changee", 409;
     OperationEnCoursRelance => "operation-en-cours-relance", 409;
     OperationEnCours => "operation-en-cours", 409;
+    ConversationPasFinieDeplacer => "conversation-pas-finie-deplacer", 409;
     InstanceDejaOuverte => "instance-deja-ouverte", 409;
     PortOccupe => "port-occupe", 409;
     DossierPageIntrouvable => "dossier-page-introuvable", 500;
@@ -279,6 +280,7 @@ codes! {
     FilmNonGarde => "film-non-garde", 500;
     AucunFichierATelecharger => "aucun-fichier-a-telecharger", 404;
     ArchiveTropLourde => "archive-trop-lourde", 413;
+    TropDePrisesATelecharger => "trop-de-prises-a-telecharger", 413;
     ArchivePartie => "archive-partie", 404;
     // Le moteur Python des créations (moodix-engines::python) ; les phrases de lib/generation-worker.mjs.
     PythonNeRepondPas => "python-ne-repond-pas", 503;

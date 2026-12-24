@@ -926,6 +926,10 @@ async fn projet_deplacer(State(etat): State<Etat>, requete: Request) -> Resultat
     {
         return Err(refus(Code::OperationEnCours));
     }
+    // Un tour qui attend garde le dossier du projet où il a commencé : la commande acceptée ensuite y irait.
+    if etat.boucle().pas_fini(&deplacee).await {
+        return Err(refus(Code::ConversationPasFinieDeplacer));
+    }
     let onglet = onglet(&entetes);
     let session = etat.session.clone();
     let resume = etat

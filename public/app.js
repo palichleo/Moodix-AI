@@ -4471,7 +4471,8 @@ async function sendMessage(event) {
       },
     });
   } catch (error) {
-    const canceled = signal.aborted;
+    // Arrêtée d'une autre fenêtre : arrêtée tout de même, pas coupée.
+    const canceled = signal.aborted || Boolean(error.fin?.arrete);
     // Refused, another tab having written the conversation since (0.6.103): the message goes back to the box, the
     // conversation is read again once the turn is over (worksOver).
     if (error.stale) (state.staleIds ??= new Set()).add(talkId);
@@ -4481,7 +4482,8 @@ async function sendMessage(event) {
     if (!canceled && !stale && !enAttente && !(output || reasoning || usedTool)) blocage = error;
     loading.stop();
     // (21/12) Interrompu : ce qui attendait revient dans la saisie, puis, avant, le message lui-même s'il n'est pas parti.
-    if (canceled) await rendreLesMessages(talkId);
+    // (Arrêtée d'ailleurs, ce qui attendait revient à la saisie de la fenêtre qui l'a arrêtée.)
+    if (signal.aborted) await rendreLesMessages(talkId);
     if (enAttente) {
       userView.remove();
       view.article.remove();

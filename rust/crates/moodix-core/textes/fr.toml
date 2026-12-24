@@ -25,6 +25,7 @@
 "instance-changee" = "L’instance à relancer a changé."
 "operation-en-cours-relance" = "Terminez l’opération en cours, puis relancez l’application pour charger les derniers fichiers."
 "operation-en-cours" = "Attendez la fin de l’opération en cours."
+"conversation-pas-finie-deplacer" = "Moodix AI n’a pas fini dans cette conversation : répondez-lui ou arrêtez-le avant de la déplacer."
 "instance-deja-ouverte" = "Moodix est déjà ouvert sur ce dossier de données ({dossier})."
 "port-occupe" = "Le port {port} est déjà utilisé. Relancez l’application avec son lanceur pour retrouver l’instance existante."
 "dossier-page-introuvable" = "Le dossier de la page est introuvable : {dossier}."
@@ -263,6 +264,7 @@
 # Le ZIP des prises choisies dans les Archives (server.mjs, lib/takes-zip.mjs).
 "aucun-fichier-a-telecharger" = "Aucun fichier à télécharger."
 "archive-trop-lourde" = "Trop lourd pour une seule archive : choisissez moins de prises."
+"trop-de-prises-a-telecharger" = "Une archive tient 5 000 prises au plus : choisissez-en moins."
 "archive-partie" = "Cette archive n’est plus là : choisissez de nouveau les prises."
 "python-ne-repond-pas" = "Le moteur Python ne répond pas au démarrage."
 "python-indisponible" = "Python indisponible : {raison}"

@@ -218,6 +218,8 @@ await api.lire('/api/start', {});
   const { corps: tour } = await api.tour(conversation, mots);
   const attente = await api.attendre(tour.id, ['attente', 'fini', 'echec']);
   verifier('une question sur des prises attend l’utilisateur', attente.etat === 'attente', attente.etat);
+  const deplacee = await api.lire('/api/projects/move', { id: conversation, projectId: 'inbox' });
+  verifier('… et la conversation ne se déplace pas pendant ce temps', deplacee.statut === 409 && JSON.stringify(deplacee.corps).includes('avant de la déplacer'), JSON.stringify(deplacee.corps));
   const avant = await recus(dossiers);
   await serveur.tuer();
   serveur = await relancer(dossiers);

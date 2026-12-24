@@ -409,6 +409,18 @@ async fn le_film_d_une_prise_et_l_onde_d_un_son_des_archives() {
         (aucune.statut, aucune.json()["error"].as_str()),
         (404, Some("Aucun fichier à télécharger."))
     );
+    // Plus qu'une archive n'en tient : dit, jamais coupée en silence.
+    let prises: Vec<Value> = (0..5001)
+        .map(|_| serde_json::json!({ "conversationId": CONV, "id": VIDEO }))
+        .collect();
+    let trop = json_de(&lance, "POST /api/takes/zip", serde_json::json!({ "takes": prises })).await;
+    assert_eq!(
+        (trop.statut, trop.json()["error"].as_str()),
+        (
+            413,
+            Some("Une archive tient 5 000 prises au plus : choisissez-en moins.")
+        )
+    );
     arreter(lance).await;
 }
 

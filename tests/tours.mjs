@@ -135,6 +135,17 @@ test('(23/12) interrompue avant son premier mot : le serveur dit si le message r
   }
 });
 
+test('(24/12) arrêtée d’une autre fenêtre : interrompue, pas « la connexion » ; le serveur parti, si', async () => {
+  for (const arrete of [true, false]) {
+    const fil = fauxFil(),
+      { modelLoading, ui, vue } = page(),
+      fini = tourParLeServeur({ api: async () => ({ json: async () => ({ id: 't1' }) }), fil, ui, signal: new AbortController().signal, talkId: 'c1', view: vue(), history: [], content: 'Cherche.', loading: modelLoading(), started: 0, poser() {} });
+    await new Promise(resolve => setTimeout(resolve, 5));
+    fil.dire({ quoi: 'etat', etat: 'interrompu', tour: { etat: 'interrompu', fin: { arrete } } });
+    await assert.rejects(fini, erreur => (arrete ? erreur.name === 'AbortError' && erreur.fin.arrete : /connexion/.test(erreur.message)));
+  }
+});
+
 test('(23/12) une question attend pendant l’image : le tour finit sur elle sans un mot, son dernier bloc se tait', async () => {
   const blocs = [],
     livres = [];

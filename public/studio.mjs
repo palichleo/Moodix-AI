@@ -3521,12 +3521,17 @@ export function setupStudio({
     if (!info.styles.length) section.append(node('p', 'studio-lora-note', 'Aucun LoRA : le dossier loras est vide.'));
     else if (draft.styles.length >= MAX_STYLES) section.append(node('p', 'studio-lora-note', 'Trois LoRA, c’est le maximum.'));
     else {
+      // (0.6.549) Never a LoRA that is no style (« Layout to Render »), unless there is none other. Never one added
+      // already: every file taken, a note in the place of the button.
+      const taken = draft.styles.map(style => style.name),
+        free = info.styles.filter(file => !info.stylesHeld?.[file]),
+        next = (free.length ? free : info.styles).find(file => !taken.includes(file));
+      if (next === undefined) {
+        section.append(node('p', 'studio-lora-note', 'Chacun de vos LoRA est déjà ajouté.'));
+        return section;
+      }
       const add = button('studio-lora-plus', '', () => {
-        // (0.6.549) Never a LoRA that is no style (« Layout to Render »), unless there is none other.
-        const taken = draft.styles.map(style => style.name),
-          free = info.styles.filter(file => !info.stylesHeld?.[file]),
-          first = free.find(file => !taken.includes(file)) ?? free[0] ?? info.styles[0];
-        draft.styles.push({ name: first, strength: 1 });
+        draft.styles.push({ name: next, strength: 1 });
         render();
       });
       add.append(icone('plus', 'petite'), node('span', '', draft.styles.length ? 'Ajouter un autre LoRA' : 'Ajouter un LoRA'));

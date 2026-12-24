@@ -4960,6 +4960,18 @@ test('« Enrichir le prompt » names the family of the model in hand: Qwen-Image
   }
 });
 
+test('(24/12) un seul fichier de LoRA : ajouté une fois, « Ajouter un autre » ne se propose plus', async () => {
+  const image = { id: 'w', name: 'Image', styled: true, roles: {}, limits: sizes, direct: true, size: { width: 1024, height: 1024 }, settings: [], seeded: true };
+  const { body, restore } = await studioPage({ create_image: [image] }, {}, { styles: ['a.safetensors'] });
+  try {
+    body.find('studio-lora-plus')[0].onclick();
+    assert.equal(body.find('studio-lora-row').length, 1);
+    assert.deepEqual(body.find('studio-lora-plus'), []);
+  } finally {
+    restore();
+  }
+});
+
 test('« Améliorer le prompt » rewrites what is typed, which can be taken back; three LoRAs at most', async () => {
   const image = {
     id: 'w',
@@ -4980,6 +4992,8 @@ test('« Améliorer le prompt » rewrites what is typed, which can be taken back
       'studio/enrich': ({ prompt }) =>
         new Promise(resolve => (answer = () => resolve({ prompt: 'A lighthouse at dusk. (' + prompt + ')' }))),
     },
+    // Trois fichiers : un LoRA ne s'ajoute pas deux fois.
+    { styles: ['a.safetensors', 'b.safetensors', 'c.safetensors'] },
   );
   const { body, asked, restore } = studio;
   try {

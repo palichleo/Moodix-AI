@@ -46,6 +46,25 @@ import { DESSINS } from './prises/dessins.mjs';
 import { boiteDeMaquette } from './prises/maquette-ecrans.mjs';
 import { etiquetteDeLaPrise, maquettesDansLaVue, nomDeLaPrise } from './prises/maquette.mjs';
 
+/**
+ * La place d'un élément dans ses listes, relevée tant qu'il y est : redessinées sans lui, ce qui la rend donne
+ * l'élément de même sorte qui s'y trouve (le dernier, s'il était à la fin), ou rien.
+ */
+function placeGardee(element) {
+  const sorte = element?.classList?.[0],
+    hotes = [];
+  if (sorte)
+    for (let hote = element.parentElement; hote; hote = hote.parentElement)
+      hotes.push([hote, Array.from(hote.getElementsByClassName(sorte)).indexOf(element)]);
+  return () => {
+    for (const [hote, rang] of hotes) {
+      const restants = hote.isConnected ? hote.getElementsByClassName(sorte) : [];
+      if (restants.length) return restants[Math.min(rang, restants.length - 1)];
+    }
+    return null;
+  };
+}
+
 /** (0.6.912) An object in 3D in its box, as the maquette lays its picture: 560 × 560, a little left of the middle. */
 const OBJECT_BOX = Object.freeze({ x: 310, y: 70, width: 560, height: 560 });
 /** (0.6.915) A prompt longer than this is folded in its panel (the maquette). */
@@ -279,6 +298,7 @@ export function setupMediaWindow({
   const notice = texte => (dialog.open ? avis.dire(texte) : auDehors(texte));
   let viewVersion = 0,
     opener = null,
+    aSaPlace = () => null,
     viewController = null,
     shown = null,
     around = null,
@@ -906,10 +926,12 @@ export function setupMediaWindow({
   // (Au clavier) La prise fermée, la main revient à ce qui l'avait avant elle (sa tuile), sauf si autre chose l'a
   // prise entre-temps : le navigateur ne le fait pas seul pour cette fenêtre, et Tab repartait du haut de la page.
   dialog.addEventListener('close', () => {
-    const back = opener,
+    // (Sa tuile partie, son fichier disparu : celle qui a pris sa place dans la liste.)
+    const back = opener && (opener.isConnected ? opener : aSaPlace()),
       doc = globalThis.document,
       held = doc?.activeElement;
     opener = null;
+    aSaPlace = () => null;
     if (back?.isConnected && (!held || held === doc.body || held === dialog || dialog.contains?.(held)))
       back.focus?.({ preventScroll: true });
   });
@@ -1398,6 +1420,7 @@ export function setupMediaWindow({
     const opening = !dialog.open;
     if (opening) {
       opener = globalThis.document?.activeElement ?? null;
+      aSaPlace = placeGardee(opener);
       // (0.6.911) Not modal: under the bar of Moodix, whose Moodix AI stays in reach (app.js, takeOpened).
       dialog.show();
       layout();

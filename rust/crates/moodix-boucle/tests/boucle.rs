@@ -408,6 +408,8 @@ async fn un_seul_tour_par_conversation_et_l_arret_rend_le_message() {
     let fin = attendre_l_etat(&monde.boucle, &id, "interrompu").await;
     // Rien reçu : le message revient dans la boîte de la page, et reste le dernier, pas parti.
     assert_eq!(fin["fin"]["rendu"], true);
+    // Dit « arrêté » : la fenêtre qui n'a rien demandé n'y voit pas une coupure.
+    assert_eq!(fin["fin"]["arrete"], true);
     assert!(fin["fin"].get("sansReponse").is_none());
     assert_eq!(monde.boucle.bloque(CONVERSATION).await.unwrap(), None);
     assert_eq!(monde.boucle.en_cours().await, json!({"tours": []}));

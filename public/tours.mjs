@@ -535,8 +535,8 @@ export async function tourParLeServeur(t) {
     const lu = await termine;
     await file;
     const fin = lu?.fin ?? {};
-    // Interrompu sans « Arrêter » ici : le serveur arrêté ou relancé pendant le tour (ou l'arrêt d'un autre onglet).
-    if (lu?.etat === 'interrompu' && !signal.aborted) throw new Error('La connexion a été interrompue.');
+    // Interrompu sans « Arrêter » ni ici ni dans une autre fenêtre : le serveur arrêté ou relancé pendant le tour.
+    if (lu?.etat === 'interrompu' && !signal.aborted && !fin.arrete) throw new Error('La connexion a été interrompue.');
     if (lu?.etat === 'interrompu') throw Object.assign(new Error('Interrompu.'), { name: 'AbortError', fin });
     if (lu?.etat === 'echec') {
       if (!fin.modeleAbsent) t.poser({ waitingForModel: false });
