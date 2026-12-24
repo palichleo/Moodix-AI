@@ -605,6 +605,26 @@ async fn rien_ne_part_sans_place_pour_un_workflow_de_l_utilisateur_ni_deux_fois(
 }
 
 #[tokio::test]
+async fn un_dossier_ou_rien_ne_s_ecrit_est_dit() {
+    let banc = banc(catalogue_par_defaut(), TOUT).await;
+    // Un fichier à la place du dossier des modèles : comme un disque absent, rien ne peut y être créé.
+    std::fs::write(&banc.modeles, "").unwrap();
+    let refus = banc
+        .telechargements
+        .commencer(&le_modele_seul(), true, false)
+        .await
+        .unwrap_err();
+    let dossier = banc.modeles.join("diffusion_models");
+    assert_eq!(
+        refus.texte(),
+        format!(
+            "Impossible d’écrire {} : vérifiez que son disque est branché et que vous pouvez y écrire.",
+            dossier.display()
+        )
+    );
+}
+
+#[tokio::test]
 async fn coupe_en_route_il_reprend_de_lui_meme_ou_il_en_etait() {
     let banc = banc(catalogue_par_defaut(), TOUT).await;
     banc.hub.gestes.lock().unwrap().push_back(Geste::Moitie);

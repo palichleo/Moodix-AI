@@ -495,7 +495,8 @@ fn disque(erreur: io::Error, nom: &str) -> Probleme {
     if erreur.kind() == io::ErrorKind::StorageFull {
         Probleme::new(Code::DisquePlein).avec("nom", nom).cause(erreur)
     } else {
-        Probleme::interne(erreur)
+        // Un disque débranché, un dossier sans droit d'écriture : dit, pas « erreur inattendue ».
+        Probleme::new(Code::DisqueEcriture).avec("nom", nom).cause(erreur)
     }
 }
 

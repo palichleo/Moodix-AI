@@ -5073,7 +5073,13 @@ function openFound({ item, line, panel }) {
   const tab = panel?.dataset.settingsPanel,
     page = item.closest?.('[data-settings-page]')?.dataset.settingsPage || '';
   if (tab) settingsTabs.select(tab);
-  if (tab && page) settingsPages.open(tab, page);
+  // La page « llm » est celle d'un LLM, rien n'y est écrit sans lui : celui déjà ouvert, sinon celui en usage ;
+  // sans LLM local, « Ajouter un LLM ».
+  if (page === 'llm') {
+    const known = state.detectedModels || [],
+      id = [state.llmPageId, $('detected-model').value].find(value => known.some(entry => entry.id === value));
+    if (!openLLMPage(id ?? known[0]?.id)) return void settingsPages.open(tab, 'ajout', { focus: true });
+  } else if (tab && page) settingsPages.open(tab, page);
   const click = item.dataset.settingsClick && $(item.dataset.settingsClick);
   if (click && !click.disabled) click.click();
   const target = (item.dataset.settingsTarget && $(item.dataset.settingsTarget)) || line;

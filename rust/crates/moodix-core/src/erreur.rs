@@ -232,6 +232,7 @@ codes! {
     TelechargementTropGros => "telechargement-trop-gros", 502;
     TelechargementArrete => "telechargement-arrete", 409;
     DisquePlein => "disque-plein", 507;
+    DisqueEcriture => "disque-ecriture", 500;
     // Les médias : FFmpeg, les films assemblés, les films des prises, les sons importés, les fichiers des bobines.
     FfmpegIntrouvable => "ffmpeg-introuvable", 409;
     FfmpegSansSource => "ffmpeg-sans-source", 409;

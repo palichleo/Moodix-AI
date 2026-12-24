@@ -210,6 +210,7 @@
 "telechargement-modele-introuvable" = "Modèle introuvable."
 "jeton-hugging-face-invalide" = "Jeton Hugging Face invalide."
 "disque-plein" = "Le disque est plein : {nom} n’a pas pu être écrit en entier."
+"disque-ecriture" = "Impossible d’écrire {nom} : vérifiez que son disque est branché et que vous pouvez y écrire."
 
 # Les médias. Sans ancienne phrase (FFmpeg, un fichier illisible) : écrites pour le portage.
 "ffmpeg-introuvable" = "FFmpeg est introuvable : les films et les sons des bobines viendront avec lui."

@@ -753,7 +753,12 @@ impl Telechargements {
         for etape in &plan {
             for fichier in &etape.fichiers {
                 let dossier = (self.dossier_de)(workflow.pipeline(), &etape.manquant.role).unwrap_or_default();
-                std::fs::create_dir_all(&dossier).map_err(Probleme::interne)?;
+                // Un disque débranché, un dossier sans droit d'écriture.
+                std::fs::create_dir_all(&dossier).map_err(|erreur| {
+                    Probleme::new(Code::DisqueEcriture)
+                        .avec("nom", dossier.display())
+                        .cause(erreur)
+                })?;
                 let reste = fichier.taille - deja_la(fichier);
                 match besoins.iter_mut().find(|(sien, _)| *sien == dossier) {
                     Some((_, octets)) => *octets += reste,

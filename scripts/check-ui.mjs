@@ -13452,6 +13452,15 @@ try {
   await run('Moodix AI : « ‹ Moodix AI » ramène à l’onglet, le focus sur Réglages', () =>
     click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
     js(`${aiPage('')} && Boolean(document.activeElement?.matches('#llm-list button.llm-settings'))`), { within: 2000 });
+  // La page d'un LLM jamais ouverte s'ouvre écrite depuis la recherche (elle venait sans titre ni modèle).
+  await run('Moodix AI : « Ouvrir » un réglage de mémoire ouvre la page du LLM, écrite', () =>
+    js(`(() => { document.getElementById('llm-page-title').textContent = '';
+      const input = document.getElementById('settings-search'); input.value = 'memoire'; input.dispatchEvent(new Event('input'));
+      const row = [...document.querySelectorAll('#settings-found .settings-found-row')].find(row => row.querySelector('.settings-found-name').textContent === 'Où il tourne');
+      row?.querySelector('button').click(); return Boolean(row); })()`), () =>
+    js(`${aiPage('llm')} && document.getElementById('llm-page-title').textContent.length > 0`), { within: 2500 });
+  await run('Moodix AI : revenu de la page trouvée, à l’onglet', () => click('#settings-panel-ai [data-settings-page="llm"] [data-settings-back]'), () =>
+    js(aiPage('')), { within: 2000 });
   // (0.6.790) Ajouter un LLM: three gestures, each a row clicked whole (no title that lists them, no button at the end
   // of a row), the folder of the LLMs an icon beside the file; no page of accounts (they are lines of « Vos LLM »).
   const addPage = `document.querySelector('#settings-panel-ai [data-settings-page="ajout"]')`;
