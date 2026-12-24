@@ -173,6 +173,20 @@ test('le fil change l’état de chaque ligne : son tour, l’accord à son nom,
   ]);
 });
 
+test('deux sous-agents du même nom : seul celui qui demande un accord vous attend', t => {
+  poserPage(t);
+  const fil = fauxFil(),
+    registre = registreDesSousAgents({ fil }),
+    vue = reponse(),
+    signes = () => lignes(vue.article).map(ligne => dite(ligne)[0]);
+  annonce(registre, vue, 'a1', 'c1', 'Relecture');
+  annonce(registre, vue, 'a2', 'c2', 'Relecture');
+  fil.etat('p', 'attente', { attente: { kind: 'accord', qui: 'Relecture' }, etape: { genre: 'attend', resume: 'npm test', accord: true, appel: 'a2' } });
+  assert.deepEqual(signes(), ['En cours', 'À vous']);
+  fil.etat('p', 'effet');
+  assert.deepEqual(signes(), ['En cours', 'En cours']);
+});
+
 test('son temps est celui du serveur, et avance chaque seconde ; quand il vous attend, il n’en montre pas', t => {
   poserPage(t);
   let heure = 0,

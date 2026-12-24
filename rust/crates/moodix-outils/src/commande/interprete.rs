@@ -4,7 +4,9 @@
 
 use std::env;
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf, Prefix};
+
+use moodix_machine::processus::Commande;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interprete {
@@ -41,6 +43,75 @@ fn pour_git_bash(ligne: &str) -> String {
     }
     donnee
 }
+
+/// La ligne donnée à PowerShell, dans l'environnement de `cmd`.
+const LIGNE: &str = "LIGNE_DE_L_AGENT";
+/// `cmd` ne lance pas une ligne de plus de 8191 signes.
+const LIGNE_MAX: usize = 7500;
+
+/// Les arguments de PowerShell avant la ligne à lancer.
+const POUR_POWERSHELL: [&str; 3] = ["-NoProfile", "-NonInteractive", "-Command"];
+
+/// `texte` entre guillemets, tel qu'un programme de Windows le relit d'un seul tenant.
+fn cite(texte: &str) -> String {
+    let mut cite = String::from("\"");
+    let mut barres = 0;
+    for c in texte.chars() {
+        if c == '"' {
+            cite.extend(std::iter::repeat_n('\\', barres + 1));
+        }
+        barres = if c == '\\' { barres + 1 } else { 0 };
+        cite.push(c);
+    }
+    cite.extend(std::iter::repeat_n('\\', barres));
+    cite.push('"');
+    cite
+}
+
+/// Windows PowerShell écrit dans la page de code de sa console, et y perd ce qu'elle n'a pas (« € », « ’ », « → »). `cmd` met
+/// d'abord la sienne en UTF-8, puis le lance avec la même ligne, au signe près : elle passe par une variable, que `cmd`
+/// remplace une fois sa propre ligne lue. Tous nommés par leur chemin : `cmd` chercherait d'abord dans le dossier du projet.
+struct EnUtf8 {
+    cmd: PathBuf,
+    /// Ce que `cmd` lance.
+    suite: String,
+    /// La valeur de `LIGNE`.
+    ligne: String,
+}
+
+impl EnUtf8 {
+    /// Rien quand `cmd` ne le peut pas : un autre PowerShell, une ligne trop longue, un dossier du réseau.
+    fn new(programme: &Path, ligne: &str, dossier: &Path) -> Option<Self> {
+        let disque = matches!(dossier.components().next(), Some(Component::Prefix(debut)) if matches!(debut.kind(), Prefix::Disk(_)));
+        let ligne = cite(ligne);
+        if programme != Path::new(POWERSHELL)
+            || !disque
+            || ligne.encode_utf16().count() > LIGNE_MAX
+            || ligne.contains('\0')
+        {
+            return None;
+        }
+        let systeme = PathBuf::from(env::var_os("SystemRoot")?).join("System32");
+        let (cmd, chcp) = (systeme.join("cmd.exe"), systeme.join("chcp.com"));
+        let programme = systeme.join("WindowsPowerShell").join("v1.0").join(POWERSHELL);
+        let simple = systeme
+            .to_str()?
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ":\\_-.".contains(c));
+        if !simple || ![&cmd, &chcp, &programme].iter().all(|fichier| fichier.is_file()) {
+            return None;
+        }
+        let suite = format!(
+            "{} 65001 >nul & {} {} !{LIGNE}!",
+            chcp.display(),
+            programme.display(),
+            POUR_POWERSHELL.join(" ")
+        );
+        Some(Self { cmd, suite, ligne })
+    }
+}
+
+const POWERSHELL: &str = "powershell.exe";
 
 impl Interprete {
     /// `programme` : PowerShell si son nom le dit, un shell POSIX sinon.
@@ -83,7 +154,7 @@ impl Interprete {
         }
         Self {
             nom: "PowerShell".into(),
-            programme: "powershell.exe".into(),
+            programme: POWERSHELL.into(),
             powershell: true,
         }
     }
@@ -107,17 +178,95 @@ impl Interprete {
         self.powershell || ["bash", "sh", "dash", "zsh", "ksh"].contains(&nom.as_str())
     }
 
+    /// La commande qui lui fait lancer `ligne` dans `dossier`.
+    pub(crate) fn commande(&self, ligne: &str, dossier: &Path) -> Commande {
+        let commande = match EnUtf8::new(&self.programme, ligne, dossier) {
+            Some(EnUtf8 { cmd, suite, ligne }) => Commande::new(cmd)
+                .arguments(["/d", "/v:on", "/s", "/c", suite.as_str()])
+                .variable(LIGNE, ligne),
+            None => Commande::new(&self.programme).arguments(self.arguments(ligne)),
+        };
+        commande.dossier(dossier)
+    }
+
     /// Les arguments qui lui font lancer `ligne`.
-    pub(crate) fn arguments(&self, ligne: &str) -> Vec<OsString> {
+    fn arguments(&self, ligne: &str) -> Vec<OsString> {
         if self.powershell {
-            vec![
-                "-NoProfile".into(),
-                "-NonInteractive".into(),
-                "-Command".into(),
-                ligne.into(),
-            ]
+            POUR_POWERSHELL.into_iter().chain([ligne]).map(OsString::from).collect()
         } else {
             vec!["-c".into(), pour_git_bash(ligne).into()]
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod essais {
+    use std::os::windows::process::CommandExt as _;
+    use std::process::{Command, Output};
+
+    use super::*;
+
+    const SANS_FENETRE: u32 = 0x0800_0000;
+
+    /// `ligne` lancée depuis une console en page 850, comme sur un Windows français : telle quelle, puis par `EnUtf8`.
+    fn en_850(ligne: &str) -> Option<[Output; 2]> {
+        let ici = env::temp_dir();
+        let en_utf8 = EnUtf8::new(Path::new(POWERSHELL), ligne, &ici)?;
+        let lancer = |suivies: &str, suite: String| {
+            Command::new(&en_utf8.cmd)
+                .raw_arg(format!("/d /v:{suivies} /s /c \"chcp 850 >nul & {suite}\""))
+                .env(LIGNE, &en_utf8.ligne)
+                .current_dir(&ici)
+                .creation_flags(SANS_FENETRE)
+                .output()
+                .ok()
+        };
+        let sans = format!("{POWERSHELL} {} !{LIGNE}!", POUR_POWERSHELL.join(" "));
+        let avec = format!("{} /d /v:on /s /c \"{}\"", en_utf8.cmd.display(), en_utf8.suite);
+        Some([lancer("on", sans)?, lancer("off", avec)?])
+    }
+
+    #[test]
+    fn powershell_parle_en_utf_8_quelle_que_soit_la_page_de_la_console() {
+        let [sans, avec] = en_850("Write-Output 'été €'").unwrap();
+        assert!(sans.stdout.starts_with(b"\x82t\x82 "), "{:?}", sans.stdout);
+        assert_eq!(String::from_utf8(avec.stdout).unwrap(), "été €\r\n");
+        // Un vieux programme de Windows aussi.
+        let [_, avec] = en_850("cmd /c echo é").unwrap();
+        assert_eq!(String::from_utf8(avec.stdout).unwrap(), "é\r\n");
+    }
+
+    #[test]
+    fn la_ligne_reste_la_meme_ses_erreurs_et_son_code_aussi() {
+        for ligne in [
+            r#"Write-Output "a  b" 'c"d' '%PATH%' '!PATH!' '^&|<>' 'e\'"#,
+            "Write-Output 'un'\nWrite-Output 'deux' # fin\n",
+            "Write-Output '\u{0021}LIGNE_DE_L_AGENT\u{0021}'; exit 4",
+            "Get-Item absent",
+            "ls && pwd",
+            "cmd /c exit 3",
+            "Write-Output 'sans fin",
+        ] {
+            let [sans, avec] = en_850(ligne).unwrap();
+            let dit = |sortie: &Output| {
+                (
+                    sortie.status.code(),
+                    String::from_utf8_lossy(&sortie.stdout).into_owned(),
+                    String::from_utf8_lossy(&sortie.stderr).into_owned(),
+                )
+            };
+            assert_eq!(dit(&sans), dit(&avec), "{ligne}");
+        }
+    }
+
+    #[test]
+    fn ce_que_cmd_ne_peut_pas_part_comme_avant() {
+        let ici = env::temp_dir();
+        let direct =
+            |programme: &str, ligne: &str, dossier: &Path| EnUtf8::new(Path::new(programme), ligne, dossier).is_none();
+        assert!(!direct(POWERSHELL, "ls", &ici));
+        assert!(direct(POWERSHELL, &"a".repeat(8000), &ici));
+        assert!(direct(POWERSHELL, "ls", Path::new(r"\\serveur\partage")));
+        assert!(direct("C:/x/pwsh.exe", "ls", &ici));
     }
 }

@@ -7,6 +7,7 @@
 //!
 //! - `chemins` : le dossier où mène un chemin écrit dans une réponse.
 //! - `commande` : demander quelque chose à un programme du système, borné dans le temps.
+//! - `console` : la page de code où un programme de Windows écrit dans sa console.
 //! - `detection`, `composants` : la machine pour le choix de llama.cpp (`detectDevice`), les versions de ce sur
 //!   quoi Moodix tourne (lib/components.mjs).
 //! - `direct` : l'ordinateur en direct, sa carte, sa mémoire, son processeur, le disque des modèles (lib/system-live.mjs).
@@ -22,6 +23,8 @@ pub mod cartes;
 pub mod chemins;
 pub mod commande;
 pub mod composants;
+#[allow(unsafe_code, reason = "lire une page de code est un appel du système")]
+pub mod console;
 pub mod detection;
 pub mod direct;
 pub mod disques;

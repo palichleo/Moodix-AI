@@ -3483,6 +3483,14 @@ async fn un_sous_agent_explore_qui_lit_hors_du_workspace_vous_le_demande_avec_so
         .to_string();
     let (vue, id) = attendre_l_accord(&monde, &tour).await;
     assert_eq!(vue["attente"]["qui"], "Trouver les exports");
+    // L'appel qui l'a lancé : la page y reconnaît sa ligne, deux sous-agents pouvant porter le même nom.
+    assert_eq!(vue["etape"]["accord"], true);
+    assert!(
+        vue["etape"]["appel"]
+            .as_str()
+            .is_some_and(|appel| !appel.is_empty() && appel != vue["attente"]["id"]),
+        "{vue}"
+    );
     assert_eq!(vue["attente"]["genre"], "lecture");
     // L'attente est celle de l'appel qui l'a lancé ; ensuite, il travaille de nouveau, et rien n'est compté deux fois.
     assert_eq!(vue["etape"]["genre"], "attend");

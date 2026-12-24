@@ -7,6 +7,7 @@
 mod direct;
 mod interprete;
 mod lecture;
+mod sortie;
 mod suppression;
 
 use std::path::Path;
@@ -14,7 +15,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::future::BoxFuture;
-use moodix_machine::processus::{self, Commande};
+use moodix_machine::console;
+use moodix_machine::processus;
 use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -66,15 +68,22 @@ async fn lire_flux(flux: Option<impl AsyncRead + Unpin>, ecrit: Ecrit) {
         return;
     };
     let mut morceau = [0u8; 8192];
-    while let Ok(n) = flux.read(&mut morceau).await {
+    // Un caractère coupé entre deux lectures attend sa suite : l'autre flux écrirait au milieu.
+    let mut lus = Vec::new();
+    loop {
+        let n = flux.read(&mut morceau).await.unwrap_or(0);
+        lus.extend_from_slice(&morceau[..n]);
+        let pris = if n == 0 { lus.len() } else { sortie::entiers(&lus) };
+        let mut garde = ecrit.lock().await;
+        if garde.0.len() + pris > MAX_GARDE {
+            garde.1 += pris;
+        } else {
+            garde.0.extend_from_slice(&lus[..pris]);
+        }
+        drop(garde);
+        lus.drain(..pris);
         if n == 0 {
             break;
-        }
-        let mut garde = ecrit.lock().await;
-        if garde.0.len() + n > MAX_GARDE {
-            garde.1 += n;
-        } else {
-            garde.0.extend_from_slice(&morceau[..n]);
         }
     }
 }
@@ -168,9 +177,9 @@ impl Lancer {
                 ecrit: None,
             })
             .await?;
-        let mut commande = Commande::new(self.interprete.programme())
-            .arguments(self.interprete.arguments(&saisie.command))
-            .dossier(&dossier)
+        let mut commande = self
+            .interprete
+            .commande(&saisie.command, &dossier)
             // Ni elle ni ce qu'elle lance ne parle au serveur de Moodix.
             .de_l_agent();
         // Les réglages de Moodix ne regardent pas une commande que le modèle a écrite.
@@ -189,7 +198,8 @@ impl Lancer {
             tokio::spawn(lire_flux(enfant.sortie(), ecrit.clone())),
             tokio::spawn(lire_flux(enfant.erreurs(), ecrit.clone())),
         ];
-        let mut en_direct = Direct::default();
+        let page = console::page();
+        let mut en_direct = Direct::new(page);
         let fin = {
             let attente = enfant.attendre();
             let limite = tokio::time::sleep(Duration::from_millis(delai));
@@ -223,10 +233,7 @@ impl Lancer {
         if let Some(ecoute) = contexte.ecoute {
             en_direct.dire(&octets, true, ecoute);
         }
-        let mut sortie = String::from_utf8_lossy(&octets)
-            .replace("\r\n", "\n")
-            .trim_end()
-            .to_owned();
+        let mut sortie = sortie::texte(&octets, page).replace("\r\n", "\n").trim_end().to_owned();
         if perdus > 0 {
             sortie.push_str(&format!("\n[{perdus} more bytes of output were not captured]"));
         }
@@ -263,5 +270,28 @@ impl Outil for Lancer {
     }
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move { self.lancer(lire_arguments(arguments)?, contexte).await })
+    }
+}
+
+#[cfg(test)]
+mod essais {
+    use tokio::io::AsyncWriteExt as _;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn un_caractere_coupe_entre_deux_lectures_reste_entier_quand_l_autre_flux_ecrit() {
+        let ecrit: Ecrit = Arc::default();
+        let (mut sortie, lue) = tokio::io::duplex(64);
+        let lecteur = tokio::spawn(lire_flux(Some(lue), ecrit.clone()));
+        sortie.write_all(b"caf\xc3").await.unwrap();
+        while ecrit.lock().await.0.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        lire_flux(Some(&b" erreur "[..]), ecrit.clone()).await;
+        sortie.write_all(b"\xa9 fin\xc3").await.unwrap();
+        drop(sortie);
+        lecteur.await.unwrap();
+        assert_eq!(ecrit.lock().await.0, b"caf erreur \xc3\xa9 fin\xc3");
     }
 }

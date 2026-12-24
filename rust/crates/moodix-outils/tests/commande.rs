@@ -489,3 +489,41 @@ async fn une_ligne_sans_espace_est_lancee_telle_que_montree() {
         assert!(rendu.contains(attendu), "{commande} : {rendu}");
     }
 }
+
+#[cfg(windows)]
+#[tokio::test]
+async fn sans_git_powershell_garde_ses_accents_son_code_et_son_delai() {
+    let d = Dossier::new();
+    let b = outils_d_agent(Options {
+        creation: true,
+        workspace: Workspace::dossier(&d.travail()).unwrap(),
+        limites: Limites {
+            octets: 8192,
+            dossier: None,
+        },
+        images: None,
+        interprete: Some(Interprete::new(std::path::Path::new("powershell.exe"))),
+        web: None,
+        recherche: None,
+    });
+    fs::write(d.travail().join("chcp.bat"), "@echo le mauvais").unwrap();
+    // La console est en UTF-8, et la ligne se lance dans le dossier du projet.
+    let ligne = "'été €'; [Console]::OutputEncoding.CodePage; (Get-Location).Path; exit 4";
+    let dit = lancer(&b, json!({ "command": ligne })).await.unwrap();
+    assert!(dit.starts_with("été €\n65001\n"), "{dit}");
+    assert!(dit.contains("travail\n") && dit.contains("[exit code 4,"), "{dit}");
+    // Au bout de son délai, PowerShell s'arrête avec `cmd`.
+    let numero = d.travail().join("pid.txt");
+    let ligne = "Set-Content pid.txt $PID; Start-Sleep 60";
+    let dit = lancer(&b, json!({"command": ligne, "timeout": 5000})).await.unwrap();
+    assert!(dit.contains("timed out after 5 s"), "{dit}");
+    let pid = fs::read_to_string(numero).unwrap().trim().parse().unwrap();
+    attendre_que("PowerShell arrêté", async || {
+        if moodix_machine::processus::vivant(pid) {
+            Err(pid)
+        } else {
+            Ok(())
+        }
+    })
+    .await;
+}

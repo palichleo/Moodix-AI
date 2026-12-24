@@ -228,17 +228,23 @@ export function registreDesSousAgents({
   const parAppel = new Map(),
     // La conversation d'un sous-agent → sa dernière fiche (`task_id` en reprend une : le dernier appel la suit).
     parConversation = new Map(),
-    // La conversation principale → le nom du sous-agent dont elle pose la demande d'accord (null : aucune).
+    // La conversation principale → `{appel, nom}` du sous-agent dont elle pose la demande d'accord (null : aucune).
     accords = new Map(),
     // Les conversations principales dont la réponse tourne.
     vivantes = new Set();
   let arreter = null;
 
+  /** La demande d'accord est la sienne : par son appel, deux sous-agents pouvant porter le même nom ; sans lui, par son nom. */
+  function demande(fiche) {
+    const posee = accords.get(fiche.principale);
+    if (!posee) return false;
+    return parAppel.has(posee.appel) ? posee.appel === fiche.appel : Boolean(fiche.nom) && posee.nom === fiche.nom;
+  }
   const etatDe = fiche =>
     etatDuSousAgent({
       tour: fiche.tour,
       rapport: fiche.rapport,
-      accord: Boolean(fiche.nom) && accords.get(fiche.principale) === fiche.nom,
+      accord: demande(fiche),
       // (Ceux d'une réponse d'avant ne tournent plus, même si une autre se fait.)
       vivante: Boolean(fiche.dansLeFil) && vivantes.has(fiche.principale),
     });
@@ -321,7 +327,8 @@ export function registreDesSousAgents({
       const principale = evenement.conversationId;
       if (deLaPrincipale(principale).length) {
         const qui = evenement.etat === 'attente' && typeof evenement.tour?.attente?.qui === 'string' ? evenement.tour.attente.qui.trim() : null;
-        accords.set(principale, qui);
+        // (L'étape de la conversation principale dit l'appel qui demande.)
+        accords.set(principale, qui === null ? null : { appel: evenement.tour.etape?.appel ?? '', nom: qui });
         principaleVivante(principale, !FINIS.includes(evenement.etat));
       } else if (sienne) battre();
     });
