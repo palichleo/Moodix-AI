@@ -9,11 +9,10 @@
  * serveur (`film`). Moodix AI écrit ce qui se passe dans celles qui n'ont pas de texte (`write`). Le code garde ses noms :
  * montage, plans, sounds.
  */
-import { FORMATS, sizeLabel, sizeRefusal, sizeTag } from './formats.mjs';
-import { montageShapeOf, montageSizeChoices, montageSizeIn, sizeHeld } from './montage-model.mjs';
-import { missingThumbnail, surVignette, thumbnailOf, vignetteFaite } from './thumbnails.mjs';
+import { FORMATS } from './formats.mjs';
+import { montageSizeChoices } from './montage-model.mjs';
+import { surVignette, thumbnailOf, vignetteFaite } from './thumbnails.mjs';
 import { creationEnCours, imageDeDepart } from './studio/encours.mjs';
-import { completeStrip, filmStrip, posterOf } from './reel-pictures.mjs';
 import { SMALL, keepMark, marked, opinionsOf, paintMarks, paintWave, sameTake } from './take-tile.mjs';
 import { castKind, put, sizeTile, soundOf, takeTile, tileParts, watchMarks, waveLevels } from './take-tile.mjs';
 import { choiceBar, choiceChange, choicePressed, downloadTakes } from './take-choice.mjs';
@@ -24,25 +23,26 @@ import { icone } from './composants/noeud.mjs';
 import { dessin } from './prises/dessins.mjs';
 import { menuChoix, ouvrirMenu } from './composants/menu.mjs';
 import { fermer } from './composants/panneau.mjs';
-import { cadreDuFormat } from './studio/format.mjs';
 import { aLEcran, formatDeTuile, poserLesPrises } from './studio/planche.mjs';
 import { memeBobine, reunir } from './studio/reunir.mjs';
 import { LIGHT_SIDE, channelsOf, lightPixels, paintLight } from './media-light.mjs';
 import { OBJECT_REFUSED, objectPicture } from './objects.mjs';
 import { playerLine, playerRoom, screenProgress, watchIdle } from './take-player.mjs';
+import { GAP, setupFilms } from './bobine/films.mjs';
+import { setupMenu } from './bobine/menu.mjs';
+import { DEFAULT_MODEL, setupModeles } from './bobine/modeles.mjs';
+import { setupTaille } from './bobine/taille.mjs';
 import { castOf, castSentence, castWith, castWord, composePrompt, pictureOf as castPictureOf, recastMontage } from './distribution-model.mjs';
 import {
   MONTAGE_LIMITS,
   MONTAGE_RATES,
   TODO_LIMITS,
   creationOf,
-  framesAlong,
   holeAt,
   isTodo,
   linkOf,
   mono,
   montageSeconds,
-  orList,
   partsOf,
   placed,
   planAt,
@@ -52,14 +52,11 @@ import {
   seriesOf,
   snapped,
   soundRows,
-  subjectsTaken,
   takeFound,
   takeSeconds,
-  takesPhoto,
   todoPlans,
   trackOf,
   usualSize,
-  waveMask,
   withEndPulled,
   withItemChanged,
   withPhoto,
@@ -76,11 +73,6 @@ import {
   withoutItem,
   withoutPhoto,
 } from './montage-model.mjs';
-
-// (0.6.461, Bobine Pro, B04) The model of a take to create that has none of its own (« Oui, LTX 2.5 », 20/11), and where
-// this browser keeps the one last chosen in a card.
-const DEFAULT_MODEL = 'ltx25',
-  MODEL_KEY = 'moodix.bobine.model';
 
 // (0.6.194, audit of 21/11, B9) In the order of the Archives (KINDS of library.mjs): images before videos.
 // (0.6.600, Studio et Bobine réunis) And the objects in 3D: the Prises are those of the whole page, at its right.
@@ -112,11 +104,8 @@ const ZOOM_STEP = 1.5;
 const NEAR_PIXELS = 8;
 // (0.6.939) How long the takes of another bobine take to come in, in ms.
 const ENTER_MS = 380;
-// (0.6.459, Bobine Pro, B01) Two pixels between two takes of the timeline (four before); a picture of a take every 62,
-// as high (studio/bobine.css); how wide the timeline is guessed before it was ever measured on the screen (paintFilms).
-const GAP = 2,
-  FRAME = 44,
-  WIDE_GUESS = 1000;
+// How wide the timeline is guessed before it was ever measured on the screen (paintFilms), in pixels.
+const WIDE_GUESS = 1000;
 // « 06.04 », « 1:02.50 »: the instants and lengths of the page. (0.6.345) Written with the bobine
 // (public/montage-model.mjs), where the server reads it too.
 export { mono };
@@ -312,9 +301,6 @@ export function setupMontage({
     sought = null,
     // (0.6.600, lot 5) The model of sound last chosen for a sound to create: the next one is made with it.
     lastSound = null,
-    // (0.6.461, Bobine Pro, B04) The model last chosen in a card (its family): a new take to create is made with it.
-    // (0.6.464) Null while none was: a new take has the model of a take by default (defaultFamily).
-    lastModel = rememberedModel(),
     head = 0,
     playing = null,
     // (0.6.457, Bobine Pro) The film read again from its start when it ends; its sound cut while it is read. Kept
@@ -421,167 +407,20 @@ export function setupMontage({
   let openedAs = { id: '', at: '' };
   // The take followed from outside (goingOn) the page last drew as « En cours »: drawn again when it changes.
   let shownGoing = null;
-  // (0.6.148) The model of each kind of take to create, as the server would choose it: { name, missing }.
-  const models = new Map();
-  // (0.6.346) The models said missing, asked again the next time they are looked at (doubt).
-  const doubted = new Set();
-  // (0.6.459, Bobine Pro, B01) The films of the takes the timeline shows (filmFor), by their address without its key:
-  // { film } once read, { asking } while it is, { failed } when it could not be (asked again when the page is opened
-  // again); two asked at once. The waves drawn of them, by take and what of it is shown (waveOf).
-  const films = new Map(),
-    filmsWanted = [],
-    masks = new Map();
   // (0.6.517) The sounds brought from the computer for the bobines of the project, by their file, read as takes of
   // sound (importedRecord): what the server said of them, from its list (soundsOf) or the answer of an import. And the
   // file being brought, { name }, while it is sent and read.
   const imported = new Map();
   let importing = null;
-  let filmsAsked = 0,
-    // How wide the track of the takes is on the screen, in pixels, as last measured (paintFilms): what the marks of the
-    // ruler and the pictures of the takes are laid by. 0 before it was measured.
-    laneWidth = 0,
+  // How wide the track of the takes is on the screen, in pixels, as last measured (paintFilms): what the marks of the
+  // ruler and the pictures of the takes are laid by. 0 before it was measured.
+  let laneWidth = 0,
     // La hauteur de leurs images à l'écran ; 0 tant que la bobine est repliée.
     laneSide = 0,
     // (A window resized: measured again a moment after.)
     resized = null;
   const inSeries = () => filling?.stage === 'running' || filling?.stage === 'paused';
-  // (0.6.152) What the model of the takes makes at once: what a take to create is cut by.
-  // (0.6.461, Bobine Pro, B04) Its own model's: `extend_video` false for one that makes no suite (pi H3, Wan 2.2).
-  const limits = plan => {
-    const family = familyOf(plan),
-      model = videoOf(family);
-    return { create_video: longestFor('create_video', family), extend_video: model && !model.extend_video ? false : longestFor('extend_video', family) };
-  };
-  /**
-   * (0.6.461, Bobine Pro, B04) The family of the model a take to create is made with: its own, else the one a take has by
-   * default (defaultFamily). (0.6.464, relecture des lots 5 et 6, n° 8) Its own only when the server lists it: one this
-   * version does not know (a file written by hand or by a newer version, a family whose workflows are gone) left the card
-   * without its list, and the take went to the model the server chose. It stays in the file.
-   */
-  const familyOf = (plan, within = montage) => {
-    const own = isTodo(plan) && plan.todo.model;
-    return own && (!(videoModels() ?? []).length || videoOf(own)) ? own : defaultFamily(plan, within);
-  };
-  // (0.6.464) The model each take to create has by default, by take, as last read (defaultFamily).
-  const defaults = new WeakMap();
-  /** That model as the server lists it (videoModels); null when it is not listed. */
-  const videoOf = family => (videoModels() ?? []).find(model => model.family === family) ?? null;
-  /** (0.6.461) The models that make suites, by their names (« LTX 2.5 », « MiniMax H3 »): those a suite is offered. */
-  const extenders = () => (videoModels() ?? []).filter(model => model.extend_video && !model.extend_video.unavailable).map(model => model.name);
-  /**
-   * (0.6.461) What the model of a take to create can do (montage-model.mjs creationOf): its name, the reason this computer
-   * cannot run it, what it takes for a new clip and for a suite (how many of each role; null: it does not make it), and
-   * the models that make suites. Null when the server does not list it: nothing is refused nor left out then.
-   */
-  const abilities = plan => {
-    const model = videoOf(familyOf(plan));
-    return model
-      ? {
-          name: model.name,
-          unavailable: model.create_video?.unavailable ?? '',
-          takes: { create_video: model.create_video?.roles ?? null, extend_video: model.extend_video?.roles ?? null },
-          extenders: extenders(),
-        }
-      : null;
-  };
-  /** (0.6.461) The name of the model of a take to create, as its card says it: its family's (« MiniMax H3 »), else the server's answer. */
-  const modelName = plan => videoOf(familyOf(plan))?.name ?? modelOf(plan.id)?.name ?? '';
-  /**
-   * (0.6.464, relecture des lots 5 et 6, n° 1) The model of a take to create that has none of its own: LTX 2.5 when it
-   * is ready here (« Oui, LTX 2.5 », 20/11); else the first model ready that makes it as it is (fits); else LTX 2.5,
-   * its download offered (the only one that would). LTX 2.5 lacking its files, a take nobody had chosen a model for
-   * offered its download while MiniMax H3, ready, made it: never a download while a model ready makes the same thing
-   * without being named. Kept by take and by bobine (familyOf is asked at every turn).
-   */
-  function defaultFamily(plan, within = montage) {
-    const listed = videoModels() ?? [];
-    if (!isTodo(plan) || !listed.length) return DEFAULT_MODEL;
-    const verb = verbOf(plan),
-      ready = model => Boolean(model[verb]) && !model[verb].missing && !model[verb].unavailable;
-    if (listed.some(model => model.family === DEFAULT_MODEL && ready(model))) return DEFAULT_MODEL;
-    const known = defaults.get(plan);
-    if (known?.within === within && known.listed === listed) return known.family;
-    const family = listed.find(model => model.family !== DEFAULT_MODEL && ready(model) && fits(plan, model.family, within))?.family ?? DEFAULT_MODEL;
-    defaults.set(plan, { within, listed, family });
-    return family;
-  }
-  /**
-   * (0.6.464, relecture des lots 5 et 6, n° 1 et 2) Whether the model `family` makes the take to create `plan` (of
-   * `within`) as it is: it makes its verb (a suite, a suite), takes its images and its subjects, and refuses it for none
-   * of its own reasons (creationOf, with a text to try when it has none, as modelOf does; a reason of the bobine, a suite
-   * waiting for the take before it, is not the model's).
-   */
-  function fits(plan, family, within = montage) {
-    if (!videoOf(family)?.[verbOf(plan)]) return false;
-    const tried = { ...plan, todo: { ...plan.todo, model: family, ...((plan.todo.prompt ?? '').trim() ? {} : { prompt: 'Prise.' }) } },
-      probe = { ...within, plans: within.plans.map(item => (item.id === plan.id ? tried : item)) };
-    if (['start', 'end'].some(side => plan.photos?.[side] && notTaken(tried, side))) return false;
-    if ((plan.todo.subjects?.length ?? 0) > subjectsTaken(abilities(tried), verbOf(tried))) return false;
-    const own = creationOf(probe, plan.id, lengthOf, { limits, abilities }).reason;
-    return !own || own === creationOf(probe, plan.id, lengthOf).reason;
-  }
-  /**
-   * (0.6.461) The model last chosen in a card, as this browser keeps it. (0.6.464) Null when none was: LTX 2.5 named
-   * for every take laid, though it was not here.
-   */
-  function rememberedModel() {
-    try {
-      const family = page?.localStorage?.getItem?.(MODEL_KEY);
-      return typeof family === 'string' && /^[a-z0-9_]{1,40}$/.test(family) ? family : null;
-    } catch {
-      return null;
-    }
-  }
-  /**
-   * (0.6.461, Bobine Pro, B04) `next` with its new takes to create (laid by a gesture, by Moodix AI, absent from `from`)
-   * made with the model last chosen; not LTX 2.5 while a take has it by default (it has no model of its own then).
-   * (0.6.464, relecture des lots 5 et 6, n° 2) Only to a take it makes as it is (fits): MiniMax H3 was given an image laid
-   * as « une nouvelle prise, qui part de cette image », and left that image out; Wan 2.2 a take laid with a click, without
-   * an image, and refused it. That take has the model it has by default.
-   */
-  function stamped(next, from = montage) {
-    if (!lastModel || !videoOf(lastModel) || !next?.plans) return next;
-    const known = new Set((from?.plans ?? []).map(plan => plan.id));
-    let touched = false;
-    const plans = next.plans.map(plan => {
-      if (!isTodo(plan) || plan.todo.model || known.has(plan.id)) return plan;
-      if ((lastModel === DEFAULT_MODEL && defaultFamily(plan, next) === DEFAULT_MODEL) || !fits(plan, lastModel, next)) return plan;
-      touched = true;
-      return { ...plan, todo: { ...plan.todo, model: lastModel } };
-    });
-    return touched ? { ...next, plans } : next;
-  }
   const busy = () => Boolean(making || writing || inSeries() || arranging);
-  // (0.6.519) The bobines whose format or resolution was chosen here by hand: they no longer take those of their
-  // first video (firstShape). Kept while the page lives; the file has no place for it (moodix-store/bobines/modele.rs keeps its
-  // own fields).
-  const handSized = new Set();
-  // (0.6.867, maquette « Polar V2 ») The format and the resolution of the bobine under its screen, in one button and its
-  // quarter of a circle (public/studio/format.mjs), as in the Studio: made once, put again in each bar drawn.
-  let reelPicker = null;
-  const pickerOf = () =>
-    (reelPicker ??= cadreDuFormat({
-      onPick: (format, size, { live }) => {
-        // (0.6.868) While the point is held, the frame of the screen follows it; let go, the
-        // bobine takes the size.
-        if (live) frameTo(size);
-        else shapeTo(format, `${size.width}x${size.height}`);
-      },
-      onFormat: format => formatTo(format),
-    }));
-  /** (0.6.867) What the button of the format of the bobine shows: its eight formats, the sizes of each (sizeLines), its own. */
-  function reelModel() {
-    if (!montage) return null;
-    return {
-      tip: 'Dimensions de la bobine',
-      label: 'Format et résolution de la bobine',
-      formats: FORMATS.map(format => ({ id: format.id, ratio: format.ratio, off: '' })),
-      format: montage.format,
-      size: { width: montage.width, height: montage.height },
-      sizes: format => (format === montage.format ? sizeLines() : montageSizeChoices(format, sizeRefused)),
-      held: heldWhy() || (busy() ? 'La bobine est en cours de création.' : ''),
-    };
-  }
   /** (0.6.868) The frame of the screen at the shape of `size` (the bobine's own when none is given). */
   function frameTo(size = montage) {
     const frame = media?.frame;
@@ -613,21 +452,6 @@ export function setupMontage({
     media.acted = key;
     const column = record && !record.imported ? takeActs(record, plan.id) : null;
     media.acts.replaceChildren(...(column ? [column] : []));
-  }
-  /** (0.6.867) The format of the bobine chosen, its resolution kept (montageSizeIn). */
-  function formatTo(format) {
-    if (!montage || heldWhy() || format === montage.format) return;
-    handSized.add(montage.id);
-    change({ ...montage, format, ...montageSizeIn(montage, format, sizeRefused) });
-  }
-  /** (0.6.867) A format and one of its sizes (« 1344x768 ») chosen at once. */
-  function shapeTo(format, value) {
-    if (!montage || heldWhy()) return;
-    if (format === montage.format) return void (chooseSize(value) || sayFormat(live.format));
-    const line = montageSizeChoices(format, sizeRefused).find(item => `${item.width}x${item.height}` === value);
-    if (!line || line.off) return;
-    handSized.add(montage.id);
-    change({ ...montage, format, width: line.width, height: line.height });
   }
   /**
    * (0.6.175) Why the Bobine cannot begin anything now, a work going on outside it (`busyWith`); '' while
@@ -1207,23 +1031,6 @@ export function setupMontage({
         : 'Des prises sont en cours de création : attendez la fin, ou arrêtez.';
     if (making) return 'Une prise est en cours de création : attendez sa fin, ou arrêtez-la.';
     return '';
-  }
-  /**
-   * (0.6.519, question 4 of the maquette « format et résolution ») `next` with the format and the size of its first
-   * video (montageShapeOf), when it lays it on this bobine while it is empty, at the size a new bobine has (16:9 ·
-   * 720p), and nothing was chosen here by hand: a film of portrait clips becomes a portrait film by itself. Else
-   * `next` as it is. (The usual size stands for « chosen by nobody » once the page is reloaded: the file does not
-   * say who chose it.)
-   */
-  function firstShape(next) {
-    const usual = usualSize('16:9');
-    if (montage.plans.length || next.id !== montage.id || handSized.has(montage.id) || !sizeHeld(next)) return next;
-    if (montage.format !== '16:9' || montage.width !== usual.width || montage.height !== usual.height) return next;
-    const video = next.plans.find(plan => plan.kind === 'video' && !isTodo(plan)),
-      record = recordOf(video?.source),
-      output = outputOf(video?.source) ?? {},
-      shape = montageShapeOf(output.width ?? record?.parameters?.width, output.height ?? record?.parameters?.height);
-    return shape ? { ...next, ...shape } : next;
   }
   /**
    * (0.6.154) The bobine as it was, kept for « Annuler »; what was undone cannot come back any more.
@@ -1891,7 +1698,7 @@ export function setupMontage({
     band.title = 'Les bobines du projet';
     band.setAttribute('aria-haspopup', 'dialog');
     band.append(icone('film'), name, icone('chev', 'petite'));
-    band.onclick = () => (sideMenu ? closeMenu({ refocus: true }) : openMenu(band));
+    band.onclick = () => (menuOuvert() ? closeMenu({ refocus: true }) : openMenu(band));
     mini.title = 'Ouvrir la bobine';
     mini.setAttribute('aria-label', 'Ouvrir la bobine');
     mini.onclick = () => unfold();
@@ -1937,104 +1744,11 @@ export function setupMontage({
     if (kept && montage) {
       if (kept.name.textContent !== montage.name) kept.name.textContent = montage.name;
       kept.band.setAttribute('aria-label', 'Changer de bobine : ' + montage.name);
-      kept.band.setAttribute('aria-expanded', String(Boolean(sideMenu)));
+      kept.band.setAttribute('aria-expanded', String(menuOuvert()));
       kept.band.disabled = busy() || exporting;
     }
     // (Un nom qu'on tape reste sous la main : le menu redessiné l'effaçait, ou le gardait à moitié écrit.)
-    if (!sideMenu?.editing) paintMenu();
-  }
-  /** « 00:27 »: the length of a bobine in its menu. */
-  const lengthWords = seconds => {
-    const whole = Math.max(0, Math.round(Number(seconds) || 0));
-    return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
-  };
-  /**
-   * The menu of the bobines of the project: over the bobine, at its left, never over its timeline; 372 px, a line of 44 px
-   * for each (a strip of four of its pictures, its name, its length), the one open lit; under the pointer or the
-   * keyboard a pencil and a bin in the place of its length. The pencil puts its name in a field, in its line; the bin
-   * asks in its line, « Garder · Supprimer ». « Nouvelle bobine » is held at its foot; a long list scrolls over it.
-   */
-  let sideMenu = null;
-  function openMenu(anchor) {
-    const box = node('div', 'neuf panneau bobine-menu'),
-      rows = node('div', 'bobine-menu-list'),
-      foot = node('div', 'bobine-menu-foot'),
-      add = node('button', 'bobine-menu-new'),
-      mark = node('span', 'bobine-menu-new-box');
-    box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', 'Bobines du projet');
-    add.type = 'button';
-    mark.setAttribute('aria-hidden', 'true');
-    mark.append(icon('plus'));
-    add.append(mark, node('span', '', 'Nouvelle bobine'));
-    add.onclick = () => {
-      closeMenu();
-      void switchTo('new');
-    };
-    foot.append(add);
-    box.append(rows, foot);
-    sideMenu = { box, rows, anchor, editing: null, asking: null };
-    box.onkeydown = event => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!sideMenu.editing && !sideMenu.asking) return closeMenu({ refocus: true });
-      sideMenu.editing = sideMenu.asking = null;
-      paintMenu();
-    };
-    const document = page?.document;
-    document?.body?.append(box);
-    try {
-      box.setAttribute('popover', 'manual');
-      box.showPopover?.();
-    } catch {
-      // (Without « popover »: over the page by its z-index, studio/bobine.css.)
-    }
-    side();
-    placeMenu();
-    void relister();
-    document?.addEventListener?.('pointerdown', besideMenu, true);
-    page?.addEventListener?.('resize', placeMenu);
-    (rows.querySelector?.('.is-open > .bobine-menu-pick') ?? rows.querySelector?.('.bobine-menu-pick'))?.focus?.();
-  }
-  /**
-   * Over the bobine, its foot 7 px above it, 8 px from its left edge; never over it, nor over the bar of the top: shorter
-   * then, its list scrolling. Held by its foot: a line more or less (a bobine deleted, the list read) moves its top only.
-   */
-  function placeMenu() {
-    if (!sideMenu) return;
-    const block = live.timeline?.getBoundingClientRect?.();
-    if (!block) return;
-    const { box } = sideMenu,
-      document = page?.document,
-      above = block.top - 7,
-      floor = (document?.getElementById?.('top')?.getBoundingClientRect?.()?.bottom ?? 0) + 8,
-      high = document?.documentElement?.clientHeight || page?.innerHeight || 0;
-    box.style.left = Math.round(block.left + 8) + 'px';
-    box.style.maxHeight = Math.max(120, Math.round(above - floor)) + 'px';
-    box.style.bottom = Math.round(high - above) + 'px';
-  }
-  function besideMenu(event) {
-    if (!sideMenu) return;
-    const target = event.target;
-    if (sideMenu.box.contains(target) || sideMenu.anchor.contains?.(target) || live.side?.band.contains?.(target)) return;
-    if (target?.closest?.('.help-bubble')) return;
-    closeMenu();
-  }
-  function closeMenu({ refocus = false } = {}) {
-    if (!sideMenu) return;
-    const { box } = sideMenu;
-    sideMenu = null;
-    try {
-      if (box.matches?.(':popover-open')) box.hidePopover();
-    } catch {
-      // (Out of the top layer already.)
-    }
-    box.remove();
-    page?.document?.removeEventListener?.('pointerdown', besideMenu, true);
-    page?.removeEventListener?.('resize', placeMenu);
-    side();
-    if (refocus) live.side?.band.focus?.();
+    if (!nomEnMain()) paintMenu();
   }
   /** Les bobines du projet, relues quand leur menu s'ouvre : un film du Chat, une autre fenêtre en ont fait depuis. */
   async function relister() {
@@ -2047,117 +1761,6 @@ export function setupMontage({
     } catch {
       // Pas relues : le menu garde celles qu'il a.
     }
-  }
-  /** The bobines of the menu: the one open first (as it is now), then those of the project as they were read. */
-  function menuItems() {
-    return [
-      {
-        id: montage.id,
-        name: montage.name,
-        seconds: total(),
-        pictures: montage.plans.map(plan => plan.source).filter(Boolean),
-        open: true,
-      },
-      ...list.filter(item => item.id !== montage.id),
-    ];
-  }
-  function paintMenu() {
-    if (!sideMenu || !montage) return;
-    const { rows } = sideMenu,
-      focused = page?.document?.activeElement?.closest?.('.bobine-menu-row')?.dataset.id ?? null;
-    sideMenu.field = null;
-    rows.replaceChildren(...menuItems().map(menuRow));
-    if (sideMenu.field) return void sideMenu.field.focus?.();
-    if (!focused) return;
-    const row = [...(rows.querySelectorAll?.('.bobine-menu-row') ?? [])].find(item => item.dataset.id === focused);
-    (row?.querySelector('.bobine-ask-no') ?? row?.querySelector('.bobine-menu-pick'))?.focus?.();
-  }
-  /** A line of the menu: its strip, its name, its length; its pencil and its bin; or its question, or its field. */
-  function menuRow(item) {
-    const row = node('div', 'bobine-menu-row' + (item.open ? ' is-open' : ''));
-    row.dataset.id = item.id;
-    const records = (item.pictures ?? []).map(recordOf).filter(record => record?.outputs?.[record.outputIndex ?? 0]);
-    const pictures = records.map(posterOf).filter(Boolean);
-    const strip = filmStrip(node, 'bobine-menu-strip', pictures);
-    if (pictures.length < records.length) {
-      void completeStrip(records, (record, index) => missingThumbnail(api, record, index))
-        .then(urls => strip.replaceWith(filmStrip(node, 'bobine-menu-strip', urls)))
-        .catch(() => {});
-    }
-    if (sideMenu.asking === item.id) {
-      row.classList.add('is-asking');
-      const keep = button('bobine-ask-no', 'Garder', () => {
-          sideMenu.asking = null;
-          paintMenu();
-        }),
-        go = button('bobine-ask-go', 'Supprimer', () => {
-          if (item.open) {
-            closeMenu();
-            entering = true;
-            void remove().finally(() => (entering = false));
-          } else {
-            // (Asked once: refused, it is back in the menu as it was, its question gone.)
-            sideMenu.asking = null;
-            void discard(item.id);
-          }
-        });
-      row.append(node('span', 'bobine-ask', `Supprimer « ${item.name} » ?`), keep, go);
-      return row;
-    }
-    if (sideMenu.editing === item.id) {
-      const field = node('input', 'bobine-name');
-      Object.assign(field, { type: 'text', value: item.name, maxLength: MONTAGE_LIMITS.name });
-      field.setAttribute('aria-label', 'Nom de la bobine');
-      let done = false;
-      const finish = keepIt => {
-        if (done) return;
-        done = true;
-        sideMenu && (sideMenu.editing = sideMenu.field = null);
-        const wanted = field.value.trim();
-        if (keepIt && wanted && wanted !== item.name) void rename(item, wanted);
-        else paintMenu();
-      };
-      field.onkeydown = event => {
-        if (event.key === 'Enter') finish(true);
-        if (event.key === 'Escape') {
-          event.preventDefault?.();
-          event.stopPropagation?.();
-          finish(false);
-        }
-      };
-      field.onblur = () => finish(true);
-      row.classList.add('is-editing');
-      row.append(strip, field);
-      sideMenu.field = field;
-      return row;
-    }
-    // (0.6.352) One the server lists as unreadable opens nothing: pressed, it is asked whether it goes.
-    const pick = button('bobine-menu-pick', '', () => {
-      if (item.unreadable) {
-        sideMenu.asking = item.id;
-        return paintMenu();
-      }
-      closeMenu();
-      if (!item.open) void switchTo(item.id);
-    });
-    pick.append(strip, node('span', 'bobine-menu-name', item.name), node('span', 'bobine-menu-length', item.unreadable ? '' : lengthWords(item.seconds)));
-    if (item.open) pick.setAttribute('aria-current', 'true');
-    const tools = node('span', 'bobine-menu-tools');
-    if (!item.unreadable)
-      tools.append(
-        button('bobine-menu-tool', '', () => {
-          sideMenu.editing = item.id;
-          paintMenu();
-        }, 'edit', 'Renommer'),
-      );
-    tools.append(
-      button('bobine-menu-tool', '', () => {
-        sideMenu.asking = item.id;
-        paintMenu();
-      }, 'trash', 'Supprimer'),
-    );
-    row.append(pick, tools);
-    return row;
   }
   /** A bobine renamed in its line: the one open as any change of it (kept, its files following), another by the server. */
   async function rename(item, name) {
@@ -2188,6 +1791,11 @@ export function setupMontage({
     } finally {
       entering = false;
     }
+  }
+  /** La bobine ouverte, supprimée depuis le menu : la suivante entre comme une autre qu'on ouvre. */
+  function removeOpen() {
+    entering = true;
+    void remove().finally(() => (entering = false));
   }
   function glide(lanes) {
     if (entering) {
@@ -3031,9 +2639,8 @@ export function setupMontage({
     live.resolution = resolution;
     sayFormat(format);
     format.onchange = () => {
-      if (heldWhy()) return void sayFormat(format);
-      handSized.add(montage.id);
-      change({ ...montage, format: format.value, ...montageSizeIn(montage, format.value, sizeRefused) });
+      if (heldWhy()) sayFormat(format);
+      else formatTo(format.value);
     };
     resolution.onchange = () => {
       if (!chooseSize(resolution.value)) sayFormat(format);
@@ -3057,8 +2664,7 @@ export function setupMontage({
     controls.append(steps[0], steps[1], playButton, steps[2], steps[3]);
     // (0.6.867) The two lists stay, unseen (their value and their `change` are still the truth); the picker shows them.
     format.hidden = resolution.hidden = true;
-    tools.append(format, resolution, pickerOf().element, full);
-    reelPicker.update(reelModel());
+    tools.append(format, resolution, pickerNow(), full);
     transport.append(times, controls, tools);
     stage.append(frame);
     body.append(stage, line.element, transport);
@@ -3084,126 +2690,6 @@ export function setupMontage({
     });
     sayTools();
     return section;
-  }
-  /**
-   * The format of the bobine in its list: the one chosen, what the list shows of it (« 16:9 », glass-menu.mjs), and
-   * whether it can be changed.
-   */
-  function sayFormat(format) {
-    // (0.6.519) Its face says the format alone (« 16:9 »), the resolution has its own list; each line of the list says
-    // the size the bobine would take in it, its resolution kept (montageSizeIn). A fixed size greys them (heldWhy).
-    const held = heldWhy();
-    for (const option of format.options ?? format.children ?? []) {
-      const size = option.value === montage.format ? montage : montageSizeIn(montage, option.value, sizeRefused);
-      if (size) Object.assign(option.dataset, { face: option.value, note: `${size.width} × ${size.height}` });
-      delete option.dataset.faceMore;
-      shut(option, held && option.value !== montage.format ? held : '');
-    }
-    holdList(format, held, 'Format de la bobine');
-    // (Set even when it is the same: the list of glass says its face again, its size perhaps another.)
-    format.value = montage.format;
-    format.disabled = busy();
-    if (live.resolution) sayResolution(live.resolution);
-    reelPicker?.update(reelModel());
-  }
-  /**
-   * (0.6.865, his word of 10/12) The list of the resolution: every size of its format (montageSizeChoices), each line
-   * its pixels (« 1344 × 768 ») and the usual name of the size in its note (« 720p »), as the bar of the Studio says
-   * them; one a model of its takes to create does not make greyed with why (sizeRefused: « Wan 2.2 fait au plus 1280 px
-   * de côté. »). The size of a bobine of before that is none of them, a line of its own among them.
-   */
-  function sizeLines() {
-    const lines = montageSizeChoices(montage.format, sizeRefused),
-      own = lines.some(line => line.width === montage.width && line.height === montage.height);
-    // (0.6.931) Out of the lists: the button of the format leaves it out of its scale, which does not move with it.
-    if (!own) lines.push({ width: montage.width, height: montage.height, off: sizeRefused(montage), outside: true });
-    return lines
-      .sort((a, b) => a.width * a.height - b.width * b.height)
-      .map(line => ({ ...line, value: `${line.width}x${line.height}`, label: sizeLabel(line), tag: sizeTag(line) }));
-  }
-  /**
-   * (0.6.865) Why no take to create of this bobine can be made at `size` by its model: the first model of a new take
-   * that does not make it (its `limits`, as the Studio greys it: sizeRefusal), '' when they all do. A suite keeps the
-   * size of its video; a model this computer cannot run says its own reason on its card.
-   */
-  function sizeRefused(size) {
-    for (const plan of montage?.plans ?? []) {
-      if (!isTodo(plan) || verbOf(plan) !== 'create_video') continue;
-      const id = modelFor('create_video', familyOf(plan)),
-        tool = id ? workflowOf('create_video', id) : null,
-        why = tool?.limits ? sizeRefusal(size, tool.limits, tool.name) : '';
-      if (why) return why;
-    }
-    return '';
-  }
-  /** (0.6.865) The size `value` (« 1344x768 ») chosen for the bobine, if it may be: true when it is now its size. */
-  function chooseSize(value) {
-    const line = sizeLines().find(item => item.value === value);
-    if (!montage || !line || line.off || heldWhy()) return false;
-    // (Chosen by hand, even the size it has: its first video no longer gives it its own, handSized.)
-    handSized.add(montage.id);
-    if (line.width !== montage.width || line.height !== montage.height)
-      change({ ...montage, width: line.width, height: line.height });
-    return true;
-  }
-  function sayResolution(select) {
-    const held = heldWhy(),
-      lines = sizeLines(),
-      chosen = `${montage.width}x${montage.height}`;
-    const key = lines.map(line => line.value).join('|');
-    if (select.dataset.lines !== key) {
-      select.dataset.lines = key;
-      select.replaceChildren(
-        ...lines.map(line => {
-          const option = Object.assign(node('option', '', line.label), { value: line.value });
-          Object.assign(option.dataset, { face: line.label, note: line.tag });
-          return option;
-        }),
-      );
-    }
-    for (const option of select.options ?? select.children ?? []) {
-      const line = lines.find(item => item.value === option.value);
-      option.selected = option.value === chosen;
-      // (The size it has stays choosable even when refused: greyed, it would read as no size at all.)
-      shut(option, option.value === chosen ? '' : line?.off || (held ? held : ''));
-    }
-    holdList(select, held, 'Résolution de la bobine');
-    // (Its own size refused by a model of its takes: said in the bubble of the list, as on the card of the take.)
-    const refused = lines.find(line => line.value === chosen)?.off;
-    if (refused && !held) select.title = `${sizeLabel(montage)} : ${refused}`;
-    select.value = chosen;
-    select.disabled = busy();
-  }
-  /** (0.6.519) An option that cannot be chosen, with why in its bubble (glass-menu.mjs); `why` '' lets it be chosen. */
-  function shut(option, why) {
-    option.disabled = Boolean(why);
-    if (why) option.title = why;
-    else option.removeAttribute?.('title');
-  }
-  /**
-   * (0.6.519, question 3 of the maquette) A list of the size greyed while the size is fixed, why in its bubble
-   * (« Taille fixée : … Retirez-les pour la changer. »): it still opens, its other lines greyed with the same why.
-   * Not disabled: a button disabled says nothing under the pointer. Its own words in its bubble else (the bubble
-   * keeps the last one set).
-   */
-  function holdList(select, held, words) {
-    // (Its other classes kept: the one the list of glass gives it once it is shown as a button hides it.)
-    const named = (select.className.replace(/(^|\s)is-held(?=\s|$)/g, '') + (held ? ' is-held' : '')).trim();
-    if (select.className !== named) select.className = named;
-    const tip = held || words;
-    if (select.getAttribute?.('title') !== tip && select.dataset?.tip !== tip) select.title = tip;
-    if (held) select.setAttribute?.('aria-description', held);
-    else select.removeAttribute?.('aria-description');
-  }
-  /**
-   * (0.6.519) Why the format and the resolution of the bobine cannot be changed: a video is laid on it (sizeHeld).
-   * « Taille fixée : la bobine a déjà des vidéos, en 16:9 · 720p · 1344 × 768. Retirez-les pour la changer. » ''
-   * when they can.
-   */
-  function heldWhy() {
-    if (!sizeHeld(montage)) return '';
-    const said = [montage.format, sizeLabel(montage)].filter(Boolean);
-    return `Taille fixée : la bobine a déjà des vidéos, en ${said.join(' · ')}. Retirez-les pour la changer.`;
   }
   /**
    * (0.6.463) The preview kept on the whole screen while the rest of the bobine is drawn again (draw): the frame takes
@@ -3242,122 +2728,6 @@ export function setupMontage({
   /** (0.6.144) The size a take is made at: the one of its film (a continuation keeps the size of its video, the server sees to it). */
   const filmSize = () => ({ width: montage.width, height: montage.height });
   /**
-   * (0.6.148) The model a take to create would be made with: asked to the server once for each kind of
-   * take (its verb and its inputs, never its text), kept, and said in its line. Null while it is asked.
-   */
-  function modelOf(id) {
-    const plan = itemOf(id);
-    // (0.6.347) Not for a take made meanwhile (its line still drawn, sayModels): read as one to create, it
-    // threw, and the answer of the server just come for its kind was thrown away with it, asked again later.
-    if (!plan || !isTodo(plan) || !estimate) return null;
-    const probe = plan.todo.prompt.trim() ? montage : withItemChanged(montage, id, { prompt: 'Prise.' }),
-      wanted = creationOf(probe, id, lengthOf, { limits, abilities });
-    if (wanted.reason) return null;
-    let args;
-    try {
-      args = argsOf(wanted, familyOf(plan));
-    } catch {
-      return null;
-    }
-    const { prompt: _prompt, intention: _intention, duration: _duration, ...inputs } = args,
-      key = JSON.stringify([wanted.verb, inputs, filmSize()]),
-      known = models.get(key),
-      // (0.6.346) Said missing before (doubt): asked again, and said as it was until the server answers.
-      again = doubted.delete(key);
-    if (known && !again) return known === 'asking' ? null : known;
-    if (!known) models.set(key, 'asking');
-    void Promise.resolve(estimate({ verb: wanted.verb, args: { ...args, prompt: 'Prise.' }, size: filmSize() }))
-      .then(seen => {
-        // (0.6.153) A model this computer lacks: what its download is (files, size), from the server.
-        models.set(key, { name: seen?.workflowName ?? '', missing: Boolean(seen?.missing), offer: seen?.missing && typeof seen.missing === 'object' ? seen.missing : null });
-        // (0.6.600) No « À créer » any more: the names on the bobine, and the panel told of its take (its family).
-        sayModels();
-        tellElement();
-      })
-      // (Not known now, the chat model answering say: asked again the next time.)
-      .catch(() => models.delete(key));
-    return known && known !== 'asking' ? known : null;
-  }
-  function sayModels() {
-    for (const [id, span] of live.pieceModels ?? []) {
-      const plan = itemOf(id),
-        name = plan && isTodo(plan) ? modelName(plan) : '';
-      if (name && span.textContent !== name) span.textContent = name;
-    }
-  }
-  /** (0.6.210) A take to create that goes on from the video before it: it has no start of its own. */
-  const isSuite = plan => Boolean(plan.todo.suite) && !plan.photos?.start;
-  /**
-   * (0.6.461, Bobine Pro, B04) Why the model of a take to create does not take its image of `side` ('start', 'end'): it
-   * stays in its card, greyed with this reason, and is not sent ('' when it takes it, or when its model is not known).
-   */
-  function notTaken(plan, side) {
-    const able = abilities(plan);
-    if (!able || takesPhoto(plan, side, able, partsOf(plan, limits(plan)).count)) return '';
-    return `${able.name} ne prend pas d’${side === 'start' ? 'image de début' : 'image de fin'} : elle reste là, mais n’est pas envoyée.`;
-  }
-  /**
-   * (0.6.461, Bobine Pro, B04) Why an image of `side` ('start', 'end') is not laid in a take to create, its model not
-   * taking it, with the models that do: « MiniMax H3 ne prend pas d’image de début : choisissez LTX 2.5, pi H3 ou
-   * Wan 2.2. » ('' when it takes it, or when its model is not known). What « + » of its card says; (0.6.475) its place
-   * on the track Images too, greyed with these words, and an image dropped there is refused with them.
-   */
-  function untaken(plan, side) {
-    const able = abilities(plan),
-      count = partsOf(plan, limits(plan)).count;
-    if (!able || takesPhoto(plan, side, able, count)) return '';
-    const role = side + '_image',
-      verb = side === 'start' || !(isSuite(plan) || count > 1) ? 'create_video' : 'extend_video',
-      takers = (videoModels() ?? []).filter(item => (item[verb]?.roles?.[role]?.count ?? 0) > 0),
-      others = orList(takers.map(item => item.name)),
-      what = side === 'start' ? 'image de début' : 'image de fin';
-    return `${able.name} ne prend pas d’${what}${others ? ' : choisissez ' + others : ''}.`;
-  }
-  /**
-   * (0.6.475) Why the image `laid` puts in a take to create already in the bobine (withPhoto: `{ montage, chosen }`)
-   * would not be sent: the model that take has now does not take it there (untaken). '' otherwise, and for a take laid
-   * with it, whose model is one that takes it (stamped). Dropped on the track beside its places, it went there anyway.
-   */
-  function unsentPhoto(laid) {
-    const before = itemOf(laid.chosen),
-      after = laid.montage.plans.find(plan => plan.id === laid.chosen);
-    if (!isTodo(before) || !isTodo(after)) return '';
-    const key = source => JSON.stringify(source ?? null),
-      changed = which => Boolean(after.photos?.[which]) && key(after.photos[which]) !== key(before.photos?.[which]),
-      side = ['start', 'end'].find(changed);
-    return side ? untaken({ ...after, todo: { ...after.todo, model: familyOf(before) } }, side) : '';
-  }
-  /** (0.6.462, Bobine Pro, B05) The verb the first part of a take to create is asked with: a suite continues its video. */
-  const verbOf = plan => (isSuite(plan) ? 'extend_video' : 'create_video');
-  /** (0.6.462) How many subjects a model of the list takes with `verb` (subjectsTaken); none for one this computer cannot run. */
-  const subjectsOf = (model, verb) => (model?.[verb] && !model[verb].unavailable ? subjectsTaken({ takes: { [verb]: model[verb].roles } }, verb) : 0);
-  /**
-   * (0.6.462, Bobine Pro, B05) Why the model of a take to create takes no subject ('' when it takes some, or when it is not
-   * known): without their LoRA (a workflow of LTX 2.5 that lacks it), in a suite beside the video it continues (LTX 2.5:
-   * its engine does not put them together), or never (pi H3, Wan 2.2). The models that take some are named.
-   */
-  function noSubject(plan) {
-    const able = abilities(plan),
-      verb = verbOf(plan);
-    if (!able || subjectsTaken(able, verb) > 0) return '';
-    const others = orList((videoModels() ?? []).filter(item => item.family !== familyOf(plan) && subjectsOf(item, verb) > 0).map(item => item.name));
-    if (able.takes?.[verb]?.reference?.lora === false) return `${able.name} : un sujet demande son LoRA, que son workflow n’a pas.${others ? ' Pour des sujets : ' + others + '.' : ''}`;
-    if (verb === 'extend_video' && subjectsTaken(able, 'create_video') > 0)
-      return `${able.name} ne prend pas de sujet dans une suite.${others ? ' Pour une suite avec des sujets : ' + others + '.' : ''}`;
-    return `${able.name} ne prend pas de sujet${others ? ' : choisissez ' + others : ''}.`;
-  }
-  /**
-   * (0.6.462, Bobine Pro, B05) Why the subject `at` of a take to create is not sent ('' when it is): its model takes none, or
-   * fewer. It stays in its card, greyed with this reason, as an image its model does not take (notTaken).
-   */
-  function subjectLeft(plan, at) {
-    const none = noSubject(plan);
-    if (none) return none + ' Il reste là, mais n’est pas envoyé.';
-    const able = abilities(plan),
-      taken = subjectsTaken(able, verbOf(plan));
-    return at < taken ? '' : `${able.name} prend ${taken} sujet${taken > 1 ? 's' : ''} au plus : celui-ci reste là, mais n’est pas envoyé.`;
-  }
-  /**
    * What a take to create is at, on its take of the timeline and in its line. (0.6.200) « En cours » without its
    * figure, which the button of « Créer » says (« 1 sur 1 · 40 % »): « 40 % » was said four times (check of 21/11,
    * overload, problem 2). Only a take followed here after a reload, which no button of the Bobine makes, says how
@@ -3373,7 +2743,6 @@ export function setupMontage({
           : failed.has(id) || film?.rate(id)
             ? 'Échec'
             : '';
-  const modelMissing = id => Boolean(modelOf(id)?.missing);
   /**
    * The takes « Créer » makes, in the order of the bobine: those ready whose model is on this computer,
    * and those that go on from one of them (a take whose model is missing leaves its suite aside too).
@@ -3660,26 +3029,6 @@ export function setupMontage({
     for (const element of live.pieces?.get(id) ?? []) if (element?.dataset) element.dataset.linked = String(on);
   }
 
-  /**
-   * (0.6.346) A model said missing may be there now, downloaded in Paramètres › Modèles or from a card of the
-   * chat: what the server said of it was kept until the page was loaded again (« LTX 2.5 n’est pas sur cet
-   * ordinateur », « Télécharger · 20,0 Go »). Asked again the next time it is looked at (modelOf). A
-   * model said there is not asked again.
-   */
-  function doubt() {
-    for (const [key, known] of models) if (known?.missing) doubted.add(key);
-  }
-  /**
-   * (0.6.464, relecture des lots 5 et 6, n° 9) The models that make videos read again (relist), then shown as they are now.
-   */
-  function relisted() {
-    void Promise.resolve()
-      .then(() => relist())
-      .then(() => {
-        if (root && montage) sayModels();
-      })
-      .catch(() => {});
-  }
 
   // Moodix AI writes ------------------------------------------------------------------------------
   /**
@@ -3879,22 +3228,6 @@ export function setupMontage({
     return Boolean(laidPlan) && montage.plans.some(item => item === laidPlan);
   }
   /**
-   * (0.6.510) The new takes to create of a film of the Chat (absent from `from`) made with LTX 2.5 by name, when the
-   * server lists it and it makes them as they are: named, a take keeps it whatever is ready here (its download is
-   * offered when its files are not there), where one left to its default went to the first model ready.
-   */
-  function chatStamped(next, from = montage) {
-    if (!videoOf(DEFAULT_MODEL) || !next?.plans) return next;
-    const known = new Set((from?.plans ?? []).map(plan => plan.id));
-    let touched = false;
-    const plans = next.plans.map(plan => {
-      if (!isTodo(plan) || plan.todo.model || known.has(plan.id) || !fits(plan, DEFAULT_MODEL, next)) return plan;
-      touched = true;
-      return { ...plan, todo: { ...plan.todo, model: DEFAULT_MODEL } };
-    });
-    return touched ? { ...next, plans } : next;
-  }
-  /**
    * (0.6.510) Why a film of the Chat would wait before it is laid, for its block (chat/film/film.mjs): `kind`
    * « bobine », the Bobine is at a work of its own and cannot open another bobine (said with its name and how far
    * its series is); « outside », a creation goes on elsewhere (the new bobine opens, Moodix AI is asked after it);
@@ -3974,87 +3307,6 @@ export function setupMontage({
     const celle_ci = source => source?.runId === runId && source.conversationId === conversationId && (source.output ?? 0) === index;
     if (montage?.plans.some(plan => [plan.source, plan.photos?.start, plan.photos?.end].some(celle_ci))) update();
   };
-  // The film of the takes on the timeline (0.6.459, Bobine Pro, B01) ----------------------------------------------------
-  /** The address of the film of the output of a take, without its key: what its film is kept by; '' without one. */
-  const filmKey = output => (typeof output?.filmUrl === 'string' ? output.filmUrl.split('?')[0] : '');
-  /**
-   * The film of the output of a take once read, { rate, sound, levels, frames, stripUrl }, else null. Asked to the
-   * server the first time (two at once): its pieces are painted when it comes (paintPiece), nothing else is drawn again.
-   */
-  function filmFor(output) {
-    const key = filmKey(output);
-    if (!key || typeof takeFilm !== 'function') return null;
-    const known = films.get(key);
-    if (known) return known.film ?? null;
-    films.set(key, { asking: true });
-    filmsWanted.push({ key, url: output.filmUrl });
-    askFilms();
-    return null;
-  }
-  function askFilms() {
-    while (filmsAsked < 2 && filmsWanted.length) {
-      const { key, url } = filmsWanted.shift();
-      filmsAsked++;
-      void Promise.resolve()
-        .then(() => takeFilm(url))
-        .then(read => {
-          const levels = Array.isArray(read?.levels) ? read.levels.map(Number) : [],
-            frames = Number.isInteger(read?.frames) && read.frames > 0 && typeof read?.stripUrl === 'string' ? read.frames : 0;
-          films.set(key, { film: { rate: Number(read?.rate) || 12, sound: read?.sound === true && levels.length > 0, levels, frames, stripUrl: frames ? read.stripUrl : '' } });
-        })
-        // (Not read: its piece keeps its thumbnail, without a wave.)
-        .catch(() => films.set(key, { failed: true }))
-        .finally(() => {
-          filmsAsked--;
-          for (const entry of live.films?.get(key) ?? []) paintPiece(entry);
-          askFilms();
-        });
-    }
-  }
-  /** The wave of `film` for what the piece of `item` shows of it, `width` pixels wide (waveMask), kept: a take dragged does not draw it again. */
-  function waveOf(film, item, width) {
-    const most = width > 0 ? Math.min(600, Math.max(24, Math.ceil(width / 2))) : 160,
-      key = [filmKey(outputOf(item.source)), item.from, item.to, most].join('|');
-    let mask = masks.get(key);
-    if (mask === undefined) {
-      if (masks.size >= 400) masks.clear();
-      mask = waveMask(film.levels, { rate: film.rate, from: item.from, to: item.to, most });
-      masks.set(key, mask);
-    }
-    return mask;
-  }
-  /**
-   * What a take shows on its piece of the timeline (`entry`: { item, record, frames, wave }, as the timeline laid them):
-   * its pictures along it, one every 62 px (those of its strip once read; its thumbnail until then, and for an image),
-   * and the wave of its sound under them (a sound: on all of it), flat when it has none.
-   */
-  function paintPiece({ item, record, frames, wave }) {
-    const film = filmFor(outputOf(item.source)),
-      width = laneWidth > 0 ? (laneWidth * (item.to - item.from)) / span() - GAP : 0;
-    if (wave) {
-      const still = item.kind === 'image',
-        mask = !still && film?.sound ? waveOf(film, item, width) : '';
-      wave.dataset.state = mask ? 'sound' : still || (film && !film.sound) ? 'flat' : '';
-      wave.style.setProperty?.('--wave', mask || 'none');
-    }
-    if (!frames || !(width > 0)) return;
-    const picture = pictureOf(record),
-      strip = film?.frames ? film : null,
-      side = Math.round(frames.getBoundingClientRect?.()?.height || FRAME),
-      along = framesAlong({ width, side, from: item.from, to: item.to, seconds: record ? takeSeconds(record) : 0, frames: strip?.frames ?? 0 });
-    frames.replaceChildren(
-      ...along.map(index => {
-        const cell = node('span', 'montage-piece-frame');
-        cell.style.width = side + 'px';
-        if (index >= 0) {
-          cell.style.backgroundImage = `url("${strip.stripUrl}")`;
-          cell.style.backgroundSize = `${strip.frames * side}px ${side}px`;
-          cell.style.backgroundPosition = `${-index * side}px 0`;
-        } else if (picture) cell.style.backgroundImage = `url("${picture}")`;
-        return cell;
-      }),
-    );
-  }
   /** The marks of the ruler, for the width the timeline has on the screen (laneWidth; guessed before it was measured). */
   function sayRuler(ruler = live.ruler) {
     if (!ruler) return;
@@ -5445,12 +4697,7 @@ export function setupMontage({
     if (typeof patch.model === 'string' && patch.model !== plan.todo.model) {
       simple.model = patch.model;
       // (0.6.461, B04) The model chosen for it is the one the next takes are laid with, as its card chose it.
-      lastModel = patch.model;
-      try {
-        page?.localStorage?.setItem?.(MODEL_KEY, patch.model);
-      } catch {
-        // (Not kept in this browser: the page keeps it while it lives.)
-      }
+      retenir(patch.model);
     }
     // (0.6.600, lot 5) A sound to create: its model is a workflow, kept for the next one.
     if (typeof patch.workflow === 'string' && patch.workflow !== plan.todo.workflow) {
@@ -5614,6 +4861,28 @@ export function setupMontage({
   }
   /** (0.6.600) How many takes « Créer » makes for every take to create of the bobine (their parts counted). */
   const toCreate = () => creatable().reduce((sum, item) => sum + item.parts, 0);
+  // Ce qui tient debout seul (public/bobine/), et ce qu'il lit d'ici.
+  const b = {
+    get montage() {
+      return montage;
+    },
+    get list() {
+      return list;
+    },
+    get root() {
+      return root;
+    },
+    get laneWidth() {
+      return laneWidth;
+    },
+    ...{ node, icon, button, page, api, live, busy, change, itemOf, lengthOf, recordOf, outputOf, pictureOf, span, total },
+    ...{ longestFor, videoModels, workflowOf, modelFor, estimate, relist, argsOf, filmSize, tellElement, frameTo, takeFilm },
+    ...{ side, relister, switchTo, removeOpen, discard, rename },
+  };
+  const { limits, familyOf, videoOf, abilities, modelName, stamped, chatStamped, modelOf, modelMissing, sayModels, notTaken, untaken, unsentPhoto, verbOf, subjectLeft, doubt, relisted, retenir } = setupModeles(b),
+    { formatTo, shapeTo, firstShape, sayFormat, sizeLines, sizeRefused, chooseSize, heldWhy, pickerNow } = setupTaille(Object.assign(b, { verbOf, familyOf })),
+    { filmKey, paintPiece, relireLesFilms } = setupFilms(b),
+    { openMenu, closeMenu, placeMenu, paintMenu, menuOuvert, nomEnMain } = setupMenu(b);
   return {
     /** La bobine ouverte, repliée ou tirée (studio/bords.mjs) : ses images refaites à sa taille. */
     mesurer: paintFilms,
@@ -5628,7 +4897,7 @@ export function setupMontage({
       page?.addEventListener?.('resize', onResize);
       sourd?.();
       sourd = surVignette(surUneVignette);
-      for (const [key, known] of films) if (known.failed) films.delete(key);
+      relireLesFilms();
       // (A press anywhere on the desk gives it the keys.)
       root.tabIndex = -1;
       parts = null;
