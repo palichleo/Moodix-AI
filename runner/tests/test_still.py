@@ -67,8 +67,10 @@ class StillTests(unittest.TestCase):
         # The frame before the last one is told from it: the last is the brightest of all.
         import av
 
+        from runner.video.stream import seen
+
         with av.open(str(self.video)) as source:
-            levels = [np.asarray(frame.to_image().convert('L')).mean() for frame in source.decode(video=0)]
+            levels = [np.asarray(seen(frame).convert('L')).mean() for frame in source.decode(video=0)]
         self.assertEqual(len(levels), 10)
         self.assertAlmostEqual(brightness(last), levels[-1], places=3)
         self.assertGreater(levels[-1] - levels[-2], 10)

@@ -29,14 +29,15 @@ class GuideTests(unittest.TestCase):
             self.assertEqual(list(root.glob('*.mp4')), [out])
 
     def test_the_settings_of_essai_h(self):
-        made = guide.command('frames', 'out.mp4', 'ffmpeg')
+        made = guide.command('frames', 'out.mp4', 'ffmpeg', 448)
         self.assertEqual(made[0], 'ffmpeg')
         self.assertEqual(made[made.index('-framerate') + 1], '24')
         self.assertEqual(made[made.index('-i') + 1], str(Path('frames') / '%04d.png'))
         settings = made[made.index('-i') + 2 : -1]
         self.assertEqual(
             settings,
-            ['-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart'],
+            ['-vf', guide.colours(448), '-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p']
+            + ['-movflags', '+faststart'],
         )
         self.assertEqual(made[-1], 'out.mp4')
 

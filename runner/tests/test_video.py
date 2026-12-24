@@ -460,5 +460,140 @@ class TurnedVideoTests(unittest.TestCase):
             self.assertEqual((found['width'], found['height'], found['frames']), (128, 192, 24))
 
 
+class ColourTests(unittest.TestCase):
+    """What the engine writes is shown in its true colours. ffmpeg turned them with the matrix of the small videos
+    whatever the size, and the file did not say so: from 720 rows on, a player guesses the other one, and showed
+    the red (128, 32, 32) as (137, 40, 33)."""
+
+    COLOURS = ((128, 32, 32), (32, 128, 32), (32, 32, 128), (200, 180, 40), (255, 255, 255), (0, 0, 0),
+               (128, 128, 128), (230, 40, 200))  # fmt: skip
+    WIDTH = 256
+
+    def picture(self, height):
+        import numpy as np
+
+        pixels = np.zeros((height, self.WIDTH, 3), dtype=np.uint8)
+        for place, colour in enumerate(self.COLOURS):
+            pixels[:, place * 32 : (place + 1) * 32] = colour
+        return pixels
+
+    def true(self, pixels, said):
+        """The flat areas of a picture are those of `picture`, to 3 of 255."""
+        import numpy as np
+
+        self.assertEqual(pixels.shape[1:], (self.WIDTH, 3), said)
+        found = np.stack([pixels[8:-8, place * 32 + 16] for place in range(8)], axis=1).astype(int)
+        worst = np.abs(found - np.array(self.COLOURS)).max()
+        self.assertLessEqual(worst, 3, (said, found[0].tolist()))
+
+    def played(self, path, count):
+        """The frames of a file in the colours a player shows: those of the matrix it says, else of the one guessed
+        from its height."""
+        import av
+        from av.video.reformatter import Interpolation
+
+        # (Rounded to the nearest, as a player does: see runner.video.stream.pixels.)
+        exact = Interpolation.BICUBIC | Interpolation.ACCURATE_RND | Interpolation.FULL_CHR_H_INT
+        with av.open(str(path)) as source:
+            for index, frame in enumerate(source.decode(video=0)):
+                said = {1: 'ITU709', 5: 'ITU601', 6: 'ITU601'}.get(int(frame.colorspace))
+                matrix = said or ('ITU601' if frame.height < 720 else 'ITU709')
+                shown = frame.to_ndarray(format='rgb24', src_colorspace=matrix, interpolation=exact)
+                self.true(shown, f'{Path(path).name}, frame {index}')
+        self.assertEqual(index + 1, count)
+        self.assertIsNotNone(said, 'the file says its colours')
+        self.assertEqual(int(frame.color_range), 1)
+
+    def old(self, path, height, count=25):
+        """A clip as the engine wrote it before: its colours unsaid."""
+        import subprocess
+
+        import imageio_ffmpeg
+
+        command = [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24']
+        command += ['-s', f'{self.WIDTH}x{height}', '-r', '24', '-i', '-', '-c:v', 'libx264', '-crf', '10']
+        command += ['-pix_fmt', 'yuv420p', str(path)]
+        subprocess.run(command, input=self.picture(height).tobytes() * count, check=True)
+
+    def job(self, height, **parameters):
+        value = job()
+        value['parameters'].update(width=self.WIDTH, height=height, frames=25, **parameters)
+        return value
+
+    def test_every_video_written_is_played_in_its_colours(self):
+        import numpy as np
+        from PIL import Image
+
+        from runner.video import guide
+        from runner.video.export import save_video
+        from runner.video.stream import VideoWriter, probe
+
+        for height in (512, 1088):
+            with self.subTest(height=height), tempfile.TemporaryDirectory() as folder:
+                root, picture = Path(folder), self.picture(height)
+                writer = VideoWriter(root / 'frames.mp4', self.WIDTH, height, 24)
+                for _ in range(5):
+                    writer.write(picture)
+                writer.close()
+                self.played(root / 'frames.mp4', 5)
+                for index in range(3):
+                    Image.fromarray(picture).save(root / f'{index:04d}.png')
+                guide.main([folder, str(root / 'guide.mp4')])
+                self.played(root / 'guide.mp4', 3)
+                clip, sound = np.stack([picture] * 25), (np.zeros((50000, 2), dtype=np.float32), 48000)
+                for audio in (None, sound):
+                    made = save_video(clip, dict(outputRoot=folder), self.job(height), {}, audio=audio)
+                    path = root / made['outputs'][0]['filename']
+                    self.played(path, 25)
+                    self.assertEqual(probe(path)['audio'], audio is not None)
+                # With a sound, and by VideoWriter: what a player needs first comes first, as before.
+                for path in (path, root / 'frames.mp4', root / 'guide.mp4'):
+                    held = path.read_bytes()
+                    self.assertLess(held.index(b'moov'), held.index(b'mdat'), path.name)
+
+    def test_what_the_engine_reads_has_the_colours_it_wrote_and_three_continuations_keep_them(self):
+        import base64
+        import io
+
+        import numpy as np
+        from PIL import Image
+
+        from runner.video import frames, ic_reference, still, stream
+        from runner.video.continuation import source_tail
+        from runner.video.export import save_video
+
+        for height in (512, 1088):
+            for age in ('old', 'new'):
+                with self.subTest(height=height, age=age), tempfile.TemporaryDirectory() as folder:
+                    config, value = dict(outputRoot=folder), self.job(height, overlap_frames=9)
+                    path = Path(folder) / 'first.mp4'
+                    if age == 'old':
+                        self.old(path, height)
+                    else:
+                        made = save_video(np.stack([self.picture(height)] * 25), config, value, {})
+                        path = Path(folder) / made['outputs'][0]['filename']
+                    for turn in range(4):
+                        count = 25 + 16 * turn
+                        described = frames.sample(path, 1, quality=95)[0]['url'].partition(',')[2]
+                        described = np.asarray(Image.open(io.BytesIO(base64.b64decode(described))))
+                        tail, plan = source_tail(str(path), value['parameters'])
+                        read = list(stream.frames(path))
+                        self.assertEqual(len(read), count)
+                        pictures = dict(first=read[0], last=read[-1], still=still.still(path)[0], tail=tail[0])
+                        pictures['guide'] = ic_reference.read_frames(str(path), 9)[0]
+                        for name, picture in pictures.items():
+                            self.true(np.asarray(picture), f'{name}, turn {turn}')
+                        if height == 512:
+                            # (Beyond, that copy is a smaller picture.)
+                            self.true(described, f'described, turn {turn}')
+                        if turn:
+                            self.played(path, count)
+                        # The next one starts from the pictures read, and goes on with the last of them.
+                        clip = np.stack([np.asarray(picture) for picture in [*tail, *[tail[-1]] * 16]])
+                        value['references'] = [dict(input='source', role='source_video', path=str(path))]
+                        made = save_video(clip, config, value, dict(continuation=plan))
+                        path = Path(folder) / made['outputs'][0]['filename']
+
+
 if __name__ == '__main__':
     unittest.main()

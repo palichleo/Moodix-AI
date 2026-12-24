@@ -14,15 +14,17 @@ import subprocess
 import sys
 from tempfile import NamedTemporaryFile
 
+from runner.video.stream import colours
+
 FPS = 24
 SETTINGS = ('-c:v', 'libx264', '-preset', 'slow', '-crf', '10', '-pix_fmt', 'yuv420p', '-movflags', '+faststart')
 # (0.6.558, relecture B8) Said under the screen of the Studio (lib/maquette.mjs, encodeGuide): « No frame to write ».
 NO_FRAME = 'La maquette n’a donné aucune image à filmer.'
 
 
-def command(frames, out, ffmpeg):
+def command(frames, out, ffmpeg, height):
     return [ffmpeg, '-nostdin', '-y', '-loglevel', 'error', '-framerate', str(FPS),
-            '-i', str(Path(frames) / '%04d.png'), *SETTINGS, str(out)]
+            '-i', str(Path(frames) / '%04d.png'), '-vf', colours(height), *SETTINGS, str(out)]
 
 
 def main(argv=None):
@@ -35,11 +37,14 @@ def main(argv=None):
         sys.exit(NO_FRAME)
     import imageio_ffmpeg
 
+    with (frames / '0000.png').open('rb') as first:
+        # (Where a PNG says its height.)
+        height = int.from_bytes(first.read(24)[20:], 'big')
     output = Path(args.out)
     with NamedTemporaryFile(dir=output.parent, suffix='.mp4', delete=False) as pending:
         temporary = Path(pending.name)
     try:
-        subprocess.run(command(frames, temporary, imageio_ffmpeg.get_ffmpeg_exe()), check=True)
+        subprocess.run(command(frames, temporary, imageio_ffmpeg.get_ffmpeg_exe(), height), check=True)
         os.replace(temporary, output)
     finally:
         temporary.unlink(missing_ok=True)

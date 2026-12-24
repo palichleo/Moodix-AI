@@ -24,6 +24,23 @@ def remove(path, attempts=20, pause=0.1):
     return False
 
 
+def colours(height):
+    """The ffmpeg filter every video the user will see goes through, whatever wrote its pictures: brought to
+    the colour matrix a player guesses from their height when a file does not say (BT.709 from 720 rows on,
+    SMPTE 170M below; `matrice` in rust/crates/moodix-media/src/assemblage.rs), and said in the file. Left to
+    ffmpeg, it was always the second, unsaid: from 720 rows on a player showed the red 802020 as 892821.
+    What reads a video here follows what its file says, and takes one that says nothing for what it was
+    written as: the older ones keep their colours.
+
+    (`flags`, here and in `pixels`: rounded to the nearest. As it does it by itself, ffmpeg lost one or two of
+    255 each time a colour was read, and a video continued again and again darkened.)"""
+    matrix = 'smpte170m' if height < 720 else 'bt709'
+    return (
+        f'scale=out_color_matrix={matrix}:out_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,format=yuv420p,'
+        f'setparams=range=tv:color_primaries={matrix}:color_trc={matrix}:colorspace={matrix}'
+    )
+
+
 def quarters(frame):
     """How many quarter turns, counterclockwise, show a decoded frame as its author sees it. A phone held
     upright films lying, with a note to turn what is shown: every player follows it (the page, the ffmpeg of
@@ -31,13 +48,23 @@ def quarters(frame):
     return frame.rotation // 90 % 4 if frame.rotation % 90 == 0 else 0
 
 
+def pixels(frame):
+    """A decoded frame as RGB uint8 (H, W, 3), in the colours its file says (see colours), turned as it is seen
+    (see quarters)."""
+    from av.video.reformatter import Interpolation
+    import numpy as np
+
+    exact = Interpolation.BICUBIC | Interpolation.ACCURATE_RND | Interpolation.FULL_CHR_H_INT
+    found = frame.to_ndarray(format='rgb24', interpolation=exact)
+    turns = quarters(frame)
+    return np.ascontiguousarray(np.rot90(found, turns)) if turns else found
+
+
 def seen(frame):
-    """A decoded frame as an image, turned as it is seen (see quarters)."""
+    """The same as an image."""
     from PIL import Image
 
-    turn = (None, Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_270)[quarters(frame)]
-    image = frame.to_image()
-    return image if turn is None else image.transpose(turn)
+    return Image.fromarray(pixels(frame))
 
 
 def probe(path):
@@ -73,16 +100,13 @@ def probe(path):
 def frames(path):
     """Yields every frame as an RGB uint8 array of shape (H, W, 3), turned as it is seen."""
     import av
-    import numpy as np
 
     with av.open(str(path)) as source:
         video = next(s for s in source.streams if s.type == 'video')
         for count, frame in enumerate(source.decode(video)):
             if count >= MAX_FRAMES:
                 raise ValueError('Source video is too long')
-            pixels = frame.to_ndarray(format='rgb24')
-            turns = quarters(frame)
-            yield np.ascontiguousarray(np.rot90(pixels, turns)) if turns else pixels
+            yield pixels(frame)
 
 
 def _ffmpeg(*args, timeout=600):
@@ -117,7 +141,12 @@ class VideoWriter:
             quality=8,
             pix_fmt_out='yuv420p',
             macro_block_size=1,
-            output_params=['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-movflags', '+faststart'],
+            output_params=[
+                '-vf',
+                'pad=ceil(iw/2)*2:ceil(ih/2)*2,' + colours(self.output_size[1]),
+                '-movflags',
+                '+faststart',
+            ],
         )
         try:
             self._writer.send(None)

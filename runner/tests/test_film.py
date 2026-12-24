@@ -76,6 +76,8 @@ class FilmTests(unittest.TestCase):
     def test_the_pictures_are_taken_at_regular_intervals_square_and_side_by_side(self):
         from PIL import Image
 
+        from runner.video.stream import frames
+
         video = self.root / 'clip.mp4'
         # 50 pictures at 24 a second: the middles of its six shares fall between two pictures, never on one.
         write_video(video, count=50, size=(64, 128))
@@ -87,8 +89,11 @@ class FilmTests(unittest.TestCase):
         levels = [np.asarray(strip.crop((index * 40, 0, index * 40 + 40, 40)).convert('L')).mean() for index in range(6)]
         shown = [int((index + 0.5) * seconds / 6 * 24) for index in range(6)]
         self.assertEqual(shown, [4, 12, 20, 29, 37, 45])
+        # (As the clip holds them: written, each level is a few off the one drawn.)
+        held = [picture.mean() for picture in frames(video)]
         for level, index in zip(levels, shown):
-            self.assertAlmostEqual(level, 255 * index / 49, delta=3)
+            self.assertAlmostEqual(level, held[index], delta=1)
+            self.assertAlmostEqual(held[index], 255 * index / 49, delta=4)
         # Two a second by default, four at least: a short clip has four, five seconds ten.
         self.assertEqual(film.pictures(video)[0].size, (5 * film.SIDE, film.SIDE))
         short = self.root / 'short.mp4'

@@ -10,6 +10,7 @@ def save_video(pixels, config, job, metadata, audio=None):
     import imageio.v3 as iio
 
     from runner.media import manifest_path, output_place, subfolder
+    from runner.video.stream import colours
 
     # The finished file in the folder of the videos (runner.media.output_place); what is written
     # meanwhile in the folder of the outputs itself.
@@ -28,7 +29,10 @@ def save_video(pixels, config, job, metadata, audio=None):
     try:
         if len(pixels) != p['frames'] or pixels.shape[1:3] != (p['height'], p['width']):
             raise ValueError('Decoded video dimensions do not match the approved job')
-        iio.imwrite(temporary, pixels, fps=p['fps'], codec='libx264', quality=8, macro_block_size=1)
+        said = colours(p['height'])
+        iio.imwrite(
+            temporary, pixels, fps=p['fps'], codec='libx264', quality=8, macro_block_size=1, output_params=['-vf', said]
+        )
         if audio is not None:
             import numpy as np
             import imageio_ffmpeg
@@ -85,7 +89,10 @@ def save_video(pixels, config, job, metadata, audio=None):
 
             source = next(ref['path'] for ref in job['references'] if ref['role'] == 'source_video')
             overlap = continuation['overlapFrames']
-            filters = f'[0:v]setpts=PTS-STARTPTS[a];[1:v]trim=start_frame={overlap},setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1:a=0[v]'
+            filters = (
+                f'[0:v]setpts=PTS-STARTPTS,{said}[a];[1:v]trim=start_frame={overlap},setpts=PTS-STARTPTS,{said}[b];'
+                '[a][b]concat=n=2:v=1:a=0[v]'
+            )
             start = (continuation['sourceFrames'] - overlap) / p['fps']
             sound = continuation_audio(
                 continuation.get('sourceAudio'), audio is not None, start, overlap / p['fps'], start + p['frames'] / p['fps']
