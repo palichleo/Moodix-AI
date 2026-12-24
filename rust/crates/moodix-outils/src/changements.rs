@@ -404,6 +404,14 @@ impl Acte {
         }
     }
 
+    /// Le disque d'un de ses fichiers n'est pas là : ce qu'il est devenu se lira quand il reviendra.
+    pub fn disque_absent(&self) -> bool {
+        match self {
+            Acte::Deplace { de, vers, .. } => disque_absent(de) || disque_absent(vers),
+            Acte::Ecrit { .. } | Acte::Retire { .. } | Acte::Rien { .. } => disque_absent(self.place()),
+        }
+    }
+
     /// Ce qu'il est devenu, d'après le disque seul : son annonce n'a pas eu de suite, ou il a échoué en route.
     pub fn constater(&self) -> Issue {
         let contenu = |chemin: &Path, voulu: &Contenu| {
@@ -447,9 +455,18 @@ impl Acte {
     }
 }
 
+fn introuvable(chemin: &Path) -> bool {
+    matches!(fs::symlink_metadata(chemin), Err(erreur) if erreur.kind() == io::ErrorKind::NotFound)
+}
+
+/// Le disque de `chemin` n'est pas là (débranché) : rien de ce qu'il porte ne peut être dit.
+pub(crate) fn disque_absent(chemin: &Path) -> bool {
+    chemin.has_root() && chemin.ancestors().last().is_some_and(introuvable)
+}
+
 /// Rien à `chemin`, et le système le dit clairement.
 pub(crate) fn absent(chemin: &Path) -> bool {
-    matches!(fs::symlink_metadata(chemin), Err(erreur) if erreur.kind() == io::ErrorKind::NotFound)
+    introuvable(chemin) && !disque_absent(chemin)
 }
 
 /// Des actes annoncés ; `finir` dit ce que chacun est devenu, dans l'ordre. Lâchée sans le dire, l'annonce reste sans issue.

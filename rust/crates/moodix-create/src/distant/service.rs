@@ -2,14 +2,31 @@
 //! et les petites écritures de JavaScript qu'ils demandent (`encodeURIComponent`, `slice`, `String`).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use base64::Engine;
-use moodix_core::Probleme;
-use moodix_net::service::ErreurService;
+use moodix_core::{Annulation, Probleme};
+use moodix_net::service::{Appel, ErreurService, Reponse, appeler};
 use serde_json::Value;
 
 use super::modele::Fichier;
 use super::nombres::texte_js;
+
+/// Le temps laissé à la réponse d'une création déjà demandée, une fois arrêtée.
+const APRES_L_ARRET: Duration = Duration::from_secs(15);
+
+/// La réponse d'une création envoyée. Arrêtée (ou Moodix fermé) pendant que la demande est en route, elle est peut-être déjà
+/// prise, et payée : sa réponse, seul endroit où se lit son fichier ou son travail, est encore attendue un moment.
+pub(super) async fn reponse_payee(appel: Appel, annulation: &Annulation) -> Result<Reponse, ErreurService> {
+    let mut demande = std::pin::pin!(appeler(appel, None));
+    tokio::select! {
+        biased;
+        reponse = &mut demande => reponse,
+        () = annulation.annulee() => tokio::time::timeout(APRES_L_ARRET, demande)
+            .await
+            .unwrap_or(Err(ErreurService::Arrete)),
+    }
+}
 
 /// Un fichier rendu par un service : ses octets (une image, un son en base64), ou le fichier déjà écrit à mesure
 /// (une vidéo téléchargée).

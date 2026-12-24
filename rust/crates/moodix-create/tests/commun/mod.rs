@@ -491,7 +491,7 @@ fn banc_complet(
         loras: dossier.join("loras"),
         par_defaut: Mutex::new(None),
     });
-    let file = File::new(None);
+    let file = File::new();
     let veille = VeilleFausse::default();
     let createur = Createur::new(
         OptionsCreateur {

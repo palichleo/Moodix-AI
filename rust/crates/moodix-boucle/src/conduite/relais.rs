@@ -32,6 +32,8 @@ pub(super) struct RelaisDuFil {
     pub(super) en_rond: Option<(en_rond::EnRond, Annulation)>,
     /// De quoi voir que sa réponse n'est plus qu'un motif sans fin, et l'arrêter.
     pub(super) sans_fin: (en_rond::EnRond, Annulation),
+    /// De même pour ce qu'il écrit dans ses appels d'outils.
+    pub(super) parametres: (en_rond::EnRond, String),
 }
 
 impl RelaisDuFil {
@@ -41,6 +43,24 @@ impl RelaisDuFil {
 
     pub(super) fn tourne_en_rond(&self) -> bool {
         self.en_rond.as_ref().is_some_and(|(en_rond, _)| en_rond.constate())
+    }
+
+    pub(super) fn sans_fin(&self) -> bool {
+        self.sans_fin.0.constate() || self.parametres.0.constate()
+    }
+
+    /// Les paramètres d'appels de ce morceau : ne sont-ils plus qu'un motif sans fin ?
+    fn parametres_sans_fin(&mut self, delta: Option<&Value>) -> bool {
+        let (sans_fin, ecrits) = &mut self.parametres;
+        let appels = delta.and_then(|d| d.get("tool_calls")).and_then(Value::as_array);
+        appels.is_some_and(|appels| {
+            ecrits.extend(
+                appels
+                    .iter()
+                    .filter_map(|appel| appel.pointer("/function/arguments").and_then(Value::as_str)),
+            );
+            sans_fin.lire_la_reponse(ecrits)
+        })
     }
 }
 
@@ -67,6 +87,9 @@ impl Relais for RelaisDuFil {
         if !raison.is_empty() && self.reflexion.is_none() {
             self.reflexion = Some(Instant::now());
             self.vivant.etape_commence(Genre::Pense, "");
+        }
+        if self.parametres_sans_fin(delta) {
+            self.sans_fin.1.annuler();
         }
         let rang = self.ecriture.rang();
         let ecrit = delta.and_then(|delta| self.ecriture.lire(delta));

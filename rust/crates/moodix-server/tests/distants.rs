@@ -394,6 +394,84 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
     tokio::time::timeout(AU_PLUS, lance.fini).await.unwrap().unwrap();
 }
 
+async fn lancer_sur(dossier: &std::path::Path) -> Lance {
+    let public = dossier.join("public");
+    std::fs::create_dir_all(&public).unwrap();
+    std::fs::write(public.join("index.html"), "<!doctype html>").unwrap();
+    lancer(Options {
+        port: 0,
+        dossiers: Dossiers::depuis(dossier.join("data"), None, public),
+        coffre: ChoixCoffre::Memoire,
+        controle: Default::default(),
+    })
+    .await
+    .unwrap()
+}
+
+/// OpenRouter choisi dans les Paramètres répond d'abord, comme choisi dans la barre du chat : sinon, le chat garde son modèle.
+#[tokio::test]
+async fn openrouter_qui_ne_repond_pas_n_est_pas_choisi() {
+    let (adresse, _) = faux_service().await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let connexion = |cle: &str| json!({ "preset": "openrouter", "name": "OpenRouter", "baseUrl": adresse, "model": "essai-1", "key": cle });
+    let (_, garde) = poster(&lance, "/api/remote/save", connexion("sk-refusee-0123456789")).await;
+    let choisir = json!({ "provider": "openrouter" });
+    let (statut, refus) = poster(&lance, "/api/remote/provider", choisir.clone()).await;
+    assert_eq!(
+        (statut, refus["error"].clone()),
+        (
+            502,
+            json!("OpenRouter ne donne pas la liste de ses modèles (erreur 401).")
+        )
+    );
+    assert_eq!(lire(&lance, "/api/status").await.1["remote"], Value::Null);
+    let mut bonne = connexion(CLE);
+    bonne["id"] = garde["saved"]["id"].clone();
+    poster(&lance, "/api/remote/save", bonne).await;
+    let (statut, choisi) = poster(&lance, "/api/remote/provider", choisir).await;
+    assert_eq!(statut, 200, "{choisi}");
+    assert_eq!(choisi["status"]["remote"]["model"], json!("essai-1"));
+}
+
+/// D'un service en ligne à un modèle de cet ordinateur, en une demande : refusée, le service répond toujours.
+#[tokio::test]
+async fn revenir_a_un_modele_local_tout_ou_rien() {
+    let (adresse, _) = faux_service().await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_sur(dossier.path()).await;
+    let (_, garde) = poster(
+        &lance,
+        "/api/remote/save",
+        json!({ "preset": "custom", "name": "Service", "baseUrl": adresse, "model": "essai-1", "key": CLE }),
+    )
+    .await;
+    let id = garde["saved"]["id"].clone();
+    poster(&lance, "/api/remote/select", json!({ "id": id })).await;
+    let fichier = dossier.path().join("modele.gguf");
+    std::fs::write(&fichier, b"GGUF\x03\0\0\0").unwrap();
+    let (statut, ajoute) = poster(&lance, "/api/models/add", json!({ "modelPath": fichier })).await;
+    assert_eq!(statut, 200, "{ajoute}");
+    let local = ajoute["profile"]["id"].as_str().unwrap().to_owned();
+    let chemin = async || lire(&lance, "/api/bootstrap").await.1["config"]["modelPath"].clone();
+    let avant = chemin().await;
+
+    let inconnu: String = local.chars().rev().collect();
+    let (statut, _) = poster(&lance, "/api/models/select", json!({ "id": inconnu, "chat": true })).await;
+    assert!(statut >= 400);
+    assert_eq!(lire(&lance, "/api/status").await.1["remote"]["id"], id);
+    assert_eq!(chemin().await, avant);
+
+    let (statut, choisi) = poster(&lance, "/api/models/select", json!({ "id": local, "chat": true })).await;
+    assert_eq!(statut, 200, "{choisi}");
+    assert_eq!(choisi["status"]["remote"], Value::Null);
+    assert_eq!(chemin().await, json!(fichier));
+    // Déjà celui de la configuration : le chat lui revient quand même.
+    poster(&lance, "/api/remote/select", json!({ "id": id })).await;
+    let (_, encore) = poster(&lance, "/api/models/select", json!({ "id": local, "chat": true })).await;
+    assert_eq!(encore["status"]["remote"], Value::Null);
+}
+
 /// La clé de la connexion OpenRouter du chat changée puis retirée : les créations cloud de ce compte, qui se payaient
 /// avec elle, sont coupées (`suivre_les_cles` → `Distant::cle_changee`) ; l'utilisateur les rallume lui-même.
 #[tokio::test]

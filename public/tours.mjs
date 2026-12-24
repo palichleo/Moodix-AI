@@ -199,6 +199,8 @@ async function copiesDe(history, { api, conversationId, signal }) {
   return copies;
 }
 
+const ecritParVous = message => message?.role === 'user' && !message.internal;
+
 /**
  * Le tour d'un message, de la demande à sa fin. `t` : ce que sendMessage tient (`view`, ses notes, le signal de
  * l'arrêt…) ; `t.messages` : ceux d'avant, quand l'historique est éteint et que le serveur ne les a pas ;
@@ -527,6 +529,8 @@ export async function tourParLeServeur(t) {
         instructions: t.instructions ?? '',
         ...(Number.isInteger(t.revision) ? { revision: t.revision } : {}),
         ...(t.regenerer ? { regenerer: true } : {}),
+        // Un message jamais parti, repris dans la saisie d'une autre fenêtre : ce fil-ci le montre, il y reste.
+        ...(!t.regenerer && ecritParVous(t.history.at(-2)) ? { auFil: true } : {}),
       })
     ).json();
     // Une réponse s'y faisait déjà, demandée d'une autre fenêtre : le message attend au serveur, comme écrit pendant elle.

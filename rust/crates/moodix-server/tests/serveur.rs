@@ -8,6 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use moodix_core::chemins::Dossiers;
+use moodix_core::evenements::Genre as Evenement;
 use moodix_core::file::{Acces, Demande, Genre, Lieu, Politique};
 use moodix_essais::AU_PLUS;
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
@@ -455,7 +456,7 @@ async fn le_dossier_des_donnees_est_rendu_apres_la_derniere_ecriture() {
 }
 
 #[tokio::test]
-async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
+async fn le_fil_d_evenements_dit_bonjour_puis_ce_qui_change() {
     let (donnees, public) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
     page(public.path());
     let lance = lancer_sur(donnees.path(), public.path()).await;
@@ -466,18 +467,17 @@ async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
         cle(&lance)
     );
     flux.write_all(demande.as_bytes()).await.unwrap();
-    let place = lance
-        .etat
-        .file
-        .prendre(
-            Demande::new(Genre::Creation, &[(Lieu::Carte(0), Acces::Seul)], true),
-            Politique::SiLibre,
-        )
-        .await
-        .unwrap();
+    // Des places prises et rendues par centaines (une lecture de nombreux fichiers) : la page n'en a rien à faire, et le fil ne
+    // garde que ses derniers événements, une page qui revient n'y retrouverait plus les siens.
+    for _ in 0..600 {
+        let demande = Demande::new(Genre::LectureFichiers, &[(Lieu::ModeleChat, Acces::Partage)], true);
+        lance.etat.file.prendre(demande, Politique::SiLibre).await.unwrap();
+    }
+    assert!(lance.etat.fil.dernier() < 100, "{}", lance.etat.fil.dernier());
+    lance.etat.fil.publier(Evenement::Projets, json!([]));
     let mut lu = String::new();
     let mut morceau = [0u8; 4096];
-    while !lu.contains("event: file") {
+    while !lu.contains("event: projets") {
         let n = tokio::time::timeout(AU_PLUS, flux.read(&mut morceau))
             .await
             .unwrap()
@@ -487,15 +487,11 @@ async fn le_fil_d_evenements_dit_bonjour_puis_la_file() {
     }
     assert!(lu.contains("text/event-stream"));
     assert!(lu.contains("event: bonjour"));
-    // L'état dit au lancement (numéro 1), puis la création prise. Entre les deux, sur une machine sans carte NVIDIA,
-    // l'état redit une fois le matériel lu (le moteur des créations y est indisponible).
+    // L'état dit au lancement (numéro 1), puis les projets. Entre les deux, sur une machine sans carte NVIDIA, l'état redit
+    // une fois le matériel lu (le moteur des créations y est indisponible).
     let etat = lu.find("id: 1\nevent: etat").unwrap();
-    let file = lu.find("\nevent: file").unwrap();
-    assert!(etat < file);
-    let entre = &lu[etat + 1..file];
-    assert!(entre.matches("event: etat").count() <= 2, "{entre}");
-    assert!(lu.contains(r#""genre":"creation""#));
-    drop(place);
+    let projets = lu.find("\nevent: projets").unwrap();
+    assert!(etat < projets);
     drop(flux);
     arreter(lance).await;
 }

@@ -1,4 +1,5 @@
 use std::fs;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -482,6 +483,30 @@ async fn un_arret_entre_l_annonce_et_l_issue_se_lit_sur_le_disque_avant_de_remet
     );
     assert_eq!(monde.lire("fait.txt").as_deref(), Some("avant"));
     assert_eq!(monde.lire("coupe.txt").as_deref(), Some("Mooavant"));
+}
+
+/// Le disque d'un changement coupé est débranché : rien n'en est conclu, le journal attend son retour.
+#[cfg(windows)]
+#[tokio::test]
+async fn un_disque_debranche_ne_dit_rien_d_un_changement_coupe() {
+    let monde = Monde::new(&[]);
+    let journal = monde.historique().join(ICI).join("changements").join("journal.jsonl");
+    monde.ecrire("un", "neuf.txt", "Moodix").await;
+    let texte = fs::read_to_string(&journal).unwrap();
+    let ligne = texte.lines().find(|ligne| !ligne.contains("\"issue\"")).unwrap();
+    let mut annonce: Value = serde_json::from_str(ligne).unwrap();
+    let lettre = ('D'..='Z')
+        .rev()
+        .find(|l| !Path::new(&format!("{l}:\\")).is_dir())
+        .unwrap();
+    let place = annonce
+        .pointer_mut("/annonce/actes/0/chemin")
+        .expect("le chemin de l'acte");
+    *place = json!(format!("{lettre}:\\neuf.txt"));
+    let coupee = annonce.to_string();
+    fs::write(&journal, &coupee).unwrap();
+    assert_eq!(monde.vue()[0]["fichiers"][0]["raison"], "interrompu");
+    assert_eq!(fs::read_to_string(&journal).unwrap(), coupee);
 }
 
 #[tokio::test]

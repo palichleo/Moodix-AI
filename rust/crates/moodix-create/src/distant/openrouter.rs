@@ -10,7 +10,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use moodix_core::{Annulation, Code, Probleme};
-use moodix_net::service::{Appel, ErreurService, Lecture, Reponse, appeler};
+use moodix_net::service::{Appel, Lecture, Reponse, appeler};
 use moodix_store::js::{arrondi, nombre};
 use serde_json::{Map, Value, json};
 
@@ -20,15 +20,14 @@ use super::modele::{
 };
 use super::nombres::{nombre_lu, texte_js};
 use super::service::{
-    Echec, Envoye, Fait, FichierRendu, Panne, Rendu, Suivi, adresse_data, base64_lu, chaine, encoder_composant, tranche,
+    Echec, Envoye, Fait, FichierRendu, Panne, Rendu, Suivi, adresse_data, base64_lu, chaine, encoder_composant,
+    reponse_payee, tranche,
 };
 
 pub const BASE: &str = "https://openrouter.ai/api/v1";
 /// Ce qu'OpenRouter dit de la durée la plus longue d'un son facturé à la seconde (guide TTS : solde vérifié pour
 /// 360 s) : le prix « au plus » d'un son.
 const SON_SECONDES_MAX: f64 = 360.0;
-/// Le temps laissé à la réponse d'une vidéo déjà demandée, une fois arrêtée.
-const APRES_L_ARRET: Duration = Duration::from_secs(15);
 const LIMITE_SEEDANCE: &str = "Refuse les images qui peuvent montrer une vraie personne (documentation d’OpenRouter).";
 const LIMITE_EN_COURS: &str = "Une vidéo lancée ne peut plus être arrêtée : elle sera payée.";
 const LIMITE_VIDEO_DONNEE: &str = "Une vidéo de cet ordinateur ne peut pas lui être donnée (adresse publique exigée).";
@@ -609,19 +608,6 @@ pub fn corps(modele: &ModeleDistant, demande: &Demande, fichiers: &Fichiers, col
     Value::Object(corps)
 }
 
-/// Le travail d'une vidéo envoyée. Arrêtée pendant que la demande est en route, la vidéo est peut-être déjà prise, et payée :
-/// sa réponse, le seul endroit où son travail se lit, est encore attendue un moment. Sans elle, rien ne la retrouverait.
-async fn travail_donne(appel: Appel, annulation: &Annulation) -> Result<Reponse, ErreurService> {
-    let mut demande = std::pin::pin!(appeler(appel, None));
-    tokio::select! {
-        biased;
-        reponse = &mut demande => reponse,
-        () = annulation.annulee() => tokio::time::timeout(APRES_L_ARRET, demande)
-            .await
-            .unwrap_or(Err(ErreurService::Arrete)),
-    }
-}
-
 /// Envoie la création. Une image et un son reviennent tout de suite ; une vidéo donne son travail, suivi par `suivre`.
 pub async fn envoyer(
     cle: &str,
@@ -641,7 +627,7 @@ pub async fn envoyer(
     match modele.media {
         Media::Video => {
             let appel = cache(Appel::envoyer(format!("{base}/videos"), corps).cle(cle));
-            let travail = travail_donne(appel, annulation).await?.json().unwrap_or(Value::Null);
+            let travail = reponse_payee(appel, annulation).await?.json().unwrap_or(Value::Null);
             let id = travail
                 .get("id")
                 .filter(|id| !id.is_null() && *id != &json!("") && *id != &json!(0));
@@ -655,7 +641,7 @@ pub async fn envoyer(
         }
         Media::Image => {
             let appel = cache(Appel::envoyer(format!("{base}/images"), corps).cle(cle)).delai(Duration::from_secs(300));
-            let reponse = appeler(appel, Some(annulation)).await?.json().unwrap_or(Value::Null);
+            let reponse = reponse_payee(appel, annulation).await?.json().unwrap_or(Value::Null);
             let element = reponse.pointer("/data/0");
             let donnees = element
                 .and_then(|element| element.get("b64_json"))
@@ -683,7 +669,7 @@ pub async fn envoyer(
             let appel = cache(Appel::envoyer(format!("{base}/audio/speech"), corps).cle(cle))
                 .lecture(Lecture::Octets)
                 .delai(Duration::from_secs(600));
-            match appeler(appel, Some(annulation)).await? {
+            match reponse_payee(appel, annulation).await? {
                 Reponse::Octets { octets, mime, .. } => Ok(Envoye::Fait(Fait {
                     fichiers: vec![FichierRendu {
                         rendu: Rendu::Octets(octets),

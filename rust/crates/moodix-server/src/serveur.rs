@@ -204,7 +204,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         routes::distants::Distants::new(base.clone(), coffre.clone(), moodix_machine::systeme::ouvrir_lien).await,
     );
     let fil = Fil::new(GARDES);
-    let file = File::new(Some(fil.clone()));
+    let file = File::new();
     let session: std::sync::Arc<moodix_store::prises::Session> = std::sync::Arc::default();
     let eveil = moodix_machine::eveil::Eveil::du_systeme();
     let distant = moodix_create::distant::Distant::new(

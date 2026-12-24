@@ -223,6 +223,43 @@ fn coupee_apres_la_bascule_elle_se_finit_ou_revient_au_double_clic() {
     }
 }
 
+/// Posée par l'installeur : le premier double clic l'essaie ; elle ne démarre pas, celle d'avant s'ouvre avec sa base.
+#[test]
+fn celle_de_l_installeur_est_essayee_avant_d_etre_gardee() {
+    for casse in [false, true] {
+        let chez = preparee(casse);
+        let plan = mise_a_jour::dossier(&chez.donnees).join("plan.json");
+        let port = lire_json::<Plan>(&plan).unwrap().port;
+        fs::remove_file(&plan).unwrap();
+        fs::remove_file(chez.donnees.join(STATUT)).unwrap();
+        mise_a_jour::sauvegarder_la_base(&chez.donnees, "0.7.1").unwrap();
+        chez.disposition
+            .basculer(&Actuelle {
+                version: "0.7.1".into(),
+                precedente: Some("0.7.0".into()),
+            })
+            .unwrap();
+        mise_a_jour::a_confirmer(&chez.disposition, &chez.disposition.installation().unwrap()).unwrap();
+        // Hors des ports de Moodix : il tourne peut-être ici.
+        ecrire_json(
+            &plan,
+            &Plan {
+                port,
+                ..lire_json(&plan).unwrap()
+            },
+        )
+        .unwrap();
+        let ouverte = chez.double_clic();
+        if casse {
+            chez.revenue();
+            assert_eq!(ouverte, format!("0.7.0 · {CONVERSATIONS}"));
+        } else {
+            chez.finie();
+            assert_eq!(ouverte, format!("0.7.1 · {CHANGEES}"));
+        }
+    }
+}
+
 /// Finie depuis longtemps (son plan et sa copie sont encore là), ou qu'un autre lanceur applique en ce moment : un double
 /// clic ne touche à rien.
 #[test]

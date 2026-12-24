@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 
 use moodix_core::Annulation;
 
-use crate::changements::{Acte, Arrivee, Avant, CONTENU_MAX, Contenu, Etat, Issue, Nature, Perte, Temoin, absent};
+use crate::changements::{
+    Acte, Arrivee, Avant, CONTENU_MAX, Contenu, Etat, Issue, Nature, Perte, Temoin, disque_absent,
+};
 use crate::couche::{Couche, Ici};
 use crate::deplacer::{Autour, Saute, Voulu, juger, tout};
 use crate::empreintes::seul_a_ecrire;
@@ -77,9 +79,10 @@ impl Raison {
 
     /// Rien n'est à `chemin`.
     fn rien_a(chemin: &Path) -> Raison {
-        match chemin.ancestors().last() {
-            Some(racine) if absent(racine) => Raison::DisqueAbsent,
-            Some(_) | None => Raison::Absent,
+        if disque_absent(chemin) {
+            Raison::DisqueAbsent
+        } else {
+            Raison::Absent
         }
     }
 }

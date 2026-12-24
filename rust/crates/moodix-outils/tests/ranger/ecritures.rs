@@ -215,6 +215,35 @@ async fn une_panne_entre_la_trace_et_le_changement_ne_ment_pas() {
     assert_eq!(actes[1].constater(), Issue::Inconnu);
 }
 
+/// Sur un disque débranché, Windows dit « introuvable » de tout : ni retiré, ni jamais écrit pour autant.
+#[cfg(windows)]
+#[test]
+fn un_disque_debranche_ne_dit_rien_de_ses_fichiers() {
+    let lettre = ('D'..='Z')
+        .rev()
+        .find(|l| !Path::new(&format!("{l}:\\")).is_dir())
+        .unwrap();
+    let chemin = PathBuf::from(format!("{lettre}:\\notes.txt"));
+    let contenu = Contenu::de(b"Moodix");
+    let dit = "notes.txt".to_string();
+    let retire = Acte::Retire {
+        chemin: chemin.clone(),
+        dit: dit.clone(),
+        contenu: contenu.clone(),
+    };
+    let ecrit = Acte::Ecrit {
+        chemin,
+        dit,
+        avant: Avant::Absent,
+        apres: contenu,
+        dossiers: Vec::new(),
+    };
+    assert_eq!(
+        [retire.constater(), ecrit.constater()],
+        [Issue::Inconnu, Issue::Inconnu]
+    );
+}
+
 #[tokio::test]
 async fn a_travers_une_jonction_le_vrai_fichier_revient_et_un_lien_mis_depuis_n_est_pas_suivi() {
     let monde = Monde::new(&[]);

@@ -139,6 +139,7 @@ async fn preparer(
         messages: None,
         consignes_globales: String::new(),
         regenerer: false,
+        au_fil: false,
     };
     let boite = DeLaBoite {
         avant,

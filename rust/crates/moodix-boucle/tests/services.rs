@@ -358,7 +358,7 @@ async fn un_tour_chez(service: Service) -> Arc<Mutex<Vu>> {
         donnees: dossier.path().to_path_buf(),
         historique_dossier: dossier.path().join("history"),
         session: Arc::new(Session::default()),
-        file: File::new(Some(fil.clone())),
+        file: File::new(),
         fil,
         modeles: Arc::new(EnLigne {
             modele,
@@ -379,6 +379,7 @@ async fn un_tour_chez(service: Service) -> Arc<Mutex<Vu>> {
             messages: None,
             consignes_globales: String::new(),
             regenerer: false,
+            au_fil: false,
         })
         .await
         .unwrap();

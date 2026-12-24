@@ -64,6 +64,7 @@ pub struct Travail {
     pub html: bool,
     pub perdu: bool,
     pub refuse: bool,
+    image: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,10 +382,12 @@ fn openrouter_repond(faux: &Faux, recue: &Recue) -> Reponse {
         );
     }
     if recue.methode == "POST" && chemin == "/api/v1/images" {
-        return Reponse::Json(
-            200,
-            json!({ "created": 1, "data": [{ "b64_json": PNG_BASE64, "media_type": "image/png" }], "usage": { "cost": 0.028 } }),
-        );
+        let faite = json!({ "created": 1, "data": [{ "b64_json": PNG_BASE64, "media_type": "image/png" }], "usage": { "cost": 0.028 } });
+        return if prompt.contains("LATE") {
+            Reponse::Tardive(200, faite)
+        } else {
+            Reponse::Json(200, faite)
+        };
     }
     if recue.methode == "POST" && chemin == "/api/v1/audio/speech" {
         return Reponse::Octets("audio/wav", wav(), vec![("X-Generation-Id", "gen-audio-1")]);
@@ -434,6 +437,7 @@ fn runware_repond(faux: &Faux, recue: &Recue) -> Reponse {
         );
     }
     let mut reponses = Vec::new();
+    let mut tardive = false;
     let suivis = etat.suivis;
     for tache in recue.corps.as_array().cloned().unwrap_or_default() {
         let prompt = tache["positivePrompt"].as_str().unwrap_or_default().to_owned();
@@ -485,6 +489,8 @@ fn runware_repond(faux: &Faux, recue: &Recue) -> Reponse {
                     );
                 } else if travail.rate {
                     reponses.push(json!({ "taskUUID": id, "status": "error", "error": { "code": "failed", "message": "Provider failed" } }));
+                } else if travail.image {
+                    reponses.push(image_de_runware(&id));
                 } else {
                     let fichier = if travail.perdu { "gone" } else { "video" };
                     reponses.push(json!({
@@ -497,15 +503,37 @@ fn runware_repond(faux: &Faux, recue: &Recue) -> Reponse {
                     }));
                 }
             }
-            Some("imageInference") => reponses.push(json!({
-                "taskType": "imageInference",
-                "taskUUID": id,
-                "imageUUID": "00000000-0000-4000-8000-000000000001",
-                "imageBase64Data": PNG_BASE64,
-                "cost": 0.02,
-            })),
+            Some("imageInference") => {
+                etat.travaux.insert(
+                    id.clone(),
+                    Travail {
+                        image: true,
+                        ..Travail::default()
+                    },
+                );
+                if prompt.contains("LOST") {
+                    return Reponse::Coupee;
+                }
+                tardive = prompt.contains("LATE");
+                reponses.push(image_de_runware(&id));
+            }
             Some(_) | None => {}
         }
     }
-    Reponse::Json(200, json!({ "data": reponses }))
+    let reponse = json!({ "data": reponses });
+    if tardive {
+        Reponse::Tardive(200, reponse)
+    } else {
+        Reponse::Json(200, reponse)
+    }
+}
+
+fn image_de_runware(id: &str) -> Value {
+    json!({
+        "taskType": "imageInference",
+        "taskUUID": id,
+        "imageUUID": "00000000-0000-4000-8000-000000000001",
+        "imageBase64Data": PNG_BASE64,
+        "cost": 0.02,
+    })
 }

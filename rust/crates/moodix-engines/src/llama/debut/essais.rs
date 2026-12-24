@@ -173,13 +173,14 @@ impl Banc {
 
     /// Au repos, à cette place vide.
     async fn au_repos(&self, place: u16) -> Vec<String> {
-        let combien = self.debuts.fichiers().len();
+        let avant = self.debuts.fichiers();
         self.debuts.lire(&self.porte, place, LENT, 1.0).await;
         let faits = self.faits();
         for _ in 0..500 {
-            let ecrit = self.debuts.dossier.join(PROVISOIRE).exists();
-            if !faits.iter().any(|fait| fait.starts_with("save")) || (!ecrit && self.debuts.fichiers().len() > combien)
-            {
+            // Sur le disque, puis noté : c'est noté qu'il sera rendu.
+            let neuf = self.debuts.fichiers().into_iter().find(|un| !avant.contains(un));
+            let note = neuf.is_some_and(|neuf| verrou(&self.debuts.etat).gardes.values().any(|garde| *garde == neuf));
+            if note || !faits.iter().any(|fait| fait.starts_with("save")) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

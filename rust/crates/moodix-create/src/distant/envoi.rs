@@ -592,10 +592,10 @@ impl Distant {
         if nuage.prix.max {
             entree.insert("priceMax".into(), json!(true));
         }
-        // Runware suit une vidéo par l'identifiant que Moodix lui donne : dans sa ligne dès avant l'envoi, elle se retrouve
-        // même si sa réponse se perd.
+        // Runware suit une création par l'identifiant que Moodix lui donne : dans sa ligne dès avant l'envoi, elle se
+        // redemande même si sa réponse se perd.
         let tache_id = uuid::Uuid::new_v4().to_string();
-        if compte == Compte::Runware && nuage.media == Media::Video {
+        if compte == Compte::Runware {
             entree.insert("job".into(), json!(tache_id));
         }
         let ecrite = registre::ajouter(&self.base, entree).await.map_err(Fin::Echec)?;
@@ -694,6 +694,7 @@ impl Distant {
         }
         let debut = tenir(&self.etat).travail.as_ref().map_or(fin, |travail| travail.debut);
         let rangement = Rangement {
+            ligne: &id_ligne,
             id: &self.travail_id(),
             nom: &nom,
             media: nuage.media,

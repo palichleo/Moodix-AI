@@ -9,7 +9,7 @@
 //!    avec sa version et le jeton donné dans la minute, elle est arrêtée, la base remise, la version d'avant
 //!    rebasculée et relancée. Ce que la page lit : `update-status.json` des données, comme avant.
 //! 4. Coupée entre la bascule et la réponse de la nouvelle version (le courant) : le double clic suivant la finit
-//!    (`finir_la_coupee`), par le même chemin.
+//!    (`finir_la_coupee`), par le même chemin. Une version posée par l'installeur (`a_confirmer`) s'essaie de même.
 
 use std::fs;
 use std::net::{Ipv4Addr, TcpListener};
@@ -38,6 +38,8 @@ const DOSSIER: &str = "mises-a-jour";
 const PLAN: &str = "plan.json";
 /// La version d'avant est en train de revenir : coupé là, ce retour se finit, la nouvelle version n'est plus essayée.
 const REVIENT: &str = "rolling-back";
+/// Un serveur finit ce qu'il a commencé avant de s'arrêter, en deux minutes au plus : attendu plus que cela.
+const ARRET: Duration = Duration::from_secs(5 * 60);
 /// La base, et le journal que laisse un serveur qui a planté.
 const BASE: [&str; 2] = ["moodix.sqlite", "moodix.sqlite-wal"];
 
@@ -228,7 +230,7 @@ pub fn detacher(commande: &mut Command) {
 
 /// Attend que le serveur d'avant soit arrêté : plus rien sur le port, plus de `moodix.instance`.
 fn attendre_l_arret(plan: &Plan) -> bool {
-    let fin = Instant::now() + Duration::from_secs(plan.delai.max(5));
+    let fin = Instant::now() + ARRET;
     // Un serveur qui plante en s'arrêtant laisse son fichier : son processus fini suffit alors.
     let instance = plan.donnees.join("moodix.instance");
     let parti = || match disposition::lire_json::<serde_json::Value>(&instance) {
@@ -399,6 +401,31 @@ pub fn appliquer(plan: &Plan) -> Statut {
     confirmer(plan, &disposition, sauvegarde.as_deref())
 }
 
+/// La version que l'installeur vient de poser par-dessus une autre : gardée une fois vue marcher, comme celle que Moodix
+/// installe lui-même. Le lancement suivant l'essaie (`finir_la_coupee`).
+pub fn a_confirmer(disposition: &Disposition, installation: &disposition::Installation) -> Result<(), Probleme> {
+    let Some(Actuelle {
+        version,
+        precedente: Some(precedente),
+    }) = disposition.actuelle()
+    else {
+        return Ok(());
+    };
+    let plan = Plan {
+        racine: disposition.racine.clone(),
+        version,
+        precedente,
+        port: moodix_core::PORTS[0],
+        donnees: installation.donnees.clone(),
+        configuration: installation.configuration.clone(),
+        controle: true,
+        delai: 60,
+    };
+    disposition::ecrire_json(&dossier(&plan.donnees).join(PLAN), &plan)?;
+    ecrire_statut(&plan.donnees, "restarting", &plan.version, "", None);
+    Ok(())
+}
+
 /// Une mise à jour coupée une fois la version basculée, avant qu'elle n'ait répondu (le courant, un arrêt brutal) : elle
 /// n'a jamais été vue marcher. Elle est essayée comme elle allait l'être, et la version d'avant revient si elle ne
 /// démarre pas. Rien si aucune n'a été coupée, ou si un autre lanceur l'applique en ce moment. Un Moodix qui s'est ouvert
@@ -419,10 +446,13 @@ pub fn finir_la_coupee(disposition: &Disposition) -> Option<Statut> {
     // La fenêtre que ce double clic ouvrira conduit le serveur.
     plan.controle = true;
     // Le port d'alors a pu être pris depuis : ce n'est pas la faute de cette version.
-    if let Ok(libre) = TcpListener::bind((Ipv4Addr::LOCALHOST, plan.port))
-        .or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0)))
-        .and_then(|ecoute| ecoute.local_addr())
-    {
+    let libre = [plan.port]
+        .into_iter()
+        .chain(moodix_core::PORTS)
+        .chain([0])
+        .filter(|port| *port == 0 || !repond(*port))
+        .find_map(|port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).ok()?.local_addr().ok());
+    if let Some(libre) = libre {
         plan.port = libre.port();
     }
     let sauvegarde = donnees.join("sauvegardes").join(format!("avant-{}", plan.version));
@@ -625,6 +655,29 @@ mod essais {
             let dit: Statut = disposition::lire_json(&ici.path().join(STATUT)).unwrap();
             assert_eq!((dit.state.as_str(), dit.version.as_str()), (fin, "0.7.1"), "{etat}");
         }
+    }
+
+    /// Un Moodix qui finit une réponse met plus que le délai laissé à une version pour répondre : il est attendu.
+    #[test]
+    fn un_moodix_lent_a_s_arreter_est_attendu() {
+        let ici = tempfile::tempdir().unwrap();
+        let instance = ici.path().join("moodix.instance");
+        fs::write(&instance, format!(r#"{{"pid":{}}}"#, std::process::id())).unwrap();
+        let plan = Plan {
+            racine: ici.path().into(),
+            version: "0.9.9".into(),
+            precedente: "0.9.8".into(),
+            port: moodix_essais::port_libre(),
+            donnees: ici.path().into(),
+            configuration: None,
+            controle: false,
+            delai: 1,
+        };
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(6));
+            fs::remove_file(instance).unwrap();
+        });
+        assert!(attendre_l_arret(&plan));
     }
 
     /// Une préparation ratée ne garde pas des centaines de Mo sur le disque.

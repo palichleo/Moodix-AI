@@ -491,7 +491,7 @@ async fn nommer(de: &Path, vers: &Path) -> io::Result<()> {
 }
 
 /// Une erreur du disque : plein, dit en clair ; autre, imprévue.
-fn disque(erreur: io::Error, nom: &str) -> Probleme {
+pub fn disque(erreur: io::Error, nom: &str) -> Probleme {
     if erreur.kind() == io::ErrorKind::StorageFull {
         Probleme::new(Code::DisquePlein).avec("nom", nom).cause(erreur)
     } else {

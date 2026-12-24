@@ -294,6 +294,7 @@ async fn preparer(
         messages: None,
         consignes_globales: String::new(),
         regenerer: false,
+        au_fil: false,
     };
     let depart = Depart {
         iterations: prete.donnees.compteurs.iterations,

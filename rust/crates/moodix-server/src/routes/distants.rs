@@ -73,7 +73,7 @@ async fn corps_objet(requete: Request) -> Result<Map<String, Value>, Probleme> {
 
 /// Le modèle du chat change de main : jamais pendant une réponse ni une création. `refus` : la phrase de ce qui
 /// tient la place (une réponse : « Une réponse est en cours » ; une création ou autre chose : `autre`).
-async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<ChatTenu, Probleme> {
+pub(super) async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<ChatTenu, Probleme> {
     let mut tenu = ChatTenu {
         place: None,
         boucle: etat.boucle(),
@@ -100,7 +100,7 @@ async fn tenir_le_chat(etat: &Etat, autre: Code) -> Result<ChatTenu, Probleme> {
 }
 
 /// Le modèle de chat tenu le temps d'en changer ; lâché, les suites écartées pour lui reprennent, avec le modèle choisi.
-struct ChatTenu {
+pub(super) struct ChatTenu {
     place: Option<Place>,
     boucle: moodix_boucle::conduite::Boucle,
     ecartees: Vec<String>,

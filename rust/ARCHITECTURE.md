@@ -403,7 +403,8 @@ avant, à l'octet ; seule la carte d'un modèle de chat dense est lue, pour sa m
 - Le relevé des cartes réussi (ou nvidia-smi absent) est gardé pour la session ; raté (pas de réponse à temps), il
   est refait à la demande suivante, au plus une fois toutes les 30 s (`moodix_machine::direct::Releve`).
 - Un modèle d'un autre service (24/12) : `POST /api/remote/choice` avec son `id`, pris avec son service en une seule demande.
-  Le service ne répond pas, ou ne le propose pas : le chat garde celui qu'il avait.
+  Le service ne répond pas, ou ne le propose pas : le chat garde celui qu'il avait. De même un modèle de cet ordinateur pendant qu'un
+  service répond : `POST /api/models/select` avec `chat: true`, les deux ou rien.
 - Un modèle distant choisi : le modèle local ne démarre pas avec l'application, et une création ne le fait ni partir
   ni revenir (`ChatDuServeur::local`).
 
@@ -416,8 +417,7 @@ derniers. La page qui revient donne le dernier vu (`Last-Event-ID` ou `?depuis=`
 trop ancien, d'un autre lancement (un `lancement` changé) ou perdu en route : `event: trou`, elle relit tout
 (`/api/bootstrap`, les listes) puis suit. Un commentaire `: keepalive` toutes les 15 s. Le flux finit à l'arrêt.
 
-Genres d'aujourd'hui : `etat` (ce que `/api/status` répond, au lancement puis à chaque changement), `file` (les
-travaux). Chaque étape ajoute les siens (`conversation`, `prise`, `telechargement`, `tour`…), nommés en kebab-case.
+Genres d'aujourd'hui : `etat` (ce que `/api/status` répond, au lancement puis à chaque changement). Chaque étape ajoute les siens (`conversation`, `prise`, `telechargement`, `tour`…), nommés en kebab-case.
 `lecture` : une lecture (§ 7), telle que `GET /api/lectures` la dit, trois fois par seconde au plus.
 `programme` : un programme laissé en marche, tel que `GET /api/programmes` le dit, quand il part, change (une fois par
 seconde au plus) et finit.
@@ -885,7 +885,7 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   suite et sur 4 000 octets au moins. Le passage est arrêté et la réponse redemandée sans réflexion, comme après une réflexion trop
   longue ; la trace garde le temps qu'elle a pris. Seule l'identité compte. La réponse, elle, peut avoir raison de se répéter (un
   tableau, une page) : elle n'est arrêtée, et gardée, que si ses 4 000 derniers octets ne sont qu'un motif de 16 au plus (24/12,
-  « //// » d'un calcul qui déraille), d'où que vienne le modèle.
+  « //// » d'un calcul qui déraille), d'où que vienne le modèle ; de même dans les paramètres d'un appel d'outil, qui ne part alors pas.
 
 ## 8. Erreurs, journal, arrêt, instance
 
@@ -932,7 +932,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - **Une mise à jour coupée** (le courant) ne laisse jamais une version qui n'a pas répondu : au double clic suivant, le lanceur la finit,
   ou remet la version d'avant et sa base (`mise_a_jour::finir_la_coupee`, d'après `update-status.json`). La base revient d'un
   renommage : un disque plein ne l'empêche pas. Un Moodix qui s'ouvre dit la fin (`dire_la_fin`) : une version qui a servi n'est
-  plus défaite, et l'installeur rouvert ne défait pas non plus celle qui est déjà en place.
+  plus défaite, et l'installeur rouvert ne défait pas non plus celle qui est déjà en place. Celle que l'installeur pose par-dessus une
+  autre s'essaie de même au premier lancement (`a_confirmer`, 24/12).
 - **Les données** : `--data-dir`, sinon `MOODIX_DONNEES`, sinon le choix de l'installeur pour CETTE installation
   (`donnees` d'`installation.json`, à la racine au-dessus de `versions/<version>/moodix`), sinon `dossiers.json` du
   dossier de configuration (`%APPDATA%\Moodix`, `~/Library/Application Support/Moodix`, `$XDG_CONFIG_HOME/moodix`) :
@@ -995,8 +996,10 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - **Une création cloud** (`moodix_create::distant`) : l'accord de cette demande à ce prix, à chaque fois ; la ligne du
   registre écrite AVANT l'envoi, son issue après ; une coupure entre les deux laisse la ligne « sent » (comptée), dite
   perdue de vue au lancement suivant quand son travail est connu, et « Retrouver » la relit d'une seule demande de suivi :
-  jamais un second envoi automatique. Arrêtée pendant son envoi, une vidéo attend encore 15 s que le service nomme son
-  travail ; un service qui répond ne pas la connaître (404, 410) ne la rend pas ratée : comptée, à retrouver (24/12). Une création à la fois, cloud compris : `Genre::Creation`, `MoteurCreation` seul.
+  jamais un second envoi automatique. Arrêtée pendant son envoi (ou Moodix fermé), une création attend encore 15 s
+  la réponse du service : une image ou un son, qui n'y est qu'une fois, est rangé quand même. Une tâche de Runware a son identifiant dans sa
+  ligne dès avant l'envoi. Un fichier payé que le disque refuse reste en mémoire ; écrit sans sa prise, sa ligne dit où : « Retrouver » le
+  range sans rien redemander au service. Sans rien à relire, il dit ce qui est perdu. Un service qui répond ne pas la connaître (404, 410) ne la rend pas ratée : comptée, à retrouver (24/12). Une création à la fois, cloud compris : `Genre::Creation`, `MoteurCreation` seul.
 
 ## 11. Vérifier
 

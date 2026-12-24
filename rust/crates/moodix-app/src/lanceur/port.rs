@@ -10,9 +10,8 @@ use std::time::{Duration, Instant};
 use super::http::ecoute;
 use super::{Cible, instance};
 
-/// Les ports de Moodix, toujours dans cet ordre : la page garde son stockage par port, et le retrouve ainsi. Loin les uns
-/// des autres (Windows réserve les ports par centaines), hors de ceux que les systèmes donnent d'office (32768 et plus).
-pub const PORTS: [u16; 6] = [8787, 11787, 13787, 15787, 17787, 19787];
+pub use moodix_core::PORTS;
+
 /// Le code de sortie de `moodix serve` quand son port est pris : qui l'a lancé en essaie un autre.
 pub const PORT_PRIS: u8 = 3;
 /// Le temps laissé au serveur qui tient le dossier sans encore dire son port (il démarre), ou sans plus le dire (il finit).

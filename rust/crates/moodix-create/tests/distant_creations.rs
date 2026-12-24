@@ -1347,3 +1347,135 @@ async fn une_video_runware_a_son_identifiant_des_sa_ligne() {
     elle_se_retrouve(&monde).await;
     assert_eq!(faux.taches("videoInference"), 1);
 }
+
+/// Une image demandée au premier modèle d'images des essais.
+async fn image(monde: &commun_cloud::Monde, prompt: &str) -> Value {
+    monde
+        .proposer(
+            &["cloud:seedream-5-5"],
+            "Seedream 5.5",
+            "create_image",
+            json!({ "prompt": prompt }),
+        )
+        .await
+        .unwrap()
+}
+
+/// Le disque refuse l'image payée à son arrivée : c'est dit, et « Retrouver » la range une fois la place revenue, sans rien
+/// redemander à OpenRouter, qui ne la rend qu'une fois.
+#[tokio::test]
+async fn une_image_payee_que_le_disque_refuse_se_range_une_fois_la_place_revenue() {
+    let faux = faux_cloud::openrouter(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let monde = monde_openrouter(dossier.path(), &faux).await;
+    let proposition = image(&monde, "A red fox.").await;
+    std::fs::create_dir_all(&monde.sorties).unwrap();
+    std::fs::write(monde.sorties.join("image"), "à la place du dossier").unwrap();
+    monde.generer(&proposition).await.unwrap();
+    let travail = monde.fini().await;
+    assert_eq!(travail["state"], json!("error"));
+    let dit = travail["error"].as_str().unwrap();
+    assert!(dit.starts_with("Payée, mais pas rangée."), "{dit}");
+    // Le disque refuse toujours : elle reste à retrouver.
+    let id = monde.resume().await["lost"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(monde.distant.retrouver(&id).await.unwrap()["state"], json!("error"));
+    std::fs::remove_file(monde.sorties.join("image")).unwrap();
+    elle_se_retrouve(&monde).await;
+    assert_eq!(monde.lignes().await[0]["cost"], json!(0.028));
+    assert_eq!(faux.envois("/api/v1/images"), 1);
+}
+
+/// L'image payée est écrite, la base refuse sa prise (un disque plein) : retrouvée au lancement suivant dans son fichier.
+#[tokio::test]
+async fn une_image_payee_que_la_base_refuse_se_retrouve_au_lancement_suivant() {
+    let faux = faux_cloud::openrouter(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    {
+        let monde = monde_openrouter(dossier.path(), &faux).await;
+        sql(
+            &monde,
+            "CREATE TRIGGER plein BEFORE INSERT ON creations BEGIN SELECT RAISE(ABORT, 'plein'); END",
+        )
+        .await;
+        let proposition = image(&monde, "A red fox.").await;
+        monde.generer(&proposition).await.unwrap();
+        assert_eq!(monde.fini().await["state"], json!("done"));
+        sql(&monde, "DROP TRIGGER plein").await;
+    }
+    let monde = monde(dossier.path(), adresses(Some(&faux), None));
+    elle_se_retrouve(&monde).await;
+    assert_eq!(std::fs::read_dir(monde.sorties.join("image")).unwrap().count(), 1);
+    assert_eq!(faux.envois("/api/v1/images"), 1);
+}
+
+/// « Arrêter », ou Moodix fermé, pendant que l'image est chez le service : payée, elle est attendue un moment et rangée.
+#[tokio::test]
+async fn une_image_arretee_avant_la_reponse_du_service_est_rangee() {
+    for service in [Compte::OpenRouter, Compte::Runware] {
+        let dossier = moodix_essais::dossier().unwrap();
+        let (faux, monde) = match service {
+            Compte::OpenRouter => {
+                let faux = faux_cloud::openrouter(0).await;
+                let monde = monde_openrouter(dossier.path(), &faux).await;
+                (faux, monde)
+            }
+            Compte::Runware => {
+                let faux = faux_cloud::runware(0).await;
+                let monde = monde_runware(dossier.path(), &faux).await;
+                (faux, monde)
+            }
+        };
+        let proposition = image(&monde, "LATE").await;
+        monde.generer(&proposition).await.unwrap();
+        attendre_que("l'image prise par le service", async || {
+            let pris = faux.envois("/api/v1/images") + faux.taches("imageInference");
+            (pris == 1).then_some(()).ok_or("aucun envoi")
+        })
+        .await;
+        assert!(monde.distant.arreter(None, None));
+        let travail = monde.fini().await;
+        assert_eq!(travail["state"], json!("done"), "{travail}");
+        assert_eq!(monde.lignes().await[0]["state"], json!("done"));
+    }
+}
+
+/// Moodix coupé pendant l'envoi d'une image : elle est dite, et « Retrouver » dit qu'elle est perdue et pourquoi.
+#[tokio::test]
+async fn une_image_dont_la_reponse_est_perdue_est_dite() {
+    let faux = faux_cloud::openrouter(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let monde = monde_openrouter(dossier.path(), &faux).await;
+    let proposition = image(&monde, "HANG").await;
+    monde.generer(&proposition).await.unwrap();
+    assert_eq!(monde.fini().await["state"], json!("error"));
+    let resume = monde.resume().await;
+    assert_eq!(
+        resume["lost"][0]["said"],
+        json!("Une image CLOUD n’a pas été suivie jusqu’à sa fin : elle a pu être payée.")
+    );
+    let id = resume["lost"][0]["id"].as_str().unwrap();
+    let dite = monde.distant.retrouver(id).await.unwrap();
+    assert_eq!(
+        (dite["state"].as_str(), dite["said"].as_str()),
+        (
+            Some("missing"),
+            Some(
+                "OpenRouter ne rend ce fichier qu’une fois, et Moodix ne l’a pas reçu : il est perdu. Regardez vos dépenses chez OpenRouter."
+            )
+        )
+    );
+    assert_eq!(monde.lignes().await[0]["state"], json!("unknown"), "toujours comptée");
+}
+
+/// L'image prise par Runware et payée, sa réponse perdue : redemandée par l'identifiant que Moodix lui avait donné.
+#[tokio::test]
+async fn une_image_runware_dont_la_reponse_se_perd_se_retrouve() {
+    let faux = faux_cloud::runware(0).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let monde = monde_runware(dossier.path(), &faux).await;
+    let proposition = image(&monde, "LOST").await;
+    monde.generer(&proposition).await.unwrap();
+    assert_eq!(monde.fini().await["state"], json!("error"));
+    elle_se_retrouve(&monde).await;
+    assert_eq!(faux.taches("imageInference"), 1);
+}

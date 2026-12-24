@@ -47,7 +47,7 @@ pub fn monde_avec(dossier: &Path, adresses: Adresses, options: impl FnOnce(&mut 
         ..Options::default()
     };
     options(&mut reglees);
-    let file = File::new(None);
+    let file = File::new();
     let distant = Distant::new(
         base.clone(),
         Arc::new(Session::default()),

@@ -128,6 +128,9 @@ pub struct Nouveau {
     pub consignes_globales: String,
     /// « Régénérer » : le dernier échange retiré, son message renvoyé (`repartir`). `message` est celui que la page montre.
     pub regenerer: bool,
+    /// Le message jamais parti qui finit la conversation est dans le fil de cette page, pas dans sa saisie (celle d'une autre
+    /// fenêtre l'a) : il y reste, celui-ci le suit.
+    pub au_fil: bool,
 }
 
 /// Ce que l'utilisateur répond à ce que le tour attend.

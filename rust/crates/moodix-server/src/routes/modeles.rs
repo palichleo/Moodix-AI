@@ -2,7 +2,7 @@
 //! Modèles ; la table des usages : `capacites.rs`. llama.cpp et le LLM conseillé : `llama.rs`.
 //!
 //! Ce que ces routes ne font pas encore : relancer le modèle de chat après un choix ou un retrait (les moteurs,
-//! étape 4 : aucun ne tourne encore) et rendre le chat au modèle local après un choix (`chat.use(null)`, étape 6).
+//! étape 4 : aucun ne tourne encore).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
@@ -27,6 +27,7 @@ use serde_json::{Map, Value, json};
 use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
+use crate::routes::distants::tenir_le_chat;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -401,22 +402,37 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
 
 /// Le LLM local choisi : config.json prend ses chemins et sa mémoire (celle d'avant pour un LLM jamais réglé). Un autre
 /// LLM qui tournait quitte la carte, comme quand un modèle distant est choisi : le choisi part au prochain message
-/// (jusqu'ici, l'ancien restait chargé et répondait encore).
+/// (jusqu'ici, l'ancien restait chargé et répondait encore). `chat` : il reprend aussi le chat au modèle distant qui répond,
+/// les deux ou rien.
 async fn choisir(State(etat): State<Etat>, requete: Request) -> Resultat {
     let entree = corps_objet(requete).await?;
-    let _place = tenir_le_modele(&etat).await?;
+    let reprend = entree.get("chat") == Some(&Value::Bool(true));
+    let _tenu = if reprend {
+        (Some(tenir_le_chat(&etat, Code::OperationEnCours).await?), None)
+    } else {
+        (None, Some(tenir_le_modele(&etat).await?))
+    };
     let bibliotheque = la_bibliotheque(&etat).await?;
     let donnees = lire_donnees(&etat, &bibliotheque).await?;
     let choisi = Bibliotheque::obtenir(&donnees, entree.get("id").unwrap_or(&Value::Null))?;
     let config = config(&etat).await?;
     let suivante = Bibliotheque::config_choisie(&donnees, &choisi, &config);
-    if serde_json::to_string(&suivante).ok() == serde_json::to_string(&config).ok() {
+    let change = serde_json::to_string(&suivante).ok() != serde_json::to_string(&config).ok();
+    if change {
+        reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
+    }
+    if reprend && let Err(probleme) = etat.distants.modele.utiliser(None).await {
+        if change {
+            reglages::ecrire(&etat.base, Cle::Config, &config).await?;
+        }
+        return Err(probleme.into());
+    }
+    if !change {
         return Ok(json(
             StatusCode::OK,
             &json!({ "config": config, "modelName": choisi.name, "status": crate::routes::systeme::statut(&etat) }),
         ));
     }
-    reglages::ecrire(&etat.base, Cle::Config, &suivante).await?;
     let lu = |cle: &str| suivante.get(cle).and_then(Value::as_str).unwrap_or_default();
     if !meme_paire(lu("modelPath"), lu("projectorPath"), &config) {
         etat.moteurs.chat.arreter_pour(Raison::AutreModele).await;

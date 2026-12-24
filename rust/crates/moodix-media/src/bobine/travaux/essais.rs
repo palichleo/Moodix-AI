@@ -220,7 +220,7 @@ fn banc_aux_delais(garde: tempfile::TempDir, delais: Delais) -> Banc {
         faux.clone(),
         sorties.clone(),
         Some(garde.path().join("reel-exports.json")),
-        File::new(None),
+        File::new(),
         delais,
     );
     Banc {
@@ -588,7 +588,7 @@ async fn l_application_qui_se_ferme_arrete_le_fichier_en_cours_et_le_prochain_la
         banc.faux.clone(),
         banc.sorties.clone(),
         Some(chemin.join("reel-exports.json")),
-        File::new(None),
+        File::new(),
         DELAIS,
     );
     banc.faux.0.retenir.store(false, Ordering::SeqCst);

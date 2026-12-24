@@ -106,6 +106,7 @@ fn nouveau_de(arrivee: &Arrivee) -> Nouveau {
             .unwrap_or_default()
             .to_string(),
         regenerer: false,
+        au_fil: false,
     }
 }
 

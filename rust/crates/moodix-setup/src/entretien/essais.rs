@@ -220,6 +220,15 @@ async fn un_installeur_plus_recent_met_a_jour_et_garde_tout() {
     let installation = disposition.installation().unwrap();
     assert_eq!(installation.donnees, choix.emplacements.donnees);
     assert_eq!(installation.modeles, choix.emplacements.modeles);
+    // Elle n'a pas encore été vue marcher : le premier lancement l'essaie, comme celle que Moodix installe lui-même.
+    let donnees = &installation.donnees;
+    let statut: crate::mise_a_jour::Statut = disposition::lire_json(&donnees.join("update-status.json")).unwrap();
+    let plan: crate::mise_a_jour::Plan = disposition::lire_json(&donnees.join("mises-a-jour/plan.json")).unwrap();
+    assert_eq!(
+        (statut.state.as_str(), statut.version.as_str()),
+        ("restarting", "0.7.1")
+    );
+    assert_eq!((plan.version.as_str(), plan.precedente.as_str()), ("0.7.1", "0.7.0"));
 }
 
 /// Désinstallé en gardant ses créations, puis réinstallé : l'installeur les retrouve là où elles sont, sans demander, et

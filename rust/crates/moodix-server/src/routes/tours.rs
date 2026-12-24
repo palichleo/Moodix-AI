@@ -778,6 +778,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
             .cloned(),
         consignes_globales,
         regenerer,
+        au_fil: entree.get("auFil") == Some(&Value::Bool(true)),
     };
     // Pendant une création, la réponse commence et attend qu'elle rende la carte du modèle de chat, s'il y est
     // (`conduite/pause.rs`) ; un modèle distant ou sur une autre carte répond aussitôt.

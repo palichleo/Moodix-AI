@@ -15,8 +15,6 @@ use tokio::sync::broadcast;
 pub enum Genre {
     /// Ce que `/api/status` répond, quand cela change.
     Etat,
-    /// La file de travail : ce qui tourne, ce qui attend.
-    File,
     /// Un tour de l'agent : son état, les mots du modèle à mesure, ce qu'il attend de l'utilisateur.
     Tour,
     /// Une conversation écrite par le serveur : sa révision, pour les pages qui la montrent.
@@ -44,7 +42,6 @@ impl Genre {
     pub fn nom(self) -> &'static str {
         match self {
             Genre::Etat => "etat",
-            Genre::File => "file",
             Genre::Tour => "tour",
             Genre::Conversation => "conversation",
             Genre::Projets => "projets",
@@ -259,7 +256,7 @@ mod essais {
         let fil = Fil::new(8);
         assert_eq!(fil.dernier(), 0);
         assert_eq!(fil.publier(Genre::Etat, json!(1)), 1);
-        assert_eq!(fil.publier(Genre::File, json!(2)), 2);
+        assert_eq!(fil.publier(Genre::Tour, json!(2)), 2);
         assert_eq!(fil.dernier(), 2);
     }
 
@@ -328,7 +325,7 @@ mod essais {
             let fil = fil.clone();
             ecrivains.push(tokio::spawn(async move {
                 for n in 0..100 {
-                    fil.publier(Genre::File, json!(n));
+                    fil.publier(Genre::Tour, json!(n));
                     tokio::task::yield_now().await;
                 }
             }));

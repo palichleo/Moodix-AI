@@ -187,7 +187,7 @@ mod essais {
     #[tokio::test]
     async fn le_film_d_une_prise_est_lu_une_fois_puis_garde() {
         let dossier = tempfile::tempdir().unwrap();
-        let gardes = Arc::new(Gardes::new(dossier.path().to_path_buf(), File::new(None)));
+        let gardes = Arc::new(Gardes::new(dossier.path().to_path_buf(), File::new()));
         let lectures = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let cle = "c.r.0";
         let mut taches = Vec::new();
@@ -220,7 +220,7 @@ mod essais {
     #[tokio::test]
     async fn une_prise_retiree_pendant_sa_lecture_ne_laisse_pas_de_film() {
         let dossier = tempfile::tempdir().unwrap();
-        let gardes = Gardes::new(dossier.path().to_path_buf(), File::new(None));
+        let gardes = Gardes::new(dossier.path().to_path_buf(), File::new());
         let refus = gardes
             .film("conv.prise.0", |_| async {
                 gardes.oublier("conv.");
@@ -232,7 +232,7 @@ mod essais {
         assert!(gardes.garde("conv.prise.0").is_none());
         assert_eq!(fs::read_dir(dossier.path()).unwrap().count(), 0);
         // L'application qui se ferme : rien n'est lu.
-        let file = File::new(None);
+        let file = File::new();
         file.fermer();
         let fermee = Gardes::new(dossier.path().to_path_buf(), file);
         let refus = fermee.film("x.y.0", |_| async { Ok(film(false)) }).await.unwrap_err();

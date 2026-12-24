@@ -15,11 +15,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use serde::Serialize;
-use serde_json::json;
 use tokio::sync::oneshot;
 
 use crate::annulation::Annulation;
-use crate::evenements::{Fil, Genre as GenreEvenement};
 
 /// Ce qu'un travail tient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
@@ -248,7 +246,6 @@ struct Passage {
 
 pub struct File {
     etat: Mutex<Etat>,
-    fil: Option<Arc<Fil>>,
 }
 
 /// Deux travaux se gênent s'ils tiennent un même lieu et que l'un des deux le veut seul (les cases d'un lieu se comptent à
@@ -389,8 +386,8 @@ impl Etat {
 }
 
 impl File {
-    /// `fil` : où dire chaque changement (événement `file`), ou nulle part.
-    pub fn new(fil: Option<Arc<Fil>>) -> Arc<File> {
+    #[allow(clippy::new_ret_no_self, reason = "une file se partage toujours")]
+    pub fn new() -> Arc<File> {
         Arc::new(File {
             etat: Mutex::new(Etat {
                 suivant: 1,
@@ -398,7 +395,6 @@ impl File {
                 passages: Vec::new(),
                 fermee: false,
             }),
-            fil,
         })
     }
 
@@ -436,7 +432,6 @@ impl File {
             etat.suivant += 1;
             etat.entrees.push(entree);
             etat.servir();
-            self.dire(&etat);
             id
         };
         let mut garde = Garde {
@@ -476,7 +471,6 @@ impl File {
             let _ = reveil.send(Err(Refus::Annule));
         }
         etat.servir();
-        self.dire(&etat);
         true
     }
 
@@ -491,7 +485,6 @@ impl File {
             }
             None => true,
         });
-        self.dire(&etat);
     }
 
     /// Le signal d'arrêt donné à tout ce qui tourne et peut s'arrêter (une fermeture qui n'attend pas une création).
@@ -508,7 +501,27 @@ impl File {
 
     /// Ce qui tourne et ce qui attend, dans l'ordre d'arrivée.
     pub fn vue(&self) -> Vec<Vue> {
-        vue(&self.verrou())
+        self.verrou()
+            .entrees
+            .iter()
+            .map(|entree| Vue {
+                id: entree.id,
+                genre: entree.demande.genre,
+                etat: if entree.en_cours() {
+                    EtatTravail::EnCours
+                } else {
+                    EtatTravail::Attente
+                },
+                lieux: entree
+                    .demande
+                    .lieux
+                    .iter()
+                    .map(|(lieu, _)| *lieu)
+                    .filter(|lieu| *lieu != Lieu::Application)
+                    .collect(),
+                annulable: entree.demande.annulable,
+            })
+            .collect()
     }
 
     /// Ce qui tourne, avec depuis combien de millisecondes, pour le journal et l'arrêt.
@@ -547,37 +560,7 @@ impl File {
         etat.passer(position);
         etat.entrees.remove(position);
         etat.servir();
-        self.dire(&etat);
     }
-
-    fn dire(&self, etat: &Etat) {
-        if let Some(fil) = &self.fil {
-            fil.publier(GenreEvenement::File, json!({ "travaux": vue(etat) }));
-        }
-    }
-}
-
-fn vue(etat: &Etat) -> Vec<Vue> {
-    etat.entrees
-        .iter()
-        .map(|entree| Vue {
-            id: entree.id,
-            genre: entree.demande.genre,
-            etat: if entree.en_cours() {
-                EtatTravail::EnCours
-            } else {
-                EtatTravail::Attente
-            },
-            lieux: entree
-                .demande
-                .lieux
-                .iter()
-                .map(|(lieu, _)| *lieu)
-                .filter(|lieu| *lieu != Lieu::Application)
-                .collect(),
-            annulable: entree.demande.annulable,
-        })
-        .collect()
 }
 
 /// Rend la place d'une demande abandonnée pendant qu'elle attendait (la page partie, un délai passé).
@@ -634,7 +617,6 @@ impl std::fmt::Debug for Place {
 #[cfg(test)]
 mod essais {
     use super::*;
-    use crate::evenements::Recu;
     use std::time::Duration;
 
     fn carte(genre: Genre, numero: u32) -> Demande {
@@ -665,7 +647,7 @@ mod essais {
     #[tokio::test]
     async fn un_travail_de_fond_laisse_sa_place() {
         for acces in [Acces::Seul, Acces::Parmi(1)] {
-            let file = File::new(None);
+            let file = File::new();
             let chat = |genre| Demande::new(genre, &[(Lieu::ModeleChat, acces)], true);
             let fond = || chat(Genre::LectureFichiers).de_rang(Rang::Fond);
             let tenu = libre(&file, fond()).await.unwrap();
@@ -717,7 +699,7 @@ mod essais {
     /// Il laisse aussi sa place à qui attend d'abord un autre travail : sinon, celui-là attendrait ensuite toute sa fin.
     #[tokio::test]
     async fn un_travail_de_fond_laisse_sa_place_a_qui_attend_aussi_un_autre() {
-        let file = File::new(None);
+        let file = File::new();
         let reponse = libre(&file, case(2)).await.unwrap();
         let fond = libre(&file, au_rang(2, Rang::Fond)).await.unwrap();
         let changer = || Demande::new(Genre::ChargementModeleChat, &[(Lieu::ModeleChat, Acces::Seul)], false);
@@ -733,7 +715,7 @@ mod essais {
 
     #[tokio::test]
     async fn une_carte_tenue_seule_refuse_un_second_travail() {
-        let file = File::new(None);
+        let file = File::new();
         let creation = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         assert_eq!(
             libre(&file, carte(Genre::Dictee, 0)).await.unwrap_err(),
@@ -752,7 +734,7 @@ mod essais {
 
     #[tokio::test]
     async fn deux_reponses_sur_deux_cases_tournent_ensemble_et_la_troisieme_attend() {
-        let file = File::new(None);
+        let file = File::new();
         let une = libre(&file, case(2)).await.unwrap();
         let deux = libre(&file, case(2)).await.unwrap();
         assert_eq!(
@@ -773,7 +755,7 @@ mod essais {
 
     #[tokio::test]
     async fn une_seule_case_garde_l_ordre_d_aujourd_hui() {
-        let file = File::new(None);
+        let file = File::new();
         let une = libre(&file, case(1)).await.unwrap();
         let seconde = attendre(&file, case(1));
         let troisieme = attendre(&file, case(1));
@@ -805,7 +787,7 @@ mod essais {
     #[tokio::test]
     async fn la_premiere_case_est_gardee_a_l_utilisateur() {
         for (n, rang) in (2..=4).flat_map(|n| [(n, Rang::Agent), (n, Rang::Fond)]) {
-            let file = File::new(None);
+            let file = File::new();
             let mut tenues = Vec::new();
             for case in 1..n {
                 tenues.push(libre(&file, au_rang(n, rang)).await.unwrap());
@@ -822,7 +804,7 @@ mod essais {
             assert_eq!(bientot(un_de_plus).await.unwrap().case(), n - 1);
         }
         for rang in [Rang::Agent, Rang::Fond] {
-            assert_eq!(libre(&File::new(None), au_rang(1, rang)).await.unwrap().case(), 0);
+            assert_eq!(libre(&File::new(), au_rang(1, rang)).await.unwrap().case(), 0);
         }
     }
 
@@ -831,7 +813,7 @@ mod essais {
     #[tokio::test]
     async fn ce_que_l_utilisateur_attend_passe_devant_ce_qui_attend() {
         for n in 1..=4 {
-            let file = File::new(None);
+            let file = File::new();
             let mut tenues = plein(&file, n, Rang::Agent).await;
             let mut attendent = Vec::new();
             for rang in [
@@ -868,7 +850,7 @@ mod essais {
     /// c'est toujours la même.
     #[tokio::test]
     async fn chacun_retrouve_sa_case_et_un_nouveau_prend_la_plus_ancienne() {
-        let file = File::new(None);
+        let file = File::new();
         let passages = [
             ("une", 0),
             ("deux", 1),
@@ -885,7 +867,7 @@ mod essais {
             assert_eq!(passe(&file, 4, Rang::Utilisateur, qui).await, case, "{qui}");
         }
         for (qui, _) in passages {
-            assert_eq!(passe(&File::new(None), 1, Rang::Utilisateur, qui).await, 0);
+            assert_eq!(passe(&File::new(), 1, Rang::Utilisateur, qui).await, 0);
         }
         // Celle qui a servi il y a le plus longtemps est celle qu'on a quittée la première, pas prise la première.
         let longue = libre(&file, au_rang(4, Rang::Utilisateur).de("quatre")).await.unwrap();
@@ -905,7 +887,7 @@ mod essais {
     #[tokio::test]
     async fn un_modele_rouvert_oublie_ses_cases_sauf_la_derniere_conversation() {
         for (sauf, trois, une) in [(true, 2, 0), (false, 0, 1)] {
-            let file = File::new(None);
+            let file = File::new();
             assert_eq!(file.derniere_conversation(Lieu::ModeleChat), None);
             for (qui, case) in [("une", 0), ("deux", 1), ("trois", 2)] {
                 assert_eq!(passe(&file, 4, Rang::Utilisateur, qui).await, case);
@@ -918,7 +900,7 @@ mod essais {
             assert_eq!(passe(&file, 4, Rang::Utilisateur, "une").await, une);
         }
         // À deux places aussi, un agent lui laisse la sienne, même si ce n'est pas la 0.
-        let file = File::new(None);
+        let file = File::new();
         let premiere = libre(&file, au_rang(2, Rang::Utilisateur).de("une")).await.unwrap();
         assert_eq!(passe(&file, 2, Rang::Utilisateur, "deux").await, 1);
         drop(premiere);
@@ -933,7 +915,7 @@ mod essais {
     #[tokio::test]
     async fn une_case_se_prepare_pour_qui_y_viendra() {
         for n in 1..=4 {
-            let file = File::new(None);
+            let file = File::new();
             let neuve = || Demande::new(Genre::Debut, &[(Lieu::ModeleChat, Acces::Neuve(n))], true).de_rang(Rang::Fond);
             for rang in 0..n {
                 assert_eq!(libre(&file, neuve()).await.unwrap().case(), rang, "rendue");
@@ -965,7 +947,7 @@ mod essais {
     #[tokio::test]
     async fn le_fond_ne_rend_que_les_places_attendues() {
         for (n, rang) in (2..=4).flat_map(|n| [(n, Rang::Agent), (n, Rang::Utilisateur)]) {
-            let file = File::new(None);
+            let file = File::new();
             let mut tenues = plein(&file, n, Rang::Fond).await;
             let cedent = |tenues: &[Place]| {
                 let cedent = tenues.iter().filter(|tenue| tenue.annulation().est_annulee());
@@ -993,7 +975,7 @@ mod essais {
     /// demandé après lui, passe devant.
     #[tokio::test]
     async fn un_travail_de_fond_qui_attend_ne_retient_que_le_fond() {
-        let file = File::new(None);
+        let file = File::new();
         let lecture = libre(&file, au_rang(1, Rang::Fond)).await.unwrap();
         let titre = attendre(&file, au_rang(1, Rang::Fond));
         laisser_tourner().await;
@@ -1017,7 +999,7 @@ mod essais {
     /// alors n'est pas doublé quand il en accepte de nouveau plus.
     #[tokio::test]
     async fn un_service_qui_en_accepte_moins_finit_d_abord_ce_qu_il_ecrit() {
-        let file = File::new(None);
+        let file = File::new();
         let mut tenues = Vec::new();
         for _ in 0..4 {
             tenues.push(libre(&file, case(4)).await.unwrap());
@@ -1041,7 +1023,7 @@ mod essais {
 
     #[tokio::test]
     async fn changer_de_modele_attend_toutes_les_cases_et_passe_avant_les_suivantes() {
-        let file = File::new(None);
+        let file = File::new();
         let une = libre(&file, case(4)).await.unwrap();
         let deux = libre(&file, case(4)).await.unwrap();
         let changer = attendre(
@@ -1066,7 +1048,7 @@ mod essais {
 
     #[tokio::test]
     async fn le_partage_laisse_tourner_ensemble() {
-        let file = File::new(None);
+        let file = File::new();
         let partage = |genre| Demande::new(genre, &[(Lieu::Processeur, Acces::Partage)], false);
         let un = libre(&file, partage(Genre::LectureFilm)).await.unwrap();
         let deux = libre(&file, partage(Genre::ExportBobine)).await.unwrap();
@@ -1077,7 +1059,7 @@ mod essais {
 
     #[tokio::test]
     async fn chacun_son_tour_dans_l_ordre_d_arrivee() {
-        let file = File::new(None);
+        let file = File::new();
         let premier = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         let second = attendre(&file, carte(Genre::Creation, 0));
         laisser_tourner().await;
@@ -1097,7 +1079,7 @@ mod essais {
 
     #[tokio::test]
     async fn un_travail_qui_attend_n_est_pas_double() {
-        let file = File::new(None);
+        let file = File::new();
         let lecture = Demande::new(Genre::LectureFilm, &[(Lieu::Processeur, Acces::Partage)], false);
         let tenu = libre(&file, lecture.clone()).await.unwrap();
         let seul = attendre(
@@ -1124,7 +1106,7 @@ mod essais {
 
     #[tokio::test]
     async fn arreter_un_travail_qui_attend_le_retire_de_la_file() {
-        let file = File::new(None);
+        let file = File::new();
         let premier = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         let second = attendre(&file, carte(Genre::Creation, 0));
         laisser_tourner().await;
@@ -1142,7 +1124,7 @@ mod essais {
 
     #[tokio::test]
     async fn arreter_un_travail_qui_tourne_lui_donne_son_signal() {
-        let file = File::new(None);
+        let file = File::new();
         let creation = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         let telechargement = libre(
             &file,
@@ -1159,7 +1141,7 @@ mod essais {
 
     #[tokio::test]
     async fn une_demande_abandonnee_rend_sa_place() {
-        let file = File::new(None);
+        let file = File::new();
         let premier = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         let abandon = tokio::time::timeout(
             Duration::from_millis(30),
@@ -1174,7 +1156,7 @@ mod essais {
 
     #[tokio::test]
     async fn l_arret_attend_ce_qui_tourne_et_passe_avant_ce_qui_arrive() {
-        let file = File::new(None);
+        let file = File::new();
         let creation = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         let arret = attendre(
             &file,
@@ -1203,7 +1185,7 @@ mod essais {
 
     #[tokio::test]
     async fn fermer_refuse_ce_qui_attend() {
-        let file = File::new(None);
+        let file = File::new();
         let premier = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
         let second = attendre(&file, carte(Genre::Creation, 0));
         laisser_tourner().await;
@@ -1211,29 +1193,5 @@ mod essais {
         assert_eq!(bientot(second).await.unwrap_err(), Refus::Fermee);
         drop(premier);
         assert!(file.vue().is_empty());
-    }
-
-    #[tokio::test]
-    async fn chaque_changement_est_dit_sur_le_fil() {
-        let fil = Fil::new(16);
-        let mut suite = fil.suivre(None);
-        let file = File::new(Some(fil.clone()));
-        let place = libre(&file, carte(Genre::Creation, 2)).await.unwrap();
-        drop(place);
-        let mut vus = Vec::new();
-        for _ in 0..2 {
-            match tokio::time::timeout(moodix_essais::AU_PLUS, suite.prochain())
-                .await
-                .unwrap()
-            {
-                Recu::Evenement(evenement) => vus.push(evenement.donnees.clone()),
-                Recu::Trou => panic!("trou"),
-            }
-        }
-        assert_eq!(
-            vus[0],
-            json!({ "travaux": [{ "id": 1, "genre": "creation", "etat": "en-cours", "lieux": [{ "carte": 2 }], "annulable": true }] })
-        );
-        assert_eq!(vus[1], json!({ "travaux": [] }));
     }
 }

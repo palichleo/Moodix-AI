@@ -578,7 +578,7 @@ async fn arreter_le_moteur_arrete_ce_qu_il_a_lance() {
 // ---- Le moteur vu par le reste de Moodix (`MoteurPython`) ----
 
 fn service(systeme: Systeme, nvidia: bool, donnees: &std::path::Path) -> (MoteurPython, Arc<File>) {
-    let file = File::new(None);
+    let file = File::new();
     let mut options = OptionsMoteurPython::new(PathBuf::from("."), donnees.join("donnees"), donnees.join("sorties"));
     options.systeme = systeme;
     // Le Python de l'utilisateur : ce programme, en faux moteur.
@@ -679,7 +679,7 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
         ),
     ] {
         let dossier = tempfile::tempdir().unwrap();
-        let file = File::new(None);
+        let file = File::new();
         let mut options = OptionsMoteurPython::new(
             PathBuf::from("."),
             dossier.path().join("donnees"),
@@ -721,7 +721,7 @@ async fn sans_carte_nvidia_ni_sur_un_mac_rien_ne_s_installe() {
 async fn une_autre_carte_choisie_pendant_le_demarrage() {
     let dossier = tempfile::tempdir().unwrap();
     let choisie = Arc::new(std::sync::Mutex::new("GPU-a".to_string()));
-    let file = File::new(None);
+    let file = File::new();
     let mut options = OptionsMoteurPython::new(
         PathBuf::from("."),
         dossier.path().join("donnees"),

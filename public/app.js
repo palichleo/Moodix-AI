@@ -2125,11 +2125,8 @@ function renderLLMList() {
     }
     pick.append(node('span', 'llm-radio'), head, said);
     pick.disabled = off;
-    // Chosen while a remote model answers: the chat comes back to the local model at once.
-    pick.onclick = () =>
-      state.status?.remote
-        ? void state.remoteUI?.select(null, key).then(done => done && chooseLLM(item.id))
-        : chooseLLM(item.id);
+    // Chosen while a remote model answers: the chat comes back to this one at once.
+    pick.onclick = () => (state.status?.remote ? void backToLocal(item) : chooseLLM(item.id));
     settings.append(icon('sliders'));
     settings.title = 'Réglages de ' + name;
     settings.setAttribute('aria-label', 'Réglages de ' + name);
@@ -2247,6 +2244,22 @@ function showLLMLine(key) {
   }, 1600);
 }
 /** A line of « Vos LLM » chosen: the LLM of the chat, kept at once (true once it is the one chosen). */
+async function backToLocal(item) {
+  const selected = await state.remoteUI.local({ ...item, found: item.id !== 'current' && !state.models.some(one => one.id === item.id) });
+  if (!selected) return;
+  if (selected.models) state.models = selected.models;
+  if (selected.config) takeLLM(selected, item.id);
+  $('detected-model').value = item.id;
+  chooseDetectedModel();
+  contextMeter.schedule();
+}
+/** A local LLM the server made the one of the chat. */
+function takeLLM(selected, id) {
+  state.config = selected.config;
+  state.modelName = selected.modelName;
+  state.status = selected.status;
+  state.llmActiveId = id;
+}
 function chooseLLM(id) {
   if ($('detected-model').value !== id) {
     $('detected-model').value = id;
@@ -2570,10 +2583,7 @@ async function saveLLM() {
           ).json()
         ).models;
       const selected = await (await api('models/select', { id: chosen.id })).json();
-      state.config = selected.config;
-      state.modelName = selected.modelName;
-      state.status = selected.status;
-      state.llmActiveId = chosen.id;
+      takeLLM(selected, chosen.id);
       if (selected.warning || selected.status?.state === 'error')
         throw Error(selected.warning || selected.status.error || 'Le modèle n’a pas démarré.');
     } finally {

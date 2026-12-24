@@ -404,6 +404,7 @@ pub async fn mettre_a_jour(
     let (_, version) =
         installation::installer_le_programme(&choix_de(&installation), &provenance, &SuiviSimple(avancee)).await?;
     installation::effacer_anciennes_versions(disposition);
+    crate::mise_a_jour::a_confirmer(disposition, &installation)?;
     Ok(version.to_string())
 }
 

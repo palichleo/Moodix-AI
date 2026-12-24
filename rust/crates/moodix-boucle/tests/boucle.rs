@@ -266,7 +266,7 @@ fn monde_avec(
         donnees: dossier.path().to_path_buf(),
         historique_dossier: dossier.path().join("history"),
         session: Arc::new(Session::default()),
-        file: File::new(Some(fil.clone())),
+        file: File::new(),
         fil,
         modeles: Arc::new(FauxModeles(modele.clone(), workflows, familles)),
         creations,
@@ -321,6 +321,7 @@ fn nouveau(mots: &str) -> Nouveau {
         messages: None,
         consignes_globales: String::new(),
         regenerer: false,
+        au_fil: false,
     }
 }
 
@@ -2891,6 +2892,24 @@ async fn une_reponse_d_un_seul_motif_sans_fin_est_arretee_et_gardee() {
         assert!(gardes[1]["content"].as_str().unwrap().starts_with("Voici : ////"));
         assert_eq!(gardes[1]["reasoning_content"], "Un phare.");
     }
+}
+
+/// Le même motif sans fin dans les paramètres d'un appel d'outil : arrêté aussi, l'appel ne part pas, le texte d'avant reste.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_motif_sans_fin_dans_les_parametres_d_un_appel_est_arrete() {
+    let appel = |arguments: &str| json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "id": "call_fou", "function": {"name": "create_image", "arguments": arguments}}]}}]});
+    let mut morceaux = vec![texte("Je la prépare."), appel("{\"prompt\": \"")];
+    morceaux.extend((0..200).map(|_| {
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": [{"index": 0, "function": {"arguments": "/".repeat(40)}}]}}]})
+    }));
+    let (monde, fini) = un_tour_qui_finit(json!(false), false, vec![Ecrite::SansFin(morceaux)]).await;
+    assert_eq!(fini["etat"], "echec", "{fini}");
+    assert_eq!(fini["fin"]["code"], Code::BoucleErreurInattendue.cle(), "{fini}");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    let (gardes, _) = messages(&monde).await;
+    assert_eq!(gardes.len(), 2, "{gardes:?}");
+    assert_eq!(gardes[1]["content"], "Je la prépare.");
+    assert!(gardes[1].get("tool_calls").is_none(), "{gardes:?}");
 }
 
 /// Coupé encore, une fois tout expliqué au modèle de cet ordinateur : la vraie cause et son remède. Un service en ligne,

@@ -173,9 +173,13 @@ impl Ensemble {
                 cle_gardee = Some(cle);
             }
             _ => {
-                if !existante.as_ref().is_some_and(|existante| !existante.cle.is_empty()) {
+                let Some(existante) = existante.as_ref().filter(|existante| !existante.cle.is_empty()) else {
                     return Err(Probleme::new(Code::OpenrouterConnectezVous));
-                }
+                };
+                // Lui aussi répond avant que rien ne change, comme choisi dans la barre du chat.
+                crate::openrouter::modeles(existante, &annulation)
+                    .await
+                    .map_err(crate::Echec::probleme)?;
             }
         }
         let mut saisie = existante

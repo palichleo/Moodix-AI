@@ -1,6 +1,6 @@
 //! Ranger une création cloud : son fichier dans le dossier de son genre, sa fiche (modèle, compte, prix), sa prise.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use moodix_core::{Code, Probleme};
 use moodix_store::js::nombre;
@@ -11,9 +11,9 @@ use serde_json::{Map, Value, json};
 
 use super::envoi::Fin;
 use super::modele::{Compte, Media, Role};
-use super::service::{Fait, Rendu};
+use super::service::{Fait, FichierRendu, Rendu};
 use super::table::cloud_workflow_id;
-use super::{Distant, depassement};
+use super::{Distant, depassement, tenir};
 
 const EXTENSIONS: [(&str, &str); 9] = [
     ("image/png", "png"),
@@ -36,8 +36,18 @@ pub(super) fn retirer_rendus(fichiers: &[super::service::FichierRendu]) {
     }
 }
 
+/// Pourquoi un fichier rendu n'est pas à sa place.
+enum Refus {
+    /// Rien à en garder.
+    Fin(Fin),
+    /// Le disque n'en a pas voulu : il est bon, et payé.
+    Disque(std::io::Error),
+}
+
 /// Ce que le rangement d'une prise demande.
 pub(super) struct Rangement<'a> {
+    /// Sa ligne au registre.
+    pub ligne: &'a str,
     pub id: &'a str,
     pub nom: &'a str,
     pub media: Media,
@@ -58,8 +68,71 @@ pub(super) struct Rangement<'a> {
 
 impl Distant {
     /// La prise : son fichier dans le dossier de son genre, sa fiche (modèle, compte, prix), son numéro. Faux avec elle : la
-    /// base n'en a pas voulu, seule cette session l'a.
+    /// base n'en a pas voulu, seule cette session l'a. Son fichier refusé par le disque (plein, débranché) : payé, et le
+    /// service ne le rend pas toujours deux fois ; il est gardé en mémoire, « Retrouver » le range.
     pub(super) async fn ranger(&self, rangement: &Rangement<'_>, fait: Fait) -> Result<(Value, bool), Fin> {
+        let (sorties, chemins) = match self.ecrire_les_fichiers(rangement, &fait).await {
+            Ok(ecrits) => ecrits,
+            Err(Refus::Fin(fin)) => return Err(fin),
+            Err(Refus::Disque(erreur)) => {
+                tenir(&self.etat).recus.insert(rangement.ligne.to_owned(), fait);
+                return Err(Fin::Dit(
+                    Probleme::new(Code::CloudPayeeNonRangee)
+                        .avec("raison", moodix_net::disque(erreur, rangement.nom).texte()),
+                ));
+            }
+        };
+        self.noter_le_fichier(rangement, &fait, &sorties).await;
+        self.faire_la_prise(rangement, &fait, sorties, chemins).await
+    }
+
+    /// Le fichier est écrit : sa ligne dit où, avant sa prise. La base la refuse, ou Moodix s'arrête entre les deux : il n'est
+    /// pas à redemander.
+    async fn noter_le_fichier(&self, rangement: &Rangement<'_>, fait: &Fait, sorties: &[Value]) {
+        let nom = sorties.first().and_then(|sortie| sortie.pointer("/source/filename"));
+        let (Some(nom), Some(fichier)) = (nom, fait.fichiers.first()) else {
+            return;
+        };
+        let mut note = Map::from_iter([
+            ("file".to_owned(), nom.clone()),
+            ("mime".to_owned(), json!(fichier.mime)),
+        ]);
+        if let Some(cout) = fait.cout {
+            note.insert("cost".into(), nombre(cout));
+        }
+        if let Err(probleme) = super::registre::noter(&self.base, rangement.ligne, note).await {
+            tracing::warn!("le fichier d'une création CLOUD n'a pas pu être noté : {probleme}");
+        }
+    }
+
+    /// Ce que cet ordinateur a déjà d'une création payée : gardé en mémoire, ou écrit sans sa prise.
+    pub(super) fn deja_recu(&self, ligne: &super::registre::Ligne, id: &str, media: Media) -> Option<Fait> {
+        let gardes = tenir(&self.etat).recus.remove(id);
+        if let Some(fait) = gardes.filter(|fait| {
+            fait.fichiers.iter().all(|fichier| match &fichier.rendu {
+                Rendu::Octets(_) => true,
+                Rendu::Chemin(chemin) => chemin.is_file(),
+            })
+        }) {
+            return Some(fait);
+        }
+        let texte = |cle: &str| ligne.get(cle).and_then(Value::as_str);
+        let chemin = self.sorties.join(media.dossier()).join(texte("file")?);
+        chemin.is_file().then(|| Fait {
+            fichiers: vec![FichierRendu {
+                rendu: Rendu::Chemin(chemin),
+                mime: texte("mime").unwrap_or_default().to_owned(),
+            }],
+            cout: ligne.get("cost").and_then(Value::as_f64),
+        })
+    }
+
+    /// Les fichiers, chacun à sa place : ce que la fiche en dit, et où ils sont.
+    async fn ecrire_les_fichiers(
+        &self,
+        rangement: &Rangement<'_>,
+        fait: &Fait,
+    ) -> Result<(Vec<Value>, Vec<PathBuf>), Refus> {
         let compte = rangement.compte;
         let dossier = rangement.media.dossier();
         // Un fichier d'un autre genre que la création (une page d'erreur) n'est jamais rangé comme une prise.
@@ -71,21 +144,19 @@ impl Distant {
             } else {
                 autre.mime.as_str()
             };
-            return Err(Fin::Dit(
+            return Err(Refus::Fin(Fin::Dit(
                 Probleme::new(Code::CloudGenreInattendu)
                     .avec("compte", compte.nom())
                     .avec("mime", mime),
-            ));
+            )));
         }
         if fait.fichiers.is_empty() {
-            return Err(Fin::Echec(
+            return Err(Refus::Fin(Fin::Echec(
                 Probleme::new(Code::CloudAucunFichier).avec("compte", compte.nom()),
-            ));
+            )));
         }
         let ici = self.sorties.join(dossier);
-        tokio::fs::create_dir_all(&ici)
-            .await
-            .map_err(|erreur| Fin::Echec(Probleme::interne(erreur)))?;
+        tokio::fs::create_dir_all(&ici).await.map_err(Refus::Disque)?;
         let mut sorties = Vec::new();
         let mut chemins = Vec::new();
         for fichier in &fait.fichiers {
@@ -101,17 +172,13 @@ impl Distant {
             let chemin = ici.join(&nom_du_fichier);
             let taille = match &fichier.rendu {
                 Rendu::Octets(octets) => {
-                    ecrire_nouveau(&chemin, octets)
-                        .await
-                        .map_err(|erreur| Fin::Echec(Probleme::interne(erreur)))?;
+                    ecrire_nouveau(&chemin, octets).await.map_err(Refus::Disque)?;
                     (rangement.media == Media::Image)
                         .then(|| image_taille::taille_image(octets))
                         .flatten()
                 }
                 Rendu::Chemin(rendu) => {
-                    deplacer(rendu, &chemin)
-                        .await
-                        .map_err(|erreur| Fin::Echec(Probleme::interne(erreur)))?;
+                    deplacer(rendu, &chemin).await.map_err(Refus::Disque)?;
                     if rangement.media == Media::Image {
                         tokio::fs::read(&chemin)
                             .await
@@ -134,6 +201,17 @@ impl Distant {
             sorties.push(Value::Object(sortie));
             chemins.push(chemin);
         }
+        Ok((sorties, chemins))
+    }
+
+    async fn faire_la_prise(
+        &self,
+        rangement: &Rangement<'_>,
+        fait: &Fait,
+        sorties: Vec<Value>,
+        chemins: Vec<PathBuf>,
+    ) -> Result<(Value, bool), Fin> {
+        let compte = rangement.compte;
         let mut cloud = Map::new();
         cloud.insert("where".into(), json!("CLOUD"));
         cloud.insert("model".into(), json!(rangement.nom));
@@ -251,8 +329,15 @@ async fn ecrire_nouveau(chemin: &Path, octets: &[u8]) -> std::io::Result<()> {
         .create_new(true)
         .open(chemin)
         .await?;
-    fichier.write_all(octets).await?;
-    fichier.sync_all().await
+    let ecrit = match fichier.write_all(octets).await {
+        Ok(()) => fichier.sync_all().await,
+        refus @ Err(_) => refus,
+    };
+    if ecrit.is_err() {
+        drop(fichier);
+        let _ = tokio::fs::remove_file(chemin).await;
+    }
+    ecrit
 }
 
 /// Déplace un fichier téléchargé à sa place (copié puis retiré s'il est sur un autre disque).
@@ -266,6 +351,9 @@ async fn deplacer(de: &Path, vers: &Path) -> std::io::Result<()> {
     if tokio::fs::rename(de, vers).await.is_ok() {
         return Ok(());
     }
-    tokio::fs::copy(de, vers).await?;
+    if let Err(erreur) = tokio::fs::copy(de, vers).await {
+        let _ = tokio::fs::remove_file(vers).await;
+        return Err(erreur);
+    }
     tokio::fs::remove_file(de).await
 }

@@ -7,7 +7,7 @@
 //!
 //! Ce que le modèle écrit pour l'utilisateur, lui, peut avoir raison de se répéter (un tableau, une page), et cela se voit. Un
 //! seul motif de quelques lettres sans fin (« //// », quand le calcul du moteur déraille) n'a pas cette raison : la réponse
-//! s'arrête là, gardée.
+//! s'arrête là, gardée. De même dans les paramètres d'un appel d'outil, que personne ne voit s'écrire : l'appel ne part pas.
 
 /// Les octets qui ne doivent être que répétition, au moins : un brouillon de lignes toutes pareilles est plus court.
 const REDITS: usize = 4_000;

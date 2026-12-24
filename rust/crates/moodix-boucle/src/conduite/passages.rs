@@ -133,6 +133,7 @@ impl Conduite {
                 retenue: retenue.then(|| (muet::Retenue::default(), passage_seul.arret.clone())),
                 en_rond: reflechit.then(|| (en_rond::EnRond::default(), passage_seul.arret.clone())),
                 sans_fin: (en_rond::EnRond::default(), passage_seul.arret.clone()),
+                parametres: Default::default(),
             };
             self.vitesses
                 .lock()
@@ -217,7 +218,7 @@ impl Conduite {
                 self.redemander_sans_reflexion(notes::REFLEXION_EN_ROND);
                 continue;
             }
-            if relais.sans_fin.0.constate() && resultat.is_err() && !annulation.est_annulee() {
+            if relais.sans_fin() && resultat.is_err() && !annulation.est_annulee() {
                 tracing::warn!(
                     "Réponse arrêtée dans la conversation {} : le modèle n'écrivait plus qu'un même motif, sans fin.",
                     self.vivant.conversation

@@ -104,10 +104,11 @@ async fn apres_coupure(etape: Etape) {
     assert_eq!(lignes.len(), 1, "{etape:?} : une seule ligne");
     let ligne = &lignes[0];
     assert_eq!(ligne["state"], json!("sent"), "{etape:?} : {ligne}");
-    // La dépense reste comptée au prix accordé.
+    // La dépense reste comptée : au prix accordé, puis à son coût réel dès que son fichier est écrit.
     let resume = monde.resume().await;
+    let comptee = if etape == Etape::PriseRangee { 0.37 } else { 0.378 };
     assert!(
-        (resume["month"]["usd"].as_f64().unwrap() - 0.378).abs() < 1e-9,
+        (resume["month"]["usd"].as_f64().unwrap() - comptee).abs() < 1e-9,
         "{etape:?}"
     );
     // Rien ne repart de lui-même.
@@ -119,15 +120,18 @@ async fn apres_coupure(etape: Etape) {
         "{etape:?} : aucun nouvel envoi"
     );
     match etape {
-        Etape::LigneEcrite => {
-            assert_eq!(envois_avant, 0);
+        Etape::LigneEcrite | Etape::Envoyee => {
+            assert_eq!(envois_avant, usize::from(etape == Etape::Envoyee));
             assert!(ligne.get("job").is_none());
-            assert!(resume.get("lost").is_none());
-        }
-        Etape::Envoyee => {
-            assert_eq!(envois_avant, 1);
-            assert!(ligne.get("job").is_none());
-            assert!(resume.get("lost").is_none());
+            // Comptée sans rien à relire chez le service : dite quand même, et « Retrouver » dit où regarder.
+            let perdue = &resume["lost"][0];
+            assert_eq!(
+                perdue["said"],
+                json!("Une vidéo CLOUD était en cours quand Moodix s’est arrêté : elle a pu être payée.")
+            );
+            let dite = monde.distant.retrouver(perdue["id"].as_str().unwrap()).await.unwrap();
+            assert_eq!(dite["state"], json!("missing"), "{dite}");
+            assert_eq!(monde.lignes().await[0]["state"], json!("sent"), "toujours comptée");
         }
         Etape::TravailNote | Etape::Recue | Etape::PriseRangee => {
             assert_eq!(envois_avant, 1);
@@ -139,7 +143,12 @@ async fn apres_coupure(etape: Etape) {
             );
             assert_eq!(perdue["accountName"], json!("OpenRouter"));
             assert_eq!(perdue["model"], json!("Seedance 2.0 Mini"));
-            assert_eq!(perdue["price"], json!("0,38 $"));
+            let prix = if etape == Etape::PriseRangee {
+                "0,37 $"
+            } else {
+                "0,38 $"
+            };
+            assert_eq!(perdue["price"], json!(prix));
             assert_eq!(resume["lostCalls"][&appel], perdue["said"]);
             let id = perdue["id"].as_str().unwrap().to_owned();
             // Retrouvée d'une seule lecture : la même ligne au coût réel, une prise, jamais un nouvel envoi.

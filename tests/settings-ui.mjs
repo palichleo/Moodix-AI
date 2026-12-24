@@ -1978,6 +1978,54 @@ test('« Arrêter » is on the line of the local LLM chosen only, at the left of
   assert.deepEqual(draw({ state: 'stopped', remote: true })[0], ['llm-pick', 'llm-edit llm-settings']);
 });
 
+test('a local LLM chosen while a remote model answers takes the chat back in one request; refused, nothing changes', async () => {
+  const one = { id: 'one', name: 'Un', modelPath: 'C:\\LLMs\\un.gguf', projectorPath: '' },
+    two = { id: 'two', name: 'Deux', modelPath: 'C:\\LLMs\\deux.gguf', projectorPath: '' };
+  let refus = 'Attendez la fin de l’opération en cours.';
+  const ui = await settingsUI({
+    request: call => {
+      if (call.route === 'models/add') return Response.json({ profile: two, models: [one, two] });
+      if (call.route !== 'models/select') return;
+      if (refus) return Response.json({ error: refus }, { status: 409 });
+      return Response.json({ config: { modelPath: two.modelPath, projectorPath: '' }, modelName: 'Deux', status: { state: 'stopped', logs: [], remote: null } });
+    },
+  });
+  await ui.open();
+  // Les vraies lignes et leur refus, la page autour d'elles étant fausse.
+  const erreurs = {};
+  ui.state.remoteUI = {
+    ...ui.state.remoteUI,
+    refused: key => erreurs[key] || '',
+    lines: () => [],
+    local: async item => {
+      try {
+        const models = item.found && (await (await ui.context.api('models/add', { modelPath: item.modelPath })).json()).models;
+        return { ...(await (await ui.context.api('models/select', { id: item.id, chat: true })).json()), ...(models ? { models } : {}) };
+      } catch (error) {
+        erreurs['local:' + item.id] = error.message;
+        return false;
+      }
+    },
+  };
+  ui.state.config = { ...ui.state.config, modelPath: one.modelPath, projectorPath: '' };
+  ui.state.status = { state: 'ready', logs: [], remote: { id: 'c1' } };
+  ui.applyModelLibrary({ models: [one], detected: [two], errors: [] });
+  const choisir = async () => {
+    ui.$('llm-list').children.find(row => row.dataset.line === 'local:two').children[0].onclick();
+    for (let tour = 0; tour < 10; tour++) await tick();
+  };
+  await choisir();
+  assert.equal(ui.state.status.remote?.id, 'c1');
+  assert.equal(ui.state.config.modelPath, one.modelPath);
+  refus = '';
+  await choisir();
+  assert.equal(ui.state.status.remote, null);
+  assert.equal(ui.state.config.modelPath, two.modelPath);
+  assert.equal(ui.$('detected-model').value, 'two');
+  assert.deepEqual(ui.state.models.map(item => item.id), ['one', 'two']);
+  assert.ok(!ui.calls.some(call => call.route === 'remote/select'));
+});
+
 test('(0.6.802) « Libérer la mémoire » asks the server once and writes nothing; greyed, it asks nothing; refused, it is said', async () => {
   let answer = () => Response.json({ state: 'stopped', logs: [], freed: { chat: true } });
   const ui = await settingsUI({ request: call => (call.route === 'memory/free' ? answer() : undefined) });

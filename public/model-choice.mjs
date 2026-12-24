@@ -550,13 +550,13 @@ export function setupModelChoice({
     local &&
     working_(async () => {
       const left = current();
-      if (getStatus()?.remote) onStatus((await (await api('remote/select', { id: null })).json()).status);
       // Trouvé dans un dossier : gardé d'abord, comme par « Vos LLM ».
       if (local.trouve) {
         await api('models/add', { name: local.name, modelPath: local.modelPath, projectorPath: local.projectorPath });
         local.trouve = false;
       }
-      const selected = await (await api('models/select', { id: local.id })).json();
+      // Un modèle distant répondait : le chat lui est repris dans la même demande ; refusée, il garde le sien.
+      const selected = await (await api('models/select', { id: local.id, ...(getStatus()?.remote ? { chat: true } : {}) })).json();
       onLocal(selected);
       onStatus(selected.status);
       await remember({ kind: 'local', id: local.id, name: local.name, note: quantOf(local.modelPath) }, left);

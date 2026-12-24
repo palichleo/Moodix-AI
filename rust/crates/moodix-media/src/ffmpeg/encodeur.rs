@@ -154,7 +154,7 @@ mod essais {
 
     #[tokio::test]
     async fn une_creation_sur_la_carte_la_prend_pas_une_creation_cloud() {
-        let file = File::new(None);
+        let file = File::new();
         assert!(!carte_prise(&file));
         let cloud = file
             .prendre(

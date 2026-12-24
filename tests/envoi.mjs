@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { etatDeLEnvoi } from '../public/chat/envoi.mjs';
+import { tourParLeServeur } from '../public/tours.mjs';
 
 const LIBRE = { connecte: true, moteur: 'ready', dictee: { occupe: false } },
   dit = situation => {
@@ -28,4 +29,23 @@ test('la dictée : la flèche la finit et envoie, sauf quand autre chose retient
   for (const situation of [{ dictee }, { dictee, repond: true, prend: true }])
     assert.deepEqual(dit(situation).slice(1), ['part', 'Finir et envoyer', 'Finir et envoyer']);
   assert.deepEqual(dit({ dictee, connecte: false }), [true, 'grisé', 'Envoyer le message', 'Attendez la dictée.']);
+});
+
+test('un message jamais parti que le fil montre est dit au serveur, qui le garde ; repris dans la saisie, non', async () => {
+  const vous = content => ({ role: 'user', content }),
+    moodix = { role: 'assistant', content: 'Un.' },
+    part = async (avant, plus = {}) => {
+      let corps;
+      const api = async (route, demande) => {
+        if (route === 'tours') corps = demande;
+        throw new Error('assez');
+      };
+      const rien = new Proxy(() => rien, { get: (_, nom) => (nom === 'then' ? undefined : nom === Symbol.iterator ? function* () {} : rien) });
+      await tourParLeServeur({ api, fil: { ecouter: () => () => {} }, ui: rien, view: rien, signal: new AbortController().signal, poser() {}, history: [...avant, vous('Trois ?')], content: 'Trois ?', ...plus }).catch(() => {});
+      return corps.auFil === true;
+    };
+  assert.equal(await part([vous('Un ?'), moodix, vous('Deux ?')]), true);
+  assert.equal(await part([vous('Un ?'), moodix]), false);
+  assert.equal(await part([vous('Un ?'), moodix, { ...vous('Une note.'), internal: true }]), false);
+  assert.equal(await part([vous('Un ?'), moodix, vous('Deux ?')], { regenerer: true }), false);
 });

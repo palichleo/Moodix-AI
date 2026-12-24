@@ -433,7 +433,7 @@ async fn moodix_arrete_pendant_le_passage_cache_la_suite_reste_due() {
             donnees: avant.donnees.clone(),
             historique_dossier: avant.historique_dossier.clone(),
             session: avant.session.clone(),
-            file: File::new(Some(avant.fil.clone())),
+            file: File::new(),
             fil: avant.fil.clone(),
             modeles: avant.modeles.clone(),
             creations: avant.creations.clone(),

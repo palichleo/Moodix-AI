@@ -21,7 +21,7 @@ use super::modele::{
 use super::nombres::{nombre_lu, texte_js};
 use super::openrouter::rapport;
 use super::service::{
-    Echec, Envoye, Fait, FichierRendu, Panne, Rendu, Suivi, adresse_data, base64_lu, chaine, tranche,
+    Echec, Envoye, Fait, FichierRendu, Panne, Rendu, Suivi, adresse_data, base64_lu, chaine, reponse_payee, tranche,
 };
 
 pub const BASE: &str = "https://api.runware.ai/v1";
@@ -631,7 +631,13 @@ pub async fn envoyer(
     let appel = Appel::envoyer(base, json!([tache]))
         .cle(cle)
         .delai(Duration::from_secs(180));
-    let reponse = appeler(appel, Some(annulation)).await?.json().unwrap_or(Value::Null);
+    // Une vidéo se retrouve par son identifiant ; le fichier d'une image ou d'un son n'est que dans cette réponse.
+    let reponse = if modele.media == Media::Video {
+        appeler(appel, Some(annulation)).await?
+    } else {
+        reponse_payee(appel, annulation).await?
+    };
+    let reponse = reponse.json().unwrap_or(Value::Null);
     // Une tâche refusée revient dans `errors`, même avec une réponse 200 : dite, jamais suivie.
     let refusee = reponse.get("errors").and_then(Value::as_array).and_then(|erreurs| {
         erreurs.iter().find(|ligne| {
@@ -739,6 +745,14 @@ pub async fn suivre(
         .unwrap_or(Value::Null);
     // Une tâche ratée revient dans `errors` : ratée, pas « en cours ».
     if let Some(ratee) = tache_de(&reponse, "errors", tache_id) {
+        // « Je ne la connais pas » ne dit pas qu'elle a raté : comptée, et à retrouver.
+        if ratee.get("code").and_then(Value::as_str) == Some("taskNotFound") {
+            return Err(Panne::Service(ErreurService::Http {
+                statut: 404,
+                corps: Some(json!({ "errors": [ratee] })),
+                ou: base.to_owned(),
+            }));
+        }
         return Ok(Suivi::Rate(
             Probleme::new(Code::CloudRunwareARate).avec("dit", tranche(&chaine(ratee.get("message")), 300)),
         ));

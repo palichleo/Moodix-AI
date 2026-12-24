@@ -154,11 +154,12 @@ async fn commencer_dedans(
                 return Err(repartir::perimee(Code::BoucleConversationChangee));
             }
             let mut messages = repartir::messages_de(lue);
-            // Son dernier message jamais parti attend dans la boîte de la page : c'est lui qui repart. Celui d'un
+            // Son dernier message jamais parti attend dans la saisie de la page (`au_fil`, non) : c'est lui qui repart. Celui d'un
             // sous-agent n'attend nulle part ailleurs : il reste ; de même quand Moodix reprend seul, personne ne le renvoie.
             if famille.is_none()
                 && !rappel
                 && !nouveau.regenerer
+                && !nouveau.au_fil
                 && incomplete
                 && moodix_store::messages::attend_sa_reponse(&messages)
             {

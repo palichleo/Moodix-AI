@@ -196,8 +196,9 @@ function monter({ status = { state: 'ready', remote: null, busy: false }, locals
       });
     }
     if (route === 'models/select') {
+      if (enPanne) throw Error(enPanne);
       path = locals.find(item => item.id === body.id).modelPath;
-      current = { ...current, state: 'stopped' };
+      current = { ...current, state: 'stopped', ...(body.chat ? { remote: null } : {}) };
       return Response.json({ config: { modelPath: path }, modelName: locals.find(item => item.id === body.id).name, status: current });
     }
     throw Error('inattendu : ' + route);
@@ -389,15 +390,25 @@ test('un LLM local choisi : comme dans les Paramètres, l’ancien quitte la car
   assert.equal(ui.asked.filter(([route]) => route === 'models/select').length, 1);
   assert.ok(ui.asked.length >= avant);
   assert.equal(ui.root.hidden, false);
-  // Un modèle distant en usage : le chat revient d'abord au local.
+  // Un modèle distant en usage : le chat lui est repris dans la même demande.
   const distant = monter({ status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-sonnet-5-5', effort: 'high' } } });
   distant.ids['model-choice'].onclick();
   await settled();
   distant.key('local:p3').onclick();
   await settled();
-  const routes = distant.asked.map(([route, body]) => route + (route.endsWith('select') ? ' ' + JSON.stringify(body) : ''));
-  assert.ok(routes.indexOf('remote/select {"id":null}') < routes.indexOf('models/select {"id":"p3"}'));
+  assert.deepEqual(distant.asked.filter(([route]) => route.endsWith('select')), [['models/select', { id: 'p3', chat: true }]]);
   assert.equal(distant.status().remote, null);
+  // Refusée : c'est dit, et le modèle distant répond toujours.
+  const refusee = monter({
+    enPanne: 'Attendez la fin de l’opération en cours.',
+    status: { state: 'ready', busy: false, remote: { id: 'c-claude', name: 'Claude', model: 'claude-sonnet-5-5', effort: 'high' } },
+  });
+  refusee.ids['model-choice'].onclick();
+  await settled();
+  refusee.key('local:p3').onclick();
+  await settled();
+  assert.deepEqual(refusee.said, ['Attendez la fin de l’opération en cours.']);
+  assert.equal(refusee.status().remote.id, 'c-claude');
 });
 
 test('un modèle choisi chez un service en panne : l’erreur est dite, le chat garde son modèle d’avant', async () => {

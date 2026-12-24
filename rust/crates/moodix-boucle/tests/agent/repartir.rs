@@ -40,6 +40,58 @@ async fn regenerer_renvoie_le_message_jamais_parti_et_garde_la_reponse_d_avant()
     );
 }
 
+/// Une réponse coupée par la limite du modèle de cet ordinateur : « Régénérer » redemande la même chose, comme si elle n'avait
+/// pas eu lieu. Le modèle ne lit rien d'elle, la nouvelle la remplace, et sa note part avec elle.
+#[tokio::test(flavor = "multi_thread")]
+async fn regenerer_une_reponse_coupee_repart_de_la_meme_demande() {
+    let monde = monde_a_fenetre(
+        vec![
+            vec![texte("Il était une"), fin("length")],
+            vec![texte("Il était une fois."), fin("stop")],
+        ],
+        Some(65_536),
+        true,
+    );
+    let coupee = un_tour_qui_finit(&monde, "Raconte.").await;
+    assert_ne!(coupee["note"].as_str().unwrap_or_default(), "", "{coupee}");
+    let regenerer = Nouveau {
+        regenerer: true,
+        ..nouveau("Raconte.")
+    };
+    let vue = monde.boucle.commencer(regenerer).await.unwrap();
+    let entiere = attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+    assert_eq!(entiere["note"].as_str().unwrap_or_default(), "", "{entiere}");
+    let recus = monde.modele.recus.lock().unwrap().clone();
+    assert_eq!(recus.len(), 2);
+    for quoi in ["messages", "max_tokens", "chat_template_kwargs"] {
+        assert_eq!(recus[0][quoi], recus[1][quoi], "{quoi}");
+    }
+    assert_eq!(
+        echanges(&monde).await,
+        ["user : Raconte.", "assistant : Il était une fois."]
+    );
+}
+
+/// Un message jamais parti, repris dans la saisie d'une fenêtre : celle-ci le renvoie, changé ; une autre, qui le montre dans son
+/// fil, en envoie un différent et il reste dans la conversation.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_message_en_attente_reste_quand_une_autre_fenetre_en_envoie_un() {
+    for (au_fil, dit, attendus) in [
+        (true, "Trois ?", vec!["user : Deux ?", "user : Trois ?"]),
+        (false, "Deux, vraiment ?", vec!["user : Deux, vraiment ?"]),
+    ] {
+        let monde = monde(vec![vec![texte("Voilà."), fin("stop")]]);
+        garder(&monde, json!([vous("Un ?"), moodix("Un."), vous("Deux ?")]), true).await;
+        let message = Nouveau { au_fil, ..nouveau(dit) };
+        let vue = monde.boucle.commencer(message).await.unwrap();
+        attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "fini").await;
+        let mut tout = vec!["user : Un ?", "assistant : Un."];
+        tout.extend(attendus);
+        tout.push("assistant : Voilà.");
+        assert_eq!(echanges(&monde).await, tout);
+    }
+}
+
 /// Un message attend dans la saisie quand une lecture finit : Moodix ne reprend pas seul par-dessus lui. L'avis part avec le
 /// message suivant, et la conversation garde celui qui attend.
 #[tokio::test(flavor = "multi_thread")]

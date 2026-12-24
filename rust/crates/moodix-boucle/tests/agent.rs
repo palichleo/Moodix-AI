@@ -428,7 +428,7 @@ fn monde_complet(
         donnees: dossier.path().to_path_buf(),
         historique_dossier: dossier.path().join("history"),
         session: Arc::new(Session::default()),
-        file: File::new(Some(fil.clone())),
+        file: File::new(),
         fil,
         modeles: Arc::new(ModelesAgent {
             modele: modele.clone(),
@@ -488,6 +488,7 @@ fn nouveau(mots: &str) -> Nouveau {
         messages: None,
         consignes_globales: String::new(),
         regenerer: false,
+        au_fil: false,
     }
 }
 
@@ -2908,7 +2909,7 @@ fn monde_a_sortie(reponses: Vec<Vec<Value>>, fenetre: Option<u64>, allume: bool,
         donnees: dossier.path().to_path_buf(),
         historique_dossier: dossier.path().join("history"),
         session: Arc::new(Session::default()),
-        file: File::new(Some(fil.clone())),
+        file: File::new(),
         fil,
         modeles: Arc::new(ModelesAgent {
             modele: modele.clone(),

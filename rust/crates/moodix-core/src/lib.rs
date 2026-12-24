@@ -24,3 +24,7 @@ pub const VERSION: &str = match option_env!("MOODIX_VERSION") {
     Some(version) => version,
     None => env!("CARGO_PKG_VERSION"),
 };
+
+/// Les ports de Moodix, toujours dans cet ordre : la page garde son stockage par port, et le retrouve ainsi. Loin les uns
+/// des autres (Windows réserve les ports par centaines), hors de ceux que les systèmes donnent d'office (32768 et plus).
+pub const PORTS: [u16; 6] = [8787, 11787, 13787, 15787, 17787, 19787];

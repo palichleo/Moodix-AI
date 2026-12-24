@@ -249,11 +249,12 @@ fn issues_de(fiche: &Fiche) -> Option<Vec<Issue>> {
     serde_json::from_value(fiche.issue.clone()?).ok()
 }
 
-/// Ce qu'un arrêt a laissé sans issue, lu sur le disque et écrit. Seulement quand rien ne se fait dans la conversation.
+/// Ce qu'un arrêt a laissé sans issue, lu sur le disque et écrit. Seulement quand rien ne se fait dans la conversation. Un disque
+/// débranché ne dit rien : la prochaine lecture regardera.
 pub fn regler(carnet: &Carnet) -> Result<(), Probleme> {
     for fiche in carnet.lire()?.fiches {
         let actes = actes_de(&fiche.annonce);
-        if issues_de(&fiche).is_none() && !actes.is_empty() {
+        if issues_de(&fiche).is_none() && !actes.is_empty() && !actes.iter().any(Acte::disque_absent) {
             let issues: Vec<Issue> = actes.iter().map(Acte::constater).collect();
             carnet.finir(&fiche.id, &json!(issues));
         }

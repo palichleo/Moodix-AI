@@ -1,7 +1,8 @@
 //! Les créations parties chez un service et perdues de vue (Moodix arrêté, le réseau coupé, « Arrêter ») : une ligne du
-//! registre « sent » (un arrêt brutal) ou « unknown », avec son travail chez le service, sans prise, que rien ne suit
-//! plus et de moins de trois jours. Rien n'est repris de lui-même : elles sont dites dans Paramètres › Cloud, avec
-//! « Retrouver » (une lecture chez le service, jamais un nouvel envoi) et « J'ai vu ».
+//! registre « sent » (un arrêt brutal) ou « unknown », sans prise, que rien ne suit plus et de moins de trois jours. Rien
+//! n'est repris de lui-même : elles sont dites dans Paramètres › Cloud, avec « Retrouver » (ce que cet ordinateur en a
+//! déjà, sinon une lecture chez le service, jamais un nouvel envoi ; sans travail à lire, ce qui est perdu est dit) et
+//! « J'ai vu ».
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +17,7 @@ use super::modele::{Compte, Media};
 use super::nombres::{dollars, nombre_lu, texte_js};
 use super::rangement::Rangement;
 use super::registre::{self, Ligne, depense};
-use super::service::{Panne, Suivi, chaine};
+use super::service::{Fait, Panne, Suivi, chaine};
 use super::{Distant, depassement, tenir};
 
 /// Une création perdue de vue est dite trois jours.
@@ -47,12 +48,24 @@ pub fn phrase(media: Option<&str>, arret: bool) -> String {
 }
 
 fn ouverte(ligne: &Ligne) -> bool {
-    matches!(ligne.get("state").and_then(Value::as_str), Some("sent" | "unknown"))
-        && ligne
-            .get("job")
-            .and_then(Value::as_str)
-            .is_some_and(|travail| !travail.is_empty())
-        && !vrai(ligne.get("take"))
+    matches!(ligne.get("state").and_then(Value::as_str), Some("sent" | "unknown")) && !vrai(ligne.get("take"))
+}
+
+/// Ce qu'une création demandée à son service donne : elle, ou ce qui est à dire d'elle.
+enum Relue {
+    Faite(Fait),
+    Dite(Value),
+}
+
+fn dit(etat: &str, said: String) -> Value {
+    json!({ "state": etat, "said": said })
+}
+
+fn inconnue(nom: &str) -> Value {
+    dit(
+        "missing",
+        format!("{nom} ne la connaît pas (ou plus) avec cette clé : regardez vos créations chez {nom}."),
+    )
 }
 
 impl Distant {
@@ -120,6 +133,7 @@ impl Distant {
             return Err(Probleme::new(Code::CloudPlusAuRegistre));
         }
         registre::noter(&self.base, id, Map::from_iter([("seen".to_owned(), json!(true))])).await?;
+        tenir(&self.etat).recus.remove(id);
         Ok(())
     }
 
@@ -200,79 +214,23 @@ impl Distant {
         }
         let compte = super::compte_de(ligne.get("account"))?;
         let nom = compte.nom();
-        let cle = self.cle(compte).await?;
-        if cle.is_empty() {
-            return Err(Probleme::new(Code::CloudReconnecterPourRetrouver).avec("compte", nom));
-        }
         let media = ligne
             .get("media")
             .and_then(Value::as_str)
             .and_then(Media::depuis)
             .unwrap_or(Media::Video);
-        let travail = chaine(ligne.get("job"));
-        let base = self.options.adresses.base(compte);
-        let dossier = self.sorties.join(super::DOSSIER_DES_TELECHARGEMENTS);
-        let _ = tokio::fs::create_dir_all(&dossier).await;
-        let annulation = Annulation::new();
-        let lu = tokio::time::timeout(CHERCHER, async {
-            match compte {
-                Compte::OpenRouter => super::openrouter::suivre(&cle, &base, &travail, "", &dossier, &annulation).await,
-                Compte::Runware => super::runware::suivre(&cle, &base, &travail, media, &dossier, &annulation).await,
-            }
-        })
-        .await
-        .unwrap_or(Err(Panne::Service(moodix_net::service::ErreurService::Delai)));
-        let dit = |etat: &str, said: String| json!({ "state": etat, "said": said });
-        let fait = match lu {
-            Err(panne) if panne.produite() => {
-                // Faite, son fichier ne se récupère pas : toujours due, au coût dit quand il l'est.
-                let cout = panne
-                    .cout()
-                    .map(nombre)
-                    .unwrap_or_else(|| ligne.get("cost").cloned().unwrap_or(Value::Null));
-                registre::regler(
-                    &self.base,
-                    id,
-                    Map::from_iter([("state".to_owned(), json!("unknown")), ("cost".to_owned(), cout)]),
-                )
-                .await?;
-                return Ok(dit(
-                    "lost",
-                    format!(
-                        "{nom} l’a faite, mais son fichier ne se récupère pas : regardez vos créations chez {nom}."
-                    ),
-                ));
-            }
-            Err(panne) => {
-                return Ok(match panne.statut() {
-                    Some(404 | 410) => dit(
-                        "missing",
-                        format!(
-                            "{nom} ne la connaît pas (ou plus) avec cette clé : regardez vos créations chez {nom}."
-                        ),
-                    ),
-                    Some(401 | 403) => dit("error", Distant::echec_du_service(compte, &panne, nom).probleme.texte()),
-                    Some(_) | None => dit("error", format!("{nom} ne répond pas : réessayez plus tard.")),
-                });
-            }
-            Ok(Suivi::EnCours { progression }) => {
-                let pourcent = progression
-                    .map(|progression| format!(" ({} %)", texte_js(moodix_store::js::arrondi(progression))))
-                    .unwrap_or_default();
-                return Ok(dit(
-                    "running",
-                    format!("Encore en cours chez {nom}{pourcent} : réessayez plus tard."),
-                ));
-            }
-            Ok(Suivi::Rate(probleme)) => {
-                // Ratée chez le service, comme au suivi : comptée pour rien (en général non facturée).
-                registre::regler(&self.base, id, Map::from_iter([("state".to_owned(), json!("failed"))])).await?;
-                return Ok(dit("failed", probleme.texte()));
-            }
-            Ok(Suivi::Fait(fait)) => fait,
+        let mut notes = Vec::new();
+        let fait = match self.deja_recu(&ligne, id, media) {
+            Some(fait) => fait,
+            None => match self.relire(&ligne, id, compte, media).await? {
+                Relue::Faite(fait) => {
+                    notes.push(format!("Retrouvée chez {nom} après un arrêt de Moodix."));
+                    fait
+                }
+                Relue::Dite(dite) => return Ok(dite),
+            },
         };
         let estime = nombre_lu(ligne.get("estimate")).unwrap_or(f64::NAN);
-        let mut notes = vec![format!("Retrouvée chez {nom} après un arrêt de Moodix.")];
         let depasse = depassement(estime, fait.cout, nom);
         if let Some(depasse) = &depasse {
             notes.push(depasse.clone());
@@ -293,6 +251,7 @@ impl Distant {
             .to_owned();
         let cout = fait.cout;
         let rangement = Rangement {
+            ligne: id,
             id: &course,
             nom: &nom_du_modele,
             media,
@@ -323,6 +282,10 @@ impl Distant {
                 return Ok(dit("error", said));
             }
         };
+        if !gardee {
+            // La base la refuse encore : montrée dans cette session, à retrouver au lancement suivant.
+            tenir(&self.etat).miennes.insert(id.to_owned());
+        }
         let prise = fiche.pointer("/outputs/0/take").cloned().filter(Value::is_u64);
         let cout = cout
             .map(nombre)
@@ -367,5 +330,78 @@ impl Distant {
             json!({ "id": fiche.get("id"), "conversationId": fiche.get("conversationId") }),
         );
         Ok(Value::Object(trouvee))
+    }
+
+    /// Cette création, demandée à son service.
+    async fn relire(&self, ligne: &Ligne, id: &str, compte: Compte, media: Media) -> Result<Relue, Probleme> {
+        let nom = compte.nom();
+        let travail = chaine(ligne.get("job"));
+        // Une image, un son d'OpenRouter : leur fichier n'était que dans la réponse.
+        if travail.is_empty() && media != Media::Video {
+            return Ok(Relue::Dite(dit(
+                "missing",
+                Probleme::new(Code::CloudRenduUneFois).avec("compte", nom).texte(),
+            )));
+        }
+        if travail.is_empty() {
+            return Ok(Relue::Dite(inconnue(nom)));
+        }
+        let cle = self.cle(compte).await?;
+        if cle.is_empty() {
+            return Err(Probleme::new(Code::CloudReconnecterPourRetrouver).avec("compte", nom));
+        }
+        let base = self.options.adresses.base(compte);
+        let dossier = self.sorties.join(super::DOSSIER_DES_TELECHARGEMENTS);
+        let _ = tokio::fs::create_dir_all(&dossier).await;
+        let annulation = Annulation::new();
+        let lu = tokio::time::timeout(CHERCHER, async {
+            match compte {
+                Compte::OpenRouter => super::openrouter::suivre(&cle, &base, &travail, "", &dossier, &annulation).await,
+                Compte::Runware => super::runware::suivre(&cle, &base, &travail, media, &dossier, &annulation).await,
+            }
+        })
+        .await
+        .unwrap_or(Err(Panne::Service(moodix_net::service::ErreurService::Delai)));
+        Ok(match lu {
+            Err(panne) if panne.produite() => {
+                // Faite, son fichier ne se récupère pas : toujours due, au coût dit quand il l'est.
+                let cout = panne
+                    .cout()
+                    .map(nombre)
+                    .unwrap_or_else(|| ligne.get("cost").cloned().unwrap_or(Value::Null));
+                registre::regler(
+                    &self.base,
+                    id,
+                    Map::from_iter([("state".to_owned(), json!("unknown")), ("cost".to_owned(), cout)]),
+                )
+                .await?;
+                Relue::Dite(dit(
+                    "lost",
+                    format!(
+                        "{nom} l’a faite, mais son fichier ne se récupère pas : regardez vos créations chez {nom}."
+                    ),
+                ))
+            }
+            Err(panne) => Relue::Dite(match panne.statut() {
+                Some(404 | 410) => inconnue(nom),
+                Some(401 | 403) => dit("error", Distant::echec_du_service(compte, &panne, nom).probleme.texte()),
+                Some(_) | None => dit("error", format!("{nom} ne répond pas : réessayez plus tard.")),
+            }),
+            Ok(Suivi::EnCours { progression }) => {
+                let pourcent = progression
+                    .map(|progression| format!(" ({} %)", texte_js(moodix_store::js::arrondi(progression))))
+                    .unwrap_or_default();
+                Relue::Dite(dit(
+                    "running",
+                    format!("Encore en cours chez {nom}{pourcent} : réessayez plus tard."),
+                ))
+            }
+            Ok(Suivi::Rate(probleme)) => {
+                // Ratée chez le service, comme au suivi : comptée pour rien (en général non facturée).
+                registre::regler(&self.base, id, Map::from_iter([("state".to_owned(), json!("failed"))])).await?;
+                Relue::Dite(dit("failed", probleme.texte()))
+            }
+            Ok(Suivi::Fait(fait)) => Relue::Faite(fait),
+        })
     }
 }

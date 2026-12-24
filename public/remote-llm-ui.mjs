@@ -363,13 +363,26 @@ export function setupRemoteModels({
     });
   }
   /**
-   * A line of « Autre service » chosen for the chat, or none (null: the local model). (0.6.790) What refuses it is
-   * said on the line chosen (`where`: its name in `refused`), where the click was: before, in the editor of a
-   * server, a page that is not shown.
+   * A line of « Autre service » chosen for the chat. (0.6.790) What refuses it is said on the line chosen (`where`: its
+   * name in `refused`), where the click was: before, in the editor of a server, a page that is not shown.
    */
-  const select = (id, where = id ? 'service:' + id : 'local') => {
+  const select = (id, where = 'service:' + id) => {
     only(where);
     return act(async () => (take(await (await api('remote/select', { id })).json()), true), { where });
+  };
+  /**
+   * The chat taken back from a remote model by the local LLM `item` (`found` in a folder: kept in the list first): one
+   * request, both or neither. Gives what the server answers, or false, said on the line of that LLM.
+   */
+  const local = ({ id, name, modelPath, projectorPath, found }, where = 'local:' + id) => {
+    only(where);
+    return act(async () => {
+      const models = found && (await (await api('models/add', { name, modelPath, projectorPath })).json()).models;
+      // (« current » : celui de la configuration, dans aucune liste ; il n'y a que le chat à rendre.)
+      const selected = await (await (id === 'current' ? api('remote/select', { id: null }) : api('models/select', { id, chat: true }))).json();
+      take({ ...view, active: null, status: selected.status });
+      return { ...selected, ...(models ? { models } : {}) };
+    }, { where });
   };
   /** A line clicked: what the other lines said of their own refusal goes (one refusal shown, the last). */
   function only(key) {
@@ -934,6 +947,7 @@ export function setupRemoteModels({
     dirty,
     save,
     select,
+    local,
     /** Locked while the page works elsewhere (a save, a generation). */
     lock(value) {
       $('add-api').disabled = value;

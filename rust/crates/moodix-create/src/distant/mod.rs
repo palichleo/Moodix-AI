@@ -185,6 +185,8 @@ struct Etat {
     miennes: HashSet<String>,
     /// Celles qu'un « Retrouver » lit en ce moment.
     cherchees: HashSet<String>,
+    /// Ce qu'un service a rendu et que le disque a refusé, par ligne du registre : « Retrouver » le range.
+    recus: HashMap<String, service::Fait>,
 }
 
 /// Les créations cloud : une par serveur.

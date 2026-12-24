@@ -532,6 +532,8 @@ codes! {
     CloudReconnecterPourRetrouver => "cloud-reconnecter-pour-retrouver", 409;
     CloudPasConnecte => "cloud-pas-connecte", 409;
     CloudPriseNonRangee => "cloud-prise-non-rangee", 500;
+    CloudPayeeNonRangee => "cloud-payee-non-rangee", 507;
+    CloudRenduUneFois => "cloud-rendu-une-fois", 409;
     CloudFichierAdresseRefusee => "cloud-fichier-adresse-refusee", 502;
     CloudPasDeTravail => "cloud-pas-de-travail", 502;
     CloudAucuneImage => "cloud-aucune-image", 502;

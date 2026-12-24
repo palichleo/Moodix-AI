@@ -1077,6 +1077,8 @@
 "cloud-reconnecter-pour-retrouver" = "Le compte {compte} n’est plus connecté : connectez-le pour la retrouver."
 "cloud-pas-connecte" = "Le compte {compte} n’est pas connecté."
 "cloud-prise-non-rangee" = "La prise n’a pas pu être rangée : {raison}"
+"cloud-payee-non-rangee" = "Payée, mais pas rangée. {raison} Ensuite, « Retrouver » dans Paramètres › Cloud, sans fermer Moodix d’ici là."
+"cloud-rendu-une-fois" = "{compte} ne rend ce fichier qu’une fois, et Moodix ne l’a pas reçu : il est perdu. Regardez vos dépenses chez {compte}."
 "cloud-fichier-adresse-refusee" = "Runware donne le fichier à une adresse refusée (ni https, ni publique)."
 "cloud-pas-de-travail" = "OpenRouter n’a pas donné de travail."
 "cloud-aucune-image" = "{compte} n’a rendu aucune image."

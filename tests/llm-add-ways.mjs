@@ -93,6 +93,11 @@ test('« Vos LLM »: a choice refused is said on its line, where the click was; 
       server = { ...server, active: server.connections.find(item => item.preset === body.provider).id };
       return Response.json(server);
     }
+    if (path === 'models/add') return Response.json({ models: [{ id: 'abc' }] });
+    if (path === 'models/select') {
+      if (refuse[body.id]) throw Error(refuse[body.id]);
+      return Response.json({ config: { modelPath: 'abc.gguf' }, modelName: 'abc', status: { remote: null } });
+    }
     if (path === 'remote/select') {
       if (refuse[body.id]) throw Error(refuse[body.id]);
       server = { ...server, active: body.id };
@@ -131,8 +136,9 @@ test('« Vos LLM »: a choice refused is said on its line, where the click was; 
   assert.equal(lineOf(remote, 'chatgpt').said.textContent, 'Abonnement · connecté');
 
   // The local LLM taken back from a remote model, refused: kept for its own line (app.js draws it).
-  refuse = { null: 'Attendez la fin de la réponse.' };
-  assert.equal(await remote.select(null, 'local:abc'), false);
+  refuse = { abc: 'Attendez la fin de la réponse.' };
+  assert.equal(await remote.local({ id: 'abc' }), false);
+  assert.deepEqual(calls.at(-1), ['models/select', { id: 'abc', chat: true }]);
   assert.equal(remote.refused('local:abc'), 'Attendez la fin de la réponse.');
   assert.equal(remote.refused('service:s1'), '');
 
@@ -143,6 +149,12 @@ test('« Vos LLM »: a choice refused is said on its line, where the click was; 
   assert.match(lineOf(remote, 'openrouter').row.className, /\bis-chosen\b/);
   assert.equal(remote.refused('local:abc'), '');
   assert.equal(remote.lines(false).some(row => /\bis-refused\b/.test(row.className)), false);
+
+  // The local LLM accepted, found in a folder: kept in the list first; no line of a service is lit any more.
+  const taken = await remote.local({ id: 'abc', name: 'abc', modelPath: 'abc.gguf', projectorPath: '', found: true });
+  assert.deepEqual([taken.config.modelPath, taken.models], ['abc.gguf', [{ id: 'abc' }]]);
+  assert.deepEqual(calls.slice(-2).map(([path]) => path), ['models/add', 'models/select']);
+  assert.equal(remote.lines(false).some(row => /\bis-chosen\b/.test(row.className)), false);
 });
 
 test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed with its reason', async () => {

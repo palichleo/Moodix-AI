@@ -141,6 +141,7 @@ impl LanceurDuTour {
             messages: None,
             consignes_globales: String::new(),
             regenerer: false,
+            au_fil: false,
         };
         let famille = Famille {
             parent: self.conversation.clone(),
