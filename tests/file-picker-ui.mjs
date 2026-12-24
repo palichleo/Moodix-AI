@@ -71,7 +71,7 @@ async function pickerUI() {
     // (0.6.650) The amount of the cloud and the update of Moodix, read as the settings open: nor are they.
     showCloudAmount: async () => {},
     // (0.6.662) Nor whether a llama.cpp more recent is out.
-    checkLlamaNews: async () => {},
+    ligneLlama: { chercher: async () => {} },
     document: { querySelectorAll: () => buttons },
     api: (_route, _body, options) =>
       _route === 'models'

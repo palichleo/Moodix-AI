@@ -14,13 +14,11 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use moodix_core::file::{Acces, Demande, File, Genre, Lieu, Politique, Refus};
 use moodix_core::{Annulation, Code, Probleme};
-use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, mpsc};
 
 use super::environnement::{
-    Environnement, EtatPreparation, OptionsEnvironnement, Systeme, dossier_ordinaire, environnement_verifie,
-    octets_a_telecharger, preparable, variables,
+    Environnement, EtatPreparation, OptionsEnvironnement, Systeme, dossier_ordinaire, environnement_verifie, variables,
 };
 use super::etat::{EtatMoteur, EtatMoteurCreation};
 use super::materiel::{InterrogerNvidia, Materiel, materiel, nvidia_smi, selon_le_systeme};
@@ -92,67 +90,6 @@ impl OptionsMoteurPython {
             environnement: None,
             cartes: None,
         }
-    }
-}
-
-/// Python et ses bibliothèques, tels qu'un écran d'installation les montre (`vue_installation`, `python`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VuePython {
-    pub available: bool,
-    pub state: EtatPreparation,
-    pub progress: String,
-    pub error: String,
-    pub bytes: u64,
-}
-
-/// Le dossier des modèles et la place de son disque (`folder`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VueDossier {
-    pub path: String,
-    pub free: Option<u64>,
-    pub total: Option<u64>,
-    pub disk: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct VueInstallation {
-    pub python: VuePython,
-    pub folder: VueDossier,
-}
-
-/// Le disque d'un chemin, comme l'ancien serveur le disait : « D: » sous Windows, « / » ailleurs.
-fn disque_de(chemin: &Path) -> String {
-    match chemin.components().next() {
-        Some(std::path::Component::Prefix(prefixe)) => prefixe
-            .as_os_str()
-            .to_string_lossy()
-            .trim_end_matches(['\\', '/'])
-            .to_owned(),
-        Some(_) | None => "/".to_owned(),
-    }
-}
-
-/// Le dossier des modèles et la place du disque qui le tient, lue sur le plus proche dossier qui existe.
-pub fn vue_dossier(chemin: &Path) -> VueDossier {
-    let absolu = std::path::absolute(chemin).unwrap_or_else(|_| chemin.to_path_buf());
-    let lu = absolu
-        .ancestors()
-        .find(|dossier| dossier.exists())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| absolu.clone());
-    match moodix_core::disque::place(&absolu) {
-        Ok(place) => VueDossier {
-            path: chemin.to_string_lossy().into_owned(),
-            free: Some(place.libre),
-            total: Some(place.totale),
-            disk: disque_de(&lu),
-        },
-        Err(_) => VueDossier {
-            path: chemin.to_string_lossy().into_owned(),
-            free: None,
-            total: None,
-            disk: String::new(),
-        },
     }
 }
 
@@ -480,41 +417,6 @@ impl MoteurPython {
         Ok(etat)
     }
 
-    /// L'environnement préparé maintenant, pour tous les modèles, puis le moteur démarré si la
-    /// génération est allumée. Rien avec un Python de l'utilisateur, pendant une préparation, s'il est déjà prêt,
-    /// ou sur une machine qui ne peut pas créer.
-    pub fn preparer(&self) {
-        let (python, active, prechauffage) = {
-            let reglages = self.reglages();
-            (reglages.python.is_some(), reglages.active, reglages.prechauffage)
-        };
-        if self.0.fermeture.load(Ordering::SeqCst)
-            || python
-            || self.0.environnement.statut().state == EtatPreparation::Installing
-            || self.impossible().is_some()
-        {
-            return;
-        }
-        let service = self.clone();
-        tokio::spawn(async move {
-            if service.0.environnement.prepare() || service.impossible().is_some() {
-                return;
-            }
-            if let Materiel::Impossible(_) = service.materiel().await {
-                return;
-            }
-            let fait = if active {
-                service.demarrer().await.map(|_| ())
-            } else {
-                service.0.environnement.assurer(prechauffage).await.map(|_| ())
-            };
-            match fait {
-                Ok(()) => service.0.pas_prepare.store(false, Ordering::SeqCst),
-                Err(probleme) => tracing::debug!("préparation du moteur : {probleme}"),
-            }
-        });
-    }
-
     /// Au lancement : le moteur démarre avec l'application si son environnement est là (ou un Python de
     /// l'utilisateur) ; une installation neuve ne télécharge rien tant qu'on ne le demande pas.
     pub async fn au_lancement(&self) {
@@ -744,44 +646,6 @@ impl MoteurPython {
         .map(|_| ())
     }
 
-    /// Ce qu'un écran d'installation montre : Python et ses bibliothèques, le dossier des modèles et son disque.
-    pub async fn vue_installation(&self, modeles: &Path) -> VueInstallation {
-        let reglages = self.reglages().clone();
-        let propre = reglages.python.is_some();
-        let possible = propre || (preparable(self.0.options.systeme) && self.materiel().await == Materiel::Possible);
-        let statut = self.0.environnement.statut();
-        let mut etat = if propre { EtatPreparation::Ready } else { statut.state };
-        if possible && etat == EtatPreparation::Idle && self.0.environnement.prepare() {
-            etat = EtatPreparation::Ready;
-        }
-        let dossier = modeles.to_path_buf();
-        let folder = tokio::task::spawn_blocking(move || vue_dossier(&dossier))
-            .await
-            .unwrap_or_else(|_| vue_dossier(modeles));
-        VueInstallation {
-            python: VuePython {
-                available: possible,
-                progress: if etat == EtatPreparation::Installing {
-                    statut.progress
-                } else {
-                    String::new()
-                },
-                error: if etat == EtatPreparation::Error {
-                    statut.error
-                } else {
-                    String::new()
-                },
-                state: etat,
-                bytes: if propre {
-                    0
-                } else {
-                    octets_a_telecharger(self.0.options.systeme.os)
-                },
-            },
-            folder,
-        }
-    }
-
     /// Le moteur n'a pas pu importer une de ses bibliothèques. Si ce démarrage avait pris l'environnement pour
     /// vérifié sans le vérifier, cette confiance est retirée et le moteur relancé : le démarrage vérifie alors, et
     /// dit ce qu'il trouve. Un environnement vérifié à ce démarrage est laissé : l'échec est celui de la création.
@@ -827,26 +691,4 @@ fn ecrire_prive(chemin: &Path, octets: &[u8]) -> std::io::Result<()> {
         std::fs::set_permissions(chemin, std::fs::Permissions::from_mode(0o600))?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod essais {
-    use super::*;
-
-    #[test]
-    fn le_disque_se_dit_comme_avant() {
-        #[cfg(windows)]
-        assert_eq!(disque_de(Path::new("D:\\Moodix\\models")), "D:");
-        assert_eq!(disque_de(Path::new("/home/moodix/models")), "/");
-    }
-
-    #[test]
-    fn la_place_se_lit_sur_le_plus_proche_dossier_qui_existe() {
-        let dossier = tempfile::tempdir().unwrap();
-        let vue = vue_dossier(&dossier.path().join("models").join("pas-encore"));
-        assert!(vue.free.is_some() && vue.total.is_some());
-        assert!(vue.path.ends_with("pas-encore"));
-        assert!(!vue.disk.is_empty());
-        assert!(!dossier.path().join("models").exists());
-    }
 }

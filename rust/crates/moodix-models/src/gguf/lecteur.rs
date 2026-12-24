@@ -114,34 +114,6 @@ impl<'a> Curseur<'a> {
     }
 }
 
-/// Écrit `valeur` sur 4 octets à `position` (les en-têtes corrigés).
-pub fn ecrire_u32(octets: &mut [u8], position: usize, valeur: u32) -> bool {
-    match octets.get_mut(position..position + 4) {
-        Some(place) => {
-            place.copy_from_slice(&valeur.to_le_bytes());
-            true
-        }
-        None => false,
-    }
-}
-
-pub fn ecrire_u64(octets: &mut [u8], position: usize, valeur: u64) -> bool {
-    match octets.get_mut(position..position + 8) {
-        Some(place) => {
-            place.copy_from_slice(&valeur.to_le_bytes());
-            true
-        }
-        None => false,
-    }
-}
-
-pub fn lire_u64(octets: &[u8], position: usize) -> Option<u64> {
-    let place = octets.get(position..position + 8)?;
-    let mut tableau = [0; 8];
-    tableau.copy_from_slice(place);
-    Some(u64::from_le_bytes(tableau))
-}
-
 #[cfg(test)]
 pub mod fabrique {
     //! Des en-têtes GGUF faits à la main, pour les essais.

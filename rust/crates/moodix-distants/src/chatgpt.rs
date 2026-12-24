@@ -572,7 +572,7 @@ pub struct CompteChatGpt {
     moi: Weak<CompteChatGpt>,
     etat: Mutex<Etat>,
     demarrage: Mutex<Option<Demarrage>>,
-    /// Un renouvellement à la fois.
+    /// Tenu pour changer les jetons : un renouvellement à la fois, et jamais pendant une connexion ou une déconnexion.
     renouvellement: tokio::sync::Mutex<()>,
     decouverte: tokio::sync::Mutex<Option<Value>>,
 }
@@ -902,6 +902,7 @@ impl CompteChatGpt {
             .await
             .map_err(|refus| refus.probleme)?;
         let identite = self.identite(jetons.get("id_token"), client, nonce).await?;
+        let _tenu = self.renouvellement.lock().await;
         let fiche = self.fiche().await?;
         let sujet = identite.get("sub").cloned().unwrap_or(Value::Null);
         if fiche.get("subject").is_some_and(vrai)
@@ -1126,34 +1127,42 @@ impl CompteChatGpt {
         let fiche = self.fiche().await?;
         let acces = fiche.get("access_token").filter(|acces| vrai(acces)).map(chaine);
         let Some(acces) = acces else {
-            // Une session finie d'elle-même le dit jusqu'à une connexion ou une déconnexion.
-            let code = if fiche.get("lapsed") == Some(&Value::Bool(true)) {
-                Code::ChatgptConnexionExpiree
-            } else {
-                Code::ChatgptConnectezVous
-            };
-            return Err(Echec::perdu(Probleme::new(code)));
+            return Err(sans_session(&fiche));
         };
-        let encore_bon = |fiche: &Map<String, Value>| {
-            fiche
-                .get("expires_at")
-                .and_then(Value::as_f64)
-                .is_some_and(|fin| fin > ((self.maintenant)() + 120_000) as f64)
-        };
-        if refuse.is_none() && encore_bon(&fiche) {
+        if refuse.is_none() && self.encore_bon(&fiche) {
             return Ok(acces);
         }
         if !fiche.get("refresh_token").is_some_and(vrai) {
             return Err(Echec::perdu(Probleme::new(Code::ChatgptConnexionExpiree)));
         }
+        // Dans sa propre tâche : un jeton de renouvellement ne sert qu'une fois, et « Arrêter » lâche cette demande. Le
+        // nouveau, qu'OpenAI a déjà donné, était perdu, et la session avec lui.
+        let moi = self
+            .moi
+            .upgrade()
+            .ok_or_else(|| Probleme::new(Code::ApplicationFermeture))?;
+        tokio::spawn(async move { moi.renouveler(&acces).await })
+            .await
+            .map_err(Probleme::interne)?
+    }
+
+    fn encore_bon(&self, fiche: &Map<String, Value>) -> bool {
+        fiche
+            .get("expires_at")
+            .and_then(Value::as_f64)
+            .is_some_and(|fin| fin > ((self.maintenant)() + 120_000) as f64)
+    }
+
+    /// Un jeton neuf à la place d'`acces`, gardé avant d'être rendu.
+    async fn renouveler(&self, acces: &str) -> Result<String, Echec> {
         let _tenu = self.renouvellement.lock().await;
-        // Renouvelé pendant l'attente par une autre demande : le nouveau sert.
         let fiche = self.fiche().await?;
-        if let Some(neuf) = fiche.get("access_token").filter(|neuf| vrai(neuf)).map(chaine)
-            && neuf != acces
-            && encore_bon(&fiche)
-        {
-            return Ok(neuf);
+        // Pendant l'attente : renouvelé par une autre demande, le nouveau sert ; déconnecté, plus rien à renouveler.
+        let Some(garde) = fiche.get("access_token").filter(|garde| vrai(garde)).map(chaine) else {
+            return Err(sans_session(&fiche));
+        };
+        if garde != acces && self.encore_bon(&fiche) {
+            return Ok(garde);
         }
         let client = fiche.get("client_id").map(chaine).unwrap_or_else(|| "undefined".into());
         let renouvellement = fiche.get("refresh_token").map(chaine).unwrap_or_default();
@@ -1282,6 +1291,7 @@ impl CompteChatGpt {
     /// Se déconnecte : la session renouvelable révoquée chez OpenAI quand c'est possible, les jetons retirés ici.
     pub async fn se_deconnecter(&self) -> Result<Value, Probleme> {
         self.finir(false);
+        let _tenu = self.renouvellement.lock().await;
         let fiche = self.fiche().await?;
         let renouvellement = fiche
             .get("refresh_token")
@@ -1404,6 +1414,16 @@ impl CompteChatGpt {
     pub fn fermer(&self) {
         self.finir(false);
     }
+}
+
+/// Aucun jeton d'accès : une session finie d'elle-même le dit jusqu'à une connexion ou une déconnexion.
+fn sans_session(fiche: &Map<String, Value>) -> Echec {
+    let code = if fiche.get("lapsed") == Some(&Value::Bool(true)) {
+        Code::ChatgptConnexionExpiree
+    } else {
+        Code::ChatgptConnectezVous
+    };
+    Echec::perdu(Probleme::new(code))
 }
 
 /// Le modèle et la force d'une connexion ChatGPT, et la plus faible force que son modèle prend (un tour rapide).

@@ -66,6 +66,27 @@ pub fn normaliser(entree: &Value) -> Result<ConfigLlm, Probleme> {
     normaliser_depuis(entree, &ConfigLlm::default())
 }
 
+/// Ceux qu'une page enregistre d'elle-même : ce qu'elle n'envoie pas reste comme `avant`. Une autre fenêtre a pu le changer.
+pub fn completer(entree: &Value, avant: &ConfigLlm) -> Value {
+    let (Value::Object(donnes), Value::Object(mut tout)) = (entree, avant.en_json()) else {
+        return entree.clone();
+    };
+    // (Les réglages propres à un modèle ne passent pas à un autre : `normaliser_depuis`.)
+    tout.retain(|cle, _| AU_COMPLET.contains(&cle.as_str()));
+    tout.extend(donnes.clone());
+    Value::Object(tout)
+}
+
+/// Ce que `normaliser_depuis` attend toujours.
+const AU_COMPLET: [&str; 6] = [
+    "enginePath",
+    "modelPath",
+    "projectorPath",
+    "contextSize",
+    "maxOutputTokens",
+    "gpuLayers",
+];
+
 /// Les mêmes ; un réglage facultatif que la page n'envoie pas garde sa valeur d'`avant`, pour le même modèle.
 pub fn normaliser_depuis(entree: &Value, avant: &ConfigLlm) -> Result<ConfigLlm, Probleme> {
     let Value::Object(objet) = entree else {

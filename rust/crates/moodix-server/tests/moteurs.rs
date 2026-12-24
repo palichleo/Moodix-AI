@@ -566,6 +566,14 @@ async fn un_autre_llm_choisi_l_ancien_quitte_la_carte() {
         .position(|arg| arg == "-m")
         .map(|rang| Path::new(args[rang + 1].as_str().unwrap()));
     assert_eq!(modele, Some(autre.as_path()));
+    // Retiré de la liste, celui qui tourne s'arrête, comme la question de la page le dit ; un autre, non.
+    let retirer = async |id: &str| {
+        let corps = json!({ "id": id }).to_string();
+        demander(&lance, "POST", "/api/models/remove", &corps).await.json()["status"]["state"].clone()
+    };
+    assert_eq!(retirer(&premier_id).await, "ready");
+    assert_eq!(retirer(&autre_id).await, "stopped");
+    assert!(vivants(&dossier).is_empty(), "il n'occupe plus la carte");
     arreter(lance).await;
 }
 
@@ -1537,6 +1545,8 @@ async fn la_dictee_prend_le_llama_cpp_du_chat() {
     );
     lieu.faux(&avant, json!({}));
     let lance = lieu.lancer().await;
+    // (La sienne, pas celle de cet ordinateur : sa place qui change pendant l'essai la fait redemander.)
+    une_carte_libre(&lance, 11000.0);
     let etat = async || demander(&lance, "GET", "/api/dictation", "").await.json()["engine"].clone();
     let son = wav(16000, 1.0);
     let dire = || envoyer(&lance, "POST", "/api/dictation/transcribe", "audio/wav", &son);
@@ -1546,7 +1556,7 @@ async fn la_dictee_prend_le_llama_cpp_du_chat() {
     );
     // Le plus récent n'y arrive pas : le précédent la sert, au processeur, aucune carte visible.
     assert_eq!(dire().await.statut, 200);
-    assert!(!Lieu::lancements(&recent).is_empty());
+    assert_eq!(Lieu::lancements(&recent).len(), 2, "sur la carte, puis au processeur");
     let lancements = Lieu::lancements(&avant);
     assert_eq!(lancements.len(), 1);
     assert_eq!(lancements[0]["env"]["CUDA_VISIBLE_DEVICES"], "-1");
@@ -1557,12 +1567,11 @@ async fn la_dictee_prend_le_llama_cpp_du_chat() {
         (&json!("b13368"), &json!(false))
     );
     // Relancée, elle ne repasse pas par celui qui a échoué.
-    let essais = Lieu::lancements(&recent).len();
     lance.etat.moteurs.dictee.decharger().await;
     assert_eq!(dire().await.statut, 200);
     assert_eq!(
         (Lieu::lancements(&recent).len(), Lieu::lancements(&avant).len()),
-        (essais, 2)
+        (2, 2)
     );
     let retiree = demander(&lance, "POST", "/api/dictation/remove", "{}").await.json();
     assert_eq!(retiree["installed"], false);

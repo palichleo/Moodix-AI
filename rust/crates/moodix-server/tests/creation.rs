@@ -420,6 +420,18 @@ async fn les_reglages_s_enregistrent_une_partie_a_la_fois() {
         (&json!("demander"), &json!(false), None, None)
     );
     assert_eq!(&reponse["config"], suivante);
+    // Le moteur seul, choisi dans une fenêtre ouverte avant ces changements : le modèle et ses réglages restent.
+    let moteur = dossier.path().join("llama-server.exe").display().to_string();
+    let (statut, reponse) = demander(
+        &lance,
+        "POST /api/settings",
+        Some(json!({ "config": { "enginePath": moteur } })),
+    )
+    .await;
+    assert_eq!(statut, 200, "{reponse}");
+    let mut attendue = suivante.clone();
+    attendue["enginePath"] = json!(moteur);
+    assert_eq!(reponse["config"], attendue);
     for faux in [
         json!({ "niveau": "workspace" }),
         json!({ "fournisseur": "openrouter", "niveau": "tout-autoriser" }),

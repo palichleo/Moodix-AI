@@ -16,7 +16,6 @@ pub mod cadence;
 pub mod chatgpt;
 pub mod claude;
 pub mod compatible;
-pub mod comptage;
 pub mod connexions;
 pub mod ensemble;
 pub mod flux;

@@ -816,11 +816,10 @@ test('reopening settings reads current model configuration from the server', asy
   });
   await ui.open();
   assert.equal(ui.$('model-path').value, 'other-tab.gguf');
-  // What is kept of the engine goes with the configuration read here, not with the one of the page before.
+  // The engine leaves alone: the model of the page, chosen again in another window since, went with it and undid that
+  // choice. The server keeps the rest (moodix-server/tests/creation.rs).
   await ui.leave('engine-path', 'D:/llama/llama-server.exe');
-  assert.deepEqual(ui.kept(), [
-    { config: { ...savedConfig, modelPath: 'other-tab.gguf', enginePath: 'D:/llama/llama-server.exe' } },
-  ]);
+  assert.deepEqual(ui.kept(), [{ config: { enginePath: 'D:/llama/llama-server.exe' } }]);
 });
 
 test('enabling history saves the current conversation even when listing history fails', async () => {

@@ -30,7 +30,6 @@ pub fn routes() -> Router<Etat> {
     Router::new()
         .route("/api/llama", route_get(etat_llama))
         .route("/api/llama/news", route_get(nouvelles))
-        .route("/api/llama/check", route_post(verifier))
         .route("/api/llama/install", route_post(installer))
         .route("/api/llm/advice", route_get(conseil))
         .route("/api/llm/advice/download", route_post(conseil_telecharger))
@@ -117,14 +116,6 @@ async fn nouvelles(State(etat): State<Etat>) -> Resultat {
     reponse["ours"] = json!(notre);
     reponse["installed"] = json!(installe);
     Ok(json(StatusCode::OK, &reponse))
-}
-
-/// La version la plus récente et les builds qu'elle offre à cet ordinateur (GitHub demandé au plus une fois par
-/// heure, sauf `again`).
-async fn verifier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
-    let corps = corps::objet(&entetes, corps, corps::LIMITE).await?;
-    let encore = corps.get("again") == Some(&Value::Bool(true));
-    Ok(json(StatusCode::OK, &etat.llama.builds.verifier(encore).await?))
 }
 
 /// Téléchargé, vérifié, décompressé et essayé en arrière-plan ; l'état dit où il en est. `tag` : la version de nuit que

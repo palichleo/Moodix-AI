@@ -16,7 +16,7 @@ import { setupSettingsTabs } from './settings-tabs.mjs';
 import { setupSettingsPages } from './settings-pages.mjs';
 import { setupCoquille } from './parametres/coquille.mjs';
 import { setupModelCopies } from './parametres/copies.mjs';
-import { aJour, choixDeLlama, numeroDe } from './parametres/llama.mjs';
+import { ligneDeLlama } from './parametres/llama.mjs';
 import { cloudAmount } from './cloud-spending.mjs';
 import { setupCloudSettings } from './cloud-settings.mjs';
 import { setupComputerLive } from './computer-live.mjs';
@@ -1658,77 +1658,31 @@ function tokenSaved(hasToken) {
 }
 
 const COMPONENT_STATES = { missing: 'Manquant', error: 'Problème', off: 'Non utilisé' };
-const LLAMA_WORKING = ['checking', 'downloading', 'unpacking', 'trying', 'switching'];
-const megabytes = bytes => Math.max(1, Math.round((bytes || 0) / 1048576)).toLocaleString('fr-FR') + ' Mo';
-/** (0.6.662) The line of llama.cpp in Application › Ordinateur et moteurs: what it says, and its button. */
-function llamaLine() {
-  return { line: $('llama-row'), text: $('llama-note'), go: $('llama-go') };
-}
-/**
- * (0.6.662) Whether a stable llama.cpp more recent than the one in use exists (Léo, 05/12: « ne jamais oublier le bouton »):
- * then « Mettre à jour » is on its line, on the line « Ordinateur et moteurs » of Application, and a dot at the right
- * of the tab. Its version is the one of the build Moodix installed, or the one its `--version` said; one that does
- * not say it (Ollama's) is never compared. Without llama.cpp at all, « Installer ». GitHub is asked at most once an
- * hour by the server, and a refusal there says nothing here. (24/12) The experimental one, more recent, is in the menu of the
- * line (parametres/llama.mjs): several come out each day, no button nor dot announces them.
- */
-async function checkLlamaNews() {
-  try {
-    const news = await (await api('llama/news')).json(),
-      installed = state.components?.llama?.version || news.installed || '',
-      missing = state.components?.llama ? state.components.llama.state === 'missing' : !news.engine;
-    state.llamaNews = {
-      ...news,
-      installed,
-      missing,
-      newer: numeroDe(news.stable?.tag) > numeroDe(installed) && numeroDe(installed) > 0,
+/** La ligne de llama.cpp, dans Application › Versions (parametres/llama.mjs). */
+const ligneLlama = ligneDeLlama({
+  $,
+  api,
+  lire: () => {
+    const moteur = state.components?.llama,
+      s = state.status ?? {};
+    return {
+      moteur,
+      panne: ['missing', 'error'].includes(moteur?.state) ? COMPONENT_STATES[moteur.state] : '',
+      marche: state.connected ? labels[s.state] || '' : 'Connexion interrompue',
+      chemin: state.config?.enginePath,
+      avis: s.notice,
     };
-  } catch {
-    state.llamaNews = null;
-  }
-  const news = state.llamaNews,
-    wanted = Boolean(news && (news.newer || (news.missing && news.stable)));
-  settingsTabs.mark('application', wanted);
-}
-/**
- * The line of llama.cpp: its version, which one it is, and « Mettre à jour » or « Installer » when they are due: the
- * official build that fits this computer (its system, its processor, its graphics card), downloaded, checked, tried
- * on the card, then used by the chat model.
- */
-async function showLlama() {
-  const { text, go } = llamaLine();
-  try {
-    const job = await (await api('llama')).json();
-    if (LLAMA_WORKING.includes(job.state)) return void followLlama();
-    // Just installed (followLlama): what was done stays said on the line, until the settings are opened again.
-    const done = state.llamaDone;
-    state.llamaDone = '';
-    await checkLlamaNews();
-    const news = state.llamaNews,
-      stable = news?.stable,
-      due = Boolean(stable) && (news.newer || news.missing);
-    versionsDeLlama.dire();
-    // (0.6.802) On the line, only what was just done: up to date is its tick, the rest is in the bubble of its name.
-    text.textContent = done || '';
-    state.llamaFresh = aJour(news);
-    go.hidden = !due;
-    state.llamaWords = due
-      ? news.newer
-        ? `La version ${stable.tag} est disponible.`
-        : `Version officielle pour cet ordinateur : ${stable.tag}.`
-      : news?.error
-        ? 'Versions officielles indisponibles pour l’instant.'
-        : '';
-    if (!due) return;
-    go.textContent = job.ours || news.newer ? 'Mettre à jour' : 'Installer';
-    go.title = `${stable.tag} · ${stable.label}${stable.here ? '' : ' (' + megabytes(stable.size) + ')'}`;
-    go.onclick = () => void installLlama();
-  } catch (error) {
-    state.llamaWords = 'Versions officielles de llama.cpp indisponibles : ' + error.message;
-  } finally {
-    llamaSaid();
-  }
-}
+  },
+  dire: engineSaid,
+  mot: engineWord,
+  marquer: due => settingsTabs.mark('application', due),
+  installee(chemin) {
+    // The setting changed on the server: the field says so.
+    state.config.enginePath = $('engine-path').value = chemin;
+    return checkComponents({ again: true });
+  },
+  tenu: bouton => isGreyed(bouton),
+});
 /**
  * (0.6.802) A line of « Versions » says its name, its version and its state in one word (Léo,
  * 05/12, on 0.6.780: « trop de texte »); the rest is in the bubble of its name, a line a thing (`look`: « mono » for
@@ -1760,25 +1714,6 @@ function engineWord(id, word, kind = 'ok') {
   else delete state.dataset.tip;
   state.setAttribute?.('role', tick ? 'img' : 'none');
   state.setAttribute?.('aria-label', tick ? word : '');
-}
-/**
- * The line of the llama.cpp of Moodix AI: a tick when it is up to date, « Manquant » or « Problème »; in its bubble,
- * whether its model runs (« Prêt à discuter » left the line), where its file is, and what is newer.
- */
-function llamaSaid() {
-  const s = state.status ?? {},
-    row = state.components?.llama,
-    wrong = ['missing', 'error'].includes(row?.state);
-  engineSaid('llama-said', [
-    [state.connected ? labels[s.state] || '' : 'Connexion interrompue'],
-    [state.config?.enginePath || 'Aucun moteur choisi', 'mono'],
-    // (Un modèle que cette version ne sait pas ouvrir tourne avec une autre : c'est dit.)
-    [s.notice || ''],
-    [wrong && (row.detail || COMPONENT_STATES[row.state]), 'warn'],
-    [state.llamaWords || ''],
-  ]);
-  if (wrong) engineWord('llama-state', COMPONENT_STATES[row.state], 'problem');
-  else engineWord('llama-state', state.llamaFresh ? 'À jour' : '', 'fine');
 }
 /**
  * The line of the generation engine: Python on it; its libraries and what its environment says (« Environnement de
@@ -1867,7 +1802,7 @@ function engineControls({ running }) {
           : ''),
   );
   greyed($('memory-free'), work || (s.state === 'loading' ? 'Le modèle se charge. Attendez un instant.' : ''));
-  greyed($('llama-choix'), state.followingLlama ? 'Installation en cours.' : '');
+  greyed($('llama-choix'), ligneLlama.suivie() ? 'Installation en cours.' : '');
   // (0.6.826) « Vérifier l'environnement » was greyed without a word under a creation, an answer or another
   // operation (the lock of native-workflow-ui.mjs): its reason, as its neighbours.
   greyed(
@@ -1877,7 +1812,7 @@ function engineControls({ running }) {
       : work || (state.settingsLoading ? 'Les réglages se chargent.' : ''),
   );
   if ($('settings')?.open) {
-    llamaSaid();
+    ligneLlama.redire();
     pythonSaid();
   }
 }
@@ -1904,71 +1839,6 @@ async function freeMemory() {
     await refreshStatus();
   }
 }
-/** `tag`: the experimental one chosen in the menu; none: the latest stable. */
-async function installLlama(tag = '') {
-  const parts = llamaLine();
-  if (!parts) return;
-  parts.go.hidden = true;
-  try {
-    await api('llama/install', tag ? { tag } : {});
-  } catch (error) {
-    parts.text.textContent = error.message;
-    parts.go.hidden = false;
-    return;
-  }
-  await followLlama();
-}
-/** The installation as it goes, until the chat model runs on the new build (or what failed). */
-async function followLlama() {
-  if (state.followingLlama) return;
-  state.followingLlama = true;
-  // The one it installs: asked again after a stop, it is still the one that was chosen.
-  let tag = '';
-  try {
-    while (true) {
-      const job = await (await api('llama')).json(),
-        parts = llamaLine();
-      if (!parts) return;
-      const { text, go } = parts;
-      tag = job.tag || '';
-      go.hidden = true;
-      if (job.state === 'downloading') text.textContent = `${job.step} ${megabytes(job.received)} / ${megabytes(job.total)}`;
-      else if (job.state === 'error') {
-        text.textContent = job.error;
-        // (0.6.398) Its button back, to ask again: an installation that stops says « relancez-la » (a download
-        // cut, 0.6.393: it goes on from what came), and the button stayed hidden until the tab was opened again.
-        go.textContent = job.ours ? 'Mettre à jour' : 'Installer';
-        go.onclick = () => void installLlama(tag);
-        go.hidden = false;
-        return;
-      } else if (job.state === 'done') {
-        const { result } = job;
-        // Said again by showLlama once the list is drawn anew with the version now in use.
-        state.llamaDone = text.textContent =
-          `llama.cpp ${result.tag} (${result.label}) installé${job.used ? ' et utilisé par le modèle' : ''}.` +
-          (result.devices[0] ? ' Il voit : ' + result.devices[0] + '.' : '');
-        // The setting changed on the server: the field says so.
-        state.config.enginePath = result.enginePath;
-        $('engine-path').value = result.enginePath;
-        await checkComponents({ again: true });
-        return;
-      } else if (!LLAMA_WORKING.includes(job.state)) {
-        // Moodix a redémarré pendant l'installation : elle s'est arrêtée là, le bouton la reprend.
-        text.textContent = '';
-        return void showLlama();
-      } else text.textContent = job.step || 'Installation…';
-      await new Promise(resolve => setTimeout(resolve, 800));
-    }
-  } catch (error) {
-    const parts = llamaLine();
-    if (!parts) return;
-    parts.text.textContent = error.message;
-    parts.go.onclick = () => void installLlama(tag);
-    parts.go.hidden = false;
-  } finally {
-    state.followingLlama = false;
-  }
-}
 /**
  * The versions of the programs Moodix runs on (GET /api/components), once per opening of the settings, when
  * Application shows (0.6.661): « Versions », one line an engine (llama.cpp, the one of the
@@ -1986,7 +1856,7 @@ async function checkComponents({ again = false } = {}) {
     // (0.6.802) A line: its name, its version, its state in one word; the rest in the bubble of its name.
     // llama.cpp: which one, and « Mettre à jour », on its line.
     $('llama-version').textContent = rows.llama?.version || '';
-    llamaSaid();
+    ligneLlama.redire();
     // The generation engine: Python on its line, its libraries and its environment in its bubble.
     pythonSaid();
     // Moodix: its version; Node.js in its bubble; its update is at the bottom left.
@@ -1997,7 +1867,7 @@ async function checkComponents({ again = false } = {}) {
     ]);
     engineWord('moodix-state', state.updateAvailable ? 'Mise à jour' : 'À jour', state.updateAvailable ? 'news' : 'fine');
     void showDictationEngine();
-    void showLlama();
+    void ligneLlama.montrer();
   } catch (error) {
     $('components-status').textContent = error.message;
     $('components-status').hidden = false;
@@ -2957,7 +2827,7 @@ function openSettings() {
   void showCloudAmount();
   state.miseAJour.ouverts();
   // (0.6.662) A llama.cpp more recent: a dot at the right of Application, its button on the line of the engines.
-  void checkLlamaNews();
+  void ligneLlama.chercher();
   // The bin of the history, read each time (0.6.103).
   void refreshTrash();
   // (0.6.452) The dictation: its model, a download under way, its settings.
@@ -6093,7 +5963,8 @@ settingsAutosave.part('engine', {
   dirty: () => $('engine-path').value.trim() !== (state.config.enginePath || ''),
   async save() {
     const sent = $('engine-path').value;
-    await keepSettings({ config: { ...state.config, enginePath: sent } });
+    // Le moteur seul : le modèle choisi dans une autre fenêtre reste ce qu'il y est devenu.
+    await keepSettings({ config: { enginePath: sent } });
     if ($('engine-path').value === sent) $('engine-path').value = state.config.enginePath || '';
   },
   revert() {
@@ -6504,18 +6375,6 @@ for (const button of document.querySelectorAll('[data-file-kind]'))
       }
     }
   };
-// (24/12) llama.cpp : la stable, l'expérimentale ou celui de l'utilisateur, que `#engine-locate` choisit.
-const versionsDeLlama = choixDeLlama({
-  bouton: $('llama-choix'),
-  mot: $('llama-sorte'),
-  lire: () => state.llamaNews,
-  tenu: isGreyed,
-  gestes: () => ({
-    prendre: installLlama,
-    place: megabytes,
-    mien: { choisir: () => $('engine-locate').onclick(), tenu: isGreyed($('engine-locate')) ? $('engine-locate').dataset.tip : '' },
-  }),
-});
 const coquille = setupCoquille({ $, fermer: () => requestSettingsClose() });
 // La roue ouvre les Paramètres, et les referme.
 $('settings-open').onclick = () => ($('settings').open ? requestSettingsClose() : openSettings());

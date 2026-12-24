@@ -1069,7 +1069,7 @@ async fn reglages_de_tout(State(etat): State<Etat>, entetes: HeaderMap, corps: B
     let avant = config(&etat).await?;
     let mut suivante = match demande.get("config") {
         None => avant.clone(),
-        Some(donnee) => reglages_llm::normaliser_depuis(donnee, &avant)?,
+        Some(donnee) => reglages_llm::normaliser_depuis(&reglages_llm::completer(donnee, &avant), &avant)?,
     };
     let generation = match demande.get("generation") {
         Some(envoyee) => {

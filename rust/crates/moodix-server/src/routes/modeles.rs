@@ -381,6 +381,10 @@ async fn retirer(State(etat): State<Etat>, requete: Request) -> Resultat {
         }
     }
     ecrire_donnees(&etat, &donnees).await?;
+    // Celui qui tourne quitte la carte avec sa ligne : la question de la page l'a dit.
+    if actif {
+        etat.moteurs.chat.arreter().await;
+    }
     let trouves = chercher(&bibliotheque, &donnees, &familles).await?;
     Ok(json(
         StatusCode::OK,

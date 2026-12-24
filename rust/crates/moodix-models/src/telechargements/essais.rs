@@ -707,6 +707,25 @@ async fn une_source_en_erreur_n_est_pas_une_coupure() {
     assert_eq!(banc.recues().len(), 1);
 }
 
+/// Le Hub trop sollicité (429, 503) après une coupure : il attend et reprend, comme pour la coupure elle-même.
+#[tokio::test]
+async fn une_source_surchargee_en_route_est_attendue_comme_une_coupure() {
+    let banc = banc(catalogue_par_defaut(), TOUT).await;
+    banc.hub
+        .gestes
+        .lock()
+        .unwrap()
+        .extend([Geste::Moitie, Geste::Refus, Geste::Refus]);
+    banc.telechargements
+        .commencer(&le_modele_seul(), true, false)
+        .await
+        .unwrap();
+    let fin = banc.fin().await;
+    assert_eq!(fin.state, EtatTache::Done, "{}", fin.error);
+    assert_eq!(banc.recues().len(), 4);
+    assert_eq!(std::fs::read(banc.fichier_du_modele()).unwrap(), modele());
+}
+
 #[tokio::test]
 async fn arreter_garde_ce_qui_est_arrive() {
     let mut banc = banc(catalogue_par_defaut(), TOUT).await;

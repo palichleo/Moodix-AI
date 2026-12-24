@@ -96,7 +96,7 @@ Règles :
   `/chatgpt`, OpenRouter sous `/openrouter` ; aucun navigateur ne s'ouvre alors.
 - **Claude sans sa bibliothèque** : `@anthropic-ai/sdk` est remplacée par les mêmes appels HTTP (mêmes corps, en-têtes
   utiles, réessais) ; une demande qui a pu être comptée n'est jamais renvoyée (ni après une réponse commencée, ni
-  après une erreur du réseau une fois la connexion ouverte). `/api/remote/claude/install` répond 202 sans rien faire.
+  après une erreur du réseau une fois la connexion ouverte).
 
 ## 3. Les routes
 
@@ -946,6 +946,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   le délai de la demande entière, l'arrêt par une `Annulation`, un fichier écrit à mesure (512 Mio au plus). Une
   erreur qui n'est pas une réponse du service, une fois la demande partie, dit qu'elle « a pu partir » : seule une
   connexion jamais établie dit le contraire. La clé ne va jamais au journal (en-tête marqué sensible).
+- **La session ChatGPT** se renouvelle dans sa propre tâche : son jeton ne sert qu'une fois, et une demande arrêtée ne doit
+  pas perdre le nouveau. Renouveler, se connecter et se déconnecter se passent un à la fois.
 - **Une connexion inactive** ne ressert pas après quatre secondes, dans tous les clients de `moodix-net`
   (`CONNEXION_GARDEE`) : des serveurs ferment la leur à cinq secondes (Node, par défaut), et une demande partie au même
   instant se perd sans pouvoir être renvoyée d'elle-même (elle a pu être faite). La suite d'une création s'y perdait, sans

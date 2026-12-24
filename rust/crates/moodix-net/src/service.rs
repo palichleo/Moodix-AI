@@ -12,7 +12,7 @@
 //!   établie dit le contraire (`ErreurService::a_pu_partir`).
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -591,14 +591,6 @@ pub fn base_du_faux(base: &str) -> bool {
     })
 }
 
-/// Une adresse IP de cette machine ou du réseau de la maison (pour les essais de `adresse_de_fichier`).
-pub fn est_publique(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(ip) => ipv4_publique(ip),
-        IpAddr::V6(ip) => ipv6_publique(ip),
-    }
-}
-
 #[cfg(test)]
 mod essais {
     use super::*;
@@ -637,8 +629,6 @@ mod essais {
             "http://127.0.0.1:8/files/v.mp4",
             Some("http://127.0.0.1:9/v1")
         ));
-        assert!(est_publique("8.8.4.4".parse().unwrap()));
-        assert!(!est_publique("192.168.0.2".parse().unwrap()));
     }
 
     #[test]

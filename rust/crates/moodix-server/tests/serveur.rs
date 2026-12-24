@@ -338,7 +338,7 @@ async fn les_191_routes_de_l_ancien_serveur_repondent_autre_chose_que_404() {
         .lines()
         .filter(|l| !l.is_empty())
         .collect();
-    assert_eq!(anciennes.len(), 186);
+    assert_eq!(anciennes.len(), 184);
     let code = [
         include_str!("../src/routes/agent.rs"),
         include_str!("../src/routes/bobines.rs"),

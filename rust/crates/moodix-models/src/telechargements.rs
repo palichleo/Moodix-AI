@@ -5,7 +5,8 @@
 //! - La place est vérifiée avant, sur chaque disque, avec 2 Gio laissés libres.
 //! - Un téléchargement reprend où il s'était arrêté (`.partie`, moodix-net) ; coupé en route, il reprend de lui-même
 //!   après une pause, tant que les essais apportent quelque chose (environ quatre minutes sans rien, puis il le
-//!   dit). Pas de pause quand la source n'a jamais répondu : pas de réseau se dit tout de suite.
+//!   dit). Une source trop sollicitée ou en panne un moment (429, 503…) s'attend de même. Pas de pause quand la source
+//!   n'a jamais répondu : pas de réseau se dit tout de suite.
 //! - Un fichier partiel de l'ancienne version (`.part`) est repris s'il est sûr (son empreinte SHA-256 est connue :
 //!   elle le vérifie entier à la fin) ; sinon il est laissé tel quel, et dit (`kept` de l'état, le journal).
 //! - Un dossier (un modèle diffusers, un tokenizer) se remplit sous `<nom>.download` et ne prend son nom qu'entier.
@@ -402,12 +403,6 @@ impl Telechargements {
             tache.etat.state == EtatTache::Running && tache.etat.engine == Some(EtapeMoteur::Preparing)
         };
         (en_cours || moteur.a_preparer()).then_some(moteur)
-    }
-
-    /// Le téléchargement en cours prépare le moteur maintenant (« Préparation du moteur », `preparesEngine`).
-    pub fn prepare_le_moteur(&self) -> bool {
-        let tache = self.tache();
-        tache.etat.state == EtatTache::Running && tache.etat.engine == Some(EtapeMoteur::Preparing)
     }
 
     pub fn catalogue(&self) -> &Catalogue {
@@ -956,6 +951,16 @@ fn remonter(racine: &Path, sous: &str, source: &Source) -> Result<bool, Probleme
     Ok(true)
 }
 
+/// Une erreur qui passe d'elle-même : la connexion coupée, la source trop sollicitée ou en panne un moment.
+fn passagere(erreur: &Probleme) -> bool {
+    erreur.code == Code::TelechargementCoupe
+        || erreur.code == Code::TelechargementSourceRepond
+            && matches!(
+                erreur.valeur("statut"),
+                Some("408" | "429" | "500" | "502" | "503" | "504")
+            )
+}
+
 fn jeton_valide(jeton: &str) -> bool {
     (8..=200).contains(&jeton.len()) && jeton.bytes().all(|octet| (0x21..=0x7e).contains(&octet))
 }
@@ -1115,7 +1120,7 @@ impl Travail {
                 Ok(_) => return Ok(()),
                 Err(erreur) => erreur,
             };
-            if erreur.code != Code::TelechargementCoupe || self.annulation.est_annulee() || !*repondu {
+            if !passagere(&erreur) || self.annulation.est_annulee() || !*repondu {
                 return Err(erreur);
             }
             if taille(&partie) > deja {

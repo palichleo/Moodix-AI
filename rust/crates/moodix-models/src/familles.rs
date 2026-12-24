@@ -117,11 +117,6 @@ impl Familles {
     pub fn get(&self, nom: &str) -> Option<&Famille> {
         self.familles.get(nom)
     }
-
-    /// Le dossier où un composant d'une famille est rangé (`spec.folder`).
-    pub fn dossier_du_composant(&self, famille: &str, role: &str) -> Option<&str> {
-        self.get(famille)?.components.get(role).map(|spec| spec.folder.as_str())
-    }
 }
 
 fn nom_valide(nom: &str) -> bool {

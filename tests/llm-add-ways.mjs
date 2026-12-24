@@ -80,7 +80,6 @@ test('« Vos LLM »: a choice refused is said on its line, where the click was; 
     presets: PRESETS,
     chatgpt: { connected: true, plan: true },
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   const refusal = 'Votre compte ChatGPT ne peut pas servir ici : il faut un abonnement ChatGPT Plus ou Pro.';
   const calls = [];
@@ -154,7 +153,6 @@ test('« Vos LLM »: a session of ChatGPT that expired keeps its line, greyed wi
     presets: PRESETS,
     chatgpt: { connected: true, plan: true },
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   const calls = [],
     opened = [];
@@ -212,7 +210,6 @@ test('the fiches of the accounts in Moodix AI: those still to connect, or one by
     presets: PRESETS,
     chatgpt: { connected: false },
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   const calls = [];
   let drawn = 0;
@@ -309,7 +306,6 @@ test('a server at an address: « Ajouter » adds and chooses it; one of the list
     presets: PRESETS,
     chatgpt: {},
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   const calls = [],
     events = [];

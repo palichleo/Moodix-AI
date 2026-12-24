@@ -181,7 +181,6 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
         vue["openrouter"],
         json!({ "pending": false, "error": "", "created": null })
     );
-    assert_eq!(vue["claude"], json!({ "library": "ready", "error": "" }));
     assert_eq!(lire(&lance, "/api/remote/options").await.1, json!({ "options": null }));
 
     // « Tester la connexion » : une clé fausse, la bonne, un serveur absent.
@@ -343,7 +342,6 @@ async fn les_connexions_par_le_serveur_et_la_cle_jamais_rendue() {
             json!("Collez d’abord votre clé d’API Claude (console.anthropic.com › API Keys).")
         )
     );
-    assert_eq!(poster(&lance, "/api/remote/claude/install", json!({})).await.0, 202);
     let (statut, oublie) = poster(&lance, "/api/remote/forget", json!({ "provider": "claude" })).await;
     assert_eq!((statut, oublie["status"]["remote"].clone()), (200, Value::Null));
     let (statut, annule) = poster(&lance, "/api/remote/openrouter/cancel", json!({})).await;

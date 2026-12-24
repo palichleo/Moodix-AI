@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::compatible::morceaux;
-use super::faux::{Envoi, Faux, Recue};
+use super::faux::{Envoi, Faux, Piece, Recue};
 use crate::chatgpt::{self, CompteChatGpt, Reglage, refus_chatgpt, requete_allegee, requete_responses};
 use crate::{Echec, Reponse};
 
@@ -29,6 +29,9 @@ struct Connu {
     autorisation: Vec<(String, String)>,
     renouvellements: usize,
     refuser_le_renouvellement: bool,
+    /// Un jeton de renouvellement ne sert qu'une fois : le dernier donné, et ce que sa réponse met à venir.
+    renouvellement_attendu: Option<String>,
+    renouvellement_lent: Duration,
     refuser_l_acces: usize,
     revoques: Vec<String>,
 }
@@ -115,9 +118,16 @@ async fn faux_chatgpt() -> FauxChatGpt {
                 if connu.refuser_le_renouvellement {
                     return Envoi::json(400, &json!({ "error": { "code": "invalid_grant", "message": "Refresh token has expired" } }));
                 }
+                let donne = champ(&champs, "refresh_token").map(str::to_string);
+                if connu.renouvellement_attendu.is_some() && connu.renouvellement_attendu != donne {
+                    return Envoi::json(400, &json!({ "error": { "code": "refresh_token_reused", "message": "Already used" } }));
+                }
                 connu.renouvellements += 1;
                 let n = connu.renouvellements + 1;
-                Envoi::json(200, &json!({ "access_token": format!("acces-{n}"), "refresh_token": format!("renouvellement-{n}"), "expires_in": 3600 }))
+                connu.renouvellement_attendu = Some(format!("renouvellement-{n}"));
+                let mut envoi = Envoi::json(200, &json!({ "access_token": format!("acces-{n}"), "refresh_token": format!("renouvellement-{n}"), "expires_in": 3600 }));
+                envoi.pieces.insert(0, Piece::Pause(connu.renouvellement_lent));
+                envoi
             }
             "/v1/models" => Envoi::json(
                 200,
@@ -539,6 +549,69 @@ async fn un_compte_expire_le_dit_jusqu_a_la_reconnexion() {
         (json!(true), json!(false))
     );
     assert_eq!(repondre(&compte, "x").await.unwrap(), "Bonjour");
+}
+
+/// Un compte connecté, son jeton d'accès à sa fin.
+fn compte_a_renouveler(faux: &FauxChatGpt) -> (Arc<dyn Coffre>, Arc<CompteChatGpt>) {
+    let coffre: Arc<dyn Coffre> = Arc::new(CoffreEnMemoire::default());
+    let gardee = json!({
+        "client_id": "oaiapp_essai", "access_token": "acces-1", "refresh_token": "renouvellement-1", "expires_at": 0,
+        "scopes": ["chatgpt.tokens.use.direct"], "email": "lecteur@example.com",
+    });
+    coffre.ecrire(NomDeCle::ChatGpt, &gardee.to_string()).unwrap();
+    let mut connu = faux.connu.lock().unwrap();
+    connu.renouvellement_attendu = Some("renouvellement-1".into());
+    connu.renouvellement_lent = Duration::from_millis(300);
+    (coffre.clone(), faux.compte(coffre))
+}
+
+async fn renouvellement_demande(faux: &FauxChatGpt) {
+    moodix_essais::attendre_que("le renouvellement demandé", async || {
+        match faux.connu.lock().unwrap().renouvellements {
+            0 => Err(0),
+            n => Ok(n),
+        }
+    })
+    .await;
+}
+
+/// « Arrêter » pendant que la session se renouvelle : OpenAI a déjà repris l'ancien jeton. Le nouveau est gardé quand
+/// même, sinon le message suivant disait la connexion expirée.
+#[tokio::test]
+async fn une_reponse_arretee_pendant_le_renouvellement_ne_perd_pas_la_session() {
+    let faux = faux_chatgpt().await;
+    let (coffre, compte) = compte_a_renouveler(&faux);
+    let arret = Annulation::new();
+    let corps = json!({ "messages": [{ "role": "user", "content": "x" }], "stream": true });
+    let reglage = Reglage {
+        modele: "gpt-essai".into(),
+        ..Reglage::default()
+    };
+    let (reponse, ()) = tokio::join!(compte.repondre(&corps, &reglage, false, &arret), async {
+        renouvellement_demande(&faux).await;
+        arret.annuler();
+    });
+    assert!(matches!(reponse, Err(Echec::Arrete)));
+    assert_eq!(repondre(&compte, "encore").await.unwrap(), "Bonjour");
+    assert_eq!(fiche(&coffre)["refresh_token"], "renouvellement-2");
+}
+
+/// Déconnecté pendant que la session se renouvelle : elle ne revient pas derrière la déconnexion.
+#[tokio::test]
+async fn se_deconnecter_pendant_le_renouvellement_deconnecte() {
+    let faux = faux_chatgpt().await;
+    let (_, compte) = compte_a_renouveler(&faux);
+    let (_, revoque) = tokio::join!(repondre(&compte, "x"), async {
+        renouvellement_demande(&faux).await;
+        compte.se_deconnecter().await.unwrap()
+    });
+    assert_eq!(revoque, json!({ "revoked": true }));
+    let statut = compte.statut().await.unwrap();
+    assert_eq!(
+        (&statut["connected"], &statut["expired"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(faux.connu.lock().unwrap().revoques, ["renouvellement-2"]);
 }
 
 #[tokio::test]

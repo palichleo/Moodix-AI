@@ -49,6 +49,9 @@ fn main() -> ExitCode {
         ("deux_demarrages_a_la_fois", || deux_demarrages_a_la_fois().boxed()),
         ("arret_pendant_le_chargement", || arret_pendant_le_chargement().boxed()),
         ("arret_pendant_la_version", || arret_pendant_la_version().boxed()),
+        ("deux_arrets_puis_un_demarrage", || {
+            deux_arrets_puis_un_demarrage().boxed()
+        }),
         ("pas_llama_server", || pas_llama_server().boxed()),
         ("plantage_en_pleine_reponse", || plantage_en_pleine_reponse().boxed()),
         ("arret_sans_attendre_la_reponse", || {
@@ -465,6 +468,28 @@ async fn arret_pendant_le_chargement() {
     plus_rien(&lieu);
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(moteur.etat_seul(), EtatModele::Stopped, "rien ne revient après l'arrêt");
+}
+
+/// Deux demandes d'arrêt ensemble (un changement de modèle, puis une création) : la seconde, prévenue après que le
+/// modèle suivant a commencé, ne le dit pas arrêté.
+async fn deux_arrets_puis_un_demarrage() {
+    let lieu = Lieu::new("deux-arrets", json!({}));
+    let moteur = lieu.moteur();
+    moteur.demarrer(lieu.lancement()).await.unwrap();
+    pret(&moteur).await;
+    let changer = async {
+        moteur.arreter().await;
+        moteur.demarrer(lieu.lancement()).await.unwrap();
+    };
+    // (`biased` : dans cet ordre.)
+    tokio::join!(biased; changer, async {
+        moteur.arreter().await;
+        assert_eq!(moteur.etat_seul(), EtatModele::Loading, "le modèle suivant s'ouvre");
+    });
+    pret(&moteur).await;
+    assert_eq!(lieu.lancements().len(), 2);
+    moteur.arreter().await;
+    plus_rien(&lieu);
 }
 
 async fn arret_pendant_la_version() {

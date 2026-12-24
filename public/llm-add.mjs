@@ -11,8 +11,9 @@
  *   Paramètres › Cloud), whose « ‹ » comes back here; « Un serveur à une adresse » (the editor of « Autre service »,
  *   remote-llm-ui.mjs). What is connected already is in « Vos LLM », not repeated here.
  */
+import { EN_COURS } from './parametres/llama.mjs';
+
 const POLL_MS = 700;
-const LLAMA_WORKING = ['checking', 'downloading', 'unpacking', 'trying', 'switching'];
 
 /** « 3,1 / 7,4 Go »: what is downloaded of what. */
 export function progressText(received, total) {
@@ -51,7 +52,7 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
     if (!advice || !card) return;
     const job = view.job ?? {},
       downloading = job.state === 'running',
-      updating = Boolean(llama && LLAMA_WORKING.includes(llama.state)),
+      updating = Boolean(llama && EN_COURS.includes(llama.state)),
       line = adviceLine(advice),
       head = node('div', 'llm-advice-head'),
       logo = node('span', 'llm-advice-logo'),
@@ -123,9 +124,9 @@ export function setupLlmAdd({ $, api, node, icon, onAddAccount = () => {}, onDon
       while ($('settings')?.open !== false) {
         await new Promise(resolve => setTimeout(resolve, POLL_MS));
         view = await (await api('llm/advice')).json();
-        if (afterLlama || LLAMA_WORKING.includes(llama?.state)) llama = await (await api('llama')).json();
+        if (afterLlama || EN_COURS.includes(llama?.state)) llama = await (await api('llama')).json();
         // llama.cpp updated: the download asked starts.
-        if (afterLlama && llama && !LLAMA_WORKING.includes(llama.state)) {
+        if (afterLlama && llama && !EN_COURS.includes(llama.state)) {
           afterLlama = false;
           if (llama.state === 'done' && view.advice && !view.advice.needsLlama) {
             paint();

@@ -1171,10 +1171,6 @@
 #settings .llm-fiche .provider-key input {
   flex: 1;
 }
-#settings .provider-working {
-  color: var(--gris-2);
-  font-size: var(--t-petit);
-}
 #settings .llm-fiche .provider-error {
   margin: 6px 0 4px;
 }

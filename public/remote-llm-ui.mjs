@@ -4,7 +4,7 @@
  * are chosen in the bar of the chat, model-choice.mjs):
  * - ChatGPT: « Continuer avec ChatGPT », the plan of the user, without a key;
  * - Claude: the key of the Claude Console (Anthropic lets no application sign in with a Claude.ai
- *   account), Anthropic's library installed the first time;
+ *   account);
  * - OpenRouter: « Se connecter », a key of the user's account made without copying it.
  * Under « Autre service (adresse) », discreet, any server « compatible OpenAI » (OpenAI by key,
  * Mistral, Groq, Ollama, LM Studio…): its address, its key, its model, whether it sees images.
@@ -57,7 +57,7 @@ export function setupRemoteModels({
   // (0.6.790) A server at an address added (« Ajouter »): `onAdded(connection)`, its line to show in « Vos LLM ».
   onAdded = () => {},
 }) {
-  let view = { connections: [], active: null, presets: {}, chatgpt: {}, openrouter: {}, claude: {} },
+  let view = { connections: [], active: null, presets: {}, chatgpt: {}, openrouter: {} },
     editing = null,
     baseline = '',
     off = false,
@@ -469,27 +469,13 @@ export function setupRemoteModels({
       { where: id },
     );
   }
-  const installClaude = () =>
-    act(
-      async () => {
-        take(await (await api('remote/claude/install', {})).json(), false);
-        waiting = 'claude';
-        void poll();
-        return true;
-      },
-      { where: 'claude' },
-    );
   /** A line of a provider chosen: chosen at once when its account is associated, else its association begins. */
   function choose(id) {
     if (associated(id)) return void useProvider(id);
     if (id === 'chatgpt') return void signInChatGPT();
     if (id === 'openrouter') return void signInOpenRouter();
-    if (view.claude?.library === 'ready') {
-      keyOpen = focusKey = true;
-      onChange();
-      return;
-    }
-    if (view.claude?.library !== 'installing') void installClaude();
+    keyOpen = focusKey = true;
+    onChange();
   }
   async function poll() {
     clearTimeout(polling);
@@ -504,9 +490,6 @@ export function setupRemoteModels({
       } else if (waiting === 'openrouter' && !view.openrouter?.pending) {
         if (associated('openrouter')) await useProvider('openrouter');
         else waiting = null;
-      } else if (waiting === 'claude' && view.claude?.library !== 'installing') {
-        waiting = null;
-        if (view.claude?.library === 'ready') keyOpen = focusKey = true;
       }
       // Drawn again only when something changed: a list drawn while the user acts on it loses the
       // focus of the button in hand.
@@ -514,7 +497,7 @@ export function setupRemoteModels({
     } catch {
       // Asked again below.
     }
-    if (view.chatgpt?.pending || view.openrouter?.pending || view.claude?.library === 'installing')
+    if (view.chatgpt?.pending || view.openrouter?.pending)
       polling = setTimeout(poll, POLL_MS);
   }
 
@@ -532,10 +515,6 @@ export function setupRemoteModels({
       return 'Votre abonnement Plus ou Pro, sans clé d’API';
     }
     if (id === 'claude') {
-      const library = view.claude?.library;
-      if (library === 'installing') return 'Installation de la bibliothèque officielle d’Anthropic…';
-      if (library === 'missing' || library === 'outdated')
-        return 'La bibliothèque officielle d’Anthropic s’installe au premier choix (environ 17 Mo)';
       if (chosen?.hasKey) return 'Clé de la Claude Console enregistrée sur cet ordinateur';
       return 'Votre clé d’API de la Claude Console (pas de connexion par abonnement Claude)';
     }
@@ -568,10 +547,7 @@ export function setupRemoteModels({
       } else if (account.connected) box.append(button('Se déconnecter', () => void forget('chatgpt')));
       else box.append(button('Continuer avec ChatGPT', () => void signInChatGPT(), 'bouton creux'));
     } else if (id === 'claude') {
-      const library = view.claude?.library;
-      if (library === 'installing') box.append(node('span', 'provider-working', 'Installation…'));
-      else if (library !== 'ready') box.append(button('Installer', () => void installClaude(), 'bouton creux'));
-      else if (ofProvider('claude')?.hasKey) {
+      if (ofProvider('claude')?.hasKey) {
         box.append(button('Changer la clé', () => ((keyOpen = focusKey = true), onChange())));
         box.append(button('Se déconnecter', () => void forget('claude')));
       } else if (!keyOpen) box.append(button('Associer une clé', () => ((keyOpen = focusKey = true), onChange()), 'bouton creux'));
@@ -648,7 +624,7 @@ export function setupRemoteModels({
   /** Under the line of a provider: the field of the key of Claude while it is asked, and what stopped the account. */
   function under(id) {
     const parts = [];
-    if (id === 'claude' && keyOpen && view.claude?.library === 'ready') parts.push(keyField());
+    if (id === 'claude' && keyOpen) parts.push(keyField());
     const told = errors[id] || ((id === 'chatgpt' || id === 'openrouter') && view[id]?.error) || '';
     // (0.6.791) A session of ChatGPT that expired is said by the line itself (`said`), its button beside it: not a
     // second time under it, with the name of another tab.
@@ -714,8 +690,7 @@ export function setupRemoteModels({
     if (id === 'chatgpt' && lapsed(id)) return 'Abonnement · session expirée';
     if (id === 'chatgpt')
       return 'Abonnement · connecté' + (view.chatgpt?.plan ? '' : ' · usage de l’abonnement non autorisé');
-    if (id === 'claude')
-      return view.claude?.library === 'ready' ? 'Clé · enregistrée' : 'Clé · bibliothèque à installer';
+    if (id === 'claude') return 'Clé · enregistrée';
     return 'Compte · connecté';
   }
   /** An icon Réglages at the end of a line (its name said, its tip the same). */
@@ -877,8 +852,7 @@ export function setupRemoteModels({
   async function load() {
     view = await (await api('remote')).json();
     renderPresets();
-    if ((view.chatgpt?.pending || view.openrouter?.pending || view.claude?.library === 'installing') && !polling)
-      void poll();
+    if ((view.chatgpt?.pending || view.openrouter?.pending) && !polling) void poll();
     onChange();
     return view;
   }

@@ -2159,7 +2159,7 @@ impl Moteur {
                 .filter(|demarrage| !*demarrage.fini.borrow())
                 .map(|demarrage| {
                     demarrage.arret.annuler();
-                    demarrage.fini.clone()
+                    (demarrage.numero, demarrage.fini.clone())
                 });
             let fini = match en_cours {
                 None => {
@@ -2178,9 +2178,13 @@ impl Moteur {
             self.ecrire(&dit);
         }
         self.avertir();
-        if let Some(mut fini) = fini {
+        if let Some((numero, mut fini)) = fini {
             let _ = fini.wait_for(|fini| *fini).await;
             let mut interieur = self.verrou();
+            // Un autre arrêt attendait le même programme, et le modèle suivant s'ouvre déjà : celui-là reste.
+            if interieur.demarrage.as_ref().is_some_and(|d| d.numero != numero) {
+                return;
+            }
             interieur.etat = EtatModele::Stopped;
             interieur.erreur.clear();
             interieur.progression = None;

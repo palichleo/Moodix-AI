@@ -16,7 +16,6 @@ GET /api/remote/options
 POST /api/remote/provider
 POST /api/remote/forget
 POST /api/remote/choice
-POST /api/remote/claude/install
 POST /api/remote/save
 POST /api/remote/remove
 POST /api/remote/select
@@ -150,7 +149,6 @@ POST /api/llm/advice/download
 POST /api/llm/advice/cancel
 GET /api/llama
 GET /api/llama/news
-POST /api/llama/check
 POST /api/llama/install
 GET /api/downloads
 POST /api/downloads/start

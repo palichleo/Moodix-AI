@@ -150,11 +150,6 @@ fn publication(os: Os) -> Option<Publication> {
     }
 }
 
-/// L'environnement se prépare-t-il ici : une préparation connue, un uv pour ce système (x64 seulement).
-pub fn preparable(systeme: Systeme) -> bool {
-    preparation(systeme.os).is_some() && publication(systeme.os).is_some() && systeme.x64
-}
-
 /// Les variables qui tiennent Python, uv et les caches des bibliothèques dans `dossier`, en plus de celles du
 /// serveur.
 pub fn variables(dossier: &Path) -> Vec<(String, OsString)> {
@@ -1030,16 +1025,6 @@ mod essais {
         assert_eq!(place_prise(Os::Linux), octets_a_telecharger(Os::Linux));
         assert_eq!(place_prise(Os::Mac), 0);
         assert_eq!(octets_a_telecharger(Os::Mac), 0);
-    }
-
-    #[test]
-    fn preparable_sous_windows_et_linux_x64_seulement() {
-        let systeme = |os, x64| Systeme { os, x64 };
-        assert!(preparable(systeme(Os::Windows, true)));
-        assert!(preparable(systeme(Os::Linux, true)));
-        assert!(!preparable(systeme(Os::Linux, false)));
-        assert!(!preparable(systeme(Os::Mac, true)));
-        assert!(!preparable(systeme(Os::Mac, false)));
     }
 
     #[test]

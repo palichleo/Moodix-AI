@@ -77,12 +77,7 @@ export function accountsOf({ cloud = null, remote = null, hf = false, exa = fals
       offer = 'Moodix AI, avec votre abonnement Plus ou Pro';
     } else if (line.id === 'claude') {
       connected = Boolean(kept?.hasKey);
-      state =
-        remote?.claude?.library === 'installing'
-          ? 'Clé · installation…'
-          : connected
-            ? 'Clé · enregistrée'
-            : 'Clé · aucune';
+      state = connected ? 'Clé · enregistrée' : 'Clé · aucune';
       offer = 'Moodix AI, avec une clé de la Claude Console';
     } else {
       connected = Boolean(kept?.hasKey || creator?.connected);

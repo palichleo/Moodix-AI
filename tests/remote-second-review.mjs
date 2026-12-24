@@ -213,7 +213,6 @@ test('1 · a key of Claude typed, then « Enregistrer » of the settings: it is 
     presets: { custom: { name: 'Autre', baseUrl: '', key: false } },
     chatgpt: {},
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   const calls = [];
   const api = async (path, body) => {
@@ -251,7 +250,6 @@ test('2 · a key being typed stays when the list is drawn again, or « Autre ser
     presets: { ollama: { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', key: false } },
     chatgpt: { pending: true },
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   let drawn = 0;
   const remote = setupRemoteModels({
@@ -308,7 +306,6 @@ test('7 · « Autre service »: another service chosen takes its own address; op
     presets,
     chatgpt: {},
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   const sent = [];
   const remote = setupRemoteModels({
@@ -368,7 +365,6 @@ test('(23/12) un service lent : sa liste de modèles n’entre pas dans la page 
     presets: { ollama: { name: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', key: false } },
     chatgpt: {},
     openrouter: { pending: false, error: '' },
-    claude: { library: 'ready', error: '' },
   };
   let answer;
   const remote = setupRemoteModels({

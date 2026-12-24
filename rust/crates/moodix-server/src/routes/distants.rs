@@ -35,7 +35,6 @@ pub fn routes() -> Router<Etat> {
         .route("/api/remote/provider", route_post(fournisseur))
         .route("/api/remote/forget", route_post(oublier))
         .route("/api/remote/choice", route_post(choix))
-        .route("/api/remote/claude/install", route_post(installer_claude))
         .route("/api/remote/save", route_post(garder))
         .route("/api/remote/remove", route_post(retirer))
         .route("/api/remote/select", route_post(choisir))
@@ -57,8 +56,6 @@ async fn la_vue(etat: &Etat) -> Result<Map<String, Value>, Probleme> {
     vue.insert("presets".into(), presets_json());
     vue.insert("chatgpt".into(), distants.modele.chatgpt.statut().await?);
     vue.insert("openrouter".into(), distants.openrouter.statut());
-    // La bibliothèque de Claude n'existe plus : ses appels sont ceux de Moodix, toujours prêts.
-    vue.insert("claude".into(), json!({ "library": "ready", "error": "" }));
     Ok(vue)
 }
 
@@ -215,11 +212,6 @@ async fn choix(State(etat): State<Etat>, requete: Request) -> Resultat {
         StatusCode::OK,
         &json!({ "options": options, "status": crate::routes::systeme::statut(&etat) }),
     ))
-}
-
-/// La bibliothèque de Claude n'est plus à installer : la vue, comme avant.
-async fn installer_claude(State(etat): State<Etat>) -> Resultat {
-    Ok(json(StatusCode::ACCEPTED, &Value::Object(la_vue(&etat).await?)))
 }
 
 async fn garder(State(etat): State<Etat>, requete: Request) -> Resultat {
