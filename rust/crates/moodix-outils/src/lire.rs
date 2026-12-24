@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::io::Read as _;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -14,14 +14,14 @@ use moodix_core::textes::Raison;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
+use crate::accord::Contexte;
 use crate::document::{self, Genre as Document};
 use crate::image::{Images, est_une_image};
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::programmes::Acces;
 use crate::taille::{MAX_LIGNES, taille_dite};
-use crate::workspace::{Lieu, Workspace};
+use crate::workspace::Workspace;
 
 const MAX_OCTETS_DU_FICHIER: u64 = 10 * 1024 * 1024;
 const MAX_CARACTERES_D_UNE_LIGNE: usize = 2000;
@@ -88,16 +88,12 @@ fn commencement(absolu: &Path) -> std::io::Result<Vec<u8>> {
     Ok(debut)
 }
 
-/// Le contenu d'un fichier : son texte, « image », ou le genre de document qu'il est ; l'outil de modification s'en sert aussi.
-pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, Contenu), Raison> {
+/// Le contenu du fichier `absolu`, que le modèle a nommé `saisi` : son texte, « image », ou le genre de document qu'il est ;
+/// l'outil de modification s'en sert aussi. Le droit de le lire est déjà vu.
+pub(crate) fn lire_fichier(workspace: &Workspace, absolu: &Path, saisi: &str) -> Result<Contenu, Raison> {
     let refus = |code, dit: String| Raison::new(code, &[], dit);
-    let chemin = workspace.resoudre(saisi);
-    let absolu = chemin.map_err(|echec| refus(Code::LectureReservee, echec.0))?.absolu;
-    let Ok(meta) = fs::metadata(&absolu) else {
-        return Err(refus(
-            Code::LectureIntrouvable,
-            introuvable(workspace, saisi, &absolu).0,
-        ));
+    let Ok(meta) = fs::metadata(absolu) else {
+        return Err(refus(Code::LectureIntrouvable, introuvable(workspace, saisi, absolu).0));
     };
     if meta.is_dir() {
         let dit = format!("Path is a directory, not a file: {saisi}");
@@ -105,13 +101,13 @@ pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBu
     }
     let illisible =
         |erreur: std::io::Error| refus(Code::LectureImpossible, format!("Unable to read {saisi}: {erreur}"));
-    let debut = commencement(&absolu).map_err(illisible)?;
+    let debut = commencement(absolu).map_err(illisible)?;
     if debut.contains(&0) && est_une_image(&debut) {
-        return Ok((absolu, Contenu::Image));
+        return Ok(Contenu::Image);
     }
     // Avant la taille : ses images ne sont pas lues, et son texte a ses propres bornes.
-    if let Some(genre) = document::reconnaitre(&absolu, &debut).map_err(|refus| refus.raison(saisi))? {
-        return Ok((absolu, Contenu::Document(genre)));
+    if let Some(genre) = document::reconnaitre(absolu, &debut).map_err(|refus| refus.raison(saisi))? {
+        return Ok(Contenu::Document(genre));
     }
     if meta.len() > MAX_OCTETS_DU_FICHIER {
         let dit = format!(
@@ -123,8 +119,8 @@ pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBu
     if octets::est_binaire(&debut) {
         return Err(refus(Code::LectureBinaire, format!("Cannot read binary file: {saisi}")));
     }
-    let octets = fs::read(&absolu).map_err(illisible)?;
-    Ok((absolu, Contenu::Texte(octets::texte(&octets))))
+    let octets = fs::read(absolu).map_err(illisible)?;
+    Ok(Contenu::Texte(octets::texte(&octets)))
 }
 
 /// Un document n'est pas du texte : écrit comme du texte, il ne s'ouvrirait plus.
@@ -135,12 +131,14 @@ pub(crate) fn pas_du_texte(saisi: &str, genre: Document) -> Echec {
     ))
 }
 
-/// Refuse d'écrire du texte par-dessus un document, lisible ou non. Un fichier absent ou d'une autre sorte passe.
+/// Refuse d'écrire du texte par-dessus un document, lisible ou non, ou d'en faire un neuf qui n'en aurait que le nom. Un fichier
+/// d'une autre sorte passe.
 pub(crate) fn refuser_un_document(absolu: &Path, saisi: &str) -> Result<(), Echec> {
-    let Ok(debut) = commencement(absolu) else {
-        return Ok(());
+    let reconnu = match commencement(absolu) {
+        Ok(debut) => document::reconnaitre(absolu, &debut),
+        Err(_) => Ok(document::annonce(absolu)),
     };
-    match document::reconnaitre(absolu, &debut) {
+    match reconnu {
         Ok(Some(genre)) => Err(pas_du_texte(saisi, genre)),
         Ok(None) => Ok(()),
         Err(refus) => Err(Echec(format!("Nothing was written. {}", refus.dit(saisi)))),
@@ -148,11 +146,11 @@ pub(crate) fn refuser_un_document(absolu: &Path, saisi: &str) -> Result<(), Eche
 }
 
 /// Le texte d'un fichier, pour qui ne sait pas faire d'une image autre chose qu'un fichier binaire.
-pub(crate) fn lire_texte(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, String), Echec> {
-    match lire_fichier(workspace, saisi)? {
-        (absolu, Contenu::Texte(texte)) => Ok((absolu, texte)),
-        (_, Contenu::Image) => Err(Echec(format!("Cannot read binary file: {saisi}"))),
-        (_, Contenu::Document(genre)) => Err(pas_du_texte(saisi, genre)),
+pub(crate) fn lire_texte(workspace: &Workspace, absolu: &Path, saisi: &str) -> Result<String, Echec> {
+    match lire_fichier(workspace, absolu, saisi)? {
+        Contenu::Texte(texte) => Ok(texte),
+        Contenu::Image => Err(Echec(format!("Cannot read binary file: {saisi}"))),
+        Contenu::Document(genre) => Err(pas_du_texte(saisi, genre)),
     }
 }
 
@@ -280,35 +278,26 @@ impl Lire {
 
     async fn lire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let chemin = self.workspace.resoudre(&saisie.path)?;
-        let sortie_d_un_programme = chemin.lieu != Lieu::Reseau
-            && self
-                .programmes
-                .as_ref()
-                .is_some_and(|acces| acces.ecrit_dans(&chemin.absolu));
+        let absolu = &chemin.absolu;
+        let sortie_d_un_programme =
+            chemin.proche && self.programmes.as_ref().is_some_and(|acces| acces.ecrit_dans(absolu));
         // Hors du Workspace, l'accord d'abord : rien n'est lu avant, pas même la liste du dossier d'un fichier absent.
-        if lecture_demandee(chemin.lieu) && !sortie_d_un_programme {
+        if !sortie_d_un_programme {
             contexte
-                .obtenir(Demande::lecture(
-                    &self.spec.nom,
-                    Genre::Lecture,
-                    saisie.path.clone(),
-                    chemin.absolu.clone(),
-                    chemin.lieu,
-                ))
+                .obtenir_la_lecture(&self.workspace, &chemin, &self.spec.nom, &saisie.path)
                 .await?;
         }
-        let absolu = chemin.absolu;
         if absolu.is_dir() {
-            return lister(&absolu, &saisie, self.octets).map(Rendu::Texte);
+            return lister(absolu, &saisie, self.octets).map(Rendu::Texte);
         }
-        match lire_fichier(&self.workspace, &saisie.path)? {
-            (absolu, Contenu::Texte(contenu)) => {
+        match lire_fichier(&self.workspace, absolu, &saisie.path)? {
+            Contenu::Texte(contenu) => {
                 let montre = numeroter(&contenu, &saisie, self.octets)?;
-                self.workspace.empreintes.noter(&absolu, &contenu);
+                self.workspace.empreintes.noter(absolu, &contenu);
                 Ok(Rendu::Texte(montre))
             }
-            (absolu, Contenu::Document(genre)) => {
-                let texte = document::extraire(&absolu, genre, contexte.annulation)
+            Contenu::Document(genre) => {
+                let texte = document::extraire(absolu, genre, contexte.annulation)
                     .await
                     .map_err(|refus| Echec(refus.dit(&saisie.path)))?;
                 if texte.is_empty() {
@@ -317,7 +306,7 @@ impl Lire {
                 // Pas d'empreinte : `edit` et `write` refusent ce fichier de toute façon.
                 numeroter(&texte, &saisie, self.octets).map(Rendu::Texte)
             }
-            (absolu, Contenu::Image) => {
+            Contenu::Image => {
                 let Some(images) = &self.images else {
                     return Err(Echec(format!(
                         "Cannot show image file: {}. This model cannot see images.",
@@ -325,12 +314,12 @@ impl Lire {
                     )));
                 };
                 let adresse = images
-                    .copie(&absolu, contexte.annulation)
+                    .copie(absolu, contexte.annulation)
                     .await
                     .map_err(|probleme| Echec(format!("Unable to read image {}: {}", saisie.path, probleme.texte())))?;
                 Ok(Rendu::Image {
                     adresse,
-                    texte: format!("Image file: {}", self.workspace.afficher(&absolu)),
+                    texte: format!("Image file: {}", self.workspace.afficher(absolu)),
                 })
             }
         }

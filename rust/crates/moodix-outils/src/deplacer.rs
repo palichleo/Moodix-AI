@@ -7,7 +7,7 @@
 //! dossier est refusé. Un lien est déplacé lui-même, jamais ce qu'il désigne.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +27,7 @@ use crate::ecrit::Ecrit;
 use crate::empreintes::seul_a_ecrire;
 use crate::octets::nom_permis;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments};
-use crate::workspace::Workspace;
+use crate::workspace::{Lieu, Workspace};
 
 mod demande;
 
@@ -40,6 +40,8 @@ pub const NOM: &str = "move";
 pub const DEPLACEMENTS_MAX: usize = 1000;
 /// Les déplacements sautés que le modèle lit un par un.
 const SAUTES_DITS: usize = 20;
+/// Entre deux regards sur l'arrêt de l'utilisateur, ce qui se relit au plus d'une copie.
+const MORCEAU: u64 = 16 * 1024 * 1024;
 /// Ce qu'une liste lit au plus des fichiers déplacés, pour reconnaître plus tard ceux qui ont changé.
 const LUS_MAX: u64 = 256 * 1024 * 1024;
 /// Le temps qu'une liste passe au plus à attendre des fichiers tenus un instant par un autre programme.
@@ -178,20 +180,37 @@ pub(crate) fn juger(couche: &Couche, voulu: &Voulu) -> Result<(), Saute> {
     Ok(())
 }
 
-/// Un fichier copié vers un autre disque, puis retiré de sa place une fois sa copie relue et nommée.
-fn vers_un_autre_disque(de: &Path, vers: &Path) -> Result<(), Saute> {
+/// Un fichier copié vers un autre disque, puis retiré de sa place une fois sa copie relue et nommée. Arrêté en route, il n'a pas
+/// bougé. `verifier` : ce qui doit encore être vrai une fois la copie faite.
+fn vers_un_autre_disque(
+    de: &Path,
+    vers: &Path,
+    annulation: &Annulation,
+    verifier: &dyn Fn() -> Result<(), Saute>,
+) -> Result<(), Saute> {
     let infos = fs::symlink_metadata(de)?;
     if !infos.is_file() {
         return Err(Saute::AutreDisque);
     }
     let copie = copie_de(de, vers).ok_or(Saute::AutreDisque)?;
-    let lire = |chemin: &Path| -> io::Result<_> {
-        let mut hacheur = Sha256::new();
-        io::copy(&mut fs::File::open(chemin)?, &mut hacheur)?;
+    let continuer = || {
+        if annulation.est_annulee() {
+            Err(Saute::Arrete)
+        } else {
+            Ok(())
+        }
+    };
+    let lire = |chemin: &Path| -> Result<_, Saute> {
+        let (fichier, mut hacheur) = (fs::File::open(chemin)?, Sha256::new());
+        while io::copy(&mut (&fichier).take(MORCEAU), &mut hacheur)? > 0 {
+            continuer()?;
+        }
         Ok(hacheur.finalize())
     };
     let faite = (|| -> Result<(), Saute> {
-        fs::copy(de, &copie)?;
+        let copiee = renommer::copier(de, &copie, &|| !annulation.est_annulee());
+        continuer()?;
+        copiee?;
         // Sur le disque avant que l'original ne parte, et à sa date. (Un fichier en lecture seule l'est aussi copié : il ne
         // s'ouvrirait pas pour cela.)
         let droits = infos.permissions();
@@ -215,6 +234,7 @@ fn vers_un_autre_disque(de: &Path, vers: &Path) -> Result<(), Saute> {
         }
         fs::set_permissions(&copie, droits)?;
         let _seul = seul_a_ecrire();
+        verifier()?;
         let ici = fs::symlink_metadata(de)?;
         if ici.len() != infos.len() || ici.modified().ok() != infos.modified().ok() {
             return Err(Saute::Refuse("changed while it was being copied".into()));
@@ -234,12 +254,13 @@ fn vers_un_autre_disque(de: &Path, vers: &Path) -> Result<(), Saute> {
 }
 
 /// Une liste en train de se faire : ce qu'elle peut encore lire et attendre.
-struct EnRoute {
+struct EnRoute<'a> {
     a_lire: u64,
     patience: Duration,
+    annulation: &'a Annulation,
 }
 
-impl EnRoute {
+impl EnRoute<'_> {
     /// Un déplacement. `verifier` : ce qui doit être vrai juste avant, pendant qu'aucun autre agent n'écrit. Rend ce qui est
     /// arrivé.
     fn un(&mut self, voulu: &Voulu, verifier: impl Fn() -> Result<(), Saute>) -> Result<Arrivee, Saute> {
@@ -248,6 +269,10 @@ impl EnRoute {
         juger(&couche, voulu)?;
         let manquants = couche.dossiers_manquants(vers);
         let fait = (|| {
+            // Un dossier ne se crée pas non plus là où il ne faut pas.
+            if !manquants.is_empty() {
+                verifier()?;
+            }
             if let Some(parent) = vers.parent() {
                 fs::create_dir_all(parent).map_err(|erreur| Saute::Systeme(erreur.to_string()))?;
             }
@@ -259,7 +284,7 @@ impl EnRoute {
                     Ok(()) => return Ok(seul),
                     Err(erreur) if erreur.kind() == io::ErrorKind::CrossesDevices => {
                         drop(seul);
-                        vers_un_autre_disque(de, vers)?;
+                        vers_un_autre_disque(de, vers, self.annulation, &verifier)?;
                         return Ok(seul_a_ecrire());
                     }
                     // Un antivirus, l'indexeur : tenu un instant.
@@ -301,10 +326,23 @@ pub(crate) trait Autour {
     }
 }
 
-/// Rien de plus.
-struct Simplement;
+/// Une liste acceptée : chaque déplacement ne se fait que là où l'accord valait.
+struct Accordee<'a> {
+    workspace: &'a Workspace,
+    voulus: &'a [Voulu],
+    endroits: &'a [(PathBuf, Lieu)],
+    refus: String,
+}
 
-impl Autour for Simplement {}
+impl Autour for Accordee<'_> {
+    fn verifier(&self, rang: usize) -> Result<(), Saute> {
+        if demande::encore_permis(self.workspace, &self.voulus[rang], self.endroits) {
+            Ok(())
+        } else {
+            Err(Saute::Refuse(self.refus.clone()))
+        }
+    }
+}
 
 /// Fait la liste, dans l'ordre, chaque déplacement annoncé avant à `temoin`.
 pub(crate) fn tout(
@@ -326,6 +364,7 @@ pub(crate) fn tout(
     let mut en_route = EnRoute {
         a_lire: LUS_MAX,
         patience: PATIENCE,
+        annulation,
     };
     let faits: Vec<Result<Arrivee, Saute>> = voulus
         .iter()
@@ -416,25 +455,37 @@ impl Deplacer {
         };
         let ecrits = moves.iter().map(|paire| [paire.from.clone(), paire.to.clone()]);
         let lignes = demande::lignes(&lus, ecrits, demande.dossier.as_deref());
-        contexte
-            .obtenir(Demande {
-                outil: NOM.into(),
-                genre: Genre::Ecriture,
-                detail: dite(&moves),
-                chemin,
-                lieu,
-                lecture_seule: false,
-                supprime: false,
-                ecrit: Some(Box::new(Ecrit::entier(&lignes))),
-                deplacements: Some(Box::new(demande)),
-                continue_: false,
-            })
-            .await?;
+        let endroits = demande.endroits.clone();
+        let demande = Demande {
+            outil: NOM.into(),
+            genre: Genre::Ecriture,
+            detail: dite(&moves),
+            chemin,
+            lieu,
+            lecture_seule: false,
+            supprime: false,
+            ecrit: Some(Box::new(Ecrit::entier(&lignes))),
+            deplacements: Some(Box::new(demande)),
+            continue_: false,
+        };
+        let refus = demande.refus().0;
+        contexte.obtenir(demande).await?;
         let (temoin, annulation) = (contexte.temoin.clone(), contexte.annulation.clone());
-        let voulus: Vec<Voulu> = lus.iter().flatten().cloned().collect();
-        let faits = tokio::task::spawn_blocking(move || tout(&voulus, temoin.as_deref(), &annulation, &Simplement))
-            .await
-            .map_err(ailleurs)?;
+        let (workspace, voulus) = (
+            self.workspace.clone(),
+            lus.iter().flatten().cloned().collect::<Vec<_>>(),
+        );
+        let faits = tokio::task::spawn_blocking(move || {
+            let accordee = Accordee {
+                workspace: &workspace,
+                voulus: &voulus,
+                endroits: &endroits,
+                refus,
+            };
+            tout(&voulus, temoin.as_deref(), &annulation, &accordee)
+        })
+        .await
+        .map_err(ailleurs)?;
         for (voulu, _) in lus.iter().flatten().zip(&faits).filter(|(_, fait)| fait.is_ok()) {
             self.workspace.empreintes.deplacer(&voulu.de, &voulu.vers);
         }
@@ -450,8 +501,8 @@ impl Deplacer {
 /// Les chemins entiers d'une paire ; l'erreur : une règle de Moodix la refuse.
 fn voulu(workspace: &Workspace, paire: &Paire) -> Result<Voulu, Saute> {
     let refuse = |echec: Echec| Saute::Refuse(echec.0);
-    let de = workspace.resoudre(&paire.from).map_err(refuse)?.absolu;
-    let mut vers = workspace.resoudre(&paire.to).map_err(refuse)?.absolu;
+    let de = workspace.entier(&paire.from).map_err(refuse)?;
+    let mut vers = workspace.entier(&paire.to).map_err(refuse)?;
     // « images/ » : dedans, sous le même nom.
     if paire.to.trim_end().ends_with(['/', '\\'])
         && let Some(nom) = de.file_name()

@@ -11,12 +11,12 @@ use serde_json::Value;
 use crate::accord::{Contexte, Demande, Genre};
 use crate::changements::Suivi;
 use crate::ecrit::Ecrit;
-use crate::empreintes::{a_relire, seul_a_ecrire};
+use crate::empreintes::a_relire;
 use crate::lignes::{self, Lignes};
 use crate::lire::refuser_un_document;
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::workspace::{Lieu, Workspace};
+use crate::workspace::{Chemin, Workspace};
 
 pub struct Ecrire {
     spec: Spec,
@@ -66,41 +66,39 @@ impl Ecrire {
     async fn ecrire(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let chemin = self
             .workspace
-            .placer(self.workspace.resoudre(&saisie.path)?, &saisie.content);
+            .placer(self.workspace.entier(&saisie.path)?, &saisie.content);
         let absolu = &chemin.absolu;
-        // Un serveur du réseau n'est pas joint avant l'accord.
-        let proche = chemin.lieu != Lieu::Reseau;
-        if proche && absolu.is_dir() {
-            return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
-        }
-        if proche {
-            refuser_un_document(absolu, &saisie.path)?;
-        }
         let empreintes = &self.workspace.empreintes;
-        if proche && empreintes.a_change_sur_le_disque(absolu) {
-            return Err(a_relire(&self.workspace.afficher(absolu)));
+        let permis = || {
+            if absolu.is_dir() {
+                return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
+            }
+            refuser_un_document(absolu, &saisie.path)?;
+            if empreintes.a_change_sur_le_disque(absolu) {
+                return Err(a_relire(&self.workspace.afficher(absolu)));
+            }
+            Ok(())
+        };
+        // Un serveur du réseau n'est pas joint avant l'accord.
+        if chemin.proche {
+            permis()?;
         }
         // Toujours demandée : dans le Workspace aussi, le niveau « Toujours demander » vous la pose.
-        contexte
-            .obtenir(Demande {
-                outil: self.spec.nom.clone(),
-                genre: Genre::Ecriture,
-                detail: saisie.path.clone(),
-                chemin: absolu.clone(),
-                lieu: self.workspace.lieu_d_ecriture(absolu),
-                lecture_seule: false,
-                supprime: false,
-                continue_: false,
-                ecrit: Some(Box::new(Ecrit::entier(&saisie.content))),
-                deplacements: None,
-            })
-            .await?;
+        let demande = |chemin: &Chemin| Demande {
+            outil: self.spec.nom.clone(),
+            genre: Genre::Ecriture,
+            detail: saisie.path.clone(),
+            chemin: chemin.absolu.clone(),
+            lieu: chemin.lieu,
+            lecture_seule: false,
+            supprime: false,
+            continue_: false,
+            ecrit: Some(Box::new(Ecrit::entier(&saisie.content))),
+            deplacements: None,
+        };
+        let _seul = contexte.obtenir_a(&self.workspace, &chemin, demande).await?;
         // Le temps de l'accord, le fichier a pu changer.
-        let _seul = seul_a_ecrire();
-        refuser_un_document(absolu, &saisie.path)?;
-        if empreintes.a_change_sur_le_disque(absolu) {
-            return Err(a_relire(&self.workspace.afficher(absolu)));
-        }
+        permis()?;
         let existait = absolu.exists();
         let avant = lignes::avant(absolu);
         let rate = |erreur| Echec(format!("Unable to write {}: {erreur}", saisie.path));

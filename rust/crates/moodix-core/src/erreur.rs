@@ -63,6 +63,7 @@ codes! {
     OperationEnCoursRelance => "operation-en-cours-relance", 409;
     OperationEnCours => "operation-en-cours", 409;
     ConversationPasFinieDeplacer => "conversation-pas-finie-deplacer", 409;
+    ProjetPasFiniSupprimer => "projet-pas-fini-supprimer", 409;
     InstanceDejaOuverte => "instance-deja-ouverte", 409;
     PortOccupe => "port-occupe", 409;
     DossierPageIntrouvable => "dossier-page-introuvable", 500;

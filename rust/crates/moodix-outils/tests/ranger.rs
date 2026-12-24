@@ -23,6 +23,8 @@ use serde_json::Value;
 
 #[path = "ranger/deplacer.rs"]
 mod deplacer;
+#[path = "ranger/detours.rs"]
+mod detours;
 #[path = "ranger/ecritures.rs"]
 mod ecritures;
 

@@ -100,6 +100,20 @@ impl Refus {
     }
 }
 
+/// Le document que ce fichier serait, d'après son nom seul.
+pub(crate) fn annonce(chemin: &Path) -> Option<Genre> {
+    match chemin.extension()?.to_string_lossy().to_lowercase().as_str() {
+        "docx" | "docm" => Some(Genre::Word),
+        "xlsx" | "xlsm" => Some(Genre::Excel),
+        "pptx" | "pptm" => Some(Genre::PowerPoint),
+        "odt" => Some(Genre::Texte),
+        "ods" => Some(Genre::Classeur),
+        "odp" => Some(Genre::Presentation),
+        "pdf" => Some(Genre::Pdf),
+        _ => None,
+    }
+}
+
 /// Le document qu'est ce fichier, d'après son début puis ce que contient l'archive ; rien quand ce n'en est pas un.
 pub(crate) fn reconnaitre(chemin: &Path, debut: &[u8]) -> Result<Option<Genre>, Refus> {
     if pdf::en_est_un(debut) {

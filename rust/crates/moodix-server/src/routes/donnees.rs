@@ -903,6 +903,10 @@ async fn projet_supprimer(State(etat): State<Etat>, requete: Request) -> Resulta
             move |connexion| projets::exiger(connexion, &id)
         })
         .await?;
+    // Comme pour déplacer une seule de ses conversations : la commande acceptée ensuite irait dans le dossier d'un projet parti.
+    if etat.boucle().pas_fini_dans(&id).await {
+        return Err(refus(Code::ProjetPasFiniSupprimer));
+    }
     // Les agents en fond de ses conversations y travaillaient : ils s'arrêtent avec lui.
     etat.boucle().arreter_ceux_en_fond(|_, projet| projet == id).await;
     if occupe(&etat, &[Genre::ReponseChat]) {

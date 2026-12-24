@@ -5,7 +5,6 @@
 mod correspondances;
 
 use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
@@ -20,7 +19,7 @@ use crate::lignes::Lignes;
 use crate::lire::lire_texte;
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
-use crate::workspace::{Lieu, Workspace};
+use crate::workspace::{Chemin, Workspace};
 use correspondances::{numerotees, occurrences, occurrences_par_lignes, occurrences_typographiques, piste};
 
 pub struct Modifier {
@@ -67,39 +66,44 @@ impl Modifier {
         }
         let empreintes = &self.workspace.empreintes;
         let chemin = self.workspace.resoudre(&saisie.path)?;
-        let demande = |absolu: &Path, ecrit: Ecrit| Demande {
-            outil: self.spec.nom.clone(),
-            genre: Genre::Ecriture,
-            detail: saisie.path.clone(),
-            chemin: absolu.to_owned(),
-            lieu: self.workspace.lieu_d_ecriture(absolu),
-            lecture_seule: false,
-            supprime: false,
-            continue_: false,
-            ecrit: Some(Box::new(ecrit)),
-            deplacements: None,
+        let absolu = &chemin.absolu;
+        let a_ecrire = self.workspace.a_ecrire(absolu.clone());
+        let obtenir = async |ecrit: Ecrit| {
+            let demande = |chemin: &Chemin| Demande {
+                outil: self.spec.nom.clone(),
+                genre: Genre::Ecriture,
+                detail: saisie.path.clone(),
+                chemin: chemin.absolu.clone(),
+                lieu: chemin.lieu,
+                lecture_seule: false,
+                supprime: false,
+                continue_: false,
+                ecrit: Some(Box::new(ecrit.clone())),
+                deplacements: None,
+            };
+            contexte.obtenir_a(&self.workspace, &a_ecrire, demande).await
         };
         // Un serveur du réseau n'est joint qu'une fois l'écriture accordée.
-        let accorde = chemin.lieu == Lieu::Reseau;
+        let accorde = !chemin.proche;
         if accorde {
             // Le fichier n’est pas encore lu : le passage demandé et ce qui le remplacera, tels que le modèle les dit.
             let ancien = &saisie.old_string;
             let ecrit = Ecrit::changement(ancien, std::slice::from_ref(&(0..ancien.len())), &saisie.new_string);
-            contexte.obtenir(demande(&chemin.absolu, ecrit)).await?;
+            drop(obtenir(ecrit).await?);
         }
         // Hors du Workspace, personne n'a accordé la lecture d'un fichier que la conversation n'a pas lu : un échec n'y
         // montre ni ses lignes ni les noms voisins, que le texte donne après une ligne vide.
-        let lisible = accorde || !lecture_demandee(chemin.lieu) || empreintes.connait(&chemin.absolu);
+        let lisible = accorde || !lecture_demandee(chemin.lieu) || empreintes.connait(absolu);
         let dit = |echec: Echec| match echec.0.split_once("\n\n") {
             Some((raison, _)) if !lisible => Echec::new(raison),
             Some(_) | None => echec,
         };
-        let (absolu, _) = lire_texte(&self.workspace, &saisie.path).map_err(dit)?;
+        lire_texte(&self.workspace, absolu, &saisie.path).map_err(dit)?;
         let rate = |erreur: &dyn std::fmt::Display| Echec(format!("Unable to write {}: {erreur}", saisie.path));
-        let lus = fs::read(&absolu).map_err(|erreur| rate(&erreur))?;
+        let lus = fs::read(absolu).map_err(|erreur| rate(&erreur))?;
         let contenu = octets::texte(&lus);
-        if empreintes.a_change(&absolu, &contenu) {
-            return Err(a_relire(&self.workspace.afficher(&absolu)));
+        if empreintes.a_change(absolu, &contenu) {
+            return Err(a_relire(&self.workspace.afficher(absolu)));
         }
         let vue = contenu.replace("\r\n", "\n");
         let cherche = saisie.old_string.replace("\r\n", "\n");
@@ -143,22 +147,22 @@ impl Modifier {
         let ecrit = octets::remplacer(&lus, &trouvees, &remplace)
             .map_err(|c| rate(&format!("the file is encoded in Windows-1252, which has no '{c}'")))?;
         // Demandée une fois le passage trouvé (un passage manqué ne dérange personne), dans le Workspace aussi.
-        if !accorde {
-            let montre = Ecrit::changement(&vue, &trouvees, &remplace);
-            contexte.obtenir(demande(&absolu, montre)).await?;
-        }
+        let _seul = if accorde {
+            seul_a_ecrire()
+        } else {
+            obtenir(Ecrit::changement(&vue, &trouvees, &remplace)).await?
+        };
         // Le temps de l'accord, le fichier a pu changer : la modification est faite sur l'ancien, elle l'effacerait.
-        let _seul = seul_a_ecrire();
-        if fs::read(&absolu).map_err(|erreur| rate(&erreur))? != lus {
-            return Err(a_relire(&self.workspace.afficher(&absolu)));
+        if fs::read(absolu).map_err(|erreur| rate(&erreur))? != lus {
+            return Err(a_relire(&self.workspace.afficher(absolu)));
         }
-        let affiche = self.workspace.afficher(&absolu);
+        let affiche = self.workspace.afficher(absolu);
         let suivi = Suivi {
             temoin: contexte.temoin.as_deref(),
             dit: &affiche,
         };
-        octets::ecrire(&absolu, &ecrit, suivi).map_err(|erreur| rate(&erreur))?;
-        empreintes.noter(&absolu, &resultat);
+        octets::ecrire(absolu, &ecrit, suivi).map_err(|erreur| rate(&erreur))?;
+        empreintes.noter(absolu, &resultat);
         // Le passage changé, numéroté comme à la lecture, épargne une relecture.
         let premiere = vue[..trouvees[0].start].split('\n').count();
         let apres: Vec<&str> = resultat.split('\n').collect();

@@ -35,7 +35,7 @@ fn recevoir(flux: &mut TcpStream) -> Option<Value> {
     }
 }
 
-/// Le faux modèle : à « Agents : 2. », deux agents, qui ne répondent jamais ; à tout autre message, « Voilà. ». (Un service distant a
+/// Le faux modèle : à « Agents : 2. », deux agents, qui ne répondent jamais ; à « Une commande. », une commande à accepter ; à tout autre message, « Voilà. ». (Un service distant a
 /// quatre places : à quatre agents, plus rien d'autre ne passerait.)
 fn faux_modele() -> String {
     let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -65,7 +65,9 @@ fn faux_modele() -> String {
                         let arguments = json!({"description": format!("Devis {rang}"), "prompt": "Lis.", "subagent_type": "explore"});
                         json!({"index": rang, "id": format!("call_{rang}"), "type": "function", "function": {"name": "task", "arguments": arguments.to_string()}})
                     };
+                    let commande = json!({"index": 0, "id": "call_c", "type": "function", "function": {"name": "shell", "arguments": r#"{"command": "echo x > neuf.txt"}"#}});
                     let (delta, fin) = match combien {
+                        _ if dernier == "Une commande." => (json!({"tool_calls": [commande]}), "tool_calls"),
                         0 => (json!({"content": "Voilà."}), "stop"),
                         n => (
                             json!({"tool_calls": (0..n).map(appel).collect::<Vec<_>>()}),
@@ -267,6 +269,50 @@ async fn supprimer_le_projet_arrete_les_agents_en_fond_de_ses_conversations() {
         .await;
     banc.plus_rien().await;
     assert!(banc.dits(UNE).await.contains(&"Voilà.".to_string()));
+}
+
+/// Une de ses conversations attend un accord : la commande acceptée ensuite partirait dans le dossier d'un projet qui n'est plus.
+/// Refusé avant d'arrêter quoi que ce soit, comme pour déplacer cette conversation ; un autre projet n'est pas retenu.
+#[tokio::test(flavor = "multi_thread")]
+async fn un_projet_dont_une_conversation_attend_un_accord_ne_se_supprime_pas() {
+    let banc = Banc::new().await;
+    let creer =
+        async |nom: &str| banc.poster("/api/projects/save", json!({"name": nom})).await["project"]["id"].clone();
+    let (projet, autre) = (creer("Toiture").await, creer("Cave").await);
+    banc.poster(
+        "/api/tours",
+        json!({"conversationId": UNE, "project": projet, "message": {"role": "user", "content": "Une commande."}}),
+    )
+    .await;
+    attendre_que("la demande d'accord", async || {
+        let tours = banc.en_cours().await;
+        if tours.iter().any(|un| un["etat"] == "attente") {
+            Ok(())
+        } else {
+            Err(json!(tours))
+        }
+    })
+    .await;
+    let tour = banc.en_cours().await[0]["id"].as_str().unwrap().to_string();
+    let supprimer = |id: &Value| json!({"id": id, "confirm": true});
+    let (statut, dit) = banc.demander("POST /api/projects/delete", supprimer(&projet)).await;
+    assert_eq!(
+        (statut, &dit["code"]),
+        (409, &json!("projet-pas-fini-supprimer")),
+        "{dit}"
+    );
+    let deplacee = banc
+        .demander("POST /api/projects/move", json!({"id": UNE, "projectId": autre}))
+        .await;
+    assert_eq!(
+        (deplacee.0, &deplacee.1["code"]),
+        (409, &json!("conversation-pas-finie-deplacer"))
+    );
+    assert_eq!(banc.en_cours().await.len(), 1);
+    banc.poster("/api/projects/delete", supprimer(&autre)).await;
+    banc.poster(&format!("/api/tours/{tour}/arreter"), json!({})).await;
+    banc.plus_rien().await;
+    banc.poster("/api/projects/delete", supprimer(&projet)).await;
 }
 
 /// La page enregistre la conversation sans l'appel (« Régénérer », « Modifier ») : ils s'arrêtent, et personne n'en apprend rien.

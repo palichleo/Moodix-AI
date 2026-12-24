@@ -7,7 +7,7 @@
 //! jamais : le choisir, c'est l'autoriser.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 use futures_util::future::BoxFuture;
 use moodix_core::Annulation;
@@ -15,8 +15,9 @@ use moodix_core::Annulation;
 use crate::changements::Temoin;
 use crate::deplacer::Deplacements;
 use crate::ecrit::Ecrit;
+use crate::empreintes::seul_a_ecrire;
 use crate::outil::Echec;
-use crate::workspace::Lieu;
+use crate::workspace::{Chemin, Lieu, Workspace};
 
 /// Ce qu'un outil demande la permission de faire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,5 +155,43 @@ impl Contexte<'_> {
             oui = self.accord.demander(&demande) => oui,
         };
         if accorde { Ok(()) } else { Err(demande.refus()) }
+    }
+
+    /// Demande l'accord pour `chemin`, que `demande` dit d'après où il mène. Le temps de la réponse, un dossier a pu devenir un
+    /// lien : accordé, il est regardé de nouveau, et redemandé s'il mène ailleurs. Rend de quoi être seul à écrire, à garder
+    /// jusqu'à la fin de l'écriture.
+    pub(crate) async fn obtenir_a(
+        &self,
+        workspace: &Workspace,
+        chemin: &Chemin,
+        mut demande: impl FnMut(&Chemin) -> Demande,
+    ) -> Result<MutexGuard<'static, ()>, Echec> {
+        let mut chemin = chemin.clone();
+        loop {
+            self.obtenir(demande(&chemin)).await?;
+            let seul = seul_a_ecrire();
+            match workspace.detourne(&chemin)? {
+                None => return Ok(seul),
+                Some(ailleurs) => chemin = ailleurs,
+            }
+        }
+    }
+
+    /// L'accord de lire `chemin` avec `outil`, `detail` dans la demande. Dans le Workspace, rien ne se demande.
+    pub(crate) async fn obtenir_la_lecture(
+        &self,
+        workspace: &Workspace,
+        chemin: &Chemin,
+        outil: &str,
+        detail: &str,
+    ) -> Result<(), Echec> {
+        if !lecture_demandee(chemin.lieu) {
+            return Ok(());
+        }
+        let demande = |chemin: &Chemin| {
+            let (absolu, lieu) = (chemin.absolu.clone(), chemin.lieu);
+            Demande::lecture(outil, Genre::Lecture, detail.to_owned(), absolu, lieu)
+        };
+        self.obtenir_a(workspace, chemin, demande).await.map(drop)
     }
 }

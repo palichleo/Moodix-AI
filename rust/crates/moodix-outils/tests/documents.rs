@@ -664,6 +664,30 @@ async fn un_texte_qui_ressemble_a_un_document_reste_un_texte() {
     }
 }
 
+/// Du texte nommé « .docx » ne s'ouvrirait pas dans Word : le même refus que sur un document existant.
+#[tokio::test]
+async fn un_document_neuf_ne_s_ecrit_pas_comme_du_texte() {
+    let e = Essai::new(&[("vrai.docx", word(&paragraphe("", "Bonjour"), &[]))]);
+    let ecrire = async |nom: &str| e.appeler("write", json!({"path": nom, "content": "Bonjour"})).await;
+    let refus = ecrire("vrai.docx").await.unwrap_err();
+    assert_eq!(
+        ecrire("lettres/neuf.DOCX").await.unwrap_err(),
+        refus.replace("vrai.docx", "lettres/neuf.DOCX")
+    );
+    for (nom, genre) in [
+        ("a.xlsx", "an Excel workbook"),
+        ("a.odt", "a LibreOffice"),
+        ("a.pdf", "a PDF"),
+    ] {
+        let genre = genre.trim_start_matches("an ").trim_start_matches("a ");
+        assert!(ecrire(nom).await.unwrap_err().contains(genre), "{nom}");
+    }
+    assert_eq!(fs::read_dir(e.temp.path()).unwrap().count(), 1);
+    for nom in ["neuf.txt", "tableau.csv", "page.html"] {
+        assert!(ecrire(nom).await.is_ok(), "{nom}");
+    }
+}
+
 #[tokio::test]
 async fn un_fichier_abime_piege_ou_ancien_dit_exactement_pourquoi() {
     let entier = word(&paragraphe("", "Bonjour"), &[]);

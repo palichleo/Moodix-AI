@@ -598,7 +598,7 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   - La page (`chat/lectures.mjs`) : un bloc au bout de la réponse, un carré par fichier ; au-delà de huit rangées, un carré en vaut
     plusieurs et montre le plus préoccupant. La réponse à la fin d'une lecture est la sienne (`transcript.mjs`, `ouvreUnTour`).
 - Lire un document (24/12, `moodix-outils/src/document/`) : `read` rend en texte `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`
-  et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent. Aucune macro ni entité n'est ouverte, aucun lien
+  et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent, et `write` n'en fait pas un neuf avec du texte (son nom le dit). Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
   document fait répéter ou garder se compte (`Lecteur::garder`). Essais : `moodix-outils/tests/documents.rs`.
 - Lire un PDF (24/12, `moodix-outils/src/document/pdf.rs`) : reconnu à `%PDF-`, son texte est tiré par `pdf-inspector` dans
@@ -717,7 +717,8 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   L'accord doit valoir pour chaque endroit de la liste (`Demande::deplacements`) ; c'est le nom qui bouge, donc son dossier qui
   compte, pas ce qu'un lien désigne. La liste est jouée d'abord sur un disque imaginé : la demande dit ce qui ne bougera pas,
   et chaque endroit s'y juge tel que la liste le trouvera (un lien qu'elle vient de déplacer mène ailleurs). « Toujours »
-  y retient le dossier à retenir qui contient tous les autres, s'il y en a un.
+  y retient le dossier à retenir qui contient tous les autres, s'il y en a un. « Arrêter » agit pendant la copie d'un disque à
+  l'autre (`moodix_machine::renommer::copier`) : l'original n'a pas bougé.
 - Les maquettes (23/12, `moodix_store::apercus`, `routes/apercus.rs`) : une maquette est un fichier HTML autonome. Chaque version
   montrée est gardée telle quelle dans le dossier de sa conversation (`apercus/`), et part avec elle ; une version gardée ne change
   jamais. `GET /apercu/{conversation}/{numero}?key=` en ouvre une, dans un cadre seulement, sous sa propre politique
@@ -745,6 +746,11 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   sans Workspace (`Genre::Lecture`) ; toute écriture, dans le Workspace compris ; toute commande. L'outil ne décide
   jamais : la conduite applique la règle. Lire dans le Workspace ne se demande jamais. Un serveur du réseau
   (`Lieu::Reseau`, `\\serveur\partage`) n'est pas joint avant l'accord : le suivre enverrait déjà son nom, écrit par le modèle.
+- Où mène un chemin et ce que cela demande : une seule pièce (`moodix_outils::workspace`, `situer`), que chaque outil emploie par
+  `Contexte::obtenir_a`. Accordé, le chemin est regardé de nouveau juste avant le geste : un dossier devenu un lien pendant que la
+  question était à l'écran se redemande, là où il mène. Dans une liste de `move`, ce déplacement-là seul ne se fait pas.
+- Un projet dont une conversation attend l'utilisateur ne se supprime pas (`Boucle::pas_fini_dans`), comme elle ne se déplace pas :
+  la commande acceptée ensuite partirait dans le dossier du projet d'avant.
 - Écrire là où un autre programme lance de lui-même ce qu'il trouve (`moodix_outils::lances`, `Lieu::SeLance` : `.git`,
   `.husky`, `.vscode`, `.idea`, les fichiers de démarrage du terminal et de la session) se demande, dans le Workspace compris,
   quel que soit le dossier déjà accordé ; « Toujours autoriser » ne vaut que pour ce fichier. La liste ne tient que ce qu'un

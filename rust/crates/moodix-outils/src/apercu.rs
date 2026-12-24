@@ -15,7 +15,7 @@ use moodix_core::{Annulation, Probleme};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
+use crate::accord::Contexte;
 use crate::image::Images;
 use crate::lire::lire_texte;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
@@ -167,31 +167,24 @@ impl Montrer {
     async fn montrer(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
         let ecran = Ecran::lu(saisie.size.as_deref())?;
         let chemin = self.workspace.resoudre(&saisie.path)?;
-        let extension = chemin.absolu.extension().unwrap_or_default().to_ascii_lowercase();
+        let absolu = &chemin.absolu;
+        let extension = absolu.extension().unwrap_or_default().to_ascii_lowercase();
         if extension != "html" && extension != "htm" {
             return Err(Echec(format!("preview shows .html files only: {}", saisie.path)));
         }
         // Le même accord que `read` : hors du Workspace, rien n'est lu avant.
-        if lecture_demandee(chemin.lieu) {
-            contexte
-                .obtenir(Demande::lecture(
-                    NOM,
-                    Genre::Lecture,
-                    saisie.path.clone(),
-                    chemin.absolu.clone(),
-                    chemin.lieu,
-                ))
-                .await?;
-        }
-        let (absolu, _) = lire_texte(&self.workspace, &saisie.path).map_err(|echec| {
+        contexte
+            .obtenir_la_lecture(&self.workspace, &chemin, NOM, &saisie.path)
+            .await?;
+        lire_texte(&self.workspace, absolu, &saisie.path).map_err(|echec| {
             // (Un petit modèle prend l'outil pour celui qui la dessine, et cherche le bon nom au lieu de l'écrire : mesuré.)
-            if chemin.absolu.exists() {
+            if absolu.exists() {
                 echec
             } else {
                 Echec(format!("{}\n{A_ECRIRE}", echec.0))
             }
         })?;
-        let contenu = fs::read(&absolu).map_err(|erreur| Echec(format!("Unable to read {}: {erreur}", saisie.path)))?;
+        let contenu = fs::read(absolu).map_err(|erreur| Echec(format!("Unable to read {}: {erreur}", saisie.path)))?;
         if contenu.len() as u64 > FICHIER_MAX {
             return Err(Echec(format!(
                 "File is too large to preview ({}, at most {} MB): {}",
@@ -205,7 +198,7 @@ impl Montrer {
         }
         let gardee = self
             .vitrine
-            .garder(&absolu, contenu, ecran)
+            .garder(absolu, contenu, ecran)
             .await
             .map_err(|probleme| Echec(format!("Unable to keep the preview: {}", probleme.texte())))?;
         let vu = self.vitrine.regarder(gardee, ecran, contexte.annulation).await;

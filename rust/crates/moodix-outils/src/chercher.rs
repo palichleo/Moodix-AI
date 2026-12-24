@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use moodix_core::Annulation;
 
-use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
+use crate::accord::Contexte;
 use crate::outil::Echec;
 use crate::workspace::Workspace;
 use motif::Motif;
@@ -30,44 +30,32 @@ fn limite(valeur: Option<usize>) -> Result<usize, Echec> {
     }
 }
 
-/// Le dossier où chercher ; un fichier quand l'outil sait en fouiller un.
-fn depart(workspace: &Workspace, chemin: Option<&str>, fichier_permis: bool) -> Result<PathBuf, Echec> {
-    let Some(saisi) = chemin else {
-        return Ok(workspace.depart().to_owned());
-    };
-    let depart = workspace.resoudre(saisi)?.absolu;
-    if depart.is_dir() || (fichier_permis && depart.is_file()) {
-        Ok(depart)
-    } else {
-        Err(Echec(format!("Search path is not a directory: {saisi}")))
-    }
-}
-
-/// L'accord d'une recherche hors du Workspace (ou sans Workspace), demandé avant de parcourir quoi que ce soit. Un
-/// chemin que le Workspace ne sait pas lire est laissé à la recherche, qui dit pourquoi.
-async fn accord_de_lecture(
+/// D'où partir, l'accord obtenu avant de parcourir quoi que ce soit hors du Workspace (ou sans Workspace).
+async fn depart(
     workspace: &Workspace,
     outil: &str,
     chemin: Option<&str>,
     contexte: &Contexte<'_>,
-) -> Result<(), Echec> {
-    let (absolu, detail, lieu) = match chemin {
-        Some(saisi) => match workspace.resoudre(saisi) {
-            Ok(resolu) => (resolu.absolu, saisi.to_owned(), resolu.lieu),
-            Err(_) => return Ok(()),
-        },
+) -> Result<PathBuf, Echec> {
+    let (depart, detail) = match chemin {
+        Some(saisi) => (workspace.resoudre(saisi)?, saisi.to_owned()),
         None => {
-            let depart = workspace.depart().to_owned();
-            let lieu = workspace.lieu(&depart);
-            (depart.clone(), depart.display().to_string(), lieu)
+            let depart = workspace.depart();
+            (workspace.a_lire(depart.to_owned()), depart.display().to_string())
         }
     };
-    if !lecture_demandee(lieu) {
-        return Ok(());
+    contexte.obtenir_la_lecture(workspace, &depart, outil, &detail).await?;
+    Ok(depart.absolu)
+}
+
+/// `depart`, que le modèle a nommé `chemin`, est un dossier ; ou un fichier, quand l'outil sait en fouiller un.
+fn verifier(depart: &Path, chemin: Option<&str>, fichier_permis: bool) -> Result<(), Echec> {
+    match chemin {
+        Some(saisi) if !depart.is_dir() && !(fichier_permis && depart.is_file()) => {
+            Err(Echec(format!("Search path is not a directory: {saisi}")))
+        }
+        Some(_) | None => Ok(()),
     }
-    contexte
-        .obtenir(Demande::lecture(outil, Genre::Lecture, detail, absolu, lieu))
-        .await
 }
 
 /// La part simple d'un `.gitignore` : des noms, des motifs, des chemins ancrés et leurs exceptions (`!`). Les `.gitignore`

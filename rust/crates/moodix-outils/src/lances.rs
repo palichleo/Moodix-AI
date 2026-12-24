@@ -59,7 +59,7 @@ pub(crate) fn se_lance(chemin: &Path, racine: Option<&Path>) -> bool {
 
 /// Les parties d'un chemin en minuscules, une barre entre elles et autour. Windows ne garde ni les points et les espaces de
 /// la fin d'un nom, ni le flux qui le suit : `.git.` et `.git::$INDEX_ALLOCATION` y sont `.git`.
-fn parties(chemin: &Path) -> String {
+pub(crate) fn parties(chemin: &Path) -> String {
     let mut parties = String::from("/");
     for partie in chemin.components() {
         let entier = partie.as_os_str().to_string_lossy().to_lowercase();

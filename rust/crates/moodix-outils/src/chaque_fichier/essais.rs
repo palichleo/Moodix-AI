@@ -3,6 +3,7 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::accord::Accord;
+use crate::workspace::Lieu;
 
 /// Un lecteur qui retient ce qu'on lui confie, et un utilisateur qui retient ce qu'on lui demande.
 #[derive(Default)]
@@ -11,6 +12,8 @@ struct Temoin {
     refuse: bool,
     /// L'utilisateur arrête la réponse juste avant la recherche des fichiers.
     arrete: Option<Annulation>,
+    /// Ce qui arrive aux fichiers pendant qu'une question est à l'écran.
+    pendant: Option<Box<dyn Fn() + Send + Sync>>,
     confiees: Mutex<Vec<Neuve>>,
     demandes: Mutex<Vec<(Genre, Lieu)>>,
 }
@@ -31,6 +34,9 @@ impl Lecteur for Temoin {
 impl Accord for Temoin {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool> {
         self.demandes.lock().unwrap().push((demande.genre, demande.lieu));
+        if let Some(pendant) = &self.pendant {
+            pendant();
+        }
         Box::pin(async { !self.refuse })
     }
 }
@@ -188,6 +194,41 @@ async fn des_fichiers_qui_partent_en_ligne_se_demandent_une_seule_fois() {
     if cfg!(windows) {
         let reseau = demandees(Some("claude"), true, json!([r"\\serveur\partage\*.txt"])).await;
         assert_eq!(reseau, [(Genre::Lecture, Lieu::Reseau)]);
+    }
+}
+
+/// Un dossier devenu un lien pendant la question se redemande, là où il mène.
+#[tokio::test]
+async fn un_dossier_detourne_pendant_la_question_se_redemande() {
+    for (service, genre) in [
+        (None, Genre::Lecture),
+        (Some("claude".to_string()), Genre::Envoi { fichiers: 1 }),
+    ] {
+        let temp = dossier(&["dedans/a.txt", "vu/b.txt", "prive/b.txt"]);
+        let (vu, prive) = (temp.path().join("vu"), temp.path().join("prive"));
+        let temoin = Arc::new(Temoin {
+            service,
+            pendant: Some(Box::new(move || {
+                if fs::symlink_metadata(&vu).unwrap().is_symlink() {
+                    return;
+                }
+                fs::remove_dir_all(&vu).unwrap();
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(&prive, &vu).unwrap();
+                #[cfg(windows)]
+                {
+                    let mut lier = std::process::Command::new("cmd");
+                    let fait = lier.args(["/C", "mklink", "/J"]).arg(&vu).arg(&prive).output();
+                    assert!(fait.unwrap().status.success());
+                }
+            })),
+            ..Temoin::default()
+        });
+        let workspace = Workspace::dossier(&temp.path().join("dedans")).unwrap();
+        poser(workspace, &temoin, json!({ "files": ["../vu"], "question": "q" }))
+            .await
+            .unwrap();
+        assert_eq!(*temoin.demandes.lock().unwrap(), [(genre, Lieu::Dehors); 2]);
     }
 }
 

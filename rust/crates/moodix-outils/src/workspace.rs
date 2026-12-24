@@ -5,6 +5,9 @@
 //! Agentix refusait tout chemin hors de son dossier. Moodix le permet et le dit (`Lieu`) : lire reste libre partout,
 //! une écriture hors du Workspace demande l'accord (`accord`). Un chemin du réseau (`\\serveur\partage`) mène ailleurs que
 //! sur cet ordinateur : le suivre, c'est déjà joindre ce serveur. Il se situe donc sans être touché.
+//!
+//! Où mène un chemin et ce qu'on a le droit d'y faire ne se décide qu'ici (`situer`) ; `accord::Contexte::obtenir_a` le demande,
+//! puis regarde de nouveau, juste avant le geste (`detourne`). Aucun outil ne garde sa propre façon de faire.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf, Prefix};
@@ -15,7 +18,7 @@ use moodix_core::{Code, Probleme};
 
 use crate::dossiers::Rangement;
 use crate::empreintes::Empreintes;
-use crate::lances::se_lance;
+use crate::lances::{parties, se_lance};
 use crate::outil::Echec;
 
 /// Où tombe un chemin.
@@ -34,11 +37,23 @@ pub enum Lieu {
     SeLance,
 }
 
+/// Ce qu'on veut faire d'un chemin. Écrire compte aussi ce qui se lancerait tout seul.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Usage {
+    Lire,
+    Ecrire,
+}
+
 /// Un chemin résolu : tel que le modèle l'a voulu (les `..` défaits, les liens gardés) et où il tombe.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chemin {
     pub absolu: PathBuf,
+    /// Là où il mène, ses liens suivis. Sur un autre serveur du réseau, qui n'est pas joint : `absolu`.
+    pub reel: PathBuf,
     pub lieu: Lieu,
+    /// Il se regarde sans accord : il n'est pas sur un autre serveur du réseau.
+    pub proche: bool,
+    usage: Usage,
 }
 
 #[derive(Debug, Clone)]
@@ -93,6 +108,12 @@ pub(crate) fn plus_proche_reel(cible: &Path) -> PathBuf {
             }
         };
     }
+}
+
+/// Deux chemins réels sont-ils le même endroit ? Un nom qui n'existait pas encore garde les majuscules et les points de fin que
+/// le modèle lui a donnés ; Windows, non.
+pub(crate) fn meme_endroit(un: &Path, autre: &Path) -> bool {
+    un == autre || (cfg!(windows) && parties(un) == parties(autre))
 }
 
 /// `chemin` sans ses `.` et ses `..`, d'après son seul texte.
@@ -280,15 +301,12 @@ impl Workspace {
             && self.est_secret(chemin)
     }
 
-    /// Où écrire à `chemin`, dont voici le `contenu` : là, sauf un fichier sans dossier parmi les travaux.
-    pub(crate) fn placer(&self, chemin: Chemin, contenu: &str) -> Chemin {
-        match &self.rangement {
-            Some(rangement) => Chemin {
-                absolu: rangement.placer(&self.depart, chemin.absolu, contenu),
-                lieu: chemin.lieu,
-            },
-            None => chemin,
-        }
+    /// Où écrire `absolu`, dont voici le `contenu` : là, sauf un fichier sans dossier parmi les travaux.
+    pub(crate) fn placer(&self, absolu: PathBuf, contenu: &str) -> Chemin {
+        self.a_ecrire(match &self.rangement {
+            Some(rangement) => rangement.placer(&self.depart, absolu, contenu),
+            None => absolu,
+        })
     }
 
     pub fn racine(&self) -> Option<&Path> {
@@ -300,33 +318,81 @@ impl Workspace {
         &self.depart
     }
 
-    /// Où tombe `absolu`, une fois ses liens suivis.
-    pub fn lieu(&self, absolu: &Path) -> Lieu {
-        if self.sur_un_autre_serveur(absolu) {
-            return Lieu::Reseau;
-        }
-        match &self.racine {
+    /// Où mène `absolu`, et ce que cela demande pour cet usage : la seule règle.
+    fn situer(&self, absolu: PathBuf, usage: Usage) -> Chemin {
+        let proche = !self.sur_un_autre_serveur(&absolu);
+        let reel = if proche {
+            plus_proche_reel(&absolu)
+        } else {
+            absolu.clone()
+        };
+        let lieu = match &self.racine {
+            _ if usage == Usage::Ecrire && (self.se_lance(&absolu) || self.se_lance(&reel)) => Lieu::SeLance,
+            _ if !proche => Lieu::Reseau,
             None => Lieu::SansWorkspace,
-            Some(racine) if plus_proche_reel(absolu).starts_with(racine) => Lieu::Dedans,
+            Some(racine) if reel.starts_with(racine) => Lieu::Dedans,
             Some(_) => Lieu::Dehors,
+        };
+        Chemin {
+            absolu,
+            reel,
+            lieu,
+            proche,
+            usage,
         }
     }
 
+    pub(crate) fn a_lire(&self, absolu: PathBuf) -> Chemin {
+        self.situer(absolu, Usage::Lire)
+    }
+
     /// Où tombe une écriture à `absolu`, par lui-même ou par ses liens.
+    pub(crate) fn a_ecrire(&self, absolu: PathBuf) -> Chemin {
+        self.situer(absolu, Usage::Ecrire)
+    }
+
+    pub fn lieu(&self, absolu: &Path) -> Lieu {
+        self.a_lire(absolu.to_owned()).lieu
+    }
+
     pub fn lieu_d_ecriture(&self, absolu: &Path) -> Lieu {
-        let se_lance = |chemin: &Path| se_lance(chemin, self.racine.as_deref());
-        if se_lance(absolu) || (!self.sur_un_autre_serveur(absolu) && se_lance(&plus_proche_reel(absolu))) {
-            return Lieu::SeLance;
+        self.a_ecrire(absolu.to_owned()).lieu
+    }
+
+    /// Un autre programme lancerait-il de lui-même ce qui serait écrit là ?
+    pub(crate) fn se_lance(&self, chemin: &Path) -> bool {
+        se_lance(chemin, self.racine.as_deref())
+    }
+
+    /// `chemin`, regardé de nouveau juste avant le geste : rien s'il mène toujours là où il a été jugé, sinon où il mène
+    /// maintenant. Un dossier a pu devenir un lien pendant que la question était à l'écran.
+    pub(crate) fn detourne(&self, chemin: &Chemin) -> Result<Option<Chemin>, Echec> {
+        self.refuser_un_secret(&chemin.absolu, &self.afficher(&chemin.absolu))?;
+        let ici = self.situer(chemin.absolu.clone(), chemin.usage);
+        let pareil = ici.lieu == chemin.lieu && meme_endroit(&ici.reel, &chemin.reel);
+        Ok((!pareil).then_some(ici))
+    }
+
+    fn refuser_un_secret(&self, absolu: &Path, saisi: &str) -> Result<(), Echec> {
+        if self.est_secret(absolu) {
+            return Err(Echec(format!(
+                "Access denied: {saisi} holds Moodix's own secrets. The file tools never read or change it, whatever the user allows."
+            )));
         }
-        self.lieu(absolu)
+        Ok(())
     }
 
     pub(crate) fn sur_un_autre_serveur(&self, absolu: &Path) -> bool {
         serveur(absolu).is_some_and(|nom| serveur(&self.depart).as_ref() != Some(&nom))
     }
 
-    /// Le chemin que le modèle a écrit : relatif, il part du Workspace.
+    /// Le chemin que le modèle a écrit, à lire.
     pub fn resoudre(&self, saisi: &str) -> Result<Chemin, Echec> {
+        Ok(self.a_lire(self.entier(saisi)?))
+    }
+
+    /// Le chemin entier que le modèle a écrit : relatif, il part du Workspace. Jamais l'un des secrets de Moodix.
+    pub(crate) fn entier(&self, saisi: &str) -> Result<PathBuf, Echec> {
         let texte = saisi.trim();
         if texte.is_empty() {
             return Err(Echec::new("path must be a non-empty string"));
@@ -351,13 +417,8 @@ impl Workspace {
         if let Some(rangement) = &self.rangement {
             absolu = rangement.retrouver(&self.depart, absolu);
         }
-        if self.est_secret(&absolu) {
-            return Err(Echec(format!(
-                "Access denied: {saisi} holds Moodix's own secrets. The file tools never read or change it, whatever the user allows."
-            )));
-        }
-        let lieu = self.lieu(&absolu);
-        Ok(Chemin { absolu, lieu })
+        self.refuser_un_secret(&absolu, saisi)?;
+        Ok(absolu)
     }
 
     /// Comment le modèle lit un chemin : relatif dans le Workspace, entier ailleurs ; des `/` partout.

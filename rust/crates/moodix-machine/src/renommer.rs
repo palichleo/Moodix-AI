@@ -10,6 +10,8 @@
 //!
 //! Une place prise donne `AlreadyExists`, un autre disque `CrossesDevices`. Un lien est déplacé lui-même, jamais ce qu'il
 //! désigne.
+//!
+//! D'un disque à l'autre, il faut copier (`copier`) : aussi long que le fichier est gros, donc arrêtable en route.
 
 use std::io;
 use std::path::Path;
@@ -20,14 +22,22 @@ pub fn sans_ecraser(de: &Path, vers: &Path) -> io::Result<()> {
     systeme::sans_ecraser(de, vers)
 }
 
+/// `de`, un fichier, copié dans `vers`, qu'il remplace, avec ce que `std::fs::copy` en garde. `continuer`, demandé tout au long,
+/// rend faux pour arrêter : l'erreur est alors `Interrupted`, et ce qui reste à `vers` ne vaut rien. (Sur Mac, il n'est pas
+/// demandé : la copie va au bout.)
+pub fn copier(de: &Path, vers: &Path, continuer: &dyn Fn() -> bool) -> io::Result<()> {
+    systeme::copier(de, vers, continuer)
+}
+
 #[cfg(windows)]
 mod systeme {
-    use std::ffi::OsString;
+    use std::ffi::{OsString, c_void};
     use std::io;
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::Path;
 
-    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    use windows_sys::Win32::Foundation::{ERROR_REQUEST_ABORTED, HANDLE};
+    use windows_sys::Win32::Storage::FileSystem::{CopyFileExW, MoveFileExW, PROGRESS_CANCEL, PROGRESS_CONTINUE};
 
     /// `chemin` tel que Windows le prend au-delà de 260 signes (`\\?\`), fini par zéro. Il n'est plus relu ensuite : ses
     /// points et ses espaces de fin, qu'aucun autre programme n'ouvrirait, sont ôtés d'abord.
@@ -62,6 +72,51 @@ mod systeme {
             return Err(io::Error::last_os_error());
         }
         Ok(())
+    }
+
+    /// Windows l'appelle à chaque morceau copié ; `donnee` est le `continuer` de `copier`.
+    unsafe extern "system" fn morceau(
+        _: i64,
+        _: i64,
+        _: i64,
+        _: i64,
+        _: u32,
+        _: u32,
+        _: HANDLE,
+        _: HANDLE,
+        donnee: *const c_void,
+    ) -> u32 {
+        // SAFETY: `copier` donne l'adresse d'un `&dyn Fn() -> bool` à lui, vivant jusqu'au retour de `CopyFileExW`.
+        let continuer = unsafe { *donnee.cast::<&dyn Fn() -> bool>() };
+        if continuer() {
+            PROGRESS_CONTINUE
+        } else {
+            PROGRESS_CANCEL
+        }
+    }
+
+    pub fn copier(de: &Path, vers: &Path, continuer: &dyn Fn() -> bool) -> io::Result<()> {
+        let (de, vers) = (long(de)?, long(vers)?);
+        let donnee = std::ptr::from_ref(&continuer).cast();
+        // SAFETY: deux textes finis par zéro et `donnee`, vivants le temps de l'appel ; ni signal d'arrêt, ni option.
+        let fait = unsafe {
+            CopyFileExW(
+                de.as_ptr(),
+                vers.as_ptr(),
+                Some(morceau),
+                donnee,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if fait != 0 {
+            return Ok(());
+        }
+        let erreur = io::Error::last_os_error();
+        if erreur.raw_os_error() == Some(ERROR_REQUEST_ABORTED.cast_signed()) {
+            return Err(io::Error::from(io::ErrorKind::Interrupted));
+        }
+        Err(erreur)
     }
 }
 
@@ -150,6 +205,30 @@ mod systeme {
         fs::hard_link(de, vers)?;
         fs::remove_file(de)
     }
+
+    #[cfg(target_os = "macos")]
+    pub fn copier(de: &Path, vers: &Path, _: &dyn Fn() -> bool) -> io::Result<()> {
+        fs::copy(de, vers).map(|_| ())
+    }
+
+    /// Entre deux regards sur `continuer`.
+    #[cfg(not(target_os = "macos"))]
+    const MORCEAU: u64 = 64 * 1024 * 1024;
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn copier(de: &Path, vers: &Path, continuer: &dyn Fn() -> bool) -> io::Result<()> {
+        use std::io::Read;
+
+        let mut source = fs::File::open(de)?;
+        let mut copie = fs::File::create(vers)?;
+        copie.set_permissions(source.metadata()?.permissions())?;
+        while io::copy(&mut source.by_ref().take(MORCEAU), &mut copie)? > 0 {
+            if !continuer() {
+                return Err(io::Error::from(io::ErrorKind::Interrupted));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -197,6 +276,23 @@ mod essais {
             sans_ecraser(&ici("a"), &ici("d")).unwrap_err().kind(),
             io::ErrorKind::NotFound
         );
+    }
+
+    #[test]
+    fn une_copie_s_arrete_en_route_ou_va_au_bout() {
+        let temp = tempfile::tempdir().unwrap();
+        let ici = |nom: &str| temp.path().join(nom);
+        fs::write(ici("a"), "a").unwrap();
+        fs::write(ici("b"), "à moitié").unwrap();
+        copier(&ici("a"), &ici("b"), &|| true).unwrap();
+        assert_eq!(fs::read_to_string(ici("b")).unwrap(), "a");
+        let absent = copier(&ici("absent"), &ici("c"), &|| true).unwrap_err();
+        assert_eq!(absent.kind(), io::ErrorKind::NotFound);
+        if !cfg!(target_os = "macos") {
+            let arretee = copier(&ici("a"), &ici("c"), &|| false).unwrap_err();
+            assert_eq!(arretee.kind(), io::ErrorKind::Interrupted);
+        }
+        assert_eq!(fs::read_to_string(ici("a")).unwrap(), "a");
     }
 
     #[test]

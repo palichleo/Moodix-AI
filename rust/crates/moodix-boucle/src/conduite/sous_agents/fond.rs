@@ -290,4 +290,14 @@ impl Boucle {
         });
         arreter_et_attendre(&vivants).await;
     }
+
+    /// Un tour du projet `projet` n'est pas fini, qu'il travaille ou qu'il attende ; ses sous-agents en fond, que la suppression
+    /// du projet arrête, ne comptent pas.
+    pub async fn pas_fini_dans(&self, projet: &str) -> bool {
+        let vivants = self.vivants.lock().await;
+        vivants.iter().any(|vivant| {
+            let (etat, donnees) = &*vivant.tenu();
+            donnees.projet == projet && !etat.fini() && donnees.fond.is_none()
+        })
+    }
 }

@@ -11,7 +11,7 @@ use regex::RegexBuilder;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::{depart, limite, motif::Motif, parcourir};
+use super::{depart, limite, motif::Motif, parcourir, verifier};
 use crate::accord::Contexte;
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
@@ -105,6 +105,7 @@ impl Contenu {
 
 fn chercher(
     workspace: &Workspace,
+    racine: &Path,
     limites: &Limites,
     saisie: Saisie,
     annulation: &Annulation,
@@ -112,7 +113,7 @@ fn chercher(
     if saisie.pattern.is_empty() {
         return Err(Echec::new("pattern must not be empty"));
     }
-    let racine = depart(workspace, saisie.path.as_deref(), true)?;
+    verifier(racine, saisie.path.as_deref(), true)?;
     let limite = limite(saisie.limit)?;
     let construire = |source: &str| {
         RegexBuilder::new(source)
@@ -174,10 +175,10 @@ fn chercher(
         true
     };
     if racine.is_file() {
-        let affiche = workspace.afficher(&racine);
-        fouiller(&affiche, &affiche, &racine);
+        let affiche = workspace.afficher(racine);
+        fouiller(&affiche, &affiche, racine);
     } else {
-        parcourir(workspace, &racine, false, annulation, |trouve| {
+        parcourir(workspace, racine, false, annulation, |trouve| {
             fouiller(trouve.affiche, trouve.depuis_base, trouve.chemin)
         });
     }
@@ -210,13 +211,13 @@ impl Outil for Contenu {
     fn executer<'a>(&'a self, arguments: &'a Value, contexte: &'a Contexte<'a>) -> BoxFuture<'a, Result<Rendu, Echec>> {
         Box::pin(async move {
             let saisie: Saisie = lire_arguments(arguments)?;
-            super::accord_de_lecture(&self.workspace, &self.spec.nom, saisie.path.as_deref(), contexte).await?;
+            let racine = depart(&self.workspace, &self.spec.nom, saisie.path.as_deref(), contexte).await?;
             let (workspace, limites, annulation) = (
                 self.workspace.clone(),
                 self.limites.clone(),
                 contexte.annulation.clone(),
             );
-            tokio::task::spawn_blocking(move || chercher(&workspace, &limites, saisie, &annulation))
+            tokio::task::spawn_blocking(move || chercher(&workspace, &racine, &limites, saisie, &annulation))
                 .await
                 .map_err(|erreur| Echec(format!("Search failed: {erreur}")))?
                 .map(Rendu::Texte)

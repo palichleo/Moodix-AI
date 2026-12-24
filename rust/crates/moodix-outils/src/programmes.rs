@@ -65,7 +65,11 @@ const DERNIERES_LIGNES: Duration = Duration::from_secs(2);
 /// Le temps qu'un programme a pour s'arrêter de lui-même (finir le film qu'il écrit) ; ensuite, il est coupé.
 const ARRET_DOUX: Duration = Duration::from_secs(3);
 /// Le temps qu'un arrêt attend, au plus.
-const ARRET_MAX: Duration = Duration::from_secs(15);
+const ARRET_MAX: Duration = if cfg!(test) {
+    Duration::from_millis(50)
+} else {
+    Duration::from_secs(15)
+};
 /// Moodix se ferme : un peu moins pour chacun, et jamais plus que cela pour tous ; ce qui reste s'arrête net avec lui.
 const ARRET_DOUX_EN_FERMANT: Duration = Duration::from_secs(2);
 const FERMETURE_MAX: Duration = Duration::from_secs(3);

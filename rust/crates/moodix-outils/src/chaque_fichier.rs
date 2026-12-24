@@ -20,7 +20,7 @@ use crate::chercher::{Choix, choisir, couper};
 use crate::document::{self, Genre as Document};
 use crate::lire::{Contenu, lire_fichier};
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, texte};
-use crate::workspace::{Chemin, Lieu, Workspace, est_dans};
+use crate::workspace::{Chemin, Workspace, est_dans};
 
 pub const NOM: &str = "ask_each_file";
 /// Au-delà, un motif a pris bien plus que ce qu'on lui demandait (tout un disque) : le modèle le resserre.
@@ -66,6 +66,14 @@ struct Saisie {
     columns: Vec<String>,
 }
 
+/// Ce qu'est le fichier que l'on nomme `saisi`, et son chemin entier.
+fn ouvrir(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, Contenu), Raison> {
+    let absolu = workspace.entier(saisi);
+    let absolu = absolu.map_err(|echec| Raison::new(Code::LectureReservee, &[], echec.0))?;
+    let contenu = lire_fichier(workspace, &absolu, saisi)?;
+    Ok((absolu, contenu))
+}
+
 /// Le texte d'un fichier de la lecture et ce qui y manque (rien : il est entier), ou pourquoi il n'en a pas. `racine` : un
 /// fichier qui y était y est encore, liens suivis.
 pub async fn texte_de(
@@ -84,7 +92,7 @@ pub async fn texte_de(
     let nom = chemin.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let (saisi, lu) = (
         nom.clone(),
-        tokio::task::spawn_blocking(move || lire_fichier(&workspace, &nom)),
+        tokio::task::spawn_blocking(move || ouvrir(&workspace, &nom)),
     );
     let lu = lu
         .await
@@ -148,7 +156,7 @@ fn propres(colonnes: Vec<String>) -> Vec<String> {
 fn viser(workspace: &Workspace, voulu: &str) -> Result<(Chemin, Option<Choix>), Echec> {
     let chemin = workspace.resoudre(voulu)?;
     match couper(voulu)? {
-        Some((dossier, motif)) if chemin.lieu == Lieu::Reseau || !chemin.absolu.exists() => {
+        Some((dossier, motif)) if !chemin.proche || !chemin.absolu.exists() => {
             Ok((workspace.resoudre(&dossier)?, Some(motif)))
         }
         Some(_) | None => Ok((chemin, None)),
@@ -181,7 +189,7 @@ fn trouver(
 /// Pourquoi on sait déjà que ce fichier ne se lira pas ; un document n'est pas encore ouvert.
 fn ecarte(workspace: &Workspace, chemin: &Path) -> Option<Raison> {
     let saisi = chemin.to_string_lossy();
-    match lire_fichier(workspace, &saisi) {
+    match ouvrir(workspace, &saisi) {
         Ok((_, Contenu::Texte(_) | Contenu::Document(_))) => None,
         Ok((_, Contenu::Image)) => Some(une_image()),
         Err(refus) => Some(sans_le_nom(refus, &saisi)),
@@ -215,16 +223,9 @@ impl ChaqueFichier {
         }
     }
 
-    async fn demander(&self, genre: Genre, chemin: &Path, lieu: Lieu, contexte: &Contexte<'_>) -> Result<(), Echec> {
-        contexte
-            .obtenir(Demande::lecture(
-                NOM,
-                genre,
-                self.workspace.afficher(chemin),
-                chemin.to_path_buf(),
-                lieu,
-            ))
-            .await
+    fn demande(&self, genre: Genre, chemin: &Chemin) -> Demande {
+        let dit = self.workspace.afficher(&chemin.absolu);
+        Demande::lecture(NOM, genre, dit, chemin.absolu.clone(), chemin.lieu)
     }
 
     async fn poser(&self, saisie: Saisie, contexte: &Contexte<'_>) -> Result<Rendu, Echec> {
@@ -237,13 +238,24 @@ impl ChaqueFichier {
         // L'accord de lire, comme `read` et `glob` : avant de parcourir quoi que ce soit. Quand les fichiers partent chez un
         // service, une seule question les vaut toutes, plus bas ; un serveur du réseau, lui, n'est jamais joint sans accord.
         let vises = saisie.files.iter().map(|voulu| viser(&self.workspace, voulu));
-        let vises = vises.collect::<Result<Vec<_>, _>>()?;
+        let mut vises = vises.collect::<Result<Vec<_>, _>>()?;
         let mut demandes = HashSet::new();
-        for (chemin, _) in &vises {
-            let seul = service.is_none() || chemin.lieu == Lieu::Reseau;
-            if lecture_demandee(chemin.lieu) && seul && demandes.insert(chemin.absolu.clone()) {
-                self.demander(Genre::Lecture, &chemin.absolu, chemin.lieu, contexte)
-                    .await?;
+        loop {
+            for (chemin, _) in &vises {
+                let seul = service.is_none() || !chemin.proche;
+                if lecture_demandee(chemin.lieu) && seul && demandes.insert(chemin.reel.clone()) {
+                    contexte.obtenir(self.demande(Genre::Lecture, chemin)).await?;
+                }
+            }
+            // Le temps de toutes ces questions, l'un d'eux a pu devenir un lien : il se redemande là où il mène.
+            let mut detournes = false;
+            for (chemin, _) in &mut vises {
+                if let Some(ailleurs) = self.workspace.detourne(chemin)? {
+                    (*chemin, detournes) = (ailleurs, true);
+                }
+            }
+            if !detournes {
+                break;
             }
         }
         let (workspace, annulation) = (self.workspace.clone(), contexte.annulation.clone());
@@ -270,8 +282,9 @@ impl ChaqueFichier {
         }
         let dossier = commun(a_lire.map(|(chemin, _)| chemin.as_path()));
         if service.is_some() {
-            let (envoi, lieu) = (Genre::Envoi { fichiers: combien }, self.workspace.lieu(&dossier));
-            self.demander(envoi, &dossier, lieu, contexte).await?;
+            let demande = |chemin: &Chemin| self.demande(Genre::Envoi { fichiers: combien }, chemin);
+            let envoyes = self.workspace.a_lire(dossier.clone());
+            drop(contexte.obtenir_a(&self.workspace, &envoyes, demande).await?);
         }
         let neuve = Neuve {
             question,

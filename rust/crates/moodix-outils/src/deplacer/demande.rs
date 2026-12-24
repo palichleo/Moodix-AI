@@ -8,8 +8,7 @@ use std::path::{Path, PathBuf};
 use super::{Saute, Voulu, juger};
 use crate::changements::Nature;
 use crate::couche::{Couche, cle};
-use crate::lances::se_lance;
-use crate::workspace::{Lieu, Workspace, plus_proche_reel};
+use crate::workspace::{Lieu, Workspace, meme_endroit};
 
 /// Ce qu'une liste de déplacements dit d'elle-même avec sa demande.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -135,6 +134,17 @@ pub(super) fn lignes(
     lignes.join("\n")
 }
 
+/// Les endroits de `voulu`, sur le vrai disque, à l'instant : sont-ils tous parmi `accordes` ?
+pub(super) fn encore_permis(workspace: &Workspace, voulu: &Voulu, accordes: &[(PathBuf, Lieu)]) -> bool {
+    let mut endroits = Endroits::new(workspace);
+    endroits.noter(&Couche::default(), voulu);
+    endroits.notes.iter().all(|(ici, lieu)| {
+        accordes
+            .iter()
+            .any(|(accorde, le_sien)| lieu == le_sien && meme_endroit(ici, accorde))
+    })
+}
+
 /// Les endroits que la liste touche, chacun une fois : le dossier de chaque départ et de chaque arrivée, et ce qui s'y lancerait
 /// tout seul.
 struct Endroits<'a> {
@@ -164,7 +174,7 @@ impl<'a> Endroits<'a> {
     /// Note ceux de `voulu`, sur le disque tel que `couche` l'imagine. Vrai : l'un d'eux est sur un serveur du réseau, qui n'est
     /// pas joint.
     fn noter(&mut self, couche: &Couche, voulu: &Voulu) -> bool {
-        let racine = self.workspace.racine();
+        let workspace = self.workspace;
         let mut du_reseau = false;
         for chemin in [&voulu.de, &voulu.vers] {
             // C'est le nom qui change de place, pas ce qu'il désigne : le dossier où il est compte, jamais son lien suivi.
@@ -173,23 +183,18 @@ impl<'a> Endroits<'a> {
                 .reels
                 .entry(parent.to_owned())
                 .or_insert_with(|| {
-                    let suivi = if self.workspace.sur_un_autre_serveur(parent) {
+                    let suivi = if workspace.sur_un_autre_serveur(parent) {
                         parent.to_owned()
                     } else {
                         couche.suivre(parent)
                     };
-                    let lieu = self.workspace.lieu(&suivi);
-                    let reel = if lieu == Lieu::Reseau {
-                        suivi
-                    } else {
-                        plus_proche_reel(&suivi)
-                    };
-                    (reel, lieu)
+                    let dossier = workspace.a_lire(suivi);
+                    (dossier.reel, dossier.lieu)
                 })
                 .clone();
             du_reseau |= lieu == Lieu::Reseau;
             let entier = chemin.file_name().map_or_else(|| reel.clone(), |nom| reel.join(nom));
-            if se_lance(chemin, racine) || se_lance(&entier, racine) {
+            if workspace.se_lance(chemin) || workspace.se_lance(&entier) {
                 self.un(entier, Lieu::SeLance);
             } else {
                 self.un(reel, lieu);
@@ -201,7 +206,7 @@ impl<'a> Endroits<'a> {
                 Ok(Some(liste)) => {
                     for (relatif, _) in liste {
                         let (avant, apres) = (voulu.de.join(&relatif), voulu.vers.join(&relatif));
-                        if se_lance(&apres, racine) && !se_lance(&avant, racine) {
+                        if workspace.se_lance(&apres) && !workspace.se_lance(&avant) {
                             self.un(apres, Lieu::SeLance);
                         }
                     }
