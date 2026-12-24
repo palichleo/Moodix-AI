@@ -27,6 +27,8 @@ try {
   mkdirSync(racine);
   lancer();
   assert.equal(JSON.parse(readFileSync(join(maison, 'actuelle.json'), 'utf8')).version, version);
+  // La licence de Moodix, la liste de ses bibliothèques et leurs mentions partent avec lui.
+  for (const nom of ['LICENSE', 'THIRD_PARTY_NOTICES.md', 'BIBLIOTHEQUES.txt']) assert.ok(existsSync(join(maison, 'versions', version, nom)), `pas installé : ${nom}`);
   serveur = spawn(join(maison, 'versions', version, 'moodix.exe'), ['serve', '--port', '0', '--data-dir', donnees], { env: { ...env, MOODIX_CONFIGURATION: join(racine, 'Configuration') }, stdio: 'ignore', windowsHide: true });
   for (let i = 0; !existsSync(join(donnees, 'moodix.instance')); i++) {
     assert.ok(i < 600 && serveur.exitCode === null, 'Moodix ne s’ouvre pas');

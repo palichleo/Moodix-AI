@@ -9,7 +9,7 @@
 //    sans bibliothèque graphique (un Linux sans écran) ; `--version` fixe la version dite par les programmes
 //    (MOODIX_VERSION), sinon celle du workspace ;
 // 2. pose la version telle qu'elle sera installée : `moodix`, la page `public/`, le moteur `runner/` (sans ses
-//    essais), `outils/` (le lanceur, l'installeur, l'icône du Mac) ;
+//    essais), `outils/` (le lanceur, l'installeur, l'icône du Mac), la licence de Moodix et les mentions de ce qu'il embarque ;
 // 3. en fait le paquet (`moodix-<version>-<système>-<processeur>.zip`, manifeste : tailles et empreintes) et
 //    l'installeur complet (l'installeur et le paquet collés) ; sur Mac, `Installer Moodix.app` autour de lui.
 //
@@ -110,6 +110,8 @@ rmSync(etage, { recursive: true, force: true });
 mkdirSync(join(etage, 'outils'), { recursive: true });
 copyFileSync(programme, join(etage, 'moodix' + exe));
 if (bibliotheques) copyFileSync(bibliotheques, join(etage, 'BIBLIOTHEQUES.txt'));
+// Leurs licences demandent que ces textes partent avec chaque copie.
+for (const nom of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) copyFileSync(join(depot, nom), join(etage, nom));
 copyFileSync(binaire('moodix-lanceur'), join(etage, 'outils', 'moodix-lanceur' + exe));
 copyFileSync(binaire('installer-moodix'), join(etage, 'outils', 'installer-moodix' + exe));
 cpSync(join(depot, 'public'), join(etage, 'public'), { recursive: true });

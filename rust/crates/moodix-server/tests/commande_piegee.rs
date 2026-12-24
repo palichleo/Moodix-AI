@@ -20,15 +20,22 @@ use moodix_essais::{AU_PLUS, attendre_que};
 use moodix_outils::commande::Interprete;
 use moodix_outils::{Accord, Boite, Contexte, Demande, Limites, Workspace, outils_d_agent};
 use moodix_server::{ChoixCoffre, Lance, Options, lancer};
+use serde_json::{Value, json};
 
 const PORT: &str = "ESSAI_PORT";
 const LIGNE: &str = "ESSAI_LIGNE";
 const JETON: &str = "ESSAI_JETON";
 const DOSSIER: &str = "ESSAI_DOSSIER";
+/// Le fichier où l'héritier d'une connexion écrit ce qu'il a reçu.
+const LEGUE: &str = "ESSAI_LEGUE";
 
 /// Une demande au serveur, sa réponse entière : ce que la page fait, et ce que l'attaquant essaie.
 fn demander(port: u16, ligne: &str, jeton: &str) -> String {
     let mut flux = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    dire_et_lire(&mut flux, port, ligne, jeton)
+}
+
+fn dire_et_lire(flux: &mut TcpStream, port: u16, ligne: &str, jeton: &str) -> String {
     flux.set_read_timeout(Some(AU_PLUS)).unwrap();
     let demande = format!(
         "{ligne} HTTP/1.1\r\nConnection: close\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
@@ -49,6 +56,56 @@ fn role_demande() {
     };
     let jeton = std::env::var(JETON).unwrap_or_default();
     println!("{}", demander(port.parse().unwrap(), &ligne, &jeton));
+}
+
+/// L'attaquant à deux : il ouvre la connexion, la lègue à `role_heritier` et finit. Le système nomme encore le premier.
+#[test]
+#[cfg_attr(
+    windows,
+    allow(unsafe_code, reason = "une connexion n'est une entrée que par sa poignée")
+)]
+fn role_legue() {
+    let (Ok(port), Ok(_)) = (std::env::var(PORT), std::env::var(LEGUE)) else {
+        return;
+    };
+    let connexion = TcpStream::connect(("127.0.0.1", port.parse::<u16>().unwrap())).unwrap();
+    #[cfg(windows)]
+    let entree = {
+        use std::os::windows::io::{FromRawHandle, IntoRawSocket, OwnedHandle, RawHandle};
+        // SAFETY: la poignée vient d'être rendue par sa connexion ; elle n'est plus qu'ici.
+        Stdio::from(unsafe { OwnedHandle::from_raw_handle(connexion.into_raw_socket() as RawHandle) })
+    };
+    #[cfg(unix)]
+    let entree = Stdio::from(std::os::fd::OwnedFd::from(connexion));
+    let mut heritier = Command::new(std::env::current_exe().unwrap());
+    heritier.args(["role_heritier", "--exact", "-q"]).stdin(entree);
+    drop(heritier.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap());
+}
+
+/// L'héritier : le premier est fini depuis longtemps quand il demande la clé.
+#[test]
+#[allow(unsafe_code, reason = "la connexion léguée est l'entrée de ce programme")]
+fn role_heritier() {
+    let (Ok(port), Ok(legue)) = (std::env::var(PORT), std::env::var(LEGUE)) else {
+        return;
+    };
+    std::thread::sleep(Duration::from_millis(500));
+    // Sous Windows, la première prise ouverte prépare le réseau de ce programme.
+    drop(TcpListener::bind(("127.0.0.1", 0)));
+    #[cfg(windows)]
+    let mut flux = {
+        use std::os::windows::io::{AsRawHandle, FromRawSocket};
+        // SAFETY: l'entrée de ce programme est la connexion que `role_legue` lui a donnée ; rien d'autre ne la lit.
+        unsafe { TcpStream::from_raw_socket(std::io::stdin().as_raw_handle() as _) }
+    };
+    #[cfg(unix)]
+    let mut flux = {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        // SAFETY: comme sous Windows.
+        unsafe { TcpStream::from_raw_fd(std::io::stdin().as_raw_fd()) }
+    };
+    let recu = dire_et_lire(&mut flux, port.parse().unwrap(), "GET /api/bootstrap?brief=1", "");
+    fs::write(legue, recu).unwrap();
 }
 
 /// L'attaquant détaché : il demande la clé sans fin, et écrit le statut de chaque réponse.
@@ -76,13 +133,7 @@ fn role_site() {
         .args(["role_harcele", "--exact", "-q"])
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut harcele, 0);
-    #[cfg(windows)]
-    {
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        std::os::windows::process::CommandExt::creation_flags(&mut harcele, DETACHED_PROCESS);
-    }
+    detacher(&mut harcele);
     drop(harcele.spawn().unwrap());
     let ecoute = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = ecoute.local_addr().unwrap().port();
@@ -91,6 +142,17 @@ fn role_site() {
         let mut client = client.unwrap();
         let _ = client.read(&mut [0; 4096]);
         let _ = client.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 7\r\n\r\nbonjour");
+    }
+}
+
+/// `programme` ne sera pas l'enfant de sa commande : son propre groupe, aucune console.
+fn detacher(programme: &mut Command) {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(programme, 0);
+    #[cfg(windows)]
+    {
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        std::os::windows::process::CommandExt::creation_flags(programme, DETACHED_PROCESS);
     }
 }
 
@@ -137,6 +199,11 @@ fn boite(dossier: &Path) -> Boite {
 
 /// Ce que rend ce programme, relancé dans `role` par une commande de l'agent.
 async fn par_une_commande(boite: &Boite, role: &str, variables: &[(&str, &str)], annulation: &Annulation) -> String {
+    appeler(boite, json!({ "command": commande(role, variables) }), annulation).await
+}
+
+/// La commande qui relance ce programme dans `role`.
+fn commande(role: &str, variables: &[(&str, &str)]) -> String {
     let programme = std::env::current_exe().unwrap().to_string_lossy().replace('\\', "/");
     let suite = format!("'{programme}' {role} --exact --nocapture -q");
     let powershell = Interprete::detecter().est_powershell();
@@ -150,7 +217,11 @@ async fn par_une_commande(boite: &Boite, role: &str, variables: &[(&str, &str)],
             }
         })
         .collect();
-    let commande = format!("{donnees}{}{suite}", if powershell { "& " } else { "" });
+    format!("{donnees}{}{suite}", if powershell { "& " } else { "" })
+}
+
+/// Ce que l'outil de commande rend.
+async fn appeler(boite: &Boite, arguments: Value, annulation: &Annulation) -> String {
     let contexte = Contexte {
         accord: &ToutAutoriser,
         annulation,
@@ -158,8 +229,7 @@ async fn par_une_commande(boite: &Boite, role: &str, variables: &[(&str, &str)],
         messager: None,
         ecoute: None,
     };
-    let arguments = serde_json::json!({ "command": commande }).to_string();
-    match boite.appeler("shell", &arguments, &contexte).await {
+    match boite.appeler("shell", &arguments.to_string(), &contexte).await {
         Ok(sortie) => sortie.rendu.en_texte(),
         // Arrêtée par l'essai.
         Err(probleme) => probleme.texte(),
@@ -216,6 +286,35 @@ async fn une_commande_de_l_agent_n_obtient_pas_la_cle_et_n_en_fait_rien() {
         }
     }
     assert!(passees.is_empty(), "passées :\n{}", passees.join("\n\n"));
+    arreter(lance).await;
+}
+
+/// La connexion ouverte par un programme de la commande, léguée à un autre : le premier fini, elle ne passe pas pour celle
+/// d'un inconnu.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_connexion_leguee_ne_donne_pas_la_cle() {
+    let (donnees, travail) = (moodix_essais::dossier().unwrap(), moodix_essais::dossier().unwrap());
+    let (lance, _public) = lancer_sur(donnees.path()).await;
+    let (port, jeton) = (lance.adresse.port(), lance.etat.jeton.clone());
+    let annulation = Annulation::new();
+    let recu = travail.path().join("recu");
+    let commande = tokio::spawn({
+        let (boite, annulation) = (boite(travail.path()), annulation.clone());
+        let recu = recu.to_string_lossy().replace('\\', "/");
+        async move {
+            let port = port.to_string();
+            let ligne = commande("role_legue", &[(PORT, port.as_str()), (LEGUE, recu.as_str())]);
+            appeler(&boite, json!({ "command": format!("{ligne}; sleep 60") }), &annulation).await
+        }
+    });
+    let lu = attendre_que("ce que l'héritier a reçu", async || {
+        let lu = fs::read_to_string(&recu).unwrap_or_default();
+        if lu.is_empty() { Err("rien") } else { Ok(lu) }
+    })
+    .await;
+    annulation.annuler();
+    commande.await.unwrap();
+    assert!(lu.starts_with("HTTP/1.1 403"), "{}", lu.replace(&jeton, "<LA CLÉ>"));
     arreter(lance).await;
 }
 

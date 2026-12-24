@@ -5,7 +5,7 @@
 //! `SIGTERM` envoyé au groupe (l'arrêt propre) est pour le programme : le gardien l'ignore et attend sa fin.
 //!
 //! Pour une commande de l'agent (`ADOPTER`), sous Linux, il adopte aussi ce qu'elle détache (`setsid`) : cela reste son
-//! descendant, donc reconnaissable (`agent`), et s'arrête avec elle.
+//! descendant, donc reconnaissable (`agent`), et s'arrête avec elle, ou avec le serveur.
 //!
 //! Le serveur est son parent : il est surveillé par `pidfd_open` et `poll` sous Linux, `kqueue` (`NOTE_EXIT`) sous
 //! Mac (écrit, jamais essayé sur un Mac) ; à défaut, le parent est regardé toutes les 200 ms (le gardien change de
@@ -50,6 +50,10 @@ pub fn garder(serveur: u32, programme: &OsStr, arguments: &[OsString]) -> i32 {
     };
     let surveillance = thread::Builder::new().name("moodix-garde".into()).spawn(move || {
         attendre_la_fin_de(serveur);
+        // Ce que la commande a détaché n'est plus du groupe : il survivrait à un plantage du serveur.
+        if adopte {
+            super::agent::tuer_les_descendants(std::process::id());
+        }
         // SAFETY: `kill(0, …)` vise le groupe du gardien : lui-même, le programme et ce qu'il a lancé.
         unsafe {
             libc::kill(0, libc::SIGKILL);

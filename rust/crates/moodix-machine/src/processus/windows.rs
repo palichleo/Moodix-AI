@@ -15,7 +15,7 @@ use std::ptr;
 use std::sync::Arc;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_MORE_DATA, FILETIME, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
@@ -27,7 +27,7 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
 };
 use windows_sys::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, IDLE_PRIORITY_CLASS, OpenProcess, OpenThread,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, GetProcessTimes, IDLE_PRIORITY_CLASS, OpenProcess, OpenThread,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, ResumeThread, THREAD_SUSPEND_RESUME, WaitForSingleObject,
 };
 
@@ -230,6 +230,49 @@ pub(super) fn lancer(commande: &Commande) -> io::Result<Enfant> {
         fin: None,
         agent: suivie,
     })
+}
+
+/// Quand un processus est né.
+pub(super) enum Naissance {
+    /// À cette heure du système (`FILETIME`) ; il vit.
+    Le(i64),
+    /// Il n'y a plus de processus de ce numéro.
+    Fini,
+    /// Il existe, et le système ne laisse rien en lire (un service).
+    Cachee,
+}
+
+pub(super) fn naissance(pid: u32) -> Naissance {
+    // SAFETY: ouvrir un processus par son numéro, pour lire seulement ; fermé par `Poignee`.
+    let ouvert = Poignee::de(unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid) });
+    let Some(processus) = ouvert else {
+        let refuse = io::Error::last_os_error().raw_os_error() == Some(ERROR_ACCESS_DENIED as i32);
+        return if refuse { Naissance::Cachee } else { Naissance::Fini };
+    };
+    // SAFETY: une poignée valide, ouverte avec SYNCHRONIZE ; attente nulle. Fini, un processus garde son numéro tant que
+    // quelqu'un en tient une poignée.
+    if unsafe { WaitForSingleObject(processus.0, 0) } != WAIT_TIMEOUT {
+        return Naissance::Fini;
+    }
+    let vide = FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut nee, mut finie, mut noyau, mut sienne) = (vide, vide, vide, vide);
+    // SAFETY: une poignée valide, ouverte pour lire ; quatre structures à nous, que le système écrit.
+    let fait = unsafe {
+        GetProcessTimes(
+            processus.0,
+            &raw mut nee,
+            &raw mut finie,
+            &raw mut noyau,
+            &raw mut sienne,
+        )
+    };
+    if fait == 0 {
+        return Naissance::Cachee;
+    }
+    Naissance::Le((i64::from(nee.dwHighDateTime) << 32) | i64::from(nee.dwLowDateTime))
 }
 
 pub(super) fn vivant(pid: u32) -> bool {

@@ -1,5 +1,7 @@
 //! La protection de chaque demande, comme l'ancien serveur la faisait, dans le même ordre :
-//! 1. l'hôte (`Host`) est `127.0.0.1:<port>` ou `localhost:<port>` ;
+//! 1. l'hôte (`Host`) est `127.0.0.1:<port>` ou `localhost:<port>` ; sous ce second nom, la page renvoie au premier et
+//!    la clé n'est pas donnée (24/12) : `localhost` se lit aussi `::1`, où un autre programme peut écouter sur ce port,
+//!    servir sa page, puis se taire ; pour le navigateur, elle et Moodix sont le même site, et elle lirait la clé ;
 //! 2. une origine (`Origin`) donnée est `http://127.0.0.1:<port>` ou `http://localhost:<port>` ;
 //! 3. une demande d'un autre site (`Sec-Fetch-Site: cross-site`) est refusée ;
 //! 4. sous `/api/`, sauf `GET /api/bootstrap`, la clé de la page (`Authorization: Bearer <jeton>`) ;
@@ -14,7 +16,7 @@
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use hmac::{Hmac, Mac};
 use moodix_core::{Code, Probleme};
 use sha2::Sha256;
@@ -85,6 +87,9 @@ fn refus(etat: &Etat, requete: &Request) -> Option<Probleme> {
     }
     let chemin = requete.uri().path();
     let libre = requete.method() == Method::GET && chemin == "/api/bootstrap";
+    if chemin == "/api/bootstrap" && hote.starts_with("localhost") {
+        return Some(Probleme::new(Code::HoteRefuse));
+    }
     if chemin.starts_with("/api/") && !libre {
         let donnee = entete(entetes, header::AUTHORIZATION).unwrap_or_default();
         let attendue = format!("Bearer {}", etat.jeton);
@@ -95,6 +100,17 @@ fn refus(etat: &Etat, requete: &Request) -> Option<Probleme> {
     None
 }
 
+/// La page demandée au nom de `localhost` s'ouvre à `127.0.0.1`, comme Moodix l'ouvre lui-même.
+fn renvoi(etat: &Etat, requete: &Request) -> Option<Response> {
+    let par_localhost = entete(requete.headers(), header::HOST).is_some_and(|hote| hote.starts_with("localhost"));
+    if !par_localhost || requete.uri().path() != "/" {
+        return None;
+    }
+    let question = requete.uri().query().map(|question| format!("?{question}"));
+    let vers = format!("http://127.0.0.1:{}/{}", etat.port, question.unwrap_or_default());
+    Some(Redirect::temporary(&vers).into_response())
+}
+
 /// Le garde de toutes les demandes : leurs refus, puis les en-têtes de toutes les réponses.
 pub async fn garde(State(etat): State<Etat>, requete: Request, suivant: Next) -> Response {
     let mut refusee = refus(&etat, &requete);
@@ -103,9 +119,10 @@ pub async fn garde(State(etat): State<Etat>, requete: Request, suivant: Next) ->
     {
         refusee = demandeur.refus().await;
     }
-    let mut reponse = match refusee {
-        Some(probleme) => Erreur(probleme).into_response(),
-        None => suivant.run(requete).await,
+    let mut reponse = match (refusee, renvoi(&etat, &requete)) {
+        (Some(probleme), _) => Erreur(probleme).into_response(),
+        (None, Some(renvoi)) => renvoi,
+        (None, None) => suivant.run(requete).await,
     };
     let entetes = reponse.headers_mut();
     entetes.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));

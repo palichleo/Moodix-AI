@@ -216,6 +216,47 @@ fn role_commande() {
     }
 }
 
+/// Une connexion donnée à un autre programme, comme son entrée.
+#[cfg_attr(
+    windows,
+    allow(unsafe_code, reason = "une connexion n'est une entrée que par sa poignée")
+)]
+fn en_entree(connexion: TcpStream) -> Stdio {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{FromRawHandle, IntoRawSocket, OwnedHandle, RawHandle};
+        // SAFETY: la poignée vient d'être rendue par sa connexion ; elle n'est plus qu'ici.
+        Stdio::from(unsafe { OwnedHandle::from_raw_handle(connexion.into_raw_socket() as RawHandle) })
+    }
+    #[cfg(unix)]
+    Stdio::from(std::os::fd::OwnedFd::from(connexion))
+}
+
+/// Ouvre une connexion, la lègue à un programme qui la garde, et finit aussitôt : le système la dit encore à lui.
+#[test]
+fn role_testateur() {
+    if !role("role_testateur") {
+        return;
+    }
+    let port: u16 = env::var(PORT).unwrap().parse().unwrap();
+    let connexion = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let sien = connexion.local_addr().unwrap().port();
+    let mut heritier = std_role("role_petit_enfant");
+    drop(heritier.stdin(en_entree(connexion)).spawn().unwrap());
+    dire(&format!("client {}", std::process::id()));
+    dire(&format!("port {sien}"));
+}
+
+/// Une commande qui tourne encore une fois sa connexion léguée ; elle dit quand celui qui l'a ouverte est fini.
+#[test]
+fn role_commande_qui_legue() {
+    if role("role_commande_qui_legue") {
+        std_role("role_testateur").status().unwrap();
+        dire("legue 1");
+        std::thread::sleep(VIE_MAX);
+    }
+}
+
 /// Joue le serveur : lance l'enfant par `processus`, redit les numéros, attend d'être tué.
 #[test]
 fn role_serveur() {
@@ -235,6 +276,34 @@ fn role_serveur() {
         dire(&format!("petit-enfant {petit}"));
         tokio::time::sleep(VIE_MAX).await;
         drop(enfant);
+    });
+}
+
+/// Joue le serveur d'une commande de l'agent, dont un programme détaché n'a plus de parent.
+#[test]
+fn role_serveur_d_une_commande() {
+    if !role("role_serveur_d_une_commande") {
+        return;
+    }
+    let execution = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    execution.block_on(async {
+        let ecoute = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = ecoute.local_addr().unwrap().port().to_string();
+        let commande = commande_role("role_commande").variable(PORT, port).de_l_agent();
+        let mut commande = processus::lancer(commande).await.unwrap();
+        dire(&format!("lance {}", commande.pid()));
+        let mut lignes = Lignes::new(commande.sortie().unwrap());
+        while let Some(ligne) = lignes.suivante().await.unwrap() {
+            if let Some(pid) = message(&ligne).and_then(|dit| dit.strip_prefix("client ")) {
+                dire(&format!("detache {pid}"));
+                break;
+            }
+        }
+        tokio::time::sleep(VIE_MAX).await;
+        drop(commande);
     });
 }
 
@@ -275,6 +344,33 @@ fn le_serveur_tue_de_force_n_en_laisse_aucun() {
         morts(&[lance, enfant, petit]),
         [true; 3],
         "lancé (gardien sous Unix), enfant, petit-enfant"
+    );
+}
+
+/// Le même, d'une commande de l'agent : ce qu'elle a détaché, qui n'est plus de son groupe ni l'enfant de personne, ne
+/// survit pas non plus à Moodix. (Mac : rien ne le retrouve.)
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn le_serveur_tue_de_force_ne_laisse_pas_ce_qu_une_commande_a_detache() {
+    if est_un_role() {
+        return;
+    }
+    let mut serveur = std_role("role_serveur_d_une_commande")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lignes = BufReader::new(serveur.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok);
+    let lance = lire_pid(&mut lignes, "lance");
+    let detache = lire_pid(&mut lignes, "detache");
+    assert!(processus::vivant(lance) && processus::vivant(detache));
+    serveur.kill().unwrap();
+    serveur.wait().unwrap();
+    assert_eq!(
+        morts(&[lance, detache]),
+        [true; 2],
+        "la commande, son programme détaché"
     );
 }
 
@@ -338,6 +434,10 @@ async fn ce_qu_un_programme_fini_a_lance_ne_lui_survit_pas() {
     assert_eq!(morts(&[petit]), [true], "petit-enfant");
 }
 
+/// Les commandes de l'agent qui tournent se comptent pour tout le programme : un essai qui en lance une à la fois.
+#[cfg(any(windows, target_os = "linux"))]
+static UNE_COMMANDE_A_LA_FOIS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Au bout d'une connexion, une commande de l'agent se reconnaît même par un programme qu'elle a détaché et dont le parent
 /// est fini ; un autre programme de Moodix, ou celui-ci, non.
 #[cfg(any(windows, target_os = "linux"))]
@@ -348,6 +448,7 @@ async fn une_commande_de_l_agent_se_reconnait_au_bout_d_une_connexion() {
     if est_un_role() {
         return;
     }
+    let _seule = UNE_COMMANDE_A_LA_FOIS.lock().await;
     let ecoute = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let serveur = ecoute.local_addr().unwrap();
     let client = async |commande: Commande| {
@@ -382,6 +483,61 @@ async fn une_commande_de_l_agent_se_reconnait_au_bout_d_une_connexion() {
     drop(commande);
     assert_eq!(morts(&[detache]), [true], "le client détaché");
     assert!(!agent::commandes_en_cours());
+}
+
+/// Une connexion ouverte par un programme de la commande, puis léguée à un autre avant de finir : le système nomme encore
+/// le premier, qui n'est plus dans l'arbre. Elle reste celle de la commande.
+#[cfg(any(windows, target_os = "linux"))]
+#[tokio::test]
+async fn une_connexion_leguee_par_un_programme_fini_reste_celle_de_la_commande() {
+    use moodix_machine::processus::agent::{self, Programme};
+    use std::net::{SocketAddr, TcpListener};
+    if est_un_role() {
+        return;
+    }
+    let ecoute = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let serveur = ecoute.local_addr().unwrap();
+    let _seule = UNE_COMMANDE_A_LA_FOIS.lock().await;
+    let commande = commande_role("role_commande_qui_legue")
+        .variable(PORT, serveur.port().to_string())
+        .de_l_agent();
+    let mut commande = processus::lancer(commande).await.unwrap();
+    let mut lignes = Lignes::new(commande.sortie().unwrap());
+    let (mut testateur, mut port) = (0, 0);
+    loop {
+        let ligne = lignes.suivante().await.unwrap().unwrap();
+        let dit = |nom: &str| message(&ligne)?.strip_prefix(nom)?.trim().parse::<u32>().ok();
+        testateur = dit("client ").unwrap_or(testateur);
+        port = dit("port ").unwrap_or(port);
+        if dit("legue ").is_some() {
+            break;
+        }
+    }
+    assert!(attendre_mort(testateur, AU_PLUS), "celui qui l'a ouverte est fini");
+    let sien = SocketAddr::from(([127, 0, 0, 1], u16::try_from(port).unwrap()));
+    assert_eq!(agent::au_bout_de(sien, serveur), Programme::DeLAgent);
+    commande.tuer().await.unwrap();
+}
+
+/// Une connexion que Moodix a reçue (celle de la page, avec sa clé) n'est pas donnée aux programmes qu'il lance : fermée
+/// ici, elle l'est pour tout le monde.
+#[tokio::test]
+async fn une_connexion_recue_ne_passe_pas_a_ce_que_moodix_lance() {
+    use std::io::Read;
+    if est_un_role() {
+        return;
+    }
+    let ecoute = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let mut page = TcpStream::connect(ecoute.local_addr().unwrap()).unwrap();
+    let (recue, _) = ecoute.accept().await.unwrap();
+    let mut lance = processus::lancer(commande_role("role_dort")).await.unwrap();
+    drop(recue);
+    page.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let lu = tokio::task::spawn_blocking(move || page.read(&mut [0; 16]))
+        .await
+        .unwrap();
+    assert_eq!(lu.unwrap(), 0, "un programme lancé tient encore la connexion");
+    lance.tuer().await.unwrap();
 }
 
 #[tokio::test]

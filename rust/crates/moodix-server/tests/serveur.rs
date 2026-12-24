@@ -136,8 +136,25 @@ async fn la_protection_refuse_ce_qu_elle_refusait() {
         (hote.statut, hote.json()["error"].clone()),
         (403, json!("Hôte refusé."))
     );
-    let localhost = demander(&lance, "GET /", &[("Host", &format!("localhost:{port}"))], "").await;
-    assert_eq!(localhost.statut, 200);
+    // `localhost` ouvre la page à `127.0.0.1`, et n'obtient jamais la clé : un autre programme peut écouter sur ce port à
+    // `::1`, et sa page passerait pour celle de Moodix.
+    let par_localhost = [("Host", &*format!("localhost:{port}"))];
+    let localhost = demander(&lance, "GET /?essai=1", &par_localhost, "").await;
+    assert_eq!(localhost.statut, 307);
+    assert_eq!(
+        localhost.entete("location"),
+        Some(&*format!("http://127.0.0.1:{port}/?essai=1"))
+    );
+    assert_eq!(demander(&lance, "GET /app.js", &par_localhost, "").await.statut, 200);
+    for ligne in [
+        "GET /api/bootstrap",
+        "GET /api/bootstrap?brief=1",
+        "HEAD /api/bootstrap",
+    ] {
+        let refusee = demander(&lance, ligne, &par_localhost, "").await;
+        assert_eq!(refusee.statut, 403, "{ligne}");
+        assert!(!refusee.corps.contains(&lance.etat.jeton));
+    }
     let origine = demander(&lance, "GET /", &[("Origin", "http://exemple.com")], "").await;
     assert_eq!(
         (origine.statut, origine.json()["error"].clone()),

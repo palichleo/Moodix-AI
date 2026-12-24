@@ -73,7 +73,7 @@ Règles :
   la mort du fil qui a lancé, et laisse les petits-enfants. Partout, quand le programme (ou son gardien) finit, ce
   qu'il a lancé et qui tourne encore est tué. Une commande écrite par le modèle (`Commande::de_l_agent`) est en plus
   suivie, pour que le serveur ne lui réponde pas (§ 3) ; sous Linux, son gardien adopte ce qu'elle détache
-  (`PR_SET_CHILD_SUBREAPER`) et le tue à sa fin (compilé, jamais essayé). L'arrêt propre arrête d'abord chaque moteur par son protocole, puis
+  (`PR_SET_CHILD_SUBREAPER`) et le tue à sa fin et à celle du serveur (compilé, jamais essayé). L'arrêt propre arrête d'abord chaque moteur par son protocole, puis
   `SIGTERM` au groupe (que le gardien laisse au programme), puis la force.
 - **Clés d'API** (OpenRouter, Claude, Runware, le jeton Hugging Face, le compte ChatGPT) : dans le coffre du système
   (Gestionnaire d'identification Windows, Trousseau Mac, Secret Service Linux), par la bibliothèque `keyring`, sous
@@ -160,6 +160,14 @@ système, une fois par connexion : la table TCP et le Job de la commande (Window
 gardien (Linux, compilé, jamais essayé). Dans l'arbre d'une commande, même détaché, même avec la clé : 403. Si le système
 ne nomme personne deux fois de suite, seul ce qui donne la clé, un droit, un service ou une création est refusé. Un
 en-tête n'y compte pas : une commande écrit ceux qu'elle veut. Aucune commande en cours : rien n'est cherché.
+- La table TCP nomme qui a ouvert la connexion, même fini : une commande ouvrait la sienne, la léguait à un autre de ses
+  programmes et finissait ; l'héritier passait pour un inconnu et recevait la clé (essayé le 24/12). Un propriétaire ne
+  compte donc que s'il vit et s'il est né avant la connexion ; sinon, elle est à la commande. Né « plus tard que maintenant »,
+  c'est l'horloge du système qui a reculé : il compte. Un service dont le système ne laisse rien lire est dans le doute.
+- La clé ne se donne qu'à `127.0.0.1`, d'où Moodix ouvre toujours sa page ; `http://localhost:<port>/` y renvoie. Au nom de
+  `localhost`, un programme peut écouter sur `[::1]` au port de Moodix, y servir sa page, puis se taire : pour le navigateur,
+  c'est le même site, et cette page, restée ouverte même après lui, lirait la clé. (À `127.0.0.1`, Windows lui refuse ce port.)
+
 Ce qu'un programme du même compte peut toujours faire, commande du modèle comprise :
 - demander le travail à un programme qu'elle n'a pas lancé, donc hors de son arbre : WMI, une tâche planifiée,
   l'explorateur, `systemd-run --user`, un conteneur, un navigateur déjà ouvert et pilotable ; sous Linux, tuer son gardien ;
@@ -168,7 +176,7 @@ Ce qu'un programme du même compte peut toujours faire, commande du modèle comp
 Mac : non couvert, une commande y prend encore la clé de session. Rien ne remplace donc de relire une commande.
 
 **La protection, portée telle quelle** (`moodix-server/src/securite.rs`, même ordre) : `Host` est
-`127.0.0.1:<port>` ou `localhost:<port>` (403 « Hôte refusé. ») ; une `Origin` donnée est l'une des deux adresses
+`127.0.0.1:<port>` ou `localhost:<port>` (403 « Hôte refusé. » ; la clé, à la première seulement) ; une `Origin` donnée est l'une des deux adresses
 (403) ; `Sec-Fetch-Site: cross-site` refusé (403) ; sous `/api/`, sauf `GET /api/bootstrap`, la clé de la page
 `Authorization: Bearer <jeton>` (64 hexadécimaux tirés à chaque lancement, comparés en temps constant ; 401 « Accès
 refusé. Rechargez la page. ») ; les adresses des médias signées `?key=` = HMAC-SHA256(`media-secret`, `id/partie`)
@@ -798,7 +806,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   les essais de tout le workspace.
 - Le programme livré : `cargo run -p moodix-livrer --release` (`rust/outils/livrer`) : aucun chemin de ce poste
   dedans, sa taille, la liste de ses bibliothèques et licences (`BIBLIOTHEQUES.txt`, celle de Windows gardée dans
-  `crates/moodix/`), aucune GPL seule. La fenêtre sous Mac n'a pas pu être vérifiée depuis Windows
+  `crates/moodix/`), aucune GPL seule. Elle est installée avec la licence de Moodix et `THIRD_PARTY_NOTICES.md` : une bibliothèque de
+  plus, dans le programme ou dans la page, y est nommée dans le même enregistrement (24/12). La fenêtre sous Mac n'a pas pu être vérifiée depuis Windows
   (objc2-exception-helper se compile en C).
 - Mac, sans Mac : `cargo clippy --target aarch64-apple-darwin --all-targets -p <crate>` vérifie les crates sans code C
   (toutes sauf `moodix-store`, `moodix-net` et ce qui en dépend : SQLite et ring se compilent en C et demandent le
