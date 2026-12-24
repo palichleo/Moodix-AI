@@ -73,6 +73,28 @@ fn un_message_relu_par_le_modele_garde_sa_forme_json_exacte() {
 }
 
 #[test]
+fn seuls_les_messages_changes_s_ecrivent() {
+    let lieu = lieu();
+    let mut messages: Vec<Value> = (0..40).map(|rang| message(&format!("message {rang}"))).collect();
+    let lignes_ecrites = |messages: &[Value]| {
+        let avant = lieu.base.tenir().total_changes();
+        enregistrer_simple(&lieu, json!({ "id": ID, "messages": messages })).unwrap();
+        let connexion = lieu.base.tenir();
+        assert_eq!(messages_de(&connexion, ID).unwrap(), messages);
+        connexion.total_changes() - avant
+    };
+    lignes_ecrites(&messages);
+    // Un message de plus : lui, et la ligne de la conversation.
+    messages.push(message("un de plus"));
+    assert_eq!(lignes_ecrites(&messages), 2);
+    // Une réponse changée au milieu, puis des messages retirés : la version d'avant est gardée, et le journal le dit.
+    messages[20] = message("changé");
+    assert_eq!(lignes_ecrites(&messages), 4);
+    messages.truncate(30);
+    assert_eq!(lignes_ecrites(&messages), 14);
+}
+
+#[test]
 fn l_ordre_est_celui_de_la_creation_meme_apres_un_nouvel_enregistrement() {
     let lieu = lieu();
     enregistrer_simple(&lieu, json!({ "id": ID, "messages": [message("premier")] })).unwrap();

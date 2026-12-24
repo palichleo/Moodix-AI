@@ -59,7 +59,7 @@ impl Racines {
 }
 
 /// Les dossiers des fichiers de génération : celui de Moodix (`propre`) et les choix de l'utilisateur.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DossiersModeles {
     /// Le dossier des modèles de Moodix (`models/` des données, ou celui de l'installeur).
     pub propre: PathBuf,

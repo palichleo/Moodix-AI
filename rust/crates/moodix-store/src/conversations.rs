@@ -585,13 +585,20 @@ pub fn enregistrer_dans(
     Ok(resume)
 }
 
-/// Les messages d'une conversation remplacés par `messages`.
+/// Les messages d'une conversation remplacés par `messages`. Seuls ceux qui changent s'écrivent : une réponse enregistre sa
+/// conversation à chaque pas, et une longue se réécrivait en entier.
 pub fn ecrire_messages(connexion: &Connection, id: &str, messages: &[Value]) -> Result<(), Probleme> {
     connexion
-        .execute("DELETE FROM messages WHERE conversation = ?1", params![id])
+        .execute(
+            "DELETE FROM messages WHERE conversation = ?1 AND rang >= ?2",
+            params![id, messages.len() as i64],
+        )
         .sql()?;
     let mut requete = connexion
-        .prepare_cached("INSERT INTO messages (conversation, rang, json) VALUES (?1, ?2, ?3)")
+        .prepare_cached(
+            "INSERT INTO messages (conversation, rang, json) VALUES (?1, ?2, ?3)
+             ON CONFLICT (conversation, rang) DO UPDATE SET json = excluded.json WHERE json <> excluded.json",
+        )
         .sql()?;
     for (rang, message) in messages.iter().enumerate() {
         requete.execute(params![id, rang as i64, message.to_string()]).sql()?;

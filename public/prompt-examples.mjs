@@ -117,8 +117,11 @@ export function setupPromptExamples({ prompt, layer, words, icon, shown, held = 
     drawnKind = '';
 
   function draw() {
-    const example = EXAMPLES[at.index];
-    words.textContent = still() ? example.text : example.text.slice(0, at.shown);
+    const example = EXAMPLES[at.index],
+      text = still() ? example.text : example.text.slice(0, at.shown);
+    // (The same piece of text, its letters changed: a new one at each letter had every style of the page read again.)
+    if (words.firstChild) words.firstChild.data = text;
+    else words.textContent = text;
     if (drawnKind !== example.kind) {
       drawnKind = example.kind;
       icon.dataset.kind = example.kind;

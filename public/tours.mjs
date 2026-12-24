@@ -20,8 +20,10 @@ const FINIS = ['fini', 'interrompu', 'echec'];
 const MODELE_LA = ['modele', 'outil', 'effet', 'attente', 'file', ...FINIS];
 /** Une création finie, le modèle du chat revient sur la carte : ses prises sont déjà là. */
 const PRISES_PRETES = 'Vos prises sont prêtes. Moodix AI revient sur la carte graphique pour vous répondre.';
-/** Les mots du modèle se dessinent au plus une fois par ce temps (ms) : mettre en forme un long texte coûte. */
-const ENTRE_DEUX_DESSINS = 55;
+/** Les mots du modèle se dessinent au plus une fois par ce temps (ms) : mettre en forme un long texte coûte. Page cachée, personne ne les lit. */
+const ENTRE_DEUX_DESSINS = 55,
+  PAGE_CACHEE = 1000;
+const aRedessiner = dessinee => performance.now() - dessinee > (globalThis.document?.hidden ? PAGE_CACHEE : ENTRE_DEUX_DESSINS);
 
 /** Le tour attend l'accord de l'utilisateur pour un outil d'agent (une commande, une écriture hors du Workspace). */
 const attendUnAccord = tour => tour?.etat === 'attente' && tour?.attente?.kind === 'accord';
@@ -366,7 +368,7 @@ export async function tourParLeServeur(t) {
         }
         reasoning += delta.reasoning_content || '';
         dessinerLeMorceau(view, chunk, delta);
-        if (performance.now() - lastRender > 55) render({ vivante: true });
+        if (aRedessiner(lastRender)) render({ vivante: true });
         return;
       }
       case 'texte':
@@ -711,7 +713,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
         output += delta.content || '';
         reasoning += delta.reasoning_content || '';
         dessinerLeMorceau(view, evenement.morceau, delta);
-        if (performance.now() - dessinee > ENTRE_DEUX_DESSINS) render({ vivante: true });
+        if (aRedessiner(dessinee)) render({ vivante: true });
         return;
       }
       case 'texte':

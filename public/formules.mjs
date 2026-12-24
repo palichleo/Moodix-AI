@@ -46,10 +46,11 @@ const commence = suite => !LIGNE_VIDE.test(suite) && (/[\\^_={}]/.test(suite) ||
 /**
  * Le texte, chaque formule remplacée par sa marque, et ses formules : `source` (son code tel qu'il est écrit), `seule` (elle a sa
  * ligne), `attend` (pas finie). `vivante` : le modèle écrit encore ; une formule ouverte et pas refermée est alors `attend`, et son
- * code ne se voit pas.
+ * code ne se voit pas. `ouvert` : la suite du texte peut encore changer ce qui est lu ici (du code, une formule pas refermés).
  */
 export function releverLesFormules(source, { vivante = false } = {}) {
   const formules = [];
+  let ouvert = false;
   const poser = formule => marque(formules.push(formule) - 1);
 
   function zone(texte, derniere) {
@@ -110,6 +111,8 @@ export function releverLesFormules(source, { vivante = false } = {}) {
         depuis = i + borne.length,
         ouverte = borne === '$' ? !lettre(texte[i - 1]) && !/^\s/.test(texte[depuis] ?? '') : true,
         fin = ouverte ? fermer({ '\\(': '\\)', '\\[': '\\]' }[borne] ?? borne, depuis) : -1;
+      // (Un seul « $ » ne se ferme jamais après une ligne vide.)
+      if (fin < 0 && derniere && borne !== '$') ouvert = true;
       if (fin >= 0) {
         const contenu = texte.slice(depuis, fin),
           apres = fin + borne.length,
@@ -166,5 +169,5 @@ export function releverLesFormules(source, { vivante = false } = {}) {
     morceaux.push({ code: true, lignes: [ligne] });
   }
   const texte = morceaux.map(({ code, lignes }, rang) => (code ? lignes.join('\n') : zone(lignes.join('\n'), rang === morceaux.length - 1))).join('\n');
-  return { texte, formules };
+  return { texte, formules, ouvert: ouvert || Boolean(code) };
 }

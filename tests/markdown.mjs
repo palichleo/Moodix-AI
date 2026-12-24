@@ -71,3 +71,30 @@ test('a list written right under a line of text never makes it a heading while i
   assert.equal(markdownToHtml('Titre\n---'), '<h2>Titre</h2>');
   assert.equal(markdownToHtml('Titre\n==='), '<h1>Titre</h1>');
 });
+
+test('une réponse qui s’écrit : son début acquis et sa suite font le même texte que le tout, à chaque signe', async () => {
+  const { markdownAuFil, markdownToHtml } = await import(renderer);
+  const morceaux = [
+    '## Titre\n', 'Un titre\n--\n', 'Une phrase, **du gras**, `du code`\n', 'deux lignes\nqui se suivent\n', '- un\n- deux\n', '- un\n\n- deux\n\n  suite\n', '1. a\n   ```\n   x\n   ```\n2. b\n',
+    '```js\nconst x = 1;\n\nconst y = `$$`;\n```\n', '~~~\n# rien\n', '- ```\n', '```\n', '| A | B |\n|---|---|\n| 1 | $x_1$ |\n| 2 | b |\n', '> cité\n> ```\n> a\n', '---\n', '    en retrait\n', '   \n',
+    'Soit $x_1$ et 5 $ ou 10 $.\n', '$$\nx = 1\n$$\n', '$$\n\nx = 2\n\n$$\n', '\\[ x_{1} \\]\n', '\\[\n\\begin{aligned}\nx\n\ny\n\\end{aligned}\n\\]\n', '\\( a\n', '\\)\n', '$$\n', '\\[1\\] note\n', 'un ` seul\n', '\\\\ fin\\\n',
+  ];
+  let graine = 7,
+    acquises = 0;
+  const hasard = n => (graine = (graine * 48271) % 2147483647) % n;
+  for (let tirage = 0; tirage < 80; tirage++) {
+    const entier = Array.from({ length: 14 }, () => morceaux[hasard(morceaux.length)] + (hasard(3) ? '\n' : '')).join('');
+    let debut = '',
+      html = '';
+    for (let fin = 1; fin <= entier.length; fin++) {
+      const ecrit = entier.slice(0, fin),
+        suite = markdownAuFil(ecrit.slice(debut.length));
+      assert.equal(html + suite.html, markdownToHtml(ecrit, { vivante: true }), JSON.stringify([debut, ecrit.slice(debut.length)]));
+      if (!suite.blocs) continue;
+      debut += suite.acquis;
+      html = markdownToHtml(debut, { vivante: true });
+      acquises++;
+    }
+  }
+  assert.ok(acquises > 100, `${acquises} débuts acquis`);
+});

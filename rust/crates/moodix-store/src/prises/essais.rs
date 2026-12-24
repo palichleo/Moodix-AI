@@ -289,8 +289,17 @@ fn les_prises_d_une_conversation_a_la_corbeille_partent_et_reviennent_avec_elle(
     let lieu = lieu();
     enregistrer_conversation(&lieu, CONV, None);
     mettre_ecrite(&lieu, creation(&run(1), CONV, &["a.png"], "2026-12-01T10:00:00.000Z"));
+    mettre_ecrite(&lieu, creation(&run(2), AUTRE, &["b.png"], "2026-12-01T11:00:00.000Z"));
     let connexion = lieu.base.tenir();
+    let nombres = |demandees: &[&str]| {
+        let ids: Vec<String> = demandees.iter().map(ToString::to_string).collect();
+        let listes = listes(&connexion, &lieu.session, &ids, false, false).unwrap().listes;
+        assert_eq!(listes.len(), demandees.len());
+        demandees.iter().map(|id| listes[*id].len()).collect::<Vec<_>>()
+    };
+    assert_eq!((nombres(&[CONV, AUTRE]), nombres(&[AUTRE])), (vec![1, 1], vec![1]));
     conversations::mettre_a_la_corbeille(&connexion, CONV, conversations::Raison::Utilisateur, "").unwrap();
+    assert_eq!(nombres(&[CONV, AUTRE]), [0, 1]);
     assert!(liste(&connexion, &lieu.session, CONV, false, false).unwrap().is_empty());
     assert_eq!(
         obtenir(&connexion, &lieu.session, CONV, &run(1), true)

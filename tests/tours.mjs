@@ -413,6 +413,30 @@ test('un tour repris dessine ses mots par paquets, sans en perdre, et dit que le
   assert.equal(lignes.size, 0);
 });
 
+test('page cachée, les mots reçus se dessinent une fois par seconde au plus ; à la fin, ils y sont tous', async t => {
+  t.after(() => delete globalThis.document);
+  globalThis.document = { hidden: true };
+  let maintenant = 5000;
+  t.mock.method(performance, 'now', () => maintenant);
+  const dessins = async cachee => {
+    globalThis.document.hidden = cachee;
+    const fil = fauxFil(),
+      textes = [],
+      { ui } = page({ renderText: (_, texte) => textes.push(texte) }),
+      fini = reprendreLeTour({ api: async () => ({ json: async () => ({ etat: 'modele' }) }), fil, ui, conversationId: 'c1', tour: { id: 't1', etat: 'modele' }, debut() {}, fin() {}, relire: async () => {} });
+    for (let rang = 0; rang < 400; rang++, maintenant += 10) fil.dire({ quoi: 'morceau', morceau: { choices: [{ delta: { content: 'mot ' } }] } });
+    const pendant = textes.length;
+    fil.dire({ quoi: 'etat', etat: 'fini', tour: { etat: 'fini', fin: {} } });
+    await fini;
+    assert.equal(textes.at(-1), 'mot '.repeat(400));
+    return pendant;
+  };
+  const vue = await dessins(false),
+    cachee = await dessins(true);
+  assert.ok(vue > 60, `${vue} dessins`);
+  assert.ok(cachee > 0 && cachee < 5, `${cachee} dessins, page cachée`);
+});
+
 test('un tour fini ou un serveur muet ne se reprend pas', async () => {
   const repond = corps => async () => ({ json: async () => corps });
   assert.equal(await tourVivant(repond({ tour: { id: 't1', etat: 'fini' } }), 'c1'), null);

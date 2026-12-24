@@ -30,6 +30,8 @@ const NEXT = new RegExp(
 );
 // A word after a number, on its line: what makes of a number a count (« 2 personnages »).
 const WORD = /[^\S\r\n]+\p{L}/uy;
+// How a name of a take or of a reference begins.
+const BEGINS = /#ref|prise|take/giu;
 // Code is not read: a block between fences (one still being written too), a word between backticks.
 const CODE = /```[\s\S]*?(?:```|$)|`[^`\n]*`/g;
 // Every set of cited takes of the page (one, in app.js): what deletes a take tells them all.
@@ -55,6 +57,8 @@ export function citedIn(text) {
     found.push({ kind, number });
   };
   for (let at = 0; at < source.length && found.length < MOST; at++) {
+    BEGINS.lastIndex = at;
+    at = BEGINS.exec(source)?.index ?? source.length;
     REF.lastIndex = at;
     let match = REF.exec(source);
     if (match) {

@@ -262,7 +262,8 @@ page n'a pas pu garder reste à l'écran (24/12) ; quittée avec son projet, ell
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
-transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`).
+transaction ; la révision protège toujours contre l'onglet qui écrit sur une copie périmée (409 `stale`). Seuls ses messages
+changés s'écrivent (24/12) : une réponse l'enregistre à chaque pas, et une longue se réécrivait en entier.
 
 **La reprise de l'ancien dossier** : règles dans `moodix-store/src/reprise/mod.rs` (jamais modifié, médias copiés et
 non déplacés ni liés, AVANT la base et hors de sa transaction, place du disque vérifiée, nom temporaire puis
@@ -541,7 +542,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
 - Les formules d'une réponse (24/12, `public/formules.mjs`, `public/composants/formule.mjs`, `public/chat/texte.mjs`) : `$…$`, `$$…$$`, `\(…\)`
   et `\[…\]` sont retirées du texte avant toute mise en forme, puis dessinées par KaTeX (`public/vendor/katex`, chargé à la première), par
   son arbre et non par `katex.render`, qui pose des attributs « style » que la page refuse. Jamais dans du code ni dans un message de
-  l'utilisateur. Une réponse qui s'écrit ne refait que le bloc où elle en est : tout remettre en page à chaque mot figeait la page.
+  l'utilisateur. Une réponse qui s'écrit ne refait que le bloc où elle en est, et ne relit pas ce qui le précède (`markdownAuFil`) ;
+  page cachée, elle ne se dessine qu'une fois par seconde.
 - Les programmes laissés en marche (24/12, `moodix_outils::programmes`, `moodix_store::programmes`, `routes/programmes.rs`).
   `shell` reçoit `background` (la commande part, Moodix la regarde cinq secondes au plus,
   puis rend son numéro, ses premières lignes et le fichier de sa sortie, que `read` lit) ; une commande qui atteint son délai

@@ -327,6 +327,55 @@ fn un_fichier_retrouve_par_son_nom_est_garde_tant_qu_il_reste_la() {
 }
 
 #[test]
+fn d_un_regard_chaque_dossier_n_est_lu_qu_une_fois_et_les_memes_fichiers_se_trouvent() {
+    let dossier = tempfile::tempdir().unwrap();
+    let racine = dossier.path().join("models");
+    fs::create_dir_all(racine.join("loras").join("styles")).unwrap();
+    for la in [
+        "Modele.safetensors",
+        "loras/Grain.safetensors",
+        "loras/styles/a.safetensors",
+        "loras/é.safetensors",
+    ] {
+        fs::write(racine.join(la), "x").unwrap();
+    }
+    let (registre, _) = registre_avec(
+        None,
+        Dossiers {
+            racines: Arc::new(Mutex::new(vec![racine.clone(), dossier.path().join("absent")])),
+            loras: None,
+            autres: None,
+        },
+    );
+    let noms = [
+        "Modele.safetensors",
+        "Grain.safetensors",
+        "styles/a.safetensors",
+        "é.safetensors",
+        "a.safetensors",
+        "loras",
+    ];
+    let un_a_un = noms.map(|nom| regard::chercher(nom, &registre.lieux.racines()));
+    assert_eq!(
+        un_a_un.each_ref().map(Option::is_some),
+        [true, true, true, true, false, true]
+    );
+    d_un_regard(|| {
+        assert_eq!(
+            noms.map(|nom| regard::chercher(nom, &registre.lieux.racines())),
+            un_a_un
+        );
+        fs::write(racine.join("loras").join("arrive.safetensors"), "x").unwrap();
+        assert_eq!(registre.trouver("arrive.safetensors"), None);
+    });
+    // Le regard fini, ce qui est arrivé pendant lui se trouve.
+    assert_eq!(
+        registre.trouver("arrive.safetensors"),
+        Some(racine.join("loras").join("arrive.safetensors"))
+    );
+}
+
+#[test]
 fn un_lora_n_est_jamais_remplace_par_un_autre() {
     let dossier = tempfile::tempdir().unwrap();
     let loras = dossier.path().join("loras");

@@ -20,7 +20,7 @@ use moodix_create::{prereglages, reglages as reglages_generation};
 use moodix_engines::python::etat::EtatMoteur;
 use moodix_models::dossiers::{DossiersModeles, Racines};
 use moodix_models::familles::{self, Familles};
-use moodix_models::registre::{Lieux, Livres, Registre, fichiers_livres};
+use moodix_models::registre::{Lieux, Livres, Registre, d_un_regard, fichiers_livres};
 use moodix_models::versions::{Choix, VersionsDesModeles, avec_reglages, avec_version};
 use moodix_models::workflows::Workflow;
 use moodix_models::workflows::catalogue::{Capacites, Catalogue, Enregistrement, Etat as EtatWorkflows, Versions};
@@ -50,6 +50,8 @@ pub fn routes() -> Router<Etat> {
 struct LieuxDesReglages {
     dossiers: Arc<RwLock<DossiersModeles>>,
     familles: Arc<Familles>,
+    /// Les dernières racines, et pour quels réglages : lister les modèles les redemande une centaine de fois.
+    racines: Mutex<Option<(DossiersModeles, Vec<PathBuf>)>>,
 }
 
 impl LieuxDesReglages {
@@ -60,7 +62,16 @@ impl LieuxDesReglages {
 
 impl Lieux for LieuxDesReglages {
     fn racines(&self) -> Vec<PathBuf> {
-        self.lus().racines_de_recherche(&self.familles)
+        let lus = self.lus();
+        let mut gardees = self.racines.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((pour, racines)) = &*gardees
+            && *pour == lus
+        {
+            return racines.clone();
+        }
+        let racines = lus.racines_de_recherche(&self.familles);
+        *gardees = Some((lus, racines.clone()));
+        racines
     }
 
     fn dossiers(&self, famille: &str, sorte: &str) -> Vec<PathBuf> {
@@ -113,6 +124,7 @@ impl CatalogueServeur {
             Box::new(LieuxDesReglages {
                 dossiers: modeles.clone(),
                 familles: familles.clone(),
+                racines: Mutex::new(None),
             }),
             Box::new(move || fichiers_livres(&livres, &sources)),
             lire(Cle::FichiersGeneration).await.as_ref(),
@@ -349,7 +361,7 @@ pub async fn instantane(etat: &Etat) -> Result<Value, Probleme> {
             .map_err(Probleme::interne)??
     };
     let suivi = etat.clone();
-    let (workflows, modeles, caches, fichiers, offres, versions) = hors_du_fil(move || {
+    let (workflows, modeles, caches, fichiers, offres, versions) = d_un_seul_regard(move || {
         reparer_les_dossiers(&suivi, livres_de(&suivi).as_ref());
         let catalogue = &suivi.catalogue;
         let etat_workflows = EtatWorkflows::lire(garde.as_ref(), false)?;
@@ -501,7 +513,7 @@ pub async fn liste_actuelle(etat: &Etat) -> Result<Vec<Value>, Probleme> {
     let capacites = capacites(etat, active);
     let garde = reglages::lire(&etat.base, Cle::EtatWorkflows).await?;
     let suivi = etat.clone();
-    hors_du_fil(move || {
+    d_un_seul_regard(move || {
         let catalogue = &suivi.catalogue;
         let etat_workflows = EtatWorkflows::lire(garde.as_ref(), false)?;
         Ok(catalogue
@@ -538,6 +550,13 @@ fn libre(etat: &Etat) -> Result<(), Probleme> {
         return Err(Probleme::new(Code::BobineExporte));
     }
     Ok(())
+}
+
+/// `hors_du_fil`, pour lister : une centaine de fichiers se cherchent dans les mêmes dossiers, lus une fois.
+async fn d_un_seul_regard<T: Send + 'static>(
+    travail: impl FnOnce() -> Result<T, Probleme> + Send + 'static,
+) -> Result<T, Probleme> {
+    hors_du_fil(move || d_un_regard(travail)).await
 }
 
 pub(super) async fn hors_du_fil<T: Send + 'static>(

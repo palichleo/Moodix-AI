@@ -151,7 +151,8 @@ function tableStart(lines, i) {
   );
 }
 
-function blocks(lines, depth = 0) {
+/** `departs` reçoit la première ligne de chaque bloc. */
+function blocks(lines, depth = 0, departs = []) {
   if (depth > 12) return `<p>${escapeHtml(brut(lines.join('\n')))}</p>`;
   let html = '';
   for (let i = 0; i < lines.length;) {
@@ -160,6 +161,7 @@ function blocks(lines, depth = 0) {
       i++;
       continue;
     }
+    departs.push(i);
     const code = fence(line);
     if (code) {
       const contents = [];
@@ -254,11 +256,34 @@ function blocks(lines, depth = 0) {
 // Only tags constructed above enter the DOM; model HTML and all attribute values are escaped.
 /** `vivante` : le modèle écrit encore ; une formule pas finie garde sa place sans montrer son code. */
 export function markdownToHtml(text, { vivante = false } = {}) {
-  const releve = releverLesFormules(String(text).replace(/\r\n?/g, '\n'), { vivante });
+  return mettreEnForme(String(text).replace(/\r\n?/g, '\n'), vivante).html;
+}
+
+/**
+ * Le texte que le modèle écrit encore : son `html`, et le début que la suite ne changera plus, `acquis` (son code) et `blocs` (combien
+ * il en fait). Mis en forme une fois, il ne l'est plus : une longue réponse se relisait en entier à chaque mot.
+ */
+export const markdownAuFil = text => mettreEnForme(text, true, debutAcquis);
+
+function mettreEnForme(texte, vivante, plus = () => {}) {
+  const releve = releverLesFormules(texte, { vivante }),
+    lignes = releve.texte.split('\n'),
+    departs = [];
   formules = releve.formules;
   try {
-    return blocks(releve.texte.split('\n'));
+    return { html: blocks(lignes, 0, departs), ...plus(texte, lignes, departs) };
   } finally {
     formules = [];
   }
+}
+/**
+ * Un bloc ne dépend que de ses lignes et de celle qui le suit : tout est acquis jusqu'à l'avant-dernier, s'il commence après une ligne
+ * vide et si rien n'est resté ouvert avant lui.
+ */
+function debutAcquis(texte, lignes, departs) {
+  let blocs = departs.length - 2;
+  while (blocs > 0 && !/^[ \t]*$/.test(lignes[departs[blocs] - 1])) blocs--;
+  if (blocs <= 0) return { acquis: '', blocs: 0 };
+  const acquis = brut(lignes.slice(0, departs[blocs]).join('\n') + '\n');
+  return texte.startsWith(acquis) && !releverLesFormules(acquis).ouvert ? { acquis, blocs } : { acquis: '', blocs: 0 };
 }

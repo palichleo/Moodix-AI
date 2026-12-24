@@ -698,7 +698,7 @@ pub(crate) async fn outils_du_studio(
                 })
                 .collect();
             let refs: Vec<(&Workflow, bool, bool)> = lus.iter().map(|(w, l, p)| (w, *l, *p)).collect();
-            suivi.modeles.telechargements.offres(&refs).unwrap_or_default()
+            moodix_models::registre::d_un_regard(|| suivi.modeles.telechargements.offres(&refs)).unwrap_or_default()
         })
         .await
         .unwrap_or_default()

@@ -26,6 +26,9 @@ use crate::familles::Familles;
 use crate::workflows::travail::{DemandeFichier, EchecFichier, Fichiers, Trouve, chemin_reel};
 use crate::workflows::{Workflow, identifiant_valide};
 
+mod regard;
+pub use regard::d_un_regard;
+
 /// Un en-tête de safetensors pèse 64 Mio au plus ; un fichier JSON d'un tokenizer aussi.
 const ENTETE_MAX: u64 = 64 * 1024 * 1024;
 /// Ce qui se garde de ce qui a été lu d'un fichier, tant qu'il reste le même.
@@ -1081,7 +1084,7 @@ impl Registre {
             }
             verrou(&self.trouves).retain(|(sienne, _)| *sienne != cle);
         }
-        let trouve = chercher(nom, &racines)?;
+        let trouve = regard::chercher(nom, &racines)?;
         let mut trouves = verrou(&self.trouves);
         if trouves.len() >= TROUVES_MAX {
             trouves.remove(0);
@@ -1211,35 +1214,6 @@ impl Registre {
             }
         }
     }
-}
-
-/// Le premier `nom` sous une racine, ou dans un de ses dossiers (`#search`).
-fn chercher(nom: &str, racines: &[PathBuf]) -> Option<PathBuf> {
-    let mut vues: Vec<PathBuf> = Vec::new();
-    for racine in racines {
-        if racine.as_os_str().is_empty() {
-            continue;
-        }
-        let nette = chemin_net(racine);
-        if vues.contains(&nette) {
-            continue;
-        }
-        vues.push(nette);
-        let Ok(entrees) = fs::read_dir(racine) else {
-            continue;
-        };
-        let mut candidats = vec![racine.join(nom)];
-        candidats.extend(
-            entrees
-                .filter_map(Result::ok)
-                .filter(|entree| entree.file_type().is_ok_and(|genre| genre.is_dir()))
-                .map(|entree| entree.path().join(nom)),
-        );
-        if let Some(trouve) = candidats.into_iter().find(|candidat| fs::metadata(candidat).is_ok()) {
-            return Some(trouve);
-        }
-    }
-    None
 }
 
 /// L'en-tête JSON d'un safetensors, sans autre vérification que sa taille (`safetensorsHeader`).

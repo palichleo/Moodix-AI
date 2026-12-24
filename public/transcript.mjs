@@ -175,9 +175,11 @@ export function spokenText(content) {
  * yet are code (their end is to come); once it is written, they are read as Markdown reads them, as text.
  */
 export function callAt(text, pattern = CALL_AS_TEXT, { open = false } = {}) {
-  const code = codeRanges(text, open),
-    search = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
+  const search = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
+  let code = null;
   for (const match of text.matchAll(search)) {
+    // (Read only once something looks like a call: a reply being written asks at each word.)
+    code ??= codeRanges(text, open);
     // (`(?:^|\n)` takes the line break before it: the call itself begins after it.)
     const at = match.index + (match[0].startsWith('\n') ? 1 : 0);
     if (!code.some(([from, to]) => at >= from && at < to)) return match.index;

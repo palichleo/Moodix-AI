@@ -1069,20 +1069,13 @@ pub fn listes(
 ) -> Result<Listes, Probleme> {
     let voulues: HashSet<&str> = ids.iter().map(String::as_str).filter(|id| est_uuid(id)).collect();
     let mut listes: HashMap<String, Vec<Map<String, Value>>> = HashMap::new();
+    const HORS_CORBEILLE: &str = "c.conversation NOT IN (SELECT id FROM conversations WHERE corbeille_le IS NOT NULL)";
     let lues = if toutes {
-        lire_creations(
-            connexion,
-            "c.conversation NOT IN (SELECT id FROM conversations WHERE corbeille_le IS NOT NULL)",
-            &[],
-        )?
+        lire_creations(connexion, HORS_CORBEILLE, &[])?
     } else {
-        let mut lues = Vec::new();
-        for id in &voulues {
-            if !conversation_a_la_corbeille(connexion, id)? {
-                lues.extend(lire_creations(connexion, "c.conversation = ?1", &[id])?);
-            }
-        }
-        lues
+        // Une seule lecture pour toutes : une par conversation, l'ouverture attendait quand il y en a beaucoup.
+        let filtre = format!("c.conversation IN (SELECT value FROM json_each(?1)) AND {HORS_CORBEILLE}");
+        lire_creations(connexion, &filtre, &[&json!(voulues).to_string()])?
     };
     let mut nommees: Vec<String> = Vec::new();
     for lue in lues {
