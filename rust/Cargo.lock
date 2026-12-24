@@ -2929,12 +2929,14 @@ dependencies = [
  "moodix-machine",
  "moodix-media",
  "moodix-net",
+ "quick-xml",
  "regex",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "url",
+ "zip",
 ]
 
 [[package]]

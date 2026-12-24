@@ -398,7 +398,14 @@ async fn conseil_telecharger(State(etat): State<Etat>) -> Resultat {
         return Err(Probleme::new(Code::TelechargementEnCours).into());
     }
     let (telechargements, workflow) = conseil::telechargement(modele, version, &lu.modeles, etat.llama.coffre.clone())?;
-    let telechargements = Arc::new(telechargements);
+    // Le LLM conseillé va dans le dossier des modèles : refusé s'il manque.
+    let dossiers = etat.modeles.dossiers.clone();
+    let telechargements = Arc::new(
+        telechargements.avec_dossiers_choisis(Arc::new(move |cible: &std::path::Path| {
+            let dossiers = dossiers.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            dossiers.absent_pour(cible)
+        })),
+    );
     *garde = Some(telechargements.clone());
     let commence = telechargements.commencer(&workflow, true, false).await?;
     drop(garde);

@@ -316,3 +316,46 @@ async fn convertir_une_version_se_refuse_en_disant_pourquoi() {
     assert!((400..500).contains(&ailleurs.statut), "{}", ailleurs.corps);
     assert_eq!(fs::read_dir(essai.racine.path()).unwrap().count(), 4, "rien d'écrit");
 }
+
+/// Ce que `/api/status` dit du dossier des modèles, attendu jusqu'à `voulu` (la page demande : il est revu).
+async fn dossier_dit(essai: &Essai, voulu: &str) {
+    let debut = std::time::Instant::now();
+    loop {
+        let statut = demander(&essai.lance, "GET /api/status", b"").await.corps;
+        if statut["modelsFolderMissing"] == json!(voulu) {
+            return;
+        }
+        assert!(debut.elapsed() < AU_PLUS, "attendu « {voulu} », dit {statut}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test]
+async fn l_etat_dit_le_dossier_des_modeles_qui_manque_puis_plus_rien_a_son_retour() {
+    let essai = Essai::nouveau().await;
+    // Installation neuve : le dossier par défaut n'est pas fait, rien n'est dit.
+    dossier_dit(&essai, "").await;
+    let choisi = essai.racine.path().join("cle").join("Modeles");
+    fs::create_dir_all(&choisi).unwrap();
+    let reglages = moodix_create::reglages::ReglagesGeneration {
+        models_dir: choisi.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    moodix_store::reglages::ecrire(
+        &essai.lance.etat.base,
+        moodix_store::reglages::Cle::Generation,
+        &serde_json::to_value(reglages).unwrap(),
+    )
+    .await
+    .unwrap();
+    // Les réglages gardés par une route : vus aussitôt.
+    let garde = essai.post("/api/auto-launch", json!({ "niveau": "demander" })).await;
+    assert_eq!(garde.statut, 200, "{}", garde.corps);
+    assert_eq!(garde.corps["generation"]["modelsDir"], json!(choisi.to_string_lossy()));
+    // Le disque débranché.
+    fs::remove_dir_all(essai.racine.path().join("cle")).unwrap();
+    dossier_dit(&essai, &choisi.to_string_lossy()).await;
+    // Revenu.
+    fs::create_dir_all(&choisi).unwrap();
+    dossier_dit(&essai, "").await;
+}

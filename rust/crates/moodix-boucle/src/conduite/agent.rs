@@ -14,7 +14,7 @@
 //! modèle qui répond, ce qui est retenu pour le projet), puis, s'il le faut, la pose à la page : le tour attend (`Attente::Accord`, l'étape « attend »), l'effet en
 //! cours toujours noté, et lit sa réponse sur `reponses` (Autoriser, Refuser, Toujours autoriser). Un refus est rendu
 //! au modèle par l'outil, qui garde ses outils. Arrêté pendant l'attente, rien n'est lancé ; le serveur arrêté
-//! pendant l'attente, l'appel n'est jamais refait ; la page fermée, le tour attend sa réponse.
+//! pendant l'attente, la question revient au lancement suivant (`reprise`) ; la page fermée, le tour attend sa réponse.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,10 +30,10 @@ use super::{Arret, Conduite, Vivant};
 use crate::accords::{self, Choix, Decision, Niveau, Question};
 use crate::etapes::Ouverte;
 use crate::evenement::EvenementTour;
-use crate::tour::{Attente, Effet, EtatTour};
+use crate::tour::{Attente, Effet, EnCours, EtatTour};
 use moodix_core::{Code, Probleme};
 use moodix_outils::sous_agent::Fin;
-use moodix_outils::{Accord, Boite, Contexte, Demande, Ecoute, Rendu, Sortie, plan};
+use moodix_outils::{Accord, Boite, Contexte, Demande, Ecoute, Genre as Demandee, Rendu, Sortie, plan};
 use moodix_store::etapes::{Genre, Issue};
 use moodix_store::reglages::{self, Cle};
 
@@ -48,6 +48,8 @@ type Lecture = JoinSet<(Result<Sortie, Probleme>, bool)>;
 struct Partis {
     sous_agents: HashMap<String, Lance>,
     lectures: HashMap<String, Lecture>,
+    /// Ce que rendent les appels partis avant un arrêt de Moodix (`reprise`) : ils ne se refont pas.
+    rendus: HashMap<String, String>,
     /// L'étape des sous-agents, de côté tant qu'un autre appel de la réponse se fait.
     delegue: Option<Ouverte>,
 }
@@ -227,8 +229,21 @@ impl Conduite {
         ecrits: &[String],
         laisses: &[String],
     ) -> Result<(), Arret> {
-        let mut partis = Partis::default();
+        let mut partis = Partis {
+            rendus: std::mem::take(&mut self.deja.rendus),
+            ..Partis::default()
+        };
+        self.en_cours = Some(EnCours {
+            appels: appels.to_vec(),
+            ecrits: ecrits.to_vec(),
+            laisses: laisses.to_vec(),
+            repete: self.donnees().compteurs.repete,
+            partis: partis.rendus.keys().cloned().collect(),
+            ..EnCours::default()
+        });
         let fait = self.faire_les_appels(appels, ecrits, &mut partis).await;
+        self.en_cours = None;
+        self.deja.reponse = None;
         if let Err(arret) = &fait {
             let fin = match arret {
                 Arret::Arrete => Fin::Arrete,
@@ -240,7 +255,9 @@ impl Conduite {
                 if resultats.any(|m| m["tool_call_id"] == id) {
                     continue;
                 }
-                if let Some(rendu) = partis.sous_agents.get(id).and_then(|lance| lance.a_l_arret(&fin)) {
+                if let Some(rendu) = partis.rendus.remove(id) {
+                    self.resultat_texte(id, rendu);
+                } else if let Some(rendu) = partis.sous_agents.get(id).and_then(|lance| lance.a_l_arret(&fin)) {
                     self.resultat_texte(id, rendu);
                 } else if let Some(Ok((Ok(sortie), _))) = partis.lectures.get_mut(id).and_then(JoinSet::try_join_next) {
                     self.resultat_texte(id, sortie.rendu.en_texte());
@@ -284,12 +301,16 @@ impl Conduite {
         let mut prelances = HashMap::new();
         let mut delegues: Vec<(String, String)> = Vec::new();
         // Le même appel une troisième fois de suite : pas fait, le modèle lit pourquoi. Compté avant de lancer quoi que
-        // ce soit : un sous-agent répété ne part pas.
+        // ce soit : un sous-agent répété ne part pas. Parti avant un arrêt de Moodix, un appel ne l'est pas non plus.
         let mut repete = self.donnees().compteurs.repete;
         let refaits: Vec<Option<String>> = appels
             .iter()
             .zip(ecrits)
-            .map(|(appel, ecrit)| repete.compter(nom_de_l_appel(appel), ecrit))
+            .map(|(appel, ecrit)| {
+                let refait = repete.compter(nom_de_l_appel(appel), ecrit);
+                let rendu = partis.rendus.get(appel["id"].as_str().unwrap_or_default());
+                rendu.cloned().or(refait)
+            })
             .collect();
         self.changer(|d| d.compteurs.repete = repete);
         if self.famille.is_none() {
@@ -301,6 +322,7 @@ impl Conduite {
                     && let Ok(demande) = moodix_outils::sous_agent::lire(&Value::Object(lus))
                 {
                     delegues.push((id.clone(), demande.description.clone()));
+                    self.note_parti(&id);
                     let lance = Lance::default();
                     partis.sous_agents.insert(id.clone(), lance.clone());
                     let lanceur = std::sync::Arc::new(self.lanceur(&id, &envoi, &fin_des_appels, None, lance));
@@ -347,7 +369,13 @@ impl Conduite {
                 outil: outil.to_string(),
             };
             self.ecrire(EtatTour::Effet, Some(&effet), true).await?;
-            if !partis.lectures.contains_key(&id) {
+            // Refusé après un arrêt de Moodix : l'outil n'est pas appelé, quoi que les réglages permettent depuis.
+            let refusee = self
+                .deja
+                .reponse
+                .take_if(|donnee| donnee.appel == id && donnee.choix == Choix::Refuser)
+                .map(|donnee| boite.refusee(outil, ecrit, &donnee.refus));
+            if refusee.is_none() && !partis.lectures.contains_key(&id) {
                 let ensemble = lire_ensemble(
                     &boite,
                     &appels[rang..],
@@ -397,6 +425,9 @@ impl Conduite {
             }
             let (fait, refuse) = {
                 let en_cours = async {
+                    if let Some(sortie) = refusee {
+                        return Ok((Ok(sortie), true));
+                    }
                     match &mut lecture {
                         // Partie avec ses voisines : attendue ici, à son tour.
                         Some(lecture) => match lecture.join_next().await {
@@ -421,6 +452,13 @@ impl Conduite {
                                 if accord.lecture.as_ref().is_some_and(|autre| *autre != id) =>
                             {
                                 if let Some(accorde) = self.decidee_d_avance(&accord.demande).await {
+                                    // Une page part vers son site : après un arrêt, elle n'est pas redemandée. Un fichier
+                                    // se relit sans rien changer.
+                                    if let (true, Demandee::Web | Demandee::Recherche, Some(autre)) =
+                                        (accorde, accord.demande.genre, &accord.lecture)
+                                    {
+                                        self.note_parti(autre);
+                                    }
                                     let _ = accord.retour.send(accorde);
                                 } else if let Some(autre) = accord.lecture.clone() {
                                     reportees.insert(autre, accord);
@@ -553,6 +591,13 @@ impl Conduite {
         Ok(())
     }
 
+    /// L'appel `id` est parti avant son tour : après un arrêt de Moodix, il ne se refait pas.
+    fn note_parti(&mut self, id: &str) {
+        if let Some(en_cours) = &mut self.en_cours {
+            en_cours.partis.push(id.to_string());
+        }
+    }
+
     /// Le lanceur d'un appel `task` de la conversation principale : ses accords passent par `envoi`, il s'arrête avec
     /// la réponse ou à la fin de ses appels ; `prelance` : déjà lancé avec les autres de la réponse.
     fn lanceur(
@@ -669,14 +714,38 @@ impl Conduite {
         if demandeur.is_closed() || self.refuse_par_le_genre(demande) {
             return Ok(false);
         }
-        match self.regle(demande, vue).await {
-            None => Ok(false),
-            Some(Decision::Accorde) => Ok(true),
-            Some(Decision::Demander(question)) => {
-                self.demander_l_accord(effet, demande, question, vue, qui, posee, demandeur)
-                    .await
+        let decision = self.regle(demande, vue).await;
+        // La réponse donnée à cet appel après un arrêt de Moodix ne vaut que pour ce qui était montré : autre chose est
+        // redemandé, même ce que les réglages permettent.
+        let donnee = self
+            .deja
+            .reponse
+            .take_if(|donnee| qui.is_none() && donnee.appel == effet.appel());
+        let reprise = donnee.is_some();
+        let la_meme = donnee.filter(|donnee| donnee.vaut_pour(self.exacte(demande).as_deref()));
+        let decision = match decision {
+            Some(Decision::Accorde) if reprise && la_meme.is_none() => Some(accords::decider_vu(
+                Niveau::ToujoursDemander,
+                &self.situee(demande),
+                &[],
+                false,
+            )),
+            decision => decision,
+        };
+        let question = match decision {
+            None => return Ok(false),
+            Some(Decision::Accorde) => return Ok(true),
+            Some(Decision::Demander(question)) => question,
+        };
+        if let Some(donnee) = la_meme.filter(|donnee| donnee.repond_a(&question, &demande.outil)) {
+            let (accorde, retenu) = accords::repondre(&question, donnee.choix);
+            if let Some(retenu) = retenu {
+                self.retenir(retenu).await;
             }
+            return Ok(accorde);
         }
+        self.demander_l_accord(effet, demande, question, vue, qui, posee, demandeur)
+            .await
     }
 
     /// Ce que la règle dit d'une lecture dont ce n'est pas encore le tour ; rien : elle vous sera demandée, à son tour.
@@ -694,7 +763,7 @@ impl Conduite {
 
     /// La demande telle que le Workspace choisi pendant le tour la situe : les outils gardent celui d'avant jusqu'au
     /// message suivant. Le web n'est nulle part.
-    fn situee(&self, demande: &Demande) -> Demande {
+    pub(super) fn situee(&self, demande: &Demande) -> Demande {
         use moodix_outils::Genre as Quoi;
         let mut situee = demande.clone();
         if let Some(revu) = &self.revu {
@@ -778,6 +847,7 @@ impl Conduite {
         self.vivant.etape_attend_l_accord(&question.detail, Some(appel));
         let choisi = loop {
             let id = uuid::Uuid::new_v4().to_string();
+            let reprise = self.a_reprendre(effet.appel(), qui.is_none().then_some(demande));
             self.changer(|d| {
                 d.attente = Some(Attente::Accord {
                     appel: effet.appel().to_string(),
@@ -789,6 +859,7 @@ impl Conduite {
                         }
                         json
                     },
+                    reprise,
                 });
             });
             self.ecrire(EtatTour::Attente, Some(effet), false).await?;
@@ -818,15 +889,7 @@ impl Conduite {
             return Ok(false);
         };
         if let Some(retenu) = retenu {
-            let projet = self.projet.clone();
-            let ecrit = self
-                .services
-                .base
-                .faire(move |connexion| moodix_store::accords::retenir(connexion, &projet, &retenu))
-                .await;
-            if let Err(probleme) = ecrit {
-                tracing::warn!("Accord non retenu : {probleme}");
-            }
+            self.retenir(retenu).await;
         }
         // Refusé, l'outil ne fait rien : son étape ne reprend pas. Celle de l'outil d'un sous-agent est dans son tour.
         if accorde && qui.is_none() {

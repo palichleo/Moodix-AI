@@ -255,6 +255,17 @@ test('la conversation ne peut pas être enregistrée, ou Moodix ne revient pas :
   assert.deepEqual(pleine.vu.appels.at(-1)[0], 'updates/cancel');
   assert.match(pleine.barre().mots(), /n’a pas pu être enregistré/);
 
+  // La bobine (app.js) : la même phrase, sa raison dans la bulle.
+  const bobine = monde({
+    etats: [PRETE],
+    traits: { enregistrer: async () => Promise.reject(Object.assign(new Error('La bobine n’a pas été enregistrée.'), { quoi: 'session' })) },
+  });
+  await bobine.maj.chercher();
+  bobine.geste(bobine.bloc, 'Mettre à jour').onclick({});
+  await finir(() => bobine.barre().dataset.etat === 'echec');
+  assert.ok(!bobine.vu.appels.some(([route]) => route === 'updates/restart'));
+  assert.match(bobine.barre().mots(), /Votre travail n’a pas pu être enregistré : Moodix ne redémarre pas/);
+
   const muette = monde({ etats: [PRETE], revient: false });
   await muette.maj.chercher();
   muette.geste(muette.bloc, 'Mettre à jour').onclick({});

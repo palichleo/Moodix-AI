@@ -54,6 +54,8 @@ pub trait RegistreFichiers: Send + Sync {
 
 /// Où va un composant d'une famille (`folderOf`).
 pub type DossierDe = dyn Fn(&str, &str) -> Option<PathBuf> + Send + Sync;
+/// Le dossier choisi qui manque là où un fichier serait écrit (`DossiersModeles::absent_pour`).
+pub type AbsentPour = dyn Fn(&Path) -> Option<PathBuf> + Send + Sync;
 /// La place d'un disque (moodix_core::disque::place ; les essais donnent la leur).
 pub type PlaceDe = dyn Fn(&Path) -> io::Result<Place> + Send + Sync;
 
@@ -179,6 +181,7 @@ pub struct Telechargements {
     dossier_de: Arc<DossierDe>,
     coffre: Arc<dyn Coffre>,
     place: Arc<PlaceDe>,
+    absent: Arc<AbsentPour>,
     /// L'adresse de Hugging Face (les essais donnent un serveur local).
     pub hub: String,
     pub pauses: Vec<Duration>,
@@ -314,6 +317,7 @@ impl Telechargements {
             dossier_de,
             coffre,
             place: Arc::new(moodix_core::disque::place),
+            absent: Arc::new(|_| None),
             hub: HUGGING_FACE.into(),
             pauses: PAUSES.iter().map(|secondes| Duration::from_secs(*secondes)).collect(),
             tache: Arc::new(Mutex::new(Tache {
@@ -369,6 +373,12 @@ impl Telechargements {
             }
         }
         (remis, rates)
+    }
+
+    /// Rien ne se télécharge dans un dossier choisi qui manque (`DossiersModeles::absent_pour`).
+    pub fn avec_dossiers_choisis(mut self, absent: Arc<AbsentPour>) -> Self {
+        self.absent = absent;
+        self
     }
 
     /// La place des disques telle que les essais la donnent.
@@ -697,6 +707,14 @@ impl Telechargements {
             .collect();
         if !inconnus.is_empty() {
             return Err(Probleme::new(Code::TelechargementSansSource).avec("fichiers", inconnus.join(", ")));
+        }
+        // Avant toute autre question : créer le dossier d'un disque débranché enverrait les fichiers ailleurs.
+        let absent = manquants
+            .iter()
+            .filter_map(|manquant| (self.dossier_de)(workflow.pipeline(), &manquant.role))
+            .find_map(|dossier| (self.absent)(&dossier));
+        if let Some(dossier) = absent {
+            return Err(Probleme::new(Code::DossierModelesIntrouvable).avec("dossier", dossier.display()));
         }
         // Une licence à conditions se lit et se confirme : jamais passée sous silence.
         let mut restreintes: Vec<&str> = Vec::new();

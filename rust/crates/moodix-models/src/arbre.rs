@@ -2,7 +2,8 @@
 //! sous les mêmes noms : un seul dossier sert aux deux, et les réglages n'ont qu'un chemin à donner. Les modèles de
 //! chat gardent leurs dossiers à eux à côté (`LLMs`, `vision`), que ComfyUI n'a pas.
 
-/// Les dossiers que le dossier de modèles de Moodix tient, faits à chaque lancement : un par sorte de fichier lue.
+/// Les dossiers qu'un dossier de modèles tient, un par sorte de fichier lue. Aucun n'est fait d'avance : un
+/// téléchargement fait celui qu'il remplit.
 pub const ARBRE: &[&str] = &[
     "diffusion_models",
     "text_encoders",

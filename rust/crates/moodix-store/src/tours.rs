@@ -103,7 +103,8 @@ pub fn lire(connexion: &Connection, id: &str) -> Result<Option<Ligne>, Probleme>
     brute.map(lue).transpose()
 }
 
-/// Les tours pas finis, du plus ancien au plus récent.
+/// Les tours pas finis, du plus ancien au plus récent. Un JSON abîmé y est `null` : sa ligne reste à finir, et n'empêche
+/// pas de lire les autres.
 pub fn ouverts(connexion: &Connection) -> Result<Vec<Ligne>, Probleme> {
     let mut requete = connexion
         .prepare_cached(&format!(
@@ -112,8 +113,14 @@ pub fn ouverts(connexion: &Connection) -> Result<Vec<Ligne>, Probleme> {
         .sql()?;
     let lignes = requete.query_map([], depuis).sql()?;
     let mut tours = Vec::new();
+    let lisible = |texte: &String| moodix_core::json::lire(texte.as_bytes()).is_ok();
     for brute in lignes {
-        tours.push(lue(brute.sql()?)?);
+        let mut brute = brute.sql()?;
+        brute.5 = brute.5.filter(lisible);
+        if !lisible(&brute.6) {
+            brute.6 = Value::Null.to_string();
+        }
+        tours.push(lue(brute)?);
     }
     Ok(tours)
 }

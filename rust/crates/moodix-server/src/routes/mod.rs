@@ -15,6 +15,7 @@ mod copies;
 pub mod creation;
 pub mod distants;
 pub mod donnees;
+pub mod dossier_modeles;
 // Seulement pour le contrôle d'interface : absentes du programme livré.
 #[cfg(debug_assertions)]
 mod essai;
@@ -86,7 +87,8 @@ pub fn routeur(etat: Etat) -> Router {
 }
 
 /// L'onglet qui a lancé la création parle (`X-Moodix-Tab`, à chaque demande de la page) : il est là, et aucun autre ne
-/// reprend la création (`runtime.seen`).
+/// reprend la création (`runtime.seen`). La page qui demande quelque chose est aussi le moment de revoir le dossier des
+/// modèles (`dossier_modeles.rs`).
 async fn onglet_vu(
     axum::extract::State(etat): axum::extract::State<Etat>,
     requete: axum::extract::Request,
@@ -94,6 +96,7 @@ async fn onglet_vu(
 ) -> axum::response::Response {
     if requete.uri().path().starts_with("/api/") {
         etat.createur.vu(&creation::onglet(requete.headers()));
+        etat.dossier_modeles.demander();
     }
     suite.run(requete).await
 }

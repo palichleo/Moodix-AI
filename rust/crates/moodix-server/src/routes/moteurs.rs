@@ -651,6 +651,7 @@ async fn dictee_apercu(State(etat): State<Etat>, entetes: HeaderMap, corps: Body
 
 async fn dictee_telecharger(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
+    super::dossier_modeles::exiger(&etat, &etat.moteurs.dictee.dossier()).await?;
     Ok(json(StatusCode::ACCEPTED, &etat.moteurs.dictee.telecharger()?))
 }
 
@@ -983,6 +984,7 @@ fn coupe(texte: &str, longueur: usize) -> String {
 
 async fn voix_telecharger(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
     corps::objet(&entetes, corps, corps::LIMITE).await?;
+    super::dossier_modeles::exiger(&etat, &etat.moteurs.voix.dossier()).await?;
     Ok(json(StatusCode::ACCEPTED, &etat.moteurs.voix.telecharger()))
 }
 

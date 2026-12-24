@@ -241,7 +241,8 @@ puis nommé. `conversion.json` dit au lancement ce qu'un arrêt a laissé, pour 
 Un film du Chat (`film: true` dans `POST /api/tours`) est écrit par le serveur (`routes/film.rs`) : la réponse du passage
 de l'arrangeur est lue au fil de l'eau (`arrangeur/au_fil.rs`), un plan écrit en entier est posé dans la bobine
 (`moodix-agent/src/film/plans.rs`) puis annoncé. Le serveur et la page écrivent dans la même bobine : `bobines::changer`
-relit et écrit en une transaction, la page enregistre avec la `revision` lue (409 `bobine-changee-depuis`).
+relit et écrit en une transaction, la page enregistre avec la `revision` lue (409 `bobine-changee-depuis`). Une bobine que la
+page n'a pas pu garder reste à l'écran (24/12) ; quittée avec son projet, elle attend dans la page et se réunit au retour.
 
 Ce que les transactions remplacent : les écritures en file (`pending`, `historySaves`), les fichiers réécrits en
 entier, les copies `.prev`, les fichiers abîmés réparés à la lecture. Une conversation se lit et s'écrit en une
@@ -388,7 +389,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   suivante. Une proposition en attente est gardée dans le tour, avec son jeton d'accord.
 - Après un arrêt ou un plantage : au lancement, chaque tour non fini passe `interrompu`. Un effet commencé est
   retrouvé s'il a laissé sa trace (une prise de ce `callId`, comme `#takenBy`) ; sinon son appel reçoit un résultat
-  « interrompu ». Une proposition en attente reste proposée. Fermer la page ne change rien : le tour continue.
+  « interrompu ». Une proposition en attente reste proposée ; un accord ou « Continuer ? » en attente se remontre (§ 7,
+  l'agent, « La demande après un arrêt »). Une ligne abîmée finit interrompue aussi. Fermer la page ne change rien : le tour continue.
 - Une conversation n'a qu'un tour à la fois ; les tours prennent leur place dans la file (`ReponseChat`,
   `Creation`) comme tout travail.
 - La boîte d'arrivée (21/12, `moodix-store/src/arrivees.rs`, `moodix-boucle/src/conduite/arrivees.rs`) : un message
@@ -437,7 +439,8 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   aucune n'est envoyée (Claude : `cache_control`
   sans clé ; les autres, rien), chaque sous-agent a son propre début de conversation. Après un redémarrage, rien
   n'est relancé : sous-agents et réponse principale finissent interrompus, comme tout tour ; l'appel d'un sous-agent
-  rend alors son rapport s'il avait fini, sinon « interrompu », à reprendre par `task_id` (`rendre_les_coupes`). Un
+  rend alors son rapport s'il avait fini, sinon « interrompu », à reprendre par `task_id` (`rendre_les_coupes`). L'un
+  d'eux attendait votre accord : la réponse principale demande « Continuer ? » avec son nom. Un
   sous-agent écrit en
   route à la conversation principale par `send_message` (texte de Moodix) : dit aussitôt sur le fil du tour principal
   (`message-du-sous-agent` : `qui`, `conversation`, `texte`) et rendu avec son rapport (`<task_messages>`). Vous
@@ -454,6 +457,10 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   redessinée à la relecture depuis les résultats et `/api/sous-agents`) et `public/chat/vue-sous-agent.mjs` (sa
   conversation à la place de la principale, sous une barre « le titre / son nom » ; sa saisie dépose dans sa boîte ;
   Échap revient à l'endroit quitté). Essais : `tests/sous-agents.mjs`.
+- Lire un document (24/12, `moodix-outils/src/document/`) : `read` rend en texte `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`
+  et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent. Aucune macro ni entité n'est ouverte, aucun lien
+  suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
+  document fait répéter ou garder se compte (`Lecteur::garder`). Essais : `moodix-outils/tests/documents.rs`.
 - Lire une page du web (21/12, recherche-web-plan.md, étape 1) : l'outil `webfetch` (`moodix-outils/src/web/`, texte
   d'OpenCode) passe par `moodix_net::toile`, le seul client qui joint un site choisi par le modèle : http(s) sans
   identifiants, jamais cet ordinateur ni la maison (l'adresse écrite, puis les adresses du nom résolu, dans le
@@ -520,7 +527,7 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   se fait seul. Un accord que la règle donne l'est aussitôt ; celui qui vous est demandé l'est au tour de son appel, une
   question à la fois. Arrêtée au milieu, une lecture finie garde son résultat.
 - Chaque appel est noté comme l'effet en cours (`Effet::Agent`), la conversation écrite, avant de partir : après un
-  arrêt du serveur il n'est jamais refait, son appel reçoit « resté sans suite » ; pour une commande ou une écriture, le
+  arrêt du serveur il n'est jamais refait (sauf s'il attendait encore votre accord : il n'avait rien fait), son appel reçoit « resté sans suite » ; pour une commande ou une écriture, le
   modèle lit que le résultat est inconnu et qu'il vérifie avant de refaire (`transcription::sans_suite`). Son résultat est rendu tel que
   l'outil le donne, erreur exacte comprise ; une image lue part ensuite dans un message à part (`imageLue`), jamais
   gardé, comme une prise lue.
@@ -590,7 +597,15 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   tour en `Attente::Accord` (`kind: accord`, un identifiant par demande ; l'effet `Agent` toujours noté) et lit
   `Reponse::Accord` sur `reponses` (`POST /api/tours/{id}/reponse`, `{accord: {id, choix: allow | deny | always}}`).
   Une réponse à une autre demande est refusée (409). L'étape en cours devient « attend » (la commande, ou le
-  fichier), puis reprend. Arrêté : rien n'est lancé ; le serveur arrêté : l'appel reçoit « resté sans suite ».
+  fichier), puis reprend. Arrêté : rien n'est lancé.
+- La demande après un arrêt (24/12, `conduite/reprise.rs`) : au lancement, la même question se remontre, sans limite de
+  durée ; rien n'est écrit, lancé ni demandé au modèle avant le clic. La ligne du tour garde pour cela la réponse en cours
+  (`EnCours`, dans `Attente::Accord` ; jamais dite à la page ni au modèle). Au clic, l'appel se refait depuis le début et
+  sa demande est jugée de nouveau : l'accord ne vaut que si elle est exactement celle qui était montrée (chemin réel,
+  Workspace, projet, texte à écrire) ; sinon elle est reposée, même si les réglages la permettent. Refuser n'appelle pas
+  l'outil. Un fichier lu puis changé entre-temps n'est pas écrasé (les empreintes sont rendues). Ce qui était parti (un
+  sous-agent, une page) n'est jamais refait ; les autres appels de la réponse suivent, dans l'ordre. Au moindre manque
+  (une version d'avant, une ligne abîmée, l'historique éteint), le tour finit interrompu.
 - Les deux capacités (réglage `agent` : `allume`, `creation`, au moins une à vrai ; `POST /api/agent/settings`) :
   toujours actives par défaut, sans interrupteur ; l'option cachée de Léo (un clic droit sur la carte Création ou
   Agent des Autorisations) en désactive une, sa carte grisée. La Création éteinte, aucun outil de création n'est offert
@@ -640,8 +655,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   un accord : `Attente::Accord` sans appel, même réponse `{accord: {id, choix}}`) : Continuer ouvre un nouveau bloc,
   Arrêter finit le tour comme « Arrêter », sans erreur. Le compte (`conduite/reponses.rs`) est fait pour être partagé
   par toute la famille d'un tour (les sous-agents) : un seul membre fait poser la question, toujours dans la
-  conversation principale, les autres attendent sa réponse. Après un redémarrage, la question finit le tour comme un
-  accord en attente (interrompu).
+  conversation principale, les autres attendent sa réponse. Après un redémarrage, la question se remontre ; le compte
+  repart de zéro.
 - Restent retirés, exprès : le temps d'un passage qui ne doit qu'écrire (les mots au-dessus d'une vidéo, le regard
   sur une création), après une création ratée ou arrêtée (sa consigne dit au modèle qu'il n'a plus d'outil, et la
   relancer seule pourrait coûter), à la limite des créations du message, et les lectures d'images après une lecture
@@ -726,6 +741,8 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
 - **Les modèles** : `--models-dir`, sinon `modeles` du même fichier (`installation.json`, sinon `dossiers.json`), sinon `models/` des données ; le dossier choisi
   dans les réglages de la génération (`modelsDir`) passe avant, comme aujourd'hui.
 - Un dossier choisi par l'utilisateur est pris tel quel : jamais déplacé, jamais vidé par Moodix.
+- **Un dossier choisi qui manque** (disque débranché) : rien n'y est téléchargé, et l'état le dit
+  (`modelsFolderMissing`, `routes/dossier_modeles.rs` : vérifié à part, jamais par `statut`, rien au repos).
 - **Le moteur Python** (`runner/` : familles, workflows livrés, `downloads.json`, lus et jamais écrits) : à côté de la
   page, `<dossier parent de public/>/runner`, comme dans le dépôt ; l'installeur (étape 9) les pose ensemble.
 

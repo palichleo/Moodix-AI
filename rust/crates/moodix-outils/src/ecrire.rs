@@ -13,6 +13,7 @@ use crate::accord::{Contexte, Demande, Genre};
 use crate::ecrit::Ecrit;
 use crate::empreintes::{a_relire, seul_a_ecrire};
 use crate::lignes::{self, Lignes};
+use crate::lire::refuser_un_document;
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
 use crate::workspace::{Lieu, Workspace};
@@ -72,6 +73,9 @@ impl Ecrire {
         if proche && absolu.is_dir() {
             return Err(Echec(format!("Path is a directory, not a file: {}", saisie.path)));
         }
+        if proche {
+            refuser_un_document(absolu, &saisie.path)?;
+        }
         let empreintes = &self.workspace.empreintes;
         if proche && empreintes.a_change_sur_le_disque(absolu) {
             return Err(a_relire(&self.workspace.afficher(absolu)));
@@ -91,6 +95,7 @@ impl Ecrire {
             .await?;
         // Le temps de l'accord, le fichier a pu changer.
         let _seul = seul_a_ecrire();
+        refuser_un_document(absolu, &saisie.path)?;
         if empreintes.a_change_sur_le_disque(absolu) {
             return Err(a_relire(&self.workspace.afficher(absolu)));
         }

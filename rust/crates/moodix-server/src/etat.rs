@@ -53,6 +53,8 @@ pub struct Interieur {
     pub arret: Annulation,
     /// Les modèles : familles, bibliothèque, téléchargements.
     pub modeles: Arc<crate::routes::modeles::Modeles>,
+    /// Le dossier des modèles introuvable, tel qu'il a été vu la dernière fois.
+    pub dossier_modeles: crate::routes::dossier_modeles::Veille,
     /// La conversion des modèles que le moteur ne lit pas tels quels.
     pub conversions: moodix_models::conversion::Conversions,
     /// La machine : l'ordinateur en direct (moodix-machine).

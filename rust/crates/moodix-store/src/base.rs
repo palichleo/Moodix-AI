@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use moodix_core::{Code, Probleme};
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
 
 /// Une marche du format : le SQL qui fait passer la base au format `version`.
 #[derive(Debug, Clone, Copy)]
@@ -125,8 +125,8 @@ impl Base {
         self.avec(|connexion| format_de(connexion)).await
     }
 
-    /// Fait `travail` sur la connexion, hors du fil des demandes. Une erreur de SQLite est une erreur inattendue
-    /// (sa cause va au journal) ; ce que l'utilisateur doit lire se vérifie avant, dans le domaine.
+    /// Fait `travail` sur la connexion, hors du fil des demandes. Une erreur de SQLite est une erreur inattendue, sauf
+    /// le disque plein (sa cause va au journal) ; ce que l'utilisateur doit lire se vérifie avant, dans le domaine.
     pub async fn avec<T, F>(&self, travail: F) -> Result<T, Probleme>
     where
         T: Send + 'static,
@@ -140,7 +140,7 @@ impl Base {
         })
         .await
         .map_err(Probleme::interne)?
-        .map_err(Probleme::interne)
+        .sql()
     }
 
     /// La connexion tenue sur ce fil : pour ce qui n'est pas une demande (la reprise, un essai).
@@ -165,14 +165,18 @@ impl Base {
     }
 }
 
-/// Une erreur de SQLite dans un travail qui dit ses refus : une erreur inattendue, sa cause au journal.
+/// Une erreur de SQLite dans un travail qui dit ses refus : le disque plein est dit, toute autre est une erreur
+/// inattendue ; sa cause va au journal.
 pub trait Sql<T> {
     fn sql(self) -> Result<T, Probleme>;
 }
 
 impl<T> Sql<T> for rusqlite::Result<T> {
     fn sql(self) -> Result<T, Probleme> {
-        self.map_err(Probleme::interne)
+        self.map_err(|erreur| match erreur.sqlite_error_code() {
+            Some(ErrorCode::DiskFull) => Probleme::new(Code::BaseDisquePlein).cause(erreur),
+            Some(_) | None => Probleme::interne(erreur),
+        })
     }
 }
 
@@ -267,6 +271,30 @@ mod essais {
         assert_eq!(inbox, "Conversations");
         // Une base neuve n'a pas de sauvegarde.
         assert!(!sauvegarde_de(&chemin, 0).exists());
+    }
+
+    #[tokio::test]
+    async fn le_disque_plein_se_dit_et_les_autres_erreurs_restent_inattendues() {
+        let dossier = tempfile::tempdir().unwrap();
+        let base = Base::ouvrir(&dossier.path().join("moodix.sqlite")).unwrap();
+        base.avec(|connexion| connexion.execute_batch("CREATE TABLE gros (texte TEXT); PRAGMA max_page_count = 1"))
+            .await
+            .unwrap();
+        // (SQLite n'a plus le droit de grandir : la même erreur que celle d'un disque plein.)
+        let ecrire =
+            |connexion: &mut Connection| connexion.execute("INSERT INTO gros VALUES (?1)", ["x".repeat(100_000)]);
+        for refus in [
+            base.avec(ecrire).await.unwrap_err(),
+            base.faire(move |connexion| ecrire(connexion).sql()).await.unwrap_err(),
+        ] {
+            assert_eq!((refus.code, refus.statut), (Code::BaseDisquePlein, 507));
+            assert_eq!(refus.texte(), "Le disque est plein.");
+            assert!(refus.cause_journal().is_some());
+        }
+        let autre = base
+            .avec(|connexion| connexion.execute("INSERT INTO absente VALUES (1)", []))
+            .await;
+        assert_eq!(autre.unwrap_err().code, Code::ErreurInattendue);
     }
 
     #[tokio::test]

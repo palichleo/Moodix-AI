@@ -177,6 +177,17 @@ test('« Continuer ? » : combien de fois il a répondu, Continuer, Arrêter', a
   assert.deepEqual(envoyes, [['t9', 'q9', 'allow']]);
 });
 
+test('le sous-agent qui demandait votre accord quand Moodix s’est fermé : « Continuer ? », avec son nom', async t => {
+  const { racine, accords, envoyes } = monter(t);
+  accords.montrer({ tourId: 't9', talkId: 'c1', demande: { kind: 'continuer', id: 'q10', qui: 'Trouver les exports' } });
+  assert.equal(dit(racine, 'demande-titre'), 'Continuer ?');
+  assert.equal(dit(racine, 'demande-phrase'), 'Le sous-agent « Trouver les exports » attendait votre accord quand Moodix s’est fermé.');
+  assert.deepEqual(mots(racine), ['Continuer', 'Arrêter']);
+  leBouton(racine, 'Arrêter').click();
+  await attendre(0);
+  assert.deepEqual(envoyes, [['t9', 'q10', 'deny']]);
+});
+
 test('une longue commande : trois lignes, le nombre de celles qui manquent, toutes d’un clic', t => {
   const { racine, accords } = monter(t);
   const longue = Array.from({ length: 7 }, (_, rang) => `etape ${rang + 1}`);

@@ -67,6 +67,13 @@
   opacity: 0.55;
   cursor: default;
 }
+/* La ligne du dossier des modèles, à la place de laquelle se dit qu'il manque : sur une ligne, son chemin entier dans la
+   bulle. */
+#settings .reg-creation .models-file-row > .champ-nom {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* Le nom du champ pour les lecteurs d'écran : le titre du bloc le dit déjà à l'œil. */
 #settings .reg-creation .models-file-row > label {
   position: absolute;

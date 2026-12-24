@@ -11,6 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 use super::*;
+use crate::dossiers::{DossiersModeles, Racines};
 
 fn modele() -> Vec<u8> {
     "model weights ".repeat(200).into_bytes()
@@ -906,4 +907,45 @@ async fn un_moteur_qui_ne_se_prepare_pas_laisse_les_fichiers_et_dit_sa_raison() 
     banc.telechargements.commencer(&krea(), true, false).await.unwrap();
     banc.fin().await;
     assert_eq!(*moteur.preparations.lock().unwrap(), 2);
+}
+
+#[tokio::test]
+async fn rien_ne_se_telecharge_dans_un_dossier_choisi_qui_manque() {
+    let mut banc = banc(catalogue_par_defaut(), TOUT).await;
+    // Le dossier choisi, comme le serveur le dit (`DossiersModeles::absent_pour`) : une autre clé sur la même lettre.
+    let dossiers = DossiersModeles {
+        propre: banc.modeles.with_file_name("propre"),
+        propre_choisi: false,
+        racines: Racines {
+            models_dir: banc.modeles.to_string_lossy().into_owned(),
+            ..Racines::default()
+        },
+    };
+    banc.telechargements = banc
+        .telechargements
+        .avec_dossiers_choisis(Arc::new(move |cible: &Path| dossiers.absent_pour(cible)));
+    let refus = banc
+        .telechargements
+        .commencer(&le_modele_seul(), true, false)
+        .await
+        .unwrap_err();
+    assert_eq!(refus.code, Code::DossierModelesIntrouvable);
+    assert_eq!(
+        refus.texte(),
+        format!(
+            "Dossier des modèles introuvable : {}. Son disque est-il branché ?",
+            banc.modeles.display()
+        )
+    );
+    assert!(!banc.modeles.exists(), "rien n'est créé");
+    assert!(banc.recues().is_empty());
+    assert_eq!(banc.telechargements.etat().state, EtatTache::Idle);
+    // Le disque revenu : le dossier choisi est là, ses sous-dossiers se créent encore.
+    std::fs::create_dir_all(&banc.modeles).unwrap();
+    banc.telechargements
+        .commencer(&le_modele_seul(), true, false)
+        .await
+        .unwrap();
+    assert_eq!(banc.fin().await.state, EtatTache::Done);
+    assert_eq!(std::fs::read(banc.fichier_du_modele()).unwrap(), modele());
 }

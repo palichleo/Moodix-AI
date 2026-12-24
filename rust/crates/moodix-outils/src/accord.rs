@@ -64,6 +64,17 @@ pub struct Demande {
     pub ecrit: Option<Box<Ecrit>>,
 }
 
+impl Demande {
+    /// Ce que le modèle lit quand elle est refusée.
+    pub fn refus(&self) -> Echec {
+        Echec(format!(
+            "the user did not allow this {} call ({}). Do not retry it unchanged.",
+            self.outil,
+            self.genre.mot()
+        ))
+    }
+}
+
 /// À qui un outil demande son accord. Vrai : accordé.
 pub trait Accord: Send + Sync {
     fn demander<'a>(&'a self, demande: &'a Demande) -> BoxFuture<'a, bool>;
@@ -111,14 +122,6 @@ impl Contexte<'_> {
             () = self.annulation.annulee() => false,
             oui = self.accord.demander(&demande) => oui,
         };
-        if accorde {
-            Ok(())
-        } else {
-            Err(Echec(format!(
-                "the user did not allow this {} call ({}). Do not retry it unchanged.",
-                demande.outil,
-                demande.genre.mot()
-            )))
-        }
+        if accorde { Ok(()) } else { Err(demande.refus()) }
     }
 }

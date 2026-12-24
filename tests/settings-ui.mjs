@@ -9,6 +9,7 @@ import { whereLine } from '../public/dictation-settings.mjs';
 import { HELD_WORDS } from '../public/creation-mots.mjs';
 import { seraitPerdu } from '../public/fenetre/depart.mjs';
 import { suivreLaCarteOccupee } from '../public/chat/carte-occupee.mjs';
+import { suivreLeDossierDesModeles } from '../public/dossier-modeles.mjs';
 import * as sessionCopies from '../public/session-copies.mjs';
 import * as transcript from '../public/transcript.mjs';
 import * as llmLines from '../public/llm-lines.mjs';
@@ -113,6 +114,7 @@ async function settingsUI({
     saved,
     cancelSettings() {},
     setBusy() {},
+    modelsFolderMissing() {},
     // What the fields of Génération hold (a test changes `generationFields` as a switch or a folder would).
     values: () => ({ ...generationFields }),
     reset() {},
@@ -179,6 +181,7 @@ async function settingsUI({
     chapitres: ({ node }) => ({ element: node('nav', 'chat-chapters') }),
     filLeger() {},
     suivreLaCarteOccupee,
+    suivreLeDossierDesModeles,
     // (20/12) The work plan of the model (chat/plan.mjs): nothing of these tests.
     panneauDuPlan: () => ({ element: $('chat-plan'), montrer() {}, retirer() {}, suivre() {} }),
     // Ce que Moodix demande dans le fil (chat/demandes/) : la carte restée prise seulement, comme la page la dit.
@@ -351,7 +354,7 @@ async function settingsUI({
       '\nthis.app = { state, tokenKnown, openSettings, keepSetting, keepLLMMemory, settingsAutosave, settingsKept,' +
       ' requestSettingsClose, changePreferences, persistConversation, saveBeforeLeaving, refreshHistory, updateControls,' +
       ' refreshStatus, checkComponents, applyModelLibrary, addLLM, chooseLLM, removeLLM, modelDraft,' +
-      ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication, refreshTrash };',
+      ' modelEditorDirty, chooseDetectedModel, openLLMPage, openAccountPage, clearHistory, shutdownApplication, restartApplication, refreshTrash };',
     context,
   );
   Object.assign(context.app.state, { token: 'test', config: { ...savedConfig }, connected: true });
@@ -919,6 +922,23 @@ test('a history save failure leaves the app open and restores the settings contr
     ui.calls.some(call => call.route === 'shutdown'),
     false,
   );
+});
+
+test('une bobine qui ne s’enregistre pas : Moodix reste ouvert et le dit dans les Paramètres, d’où on le ferme', async () => {
+  const ui = await settingsUI();
+  await ui.open();
+  let gardee = false;
+  ui.state.studio = { ...ui.state.studio, bobine: () => ({ garder: async () => gardee }) };
+  await ui.shutdownApplication();
+  assert.deepEqual(
+    [ui.$('config-error').hidden, ui.$('config-error').textContent, ui.state.closingApp, ui.calls.some(call => call.route === 'shutdown')],
+    [false, 'La bobine n’a pas été enregistrée. L’application reste ouverte.', false, false],
+  );
+  await ui.restartApplication();
+  assert.deepEqual([ui.$('settings').open, ui.calls.some(call => call.route === 'relaunch')], [true, false]);
+  gardee = true;
+  await ui.shutdownApplication();
+  assert.equal(ui.calls.some(call => call.route === 'shutdown'), true);
 });
 
 test('(0.6.800) the settings closed with a field still in hand: closed at once, nothing asked, the field kept', async () => {

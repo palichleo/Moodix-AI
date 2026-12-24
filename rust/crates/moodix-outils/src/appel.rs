@@ -159,6 +159,22 @@ impl Boite {
             .map(|outil| &**outil)
     }
 
+    /// L'appel `nom(arguments)` refusé sans que l'outil soit appelé (`Demande::refus`) : ce que `appeler` en rendrait.
+    pub fn refusee(&self, nom: &str, arguments: &str, refus: &str) -> Sortie {
+        let outil = self.trouver(nom);
+        let detail = outil.and_then(|outil| {
+            let saisis = arguments::lire(arguments).ok()?;
+            let saisis = arguments::reparer(saisis, &outil.spec().parametres).ok()?;
+            Some(outil.decrire(&saisis)).filter(|detail| !detail.is_empty())
+        });
+        Sortie {
+            outil: outil.map_or(nom, |outil| &outil.spec().nom).to_owned(),
+            detail: detail.unwrap_or_else(|| couper(arguments, 200)),
+            rendu: Rendu::Texte(format!("Error: {refus}")),
+            echoue: true,
+        }
+    }
+
     /// Conduit l'appel `nom(arguments)`. Seul un arrêt de l'utilisateur n'est pas rendu au modèle : il est dit par
     /// `Code::OperationAnnulee`.
     pub async fn appeler(&self, nom: &str, arguments: &str, contexte: &Contexte<'_>) -> Result<Sortie, Probleme> {

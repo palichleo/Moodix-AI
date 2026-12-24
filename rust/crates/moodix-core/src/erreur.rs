@@ -93,6 +93,7 @@ codes! {
     BaseIllisible => "base-illisible", 500;
     BaseTropRecente => "base-trop-recente", 500;
     SauvegardeBaseImpossible => "sauvegarde-base-impossible", 500;
+    BaseDisquePlein => "base-disque-plein", 507;
     // La machine (moodix-machine) : choisir un fichier, ouvrir un dossier ou un lien, le raccourci du Bureau.
     TypeDeFichierInvalide => "type-de-fichier-invalide", 400;
     CheminInitialInvalide => "chemin-initial-invalide", 400;
@@ -110,6 +111,7 @@ codes! {
     AucunDossierAOuvrir => "aucun-dossier-a-ouvrir", 400;
     DossierNonOuvrable => "dossier-non-ouvrable", 400;
     DossierAbsent => "dossier-absent", 404;
+    DossierModelesIntrouvable => "dossier-modeles-introuvable", 409;
     CheminNonOuvrable => "chemin-non-ouvrable", 400;
     CheminIntrouvable => "chemin-introuvable", 404;
     CheminAmbigu => "chemin-ambigu", 409;

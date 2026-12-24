@@ -103,6 +103,8 @@ impl CatalogueServeur {
         let generation = lire(Cle::Generation).await;
         let modeles = Arc::new(RwLock::new(DossiersModeles {
             propre: dossiers.modeles.clone(),
+            // Sur le disque des données, un dossier refait n'envoie rien ailleurs.
+            propre_choisi: dossiers.modeles.components().next() != dossiers.donnees.components().next(),
             racines: Racines::depuis_reglages(generation.as_ref()),
         }));
         let (livres, sources) = (moteur.join("workflows"), moteur.join("downloads.json"));
@@ -856,6 +858,7 @@ pub(crate) async fn garder_les_reglages(etat: &Etat, valeur: &Value) -> Result<(
     // La dictée et la voix lisent leurs fichiers dans le dossier des modèles tel qu'il est maintenant.
     crate::routes::moteurs::relire_le_dossier_des_modeles(etat).await;
     rafraichir(etat).await?;
+    etat.dossier_modeles.revoir();
     // Démarré quand la génération vient d'être allumée ou son Python a changé, ou de nouveau une fois son
     // environnement là : enregistrer d'autres réglages ne télécharge jamais rien.
     let environnement = etat.moteur_python.environnement().existe().unwrap_or(false);

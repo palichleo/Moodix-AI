@@ -141,7 +141,13 @@ pub enum Attente {
     Personnage { appel: String, fiche: Value },
     /// L'accord demandé par un outil d'agent (une commande, une écriture hors du Workspace) : « Autoriser »,
     /// « Refuser », « Toujours autoriser… ». `demande` : ce que la page montre (`kind: accord`, `crate::accords`).
-    Accord { appel: String, demande: Value },
+    Accord {
+        appel: String,
+        demande: Value,
+        /// La réponse à reprendre après un arrêt (`conduite::reprise`) ; jamais dite à la page ni au modèle.
+        #[serde(default, deserialize_with = "si_lisible", skip_serializing_if = "Option::is_none")]
+        reprise: Option<Box<EnCours>>,
+    },
 }
 
 impl Attente {
@@ -153,6 +159,26 @@ impl Attente {
             | Attente::Accord { appel, .. } => appel,
         }
     }
+}
+
+/// Une réponse du modèle dont les appels se font, gardée avec l'accord que l'un d'eux attend.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct EnCours {
+    /// Ses appels tels que la conversation les garde, les arguments que le modèle a écrits pour chacun, et ceux qui ne se
+    /// font pas.
+    pub appels: Vec<Value>,
+    pub ecrits: Vec<String>,
+    pub laisses: Vec<String>,
+    /// Le compte des appels répétés, avant ceux-ci.
+    pub repete: crate::repete::Repete,
+    /// Ceux qui sont partis : jamais refaits.
+    pub partis: Vec<String>,
+    /// Ce que l'appel en attente demande, exactement ; rien : ce n'est pas lui qui demande.
+    pub montree: Option<String>,
+    /// Ce que le modèle lit d'un refus.
+    pub refus: String,
+    /// Ce que la conversation sait des fichiers (`moodix_outils::empreintes`).
+    pub connues: Vec<(String, u64)>,
 }
 
 /// Un personnage mis dans une vidéo sans son image (`replaceWithCharacter`), où il en est : gardé dans le tour pour
@@ -299,8 +325,13 @@ impl Fin {
     }
 }
 
+/// Abîmé, ou incomplet : rien, comme s'il n'y était pas. Le tour finit alors interrompu.
+fn si_lisible<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(lu: D) -> Result<Option<T>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(lu)?).ok())
+}
+
 /// Ce qu'une ligne de `tours` garde dans son JSON.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Donnees {
     pub projet: String,
@@ -314,7 +345,7 @@ pub struct Donnees {
     /// La ligne sous le message (« Coupée à 4 096 tokens… », « Moodix AI a revu sa demande. »…).
     #[serde(default)]
     pub note: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "si_lisible", skip_serializing_if = "Option::is_none")]
     pub attente: Option<Attente>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fin: Option<Fin>,

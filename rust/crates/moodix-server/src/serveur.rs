@@ -282,6 +282,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         coffre,
         boucle: std::sync::OnceLock::new(),
         lectures: std::sync::Mutex::default(),
+        dossier_modeles: routes::dossier_modeles::Veille::default(),
         essais_de_nom: std::sync::Mutex::default(),
         derniere_creation: std::sync::Mutex::default(),
         a_creer: routes::file::billets::ACreer::default(),
@@ -317,6 +318,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::exports::au_lancement(&etat);
     routes::moteur_python::suivre(&etat);
     routes::catalogue::au_lancement(&etat);
+    routes::dossier_modeles::au_lancement(&etat);
     etat.conversions.nettoyer();
     routes::installation::au_lancement(&etat).await;
     routes::systeme::au_lancement(&etat);

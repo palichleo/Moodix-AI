@@ -246,6 +246,8 @@ export function setupMontage({
   // page, where a take was looked at. `playsTake()`: the space bar when a take that plays is on that screen, which
   // reads it or pauses it there (true), the bobine left as it is.
   aimed = () => {},
+  // Un avis (`notice`) qui n'est plus vrai : `oublier(texte)` le retire s'il est encore affiché.
+  oublier = () => {},
   playsTake = () => false,
   // (0.6.600) The take being made by the page, first in the Prises: `coming()` gives { take, preview, kind }, or null.
   coming: comingTake = () => null,
@@ -375,6 +377,11 @@ export function setupMontage({
     commune = null,
     envoi = Promise.resolve(), // les enregistrements, l'un après l'autre
     envois = 0,
+    // Pourquoi le dernier enregistrement a été refusé (null : il ne l'a pas été) ; ce que la page a dit pour rester sur la bobine.
+    refus = null,
+    resteDit = '',
+    // Les bobines quittées avec leur projet sans avoir pu être gardées, par leur identifiant : { place, sent, base, connue, held }.
+    laissees = new Map(),
     entendue = '', // la dernière révision que le serveur a dite de cette bobine
     retiree = '', // celle que cette page est en train de supprimer
     exporting = false,
@@ -896,7 +903,8 @@ export function setupMontage({
   }
 
   // What is kept ---------------------------------------------------------------------------------
-  async function read() {
+  /** `attendre` : l'enregistrement en route d'abord ; faux quand c'est lui qui relit (quitter). */
+  async function read(attendre = true) {
     const place = project();
     readFor = place;
     // (0.6.154) Read now: the bobine asked from the Archives waits for it (opened).
@@ -914,22 +922,52 @@ export function setupMontage({
     forget();
     unkept();
     try {
+      // Un enregistrement en route finit d'abord : refusé, la bobine qu'on a laissée ici est à reprendre.
+      if (attendre && envois) await envoi;
       const found = (await (await api('montages/' + encodeURIComponent(place))).json()).montages ?? [];
       if (project() !== place) return void (reading === mine && (reading = null));
       list = found;
       // (0.6.154) The one opened from the Archives, else the last changed.
       // (0.6.352) Never one whose file cannot be read (listed as such by the server): it is in the menu alone.
       const openable = found.filter(item => !item.unreadable),
-        wanted = openable.some(item => item.id === wantedId) ? wantedId : openable[0]?.id;
-      wantedId = null;
-      if (wanted) await open(wanted);
+        // Celle qui n'a pas pu être gardée revient d'abord ; celle qu'on demande s'ouvre ensuite, si elle peut l'être (opened).
+        laissee = aReprendre(place, found),
+        wanted = laissee?.sent.id ?? (openable.some(item => item.id === wantedId) ? wantedId : openable[0]?.id);
+      if (!laissee) wantedId = null;
+      if (laissee && !openable.some(item => item.id === wanted)) await reprendreNeuve(laissee);
+      else if (wanted) await open(wanted, laissee);
     } catch (error) {
       status = 'Bobines illisibles : ' + error.message;
     }
     if (reading === mine) reading = null;
     draw();
     layBrought();
+    opened();
   }
+  /** La bobine laissée dans ce projet sans avoir pu être gardée. Supprimée depuis, elle ne revient pas : c'est dit. */
+  function aReprendre(place, found) {
+    for (const laissee of [...laissees.values()]) {
+      const { id, name } = laissee.sent,
+        la = found.find(item => item.id === id);
+      // (Un projet supprimé donne ses bobines à un autre : elle est celle du projet où elle se trouve.)
+      if (!la && laissee.place !== place) continue;
+      if (la?.unreadable) continue;
+      if (la || !laissee.connue) return laissee;
+      laissees.delete(id);
+      notice(`« ${name} » a été supprimée dans une autre fenêtre.`);
+    }
+    return null;
+  }
+  /** Une bobine que le serveur n'a jamais eue, remise telle qu'on l'a laissée. */
+  async function reprendreNeuve({ sent, place }) {
+    laissees.delete(sent.id);
+    montage = recast(placed(sent));
+    pending = true;
+    saving = timers.set(() => void keep(), saveDelay);
+    await soundsOf(place);
+  }
+  /** D'où part une bobine laissée. Jamais gardée ici, mais là quand même : tout ce que le serveur a vient en plus. */
+  const depart = ({ sent, base }) => base ?? { ...sent, plans: [], sounds: [] };
   /**
    * (0.6.623) The takes chosen in the Archives for a bobine (« Mettre dans une bobine »): laid at the end of the bobine
    * of their project once it is read, as a double click on a take of « Prises » lays one, all in one step of
@@ -969,10 +1007,11 @@ export function setupMontage({
       return void notice('Moodix AI écrit dans cette bobine : attendez la fin pour en ouvrir une autre.');
     void choose(id);
   }
-  async function open(id) {
+  /** `laissee` : ce qu'on y avait changé sans pouvoir le garder, réuni à ce que le serveur a maintenant. */
+  async function open(id, laissee = null) {
     const place = project();
     const found = await (await api(`montages/${encodeURIComponent(place)}/${id}`)).json();
-    if (!reading && resteAGarder()) await keep();
+    if (!reading && pending && !(await gardee())) return resterIci();
     if (project() !== place) return;
     stop();
     // (0.6.149) Each take at its instant (the server says them; a bobine of before, end to end).
@@ -990,9 +1029,13 @@ export function setupMontage({
     // (0.6.181) A take made for it while no page was there: at its place.
     layMissed();
     // (0.6.690) Ses prises à créer suivent la Distribution du projet telle qu'elle est maintenant.
-    const recastNow = recast(montage);
-    if (recastNow !== montage) {
-      montage = recastNow;
+    const lue = montage;
+    if (laissee) {
+      laissees.delete(id);
+      montage = reunir(depart(laissee), laissee.sent, lue);
+    }
+    montage = recast(montage);
+    if (laissee ? !memeBobine(montage, lue) : montage !== lue) {
       pending = true;
       saving = timers.set(() => void keep(), saveDelay);
     }
@@ -1044,12 +1087,16 @@ export function setupMontage({
           // (0.6.604) Its files made again by the server, in the background: each video or sound alone, and the whole
           // bobine from two takes on (moodix-media/bobine/export.rs). Never waited for; never said unless it fails there.
           void api('montages/autoexport', { project: place, id }).catch(() => {});
+          if (!ici()) laissees.delete(id);
           // Another project on the page since: kept where it belongs, and nothing here is its own any more.
           if (readFor !== place) return;
           listed(kept);
           if (!ici()) return;
           stored = true;
           retried = false;
+          refus = null;
+          if (resteDit) oublier(resteDit);
+          resteDit = '';
           commune = telleQuelle(kept);
           montage = { ...montage, createdAt: kept.createdAt, updatedAt: kept.updatedAt };
           break;
@@ -1069,8 +1116,14 @@ export function setupMontage({
       if (status.startsWith('Non gardée')) status = '';
     } catch (error) {
       if (error.code === 'bobine-n-existe-plus' && ici()) return quitter();
-      // (0.6.296) Its project left meanwhile: said, since nothing of this page will try again for it.
-      if (readFor !== place) return void notice(`« ${sent.name} » n’a pas pu être gardée dans son projet : ${error.message}`);
+      // (0.6.296) Son projet quitté entre-temps : c'est dit, et la bobine attend de côté qu'on y revienne (read), ou un
+      // dernier essai (garder). Supprimée depuis, elle ne se refait pas.
+      if (!ici()) {
+        if (error.code === 'bobine-n-existe-plus') laissees.delete(id);
+        else laissees.set(id, { place: error.code === 'projet-introuvable' ? 'inbox' : place, sent, base, connue, held });
+        return void notice(`« ${sent.name} » n’a pas pu être gardée dans son projet : ${error.message}`);
+      }
+      refus = error.message;
       status = 'Non gardée : ' + error.message;
       // (0.6.160) What could not be kept is still to keep. It was held for kept: leaving the page, which
       // « keeps what is not kept yet », found nothing to keep, and the bobine stayed as the disk had it.
@@ -1126,7 +1179,7 @@ export function setupMontage({
     notice(`« ${montage.name} » a été supprimée dans une autre fenêtre.`);
     lacher();
     stop();
-    await read();
+    await read(false);
   }
   /** La bobine quitte la page : ce que Moodix AI y écrivait s'arrête, une prise en route va à son bout. */
   function lacher() {
@@ -1157,8 +1210,31 @@ export function setupMontage({
       say();
     }, SAID);
   }
-  /** Un geste fait pendant l'enregistrement, pas encore parti (un enregistrement refusé est dit, et n'est pas redemandé ici). */
-  const resteAGarder = () => pending && !status.startsWith('Non gardée');
+  /** Tout ce que la bobine ouverte a de changé gardé, un geste fait pendant l'enregistrement compris ; faux : refusé. */
+  async function gardee() {
+    do {
+      refus = null;
+      await keep();
+    } while (pending && refus === null);
+    return !pending;
+  }
+  /** Une bobine qui n'a pas pu être gardée ne laisse sa place à aucune autre : dit à chaque fois qu'on le demande. */
+  function resterIci() {
+    notice((resteDit = `Moodix reste sur cette bobine : elle n’est pas enregistrée. ${refus}`));
+  }
+  /** Une bobine laissée, essayée encore ; gardée, elle n'est plus de côté (garder). */
+  async function renvoyer(laissee) {
+    const { place, sent } = laissee;
+    let { base, connue } = laissee;
+    if (!connue) {
+      // (Peut-être gardée sans que la réponse soit arrivée : ce que le serveur en a compte.)
+      const la = await api(`montages/${encodeURIComponent(place)}/${sent.id}`).then(reponse => reponse.json()).catch(() => null);
+      if (la) [base, connue] = [{ ...depart(laissee), updatedAt: '0' }, true];
+    }
+    envois++;
+    envoi = envoi.then(() => garder({ ...laissee, base, connue })).finally(() => envois--);
+    return envoi;
+  }
   /** The bobine kept is the first of the menu of the bobines; a new one, or a new name, is said there. */
   function listed(kept) {
     const known = list.some(item => item.id === kept.id && item.name === kept.name),
@@ -1483,8 +1559,7 @@ export function setupMontage({
     side();
   }
   async function choose(wanted) {
-    await keep();
-    if (resteAGarder()) await keep();
+    if (!(await gardee())) return resterIci();
     stop();
     if (wanted === 'new') {
       montage = fresh();
@@ -5876,6 +5951,8 @@ export function setupMontage({
         }
       };
       if (readFor !== project() || !montage) {
+        // (Le projet a changé pendant qu'une autre vue était là : ce qui n'a pas pu être gardé l'est dans le sien.)
+        void keep();
         montage = fresh();
         commune = null;
         stored = false;
@@ -6139,8 +6216,15 @@ export function setupMontage({
     hush() {
       stop();
     },
-    /** (22/12) Moodix va redémarrer : ce qui n'est pas encore gardé l'est, sans rien quitter. */
-    garder: () => keep(),
+    /**
+     * (22/12) Moodix va redémarrer ou se fermer : ce qui n'est pas encore gardé l'est, sans rien quitter, les bobines laissées
+     * dans un autre projet comprises. Faux : quelque chose n'a pas pu l'être.
+     */
+    async garder() {
+      const ouverte = await gardee();
+      for (const laissee of [...laissees.values()]) await renvoyer(laissee);
+      return ouverte && !laissees.size;
+    },
     /** (0.6.600) The take being made by the page began, went on (its picture), or ended: the Prises say it. */
     comingChanged() {
       if (!root || !live.grid?.isConnected || !live.sheet || (sought ?? '').trim()) return;
@@ -6152,6 +6236,7 @@ export function setupMontage({
     },
     /** Une bobine a été écrite, renommée ou supprimée (`retiree`), d'où que ce soit : celle qui est ouverte la suit. */
     async changedThere({ projet, id, revision = '', name = '', retiree: supprimee = false }) {
+      if (supprimee && laissees.delete(id) && readFor !== projet) notice(`« ${name || 'La bobine'} » a été supprimée dans une autre fenêtre.`);
       if (readFor !== projet) return;
       if (supprimee) list = list.filter(item => item.id !== id);
       if (montage?.id !== id) return;

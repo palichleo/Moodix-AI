@@ -17,6 +17,7 @@ mod pause;
 mod personnage;
 pub(crate) mod regard;
 mod reponses;
+mod reprise;
 mod resultats;
 mod sous_agents;
 mod suite;
@@ -593,6 +594,10 @@ struct Conduite {
     confiable: Option<Vec<String>>,
     /// Les outils d'agent du tour (la capacité Agent allumée), lus au début de sa boucle.
     agent: Option<Arc<Boite>>,
+    /// La réponse dont les appels se font, à garder avec l'accord que l'un d'eux attend.
+    en_cours: Option<crate::tour::EnCours>,
+    /// Ce qu'une réponse reprise après un arrêt sait déjà.
+    deja: reprise::Deja,
     /// Les réponses demandées au modèle pour ce message, comptées pour toute la famille du tour (`PASSAGES_MAX`).
     reponses_du_tour: Arc<reponses::Reponses>,
     /// Ce que les comptes du modèle apprennent de cette conversation, pour alléger son contexte au bon moment.
@@ -981,6 +986,8 @@ async fn commencer_dedans(
         part: None,
         confiable: None,
         agent: None,
+        en_cours: None,
+        deja: reprise::Deja::default(),
         // Le compte des réponses du message : celui de la conversation principale pour un sous-agent.
         reponses_du_tour: famille
             .as_ref()
@@ -3069,7 +3076,6 @@ impl Boucle {
     }
 
     async fn reprendre(&self, ligne: tours::Ligne, coupes: &HashSet<String>) -> Result<(), Probleme> {
-        let donnees: Donnees = serde_json::from_value(ligne.json.clone()).map_err(Probleme::interne)?;
         let etat = EtatTour::depuis(&ligne.etat).unwrap_or(EtatTour::Interrompu);
         let dossier = self.services.historique_dossier.clone();
         let conversation = ligne.conversation.clone();
@@ -3084,6 +3090,15 @@ impl Boucle {
                 },
             )
             .await?;
+        // Une ligne abîmée ne se reprend pas ; elle finit quand même, sans quoi elle resterait ouverte pour toujours.
+        let donnees: Donnees = serde_json::from_value(ligne.json.clone()).unwrap_or_else(|erreur| {
+            tracing::warn!("Tour illisible, dit interrompu : {erreur}");
+            let projet = lue.as_ref().and_then(|lue| lue["projectId"].as_str());
+            Donnees {
+                projet: projet.unwrap_or(moodix_store::projets::INBOX).to_string(),
+                ..Donnees::default()
+            }
+        });
         let mut messages: Vec<Value> = lue
             .as_ref()
             .and_then(|lue| lue.get("messages"))
@@ -3146,6 +3161,8 @@ impl Boucle {
             part: None,
             confiable: None,
             agent: None,
+            en_cours: None,
+            deja: reprise::Deja::default(),
             reponses_du_tour: Arc::new(reponses::Reponses::new(self.services.modeles.passages_max())),
             suivi: self.suivis.lire(&ligne.conversation),
             suivis: self.suivis.clone(),
@@ -3277,6 +3294,27 @@ impl Boucle {
             self.vivants.lock().await.push(vivant);
             tokio::spawn(async move {
                 let fin = conduite.reprendre_l_attente(&appel).await;
+                conduite.finir_par(fin).await;
+            });
+            return Ok(());
+        }
+        // Un accord, ou « Continuer ? », attend encore : la question se remontre, rien d'autre ne se fait.
+        if etat == EtatTour::Attente
+            && conduite.historique
+            && let Some(attente) = &donnees.attente
+            && let Some((question, en_cours)) = reprise::a_remontrer(attente, &conduite.messages)
+        {
+            let appel = attente.appel().to_string();
+            conduite.changer(|d| {
+                d.attente = Some(Attente::Accord {
+                    appel: appel.clone(),
+                    demande: question.clone(),
+                    reprise: None,
+                });
+            });
+            self.vivants.lock().await.push(vivant);
+            tokio::spawn(async move {
+                let fin = conduite.reprendre_l_accord(appel, question, en_cours).await;
                 conduite.finir_par(fin).await;
             });
             return Ok(());

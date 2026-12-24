@@ -77,6 +77,9 @@ test('a restart that never happened gives up the copy it kept for the page (0.6.
       $: () => node,
       // (0.6.800) What the settings hold in hand is kept before the restart: nothing here.
       settingsKept: async () => {},
+      // (24/12) La bobine aussi ; et un refus se dit dans les Paramètres, dans l’avis une fois fermés, comme ici.
+      bobineGardee: async () => {},
+      settingsRefused: error => seen.notices.push(error.message),
       updateControls() {},
       persistConversation: async () => true,
       historyWrite: Promise.resolve(),

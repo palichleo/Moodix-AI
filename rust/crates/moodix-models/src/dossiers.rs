@@ -63,6 +63,8 @@ impl Racines {
 pub struct DossiersModeles {
     /// Le dossier des modèles de Moodix (`models/` des données, ou celui de l'installeur).
     pub propre: PathBuf,
+    /// Ce dossier-là est attendu comme un choix : l'installeur l'a mis sur un autre disque que les données.
+    pub propre_choisi: bool,
     pub racines: Racines,
 }
 
@@ -74,6 +76,46 @@ impl DossiersModeles {
         } else {
             PathBuf::from(&self.racines.models_dir)
         }
+    }
+
+    /// Le dossier des modèles s'il manque alors qu'il devrait être là : choisi (les réglages, `propre_choisi`), ou son
+    /// disque absent. Celui d'une installation neuve, pas encore fait, ne manque pas. Lit le disque : un partage réseau
+    /// coupé peut retenir longtemps.
+    pub fn introuvable(&self) -> Option<PathBuf> {
+        let dossier = self.dossier_des_modeles();
+        if dossier.is_dir() {
+            return None;
+        }
+        let choisi = !self.racines.models_dir.is_empty() || self.propre_choisi;
+        let disque_absent = dossier
+            .ancestors()
+            .last()
+            .is_some_and(|racine| !racine.as_os_str().is_empty() && !racine.is_dir());
+        (choisi || disque_absent).then_some(dossier)
+    }
+
+    /// Le dossier choisi qui manque et où `cible` serait écrite (celui des modèles, ou un dossier à part) : rien ne s'y
+    /// télécharge. Le recréer enverrait les fichiers ailleurs, sur une autre clé à la même lettre.
+    pub fn absent_pour(&self, cible: &Path) -> Option<PathBuf> {
+        let r = &self.racines;
+        let a_part = [
+            &r.model_root,
+            &r.vae_root,
+            &r.lora_root,
+            &r.text_encoder_root,
+            &r.tokenizer_root,
+            &r.upscale_root,
+            &r.latent_upscale_root,
+        ];
+        self.introuvable()
+            .filter(|dossier| cible.starts_with(dossier))
+            .or_else(|| {
+                a_part
+                    .into_iter()
+                    .filter(|chemin| !chemin.is_empty())
+                    .map(PathBuf::from)
+                    .find(|dossier| cible.starts_with(dossier) && !dossier.is_dir())
+            })
     }
 
     /// Chaque dossier qui peut tenir les fichiers rangés sous `nom`, le premier étant celui où on les attend : le
@@ -261,6 +303,7 @@ mod essais {
         let propre = PathBuf::from("/moodix/models");
         let dossiers = DossiersModeles {
             propre: propre.clone(),
+            propre_choisi: false,
             racines: Racines::default(),
         };
         let (famille, role) = familles
@@ -280,6 +323,7 @@ mod essais {
         );
         let choisis = DossiersModeles {
             propre: propre.clone(),
+            propre_choisi: false,
             racines: Racines {
                 models_dir: "/comfy/models".into(),
                 model_root: "/a/part".into(),
@@ -295,5 +339,55 @@ mod essais {
             Some(PathBuf::from("/comfy/models/loras"))
         );
         assert_eq!(choisis.dossier_de(&familles, &famille, "inconnu"), None);
+    }
+
+    #[test]
+    fn un_dossier_manque_s_il_a_ete_choisi_pas_celui_d_une_installation_neuve() {
+        let racine = tempfile::tempdir().unwrap();
+        let propre = racine.path().join("donnees").join("models");
+        let mut dossiers = DossiersModeles {
+            propre: propre.clone(),
+            propre_choisi: false,
+            racines: Racines::default(),
+        };
+        // Par défaut et pas encore fait : rien à dire, rien à refuser.
+        assert_eq!(dossiers.introuvable(), None);
+        assert_eq!(dossiers.absent_pour(&propre.join("vae")), None);
+        // Le même, mis par l'installeur sur un autre disque.
+        dossiers.propre_choisi = true;
+        assert_eq!(dossiers.introuvable(), Some(propre.clone()));
+        dossiers.propre_choisi = false;
+        // Choisi dans les réglages : absent, puis présent.
+        let choisi = racine.path().join("cle").join("Modeles");
+        dossiers.racines.models_dir = choisi.to_string_lossy().into_owned();
+        assert_eq!(dossiers.introuvable(), Some(choisi.clone()));
+        assert_eq!(dossiers.absent_pour(&choisi.join("vae")), Some(choisi.clone()));
+        // Ce qui n'irait pas dans le dossier absent n'est pas retenu.
+        assert_eq!(dossiers.absent_pour(&propre.join("vae")), None);
+        std::fs::create_dir_all(&choisi).unwrap();
+        assert_eq!(dossiers.introuvable(), None);
+        assert_eq!(dossiers.absent_pour(&choisi.join("vae")), None);
+        // Un dossier à part absent : le dossier des modèles est là, lui seul est refusé.
+        let loras = racine.path().join("autre-cle").join("loras");
+        dossiers.racines.lora_root = loras.to_string_lossy().into_owned();
+        assert_eq!(dossiers.introuvable(), None);
+        assert_eq!(dossiers.absent_pour(&loras), Some(loras.clone()));
+        assert_eq!(dossiers.absent_pour(&choisi.join("vae")), None);
+    }
+
+    /// Une lettre de lecteur libre : le disque débranché d'une installation qui n'a rien choisi.
+    #[cfg(windows)]
+    #[test]
+    fn un_disque_absent_se_dit_meme_sans_choix() {
+        let Some(lettre) = ('D'..='Z').rev().find(|l| !Path::new(&format!("{l}:\\")).is_dir()) else {
+            return;
+        };
+        let propre = PathBuf::from(format!("{lettre}:\\Modeles"));
+        let dossiers = DossiersModeles {
+            propre: propre.clone(),
+            propre_choisi: false,
+            racines: Racines::default(),
+        };
+        assert_eq!(dossiers.introuvable(), Some(propre));
     }
 }

@@ -80,6 +80,7 @@ import { missingFileCard } from './missing-file.mjs';
 import { askMenu, setupGlassSelects } from './glass-menu.mjs';
 import { chapitres } from './chat/chapitres.mjs';
 import { suivreLaCarteOccupee } from './chat/carte-occupee.mjs';
+import { suivreLeDossierDesModeles } from './dossier-modeles.mjs';
 import { chargementDuModele } from './chat/chargement.mjs';
 import { filLeger } from './chat/fil-leger.mjs';
 import { panneauDuPlan } from './chat/plan.mjs';
@@ -222,6 +223,10 @@ function notice(message) {
   $('notice').hidden = !message;
   // La vue des prises couvre la page : le mot s'y dit aussi, et reste ici pour qui la ferme.
   if (message) state.direDansLaVue?.(message);
+}
+/** Un avis qui n'est plus vrai, retiré s'il est encore celui qu'on lit. */
+function oublierAvis(message) {
+  if ($('notice-text').textContent === message) notice('');
 }
 
 // The page learns its token from its first request, which takes up to several seconds while the
@@ -1986,7 +1991,18 @@ async function showDictationEngine() {
   }
 }
 
-const carteOccupee = suivreLaCarteOccupee({ dire: notice, montre: () => ($('notice').hidden ? '' : $('notice-text').textContent) });
+const avisMontre = () => ($('notice').hidden ? '' : $('notice-text').textContent);
+const carteOccupee = suivreLaCarteOccupee({ dire: notice, montre: avisMontre });
+// Le dossier des modèles disparu ou revenu : l'avis, les Paramètres, puis le Studio et la Bobine relus.
+const dossierDesModeles = suivreLeDossierDesModeles({
+  dire: notice,
+  montre: avisMontre,
+  changer: chemin => {
+    workflowsUI.modelsFolderMissing(chemin);
+    void state.studio?.modelsFolderChanged?.();
+    if ($('settings').open) void workflowsUI.refresh({ settings: false }).catch(() => {});
+  },
+});
 let statusRefreshing = false;
 async function refreshStatus(given = null) {
   if (statusRefreshing || state.updating || state.closingApp) return;
@@ -2021,6 +2037,7 @@ async function refreshStatus(given = null) {
         notice(state.status.error || 'Le moteur s’est arrêté. Consultez la configuration.');
     }
     carteOccupee(state.status);
+    dossierDesModeles(state.status);
   } catch {
     state.connected = false;
     contextMeter.schedule();
@@ -2950,6 +2967,11 @@ function openSettings() {
     });
 }
 
+/** Ce que la bobine n'a pas encore gardé l'est avant que Moodix s'arrête : refusé, il reste ouvert et le dit. */
+async function bobineGardee() {
+  if ((await state.studio?.bobine?.().garder?.()) === false)
+    throw Error('La bobine n’a pas été enregistrée. L’application reste ouverte.');
+}
 async function shutdownApplication({ confirmed = false } = {}) {
   if (state.closingApp || (!confirmed && $('shutdown-app').disabled)) return;
   // (0.6.800) The settings save themselves: what they hold in hand is kept before the server stops.
@@ -2962,6 +2984,7 @@ async function shutdownApplication({ confirmed = false } = {}) {
   updateControls();
   try {
     await kept;
+    await bobineGardee();
     if (!(await persistConversation()))
       throw Error('La conversation n’a pas été sauvegardée. L’application reste ouverte.');
     await historyWrite;
@@ -2974,7 +2997,8 @@ async function shutdownApplication({ confirmed = false } = {}) {
   } catch (error) {
     state.closingApp = false;
     for (const [control, disabled] of controls) control.disabled = disabled;
-    notice(error.message);
+    // (Les Paramètres, d'où l'on ferme, couvrent l'avis de la page.)
+    settingsRefused(error);
   } finally {
     updateControls();
   }
@@ -2995,6 +3019,7 @@ async function restartApplication({ confirmed = false } = {}) {
   updateControls();
   try {
     await kept;
+    await bobineGardee();
     if (!(await persistConversation()))
       throw Error('La conversation n’a pas été sauvegardée. L’application reste ouverte.');
     await historyWrite;
@@ -3033,7 +3058,7 @@ async function restartApplication({ confirmed = false } = {}) {
   } catch (error) {
     state.closingApp = false;
     state.miseAJour.redemarre(false);
-    notice(error.message);
+    settingsRefused(error);
   } finally {
     updateControls();
   }
@@ -5680,6 +5705,7 @@ const studioUI = setupStudio({
   node,
   icon,
   notice,
+  oublierAvis,
   // (0.6.907) The Distribution of the project in hand changed: read again for the tiles of the Archives.
   onCast: () => {
     state.castRead?.delete(state.projectId || 'inbox');
@@ -5694,6 +5720,7 @@ const studioUI = setupStudio({
   waitForModel: (...args) => waitForModel(...args),
   // A chat answer in progress keeps the model: the Studio waits for it.
   gpuBlocked: () => Boolean(state.status.toolJob?.blocked),
+  missingFolder: () => state.status.modelsFolderMissing || '',
   // (0.6.456) Why the generation that held it failed: said under the screen of the Studio.
   gpuError: () => (state.status.toolJob?.blocked ? state.status.toolJob.error || '' : ''),
   // (0.6.463) Its take made and kept all the same: the Studio does not say « Échec » then.
@@ -6402,9 +6429,10 @@ state.miseAJour = setupMiseAJour({
   },
   enregistrer: async () => {
     await settingsKept();
-    await state.studio?.bobine?.().garder?.();
+    const bobine = await state.studio?.bobine?.().garder?.();
     const kept = await persistConversation();
     await historyWrite;
+    if (bobine === false) throw Object.assign(new Error('La bobine n’a pas été enregistrée.'), { quoi: 'session' });
     return kept;
   },
   session: () => compactSession(sessionOfPage()),
@@ -7731,6 +7759,7 @@ try {
   await reprendreLEndroit(state.endroit);
   void state.miseAJour.reprendre();
   if (initial.warning) notice(initial.warning);
+  dossierDesModeles(state.status);
   contextMeter.schedule();
   updateControls();
   // (0.6.601) The fil and the message box: the home is usable, without waiting for the Studio read ahead (below), the

@@ -3,6 +3,8 @@ import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence, linesOf, sizeText, speedOf } from './models-page.mjs';
 import { CHOICE_NAMES, SETTING_HELP, SETTING_NAMES, isSetting } from './setting-names.mjs';
 import { setupModelsUI } from './models-ui.mjs';
+import { dossierIntrouvable } from './dossier-modeles.mjs';
+import { wholeWhenCut } from './help-tips.mjs';
 
 // Interface wording for parameters; component, role and family labels come from the family manifests.
 // (0.6.94) In their own module: the server names a setting it refuses the way this editor does.
@@ -2163,6 +2165,13 @@ export function setupNativeWorkflows(options) {
     // Measured once the line is in sight (its tab opened, the window resized).
     if (typeof ResizeObserver === 'function' && $(id).nodeType === 1) new ResizeObserver(() => showFolder(key)).observe($(id));
   }
+  // The line over the folder of the models (Localiser mes modèles): while that folder is not found, it says so.
+  const folderLine = $('generation-models-dir-said'),
+    folderSaid = folderLine?.textContent;
+  if (folderLine) wholeWhenCut(folderLine);
+  function modelsFolderMissing(path) {
+    if (folderLine) folderLine.textContent = path ? dossierIntrouvable(path) : folderSaid;
+  }
   // (0.6.683) « Ouvrir » the folder of the models in the explorer of the system (Localiser mes modèles): the one the
   // settings keep; one typed and not saved yet is said so by the server.
   if ($('generation-models-dir-open'))
@@ -2186,6 +2195,7 @@ export function setupNativeWorkflows(options) {
 
   return {
     refresh,
+    modelsFolderMissing,
     updateRunner,
     values,
     setBusy,

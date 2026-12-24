@@ -13,6 +13,7 @@
 //! - `empreintes` : ce que chaque conversation a lu des fichiers ; une écriture sur un fichier changé depuis est refusée.
 //! - `octets` : le texte d'un fichier, ses accents et ses fins de ligne, et une écriture qui ne le perd jamais.
 //! - `outil` : ce qu'un outil dit au modèle (`Spec`) et ce qu'il rend (`Rendu`, `Echec`).
+//! - `document` : le texte d'un document Word, Excel, PowerPoint ou LibreOffice, pour `read`.
 //! - `appel` : un appel du modèle conduit jusqu'à son résultat, ou jusqu'à l'erreur exacte.
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
 //!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
@@ -34,6 +35,7 @@ pub mod arguments;
 pub mod chercher;
 pub mod commande;
 pub mod consignes;
+mod document;
 pub mod dossiers;
 pub mod ecrire;
 pub mod ecrit;

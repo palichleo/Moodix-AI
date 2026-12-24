@@ -54,6 +54,7 @@ import { setupMontage } from './montage.mjs';
 import { DICTATING } from './dictation.mjs';
 import { ACCEPTEE, REMPLACEE, heldCause } from './creation-mots.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
+import { dossierIntrouvable } from './dossier-modeles.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
 import { DETAILS, OBJECT_KIND, OBJECT_REFUSED, objectPicture } from './objects.mjs';
@@ -528,6 +529,7 @@ export function setupStudio({
   node,
   icon,
   notice,
+  oublierAvis = () => {},
   assets,
   viewOutput,
   // (Léo, 22/12) « Archives du projet », at the head of the Prises.
@@ -577,6 +579,8 @@ export function setupStudio({
   pace = 1,
   // The last generation left the card held (its engine did not say it let it go): « Libérer le GPU ».
   gpuBlocked = () => false,
+  // Le dossier des modèles s'il manque (son disque débranché), '' sinon.
+  missingFolder = () => '',
   // (0.6.456) What the generation that left it held said (its error): why it failed, under its screen.
   gpuError = () => '',
   // (0.6.463) Whether that generation made its take all the same (kept): the card alone is to free.
@@ -1199,6 +1203,7 @@ export function setupStudio({
     node,
     icon,
     notice,
+    oublier: oublierAvis,
     project: () => project(),
     runs: () => runs,
     partialRuns: () => partialRuns,
@@ -3246,7 +3251,7 @@ export function setupStudio({
       const absent = node('p', 'studio-model-note studio-absent-note', workflow.does ? workflow.does + ' ' : ''),
         // (0.6.479) Its files all here, the engine of a new installation alone to fetch (Qwen-Image-Edit, 27/11).
         lacks = engineOnly(workflow.missing) ? 'Il manque le moteur de génération · ' : 'Pas sur cet ordinateur · ';
-      absent.append(node('b', 'studio-absent-size', lacks + missingSize(workflow)));
+      absent.append(node('b', 'studio-absent-size', folderGone(workflow.missing) || lacks + missingSize(workflow)));
       return absent;
     }
     const note = node('p', 'studio-model-note', workflow.unavailable);
@@ -3935,9 +3940,19 @@ export function setupStudio({
   // the line of its « Télécharger » says it (absentGo). « Pas sur cet ordinateur » said a model that was. Its model
   // and what it lacks first: the tile of the window cuts its words at two lines.
   const notHere = (name, missing) =>
-    engineOnly(missing)
+    folderGone(missing) ||
+    (engineOnly(missing)
       ? `${name} : il manque le moteur de génération, téléchargez-le d’abord.`
-      : `${name} n’est pas sur cet ordinateur : téléchargez-le d’abord.`;
+      : `${name} n’est pas sur cet ordinateur : téléchargez-le d’abord.`);
+  /**
+   * The folder of the models not found (its disk unplugged), said in place of « n’est pas sur cet ordinateur »: the
+   * model may well be the user’s, and nothing downloads until the folder is back. '' when it is there, or when the
+   * engine alone lacks.
+   */
+  function folderGone(missing) {
+    const path = missingFolder();
+    return path && !engineOnly(missing) ? dossierIntrouvable(path) : '';
+  }
   /** (0.6.466) The take of the Studio being made, as it was asked (lookNow); null otherwise. */
   function underWay() {
     return working?.look ?? null;
@@ -7953,6 +7968,7 @@ export function setupStudio({
       other = fetching?.stage === 'running' && !mine ? fetching.name : fetchOther;
     if (mine) return fetchSaid(name);
     if (other) return `${other} se télécharge : attendez sa fin.`;
+    if (folderGone(missing)) return folderGone(missing);
     // (0.6.479) Where the token is made, said as the Bobine and the card of the chat say it (« un jeton de lecture »
     // told a beginner nothing, 27/11).
     if (missing.needsToken)
@@ -8155,7 +8171,8 @@ export function setupStudio({
       size = missingSize(workflow),
       running = fetching?.stage === 'running' && fetching.id === workflow.id,
       held = !running && Boolean(fetching?.stage === 'running' || fetchOther),
-      confirm = !running && !held && !offer.needsToken && fetching?.stage === 'confirm' && fetching.id === workflow.id,
+      gone = running ? '' : folderGone(offer),
+      confirm = !running && !held && !gone && !offer.needsToken && fetching?.stage === 'confirm' && fetching.id === workflow.id,
       glass = node('div', 'studio-go-glass' + (running ? ' is-working' : '')),
       // Greyed, it still answers (greyable): why, in its bubble (pressGo), and nothing is downloaded.
       press = () => (go.disabled ? pressGo(go) : void fetchModel(workflow, { accepted: confirm })),
@@ -8174,12 +8191,13 @@ export function setupStudio({
     let line = node(
         'p',
         'studio-absent-line',
-        alone
-          ? `Les fichiers de ${name} sont là : il manque le moteur de génération.`
-          : `${name} n’est pas sur cet ordinateur.`,
+        gone ||
+          (alone
+            ? `Les fichiers de ${name} sont là : il manque le moteur de génération.`
+            : `${name} n’est pas sur cet ordinateur.`),
       ),
       pane = null;
-    if (engine) line.title = alone ? engine : `${line.textContent} ${engine}`;
+    if (engine && !gone) line.title = alone ? engine : `${line.textContent} ${engine}`;
     if (running) {
       // Its bar, its figures (sayFetch), « Arrêter » after a rule, as a take being made.
       go.disabled = true;
@@ -8202,7 +8220,11 @@ export function setupStudio({
       sayFetch();
     } else {
       glass.append(go);
-      if (confirm) {
+      if (gone) {
+        // Greyed with the reason, its line saying the same.
+        go.disabled = true;
+        go.title = gone;
+      } else if (confirm) {
         // Its licence on the screen, scrolled in itself; the line above the buttons stays (without it the screen grew,
         // and the button went down under the pointer). Refused, nothing is downloaded.
         pane = node('div', 'studio-license-pane');
@@ -8223,7 +8245,7 @@ export function setupStudio({
         line.title = go.title;
       } else watchFetch(workflow);
     }
-    if (fetchError) {
+    if (fetchError && !gone) {
       line = node('p', 'studio-error', fetchError);
       line.setAttribute('role', 'alert');
     }
@@ -10461,6 +10483,18 @@ export function setupStudio({
     }
   }
   /**
+   * The folder of the models gone or back (dossier-modeles.mjs): the tools read again, and the Studio drawn again even
+   * when they are the same, its words depending on it.
+   */
+  async function modelsFolderChanged() {
+    fetchError = '';
+    invalidate({ tools: true });
+    await prefetch();
+    if (!info || ai) return;
+    await afterMove();
+    redraw();
+  }
+  /**
    * Something changed elsewhere: a creation made from the chat (its creations are read again at
    * the next opening), or the settings (`tools`: its workflows too).
    */
@@ -11300,6 +11334,7 @@ export function setupStudio({
       working ? whyNot() || BUSY_HERE : proposal ? 'Moodix AI est en train de proposer' : '',
     conversationChanged,
     invalidate,
+    modelsFolderChanged,
     workflowsSaved,
     checkCharacter,
     /** Whether a proposal of Moodix AI waits for « Générer », or a character for its check. */

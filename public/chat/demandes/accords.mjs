@@ -82,6 +82,8 @@ function raisonDite(demande) {
 /** La phrase sous la demande : qui la fait, quand c'est un sous-agent, et pourquoi. */
 export function phraseDe(demande) {
   const qui = quiDemande(demande);
+  // Coupé avec Moodix, il n'attend plus : c'est toute la réponse qui reprend, ou s'arrête là.
+  if (qui && demande.kind === 'continuer') return `Le sous-agent « ${qui} » attendait votre accord quand Moodix s’est fermé.`;
   return [qui && `Demandé par « ${qui} ».`, raisonDite(demande)].filter(Boolean).join(' ');
 }
 

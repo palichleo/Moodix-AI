@@ -19,7 +19,7 @@ use moodix_models::bibliotheque::{self, Bibliotheque, Donnees, Llm};
 use moodix_models::dossiers::{DossiersModeles, Racines};
 use moodix_models::familles::Familles;
 use moodix_models::sources::{self, licences_par_workflow};
-use moodix_models::telechargements::{DossierDe, Telechargements};
+use moodix_models::telechargements::{AbsentPour, DossierDe, Telechargements};
 use moodix_models::workflows::{self, Origine, Workflow};
 use moodix_store::reglages::{self, Cle};
 use serde_json::{Map, Value, json};
@@ -66,12 +66,18 @@ impl Modeles {
             let dossiers = lus.read().unwrap_or_else(std::sync::PoisonError::into_inner);
             dossiers.dossier_de(&familles_lues, famille, role)
         });
+        let choisis = catalogue.dossiers.clone();
+        let absent: Arc<AbsentPour> = Arc::new(move |cible: &Path| {
+            let dossiers = choisis.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            dossiers.absent_pour(cible)
+        });
         let moteur = moteur_python.clone();
         let fin: Arc<dyn Fn() + Send + Sync> =
             Arc::new(move || crate::routes::catalogue::apres_un_telechargement(&moteur));
         Modeles {
             telechargements: Telechargements::new(sources, catalogue.registre_des_fichiers(), dossier_de, coffre)
                 .avec_fin(fin)
+                .avec_dossiers_choisis(absent)
                 .avec_moteur(Arc::new(MoteurAPreparer(moteur_python.clone()))),
             familles: catalogue.familles.clone(),
             moteur: catalogue.moteur.clone(),

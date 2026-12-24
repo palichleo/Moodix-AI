@@ -1,6 +1,7 @@
 //! Lire un fichier ou la liste d'un dossier (Agentix, `tools/read.rs`) : des lignes numérotées, par pages. Une image
 //! est montrée au modèle comme une image quand il les voit (`image`). Lire est libre dans le Workspace ; hors de lui,
-//! l'outil demande l'accord (le niveau du fournisseur décide s'il faut vous le demander).
+//! l'outil demande l'accord (le niveau du fournisseur décide s'il faut vous le demander). Un document Word, Excel ou
+//! PowerPoint est rendu en texte (`document`), paginé comme un autre.
 
 use std::fs;
 use std::io::Read as _;
@@ -12,6 +13,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::accord::{Contexte, Demande, Genre, lecture_demandee};
+use crate::document::{self, Genre as Document};
 use crate::image::{Images, est_une_image};
 use crate::octets;
 use crate::outil::{Echec, Outil, Rendu, Spec, lire_arguments, spec, texte};
@@ -70,9 +72,18 @@ fn introuvable(workspace: &Workspace, saisi: &str, absolu: &Path) -> Echec {
 pub(crate) enum Contenu {
     Texte(String),
     Image,
+    /// Un document de bureautique, reconnu mais pas encore lu.
+    Document(Document),
 }
 
-/// Le contenu d'un fichier : son texte, ou « image » ; l'outil de modification s'en sert aussi.
+/// Les premiers octets d'un fichier, qui disent ce qu'il est.
+fn commencement(absolu: &Path) -> std::io::Result<Vec<u8>> {
+    let mut debut = Vec::with_capacity(DEBUT);
+    fs::File::open(absolu)?.take(DEBUT as u64).read_to_end(&mut debut)?;
+    Ok(debut)
+}
+
+/// Le contenu d'un fichier : son texte, « image », ou le genre de document qu'il est ; l'outil de modification s'en sert aussi.
 pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, Contenu), Echec> {
     let absolu = workspace.resoudre(saisi)?.absolu;
     let Ok(meta) = fs::metadata(&absolu) else {
@@ -82,12 +93,13 @@ pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBu
         return Err(Echec(format!("Path is a directory, not a file: {saisi}")));
     }
     let illisible = |erreur: std::io::Error| Echec(format!("Unable to read {saisi}: {erreur}"));
-    let mut debut = Vec::with_capacity(DEBUT);
-    fs::File::open(&absolu)
-        .and_then(|fichier| fichier.take(DEBUT as u64).read_to_end(&mut debut))
-        .map_err(illisible)?;
+    let debut = commencement(&absolu).map_err(illisible)?;
     if debut.contains(&0) && est_une_image(&debut) {
         return Ok((absolu, Contenu::Image));
+    }
+    // Avant la taille : ses images ne sont pas lues, et son texte a ses propres bornes.
+    if let Some(genre) = document::reconnaitre(&absolu, &debut).map_err(|refus| Echec(refus.dit(saisi)))? {
+        return Ok((absolu, Contenu::Document(genre)));
     }
     if meta.len() > MAX_OCTETS_DU_FICHIER {
         return Err(Echec(format!(
@@ -102,11 +114,32 @@ pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBu
     Ok((absolu, Contenu::Texte(octets::texte(&octets))))
 }
 
+/// Un document n'est pas du texte : écrit comme du texte, il ne s'ouvrirait plus.
+pub(crate) fn pas_du_texte(saisi: &str, genre: Document) -> Echec {
+    Echec(format!(
+        "{saisi} is a {}, not a text file: read can show its text, but edit and write would break it. Nothing was written. To change it, use a program or a script made for this format.",
+        genre.nom()
+    ))
+}
+
+/// Refuse d'écrire du texte par-dessus un document, lisible ou non. Un fichier absent ou d'une autre sorte passe.
+pub(crate) fn refuser_un_document(absolu: &Path, saisi: &str) -> Result<(), Echec> {
+    let Ok(debut) = commencement(absolu) else {
+        return Ok(());
+    };
+    match document::reconnaitre(absolu, &debut) {
+        Ok(Some(genre)) => Err(pas_du_texte(saisi, genre)),
+        Ok(None) => Ok(()),
+        Err(refus) => Err(Echec(format!("Nothing was written. {}", refus.dit(saisi)))),
+    }
+}
+
 /// Le texte d'un fichier, pour qui ne sait pas faire d'une image autre chose qu'un fichier binaire.
 pub(crate) fn lire_texte(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, String), Echec> {
     match lire_fichier(workspace, saisi)? {
         (absolu, Contenu::Texte(texte)) => Ok((absolu, texte)),
         (_, Contenu::Image) => Err(Echec(format!("Cannot read binary file: {saisi}"))),
+        (_, Contenu::Document(genre)) => Err(pas_du_texte(saisi, genre)),
     }
 }
 
@@ -257,6 +290,18 @@ impl Lire {
                 let montre = numeroter(&contenu, &saisie, self.octets)?;
                 self.workspace.empreintes.noter(&absolu, &contenu);
                 Ok(Rendu::Texte(montre))
+            }
+            (absolu, Contenu::Document(genre)) => {
+                let annulation = contexte.annulation.clone();
+                let texte = tokio::task::spawn_blocking(move || document::extraire(&absolu, genre, &annulation))
+                    .await
+                    .map_err(|erreur| Echec(format!("Unable to read {}: {erreur}", saisie.path)))?
+                    .map_err(|refus| Echec(refus.dit(&saisie.path)))?;
+                if texte.is_empty() {
+                    return Ok(Rendu::Texte(format!("(this {} has no text)", genre.nom())));
+                }
+                // Pas d'empreinte : `edit` et `write` refusent ce fichier de toute façon.
+                numeroter(&texte, &saisie, self.octets).map(Rendu::Texte)
             }
             (absolu, Contenu::Image) => {
                 let Some(images) = &self.images else {

@@ -216,6 +216,16 @@ impl Workspace {
         self
     }
 
+    /// Ce que la conversation sait des fichiers, à garder pendant qu'un accord est attendu.
+    pub fn empreintes_connues(&self) -> Vec<(String, u64)> {
+        self.empreintes.connues()
+    }
+
+    /// … et à lui rendre après un arrêt de Moodix.
+    pub fn connaitre(&self, connues: &[(String, u64)]) {
+        self.empreintes.connaitre(connues);
+    }
+
     /// Avec les fichiers qu'aucun outil n'ouvre.
     pub fn avec_secrets(mut self, secrets: &[PathBuf]) -> Self {
         self.secrets = secrets.to_vec();

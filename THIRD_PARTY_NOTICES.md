@@ -142,6 +142,8 @@ These executables are the unmodified builds of those projects; their sources are
 
 To unpack those archives the server is built with the Rust libraries `zip` (MIT), `lzma-rs` (MIT) and `tar` (MIT or Apache-2.0). The four watermark pictures of the exports (`rust/crates/moodix-media/filigranes/`) are Moodix's own, the same as `runner/video/watermark/`.
 
+The agent reads Word, Excel, PowerPoint and LibreOffice documents with `zip` (MIT) and `quick-xml` (MIT, Copyright (c) 2016 Johann Tuffe), both linked into the server.
+
 ### Remote chat models (optional)
 
 When the user chooses one in Paramètres › Moodix AI, the chat is answered by an online service under that service's own terms, with the user's own account: ChatGPT (the user's ChatGPT Plus or Pro plan, through OpenAI's [ChatGPT plan usage for open-source and locally hosted apps](https://developers.openai.com/siwc/token-sharing-open-source); offering it in a paid application requires OpenAI's interest form first), Claude (an API key of the user's Claude Console: Anthropic does not permit third-party applications to sign in with a Claude.ai account or to use Claude subscription plans), OpenRouter (a key of the user's account made by its official OAuth PKCE sign-in), or any server « compatible OpenAI » with its own key. Moodix never reuses the identity of another tool (Codex, Claude Code…).

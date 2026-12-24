@@ -58,6 +58,7 @@
 "base-illisible" = "La base de Moodix ne peut pas être lue ({chemin}). Elle est laissée telle quelle."
 "base-trop-recente" = "Cette base a été écrite par une version plus récente de Moodix (format {trouve} ; celle-ci lit jusqu’au format {connu}). Elle est laissée telle quelle."
 "sauvegarde-base-impossible" = "La base n’a pas pu être sauvegardée avant sa mise à niveau : rien n’a été changé."
+"base-disque-plein" = "Le disque est plein."
 
 # La machine (moodix-machine).
 "type-de-fichier-invalide" = "Type de fichier invalide."
@@ -76,6 +77,7 @@
 "aucun-dossier-a-ouvrir" = "Aucun dossier à ouvrir."
 "dossier-non-ouvrable" = "Seuls les dossiers des modèles s’ouvrent d’ici."
 "dossier-absent" = "Ce dossier n’existe pas encore sur cet ordinateur."
+"dossier-modeles-introuvable" = "Dossier des modèles introuvable : {dossier}. Son disque est-il branché ?"
 "chemin-non-ouvrable" = "Ce chemin ne s’ouvre pas d’ici."
 "chemin-introuvable" = "Rien à ce chemin sur cet ordinateur."
 "chemin-ambigu" = "Plusieurs dossiers correspondent à ce chemin abrégé."

@@ -156,7 +156,7 @@ const WORKFLOWS = { of: null };
 // `at`-th), and from which second of its file it is shown (a suite holds the video it goes on from).
 const placeOf = (f, at, from = 0) => ({ id: f.ui.state().montage.id, plan: f.ui.state().montage.plans[at].id, from });
 
-function setup({ film = null, changed = false, removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
+function setup({ film = null, changed = false, vides = false, removeAll = null, deleteHeld = null, stored = [], fail = {}, extra = [], busyWith = null, followed = null, create = null, estimate = null, write = null, thumbnail = () => {}, width = 1000, modelFor = null, longestFor = null, videoModels = null, enrich = null, downloads = null, arrange = null, dragImage = null, win = null, canvas = false, base = true, light = null, paint = null, takeFilm = null, relist = null, dictation = null, imports = null, importedSounds = [] } = {}) {
   WIDTH = width;
   const calls = [],
     queue = [],
@@ -188,7 +188,7 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
   const api = async (route, body, options) => {
     const sent = options ? { options: structuredClone(options) } : {};
     calls.push({ route, body: body && structuredClone(body), ...sent });
-    if (fail[route]) throw new Error(fail[route]);
+    if (fail[route]) throw fail[route] instanceof Error ? fail[route] : new Error(fail[route]);
     // (0.6.517) A file of the computer dropped on the track « Audio », as the server answers it
     // (lib/montage-sounds.mjs); the sounds of the project brought so, as it lists them.
     if (route === 'montages/import-sound')
@@ -207,7 +207,8 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
         updatedAt: '2026-11-20T03:00:00.000Z',
         ...(unreadable && { unreadable }),
       });
-      return { json: async () => ({ montages: [...kept.values()].map(said) }) };
+      // (`vides` : les bobines sont celles du projet du départ, un autre n'en a aucune.)
+      return { json: async () => ({ montages: vides && project !== 'inbox' ? [] : [...kept.values()].map(said) }) };
     }
     if (route === 'montages/save') {
       if (changed && kept.has(body.montage.id) && body.revision !== kept.get(body.montage.id).updatedAt)
@@ -291,6 +292,7 @@ function setup({ film = null, changed = false, removeAll = null, deleteHeld = nu
     },
     icon: name => new Fake('svg', 'icon-' + name),
     notice: text => notices.push(text),
+    oublier: text => notices.push('(retiré) ' + text),
     project: () => project,
     runs: () => runs,
     refresh: async () => void refreshed++,
@@ -3012,21 +3014,27 @@ test('a save refused is still to keep: tried again once on its own, and when the
   assert.equal(g.saves().length, 4);
 });
 
+const RESTE = 'Moodix reste sur cette bobine : elle n’est pas enregistrée. Disque plein.';
 test('what a bobine could not keep is not kept in the name of the one that takes its place (0.6.160)', async () => {
   const one = { schemaVersion: 1, id: id(900), name: 'Le renard', format: '16:9', width: 1344, height: 768, fps: 24, plans: [], sounds: [] },
     two = { ...one, id: id(910), name: 'Le phare' };
-  // Another one opened: it is as the disk has it, nothing of it is to keep.
+  // (24/12) Another one asked: the page stays on this one. Once there is room, the same click keeps it and opens the
+  // other, as the disk has it: nothing of that one is to keep.
   const fail = { 'montages/save': 'Disque plein.' };
   const f = await setup({ stored: [one, two], fail }).open();
   f.get('montage-take')[0].ondblclick();
   await f.later();
   f.pick(id(910));
   for (let turn = 0; turn < 4; turn++) await settle();
-  assert.deepEqual([f.ui.state().montage.id, f.saves().length], [id(910), 2]);
+  assert.deepEqual([f.ui.state().montage.id, f.saves().length, f.notices.at(-1)], [id(900), 2, RESTE]);
   delete fail['montages/save'];
+  f.pick(id(910));
+  for (let turn = 0; turn < 4; turn++) await settle();
+  assert.equal(f.ui.state().montage.id, id(910));
   await f.later();
   await f.ui.leave();
-  assert.deepEqual(f.saves().map(call => call.body.montage.id), [id(900), id(900)]);
+  assert.deepEqual(f.saves().map(call => call.body.montage.id), [id(900), id(900), id(900)]);
+  assert.deepEqual([f.kept.get(id(900)).plans.length, f.kept.get(id(910)).plans.length], [1, 0]);
   // A new one, never kept, taken out: no empty bobine is kept in its place.
   const refused = { 'montages/save': 'Disque plein.' };
   const g = await setup({ fail: refused }).open();
@@ -3048,21 +3056,85 @@ test('what a bobine could not keep is not kept in the name of the one that takes
   await h.later();
   h.pick('new');
   for (let turn = 0; turn < 4; turn++) await settle();
+  assert.deepEqual([h.ui.state().montage.plans.length, h.notices.at(-1)], [1, RESTE]);
   delete again['montages/save'];
+  h.pick('new');
+  for (let turn = 0; turn < 4; turn++) await settle();
+  assert.equal(h.ui.state().montage.plans.length, 0);
   await h.later();
   await h.ui.leave();
-  assert.equal(h.kept.size, 0);
-  // And the refusals of the one before are forgotten with it: the new one is tried again on its own too.
+  assert.deepEqual([...h.kept.values()].map(montage => montage.plans.length), [1]);
+  // And the refusals of the one before are forgotten with it (set aside here): the new one is tried again on its own too.
   const k = await setup({ fail: { 'montages/save': 'Disque plein.' } }).open();
   k.get('montage-take')[0].ondblclick();
   await k.later();
-  k.pick('new');
+  k.pick('remove');
+  k.get('bobine-ask-go')[0].onclick();
   for (let turn = 0; turn < 4; turn++) await settle();
-  assert.equal(k.saves().length, 2);
+  assert.equal(k.saves().length, 1);
   k.get('montage-take')[0].ondblclick();
   await k.later();
   await k.later();
-  assert.equal(k.saves().length, 4);
+  assert.equal(k.saves().length, 3);
+});
+
+const tours = async (nombre = 8) => {
+  for (let tour = 0; tour < nombre; tour++) await settle();
+};
+/** « Une » ouverte, une prise posée que le disque plein refuse ; « Deux » à côté. */
+async function refusee(options = {}) {
+  const fail = {},
+    f = await setup({ vides: true, stored: [{ ...VIDE, id: id(900), name: 'Une', updatedAt: '2026-11-20T03:00:00.000Z' }, { ...VIDE, id: id(910), name: 'Deux', updatedAt: '2026-11-20T03:00:00.000Z' }], fail, ...options }).open();
+  fail['montages/save'] = 'Disque plein.';
+  f.ui.lay(f.runs[0]);
+  await f.later();
+  return { f, fail, plans: () => f.ui.state().montage.plans.length };
+}
+
+test('une bobine non enregistrée garde la page, par tous les chemins ; dit à chaque clic, retiré une fois gardée', async () => {
+  const { f, fail, plans } = await refusee();
+  for (const demande of [() => f.pick(id(910)), () => f.pick('new'), () => f.ui.wanted(id(910)), () => f.ui.filmAgain({ id: id(910), request: 'Un film' })]) {
+    const avant = f.notices.length;
+    demande();
+    await tours();
+    assert.deepEqual([f.ui.state().montage.id, plans(), f.notices.slice(avant)], [id(900), 1, [RESTE]]);
+  }
+  delete fail['montages/save'];
+  f.pick(id(910));
+  await tours();
+  assert.deepEqual([f.ui.state().montage.id, f.kept.get(id(900)).plans.length, f.notices.at(-1)], [id(910), 1, '(retiré) ' + RESTE]);
+});
+
+test('un geste refusé pendant que l’autre bobine se lit : la page reste sur la première', async () => {
+  const fail = {},
+    f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une' }, { ...VIDE, id: id(910), name: 'Deux' }], fail }).open();
+  f.ui.lay(f.runs[0]);
+  f.pick(id(910));
+  for (let tour = 0; tour < 7; tour++) await null;
+  fail['montages/save'] = 'Disque plein.';
+  f.ui.lay(f.runs[1]);
+  await tours();
+  assert.deepEqual([f.ui.state().montage.id, f.ui.state().montage.plans.length, f.notices.at(-1)], [id(900), 2, RESTE]);
+});
+
+test('une bobine non enregistrée quittée avec son projet revient avec lui, et se garde', async () => {
+  // Le Studio à l'écran, ou une autre vue pendant que le projet change.
+  for (const ailleurs of [false, true]) {
+    const { f, fail, plans } = await refusee();
+    if (ailleurs) await f.ui.leave();
+    f.move('p2');
+    ailleurs ? f.ui.desk() : f.ui.refreshed();
+    await tours();
+    assert.equal(f.notices.at(-1), '« Une » n’a pas pu être gardée dans son projet : Disque plein.');
+    assert.equal(await f.ui.garder(), false);
+    delete fail['montages/save'];
+    f.move('inbox');
+    f.ui.refreshed();
+    await tours();
+    assert.deepEqual([f.ui.state().montage.id, plans()], [id(900), 1]);
+    await f.later();
+    assert.deepEqual([f.kept.get(id(900)).plans.length, await f.ui.garder()], [1, true]);
+  }
 });
 
 test('under a window open over the page, Ctrl+Z is the window’s: nothing of the bobine is undone (0.6.160)', async () => {
@@ -6401,4 +6473,112 @@ test('une prise « introuvable » cliquée après un plan à créer : l’écran
   assert.deepEqual(f.said('montage-blank-word'), ['À créer']);
   f.plans()[1].onclick({ detail: 1 });
   assert.deepEqual([f.ui.state().head, f.said('montage-blank-word')], [5, ['Prise introuvable']]);
+});
+
+test('une bobine laissée ne remplace pas ce que le serveur a de plus récent, et ne refait pas une bobine supprimée', async () => {
+  const quittee = async () => {
+      const tout = await refusee({ changed: true });
+      tout.f.move('p2');
+      tout.f.ui.refreshed();
+      await tours();
+      return tout;
+    },
+    plusRecente = f => f.kept.set(id(900), { ...f.kept.get(id(900)), plans: [plan(77, 40, 5, { source: { conversationId: C, runId: id(2), output: 0 } })], updatedAt: '2026-11-20T04:00:00.000Z' });
+  // Au retour : les deux prises.
+  const un = await quittee();
+  plusRecente(un.f);
+  delete un.fail['montages/save'];
+  un.f.move('inbox');
+  un.f.ui.refreshed();
+  await tours();
+  await un.f.later();
+  assert.equal(un.f.kept.get(id(900)).plans.length, 2);
+  assert.ok(un.f.kept.get(id(900)).plans.some(({ id: qui }) => qui === id(77)));
+  // Avant de fermer, sans y revenir : les deux aussi.
+  const deux = await quittee();
+  plusRecente(deux.f);
+  delete deux.fail['montages/save'];
+  assert.equal(await deux.f.ui.garder(), true);
+  assert.equal(deux.f.kept.get(id(900)).plans.length, 2);
+  // Supprimée pendant ce temps : ni au retour, ni avant de fermer, ni quand la page l'apprend.
+  const trois = await quittee();
+  trois.f.kept.delete(id(900));
+  delete trois.fail['montages/save'];
+  trois.f.move('inbox');
+  trois.f.ui.refreshed();
+  await tours();
+  await trois.f.later();
+  assert.deepEqual([trois.f.ui.state().montage.id, trois.f.kept.has(id(900)), await trois.f.ui.garder()], [id(910), false, true]);
+  assert.equal(trois.f.notices.at(-1), '« Une » a été supprimée dans une autre fenêtre.');
+  const quatre = await quittee();
+  quatre.f.kept.delete(id(900));
+  quatre.fail['montages/save'] = Object.assign(new Error('Cette bobine n’existe plus.'), { code: 'bobine-n-existe-plus' });
+  assert.deepEqual([await quatre.f.ui.garder(), await quatre.f.ui.garder(), quatre.f.kept.has(id(900))], [true, true, false]);
+  const cinq = await quittee();
+  await cinq.f.ui.changedThere({ projet: 'inbox', id: id(900), retiree: true });
+  assert.equal(await cinq.f.ui.garder(), true);
+});
+
+test('une bobine jamais enregistrée, quittée avec son projet, revient aussi', async () => {
+  const fail = { 'montages/save': 'Disque plein.' },
+    f = await setup({ vides: true, fail }).open();
+  f.ui.lay(f.runs[0]);
+  const { id: sienne } = f.ui.state().montage;
+  f.move('p2');
+  f.ui.refreshed();
+  await tours();
+  f.move('inbox');
+  f.ui.refreshed();
+  await tours();
+  assert.deepEqual([f.ui.state().montage.id, f.ui.state().montage.plans.length, f.kept.size], [sienne, 1, 0]);
+  delete fail['montages/save'];
+  await f.later();
+  assert.equal(f.kept.get(sienne).plans.length, 1);
+});
+
+test('une bobine laissée dans un projet supprimé revient dans celui qui l’a reçue', async () => {
+  const { f, fail, plans } = await refusee({ vides: false });
+  f.move('p2');
+  f.ui.refreshed();
+  await tours();
+  assert.deepEqual([f.ui.state().montage.id, plans()], [id(900), 1]);
+  delete fail['montages/save'];
+  await f.later();
+  assert.deepEqual([f.saves().at(-1).body.project, f.kept.get(id(900)).plans.length], ['p2', 1]);
+});
+
+test('la bobine demandée aux Archives s’ouvre après celle qui revient, une fois celle-ci gardée', async () => {
+  const { f, fail } = await refusee();
+  f.move('p2');
+  f.ui.refreshed();
+  await tours();
+  delete fail['montages/save'];
+  f.move('inbox');
+  f.ui.wanted(id(910));
+  f.ui.refreshed();
+  await tours(12);
+  assert.deepEqual([f.ui.state().montage.id, f.kept.get(id(900)).plans.length], [id(910), 1]);
+});
+
+test('« garder » dit si tout l’est : un geste d’à peine un instant compris, un refus non', async () => {
+  const fail = {},
+    f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une' }], fail }).open();
+  f.ui.lay(f.runs[0]);
+  assert.deepEqual([await f.ui.garder(), f.kept.get(id(900)).plans.length], [true, 1]);
+  fail['montages/save'] = 'Disque plein.';
+  f.ui.lay(f.runs[1]);
+  assert.equal(await f.ui.garder(), false);
+  // Un refus sans un mot en est un aussi : il n’est pas redemandé sans fin.
+  fail['montages/save'] = new Error('');
+  assert.equal(await f.ui.garder(), false);
+});
+
+test('une bobine supprimée ailleurs pendant qu’elle s’enregistre : la page la quitte, sans attendre sans fin', async () => {
+  const fail = {},
+    f = await setup({ stored: [{ ...VIDE, id: id(900), name: 'Une' }, { ...VIDE, id: id(910), name: 'Deux' }], fail }).open();
+  f.ui.lay(f.runs[0]);
+  f.kept.delete(id(900));
+  fail['montages/save'] = Object.assign(new Error('Cette bobine n’existe plus.'), { code: 'bobine-n-existe-plus' });
+  assert.equal(await f.ui.garder(), true);
+  assert.equal(f.ui.state().montage.id, id(910));
 });

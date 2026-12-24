@@ -139,10 +139,12 @@ impl Conduite {
         let faites = reponses.faites().saturating_sub(1);
         let suspendue = self.vivant.etape_suspendue();
         self.vivant.etape_commence(Genre::Attend, "");
+        let reprise = effet.and_then(|effet| self.a_reprendre(effet.appel(), None));
         self.changer(|d| {
             d.attente = Some(Attente::Accord {
                 appel: effet.map(|effet| effet.appel().to_string()).unwrap_or_default(),
                 demande: question(&id, faites),
+                reprise,
             });
         });
         self.ecrire(EtatTour::Attente, effet, false).await?;

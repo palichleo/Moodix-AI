@@ -1,7 +1,7 @@
 //! La capacité Agent dans la boucle, contre un faux modèle aux réponses écrites d'avance, sur une vraie base et dans
 //! un Workspace temporaire : plusieurs appels d'une réponse faits dans l'ordre et leurs résultats rendus tels quels,
 //! l'accord demandé à l'utilisateur (Autoriser, Refuser, Toujours autoriser, l'arrêt et le serveur arrêté pendant
-//! l'attente) et le niveau du fournisseur, une image lue montrée à part, une création qui reste seule, et un appel en cours
+//! l'attente, qui la retrouve au lancement suivant) et le niveau du fournisseur, une image lue montrée à part, une création qui reste seule, et un appel en cours
 //! quand le serveur s'arrête qui n'est jamais refait.
 
 // Les aides ci-dessous sont des essais elles aussi : leurs `unwrap` font échouer l’essai qui les appelle.
@@ -1252,55 +1252,617 @@ async fn arreter_pendant_l_attente_ne_lance_rien() {
     );
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn le_serveur_arrete_pendant_l_attente_la_commande_n_est_jamais_lancee() {
-    let monde = monde(vec![]);
-    let appel = json!({"id": "call_0", "type": "function", "function": {"name": "shell",
-        "arguments": serde_json::to_string(&json!({"command": COMMANDE})).unwrap()}});
-    let dossier = monde.services.historique_dossier.clone();
-    let ligne = moodix_store::tours::Ligne {
-        id: "33333333-3333-4333-8333-333333333333".into(),
-        conversation: CONVERSATION.into(),
-        etat: "attente".into(),
-        cree_le: moodix_store::instants::maintenant(),
-        modifie_le: String::new(),
-        en_cours: Some(json!({"genre": "agent", "appel": "call_0", "outil": "shell"})),
-        json: json!({"projet": "inbox", "demande": {}, "compteurs": {"outils": true, "iterations": 0,
-            "lectures": 0, "lecturesComptees": 0, "redemande": false, "sansReflexion": false},
-            "texte": "", "raisonnement": "",
-            "attente": {"genre": "accord", "appel": "call_0", "demande": {"kind": "accord", "id": "q",
-                "outil": "shell", "genre": "commande", "lieu": "dedans", "detail": COMMANDE,
-                "toujours": true, "unique": false}}}),
-    };
+/// Moodix relancé pendant que le tour attend : une autre boucle sur la même base, ses tours repris. Celle d'avant,
+/// rendue, est tenue jusqu'à la fin de l'essai : lâchée, elle écrirait encore.
+async fn relancer(monde: &mut Monde) -> Boucle {
+    let ancienne = std::mem::replace(&mut monde.boucle, Boucle::new(monde.services.clone()));
+    monde.boucle.au_lancement().await.unwrap();
+    ancienne
+}
+
+/// La ligne du tour, telle que la base la garde.
+async fn ligne_du_tour(monde: &Monde, tour: &str) -> moodix_store::tours::Ligne {
+    let tour = tour.to_string();
     monde
         .services
         .base
-        .faire(move |connexion| {
-            let mut entree = Map::new();
-            entree.insert("id".into(), json!(CONVERSATION));
-            entree.insert(
-                "messages".into(),
-                json!([{"role": "user", "content": "Lance la commande."}, {"role": "assistant", "content": "", "tool_calls": [appel]}]),
-            );
-            entree.insert("incomplete".into(), json!(true));
-            entree.insert("projectId".into(), json!("inbox"));
-            moodix_store::conversations::enregistrer(
-                connexion,
-                &dossier,
-                &entree,
-                &moodix_store::conversations::Options::default(),
-            )?;
-            moodix_store::tours::ecrire(connexion, &ligne)
-        })
+        .faire(move |connexion| moodix_store::tours::lire(connexion, &tour))
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn commencer(monde: &Monde, mots: &str) -> String {
+    let vue = monde.boucle.commencer(nouveau(mots)).await.unwrap();
+    vue["id"].as_str().unwrap().to_string()
+}
+
+/// Une commande dont on compte les lancements : une ligne par fois.
+const COMPTEE: &str = "echo bonjour >> fait.txt";
+
+fn lancements(monde: &Monde) -> usize {
+    std::fs::read_to_string(monde.workspace.path().join("fait.txt")).map_or(0, |lu| lu.lines().count())
+}
+
+fn puis_des_mots(liste: &[(&str, Value)]) -> Vec<Vec<Value>> {
+    vec![
+        vec![appels(liste), fin("tool_calls")],
+        vec![texte("C'est fait."), fin("stop")],
+    ]
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn le_serveur_arrete_pendant_l_attente_la_commande_n_est_jamais_lancee() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let tour = commencer(&monde, "Lance la commande.").await;
+    let (avant, id) = attendre_l_accord(&monde, &tour).await;
+    let (gardes, ligne) = (messages(&monde).await, ligne_du_tour(&monde, &tour).await);
+    let _ancienne = relancer(&mut monde).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    // La même question est là, la conversation en attente ; rien n'est lancé, demandé au modèle ni écrit.
+    let (vue, la_meme) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!((&vue["attente"], &la_meme), (&avant["attente"], &id));
+    assert_eq!(vue["etape"]["accord"], true, "{vue}");
+    assert_eq!(monde.boucle.en_cours().await["tours"][0]["etat"], "attente");
+    assert_eq!(lancements(&monde), 0, "jamais lancée");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+    assert_eq!(messages(&monde).await, gardes);
+    let apres = ligne_du_tour(&monde, &tour).await;
+    assert_eq!((apres.modifie_le, apres.json), (ligne.modifie_le, ligne.json));
+    // Autorisée, elle se fait une fois, et la réponse continue comme si rien ne s'était passé.
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "C'est fait.");
+    assert_eq!(lancements(&monde), 1);
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+    let resultats = resultats_relus(&monde, 1);
+    assert!(
+        resultats.len() == 1 && !resultats[0].contains("unanswered"),
+        "{resultats:?}"
+    );
+    assert_eq!(
+        issues(&messages(&monde).await)
+            .into_iter()
+            .map(|(genre, ..)| genre)
+            .collect::<Vec<_>>(),
+        ["attend", "commande"]
+    );
+}
+
+/// Un projet neuf : son numéro.
+async fn un_projet(monde: &Monde) -> String {
+    let creer = |connexion: &mut _| {
+        let entree = json!({"name": "Essai"}).as_object().cloned().unwrap();
+        moodix_store::projets::enregistrer(connexion, &entree)
+    };
+    let projet = monde.services.base.faire(creer).await.unwrap();
+    projet["id"].as_str().unwrap().to_string()
+}
+
+/// La ligne du tour, son texte remplacé tel quel ; `en_cours` : celui de son effet, sinon laissé.
+async fn abimer_la_ligne(monde: &Monde, tour: &str, json: String, en_cours: Option<&'static str>) {
+    use moodix_store::Sql;
+    let tour = tour.to_string();
+    let ecrire = move |connexion: &mut rusqlite::Connection| {
+        let requete = "UPDATE tours SET json = ?1, en_cours = COALESCE(?2, en_cours) WHERE id = ?3";
+        connexion.execute(requete, (json, en_cours, tour)).sql()
+    };
+    assert_eq!(monde.services.base.faire(ecrire).await.unwrap(), 1);
+}
+
+/// Une version d'avant ne gardait pas tout ce que la question montrait, et une ligne peut être abîmée : au moindre
+/// manque, le tour finit interrompu, rien n'est refait, et sa ligne ne reste jamais ouverte.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_attente_incomplete_ou_abimee_finit_interrompue_sans_rien_lancer() {
+    type Abimer = fn(&mut Value);
+    let cas: [(&str, Abimer); 9] = [
+        ("d'une version d'avant", |json| {
+            json["attente"].as_object_mut().unwrap().remove("reprise");
+        }),
+        ("sans ce qui était parti", |json| {
+            json["attente"]["reprise"].as_object_mut().unwrap().remove("partis");
+        }),
+        ("sans ce qui était montré", |json| {
+            json["attente"]["reprise"]["montree"] = Value::Null;
+        }),
+        ("sans ses arguments", |json| {
+            json["attente"]["reprise"]["ecrits"] = json!([]);
+        }),
+        ("une empreinte illisible", |json| {
+            json["attente"]["reprise"]["connues"] = json!([["C:/note.txt", "abc"]]);
+        }),
+        ("une empreinte négative", |json| {
+            json["attente"]["reprise"]["connues"] = json!([["C:/note.txt", -1]]);
+        }),
+        ("une reprise qui n'en est pas une", |json| {
+            json["attente"]["reprise"] = json!("abc");
+        }),
+        ("une attente d'un genre inconnu", |json| {
+            json["attente"]["genre"] = json!("autre");
+        }),
+        ("rien de lisible", |json| *json = json!({"attente": 3})),
+    ];
+    for (nom, abimer) in cas
+        .map(|(nom, abimer)| (nom, Some(abimer)))
+        .into_iter()
+        .chain([("coupée", None)])
+    {
+        let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+        let projet = un_projet(&monde).await;
+        let mut demande = nouveau("Lance la commande.");
+        demande.projet = projet.clone();
+        let vue = monde.boucle.commencer(demande).await.unwrap();
+        let tour = vue["id"].as_str().unwrap().to_string();
+        let (_, id) = attendre_l_accord(&monde, &tour).await;
+        let mut json = ligne_du_tour(&monde, &tour).await.json;
+        match abimer {
+            Some(abimer) => {
+                abimer(&mut json);
+                abimer_la_ligne(&monde, &tour, json.to_string(), None).await;
+            }
+            None => abimer_la_ligne(&monde, &tour, "{\"projet\": \"in".into(), Some("{\"genre")).await,
+        }
+        let _ancienne = relancer(&mut monde).await;
+        assert_eq!(monde.boucle.lire(&tour).await.unwrap()["etat"], "interrompu", "{nom}");
+        assert_eq!(ligne_du_tour(&monde, &tour).await.etat, "interrompu", "{nom}");
+        assert_eq!(monde.boucle.en_cours().await["tours"], json!([]), "{nom}");
+        assert!(repondre(&monde, &tour, &id, Choix::Autoriser).await.is_err(), "{nom}");
+        assert_eq!(lancements(&monde), 0, "{nom}");
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 1, "{nom}");
+        let resultat: Value = serde_json::from_str(&resultats_gardes(&monde).await[0]).unwrap();
+        assert_eq!(resultat["unanswered"], true, "{nom}");
+        // La conversation reste dans son projet.
+        let lire = |connexion: &mut _| moodix_store::conversations::resume_de(connexion, CONVERSATION);
+        let resume = monde.services.base.faire(lire).await.unwrap().unwrap();
+        assert_eq!(resume["projectId"], json!(projet), "{nom}");
+    }
+}
+
+/// Une ligne abîmée n'emporte pas les autres : leurs questions reviennent.
+#[tokio::test(flavor = "multi_thread")]
+async fn une_ligne_abimee_n_empeche_pas_les_autres_de_revenir() {
+    let commande = || vec![appels(&[("shell", json!({"command": COMPTEE}))]), fin("tool_calls")];
+    let mut monde = monde(vec![commande(), commande()]);
+    let abimee = commencer(&monde, "Lance.").await;
+    attendre_l_accord(&monde, &abimee).await;
+    let autre = nouveau_dans("55555555-5555-4555-8555-555555555555", "Lance aussi.");
+    let vue = monde.boucle.commencer(autre).await.unwrap();
+    let saine = vue["id"].as_str().unwrap().to_string();
+    let (_, id) = attendre_l_accord(&monde, &saine).await;
+    abimer_la_ligne(&monde, &abimee, "{".into(), None).await;
+    let _ancienne = relancer(&mut monde).await;
+    assert_eq!(ligne_du_tour(&monde, &abimee).await.etat, "interrompu");
+    let (_, la_meme) = attendre_l_accord(&monde, &saine).await;
+    assert_eq!(la_meme, id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_refuser_ne_lance_rien_meme_si_tout_est_permis_depuis() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let tour = commencer(&monde, "Lance la commande.").await;
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    regler(&monde, "tout-autoriser").await;
+    let _ancienne = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(lancements(&monde), 0);
+    assert_eq!(
+        resultats_relus(&monde, 1),
+        ["Error: the user did not allow this shell call (execute). Do not retry it unchanged."]
+    );
+    assert_eq!(
+        issues(&messages(&monde).await),
+        [
+            ("attend".into(), Value::Null, Value::Null),
+            ("commande".into(), json!("refuse"), Value::Null)
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_deux_relances_toujours_autoriser_lance_une_fois_et_retient() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let tour = commencer(&monde, "Lance la commande.").await;
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let _premiere = relancer(&mut monde).await;
+    attendre_l_accord(&monde, &tour).await;
+    let _seconde = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(lancements(&monde), 1);
+    let retenus = monde
+        .services
+        .base
+        .faire(|connexion| moodix_store::accords::liste(connexion, "inbox"))
         .await
         .unwrap();
-    assert_eq!(monde.boucle.au_lancement().await.unwrap(), 1);
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    assert!(!monde.workspace.path().join("fait.txt").exists(), "jamais lancée");
-    assert!(monde.modele.recus.lock().unwrap().is_empty());
-    let gardes = messages(&monde).await;
-    let resultat: Value = serde_json::from_str(gardes[2]["content"].as_str().unwrap()).unwrap();
-    assert_eq!(resultat["unanswered"], true);
+    assert_eq!(retenus, [Retenu::Commande(COMPTEE.into())]);
+}
+
+/// Le même appel, fait une deuxième fois de suite et repris : il compte pour un, pas pour deux (le troisième ne se ferait
+/// pas).
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_l_appel_repris_ne_compte_qu_une_fois_parmi_les_repetes() {
+    let mut reponses = puis_des_mots(&[("shell", json!({"command": COMPTEE}))]);
+    reponses.insert(0, reponses[0].clone());
+    let mut monde = monde(reponses);
+    let tour = commencer(&monde, "Lance-la deux fois.").await;
+    let (_, premiere) = attendre_l_accord(&monde, &tour).await;
+    repondre(&monde, &tour, &premiere, Choix::Autoriser).await.unwrap();
+    let (_, id) = une_autre_demande(&monde, &tour, &premiere).await;
+    let _ancienne = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(lancements(&monde), 2, "{:?}", resultats_relus(&monde, 2));
+}
+
+/// Un accord ne vaut que pour ce qui était montré : le même nom, dans un autre Workspace, est un autre fichier.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_un_autre_workspace_fait_redemander_meme_ce_que_les_reglages_permettent() {
+    for niveau in ["toujours-demander", "workspace"] {
+        let mut monde = monde(puis_des_mots(&[(
+            "write",
+            json!({"path": "note.txt", "content": "bonjour"}),
+        )]));
+        regler(&monde, "toujours-demander").await;
+        let tour = commencer(&monde, "Écris.").await;
+        let (_, id) = attendre_l_accord(&monde, &tour).await;
+        let autre = moodix_essais::dossier().unwrap();
+        choisir_le_workspace(&monde, autre.path());
+        regler(&monde, niveau).await;
+        let _ancienne = relancer(&mut monde).await;
+        repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+        let (_, neuve) = une_autre_demande(&monde, &tour, &id).await;
+        let ici = monde.workspace.path().join("note.txt");
+        let la = autre.path().join("note.txt");
+        assert!(!ici.exists() && !la.exists(), "{niveau} : rien n'est écrit");
+        // L'ancienne question ne vaut plus rien ; la nouvelle, si.
+        assert!(repondre(&monde, &tour, &id, Choix::Autoriser).await.is_err());
+        repondre(&monde, &tour, &neuve, Choix::Autoriser).await.unwrap();
+        attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        assert!(!ici.exists() && la.exists(), "{niveau}");
+    }
+}
+
+/// La conversation a changé de projet pendant l'attente (le sien supprimé) : l'accord ne vaut pas pour l'autre.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_un_autre_projet_fait_redemander() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let projet = un_projet(&monde).await;
+    let mut demande = nouveau("Lance la commande.");
+    demande.projet = projet.clone();
+    let vue = monde.boucle.commencer(demande).await.unwrap();
+    let tour = vue["id"].as_str().unwrap().to_string();
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let _ancienne = relancer(&mut monde).await;
+    let supprimer = move |connexion: &mut _| {
+        moodix_store::conversations::changer_de_projet(connexion, CONVERSATION, "inbox")?;
+        moodix_store::projets::retirer(connexion, &projet)
+    };
+    monde.services.base.faire(supprimer).await.unwrap();
+    repondre(&monde, &tour, &id, Choix::ToujoursAutoriser).await.unwrap();
+    let (_, neuve) = une_autre_demande(&monde, &tour, &id).await;
+    assert_eq!(lancements(&monde), 0);
+    repondre(&monde, &tour, &neuve, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(lancements(&monde), 1);
+}
+
+/// Le fichier que la conversation avait lu, changé pendant que Moodix était fermé, n'est pas écrasé.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_un_fichier_change_entre_temps_n_est_pas_ecrase() {
+    for change in [true, false] {
+        let mut reponses = vec![vec![
+            appels(&[("read", json!({"path": "note.txt"}))]),
+            fin("tool_calls"),
+        ]];
+        reponses.extend(puis_des_mots(&[(
+            "write",
+            json!({"path": "note.txt", "content": "neuf\n"}),
+        )]));
+        let mut monde = monde(reponses);
+        regler(&monde, "toujours-demander").await;
+        let note = monde.workspace.path().join("note.txt");
+        std::fs::write(&note, "avant\n").unwrap();
+        let tour = commencer(&monde, "Lis puis écris.").await;
+        let (_, id) = attendre_l_accord(&monde, &tour).await;
+        let _ancienne = relancer(&mut monde).await;
+        if change {
+            std::fs::write(&note, "à moi\n").unwrap();
+        }
+        repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+        attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        let dit = resultats_relus(&monde, 2).pop().unwrap();
+        assert_eq!(dit.contains("has changed on disk"), change, "{dit}");
+        let attendu = if change { "à moi\n" } else { "neuf\n" };
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), attendu);
+    }
+}
+
+/// Le reste de la réponse suit, dans l'ordre ; ce qui était fait avant la question n'est pas refait.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_le_reste_de_la_reponse_se_fait_et_rien_n_est_refait() {
+    let ecrire = |nom: &str| ("write", json!({"path": nom, "content": nom}));
+    let mut monde = monde(puis_des_mots(&[
+        ecrire("a.txt"),
+        ("shell", json!({"command": COMPTEE})),
+        ecrire("b.txt"),
+        ("read", json!({"path": "b.txt"})),
+        ("create_image", json!({"prompt": "Un renard"})),
+    ]));
+    let tour = commencer(&monde, "Fais tout.").await;
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let (a, b) = (
+        monde.workspace.path().join("a.txt"),
+        monde.workspace.path().join("b.txt"),
+    );
+    std::fs::remove_file(&a).unwrap();
+    let _ancienne = relancer(&mut monde).await;
+    assert!(!b.exists());
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert!(!a.exists(), "déjà écrit avant la question : jamais refait");
+    assert!(b.exists());
+    assert_eq!(lancements(&monde), 1);
+    let recu = monde.modele.recus.lock().unwrap()[1].clone();
+    let suite: Vec<&Value> = recu["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .rev()
+        .take(5)
+        .rev()
+        .collect();
+    let ids: Vec<&Value> = suite[..4].iter().map(|m| &m["tool_call_id"]).collect();
+    assert_eq!(ids, ["call_0", "call_1", "call_2", "call_3"]);
+    assert_eq!(suite[0]["content"], "Created a.txt (1 line)");
+    assert!(suite[3]["content"].as_str().unwrap().contains("b.txt"), "{suite:?}");
+    // L'appel laissé de côté dans cette réponse est dit au modèle, comme sans la relance.
+    assert_eq!(suite[4]["role"], "user", "{suite:?}");
+    assert!(suite[4]["content"].to_string().contains("create_image"), "{suite:?}");
+}
+
+/// Une page dont l'accord était donné est déjà demandée à son site : elle n'est pas redemandée. La première page ne vient
+/// que lorsque la troisième est demandée aussi : la question de la deuxième se pose donc toujours après ce départ.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_une_page_deja_partie_n_est_pas_redemandee() {
+    let mut monde = monde_du_web(Vec::new());
+    let (port, vu) = site_qui_attend(2, monde.workspace.path().join("rien")).await;
+    let adresse = |site: &str, chemin: &str| format!("http://{site}:{port}/{chemin}");
+    let (une, trois) = (adresse("site.test", "un"), adresse("site.test", "trois"));
+    let deux = adresse("autre.test", "deux");
+    let page = |adresse: &str| ("webfetch", json!({"url": adresse}));
+    let reponses = puis_des_mots(&[page(&une), page(&deux), page(&trois)]);
+    monde.modele.reponses.lock().unwrap().extend(reponses);
+    regler(&monde, "workspace").await;
+    let tour = commencer(&monde, &format!("Lis {une} et {trois}.")).await;
+    let (vue, id) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(vue["attente"]["adresse"], json!(deux));
+    let demandees = |vu: &Mutex<(usize, bool, Vec<String>)>| {
+        let mut chemins = vu.lock().unwrap().2.clone();
+        chemins.sort();
+        chemins
+    };
+    assert_eq!(demandees(&vu), ["/trois", "/un"], "partie pendant la question");
+    let _ancienne = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(demandees(&vu), ["/deux", "/trois", "/un"], "chacune une seule fois");
+    let resultats = resultats_relus(&monde, 1);
+    assert_eq!(titres(&resultats[..2]), ["/un", "/deux"]);
+    let trois: Value = serde_json::from_str(&resultats[2]).unwrap();
+    assert_eq!(trois["unanswered"], true, "{resultats:?}");
+}
+
+/// Les pixels d'une image lue ne sont jamais gardés : après une relance, le modèle n'en a plus que la ligne, comme au
+/// message suivant, et peut la relire.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_une_image_lue_avant_la_question_n_est_plus_montree() {
+    for relance in [false, true] {
+        let mut monde = monde(puis_des_mots(&[
+            ("read", json!({"path": "capture.png"})),
+            ("shell", json!({"command": COMPTEE})),
+        ]));
+        let capture = monde.workspace.path().join("capture.png");
+        std::fs::write(capture, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR").unwrap();
+        let tour = commencer(&monde, "Regarde, puis lance.").await;
+        let (_, id) = attendre_l_accord(&monde, &tour).await;
+        let _ancienne = if relance {
+            Some(relancer(&mut monde).await)
+        } else {
+            None
+        };
+        repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+        attendre_l_etat(&monde.boucle, &tour, "fini").await;
+        assert_eq!(resultats_relus(&monde, 1)[0], "Image file: capture.png");
+        let recu = monde.modele.recus.lock().unwrap()[1].to_string();
+        assert_eq!(recu.contains("iVBORw0KGgo"), !relance);
+    }
+}
+
+/// Coupé après le clic, l'appel est parti : il n'est jamais refait, ni sa question reposée.
+#[tokio::test(flavor = "multi_thread")]
+async fn coupe_apres_le_clic_l_appel_n_est_jamais_refait() {
+    let commande = "echo parti >> fait.txt; sleep 60";
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": commande}))]));
+    let tour = commencer(&monde, "Lance.").await;
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let _premiere = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_que("la commande partie", async || match lancements(&monde) {
+        1 => Ok(()),
+        fois => Err(fois),
+    })
+    .await;
+    let seconde = relancer(&mut monde).await;
+    assert_eq!(monde.boucle.lire(&tour).await.unwrap()["etat"], "interrompu");
+    assert!(repondre(&monde, &tour, &id, Choix::Autoriser).await.is_err());
+    assert_eq!(lancements(&monde), 1);
+    let resultat: Value = serde_json::from_str(&resultats_gardes(&monde).await[0]).unwrap();
+    assert_eq!(resultat["status"], "unknown");
+    seconde.arreter(&tour).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_un_message_attend_sous_la_demande_et_part_apres_elle() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let tour = commencer(&monde, "Lance la commande.").await;
+    let (_, id) = attendre_l_accord(&monde, &tour).await;
+    let _ancienne = relancer(&mut monde).await;
+    let vue = monde.boucle.commencer(nouveau("Et dis-moi l'heure.")).await.unwrap();
+    assert!(vue["enAttente"].is_object(), "{vue}");
+    let (_, la_meme) = attendre_l_accord(&monde, &tour).await;
+    assert_eq!(la_meme, id);
+    assert_eq!(lancements(&monde), 0);
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(lancements(&monde), 1);
+    let recu = monde.modele.recus.lock().unwrap()[1].to_string();
+    assert!(recu.contains("Et dis-moi l'heure."), "{recu}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_arreter_pendant_l_attente_ne_lance_rien() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let tour = commencer(&monde, "Lance la commande.").await;
+    attendre_l_accord(&monde, &tour).await;
+    let _ancienne = relancer(&mut monde).await;
+    monde.boucle.arreter(&tour).await.unwrap();
+    let fin = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(fin["attente"], Value::Null);
+    assert_eq!(lancements(&monde), 0);
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
+}
+
+/// L'historique éteint, la conversation n'est nulle part : il n'y a rien à reprendre.
+#[tokio::test(flavor = "multi_thread")]
+async fn sans_historique_une_demande_en_attente_finit_avec_moodix() {
+    let mut monde = monde(puis_des_mots(&[("shell", json!({"command": COMPTEE}))]));
+    let mut demande = nouveau("Lance la commande.");
+    demande.historique = false;
+    demande.messages = Some(Vec::new());
+    let vue = monde.boucle.commencer(demande).await.unwrap();
+    let tour = vue["id"].as_str().unwrap().to_string();
+    attendre_l_accord(&monde, &tour).await;
+    let _ancienne = relancer(&mut monde).await;
+    assert_eq!(monde.boucle.lire(&tour).await.unwrap()["etat"], "interrompu");
+    assert_eq!(lancements(&monde), 0);
+}
+
+/// Ce que la ligne garde pour revérifier l'accord ne va ni à la page, ni sur le fil, ni au modèle.
+#[tokio::test(flavor = "multi_thread")]
+async fn ce_qui_sert_a_reverifier_un_accord_ne_sort_jamais_de_la_base() {
+    let mut monde = monde(puis_des_mots(&[(
+        "write",
+        json!({"path": "note.txt", "content": "bonjour"}),
+    )]));
+    regler(&monde, "toujours-demander").await;
+    let tour = commencer(&monde, "Écris.").await;
+    let (avant, id) = attendre_l_accord(&monde, &tour).await;
+    let ligne = ligne_du_tour(&monde, &tour).await;
+    let reprise = ligne.json["attente"]["reprise"]
+        .as_object()
+        .expect("gardé en base")
+        .clone();
+    let _ancienne = relancer(&mut monde).await;
+    let (apres, _) = attendre_l_accord(&monde, &tour).await;
+    let en_cours = monde.boucle.en_cours().await;
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    let mut sortis = vec![avant, apres, en_cours, fini];
+    sortis.extend(dit_sur_le_fil(&monde).await);
+    sortis.extend(monde.modele.recus.lock().unwrap().iter().cloned());
+    sortis.extend(messages(&monde).await);
+    fn cles(valeur: &Value, vues: &mut Vec<String>) {
+        match valeur {
+            Value::Object(objet) => objet.iter().for_each(|(cle, valeur)| {
+                vues.push(cle.clone());
+                cles(valeur, vues);
+            }),
+            Value::Array(liste) => liste.iter().for_each(|valeur| cles(valeur, vues)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+        }
+    }
+    let mut vues = Vec::new();
+    sortis.iter().for_each(|sorti| cles(sorti, &mut vues));
+    for cle in ["reprise", "ecrits", "montree", "connue", "partis"] {
+        assert!(!vues.iter().any(|vue| vue == cle), "{cle} est sorti");
+    }
+    let montree = reprise["montree"].to_string();
+    assert!(
+        montree.contains("note.txt") && reprise["ecrits"].is_array(),
+        "{reprise:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_continuer_est_repose_et_ouvre_un_nouveau_bloc() {
+    let mut monde = sans_fin(vec![vec![texte("Trouvé."), fin("stop")]]);
+    let (tour, id) = a_la_limite(&monde).await;
+    let _ancienne = relancer(&mut monde).await;
+    let vue = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+    assert_eq!(
+        vue["attente"],
+        json!({"kind": "continuer", "id": id, "reponses": LIMITE})
+    );
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
+    repondre(&monde, &tour, &id, Choix::Autoriser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "fini").await;
+    assert_eq!(fini["texte"], "Trouvé.");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize + 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_arreter_a_continuer_finit_sans_erreur() {
+    let mut monde = sans_fin(vec![vec![texte("Jamais demandé."), fin("stop")]]);
+    let (tour, id) = a_la_limite(&monde).await;
+    let _ancienne = relancer(&mut monde).await;
+    repondre(&monde, &tour, &id, Choix::Refuser).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, &tour, "interrompu").await;
+    assert_eq!(fini["fin"]["erreur"], Value::Null, "{fini}");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), LIMITE as usize);
+}
+
+/// Le sous-agent qui demandait a été coupé : c'est « Continuer ? » qui se pose, avec son nom, et rien de ce qu'il
+/// demandait ne se fait.
+#[tokio::test(flavor = "multi_thread")]
+async fn apres_une_relance_la_demande_d_un_sous_agent_devient_continuer() {
+    for continuer in [true, false] {
+        let deleguer = json!({"description": "Trouver les exports", "prompt": "Lance.", "subagent_type": "general"});
+        let mut monde = monde(vec![
+            vec![
+                appels(&[("task", deleguer), ("write", json!({"path": "b.txt", "content": "b"}))]),
+                fin("tool_calls"),
+            ],
+            vec![appels(&[("shell", json!({"command": COMPTEE}))]), fin("tool_calls")],
+            vec![texte("Je le reprendrai."), fin("stop")],
+        ]);
+        let tour = commencer(&monde, "Délègue.").await;
+        let (_, ancien) = attendre_l_accord(&monde, &tour).await;
+        let _ancienne = relancer(&mut monde).await;
+        let vue = attendre_l_etat(&monde.boucle, &tour, "attente").await;
+        let id = vue["attente"]["id"].as_str().unwrap().to_string();
+        assert_eq!(
+            vue["attente"],
+            json!({"kind": "continuer", "id": id, "qui": "Trouver les exports"})
+        );
+        // Une page d'avant montre encore « Autoriser » : son clic ne vaut pas « Continuer ».
+        assert!(repondre(&monde, &tour, &ancien, Choix::Autoriser).await.is_err());
+        assert!(!monde.workspace.path().join("b.txt").exists());
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 2);
+        let choix = if continuer { Choix::Autoriser } else { Choix::Refuser };
+        repondre(&monde, &tour, &id, choix).await.unwrap();
+        let etat = if continuer { "fini" } else { "interrompu" };
+        attendre_l_etat(&monde.boucle, &tour, etat).await;
+        assert_eq!(lancements(&monde), 0);
+        assert_eq!(monde.workspace.path().join("b.txt").exists(), continuer);
+        assert_eq!(monde.modele.recus.lock().unwrap().len(), 2 + usize::from(continuer));
+        let gardes = resultats_gardes(&monde).await;
+        assert!(
+            gardes[0].contains("Interrupted before it finished. To continue its work"),
+            "{gardes:?}"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -4921,12 +5483,15 @@ async fn dans_le_workspace_une_page_que_vous_avez_donnee_se_lit_seule_une_adress
 }
 
 /// Un faux site dont une page ne vient que lorsque `attendues` sont demandées en même temps ; `/jamais` ne vient pas.
-/// Rend son port, le plus de pages demandées à la fois, et si `temoin` existait quand il a répondu.
-async fn site_qui_attend(attendues: usize, temoin: std::path::PathBuf) -> (u16, Arc<Mutex<(usize, bool)>>) {
+/// Rend son port, le plus de pages demandées à la fois, si `temoin` existait quand il a répondu, et chaque page demandée.
+async fn site_qui_attend(
+    attendues: usize,
+    temoin: std::path::PathBuf,
+) -> (u16, Arc<Mutex<(usize, bool, Vec<String>)>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let ecoute = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = ecoute.local_addr().unwrap().port();
-    let vu = Arc::new(Mutex::new((0, false)));
+    let vu = Arc::new(Mutex::new((0, false, Vec::new())));
     let presentes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let garde = vu.clone();
     tokio::spawn(async move {
@@ -4946,6 +5511,7 @@ async fn site_qui_attend(attendues: usize, temoin: std::path::PathBuf) -> (u16, 
                 {
                     let mut vu = vu.lock().unwrap();
                     vu.0 = vu.0.max(ici);
+                    vu.2.push(chemin.clone());
                 }
                 if chemin == "/jamais" {
                     std::future::pending::<()>().await;
@@ -5008,7 +5574,8 @@ async fn les_lectures_qui_se_suivent_se_font_ensemble_et_l_ecriture_les_attend()
     regler(&monde, "tout-autoriser").await;
     un_tour(&monde, "Lis ces pages.").await;
     // Les trois pages demandées en même temps ; le fichier n'est écrit qu'après elles, et lu qu'après lui.
-    assert_eq!(*vu.lock().unwrap(), (3, false));
+    let (ensemble, ecrit, _) = vu.lock().unwrap().clone();
+    assert_eq!((ensemble, ecrit), (3, false));
     let resultats = resultats_relus(&monde, 1);
     assert_eq!(titres(&resultats), ["/un", "/deux", "/trois"]);
     assert_eq!(resultats.len(), 6);

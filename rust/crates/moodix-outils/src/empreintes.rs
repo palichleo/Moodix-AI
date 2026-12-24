@@ -4,7 +4,8 @@
 //!
 //! OpenCode et Claude Code comparent des dates : sous Windows, un enregistrement à l'identique, une autre écriture du
 //! même chemin ou des fins de ligne changées y bloquent à tort. Ici, le contenu, sans ses fins de ligne, au chemin réel.
-//! Rien n'est gardé sur le disque : Moodix relancé, un fichier est comme jamais lu, et rien n'est refusé.
+//! Rien n'est gardé sur le disque : Moodix relancé, un fichier est comme jamais lu, et rien n'est refusé. Sauf pendant
+//! qu'un accord est attendu : la boucle les garde avec lui (`connues`), et les rend à la réponse reprise (`connaitre`).
 
 use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
@@ -57,6 +58,25 @@ impl Empreintes {
     /// La conversation connaît maintenant `contenu`, le texte du fichier `chemin`.
     pub(crate) fn noter(&self, chemin: &Path, contenu: &str) {
         prendre(&self.0).insert(plus_proche_reel(chemin), empreinte(contenu));
+    }
+
+    /// Tout ce qu'elle connaît, à garder pour plus tard ; un chemin qui ne s'écrit pas est laissé.
+    pub(crate) fn connues(&self) -> Vec<(String, u64)> {
+        let connues = prendre(&self.0);
+        let mut connues: Vec<(String, u64)> = connues
+            .iter()
+            .filter_map(|(chemin, empreinte)| Some((chemin.to_str()?.to_owned(), *empreinte)))
+            .collect();
+        connues.sort();
+        connues
+    }
+
+    /// Ce qu'elle connaissait avant un arrêt ; ce qu'elle a lu depuis reste.
+    pub(crate) fn connaitre(&self, connues: &[(String, u64)]) {
+        let mut siennes = prendre(&self.0);
+        for (chemin, empreinte) in connues {
+            siennes.entry(PathBuf::from(chemin)).or_insert(*empreinte);
+        }
     }
 
     /// La conversation a déjà lu ou écrit ce fichier.

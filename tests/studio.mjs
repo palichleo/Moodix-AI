@@ -2956,6 +2956,63 @@ test('a model not on this computer: the Studio whole, « Télécharger · 17,7 G
   }
 });
 
+test('the folder of the models not found: said in place of « pas sur cet ordinateur », « Télécharger » greyed with it, everything back with the folder', async () => {
+  const phrase = 'Dossier des modèles introuvable : E:\\Modèles. Son disque est-il branché ?';
+  const tools = { create_image: [absentModel('krea', 'Krea 2')] };
+  let missing = '';
+  const page = await studioPage(
+    tools,
+    { 'downloads/start': () => assert.fail('nothing is downloaded') },
+    { extra: { missingFolder: () => missing } },
+  );
+  try {
+    const { body, said } = page;
+    const lines = () => body.find('studio-absent-line').map(line => line.textContent),
+      note = () => body.find('studio-absent-size').map(line => line.textContent);
+    assert.deepEqual(lines(), ['Krea 2 n’est pas sur cet ordinateur.']);
+    // The disk unplugged: the tools the same, the words change all the same.
+    missing = 'E:\\Modèles';
+    await page.studio.modelsFolderChanged();
+    assert.deepEqual([lines(), note()], [[phrase], [phrase]]);
+    const [get] = body.find('studio-get');
+    assert.deepEqual([labelOf(get), get.disabled, get.title], ['Télécharger · 17,7 Go', true, phrase]);
+    // Its line has no bubble of its own: cut, it is whole in its bubble (wholeWhenCut).
+    assert.equal(body.find('studio-absent-line')[0].title || '', '');
+    await get.onclick();
+    await settle();
+    assert.equal(said.at(-1), phrase);
+    // The keys of « Créer » say the same.
+    page.page['studio-view'].onkeydown({ key: 'Enter', ctrlKey: true, preventDefault() {} });
+    await settle();
+    assert.equal(said.at(-1), phrase);
+    // Back: « Créer » again, without a word of the folder.
+    missing = '';
+    tools.create_image = [absentModel('krea', 'Krea 2', { ready: true })];
+    await page.studio.modelsFolderChanged();
+    assert.deepEqual([body.find('studio-get').length, lines(), note()], [0, [], []]);
+    assert.equal(labelOf(body.find('studio-go')[0]), 'Créer');
+  } finally {
+    page.restore();
+  }
+  // The engine alone lacks, its files all here: the folder changes nothing to say.
+  const engine = absentModel('krea', 'Krea 2');
+  Object.assign(engine.missing, { files: [], bytes: 0, left: 0, engine: { bytes: ENGINE } });
+  const alone = await studioPage(
+    { create_image: [engine] },
+    {},
+    { extra: { missingFolder: () => 'E:\\Modèles' } },
+  );
+  try {
+    assert.deepEqual(
+      alone.body.find('studio-absent-line').map(line => line.textContent),
+      ['Les fichiers de Krea 2 sont là : il manque le moteur de génération.'],
+    );
+    assert.equal(alone.body.find('studio-get')[0].disabled, false);
+  } finally {
+    alone.restore();
+  }
+});
+
 test('a model whose source asks for an account: « Télécharger » greyed, where its token goes said under it (0.6.480)', async () => {
   const ltx = absentModel('ltx', 'LTX 2.5', { bytes: 41e9, does: 'Vidéos et prolongations.' });
   Object.assign(ltx.missing, { needsToken: true, page: 'https://huggingface.co/Lightricks/LTX-2' });

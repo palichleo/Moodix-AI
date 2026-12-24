@@ -222,7 +222,7 @@ async fn bootstrap_et_status_ont_la_forme_d_avant_sur_un_dossier_vide() {
     let moteur = corps.as_object_mut().unwrap().remove("runner").unwrap();
     assert_eq!(
         corps.to_string(),
-        r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","remote":null,"toolJob":null}"#
+        r#"{"state":"stopped","vision":false,"busy":false,"logs":[],"error":"","progress":null,"notice":"","remote":null,"toolJob":null,"modelsFolderMissing":""}"#
     );
     // Le moteur des créations : arrêté ; sur une machine qui ne peut pas créer (sans carte NVIDIA, un Mac), il le
     // dit dès que le matériel est lu.

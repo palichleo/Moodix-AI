@@ -43,7 +43,8 @@ fn plateforme() -> &'static str {
     }
 }
 
-/// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations.
+/// L'état que `/api/status` donne : le modèle de chat, la création en cours, le moteur des créations, le dossier des
+/// modèles s'il manque (lu en mémoire : rien ici ne touche le disque).
 pub fn statut(etat: &Etat) -> Value {
     // Un modèle distant choisi : prêt dès qu'il l'est, occupé pendant une réponse ; sinon le modèle local.
     let occupe = etat
@@ -75,6 +76,7 @@ pub fn statut(etat: &Etat) -> Value {
         "runner".into(),
         serde_json::to_value(etat.moteur_python.etat()).unwrap_or(Value::Null),
     );
+    statut.insert("modelsFolderMissing".into(), etat.dossier_modeles.manquant().into());
     Value::Object(statut)
 }
 

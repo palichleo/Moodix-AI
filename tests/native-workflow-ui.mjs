@@ -206,6 +206,17 @@ test('private setup progress refreshes without overwriting unsaved settings or b
   assert.equal(f.$('generation-vae-root').value, 'D:/VAE');
 });
 
+test('the folder of the models not found is said over its field, in the place of its words, which come back with it', async t => {
+  const f = await setup(t),
+    line = f.$('generation-models-dir-said');
+  line.textContent = 'Moodix y cherche tous vos modèles';
+  const ui = setupNativeWorkflows({ api: f.api, state: {}, node: f.node, notice() {} });
+  ui.modelsFolderMissing('E:\\Modèles');
+  assert.equal(line.textContent, 'Dossier des modèles introuvable : E:\\Modèles. Son disque est-il branché ?');
+  ui.modelsFolderMissing('');
+  assert.equal(line.textContent, 'Moodix y cherche tous vos modèles');
+});
+
 test('invalid server save preserves editor and last valid workflow', async t => {
   const f = await setup(t);
   await f.ui.edit(f.template);
