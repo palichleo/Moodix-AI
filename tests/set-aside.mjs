@@ -262,6 +262,31 @@ test('le brouillon d’une nouvelle conversation attend dans son projet, et le s
   assert.equal(fields.prompt.value, 'Mon idée de film');
 });
 
+test('« + » dans le projet de la nouvelle conversation commencée : texte, images et vidéos restent ; ailleurs, rien ne passe', async () => {
+  const page = await pageOfAsides(),
+    { fields, state } = page,
+    saisie = () => plain([fields.prompt.value, state.images.map(un => un.name), state.videos.map(un => un.id)]);
+  const images = [{ name: 'phare.png' }],
+    videos = [{ id: 'v1' }];
+  Object.assign(state, { conversationId: null, messages: [], projectId: 'inbox', images, videos });
+  fields.prompt.value = 'Un texte pas fini';
+  await page.newConversation('inbox');
+  assert.deepEqual([state.conversationId, ...saisie()], [null, 'Un texte pas fini', ['phare.png'], ['v1']]);
+  // La même, telle quelle : ni relue ni redessinée, le curseur reste à sa place.
+  assert.equal(state.images, images);
+  // Dans un autre projet : la sienne est vide, et la première attend.
+  await page.newConversation('film');
+  assert.deepEqual(saisie(), ['', [], []]);
+  await page.newConversation('inbox');
+  assert.deepEqual(saisie(), ['Un texte pas fini', ['phare.png'], ['v1']]);
+  // Une conversation qui a des messages : la neuve est vide, le brouillon reste à l'ancienne.
+  Object.assign(state, { conversationId: 'A', messages: [{ role: 'user', content: 'a' }], images: [], videos: [] });
+  fields.prompt.value = 'La suite de A';
+  await page.newConversation('inbox');
+  assert.deepEqual([state.conversationId, ...saisie()], [null, '', [], []]);
+  assert.equal(state.draftsLeft.get('A').text, 'La suite de A');
+});
+
 test('(21/12) a conversation set aside whose answer ends while it is not shown leaves the page (history on), its draft kept', async () => {
   const page = await pageOfAsides({ stored: { B: record('B', 'b1'), C: record('C', 'c1') } });
   const { state } = page;

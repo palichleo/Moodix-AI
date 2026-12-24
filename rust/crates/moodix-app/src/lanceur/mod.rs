@@ -6,6 +6,7 @@
 pub mod controle;
 pub mod http;
 pub mod navigateur;
+pub mod port;
 pub mod relance;
 pub mod une_fenetre;
 
@@ -63,6 +64,8 @@ impl From<Code> for Echec {
 /// Ce qu'un serveur de Moodix dit de lui en bref (`/api/bootstrap?brief=1`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bref {
+    /// Le port où il répond.
+    pub port: u16,
     pub jeton: String,
     pub installation: Option<String>,
     pub revision: Option<String>,
@@ -112,6 +115,7 @@ pub fn present(port: u16, attente: Duration) -> Result<Present, Echec> {
             .map(str::to_string)
     };
     Ok(Present::Moodix(Box::new(Bref {
+        port,
         jeton: jeton.unwrap_or_default().to_string(),
         installation: texte("installationId"),
         revision: texte("sourceRevision"),
@@ -136,6 +140,8 @@ pub struct Identite {
 pub struct Cible {
     pub programme: PathBuf,
     pub port: u16,
+    /// Ceux où le lancer, dans l'ordre, si un autre programme tient `port` ; aucun quand il est donné (`port::decider`).
+    pub ports: Vec<u16>,
     pub donnees: PathBuf,
     pub modeles: Option<PathBuf>,
     pub page: Option<PathBuf>,
@@ -276,8 +282,8 @@ fn derniere_ligne(cible: &Cible) -> Option<String> {
 }
 
 /// Attend qu'un serveur de Moodix réponde sur `port`, avec un autre jeton que `precedent` (le serveur qui
-/// s'arrête). `enfant` : le serveur lancé, dont l'arrêt au lancement est dit avec sa dernière ligne. `abandon` :
-/// l'attente n'a plus de sens (la fenêtre se ferme).
+/// s'arrête). `enfant` : le serveur lancé, dont l'arrêt au lancement est dit avec sa dernière ligne ; c'est lui qui est
+/// attendu, pas ce qui a pris son port avant lui. `abandon` : l'attente n'a plus de sens (la fenêtre se ferme).
 pub fn attendre(
     cible: &Cible,
     precedent: Option<&str>,
@@ -291,11 +297,18 @@ pub fn attendre(
             return Err(Code::DemarrageNonConfirme.into());
         }
         // Demandé seulement quand il écoute : sans lui, Windows refait sa demande de connexion pendant une seconde.
-        if ecoute(cible.port)
-            && let Present::Moodix(bref) = present(cible.port, REPONSE)?
-            && Some(bref.jeton.as_str()) != precedent
-        {
-            return Ok(*bref);
+        if ecoute(cible.port) {
+            let lance = enfant.as_deref().map(Child::id);
+            match present(cible.port, REPONSE) {
+                Ok(Present::Moodix(bref))
+                    if Some(bref.jeton.as_str()) != precedent
+                        && (lance.is_none() || bref.pid.is_none() || bref.pid == lance) =>
+                {
+                    return Ok(*bref);
+                }
+                Err(echec) if lance.is_none() => return Err(echec),
+                Ok(_) | Err(_) => {}
+            }
         }
         if precedent.is_none()
             && let Some(enfant) = enfant.as_deref_mut()
@@ -308,6 +321,33 @@ pub fn attendre(
         std::thread::sleep(Duration::from_millis(100));
     }
     Err(Code::DemarrageNonConfirme.into())
+}
+
+/// Lance le serveur (ou reprend `lance`, qui vient de l'être) et l'attend. Son port pris par un autre programme entre le
+/// choix et l'écoute : il est lancé sur un autre des siens, que `Bref::port` dit.
+pub fn lancer_et_attendre(
+    cible: &Cible,
+    mut lance: Option<Child>,
+    controle: bool,
+    delai: Duration,
+    abandon: &dyn Fn() -> bool,
+) -> Result<(Bref, Child), Echec> {
+    let mut cible = cible.clone();
+    loop {
+        let mut enfant = match lance.take() {
+            Some(enfant) => enfant,
+            None => cible.lancer(controle)?,
+        };
+        let echec = match attendre(&cible, None, delai, Some(&mut enfant), abandon) {
+            Ok(bref) => return Ok((bref, enfant)),
+            Err(echec) => echec,
+        };
+        let pris = matches!(enfant.try_wait(), Ok(Some(fin)) if fin.code() == Some(i32::from(port::PORT_PRIS)));
+        cible = match pris.then(|| port::suivante(&cible)).flatten() {
+            Some(suivante) => suivante,
+            None => return Err(echec),
+        };
+    }
 }
 
 /// Ce que le lanceur a trouvé.
@@ -353,8 +393,7 @@ pub fn trouver_ou_lancer(
         }
         Present::Personne => {}
     }
-    let mut enfant = cible.lancer(controle)?;
-    let bref = attendre(cible, None, DEMARRAGE, Some(&mut enfant), abandon)?;
+    let (bref, enfant) = lancer_et_attendre(cible, None, controle, DEMARRAGE, abandon)?;
     Ok(Trouve::Lance(bref, enfant))
 }
 

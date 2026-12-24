@@ -37,6 +37,8 @@ pub struct Interieur {
     /// Qui conduit le serveur (`/api/lifecycle`).
     pub controle: Arc<crate::controle::Controle>,
     pub file: Arc<File>,
+    /// La veille de l'ordinateur, retenue pendant les créations (moodix-machine).
+    pub eveil: moodix_machine::eveil::Eveil,
     /// FFmpeg, trouvé la première fois qu'un média en a besoin (moodix-media).
     pub ffmpeg: Arc<moodix_media::ffmpeg::Outil>,
     /// Les films des prises gardés avec leur vignette, lus une prise à la fois (moodix-media).

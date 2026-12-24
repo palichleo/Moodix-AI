@@ -22,6 +22,7 @@
 
 
 "application-fermeture" = "L’application est en cours de fermeture."
+"veille-raison" = "Moodix crée une image ou une vidéo."
 "instance-changee" = "L’instance à relancer a changé."
 "operation-en-cours-relance" = "Terminez l’opération en cours, puis relancez l’application pour charger les derniers fichiers."
 "operation-en-cours" = "Attendez la fin de l’opération en cours."

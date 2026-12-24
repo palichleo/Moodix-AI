@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::{Args, Parser, Subcommand};
 use moodix_app::lanceur::controle::Conduite;
+use moodix_app::lanceur::port::{self, PORT_PRIS, PORTS};
 use moodix_app::lanceur::{self, Cible, Echec, Identite, Present};
 use moodix_core::chemins::{self, Dossiers};
 use moodix_core::{Code, Probleme};
@@ -25,8 +26,6 @@ use tracing_appender::rolling::{Builder, Rotation};
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
-/// Le port de Moodix quand rien d'autre ne le dit.
-const PORT: u16 = 8787;
 /// Le temps laissé, le serveur arrêté, à ce qui s'écrit encore.
 const FIN_DES_ECRITURES: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -57,7 +56,7 @@ struct Ouverture {
 /// Le port et les dossiers.
 #[derive(Args, Clone)]
 struct Lieux {
-    /// Le port (sinon celui du serveur de ce dossier s'il tourne, puis `MOODIX_PORT`, puis 8787).
+    /// Le port (sinon celui du serveur de ce dossier s'il tourne, puis `MOODIX_PORT`, puis 8787 ou un autre s'il est pris).
     #[arg(long)]
     port: Option<u16>,
     /// Le dossier des données (sinon `MOODIX_DONNEES`, le choix de l'installeur, ou celui du système).
@@ -76,7 +75,7 @@ enum Commande {
     /// Lance le serveur de Moodix (sur 127.0.0.1 seulement), sans fenêtre.
     Serve {
         /// Le port d'écoute ; 0 : un port libre.
-        #[arg(long, default_value_t = PORT)]
+        #[arg(long, default_value_t = PORTS[0])]
         port: u16,
         /// Le dossier des données (sinon `MOODIX_DONNEES`, le choix de l'installeur, ou celui du système).
         #[arg(long = "data-dir")]
@@ -149,8 +148,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Ce que le lanceur doit savoir : ce programme, le port et les dossiers. Le port : celui donné, sinon celui du
-/// serveur de ce dossier s'il tourne (`moodix.instance`), puis `MOODIX_PORT`, puis 8787.
+/// Ce que le lanceur doit savoir : ce programme, le port (`lanceur::port`) et les dossiers.
 fn cible(lieux: Lieux) -> Result<Cible, Echec> {
     let Some((donnees, modeles)) = chemins::resoudre(lieux.donnees, lieux.modeles) else {
         return Err(Echec::Serveur(
@@ -158,14 +156,12 @@ fn cible(lieux: Lieux) -> Result<Cible, Echec> {
         ));
     };
     let programme = std::env::current_exe().map_err(Probleme::interne)?;
-    let port = lieux
-        .port
-        .or_else(|| lanceur::instance(&donnees).map(|instance| instance.port))
-        .or_else(|| std::env::var("MOODIX_PORT").ok().and_then(|port| port.parse().ok()))
-        .unwrap_or(PORT);
+    let environnement = std::env::var("MOODIX_PORT").ok().and_then(|port| port.parse().ok());
+    let (port, ports) = port::decider(lieux.port, environnement, &donnees);
     Ok(Cible {
         programme,
         port,
+        ports,
         donnees,
         modeles,
         page: lieux.page,
@@ -213,8 +209,11 @@ fn fenetre(lieux: Lieux) -> ExitCode {
         .and_then(|port| port.parse().ok());
     #[cfg(not(feature = "pilotage"))]
     let pilotage = None;
+    let mut dossier = moodix_server::installation(&cible.donnees);
+    dossier.truncate(32);
     match moodix_app::fenetre::ouvrir(moodix_app::fenetre::Options {
         cible,
+        dossier,
         identite,
         pilotage,
     }) {
@@ -233,19 +232,20 @@ fn fenetre(_lieux: Lieux) -> ExitCode {
 /// `moodix --navigateur` : le serveur trouvé ou lancé, conduit depuis ce terminal, la page dans le navigateur.
 fn navigateur(lieux: Lieux) -> ExitCode {
     let cible = match cible(lieux) {
-        Ok(cible) => cible,
+        Ok(cible) => port::choisir(&cible),
         Err(erreur) => return echec(&erreur),
     };
     let arret = Arc::new(AtomicBool::new(false));
     // Ctrl+C (et l'arrêt demandé par le système) : l'arrêt est demandé au serveur, qui le dit sur le flux.
     {
-        let (arret, port) = (arret.clone(), cible.port);
+        let (arret, port, donnees) = (arret.clone(), cible.port, cible.donnees.clone());
         std::thread::spawn(move || {
             let Ok(execution) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
                 return;
             };
             execution.block_on(signal_d_arret());
             arret.store(true, Ordering::SeqCst);
+            let port = lanceur::instance(&donnees).map_or(port, |instance| instance.port);
             if let Ok(Present::Moodix(bref)) = lanceur::present(port, std::time::Duration::from_secs(5)) {
                 lanceur::arreter(port, &bref.jeton);
             }
@@ -462,7 +462,11 @@ fn serve(
         Err(probleme) => {
             tracing::error!("{probleme}");
             eprintln!("{}", probleme.texte());
-            ExitCode::FAILURE
+            if probleme.code == Code::PortOccupe {
+                ExitCode::from(PORT_PRIS)
+            } else {
+                ExitCode::FAILURE
+            }
         }
     }
 }

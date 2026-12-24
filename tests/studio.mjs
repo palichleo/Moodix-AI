@@ -3672,10 +3672,12 @@ test('a proposal of Moodix AI is never set with a model said not on this compute
       read = () => asked.filter(([route]) => route === 'studio').length,
       before = read();
     tools.create_video = [clip, other];
+    // (24/12) Refused, the Studio is back in the mode it had: Vidéo.
+    page.mode('video');
     const answer = page.studio.propose(request, new AbortController().signal);
     await settle();
     assert.deepEqual([read() - before, page.studio.proposing(), body.find('studio-get').length], [1, true, 0]);
-    // Refused: Clip stays in hand, « Générer » in its place. « Télécharger » for MiniMax H3 Omni came back there.
+    // Refused: « Générer » in its place, with a model that is here. « Télécharger » for MiniMax H3 Omni came back there.
     page.studio.decline();
     assert.equal(await answer, 'deny');
     assert.deepEqual([labelOf(body.find('studio-go')[0]), body.find('studio-get').length], ['Créer', 0]);
@@ -3872,6 +3874,8 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
   clip.roles.start_image.required = true;
   let page = await studioPage({ create_video: [clip] }, {}, { querySelector: laidOutGo });
   try {
+    page.mode('video');
+    ecrire(page, 'mon texte');
     const answer = page.studio.propose(request, new AbortController().signal);
     await settle();
     assert.equal(page.studio.proposing(), true);
@@ -3881,7 +3885,7 @@ test('« Générer » is not greyed for an input a proposal of Moodix AI puts it
     assert.match(go.title, /^Créer la proposition de Moodix AI \((Ctrl|⌘)\+Entrée\)$/);
     page.studio.decline();
     assert.equal(await answer, 'deny');
-    assert.equal(page.prompt().value, 'Un renard se lève');
+    assert.equal(page.prompt().value, 'mon texte');
     assert.deepEqual([page.body.find('studio-go')[0].disabled, page.body.find('studio-go')[0].title], [true, 'Ajoutez l’image de début.']);
   } finally {
     page.restore();
@@ -7687,6 +7691,7 @@ test('the empty screen says how to begin, but not while Moodix AI sets the Studi
   const { body, studio, restore } = page;
   const size = () => body.find('studio-blank-size').map(line => [line.textContent, line.hidden]);
   try {
+    page.mode('video');
     const answer = studio.propose(structuredClone(recorded.request), new AbortController().signal, { said: recorded.content });
     await until(setAndWaiting(page));
     // (0.6.539) Set at once, then while it waits: nothing more than the size (what is proposed is said at the top
@@ -7696,11 +7701,10 @@ test('the empty screen says how to begin, but not while Moodix AI sets the Studi
     assert.deepEqual(size(), [['À créer', false]]);
     studio.decline();
     assert.equal(await answer, 'deny');
-    // The Studio the user's again, its prompt and its start image kept, then both taken away: the size alone.
+    // The Studio the user's again: its prompt and its case empty as before the proposal (24/12), the size alone.
     assert.deepEqual(shownHints(), 0);
-    page.prompt().value = '';
-    page.prompt().oninput();
-    body.find('studio-slot-remove')[0].onclick();
+    assert.equal(page.prompt().value, '');
+    assert.equal(body.find('studio-slot-remove').length, 0);
     assert.deepEqual([shownHints(), size().length], [0, 1]);
   } finally {
     restore();
@@ -7730,13 +7734,11 @@ test('(0.6.200) in a project without takes, how to begin is not said either whil
     await until(setAndWaiting(page));
     // Set, « À créer » alone, no sentence.
     assert.deepEqual(shownHints(), ['À créer']);
-    // Refused, its prompt taken away: the format and the size of the Studio of the user.
+    // Refused: (24/12) back in Image, its prompt empty, the format and the size of the Studio of the user.
     studio.decline();
     assert.equal(await answer, 'deny');
-    page.prompt().value = '';
-    page.prompt().oninput();
-    // (In Vidéo, where the proposal was: what its « Résolution » shows, under the screen since 0.6.600.)
-    assert.deepEqual([body.dataset.mode, shownHints()], ['video', ['À créer']]);
+    assert.equal(page.prompt().value, '');
+    assert.deepEqual([body.dataset.mode, shownHints()], ['image', ['À créer']]);
   } finally {
     restore();
   }
@@ -8226,15 +8228,16 @@ test('the images of a proposal change role as the server offers, said by its own
     drag(0, 1);
     assert.equal(error(), null);
     assert.deepEqual(shown(), [null, '/portrait.webp', null]);
-    // Declined instead: the same.
+    // Declined instead: (24/12) the image is back where the user had it, and goes where they put it.
     answer = studio.propose(structuredClone(recorded.request), new AbortController().signal);
     await rested();
     assert.deepEqual(shown(), ['/portrait.webp', null, null]);
     studio.decline();
     assert.equal(await answer, 'deny');
-    drag(0, 1);
-    assert.equal(error(), null);
     assert.deepEqual(shown(), [null, '/portrait.webp', null]);
+    drag(1, 0);
+    assert.equal(error(), null);
+    assert.deepEqual(shown(), ['/portrait.webp', null, null]);
     // A role the server does not offer its image: dragged there all the same, the Studio makes it by itself.
     const narrow = structuredClone(recorded.request);
     narrow.plan.editable.references = [[{ role: 'start_image', label: 'Image de début' }]];
@@ -11557,6 +11560,7 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
   const { tools, runs } = continuing();
   const waiting = await studioPage(tools, {}, { runs });
   try {
+    waiting.mode('video');
     const { body, studio } = waiting,
       turn = new AbortController(),
       answer = studio.propose(continuation(), turn.signal);
@@ -11577,6 +11581,7 @@ test('a proposal stopped with its turn gives back its seed and its clip, as decl
       { runs, extra: { stopTurn: () => turn.abort() } },
     );
   try {
+    sending.mode('video');
     const { body, studio } = sending,
       answer = studio.propose(continuation(), turn.signal);
     await until(() => body.find('studio-decline').length === 1);
@@ -13503,20 +13508,542 @@ test('un format choisi dans une conversation ne compte pas comme choisi au retou
   }
 });
 
-test('une proposition remplit le prompt : le texte de l’utilisateur revient d’un clic après « Refuser »', async () => {
+test('une proposition remplit le prompt : le texte de l’utilisateur est à un clic pendant elle et après « Générer » ; refusée, il revient seul', async () => {
   const { clip, request } = proposalOf(),
     page = await studioPage({ create_video: [clip] }, {});
   try {
     page.mode('video');
     ecrire(page, 'mon long texte à moi');
-    const reponse = page.studio.propose(request, new AbortController().signal);
+    const lien = () => page.body.find('studio-enrich')[0].find('studio-link')[0];
+    let reponse = page.studio.propose(request, new AbortController().signal);
     await settle();
     assert.notEqual(page.prompt().value, 'mon long texte à moi');
+    lien().onclick();
+    assert.equal(page.prompt().value, 'mon long texte à moi');
     page.studio.decline();
     assert.equal(await reponse, 'deny');
-    page.body.find('studio-enrich')[0].find('studio-link')[0].onclick();
+    assert.deepEqual([page.prompt().value, lien()], ['mon long texte à moi', undefined]);
+    // Refusée telle quelle : il revient seul, et le bouton s'en va.
+    reponse = page.studio.propose(proposalOf().request, new AbortController().signal);
+    await settle();
+    page.studio.decline();
+    assert.equal(await reponse, 'deny');
+    assert.deepEqual([page.prompt().value, lien()], ['mon long texte à moi', undefined]);
+    // Acceptée : il reste à un clic.
+    reponse = page.studio.propose(proposalOf().request, new AbortController().signal);
+    await settle();
+    await page.body.find('studio-go')[0].onclick();
+    assert.equal(await reponse, 'once');
+    await page.studio.settled({ record: null });
+    assert.equal(page.prompt().value, 'Un renard se lève');
+    lien().onclick();
     assert.equal(page.prompt().value, 'mon long texte à moi');
   } finally {
     page.restore();
+  }
+});
+
+// (24/12) Une proposition refusée, ou arrêtée, rend le Studio d'avant elle : images et réglages.
+const avantRefus = async ({ exclusive, routes = {}, plus = [] } = {}) => {
+  const { clip, request } = proposalOf(),
+    image = { count: 1, media: ['image'] },
+    roles = { start_image: image, end_image: image, reference: { count: 2, media: ['image'], many: true } },
+    reglage = { key: 'force', label: 'Force', type: 'number', min: 0, max: 10, step: 1, default: 1 },
+    propose = withLoras({ ...clip, roles, settings: [reglage], family: 'ltx25', styled: true, exclusive }),
+    autre = { ...clip, id: 'w', name: 'Autre', roles, settings: [], family: 'autre', styled: true, exclusive },
+    prise = id => ({ id, conversationId: 'c1', prompt: id, outputs: [{ originalUrl: '/' + id + '.png', thumbUrl: '/' + id + '.png', take: 1, width: 1024, height: 576 }] });
+  Object.assign(request, { workflowId: 'v', workflowName: 'Clip' });
+  request.plan.references = [{ output_id: 'p', role: 'start_image', as: 'start_image', label: 'Image 1' }];
+  request.plan.editable.references = [[{ role: 'start_image', label: 'Début' }, { role: 'end_image', label: 'Fin' }]];
+  request.plan.editable.parameters.push({ key: 'force', type: 'number', value: 7 });
+  request.plan.loras = [{ id: 'grain', strength: 1.2 }];
+  Object.assign(request.plan.parameters, { frames: 193, force: 7 });
+  const page = await studioPage({ create_video: [autre, propose], ...plus }, routes, { runs: ['a', 'b', 'c', 'p'].map(prise) }),
+    { body, studio } = page;
+  await settle();
+  page.mode('video');
+  const evenement = () => ({ preventDefault() {}, stopPropagation() {}, dataTransfer: { files: [], types: [], setData() {} } }),
+    aide = {
+      page,
+      request,
+      body,
+      studio,
+      poser: (id, place) => {
+        priseOf(page, id).ondragstart(evenement());
+        body.find('studio-slot').find(tile => tile.dataset.slot === place).ondrop(evenement());
+      },
+      modele: id => {
+        const [liste] = body.find('studio-model-pick');
+        liste.value = id;
+        liste.onchange();
+      },
+      essais: nombre => {
+        for (let at = 1; at < nombre; at++) body.find('studio-tries')[0].children[2].onclick();
+      },
+      images: () => Object.fromEntries(body.find('studio-slot').filter(tile => tile.className.includes('is-filled')).map(tile => [tile.dataset.slot, tile.children[0].children[0].src])),
+      vu: () => ({
+        texte: page.prompt().value,
+        images: aide.images(),
+        modele: body.find('studio-model-pick')[0].value,
+        format: body.find('studio-bar-format')[0].value,
+        taille: resolutionShown(body).size,
+        duree: body.find('studio-span-time')[0].children[0].textContent,
+        loras: body.find('studio-lora-pick').map(liste => liste.value),
+        essais: body.find('studio-tries-count')[0].textContent,
+      }),
+      proposer: async (plus = {}, signal = new AbortController().signal) => {
+        const reponse = studio.propose(Object.assign(request, plus), signal);
+        await settle();
+        return { reponse };
+      },
+    };
+  return aide;
+};
+/** Ce que l'utilisateur avait : ses deux images, un autre modèle et son LoRA, un format, trois versions. */
+const garnir = aide => {
+  ecrire(aide.page, 'mon texte');
+  aide.modele('w');
+  aide.body.find('studio-lora-plus')[0].onclick();
+  aide.poser('a', 'start_image-0');
+  aide.poser('b', 'end_image-0');
+  chooseFormat(aide.body, '9:16');
+  aide.essais(3);
+  return aide.vu();
+};
+
+test('une proposition refusée, ou arrêtée, rend les images et les réglages d’avant', async () => {
+  for (const fin of ['refusée', 'arrêtée']) {
+    const aide = await avantRefus();
+    try {
+      const avant = garnir(aide),
+        arret = new AbortController(),
+        { reponse } = await aide.proposer({}, arret.signal);
+      assert.deepEqual(avant.images, { 'start_image-0': '/a.png', 'end_image-0': '/b.png' });
+      assert.deepEqual([avant.modele, avant.format, avant.essais, avant.loras.length], ['w', '9:16', '3', 1]);
+      const pose = aide.vu();
+      assert.deepEqual([pose.images, pose.modele, pose.format, pose.taille, pose.loras, pose.essais], [{ 'start_image-0': '/p.png' }, 'v', '16:9', '768 × 448', [], '1']);
+      assert.notEqual(pose.duree, avant.duree);
+      if (fin === 'refusée') {
+        aide.studio.decline();
+        assert.equal(await reponse, 'deny');
+      } else {
+        arret.abort();
+        await assert.rejects(reponse);
+      }
+      assert.deepEqual(aide.vu(), avant, fin);
+    } finally {
+      aide.page.restore();
+    }
+  }
+});
+
+test('une proposition refusée rend les réglages et les LoRA du modèle, un par un', async () => {
+  const aide = await avantRefus();
+  try {
+    aide.modele('v');
+    const [grain] = aide.body.find('studio-lora-switch');
+    const avant = [grain.checked, aide.body.find('studio-lora-row')[0].find('studio-bar-value')[0]?.textContent];
+    const { reponse } = await aide.proposer();
+    assert.equal(aide.body.find('studio-lora-row')[0].find('studio-bar-value')[0].textContent, '1,20');
+    aide.studio.decline();
+    assert.equal(await reponse, 'deny');
+    assert.deepEqual([aide.body.find('studio-lora-switch')[0].checked, aide.body.find('studio-lora-row')[0].find('studio-bar-value')[0]?.textContent], avant);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('ce que l’utilisateur change pendant la proposition reste après son refus', async () => {
+  const aide = await avantRefus();
+  try {
+    const avant = garnir(aide),
+      { reponse } = await aide.proposer();
+    // Son format, et son image de fin ; l'image de début est encore celle de la proposition.
+    chooseFormat(aide.body, '1:1');
+    aide.poser('c', 'end_image-0');
+    ecrire(aide.page, 'Un renard, la nuit');
+    const choisi = aide.vu();
+    aide.studio.decline();
+    assert.equal(await reponse, 'deny');
+    const apres = aide.vu();
+    assert.deepEqual([apres.texte, apres.format, apres.taille], ['Un renard, la nuit', '1:1', choisi.taille]);
+    aide.body.find('studio-enrich')[0].find('studio-link')[0].onclick();
+    assert.equal(aide.page.prompt().value, 'mon texte');
+    assert.deepEqual(apres.images, { 'start_image-0': '/a.png', 'end_image-0': '/c.png' });
+    assert.deepEqual([apres.modele, apres.duree, apres.loras], [avant.modele, avant.duree, avant.loras]);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('au refus, une image d’avant dont la case est prise va dans une autre ; celle qui ne va pas avec les nouvelles ne revient pas', async () => {
+  for (const [exclusive, avant, apres] of [
+    [undefined, { a: 'reference-0' }, { 'reference-0': '/c.png', 'reference-1': '/a.png' }],
+    [[['start_image', 'end_image'], ['reference']], { a: 'start_image-0' }, { 'reference-0': '/c.png' }],
+  ]) {
+    const aide = await avantRefus({ exclusive });
+    try {
+      for (const [id, place] of Object.entries(avant)) aide.poser(id, place);
+      const { reponse } = await aide.proposer();
+      // L'image de la proposition retirée, puis la sienne posée.
+      aide.body.find('studio-slot-remove')[0].onclick();
+      aide.poser('c', 'reference-0');
+      aide.studio.decline();
+      assert.equal(await reponse, 'deny');
+      assert.deepEqual(aide.images(), apres);
+    } finally {
+      aide.page.restore();
+    }
+  }
+});
+
+test('deux propositions de suite, puis un refus : le Studio d’avant la première', async () => {
+  const aide = await avantRefus();
+  try {
+    const avant = garnir(aide);
+    for (const prompt of ['Un renard', 'Un renard sous la neige']) {
+      const arret = new AbortController(),
+        { reponse } = await aide.proposer({ plan: { ...aide.request.plan, prompt } }, arret.signal);
+      assert.equal(aide.vu().modele, 'v');
+      // La première laisse la place à la seconde, comme un réglage changé dans le Chat (demander.mjs).
+      if (prompt === 'Un renard') {
+        arret.abort();
+        await assert.rejects(reponse);
+      } else {
+        aide.studio.decline();
+        assert.equal(await reponse, 'deny');
+      }
+    }
+    assert.deepEqual(aide.vu(), avant);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('une proposition acceptée, ici ou dans le Chat, garde ce qu’elle a mis ; rendue sans être faite puis refusée, le Studio d’avant revient', async () => {
+  const { ACCEPTEE } = await import('../public/creation-mots.mjs');
+  for (const ou of ['Studio', 'Chat']) {
+    const aide = await avantRefus();
+    try {
+      const avant = garnir(aide),
+        arret = new AbortController(),
+        { reponse } = await aide.proposer({}, arret.signal),
+        pose = aide.vu();
+      if (ou === 'Studio') {
+        await aide.body.find('studio-go')[0].onclick();
+        assert.equal(await reponse, 'once');
+        await aide.studio.settled({ record: null });
+      } else {
+        arret.abort(ACCEPTEE);
+        await assert.rejects(async () => reponse, raison => raison === ACCEPTEE);
+      }
+      assert.deepEqual(aide.vu(), pose, ou);
+      const encore = await aide.proposer({ askedAgain: true });
+      aide.studio.decline();
+      assert.equal(await encore.reponse, 'deny');
+      assert.deepEqual(aide.vu(), avant, ou);
+    } finally {
+      aide.page.restore();
+    }
+  }
+});
+
+test('une image d’avant mise à la corbeille pendant la proposition ne revient pas, sans erreur', async () => {
+  const aide = await avantRefus();
+  try {
+    garnir(aide);
+    const { reponse } = await aide.proposer(),
+      { runs } = aide.page;
+    runs.splice(runs.findIndex(({ id }) => id === 'a'), 1);
+    await aide.studio.remove({ id: 'a', conversationId: 'c1' });
+    aide.studio.decline();
+    assert.equal(await reponse, 'deny');
+    assert.deepEqual(aide.images(), { 'end_image-0': '/b.png' });
+    assert.equal(aide.body.find('studio-error').length, 0);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('la vidéo que l’utilisateur prolongeait revient quand la proposition est refusée', async () => {
+  const { tools, runs } = continuing(),
+    page = await studioPage(tools, {}, { runs });
+  try {
+    prolonger(page).onclick();
+    const avant = prolonged(page.body);
+    assert.equal(avant.length, 1);
+    const { request } = proposalOf();
+    request.workflowName = 'LTX 2.5';
+    const reponse = page.studio.propose(request, new AbortController().signal);
+    await settle();
+    assert.deepEqual(prolonged(page.body), []);
+    page.studio.decline();
+    assert.equal(await reponse, 'deny');
+    assert.deepEqual(prolonged(page.body), avant);
+  } finally {
+    page.restore();
+  }
+});
+
+/** Le Studio, et un serveur qui rend une proposition revue avec ce qu'on lui change (tools/revise). */
+const revue = async ({ routes = {}, prix = () => undefined, ...options } = {}) => {
+  const envoyes = [],
+    revoir = ({ edits }) => {
+      envoyes.push(edits);
+      const plan = structuredClone(aide.request.plan);
+      if (edits.prompt) plan.prompt = edits.prompt;
+      for (const [cle, valeur] of Object.entries(edits)) if (cle in plan.parameters) plan.parameters[cle] = valeur;
+      return { requestId: 'q' + envoyes.length, approvalToken: 't' + envoyes.length, plan, ...(prix() ? { cloud: { accountName: 'Essai', priceLabel: prix() } } : {}) };
+    },
+    aide = await avantRefus({ ...options, routes: { 'tools/revise': revoir, ...routes } });
+  return Object.assign(aide, { envoyes, revoir });
+};
+/** Le Studio et la demande du Chat, ensemble (demander.mjs) : chacun sa page. `presser` : un bouton, puis une ligne de son menu. */
+const auChat = async (t, options) => {
+  const { leBouton, poserPage } = await import('./fixtures/page.mjs'),
+    corps = poserPage(t).corps,
+    duChat = globalThis.document,
+    { quiDemande } = await import('../public/chat/creations/demander.mjs'),
+    aide = await revue(options),
+    duStudio = globalThis.document,
+    dits = [],
+    ouvertures = [];
+  t.after(() => aide.page.restore());
+  let bloc = null;
+  const poser = pose => {
+    corps.replaceChildren(pose.element);
+    bloc = pose;
+    globalThis.document = duStudio;
+  };
+  const demande = () => {
+    globalThis.document = duChat;
+    return quiDemande({
+      api: async (_route, corps) => ({ json: async () => aide.revoir(corps) }),
+      studio: () => aide.studio,
+      ouvrirLeStudio: async () => ouvertures.push(true),
+      lancerSeul: async () => {},
+      notice: texte => dits.push(texte),
+    })({
+      ou: { poser, changer: poser, retirer() {} },
+      request: Object.assign(aide.request, {
+        choix: [
+          { cle: 'duree', mot: '8 s', liste: [{ mot: '8 s', choisi: true }, { mot: '5 s', change: { frames: 121 } }] },
+          { cle: 'format', mot: '16:9', liste: [{ mot: '16:9', choisi: true }, { mot: '9:16', change: { width: 448, height: 768 } }] },
+        ],
+      }),
+      signal: new AbortController().signal,
+      redessiner: () => (globalThis.document = duChat),
+      dansLeStudio: async () => {},
+    });
+  };
+  return Object.assign(aide, {
+    dits,
+    ouvertures,
+    demande,
+    mots: () => bloc.element.querySelectorAll('.bouton').map(un => un.textContent),
+    presser: async (...noms) => {
+      for (const nom of noms) {
+        const bouton = leBouton(bloc.element, nom);
+        // (Un menu s'ouvre dans la page du Chat ; ses boutons parlent au Studio.)
+        if (!bouton.classList.contains('bouton')) globalThis.document = duChat;
+        bouton.onclick({});
+        globalThis.document = duStudio;
+      }
+      for (let tour = 0; tour < 4; tour++) await settle();
+    },
+  });
+};
+/** Ce que l'utilisateur change au Studio, sans refuser. */
+const retoucher = aide => {
+  ecrire(aide.page, 'Un renard, la nuit');
+  chooseFormat(aide.body, '1:1');
+  const [grain] = aide.body.find('studio-lora-switch');
+  grain.checked = false;
+  grain.onchange();
+  return aide.vu();
+};
+
+test('sans refus, ce que l’utilisateur a changé est créé, et reste à l’écran', async () => {
+  const aide = await revue();
+  try {
+    garnir(aide);
+    const { reponse } = await aide.proposer(),
+      choisi = retoucher(aide);
+    await aide.body.find('studio-go')[0].onclick();
+    assert.equal(await reponse, 'once');
+    const [parti] = aide.envoyes;
+    assert.deepEqual([parti.prompt, parti.width, parti.height, parti.loras.grain.enabled], ['Un renard, la nuit', ...choisi.taille.split(' × ').map(Number), false]);
+    assert.equal(parti.width, parti.height);
+    await aide.studio.settled({ record: null });
+    assert.deepEqual(aide.vu(), choisi);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('sans refus, une image changée : la création part avec elle, et elle reste à l’écran', async () => {
+  const aide = await revue({ routes: { 'tools/action': () => ({ requestId: 'h', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) } });
+  try {
+    garnir(aide);
+    const { reponse } = await aide.proposer();
+    retoucher(aide);
+    aide.poser('c', 'start_image-0');
+    const choisi = aide.vu();
+    await aide.body.find('studio-go')[0].onclick();
+    assert.equal(await reponse, 'deny');
+    await settle();
+    const { arguments: args } = aide.page.asked.findLast(([route]) => route === 'tools/action')[1];
+    assert.deepEqual([args.prompt, args.start_image, args.workflow], ['Un renard, la nuit', { output: 'c' }, 'v']);
+    assert.deepEqual(aide.vu(), choisi);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('un réglage changé dans le Chat garde ce que l’utilisateur a changé au Studio ; « Créer » du Chat le crée', async t => {
+  const aide = await auChat(t);
+  garnir(aide);
+  const reponse = aide.demande();
+  await settle();
+  const pose = aide.vu(),
+    choisi = retoucher(aide);
+  await aide.presser('Durée : 8 s', '5 s');
+  assert.deepEqual(aide.envoyes, [{ frames: 121 }]);
+  assert.notEqual(aide.vu().duree, pose.duree);
+  assert.deepEqual({ ...aide.vu(), duree: pose.duree }, { ...choisi, duree: pose.duree });
+  await aide.presser('Créer');
+  assert.equal(await reponse, 'creer');
+  assert.deepEqual([aide.envoyes[1].prompt, aide.envoyes[1].width === aide.envoyes[1].height, 'frames' in aide.envoyes[1]], ['Un renard, la nuit', true, false]);
+  assert.deepEqual([aide.request.plan.prompt, aide.request.plan.parameters.frames], ['Un renard, la nuit', 121]);
+  assert.equal(aide.vu().texte, 'Un renard, la nuit');
+});
+
+test('un réglage changé dans le Chat : son image, son modèle et ses versions restent ; le format choisi dans le Chat l’emporte ; refusée, le Studio d’avant', async t => {
+  const aide = await auChat(t);
+  const avant = garnir(aide),
+    reponse = aide.demande();
+  await settle();
+  chooseFormat(aide.body, '1:1');
+  aide.poser('c', 'end_image-0');
+  aide.modele('w');
+  aide.essais(2);
+  await aide.presser('Format : 16:9', '9:16');
+  const vu = aide.vu();
+  assert.deepEqual([vu.format, vu.modele, vu.essais, vu.images], ['9:16', 'w', '2', { 'start_image-0': '/p.png', 'end_image-0': '/c.png' }]);
+  await aide.presser('Refuser');
+  assert.equal(await reponse, 'refuser');
+  assert.deepEqual([aide.vu().texte, aide.vu().images], [avant.texte, { 'start_image-0': '/a.png', 'end_image-0': '/c.png' }]);
+});
+
+test('un réglage changé dans le Chat, rien au Studio, puis un refus : le Studio d’avant la première', async t => {
+  const aide = await auChat(t),
+    avant = garnir(aide),
+    reponse = aide.demande();
+  await settle();
+  await aide.presser('Durée : 8 s', '5 s');
+  await aide.presser('Refuser');
+  assert.equal(await reponse, 'refuser');
+  assert.deepEqual(aide.vu(), avant);
+});
+
+test('« Créer » du Chat : une image changée au Studio part avec la création ; sans texte, rien ne part et il dit pourquoi', async t => {
+  const aide = await auChat(t, { routes: { 'tools/action': () => ({ requestId: 'h', plan: { parameters: {} } }), 'tools/execute': () => ({ id: 'j', state: 'error', error: 'rien' }) } });
+  garnir(aide);
+  const reponse = aide.demande();
+  await settle();
+  aide.poser('c', 'start_image-0');
+  ecrire(aide.page, '');
+  await aide.presser('Créer');
+  assert.equal(aide.dits.length, 1);
+  assert.equal(aide.studio.proposing(), true);
+  ecrire(aide.page, 'Un renard, la nuit');
+  await aide.presser('Créer');
+  assert.equal(await reponse, 'refuser');
+  await settle();
+  const { arguments: args } = aide.page.asked.findLast(([route]) => route === 'tools/action')[1];
+  assert.deepEqual([args.prompt, args.start_image], ['Un renard, la nuit', { output: 'c' }]);
+});
+
+test('payante, changée au Studio : « Créer » du Chat ne part pas à un autre prix que le sien', async t => {
+  let prix = '0,42 $';
+  const aide = await auChat(t, { prix: () => prix });
+  aide.request.cloud = { accountName: 'Essai', priceLabel: prix };
+  const reponse = aide.demande();
+  await settle();
+  ecrire(aide.page, 'Un renard, la nuit');
+  prix = '0,84 $';
+  await aide.presser('Créer · 0,42 $');
+  assert.equal(aide.studio.proposing(), true);
+  assert.equal(aide.mots()[0], 'Créer · 0,84 $');
+  assert.equal(aide.vu().texte, 'Un renard, la nuit');
+  await aide.presser('Créer · 0,84 $');
+  assert.equal(await reponse, 'creer');
+  assert.equal(aide.request.plan.prompt, 'Un renard, la nuit');
+});
+
+test('payante, une image changée au Studio : « Créer » du Chat ouvre le Studio, rien ne part', async t => {
+  const aide = await auChat(t);
+  aide.request.cloud = { accountName: 'Essai', priceLabel: '0,42 $' };
+  aide.demande();
+  await settle();
+  aide.poser('c', 'start_image-0');
+  await aide.presser('Créer · 0,42 $');
+  assert.deepEqual([aide.ouvertures.length, aide.dits.length, aide.studio.proposing(), aide.envoyes], [1, 1, true, []]);
+  assert.equal(aide.page.asked.some(([route]) => route === 'tools/action'), false);
+  aide.studio.decline();
+});
+
+test('rendue par le serveur, puis acceptée de nouveau : le texte changé la première fois part encore', async () => {
+  const aide = await revue();
+  try {
+    const { reponse } = await aide.proposer();
+    ecrire(aide.page, 'Un renard, la nuit');
+    await aide.body.find('studio-go')[0].onclick();
+    assert.equal(await reponse, 'once');
+    const encore = await aide.proposer({ askedAgain: true });
+    assert.equal(aide.vu().texte, 'Un renard, la nuit');
+    await aide.body.find('studio-go')[0].onclick();
+    assert.equal(await encore.reponse, 'once');
+    assert.equal(aide.request.plan.prompt, 'Un renard, la nuit');
+    assert.equal(aide.envoyes.length, 1);
+  } finally {
+    aide.page.restore();
+  }
+});
+
+test('refusée, au Studio ou d’une autre page, le mode d’avant revient avec la vidéo prolongée ; pas si l’utilisateur en a changé', async () => {
+  const image = {
+    requestId: 'i', approvalToken: 't', tool: 'create_image', mediaType: 'image', workflowName: 'Krea 2',
+    resolution: { width: 1024, height: 1024 },
+    call: { id: 'call', type: 'function', function: { name: 'create_image', arguments: '{}' } },
+    plan: { prompt: 'un phare', parameters: { prompt: 'un phare', width: 1024, height: 1024 }, editable: { prompt: true, parameters: [] }, references: [] },
+  };
+  for (const cas of ['simple', 'arrêtée', 'il a changé de mode', 'hors du Studio']) {
+    const { tools, runs } = continuing(),
+      page = await studioPage(tools, {}, { runs });
+    try {
+      prolonger(page).onclick();
+      const avant = prolonged(page.body),
+        arret = new AbortController(),
+        reponse = page.studio.propose(structuredClone(image), arret.signal);
+      await settle();
+      assert.equal(page.body.dataset.mode, 'image');
+      if (cas === 'il a changé de mode') {
+        page.mode('video');
+        page.mode('image');
+      }
+      if (cas === 'hors du Studio') globalThis.document.body.dataset.view = 'library';
+      if (cas === 'arrêtée') {
+        arret.abort();
+        await assert.rejects(reponse);
+      } else {
+        page.studio.decline();
+        assert.equal(await reponse, 'deny');
+      }
+      const revient = cas !== 'il a changé de mode';
+      assert.deepEqual([page.body.dataset.mode, prolonged(page.body)], revient ? ['video', avant] : ['image', []], cas);
+    } finally {
+      page.restore();
+    }
   }
 });

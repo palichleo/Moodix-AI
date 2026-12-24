@@ -8124,7 +8124,14 @@ try {
           pose = await js(`document.querySelector('.decoupe-trait').getAttribute('d')`);
           return pose && pose === avant;
         }, 4000);
-        const [inFrame, bare] = [await trait(true), await trait(false)];
+        // (24/12) Aucune image dessinée en 150 ms le disait posé à tort : le premier état est relu après l'autre, et les deux
+        // recommencent tant que le trait bouge de lui-même entre les deux.
+        let inFrame, bare;
+        await until(async () => {
+          inFrame = await trait(true);
+          bare = await trait(false);
+          return (await trait(true)).line === inFrame.line;
+        }, 4000);
         if (inFrame.own !== 'none 0px' || bare.own !== 'none 0px') wrong.push('la barre a encore un filet à elle : ' + inFrame.own + ', ' + bare.own);
         if (!inFrame.line || inFrame.line !== bare.line) wrong.push('le trait du bloc n’est pas le même, fenêtre agrandie ou non');
         if (inFrame.frame !== '54px 0px false' || inFrame.ends.some(y => y !== 54)) wrong.push('le cadre ne commence pas là où finissent les coins de la barre : ' + inFrame.frame + ', ' + inFrame.ends);
@@ -12676,6 +12683,18 @@ try {
   await run(
     'refuser la proposition',
     () => click('#studio-view .studio-decline'),
+    // (24/12) Le Studio est de nouveau dans le mode d'avant la proposition : Image.
+    () =>
+      js(`(() => {
+        const view = document.getElementById('studio-view');
+        return document.querySelector('#studio-kinds .kind-tab[aria-selected="true"]')?.dataset.mode === 'image' &&
+          !view.querySelector('.studio-explain') && !view.querySelector('.studio-decline') && document.getElementById('cancel').hidden;
+      })()`),
+    { within: 3000 },
+  );
+  await run(
+    'proposition refusée : Vidéo est de nouveau à l’utilisateur',
+    () => click('#studio-kinds .kind-tab[data-mode="video"]'),
     () =>
       js(`(() => {
         const view = document.getElementById('studio-view'), go = view.querySelector('.studio-go');

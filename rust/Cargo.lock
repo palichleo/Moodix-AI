@@ -2740,6 +2740,7 @@ dependencies = [
  "moodix-core",
  "moodix-engines",
  "moodix-essais",
+ "moodix-machine",
  "moodix-media",
  "moodix-models",
  "moodix-net",

@@ -1410,3 +1410,34 @@ test('l’image d’un personnage à vérifier : « OK », « Autre image », «
   assert.equal(attendue(), null);
   await attendre();
 });
+
+test('montrée aussi au Studio : acceptée dans le Chat, elle s’y arrête comme acceptée ; refusée, non', async t => {
+  const { ACCEPTEE } = await import('../public/creation-mots.mjs'),
+    passer = horloge(t);
+  for (const [bouton, acceptee] of [['Créer', true], ['Refuser', false]]) {
+    const raisons = [],
+      studio = {
+        accepts: () => true,
+        invalidate() {},
+        followAgain() {},
+        follow() {},
+        settled() {},
+        propose: (_request, signal) =>
+          new Promise((_, rejeter) =>
+            signal.addEventListener('abort', () => {
+              raisons.push(signal.reason);
+              rejeter(signal.reason);
+            }),
+          ),
+      },
+      { s, reponse, tour, attendue } = monter(t, { studio: () => studio, revenir: async () => {} });
+    s.routes['tours/t1/reponse'] = () => (acceptee ? travail() : {});
+    s.travail = travail();
+    const fin = tour(reponse(), demande(), { fromStudio: true });
+    await passer();
+    leBouton(attendue(), bouton).click();
+    await passer(600);
+    await fin;
+    assert.deepEqual(raisons.map(raison => raison === ACCEPTEE), [acceptee], bouton);
+  }
+});

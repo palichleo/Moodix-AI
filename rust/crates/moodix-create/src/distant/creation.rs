@@ -805,6 +805,7 @@ impl Distant {
                 Refus::Fermee => Probleme::new(Code::ApplicationFermeture),
                 Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::CloudCreationEnCours),
             })?;
+        let eveil = self.options.eveil.garder();
         let (proposition, avant) = {
             let mut etat = tenir(&self.etat);
             let proposition = etat
@@ -865,6 +866,7 @@ impl Distant {
             Ok((modele, cle, sien)) => {
                 let distant = self.clone();
                 tokio::spawn(async move {
+                    let _eveil = eveil;
                     distant.envoyer(proposition, place, modele, cle, sien).await;
                 });
                 Ok(self.travail().unwrap_or(Value::Null))

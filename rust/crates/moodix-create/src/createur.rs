@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use moodix_core::file::File;
 use moodix_core::{Code, Probleme};
+use moodix_machine::eveil::Eveil;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 use serde_json::{Map, Value};
@@ -36,6 +37,8 @@ pub struct OptionsCreateur {
     pub base: Base,
     pub session: Arc<Session>,
     pub file: Arc<File>,
+    /// Retient la veille de l'ordinateur le temps d'une création.
+    pub eveil: Eveil,
     /// Le dossier des données (les copies données au moteur : `runner-input/`, les références).
     pub donnees: PathBuf,
     /// Le dossier des créations.
@@ -186,6 +189,11 @@ impl Createur {
 
     pub(crate) fn options(&self) -> &OptionsCreateur {
         &self.0.options
+    }
+
+    /// La carte n'a pas été rendue : rien ne part avant « Reprendre ».
+    pub fn carte_bloquee(&self) -> bool {
+        self.etat().travail.as_ref().is_some_and(|t| t.bloque)
     }
 
     pub fn ferme(&self) -> bool {

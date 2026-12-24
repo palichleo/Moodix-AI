@@ -26,6 +26,11 @@ pub fn mener(
     let mut bref = match trouver_ou_lancer(cible, identite, true, &abandon)? {
         Trouve::Ouvert(bref) | Trouve::Lance(bref, _) => bref,
     };
+    // Là où il répond : le port choisi a pu être pris au dernier moment.
+    let cible = &Cible {
+        port: bref.port,
+        ..cible.clone()
+    };
     let adresse = cible.adresse();
     if bref.controle {
         eprintln!("Moodix est déjà ouvert : {adresse}");

@@ -153,6 +153,19 @@ test('un clic ouvre, × et le clic du milieu ferment, « + » commence une conve
   assert.deepEqual([faits.at(-1), state.conversationId, noms().length], [['commencer', 'inbox'], null, 2]);
 });
 
+test('la nouvelle conversation écrite garde son onglet quand une autre s’ouvre, même redessinée entre-temps (« + »)', async t => {
+  const { barre, state, noms, $ } = laBarre(t, { historyItems: trois() });
+  barre.relire();
+  barre.sync();
+  $('prompt').value = 'Un texte pas fini';
+  barre.ecrit($('prompt').value);
+  barre.nouvel();
+  await attendre(60);
+  state.conversationId = 'a';
+  barre.sync();
+  assert.deepEqual(noms(), ['Nouvelle conversation', 'Le phare']);
+});
+
 test('le clic droit donne le menu ; Renommer s’écrit dans l’onglet, Échap le laisse', async t => {
   const { faits, onglets, noms, corps } = ouvertes(t),
     ecrire = async (texte, key) => {

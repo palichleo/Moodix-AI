@@ -52,7 +52,7 @@ import { dureeReglable, plusProche } from './studio/duree.mjs';
 import { clipSeconds } from './take-length.mjs';
 import { setupMontage } from './montage.mjs';
 import { DICTATING } from './dictation.mjs';
-import { heldCause } from './creation-mots.mjs';
+import { ACCEPTEE, REMPLACEE, heldCause } from './creation-mots.mjs';
 import { engineOnly, engineText, sizeText, withEngine } from './missing-file.mjs';
 import { licenseBlock, restrictedOf } from './model-licenses.mjs';
 import { licenseSentence } from './models-page.mjs';
@@ -696,6 +696,9 @@ export function setupStudio({
     flux = null,
     blankLines = null, // (0.6.253) { size }: the format and the size in the middle of the empty screen (sayBlank)
     proposal = null, // a proposal of Moodix AI waiting for « Générer »
+    // La dernière acceptée, que le serveur peut rendre sans l'avoir faite, ou celle que le Chat vient de changer : si la même
+    // demande revient, elle repart de là (setUp).
+    reprise = null,
     checking = null, // { record, resolve }: the character Moodix AI made, waiting for the user
     ai = null, // { stopped } while Moodix AI sets the Studio (its prompt written from a video, writeScene)
     // (0.6.539) What Moodix AI set, lit until the user changes it or its creation is made:
@@ -5075,6 +5078,7 @@ export function setupStudio({
       if (draft.prompt !== before) return;
       // (0.6.539) Written at once, as all that Moodix AI sets: lit as its own.
       parMoodix(draft, result.prompt);
+      current.pose.prompt = draft.prompt;
       lit?.values.set('prompt', draft.prompt);
     } catch (error) {
       // Stopped with the turn: nothing to say.
@@ -6020,7 +6024,7 @@ export function setupStudio({
    * (0.6.551) `show`: false when the page may not be taken there (the user elsewhere, typing):
    * the proposal is set all the same, and waits off screen for its receipt in the Chat to open it.
    */
-  function propose(request, signal, { said = '', purpose = '', show = true } = {}) {
+  function propose(request, signal, { said = '', purpose = '', show = true, change = {} } = {}) {
     const target = MODE_OF_VERB[request.tool || request.call?.function?.name] ?? request.mediaType ?? 'image';
     return new Promise((resolve, reject) => {
       const settle = () => {
@@ -6033,11 +6037,21 @@ export function setupStudio({
         failure = '';
         // (0.6.539) Stopped before « Générer »: nothing of it is lit any more.
         lit = null;
+        // Un réglage changé dans le Chat : la même revient aussitôt, rien ne bouge d'ici là.
+        if (signal.reason === REMPLACEE) {
+          mine.remplacee = true;
+          reprise = mine;
+          return reject(signal.reason);
+        }
         // (0.6.316) What it set is given back, as when declined: stopped during « Préparation… » of « Générer »
         // on it, its seed stayed for every creation by hand after it, and the page « Générer la suite ».
         if (mine.extending) extending = null;
-        giveBackSeed(mine);
-        releaseInputs(mine);
+        // Acceptée dans le Chat ou d'une autre fenêtre (demander.mjs), elle s'arrête ici sans être refusée.
+        if (signal.reason === ACCEPTEE) {
+          giveBackSeed(mine);
+          accept(mine);
+        }
+        else rendreAvant(mine);
         render();
         letGo();
         reject(signal.reason || new DOMException('Annulé', 'AbortError'));
@@ -6047,6 +6061,9 @@ export function setupStudio({
         mode: target,
         values: null,
         signal,
+        reprise: null, // celle qu'elle reprend
+        change, // … et ce qui vient d'en être changé dans le Chat
+        bougee: false, // l'utilisateur a changé de mode pendant elle
         // What Moodix AI understood, at the top of the screen, and its prompt folded under it, until
         // the proposal is answered (0.6.95): one line made for it, moved from one drawing to the next.
         // (0.6.540) Its summary stays while its take is made, with the light (lit.explain).
@@ -6060,6 +6077,11 @@ export function setupStudio({
         },
       };
       proposal = mine;
+      if (reprise?.request === request) {
+        mine.reprise = reprise.pose ? reprise : reprise.reprise;
+        mine.bougee = reprise.bougee;
+      }
+      reprise = null;
       // (0.6.600) What it proposes is the next creation: on the screen, with its summary at the top; a take of the
       // bobine set in the panel is let go first (what Moodix AI sets is not hers).
       dropElement();
@@ -6124,6 +6146,14 @@ export function setupStudio({
     }
     ai = { stopped: false };
     status(true);
+    // Elle en reprend une : ce qu'un refus rend est l'avant de la première, avec ce que l'utilisateur y a changé.
+    const ancienne = current.reprise,
+      sien = ancienne?.remplacee ? { draft: structuredClone(draft), mode, extending, tries } : null;
+    if (ancienne) rendreAvant(ancienne, { page: false });
+    current.avant = {
+      ...(ancienne?.avant ?? { mode, extending, refilmId, finishing, tries }),
+      draft: structuredClone(draft),
+    };
     // What the assistant may not change is shown at once, as it will be made.
     // (0.6.244) A clip it continues is continued, whatever was being done to its camera.
     refilmId = null;
@@ -6230,6 +6260,13 @@ export function setupStudio({
     current.asSet = asShown(current);
     lit = litFor(current, workflow);
     render();
+    current.pose = structuredClone(draft);
+    if (sien) {
+      reposer(ancienne, sien, current);
+      render();
+      // (Il regardait un autre mode : il y reste.)
+      if (sien.mode !== target && request.autoAllow !== true) setMode(sien.mode);
+    }
     // A character Moodix AI has just made: the prompt written from the video and that image, as the wand
     // writes it (the chat model comes back for it, then leaves the card again).
     if (request.scene && sceneInputs()) await writeScene(current);
@@ -6404,6 +6441,131 @@ export function setupStudio({
         return own;
       });
   }
+  /** Acceptée : ce qu'elle a mis est à l'utilisateur. */
+  function accept(answered) {
+    reprise = answered;
+    answered.siennes = new Set(casesDe(drafts[answered.mode].inputs).flatMap(({ item }) => (item.ref === undefined ? [] : [JSON.stringify(item.source)])));
+    releaseInputs(answered);
+  }
+  const casesDe = inputs =>
+    Object.entries(inputs).flatMap(([role, items]) => (items ?? []).flatMap((item, index) => (item ? [{ role, index, item }] : [])));
+  const pareil = (un, autre) => JSON.stringify(un) === JSON.stringify(autre),
+    TAILLE = ['format', 'size', 'resolution', 'sized', 'formatChosen'],
+    BOITES = ['boxes', 'layout'];
+  /**
+   * Refusée ou arrêtée : le Studio d'avant elle. Ce qui est encore comme elle l'a mis (`pose`) reprend sa valeur d'avant ;
+   * ce que l'utilisateur a changé depuis reste. `page` : son mode aussi, avec ce qui allait avec.
+   */
+  function rendreAvant(answered, { page = true } = {}) {
+    const { avant, pose } = answered;
+    // (Pas encore mise en place : rien n'a changé, sauf par celle qu'elle reprend.)
+    if (!avant || !pose) return answered.reprise ? rendreAvant(answered.reprise, { page }) : releaseInputs(answered);
+    if (answered.extending) extending = null;
+    giveBackSeed(answered);
+    const draft = drafts[answered.mode],
+      models = modelsOf(answered.mode),
+      modele = id => models.find(item => item.id === id) ?? models.find(item => !item.unavailable) ?? models[0],
+      rendre = (ici, eu, mis, cles) => {
+        if (!cles.every(cle => pareil(ici[cle], mis[cle]))) return;
+        for (const cle of cles)
+          if (eu[cle] === undefined) delete ici[cle];
+          else ici[cle] = eu[cle];
+      };
+    // Le texte. Changé, il reste, et celui d'avant est à un clic (enrichRow).
+    if ([pose.prompt, avant.draft.prompt].includes(draft.prompt))
+      for (const cle of ['prompt', 'before', 'ecrit']) draft[cle] = avant.draft[cle];
+    else if (avant.draft.prompt.trim()) draft.before ??= avant.draft.prompt;
+    // Le modèle, avec les LoRA de sa famille.
+    if (draft.workflow === pose.workflow) {
+      const eu = modele(avant.draft.workflow);
+      if (eu) takeModel(draft, answered.mode, eu);
+      draft.workflow = avant.draft.workflow;
+    }
+    rendre(draft, avant.draft, pose, TAILLE);
+    rendre(draft, avant.draft, pose, BOITES);
+    for (const cle of ['length', 'extension', 'lyrics']) rendre(draft, avant.draft, pose, [cle]);
+    // Les réglages et les LoRA du modèle proposé, un par un.
+    for (const cle of ['settings', 'workflowLoras']) {
+      const mis = pose[cle][pose.workflow] ?? {},
+        ici = (draft[cle][pose.workflow] ??= {});
+      for (const reglage of Object.keys(mis)) rendre(ici, avant.draft[cle][pose.workflow] ?? {}, mis, [reglage]);
+    }
+    rendreImages(answered, modele(draft.workflow));
+    if (!page) return;
+    if (mode !== avant.mode) {
+      // (Pas quand il en a changé lui-même.)
+      if (answered.bougee) return;
+      setMode(avant.mode);
+    }
+    if (tries === 1) tries = avant.tries;
+    if (!extending) ({ extending, refilmId } = avant);
+    finishing ??= avant.finishing;
+  }
+  /**
+   * La même proposition, un réglage changé dans le Chat (`change`) : ce que l'utilisateur avait changé au Studio (`sien`,
+   * comparé à ce que l'ancienne y avait mis) se remet par-dessus la nouvelle, sauf ce que le Chat vient de choisir.
+   */
+  function reposer(ancienne, sien, current) {
+    const draft = drafts[current.mode],
+      { pose } = ancienne,
+      change = current.change,
+      autre = cles => cles.some(cle => !pareil(sien.draft[cle], pose[cle])),
+      remettre = cles => {
+        if (autre(cles)) for (const cle of cles) draft[cle] = sien.draft[cle];
+      },
+      // (Une taille du Chat garde la durée d'avant, et la redit : elle n'est pas choisie.)
+      duree = 'seconds' in change || ('frames' in change && !('width' in change));
+    if (autre(['prompt'])) Object.assign(draft, { prompt: sien.draft.prompt, before: sien.draft.before });
+    if (autre(['workflow']) && !('workflow' in change)) {
+      const choisi = modelsOf(current.mode).find(item => item.id === sien.draft.workflow);
+      if (choisi) takeModel(draft, current.mode, choisi);
+    }
+    if (!('width' in change)) remettre(TAILLE);
+    remettre(BOITES);
+    if (!duree) for (const cle of ['length', 'extension']) remettre([cle]);
+    for (const cle of ['lyrics', 'seed']) remettre([cle]);
+    if (sien.draft.camera) draft.camera = sien.draft.camera;
+    if (pose.workflow === current.pose.workflow)
+      for (const cle of ['settings', 'workflowLoras']) {
+        const mis = pose[cle][pose.workflow] ?? {};
+        for (const [reglage, valeur] of Object.entries(sien.draft[cle][pose.workflow] ?? {}))
+          if (!(reglage in change) && !pareil(valeur, mis[reglage])) (draft[cle][pose.workflow] ??= {})[reglage] = valeur;
+      }
+    const cases = inputs => casesDe(inputs).map(({ role, index, item }) => [role, index, item.ref ?? item.source]);
+    if (!pareil(cases(sien.draft.inputs), cases(pose.inputs))) {
+      const neuves = new Map(casesDe(draft.inputs).map(({ item }) => [item.ref, item]));
+      draft.inputs = {};
+      for (const { role, index, item } of casesDe(sien.draft.inputs)) {
+        const image = item.ref === undefined ? item : neuves.get(item.ref);
+        if (image) (draft.inputs[role] ??= [])[index] = image;
+      }
+    }
+    if (sien.mode !== current.mode) return;
+    if (!('nombre' in change)) tries = sien.tries;
+    if (ancienne.extending && !sien.extending) extending = null;
+  }
+  /**
+   * Les cases : les images de la proposition partent, où qu'elles aient été glissées ; celles que l'utilisateur a posées
+   * pendant elle gardent leur case ; celles d'avant reviennent dans la leur, sinon dans une case libre du même rôle.
+   */
+  function rendreImages({ avant, mode: target, siennes }, workflow) {
+    const draft = drafts[target],
+      posees = casesDe(draft.inputs).filter(({ item }) => item.source && item.ref === undefined && !siennes?.has(JSON.stringify(item.source))),
+      groupe = role => (workflow?.exclusive ?? []).find(roles => roles.includes(role)),
+      exclue = role => posees.some(autre => groupe(role) && groupe(autre.role) && groupe(autre.role) !== groupe(role)),
+      deja = (role, { source }) => posees.some(autre => autre.role === role && JSON.stringify(autre.item.source) === JSON.stringify(source)),
+      // (Une référence effacée depuis ; une prise mise à la corbeille est déjà partie d'ici : forgetTake.)
+      partie = ({ source }) => Boolean(source?.resource && assets.resource && !assets.resource(source.resource));
+    draft.inputs = {};
+    for (const { role, index, item } of posees) (draft.inputs[role] ??= [])[index] = item;
+    for (const { role, index, item } of casesDe(avant.draft.inputs)) {
+      if (partie(item) || exclue(role) || deja(role, item)) continue;
+      const cases = (draft.inputs[role] ??= []);
+      let place = index;
+      if (cases[place]) for (place = 0; cases[place]; ) place++;
+      if (place === index || place < (workflow?.roles?.[role]?.count ?? 0)) cases[place] = item;
+    }
+  }
   /**
    * « Générer » on a proposal: the user's changes are sent, then the generation is theirs to watch. `alone`
    * (0.6.538): started by itself as the settings allow, answered « auto » for the server to decide.
@@ -6437,6 +6599,32 @@ export function setupStudio({
       if (going?.promise === promise) going = null;
     });
     return promise;
+  }
+  /**
+   * « Créer » dans le Chat, sur une proposition montrée ici : ce que l'utilisateur y a changé compte. Rend '' (rien n'est
+   * changé : le Chat répond lui-même), 'partie' (la réponse vient d'ici, par propose), 'prix' (payante, ce n'est plus le prix
+   * que disait le Chat : rien n'est parti) ou 'studio' (payante, et changée en une autre : son prix est ici). Lève pourquoi
+   * elle ne peut pas partir.
+   */
+  async function accepter(request) {
+    const celle = proposal;
+    if (celle?.request !== request) return '';
+    const attend = () => proposal === celle && (!celle.pose || Boolean(ai) || aiWorking);
+    for (let tour = 0; tour < 600 && attend(); tour++) await wait(50);
+    if (proposal !== celle) return 'partie';
+    if (attend()) return '';
+    if (working || checking) throw Error(whyNot() || BUSY_HERE);
+    if (mode !== celle.mode) setMode(celle.mode);
+    // (Sans texte, edits le dit : la proposition reste.)
+    const changes = edits(),
+      autre = Boolean(celle.asSet) && asShown(celle) !== celle.asSet;
+    if (!autre && !Object.keys(changes).length) return '';
+    const why = greyedWhy();
+    if (why) throw Error(why.text);
+    if (autre && (request.cloud || current()?.cloud)) return 'studio';
+    if ((await approve({ prix: request.cloud?.priceLabel })) === 'prix') return 'prix';
+    if (proposal === celle) throw Error(failure);
+    return 'partie';
   }
   /**
    * What « Créer » would make of what is on the screen, beyond what the proposal itself can be given (edits): its model,
@@ -6495,7 +6683,8 @@ export function setupStudio({
     await generate();
     giveBackSeed(current);
   }
-  async function approve({ alone = false } = {}) {
+  // (`prix` : celui que le Chat disait ; un autre, et rien ne part.)
+  async function approve({ alone = false, prix = '' } = {}) {
     if (!proposal || working) return;
     const current = proposal,
       { request } = current;
@@ -6549,10 +6738,15 @@ export function setupStudio({
         return render();
       }
     if (proposal !== current) return;
+    if (prix && request.cloud?.priceLabel !== prix) {
+      working = null;
+      render();
+      return 'prix';
+    }
     proposal = null;
     if (extending) extending = null;
     giveBackSeed(current);
-    releaseInputs(current);
+    accept(current);
     current.resolve(alone ? 'auto' : 'once');
   }
   /**
@@ -6613,8 +6807,7 @@ export function setupStudio({
     failure = '';
     // (0.6.539) Declined: nothing of it is lit any more.
     lit = null;
-    giveBackSeed(current);
-    releaseInputs(current);
+    rendreAvant(current);
     current.resolve('deny');
     render();
     letGo();
@@ -7093,7 +7286,13 @@ export function setupStudio({
       // the next take of the Chat no longer chose the mode. Laid in a case (« Animer », « Modifier », dropped
       // there), its case stayed filled, and « Générer » sent a take that was gone, refused by the server.
       // (In the drafts in hand, in those the page goes back to after a look, in those of the other conversations.)
-      const emptied = [drafts, looked?.drafts, ...[...leftDrafts.values()].map(left => left.drafts)].map(set =>
+      // (Et dans ce qu'un refus rendrait.)
+      const avants = [proposal?.avant, proposal?.reprise?.avant, reprise?.avant].filter(Boolean);
+      for (const avant of avants) {
+        if (matches(avant.extending)) avant.extending = null;
+        if (matches(avant.finishing?.record)) avant.finishing = null;
+      }
+      const emptied = [drafts, looked?.drafts, avants.map(avant => avant.draft), ...[...leftDrafts.values()].map(left => left.drafts)].map(set =>
         withoutTake(set, record.id, index),
       );
       if (emptied[0]) notice('La prise supprimée a été retirée de sa case.');
@@ -8245,6 +8444,7 @@ export function setupStudio({
   }
   function chooseMode(id) {
     if (locked() || aiWorking) return;
+    if (proposal && id !== mode) proposal.bougee = true;
     // (0.6.909) Another type than Image: the place of the track asked there is let go.
     if (id !== 'image') slotFor = null;
     // (0.6.600, lot 4) Another type: the take of the bobine set here is let go (its type comes back as it was).
@@ -11040,6 +11240,7 @@ export function setupStudio({
     // (0.6.551) « vas-y » to the proposal that waits (app.js, sendMessage): its « Générer ». (0.6.558) Once it is set,
     // and only as « Générer » would go (goWhenSet).
     go: () => goWhenSet(),
+    accepter,
     // (0.6.558, relecture A3) Whether the proposal asks a question: a « oui » answers it then, it starts nothing.
     asking: () => Boolean(proposal?.question),
     followAgain,

@@ -1198,3 +1198,45 @@ async fn un_suivi_qui_expire_ne_rate_pas_la_video() {
     assert_eq!(fini["state"], json!("done"), "{fini}");
     assert_eq!(monde.lignes().await[0]["cost"], json!(0.41));
 }
+
+/// La veille de l'ordinateur, notée au lieu d'être demandée au système.
+#[derive(Clone, Default)]
+struct VeilleFausse(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+impl moodix_machine::eveil::Veille for VeilleFausse {
+    fn retenir(&self) {
+        self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn rendre(&self) {
+        self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+async fn une_creation_cloud_retient_la_veille_jusqu_a_sa_fin() {
+    let faux = faux_cloud::openrouter(100_000).await;
+    let dossier = moodix_essais::dossier().unwrap();
+    let veille = VeilleFausse::default();
+    let eveil = moodix_machine::eveil::Eveil::avec(veille.clone(), std::time::Duration::ZERO);
+    let monde = commun_cloud::monde_avec(dossier.path(), adresses(Some(&faux), None), |options| {
+        options.eveil = eveil
+    });
+    let tenue = || veille.0.load(std::sync::atomic::Ordering::SeqCst);
+    monde.cle_openrouter();
+    monde
+        .distant
+        .activer(Compte::OpenRouter, true, Some(&accord(json!(10))))
+        .await
+        .unwrap();
+    let proposition = monde.video(json!({})).await.unwrap();
+    assert!(!tenue(), "elle attend « Générer »");
+    monde.generer(&proposition).await.unwrap();
+    assert!(tenue(), "elle se fait chez le service");
+    assert!(monde.distant.arreter(None, None));
+    monde.fini().await;
+    attendre_que("la veille rendue", async || {
+        (!tenue()).then_some(()).ok_or("encore tenue")
+    })
+    .await;
+}

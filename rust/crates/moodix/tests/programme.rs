@@ -1,17 +1,19 @@
 //! Le programme pour de vrai (tests/launcher.mjs, tests/relaunch.mjs) : le lanceur lance `moodix serve --controle`,
 //! le retrouve sans en lancer un second, le conduit ; « Redémarrer » le remplace par `moodix relancer` sur le même
-//! port ; tué, il laisse `moodix.instance` et le flux se perd sans un mot.
+//! port ; tué, il laisse `moodix.instance` et le flux se perd sans un mot. Son port pris par un autre, il en a un autre.
 
 #![cfg(test)]
 
-use std::path::PathBuf;
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use moodix_app::lanceur::controle::{Conduite, Fin};
 use moodix_app::lanceur::{self, Cible, Identite, Trouve};
 use moodix_core::Probleme;
 use moodix_core::chemins::Dossiers;
-use moodix_essais::{AU_PLUS, attendre_ici, port_libre};
+use moodix_essais::{AU_PLUS, attendre_ici, port_libre, ports_libres};
 
 fn identite(cible: &Cible) -> impl Fn() -> Result<Identite, Probleme> + use<> {
     let dossiers = Dossiers::depuis(cible.donnees.clone(), None, cible.page.clone().unwrap());
@@ -53,18 +55,63 @@ fn jamais() -> bool {
     false
 }
 
+/// Le vrai programme sur `port`, avec une page d'essai.
+fn cible(port: u16, donnees: &Path, page: &Path) -> Cible {
+    std::fs::write(page.join("index.html"), "<!doctype html><title>Moodix</title>").unwrap();
+    std::fs::write(page.join("app.js"), "console.log(1);").unwrap();
+    Cible {
+        programme: PathBuf::from(env!("CARGO_BIN_EXE_moodix")),
+        port,
+        ports: Vec::new(),
+        donnees: donnees.to_path_buf(),
+        modeles: None,
+        page: Some(page.to_path_buf()),
+    }
+}
+
+/// Le port choisi, pris avant que le serveur y écoute, par un autre programme ou par le Moodix d'un autre dossier : le
+/// serveur s'ouvre sur le suivant, et c'est lui qui est rendu, jamais l'autre. Un port donné ne change pas.
+#[test]
+fn un_port_pris_au_dernier_moment_est_remplace_sauf_s_il_est_donne() {
+    let autre_moodix = r#"{"application":"atelier-local","token":"autre","installationId":"x","pid":1,"status":{}}"#;
+    for corps in ["bonjour", autre_moodix] {
+        let (donnees, page) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let dernier = ports_libres(4);
+        let (premier, second) = (dernier - 2, dernier);
+        let ecoute = TcpListener::bind(("127.0.0.1", premier)).unwrap();
+        std::thread::spawn(move || {
+            for flux in ecoute.incoming() {
+                let Ok(mut flux) = flux else { continue };
+                // (La demande lue d'abord : fermée avant, la connexion perdrait la réponse.)
+                let _ = std::io::Read::read(&mut flux, &mut [0u8; 1024]);
+                let _ = write!(
+                    flux,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{corps}",
+                    corps.len()
+                );
+            }
+        });
+        let donne = cible(premier, donnees.path(), page.path());
+        let echec = lanceur::lancer_et_attendre(&donne, None, true, AU_PLUS, &jamais).unwrap_err();
+        let dit = format!("Le port {premier} est déjà utilisé.");
+        assert!(echec.texte().starts_with(&dit), "{}", echec.texte());
+        let au_choix = Cible {
+            ports: vec![premier, second],
+            ..donne
+        };
+        let (bref, mut enfant) = lanceur::lancer_et_attendre(&au_choix, None, true, AU_PLUS, &jamais).unwrap();
+        assert_eq!((bref.port, bref.pid), (second, Some(enfant.id())));
+        // Rouverte, la fenêtre le retrouve là où il est.
+        assert_eq!(lanceur::port::decider(None, None, donnees.path()), (second, Vec::new()));
+        assert!(lanceur::arreter(second, &bref.jeton));
+        enfant.wait().unwrap();
+    }
+}
+
 #[test]
 fn lance_retrouve_relance_et_plante() {
     let (donnees, page) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-    std::fs::write(page.path().join("index.html"), "<!doctype html><title>Moodix</title>").unwrap();
-    std::fs::write(page.path().join("app.js"), "console.log(1);").unwrap();
-    let cible = Cible {
-        programme: PathBuf::from(env!("CARGO_BIN_EXE_moodix")),
-        port: port_libre(),
-        donnees: donnees.path().to_path_buf(),
-        modeles: None,
-        page: Some(page.path().to_path_buf()),
-    };
+    let cible = cible(port_libre(), donnees.path(), page.path());
     let identite = identite(&cible);
     let Trouve::Lance(premier, mut enfant) = lanceur::trouver_ou_lancer(&cible, &identite, true, &jamais).unwrap()
     else {

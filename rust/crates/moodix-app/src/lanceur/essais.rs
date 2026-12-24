@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use moodix_essais::{AU_PLUS, attendre_ici, port_libre};
+use moodix_essais::{AU_PLUS, attendre_ici, port_libre, ports_libres};
 use serde_json::json;
 
 use super::controle::{Conduite, Fin};
@@ -116,6 +116,7 @@ fn cible(port: u16, donnees: &Path) -> Cible {
         // Jamais lancé dans ces essais, sauf là où c'est dit.
         programme: PathBuf::from("introuvable-moodix"),
         port,
+        ports: Vec::new(),
         donnees: donnees.to_path_buf(),
         modeles: None,
         page: None,
@@ -499,6 +500,99 @@ fn moodix_instance_dit_le_serveur_vivant_et_la_fin_du_journal_ses_dernieres_lign
     assert_eq!(fin_du_journal(donnees.path(), 2), "deux\nplantage du serveur : x");
 }
 
+/// Un autre programme sur le port : qui répond autre chose, n'importe quoi, ou rien ; Moodix prend le suivant sans attendre
+/// ce qu'il dirait. Libre de nouveau, le premier revient.
+#[test]
+fn un_port_pris_laisse_la_place_au_suivant_sans_attendre() {
+    let donnees = tempfile::tempdir().unwrap();
+    let dernier = ports_libres(4);
+    let (premier, second) = (dernier - 2, dernier);
+    let mut cible = cible(premier, donnees.path());
+    cible.ports = vec![premier, second];
+    let repondre: [fn(&mut TcpStream); 3] = [
+        |flux| json_ecrit(flux, 200, &json!({ "application": "different-service" })),
+        |flux| drop(flux.write_all(b"n'importe quoi")),
+        |_| std::thread::sleep(Duration::from_secs(30)),
+    ];
+    for repondre in repondre {
+        let autre = Faux::sur(TcpListener::bind(("127.0.0.1", premier)).unwrap(), move |_, flux| {
+            repondre(flux)
+        });
+        let debut = Instant::now();
+        assert_eq!(port::choisir(&cible).port, second);
+        assert!(debut.elapsed() < REPONSE / 2, "{:?}", debut.elapsed());
+        assert_eq!(autre.demandes(), [""; 0], "rien ne lui est demandé");
+        drop(autre);
+        attendre_ici("le premier port est libre", || {
+            let port = port::choisir(&cible).port;
+            if port == premier { Ok(()) } else { Err(port) }
+        });
+    }
+    // Pris au dernier moment : un autre des siens, jamais le même ; donné, aucun.
+    assert_eq!(port::suivante(&cible).map(|suivante| suivante.port), Some(second));
+    cible.ports = Vec::new();
+    assert!(port::suivante(&cible).is_none());
+    let _autre = TcpListener::bind(("127.0.0.1", premier)).unwrap();
+    assert_eq!(port::choisir(&cible).port, premier);
+}
+
+/// Windows réserve des ports (Hyper-V, WSL) : personne n'y écoute, et Moodix n'y a pas droit.
+#[cfg(windows)]
+#[test]
+fn un_port_reserve_par_windows_n_est_pas_libre() {
+    let dit = std::process::Command::new("netsh")
+        .args(["int", "ipv4", "show", "excludedportrange", "protocol=tcp"])
+        .output()
+        .unwrap();
+    let dit = String::from_utf8_lossy(&dit.stdout).into_owned();
+    // Les plages : deux nombres par ligne. (Un programme à qui un port est réservé peut y écouter : pas ceux-là.)
+    let reserve = dit
+        .lines()
+        .filter_map(|ligne| {
+            let mut mots = ligne.split_whitespace();
+            let (debut, fin): (u16, u16) = (mots.next()?.parse().ok()?, mots.next()?.parse().ok()?);
+            (debut < fin).then_some(debut + 1)
+        })
+        .find(|port| {
+            TcpListener::bind(("127.0.0.1", *port))
+                .is_err_and(|erreur| erreur.kind() == std::io::ErrorKind::PermissionDenied)
+        });
+    // (Un Windows sans plage réservée n'a rien à montrer.)
+    if let Some(port) = reserve {
+        assert!(!http::ecoute(port));
+        assert!(!port::libre(port), "{port}");
+    }
+}
+
+/// Le port : donné, celui du serveur qui tient ce dossier, `MOODIX_PORT`, puis ceux de Moodix.
+#[test]
+fn le_port_est_celui_donne_puis_celui_du_serveur_d_ici_puis_ceux_de_moodix() {
+    let donnees = tempfile::tempdir().unwrap();
+    let ceux_de_moodix = (port::PORTS[0], port::PORTS.to_vec());
+    assert_eq!(port::decider(None, None, donnees.path()), ceux_de_moodix);
+    assert_eq!(port::decider(None, Some(4000), donnees.path()), (4000, Vec::new()));
+    let serveur = TcpListener::bind("127.0.0.1:0").unwrap();
+    let ici = serveur.local_addr().unwrap().port();
+    std::fs::write(
+        donnees.path().join("moodix.instance"),
+        json!({ "pid": std::process::id(), "port": ici, "version": "x" }).to_string(),
+    )
+    .unwrap();
+    // Un serveur planté laisse son fichier, et son numéro va à un autre programme : le verrou dit qu'il n'est plus là.
+    assert_eq!(port::decider(None, None, donnees.path()), ceux_de_moodix);
+    let verrou = std::fs::File::create(donnees.path().join("moodix.verrou")).unwrap();
+    verrou.try_lock().unwrap();
+    assert_eq!(port::decider(None, None, donnees.path()), (ici, Vec::new()));
+    assert_eq!(port::decider(None, Some(4000), donnees.path()), (ici, Vec::new()));
+    assert_eq!(
+        port::decider(Some(4001), Some(4000), donnees.path()),
+        (4001, Vec::new())
+    );
+    // Il s'arrête : son port est fermé avant que le dossier soit rendu.
+    drop(serveur);
+    assert_eq!(port::decider(None, None, donnees.path()), ceux_de_moodix);
+}
+
 #[test]
 fn un_dossier_de_donnees_qui_ne_s_ouvre_pas_est_nomme() {
     let ici = tempfile::tempdir().unwrap();
@@ -507,6 +601,7 @@ fn un_dossier_de_donnees_qui_ne_s_ouvre_pas_est_nomme() {
     let cible = Cible {
         programme: ici.path().join("moodix"),
         port: 8798,
+        ports: Vec::new(),
         donnees: donnees.clone(),
         modeles: None,
         page: None,
@@ -521,6 +616,7 @@ fn un_lancement_garde_la_sortie_du_serveur_d_avant() {
     let cible = Cible {
         programme: donnees.path().join("absent").join("moodix"),
         port: 8797,
+        ports: Vec::new(),
         donnees: donnees.path().to_path_buf(),
         modeles: None,
         page: None,
@@ -541,6 +637,7 @@ fn le_serveur_se_lance_avec_les_dossiers_donnes_et_conduit_s_il_le_faut() {
     let cible = Cible {
         programme: PathBuf::from("moodix"),
         port: 8797,
+        ports: Vec::new(),
         donnees: PathBuf::from("D:/données"),
         modeles: Some(PathBuf::from("D:/modèles")),
         page: None,

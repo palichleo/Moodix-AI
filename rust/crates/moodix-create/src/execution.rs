@@ -252,6 +252,8 @@ impl Createur {
                 Refus::Occupe { .. } | Refus::Annule => Probleme::new(Code::OperationGpuEnCours),
             })?;
         self.monde().moteur().prendre(choisie);
+        // Lâchée à la fin de la création, carte rendue ou non : attendre « Reprendre » ne tient pas l'ordinateur éveillé.
+        let eveil = self.options().eveil.garder();
         let familles = self.monde().familles();
         let mut proposition = {
             let mut etat = self.etat();
@@ -337,7 +339,10 @@ impl Createur {
                     });
                 }
                 let createur = self.clone();
-                tokio::spawn(async move { createur.creer(proposition, travail).await });
+                tokio::spawn(async move {
+                    let _eveil = eveil;
+                    createur.creer(proposition, travail).await;
+                });
                 Ok(self.etat_dit(false).unwrap_or(Value::Null))
             }
             Err(probleme) => {

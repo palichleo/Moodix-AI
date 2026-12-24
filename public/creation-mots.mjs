@@ -8,6 +8,10 @@ export const overOf = record => {
   const cloud = cloudTake(record);
   return cloud?.over ? cloud : null;
 };
+/** Pourquoi une proposition s'arrête au Studio quand elle est acceptée ailleurs que là : dans le Chat, d'une autre fenêtre. */
+export const ACCEPTEE = 'acceptée';
+/** … et quand la même y revient aussitôt, un réglage changé dans le Chat. */
+export const REMPLACEE = 'remplacée';
 // The card held by the last generation (54): the same words in the chat and in the Studio.
 export const HELD_WORDS = 'La carte graphique est restée prise par la dernière génération.';
 // (0.6.456) What the server adds to the reason of a take that failed when the card stays held after it

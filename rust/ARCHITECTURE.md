@@ -688,10 +688,15 @@ Les refus (20/12/2026, création comprise ; remplace « deux refus, plus d'outil
   répond, sinon après l'avoir attendu 10 s (un serveur qui s'arrête ferme son port d'abord et rend le verrou en dernier :
   Moodix fermé puis rouvert aussitôt le trouvait encore là). `moodix.instance` dit `{pid, port, version, controle}`
   à la fenêtre et au lanceur.
-- **Le port et une seule fenêtre** : `--port`, sinon celui que `moodix.instance` dit d'un serveur vivant de ce dossier,
-  puis `MOODIX_PORT`, puis 8787 (la page garde son stockage par port : il ne change pas d'un lancement à l'autre). Une
-  seule fenêtre de Moodix par port : elle tient le port du serveur moins un (`lanceur::une_fenetre`) ; relancée, elle
-  remet la première devant et s'arrête.
+- **Le port et une seule fenêtre** (`lanceur::port`, seul à en décider) : `--port`, sinon celui du serveur qui tient ce
+  dossier (`moodix.verrou` dit qu'il vit, `moodix.instance` où il écoute), puis `MOODIX_PORT` : un port donné ne change
+  jamais, pris, il est dit. Sinon le premier libre de `PORTS` (8787, puis cinq autres), sans rien demander à ce qui tient
+  les autres : un autre programme, une plage réservée par Windows ou un Moodix d'un autre dossier n'empêchent plus
+  d'ouvrir. Toujours le même ordre, 8787 dès qu'il est libre : la page garde son stockage par port. Pris entre le choix et
+  l'écoute, `moodix serve` sort avec `PORT_PRIS` et est relancé sur un autre (`lancer_et_attendre`) ; une relance et une
+  mise à jour gardent le port. Une seule fenêtre par dossier de données : elle tient le port du serveur moins un
+  (`lanceur::une_fenetre`), libre lui aussi pour que la paire soit choisie ; relancée, elle remet la première devant et
+  s'arrête, celle d'un autre dossier (la demande dit l'empreinte du sien) s'ouvre à côté.
 
 ## 9. Les données
 
@@ -812,6 +817,10 @@ routes et les phrases ne changent pas.
   (`recover`) : c'est `gpuBlocked`. Le moteur génère sous cette place (`MoteurPython::generer`), il n'en reprend pas
   une seconde. Le dernier travail reste lisible (`/api/tools/job`) jusqu'au suivant. Arrêté, il retient où il en était à cet
   instant (`part`, 23/12) : ceux qui le suivent (le tour, la file, la trace, la page) ne le regardent que de temps en temps.
+- **La veille attend** (`moodix-machine::eveil`) : de son accord à sa fin, une création (d'ici ou payante) retient la veille de
+  l'ordinateur, pas celle de l'écran ; la file la retient aussi tant qu'elle partira seule. Rendue 60 s après la dernière
+  garde (la création suivante), jamais tenue pour « Générer », un téléchargement, « Reprendre » ni une file en pause.
+  Windows : `PowerCreateRequest` ; Linux et Mac : la garde ne fait rien.
 - **Une prise n'est jamais perdue** : avant que le moteur ne reçoive le travail, une ligne `creations_en_cours` de la
   base garde la fiche de la prise à venir (sans ses sorties), le nom du fichier que le moteur écrira (`outputName`) et
   son `callId`. La prise rangée (`prises::mettre`), la ligne part dans la même transaction. Au lancement, chaque ligne

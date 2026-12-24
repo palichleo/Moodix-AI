@@ -15,6 +15,7 @@ use moodix_core::file::File;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_create::monde::{Besoin, CarteChoisie, Futur, ModeleDeChat, Monde, Moteur, PasDeModeleLocal};
 use moodix_create::{Createur, OptionsCreateur};
+use moodix_machine::eveil::{Eveil, Veille};
 use moodix_media::image_fixe::{ImageFixe, Laquelle};
 use moodix_models::familles::{self, Familles};
 use moodix_models::workflows::Workflow;
@@ -327,6 +328,35 @@ pub struct Banc {
     pub createur: Createur,
     pub moteur: Arc<MoteurFaux>,
     pub file: Arc<File>,
+    pub veille: VeilleFausse,
+}
+
+/// La veille de l'ordinateur, notée au lieu d'être demandée au système.
+#[derive(Clone, Default)]
+pub struct VeilleFausse(Arc<Mutex<Vec<&'static str>>>);
+
+impl VeilleFausse {
+    pub fn journal(&self) -> Vec<&'static str> {
+        self.0.lock().unwrap().clone()
+    }
+
+    pub async fn attendre_le_journal(&self, attendu: &[&str]) {
+        moodix_essais::attendre_que("la veille", async || {
+            let vu = self.journal();
+            if vu == attendu { Ok(()) } else { Err(format!("{vu:?}")) }
+        })
+        .await;
+    }
+}
+
+impl Veille for VeilleFausse {
+    fn retenir(&self) {
+        self.0.lock().unwrap().push("retenue");
+    }
+
+    fn rendre(&self) {
+        self.0.lock().unwrap().push("rendue");
+    }
 }
 
 impl Banc {
@@ -351,10 +381,12 @@ pub fn banc_dans(dossier: &Path) -> Banc {
 
 /// Le temps laissé à la page entre deux images d'une série, et à la création suivante avant de rendre la carte.
 const COURT: std::time::Duration = std::time::Duration::from_millis(50);
+/// La veille rendue dès la dernière garde : ce que les essais lisent est à jour.
+const SANS_REPIT: std::time::Duration = std::time::Duration::ZERO;
 
 /// Un créateur sur ce dossier, avec ce modèle de chat.
 pub fn banc_avec_chat(dossier: &Path, chat: Arc<dyn ModeleDeChat>) -> Banc {
-    banc_complet(dossier, chat, None, None, COURT)
+    banc_complet(dossier, chat, None, None, COURT, SANS_REPIT)
 }
 
 /// La même chose, avec ce temps laissé à la page entre deux images d'une série.
@@ -363,13 +395,18 @@ pub fn banc_qui_attend_la_suivante(
     chat: Arc<dyn ModeleDeChat>,
     entre_deux_images: std::time::Duration,
 ) -> Banc {
-    banc_complet(dossier, chat, None, None, entre_deux_images)
+    banc_complet(dossier, chat, None, None, entre_deux_images, SANS_REPIT)
 }
 
 /// Un créateur sur ce dossier, où les familles de `capacites` sont dites comme elles (les autres prêtes), et où un
 /// workflow qui n'est pas prêt offre `offre` à télécharger.
 pub fn banc_dans_le_monde(dossier: &Path, capacites: Option<Map<String, Value>>, offre: Option<Value>) -> Banc {
-    banc_complet(dossier, Arc::new(PasDeModeleLocal), capacites, offre, COURT)
+    banc_complet(dossier, Arc::new(PasDeModeleLocal), capacites, offre, COURT, SANS_REPIT)
+}
+
+/// Un créateur dont la veille attend ce répit après la dernière garde (les autres la rendent aussitôt).
+pub fn banc_au_repit(dossier: &Path, repit: std::time::Duration) -> Banc {
+    banc_complet(dossier, Arc::new(PasDeModeleLocal), None, None, COURT, repit)
 }
 
 fn banc_complet(
@@ -378,6 +415,7 @@ fn banc_complet(
     dites: Option<Map<String, Value>>,
     offre: Option<Value>,
     entre_deux_images: std::time::Duration,
+    repit: std::time::Duration,
 ) -> Banc {
     let donnees = dossier.join("donnees");
     let sorties = dossier.join("sorties");
@@ -423,11 +461,13 @@ fn banc_complet(
         loras: dossier.join("loras"),
     });
     let file = File::new(None);
+    let veille = VeilleFausse::default();
     let createur = Createur::new(
         OptionsCreateur {
             base: base.clone(),
             session: Arc::default(),
             file: file.clone(),
+            eveil: Eveil::avec(veille.clone(), repit),
             donnees: donnees.clone(),
             sorties,
             historique: donnees.join("history"),
@@ -445,6 +485,7 @@ fn banc_complet(
         createur,
         moteur,
         file,
+        veille,
     }
 }
 

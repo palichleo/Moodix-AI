@@ -11,6 +11,8 @@ moodix-core.workspace = true
 # Le catalogue des outils (le workflow d'un appel), la table des modèles et le directeur.
 moodix-agent.workspace = true
 moodix-engines.workspace = true
+# L’ordinateur retenu éveillé pendant une création.
+moodix-machine.workspace = true
 moodix-media.workspace = true
 moodix-models.workspace = true
 moodix-net.workspace = true

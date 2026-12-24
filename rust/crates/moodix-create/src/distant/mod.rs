@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use moodix_core::coffre::Coffre;
 use moodix_core::file::File;
 use moodix_core::{Code, Probleme};
+use moodix_machine::eveil::Eveil;
 use moodix_store::Base;
 use moodix_store::prises::Session;
 use moodix_store::reglages::{self, Cle};
@@ -142,6 +143,8 @@ pub struct Options {
     pub coupure: Option<Coupure>,
     /// L'heure (ms depuis 1970) : les essais la donnent.
     pub horloge: Option<Arc<dyn Fn() -> i64 + Send + Sync>>,
+    /// Retient la veille de l'ordinateur le temps d'une création.
+    pub eveil: Eveil,
 }
 
 impl Default for Options {
@@ -154,6 +157,7 @@ impl Default for Options {
             version: moodix_core::VERSION.into(),
             coupure: None,
             horloge: None,
+            eveil: Eveil::default(),
         }
     }
 }

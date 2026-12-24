@@ -68,11 +68,18 @@ async fn reprendre(etat: &Etat) -> Result<(), Probleme> {
 async fn avancer(faible: Weak<Interieur>) {
     let lancement = Instant::now();
     let au_lancement = instants::maintenant();
+    // Tenue tant que la file a de quoi faire : une réponse peut passer entre deux de ses créations.
+    let mut eveil = None;
     loop {
         let Some(etat) = Etat::depuis(&faible) else { return };
         if etat.arret.est_annulee() {
             return;
         }
+        eveil = if tient_eveille(&etat).await {
+            eveil.or_else(|| Some(etat.eveil.garder()))
+        } else {
+            None
+        };
         // Une création du Chat, laissée par sa réponse en chemin : le même travail, suivi d'ici.
         if let Some((ligne, travail)) = etat.a_creer.prendre_la_partie() {
             let appel = ligne.appel.clone().unwrap_or_default();
@@ -119,6 +126,13 @@ async fn a_faire(etat: &Etat) -> bool {
         })
         .await
         .unwrap_or(true)
+}
+
+/// Des créations acceptées attendent leur tour et partiront seules. Pas une file en pause, ni retenue par l'annonce
+/// d'une mise à jour, ni derrière une carte à reprendre : celles-là attendent l'utilisateur.
+async fn tient_eveille(etat: &Etat) -> bool {
+    !etat.createur.carte_bloquee()
+        && (!etat.a_creer.billets().is_empty() || (!etat.mises_a_jour.annoncee() && a_faire(etat).await))
 }
 
 /// La première qui attend, quand la carte ne fait rien d'autre et qu'aucune création du Chat n'est avant elle.
@@ -986,5 +1000,33 @@ mod essais {
         assert!(etat.mises_a_jour.annoncee());
         lance.etat.arret.annuler();
         lance.fini.await.unwrap();
+    }
+
+    /// L'ordinateur reste éveillé tant que des créations acceptées partiront seules ; pas pour une file en pause.
+    #[tokio::test]
+    async fn la_file_retient_la_veille_tant_qu_elle_partira_seule() {
+        let (_donnees, _public, lance) = un_serveur().await;
+        let etat = &lance.etat;
+        // Rien ne part pendant l'essai.
+        let _depart = etat.a_creer.depart.lock().await;
+        let pause = |pause: bool| etat.base.faire(move |c| file_creations::mettre_en_pause(c, pause));
+        assert!(!tient_eveille(etat).await, "file vide");
+        pause(true).await.unwrap();
+        let ligne = Ligne {
+            media: "image".into(),
+            demande: json!({ "name": "create_image" }),
+            ..super::super::ligne_neuve(CONVERSATION.into(), "inbox".into(), Lieu::Studio)
+        };
+        etat.base
+            .faire(move |c| file_creations::ajouter(c, vec![ligne]))
+            .await
+            .unwrap();
+        assert!(!tient_eveille(etat).await, "en pause, elle attend l'utilisateur");
+        let demande = json!({ "requestId": "p", "call": { "id": "a" } });
+        let billet = super::super::billets::prendre(etat, &demande, CONVERSATION, "inbox").await;
+        assert!(tient_eveille(etat).await, "une création du Chat attend son tour");
+        drop(billet);
+        pause(false).await.unwrap();
+        assert!(tient_eveille(etat).await, "elle partira seule");
     }
 }

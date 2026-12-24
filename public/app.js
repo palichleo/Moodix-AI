@@ -7136,11 +7136,16 @@ async function newConversation(projectId = state.projectId || 'inbox', { behind 
       return;
     // Set aside in place of another, without the history: that one is lost, asked first (0.6.87).
     if (going && !(await asideMayGo())) return;
-    // What was written in the one left, when it is not set aside with it: back when it is opened again.
-    // (One not begun yet is begun again: « Nouvelle conversation » empties it, as it always did.)
-    // Celle d'un autre projet a son onglet à elle : son brouillon l'y attend.
     const projet = typeof projectId === 'string' ? projectId : 'inbox';
-    if (!setAside() && (state.conversationId || projet !== (state.projectId || 'inbox'))) keepDraft();
+    // « + » sur la nouvelle conversation de ce projet où quelque chose est écrit ou joint : c'est elle, rien n'y bouge.
+    const commencee = $('prompt').value.trim() || state.images.length || state.videos.length;
+    if (commencee && !state.conversationId && !state.messages.length && projet === (state.projectId || 'inbox')) {
+      if (!behind) leaveLibrary();
+      return;
+    }
+    // What was written in the one left, when it is not set aside with it: back when it is opened again (one not begun
+    // yet: by its project, its tab waits for it).
+    if (!setAside()) keepDraft();
     state.projectId = projet;
     // (`behind`: openInFace, as loadConversation.)
     if (!behind) leaveLibrary();

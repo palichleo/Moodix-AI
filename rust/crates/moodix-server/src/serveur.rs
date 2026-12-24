@@ -147,8 +147,8 @@ fn secret_medias(chemin: &Path) -> Result<[u8; 32], Probleme> {
 }
 
 /// Qui répond sur ce port : l'empreinte du dossier des données (sans casse sous Windows, comme ses chemins).
-fn installation(dossiers: &Dossiers) -> String {
-    let dossier = fs::canonicalize(&dossiers.donnees).unwrap_or_else(|_| dossiers.donnees.clone());
+pub fn installation(donnees: &Path) -> String {
+    let dossier = fs::canonicalize(donnees).unwrap_or_else(|_| donnees.to_path_buf());
     let texte = dossier.to_string_lossy();
     let texte = if cfg!(windows) {
         texte.to_lowercase()
@@ -169,7 +169,7 @@ pub(crate) fn revision(page: &Page) -> String {
 /// relanceur reconnaissent ainsi un serveur du même dossier, et un serveur dont la page a changé depuis son lancement.
 pub fn identite(dossiers: &Dossiers) -> Result<(String, String), Probleme> {
     fs::create_dir_all(&dossiers.donnees).map_err(Probleme::interne)?;
-    Ok((installation(dossiers), revision(&Page::lire(&dossiers.page)?)))
+    Ok((installation(&dossiers.donnees), revision(&Page::lire(&dossiers.page)?)))
 }
 
 /// Lance le serveur et rend la main une fois qu'il écoute.
@@ -206,6 +206,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let fil = Fil::new(GARDES);
     let file = File::new(Some(fil.clone()));
     let session: std::sync::Arc<moodix_store::prises::Session> = std::sync::Arc::default();
+    let eveil = moodix_machine::eveil::Eveil::du_systeme();
     let distant = moodix_create::distant::Distant::new(
         base.clone(),
         session.clone(),
@@ -214,6 +215,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         dossiers.sorties.clone(),
         moodix_create::distant::Options {
             adresses: moodix_create::distant::Adresses::du_lancement(),
+            eveil: eveil.clone(),
             ..moodix_create::distant::Options::default()
         },
     );
@@ -237,7 +239,8 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         cartes.clone(),
         builds.clone(),
     ));
-    let (createur, monde) = routes::creation::construire(&dossiers, &base, session.clone(), file.clone());
+    let (createur, monde) =
+        routes::creation::construire(&dossiers, &base, session.clone(), file.clone(), eveil.clone());
     let qui = {
         let (moteurs, file) = (moteurs.clone(), file.clone());
         Box::new(move || moteurs.qui(&file).to_string())
@@ -246,7 +249,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     let arret = Annulation::new();
     let controle = Controle::new(options.controle, arret.clone(), file.clone());
     let etat = Etat::new(Interieur {
-        installation: installation(&dossiers),
+        installation: installation(&dossiers.donnees),
         revision: revision(&page),
         jeton: hex::encode(rand::random::<[u8; 32]>()),
         secret_medias,
@@ -256,6 +259,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
             file.clone(),
         )),
         file,
+        eveil,
         zips: moodix_media::zip::Archives::default(),
         bobines,
         conversions: routes::conversion::construire(&dossiers.donnees, &moteur_python, fil.clone()),

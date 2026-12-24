@@ -472,6 +472,7 @@ pub fn construire(
     base: &moodix_store::Base,
     session: std::sync::Arc<moodix_store::prises::Session>,
     file: std::sync::Arc<moodix_core::file::File>,
+    eveil: moodix_machine::eveil::Eveil,
 ) -> (Createur, std::sync::Arc<MondeServeur>) {
     let monde = std::sync::Arc::new(MondeServeur::default());
     let createur = Createur::new(
@@ -479,6 +480,7 @@ pub fn construire(
             base: base.clone(),
             session,
             file,
+            eveil,
             donnees: dossiers.donnees.clone(),
             sorties: dossiers.sorties.clone(),
             historique: dossiers.donnees.join("history"),

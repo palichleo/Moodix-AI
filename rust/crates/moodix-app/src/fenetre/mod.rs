@@ -38,10 +38,11 @@
 mod affichage;
 mod salle;
 
+use std::net::TcpListener;
 use std::process::Child;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use moodix_core::{Code, Probleme};
@@ -57,9 +58,10 @@ use tauri::{
 
 use crate::lanceur::controle::{Conduite, Fin};
 use crate::lanceur::http::ecoute;
-use crate::lanceur::une_fenetre::{self, Verrou};
+use crate::lanceur::une_fenetre::{self, Ouverture, Verrou};
 use crate::lanceur::{
-    self, Bref, Cible, Echec, Identite, Present, RELANCE, Trouve, attendre, present, trouver_ou_lancer,
+    self, Bref, Cible, Echec, Identite, Present, RELANCE, Trouve, attendre, lancer_et_attendre, present,
+    trouver_ou_lancer,
 };
 
 pub use salle::{SALLES, en_css, lire_css, salle_enregistree};
@@ -119,6 +121,8 @@ const FIN_DU_SERVEUR: Duration = Duration::from_secs(10);
 /// Ce que la fenêtre reçoit du programme.
 pub struct Options {
     pub cible: Cible,
+    /// L'empreinte du dossier des données : sa fenêtre s'y reconnaît (`lanceur::une_fenetre`).
+    pub dossier: String,
     /// Ce que serait un serveur de ce dossier lancé maintenant (le programme le calcule : il lit la page).
     pub identite: Arc<dyn Fn() -> Result<Identite, Probleme> + Send + Sync>,
     /// La compilation d'essai seulement : le port de pilotage des vues (WebView2).
@@ -153,7 +157,10 @@ struct Serveur {
 }
 
 struct Etat {
+    /// Ce qui est lancé ; son port, celui choisi à l'ouverture, est ensuite celui du serveur (`changer_de_port`).
     cible: Cible,
+    port: AtomicU16,
+    dossier: String,
     identite: Arc<dyn Fn() -> Result<Identite, Probleme> + Send + Sync>,
     /// L'horloge de la scène (ms depuis 1970, et le même instant ici), la sorte de ce lancement (« froid »,
     /// « ouvert » : le serveur tournait déjà, « maj » : le premier après une mise à jour), la version.
@@ -220,7 +227,14 @@ impl Etat {
     }
 
     fn port(&self) -> u16 {
-        self.cible.port
+        self.port.load(Ordering::SeqCst)
+    }
+
+    fn cible(&self) -> Cible {
+        Cible {
+            port: self.port(),
+            ..self.cible.clone()
+        }
     }
 }
 
@@ -749,10 +763,9 @@ fn veiller(handle: AppHandle, lance_avant: Option<Child>) {
     let etat = etat(&handle);
     let abandon = || etat.quitte.load(Ordering::SeqCst);
     let obtenu = match lance_avant {
-        Some(mut enfant) => {
-            attendre(&etat.cible, None, ATTENTE_SERVEUR, Some(&mut enfant), &abandon).map(|bref| (bref, Some(enfant)))
-        }
-        None => trouver_ou_lancer(&etat.cible, &*etat.identite, true, &abandon).map(|trouve| match trouve {
+        Some(enfant) => lancer_et_attendre(&etat.cible(), Some(enfant), true, ATTENTE_SERVEUR, &abandon)
+            .map(|(bref, enfant)| (bref, Some(enfant))),
+        None => trouver_ou_lancer(&etat.cible(), &*etat.identite, true, &abandon).map(|trouve| match trouve {
             Trouve::Ouvert(bref) => (bref, None),
             Trouve::Lance(bref, enfant) => (bref, Some(enfant)),
         }),
@@ -781,6 +794,7 @@ fn veiller(handle: AppHandle, lance_avant: Option<Child>) {
 
 /// Le serveur de la fenêtre : `bref`, conduit s'il a été lancé pour une fenêtre.
 fn adopter(handle: &AppHandle, bref: &Bref, enfant: Option<Child>) {
+    changer_de_port(handle, bref.port);
     let etat = etat(handle);
     let conduit = enfant.is_some()
         || lanceur::instance(&etat.cible.donnees)
@@ -793,11 +807,41 @@ fn adopter(handle: &AppHandle, bref: &Bref, enfant: Option<Child>) {
     }
 }
 
+/// Le port choisi a été pris avant que le serveur y écoute, et il en a un autre : la page y reçoit ses droits, et les
+/// fenêtres lancées ensuite y trouvent celle-ci.
+fn changer_de_port(handle: &AppHandle, port: u16) {
+    let etat = etat(handle);
+    if etat.port.swap(port, Ordering::SeqCst) == port {
+        return;
+    }
+    if let Err(erreur) = handle.add_capability(droits_de_la_page(port)) {
+        tracing::error!("la page n'a pas reçu ses droits sur la fenêtre : {erreur}");
+    }
+    if let Verrou::Tenu(ecoute) = une_fenetre::reclamer(port, &etat.dossier, Duration::ZERO) {
+        let (handle, dossier) = (handle.clone(), etat.dossier.clone());
+        std::thread::spawn(move || repondre_aux_suivantes(ecoute, &dossier, &|| Some(&handle)));
+    }
+}
+
+/// Les fenêtres lancées après celle-ci. `fenetre` : rien tant qu'elle n'existe pas, et elle arrive d'elle-même devant.
+fn repondre_aux_suivantes<'a>(ecoute: TcpListener, dossier: &str, fenetre: &dyn Fn() -> Option<&'a AppHandle>) {
+    une_fenetre::repondre(
+        ecoute,
+        dossier,
+        &|| fenetre().is_some_and(|handle| etat(handle).quitte.load(Ordering::SeqCst)),
+        &|| {
+            if let Some(handle) = fenetre() {
+                rouvrir(handle);
+            }
+        },
+    );
+}
+
 fn aller_a_la_page(handle: &AppHandle) {
     let Some(page) = handle.get_webview("page") else {
         return;
     };
-    if let Ok(adresse) = etat(handle).cible.adresse().parse::<Url>() {
+    if let Ok(adresse) = etat(handle).cible().adresse().parse::<Url>() {
         let _ = page.navigate(adresse);
     }
 }
@@ -860,7 +904,7 @@ fn suivre(handle: &AppHandle) {
         let suivant = match fin {
             // Arrêté proprement sans que la fenêtre le demande (« Fermer l'application », un arrêt d'ailleurs).
             Fin::Arrete => return finir(handle, "le serveur s'est arrêté sans relance"),
-            Fin::Relance => attendre(&etat.cible, Some(&jeton), RELANCE, None, &abandon).ok(),
+            Fin::Relance => attendre(&etat.cible(), Some(&jeton), RELANCE, None, &abandon).ok(),
             Fin::Perdu | Fin::Refuse => match present(etat.port(), Duration::from_millis(1500)) {
                 // Lent à répondre, ou le même : le flux est redemandé.
                 Ok(Present::Muet) => continue,
@@ -869,7 +913,7 @@ fn suivre(handle: &AppHandle) {
                 // Parti proprement sans le dire (un serveur lancé à la main, relancé) : le suivant est attendu un
                 // peu. Planté (moodix.instance laissé) : la panne.
                 Ok(Present::Personne) | Err(_) if !lanceur::instance_laissee(&etat.cible.donnees) => {
-                    attendre(&etat.cible, Some(&jeton), SUIVANT_EN, None, &abandon).ok()
+                    attendre(&etat.cible(), Some(&jeton), SUIVANT_EN, None, &abandon).ok()
                 }
                 Ok(Present::Personne) | Err(_) => None,
             },
@@ -905,11 +949,9 @@ fn panne(handle: &AppHandle) -> bool {
                 return false;
             }
         }
-        let relance = etat.cible.lancer(true).map_err(Echec::from).and_then(|mut enfant| {
-            attendre(&etat.cible, None, ATTENTE_SERVEUR, Some(&mut enfant), &|| {
-                etat.quitte.load(Ordering::SeqCst)
-            })
-            .map(|bref| (bref, enfant))
+        let avant = etat.port();
+        let relance = lancer_et_attendre(&etat.cible(), None, true, ATTENTE_SERVEUR, &|| {
+            etat.quitte.load(Ordering::SeqCst)
         });
         match relance {
             Ok((bref, enfant)) => {
@@ -918,8 +960,8 @@ fn panne(handle: &AppHandle) -> bool {
                     let _ = vue.close();
                 }
                 // La page déjà ouverte reprend seule le serveur suivant (public/app.js, serverRestarted) : rechargée,
-                // elle perdait le message en train d'être écrit.
-                if etat.demarrage().pret.is_none() {
+                // elle perdait le message en train d'être écrit. Sur un autre port, elle ne le trouverait pas.
+                if etat.demarrage().pret.is_none() || etat.port() != avant {
                     aller_a_la_page(handle);
                 }
                 return true;
@@ -1060,16 +1102,21 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     // L'horloge de la scène du démarrage : le lancement de ce programme (dist/scene.js).
     let debut = Instant::now();
     let depart = epoque_ms();
-    let cible = options.cible;
-    // Une seule fenêtre de Moodix : décidé avant tout le reste ; une autre qui tourne a remis la sienne devant.
-    let verrou = match une_fenetre::reclamer(cible.port) {
-        Verrou::Montree => return Ok(()),
-        Verrou::Tenu(ecoute) => Some(ecoute),
-        Verrou::Sans => None,
+    let dossier = options.dossier;
+    // Une seule fenêtre de Moodix : décidé avant tout le reste, avec le port ; une autre qui tourne a remis la sienne
+    // devant.
+    let (cible, verrou, ouvert) = match une_fenetre::placer(&options.cible, &dossier) {
+        Ouverture::Montree => return Ok(()),
+        Ouverture::Ici { cible, verrou, ouvert } => (cible, verrou, ouvert),
     };
+    // Celles lancées après elle ont leur réponse aussitôt, même avant qu'elle existe.
+    let existe: Arc<OnceLock<AppHandle>> = Arc::default();
+    if let Some(ecoute) = verrou {
+        let (existe, dossier) = (existe.clone(), dossier.clone());
+        std::thread::spawn(move || repondre_aux_suivantes(ecoute, &dossier, &|| existe.get()));
+    }
     // Le serveur d'abord, avant la fenêtre et ses vues. Rien n'écoute sur le port : il est lancé. Quelque chose
     // écoute : c'est vérifié plus bas, hors du fil de la fenêtre. Un échec est dit par l'écran de démarrage.
-    let ouvert = ecoute(cible.port);
     let (mut enfant, mut echec) = (None, None);
     if !ouvert {
         match cible.lancer(true) {
@@ -1115,7 +1162,9 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
     // La scène dans la page, posée dès sa création (dist/scene.js, dansLaPage) : avant sa première image.
     let scene = format!("{SCENE}\n;window.moodixScene?.dansLaPage({reglages});");
     let partage = Etat {
+        port: AtomicU16::new(cible.port),
         cible,
+        dossier,
         identite: options.identite,
         debut,
         depart,
@@ -1192,15 +1241,8 @@ pub fn ouvrir(options: Options) -> Result<(), Echec> {
             {
                 fenetre.show()?;
             }
-            // Les fenêtres lancées après elle, dès qu'elle existe : elle revient devant (encore en démarrage aussi).
-            if let Some(ecoute) = verrou {
-                let handle = app.handle().clone();
-                std::thread::spawn(move || {
-                    une_fenetre::repondre(ecoute, &|| etat(&handle).quitte.load(Ordering::SeqCst), &|| {
-                        rouvrir(&handle)
-                    });
-                });
-            }
+            // Elle existe : celles lancées après elle la remettent devant (encore en démarrage aussi).
+            let _ = existe.set(app.handle().clone());
             let suivie = fenetre.clone();
             // (Les autres événements de la fenêtre, une liste ouverte, ne la regardent pas.)
             fenetre.on_window_event(move |evenement| {

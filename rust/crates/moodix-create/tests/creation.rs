@@ -1302,3 +1302,77 @@ async fn une_video_guidee_proposee_de_nouveau_reprend_son_guide() {
     banc.createur.accepter(accepter(&vue, "")).await.unwrap();
     assert_eq!(attendre(&banc).await["state"], "done");
 }
+
+/// La veille de l'ordinateur est retenue de l'accord à la fin : réussite, erreur, arrêt. Une proposition qui attend
+/// « Générer » ne retient rien, une carte à reprendre non plus.
+#[tokio::test]
+async fn une_creation_retient_la_veille_jusqu_a_sa_fin_quelle_qu_elle_soit() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let banc = banc_dans(dossier.path());
+    let proposee = proposer_une_image(&banc, 1).await;
+    assert!(banc.veille.journal().is_empty(), "proposée, pas partie");
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    banc.veille.attendre_le_journal(&["retenue", "rendue"]).await;
+
+    for (graine, conduite, fin) in [(2, Conduite::Echoue, "error"), (3, Conduite::Attend, "cancelled")] {
+        *banc.moteur.conduite.lock().unwrap() = conduite;
+        let avant = banc.veille.journal().len();
+        let recus = banc.moteur.recus().len();
+        let proposee = proposer_une_image(&banc, graine).await;
+        banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+        if conduite == Conduite::Attend {
+            attendre_que("le travail chez le moteur", async || {
+                (banc.moteur.recus().len() > recus).then_some(()).ok_or("pas encore")
+            })
+            .await;
+            assert_eq!(banc.veille.journal()[avant..], ["retenue"], "tenue pendant");
+            banc.createur.arreter(proposee["requestId"].as_str(), None).unwrap();
+        }
+        assert_eq!(attendre(&banc).await["state"], fin);
+        attendre_que("la veille rendue", async || {
+            let vu = banc.veille.journal();
+            (vu[avant..] == ["retenue", "rendue"])
+                .then_some(())
+                .ok_or(format!("{vu:?}"))
+        })
+        .await;
+    }
+
+    // La carte pas rendue : la création attend « Reprendre », l'ordinateur peut s'endormir.
+    *banc.moteur.conduite.lock().unwrap() = Conduite::Echoue;
+    *banc.moteur.liberation.lock().unwrap() = (Duration::ZERO, true);
+    let avant = banc.veille.journal().len();
+    let proposee = proposer_une_image(&banc, 4).await;
+    banc.createur.accepter(accepter(&proposee, "")).await.unwrap();
+    assert_eq!(attendre(&banc).await["blocked"], true);
+    assert!(banc.createur.carte_bloquee() && banc.createur.active());
+    attendre_que("la veille rendue", async || {
+        let vu = banc.veille.journal();
+        (vu[avant..] == ["retenue", "rendue"])
+            .then_some(())
+            .ok_or(format!("{vu:?}"))
+    })
+    .await;
+}
+
+/// Entre deux images d'une série, la veille reste retenue ; la dernière faite, elle est rendue après le répit.
+#[tokio::test]
+async fn une_serie_ne_lache_pas_la_veille_entre_deux_images() {
+    let dossier = moodix_essais::dossier().unwrap();
+    // Assez long pour qu'aucune machine ne le dépasse entre les deux images.
+    let banc = commun::banc_au_repit(dossier.path(), Duration::from_secs(10));
+    let serie = premiere_image_d_une_serie(&banc).await;
+    let seconde = banc.createur.suivante(&serie).await.unwrap();
+    assert_eq!(banc.veille.journal(), ["retenue"]);
+    banc.createur
+        .accepter(Acceptation {
+            studio: false,
+            ..accepter(&seconde, "")
+        })
+        .await
+        .unwrap();
+    assert_eq!(attendre(&banc).await["state"], "done");
+    assert_eq!(banc.veille.journal(), ["retenue"]);
+    banc.veille.attendre_le_journal(&["retenue", "rendue"]).await;
+}

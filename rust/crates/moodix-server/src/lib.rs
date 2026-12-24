@@ -19,7 +19,7 @@ mod serveur;
 
 pub use controle::{DemandeDeRelance, ReglesControle, Relanceur};
 pub use etat::Etat;
-pub use serveur::{ChoixCoffre, Lance, Options, identite, lancer};
+pub use serveur::{ChoixCoffre, Lance, Options, identite, installation, lancer};
 
 /// La vitrine des maquettes d'une conversation, donnée aux essais : l'outil `preview` y montre et y fait vérifier les siennes.
 pub use routes::apercus::POLITIQUE as POLITIQUE_D_UNE_MAQUETTE;

@@ -1,5 +1,6 @@
 /** La demande d'une création, posée puis attendue : ses réglages se changent d'un clic, et la première réponse vaut partout. */
-import { demandeDeCreation, verbeDe } from './demande.mjs';
+import { ACCEPTEE, REMPLACEE } from '../../creation-mots.mjs';
+import { A_VERIFIER, demandeDeCreation, verbeDe } from './demande.mjs';
 
 /** Sous son cadre : celle que vous lancez vous-même ne prend pas la file de ce que Moodix vous demande. */
 export function sousLeCadre(place) {
@@ -30,7 +31,8 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
       const finir = reponse => {
         if (retrait.signal.aborted) return;
         ou.retirer();
-        retrait.abort();
+        // (Le Studio rend ce qu'elle y avait changé, sauf acceptée.)
+        retrait.abort(reponse === 'refuser' ? undefined : ACCEPTEE);
         suite(reponse);
       };
       acceptee?.addEventListener('abort', () => finir('ailleurs'), { once: true, signal: retrait.signal });
@@ -43,12 +45,12 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
         },
         { once: true, signal: retrait.signal },
       );
-      /** La même, dans le Studio, avec ses propres boutons. */
-      async function proposer(montrer) {
+      /** La même, dans le Studio, avec ses propres boutons ; `change` : ce qui vient d'en être changé ici. */
+      async function proposer(montrer, change = {}) {
         if (auStudio) return;
         const celle = (auStudio = new AbortController());
         try {
-          const reponse = await studio().propose(request, AbortSignal.any([retrait.signal, celle.signal]), { said: dit, show: montrer });
+          const reponse = await studio().propose(request, AbortSignal.any([retrait.signal, celle.signal]), { said: dit, show: montrer, change });
           if (auStudio === celle) finir(reponse === 'deny' ? 'refuser' : 'creer');
         } catch (erreur) {
           if (auStudio !== celle) return;
@@ -64,25 +66,50 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
           // (Une seule prise n'est pas une série : le serveur n'en dit rien.)
           delete request.series;
           Object.assign(request, revue);
-          if (retrait.signal.aborted) return;
-          redessiner();
-          const tenait = bloc.element.contains(document.activeElement);
-          bloc = dessiner();
-          ou.changer(bloc);
-          // Le clavier reste sur le réglage qu'on vient de changer.
-          if (tenait) bloc.element.querySelector(`[data-cle="${regle}"]`)?.focus();
-          if (!auStudio) return;
-          auStudio.abort();
-          auStudio = null;
-          void proposer(false);
+          if (!retrait.signal.aborted) remontrer(change, regle);
         } catch (erreur) {
           bloc.occuper(false);
           notice(erreur.message);
         }
       }
+      /** La demande telle que le serveur vient de la revoir, ici et au Studio. */
+      function remontrer(change, regle) {
+        redessiner();
+        const tenait = bloc.element.contains(document.activeElement);
+        bloc = dessiner();
+        ou.changer(bloc);
+        // Le clavier reste sur le réglage qu'on vient de changer.
+        if (tenait) bloc.element.querySelector(`[data-cle="${regle}"]`)?.focus();
+        if (!auStudio) return;
+        auStudio.abort(REMPLACEE);
+        auStudio = null;
+        void proposer(false, change);
+      }
+      /** « Créer » : ce que l'utilisateur a changé au Studio compte, et c'est alors le Studio qui répond (proposer). */
+      async function creer() {
+        if (!auStudio) return finir('creer');
+        bloc.occuper(true);
+        try {
+          const suite = await studio().accepter?.(request);
+          if (retrait.signal.aborted) return;
+          if (!suite) return finir('creer');
+          if (suite === 'partie') return;
+          if (suite === 'prix') {
+            // Payante, et plus au prix que dit ce bouton : il redit le sien, et attend.
+            request.askedAgain = true;
+            return remontrer({});
+          }
+          // Payante, et changée en une autre : son prix se lit au Studio.
+          notice(A_VERIFIER);
+          await ouvrirLeStudio();
+        } catch (erreur) {
+          notice(erreur.message);
+        }
+        bloc.occuper(false);
+      }
       const dessiner = () =>
         demandeDeCreation(request, {
-          creer: () => finir('creer'),
+          creer,
           refuser: () => finir('refuser'),
           changer,
           versStudio:
@@ -94,7 +121,7 @@ export function quiDemande({ api, studio, ouvrirLeStudio, lancerSeul, notice }) 
                 },
           direct: async () => {
             await lancerSeul().catch(erreur => notice(erreur.message));
-            finir('creer');
+            await creer();
           },
         });
       bloc = dessiner();

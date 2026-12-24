@@ -29,9 +29,10 @@ export function titreDe(request) {
   return request.cloud ? `${titre} pour ${request.cloud.priceLabel}` : titre;
 }
 /** Ce qu'il faut savoir avant de répondre : pourquoi elle n'a pas pu partir, la question de Moodix, ce qu'il a adapté, ce que le compte paie. */
+export const A_VERIFIER = 'Un réglage a changé depuis : vérifiez avant de créer.';
 function phraseDe({ question, notes = [], cloud, askedAgain, refus }) {
   return [
-    askedAgain && 'Un réglage a changé depuis : vérifiez avant de créer.',
+    askedAgain && A_VERIFIER,
     refus,
     question,
     ...notes,

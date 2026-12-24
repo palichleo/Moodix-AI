@@ -58,6 +58,8 @@ codes! {
     // Ce que le nouveau serveur ne sait pas encore faire.
     // L'application, son arrêt et son instance.
     ApplicationFermeture => "application-fermeture", 409;
+    // La raison donnée au système pendant qu'une création le retient éveillé (`powercfg /requests`).
+    VeilleRaison => "veille-raison", 200;
     InstanceChangee => "instance-changee", 409;
     OperationEnCoursRelance => "operation-en-cours-relance", 409;
     OperationEnCours => "operation-en-cours", 409;
