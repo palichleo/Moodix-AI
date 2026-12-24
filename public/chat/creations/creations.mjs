@@ -123,8 +123,8 @@ export function creationsDuChat({
       vider(place, cle);
       view.arretDit = true;
       aRevoir.set(cle, { place, dite: true });
-      noter(place, faites ? serieDite(media, faites, deja + total) : finDite(media, 'arrêté', { part: fin.part }), sur);
-      return { stopped: true };
+      noter(place, [faites ? serieDite(media, faites, deja + total) : finDite(media, 'arrêté', { part: fin.part }), fin.depense].filter(Boolean).join(' '), sur);
+      return { stopped: true, ...(fin.depense ? { depense: fin.depense } : {}) };
     }
     rater(place, cadre ?? ajouter(place, formeDeLaDemande(request)), erreur, { ...sur, plus: fin.refaire });
     vider(place, cle);
@@ -210,8 +210,8 @@ export function creationsDuChat({
         if (auStudio) studio()?.follow?.(texte, fraction, apercu, temps);
         else dire({ type: 'progress', text: texte, fraction, preview: apercu, time: temps });
       },
-      fini({ record, stopped, error }) {
-        const dit = stopped ? 'Génération arrêtée.' : error;
+      fini({ record, stopped, error, depense }) {
+        const dit = stopped ? depense || 'Génération arrêtée.' : error;
         if (auStudio) void studio()?.settled?.(record ? { record } : { error: dit });
         else dire(record ? { type: 'done', record } : { type: stopped ? 'stopped' : 'failed', message: dit });
         if (record) studio()?.invalidate?.();
@@ -475,8 +475,8 @@ export function creationsDuChat({
         fin = { erreur: erreur.message };
       }
       sien.finie = true;
-      // Arrêtée là-bas : rien à en garder ici.
-      return fin.arretee && !fin.record ? { stopped: true } : conclure({ place, cle, cadre, request, talkId, fin });
+      // Arrêtée là-bas : rien à en garder ici, sauf une dépense.
+      return fin.arretee && !fin.record && !fin.depense ? { stopped: true } : conclure({ place, cle, cadre, request, talkId, fin });
     },
 
     /** L'image d'un personnage que Moodix vient de faire, avant de le mettre dans la vidéo : `ok`, `again` ou `cancel`. */

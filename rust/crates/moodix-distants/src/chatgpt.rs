@@ -100,6 +100,9 @@ pub fn refus_chatgpt(statut: u16, dit: &Value) -> Echec {
             Echec::dit(dire(connu))
         };
     }
+    if code.contains("usage_limit") || code.contains("insufficient_quota") {
+        return Echec::dit(dire(Code::ChatgptLimiteAtteinte));
+    }
     if code.contains("rate_limit") || code.contains("too_many_requests") {
         return Echec::dit(dire(Code::ChatgptTropDeDemandes));
     }
@@ -111,7 +114,7 @@ pub fn refus_chatgpt(statut: u16, dit: &Value) -> Echec {
         401 => Echec::perdu(dire(Code::ChatgptConnexionRefusee)),
         403 => Echec::perdu(dire(Code::ChatgptAccesRefuse)),
         404 => Echec::dit(dire(Code::ChatgptModeleIndisponible)),
-        429 => Echec::dit(dire(Code::ChatgptLimiteAtteinte)),
+        429 => Echec::dit(dire(Code::ChatgptTropDeDemandes)),
         500.. => Echec::dit(dire(Code::ChatgptPanne)),
         0 => Echec::dit(dire(Code::ChatgptRefuse)),
         _ => Echec::dit(dire(Code::ChatgptRefuseStatut)),
@@ -384,7 +387,8 @@ fn traduire(evenement: &Value, etat: &mut EtatResponses) -> Result<Vec<Morceau>,
     let delta = evenement.get("delta").filter(|delta| vrai(delta));
     let mut dits = Vec::new();
     match evenement.get("type").and_then(Value::as_str) {
-        Some("response.output_text.delta") => {
+        // Un refus de répondre vient à la place du texte : ses mots sont la réponse.
+        Some("response.output_text.delta" | "response.refusal.delta") => {
             if let Some(delta) = delta {
                 dits.push(flux::dit(json!({ "content": delta })));
             }

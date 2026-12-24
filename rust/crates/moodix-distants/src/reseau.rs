@@ -27,6 +27,8 @@ pub fn echec_reseau(erreur: reqwest::Error, hote: &str) -> Probleme {
         Code::DistantNeRepondPas
     } else if introuvable(&erreur) {
         Code::DistantIntrouvable
+    } else if certificat_refuse(&erreur) {
+        Code::DistantCertificatRefuse
     } else {
         Code::DistantSansReponse
     };
@@ -61,6 +63,19 @@ fn introuvable(erreur: &reqwest::Error) -> bool {
     while let Some(sienne) = cause {
         let dit = sienne.to_string().to_lowercase();
         if dit.contains("dns error") || dit.contains("failed to lookup") || dit.contains("no such host") {
+            return true;
+        }
+        cause = sienne.source();
+    }
+    false
+}
+
+/// Le certificat du serveur n'est pas accepté : périmé, d'un autre nom, signé par un inconnu (rustls,
+/// `Error::InvalidCertificate`).
+fn certificat_refuse(erreur: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cause = Some(erreur);
+    while let Some(sienne) = cause {
+        if sienne.to_string().contains("invalid peer certificate") {
             return true;
         }
         cause = sienne.source();
@@ -263,6 +278,13 @@ mod essais {
         };
         assert_eq!(donnees(&bloc), "[DONE]");
         assert!(matches!(lecteur.suivant().await, Lu::Fin(reste) if reste.is_empty()));
+    }
+
+    #[test]
+    fn un_certificat_refuse_se_reconnait() {
+        let tls = io::Error::new(io::ErrorKind::InvalidData, "invalid peer certificate: UnknownIssuer");
+        assert!(certificat_refuse(&io::Error::other(tls)));
+        assert!(!certificat_refuse(&io::Error::other("connection closed")));
     }
 
     #[tokio::test]

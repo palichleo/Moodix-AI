@@ -14,7 +14,7 @@ const absente = erreur => (/^Cette prise /.test(erreur) ? erreur : `Original ind
  * `api` ; `poserLaPrise` (prise.mjs) ; `noter(place, phrase, sur)`, `rater(place, cadre, erreur, sur)` (creations.mjs) ;
  * `attendre({ view, appel, forme, nombre, talkId, depuis })` : elle attend dans la file, on l'y suit ; `rejoindre({ view, appel,
  * nombre })` : cette page l'y suivait déjà, ses cadres viennent dans `view` ; `perdues()` : `Map(appel → phrase)`, les créations
- * payantes perdues de vue quand Moodix s'est arrêté.
+ * payantes que Moodix n'a pas suivies jusqu'à leur fin.
  */
 export function relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre, perdues = async () => new Map() }) {
   /** Les prises de chaque conversation qui se dessine : lues une fois pour toutes ses créations. */
@@ -89,7 +89,9 @@ export function relecture({ api, poserLaPrise, noter, rater, attendre, rejoindre
     } else if (etat === 'refusee') noter(place, finDite(forme.media, 'refusé', { nombre }), { ...sur, refusee: true });
     else if (etat === 'arretee') {
       view.arretDit = true;
-      noter(place, finDite(forme.media, 'arrêté', { part }), sur);
+      const dite = finDite(forme.media, 'arrêté', { part }),
+        note = noter(place, dite, sur);
+      void perdues().then(dites => dites.has(appel.id) && note?.redire(`${dite} ${dites.get(appel.id)}`));
     } else if (etat === 'attend') void (rejoindre({ view, appel, nombre }) || attendre({ view, appel, forme, nombre, talkId }));
     else if (etat === 'sans-reponse') {
       // D'une version d'avant, elle a pu se faire sans que sa conversation le sache.

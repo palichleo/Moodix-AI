@@ -11277,7 +11277,7 @@ try {
             modelName: 'Seedance 2.0 Mini',
             estimate: 0.41,
             cost: null,
-            state: 'unknown',
+            state: 'sent',
             job: 'task-check',
             media: 'video',
           },

@@ -93,6 +93,8 @@ impl Fournisseur for FauxModele {
         if morceaux.first().is_some_and(|m| m.get("trop").is_some()) {
             let code = if morceaux[0]["trop"] == "chatgpt" {
                 moodix_core::Code::ChatgptTropDeDemandes
+            } else if morceaux[0]["trop"] == "abonnement" {
+                moodix_core::Code::ChatgptLimiteAtteinte
             } else {
                 moodix_core::Code::DistantLimiteAtteinte
             };
@@ -3107,6 +3109,19 @@ async fn trop_de_demandes_retire_une_case_et_la_meme_reponse_est_redemandee() {
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 3);
     assert_eq!(monde.modele.trops.load(std::sync::atomic::Ordering::SeqCst), 2);
     assert_eq!(monde.modele.reussies.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// La limite d'un abonnement dure des heures : dite tout de suite, sans redemander.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_limite_de_l_abonnement_se_dit_sans_redemander() {
+    let monde = monde(vec![
+        vec![json!({"trop": "abonnement"})],
+        vec![texte("Jamais."), fin("stop")],
+    ]);
+    let vue = monde.boucle.commencer(nouveau("Bonjour.")).await.unwrap();
+    let fini = attendre_l_etat(&monde.boucle, vue["id"].as_str().unwrap(), "echec").await;
+    assert_eq!(fini["fin"]["code"], "chatgpt-limite-atteinte");
+    assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

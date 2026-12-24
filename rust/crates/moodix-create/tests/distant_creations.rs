@@ -496,7 +496,14 @@ async fn une_video_arretee_moodix_cesse_de_la_suivre_dit_qu_elle_sera_payee_et_l
         travail["error"],
         json!("Moodix ne suit plus cette vidéo : elle continue chez OpenRouter et sera payée.")
     );
-    assert_eq!(monde.resume().await["month"]["label"], json!("0,38 $"));
+    assert_eq!(travail["cloud"]["sent"], json!(true));
+    let resume = monde.resume().await;
+    assert_eq!(resume["month"]["label"], json!("0,38 $"));
+    // À retrouver tout de suite, sans dire que Moodix s'est arrêté.
+    assert_eq!(
+        resume["lost"][0]["said"],
+        json!("Une vidéo CLOUD n’a pas été suivie jusqu’à sa fin : elle a pu être payée.")
+    );
     // La place rendue : l'autre proposition part.
     monde.generer(&autre).await.unwrap();
     assert!(monde.distant.arreter(None, None));
@@ -1156,20 +1163,17 @@ async fn monde_runware(dossier: &std::path::Path, faux: &faux_cloud::Faux) -> co
     monde
 }
 
-/// La vidéo est prise par Runware et payée, sa réponse se perd : comptée une fois, et retrouvée au lancement suivant par
+/// La vidéo est prise par Runware et payée, sa réponse se perd : comptée une fois, et retrouvée sans relancer Moodix par
 /// l'identifiant que Moodix lui avait donné, sans nouvel envoi.
 #[tokio::test]
 async fn une_video_runware_payee_dont_la_reponse_se_perd_se_retrouve() {
     let faux = faux_cloud::runware(0).await;
     let dossier = moodix_essais::dossier().unwrap();
-    {
-        let monde = monde_runware(dossier.path(), &faux).await;
-        let proposition = monde.video(json!({ "prompt": "LOST" })).await.unwrap();
-        monde.generer(&proposition).await.unwrap();
-        assert_eq!(monde.fini().await["state"], json!("error"));
-        assert_eq!(monde.lignes().await[0]["state"], json!("unknown"));
-    }
     let monde = monde_runware(dossier.path(), &faux).await;
+    let proposition = monde.video(json!({ "prompt": "LOST" })).await.unwrap();
+    monde.generer(&proposition).await.unwrap();
+    assert_eq!(monde.fini().await["state"], json!("error"));
+    assert_eq!(monde.lignes().await[0]["state"], json!("unknown"));
     let resume = monde.resume().await;
     let id = resume["lost"][0]["id"]
         .as_str()

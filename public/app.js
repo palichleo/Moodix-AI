@@ -1385,8 +1385,11 @@ function updateControls() {
   // Studio drawn again when that changes).
   const held = Boolean(s.toolJob?.blocked);
   state.demandes?.carte(held, { dit: HELD_WORDS, liberer: () => recoverGPU() });
-  if (held !== Boolean(state.gpuHeld)) {
+  // Une création payante que le Studio ne suit pas (la page rechargée pendant elle) le retient aussi.
+  const paying = Boolean(payingJob());
+  if (held !== Boolean(state.gpuHeld) || paying !== Boolean(state.payingHeld)) {
     state.gpuHeld = held;
+    state.payingHeld = paying;
     state.studio?.render?.();
   }
   const running = ['loading', 'ready', 'stopping'].includes(s.state);
@@ -3780,6 +3783,11 @@ function workHeld() {
   }
   return '';
 }
+/** La création payante que le serveur fait, dans quelque conversation que ce soit : une à la fois. */
+const payingJob = () => {
+  const job = state.status?.toolJob;
+  return job?.cloud && !['done', 'error', 'cancelled'].includes(job.state) ? job : null;
+};
 /**
  * (21/12) La conversation dont une proposition attend dans le Studio quand ce n'est pas celle montrée (le Studio n'en
  * tient qu'une : une réponse d'ailleurs l'y a posée), sinon null.
@@ -4953,6 +4961,7 @@ async function runInStudio(proposal, { signal, onProgress, conversationId: talkI
           )
         ).json(),
     });
+    if (fin.depense) return { record: null, cancelled: true, error: fin.depense };
     if (!fin.stopped) return { record: fin.record ?? null, failed: Boolean(fin.failed), error: fin.error ?? '' };
     view.article.remove();
     // Son fil finit comme avant elle : une conversation neuve retrouve son accueil.
@@ -5716,6 +5725,7 @@ const studioUI = setupStudio({
         ? 'Génération en cours dans cette conversation : attendez sa fin.'
         : 'Moodix répond : attendez la fin de sa réponse.'
       : ''),
+  paying: () => (payingJob() ? 'Une création payante est en cours : attendez sa fin.' : ''),
   nameOf: id => titleOf(id),
   // The pointer of Moodix AI sets the Studio: the places of the page wait for it (2 to 3 s).
   onLock: () => updateControls(),

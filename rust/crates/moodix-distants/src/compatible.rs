@@ -497,6 +497,12 @@ pub fn evenement_normalise(evenement: Value, hote: &str, etat: &mut EtatDesAppel
     {
         delta.insert("reasoning_content".into(), json!(reflexion));
     }
+    // Un refus de répondre (OpenAI) vient à la place du texte : ses mots sont la réponse.
+    if let Some(Value::String(refus)) = delta.shift_remove("refusal")
+        && !delta.get("content").is_some_and(vrai)
+    {
+        delta.insert("content".into(), json!(refus));
+    }
     delta.shift_remove("reasoning");
     delta.shift_remove("reasoning_details");
     if let Some(Value::Array(appels)) = delta.get("tool_calls").cloned() {

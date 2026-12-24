@@ -1053,7 +1053,9 @@ codes! {
     DistantSansReponse => "distant-sans-reponse", 502;
     DistantSansOutils => "distant-sans-outils", 502;
     DistantSansImages => "distant-sans-images", 502;
+    DistantCertificatRefuse => "distant-certificat-refuse", 502;
     DistantCleRefusee => "distant-cle-refusee", 502;
+    DistantCleDuChampRefusee => "distant-cle-du-champ-refusee", 502;
     DistantAccesRefuse => "distant-acces-refuse", 502;
     DistantCreditEpuise => "distant-credit-epuise", 502;
     DistantModeleInconnu => "distant-modele-inconnu", 502;

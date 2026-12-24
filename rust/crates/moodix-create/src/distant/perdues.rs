@@ -1,6 +1,6 @@
-//! Les créations parties chez un service et perdues de vue quand Moodix s'est arrêté : une ligne du registre « sent »
-//! (un arrêt brutal) ou « unknown », avec son travail chez le service, sans prise, écrite par un lancement d'avant et
-//! de moins de trois jours. Rien n'est repris de lui-même : elles sont dites dans Paramètres › Cloud, avec
+//! Les créations parties chez un service et perdues de vue (Moodix arrêté, le réseau coupé, « Arrêter ») : une ligne du
+//! registre « sent » (un arrêt brutal) ou « unknown », avec son travail chez le service, sans prise, que rien ne suit
+//! plus et de moins de trois jours. Rien n'est repris de lui-même : elles sont dites dans Paramètres › Cloud, avec
 //! « Retrouver » (une lecture chez le service, jamais un nouvel envoi) et « J'ai vu ».
 
 use std::sync::Arc;
@@ -23,8 +23,8 @@ const JOURS: i64 = 3;
 /// « Retrouver » attend son service dix minutes au plus.
 const CHERCHER: Duration = Duration::from_secs(10 * 60);
 
-/// Ce qui est dit d'une création perdue de vue, selon sa sorte.
-pub fn phrase(media: Option<&str>) -> String {
+/// Ce qui est dit d'une création perdue de vue, selon sa sorte ; `arret` : Moodix s'est arrêté pendant qu'elle se faisait.
+pub fn phrase(media: Option<&str>, arret: bool) -> String {
     let sorte = match media {
         Some("video") => "Une vidéo",
         Some("image") => "Une image",
@@ -36,7 +36,13 @@ pub fn phrase(media: Option<&str>) -> String {
     } else {
         "elle a pu être payée"
     };
-    format!("{sorte} CLOUD était en cours quand Moodix s’est arrêté : {payee}.")
+    if arret {
+        format!("{sorte} CLOUD était en cours quand Moodix s’est arrêté : {payee}.")
+    } else if media == Some("audio") {
+        format!("{sorte} CLOUD n’a pas été suivi jusqu’à sa fin : {payee}.")
+    } else {
+        format!("{sorte} CLOUD n’a pas été suivie jusqu’à sa fin : {payee}.")
+    }
 }
 
 fn ouverte(ligne: &Ligne) -> bool {
@@ -98,7 +104,10 @@ impl Distant {
                 if let Some(appel) = ligne.get("callId").filter(|appel| super::vrai(Some(appel))) {
                     perdue.insert("callId".into(), appel.clone());
                 }
-                perdue.insert("said".into(), json!(phrase(media)));
+                perdue.insert(
+                    "said".into(),
+                    json!(phrase(media, ligne.get("state") == Some(&json!("sent")))),
+                );
                 Value::Object(perdue)
             })
             .collect())

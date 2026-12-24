@@ -3142,6 +3142,37 @@ test('while the generation engine starts, the Studio says so in the place of « 
   }
 });
 
+test('a paid creation this page does not follow (reloaded meanwhile): « Créer » with a CLOUD model waits, and says why', async () => {
+  const WHY = 'Une création payante est en cours : attendez sa fin.',
+    cloud = absentModel('cloud:seedance-2-0-mini', 'Seedance 2.0 Mini', {
+      ready: true,
+      cloud: { account: 'runware', accountName: 'Runware', formats: ['16:9'], prices: { unit: 'image', by: { '|16:9': 0.04 } } },
+    });
+  let paying = WHY;
+  const page = await studioPage(
+    { create_image: [cloud] },
+    { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }) },
+    { extra: { paying: () => paying } },
+  );
+  const press = async () => {
+    page.studio.render();
+    const [go] = page.body.find('studio-go');
+    go.onclick?.({ detail: 1 });
+    await settle();
+    return [page.asked.filter(([route]) => route === 'tools/action').length, go.title === WHY];
+  };
+  try {
+    page.mode('image');
+    page.prompt().value = 'A red cat asleep on a window sill.';
+    page.prompt().oninput();
+    assert.deepEqual(await press(), [0, true]);
+    paying = '';
+    assert.equal((await press())[0], 1);
+  } finally {
+    page.restore();
+  }
+});
+
 test('(0.6.767) while the engine starts, « Créer » with a CLOUD model waits for nothing; a local one waits', async () => {
   // (RAPPORT-STUDIO of 05/12: « Créer » waited for the engine of this computer, which a CLOUD creation never uses.)
   const engine = { state: 'starting' },

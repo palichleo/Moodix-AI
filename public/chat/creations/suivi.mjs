@@ -128,6 +128,19 @@ export async function jusquALaFin(api, travail, { request, talkId, signal, dire,
     part: travail.part,
   };
 }
+/**
+ * Une création payante arrêtée par vous : ce que le serveur dit de sa dépense quand elle était déjà partie (elle est payée
+ * quand même) ; '' sinon. Il finit de l'arrêter pendant ce temps.
+ */
+export async function depenseArretee(api, { cloud, call }) {
+  for (let regard = 0; cloud && regard < 12; regard++) {
+    const travail = await travailEnCours(api);
+    if (travail && !est(travail, { call })) return '';
+    if (FINIS.includes(travail?.state)) return travail.cloud?.sent ? (travail.error ?? '') : '';
+    await pause(DEPART / 2);
+  }
+  return '';
+}
 /** Où elle en est, pour son cadre (vivant/avancee.mjs) : tant qu'elle se charge, elle ne compte pas. */
 export function avanceeDe({ fraction = null, phase, state = '', previewUrl = '', progress = '', elapsed = null }) {
   const compte = Number.isFinite(fraction) && phase !== 'chargement';

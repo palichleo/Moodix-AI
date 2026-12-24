@@ -1088,10 +1088,18 @@ impl Distant {
                     let _ = registre::regler(&self.base, ligne, change).await;
                 }
                 let partie = ligne.is_some();
+                // Plus suivie : « Retrouver » la relit tout de suite, sans attendre le lancement suivant.
+                if let Some(ligne) = &ligne {
+                    tenir(&self.etat).miennes.remove(ligne);
+                }
                 self.changer_le_travail(|travail| {
                     travail.fin.get_or_insert(maintenant);
                     if annulation.est_annulee() {
                         travail.etat = EtatTravail::Arrete;
+                        // Arrêtée trop tard pour ne rien coûter : la page le dit.
+                        if partie {
+                            travail.cloud.insert("sent".into(), json!(true));
+                        }
                         travail.erreur = Some(
                             if proposition.nuage.media == Media::Video && partie {
                                 Probleme::new(Code::CloudVideoPlusSuivie).avec("compte", compte.nom())
@@ -1195,6 +1203,7 @@ impl Distant {
         if annulation.est_annulee() {
             let _ = regler(etat("refused")).await;
             *reglee = true;
+            *ligne = None;
             return Err(Fin::Arret);
         }
         let dossier = self.dossier_des_telechargements();

@@ -50,6 +50,7 @@ export function suitesDesCreations({ api, notice, aLaMain }) {
         boutons = (refusee ? [modifier] : [refaire, modifier]).map(un => bouton({ ...un, sorte: 'doux' }));
       ligne.append(...boutons);
       place.after(ligne);
+      return { redire: autre => (ligne.firstChild.textContent = autre) };
     },
     /** Dans son cadre, pourquoi elle a échoué, et ce qu'on peut faire ; `plus` : la taille plus petite à proposer. */
     rater(place, cadre, erreur, { plus = null, ...sur }) {

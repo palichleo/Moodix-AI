@@ -174,6 +174,17 @@ fn un_evenement_est_lu_comme_celui_de_llama_cpp() {
 }
 
 #[test]
+fn un_refus_de_repondre_se_lit() {
+    let mut etat = EtatDesAppels::new(false);
+    let lu = evenement_normalise(
+        json!({ "choices": [{ "delta": { "content": null, "refusal": "Je ne peux pas." } }] }),
+        "h",
+        &mut etat,
+    );
+    assert_eq!(lu["choices"][0]["delta"], json!({ "content": "Je ne peux pas." }));
+}
+
+#[test]
 fn un_refus_est_dit_a_l_utilisateur_jamais_en_401() {
     let dit =
         |statut, corps: Value| refus_du_service(statut, &json!(corps.to_string()), "api.mistral.ai", "mistral-medium");
@@ -181,7 +192,7 @@ fn un_refus_est_dit_a_l_utilisateur_jamais_en_401() {
     assert_eq!(refuse.statut, 502);
     assert_eq!(
         refuse.texte(),
-        "La clé d’API est refusée par api.mistral.ai (Unauthorized). Vérifiez-la dans Paramètres › Cloud."
+        "La clé d’API est refusée par api.mistral.ai (Unauthorized). Vérifiez-la dans Paramètres › Moodix AI."
     );
     assert!(
         dit(404, json!({ "error": { "message": "Invalid model: mistral-medium" } }))

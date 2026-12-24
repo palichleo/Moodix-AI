@@ -138,6 +138,15 @@ fn probleme_de(echec: Echec) -> Probleme {
     echec.probleme()
 }
 
+/// Le refus d'un serveur à une adresse, dit dans son éditeur : le champ de la clé est sous les yeux.
+fn dans_l_editeur(echec: Echec) -> Probleme {
+    let mut probleme = echec.probleme();
+    if probleme.code == Code::DistantCleRefusee {
+        probleme.code = Code::DistantCleDuChampRefusee;
+    }
+    probleme
+}
+
 /// ChatGPT, Claude ou OpenRouter choisi pour le chat (son compte associé : une clé pour Claude). Sa connexion est
 /// faite la première fois, avec un modèle qu'il propose.
 async fn fournisseur(State(etat): State<Etat>, requete: Request) -> Resultat {
@@ -293,7 +302,7 @@ async fn essayer(State(etat): State<Etat>, requete: Request) -> Resultat {
         )
         .await
     }
-    .map_err(probleme_de)?;
+    .map_err(dans_l_editeur)?;
     let reponse = match reponse {
         Reponse::Entiere(entiere) => entiere,
         Reponse::Flux(_) => Value::Null,
@@ -335,7 +344,9 @@ async fn lister(State(etat): State<Etat>, requete: Request) -> Resultat {
         )
         .map_err(Probleme::interne)?,
         _ => {
-            let ids = compatible::lister(&brouillon, &annulation).await.map_err(probleme_de)?;
+            let ids = compatible::lister(&brouillon, &annulation)
+                .await
+                .map_err(dans_l_editeur)?;
             Value::Array(ids.into_iter().map(|id| json!({ "id": id, "name": id })).collect())
         }
     };

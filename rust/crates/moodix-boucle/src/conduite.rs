@@ -2686,14 +2686,12 @@ impl From<Probleme> for Arret {
 /// Les refus de suite pour trop de demandes après lesquels le tour s'arrête.
 const TROP_MAX: u32 = 3;
 
-/// Un refus d'un service distant pour trop de demandes à la fois (429).
+/// Un refus d'un service distant pour trop de demandes à la fois (429). La limite d'un abonnement ChatGPT n'en est pas
+/// un : elle dure des heures, et se dit tout de suite.
 fn trop_de_demandes(probleme: &Probleme) -> bool {
     matches!(
         probleme.code,
-        Code::ClaudeLimiteAtteinte
-            | Code::ChatgptLimiteAtteinte
-            | Code::ChatgptTropDeDemandes
-            | Code::DistantLimiteAtteinte
+        Code::ClaudeLimiteAtteinte | Code::ChatgptTropDeDemandes | Code::DistantLimiteAtteinte
     )
 }
 

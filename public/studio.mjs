@@ -555,6 +555,8 @@ export function setupStudio({
   mayBegin = () => true,
   // Why nothing can be made now, in the user's words: a work goes on in another conversation; ''.
   elsewhere = () => '',
+  // Une création payante que le serveur fait et que cette page ne suit peut-être pas ; '' sans elle.
+  paying = () => '',
   // The name of a conversation, said where the Studio is held by it.
   nameOf = () => '',
   // The moment Moodix AI sets the Studio begins (true) or ends (false).
@@ -5507,7 +5509,7 @@ export function setupStudio({
   const alone = () => Boolean(bound || current()?.cloud);
   /** Ce qui retient toute la page un instant (une conversation qui s'ouvre) ; le reste, la file l'attend. */
   const pageHeld = () => blocked(!alone());
-  const elseHeld = () => (alone() ? elsewhere() : '');
+  const elseHeld = () => (alone() ? elsewhere() || (working ? '' : paying()) : '');
   /** La création montrée : celle qui se fait, sinon la première qui se prépare, dans le projet de la page. */
   function regard(flight = null) {
     const here = [...flights].filter(one => one.project === project()),
@@ -5580,7 +5582,9 @@ export function setupStudio({
       refused = '',
       // (0.6.176) Stopped, from here (« Arrêter ») or on the server (the Chat's « Interrompre la réponse »,
       // a card answered « Annuler »): a stop, wherever it came from, and said with one word.
-      halted = false;
+      halted = false,
+      // Arrêtée une fois partie chez un service payant : ce qu'elle coûte quand même.
+      spent = '';
     // (0.6.324) Stopped while the server answered: the request it made there is cancelled, as stop() does once it
     // knows it (pressed before tools/action answered, it stayed waiting on the server for its 15 minutes).
     const cancelIfStopped = () => controller.signal.throwIfAborted();
@@ -5699,6 +5703,7 @@ export function setupStudio({
       else if (!done.record) {
         // (0.6.714) « Annuler » in the window of the price of a CLOUD creation: stopped, nothing paid.
         halted = done.cancelled === true || done.denied === true;
+        if (halted) spent = done.error ?? '';
         throw Error(done.error || 'La génération a échoué.');
       } else made = done.record.id;
       // (0.6.466) The page of a creation is left only by that very one: the form was free meanwhile.
@@ -5711,7 +5716,7 @@ export function setupStudio({
       halted ||= controller.signal.aborted;
       // Pas encore dans la file : sa proposition ne reste pas à attendre au serveur.
       if (asks?.requestId && !work.queued && !work.started) api('tools/cancel', { requestId: asks.requestId }).catch(() => {});
-      const said = halted ? 'Génération arrêtée.' : error.message;
+      const said = halted ? spent || 'Génération arrêtée.' : error.message;
       // (0.6.555) An object refused for the background of its image: that image keeps « Générer » greyed (objectHeld).
       if (promptless(asked) && !halted && OBJECT_PAGE.refused.test(said) && wanted?.args?.source)
         objectHeld = { key: JSON.stringify(wanted.args.source), reason: said };

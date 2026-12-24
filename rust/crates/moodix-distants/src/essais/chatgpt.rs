@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use moodix_core::Annulation;
 use moodix_core::coffre::{Coffre, CoffreEnMemoire, NomDeCle};
+use moodix_core::{Annulation, Code};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
 use serde_json::{Value, json};
@@ -672,6 +672,34 @@ fn les_refus_de_chatgpt_dits_a_l_utilisateur() {
             json!({ "error": { "code": "subscription_sharing_usage_limit_exceeded" } })
         )
         .compte_perdu()
+    );
+}
+
+/// La limite de l'abonnement dure des heures, trop de demandes à la fois quelques secondes : seule la seconde se redemande.
+#[test]
+fn la_limite_de_l_abonnement_n_est_pas_trop_de_demandes() {
+    let code = |erreur: Value| refus_chatgpt(429, &json!({ "error": erreur })).probleme().code;
+    assert_eq!(
+        code(json!({ "code": "subscription_sharing_usage_limit_exceeded" })),
+        Code::ChatgptLimiteAtteinte
+    );
+    assert_eq!(code(json!({ "message": "Slow down" })), Code::ChatgptTropDeDemandes);
+}
+
+#[tokio::test]
+async fn un_refus_de_repondre_se_lit() {
+    let evenements = concat!(
+        "data: {\"type\":\"response.refusal.delta\",\"delta\":\"Je ne peux pas \"}\n\n",
+        "data: {\"type\":\"response.refusal.delta\",\"delta\":\"vous aider.\"}\n\n",
+        "data: {\"type\":\"response.completed\",\"response\":{}}\n\n"
+    );
+    let lecteur = crate::reseau::LecteurSse::de(vec![Ok(evenements.into())], None);
+    let entiere = crate::flux::entiere(chatgpt::morceaux(lecteur, false, Annulation::new()))
+        .await
+        .unwrap();
+    assert_eq!(
+        entiere.pointer("/choices/0/message/content"),
+        Some(&json!("Je ne peux pas vous aider."))
     );
 }
 

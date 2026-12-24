@@ -1066,6 +1066,26 @@ test('lancée du Studio : sa prise dans la conversation ; arrêtée là-bas, rie
   assert.equal(echouee.dit.failed, true);
 });
 
+test('payante, arrêtée une fois partie : le Studio et sa conversation disent qu’elle sera payée ; pas partie, rien', async t => {
+  const DEPENSE = 'Moodix ne suit plus cette vidéo : elle continue chez Runware et sera payée.',
+    { reponse, creations, s } = monter(t),
+    arretee = async cloud => {
+      const view = reponse(),
+        halte = new AbortController();
+      s.travail = enCours({ cloud: {} });
+      const dite = creations.duStudio({ view, request: payante(), talkId: 'c1', signal: halte.signal, partir: async () => s.travail });
+      await souffle();
+      s.travail = travail({ state: 'cancelled', record: null, error: cloud.sent ? DEPENSE : 'Création arrêtée.', cloud });
+      halte.abort();
+      return { dit: await dite, view };
+    };
+  const payee = await arretee({ sent: true });
+  assert.deepEqual(payee.dit, { stopped: true, depense: DEPENSE });
+  assert.match(ligne(payee.view).textContent, new RegExp(DEPENSE));
+  const gratuite = await arretee({});
+  assert.deepEqual([gratuite.dit, ligne(gratuite.view)], [{ stopped: true }, null]);
+});
+
 /* ---------- une conversation rouverte */
 
 test('relue faite : son cadre, puis sa prise quand on le voit ; rien n’est dessiné avant', async t => {
