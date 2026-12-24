@@ -4,10 +4,11 @@
 use std::fs;
 use std::path::PathBuf;
 
-use serde_json::json;
+use serde_json::{Map, json};
 
 use super::*;
 use crate::corbeille::{self, Dossiers, Pourquoi};
+use crate::projets::INBOX;
 use crate::{Base, conversations};
 
 const CONV: &str = "11111111-2222-4333-8444-555555555555";
