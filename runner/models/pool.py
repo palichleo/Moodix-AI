@@ -35,9 +35,10 @@ FLOOR_GIB = 9
 
 # The share that stays on the card is read from its file in pieces of this size, each laid there before the next
 # is read (see WeightPool.preload), and what a piece must leave of the RAM. A piece is small so that every
-# computer has the room: read whole, 7 GiB found none on 16 GiB of RAM, nor on 32 beside the locked part.
-PIECE = GiB
-PIECE_RESERVE = GiB
+# computer has the room, for it and for the next one read meanwhile: read whole, 7 GiB found none on 16 GiB
+# of RAM, nor on 32 beside the locked part.
+PIECE = GiB // 4
+PIECE_RESERVE = GiB // 2
 
 
 def require(label, working_gib, smaller, measured=None):
@@ -531,10 +532,14 @@ class WeightPool:
         for location, adapters in self.adapted.items():
             self.adapter(location, adapters)
         pieces = self._pieces()
+        following = dict(zip(pieces, list(pieces.values())[1:]))
         try:
             for location in self.order:
                 for name, keys in pieces.get(location, {}).items():
                     self.stores[name].gather(keys, PIECE_RESERVE)
+                for name, keys in following.get(location, {}).items():
+                    if hasattr(self.stores[name], 'foresee'):
+                        self.stores[name].foresee(keys, PIECE_RESERVE)
                 self.bundle(location)
                 if location not in self.gpu:
                     break

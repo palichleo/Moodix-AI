@@ -13,7 +13,7 @@ Python. Here, with the same weights and the same result:
 Measured on an RTX 4070 Super, 121 frames, in the same tiles: 896 x 1600 decoded in 31.5 s
 instead of 61, 288 x 512 in 3.9 s instead of 5.9 (and 19.6 the first time); the same frames to
 0.1 of 255 on average (PSNR 57 to 59 dB). With nothing to compile, the tiles are then as large
-as memory allows (ltx25.plan_tiles).
+as memory allows (ltx25.decode_plan).
 
 `decode_groups` is the tiled decode itself, a group of frames at a time: diffusers' keeps every
 decoded tile on the GPU and joins them there at the end, two and a half times the pixels of

@@ -26,6 +26,8 @@ def sample(path, count=3, side=512, quality=80):
     longest side `side` pixels at most, each the first frame at or after its time."""
     import av
 
+    from runner.video.stream import seen
+
     path = Path(path)
     if path.suffix.lower() not in EXTENSIONS or not path.is_file():
         raise ValueError('Not a video file')
@@ -53,7 +55,7 @@ def sample(path, count=3, side=512, quality=80):
                     break
             if picture is None:
                 continue
-            image = picture.to_image().convert('RGB')
+            image = seen(picture).convert('RGB')
             image.thumbnail((side, side))
             buffer = io.BytesIO()
             image.save(buffer, format='JPEG', quality=quality)

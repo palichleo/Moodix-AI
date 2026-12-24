@@ -359,5 +359,106 @@ class VideoTests(unittest.TestCase):
                 validate_loras(styled, headers)
 
 
+class TurnedVideoTests(unittest.TestCase):
+    """A phone held upright films lying, with a note to turn what is shown. The page and the ffmpeg of the film
+    turn it; the engine read it lying: such a clip came out lying once enlarged or smoothed, was described and
+    refilmed lying, and could not be continued (its size was not the one the page had read)."""
+
+    def clip(self, folder, turn):
+        """A second of video, 96 x 64 as it is kept: blue at the top left, red elsewhere, to be turned by `turn`."""
+        import av
+        import numpy as np
+
+        pixels = np.zeros((64, 96, 3), dtype=np.uint8)
+        pixels[..., 0] = 255
+        pixels[:32, :48] = (0, 0, 255)
+        path = Path(folder) / f'{turn}.mp4'
+        with av.open(str(path), 'w') as target:
+            stream = target.add_stream('libx264', rate=24, options={'crf': '1'})
+            stream.width, stream.height, stream.pix_fmt = 96, 64, 'yuv420p'
+            if turn:
+                stream.set_display_rotation(turn)
+            for _ in range(24):
+                target.mux(stream.encode(av.VideoFrame.from_ndarray(pixels, format='rgb24')))
+            target.mux(stream.encode())
+        return path
+
+    def test_every_reading_shows_a_clip_as_the_players_do(self):
+        import base64
+        import io
+        import subprocess
+
+        import imageio_ffmpeg
+        import numpy as np
+        from PIL import Image
+
+        from runner.video import film, frames, still, stream
+        from runner.video.continuation import source_tail
+
+        def corner(picture):
+            """Which corner is blue: (it is at the bottom, it is at the right)."""
+            blue = np.asarray(picture.convert('RGB')).astype(int)[..., 2] > 128
+            rows, columns = np.nonzero(blue)
+            return bool(rows.mean() > blue.shape[0] / 2), bool(columns.mean() > blue.shape[1] / 2)
+
+        with tempfile.TemporaryDirectory() as folder:
+            for turn in (0, 90, 180, -90):
+                with self.subTest(turn=turn):
+                    path, shown = self.clip(folder, turn), Path(folder) / 'shown.png'
+                    command = [imageio_ffmpeg.get_ffmpeg_exe(), '-v', 'error', '-y', '-i', str(path)]
+                    subprocess.run([*command, '-frames:v', '1', str(shown)], check=True)
+                    with Image.open(shown) as image:
+                        size, blue = image.size, corner(image)
+                    self.assertEqual(size, (64, 96) if turn % 180 else (96, 64))
+                    found = stream.probe(path)
+                    self.assertEqual((found['width'], found['height']), size)
+                    read = list(stream.frames(path))
+                    self.assertEqual((len(read), read[0].shape), (24, (size[1], size[0], 3)))
+                    self.assertTrue(read[0].flags['C_CONTIGUOUS'])
+                    described = frames.sample(path, 1)[0]['url'].partition(',')[2]
+                    asked = dict(overlap_frames=9, frames=17, fps=24, width=size[0], height=size[1])
+                    pictures = {
+                        'read': Image.fromarray(read[0]),
+                        'still': still.still(path)[0],
+                        'described': Image.open(io.BytesIO(base64.b64decode(described))),
+                        'continued': source_tail(str(path), asked)[0][0],
+                    }
+                    for name, picture in pictures.items():
+                        self.assertEqual((picture.size, corner(picture)), (size, blue), name)
+                    strip = film.pictures(path, 1)[0]
+                    self.assertEqual(corner(strip), blue, 'the strip of the timeline')
+
+    def test_a_clip_filmed_upright_is_enlarged_upright(self):
+        import torch
+
+        from runner.models import rrdbnet
+        from runner.pipelines import realesrgan
+        from runner.video.stream import probe
+        from unittest import mock
+
+        class Twice(torch.nn.Module):
+            scale = 2
+
+            def __init__(self):
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.zeros(1))
+
+        def upscale(_model, picture, tile):
+            return torch.nn.functional.interpolate(picture, scale_factor=2)
+
+        with tempfile.TemporaryDirectory() as folder:
+            source = self.clip(folder, -90)
+            asked = dict(
+                id='job', mediaType='video', parameters={}, components={'upscaler': 'model'},
+                references=[dict(input='source', role='source', path=str(source))],
+            )  # fmt: skip
+            with mock.patch.multiple(rrdbnet, load=lambda _path: Twice(), upscale=upscale):
+                result = realesrgan.generate(asked, dict(outputRoot=folder), lambda **_data: None)
+            made = result['outputs'][0]
+            self.assertEqual((made['width'], made['height']), (128, 192))
+            found = probe(Path(folder) / made['subfolder'] / made['filename'])
+            self.assertEqual((found['width'], found['height'], found['frames']), (128, 192, 24))
+
+
 if __name__ == '__main__':
     unittest.main()

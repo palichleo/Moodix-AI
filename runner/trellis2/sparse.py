@@ -285,17 +285,3 @@ def spread(x, coords, place, factor=2, spatial_cache=None):
     feats = x.feats.reshape(x.feats.shape[0] * cut, -1)[place]
     shape = None if x._shape is None else torch.Size([x._shape[0], x._shape[1] // cut])
     return SparseTensor(feats, coords, shape, tuple(s / factor for s in x._scale), spatial_cache)
-
-
-class SparseChannel2Spatial(nn.Module):
-    """Upsampling by `factor`: the channels of each voxel spread over the children its subdivision keeps."""
-
-    def __init__(self, factor=2):
-        super().__init__()
-        self.factor = factor
-
-    def forward(self, x, subdivision):
-        if subdivision is None:
-            raise ValueError('A subdivision is needed to upsample (none is kept from a downsampling here)')
-        coords, place = subdivide(x.coords, subdivision.feats, self.factor)
-        return spread(x, coords, place, self.factor)

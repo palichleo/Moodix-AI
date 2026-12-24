@@ -750,16 +750,8 @@ class FamilyTests(unittest.TestCase):
         self.assertIsNone(cutout.cut(image))
         kept = np.zeros((60, 90), np.uint8)
         kept[10:40, 20:70] = 255
-        asked = []
-
-        def load(weights, device):
-            asked.append((weights, device))
-            return 'network'
-
-        with mock.patch.object(birefnet, 'load', load), \
-                mock.patch.object(birefnet, 'matte', lambda model, picture: Image.fromarray(kept, 'L')):
-            cut = cutout.cut_any(image, 'birefnet.safetensors', 'cpu')
-        self.assertEqual(asked, [('birefnet.safetensors', 'cpu')])
+        with mock.patch.object(birefnet, 'matte', lambda model, picture: Image.fromarray(kept, 'L')):
+            cut = cutout.cut_with('network', image)
         self.assertEqual((cut.mode, cut.size), ('RGBA', (90, 60)))
         self.assertTrue(np.array_equal(np.asarray(cut)[:, :, 3], kept))
         self.assertTrue(np.array_equal(np.asarray(cut)[:, :, :3], np.asarray(image)))
@@ -768,10 +760,9 @@ class FamilyTests(unittest.TestCase):
 
         self.assertEqual(pipeline.preprocess_image(cut).size, (518, 518))
         # Nothing kept: said in French and short, before anything of TRELLIS is loaded.
-        with mock.patch.object(birefnet, 'load', load), \
-                mock.patch.object(birefnet, 'matte', lambda model, picture: Image.new('L', picture.size, 90)):
+        with mock.patch.object(birefnet, 'matte', lambda model, picture: Image.new('L', picture.size, 90)):
             with self.assertRaises(ValueError) as nothing:
-                cutout.cut_any(image, 'birefnet.safetensors', 'cpu')
+                cutout.cut_with('network', image)
         self.assertEqual(str(nothing.exception), cutout.NOTHING_FOUND)
         self.assertIn('Aucun objet', cutout.NOTHING_FOUND)
         # The family asks for the file, and the shipped workflow names it.

@@ -158,17 +158,6 @@ def finer_coords(decoder, slat, normalization=None, resolution=1024, max_tokens=
 
 
 @torch.no_grad()
-def sample_shape_cascade(flow_lr, flow, decoder, sampler, params, normalization, cond_lr, cond, coords, generator,
-                         device, step=None, resolution=1024, max_tokens=49152, lr_resolution=512):
-    """The cascade of TRELLIS.2 with its three networks at hand: the latent of the shape at lr_resolution, its
-    voxels made finer (`finer_coords`), the latent sampled again on them. → (the latent, the resolution kept)."""
-    slat = sample_shape(flow_lr, sampler, params, normalization, cond_lr, coords, generator, device, step)
-    coords, resolution = finer_coords(decoder, slat, normalization, resolution, max_tokens, lr_resolution)
-    slat = sample_shape(flow, sampler, params, normalization, cond, coords, generator, device, step)
-    return slat, resolution
-
-
-@torch.no_grad()
 def sample_texture(flow_model, sampler, params, shape_normalization, normalization, cond, shape_slat, generator,
                    device, step=None):
     """The latent of the colours on the voxels of the shape: sampled from noise beside the latent of the shape

@@ -12,6 +12,8 @@ def source_tail(path, parameters, overlaps=OVERLAPS, default=9):
     MiniMax-H3: 17n+5)."""
     import av
 
+    from runner.video.stream import probe, seen
+
     count = parameters.get('overlap_frames', default)
     if count not in overlaps or count >= parameters['frames']:
         choices = ', '.join(map(str, overlaps))
@@ -28,9 +30,11 @@ def source_tail(path, parameters, overlaps=OVERLAPS, default=9):
                 f'La vidéo source est à {fps:g} images/s ; la suite serait générée à {parameters["fps"]:g} images/s. '
                 'Elle ne peut pas être prolongée telle quelle.'
             )
-        if (video.width, video.height) != (parameters['width'], parameters['height']):
+        info = probe(path)
+        width, height = info['width'], info['height']
+        if (width, height) != (parameters['width'], parameters['height']):
             raise ValueError(
-                f'La vidéo source fait {video.width}×{video.height} ; la suite serait générée en '
+                f'La vidéo source fait {width}×{height} ; la suite serait générée en '
                 f'{parameters["width"]}×{parameters["height"]}. Elle ne peut pas être prolongée telle quelle.'
             )
         duration = (
@@ -45,7 +49,7 @@ def source_tail(path, parameters, overlaps=OVERLAPS, default=9):
             source.seek(int(start / video.time_base), stream=video, backward=True)
         tail = deque(maxlen=count)
         for frame in source.decode(video):
-            tail.append(frame.to_image())
+            tail.append(seen(frame))
         if len(tail) != count:
             raise ValueError('Source video is shorter than the chosen overlap')
         return list(tail), dict(

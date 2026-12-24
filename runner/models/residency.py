@@ -20,6 +20,7 @@ import os
 import sys
 import threading
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from runner.models import forgotten
 from runner.models.headers import header_size
@@ -31,6 +32,10 @@ RESERVE = 12 * GiB  # never let arenas push free RAM below this
 # nothing (« CUDA error: out of memory » at the first copy), 14.5 GiB ran well.
 PIN_SHARE = 0.45
 MIN_PINNED = 1024**2  # nor a buffer this small
+# RAM is locked in blocks of this size at most. On 24/12 (32 GiB of RAM, driver 621.40) the system refused more
+# than 7.5 GiB in one block, where 14.2 had passed on 16/12, and took 12 to 14 in blocks of 512 MiB or 2 GiB: the
+# whole part of a video model was copied from unlocked memory at every step.
+PIN_BLOCK = GiB
 # What the weights a model copies to the GPU at every step leave to the system and to the other
 # programs when they are read into locked RAM (Residency.partial): a quarter of the RAM, 4 GiB
 # at least. Beyond that the other programs give way: Windows moves their idle memory to its
@@ -42,9 +47,11 @@ OTHERS_FLOOR = 4 * GiB
 # A part cut short for want of RAM is worth building from this size on.
 MIN_PART = GiB
 PAGE = 4096  # where a partial arena's tensors start (see Residency.partial, _pin)
-CHUNK = 64 * 1024**2
+CHUNK = 32 * 1024**2
 # Threads that read a file into an arena together (see _fill).
 READERS = 4
+# The thread that starts the reading of the next piece of a file (see Store.foresee).
+AHEAD = ThreadPoolExecutor(1, 'ahead')
 
 _DTYPES = {
     'F64': 'float64',
@@ -134,10 +141,24 @@ def forget_refusal(torch, load=ctypes.CDLL, platform=sys.platform):
         return False
 
 
+def _blocks(length, cuts):
+    """[(start, stop)] of the blocks the first `length` bytes of a buffer are locked in: PIN_BLOCK at most,
+    each from one of `cuts` to another (offsets where a tensor starts on a page of its own; the last one ends
+    the buffer), so that no tensor is in two of them: its copy would fail (« Copy is larger than memobj
+    size »). A tensor larger than a block has one of its own; without cuts, all is one block."""
+    found, start, inside = [], 0, [cut for cut in cuts if 0 < cut < length] + [length]
+    for index, stop in enumerate(inside):
+        if stop == length or inside[index + 1] - start > PIN_BLOCK:
+            found.append((start, stop))
+            start = stop
+    return found
+
+
 class Arena:
-    def __init__(self, path, stamp, header, base, data, pinned):
+    def __init__(self, path, stamp, header, base, data, pinned, cuts=()):
         self.path, self.stamp, self.header, self.base = path, stamp, header, base
-        self.data, self.pinned = data, pinned
+        # `pinned`: the bytes locked, from the start, in the blocks that `cuts` allow (see _blocks).
+        self.data, self.pinned, self.cuts = data, pinned, cuts
         self.size = data.numel()
         # Open stores reading from this arena: it is not released under them (see Residency.hold).
         self.users = 0
@@ -165,19 +186,51 @@ class Arena:
         if self.pinned:
             # Copies from this arena may still be in flight.
             torch.cuda.synchronize()
-            if torch.cuda.cudart().cudaHostUnregister(self.data.data_ptr()) != 0:
-                forget_refusal(torch)
+            for start, _stop in _blocks(self.pinned, self.cuts):
+                if torch.cuda.cudart().cudaHostUnregister(self.data.data_ptr() + start) != 0:
+                    forget_refusal(torch)
             self.pinned = False
         self.data = None
 
 
-def _gathered(path, keys, reserve=None):
-    """`keys` of a file read together into one buffer of ordinary RAM, as an arena of no table
-    (never locked, let go by whoever holds it); None when nothing is asked or RAM does not allow
-    it above `reserve` (RESERVE unless given). See Store.gather."""
+def _paged(size):
+    """A buffer of `size` bytes that starts on a page (torch aligns its own on 64 bytes)."""
     import torch
 
-    header, base = _header(path)
+    block = torch.empty(size + PAGE, dtype=torch.uint8)
+    skip = -block.data_ptr() % PAGE
+    return block[skip : skip + size]
+
+
+def _paced(header):
+    """(the header of a file whose tensors are laid as they follow each other in it, but for one that starts on
+    a page every PIN_BLOCK bytes; the stretches to read, as _fill takes them, from the start of the data; where
+    those tensors start, and the end)."""
+    packed, spans, cuts, size, start, reached = {}, [], [], 0, 0, None
+    if '__metadata__' in header:
+        packed['__metadata__'] = header['__metadata__']
+    listed = [key for key in header if key != '__metadata__']
+    for key in sorted(listed, key=lambda name: header[name]['data_offsets']):
+        first, last = header[key]['data_offsets']
+        if not spans or size > start and size + last - first - start > PIN_BLOCK:
+            size = start = -(-size // PAGE) * PAGE
+            cuts.append(start)
+            reached = None
+        if first != reached:
+            spans.append([first, size, 0])
+        packed[key] = dict(header[key], data_offsets=[size, size + last - first])
+        spans[-1][2] += last - first
+        size, reached = size + last - first, last
+    return packed, spans, [*cuts, size]
+
+
+def _gathered(path, header, base, keys, reserve=None, buffer=None):
+    """`keys` of a file (its `header`, its data from byte `base` on) read together into one buffer of
+    ordinary RAM, as an arena of no table (never locked, let go by whoever holds it); None when nothing
+    is asked or RAM does not allow it above `reserve` (RESERVE unless given). `buffer`: one that is no
+    longer read, filled again when it is large enough. See Store.gather."""
+    import torch
+
     packed, size, spans = {}, 0, []
     wanted = {key for key in keys if key in header and key != '__metadata__'}
     for key in sorted(wanted, key=lambda name: header[name]['data_offsets'][0]):
@@ -189,19 +242,25 @@ def _gathered(path, keys, reserve=None):
         size += end - start
     if not size:
         return None
-    try:
-        import psutil
+    if buffer is not None and buffer.numel() >= size:
+        data = buffer
+    else:
+        try:
+            import psutil
 
-        if psutil.virtual_memory().available - size < (RESERVE if reserve is None else reserve):
+            if psutil.virtual_memory().available - size < (RESERVE if reserve is None else reserve):
+                return None
+        except ImportError:
+            pass
+        try:
+            # (Whole chunks: the pieces of a file are not quite of one size, and the next takes its place.)
+            data = torch.empty(-(-size // CHUNK) * CHUNK, dtype=torch.uint8)
+        except (MemoryError, RuntimeError):
             return None
-    except ImportError:
-        pass
-    try:
-        data = torch.empty(size, dtype=torch.uint8)
-    except (MemoryError, RuntimeError):
-        return None
     _fill(path, memoryview(data.numpy()), spans)
-    return Arena(path, None, packed, base, data, 0)
+    arena = Arena(path, None, packed, base, data, 0)
+    arena.size = size
+    return arena
 
 
 # How the table names the arena that holds a part of a file, beside the one that holds it whole.
@@ -243,21 +302,21 @@ class Residency:
                 self._discard(self.arenas.pop(path))
             header, base = _header(path)
             size = stamp[0] - base
-            if not self._make_room(size, reserve, evict):
+            if self._hopeless(size, reserve) or not self._make_room(size, reserve, evict):
                 self.stats['skipped'] += 1
                 return None
             started = time.perf_counter()
             # (0.6.366) The system refused the memory itself (its paging file is full), though the RAM is
             # there: taken as partial() and _gathered take it. The file is read through its mapping then;
             # the creation failed on the words of the allocator of torch.
+            header, spans, cuts = _paced(header)
             try:
-                data = torch.empty(size, dtype=torch.uint8)
+                data = _paged(cuts[-1])
             except (MemoryError, RuntimeError):
                 self.stats['skipped'] += 1
                 return None
-            _fill(path, memoryview(data.numpy()), [(base, 0, size)])
-            pinned = self._pin(data) if pin else 0
-            arena = Arena(path, stamp, header, base, data, pinned)
+            _fill(path, memoryview(data.numpy()), [(base + first, start, length) for first, start, length in spans])
+            arena = Arena(path, stamp, header, base, data, self._pin(data, cuts) if pin else 0, cuts)
             self.arenas[path] = arena
             self.stats['loads'] += 1
             self.stats['load_seconds'] += time.perf_counter() - started
@@ -329,35 +388,46 @@ class Residency:
                 return None
             started = time.perf_counter()
             try:
-                # Starting on a page boundary, so that its tensors do too (torch aligns on 64 bytes).
-                block = torch.empty(size + PAGE, dtype=torch.uint8)
+                # Starting on a page boundary, so that its tensors do too.
+                data = _paged(size)
             except (MemoryError, RuntimeError):
                 # The system refused the memory itself (its paging file is full): as without room.
                 self.stats['skipped'] += 1
                 return None
-            skip = -block.data_ptr() % PAGE
-            data = block[skip : skip + size]
             spans = []
             for key, entry in packed.items():
                 start, end = header[key]['data_offsets']
                 spans.append((base + start, entry['data_offsets'][0], end - start))
             _fill(path, memoryview(data.numpy()), spans)
-            arena = Arena(path, stamp, packed, base, data, self._pin(data, cuts))
+            arena = Arena(path, stamp, packed, base, data, self._pin(data, cuts), cuts)
             arena.keys, arena.asked, arena.whole = frozenset(packed), frozenset(wanted), whole
             self.arenas[name] = arena
             self.stats['loads'] += 1
             self.stats['load_seconds'] += time.perf_counter() - started
             return arena
 
-    def present(self, path):
+    def present(self, path, part=False):
+        """What is held of the file already, whole (or the `part` of it), or None."""
         path = os.path.abspath(path)
+        name = path + PARTIAL if part else path
         with self.lock:
-            found = self.arenas.get(path)
+            found = self.arenas.get(name)
             if found and found.stamp == self._stamp(path):
-                self.arenas.move_to_end(path)
+                self.arenas.move_to_end(name)
                 self.stats['hits'] += 1
                 return found
         return None
+
+    def _hopeless(self, size, reserve=None):
+        """Whether a whole file would not fit even with every idle arena gone: none is then sent away for it.
+        A model too large to be kept whole beside the rest sent away its own part (10 to 14 GiB of locked RAM),
+        which was read again from the disk a moment later, for every creation."""
+        try:
+            import psutil
+        except ImportError:
+            return False
+        idle = sum(arena.size for arena in self.arenas.values() if not arena.users)
+        return psutil.virtual_memory().available + idle - size < (RESERVE if reserve is None else reserve)
 
     def _make_room(self, size, reserve=None, evict=True):
         try:
@@ -427,8 +497,8 @@ class Residency:
 
     def _pin(self, data, cuts=()):
         """Page-lock `data`, or the part of it that the share of RAM allowed still holds: up to
-        the last of `cuts` (offsets where a tensor starts on a page of its own) under that share.
-        Returns the bytes locked, 0 for none."""
+        the last of `cuts` (offsets where a tensor starts on a page of its own) under that share, a
+        block at a time (_blocks). Returns the bytes locked, 0 for none."""
         import torch
 
         try:
@@ -449,10 +519,16 @@ class Residency:
                 length = max((cut for cut in cuts if cut <= room), default=0)
                 if length < MIN_PINNED:
                     return 0
-            if torch.cuda.cudart().cudaHostRegister(data.data_ptr(), length, 0) == 0:
-                return length
-            forget_refusal(torch)
-            return 0
+            driver, start = torch.cuda.cudart(), data.data_ptr()
+            blocks = _blocks(length, cuts)
+            for index, (first, stop) in enumerate(blocks):
+                if driver.cudaHostRegister(start + first, stop - first, 0) != 0:
+                    forget_refusal(torch)
+                    # All of it or nothing: what the driver has left is for its own copies.
+                    for locked, _stop in blocks[:index]:
+                        driver.cudaHostUnregister(start + locked)
+                    return 0
+            return length
         except Exception:
             return 0
 
@@ -951,8 +1027,11 @@ class Store:
         self.mapping = None
         # A part of the file kept in locked RAM beside the mapping (see `keep`).
         self.part = None
-        # Tensors read together for a use that follows at once (see `gather`).
+        # Tensors read together for a use that follows at once (see `gather`); those being read
+        # meanwhile (their names, the reading), and a buffer to read into again (see `foresee`).
         self.gathered = None
+        self.foreseen = None
+        self.buffer = None
         # Tensors read from the disk ahead of their use, for a file not kept in RAM (see `follow`).
         self.reader = None
         # The size of each tensor, read from the header when first asked (see `measure`).
@@ -963,6 +1042,12 @@ class Store:
             RESIDENCY.hold(self.arena)
         if self.arena is None:
             self.mapping = Mapped(path)
+            if resident:
+                # The part an earlier creation left in locked RAM is read from now on: held, the small files
+                # opened before `keep` (the VAEs of a video) do not send it away to sit in its place.
+                self.part = RESIDENCY.present(path, part=True)
+                if self.part is not None:
+                    RESIDENCY.hold(self.part)
 
     def keep(self, keys, reserve=None, spare=()):
         """From now on these tensors are read from page-locked RAM (Residency.partial), the
@@ -1000,14 +1085,65 @@ class Store:
             return 0
         if self.part is not None:
             keys = [key for key in keys if key not in self.part.header]
-        # (The piece before leaves first: two of them were never needed in RAM at once.)
+        # (The piece before leaves first, or its buffer goes to the piece that `foresee` reads next.)
+        found, self.foreseen = self.foreseen, None
+        self.buffer = self.gathered.data if found and self.gathered else None
         self.gathered = None
-        self.gathered = _gathered(self.path, keys, reserve)
+        if found:
+            ready = found[1].result()
+            self.gathered = ready if found[0] == set(keys) else None
+        if self.gathered is None:
+            self.gathered = _gathered(self.path, self.mapping.header, self.mapping.base, keys, reserve)
         return self.gathered.size if self.gathered else 0
 
+    def foresee(self, keys, reserve=None):
+        """The tensors the next `gather` will ask for are read from now on, by a thread, while the caller
+        lays those of the last one on the card: the disk and the bus work together, where each waited for
+        the other. From the second piece on, the buffer of the piece before the last is filled again: the
+        pages of a new one cost as much time as the disk. For a caller that has copied all it took of that
+        piece, as WeightPool.preload has.
+
+        Measured on 24/12, 9 GiB of Krea 2 to an RTX 4070 SUPER: 5.3 to 5.7 s then 2.3 to 3.0 from the
+        disk, 3.6 then 2.0 from the system's cache."""
+        import torch
+
+        if self.arena is not None:
+            return
+        if self.part is not None:
+            keys = [key for key in keys if key not in self.part.header]
+        buffer, self.buffer = self.buffer, None
+        if buffer is not None and torch.cuda.is_initialized():
+            # Copies from that buffer may still be in flight.
+            torch.cuda.synchronize()
+        reading = AHEAD.submit(_gathered, self.path, self.mapping.header, self.mapping.base, keys, reserve, buffer)
+        self.foreseen = set(keys), reading
+
+    def in_turn(self, names, size, reserve=None):
+        """Yields `names`, tensors laid on the card one after the other, each read before its turn with what is
+        stored beside it: `size` bytes at a time, the next ones meanwhile (gather, foresee)."""
+        pieces, held = [], size
+        for name in names:
+            own = self.measure(name)[0]
+            if held + own > size:
+                pieces.append([])
+                held = 0
+            pieces[-1].append(name)
+            held += own
+        read = [[beside for name in piece for beside in _companions(name)] for piece in pieces]
+        try:
+            for index, piece in enumerate(pieces):
+                self.gather(read[index], reserve)
+                if index + 1 < len(pieces):
+                    self.foresee(read[index + 1], reserve)
+                yield from piece
+        finally:
+            self.scatter()
+
     def scatter(self):
-        """What `gather` read leaves the RAM (tensors still read from it keep it)."""
-        self.gathered = None
+        """What `gather` and `foresee` read leaves the RAM (tensors still read from it keep it)."""
+        if self.foreseen is not None:
+            wait([self.foreseen[1]])
+        self.gathered = self.foreseen = self.buffer = None
 
     def reopen(self):
         """Maps the file anew, letting go of the pages read through the mapping so far.
@@ -1053,7 +1189,7 @@ class Store:
         if self.part is not None:
             RESIDENCY.drop(self.part)
         self.part = None
-        self.gathered = None
+        self.scatter()
 
     def keys(self):
         if self.arena:

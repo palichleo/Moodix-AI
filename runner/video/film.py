@@ -109,6 +109,8 @@ def pictures(path, count=None, side=SIDE):
     import av
     from PIL import Image, ImageOps
 
+    from runner.video.stream import seen
+
     with av.open(str(path)) as source:
         video = next((item for item in source.streams if item.type == 'video'), None)
         if video is None:
@@ -122,7 +124,7 @@ def pictures(path, count=None, side=SIDE):
         chosen, current = [], None
 
         def square(frame):
-            return ImageOps.fit(frame.to_image().convert('RGB'), (side, side), method=Image.Resampling.LANCZOS)
+            return ImageOps.fit(seen(frame).convert('RGB'), (side, side), method=Image.Resampling.LANCZOS)
 
         try:
             for frame in source.decode(video):

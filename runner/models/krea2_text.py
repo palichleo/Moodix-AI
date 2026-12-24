@@ -77,6 +77,7 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
     from transformers import Qwen3Config, Qwen3ForCausalLM, AutoTokenizer
 
     from runner.models import forgotten
+    from runner.models.pool import PIECE, PIECE_RESERVE
     from runner.models.residency import open_store
 
     with torch.inference_mode():
@@ -113,23 +114,22 @@ def encode_prompt(plan, files, tokenizer_path, tensor, device, dtype, progress, 
             def load(key):
                 # The head writes with the table of the tokens: one tensor in the file.
                 key = 'model.embed_tokens.weight' if key == 'lm_head.weight' else key
-                if stored_as(key, listed) not in listed:
-                    raise ValueError('Missing text weight: ' + key)
                 value = tensor(store, stored_as(key, listed))
                 if tuple(value.shape) != tuple(expected[key].shape):
                     raise ValueError('Text shape mismatch: ' + key)
                 return value
 
+            for key in expected:
+                if stored_as(key, listed) not in listed:
+                    raise ValueError('Missing text weight: ' + key)
             if whole:
-                for key in expected:
+                named = {stored_as(key, listed): key for key in expected}
+                for key in map(named.get, store.in_turn(named, PIECE, PIECE_RESERVE)):
                     set_module_tensor_to_device(text_model, key, device, value=load(key), dtype=dtype)
                 text_model.lm_head.weight = text_model.model.embed_tokens.weight
                 text_model.eval().to(device)
             else:
                 # A card it does not fit on (8 GiB and less): its layers pass through one at a time.
-                for key in expected:
-                    if stored_as(key, listed) not in listed:
-                        raise ValueError('Missing text weight: ' + key)
                 stream_weights(text_model.eval(), load, device)
             progress('text encoder loaded', whole=whole)
             if plan['refine_enabled']:

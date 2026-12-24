@@ -1031,42 +1031,6 @@ def _tile_plans(frames, height, width, tile, smallest_only=False):
                 yield found
 
 
-def plan_tiles(frames, height, width, cells, tile=None, groups=None):
-    """The tiles of the decode, (tile, stride) in cells for each axis: the ones that compute
-    the least of what tiles share, none holding more than `cells` cells; the smallest (TILE) when
-    even those hold more.
-
-    `cells` is what is left beside the whole decoded video. When nothing fits beside it, the
-    video is decoded a group of frames at a time (ltx25_decoder.decode_groups) and the tiles
-    are the ones that fit beside one group: `groups` is (the bytes free for the tiles and a
-    group, the bytes a cell of a tile holds, the bytes a cell of frames of the whole picture
-    holds while its group is joined). The plans of the videos that fitted whole are unchanged.
-
-    What two tiles share is decoded twice: 256-pixel tiles of 64 frames decode 1.4 times a
-    video. Measured on an RTX 4070 Super, 121 frames: 288 x 512 in one tile 3.0 s instead of
-    3.9; 896 x 1600 in 384-pixel tiles of the whole length 26.5 s instead of 31.5. Larger tiles
-    are also fewer seams."""
-    tile = tile or TILE
-
-    def search(fits):
-        best = None
-        for found in _tile_plans(frames, height, width, tile):
-            held, computed = 1, 1
-            for (size, stride), length in zip(found, (frames, height, width)):
-                held *= size
-                computed *= size * len(equal_tiles(length, size, stride))
-            if fits(found, held) and (best is None or (computed, held) < best[:2]):
-                best = (computed, held, found)
-        return best
-
-    best = search(lambda found, held: held <= cells)
-    if best is None and groups:
-        spare, cell, slab = groups
-        best = search(lambda found, held: held * cell + found[0][0] * slab <= spare)
-    selected = best[2] if best else next(_tile_plans(frames, height, width, tile, smallest_only=True))
-    return dict(zip(('frames', 'height', 'width'), selected))
-
-
 def decode_plan(grid, available, weights, cell, feature_plane, pixel_plane, ghost, smallest_only=False,
                 repeated_weights=None):
     """Rank tile/cache pairs using estimated activation work and repeated weight transfers, all sizes in bytes."""

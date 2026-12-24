@@ -1,12 +1,11 @@
 import json
-import math
 import tempfile
 import unittest
 from pathlib import Path
 
 from runner.journal import Journal
 from runner.models.ltx25 import kept_text, latent_upscaler, spread
-from runner.pipelines.ltx25 import TILE, equal_tiles, first_pass_size, plan_tiles, decode_plan, tiling
+from runner.pipelines.ltx25 import TILE, _tile_plans, decode_plan, equal_tiles, first_pass_size, tiling
 
 
 class PassTests(unittest.TestCase):
@@ -56,64 +55,20 @@ class PassTests(unittest.TestCase):
         self.assertIsNone(size(448, 768))
         self.assertIsNone(size(896, 1600, {'model': 'm'}))
 
-    def test_decode_tiles_are_as_large_as_memory_allows_and_never_smaller_than_the_smallest(self):
-        count = lambda plan, lengths: [  # noqa: E731
-            len(equal_tiles(length, *plan[axis])) for axis, length in zip(('frames', 'height', 'width'), lengths)
-        ]
-        held = lambda plan: plan['frames'][0] * plan['height'][0] * plan['width'][0]  # noqa: E731
-        draft, final = (61, 64, 36), (61, 200, 112)
-        # No room, or FlexAttention (compiled for each shape): the smallest tiles, as before.
-        smallest = plan_tiles(*final, 0)
-        self.assertEqual(smallest, dict(frames=tiling(61, 32, 4), height=tiling(200, 32, 4), width=tiling(112, 32, 4)))
-        self.assertEqual(count(smallest, final), [3, 7, 4])
-        # Room for the whole draft: one tile, nothing decoded twice.
-        self.assertEqual(count(plan_tiles(*draft, 61 * 64 * 36), draft), [1, 1, 1])
-        # Less: the largest that fit, and among those the ones that share the least.
-        for cells in (30_000, 60_000, 110_000, 200_000):
-            plan = plan_tiles(*final, cells)
-            self.assertLessEqual(held(plan), max(cells, held(smallest)))
-            computed = lambda found: math.prod(  # noqa: E731
-                size * tiles for (size, _), tiles in zip(found.values(), count(found, final))
-            )
-            self.assertLessEqual(computed(plan), computed(smallest))
-            for axis, length in zip(('frames', 'height', 'width'), final):
-                tile, stride = plan[axis]
+    def test_every_plan_of_the_decode_covers_the_video_in_equal_tiles(self):
+        final = (61, 200, 112)
+        plans = list(_tile_plans(*final, TILE))
+        # The smallest tiles, tried last, and the whole video in one, where nothing is decoded twice.
+        smallest = (tiling(61, 32, 4), tiling(200, 32, 4), tiling(112, 32, 4))
+        self.assertEqual(list(_tile_plans(*final, TILE, smallest_only=True)), [smallest])
+        self.assertIn(smallest, plans)
+        self.assertIn(tuple((length, length) for length in final), plans)
+        for plan in plans:
+            for (tile, stride), length, axis in zip(plan, final, ('frames', 'side', 'side')):
                 tiles = equal_tiles(length, tile, stride)
                 self.assertEqual((tiles[0][0], tiles[-1][1]), (0, length))
                 self.assertTrue(all(stop - start == tile for start, stop in tiles))
-                overlap = TILE['overlap_frames' if axis == 'frames' else 'overlap_side']
-                self.assertTrue(len(tiles) == 1 or tile - stride >= overlap)
-        # The whole length of a 121-frame video in 384-pixel tiles, measured the fastest that fits 12 GiB.
-        self.assertEqual(count(plan_tiles(*final, 110_000), final)[0], 1)
-
-    def test_a_video_too_large_to_be_joined_whole_is_decoded_a_group_of_frames_at_a_time(self):
-        # 17/11: 241 frames of 1536 x 1536 (121 x 192 x 192 cells). Joined whole on the GPU the
-        # decoded video held 7.9 GiB: nothing fitted beside it, the smallest tiles were tried, and
-        # the decode failed where they were joined.
-        video = (121, 192, 192)
-        cell, slab = 3600 * 2 * 4, 2.5 * 2 * 1536 * 1536 * 3 * 2
-        fits = lambda plan, spare: (  # noqa: E731
-            plan['frames'][0] * plan['height'][0] * plan['width'][0] * cell + plan['frames'][0] * slab <= spare
-        )
-        smallest = plan_tiles(*video, 0)
-        # Nothing beside the whole video (`cells` at 0), 6 GiB for the tiles and one group of frames.
-        spare = 6 * 1024**3
-        plan = plan_tiles(*video, 0, groups=(spare, cell, slab))
-        self.assertLess(plan['frames'][0], 121, 'several groups of frames')
-        self.assertTrue(fits(plan, spare))
-        self.assertGreater(plan['height'][0] * plan['width'][0], smallest['height'][0] * smallest['width'][0])
-        # The more room, the less is decoded twice.
-        computed = lambda found: math.prod(  # noqa: E731
-            size * len(equal_tiles(length, size, stride)) for (size, stride), length in zip(found.values(), video)
-        )
-        self.assertLessEqual(computed(plan_tiles(*video, 0, groups=(8 * 1024**3, cell, slab))), computed(plan))
-        self.assertLessEqual(computed(plan), computed(smallest))
-        # Not even a group of the smallest tiles: the smallest, as before, and the decode tries them.
-        self.assertEqual(plan_tiles(*video, 0, groups=(1024**2, cell, slab)), smallest)
-        # A video that fits whole keeps the plan it had: what `groups` says is not asked.
-        final = (61, 200, 112)
-        for cells in (30_000, 110_000, 200_000):
-            self.assertEqual(plan_tiles(*final, cells, groups=(10**12, 1, 1)), plan_tiles(*final, cells))
+                self.assertTrue(len(tiles) == 1 or tile - stride >= TILE['overlap_' + axis])
 
     def test_decode_budget_includes_the_last_padded_stretch_and_recent_weights(self):
         from runner.models.pool import RECENT

@@ -41,6 +41,8 @@ def still(path, at='last'):
     """The first or the last picture of the video `path`: (PIL image, its time in seconds or None)."""
     import av
 
+    from runner.video.stream import seen
+
     if at not in ('first', 'last'):
         raise ValueError('Image demandée invalide : first ou last.')
     path = Path(path)
@@ -83,7 +85,7 @@ def still(path, at='last'):
         if picture is None:
             raise ValueError('Cette vidéo ne contient aucune image lisible.')
         # The pixels a continuation reads (runner.video.continuation): the same conversion.
-        return picture.to_image().convert('RGB'), (None if picture.time is None else float(picture.time))
+        return seen(picture).convert('RGB'), (None if picture.time is None else float(picture.time))
 
 
 def write(image, output, **options):

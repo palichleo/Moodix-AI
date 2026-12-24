@@ -24,8 +24,24 @@ def remove(path, attempts=20, pause=0.1):
     return False
 
 
+def quarters(frame):
+    """How many quarter turns, counterclockwise, show a decoded frame as its author sees it. A phone held
+    upright films lying, with a note to turn what is shown: every player follows it (the page, the ffmpeg of
+    the film), the decoder does not, and such a clip was enlarged, smoothed, refilmed or described lying."""
+    return frame.rotation // 90 % 4 if frame.rotation % 90 == 0 else 0
+
+
+def seen(frame):
+    """A decoded frame as an image, turned as it is seen (see quarters)."""
+    from PIL import Image
+
+    turn = (None, Image.Transpose.ROTATE_90, Image.Transpose.ROTATE_180, Image.Transpose.ROTATE_270)[quarters(frame)]
+    image = frame.to_image()
+    return image if turn is None else image.transpose(turn)
+
+
 def probe(path):
-    """fps (Fraction), width, height, frame count estimate and whether an audio track exists."""
+    """fps (Fraction), width and height as they are seen, frame count estimate and whether an audio track exists."""
     import av
 
     with av.open(str(path)) as source:
@@ -37,10 +53,17 @@ def probe(path):
         )
         fps = Fraction(video.average_rate)
         frames = video.frames or round(duration * fps)
+        width, height = video.width, video.height
+        try:
+            # (Its first frame says whether it is turned.)
+            if quarters(next(source.decode(video))) % 2:
+                width, height = height, width
+        except (StopIteration, av.error.FFmpegError):
+            pass
         return dict(
             fps=fps,
-            width=video.width,
-            height=video.height,
+            width=width,
+            height=height,
             frames=frames,
             duration=duration,
             audio=any(s.type == 'audio' for s in source.streams),
@@ -48,15 +71,18 @@ def probe(path):
 
 
 def frames(path):
-    """Yields every frame as an RGB uint8 array of shape (H, W, 3)."""
+    """Yields every frame as an RGB uint8 array of shape (H, W, 3), turned as it is seen."""
     import av
+    import numpy as np
 
     with av.open(str(path)) as source:
         video = next(s for s in source.streams if s.type == 'video')
         for count, frame in enumerate(source.decode(video)):
             if count >= MAX_FRAMES:
                 raise ValueError('Source video is too long')
-            yield frame.to_ndarray(format='rgb24')
+            pixels = frame.to_ndarray(format='rgb24')
+            turns = quarters(frame)
+            yield np.ascontiguousarray(np.rot90(pixels, turns)) if turns else pixels
 
 
 def _ffmpeg(*args, timeout=600):

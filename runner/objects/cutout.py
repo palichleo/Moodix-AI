@@ -7,7 +7,7 @@ processor.
 
 (0.6.573, his word of 2/12: « on détoure l'image automatiquement quand c'est comme ça ») Any other background is
 cut by a model, BiRefNet (runner/models/birefnet.py; the network TRELLIS.2 itself cuts with), when its file is
-given: cut_any. Without that file such an image is still refused, with the reason.
+given: cut_with. Without that file such an image is still refused, with the reason.
 """
 
 import numpy as np
@@ -110,21 +110,10 @@ def cut(image):
     return out
 
 
-def cut_any(image, weights, device):
-    """A PIL image on any background → an RGBA image whose background is transparent, cut by BiRefNet (`weights`:
-    its safetensors file). The network is on `device` for this cut only. ValueError(NOTHING_FOUND) when it keeps
-    nothing of the image."""
-    from runner.models import birefnet
-
-    model = birefnet.load(weights, device)
-    try:
-        return cut_with(model, image)
-    finally:
-        del model
-
-
 def cut_with(model, image):
-    """(0.6.575) The same cut by a BiRefNet already loaded: several views of an object, the network loaded once."""
+    """A PIL image on any background → an RGBA image whose background is transparent, cut by a BiRefNet already
+    loaded (several views of an object, the network loaded once). ValueError(NOTHING_FOUND) when it keeps nothing
+    of the image."""
     from runner.models import birefnet
 
     alpha = birefnet.matte(model, image)

@@ -154,7 +154,7 @@ class SubdivisionTests(unittest.TestCase):
         kept[0, [0, 7]] = True
         kept[1, 5] = True
         feats = torch.arange(2 * 16, dtype=torch.float32).reshape(2, 16)
-        up = sp.SparseChannel2Spatial(2)(sp.SparseTensor(feats, coords), sp.SparseTensor(kept, coords))
+        up = sp.spread(sp.SparseTensor(feats, coords), *sp.subdivide(coords, kept))
         self.assertEqual(up.coords.dtype, torch.int32)
         self.assertEqual(up.coords.tolist(), [[0, 2, 4, 6], [0, 3, 5, 7], [0, 9, 10, 13]])
         # (child i of a voxel takes the i-th eighth of its channels)

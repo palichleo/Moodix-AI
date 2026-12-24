@@ -92,6 +92,73 @@ class PartlyLockedArenaTest(unittest.TestCase):
                 residency.RESIDENCY.clear()
 
 
+class LockedInBlocksTest(unittest.TestCase):
+    """The driver 621.40 refuses to lock more than 7.5 GiB in one block: the 11 to 14 GiB a video model copies at
+    every step stayed unlocked, all of them."""
+
+    def test_more_than_the_driver_locks_in_one_block_is_locked_in_several(self):
+        try:
+            import psutil  # noqa: F401
+            import torch
+            from safetensors.torch import save_file
+        except ImportError:
+            self.skipTest('torch, psutil and safetensors are required')
+        from unittest.mock import patch
+
+        from runner.models import residency
+
+        megabyte = 1024**2
+        blocks, taken, limit = {}, [], 3 * megabyte
+
+        def register(pointer, length, _flags):
+            if length > limit or len(blocks) == room:
+                return 2
+            blocks[pointer] = length
+            taken.append(length)
+            return 0
+
+        driver = SimpleNamespace(
+            cudaHostRegister=register, cudaHostUnregister=lambda pointer: 0 if blocks.pop(pointer, None) else 713
+        )
+        sizes = (megabyte, megabyte + 7, 3, megabyte // 2, 2 * megabyte + 1, 5, megabyte, 700_001, megabyte)
+        weights = {f'{index}.weight': torch.randint(-127, 128, (size,), dtype=torch.int8)
+                   for index, size in enumerate(sizes)}  # fmt: skip
+        weights['scale'] = torch.randn(11)
+        table = residency.Residency()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.multiple(residency, RESIDENCY=table, PIN_BLOCK=2 * megabyte, MIN_PART=1, RESERVE=0),
+            patch.multiple(torch.cuda, is_available=lambda: True, cudart=lambda: driver, synchronize=lambda: None),
+            patch.object(residency, 'forget_refusal', lambda _torch: True),
+        ):
+            path = os.path.join(folder, 'model.safetensors')
+            save_file(weights, path)
+            for resident in (False, True):
+                for room in (100, 2):
+                    with self.subTest(resident=resident, room=room):
+                        taken.clear()
+                        with residency.open_store(path, resident) as store:
+                            store.keep(set(weights), reserve=0)
+                            arena = store.arena if resident else store.part
+                            for key, value in weights.items():
+                                self.assertTrue(torch.equal(store.get_tensor(key), value), key)
+                            if room == 2:
+                                # The driver has no more to give: nothing stays locked, as before.
+                                self.assertEqual((arena.pinned, blocks, len(taken)), (0, {}, 2))
+                                continue
+                            self.assertEqual(arena.pinned, arena.size)
+                            self.assertGreater(len(blocks), 1)
+                            held = arena.data.data_ptr()
+                            for key in weights:
+                                # Each tensor whole in one block.
+                                start, end = (held + offset for offset in arena.header[key]['data_offsets'])
+                                inside = [first <= start and end <= first + size for first, size in blocks.items()]
+                                self.assertEqual(sum(inside), 1, key)
+                        table.clear()
+                        self.assertEqual(blocks, {}, 'every block is given back')
+                    table.clear()
+
+
 class PartialArenaTest(unittest.TestCase):
     def test_only_the_weights_asked_for_are_kept_in_ram_the_others_are_read_from_the_file(self):
         try:
@@ -241,6 +308,63 @@ class EvictionTest(unittest.TestCase):
             self.assertEqual(len(table.arenas), 0)
         finally:
             residency.RESERVE, psutil.virtual_memory = saved_reserve, saved_memory
+
+
+class PartStaysTest(unittest.TestCase):
+    """The part of a model that a creation leaves in locked RAM serves the next one."""
+
+    def test_opening_the_files_of_the_next_creation_does_not_send_the_part_away(self):
+        try:
+            import psutil  # noqa: F401
+            import torch
+            from safetensors.torch import save_file
+        except ImportError:
+            self.skipTest('torch, psutil and safetensors are required')
+        from unittest.mock import patch
+
+        from runner.models import residency
+
+        megabyte = 1024**2
+        table = residency.Residency()
+        weights = {f'{name}.weight': torch.randint(-127, 128, (4 * megabyte,), dtype=torch.int8) for name in 'abcd'}
+        # 20 MiB of RAM available less what is held, 6 to be left free: the model (16) never fits whole.
+        memory = lambda: SimpleNamespace(  # noqa: E731
+            total=64 * megabyte, available=20 * megabyte - sum(arena.size for arena in table.arenas.values())
+        )
+        try:
+            with (
+                tempfile.TemporaryDirectory() as folder,
+                patch.multiple(residency, RESIDENCY=table, MIN_PART=1),
+                patch('psutil.virtual_memory', memory),
+            ):
+                model, vae = os.path.join(folder, 'model.safetensors'), os.path.join(folder, 'vae.safetensors')
+                save_file(weights, model)
+                save_file({'vae.weight': torch.zeros(5 * megabyte, dtype=torch.int8)}, vae)
+                reserve, copied = 6 * megabyte, ['b.weight', 'c.weight', 'd.weight']
+                with residency.open_store(model, reserve=reserve) as store:
+                    self.assertIsNone(store.arena)
+                    store.keep(copied, reserve)
+                    part = store.part
+                self.assertEqual((part.keys, part.users), (frozenset(copied), 0))
+                # The next creation: the whole model does not fit, whatever leaves. Then the VAE, which would
+                # fit if the part left. Then the part is asked for again.
+                with (
+                    residency.open_store(model, reserve=reserve) as store,
+                    residency.open_store(vae, reserve=reserve) as other,
+                ):
+                    self.assertIsNone(other.arena)
+                    store.keep(copied, reserve)
+                    self.assertIs(store.part, part)
+                    self.assertEqual(part.users, 1)
+                    for key, value in weights.items():
+                        self.assertTrue(torch.equal(store.get_tensor(key), value), key)
+                self.assertEqual((table.stats['loads'], part.users), (1, 0))
+                # Nobody reads it any more: a file that fits in its place may have it.
+                with residency.open_store(vae, reserve=reserve) as other:
+                    self.assertIsNotNone(other.arena)
+                self.assertIsNone(part.data)
+        finally:
+            table.clear()
 
 
 class ForgottenFileTest(unittest.TestCase):
@@ -973,6 +1097,127 @@ class GatheredTest(unittest.TestCase):
                 whole.close()
         finally:
             residency.RESIDENCY.clear()
+
+
+class ReadAheadTest(unittest.TestCase):
+    """The share of a model goes to the card in pieces, the next one read while the last is laid there: one after
+    the other, the disk waited for the bus and the bus for the disk (9 GiB of Krea 2: 5.5 s, then 2.6)."""
+
+    LAYERS = 12
+
+    def setUp(self):
+        try:
+            import comfy_kitchen  # noqa: F401
+            import psutil  # noqa: F401
+            import torch
+            from safetensors.torch import save_file
+        except ImportError:
+            self.skipTest('torch, comfy-kitchen, psutil and safetensors are required')
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = os.path.join(folder.name, 'model.safetensors')
+        layer = lambda: torch.randint(-128, 127, (64, 64), dtype=torch.int8)  # noqa: E731
+        self.weights = {f'{index:02}.weight': layer() for index in range(self.LAYERS)}
+        save_file(self.weights, self.path)
+
+    def lay(self, copied=lambda: None, fill=None):
+        """The model laid three layers a piece by the real pool; what each piece was read into. No card is
+        needed: a copy to it is a copy in RAM, `copied` being told of each."""
+        import torch
+        from unittest import mock
+
+        from runner.models import pool as module
+        from runner.models import residency
+
+        buffers, real, clone = [], residency._fill, torch.Tensor.clone
+
+        def filling(path, view, spans, readers=None):
+            buffers.append(torch.frombuffer(view, dtype=torch.uint8).data_ptr())
+            (fill or real)(path, view, spans, readers)
+
+        def to(tensor, *_args, **_kwargs):
+            copied()
+            return clone(tensor)
+
+        with (
+            mock.patch.multiple(module, PIECE=3 * 64 * 64, PIECE_RESERVE=0),
+            mock.patch.object(residency, '_fill', filling),
+            mock.patch.object(torch.Tensor, 'to', to),
+            residency.open_store(self.path, resident=False) as store,
+        ):
+            pool = module.WeightPool({'model': store}, 1)
+            pool.order = [('model', key, None) for key in self.weights]
+            try:
+                pool.preload()
+            finally:
+                held = [getattr(store, name, None) for name in ('gathered', 'foreseen', 'buffer')]
+                self.assertEqual(held, [None] * 3)
+            for (_, key, _), values in pool.gpu.items():
+                self.assertTrue(torch.equal(values['weight'], self.weights[key]), key)
+            self.assertEqual(len(pool.gpu), self.LAYERS)
+        return buffers
+
+    def test_a_piece_is_read_while_the_one_before_is_laid(self):
+        import threading
+
+        from runner.models import residency
+
+        started, pieces, seen, real = threading.Event(), [], [], residency._fill
+
+        def fill(*args):
+            pieces.append(args)
+            if len(pieces) == 2:
+                started.set()
+            real(*args)
+
+        # The first layer of the first piece waits on its way to the card until the second piece is being read.
+        self.lay(copied=lambda: seen or seen.append(started.wait(5)), fill=fill)
+        self.assertEqual(seen, [True])
+
+    def test_two_buffers_serve_every_piece(self):
+        buffers = self.lay()
+        self.assertEqual(len(buffers), 4)
+        self.assertEqual((buffers[2], buffers[3]), (buffers[0], buffers[1]))
+
+    def test_tensors_asked_for_in_turn_are_read_before_it(self):
+        # (The text encoder of Krea 2, where it finds no room in RAM: through the mapping of its file it came
+        # page by page.)
+        import torch
+        from unittest import mock
+
+        from runner.models import residency
+
+        mapped = []
+        with (
+            mock.patch.object(residency.Mapped, 'get_tensor', lambda _file, key: mapped.append(key)),
+            residency.open_store(self.path, resident=False) as store,
+        ):
+            read = []
+            for key in store.in_turn(self.weights, 3 * 64 * 64, 0):
+                read.append(key)
+                self.assertTrue(torch.equal(store.get_tensor(key), self.weights[key]), key)
+            self.assertEqual((read, mapped), (list(self.weights), []))
+            # Left on the way (the card is full), it keeps nothing.
+            turn = store.in_turn(self.weights, 3 * 64 * 64, 0)
+            next(turn)
+            turn.close()
+            self.assertEqual((store.gathered, store.foreseen, store.buffer), (None, None, None))
+
+    def test_a_piece_that_cannot_be_read_stops_the_loading_and_leaves_nothing_behind(self):
+        from runner.models import residency
+
+        real, pieces = residency._fill, []
+
+        def fill(path, view, spans, readers=None):
+            pieces.append(spans)
+            if len(pieces) == 3:
+                raise OSError('Unexpected end of ' + path)
+            real(path, view, spans, readers)
+
+        with self.assertRaisesRegex(OSError, 'Unexpected end'):
+            self.lay(fill=fill)
+        # The engine goes on: the next creation reads the file whole.
+        self.assertEqual(len(self.lay()), 4)
 
 
 class ArenaRefusedTest(unittest.TestCase):
