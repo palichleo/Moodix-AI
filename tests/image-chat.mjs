@@ -8,6 +8,7 @@ import * as chatVideos from '../public/chat-videos.mjs';
 import * as transcript from '../public/transcript.mjs';
 import { noeud } from '../public/composants/noeud.mjs';
 import { estUnSousAgent } from '../public/chat/sous-agents.mjs';
+import { estUneLecture, lecturesDuChat } from '../public/chat/lectures.mjs';
 import { tourGarde } from '../public/chat/trace/appels.mjs';
 import { traceDeReponse } from '../public/chat/trace/trace.mjs';
 import { maquettesDuChat } from '../public/chat/apercu/maquettes.mjs';
@@ -42,12 +43,14 @@ function readBack(t, messages, options = {}, outils = {}, { films = { relire: ()
       traceDeReponse,
       tourGarde,
       estUnSousAgent,
+      estUneLecture,
       outilsDeTrace: () => ({ dire() {}, ...outils }),
       node: (tag, className, text) => Object.assign(document.createElement(tag), { className: className ?? '', textContent: text ?? '' }),
       placeVide,
       state: {
         conversationId: 'saved',
         status,
+        lectures: lecturesDuChat({ api: async () => ({ json: async () => ({}) }) }),
         maquettes: maquettesDuChat({ api: async () => ({ json: async () => ({ versions }) }) }),
         creations: {
           relire({ view, appel, resultat, vivante }) {
@@ -255,6 +258,27 @@ test('(23/12) une maquette relue reprend sa place, sous les mots du message qui 
   const suite = replies[0].children.filter(child => /message-body|maquettes/.test(child.className) && child.textContent).map(child => (/maquettes/.test(child.className) ? child.querySelector('.maquette-nom').textContent : child.textContent));
   assert.deepEqual(suite, ['La voici.', 'Je corrige.', 'Maquette · a.html · v2', 'C’est fait.']);
   assert.deepEqual(failures, []);
+});
+
+test('(24/12) une lecture de fichiers relue : son bloc au bout de sa réponse, et la réponse à sa fin est une autre', t => {
+  const messages = [
+      { role: 'user', content: 'Le total ?' },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'lit', type: 'function', function: { name: 'ask_each_file', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'lit', content: 'Reading 1 has started: 11 files, in the background.' },
+      { role: 'assistant', content: 'Je lis.', bilan: { ms: 6000 } },
+      { role: 'user', content: 'Un mot à mon comptable.' },
+      { role: 'assistant', content: 'Bonjour.', bilan: { ms: 4000 } },
+      { role: 'user', internal: true, content: '<moodix_reading number="1">\nThe reading is over.\n</moodix_reading>' },
+      { role: 'assistant', content: 'Le total est de 12 €.', bilan: { ms: 41_000 } },
+    ],
+    suite = reponse => reponse.children.filter(un => !un.hidden && /message-body|lecture/.test(un.className) && (un.textContent || un.className === 'lecture')).map(un => (un.className === 'lecture' ? un.querySelector('.lecture-carres').children.length : un.textContent)),
+    { replies, failures } = readBack(t, messages);
+  assert.deepEqual(replies.map(suite), [['Je lis.', 11], ['Bonjour.'], ['Le total est de 12 €.']]);
+  assert.deepEqual(replies.map(reponse => reponse.querySelector('.tete-duree').textContent), ['6 s', '4 s', '41 s']);
+  assert.deepEqual(failures, []);
+  // Sa réponse s'écrit encore : le bloc est tout au bout, après l'étape qui se fait ; les mots suivants viennent au-dessus.
+  const enCours = readBack(t, messages.slice(0, 3), { live: {} }).replies[0];
+  assert.equal(enCours.children.at(-1).className, 'lecture');
 });
 
 test('(21/12) a conversation read back keeps in its trace each step its agent ran, with what it did; its words stay alone in the thread', t => {

@@ -89,6 +89,8 @@ pub struct Interieur {
     pub dessins: crate::routes::apercus::dessins::Dessins,
     /// Les programmes que l'agent laisse tourner (moodix-outils).
     pub programmes: moodix_outils::programmes::Programmes,
+    /// Les lectures qui avancent : la même question posée à chaque fichier.
+    pub lectures_en_fond: crate::routes::lectures::Suivies,
     /// Les résultats de créations que leur conversation attend de recevoir, une réponse s'y faisant.
     pub(crate) arrives: Arc<crate::routes::traces::arrives::Arrives>,
 }

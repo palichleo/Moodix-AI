@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 const AVIS: &str = "<moodix_program>\nProgram 1 (`npm run build`) ended.\n</moodix_program>";
 
 async fn deposer(monde: &Monde, avis: &'static str) {
-    let depot = move |c: &mut _| moodix_store::arrivees::deposer_un_avis(c, CONVERSATION, 1, avis);
+    let depot = move |c: &mut _| moodix_store::arrivees::deposer_un_avis(c, CONVERSATION, 1, avis, false);
     monde.services.base.faire(depot).await.unwrap();
 }
 
@@ -142,6 +142,32 @@ async fn allume_rien_ne_part_apres_une_reponse_arretee() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(monde.modele.recus.lock().unwrap().len(), 1);
     assert_eq!(reste(&monde).await, 1);
+}
+
+/// La fin d'une lecture, elle, rappelle toujours le modèle, même après une réponse arrêtée ; son avis part tel quel.
+#[tokio::test(flavor = "multi_thread")]
+async fn la_fin_d_une_lecture_rappelle_le_modele() {
+    let monde = monde(vec![
+        vec![json!({"attendre": true}), texte("Je lis."), fin("stop")],
+        vec![texte("Le total est de 12 €."), fin("stop")],
+    ]);
+    let vue = monde.boucle.commencer(nouveau("Fais le total.")).await.unwrap();
+    let id = vue["id"].as_str().unwrap();
+    attendre_la_demande(&monde, 0).await;
+    monde.boucle.arreter(id).await.unwrap();
+    attendre_l_etat(&monde.boucle, id, "interrompu").await;
+    let depot = |c: &mut _| moodix_store::arrivees::deposer_un_avis(c, CONVERSATION, 1, "Tout est lu.", true);
+    monde.services.base.faire(depot).await.unwrap();
+    monde.boucle.programme_fini(CONVERSATION.into()).await;
+    attendre_que("la réponse à la fin de la lecture", async || {
+        let gardes = messages(&monde).await;
+        let dernier = gardes.last().unwrap()["content"] == "Le total est de 12 €.";
+        if dernier { Ok(()) } else { Err(json!(gardes)) }
+    })
+    .await;
+    let lu = lus(&monde, 1).pop().unwrap();
+    assert_eq!(lu, ("user".to_string(), "Tout est lu.".to_string()));
+    assert_eq!(reste(&monde).await, 0);
 }
 
 /// Un carnet qui ne garde rien : seules les descriptions comptent ici.

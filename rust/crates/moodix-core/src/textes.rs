@@ -26,6 +26,23 @@ pub fn texte(code: Code, valeurs: &[(&'static str, String)]) -> String {
     phrase
 }
 
+/// Une même raison dans ses deux langues : ce que le modèle en lit, en anglais, et la courte phrase que l'utilisateur en lit. Elle
+/// ne se fait que des deux ensemble.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Raison {
+    pub au_modele: String,
+    pub a_l_utilisateur: String,
+}
+
+impl Raison {
+    pub fn new(code: Code, valeurs: &[(&'static str, String)], au_modele: impl Into<String>) -> Self {
+        Raison {
+            au_modele: au_modele.into(),
+            a_l_utilisateur: texte(code, valeurs),
+        }
+    }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;

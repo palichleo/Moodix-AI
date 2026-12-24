@@ -68,6 +68,7 @@ import { demandesDuChat } from './chat/demandes/demandes.mjs';
 import { estUnSousAgent, registreDesSousAgents } from './chat/sous-agents.mjs';
 import { vueSousAgent } from './chat/vue-sous-agent.mjs';
 import { programmesDuChat } from './chat/programmes.mjs';
+import { estUneLecture, lecturesDuChat } from './chat/lectures.mjs';
 import { messagesEnAttente, poserLesLivres, texteDe as texteEnAttente } from './chat/attente.mjs';
 import { seraitPerdu } from './fenetre/depart.mjs';
 import { traceDeReponse } from './chat/trace/trace.mjs';
@@ -1019,6 +1020,7 @@ async function loadConversation(id, { behind = false } = {}) {
     if (live) void followServerTurn(id, live, views);
     // (21/12) Ses sous-agents : leur conversation et leur tour, relus au serveur (leurs blocs les suivent ensuite).
     if (messages.some(message => message?.tool_calls?.some?.(estUnSousAgent))) void state.sousAgents?.relire(id);
+    void state.lectures?.relire(id);
   } catch (error) {
     // Not opened: the conversation set aside for it is the one on screen again, as it was.
     if (setNow && asideOf(state.conversationId)) takeBackAside(asideOf(state.conversationId));
@@ -1045,19 +1047,26 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
   const views = new Map(),
     enCours = quiSeFont(live),
     demande = messages.findLastIndex(ouvreUnTour);
-  let reply = null;
+  let reply = null,
+    lectures = [];
+  /** Un autre message suit la réponse : les lectures qu'elle a lancées sont sous ses mots. */
+  const laisser = () => {
+    for (const bloc of lectures) reply?.placer(bloc);
+    lectures = [];
+    reply = null;
+  };
   for (const [index, message] of messages.entries()) {
     try {
       // Lancée à la main (la ligne interne « Studio · … » juste avant) : elle ne continue pas la réponse d'au-dessus.
       const aLaMain = message.role === 'assistant' && lanceeALaMain(messages[index - 1]);
-      if (aLaMain) reply = null;
+      if (aLaMain) laisser();
       // Le plan d'un film montré plus haut : il y est déjà.
       if (aLaMain && state.films.aSaPrise(state.conversationId, messages[index - 1])) continue;
       // La suite d'une création : une réponse à part, sous celle au message écrit entre-temps.
-      if (message.internal && ouvreUnTour(message)) reply = null;
+      if (message.internal && ouvreUnTour(message, index, messages)) laisser();
       if (message.internal || message.role === 'tool') continue;
       if (message.role === 'user') {
-        reply = null;
+        laisser();
         const user = savedUser(message);
         userMessage(user.text, user.images, user.videos);
       } else {
@@ -1101,6 +1110,10 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
               resultat: messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id),
             })),
           });
+        for (const call of (message.tool_calls ?? []).filter(estUneLecture)) {
+          const bloc = state.lectures?.deLAppel(state.conversationId, messages.find(other => other?.role === 'tool' && other.tool_call_id === call.id));
+          if (bloc) lectures.push(bloc);
+        }
         // Ses maquettes, après les mots du message qui les a montrées, comme pendant la réponse.
         for (const appel of message.tool_calls ?? []) view.maquettes.placer(appel.id);
         if (incomplete && index === messages.length - 1) view.note.textContent = 'Réponse partielle restaurée.';
@@ -1111,6 +1124,9 @@ function renderTranscript(messages, incomplete = false, { live = null } = {}) {
       texteTelQuel(message, views.get(index));
     }
   }
+  // (La réponse s'écrit encore : elles restent sous les mots qui viennent.)
+  if (live) reply?.article.append(...lectures);
+  else laisser();
   return views;
 }
 /** Le texte de `message`, sans rien en faire : à la place de ce qui n'a pas pu se dessiner (`vue` : sa réponse, commencée). */
@@ -3348,7 +3364,11 @@ function turnActions() {
   // (21/12) La réponse d'une autre conversation ne les retire pas (busyHere).
   const libre = !busyHere() && !(state.work?.kind === 'follow' && shownHere(state.work.conversationId));
   if (!libre || lastExchange(state.messages) < 0) return void state.remises?.suivre({ libre });
-  const geste = (icone, nom, action) => boutonIcone({ icone, nom, taille: 'petite', action }),
+  const geste = (icone, nom, action) => {
+      const bouton = boutonIcone({ icone, nom, taille: 'petite', action });
+      bouton.dataset.geste = icone;
+      return bouton;
+    },
     gestes = (...boutons) => noeud('div', { classe: 'message-actions' }, ...boutons);
   const sent = [...document.querySelectorAll('#messages .message.user')].at(-1),
     // The last message (0.6.99: the line said under the thread of takes no longer in it is none).
@@ -3396,28 +3416,28 @@ async function copyReply(control, words) {
 }
 /** Takes back the last message the user wrote: to edit it, or to send it again as it is. */
 async function takeBack(resend) {
-  // (21/12) Pas pour la réponse d'une autre conversation (busyHere) : celle-ci envoie son message à côté.
-  if (busyHere() || state.preparing || state.loadingHistory || state.status.toolJob)
-    return notice('Attendez la fin de la réponse ou de la génération en cours.');
-  // (0.6.455) Nor while the dictation listens or writes in the box: its words went after the message taken back, and
-  // « Régénérer » could let the conversation set aside go for a message that did not leave.
-  if (state.dictation?.busy('chat')) return notice(DICTATING);
-  const index = lastExchange(state.messages);
+  const talkId = state.conversationId,
+    index = lastExchange(state.messages);
+  /** Ce qui retient le geste ; '' : rien. */
+  const retenu = () => {
+    // (21/12) Pas pour la réponse d'une autre conversation (busyHere) : celle-ci envoie son message à côté.
+    if (busyHere() || state.preparing || state.loadingHistory || state.status.toolJob || !shownHere(talkId) || lastExchange(state.messages) !== index)
+      return 'Attendez la fin de la réponse ou de la génération en cours.';
+    // (0.6.455) Nor while the dictation listens or writes in the box: its words went after the message taken back, and
+    // « Régénérer » could let the conversation set aside go for a message that did not leave.
+    if (state.dictation?.busy('chat')) return DICTATING;
+    return resend && ($('prompt').value.trim() || state.images.length || state.videos.length) ? 'Envoyez ou effacez d’abord le message en cours d’écriture.' : '';
+  };
   if (index < 0) return;
-  const draft = savedUser(state.messages[index]),
-    waiting = $('prompt').value.trim();
-  if (resend && (waiting || state.images.length || state.videos.length))
-    return notice('Envoyez ou effacez d’abord le message en cours d’écriture.');
+  if (retenu()) return notice(retenu());
   // The takes of the exchange that leaves, asked first (0.6.99): « Régénérer » after « Le moteur n’est
   // pas prêt » took the ten images of a series out of their conversation without a word (they stayed in
   // the Pellicule and in `output`). « Non »: nothing changes.
   const partent = leavingQuestion(state.messages.slice(index + 1));
   if (partent) {
-    const talkId = state.conversationId;
     if (!(await demander('Continuer ?', { mots: partent }))) return;
     // (La page a continué sous la question.)
-    if (busyHere() || state.preparing || state.loadingHistory || state.status.toolJob || !shownHere(talkId) || lastExchange(state.messages) !== index)
-      return notice('Attendez la fin de la réponse ou de la génération en cours.');
+    if (retenu()) return notice(retenu());
   }
   // « Régénérer » begins a work (0.6.90): asked once nothing here stops it, before its last exchange
   // leaves the page. Not when its message would not leave (« Envoyer » greyed, no model chosen): a
@@ -3426,7 +3446,13 @@ async function takeBack(resend) {
   const leaves =
     !state.sendHeld && Boolean(state.status?.remote || (state.config?.enginePath && state.config?.modelPath));
   if (resend && leaves && !(await mayBeginBeside())) return;
-  state.demandes.debloquer(state.conversationId);
+  // Ses fichiers changés, et ce qui les remettrait, partiraient avec elle (chat/remettre.mjs) : demandé en dernier, plus rien d'autre
+  // ne retient le geste quand ils redeviennent comme avant.
+  if (state.remises && !(await state.remises.avantDePartir({ depuis: index, geste: resend ? 'refaire' : 'ecrit' }))) return;
+  if (retenu()) return notice(retenu());
+  const draft = savedUser(state.messages[index]),
+    waiting = $('prompt').value.trim();
+  state.demandes.debloquer(talkId);
   // Kept as a conversation whose last message is still being written: opened again, that
   // message comes back in the message box.
   // (Ce que vous avez remis depuis reste vrai des réponses d'avant : le modèle le lira encore.)
@@ -3445,10 +3471,9 @@ async function takeBack(resend) {
   renderAttachments();
   updateControls();
   contextMeter.schedule();
-  const reprise = state.conversationId;
   await persistConversation();
   // Une autre conversation ouverte pendant l'enregistrement : le message reste dans la saisie de la sienne.
-  if (!shownHere(reprise)) return;
+  if (!shownHere(talkId)) return;
   if (resend) {
     // Sent again as it was: the label chosen for the next message is not for it.
     state.resent = true;
@@ -3586,6 +3611,8 @@ function missingFile(view, request, history, conversationId = state.conversation
       // Nor when takes would leave with its exchange (0.6.99): never taken away by itself. The card
       // offers « Reprendre la demande », which sends it as a new message.
       if (leavingQuestion(state.messages.slice(index + 1))) return false;
+      // Ni quand des fichiers changés par sa réponse ne pourraient plus être remis.
+      if (state.remises.retient(index)) return false;
       void takeBack(true);
       return true;
     },
@@ -3702,7 +3729,7 @@ function unsentNote({ called = false } = {}) {
   const thread = dropUnsentNote(),
     kept = state.archiveSnapshot,
     last = kept?.incomplete ? kept.messages?.at(-1) : null,
-    waiting = Boolean(state.conversationId) && last?.role === 'user' && !last.internal && state.messages.at(-1)?.role !== 'user';
+    waiting = Boolean(state.conversationId) && last?.role === 'user' && !last.internal && state.messages.findLast(message => !estUneNote(message))?.role !== 'user';
   if (waiting)
     thread.append(
       noeud('p', {
@@ -4790,6 +4817,16 @@ async function suivreLaCreationQuiSuit(id) {
   if (live && !answering(id)) await followServerTurn(id, live);
 }
 
+/**
+ * (24/12) Une lecture de la conversation `id` est finie : le serveur rappelle Moodix, tout de suite ou après la réponse en
+ * cours. Sa réponse est suivie ici ; brève, elle est relue. (Un message attend : `suivreLaSuite` montre la réponse qui les prend tous.)
+ */
+async function suivreLaFinDUneLecture(id) {
+  while (answering(id)) await turnOf(id).ended;
+  for (let essai = 0; essai < 10 && !(await tourVivant(api, id)); essai++) await new Promise(fin => setTimeout(fin, 200));
+  if (state.saveHistory && shownHere(id) && !answering(id) && !state.arrivees?.de(id).length) await readAgain(id, { dit: false });
+}
+
 /** The verbs of a creation (lib/tasks.json): those the Studio takes are said with a turn. */
 const CREATION_VERBS = [
   'create_image',
@@ -4830,6 +4867,11 @@ const toursUI = {
     // (Où que soit sa page : mise de côté, elle n'est pas « connected ».)
     const hote = messagesOf(talkId);
     return poserLesLivres(hote, { view, arrivees, coupe }, texte => userMessage(texte, [], [], hote), () => assistantMessage(null, { host: hote, talkId }));
+  },
+  // (24/12) Une lecture de nombreux fichiers commence : son bloc, au bout de la réponse, sous les mots qu'elle écrit encore.
+  lecture: ({ view, lecture }) => {
+    const bloc = state.lectures?.neuve(lecture);
+    if (bloc) view.article.append(bloc);
   },
   // (21/12) Un sous-agent démarre dans la réponse : sa ligne, là où elle en est (chat/sous-agents.mjs).
   sousAgent: ({ view, talkId, evenement }) => {
@@ -5942,6 +5984,8 @@ async function ecriteAuServeur(id, { revision, ajoutes, remplace, retire }) {
  */
 function rerender(id, { live = null } = {}) {
   if (!shownHere(id)) return null;
+  // Remonté dans le fil, ce qu'on y lit reste sous les yeux.
+  const place = placeDuFil($('chat-area'), $('messages'), state.stickToBottom);
   $('messages').replaceChildren();
   citedTakes.forget();
   const views = renderTranscript(state.messages, false, { live });
@@ -5949,7 +5993,7 @@ function rerender(id, { live = null } = {}) {
   // (Its message unsent said where the thread ends, 0.6.103.)
   unsentNote();
   if (!live) sansReponse(id);
-  scrollToBottom();
+  if (!remettreLaPlace($('chat-area'), $('messages'), place)) scrollToBottom();
   return views;
 }
 // La page rechargée revient où elle était (fenetre/retour.mjs).
@@ -6751,6 +6795,8 @@ state.arrivees = messagesEnAttente({
 });
 // Les programmes que l'agent laisse tourner, au-dessus de la saisie ; ils s'arrêtent avec Moodix, qui le demande avant.
 state.programmes = programmesDuChat({ racine: $('programmes'), api, notice, saisir: () => $('prompt').focus(), joint: () => state.connected });
+// Les lectures de nombreux fichiers : leur bloc, au bout de la réponse qui les a lancées.
+state.lectures = lecturesDuChat({ api, notice, quandFinie: id => void suivreLaFinDUneLecture(id) });
 // Les sous-agents : leurs lignes dans la réponse de Moodix, et la conversation de l'un d'eux à la place de la principale.
 state.sousAgents = registreDesSousAgents({
   api,
@@ -7775,7 +7821,9 @@ try {
     // Le serveur parti, « Envoyer » s'éteint ; revenu, il se rallume.
     onLien: la => {
       void refreshStatus();
-      if (la) void state.programmes.relire();
+      if (!la) return;
+      void state.programmes.relire();
+      state.lectures.toutRelire();
     },
   });
   state.fil.ecouter('etat', status => void refreshStatus(status));
@@ -7841,6 +7889,7 @@ try {
   // (21/12) Les blocs des sous-agents suivent leurs tours, et la demande d'accord posée à leur nom.
   state.sousAgents.brancher(state.fil);
   state.programmes.brancher(state.fil);
+  state.lectures.brancher(state.fil);
   state.films.suivre(state.fil);
   state.version = initial.version || '';
   tabLine();

@@ -8,7 +8,7 @@
  * (`{accord: {id, choix}}`) : lui seul retient un « toujours ».
  */
 import { blocDeDemande } from './bloc.mjs';
-import { visible } from './mots.mjs';
+import { compte, visible } from './mots.mjs';
 import { blocDeQuestion } from './question.mjs';
 import { estUnRangement, phraseDuRangement, rangementDit } from './rangement.mjs';
 
@@ -30,6 +30,8 @@ export function titreDe(demande) {
       return 'Autoriser la lecture de cette page ?';
     case 'recherche':
       return 'Autoriser cette recherche ?';
+    case 'envoi':
+      return 'Autoriser l’envoi de ces fichiers ?';
     case 'lecture':
       return demande.lieu === 'partout' ? 'Autoriser la lecture sur tout l’ordinateur ?' : 'Autoriser la lecture de ce fichier ?';
     default:
@@ -41,9 +43,21 @@ const VERBES = { commande: 'Lancer', web: 'Lire', lecture: 'Lire', recherche: 'C
 /** Les icônes de la trace (trace/etapes.mjs), pour un sous-agent : sa ligne porte déjà le signe « À vous ». */
 const ICONES = { commande: 'lance', web: 'web', lecture: 'lit', recherche: 'web' };
 
+/** Des fichiers à lire un par un par le modèle en ligne : combien partent, et d'où (la bulle : tout le chemin). */
+function envoiDit({ fichiers, detail = '' }) {
+  const dossier = String(detail).split(/[\\/]/).filter(Boolean).at(-1) ?? '',
+    nomme = dossier && dossier !== '.';
+  return {
+    verbe: 'Envoyer',
+    lignes: [`${compte(fichiers, 'fichier')}${nomme ? ` de « ${visible(dossier)} »` : ''} au modèle en ligne`],
+    mono: false,
+    ...(nomme && dossier !== detail ? { bulle: visible(detail) } : {}),
+  };
+}
 /** Ce qu'il veut faire, et sur quoi : `{verbe, lignes, mono}`. Rien n'y est résumé ; un rangement se compte, ses lignes suivent. */
 export function objetDe(demande) {
   if (estUnRangement(demande)) return rangementDit(demande);
+  if (demande.genre === 'envoi') return envoiDit(demande);
   // D'une page, l'adresse entière : le site seul ne dit pas ce qui est lu.
   const objet = String((demande.genre === 'web' && demande.adresse) || demande.detail || '').replace(/\s+$/, '');
   return { verbe: VERBES[demande.genre] ?? 'Écrire', lignes: objet.split(/\r\n|\r|\n/).map(visible), mono: demande.genre !== 'recherche' };

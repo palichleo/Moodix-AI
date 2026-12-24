@@ -58,6 +58,8 @@ pub enum Genre {
     ReponseChat,
     /// Une demande au modèle de chat hors d'une conversation : la baguette, le texte d'un plan, une bobine.
     DemandeChat,
+    /// Un fichier lu pour la conversation, en fond (`Demande::de_fond`) : il laisse sa place à tout le reste.
+    LectureFichiers,
     ChargementModeleChat,
     ExportBobine,
     LectureFilm,
@@ -89,14 +91,22 @@ pub struct Demande {
     pub lieux: Vec<(Lieu, Acces)>,
     /// Le travail peut être arrêté par l'utilisateur (une création, une réponse) ; sinon il va à sa fin.
     pub annulable: bool,
+    /// Un travail de fond, qui sait se refaire : dès qu'un autre veut sa place, il reçoit son signal d'arrêt, et l'autre
+    /// attend seulement qu'il la rende, même en `SiLibre`.
+    pub de_fond: bool,
 }
 
 impl Demande {
+    pub fn de_fond(self) -> Self {
+        Demande { de_fond: true, ..self }
+    }
+
     pub fn new(genre: Genre, lieux: &[(Lieu, Acces)], annulable: bool) -> Self {
         Demande {
             genre,
             lieux: lieux.to_vec(),
             annulable,
+            de_fond: false,
         }
     }
 }
@@ -134,6 +144,7 @@ struct Entree {
     genre: Genre,
     lieux: Vec<(Lieu, Acces)>,
     annulable: bool,
+    de_fond: bool,
     annulation: Annulation,
     /// Présent tant que le travail attend : le réveil qui lui donne sa place, ou son refus.
     reveil: Option<oneshot::Sender<Result<(), Refus>>>,
@@ -181,6 +192,28 @@ fn cases_prises<'a>(devant: impl Iterator<Item = &'a [(Lieu, Acces)]> + Clone, l
     })
 }
 
+/// Qui empêche de tenir `lieux` maintenant, parmi `entrees`.
+fn gene<'a>(entrees: impl Iterator<Item = &'a Entree> + Clone, lieux: &[(Lieu, Acces)]) -> Option<Genre> {
+    entrees
+        .clone()
+        .filter(|entree| genent(&entree.lieux, lieux))
+        // Ce qui tourne est nommé avant ce qui attend.
+        .min_by_key(|entree| (!entree.en_cours(), entree.id))
+        .or_else(|| {
+            // Toutes les cases tenues : le premier qui en tient une est nommé.
+            cases_prises(entrees.clone().map(|e| e.lieux.as_slice()), lieux)
+                .then(|| entrees.clone().find(|e| partagent(&e.lieux, lieux)))
+                .flatten()
+        })
+        .map(|entree| entree.genre)
+}
+
+/// Deux travaux veulent un même lieu, ensemble ou non ; l'application, que tous tiennent, ne compte pas.
+fn partagent(un: &[(Lieu, Acces)], autre: &[(Lieu, Acces)]) -> bool {
+    un.iter()
+        .any(|(lieu, _)| *lieu != Lieu::Application && autre.iter().any(|(sien, _)| sien == lieu))
+}
+
 impl File {
     /// `fil` : où dire chaque changement (événement `file`), ou nulle part.
     pub fn new(fil: Option<Arc<Fil>>) -> Arc<File> {
@@ -211,24 +244,13 @@ impl File {
             if etat.fermee {
                 return Err(Refus::Fermee);
             }
-            let gene = etat
-                .entrees
-                .iter()
-                .filter(|entree| genent(&entree.lieux, &lieux))
-                // Ce qui tourne est nommé avant ce qui attend.
-                .min_by_key(|entree| (!entree.en_cours(), entree.id))
-                .map(|entree| entree.genre)
-                .or_else(|| {
-                    // Toutes les cases tenues : le premier qui en tient une est nommé.
-                    cases_prises(etat.entrees.iter().map(|e| e.lieux.as_slice()), &lieux)
-                        .then(|| {
-                            etat.entrees
-                                .iter()
-                                .find(|e| e.lieux.iter().any(|(l, _)| lieux.iter().any(|(m, _)| m == l)))
-                                .map(|e| e.genre)
-                        })
-                        .flatten()
-                });
+            // Un travail de fond ne gêne qu'un autre travail de fond.
+            let gene_ferme = gene(etat.entrees.iter().filter(|e| demande.de_fond || !e.de_fond), &lieux);
+            let cedent = gene_ferme.is_none() && gene(etat.entrees.iter(), &lieux).is_some();
+            if cedent {
+                let siens = |e: &&Entree| e.de_fond && (genent(&e.lieux, &lieux) || partagent(&e.lieux, &lieux));
+                etat.entrees.iter().filter(siens).for_each(|e| e.annulation.annuler());
+            }
             let id = etat.suivant;
             etat.suivant += 1;
             let mut entree = Entree {
@@ -236,14 +258,15 @@ impl File {
                 genre: demande.genre,
                 lieux,
                 annulable: demande.annulable,
+                de_fond: demande.de_fond,
                 annulation: annulation.clone(),
                 reveil: None,
                 depuis: Instant::now(),
             };
-            let reception = match (gene, politique) {
-                (None, _) => None,
+            let reception = match (gene_ferme, politique) {
+                (None, _) if !cedent => None,
                 (Some(par), Politique::SiLibre) => return Err(Refus::Occupe { par }),
-                (Some(_), Politique::Attendre) => {
+                (None, _) | (Some(_), Politique::Attendre) => {
                     let (envoi, reception) = oneshot::channel();
                     entree.reveil = Some(envoi);
                     Some(reception)
@@ -469,6 +492,59 @@ mod essais {
 
     async fn laisser_tourner() {
         tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
+    /// Un travail de fond s'arrête dès qu'un autre veut sa place : l'autre l'attend, même en `SiLibre`, et passe aussitôt.
+    #[tokio::test]
+    async fn un_travail_de_fond_laisse_sa_place() {
+        for acces in [Acces::Seul, Acces::Parmi(1)] {
+            let file = File::new(None);
+            let chat = |genre| Demande::new(genre, &[(Lieu::ModeleChat, acces)], true);
+            let fond = || chat(Genre::LectureFichiers).de_fond();
+            let tenu = libre(&file, fond()).await.unwrap();
+            // Un autre travail de fond ne le chasse pas ; ce qui ne le gêne pas non plus.
+            let refus = libre(&file, fond()).await.unwrap_err();
+            assert_eq!(
+                refus,
+                Refus::Occupe {
+                    par: Genre::LectureFichiers
+                }
+            );
+            let ailleurs = libre(&file, carte(Genre::Creation, 0)).await.unwrap();
+            assert!(!tenu.annulation().est_annulee());
+            let voulue = chat(Genre::ReponseChat);
+            let reponse = tokio::spawn({
+                let file = file.clone();
+                async move { libre(&file, voulue).await }
+            });
+            bientot(tokio::spawn({
+                let arret = tenu.annulation().clone();
+                async move { arret.annulee().await }
+            }))
+            .await;
+            assert!(!reponse.is_finished());
+            // Rendue, elle est à l'autre : le fond, qui la redemande, la voit prise, et n'arrête personne.
+            drop(tenu);
+            let reponse = bientot(reponse).await.unwrap();
+            let refus = libre(&file, fond()).await.unwrap_err();
+            assert_eq!(
+                refus,
+                Refus::Occupe {
+                    par: Genre::ReponseChat
+                }
+            );
+            assert!(!reponse.annulation().est_annulee());
+            drop((reponse, ailleurs));
+            // L'arrêt de l'application aussi le fait céder.
+            let tenu = libre(&file, fond()).await.unwrap();
+            let arret = attendre(
+                &file,
+                Demande::new(Genre::Arret, &[(Lieu::Application, Acces::Seul)], false),
+            );
+            tenu.annulation().annulee().await;
+            drop(tenu);
+            bientot(arret).await.unwrap();
+        }
     }
 
     #[tokio::test]

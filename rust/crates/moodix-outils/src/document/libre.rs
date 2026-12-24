@@ -39,7 +39,7 @@ fn est_protege(archive: &mut Archive) -> Result<bool, Refus> {
 
 pub(super) fn lire(archive: &mut Archive, genre: Genre) -> Result<String, Refus> {
     if est_protege(archive)? {
-        return Err(Refus::Illisible(super::ancien::PROTEGE.into()));
+        return Err(Refus::Protege(super::ancien::PROTEGE.into()));
     }
     let mut lecteur = archive.xml_exige(CONTENU)?;
     if genre == Genre::Classeur {

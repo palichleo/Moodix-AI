@@ -47,8 +47,17 @@ fn main() -> ExitCode {
         ("la_temperature_choisie_arrive_au_moteur", || {
             la_temperature_choisie_arrive_au_moteur().boxed_local()
         }),
+        ("le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force", || {
+            le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force().boxed_local()
+        }),
+        ("un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete", || {
+            un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete().boxed_local()
+        }),
         ("une_creation_tient_la_carte", || {
             une_creation_tient_la_carte().boxed_local()
+        }),
+        ("une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation", || {
+            une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation().boxed_local()
         }),
         ("la_dictee_ecrite_par_son_moteur", || {
             la_dictee_ecrite_par_son_moteur().boxed_local()
@@ -686,6 +695,119 @@ async fn la_temperature_choisie_arrive_au_moteur() {
     arreter(lance).await;
 }
 
+/// Un GGUF qui dit le tirage de ses auteurs, celui de Muse Glimmer 1.5.
+fn modele_et_son_tirage() -> Vec<u8> {
+    let mut octets = b"GGUF\x03\0\0\0".to_vec();
+    octets.extend(0u64.to_le_bytes());
+    octets.extend(3u64.to_le_bytes());
+    for (nom, genre, valeur) in [
+        ("top_k", 5u32, 64i32.to_le_bytes()),
+        ("top_p", 6, 0.95f32.to_le_bytes()),
+        ("temp", 6, 1f32.to_le_bytes()),
+    ] {
+        let cle = format!("general.sampling.{nom}");
+        octets.extend((cle.len() as u64).to_le_bytes());
+        octets.extend(cle.as_bytes());
+        octets.extend(genre.to_le_bytes());
+        octets.extend(valeur);
+    }
+    octets
+}
+
+/// Un message par niveau de réflexion, chacun dans sa conversation ; ce que le modèle a reçu pour y répondre (sans les
+/// titres, qui ont leur température).
+async fn un_message_par_niveau(lance: &Lance, dossier: &Path) -> Vec<Value> {
+    let niveaux = [json!(false), json!("low"), json!("medium"), json!(true)];
+    for (rang, niveau) in niveaux.iter().enumerate() {
+        let conversation = format!("aaaaaaaa-0000-4000-8000-0000000000{}", 60 + rang);
+        let message = json!({ "conversationId": conversation, "thinking": niveau, "message": { "role": "user", "content": "Bonjour." } });
+        let parti = demander(lance, "POST", "/api/tours", &message.to_string()).await;
+        assert_eq!(parti.statut, 202, "{}", parti.texte());
+        attendre_que("la réponse", async || {
+            let gardee = demander(lance, "GET", &format!("/api/history/{conversation}"), "")
+                .await
+                .json();
+            let messages = gardee["messages"].as_array().cloned().unwrap_or_default();
+            if messages.last().is_some_and(|dernier| dernier["role"] == "assistant") {
+                Ok(())
+            } else {
+                Err(format!("{messages:?}"))
+            }
+        })
+        .await;
+    }
+    std::fs::read_to_string(dossier.join("demandes.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|ligne| serde_json::from_str::<Value>(ligne).unwrap())
+        .filter(|demande| demande["temperature"] != 0.2)
+        .collect()
+}
+
+/// Muse Glimmer 1.5 : son gabarit ne lit que `reasoning_effort`, refuse tout autre mot que les siens, et part au plus fort
+/// quand rien n'est dit. Le niveau choisi y arrive, avec le tirage de ses auteurs, et la page dit la température qui part.
+async fn le_niveau_de_reflexion_arrive_a_un_gabarit_qui_lit_sa_force() {
+    let lieu = Lieu::new("force");
+    let lance = lieu.lancer().await;
+    let gabarit = json!({ "mots": ["low", "medium", "high", "xhigh"], "defaut": "xhigh" });
+    let dossier = lieu.chat(&lance, json!({ "gabarit": gabarit })).await;
+    std::fs::write(lieu.modeles.join("modele.gguf"), modele_et_son_tirage()).unwrap();
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    let recues = un_message_par_niveau(&lance, &dossier).await;
+    let dites: Vec<Value> = recues
+        .iter()
+        .map(|recue| {
+            json!([
+                recue["chat_template_kwargs"]["reasoning_effort"],
+                recue["reasoning_budget_tokens"],
+                recue["temperature"],
+                recue["top_p"],
+                recue["top_k"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        json!(dites),
+        json!([
+            ["low", 0, 1, 0.95, 64],
+            ["low", 256, 1, 0.95, 64],
+            ["medium", 1024, 1, 0.95, 64],
+            ["high", recues[3]["reasoning_budget_tokens"], 1, 0.95, 64]
+        ])
+    );
+    assert!(recues.iter().all(|recue| recue.get("thinking").is_none()));
+    let vue = demander(&lance, "GET", "/api/models", "").await.json();
+    let actif = vue["active"].as_str().unwrap();
+    assert_eq!(vue["facts"][actif]["temperature"], 1.0, "{vue}");
+    arreter(lance).await;
+}
+
+/// Tous les autres : la requête ne dit rien de plus, et son tirage reste celui du chat, même quand leur fichier en a un.
+async fn un_gabarit_qui_lit_enable_thinking_recoit_la_meme_requete() {
+    let lieu = Lieu::new("pense");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({ "gabarit": { "pense": true } })).await;
+    std::fs::write(lieu.modeles.join("modele.gguf"), modele_et_son_tirage()).unwrap();
+    demander(&lance, "POST", "/api/start", "{}").await;
+    attendre(&lance, "ready").await;
+    // Deux textes demandés à l'ouverture, pas un de plus.
+    let gabarits = std::fs::read_to_string(dossier.join("gabarits.jsonl")).unwrap();
+    assert_eq!(gabarits.lines().count(), 2, "{gabarits}");
+    let recues = un_message_par_niveau(&lance, &dossier).await;
+    assert_eq!(recues.len(), 4);
+    for (recue, pense) in recues.iter().zip([false, true, true, true]) {
+        assert_eq!(recue["chat_template_kwargs"], json!({ "enable_thinking": pense }));
+        assert_eq!(
+            json!([recue["temperature"], recue["top_p"], recue["top_k"]]),
+            json!([0.7, 0.95, 20])
+        );
+        assert!(recue.get("thinking").is_none());
+    }
+    assert!(recues[0].get("reasoning_budget_tokens").is_none());
+    arreter(lance).await;
+}
+
 async fn une_creation_tient_la_carte() {
     let lieu = Lieu::new("creation");
     let lance = lieu.lancer().await;
@@ -729,6 +851,51 @@ async fn une_creation_tient_la_carte() {
     lance.etat.moteurs.chat.arreter().await;
     lance.etat.moteurs.reprendre_la_carte(false, &config).await.unwrap();
     assert_eq!(lance.etat.moteurs.chat.etat_seul(), EtatModele::Stopped);
+    arreter(lance).await;
+}
+
+/// La même question à chaque fichier, avec le modèle de cet ordinateur : fermé, elle l'attend sans l'ouvrir ; une création qui
+/// tient la carte, elle attend aussi ; « Reprendre », lui, l'ouvre, et le premier fichier lui est demandé.
+async fn une_lecture_n_ouvre_pas_le_modele_et_attend_la_creation() {
+    const UNE: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+    let lieu = Lieu::new("lecture");
+    let lance = lieu.lancer().await;
+    let dossier = lieu.chat(&lance, json!({})).await;
+    let fichiers = lieu.racine.join("notes");
+    std::fs::create_dir_all(&fichiers).unwrap();
+    std::fs::write(fichiers.join("a.txt"), "Total 12").unwrap();
+    let appel = json!({ "files": ["*.txt"], "question": "Le total ?" });
+    let demande = json!({ "conversationId": UNE, "dossier": fichiers, "appel": appel });
+    let lue = demander(&lance, "POST", "/api/essai/lecture", &demande.to_string()).await;
+    assert_eq!(lue.statut, 200, "{}", lue.texte());
+    let attend = async |voulu: &str| {
+        attendre_que(&format!("la lecture qui attend « {voulu} »"), async || {
+            let vues = demander(&lance, "GET", &format!("/api/lectures?conversation={UNE}"), "")
+                .await
+                .json();
+            if vues["lectures"][0]["attend"] == voulu {
+                Ok(())
+            } else {
+                Err(vues)
+            }
+        })
+        .await;
+    };
+    attend("modele").await;
+    let creation = Demande::new(Genre::Creation, &[(Place::Carte(0), Acces::Seul)], true);
+    let creation = lance.etat.file.prendre(creation, Politique::SiLibre).await.unwrap();
+    attend("creation").await;
+    drop(creation);
+    attend("modele").await;
+    assert_eq!(etat(&lance).await["state"], "stopped");
+    assert!(!dossier.join("lancements.jsonl").exists(), "elle ne l'a pas ouvert");
+    for geste in ["pause", "reprendre"] {
+        let fait = demander(&lance, "POST", &format!("/api/lectures/{UNE}/1/{geste}"), "{}").await;
+        assert_eq!(fait.statut, 200, "{}", fait.texte());
+    }
+    attendre(&lance, "ready").await;
+    // Le faux dit la température de chaque demande : celle d'une lecture est nulle, quel que soit le réglage.
+    dites(|| lance.etat.moteurs.chat.etat().logs, "Température : 0", 1).await;
     arreter(lance).await;
 }
 

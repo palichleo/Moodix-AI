@@ -202,7 +202,7 @@ pub fn finir(connexion: &mut Connection, fini: &Programme, avis: Option<&str>) -
         return Ok(false);
     }
     if let Some(avis) = avis {
-        arrivees::deposer_un_avis(&transaction, &fini.conversation, fini.numero, avis)?;
+        arrivees::deposer_un_avis(&transaction, &fini.conversation, fini.numero, avis, false)?;
     }
     transaction.commit().sql()?;
     Ok(true)

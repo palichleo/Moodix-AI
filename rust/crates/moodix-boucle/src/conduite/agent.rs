@@ -693,7 +693,7 @@ impl Conduite {
         match demande.genre {
             Quoi::Web => crate::vues::vue(&self.messages, &demande.detail),
             Quoi::Lecture => crate::vues::serveur_nomme(&self.messages, &demande.chemin),
-            Quoi::Ecriture | Quoi::Commande | Quoi::Recherche => false,
+            Quoi::Ecriture | Quoi::Commande | Quoi::Recherche | Quoi::Envoi { .. } => false,
         }
     }
 
@@ -765,7 +765,7 @@ impl Conduite {
         let mut situee = demande.clone();
         if let Some(revu) = &self.revu {
             situee.lieu = match demande.genre {
-                Quoi::Lecture | Quoi::Commande => revu.lieu(&demande.chemin),
+                Quoi::Lecture | Quoi::Commande | Quoi::Envoi { .. } => revu.lieu(&demande.chemin),
                 Quoi::Ecriture => revu.lieu_d_ecriture(&demande.chemin),
                 Quoi::Web | Quoi::Recherche => demande.lieu,
             };

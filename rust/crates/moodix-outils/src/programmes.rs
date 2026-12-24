@@ -414,10 +414,15 @@ pub struct Acces {
 }
 
 impl Acces {
-    /// `absolu`, ses liens suivis, est-il parmi les sorties des programmes de cette conversation ?
+    /// `absolu`, ses liens suivis, est-il parmi les sorties des programmes de cette conversation, ou les tableaux de ses
+    /// lectures (`chaque_fichier`), rangés à côté ?
     pub(crate) fn ecrit_dans(&self, absolu: &Path) -> bool {
         let dossier = self.programmes.0.carnet.dossier(&self.conversation);
-        dossier.is_some_and(|dossier| est_dans(absolu, &plus_proche_reel(&dossier)))
+        dossier.is_some_and(|dossier| {
+            [dossier.with_file_name("lectures"), dossier]
+                .iter()
+                .any(|dossier| est_dans(absolu, &plus_proche_reel(dossier)))
+        })
     }
 
     /// Cette sortie, telle qu'écrite, annonce-t-elle un site ouvert sur cet ordinateur ?

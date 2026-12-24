@@ -662,6 +662,30 @@ codes! {
     // L'étape de plusieurs sous-agents qui travaillent ensemble, et un appel d'outil relu qui n'est plus là.
     BoucleSousAgents => "boucle-sous-agents", 200;
     AppelAbsent => "appel-absent", 404;
+    // Le tableau d'une lecture (`moodix_store::lectures`) tel que l'utilisateur l'ouvre : ses titres, et pourquoi un fichier n'est
+    // pas lu, ou pas entier.
+    LectureTitreFichier => "lecture-titre-fichier", 200;
+    LectureTitreReponse => "lecture-titre-reponse", 200;
+    LectureTitreAVerifier => "lecture-titre-a-verifier", 200;
+    LectureTitreRemarque => "lecture-titre-remarque", 200;
+    LecturePasEncore => "lecture-pas-encore", 200;
+    LectureImage => "lecture-image", 200;
+    LectureSansTexte => "lecture-sans-texte", 200;
+    LectureNumerise => "lecture-numerise", 200;
+    LecturePagesEnImage => "lecture-pages-en-image", 200;
+    LectureTropLong => "lecture-trop-long", 200;
+    LectureIntrouvable => "lecture-introuvable", 200;
+    LectureProtege => "lecture-protege", 200;
+    LectureLienDehors => "lecture-lien-dehors", 200;
+    LectureSansReponse => "lecture-sans-reponse", 200;
+    LectureRefusee => "lecture-refusee", 200;
+    LectureTropLente => "lecture-trop-lente", 200;
+    LectureAbime => "lecture-abime", 200;
+    LectureTropGros => "lecture-trop-gros", 200;
+    LectureAncienFormat => "lecture-ancien-format", 200;
+    LectureBinaire => "lecture-binaire", 200;
+    LectureImpossible => "lecture-impossible", 200;
+    LectureReservee => "lecture-reservee", 200;
     CompactionLectures => "compaction-lectures", 200;
     CompactionImages => "compaction-images", 200;
     CompactionResultats => "compaction-resultats", 200;

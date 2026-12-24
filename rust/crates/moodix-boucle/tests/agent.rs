@@ -3371,6 +3371,10 @@ async fn le_modele_ecrit_le_resume_sur_la_conversation_qu_il_vient_de_lire() {
     );
     assert_eq!(recus[0]["chat_template_kwargs"]["enable_thinking"], true);
     assert_eq!(recus[0]["reasoning_budget_tokens"], 0);
+    assert_eq!(
+        (&recus[0]["thinking"], &recus[1]["thinking"]),
+        (&json!(true), &json!(true))
+    );
     let sortie_max = recus[0]["max_tokens"].as_u64().unwrap();
     assert!((1_000..=8_000).contains(&sortie_max), "{sortie_max}");
     // Puis la réponse, sur la conversation allégée : le résumé (cadre et texte du modèle), puis votre message.
@@ -6032,6 +6036,10 @@ async fn un_sous_agent_dont_l_appel_est_coupe_est_redemande_sans_reflexion() {
     assert_eq!(recus[1]["chat_template_kwargs"]["enable_thinking"], true);
     assert_eq!(recus[2]["chat_template_kwargs"]["enable_thinking"], false);
     assert_eq!(recus[1]["messages"], recus[2]["messages"]);
+    // Le niveau du tour, que sa conversation principale et ses sous-agents disent tous : un gabarit qui l'écrit au début ne
+    // le voit pas changer.
+    assert!(recus.iter().all(|recu| recu["thinking"] == recus[0]["thinking"]));
+    assert_eq!(recus[0]["thinking"], true);
 }
 
 /// Un `write` que la longueur coupe au milieu de la page, après un autre, entier.

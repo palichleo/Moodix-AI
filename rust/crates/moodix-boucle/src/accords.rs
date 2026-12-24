@@ -18,6 +18,9 @@
 //! Un serveur du réseau (`\\serveur\partage`) hors du Workspace se demande même pour lire, sauf si vous l'avez nommé : le
 //! modèle écrit son adresse, et le joindre l'envoie déjà (`Lieu::Reseau`).
 //!
+//! Beaucoup de fichiers lus par un modèle en ligne (`ask_each_file`) partent chez lui : une seule question, qui dit combien, aux
+//! deux premiers niveaux.
+//!
 //! Une page du web (`webfetch`) : jamais libre à « Toujours demander » ; à « Dans le Workspace », libre si son adresse
 //! est déjà dans la conversation (écrite par l'utilisateur, trouvée sur le web ou dans un de ses fichiers, `vues`),
 //! demandée sinon : la parade contre un modèle trompé qui glisserait un secret dans une adresse inventée. La question
@@ -122,6 +125,8 @@ pub enum Raison {
     Adresse,
     /// Un autre programme peut lancer de lui-même ce qui est écrit là (`.git`, `.vscode`…).
     SeLance,
+    /// Ces fichiers partent chez le service en ligne qui répond.
+    Envoi,
 }
 
 impl Raison {
@@ -133,6 +138,7 @@ impl Raison {
             Raison::Niveau => "niveau",
             Raison::Adresse => "adresse",
             Raison::SeLance => "se-lance",
+            Raison::Envoi => "envoi",
         }
     }
 }
@@ -178,6 +184,7 @@ impl Question {
                 Genre::Ecriture => "ecriture",
                 Genre::Web => "web",
                 Genre::Recherche => "recherche",
+                Genre::Envoi { .. } => "envoi",
             },
             "lieu": match self.lieu {
                 Lieu::Dedans => "dedans",
@@ -196,6 +203,9 @@ impl Question {
             (&self.toujours, json.as_object_mut())
         {
             objet.insert("dossier".into(), json!(dossier));
+        }
+        if let Genre::Envoi { fichiers } = self.genre {
+            json["fichiers"] = json!(fichiers);
         }
         if self.supprime {
             json["supprime"] = json!(true);
@@ -377,6 +387,20 @@ fn decider_un(niveau: Niveau, demande: &Demande, retenus: &[Retenu], vue: bool) 
             demander(demande, Raison::Niveau, Retenu::Recherche, false, retenus)
         }
         (Genre::Recherche, _) => Decision::Accorde,
+        // Des centaines de fichiers d'un coup : demandé chaque fois, même dans le Workspace, et jamais retenu.
+        (Genre::Envoi { .. }, _) => Decision::Demander(Question {
+            genre: demande.genre,
+            lieu: demande.lieu,
+            detail: demande.detail.clone(),
+            adresse: None,
+            raison: Raison::Envoi,
+            toujours: None,
+            retenu_par_autoriser: None,
+            supprime: false,
+            continue_: false,
+            ecrit: None,
+            deplacements: None,
+        }),
         // Le Workspace choisi est autorisé à la lecture : rien ne s'y demande, à aucun niveau.
         (Genre::Lecture, Lieu::Dedans) => Decision::Accorde,
         (Genre::Lecture, Lieu::Dehors | Lieu::SansWorkspace) if !toujours_demander => Decision::Accorde,

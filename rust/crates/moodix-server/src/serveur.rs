@@ -295,6 +295,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         a_creer: routes::file::billets::ACreer::default(),
         dessins: routes::apercus::dessins::Dessins::default(),
         programmes,
+        lectures_en_fond: routes::lectures::Suivies::default(),
         arrives: std::sync::Arc::default(),
         dossiers,
         base,
@@ -304,6 +305,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
     routes::distants::suivre_les_cles(&etat);
     routes::donnees::au_lancement(&etat).await;
     routes::programmes::au_lancement(&etat).await;
+    routes::lectures::mettre_en_pause(&etat, None).await;
     carnet.lier(&etat);
     cartes.lier(&etat);
     // Le premier compte, pour ce qui le lit sans attendre (la carte d'une création dans la file).
@@ -469,6 +471,8 @@ async fn arreter_le_travail(etat: &Etat, demandes: &TaskTracker) {
     // Les réponses d'abord : arrêté sous elles, le modèle qui s'ouvrait en faisait des échecs, dits au retour. Et les
     // programmes de l'agent : aucun ne tourne encore quand un autre serveur, qui ne le reconnaîtrait pas, prend la place.
     let boucle = etat.boucle();
+    // Une lecture s'arrête où elle en est : ses réponses sont gardées, et un clic la reprendra.
+    etat.lectures_en_fond.arreter(|_| true);
     tokio::join!(boucle.fermer(), etat.programmes.fermer());
     etat.file.annuler_tout();
     // Une connexion par le navigateur qui attend : sa page n'écoute plus.

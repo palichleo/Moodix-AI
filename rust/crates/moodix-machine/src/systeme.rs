@@ -337,22 +337,35 @@ pub fn montrer_le_dossier(dossier: &Path) -> Result<(), Probleme> {
     if !dossier.is_dir() {
         return Err(Probleme::new(Code::DossierAbsent));
     }
-    // Un échec de l'explorateur n'est pas dit (l'ancien code ne le disait pas non plus).
+    ouvrir_par_le_systeme(dossier);
+    Ok(())
+}
+
+/// Un échec de l'explorateur n'est pas dit (l'ancien code ne le disait pas non plus).
+fn ouvrir_par_le_systeme(chemin: &Path) {
     #[cfg(windows)]
     let ouvert = {
         use std::os::windows::process::CommandExt as _;
         let mut commande = std::process::Command::new("explorer.exe");
-        commande.raw_arg(entre_guillemets(dossier));
+        commande.raw_arg(entre_guillemets(chemin));
         lancer_seul(commande)
     };
     #[cfg(not(windows))]
     let ouvert = ouvrir_avec(
         if cfg!(target_os = "macos") { "open" } else { "xdg-open" },
-        &[&dossier.to_string_lossy()],
+        &[&chemin.to_string_lossy()],
     );
     if let Err(erreur) = ouvert {
         tracing::warn!("explorateur : {erreur}");
     }
+}
+
+/// Ouvre un tableau que Moodix a écrit (`.csv`) dans le programme que l'utilisateur a choisi pour eux ; rien d'autre.
+pub fn ouvrir_un_tableau(fichier: &Path) -> Result<(), Probleme> {
+    if !fichier.is_file() || fichier.extension().is_none_or(|extension| extension != "csv") {
+        return Err(Probleme::new(Code::DossierNonOuvrable));
+    }
+    ouvrir_par_le_systeme(fichier);
     Ok(())
 }
 

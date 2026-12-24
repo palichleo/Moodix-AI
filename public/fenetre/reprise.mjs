@@ -51,6 +51,8 @@ export function remettreLaPlace(zone, messages, place, { duree = 4000 } = {}) {
   const message = messages.children[place?.rang];
   if (!message || place.colle) return false;
   const poser = () => {
+    // (Le fil redessiné entre-temps : sa place est celle d'un autre.)
+    if (!message.isConnected) return finir();
     const ecart = message.getBoundingClientRect().top - zone.getBoundingClientRect().top - place.ecart;
     if (Math.abs(ecart) > 1) zone.scrollTo({ top: zone.scrollTop + ecart, behavior: 'instant' });
   };

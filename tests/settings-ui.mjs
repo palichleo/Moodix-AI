@@ -202,6 +202,8 @@ async function settingsUI({
     registreDesSousAgents: () => ({ brancher() {}, annonce() {}, message() {}, depuisLesAppels() {}, relire: async () => {} }),
     vueSousAgent: () => ({ ouverte: () => false, suivre() {}, peindre() {}, touche: () => false, arreter: () => false }),
     estUnSousAgent: () => false,
+    lecturesDuChat: () => ({ brancher() {}, relire: async () => {}, toutRelire() {}, deLAppel: () => null }),
+    estUneLecture: () => false,
     quiDemande: () => '',
     setupWorkspace: () => ({ lire: async () => {}, vue: () => null, fermer() {} }),
     // (21/12) Les Autorisations de Moodix AI (autorisations.mjs) : rien de ces essais.

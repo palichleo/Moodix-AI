@@ -13,7 +13,7 @@ use serde_json::Value;
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::reseau::{LecteurSse, Lu, donnees};
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Precision, Reponse};
-use moodix_engines::llama::Moteur;
+use moodix_engines::llama::{Adresse, Moteur};
 use moodix_models::reglages::Temperature;
 
 /// Ce qu'un refus du moteur dit de son détail, au plus (`.slice(0, 3000)`).
@@ -27,6 +27,13 @@ pub struct ModeleLocal {
     pub vision: bool,
     /// Celle que l'utilisateur lui a choisie.
     pub temperature: Temperature,
+}
+
+impl ModeleLocal {
+    /// Le corps que le modèle ouvert reçoit, pour répondre comme pour compter.
+    fn corps(&self, adresse: &Adresse, charge: &Value) -> Value {
+        moodix_agent::corps::corps_a_l_effort(adresse.architecture, adresse.effort.as_ref(), self.temperature, charge)
+    }
 }
 
 fn dit(code: Code) -> Echec {
@@ -43,7 +50,7 @@ impl Fournisseur for ModeleLocal {
             let Some(adresse) = self.moteur.adresse() else {
                 return Err(dit(Code::BoucleMoteurPasPret));
             };
-            let corps = moodix_agent::corps::corps_local(adresse.architecture, self.temperature, &demande.corps);
+            let corps = self.corps(&adresse, &demande.corps);
             let en_flux = corps.get("stream") != Some(&Value::Bool(false));
             let client = self.moteur.client()?;
             let envoyer = async |corps: &Value| {
@@ -99,7 +106,7 @@ impl Fournisseur for ModeleLocal {
         async move {
             let adresse = self.moteur.adresse().ok_or_else(|| dit(Code::BoucleMoteurPasPret))?;
             let client = self.moteur.client()?;
-            let charge = moodix_agent::corps::corps_local(adresse.architecture, self.temperature, corps);
+            let charge = self.corps(&adresse, corps);
             let compte = moodix_engines::contexte::compter(client, &adresse, &charge)
                 .await
                 .map_err(Echec::dit)?;

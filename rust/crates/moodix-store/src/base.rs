@@ -67,10 +67,14 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 13,
         sql: include_str!("../migrations/0013.sql"),
     },
+    Migration {
+        version: 14,
+        sql: include_str!("../migrations/0014.sql"),
+    },
 ];
 
 /// Le format que ce programme écrit.
-pub const DERNIER: i64 = 13;
+pub const DERNIER: i64 = 14;
 
 /// La base ouverte, partagée par tout le serveur. Une connexion, gardée sous un verrou : SQLite écrit une chose
 /// à la fois de toute façon, et les lectures sont courtes.
@@ -406,7 +410,7 @@ mod essais {
             .unwrap();
         let base = Base::ouvrir(&chemin).unwrap();
         base.avec(|connexion| {
-            crate::arrivees::deposer_un_avis(connexion, "c", 1, "fini").unwrap();
+            crate::arrivees::deposer_un_avis(connexion, "c", 1, "fini", false).unwrap();
             let pris = crate::arrivees::prendre(connexion, "c", 9).unwrap();
             let lus: Vec<(i64, &str)> = pris
                 .iter()

@@ -9,6 +9,7 @@ import {
   FAILED_SETTLED,
   STUDIO_LINE,
   STUDIO_NOTE,
+  AGENT_TOOLS,
   callNote,
   creationFailed,
   isCreation,
@@ -122,6 +123,14 @@ test('looking at an earlier creation or at a resource leaves nothing in the repl
   assert.equal(callNote(call('local_read_output'), undefined), '');
 });
 
+test('un appel de l’agent n’est jamais pris pour une création : la page connaît les mêmes outils que le serveur', async () => {
+  const serveur = await readFile(new URL('../rust/crates/moodix-store/src/messages.rs', import.meta.url), 'utf8'),
+    noms = [...serveur.match(/OUTILS_D_AGENT[^[]*\[&?s?t?r?\]?[^[]*\[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map(nom => nom[1]);
+  assert.ok(noms.length > 10);
+  assert.deepEqual([...AGENT_TOOLS].sort(), noms.sort());
+  for (const nom of noms) assert.equal(callNote(call(nom), undefined), '', nom);
+});
+
 test('the last message the user wrote can be taken back, not one the application wrote', () => {
   const user = content => ({ role: 'user', content }),
     reply = { role: 'assistant', content: 'Voici.' };
@@ -152,7 +161,9 @@ test('the last message the user wrote can be taken back, not one the application
 
 // (21/12) `busy`: what runs — 'answer' (Moodix AI answers in this conversation, its turn in the registry), 'creation' (a
 // creation of the page, one at a time), 'elsewhere' (Moodix AI answers in another conversation only); false: nothing.
-async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque } = {}) {
+// `fichiers` : ce que dit chat/remettre.mjs des fichiers changés par la réponse qui partirait (vrai : elle le peut), et ce qui arrive
+// dans la page pendant sa question ; sans lui, rien n'est demandé.
+async function page(messages, { prompt = '', busy = false, yes = true, pendant = () => {}, bloque, fichiers, dictee = false } = {}) {
   const source = await readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const fields = { prompt: { value: prompt, focus() {} }, welcome: {}, messages: { replaceChildren() {} } };
   const done = [],
@@ -177,7 +188,10 @@ async function page(messages, { prompt = '', busy = false, yes = true, pendant =
       turns: new Map(busy === 'answer' ? [['c1', {}]] : busy === 'elsewhere' ? [['c2', {}]] : []),
       // Le bloc d'un message resté sans réponse s'en va avec lui (chat/demandes/).
       demandes: { debloquer: id => debloquees.push(id), bloquee: id => bloques.some(([une]) => une === id) },
+      dictation: { busy: () => dictee },
+      ...(fichiers && { remises: { avantDePartir: async ({ depuis, geste }) => (done.push(`fichiers : ${geste} depuis ${depuis}`), fichiers(context)) } }),
     },
+    DICTATING: 'La dictée n’a pas encore écrit son texte.',
     $: id => fields[id] ?? (fields[id] = { requestSubmit: () => done.push('envoi') }),
     notice: text => done.push('avis : ' + text),
     renderTranscript: shown => done.push('affiche ' + shown.length),
@@ -312,6 +326,60 @@ test('« Modifier » and « Régénérer » say first the takes that would leave
   ]);
   await words.takeBack(false);
   assert.deepEqual(words.done, ['affiche 0', 'enregistre']);
+});
+
+test('les fichiers changés par la réponse : demandés en dernier, avant que rien ne parte ; renoncé, rien ne change', async () => {
+  const IMAGES = 'question : Cette réponse a 1 image : elle quittera la conversation et restera dans les Archives.';
+  for (const [resend, geste, apres] of [[true, 'refaire', ['affiche 2', 'enregistre', 'envoi']], [false, 'ecrit', ['affiche 2', 'enregistre']]]) {
+    const parti = await page(exchange(), { fichiers: () => true });
+    await parti.takeBack(resend);
+    assert.deepEqual(parti.done, [IMAGES, `fichiers : ${geste} depuis 2`, ...apres]);
+    const renonce = await page(exchange(), { fichiers: () => false });
+    await renonce.takeBack(resend);
+    assert.deepEqual([renonce.done, renonce.state.messages.length, renonce.state.archiveSnapshot, renonce.fields.prompt.value, renonce.debloquees], [[IMAGES, `fichiers : ${geste} depuis 2`], 5, undefined, '', []]);
+  }
+});
+
+test('ce qui refusait déjà le geste passe avant : rien n’est demandé sur les fichiers', async () => {
+  for (const [plus, avis] of [
+    [{ busy: 'answer' }, /^avis : Attendez la fin/],
+    [{ busy: 'creation' }, /^avis : Attendez la fin/],
+    [{ dictee: true }, /^avis : La dictée/],
+    [{ prompt: 'autre chose' }, /^avis : Envoyez ou effacez/],
+    [{ yes: false }, /^question : Cette réponse a 1 image/],
+  ]) {
+    const { done, state, takeBack } = await page(exchange(), { ...plus, fichiers: () => true });
+    await takeBack(true);
+    assert.equal(done.length, 1);
+    assert.match(done[0], avis);
+    assert.equal(state.messages.length, 5);
+  }
+});
+
+test('la page a continué sous la question des fichiers : rien ne part, et ce qui y a été ajouté reste', async () => {
+  // Une réponse commence.
+  const occupee = await page(exchange(), { fichiers: ({ state }) => (state.turns.set('c1', {}), true) });
+  await occupee.takeBack(false);
+  assert.match(occupee.done.at(-1), /^avis : Attendez la fin/);
+  assert.equal(occupee.state.messages.length, 5);
+  // Une image jointe d'ailleurs : elle ne part pas avec le message renvoyé ; reprendre le message la garde.
+  const jointe = ({ state }) => (state.images.push({ name: 'croquis.png' }), true),
+    refaire = await page(exchange(), { fichiers: jointe });
+  await refaire.takeBack(true);
+  assert.match(refaire.done.at(-1), /^avis : Envoyez ou effacez/);
+  assert.equal(refaire.state.messages.length, 5);
+  const modifier = await page(exchange(), { prompt: 'déjà écrit', fichiers: jointe });
+  await modifier.takeBack(false);
+  assert.equal(modifier.fields.prompt.value, 'second\n\ndéjà écrit');
+  assert.deepEqual(Array.from(modifier.state.images, image => image.name), ['Image enregistrée 1', 'croquis.png']);
+});
+
+test('ses fichiers remis au passage, la note du serveur reste, devant le message qui repart', async () => {
+  const NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid…' },
+    { state, takeBack } = await page(exchange(), { fichiers: ({ state }) => ((state.messages = [...state.messages, NOTE]), true) });
+  await takeBack(false);
+  assert.deepEqual(Array.from(state.messages, message => message.content), ['premier', 'un', NOTE.content]);
+  assert.deepEqual(Array.from(state.archiveSnapshot.messages, message => message.role), ['user', 'assistant', 'user', 'user']);
 });
 
 test('a title begun in the Studio is named without the words added for the model, even cut short', () => {

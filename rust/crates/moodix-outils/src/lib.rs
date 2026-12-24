@@ -21,6 +21,8 @@
 //! - Les outils : `lire` (`read`, une image montrée comme une image par `image`), `ecrire` (`write`), `modifier`
 //!   (`edit`), `chercher` (`glob`, `grep`), `commande` (`shell`).
 //! - `deplacer` (`move`) : déplacer et renommer sans jamais écraser.
+//! - `chaque_fichier` (`ask_each_file`) : la même question posée à chaque fichier, en fond ; ajouté par le serveur, qui les
+//!   fait lire un par un. Pas encore offert.
 //! - `programmes` : les commandes qui continuent après leur réponse, et l'outil qui les arrête (`stop_program`) ; ajoutés par le
 //!   serveur, qui les suit.
 //! - `plan` (`todowrite`) : le plan de travail du modèle, à part des autres. Il ne touche ni au disque ni au Workspace,
@@ -39,6 +41,7 @@ pub mod apercu;
 pub mod appel;
 pub mod arguments;
 pub mod changements;
+pub mod chaque_fichier;
 pub mod chercher;
 pub mod commande;
 pub mod consignes;

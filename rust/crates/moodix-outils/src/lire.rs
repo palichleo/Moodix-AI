@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+use moodix_core::Code;
+use moodix_core::textes::Raison;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -87,31 +89,39 @@ fn commencement(absolu: &Path) -> std::io::Result<Vec<u8>> {
 }
 
 /// Le contenu d'un fichier : son texte, « image », ou le genre de document qu'il est ; l'outil de modification s'en sert aussi.
-pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, Contenu), Echec> {
-    let absolu = workspace.resoudre(saisi)?.absolu;
+pub(crate) fn lire_fichier(workspace: &Workspace, saisi: &str) -> Result<(PathBuf, Contenu), Raison> {
+    let refus = |code, dit: String| Raison::new(code, &[], dit);
+    let chemin = workspace.resoudre(saisi);
+    let absolu = chemin.map_err(|echec| refus(Code::LectureReservee, echec.0))?.absolu;
     let Ok(meta) = fs::metadata(&absolu) else {
-        return Err(introuvable(workspace, saisi, &absolu));
+        return Err(refus(
+            Code::LectureIntrouvable,
+            introuvable(workspace, saisi, &absolu).0,
+        ));
     };
     if meta.is_dir() {
-        return Err(Echec(format!("Path is a directory, not a file: {saisi}")));
+        let dit = format!("Path is a directory, not a file: {saisi}");
+        return Err(refus(Code::LectureIntrouvable, dit));
     }
-    let illisible = |erreur: std::io::Error| Echec(format!("Unable to read {saisi}: {erreur}"));
+    let illisible =
+        |erreur: std::io::Error| refus(Code::LectureImpossible, format!("Unable to read {saisi}: {erreur}"));
     let debut = commencement(&absolu).map_err(illisible)?;
     if debut.contains(&0) && est_une_image(&debut) {
         return Ok((absolu, Contenu::Image));
     }
     // Avant la taille : ses images ne sont pas lues, et son texte a ses propres bornes.
-    if let Some(genre) = document::reconnaitre(&absolu, &debut).map_err(|refus| Echec(refus.dit(saisi)))? {
+    if let Some(genre) = document::reconnaitre(&absolu, &debut).map_err(|refus| refus.raison(saisi))? {
         return Ok((absolu, Contenu::Document(genre)));
     }
     if meta.len() > MAX_OCTETS_DU_FICHIER {
-        return Err(Echec(format!(
+        let dit = format!(
             "File is too large to read ({}): {saisi}. Use grep or the shell to extract what you need.",
             taille_dite(meta.len() as usize)
-        )));
+        );
+        return Err(refus(Code::LectureTropGros, dit));
     }
     if octets::est_binaire(&debut) {
-        return Err(Echec(format!("Cannot read binary file: {saisi}")));
+        return Err(refus(Code::LectureBinaire, format!("Cannot read binary file: {saisi}")));
     }
     let octets = fs::read(&absolu).map_err(illisible)?;
     Ok((absolu, Contenu::Texte(octets::texte(&octets))))

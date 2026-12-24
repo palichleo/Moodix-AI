@@ -18,6 +18,7 @@ pub mod carte;
 pub mod choix;
 pub mod constats;
 mod devine;
+mod ecoute;
 pub mod environnement;
 pub mod garde;
 mod lecture;
@@ -44,6 +45,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_machine::affectation::{Peripheriques, build_cuda, est_un_uuid};
 use moodix_machine::processus::{self, Commande, Enfant, Lignes};
 use moodix_models::besoin::Mesures;
+use moodix_models::effort::{self, Effort};
 use moodix_models::gguf::Disposition;
 use moodix_models::leger::{self, Ordinaire, Ou};
 use moodix_models::moe::TypeContexte;
@@ -51,7 +53,7 @@ use moodix_models::moe::octets_projecteur;
 use moodix_models::placement::{MIO, Memoire, Placement, Savoir, marge_de_carte, milliers};
 use moodix_models::profils::{self, Architecture, Dense, Lancement as LancementProfil, Profil};
 use moodix_models::reglages::{self as reglages_llm, Mtp};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
 pub use arguments::{Entrees, arguments, cle_placee};
@@ -230,6 +232,8 @@ pub struct Adresse {
     pub base: String,
     pub cle: String,
     pub architecture: Option<Architecture>,
+    /// Ce que son gabarit écoute de la réflexion, quand ce n'est pas `enable_thinking`.
+    pub effort: Option<Effort>,
 }
 
 /// Un démarrage, du premier contrôle au dernier programme fini.
@@ -265,6 +269,9 @@ struct Interieur {
     /// Ce que ce lancement fait de sa conversation ; rien : elle ne peut pas être gardée.
     ouvert: Option<Ouvert>,
     architecture: Option<Architecture>,
+    /// Le modèle de chat lancé, et le tirage que son fichier dit ; rien pour la dictée et la voix.
+    du_chat: Option<(String, Map<String, Value>)>,
+    effort: Option<Effort>,
     pose: Option<Pose>,
     adresse: Option<(u16, String)>,
     demarrage: Option<Demarrage>,
@@ -418,6 +425,8 @@ impl Moteur {
                 contexte: None,
                 ouvert: None,
                 architecture: None,
+                du_chat: None,
+                effort: None,
                 pose: None,
                 adresse: None,
                 demarrage: None,
@@ -507,7 +516,15 @@ impl Moteur {
             base: format!("http://127.0.0.1:{port}"),
             cle: cle.clone(),
             architecture: interieur.architecture,
+            effort: interieur.effort.clone(),
         })
+    }
+
+    /// La température que ses auteurs donnent au modèle `chemin`, quand il est ouvert et que ses réponses la prennent.
+    pub fn temperature_du_fichier(&self, chemin: &str) -> Option<f64> {
+        let interieur = self.verrou();
+        interieur.du_chat.as_ref().filter(|(ouvert, _)| ouvert == chemin)?;
+        interieur.effort.as_ref()?.tirage.get("temperature")?.as_f64()
     }
 
     /// Une réponse commence ; `None` si une autre est déjà en cours.
@@ -578,6 +595,8 @@ impl Moteur {
             interieur.journal.clear();
             interieur.vision = false;
             interieur.architecture = None;
+            interieur.du_chat = None;
+            interieur.effort = None;
             interieur.contexte = None;
             interieur.contexte_propose = None;
             interieur.ouvert = None;
@@ -715,11 +734,15 @@ impl Moteur {
         }
         let demande = lancement.contexte;
         let modele = premier.to_string_lossy().into_owned();
-        let (profil, compte, blocs) = tokio::task::spawn_blocking(move || {
+        let (profil, compte, blocs, tirage) = tokio::task::spawn_blocking(move || {
             // Un contexte au-delà de ce que le modèle dit accepter est refusé.
             let entete = profils::entete(&premier);
             let accepte = entete.as_ref().and_then(moodix_models::contexte::du_modele);
             moodix_models::contexte::verifier(demande, accepte)?;
+            let tirage = entete
+                .as_ref()
+                .map(|entete| effort::tirage_du_fichier(&entete.metadonnees))
+                .unwrap_or_default();
             let blocs = entete.and_then(|entete| {
                 let cle = format!("{}.block_count", entete.architecture);
                 entete
@@ -730,7 +753,7 @@ impl Moteur {
             });
             let profil = profils::profil(&premier);
             let compte = profils::disposition_comptee(&premier);
-            Ok::<_, Probleme>((profil, compte, blocs))
+            Ok::<_, Probleme>((profil, compte, blocs, tirage))
         })
         .await
         .map_err(Probleme::interne)??;
@@ -880,6 +903,7 @@ impl Moteur {
         {
             let mut interieur = self.verrou();
             interieur.architecture = profil.as_ref().map(|p| p.architecture);
+            interieur.du_chat = lancement.chat.then(|| (lancement.modele.clone(), tirage));
             interieur.adresse = Some((0, cle));
         }
         let contexte = Contexte {
@@ -1876,11 +1900,13 @@ impl Moteur {
             };
             if pret {
                 let reprise = self.rendre_la_conversation(port, &arret).await;
+                let effort = self.ecouter(port, &arret).await;
                 let mut interieur = self.verrou();
                 if arret.est_annulee() || interieur.enfant.as_ref().is_none_or(|(sien, _)| *sien != id) {
                     return false;
                 }
                 interieur.etat = EtatModele::Ready;
+                interieur.effort = effort;
                 interieur.vision = vision;
                 drop(interieur);
                 if reprise {
@@ -2034,6 +2060,23 @@ impl Moteur {
             cle: &cle,
         };
         reprise.rendre(&porte, ouvert.as_ref(), arret).await
+    }
+
+    /// Ce que le gabarit du modèle de chat écoute de la réflexion (ecoute.rs), demandé avant sa première réponse.
+    async fn ecouter(&self, port: u16, arret: &Annulation) -> Option<Effort> {
+        let (tirage, cle) = {
+            let interieur = self.verrou();
+            (interieur.du_chat.clone()?.1, interieur.adresse.clone()?.1)
+        };
+        let porte = ecoute::Porte {
+            client: self.client().ok()?,
+            port,
+            cle: &cle,
+        };
+        tokio::select! {
+            effort = porte.effort(tirage) => effort,
+            () = arret.annulee() => None,
+        }
     }
 
     /// Arrête le modèle (`stop`) : la réponse en cours est coupée, le démarrage en cours aussi ; rend la main quand

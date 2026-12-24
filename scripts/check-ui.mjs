@@ -3221,8 +3221,9 @@ try {
   /**
    * (24/12) Remettre les fichiers comme avant une réponse (public/chat/remettre.mjs), à 1280 × 720 : l'icône et sa bulle sous la
    * réponse survolée ; la question à la place de la saisie, dont le bas ne bouge pas, et sa liste, longue, qui s'ouvre au-dessus de la
-   * phrase sans la bouger ; Échap, la liste puis la question ; « Fichiers remis », puis « Rétablir » ; la note du serveur n'est jamais à
-   * l'écran. Ce que le serveur dit des changements est donné par la page : aucun fichier ne bouge.
+   * phrase sans la bouger ; Échap, la liste puis la question ; « Modifier », pressé sous le message à la souris, qui demande d'abord ce
+   * que deviennent ces fichiers ; « Fichiers remis », puis « Rétablir » ; la note du serveur n'est jamais à l'écran. Ce que le serveur
+   * dit des changements est donné par la page : aucun fichier ne bouge.
    */
   async function remettreLesFichiers() {
     const disposee = laidOut;
@@ -3352,6 +3353,33 @@ try {
       { within: 3000 },
     );
     detail('remettre : Échap');
+    const CRAYON = '#messages .message.user .message-actions > .bouton-icone';
+    await run(
+      'modifier : son crayon se presse sous le message ; la question d’abord, la réponse qui partirait pâlit, elle seule',
+      async () => {
+        const ou = await js(`(() => { const b = document.querySelector('#messages .message.user .message-body').getBoundingClientRect(); return { x: Math.round(b.right - 20), y: Math.round(b.bottom - 6) }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...ou });
+        await wait(300);
+        return tap(CRAYON);
+      },
+      async () => {
+        vu = await js(`(() => { const bloc = document.querySelector('#chat-form .interroge'), crayon = document.querySelector('${CRAYON}'), palis = [...document.querySelectorAll('#messages > .message')].map(un => getComputedStyle(un.querySelector('.message-body')).opacity);
+          return [bloc?.querySelector('.interroge-phrase').textContent, [...(bloc?.querySelectorAll('.interroge-dit') ?? [])].map(un => un.innerText.replace(/\\s+/g, ' ')).join(' | '), palis.join(' '), crayon.getAttribute('aria-pressed'), getComputedStyle(crayon.parentElement).opacity].join(' ; '); })()`);
+        return vu === 'Avant de modifier, que faire des 213 fichiers changés par cette réponse ? ; Annuler les changements Vos fichiers redeviennent comme avant, sauf 20 | Garder les changements Vous ne pourrez plus les annuler | Ne pas modifier ; 1 0.45 ; true ; 1';
+      },
+      { within: 5000 },
+    );
+    detail('modifier : question');
+    await run(
+      'modifier : « Ne pas modifier », rien n’a changé',
+      () => key('Escape', 'Escape', 27).then(() => true),
+      async () => {
+        vu = await js(`[document.querySelector('#chat-form .interroge') === null, document.getElementById('prompt').value, document.querySelectorAll('#messages > .message').length, document.querySelector('#messages :is([data-partirait], [aria-pressed])') === null].join(' ; ')`);
+        return vu === 'true ;  ; 2 ; true';
+      },
+      { within: 3000 },
+    );
+    detail('modifier : renoncé');
     await run(
       'remettre : « Fichiers remis » un instant sur l’icône, sans une ligne de plus dans le fil',
       async () => {
@@ -3372,7 +3400,7 @@ try {
       () => true,
       async () => {
         vu = await js(`[document.querySelector('#messages .message-actions > [data-dite]')?.getAttribute('aria-label'), document.querySelector('#messages [data-fait]') === null, window.__remises.join(' ')].join(' ; ')`);
-        return vu === 'Rétablir les fichiers de cette réponse ; true ; liste prevision prevision remise';
+        return vu === 'Rétablir les fichiers de cette réponse ; true ; liste prevision prevision prevision remise';
       },
       { within: 4000 },
     );
@@ -3883,6 +3911,69 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
     detail();
     for (const id of [conversationId, sans]) await development('history/delete', { id, confirm: true });
     if (!(await putBack(gardait))) problems.push(['programmes', 'nettoyage', 'la page ne s’est pas rouverte']);
+    await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
+    laidOut = disposee;
+  }
+
+  /**
+   * (24/12) La même question posée à chaque fichier, à 1280 × 720 : une vraie lecture, lancée par le serveur comme le modèle la
+   * lancerait (`POST /api/essai/lecture`), retenue faute de modèle. Un carré par fichier au bout de sa réponse, relue en ouvrant
+   * la conversation ; arrêtée d'un clic, le bloc garde sa hauteur et rien ne bouge. Avec MOODIX_CHECK_SHOTS=<dossier>, une image.
+   */
+  async function lectureDeFichiers() {
+    const disposee = laidOut;
+    laidOut = false;
+    const taille = await js(`({ largeur: innerWidth, hauteur: innerHeight })`);
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+    const gardait = await keptForAStep(true),
+      dossier = join(data, 'lecture-verif'),
+      conversationId = randomUUID(),
+      TITRE = 'Le total de mes notes',
+      COMBIEN = 60;
+    let vu = '',
+      avant = null;
+    const detail = () => results.at(-1)?.[1] || problems.push([step, 'détail', vu]);
+    await mkdir(join(dossier, 'notes'), { recursive: true });
+    for (let i = 0; i < COMBIEN; i++) await writeFile(join(dossier, 'notes', `note-${String(i).padStart(2, '0')}.txt`), `Total ${i}`);
+    await development('history/save', { id: conversationId, incomplete: false, projectId: 'inbox', messages: [
+      { role: 'user', content: TITRE },
+      { role: 'assistant', content: '', tool_calls: [{ id: 'call_lecture', type: 'function', function: { name: 'ask_each_file', arguments: JSON.stringify({ files: ['notes'], question: 'Le total' }) } }] },
+      { role: 'tool', tool_call_id: 'call_lecture', content: `Reading 1 has started: ${COMBIEN} files, in the background.` },
+      { role: 'assistant', content: 'Je lis vos notes.', bilan: { ms: 2000 } },
+    ] });
+    await development('essai/lecture', { conversationId, dossier, appel: { files: ['notes'], question: 'Le total', columns: ['total'] } }).catch(erreur => problems.push(['lecture', 'départ', String(erreur?.message ?? erreur)]));
+    /** Le bloc : son état, ses mots, ses carrés, ses boutons, sa place, et ce qui ne doit pas bouger. */
+    const bloc = () =>
+      js(`(() => { const blocs = [...document.querySelectorAll('#messages .lecture')], bloc = blocs[0]; if (!bloc) return null;
+        const boite = bloc.getBoundingClientRect(), mots = bloc.closest('.message').querySelector('.message-body:not(:empty)').getBoundingClientRect();
+        return { combien: blocs.length, etat: bloc.dataset.etat, titre: bloc.querySelector('strong').textContent, dossier: bloc.querySelector('.lecture-dossier').textContent, bout: bloc.querySelector('.lecture-bout').textContent,
+          carres: bloc.querySelectorAll('.lecture-carres > i').length, boutons: [...bloc.querySelectorAll('button')].filter(un => un.checkVisibility()).map(un => un.textContent), grise: bloc.querySelector('.lecture-principal').getAttribute('aria-disabled'),
+          haut: Math.round(boite.top), hauteur: Math.round(boite.height), dessous: boite.top >= mots.bottom, fil: Math.round(document.getElementById('chat-area').scrollTop), page: document.documentElement.scrollHeight <= innerHeight && scrollY === 0 }; })()`);
+    await run(
+      'lecture : un carré par fichier, sous les mots de sa réponse, relue en ouvrant la conversation',
+      async () => (await reloaded()) && (await click('#chat-open'), true) && talkInPanel(TITRE),
+      async () => {
+        avant = await bloc();
+        vu = JSON.stringify(avant);
+        return avant?.combien === 1 && avant.etat === 'en-cours' && avant.titre === `0 sur ${COMBIEN}` && avant.dossier === '« notes »' && avant.bout === 'attend le modèle' && avant.carres === COMBIEN && avant.boutons.join() === 'Reprendre,Arrêter' && avant.dessous && avant.page;
+      },
+      { within: 10000 },
+    );
+    detail();
+    if (process.env.MOODIX_CHECK_SHOTS) await writeFile(join(process.env.MOODIX_CHECK_SHOTS, 'lecture.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
+    await run(
+      'lecture : arrêtée d’un clic, rien ne bouge ; sans fichier lu, son tableau est grisé',
+      async () => tap('#messages .lecture .doux'),
+      async () => {
+        const la = await bloc();
+        vu = JSON.stringify([avant, la]);
+        return la?.etat === 'arretee' && la.bout === 'arrêté' && la.boutons.join() === 'Ouvrir le tableau' && la.grise === 'true' && ['haut', 'hauteur', 'fil', 'carres', 'page'].every(cle => la[cle] === avant?.[cle]);
+      },
+      { within: 8000 },
+    );
+    detail();
+    await development('history/delete', { id: conversationId, confirm: true });
+    if (!(await putBack(gardait))) problems.push(['lecture', 'nettoyage', 'la page ne s’est pas rouverte']);
     await send('Emulation.setDeviceMetricsOverride', { width: taille.largeur, height: taille.hauteur, deviceScaleFactor: 1, mobile: false });
     laidOut = disposee;
   }
@@ -15163,6 +15254,8 @@ setInterval(() => existsSync('fini') && process.exit(0), 200);`);
   await sousAgents();
   // The programs the agent leaves running: their strip above the message box, stopped by a click, asked before closing.
   await programmesDeLAgent();
+  // The same question asked of each file: its block under the answer that started it, stopped by a click, nothing moving.
+  await lectureDeFichiers();
   // The path, the looked-at reference, the sent picture, the frieze of failures.
   await retoursDuChat();
   // Real formulas in an answer: drawn, whole, never their code while they come, their code in what is copied.

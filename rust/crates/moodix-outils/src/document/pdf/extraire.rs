@@ -69,7 +69,7 @@ enum Page {
 
 fn refus(erreur: PdfError) -> Refus {
     match erreur {
-        PdfError::Encrypted => Refus::Illisible(
+        PdfError::Encrypted => Refus::Protege(
             "it is protected by a password. Ask the user for a copy without a password: open it, then print or export it to a new PDF.".into(),
         ),
         PdfError::Io(erreur) => Refus::Abime(erreur.to_string()),

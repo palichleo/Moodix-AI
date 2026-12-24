@@ -264,6 +264,32 @@ async fn une_page_numerisee_se_dit_au_milieu_des_autres() {
     assert!(fond.contains("Total TTC") && !fond.contains("image only"), "{fond}");
 }
 
+/// Lu pour une question posée à chaque fichier : un scan n'a pas de texte, et des pages en image ne passent pas sans un mot.
+#[tokio::test]
+async fn un_pdf_numerise_n_est_pas_pris_pour_un_texte_lu() {
+    let temp = moodix_essais::dossier().unwrap();
+    let _ = boite(temp.path());
+    let lire = async |pages: &[Page]| {
+        let chemin = temp.path().join(format!("{}.pdf", pages.len()));
+        fs::write(&chemin, pdf(pages, "")).unwrap();
+        moodix_outils::chaque_fichier::texte_de(&chemin, None, &[], &Annulation::new()).await
+    };
+    assert!(
+        lire(&[page(&[numerisee()])])
+            .await
+            .unwrap_err()
+            .au_modele
+            .contains("It is a scan")
+    );
+    let (texte, manque) = lire(&[facture(), page(&[numerisee()])]).await.unwrap();
+    assert!(texte.contains("Total TTC") && manque.au_modele.contains("pages are pictures"));
+    assert_eq!(manque.a_l_utilisateur, "Des pages en image n’ont pas été lues");
+    assert_eq!(
+        lire(&[facture(), facture(), facture()]).await.unwrap().1,
+        Default::default()
+    );
+}
+
 #[tokio::test]
 async fn un_pdf_numerise_le_dit_d_emblee_et_son_texte_reconnu_est_pris() {
     let lu = texte(&pdf(&[page(&[numerisee()]), page(&[numerisee()])], "")).await;

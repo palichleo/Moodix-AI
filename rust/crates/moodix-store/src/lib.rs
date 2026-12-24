@@ -17,6 +17,7 @@
 //! - `apercus` : les versions des maquettes montrées dans une conversation, dans son dossier.
 //! - `changements` : ce que l'agent a changé sur le disque dans une conversation, gardé à côté d'elles pour le défaire.
 //! - `programmes` : les programmes que l'agent laisse tourner, leur sortie dans le dossier de leur conversation.
+//! - `lectures` : la même question posée à chaque fichier, une réponse par fichier, et le tableau qu'elles font.
 //! - `taches` : le plan de travail du modèle pendant un tour, gardé avec son dernier message.
 //!
 //! Dépend de `moodix-core`.
@@ -39,6 +40,7 @@ pub mod en_cours;
 pub mod etapes;
 pub mod file_creations;
 pub mod journal;
+pub mod lectures;
 pub mod medias;
 pub mod messages;
 pub mod preferences;

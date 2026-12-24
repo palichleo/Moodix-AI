@@ -67,6 +67,9 @@ const TABLES: &[(&str, Option<Passage>)] = &[
     ("arrivees", None),
     // Un programme tourne, ou a tourné, sur cet ordinateur.
     ("programmes", None),
+    // Une lecture porte sur les fichiers de cet ordinateur, et la conversation reprise n'en a pas.
+    ("lectures", None),
+    ("fichiers_lus", None),
 ];
 
 /// Ce qui est nouveau, calculé avant tout ajout : `nouvelles_<parent>` tient les clés absentes de la base vivante.

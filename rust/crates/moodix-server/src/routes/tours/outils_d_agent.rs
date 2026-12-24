@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::apercu::Montrer;
+use moodix_outils::chaque_fichier::{self, ChaqueFichier};
 use moodix_outils::commande::Interprete;
 use moodix_outils::empreintes::Registre;
 use moodix_outils::image::Images;
@@ -22,6 +23,7 @@ use moodix_store::reglages::{self, Cle};
 
 use crate::etat::{Etat, Interieur};
 use crate::routes::apercus::dessins::VitrineDuServeur;
+use crate::routes::lectures::LecteurDuServeur;
 
 /// La capacité Agent est allumée : sauf `{"allume": false}` dans le réglage `agent`, écrit quand l'utilisateur l'éteint
 /// (allumée par défaut depuis le 21/12, à côté de la Création ; celui qui l'avait éteinte la garde éteinte).
@@ -128,6 +130,13 @@ pub(super) async fn boite(
     let boite = boite.avec(Box::new(montrer));
     let boite = if moodix_outils::programmes::OFFERTS {
         boite.avec_programmes(&etat.programmes.pour(conversation))
+    } else {
+        boite
+    };
+    let boite = if chaque_fichier::OFFERT {
+        let lecteur = Arc::new(LecteurDuServeur::new(etat, conversation));
+        let workspace = boite.workspace.clone();
+        boite.avec(Box::new(ChaqueFichier::new(workspace, lecteur)))
     } else {
         boite
     };

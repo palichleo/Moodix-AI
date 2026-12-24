@@ -49,6 +49,16 @@ pub(super) fn en_est_un(debut: &[u8]) -> bool {
         .starts_with(b"%PDF-")
 }
 
+/// Aucune page de ce texte rendu n'a de mots : le PDF n'est qu'un scan, ou il est vide.
+pub(crate) fn sans_page_ecrite(texte: &str) -> bool {
+    !texte.contains("\n--- Page ")
+}
+
+/// Une page au moins n'est qu'une image, et n'a pas été lue.
+pub(crate) fn a_des_pages_en_image(texte: &str) -> bool {
+    texte.contains(": image only, no text]")
+}
+
 static LECTEUR: OnceLock<(PathBuf, Vec<OsString>)> = OnceLock::new();
 
 /// Le programme qui lit les PDF, et ses arguments avant le nom du fichier. Sans lui : ce programme-ci, par sa sous-commande.

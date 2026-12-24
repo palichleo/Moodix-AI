@@ -1,10 +1,10 @@
 /** Étapes 3 à 5, le Chat : l'accueil, la saisie et ses menus, la conversation, le petit chat. */
 
 const VIGNETTE = '/assets/matiere/metal.webp';
-/** Une conversation gardée ; rend son identifiant. */
-export async function conversation(a, titre, messages) {
+/** Une conversation gardée ; rend son identifiant. `incomplete` : son dernier message attend dans la saisie. */
+export async function conversation(a, titre, messages, { incomplete = false } = {}) {
   const id = crypto.randomUUID();
-  await a.poster('/api/history/save', { id, messages, incomplete: false, projectId: 'inbox' });
+  await a.poster('/api/history/save', { id, messages, incomplete, projectId: 'inbox' });
   await a.poster('/api/history/rename', { id, title: titre });
   return id;
 }

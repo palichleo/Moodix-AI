@@ -2,6 +2,7 @@
 //! l'échec attendu que le modèle lit tel quel (`Echec`) pour se corriger.
 
 use futures_util::future::BoxFuture;
+use moodix_core::textes::Raison;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
@@ -16,6 +17,12 @@ pub struct Echec(pub String);
 impl Echec {
     pub fn new(message: impl Into<String>) -> Self {
         Self(message.into())
+    }
+}
+
+impl From<Raison> for Echec {
+    fn from(raison: Raison) -> Self {
+        Self(raison.au_modele)
     }
 }
 

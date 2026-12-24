@@ -217,7 +217,7 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
     if !modele.is_empty() && !tous.iter().any(|llm| llm.model_path == modele) {
         chemins.push((actif.clone(), modele.clone()));
     }
-    let faits = tokio::task::spawn_blocking(move || {
+    let mut faits = tokio::task::spawn_blocking(move || {
         chemins
             .into_iter()
             .map(|(id, chemin)| (id, json!(moodix_models::faits::faits(Path::new(&chemin)))))
@@ -225,6 +225,12 @@ async fn vue_des_llm(State(etat): State<Etat>) -> Resultat {
     })
     .await
     .map_err(Probleme::interne)?;
+    // Ouvert, un modèle qui prend le tirage de son fichier dit celle qui part vraiment.
+    if let Some(temperature) = etat.moteurs.chat.temperature_du_fichier(&modele)
+        && let Some(Value::Object(siens)) = faits.get_mut(&actif)
+    {
+        siens.insert("temperature".into(), json!(temperature));
+    }
     let reglages: Map<String, Value> = ids
         .iter()
         .map(|id| (id.clone(), Bibliotheque::memoire(&donnees, id, &config)))

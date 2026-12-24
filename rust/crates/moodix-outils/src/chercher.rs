@@ -128,6 +128,47 @@ impl Ignores {
     }
 }
 
+/// Un motif, et s'il demande les entrées cachées en en nommant une.
+pub(crate) struct Choix {
+    motif: Motif,
+    caches: bool,
+}
+
+/// Un motif écrit avec son dossier (« contrats/**/*.pdf ») : ce dossier, puis ce qu'on y prend, comme `glob` le ferait. Rien
+/// quand ce n'est pas un motif.
+pub(crate) fn couper(saisi: &str) -> Result<Option<(String, Choix)>, Echec> {
+    let saisi = saisi.replace('\\', "/");
+    let Some(signe) = saisi.find(['*', '?', '[', '{']) else {
+        return Ok(None);
+    };
+    let (dossier, motif) = saisi.split_at(saisi[..signe].rfind('/').map_or(0, |rang| rang + 1));
+    let choix = Choix {
+        motif: Motif::new(motif, saisi.contains('/'))?,
+        caches: motif.split('/').any(|partie| partie.starts_with('.')),
+    };
+    let dossier = if dossier.is_empty() { "." } else { dossier };
+    Ok(Some((dossier.to_owned(), choix)))
+}
+
+/// Les fichiers de `depart` que `choix` prend (rien : tous), `max` au plus, dans l'ordre et avec les règles de `glob`.
+pub(crate) fn choisir(
+    workspace: &Workspace,
+    depart: &Path,
+    choix: Option<&Choix>,
+    max: usize,
+    annulation: &Annulation,
+) -> Vec<PathBuf> {
+    let mut trouves = Vec::new();
+    let caches = choix.is_some_and(|choix| choix.caches);
+    parcourir(workspace, depart, caches, annulation, |trouve| {
+        if choix.is_none_or(|choix| choix.motif.correspond(trouve.depuis_depart)) {
+            trouves.push(trouve.chemin.to_owned());
+        }
+        trouves.len() < max
+    });
+    trouves
+}
+
 /// Un fichier trouvé, nommé de trois façons.
 struct Trouve<'a> {
     /// Comme le modèle le lit (relatif au Workspace, entier ailleurs).

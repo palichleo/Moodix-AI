@@ -590,6 +590,16 @@ pub fn modele_illisible_par(raison: &str) -> String {
 /// son mot pour une réflexion coupée, et son tirage à la place de celui du chat. Puis la `temperature` que l'utilisateur
 /// lui a choisie. (Une requête qui demande son tirage, comme les titres et les prompts du Studio, le garde.)
 pub fn requete_locale(architecture: Option<Architecture>, temperature: Temperature, corps: &Value) -> Value {
+    requete_au_tirage(architecture, &Map::new(), temperature, corps)
+}
+
+/// La même, avec le tirage que ses auteurs ont écrit dans son fichier (`du_fichier`), avant celui de la table.
+pub fn requete_au_tirage(
+    architecture: Option<Architecture>,
+    du_fichier: &Map<String, Value>,
+    temperature: Temperature,
+    corps: &Value,
+) -> Value {
     let Value::Object(objet) = corps else {
         return corps.clone();
     };
@@ -611,6 +621,7 @@ pub fn requete_locale(architecture: Option<Architecture>, temperature: Temperatu
         if let Some(Value::Object(tirage)) = architecture.map(Architecture::tirage) {
             resultat.extend(tirage);
         }
+        resultat.extend(du_fichier.clone());
         if let Some(choisie) = temperature.valeur() {
             resultat.insert("temperature".into(), json!(choisie));
         }

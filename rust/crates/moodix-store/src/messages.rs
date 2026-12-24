@@ -69,6 +69,7 @@ pub const OUTILS_D_AGENT: &[&str] = &[
     "task",
     "send_message",
     "stop_program",
+    "ask_each_file",
 ];
 
 /// Le plan de travail du modèle (`moodix_outils::plan`), qu'une conversation enregistrée peut nommer quelle que soit

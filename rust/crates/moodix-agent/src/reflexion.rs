@@ -7,6 +7,7 @@
 //!
 //! La page n'envoie jamais `"retenue"` : c'est le serveur qui fait taire ainsi un passage d'un tour qui réfléchit.
 
+use moodix_models::effort::{Effort, Voulue};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 
@@ -77,6 +78,34 @@ pub fn borner_l_entiere(charge: &mut Value, place: u64) {
     }
 }
 
+/// La réflexion dite à un modèle dont le gabarit n'écoute que `reasoning_effort` (`Effort`), dans `corps`, écrit pour
+/// `enable_thinking`. `tour` : le niveau de son tour (rien : une demande hors d'un tour).
+///
+/// Ce gabarit écrit le mot au début de la demande : en changer ferait relire toute la conversation. Tous les passages d'un
+/// tour gardent donc celui de son niveau, muets et sous-agents compris. Une réflexion coupée l'est par son mot s'il en a un,
+/// sinon par un budget nul, qui ne change rien au texte.
+pub fn dire_l_effort(corps: &mut Value, effort: &Effort, tour: Option<Reflexion>) {
+    let Some(options) = corps.get_mut("chat_template_kwargs").and_then(Value::as_object_mut) else {
+        return;
+    };
+    let coupee = options.get("enable_thinking") == Some(&Value::Bool(false));
+    let voulue = match tour {
+        Some(Reflexion::Aucune) => Voulue::Aucune,
+        Some(Reflexion::Courte) => Voulue::Low,
+        Some(Reflexion::Moyenne) => Voulue::Medium,
+        Some(Reflexion::Entiere | Reflexion::Retenue) => Voulue::High,
+        None if coupee => Voulue::Aucune,
+        None => Voulue::High,
+    };
+    let muet = effort.muet().filter(|_| coupee);
+    if let Some(mot) = muet.or_else(|| effort.mot(voulue)) {
+        options.insert("reasoning_effort".into(), json!(mot));
+    }
+    if coupee && muet.is_none() {
+        corps["reasoning_budget_tokens"] = json!(0);
+    }
+}
+
 impl Serialize for Reflexion {
     fn serialize<S: Serializer>(&self, ecrivain: S) -> Result<S::Ok, S::Error> {
         self.en_json().serialize(ecrivain)
@@ -130,6 +159,34 @@ mod essais {
         assert_eq!(charge(json!({ "enable_thinking": true }), Some(256)), Some(256));
         assert_eq!(charge(json!({ "enable_thinking": true }), Some(0)), Some(0));
         assert_eq!(charge(json!({ "enable_thinking": false }), None), None);
+    }
+
+    #[test]
+    fn un_mot_qui_coupe_la_reflexion_ne_sert_qu_a_la_couper() {
+        let effort = |siens: &[&str]| {
+            let mots = moodix_models::effort::MOTS.map(|mot| siens.contains(&mot).then(|| mot.to_string()));
+            Effort::d_apres("", None, &mots, serde_json::Map::new()).unwrap()
+        };
+        let dit = |effort: &Effort, pense: bool, tour: Option<Reflexion>| {
+            let mut corps = json!({ "chat_template_kwargs": { "enable_thinking": pense } });
+            dire_l_effort(&mut corps, effort, tour);
+            let mot = corps["chat_template_kwargs"]["reasoning_effort"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            (mot, corps.get("reasoning_budget_tokens").and_then(Value::as_u64))
+        };
+        // Coupée au milieu d'un tour qui réfléchit : par son mot quand il en a un, sinon par le budget, le début inchangé.
+        let (avec, sans) = (effort(&["none", "low", "high"]), effort(&["low", "high"]));
+        assert_eq!(dit(&avec, false, Some(Reflexion::Entiere)), ("none".into(), None));
+        assert_eq!(dit(&sans, false, Some(Reflexion::Entiere)), ("high".into(), Some(0)));
+        assert_eq!(dit(&avec, true, Some(Reflexion::Courte)), ("low".into(), None));
+        // Hors d'un tour : un titre, un prompt du Studio.
+        assert_eq!(dit(&sans, false, None), ("low".into(), Some(0)));
+        // Une demande qui ne dit rien au gabarit reste telle quelle.
+        let mut muette = json!({ "messages": [] });
+        dire_l_effort(&mut muette, &sans, None);
+        assert_eq!(muette, json!({ "messages": [] }));
     }
 
     #[test]

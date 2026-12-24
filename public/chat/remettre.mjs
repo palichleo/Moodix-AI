@@ -1,12 +1,13 @@
 /**
  * Remettre les fichiers comme avant une réponse de Moodix, et les rétablir : l'icône sous chaque réponse qui en a changé, la
- * question à la place de la saisie, et ce qui se fait. Le serveur garde ce que l'agent change (`/api/changements`) ; une réponse s'y
+ * question à la place de la saisie, et ce qui se fait. Régénérer ou modifier emporterait cette icône : la question est posée avant, et
+ * des fichiers alors remis, une ligne du fil le dit. Le serveur garde ce que l'agent change (`/api/changements`) ; une réponse s'y
  * retrouve par ses appels d'outil, que sa trace connaît.
  */
 import { boutonIcone } from '../composants/bouton.mjs';
 import { eteindre, icone, noeud } from '../composants/noeud.mjs';
 import { AGENT_TOOLS } from '../transcript.mjs';
-import { blocDeRemise, ecartDit, iconeDite, motsDe, rienNeRevient } from './demandes/remise.mjs';
+import { blocDeRemise, blocDuDepart, ecartDit, iconeDite, motsDe, remisDits, rienNeRevient } from './demandes/remise.mjs';
 
 /** Le temps où l'icône dit que c'est fait, comme « Copié ». */
 const FAIT_MS = 1600;
@@ -16,8 +17,9 @@ const CLE = 'remise';
 const NOTE = 'Note from Moodix, not written by the user:';
 export const estUneNote = message => message?.role === 'user' && message.internal === true && typeof message.content === 'string' && message.content.startsWith(NOTE);
 
-/** Le dernier appel d'un outil d'agent de ces messages ; '' : aucun, il n'y a rien à demander. */
-const dernierAppel = messages => messages.flatMap(message => message?.tool_calls ?? []).findLast(appel => AGENT_TOOLS.includes(appel?.function?.name))?.id ?? '';
+const appelsDe = messages => messages.flatMap(message => message?.tool_calls ?? []);
+/** Ce que le serveur sait de ces messages se redemande quand ceci change : leur dernier appel d'un outil d'agent, ou une note ; '' : rien. */
+const repereDe = messages => appelsDe(messages).findLast(appel => AGENT_TOOLS.includes(appel?.function?.name))?.id ?? (messages.some(estUneNote) ? NOTE : '');
 
 /**
  * `fil` : l'élément des messages ; `conversation()` et `messages()` : ceux à l'écran ; `demandes` : la file de ce qui vous attend
@@ -34,9 +36,11 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     /** Les conversations dont une remise partie d'ici se fait. */
     enRoute = new Set();
   let ici = '',
-    lue = '', // la conversation et son dernier appel, déjà demandés
+    lue = '', // le repère de la conversation, déjà demandée
+    lecture = null, // la demande qui se fait
     libre = false,
-    question = null, // {talkId, reponse, sens, prevu, bloc, bouton}
+    // {talkId, reponse, sens, prevu, bloc} ; avant un départ, son `geste`, et `finir(oui)` : la réponse peut partir
+    question = null,
     prevision = null, // celle qui se demande
     faite = null; // {reponse, mots} : l'icône le dit un instant
 
@@ -99,11 +103,12 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
       let bouton = boutons.get(article);
       if (!bouton) boutons.set(article, (bouton = boutonIcone({ icone: dite.icone, nom: dite.nom, taille: 'petite', action: () => void demander(article) })));
       habiller(bouton, dite, faite?.reponse === reponse.id ? faite.mots : '');
-      if (question?.reponse === reponse.id) presser(bouton);
       let rangee = [...article.children].find(enfant => enfant.matches?.('.message-actions'));
       if (!rangee) article.append((rangee = noeud('div', { classe: 'message-actions' })));
       if (bouton.parentElement !== rangee) rangee.append(bouton);
     }
+    allumer();
+    direLesRemises();
   }
   function habiller(bouton, dite, fait) {
     const cle = JSON.stringify([dite, fait]);
@@ -120,50 +125,126 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
     bulles?.refresh(bouton);
   }
 
-  /** L'icône pressée reste allumée tant que sa question attend. */
-  function presser(bouton) {
-    question.bouton?.removeAttribute('aria-pressed');
-    question.bouton = bouton;
-    bouton.setAttribute('aria-pressed', 'true');
+  const messagesDuFil = () => [...fil.children].filter(enfant => enfant.matches?.('.message'));
+  /** L'icône pressée reste allumée tant que sa question attend ; avant un départ, ce qui partirait pâlit, sous votre dernier message. */
+  function allumer() {
+    const articles = messagesDuFil(),
+      { geste, reponse } = question ?? {},
+      vous = geste ? articles.findLastIndex(article => article.matches('.user')) : Infinity,
+      bouton = geste ? fil.querySelector(`.message-actions [data-geste="${geste}"]`) : question && boutonDe(reponse);
+    for (const [rang, article] of articles.entries()) article.toggleAttribute('data-partirait', rang > vous);
+    for (const autre of fil.querySelectorAll('.message-actions [aria-pressed]')) if (autre !== bouton) autre.removeAttribute('aria-pressed');
+    bouton?.setAttribute('aria-pressed', 'true');
+  }
+  /**
+   * Une réponse partie, ses fichiers remis : plus d'icône pour le dire, une ligne le dit. Elle est à la note que le modèle en lit, la
+   * dernière entre les réponses qui l'entouraient : sous le message d'où l'on est reparti ; pas encore renvoyé, au bout du fil.
+   */
+  function direLesRemises() {
+    const tous = messages(),
+      places = new Map(),
+      lignes = [...fil.children].filter(enfant => enfant.matches?.('.remis'));
+    if (tous.some(estUneNote)) {
+      const rangDe = new Map(tous.flatMap((message, rang) => (message?.tool_calls ?? []).map(({ id }) => [id, rang]))),
+        reponses = lues.get(ici) ?? [],
+        rangs = reponses.map(({ appels }) => appels.map(appel => rangDe.get(appel)).filter(Number.isInteger));
+      for (const [rang, { aRetablir, fichiers }] of reponses.entries()) {
+        if (!aRetablir || rangs[rang].length) continue;
+        const apres = Math.max(-1, ...rangs.slice(0, rang).flat()),
+          avant = Math.min(tous.length, ...rangs.slice(rang + 1).flat()),
+          note = tous.findLastIndex((message, la) => la > apres && la < avant && estUneNote(message));
+        if (note < 0) continue;
+        const place = tous.slice(0, note).filter(message => message.role === 'user' && !message.internal).length;
+        places.set(place, new Map([...(places.get(place) ?? []), ...fichiers.map(fichier => [fichier.chemin, fichier])]));
+      }
+    }
+    const articles = messagesDuFil(),
+      vous = articles.filter(article => article.matches('.user'));
+    for (const [place, fichiers] of places) {
+      const ligne = lignes.shift() ?? noeud('p', { classe: 'note-du-fil remis' }, icone('annule'), noeud('span')),
+        dessus = vous[place] ?? articles.at(-1);
+      ligne.lastElementChild.textContent = remisDits([...fichiers.values()]);
+      if (!dessus) fil.prepend(ligne);
+      else if (dessus.nextElementSibling !== ligne) dessus.after(ligne);
+    }
+    for (const ligne of lignes) ligne.remove();
+  }
+
+  /** Ce qui se ferait, demandé au serveur ; null : il n'a pas pu le dire, c'est dit, ou la page a continué pendant ce temps. */
+  async function prevoirIci(reponse, sens) {
+    const celle = (prevision = {});
+    try {
+      const prevu = await prevoir(ici, reponse, sens);
+      return prevision === celle ? prevu : null;
+    } catch (erreur) {
+      notice(erreur.message);
+      return null;
+    } finally {
+      if (prevision === celle) prevision = null;
+    }
   }
   /** L'icône pressée : ce qui se ferait est demandé au serveur, puis la question prend la place de la saisie. */
   async function demander(article) {
     const reponse = reponsesIci().get(article),
       dite = reponse && iconeDite(reponse, epuisees.has(reponse.id));
     if (!dite || prevision || faite) return;
-    if (question?.reponse === reponse.id) return question.bloc.element.focus({ preventScroll: true });
-    const talkId = ici,
-      celle = (prevision = {});
-    try {
-      const prevu = await prevoir(talkId, reponse.id, dite.sens);
-      // (La page a continué pendant ce temps.)
-      if (prevision !== celle || !libre || talkId !== ici) return;
-      // Plus rien à dire d'elle : changée d'ailleurs.
-      if (rienNeRevient(prevu) && !prevu.laisses?.length) return void relire(talkId);
-      poser({ talkId, reponse: reponse.id, sens: dite.sens, prevu }, reponse.fichiers, article);
-    } catch (erreur) {
-      notice(erreur.message);
-    } finally {
-      if (prevision === celle) prevision = null;
-    }
+    if (question?.reponse === reponse.id && !question.geste) return question.bloc.element.focus({ preventScroll: true });
+    const prevu = await prevoirIci(reponse.id, dite.sens);
+    if (!prevu) return;
+    // Plus rien à dire d'elle : changée d'ailleurs.
+    if (rienNeRevient(prevu) && !prevu.laisses?.length) return void relire(ici);
+    const celle = { talkId: ici, reponse: reponse.id, sens: dite.sens, prevu };
+    celle.bloc = blocDeRemise(prevu, reponse.fichiers, { remettre: () => void faire(celle), laisser: () => fermer(celle) });
+    poser(celle);
   }
-  function poser(celle, fichiers, article) {
-    question?.bouton.removeAttribute('aria-pressed');
+
+  /** Les réponses qui partiraient tout entières avec les messages depuis `depuis`, la dernière d'abord, et dont des fichiers sont changés. */
+  function partantes(depuis) {
+    const tous = messages(),
+      [restent, partent] = [tous.slice(0, depuis), tous.slice(depuis)].map(eux => new Set(appelsDe(eux).map(({ id }) => id)));
+    return (lues.get(ici) ?? []).filter(({ aRemettre, appels }) => aRemettre && appels.some(appel => partent.has(appel)) && !appels.some(appel => restent.has(appel))).reverse();
+  }
+  /**
+   * Les messages depuis `depuis` vont partir, par le geste `geste` (`refaire` ou `ecrit`), et avec eux ce qui remettrait leurs fichiers.
+   * Vrai : ils le peuvent, rien n'est perdu ou vous avez répondu ; ce que vous annulez l'est déjà.
+   */
+  async function avantDePartir({ depuis, geste }) {
+    if (question?.geste === geste) return void question.bloc.element.focus({ preventScroll: true });
+    await lecture;
+    for (const reponse of partantes(depuis)) if (prevision || !(await departDe(reponse, geste))) return false;
+    return true;
+  }
+  async function departDe({ id, fichiers }, geste) {
+    const prevu = await prevoirIci(id, 'remettre');
+    if (!prevu || rienNeRevient(prevu)) return Boolean(prevu);
+    return new Promise(finir => {
+      const celle = { talkId: ici, reponse: id, sens: 'remettre', prevu, geste, finir };
+      celle.bloc = blocDuDepart(geste, prevu, fichiers, { annuler: () => void faire(celle), garder: () => fermer(celle, true), renoncer: () => fermer(celle) });
+      poser(celle);
+    });
+  }
+
+  /** Une question à la fois : elle prend la place de celle qui attendait. */
+  function poser(celle) {
+    const avant = question;
     question = celle;
-    celle.bloc = blocDeRemise(celle.prevu, fichiers, { remettre: () => void faire(celle), laisser: () => fermer(celle) });
-    presser(boutons.get(article));
+    allumer();
     demandes.poser(CLE, { talkId: celle.talkId, demande: { kind: 'remise' }, bloc: celle.bloc, devant: true });
+    avant?.finir?.(false);
   }
-  function retirer() {
+  /** `oui` : la réponse peut partir. */
+  function retirer(oui = false) {
     if (!question) return;
-    question.bouton.removeAttribute('aria-pressed');
+    const { finir } = question;
     question = null;
+    allumer();
     demandes.retirer(CLE);
+    finir?.(oui);
   }
   /** Répondue. */
-  const fermer = celle => question === celle && retirer();
+  const fermer = (celle, oui) => question === celle && retirer(oui);
   async function faire(celle) {
-    const { talkId, reponse, sens, prevu, bloc } = celle;
+    const { talkId, reponse, sens, prevu, bloc, geste } = celle;
     if (enRoute.has(talkId)) return;
     bloc.occuper(true);
     enRoute.add(talkId);
@@ -176,10 +257,12 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
       if (sens === 'remettre' && sienne?.aRemettre && sienne.aRemettre <= fait.laisses.length) epuisees.add(reponse);
       else epuisees.delete(reponse);
       if (fait.message) await noter(talkId, { revision: fait.revision, ajoutes: [fait.message] });
-      if (fait.revenus) dire(reponse, motsDe(sens).fait);
-      fermer(celle);
-      if (talkId === ici) dessiner();
       const ecart = ecartDit(prevu, fait);
+      // Rien n'est revenu : la réponse ne part pas.
+      if (geste && !fait.revenus) throw new Error(ecart || 'Vos fichiers n’ont pas pu revenir comme avant.');
+      if (fait.revenus && !geste) dire(reponse, motsDe(sens).fait);
+      fermer(celle, true);
+      if (talkId === ici) dessiner();
       if (ecart) notice(ecart);
     } catch (erreur) {
       bloc.occuper(false);
@@ -227,11 +310,15 @@ export function remisesDuChat({ api, fil, conversation, messages, demandes, note
         prevision = null;
       }
       dessiner();
-      const appel = libre && ici ? dernierAppel(messages()) : '';
-      if (!appel || lue === appel) return;
-      lue = appel;
-      void relire(ici);
+      // (Une réponse s'écrit : ce qu'on sait des autres suffit.)
+      const repere = ici && (libre || !lues.has(ici)) ? repereDe(messages()) : '';
+      if (!repere || lue === repere) return;
+      lue = repere;
+      lecture = relire(ici);
     },
+    avantDePartir,
+    /** Les messages depuis `depuis` ne partent pas d'eux-mêmes : des fichiers ne pourraient plus être remis. */
+    retient: depuis => partantes(depuis).length > 0,
     /** Une réponse s'y fait, conduite d'une autre fenêtre : ce que la question annonçait n'est plus sûr. */
     repond: talkId => void (question?.talkId === talkId && retirer()),
     /** Une remise s'est faite dans `talkId`, d'ici ou d'une autre fenêtre. */

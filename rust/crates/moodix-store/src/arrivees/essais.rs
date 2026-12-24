@@ -110,7 +110,7 @@ fn un_message_en_attente_se_modifie_et_se_retire_jusqu_a_ce_qu_il_parte() {
 #[test]
 fn l_avis_d_un_programme_part_avec_les_messages_sans_en_etre_un() {
     let (_dossier, connexion) = base();
-    deposer_un_avis(&connexion, UNE, 3, "Program 3 ended").unwrap();
+    deposer_un_avis(&connexion, UNE, 3, "Program 3 ended", false).unwrap();
     let id = connexion.last_insert_rowid();
     assert!(en_attente(&connexion, UNE).unwrap().is_empty());
     assert!(retirer(&connexion, UNE, id).is_err());

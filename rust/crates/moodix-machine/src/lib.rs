@@ -8,6 +8,7 @@
 //! - `chemins` : le dossier où mène un chemin écrit dans une réponse.
 //! - `commande` : demander quelque chose à un programme du système, borné dans le temps.
 //! - `console` : la page de code où un programme de Windows écrit dans sa console.
+//! - `tableur` : les signes qu'un tableur de cet ordinateur attend dans un tableau en texte.
 //! - `detection`, `composants` : la machine pour le choix de llama.cpp (`detectDevice`), les versions de ce sur
 //!   quoi Moodix tourne (lib/components.mjs).
 //! - `direct` : l'ordinateur en direct, sa carte, sa mémoire, son processeur, le disque des modèles (lib/system-live.mjs).
@@ -42,6 +43,8 @@ pub mod processus;
 #[allow(unsafe_code, reason = "renommer sans écraser est un appel du système")]
 pub mod renommer;
 pub mod systeme;
+#[allow(unsafe_code, reason = "lire un réglage régional est un appel du système")]
+pub mod tableur;
 
 use serde_json::{Value, json};
 

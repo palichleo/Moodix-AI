@@ -31,6 +31,9 @@ pub enum Genre {
     Web,
     /// Chercher sur le web (`websearch`) : `detail` est la requête, qui part chez le service de recherche.
     Recherche,
+    /// Lire tous ces fichiers par le modèle en ligne qui répond (`ask_each_file`) : ils partent chez lui. `detail` est leur
+    /// dossier.
+    Envoi { fichiers: usize },
 }
 
 impl Genre {
@@ -42,6 +45,7 @@ impl Genre {
             Genre::Commande => "execute",
             Genre::Web => "fetch",
             Genre::Recherche => "search",
+            Genre::Envoi { .. } => "read",
         }
     }
 }

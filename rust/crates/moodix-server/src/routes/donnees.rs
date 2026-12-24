@@ -652,6 +652,7 @@ async fn supprimer(State(etat): State<Etat>, requete: Request) -> Resultat {
         etat.programmes
             .arreter_ceux_de(Some(&id), moodix_outils::programmes::Cause::Conversation)
             .await;
+        super::lectures::mettre_en_pause(&etat, Some(id.clone())).await;
     }
     // Les autres fenêtres la retirent de leur liste (sans révision : elle n'y est plus).
     if mise {
@@ -741,6 +742,7 @@ async fn tout_supprimer(State(etat): State<Etat>, requete: Request) -> Resultat 
     etat.programmes
         .arreter_ceux_de(None, moodix_outils::programmes::Cause::Conversation)
         .await;
+    super::lectures::mettre_en_pause(&etat, None).await;
     etat.moteurs.chat.oublier_la_conversation();
     // Le conditionnement des prompts récents est fait d'eux : il part aussi.
     let cache = etat.dossiers.donnees.join("generation-cache").join("conditioning");

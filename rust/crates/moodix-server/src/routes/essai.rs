@@ -18,6 +18,9 @@
 //! l'outil même que le modèle aurait (`shell`, `background`) : ce qui le suit, le montre et l'arrête est le vrai. Personne n'est
 //! interrogé. Rend `{programme, lu}` : sa vue (null s'il n'est pas parti) et ce que le modèle lirait.
 //!
+//! `POST /api/essai/lecture` `{conversationId, dossier, appel}` : une vraie lecture des fichiers de ce dossier, comme quand un
+//! modèle appelle `ask_each_file` avec ces arguments ; rend le texte qu'il lirait.
+//!
 //! `POST /api/essai/statut` : le serveur redit son état sur le fil (`etat`, ce que `/api/status` répond), quand une étape
 //! cesse d'imiter un modèle prêt : la page servie par Rust ne relit pas `/api/status` d'elle-même, elle suit le fil.
 
@@ -36,6 +39,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_models::workflows;
 use moodix_outils::accord::{Accord, Contexte, Demande, Refus};
 use moodix_outils::apercu::{self, Montrer};
+use moodix_outils::chaque_fichier::{self, ChaqueFichier};
 use moodix_outils::commande::{self, Interprete};
 use moodix_outils::taille::MAX_OCTETS;
 use moodix_outils::{Boite, Limites, Options, Workspace, outils_d_agent};
@@ -47,6 +51,7 @@ use crate::corps;
 use crate::etat::Etat;
 use crate::reponse::{Resultat, json};
 use crate::routes::apercus::dessins::VitrineDuServeur;
+use crate::routes::lectures::LecteurDuServeur;
 
 pub fn routes() -> Router<Etat> {
     Router::new()
@@ -55,6 +60,7 @@ pub fn routes() -> Router<Etat> {
         .route("/api/essai/fil", route_post(dire))
         .route("/api/essai/apercu", route_post(montrer))
         .route("/api/essai/programme", route_post(laisser_tourner))
+        .route("/api/essai/lecture", route_post(lire_chaque_fichier))
         .route("/api/essai/statut", route_post(redire_le_statut))
 }
 
@@ -195,6 +201,27 @@ async fn laisser_tourner(State(etat): State<Etat>, entetes: HeaderMap, corps: Bo
         StatusCode::OK,
         &json!({ "programme": parti.map(|un| un.json()), "lu": sortie.rendu.texte() }),
     ))
+}
+
+async fn lire_chaque_fichier(State(etat): State<Etat>, entetes: HeaderMap, corps: Body) -> Resultat {
+    let demande = corps::json(&entetes, corps, corps::LIMITE).await?;
+    let conversation = moodix_store::conversations::verifier_id(demande.get("conversationId"))?;
+    let dossier = demande.get("dossier").and_then(Value::as_str).unwrap_or_default();
+    let workspace = Arc::new(Workspace::dossier(Path::new(dossier))?);
+    let outil = ChaqueFichier::new(workspace.clone(), Arc::new(LecteurDuServeur::new(&etat, &conversation)));
+    let contexte = Contexte {
+        accord: &Donne,
+        annulation: &Annulation::new(),
+        lanceur: None,
+        messager: None,
+        ecoute: None,
+        temoin: None,
+    };
+    let boite = Boite::new(workspace, vec![Box::new(outil)]);
+    let sortie = boite
+        .appeler(chaque_fichier::NOM, &demande["appel"].to_string(), &contexte)
+        .await?;
+    Ok(json(StatusCode::OK, &json!({ "lu": sortie.rendu.texte() })))
 }
 
 async fn redire_le_statut(State(etat): State<Etat>) -> Resultat {

@@ -7,9 +7,9 @@ const SITE = 'Le site vitrine';
 
 // ---------- ce que la conversation garde
 /** La seule conversation du serveur : celle de la situation. */
-async function conversation(a, titre, messages) {
+async function conversation(a, titre, messages, plus) {
   await a.poster('/api/history/clear', { confirm: true });
-  return garder(a, titre, messages);
+  return garder(a, titre, messages, plus);
 }
 let rang = 0;
 /** Un appel du modèle et ce qu'il a rendu ; `etape` : ce que le serveur en a dit. */
@@ -62,10 +62,10 @@ export async function ouvrir(a, combien = 1) {
   await a.pause(500);
 }
 const LIMITE = 'Web search rate limited: the free limit of Exa is reached for now.';
-/** Une réponse finie, telle que la conversation la garde. */
-export async function finie(a, messages, titre = SITE) {
+/** Une réponse finie, telle que la conversation la garde ; `incomplete` : son dernier message attend dans la saisie. */
+export async function finie(a, messages, titre = SITE, { incomplete = false } = {}) {
   await a.poster('/api/preferences', { saveHistory: true });
-  await conversation(a, titre, messages);
+  await conversation(a, titre, messages, { incomplete });
   await ouvrir(a, 2);
 }
 const RANGE = 'Range les images du site.';

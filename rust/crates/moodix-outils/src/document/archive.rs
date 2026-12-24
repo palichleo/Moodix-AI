@@ -259,8 +259,9 @@ impl Archive {
             return Ok(None);
         };
         if principale.ends_with(".bin") {
-            return Err(Refus::Illisible(
+            return Err(Refus::Ancien(
                 "it is an Excel binary workbook (.xlsb). Ask the user to save it as .xlsx, then read that file.".into(),
+                ".xlsx".into(),
             ));
         }
         let Ok(Some(mut lecteur)) = self.xml(&principale) else {

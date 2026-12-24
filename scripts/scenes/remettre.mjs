@@ -54,23 +54,28 @@ async function rangee(a, { sienne = reponse(), prevu = {}, fait = null, ouvrir =
   await a.remplacer('?sens=', { sens: 'remettre', reviennent: 0, deplaces: 0, retires: [], laisses: [], commande: false, ...prevu });
   await a.remplacer('/api/changements/', { reponses: [sienne], oublie: false, enCours: false });
   await ouvrir(a);
-  await a.attendre(`document.querySelector('.message-actions [data-dite]')`, 8000);
+  await a.attendre(`document.querySelector('.message-actions [data-dite], .note-du-fil.remis')`, 8000);
 }
-const ICONE = '.message-actions [data-dite]';
-/** La souris vient sur la réponse, puis sur son icône : sa rangée paraît, et sa bulle. */
-async function surLIcone(a) {
-  await a.survol('.message.assistant .message-body');
+const ICONE = '.message-actions [data-dite]',
+  REGENERER = '.message-actions [data-geste="refaire"]',
+  MODIFIER = '.message-actions [data-geste="ecrit"]';
+/** La souris vient sur la réponse (pour Modifier, sur le message), puis sur l'icône : sa rangée paraît, et sa bulle. */
+async function surLIcone(a, icone = ICONE) {
+  await a.survol(icone === MODIFIER ? '.message.user .message-body' : '.message.assistant .message-body');
   await a.pause(300);
-  await a.survol(ICONE);
+  await a.survol(icone);
   await a.pause(900);
 }
-async function question(a, options) {
-  await rangee(a, options);
-  await surLIcone(a);
-  await a.clic(ICONE);
+async function presser(a, icone = ICONE) {
+  await surLIcone(a, icone);
+  await a.clic(icone);
   await a.attendre(`document.querySelector('#chat-form .interroge')`, 6000);
   await a.souris(8, 400);
   await a.pause(700);
+}
+async function question(a, options, icone) {
+  await rangee(a, options);
+  await presser(a, icone);
 }
 const laListe = async a => {
   await a.clic('.interroge-lien');
@@ -78,6 +83,10 @@ const laListe = async a => {
   await a.pause(700);
 };
 const DESSIN = { reviennent: 210, deplaces: 210, retires: ['sommaire.csv'], laisses: [laisse('change', '2026\\Orange\\2026-01 Orange.pdf'), laisse('change', '2025\\Free\\2025-11 Free.pdf')] };
+// Régénérée, ses changements annulés : elle n'est plus dans la conversation, la note du serveur y est.
+const NOTE = { role: 'user', internal: true, content: 'Note from Moodix, not written by the user: the user undid the file changes of an earlier answer of yours. Back as before it: sommaire.csv (removed, it was new); and 210 more. Left as they are now: 2026/Orange/2026-01 Orange.pdf; 2025/Free/2025-11 Free.pdf. Read a file again before relying on its content.' },
+  PARTIE = { sienne: reponse({ appels: ['appel-parti'], aRemettre: 2, aRetablir: 211, fichiers: reponse().fichiers.map(un => ({ ...un, etat: DESSIN.laisses.some(({ chemin }) => chemin === un.chemin) ? 'fait' : 'remis' })) }) },
+  AVANT = [{ role: 'user', content: 'Où sont mes factures ?' }, { role: 'assistant', content: 'Dans votre dossier Documents, en vrac : 214 fichiers.', etapes: [], bilan: { ms: 4_000, lus: 905, ecrits: 62 } }];
 const TOUTES = ['change', 'reponse-suivante', 'absent', 'place-prise', 'trop-gros', 'trop-ancien', 'pas-garde', 'interrompu', 'disque-absent', 'refuse'];
 const seule = faire => Object.assign(faire, { seule: true });
 
@@ -133,15 +142,31 @@ export default {
     await question(a, { sienne: reponse({ aRemettre: 0, aRetablir: 213, fichiers: reponse().fichiers.map(un => ({ ...un, etat: 'remis' })) }), prevu: { sens: 'retablir', reviennent: 211, laisses: DESSIN.laisses } });
     await laListe(a);
   }),
+  // Régénérer ou Modifier emporterait la réponse et son icône : la question vient avant.
+  regenerer: seule(a => question(a, { prevu: DESSIN }, REGENERER)),
+  'regenerer-liste': seule(async a => {
+    await question(a, { prevu: DESSIN }, REGENERER);
+    await laListe(a);
+  }),
+  'regenerer-un': seule(a => question(a, { sienne: reponse({ fichiers: [FACTURES[0]] }), prevu: { reviennent: 1, deplaces: 1 } }, REGENERER)),
+  modifier: seule(a => question(a, { prevu: DESSIN }, MODIFIER)),
+  'regenerer-petit': seule(async a => {
+    await rangee(a, { prevu: DESSIN });
+    await auPetitChat(a);
+    await presser(a, REGENERER);
+  }),
+  // Ses changements annulés : une ligne le dit, sous le message reparti ; Modifier, au bout du fil tant qu'il attend dans la saisie.
+  regeneree: seule(a => rangee(a, { ...PARTIE, ouvrir: a => finie(a, [...AVANT, NOTE, DEMANDE, { ...RANGE.at(-1), content: 'Je les ai laissées où elles sont : voici plutôt une liste par année.' }], TITRE) })),
+  'regeneree-petit': seule(async a => {
+    await rangee(a, { ...PARTIE, ouvrir: a => finie(a, [NOTE, DEMANDE, { ...RANGE.at(-1), content: 'Je les ai laissées où elles sont : voici plutôt une liste par année.' }], TITRE) });
+    await auPetitChat(a);
+  }),
+  modifiee: seule(a => rangee(a, { ...PARTIE, ouvrir: a => finie(a, [...AVANT, NOTE, DEMANDE], TITRE, { incomplete: true }) })),
   // Le petit chat.
   'remettre-petit': seule(async a => {
     await rangee(a, { prevu: DESSIN });
     await auPetitChat(a);
-    await surLIcone(a);
-    await a.clic(ICONE);
-    await a.attendre(`document.querySelector('#chat-form .interroge')`, 6000);
-    await a.souris(8, 400);
-    await a.pause(700);
+    await presser(a);
   }),
   'remettre-petit-liste': seule(async a => {
     await question(a, { prevu: DESSIN });

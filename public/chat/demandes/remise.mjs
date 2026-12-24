@@ -1,6 +1,7 @@
 /**
  * Remettre les fichiers comme avant une réponse de Moodix, ou les rétablir : les mots de l'icône et de la question, et la
- * question elle-même, à la place de la saisie. Le serveur dit ce qui peut revenir et ce qui ne bouge pas (`/api/changements`).
+ * question elle-même, à la place de la saisie ; celle, aussi, que pose une réponse qui va partir. Le serveur dit ce qui peut revenir
+ * et ce qui ne bouge pas (`/api/changements`).
  */
 import { listeDesFichiers } from './fichiers.mjs';
 import { compte, visible } from './mots.mjs';
@@ -71,10 +72,11 @@ function fichiersDits({ reviennent, retires = [], laisses = [] }) {
   const total = reviennent + retires.length + laisses.length;
   return { seul: total === 1, mot: total === 1 ? 'fichier' : compte(total, 'fichier') };
 }
+const saufDit = combien => (combien ? `, sauf ${combien.toLocaleString('fr-FR')}` : '');
 /** Ce que la réponse entraîne : « Vos fichiers redeviennent comme avant, sauf 2 ». */
 export function suiteDite(prevu) {
-  const { sens, reviennent, retires = [], laisses = [] } = prevu,
-    sauf = laisses.length ? `, sauf ${laisses.length.toLocaleString('fr-FR')}` : '',
+  const { sens, reviennent, laisses = [] } = prevu,
+    sauf = saufDit(laisses.length),
     { seul } = fichiersDits(prevu);
   // Il n'y avait rien avant : ce qui a été créé s'en va, et cela se dit.
   if (!reviennent) return seul ? 'Il sera supprimé : Moodix l’a créé' : `Ils seront supprimés${sauf} : Moodix les a créés`;
@@ -130,18 +132,39 @@ export function iconeDite({ fichiers = [], aRemettre = 0, aRetablir = 0 }, epuis
   return { sens, icone: SENS[sens].icone, nom: SENS[sens].nom, empeche };
 }
 
+/** Une question sur ces fichiers : `debut` et `fin` entourent leur nombre, qui ouvre leur liste. */
+function blocDesFichiers({ debut, fin, reponses }, prevu, fichiers) {
+  const phrase = [debut, { mot: fichiersDits(prevu).mot, ouvre: () => listeDesFichiers(groupesDe(prevu, fichiers)) }, fin];
+  return blocDeQuestion({ nom: phrase.map(morceau => morceau.mot ?? morceau).join(''), phrase, reponses, duClic: true });
+}
 /** La question, d'après la prévision (`prevu`) et les `fichiers` de la réponse : `remettre()` et `laisser()`, ses deux réponses. */
 export function blocDeRemise(prevu, fichiers, { remettre, laisser }) {
   const { oui } = SENS[prevu.sens],
-    { seul, mot } = fichiersDits(prevu),
-    phrase = [`${oui} ${seul ? 'le' : 'les'} `, { mot, ouvre: () => listeDesFichiers(groupesDe(prevu, fichiers)) }, prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?'];
-  return blocDeQuestion({
-    nom: phrase.map(morceau => morceau.mot ?? morceau).join(''),
-    phrase,
-    reponses: [
+    reponses = [
       { mot: oui, suite: suiteDite(prevu), eteint: rienNeRevient(prevu) ? sansPoint(laissesDits(prevu.laisses ?? [])) : '', action: remettre },
       { mot: 'Ne rien changer', sortie: true, action: laisser },
-    ],
-    duClic: true,
-  });
+    ];
+  return blocDesFichiers({ debut: `${oui} ${fichiersDits(prevu).seul ? 'le' : 'les'} `, fin: prevu.sens === 'remettre' ? ' comme avant cette réponse ?' : ' de cette réponse ?', reponses }, prevu, fichiers);
+}
+
+/** Les deux gestes qui font partir une réponse, par leur icône (app.js, `takeBack`). */
+const PARTIR = { refaire: 'régénérer', ecrit: 'modifier' };
+/**
+ * La réponse va partir, et avec elle ce qui remettrait ses fichiers : `annuler()`, `garder()` et `renoncer()`. `geste` : `refaire` ou
+ * `ecrit`.
+ */
+export function blocDuDepart(geste, prevu, fichiers, { annuler, garder, renoncer }) {
+  const { seul } = fichiersDits(prevu),
+    reponses = [
+      { mot: 'Annuler les changements', suite: suiteDite(prevu), action: annuler },
+      { mot: 'Garder les changements', suite: 'Vous ne pourrez plus les annuler', action: garder },
+      { mot: `Ne pas ${PARTIR[geste]}`, sortie: true, action: renoncer },
+    ];
+  return blocDesFichiers({ debut: `Avant de ${PARTIR[geste]}, que faire ${seul ? 'du' : 'des'} `, fin: ` changé${seul ? '' : 's'} par cette réponse ?`, reponses }, prevu, fichiers);
+}
+
+/** Des réponses parties, leurs fichiers remis : `fichiers`, ce que le serveur en dit ; « Vos fichiers sont comme avant, sauf 2. » */
+export function remisDits(fichiers) {
+  const restent = fichiers.filter(({ etat }) => etat !== 'remis').length;
+  return `${fichiers.length === 1 ? 'Votre fichier est' : 'Vos fichiers sont'} comme avant${saufDit(restent)}.`;
 }

@@ -24,7 +24,8 @@ mod xml;
 use std::path::Path;
 use std::sync::Arc;
 
-use moodix_core::Annulation;
+use moodix_core::textes::Raison;
+use moodix_core::{Annulation, Code};
 use serde::{Deserialize, Serialize};
 
 use archive::Archive;
@@ -66,6 +67,10 @@ pub(crate) enum Refus {
     TropGros(String),
     /// Reconnu, mais pas lisible : pourquoi, et quoi faire.
     Illisible(String),
+    /// Un mot de passe le protège.
+    Protege(String),
+    /// Un format que Moodix ne lit pas : quoi faire, et le format à prendre (`.docx`).
+    Ancien(String, String),
 }
 
 impl Refus {
@@ -75,8 +80,23 @@ impl Refus {
             Refus::Annule => "Reading was stopped.".into(),
             Refus::Abime(raison) => format!("Unable to read {saisi}: the file is damaged ({raison})."),
             Refus::TropGros(raison) => format!("{saisi} is too large to read: {raison}."),
-            Refus::Illisible(raison) => format!("Cannot read {saisi}: {raison}"),
+            Refus::Illisible(raison) | Refus::Protege(raison) | Refus::Ancien(raison, _) => {
+                format!("Cannot read {saisi}: {raison}")
+            }
         }
+    }
+
+    /// La même, et ce que l'utilisateur en lit.
+    pub(crate) fn raison(&self, saisi: &str) -> Raison {
+        let (code, valeurs) = match self {
+            Refus::Annule => (Code::LecturePasEncore, vec![]),
+            Refus::Abime(_) => (Code::LectureAbime, vec![]),
+            Refus::TropGros(_) => (Code::LectureTropGros, vec![]),
+            Refus::Illisible(_) => (Code::LectureImpossible, vec![]),
+            Refus::Protege(_) => (Code::LectureProtege, vec![]),
+            Refus::Ancien(_, format) => (Code::LectureAncienFormat, vec![("format", format.clone())]),
+        };
+        Raison::new(code, &valeurs, self.dit(saisi))
     }
 }
 
@@ -86,7 +106,7 @@ pub(crate) fn reconnaitre(chemin: &Path, debut: &[u8]) -> Result<Option<Genre>, 
         return Ok(Some(Genre::Pdf));
     }
     if ancien::est_un_conteneur(debut) {
-        return ancien::raison(chemin).map_or(Ok(None), |raison| Err(Refus::Illisible(raison)));
+        return ancien::refus(chemin).map_or(Ok(None), Err);
     }
     if !debut.starts_with(b"PK\x03\x04") {
         return Ok(None);

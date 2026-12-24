@@ -171,6 +171,9 @@ function suivreLePlan(ui, { id, talkId, etat, tour }) {
   ui.plan?.({ tourId: id, talkId, taches: FINIS.includes(etat) ? null : tour?.taches });
 }
 
+/** Une lecture qui commence pendant le tour : son bloc va dans la réponse qui se fait (`vue()`). Rend de quoi ne plus écouter. */
+const suivreLesLectures = ({ fil, ui, talkId, vue }) => fil.ecouter('lecture', lecture => lecture?.conversation === talkId && ui.lecture?.({ view: vue(), lecture }));
+
 /**
  * L'image d'un personnage vérifiée, puis le verdict donné au tour. Ce qui l'arrête (le tour qui passe
  * à autre chose, un autre onglet ayant répondu ; l'arrêt) la retire sans un mot. Rend de quoi l'arrêter.
@@ -314,6 +317,7 @@ export async function tourParLeServeur(t) {
     if (FINIS.includes(vue.etat)) fini(vue);
   };
   const arretTrou = fil.ecouter('trou', () => void rattraper());
+  const arretLecture = suivreLesLectures({ fil, ui, talkId, vue: () => view });
   signal.addEventListener('abort', stop, { once: true });
   const nouvelleVue = () => {
     modeleRevenu();
@@ -566,6 +570,7 @@ export async function tourParLeServeur(t) {
     ui.plan?.({ tourId: id, taches: null });
     arret();
     arretTrou();
+    arretLecture();
     // Quelle que soit sa fin, plus rien ne vit sur sa ligne ; ses pensées ont leur texte entier.
     penseeFinie();
     view.trace.finir();
@@ -814,6 +819,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
       })
       .catch(() => {});
   const arretTrou = fil.ecouter('trou', () => void relu());
+  const arretLecture = suivreLesLectures({ fil, ui, talkId: conversationId, vue: () => view });
   void relu();
   // « Interrompre » : le tour s'arrête au serveur, sa fin arrive par le fil.
   const stop = () => void api(`tours/${id}/arreter`, {}).catch(() => {});
@@ -845,6 +851,7 @@ export async function reprendreLeTour({ api, fil, ui, conversationId, tour, sign
     ui.plan?.({ tourId: id, taches: null });
     arret();
     arretTrou();
+    arretLecture();
     penseeFinie();
     view.trace.finir();
     fin(id);

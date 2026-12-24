@@ -8,6 +8,7 @@
 //! - `conseil` : le LLM conseillé pour cette carte (lib/llm-advice.mjs).
 //! - `arbre`, `familles` : les dossiers d'un dossier de modèles, les familles (lib/model-tree.mjs, lib/families.mjs).
 //! - `workflows` : les modes de création, leur vérification, leur travail et leur catalogue (lib/native-workflows.mjs).
+//! - `effort` : la force de réflexion des modèles dont le gabarit lit `reasoning_effort`.
 //! - `reglages` : la mémoire de la conversation et les mots devinés, réglés pour un LLM.
 //! - `registre` : les fichiers des modèles d'une création, vérifiés par leur en-tête (lib/generation-assets.mjs).
 //! - `noms` : le nom de chaque réglage tel que la page le montre (public/setting-names.mjs).
@@ -34,6 +35,7 @@ pub mod contexte;
 pub mod conversion;
 pub mod copies;
 pub mod dossiers;
+pub mod effort;
 pub mod faits;
 pub mod familles;
 pub mod fichiers;

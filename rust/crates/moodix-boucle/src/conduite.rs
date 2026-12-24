@@ -2293,6 +2293,9 @@ impl Conduite {
         } else {
             donnees.demande.thinking.en_json()
         };
+        if !distant {
+            demande.insert(moodix_agent::corps::REFLEXION_DU_TOUR.into(), reflexion.clone());
+        }
         demande.insert("thinking".into(), reflexion);
         demande.insert("tools".into(), json!(compteurs.outils && compteurs.creations));
         // Les outils de création retirés seuls (l'Agent allumé) : ceux de l'agent restent offerts.
@@ -2778,7 +2781,7 @@ const TROP_MAX: u32 = 3;
 
 /// Un refus d'un service distant pour trop de demandes à la fois (429). La limite d'un abonnement ChatGPT n'en est pas
 /// un : elle dure des heures, et se dit tout de suite.
-fn trop_de_demandes(probleme: &Probleme) -> bool {
+pub fn trop_de_demandes(probleme: &Probleme) -> bool {
     matches!(
         probleme.code,
         Code::ClaudeLimiteAtteinte | Code::ChatgptTropDeDemandes | Code::DistantLimiteAtteinte

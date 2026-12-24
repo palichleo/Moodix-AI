@@ -5,6 +5,9 @@
 //! rappelé avec cet avis pour seul message, et répond (« Vos 200 vidéos sont converties. ») ou fait la suite demandée.
 //! À la différence d'une suite, ses mots seuls se montrent : c'est eux que l'utilisateur attend. Jamais après une réponse
 //! arrêtée ou ratée, ni quand un message attend, ni l'historique éteint ; un programme arrêté n'appelle personne.
+//!
+//! La fin d'une lecture (`moodix_store::lectures`) passe par ici, toujours allumée : l'utilisateur a posé une question, et sa
+//! réponse est au bout. Son avis le dit lui-même (`Arrivee::rappelle`). Une autre réponse arrêtée entre-temps n'y change rien.
 
 use std::sync::Arc;
 
@@ -20,7 +23,7 @@ use moodix_store::arrivees::{self, Arrivee};
 use moodix_store::{conversations, tours};
 
 impl Boucle {
-    /// Un programme de `conversation` vient de finir de lui-même, son avis déposé.
+    /// Un programme ou une lecture de `conversation` vient de finir, son avis déposé.
     pub async fn programme_fini(&self, conversation: String) {
         repondre(
             self.services.clone(),
@@ -32,16 +35,13 @@ impl Boucle {
     }
 }
 
-/// Rappelle le modèle pour les avis qui attendent dans `conversation`, si c'est allumé et le moment.
+/// Rappelle le modèle pour les avis qui attendent dans `conversation`, si l'un d'eux le demande et que c'est le moment.
 pub(super) async fn repondre(
     services: Arc<Services>,
     vivants: Arc<MutexAsync<Vec<Arc<Vivant>>>>,
     suivis: Suivis,
     conversation: String,
 ) {
-    if !services.modeles.repond_a_la_fin_d_un_programme() {
-        return;
-    }
     let occupee = {
         let vivants = vivants.lock().await;
         vivants
@@ -67,6 +67,7 @@ pub(super) async fn repondre(
 
 async fn preparer(services: &Services, conversation: &str) -> Result<Option<(Nouveau, DeLaBoite)>, Probleme> {
     let (dossier, ici) = (services.historique_dossier.clone(), conversation.to_string());
+    let programmes = services.modeles.repond_a_la_fin_d_un_programme();
     let lu = services
         .base
         .faire(move |connexion| {
@@ -75,11 +76,13 @@ async fn preparer(services: &Services, conversation: &str) -> Result<Option<(Nou
             };
             let la = conversations::resume_de(connexion, &ici)?.is_some()
                 && !conversations::a_la_corbeille(connexion, &ici)?;
-            if !la || ligne.etat != EtatTour::Fini.nom() || !arrivees::en_attente(connexion, &ici)?.is_empty() {
+            let rappel = arrivees::un_rappel_attend(connexion, &ici)?;
+            let voulu = rappel || (programmes && ligne.etat == EtatTour::Fini.nom());
+            if !la || !voulu || !arrivees::en_attente(connexion, &ici)?.is_empty() {
                 return Ok(None);
             }
             let lue = conversations::lire(connexion, &dossier, &ici)?;
-            if lue["incomplete"] == true {
+            if lue["incomplete"] == true && !rappel {
                 return Ok(None);
             }
             Ok(Some((ligne, lue, arrivees::prendre(connexion, &ici, usize::MAX)?)))
@@ -115,9 +118,12 @@ async fn preparer(services: &Services, conversation: &str) -> Result<Option<(Nou
     Ok(Some((nouveau, boite)))
 }
 
-/// L'avis, et ce que le modèle a à en faire : personne ne lui a écrit.
+/// L'avis, et ce que le modèle a à en faire : personne ne lui a écrit. Celui d'une lecture le dit déjà.
 fn a_dire(avis: &Arrivee) -> Value {
     let mut message = message_de(avis);
+    if avis.rappelle() {
+        return message;
+    }
     message["content"] = json!(format!("{}\n{A_DIRE}", message["content"].as_str().unwrap_or_default()));
     message
 }

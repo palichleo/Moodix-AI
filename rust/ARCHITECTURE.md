@@ -247,6 +247,8 @@ Le format 12 (`migrations/0012.sql`, 22/12/2026) : un accord retenu peut se limi
 sont gardés et honorés.
 Le format 13 (`migrations/0013.sql`, 24/12/2026) : `programmes`, ceux que l'agent laisse tourner (§ 7) ; la boîte d'arrivée
 prend l'origine `programme`, l'avis de leur fin.
+Le format 14 (`migrations/0014.sql`, 24/12/2026) : `lectures` et `fichiers_lus`, la même question posée à chaque fichier (§ 7) ; parties
+avec leur conversation.
 
 Un GGUF que le moteur ne lit pas se convertit à côté de l'original (`moodix-models/src/conversion.rs`,
 `routes/conversion.rs`) : `runner/convert.py` dans une commande à part, sur le processeur, écrit sous un nom de travail, relu,
@@ -279,6 +281,9 @@ dernier fichier. Une prise de la corbeille des prises garde sa ligne de sortie, 
 partage ou seul. Deux travaux qui se gênent ne tournent pas ensemble ; l'ordre d'arrivée est tenu (un travail qui
 attend n'est jamais doublé). `Politique::SiLibre` refuse aussitôt en nommant qui tient la place (les « en cours,
 attendez » d'aujourd'hui, avec leur phrase d'origine choisie par la route) ; `Politique::Attendre` prend son tour.
+Un travail de fond (`Demande::de_fond`, 24/12 :
+la lecture d'un fichier, `LectureFichiers`) ne retient personne : dès qu'un autre veut sa place, il reçoit son signal d'arrêt et la rend,
+et l'autre l'attend même en `SiLibre` ; lui ne fait jamais la queue.
 Une place est rendue quand elle est lâchée, ou quand la demande qui attendait est abandonnée. Un travail annulable
 reçoit son signal (`Annulation`) ; un travail qui attend quitte la file. Tout travail tient `Application` en
 partage : l'arrêt et la mise à jour la prennent seuls. Chaque changement est dit sur le fil (`file`). Les étapes
@@ -387,6 +392,7 @@ trop ancien, d'un autre lancement (un `lancement` changé) ou perdu en route : `
 
 Genres d'aujourd'hui : `etat` (ce que `/api/status` répond, au lancement puis à chaque changement), `file` (les
 travaux). Chaque étape ajoute les siens (`conversation`, `prise`, `telechargement`, `tour`…), nommés en kebab-case.
+`lecture` : une lecture (§ 7), telle que `GET /api/lectures` la dit, trois fois par seconde au plus.
 `programme` : un programme laissé en marche, tel que `GET /api/programmes` le dit, quand il part, change (une fois par
 seconde au plus) et finit.
 **`/api/status` reste, inchangé, jusqu'à l'étape 6** : la page continue de le demander ; l'étape 6 la fait passer au
@@ -508,6 +514,26 @@ Aujourd'hui `sendMessage` (public/app.js) conduit le tour : elle appelle `/api/c
   - Un sous-agent n'en a pas (`Boite::sans_programmes`). « Arrêter » une réponse n'arrête pas ceux qu'elle a laissés.
   - Dans la trace, `stop_program` est une étape `arrete` : la commande arrêtée, jamais son numéro. `POST /api/essai/programme`
     (mise au point seulement) lance un vrai programme sans modèle, pour essayer la page.
+- La même question à chaque fichier (24/12, `moodix_outils::chaque_fichier`, `moodix_agent::chaque_fichier`, `moodix_store::lectures`,
+  `routes/lectures.rs`) : l'outil `ask_each_file`, **pas encore offert** (`OFFERT`). Il liste et compte les fichiers (règles de `glob` et de
+  `read`), écarte et nomme ce qui ne se lira pas, puis rend la main. Une demande au modèle par fichier, sans outil ni réflexion ni
+  conversation. Rien n'y connaît un genre de fichier : tout ce qui est propre à une demande est dans la question du modèle.
+  - Une réponse est écrite dans la base dès qu'elle est là ; la vue et le tableau (`history/<conversation>/lectures/<numéro>.csv`) s'en
+    refont. Arrêt, plantage ou pause : seul le fichier en cours se relit. Au lancement, tout est en pause : un clic reprend.
+  - Le tableau que l'utilisateur ouvre est un autre fichier (`<numéro>-tableur.csv`), en français (une `Raison` ne se fait que
+    dans ses deux langues) et écrit pour le tableur de son ordinateur : le
+    séparateur de liste et la décimale de Windows (`moodix_machine::tableur`), la marque de l'UTF-8. Celui du modèle ne change jamais.
+  - Un fichier trop long pour la fenêtre du modèle : son début seul est lu, et c'est dit (tableau, avis de fin).
+  - Elle est de fond (§ 5), n'avance pas tant qu'une réponse avance avec le modèle local (elle prendrait la place entre deux
+    passages, et le moteur relirait la conversation), et n'ouvre jamais le modèle d'elle-même.
+  - Chaque valeur est cherchée dans son fichier (`est_ecrite` : ses chiffres, son jour et son année, ses lettres) ; introuvable, elle est
+    marquée, jamais corrigée.
+  - Sa fin est un avis qui rappelle le modèle (`Arrivee::rappelle`), même après une autre réponse arrêtée ; arrêtée par l'utilisateur, il
+    attend le message suivant. L'historique éteint, elle ne commence pas : rien ne s'écrirait.
+  - Un modèle en ligne : une seule demande, qui dit combien de fichiers partent (`Genre::Envoi`), jamais retenue. Un autre service choisi
+    en route ne reçoit rien : la lecture attend. Un sous-agent n'a pas cet outil. Essais : `moodix-server/tests/lectures.rs`.
+  - La page (`chat/lectures.mjs`) : un bloc au bout de la réponse, un carré par fichier ; au-delà de huit rangées, un carré en vaut
+    plusieurs et montre le plus préoccupant. La réponse à la fin d'une lecture est la sienne (`transcript.mjs`, `ouvreUnTour`).
 - Lire un document (24/12, `moodix-outils/src/document/`) : `read` rend en texte `.docx`, `.xlsx`, `.pptx`, `.odt`, `.ods`
   et `.odp`, reconnus à leur contenu ; `edit` et `write` les refusent. Aucune macro ni entité n'est ouverte, aucun lien
   suivi. Bornes d'une lecture : 256 Mo décompressés, 64 Mo gardés en plus du texte, 10 Mo de texte, une minute ; ce qu'un
@@ -620,6 +646,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   faute de quoi rien n'est fait. Une remise est un changement comme un autre : « Rétablir » la défait. Refusé pendant qu'une réponse
   de la conversation travaille ou attend ; un message envoyé pendant une remise part après elle. Le modèle l'apprend par une note
   interne au bout de la conversation (`changements/note.rs`), gardée quand on régénère.
+  Régénérer et Modifier emportent la réponse, et avec elle l'icône qui remettrait ses fichiers : la page demande d'abord qu'en faire
+  (`avantDePartir`, public/chat/remettre.mjs). Annulés, ils sont remis avant que rien ne parte ; une ligne du fil le dit, à la place de
+  la note.
   `GET …/{reponse}?sens=` prévoit la même remise sans rien toucher : le même code, sur un disque imaginé (`moodix_outils::couche`).
 - `move` (24/12, `moodix_outils::deplacer`) : une liste de déplacements, un seul accord, jamais d'écrasement (le système le garantit).
   L'accord doit valoir pour chaque endroit de la liste (`Demande::deplacements`) ; c'est le nom qui bouge, donc son dossier qui
@@ -1037,6 +1066,10 @@ node scripts/check-ui.mjs --part=2                   # une seule de ses parts, p
 - Le début d'une demande ne change pas d'un passage à l'autre, sinon le moteur relit toute la conversation. Le gabarit de
   Qwen4 y écrit la réflexion : un passage muet d'un tour qui réfléchit garde `enable_thinking` et envoie un budget nul
   (`conduite/muet.rs`), jamais `enable_thinking: false`.
+  Un gabarit qui ne lit que `reasoning_effort` (Muse Glimmer, NemoChonk) refuse un mot qui n'est pas à lui : ses mots sont
+  demandés au moteur à l'ouverture (`/apply-template`, `llama/ecoute.rs`, `moodix_models::effort`), sans table par modèle. Chaque
+  passage d'un tour dit celui de son niveau, le plus proche accepté (le plus faible entre deux) ; se taire est un budget nul,
+  ou `none`/`off` s'il les a. Ces modèles seuls prennent le tirage de leur fichier. Les autres reçoivent la requête d'avant.
 - Une demande lâchée par la page va au bout : sans la couche du § 3, fermer la page au mauvais moment laissait la carte
   « occupée » pour toujours.
 - Écrire avant d'annoncer : un tour qui se dit fini avant d'être écrit peut perdre une réponse.

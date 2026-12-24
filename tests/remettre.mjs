@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { demandesDuChat } from '../public/chat/demandes/demandes.mjs';
 import { dossierDe, listeDesFichiers } from '../public/chat/demandes/fichiers.mjs';
-import { blocDeRemise, ecartDit, groupesDe, iconeDite, laissesDits, suiteDite } from '../public/chat/demandes/remise.mjs';
+import { blocDeRemise, blocDuDepart, ecartDit, groupesDe, iconeDite, laissesDits, remisDits, suiteDite } from '../public/chat/demandes/remise.mjs';
 import { estUneNote, remisesDuChat } from '../public/chat/remettre.mjs';
 import { poserPage } from './fixtures/page.mjs';
 
@@ -137,6 +137,7 @@ const reponse = (plus = {}) => ({ id: 'r1', appels: ['call_1'], commande: false,
 
 /** Le fil d'une conversation, deux réponses, et un serveur : `routes` dit ce que chaque adresse rend (une erreur se lève). */
 function chat(t, { routes = {}, messages = [{ role: 'user', content: 'Range.' }, appelle('call_1', 'move'), { role: 'assistant', content: 'C’est rangé.' }] } = {}) {
+  t.mock.timers.reset();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   t.after(() => t.mock.timers.reset());
   const page = poserPage(t),
@@ -182,8 +183,32 @@ function chat(t, { routes = {}, messages = [{ role: 'user', content: 'Range.' },
     remises.suit(un, { appels: () => new Set(appels) });
     return un;
   };
+  /** Le fil dessiné de nouveau depuis ses messages, comme la page : sous votre dernier message son crayon, sous la dernière réponse de quoi la refaire. */
+  const tracer = async () => {
+    fil.replaceChildren();
+    let siens = null;
+    for (const { role, internal, tool_calls: appels = [] } of etat.messages) {
+      if (role === 'user') siens = null;
+      if (internal || (role !== 'user' && siens)) {
+        for (const { id } of appels) siens?.add(id);
+        continue;
+      }
+      const un = article(),
+        geste = role === 'user' ? 'ecrit' : 'refaire';
+      un.className = 'message ' + role;
+      fil.querySelector(`[data-geste="${geste}"]`)?.removeAttribute('data-geste');
+      un.querySelector('button').dataset.geste = geste;
+      if (role === 'user') continue;
+      const eux = (siens = new Set(appels.map(({ id }) => id)));
+      remises.suit(un, { appels: () => eux });
+    }
+    remises.suivre({ libre: true });
+    await souffle();
+  };
   return {
-    etat, remises, demandees, notes, avis, racine, texte, fil, article,
+    etat, remises, demandees, notes, avis, racine, texte, fil, article, tracer,
+    /** Ce qu'on lit dans le fil : `vous`, `Moodix`, et les lignes grises ; `(pâle)`, `(allumé)`. */
+    dit: () => fil.children.map(un => (un.matches('.message') ? (un.matches('.user') ? 'vous' : 'Moodix') + (un.hasAttribute('data-partirait') ? ' (pâle)' : '') + (un.querySelector('[aria-pressed]') ? ' (allumé)' : '') : un.textContent)).join(' | '),
     icone: un => un.querySelector('.bouton-icone'),
     noms: un => un.querySelectorAll('button').map(bouton => bouton.getAttribute('aria-label')),
     /** La question, à la place de la saisie, et la réponse dont c'est le mot. */
@@ -411,4 +436,220 @@ test('une erreur du serveur est dite, et la question se laisse presser de nouvea
   await souffle();
   assert.equal(page.avis.length, 2);
   assert.equal(page.question(), null);
+});
+
+// ---------- une réponse qui va partir, régénérée ou reprise
+const ECRITE = { role: 'assistant', content: 'C’est fait.' },
+  VOUS = { role: 'user', content: 'Range.' };
+/** Une conversation : une question, puis un rangement (`call_1`), le dernier échange. */
+const RANGEE = [{ role: 'user', content: 'Où sont-ils ?' }, { role: 'assistant', content: 'Là.' }, VOUS, appelle('call_1', 'move'), { role: 'tool', tool_call_id: 'call_1', content: 'Moved 1.' }, ECRITE];
+/** Les messages depuis `depuis` vont partir : `parti()` dit si la réponse le peut (`undefined` : elle attend encore). */
+function partir(page, geste, depuis = 2) {
+  let oui;
+  void page.remises.avantDePartir({ depuis, geste }).then(dit => (oui = Boolean(dit)));
+  return () => oui;
+}
+
+test('avant de régénérer, de modifier : combien de fichiers, les annuler ou les garder, au singulier et au pluriel', t => {
+  poserPage(t);
+  const question = (geste, plus) => lue(blocDuDepart(geste, prevision(plus), [], { annuler() {}, garder() {}, renoncer() {} }).element);
+  assert.deepEqual(question('refaire', { reviennent: 211, laisses: laisses('change', 2) }), [
+    'Avant de régénérer, que faire des 213 fichiers changés par cette réponse ?',
+    'Annuler les changements · Vos fichiers redeviennent comme avant, sauf 2',
+    'Garder les changements · Vous ne pourrez plus les annuler',
+    'Ne pas régénérer',
+  ]);
+  assert.deepEqual(question('ecrit', { reviennent: 1 }), [
+    'Avant de modifier, que faire du fichier changé par cette réponse ?',
+    'Annuler les changements · Votre fichier redevient comme avant',
+    'Garder les changements · Vous ne pourrez plus les annuler',
+    'Ne pas modifier',
+  ]);
+  // Un fichier créé seulement : l'annuler, c'est le supprimer.
+  assert.equal(question('refaire', { retires: ['a'] })[1], 'Annuler les changements · Il sera supprimé : Moodix l’a créé');
+  const etats = (...tous) => tous.map((etat, rang) => fichier({ etat, chemin: String(rang) }));
+  assert.deepEqual(
+    [etats('remis'), etats('remis', 'remis'), etats('remis', 'fait', 'en-partie')].map(remisDits),
+    ['Votre fichier est comme avant.', 'Vos fichiers sont comme avant.', 'Vos fichiers sont comme avant, sauf 2.'],
+  );
+});
+
+test('la réponse qui partirait pâlit, l’icône pressée reste allumée ; gardés, ses changements ne sont pas touchés ; renoncé, rien ne part', async t => {
+  for (const [geste, allume] of [['refaire', 'vous | Moodix | vous | Moodix (pâle) (allumé)'], ['ecrit', 'vous | Moodix | vous (allumé) | Moodix (pâle)']]) {
+    const page = chat(t, { messages: RANGEE, routes: { [PREVU]: prevision({ reviennent: 1 }) } });
+    await page.tracer();
+    for (const [mot, part] of [['Garder les changements', true], [geste === 'refaire' ? 'Ne pas régénérer' : 'Ne pas modifier', false]]) {
+      const parti = partir(page, geste);
+      await souffle();
+      assert.deepEqual([page.dit(), parti(), document.activeElement === page.question()], [allume, undefined, true]);
+      page.reponse(mot).click();
+      await souffle();
+      assert.deepEqual([parti(), page.question(), page.dit()], [part, null, 'vous | Moodix | vous | Moodix'], mot);
+    }
+    assert.equal(page.demandees.some(route => route.startsWith('POST')), false);
+  }
+});
+
+test('annulés : les fichiers sont remis et la note gardée d’abord, la réponse part ensuite ; une ligne du fil le dit, rouverte aussi', async t => {
+  const deux = [fichier({ chemin: 'a', appels: ['call_1'], etat: 'remis' }), fichier({ chemin: 'b', appels: ['call_1'] })],
+    apres = { reponses: [reponse({ aRemettre: 1, aRetablir: 1, fichiers: deux })] },
+    page = chat(t, { messages: RANGEE, routes: { [PREVU]: prevision({ reviennent: 1, laisses: laisses('change', 1) }) } });
+  await page.tracer();
+  let remis;
+  page.etat.routes['changements/c1/r1/remettre'] = new Promise(suite => (remis = () => suite({ revenus: 1, laisses: laisses('change', 1), ...apres, message: NOTE, revision: 7 })));
+  const parti = partir(page, 'refaire');
+  await souffle();
+  page.reponse('Annuler les changements').click();
+  await souffle();
+  assert.deepEqual([parti(), page.notes, page.question().getAttribute('aria-busy')], [undefined, [], 'true'], 'rien ne part avant');
+  remis();
+  await souffle();
+  assert.deepEqual([parti(), page.notes, page.avis, page.question()], [true, [['c1', { revision: 7, ajoutes: [NOTE] }]], [], null]);
+  // La page retire la réponse, garde la note, et le message attend dans la saisie : la ligne est au bout du fil.
+  page.etat.messages = [...RANGEE.slice(0, 2), NOTE];
+  page.etat.routes['changements/c1'] = apres;
+  await page.tracer();
+  assert.equal(page.dit(), 'vous | Moodix | Vos fichiers sont comme avant, sauf 1.');
+  // Renvoyé, elle est sous lui, avant même que la conversation le garde ; puis au-dessus de la nouvelle réponse.
+  const vous = page.article();
+  vous.className = 'message user';
+  await page.suivre(false);
+  assert.equal(page.dit(), 'vous | Moodix | vous | Vos fichiers sont comme avant, sauf 1.');
+  page.etat.messages = [...page.etat.messages, VOUS, { role: 'assistant', content: 'Autrement.' }];
+  await page.tracer();
+  const fil = 'vous | Moodix | vous | Vos fichiers sont comme avant, sauf 1. | Moodix';
+  assert.equal(page.dit(), fil);
+  // Rouverte : plus aucun appel d'agent dans la conversation ; sa note suffit pour redemander au serveur.
+  const rouverte = chat(t, { messages: page.etat.messages, routes: { 'changements/c1': apres } });
+  await rouverte.tracer();
+  assert.deepEqual([rouverte.demandees[0], rouverte.dit()], ['changements/c1', fil]);
+  // Même pendant qu'une réponse s'y écrit : lue une fois.
+  const ecrit = chat(t, { messages: page.etat.messages, routes: { 'changements/c1': apres } });
+  ecrit.article().className = 'message user';
+  for (let fois = 0; fois < 3; fois++) await ecrit.suivre(false);
+  assert.deepEqual([ecrit.demandees.filter(route => route === 'changements/c1').length, ecrit.dit()], [1, 'vous | Vos fichiers sont comme avant, sauf 1.']);
+});
+
+test('la remise échoue, ou rien ne revient : la réponse ne part pas, la question reste, et c’est dit', async t => {
+  const page = chat(t, { messages: RANGEE, routes: { [PREVU]: prevision({ reviennent: 1 }), 'changements/c1/r1/remettre': new Error('Moodix ne répond pas.') } });
+  await page.tracer();
+  const parti = partir(page, 'refaire');
+  await souffle();
+  page.reponse('Annuler les changements').click();
+  await souffle();
+  assert.deepEqual([parti(), page.avis, page.question().getAttribute('aria-busy')], [undefined, ['Moodix ne répond pas.'], 'false']);
+  // Le fichier a changé pendant que la question attendait.
+  page.etat.routes['changements/c1/r1/remettre'] = { revenus: 0, laisses: laisses('change', 1), reponses: [reponse()], message: null, revision: null };
+  page.reponse('Annuler les changements').click();
+  await souffle();
+  assert.deepEqual([parti(), page.avis.at(-1), page.notes, page.question() !== null], [undefined, 'notes.txt a changé depuis : il ne bouge pas.', [], true]);
+  page.reponse('Ne pas régénérer').click();
+  await souffle();
+  assert.equal(parti(), false);
+});
+
+test('rien à perdre : rien n’est demandé', async t => {
+  const cas = {
+    'déjà remis': { routes: { 'changements/c1': { reponses: [reponse({ aRemettre: 0, aRetablir: 1 })] } } },
+    'aucun fichier': { routes: { 'changements/c1': { reponses: [reponse({ aRemettre: 0, fichiers: [], commande: true })] } } },
+    'plus rien ne peut revenir': { routes: { [PREVU]: prevision({ laisses: laisses('change', 1) }) } },
+    'une autre réponse, qui reste': { depuis: 6, messages: [...RANGEE, { role: 'user', content: 'Merci.' }, { role: 'assistant', content: 'De rien.' }] },
+    // Un message glissé en route : le début de la réponse reste, et son icône avec lui.
+    'un morceau en reste': { depuis: 6, messages: [...RANGEE, { role: 'user', content: 'Et ça.' }, appelle('call_2', 'write'), ECRITE], routes: { 'changements/c1': { reponses: [reponse({ appels: ['call_1', 'call_2'] })] } } },
+    'un serveur muet': { routes: { 'changements/c1': new Error('404') } },
+  };
+  for (const [nom, { depuis = 2, ...plus }] of Object.entries(cas)) {
+    const page = chat(t, { messages: RANGEE, ...plus });
+    await page.tracer();
+    assert.equal(page.remises.retient(depuis), nom === 'plus rien ne peut revenir', nom);
+    const parti = partir(page, 'refaire', depuis);
+    await souffle();
+    assert.deepEqual([parti(), page.question(), page.avis], [true, null, []], nom);
+  }
+  // La prévision, elle, ne répond pas : rien ne part sans savoir.
+  const page = chat(t, { messages: RANGEE, routes: { [PREVU]: new Error('Moodix ne répond pas.') } });
+  await page.tracer();
+  const parti = partir(page, 'refaire');
+  await souffle();
+  assert.deepEqual([parti(), page.question(), page.avis], [false, null, ['Moodix ne répond pas.']]);
+});
+
+test('une question à la fois : pressée deux fois, c’est la même ; une autre prend sa place, et la réponse ne part pas', async t => {
+  const page = chat(t, { messages: RANGEE, routes: { [PREVU]: prevision({ reviennent: 1 }) } });
+  await page.tracer();
+  const [premiere, seconde] = [partir(page, 'refaire'), partir(page, 'refaire')];
+  await souffle();
+  page.texte.focus();
+  const encore = partir(page, 'refaire');
+  await souffle();
+  assert.deepEqual([premiere(), seconde(), encore(), document.activeElement === page.question()], [undefined, false, false, true]);
+  page.icone(page.fil.children.at(-1)).click();
+  await souffle();
+  assert.deepEqual([premiere(), lue(page.question())[0], page.dit()], [false, 'Remettre le fichier comme avant cette réponse ?', 'vous | Moodix | vous | Moodix (allumé)']);
+  const modifier = partir(page, 'ecrit');
+  await souffle();
+  assert.match(lue(page.question())[0], /^Avant de modifier/);
+  // La page continue sous elle : une autre conversation, une réponse qui commence, une remise faite ailleurs.
+  const partis = [modifier];
+  for (const continuer of [
+    () => ((page.etat.conversation = 'c2'), page.remises.regarder(), (page.etat.conversation = 'c1')),
+    () => page.suivre(false),
+    () => page.remises.repond('c1'),
+    () => page.remises.relire('c1'),
+  ]) {
+    await continuer();
+    await souffle();
+    assert.deepEqual([partis.at(-1)(), page.question()], [false, null]);
+    await page.suivre();
+    partis.push(partir(page, 'refaire'));
+    await souffle();
+    assert.notEqual(page.question(), null);
+  }
+});
+
+test('deux réponses partiraient ensemble : une question chacune, la dernière d’abord', async t => {
+  const deux = [reponse(), reponse({ id: 'r2', appels: ['call_2'] })],
+    page = chat(t, {
+      messages: [...RANGEE, { role: 'user', internal: true, suite: true, content: 'La suite.' }, appelle('call_2', 'write'), ECRITE],
+      routes: { 'changements/c1': { reponses: deux }, [PREVU]: prevision({ reviennent: 1 }), 'changements/c1/r2?sens=remettre': prevision({ reviennent: 3 }) },
+    });
+  await page.tracer();
+  const parti = partir(page, 'refaire');
+  await souffle();
+  assert.match(lue(page.question())[0], /des 3 fichiers/);
+  page.reponse('Garder les changements').click();
+  await souffle();
+  assert.deepEqual([parti(), lue(page.question())[0]], [undefined, 'Avant de régénérer, que faire du fichier changé par cette réponse ?']);
+  page.reponse('Garder les changements').click();
+  await souffle();
+  assert.equal(parti(), true);
+});
+
+test('la ligne reste où la réponse est partie ; « Remettre » n’en ajoute pas, et n’en déplace aucune', async t => {
+  const partie = (id, plus) => reponse({ id, appels: ['parti-' + id], aRemettre: 0, aRetablir: 1, fichiers: [fichier({ chemin: id, etat: 'remis' })], ...plus }),
+    ici = (id, appel, remis) => reponse({ id, appels: [appel], aRemettre: remis ? 0 : 1, aRetablir: remis ? 1 : 0 }),
+    un = appel => [VOUS, appelle(appel, 'write'), ECRITE],
+    UNE = 'Votre fichier est comme avant.',
+    cas = [
+      // Remise d'un clic, encore là : son icône le dit.
+      [[...un('call_1'), NOTE], [ici('r1', 'call_1', true)], 'vous | Moodix'],
+      // Régénérée, puis la nouvelle remise d'un clic.
+      [[...un('call_1'), NOTE, ...un('call_2'), NOTE], [ici('r1', 'call_1'), partie('r2'), ici('r3', 'call_2', true)], `vous | Moodix | vous | ${UNE} | Moodix`],
+      // Remise d'un clic, rétablie, puis partie : gardée.
+      [[NOTE, NOTE, ...un('call_1')], [partie('r1', { aRemettre: 1, aRetablir: 0 }), ici('r2', 'call_1')], 'vous | Moodix'],
+      // Régénérée deux fois : une seule ligne.
+      [[NOTE, NOTE, ...un('call_1')], [partie('r1'), partie('r2'), ici('r3', 'call_1')], 'vous | Vos fichiers sont comme avant. | Moodix'],
+      // Deux fois, à deux endroits.
+      [[NOTE, ...un('call_1'), NOTE, ...un('call_2')], [partie('r1'), ici('r2', 'call_1'), partie('r3'), ici('r4', 'call_2')], `vous | ${UNE} | Moodix | vous | ${UNE} | Moodix`],
+      // Partie sans rien changer d'autre, sa note oubliée : rien à montrer.
+      [un('call_1'), [partie('r1'), ici('r2', 'call_1')], 'vous | Moodix'],
+    ];
+  for (const [messages, reponses, attendu] of cas) {
+    const page = chat(t, { messages, routes: { 'changements/c1': { reponses } } });
+    await page.tracer();
+    assert.equal(page.dit(), attendu);
+    // Redessinés sans que rien ait changé, les gestes n'en ajoutent pas.
+    await page.suivre();
+    assert.equal(page.dit(), attendu);
+  }
 });

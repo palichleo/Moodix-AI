@@ -231,7 +231,7 @@ function codeRanges(text, open) {
 }
 
 /** (20/12) Les outils de l'agent (moodix-outils) : leur résultat est un texte pour le modèle, leurs étapes le disent. */
-export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'move', 'shell', 'webfetch', 'websearch', 'task', 'preview']);
+export const AGENT_TOOLS = Object.freeze(['read', 'glob', 'grep', 'edit', 'write', 'move', 'shell', 'webfetch', 'websearch', 'task', 'send_message', 'preview', 'stop_program', 'ask_each_file']);
 /** (20/12) Le plan de travail du modèle (moodix-outils, `todowrite`) : montré à part, il ne laisse pas de ligne non plus. */
 export const PLAN_TOOL = 'todowrite';
 /**
@@ -326,8 +326,18 @@ const written = message =>
 /**
  * (23/12) Ce message commence un tour de Moodix : l'utilisateur l'a écrit, ou c'est la note sous laquelle le serveur fait
  * la suite d'une création (« une image, puis sa vidéo », un message écrit entre les deux ; moodix-boucle, `conduite::suite`).
+ * `rang` : sa place dans `messages`.
  */
-export const ouvreUnTour = message => message?.role === 'user' && (!message.internal || message.suite === true);
+export const ouvreUnTour = (message, rang, messages) =>
+  message?.role === 'user' && (!message.internal || message.suite === true || finDeLecture(message, rang, messages));
+/**
+ * (24/12) L'avis de la fin d'une lecture (chat/lectures.mjs) rappelle Moodix : sa réponse est la sienne, pas la suite de la
+ * dernière, qui répondait peut-être à autre chose. Arrivé pendant une réponse, il n'en commence pas : le modèle y utilisait un outil.
+ */
+function finDeLecture({ content }, rang, messages) {
+  if (typeof content !== 'string' || !content.startsWith('<moodix_reading ') || !messages) return false;
+  return messages.slice(0, rang).findLast(message => message?.role !== 'user')?.role !== 'tool';
+}
 
 /**
  * Where the last message the user wrote sits, when it can be taken back to be edited or sent

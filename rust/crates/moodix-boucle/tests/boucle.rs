@@ -34,6 +34,7 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_distants::flux::dit;
 use moodix_distants::{Compte, Demande, Echec, Flux, Fournisseur, ModeleOffert, Morceau, Reponse};
 use moodix_essais::attendre_que;
+use moodix_models::reglages::Temperature;
 use moodix_models::sortie::Sortie;
 use moodix_store::Base;
 use moodix_store::prises::Session;
@@ -1527,6 +1528,54 @@ async fn apres_une_creation_la_demande_garde_son_debut_et_le_modele_ne_reflechit
         assert_eq!(recus.len(), 2, "{pensee}");
         assert_eq!(reflexion_de(&recus[0]), avant, "{pensee}");
         assert_eq!(reflexion_de(&recus[1]), apres, "{pensee}");
+    }
+}
+
+/// Un gabarit qui écrit au tout début le mot de `reasoning_effort` (Muse Glimmer) : tous les passages d'un tour gardent celui
+/// de son niveau, le passage muet compris, et celui redemandé parce que le modèle y a réfléchi quand même.
+#[tokio::test(flavor = "multi_thread")]
+async fn tous_les_passages_d_un_tour_disent_le_meme_effort() {
+    let mots = moodix_models::effort::MOTS.map(|mot| {
+        ["low", "medium", "high", "xhigh"]
+            .contains(&mot)
+            .then(|| mot.to_string())
+    });
+    let effort = moodix_models::effort::Effort::d_apres("xhigh", None, &mots, Map::new());
+    let pensee = json!({"choices": [{"index": 0, "delta": {"reasoning_content": "Que dire ? ".repeat(40)}}]});
+    for (niveau, mot) in [
+        (json!(true), "high"),
+        (json!("medium"), "medium"),
+        (json!("low"), "low"),
+        (json!(false), "low"),
+    ] {
+        let apres = vec![vec![pensee.clone(), fin("stop")], vec![fin("stop")]];
+        let (monde, _) = apres_une_image(niveau.clone(), apres).await;
+        let recus = monde.modele.recus.lock().unwrap().clone();
+        assert_eq!(recus.len(), if niveau == json!(false) { 2 } else { 3 }, "{niveau}");
+        for (rang, recu) in recus.iter().enumerate() {
+            let envoye = moodix_agent::corps::corps_a_l_effort(None, effort.as_ref(), Temperature::Auto, recu);
+            assert_eq!(
+                envoye["chat_template_kwargs"]["reasoning_effort"], mot,
+                "{niveau}, passage {rang}"
+            );
+            // Après la création, il se tait : seul le budget le dit.
+            if rang > 0 {
+                assert_eq!(envoye["reasoning_budget_tokens"], 0, "{niveau}, passage {rang}");
+            }
+            assert!(envoye.get("thinking").is_none());
+            // Tout autre modèle reçoit la même requête qu'avant : ce que la boucle ajoute au corps n'y arrive pas.
+            let mut avant = recu.clone();
+            avant.as_object_mut().unwrap().shift_remove("thinking");
+            assert_eq!(
+                moodix_core::json::ecrire(&moodix_agent::corps::corps_a_l_effort(
+                    None,
+                    None,
+                    Temperature::Auto,
+                    recu
+                )),
+                moodix_core::json::ecrire(&avant)
+            );
+        }
     }
 }
 

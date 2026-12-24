@@ -44,7 +44,7 @@ export function appelsDuTour(messages, depuis) {
   const appels = [];
   for (let rang = depuis; rang < messages.length; rang++) {
     const message = messages[rang];
-    if (rang > depuis && ouvreUnTour(message)) break;
+    if (rang > depuis && ouvreUnTour(message, rang, messages)) break;
     for (const appel of message?.role === 'assistant' ? (message.tool_calls ?? []) : []) {
       const nom = String(appel?.function?.name ?? '').toLowerCase();
       if (GENRES[nom]) appels.push({ id: appel.id, nom, genre: GENRES[nom], arguments: appel.function.arguments ?? '', resultat: null, image: null });

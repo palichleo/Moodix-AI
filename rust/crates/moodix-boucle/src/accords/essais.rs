@@ -54,6 +54,32 @@ fn lecture(lieu: Lieu) -> Demande {
     }
 }
 
+/// Des fichiers du Workspace qui partent chez le modèle en ligne.
+fn envoi() -> Demande {
+    Demande {
+        outil: "ask_each_file".into(),
+        genre: Genre::Envoi { fichiers: 378 },
+        detail: "factures".into(),
+        ..lecture(Lieu::Dedans)
+    }
+}
+
+/// Cet envoi dit combien de fichiers partent, et rien ne le retient : la fois d'après se redemande.
+#[test]
+fn un_envoi_dit_combien_et_ne_se_retient_pas() {
+    let retenus = [Retenu::LecturePartout, Retenu::LectureDehors];
+    let Decision::Demander(question) = decider(Niveau::Workspace, &envoi(), &retenus) else {
+        panic!("un envoi se demande");
+    };
+    let vue = question.json("1", "ask_each_file");
+    assert_eq!(
+        vue,
+        json!({"kind": "accord", "id": "1", "outil": "ask_each_file", "genre": "envoi", "lieu": "dedans", "raison": "envoi",
+            "detail": "factures", "fichiers": 378, "toujours": null, "unique": false})
+    );
+    assert_eq!(repondre(&question, Choix::ToujoursAutoriser), (true, None));
+}
+
 const NIVEAUX: [Niveau; 3] = [Niveau::ToujoursDemander, Niveau::Workspace, Niveau::ToutAutoriser];
 
 /// Ce que chaque niveau fait de chaque demande, sans rien de retenu : vrai, elle vous est demandée.
@@ -72,6 +98,7 @@ fn chaque_niveau_fait_ce_que_dit_sa_ligne_grise() {
         (lecture_seule("ls -la"), [true, false, false]),
         (commande("npm test", Lieu::Dedans), [true, true, false]),
         (commande("rm -rf /", Lieu::Dehors), [true, true, false]),
+        (envoi(), [true, true, false]),
     ];
     for (demande, attendu) in tableau {
         for (niveau, attendu) in NIVEAUX.into_iter().zip(attendu) {

@@ -252,7 +252,7 @@ export function messagesDuTour(messages, depuis) {
   const siens = [];
   for (let rang = depuis; rang < messages.length; rang++) {
     const message = messages[rang];
-    if (rang > depuis && ouvreUnTour(message)) break;
+    if (rang > depuis && ouvreUnTour(message, rang, messages)) break;
     if (message?.role === 'assistant') siens.push(message);
   }
   return siens;
@@ -266,8 +266,9 @@ export function departDuBloc(messages) {
   let debut = 0,
     avant = 0,
     change = false;
-  for (const message of messages.slice(0, dernier + 1).reverse()) {
-    if (ouvreUnTour(message)) change = true;
+  for (let rang = dernier; rang >= 0; rang--) {
+    const message = messages[rang];
+    if (ouvreUnTour(message, rang, messages)) change = true;
     if (message?.role !== 'assistant') continue;
     if (change && !message.bilan?.suite) break;
     if (change) avant += message.bilan.ms ?? NaN;

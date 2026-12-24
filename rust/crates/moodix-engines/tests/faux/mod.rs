@@ -31,6 +31,9 @@
 //!   premier, répond après `ajustementDelai` ms ;
 //! - `jetons` : ce que sa conversation tient (`/slots`) ; il la garde et la reprend dans le dossier de
 //!   `--slot-save-path`, et note chaque demande dans `slots.jsonl` ; `refuseReprise` : il ne la reprend pas ;
+//! - `gabarit` : `{ mots, defaut }`, la force de réflexion que son gabarit lit dans `reasoning_effort` (un autre mot est
+//!   refusé, même par une réponse) ; `{ pense: true }` : il lit `enable_thinking` ; absent : il n'a pas `/apply-template`.
+//!   Chaque réponse demandée est alors notée dans `demandes.jsonl`, chaque texte demandé dans `gabarits.jsonl` ;
 //! - `texte` : ce que la dictée écrit (« Un chat roux  sur un toit. » sinon), `delai` : après combien de ms ;
 //! - `apercu` : ce que chaque passage de l'aperçu écrit de toute sa fenêtre, l'un après l'autre (le dernier ensuite ;
 //!   absent : ce moteur ne sait pas le faire), `apercuDelai` : après combien de ms.
@@ -275,6 +278,11 @@ pub fn principal() {
         gardees: valeur("--slot-save-path").map(PathBuf::from),
         journal: dossier.join("slots.jsonl"),
     });
+    let gabarit = Arc::new(Gabarit {
+        cle: cle.clone(),
+        reglage: reglage["gabarit"].clone(),
+        dossier: dossier.clone(),
+    });
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -299,9 +307,12 @@ pub fn principal() {
                 "/health",
                 get(|| async { ([(header::CONTENT_TYPE, "application/json")], "{\"status\":\"ok\"}") }),
             )
-            .route("/v1/chat/completions", post(completion))
             .route("/v1/chat/completions/input_tokens", post(jetons))
             .with_state(cle);
+        let reponses = Router::new()
+            .route("/v1/chat/completions", post(completion))
+            .route("/apply-template", post(appliquer))
+            .with_state(gabarit);
         let sons = Router::new()
             .route("/v1/audio/transcriptions", post(transcription))
             .route("/v1/audio/speech", post(parole))
@@ -312,7 +323,7 @@ pub fn principal() {
             .route("/slots", get(slots))
             .route("/slots/0", post(slot))
             .with_state(conversation);
-        let routes = routes.merge(sons).merge(slots);
+        let routes = routes.merge(reponses).merge(sons).merge(slots);
         axum::serve(prise.listen(1024).unwrap(), routes).await.unwrap();
     });
 }
@@ -364,11 +375,54 @@ fn evenement(valeur: Value) -> Bytes {
     Bytes::from(format!("data: {valeur}\n\n"))
 }
 
-async fn completion(State(cle): State<String>, entetes: HeaderMap, corps: Bytes) -> Response {
-    if !autorise(&cle, &entetes) {
+struct Gabarit {
+    cle: String,
+    reglage: Value,
+    dossier: PathBuf,
+}
+
+impl Gabarit {
+    /// Ce qu'il écrit au début d'une demande ; rien : il en refuse le mot.
+    fn debut(&self, demande: &Value) -> Option<String> {
+        let options = &demande["chat_template_kwargs"];
+        if self.reglage["pense"] == true {
+            return Some(format!("Réflexion : {}.", options["enable_thinking"]));
+        }
+        let mot = options.get("reasoning_effort").unwrap_or(&self.reglage["defaut"]);
+        let connus = self.reglage["mots"].as_array()?;
+        connus.contains(mot).then(|| format!("Force : {mot}."))
+    }
+}
+
+async fn appliquer(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&gabarit.cle, &entetes) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if gabarit.reglage.is_null() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let demande: Value = serde_json::from_slice(&corps).unwrap();
+    noter(&gabarit.dossier.join("gabarits.jsonl"), &demande);
+    match gabarit.debut(&demande) {
+        Some(debut) => {
+            let texte = json!({ "prompt": format!("{debut} {}", demande["messages"]) });
+            ([(header::CONTENT_TYPE, "application/json")], texte.to_string()).into_response()
+        }
+        None => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn completion(State(gabarit): State<Arc<Gabarit>>, entetes: HeaderMap, corps: Bytes) -> Response {
+    if !autorise(&gabarit.cle, &entetes) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let demande: Value = serde_json::from_slice(&corps).unwrap_or(json!({}));
+    if !gabarit.reglage.is_null() {
+        noter(&gabarit.dossier.join("demandes.jsonl"), &demande);
+        if gabarit.debut(&demande).is_none() {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+    }
     println!("Température : {}", demande["temperature"]);
     let contenu = demande["messages"]
         .as_array()

@@ -21,6 +21,10 @@ use moodix_core::{Code, Probleme};
 /// Les lectures d'images qu'un message peut faire quand la fenêtre du modèle n'est pas connue (`READS_PER_TURN`).
 /// Connue, la boucle donne le plafond selon la place (`PLAFOND_DES_LECTURES` dans la demande).
 pub const LECTURES_PAR_TOUR: i64 = 8;
+/// La clé de la demande qui porte le niveau de réflexion du tour, celui de ses passages muets compris.
+pub const REFLEXION_DU_TOUR: &str = "reflexionDuTour";
+/// La même dans le corps, jusqu'au modèle local (`corps_a_l_effort`), qui ne la reçoit pas.
+const NIVEAU: &str = "thinking";
 /// Les images d'un message, au plus.
 pub const IMAGES_MAX: usize = 64;
 /// La clé de la demande qui porte le plafond des lectures d'images du message, celles déjà faites comprises.
@@ -253,6 +257,9 @@ pub fn charge(entree: &Value, vision: bool, max_sortie: &Value, pour_compter: bo
     // d'avant, telle quelle.
     if let Some(budget) = reflexion.budget(max_sortie.as_u64().unwrap_or(4096)) {
         corps["reasoning_budget_tokens"] = json!(budget);
+    }
+    if let Some(niveau) = champ(Some(entree), REFLEXION_DU_TOUR) {
+        corps[NIVEAU] = niveau.clone();
     }
     // Ses vitesses dans chaque morceau (`timings`), pas seulement dans le dernier, et où il en est de sa lecture
     // (`prompt_progress`) : la page les montre pendant qu'il répond. Rien d'autre ne change à la requête ; un compte des
@@ -644,6 +651,25 @@ pub fn corps_local(
     charge: &Value,
 ) -> Value {
     moodix_models::profils::requete_locale(architecture, temperature, charge)
+}
+
+/// Le même, pour le modèle ouvert : `effort`, ce que son gabarit écoute de la réflexion quand ce n'est pas
+/// `enable_thinking`. Sans lui, c'est `corps_local`, à l'octet près.
+pub fn corps_a_l_effort(
+    architecture: Option<moodix_models::profils::Architecture>,
+    effort: Option<&moodix_models::effort::Effort>,
+    temperature: moodix_models::reglages::Temperature,
+    charge: &Value,
+) -> Value {
+    let mut corps = match effort {
+        Some(effort) => moodix_models::profils::requete_au_tirage(architecture, &effort.tirage, temperature, charge),
+        None => corps_local(architecture, temperature, charge),
+    };
+    let niveau = corps.as_object_mut().and_then(|objet| objet.shift_remove(NIVEAU));
+    if let Some(effort) = effort {
+        crate::reflexion::dire_l_effort(&mut corps, effort, niveau.map(|niveau| Reflexion::lue(Some(&niveau))));
+    }
+    corps
 }
 
 #[cfg(test)]

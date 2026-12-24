@@ -57,11 +57,7 @@ pub fn routes() -> Router<Etat> {
 
 /// La boucle du serveur, avec ce qu'elle partage avec lui.
 pub fn boucle(etat: &Etat) -> Boucle {
-    let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur {
-        etat: etat.faible(),
-        dossiers: Arc::default(),
-        empreintes: moodix_outils::empreintes::Registre::default(),
-    });
+    let modeles: Arc<dyn Modeles> = Arc::new(ModelesDuServeur::new(etat));
     let creations: Arc<dyn Creations> = Arc::new(CreationsDuServeur { etat: etat.faible() });
     Boucle::new(Arc::new(Services {
         base: etat.base.clone(),
@@ -430,7 +426,7 @@ pub async fn au_lancement(etat: &Etat) {
 }
 
 /// Le modèle de chat du serveur, tel que la boucle le voit.
-struct ModelesDuServeur {
+pub(crate) struct ModelesDuServeur {
     etat: Weak<Interieur>,
     /// Ce que chaque conversation du projet par défaut a lu de ses dossiers de travail.
     dossiers: Arc<moodix_outils::dossiers::Memoire>,
@@ -439,6 +435,14 @@ struct ModelesDuServeur {
 }
 
 impl ModelesDuServeur {
+    pub(crate) fn new(etat: &Etat) -> Self {
+        ModelesDuServeur {
+            etat: etat.faible(),
+            dossiers: Arc::default(),
+            empreintes: moodix_outils::empreintes::Registre::default(),
+        }
+    }
+
     fn etat(&self) -> Result<Etat, Probleme> {
         Etat::depuis(&self.etat).ok_or_else(|| Probleme::new(Code::ApplicationFermeture))
     }

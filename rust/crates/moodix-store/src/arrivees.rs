@@ -6,7 +6,7 @@
 //!
 //! La fin d'un programme laissé en marche (`programmes`, format 13) y attend aussi, comme un avis (`Origine::Programme`) :
 //! il part avec les messages (`prendre`), mais ne compte pas comme l'un d'eux. La page ne le voit pas, et il ne lance
-//! aucune réponse.
+//! aucune réponse ; celui d'une lecture finie (`lectures`), si.
 
 use moodix_core::{Code, Probleme};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -35,6 +35,11 @@ pub struct Arrivee {
 }
 
 impl Arrivee {
+    /// Un avis qui rappelle le modèle (`deposer_un_avis`).
+    pub fn rappelle(&self) -> bool {
+        self.nouveau.get("rappelle") == Some(&Value::Bool(true))
+    }
+
     /// Ce que la page en montre : son identifiant et son message (sans les copies des images).
     pub fn json(&self) -> Value {
         json!({
@@ -98,8 +103,15 @@ pub fn deposer(connexion: &Connection, conversation: &str, nouveau: &Value) -> R
 }
 
 /// Dépose l'avis de la fin du programme `numero` : un message interne, que le modèle lira avant sa prochaine réponse.
-pub fn deposer_un_avis(connexion: &Connection, conversation: &str, numero: u32, avis: &str) -> Result<(), Probleme> {
-    let nouveau = json!({"message": {"role": "user", "internal": true, "content": avis}});
+/// `rappelle` : l'utilisateur attend ce qu'il annonce (la fin d'une lecture, `lectures`) ; le modèle est rappelé pour le lire.
+pub fn deposer_un_avis(
+    connexion: &Connection,
+    conversation: &str,
+    numero: u32,
+    avis: &str,
+    rappelle: bool,
+) -> Result<(), Probleme> {
+    let nouveau = json!({"message": {"role": "user", "internal": true, "content": avis}, "rappelle": rappelle});
     connexion
         .execute(
             "INSERT INTO arrivees (conversation, origine, de, nouveau, depose_le) VALUES (?1, 'programme', ?2, ?3, ?4)",
@@ -123,6 +135,11 @@ pub fn oublier_les_avis(connexion: &Connection, conversation: &str) -> Result<()
         )
         .sql()?;
     Ok(())
+}
+
+/// Un avis de la boîte de `conversation` rappelle-t-il le modèle ?
+pub fn un_rappel_attend(connexion: &Connection, conversation: &str) -> Result<bool, Probleme> {
+    Ok(attendent(connexion, conversation)?.iter().any(Arrivee::rappelle))
 }
 
 fn attendent(connexion: &Connection, conversation: &str) -> Result<Vec<Arrivee>, Probleme> {

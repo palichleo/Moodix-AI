@@ -35,6 +35,8 @@ pub enum Genre {
     Apercu,
     /// Un programme laissé en marche par l'agent : il part, sa dernière ligne change, il finit.
     Programme,
+    /// La même question posée à chaque fichier : la lecture avance, attend, se met en pause ou finit.
+    Lecture,
 }
 
 impl Genre {
@@ -52,6 +54,7 @@ impl Genre {
             Genre::Conversion => "conversion",
             Genre::Apercu => "apercu",
             Genre::Programme => "programme",
+            Genre::Lecture => "lecture",
         }
     }
 }

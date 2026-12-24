@@ -999,6 +999,7 @@ pub fn effacer(
     // Ses messages en attente partent avec elle, et ce que ses programmes ont laissé.
     crate::arrivees::vider(connexion, id)?;
     crate::programmes::vider(connexion, id)?;
+    crate::lectures::vider(connexion, id)?;
     noter(
         connexion,
         evenement,
@@ -1152,6 +1153,7 @@ pub fn elaguer_jamais_enregistrees(
             let connus = [
                 crate::apercus::DOSSIER,
                 crate::programmes::DOSSIER,
+                crate::lectures::DOSSIER,
                 crate::changements::DOSSIER,
             ];
             let des_notres = connus.contains(&nom.as_str()) && info.as_ref().is_some_and(fs::Metadata::is_dir);

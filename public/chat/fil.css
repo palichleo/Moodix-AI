@@ -44,6 +44,10 @@
   content-visibility: visible;
   contain: layout style paint;
 }
+/* (« Modifier » dépasse sous le vôtre, sur la réponse qui le touche : il se presse là aussi.) */
+.messages > .message.user {
+  z-index: 1;
+}
 .message.user {
   display: flex;
   flex-direction: column;
@@ -228,6 +232,16 @@ dialog.agrandie > img {
 .note-du-fil {
   padding: 22px 0 6px var(--signes);
 }
+/* Une réponse est partie, ses fichiers remis : son signe est dans la colonne des signes. */
+.note-du-fil.remis {
+  display: grid;
+  grid-template-columns: var(--signes) minmax(0, 1fr);
+  gap: 0;
+  padding: 20px 0 0;
+}
+.note-du-fil.remis > .icone {
+  color: var(--gris-2);
+}
 .note-du-fil.appelee {
   animation: note-appelee 1.4s var(--arrive);
 }
@@ -264,6 +278,13 @@ dialog.agrandie > img {
 }
 .message-actions:has(> [aria-pressed='true']) > .bouton-icone:not([aria-pressed='true']) {
   opacity: 0.4;
+}
+/* Avant de régénérer, de modifier : ce qui partirait pâlit. */
+:where(.message.assistant > :not(.message-actions)) {
+  transition: opacity var(--d-petit);
+}
+.message[data-partirait] > :not(.message-actions) {
+  opacity: 0.45;
 }
 
 /* Un message qui attend son tour. */

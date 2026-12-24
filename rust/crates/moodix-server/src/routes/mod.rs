@@ -24,6 +24,7 @@ pub mod exports;
 pub mod file;
 mod film;
 pub mod installation;
+pub mod lectures;
 pub mod llama;
 pub mod machine;
 pub mod maquette;
@@ -80,6 +81,7 @@ pub fn routeur(etat: Etat) -> Router {
         .merge(exports::routes())
         .merge(installation::routes())
         .merge(programmes::routes())
+        .merge(lectures::routes())
         .merge(web::routes());
     #[cfg(debug_assertions)]
     let routes = routes.merge(essai::routes());

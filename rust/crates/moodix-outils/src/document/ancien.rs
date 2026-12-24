@@ -5,6 +5,8 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
+use super::Refus;
+
 /// Ce qu'on lit du fichier pour y trouver les noms de ce qu'il contient.
 const MAX_LU: u64 = 32 * 1024 * 1024;
 
@@ -17,7 +19,7 @@ pub(super) fn est_un_conteneur(debut: &[u8]) -> bool {
 }
 
 /// Pourquoi ce fichier ne se lit pas ; rien quand ce n'est pas un document.
-pub(super) fn raison(chemin: &Path) -> Option<String> {
+pub(super) fn refus(chemin: &Path) -> Option<Refus> {
     let mut octets = Vec::new();
     File::open(chemin).ok()?.take(MAX_LU).read_to_end(&mut octets).ok()?;
     // Les noms y sont écrits en UTF-16, chacun au début d'une entrée de 128 octets.
@@ -30,7 +32,7 @@ pub(super) fn raison(chemin: &Path) -> Option<String> {
             .any(|entree| entree.starts_with(&nom))
     };
     if contient("EncryptedPackage") {
-        return Some(PROTEGE.into());
+        return Some(Refus::Protege(PROTEGE.into()));
     }
     let (nom, ancien, nouveau) = if contient("WordDocument") {
         ("Word", ".doc", ".docx")
@@ -41,7 +43,8 @@ pub(super) fn raison(chemin: &Path) -> Option<String> {
     } else {
         return None;
     };
-    Some(format!(
+    let dit = format!(
         "it is in the old {ancien} format of {nom}. Ask the user to save it as {nouveau}, then read that file."
-    ))
+    );
+    Some(Refus::Ancien(dit, nouveau.into()))
 }
