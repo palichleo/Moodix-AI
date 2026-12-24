@@ -964,6 +964,18 @@ export function setupStudio({
       first
     );
   }
+  /**
+   * La page vient de s'ouvrir, et le modèle en ligne par défaut n'est pas encore lu : ni « Créer », ni « Télécharger » avec un
+   * autre à sa place, sauf s'il est choisi à la main. `attendait` : le bouton est grisé pour cela, à redessiner ensuite.
+   */
+  let attendait = false;
+  const EN_CHEMIN = 'Votre modèle en ligne arrive : un instant.';
+  const enChemin = () => {
+    if (bound || extending || proposal?.mode === mode || finishOn()) return false;
+    const attendu = cloudStudio.cloudAwaited(info, modeOf(mode).verb),
+      voulu = drafts[mode].workflow;
+    return Boolean(attendu && (!voulu || voulu === attendu));
+  };
   // A proposal of Moodix AI is answered from its own mode: the others still work by hand.
   const answering = () => Boolean(proposal && proposal.mode === mode && !working);
   /**
@@ -4800,6 +4812,10 @@ export function setupStudio({
     // (0.6.600, lot 4) A take of the bobine set here waits for what the Studio makes and for its queue.
     const reel = boundHeld();
     if (reel) return { text: reel };
+    if (enChemin()) {
+      attendait = true;
+      return { text: EN_CHEMIN };
+    }
     // (0.6.480) The engine starts (engineWait): nothing to make yet. Without this, its keys would ask generate(), whose
     // failure for want of a model (« Aucun modèle prêt ») would stay under the Studio once it is whole. (Merged with
     // the queue: nor « Reprendre », whose requests would find no model ready either.)
@@ -9749,6 +9765,11 @@ export function setupStudio({
       go.title = chatBusy;
       go.classList.add('is-unavailable');
     }
+    if (!working && enChemin()) {
+      attendait = true;
+      go.disabled = true;
+      go.title = EN_CHEMIN;
+    }
     // (0.6.452) Nor while the dictation listens or writes in the prompt: its words are not there yet. (0.6.455) What
     // it would be without, kept for its end (goable).
     if (dictating() && !working && !finish && !workflow.unavailable) {
@@ -9784,7 +9805,7 @@ export function setupStudio({
     // the place of « Créer », in its glass; what it lacks in amber above them. (Merged with the queue, 0.6.466) Nor
     // between two requests of the queue (`next`): « Créer ensuite » stays, greyed with that reason (greyedWhy).
     const absent =
-      workflow.missing && !working && !next && !answering() && !checking && !heldGpu ? absentGo(workflow) : null;
+      workflow.missing && !enChemin() && !working && !next && !answering() && !checking && !heldGpu ? absentGo(workflow) : null;
     if (absent) {
       group.replaceChildren(absent.glass);
       goButton = absent.go;
@@ -10131,6 +10152,10 @@ export function setupStudio({
           toolsStale = true;
           void prefetch();
         });
+        if (attendait && !enChemin()) {
+          attendait = false;
+          render();
+        }
       })
       .finally(() => {
         loading = null;

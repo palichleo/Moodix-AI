@@ -886,6 +886,7 @@ async function studioPage(tools, routes = {}, options = {}) {
                 ...(options.video ? { video: options.video } : {}),
                 presets: options.presets ?? {},
                 ...(engine ? { engine } : {}),
+                ...options.suite,
               }
             : (route.startsWith('gallery/') || route.startsWith('project-gallery/')) && options.gallery
               ? // (0.6.301) Its answers as the test gives them, late when it wants.
@@ -3139,6 +3140,44 @@ test('while the generation engine starts, the Studio says so in the place of « 
     );
   } finally {
     page.restore();
+  }
+});
+
+test('la page rouverte, le modèle en ligne par défaut pas encore lu : ni « Télécharger », ni « Créer » d’un autre à sa place', async () => {
+  const ATTENDRE = 'Votre modèle en ligne arrive : un instant.',
+    enLigne = absentModel('cloud:seedream', 'Seedream', {
+      ready: true,
+      cloud: { account: 'runware', accountName: 'Runware', formats: ['16:9'], prices: { unit: 'image', by: { '|16:9': 0.04 } } },
+    });
+  for (const pret of [false, true]) {
+    const local = absentModel('krea', 'Krea 2', { ready: pret }),
+      suite = { cloudLater: true, cloudAwaited: { create_image: 'cloud:seedream' } },
+      tools = { create_image: [local] },
+      page = await studioPage(tools, { 'tools/action': () => ({ requestId: 'q', plan: { parameters: {} } }) }, { suite });
+    const bouton = () => page.body.find('studio-go')[0],
+      presser = async () => {
+        bouton().onclick?.({ detail: 1 });
+        await settle();
+        return page.asked.filter(([route]) => /^(tools\/action|workflow-models)/.test(route)).length;
+      };
+    try {
+      page.mode('image');
+      page.prompt().value = 'Un phare dans la nuit.';
+      page.prompt().oninput();
+      page.studio.render();
+      assert.deepEqual([labelOf(bouton()), bouton().title, await presser()], ['Créer', ATTENDRE, 0], pret ? 'prêt' : 'à télécharger');
+      // Il arrive : le sien.
+      tools.create_image = [enLigne, local];
+      Object.assign(suite, { cloudLater: undefined, cloudAwaited: undefined });
+      page.studio.invalidate({ tools: true });
+      await page.studio.prefetch();
+      assert.notEqual(bouton().title, ATTENDRE);
+      assert.equal(await presser(), 1);
+      const [, demande] = page.asked.find(([route]) => route === 'tools/action');
+      assert.equal(JSON.stringify(demande).includes('cloud:seedream'), true);
+    } finally {
+      page.restore();
+    }
   }
 });
 

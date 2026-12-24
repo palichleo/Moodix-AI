@@ -294,7 +294,8 @@ fn entree_du_studio(
 
 impl Distant {
     /// Les modèles cloud du Studio, par verbe, et le modèle par défaut de chaque verbe quand l'utilisateur a choisi un
-    /// modèle cloud : `{ tools: { verbe: [..] }, first: { verbe: id }, later }`. Rien sans compte qui crée.
+    /// modèle cloud : `{ tools: { verbe: [..] }, first: { verbe: id }, later, awaited: { verbe: id } }` (`awaited` : ceux dont le
+    /// catalogue se lit encore, `later`). Rien sans compte qui crée.
     pub async fn studio(self: &Arc<Self>, choix: &Choix) -> Result<Option<Value>, Probleme> {
         if !self.cree().await? {
             return Ok(None);
@@ -343,10 +344,34 @@ impl Distant {
                 premiers.insert(verbe.nom().into(), id.clone());
             }
         }
+        // Un catalogue se lit encore : ce qui en manque, pour que la page n'en prenne pas un autre à sa place.
+        let mut attendus = Map::new();
+        let mut vus = Vec::new();
+        for usage in [
+            UsagePage::Image,
+            UsagePage::Video,
+            UsagePage::Musique,
+            UsagePage::Bruitages,
+        ] {
+            let verbe = usage.verbe();
+            let id = choix.defauts.get(usage.id()).filter(|id| super::vrai(Some(id)));
+            let Some(id) = id.filter(|_| plus_tard && !vus.contains(&verbe)) else {
+                continue;
+            };
+            vus.push(verbe);
+            let mut siens = outils
+                .iter()
+                .filter(|(sien, _)| *sien == verbe)
+                .flat_map(|(_, liste)| liste);
+            if !siens.any(|sienne| sienne.get("id") == Some(id)) {
+                attendus.insert(verbe.nom().into(), id.clone());
+            }
+        }
         Ok(Some(json!({
             "tools": outils.into_iter().map(|(verbe, liste)| (verbe.nom().to_owned(), Value::Array(liste))).collect::<Map<_, _>>(),
             "first": premiers,
             "later": plus_tard,
+            "awaited": attendus,
         })))
     }
 }

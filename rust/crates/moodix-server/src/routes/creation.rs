@@ -645,6 +645,8 @@ async fn studio(State(etat): State<Etat>) -> Resultat {
         .is_some_and(|c| c.get("later") == Some(&Value::Bool(true)))
     {
         vue.insert("cloudLater".into(), json!(true));
+        let attendus = cloud.as_ref().and_then(|c| c.get("awaited"));
+        vue.insert("cloudAwaited".into(), attendus.cloned().unwrap_or_else(|| json!({})));
     }
     vue.insert("styles".into(), json!(styles));
     vue.insert("stylesHeld".into(), Value::Object(retenus));

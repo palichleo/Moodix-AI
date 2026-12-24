@@ -288,6 +288,8 @@ export function cloudBilled(record) {
  */
 let again = null,
   tried = 0;
+/** Le modèle en ligne par défaut du verbe `verb`, le temps que son catalogue se lise ; '' une fois là, ou s'il ne vient pas. */
+export const cloudAwaited = (info, verb) => (info?.cloudLater && (again || tried < 6) && info.cloudAwaited?.[verb]) || '';
 export function cloudAgain(info, reload, delay = 1500) {
   if (!info?.cloudLater) {
     tried = 0;
