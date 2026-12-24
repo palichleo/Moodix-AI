@@ -112,6 +112,8 @@ export function setupAssets({
     dire: texte => mediaWindow.dire(texte),
     /** (23/12) Les versions des maquettes de cette conversation ont changé : la vue les suit, si elle en montre une. */
     maquettesChangees: conversation => mediaWindow.maquettesChangees(conversation),
+    /** La maquette ouverte, à dire avec un message ; rien sans elle. */
+    maquetteALEcran: () => mediaWindow.maquetteALEcran(),
     /** La conversation à l'écran est celle-ci : la maquette d'une autre se ferme. */
     quitterLaMaquette: conversation => mediaWindow.quitterLaMaquette(conversation),
     /** (0.6.897) The image its window shows made a character or a place: its sheet in the panel of the window. */

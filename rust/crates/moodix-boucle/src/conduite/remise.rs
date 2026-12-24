@@ -156,6 +156,14 @@ impl Boucle {
         Ok(dit)
     }
 
+    /// L'utilisateur vient de remettre une maquette à l'une de ses versions : le modèle le lira avec le message suivant. Pendant
+    /// une réponse, rien n'est ajouté ; s'il y touche, ses outils l'arrêtent.
+    pub async fn maquette_revenue(&self, conversation: &str, nom: &str, version: u32, historique: bool) {
+        if let Some(_place) = self.place(conversation).await {
+            self.dire(conversation, &note::maquette(nom, version), historique).await;
+        }
+    }
+
     /// La note `message` au bout de la conversation, dite aux pages ; sa révision. Le disque est déjà remis : une conversation
     /// qui ne s'écrit pas n'en fait pas un échec.
     async fn dire(&self, conversation: &str, message: &Value, historique: bool) -> Value {

@@ -743,7 +743,9 @@ l'utilisateur l'éteint, allumée par défaut depuis le 21/12 ; le Workspace est
   Workspace, seulement ce que la conversation connaît, ou après l'accord de lire ce dossier. Une autre de ses pages s'ouvre par
   `&page=`, à la demande de la page de Moodix ; revenir remet aussi les voisins.
   `POST /api/apercus/{conversation}/{numero}/revenir` remet le fichier
-  d'origine comme cette version ; ce qui y était, changé hors de Moodix, devient d'abord une version.
+  d'origine comme cette version ; ce qui y était, changé hors de Moodix, devient d'abord une version. Le
+  modèle l'apprend par une note, comme après une remise, et peut retoucher sans relire (`Empreintes::redevenu`). La maquette ouverte
+  devant l'utilisateur est dite avec son message (`screen.maquette`, `formulation::maquette_a_l_ecran`), avec sa version.
 - L'outil `preview` (`moodix_outils::apercu`, ajouté par le serveur, offert avec les autres outils d'agent) garde une version, puis rend ce qui n'y va pas, avec la ligne du fichier. Le serveur n'a pas de navigateur : il le demande
   par le fil (`Genre::Apercu`), une page ouverte prend la demande une seule fois, ouvre la maquette dans un cadre invisible
   (`public/chat/apercu/dessin.mjs`) et rend le relevé et l'image (`apercus/dessins.rs`, 15 s au plus). Sans page, elle est montrée

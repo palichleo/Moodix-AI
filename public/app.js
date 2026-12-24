@@ -7611,7 +7611,7 @@ state.corner = {
   looked: lookedNow,
   removed: lookedGone,
   // (0.6.811) What a message says of it (`screen`, `before`); the page or the screen of the Studio changed.
-  sent: studioScreen => lookedSent(looked, lookedOn(), studioScreen),
+  sent: studioScreen => ({ ...lookedSent(looked, lookedOn(), studioScreen), ...assetsUI.maquetteALEcran() }),
   screen: sayLook,
   mark: body => markTakes(body, node, icon),
   opened: windowOpened,

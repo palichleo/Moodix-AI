@@ -13,7 +13,6 @@ use moodix_core::{Annulation, Code, Probleme};
 use moodix_outils::apercu::Montrer;
 use moodix_outils::chaque_fichier::ChaqueFichier;
 use moodix_outils::commande::Interprete;
-use moodix_outils::empreintes::Registre;
 use moodix_outils::image::Images;
 use moodix_outils::taille::taille_pour;
 use moodix_outils::workspace::maison;
@@ -66,7 +65,6 @@ pub(super) async fn boite(
     projet: &str,
     conversation: &str,
     memoire: &Arc<dossiers::Memoire>,
-    empreintes: &Registre,
 ) -> Result<Option<Boite>, Probleme> {
     let reglage = reglages::lire(&etat.base, Cle::Agent).await?;
     if !allumee(reglage.as_ref()) {
@@ -104,7 +102,7 @@ pub(super) async fn boite(
     let boite = outils_d_agent(Options {
         // Un fichier que cette conversation a lu, changé depuis par un autre, se relit avant de s'écrire.
         workspace: workspace
-            .avec_empreintes(empreintes.de(conversation))
+            .avec_empreintes(etat.empreintes.de(conversation))
             .avec_secrets(&etat.dossiers.secrets()),
         creation: creation_allumee(reglage.as_ref()),
         limites: Limites {

@@ -249,6 +249,19 @@ fn une_fiche_ne_fait_ecrire_aucun_voisin_hors_du_dossier() {
 }
 
 #[test]
+fn deux_fichiers_du_meme_nom_se_disent_par_leur_chemin() {
+    let monde = Monde::new();
+    let garde =
+        |chemin: &Path| garder(&monde.historique(), ICI, chemin, b"<p>", &[], BUREAU, Origine::Montree).unwrap();
+    let un = garde(Path::new("/site/index.html"));
+    garde(Path::new("/site/prix.html"));
+    let dit = |version: &Version| nom_dit(&liste(&monde.historique(), ICI).unwrap(), version);
+    assert_eq!(dit(&un), "index.html");
+    let deux = garde(Path::new("/blog/index.html"));
+    assert_eq!([dit(&un), dit(&deux)], ["/site/index.html", "/blog/index.html"]);
+}
+
+#[test]
 fn aucune_adresse_ne_sort_du_dossier_de_la_conversation() {
     let monde = Monde::new();
     monde.ecrire("<p>un</p>");

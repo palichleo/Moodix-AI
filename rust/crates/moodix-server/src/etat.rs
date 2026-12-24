@@ -85,6 +85,8 @@ pub struct Interieur {
     pub derniere_creation: Mutex<crate::routes::creation::DerniereCreation>,
     /// La file des créations : ce qu'elle tient en mémoire (`moodix_store::file_creations` a le reste).
     pub a_creer: crate::routes::file::billets::ACreer,
+    /// Ce que chaque conversation et chaque sous-agent a lu des fichiers.
+    pub empreintes: moodix_outils::empreintes::Registre,
     /// Les maquettes que le modèle attend de voir vérifiées par une page ouverte.
     pub dessins: crate::routes::apercus::dessins::Dessins,
     /// Les programmes que l'agent laisse tourner (moodix-outils).

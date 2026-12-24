@@ -9,7 +9,9 @@ use serde_json::{Map, Value, json};
 
 use crate::avis::{Avis, avis_a_poser, avis_demandes, outil_avis, prises_marquees, texte_des_avis};
 use crate::catalogue::Catalogue;
-use crate::formulation::{Formulation, contexte_des_prises, ecran, messages_capables, resultats_locaux};
+use crate::formulation::{
+    Formulation, contexte_des_prises, ecran, maquette_a_l_ecran, messages_capables, resultats_locaux,
+};
 use crate::images::images_demandees_dites;
 use crate::listees::{LISTEES, a_nommer};
 use crate::references::{ids_et_numeros, outil_references, texte_du_catalogue};
@@ -431,7 +433,13 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
     } else {
         String::new()
     };
-    let ajout = format!("{dit}{avis}");
+    let maquette = maquette_a_l_ecran(montre, capable);
+    let vue = if capable && !maquette.is_empty() {
+        format!("\n\n[Added by Moodix. {maquette}]")
+    } else {
+        String::new()
+    };
+    let ajout = format!("{dit}{vue}{avis}");
     if !ajout.is_empty()
         && let Some(rang) = ecrit.filter(|rang| *rang < messages.len())
     {
@@ -470,6 +478,7 @@ pub fn avec_outils(charge: &mut Value, contexte: &Contexte<'_>) -> Outils {
             vues,
             &numeros_marques,
         ));
+        lignes.extend(Some(maquette).filter(|dite| !dite.is_empty()));
         lignes.extend(images_demandees_dites(messages_page));
         if !contexte.prises.is_empty() {
             lignes.extend(crate::remarques::plusieurs_nommees(messages_page));

@@ -132,6 +132,26 @@ pub fn contexte_des_prises(
     }
 }
 
+/// La maquette ouverte à l'écran (`screen.maquette`) : `{nom, version, fichier}`, `fichier` étant la version que son fichier
+/// contient. `en_ligne` : pour un modèle en ligne, en anglais. Vide sans elle.
+pub fn maquette_a_l_ecran(screen: Option<&Value>, en_ligne: bool) -> String {
+    let maquette = champ(screen, "maquette");
+    let (Some(nom), Some(version)) = (texte(maquette, "nom"), entier(champ(maquette, "version"))) else {
+        return String::new();
+    };
+    let fichier = entier(champ(maquette, "fichier")).filter(|fichier| *fichier != version);
+    match (en_ligne, fichier) {
+        (true, None) => format!("On the user’s screen: mockup {nom}, version {version}."),
+        (true, Some(la)) => {
+            format!("On the user’s screen: mockup {nom}, version {version}. The file now holds version {la}.")
+        }
+        (false, None) => format!("Maquette à l’écran : {nom}, version {version}."),
+        (false, Some(la)) => {
+            format!("Maquette à l’écran : {nom}, version {version}. Le fichier contient la version {la}.")
+        }
+    }
+}
+
 const PAS_DES_FAITS: [&str; 14] = [
     "note",
     "takes_note",

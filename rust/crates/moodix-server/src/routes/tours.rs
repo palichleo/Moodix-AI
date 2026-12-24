@@ -432,8 +432,6 @@ pub(crate) struct ModelesDuServeur {
     etat: Weak<Interieur>,
     /// Ce que chaque conversation du projet par défaut a lu de ses dossiers de travail.
     dossiers: Arc<moodix_outils::dossiers::Memoire>,
-    /// Ce que chaque conversation et chaque sous-agent a lu des fichiers.
-    empreintes: moodix_outils::empreintes::Registre,
 }
 
 impl ModelesDuServeur {
@@ -441,7 +439,6 @@ impl ModelesDuServeur {
         ModelesDuServeur {
             etat: etat.faible(),
             dossiers: Arc::default(),
-            empreintes: moodix_outils::empreintes::Registre::default(),
         }
     }
 
@@ -659,7 +656,7 @@ impl Modeles for ModelesDuServeur {
         projet: &'a str,
         conversation: &'a str,
     ) -> BoxFuture<'a, Result<Option<moodix_outils::Boite>, Probleme>> {
-        async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers, &self.empreintes).await }.boxed()
+        async move { outils_d_agent::boite(&self.etat()?, projet, conversation, &self.dossiers).await }.boxed()
     }
 }
 
@@ -740,6 +737,11 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
         .and_then(|c| c.as_str().map(str::to_string))
         .unwrap_or_default();
     let reprise = conversation.clone();
+    // Une maquette, dite par son numéro : ce que le modèle en lira vient de ses versions, pas de la page.
+    let screen = match entree.get("screen").and_then(|screen| screen.get("maquette")) {
+        Some(numero) => super::apercus::a_l_ecran(&etat, &conversation, numero).await,
+        None => entree.get("screen").filter(|v| !v.is_null()).cloned(),
+    };
     let nouveau = Nouveau {
         conversation,
         projet: contexte::projet_de(&json!({"project": entree.get("project")})),
@@ -750,7 +752,7 @@ async fn commencer(State(etat): State<Etat>, requete: Request) -> Resultat {
             .cloned()
             .unwrap_or_default(),
         demande: DemandeDuTour {
-            screen: entree.get("screen").filter(|v| !v.is_null()).cloned(),
+            screen,
             looked_before: entree.get("lookedBefore").filter(|v| !v.is_null()).cloned(),
             in_studio: entree.get("inStudio") == Some(&Value::Bool(true)),
             film: entree.get("film") == Some(&Value::Bool(true)),

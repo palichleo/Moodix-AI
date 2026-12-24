@@ -219,6 +219,30 @@ async fn versions(etat: &Etat, conversation: &str) -> Result<Vec<Value>, Problem
         .collect())
 }
 
+/// La maquette que l'utilisateur a ouverte devant lui, telle que le modèle la lira (`moodix_agent::formulation`) ; rien quand la
+/// conversation n'a pas cette version.
+pub(super) async fn a_l_ecran(etat: &Etat, conversation: &str, numero: &Value) -> Option<Value> {
+    let numero = u32::try_from(numero.as_u64()?).ok()?;
+    let id = conversation.to_string();
+    sur_le_disque(etat, move |historique| {
+        let versions = apercus::liste(historique, &id)?;
+        let Some(elle) = versions.iter().find(|version| version.numero == numero) else {
+            return Ok(None);
+        };
+        let actuelles = apercus::actuelles(&versions);
+        let fichier = versions
+            .iter()
+            .find(|autre| autre.est_de(&elle.chemin) && actuelles.contains(&autre.numero));
+        Ok(Some(json!({ "maquette": {
+            "nom": apercus::nom_dit(&versions, elle),
+            "version": elle.version,
+            "fichier": fichier.map(|version| version.version),
+        }})))
+    })
+    .await
+    .ok()?
+}
+
 async fn lister(State(etat): State<Etat>, Path(conversation): Path<String>) -> Resultat {
     let versions = versions(&etat, &conversation).await?;
     Ok(json(StatusCode::OK, &json!({ "versions": versions })))
@@ -227,13 +251,34 @@ async fn lister(State(etat): State<Etat>, Path(conversation): Path<String>) -> R
 /// Au clic de l'utilisateur seulement : le modèle n'a pas cette route, il écrit ses fichiers avec ses outils.
 async fn revenir(State(etat): State<Etat>, Path((conversation, numero)): Path<(String, String)>) -> Resultat {
     let (id, numero) = (conversation.clone(), numero_lu(&numero)?);
-    let gardee = sur_le_disque(&etat, move |historique| {
+    let empreintes = etat.empreintes.de(&conversation);
+    let (gardee, revenue) = sur_le_disque(&etat, move |historique| {
         // Pas pendant qu'un outil de Moodix écrit.
         let _seul = moodix_outils::empreintes::seul_a_ecrire();
-        apercus::revenir(historique, &id, numero)
+        let versions = apercus::liste(historique, &id)?;
+        let deja = apercus::actuelles(&versions).contains(&numero);
+        let (voulue, gardee) = apercus::revenir(historique, &id, numero)?;
+        // Ce que Moodix avait montré, le modèle l'a écrit : une retouche ne lui demande pas de tout relire.
+        let connue = !deja && voulue.origine != apercus::Origine::Remplacee;
+        if connue {
+            let chemin = std::path::Path::new(&voulue.chemin);
+            empreintes.redevenu(chemin, &apercus::contenu(historique, &id, numero)?);
+            for nom in voulue.voisins.keys() {
+                if let Some(contenu) = apercus::voisin(historique, &id, &voulue, nom) {
+                    empreintes.redevenu(&chemin.with_file_name(nom), &contenu);
+                }
+            }
+        }
+        let revenue = connue.then(|| (apercus::nom_dit(&versions, &voulue), voulue.version));
+        Ok((gardee, revenue))
     })
-    .await?
-    .1;
+    .await?;
+    if let Some((nom, version)) = revenue {
+        let historique = super::donnees::historique_garde(&etat).await?;
+        etat.boucle()
+            .maquette_revenue(&conversation, &nom, version, historique)
+            .await;
+    }
     dire(&etat, &conversation);
     let versions = versions(&etat, &conversation).await?;
     Ok(json(

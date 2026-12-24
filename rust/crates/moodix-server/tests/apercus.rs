@@ -407,6 +407,41 @@ async fn revenir_a_une_version_remet_le_fichier_et_ne_perd_rien() {
 }
 
 #[tokio::test]
+async fn apres_un_retour_le_modele_le_lira_et_n_a_pas_a_relire_ce_qu_il_connait() {
+    let dossier = moodix_essais::dossier().unwrap();
+    let lance = lancer_ici(dossier.path()).await;
+    let messages = json!([{"role": "user", "content": "Une page"}, {"role": "assistant", "content": "Voici."}]);
+    let enregistree = json!({"id": CONV, "messages": messages});
+    assert_eq!(api(&lance, "POST /api/history/save", enregistree).await.statut, 200);
+    let vitrine = VitrineDuServeur::new(&lance.etat, CONV);
+    let fichier = dossier.path().join("accueil.html");
+    montrer(&vitrine, &fichier, "<p>un</p>").await;
+    montrer(&vitrine, &fichier, "<p>deux</p>").await;
+    let dits = async || -> Vec<Value> {
+        let lue = api(&lance, &format!("GET /api/history/{CONV}"), json!({})).await.json();
+        lue["messages"].as_array().unwrap()[2..].to_vec()
+    };
+    // Déjà à cette version : rien à dire.
+    api(&lance, &format!("POST /api/apercus/{CONV}/2/revenir"), json!({})).await;
+    assert_eq!(dits().await, Vec::<Value>::new());
+    api(&lance, &format!("POST /api/apercus/{CONV}/1/revenir"), json!({})).await;
+    assert_eq!(
+        dits().await,
+        [json!({
+            "role": "user",
+            "internal": true,
+            "content": "Note from Moodix, not written by the user: the user put accueil.html back to its version 1, as you had shown it then.",
+        })]
+    );
+    // Revenir à ce que l'utilisateur avait écrit lui-même : le modèle ne l'a jamais vu, il relira.
+    std::fs::write(&fichier, "<p>à la main</p>").unwrap();
+    api(&lance, &format!("POST /api/apercus/{CONV}/2/revenir"), json!({})).await;
+    api(&lance, &format!("POST /api/apercus/{CONV}/3/revenir"), json!({})).await;
+    assert_eq!(dits().await.len(), 2);
+    arreter(lance).await;
+}
+
+#[tokio::test]
 async fn le_code_d_une_version_se_lit_et_seul_le_dossier_qu_elle_a_garde_s_ouvre() {
     let dossier = moodix_essais::dossier().unwrap();
     let lance = lancer_ici(dossier.path()).await;

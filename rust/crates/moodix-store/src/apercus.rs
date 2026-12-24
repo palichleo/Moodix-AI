@@ -388,6 +388,18 @@ pub fn images(historique: &Path, conversation: &str) -> Result<Vec<(u32, Ecran)>
     Ok(images)
 }
 
+/// Comment nommer le fichier d'une version au modèle : son nom, ou son chemin entier quand un autre porte le même.
+pub fn nom_dit(versions: &[Version], version: &Version) -> String {
+    if versions
+        .iter()
+        .any(|autre| autre.nom == version.nom && !autre.est_de(&version.chemin))
+    {
+        version.chemin.replace('\\', "/")
+    } else {
+        version.nom.clone()
+    }
+}
+
 /// La dernière version de chaque fichier, la plus récente d'abord.
 pub fn dernieres(versions: &[Version]) -> Vec<&Version> {
     let mut dernieres: Vec<&Version> = Vec::new();

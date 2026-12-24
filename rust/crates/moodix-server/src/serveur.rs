@@ -293,6 +293,7 @@ pub async fn lancer(options: Options) -> Result<Lance, Probleme> {
         essais_de_nom: std::sync::Mutex::default(),
         derniere_creation: std::sync::Mutex::default(),
         a_creer: routes::file::billets::ACreer::default(),
+        empreintes: moodix_outils::empreintes::Registre::default(),
         dessins: routes::apercus::dessins::Dessins::default(),
         programmes,
         lectures_en_fond: routes::lectures::Suivies::default(),

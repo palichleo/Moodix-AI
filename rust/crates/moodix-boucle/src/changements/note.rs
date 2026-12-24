@@ -27,6 +27,13 @@ fn enumerer(noms: &[String]) -> String {
     format!("{dits}{suite}")
 }
 
+/// La note d'une maquette remise à l'une de ses versions. Le modèle l'a écrite : il n'a pas à relire le fichier.
+pub fn maquette(nom: &str, version: u32) -> Value {
+    let nom = nom.replace(char::is_control, " ");
+    let dit = format!("{DEBUT} the user put {nom} back to its version {version}, as you had shown it then.");
+    json!({ "role": "user", "internal": true, "content": dit })
+}
+
 /// La note d'une remise ; rien quand rien n'est revenu.
 pub fn note(remise: &Remise, sens: Sens) -> Option<Value> {
     if remise.revenus.is_empty() {

@@ -61,6 +61,14 @@ impl Empreintes {
         prendre(&self.0).insert(plus_proche_reel(chemin), empreinte(contenu));
     }
 
+    /// L'utilisateur a remis `chemin` à un état que la conversation a déjà vu, `contenu` : elle le connaît. Un fichier qu'elle n'a
+    /// jamais lu ne l'est pas pour autant.
+    pub fn redevenu(&self, chemin: &Path, contenu: &[u8]) {
+        if self.connait(chemin) {
+            self.noter(chemin, &octets::texte(contenu));
+        }
+    }
+
     /// Ce qu'elle connaît de `de`, un fichier ou un dossier, vaut aussi à `vers`, où il vient d'être déplacé. L'ancienne place
     /// garde ce qu'on en savait : « Remettre » l'y ramène.
     pub(crate) fn deplacer(&self, de: &Path, vers: &Path) {
@@ -145,6 +153,20 @@ mod essais {
         for autre in ["a\nb", "a\n\nb\n", "ab\n", ""] {
             assert_ne!(empreinte(autre), empreinte("a\nb\n"), "{autre:?}");
         }
+    }
+
+    #[test]
+    fn un_fichier_remis_reste_connu_sans_le_devenir() {
+        let temp = tempfile::tempdir().unwrap();
+        let (lu, jamais) = (temp.path().join("lu.html"), temp.path().join("jamais.html"));
+        let empreintes = Empreintes::default();
+        empreintes.noter(&lu, "deux");
+        fs::write(&lu, "un").unwrap();
+        assert!(empreintes.a_change_sur_le_disque(&lu));
+        empreintes.redevenu(&lu, b"un");
+        assert!(!empreintes.a_change_sur_le_disque(&lu));
+        empreintes.redevenu(&jamais, b"un");
+        assert!(!empreintes.connait(&jamais));
     }
 
     #[test]

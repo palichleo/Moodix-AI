@@ -2541,6 +2541,8 @@ export function setupMediaWindow({
     /** The take shown, or null: { record, index, media }. */
     shown: () => (dialog.open && shown?.media !== 'maquette' ? shown : null),
     maquettesChangees,
+    /** La maquette qu'elle montre, comme un message dit ce qui est à l'écran (`screen`) : son numéro ; le serveur en lit le reste. */
+    maquetteALEcran: () => (dialog.open && shown?.media === 'maquette' ? { screen: { maquette: shown.record.maquette.numero } } : null),
     /** Un mot de la page, redit dans la vue quand elle la couvre. */
     dire: texte => {
       if (dialog.open) avis.dire(texte);

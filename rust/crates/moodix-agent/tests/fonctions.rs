@@ -6,6 +6,37 @@ use moodix_agent::appel_en_texte::{appels_ecrits, outil_nomme, suite_refusee};
 use moodix_agent::images::{images_demandees, images_demandees_dites, images_qui_manquent, sans_images_en_trop};
 use serde_json::{Value, json};
 
+#[test]
+fn la_maquette_a_l_ecran_se_dit_avec_sa_version_et_celle_du_fichier_si_c_est_une_autre() {
+    use moodix_agent::formulation::maquette_a_l_ecran as dite;
+    let ecran = |fichier: Value| json!({"maquette": {"nom": "accueil.html", "version": 1, "fichier": fichier}});
+    for meme in [json!(1), Value::Null] {
+        assert_eq!(
+            dite(Some(&ecran(meme.clone())), false),
+            "Maquette à l’écran : accueil.html, version 1."
+        );
+        assert_eq!(
+            dite(Some(&ecran(meme)), true),
+            "On the user’s screen: mockup accueil.html, version 1."
+        );
+    }
+    assert_eq!(
+        dite(Some(&ecran(json!(3))), false),
+        "Maquette à l’écran : accueil.html, version 1. Le fichier contient la version 3."
+    );
+    assert_eq!(
+        dite(Some(&ecran(json!(3))), true),
+        "On the user’s screen: mockup accueil.html, version 1. The file now holds version 3."
+    );
+    for sans in [
+        None,
+        Some(json!({"take": 4, "media": "image"})),
+        Some(json!({"maquette": 3})),
+    ] {
+        assert_eq!(dite(sans.as_ref(), true), "");
+    }
+}
+
 const WORKFLOW: &str = "e06b6ac9-0d3f-4538-b9ff-bf41cf3ef38f";
 const PROMPT: &str = "A red fox with fluffy fur and pointed ears runs at full speed through a snow-covered forest at dawn. The white snow crunches under its paws.\nTall pine trees line the path.";
 
