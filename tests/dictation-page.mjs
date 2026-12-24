@@ -701,6 +701,54 @@ test('où la dictée tourne, une fois chargée ; elle trouve sa place seule', ()
   assert.equal(whereLine(undefined), '');
 });
 
+test('le moteur échoue à la fin : les mots déjà montrés sont écrits, la raison est dite, et rien ne part', async () => {
+  const fake = await enDirect([{ text: 'un phare' }], {});
+  fake.prompt.value = 'Voici : ';
+  fake.prompt.setSelectionRange(8, 8);
+  const { sent, then } = sender(fake);
+  fake.said.wait = Promise.reject(new Error('Le moteur de la dictée s’est arrêté.'));
+  fake.said.wait.catch(() => {});
+  await fake.dictation.toggle('chat');
+  hear(fake, 1);
+  await settled(() => copie(fake));
+  fake.dictation.sendAfter('chat', then);
+  await settled(() => !fake.dictation.busy());
+  assert.equal(fake.prompt.value, 'Voici : un phare');
+  assert.equal(fake.notices.at(-1), 'Le moteur de la dictée s’est arrêté. Les mots déjà compris sont écrits.');
+  assert.deepEqual(sent, []);
+});
+
+test('une conversation quittée pendant la transcription garde les mots pour son retour ; partie, ils sont dits', async () => {
+  const fake = dictationOn({ text: 'une vague' });
+  let conversation = 'a';
+  const gardes = [];
+  fake.dictation.adopt(fake.chatMic, 'chat', {
+    scope: () => conversation,
+    away: () => false,
+    garder: (id, words) => id === 'a' && gardes.push([id, words]) > 0,
+  });
+  await fake.dictation.refresh();
+  for (const [de, vers] of [['a', 'b'], ['partie', 'b']]) {
+    conversation = de;
+    let answer;
+    const deja = fake.asked('dictation/transcribe').length;
+    fake.said.wait = new Promise(done => (answer = done));
+    await fake.dictation.toggle('chat');
+    hear(fake, 1);
+    const finishing = fake.dictation.finish();
+    await settled(() => fake.asked('dictation/transcribe').length === deja + 1);
+    conversation = vers;
+    answer();
+    await finishing;
+    assert.equal(fake.prompt.value, '');
+  }
+  assert.deepEqual(gardes, [['a', 'une vague']]);
+  assert.deepEqual(fake.notices.slice(-2), [
+    'Ce que vous avez dicté vous attend dans la saisie de sa conversation.',
+    'La case de la dictée n’est plus ouverte. Ce qui a été dit : « une vague »',
+  ]);
+});
+
 test('Échap retire les mots montrés ; une lettre tapée les envoie à la fin ; une autre conversation ne les voit pas', async () => {
   const fake = await enDirect([{ text: 'un phare' }]);
   let scope = 'une';

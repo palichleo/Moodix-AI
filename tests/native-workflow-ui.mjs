@@ -2459,3 +2459,31 @@ test('un GGUF Q5 ou moins d’un modèle livré en INT8 : l’officiel proposé 
     await new Promise(done => setTimeout(done, 30));
   }
 });
+
+test('le dossier des modèles changé : les « Dossiers à part » montrés sont ceux du nouveau dossier', async t => {
+  const f = fixture(),
+    previous = globalThis.document;
+  globalThis.document = f.document;
+  t.after(() => {
+    globalThis.document = previous;
+  });
+  let dossier = 'C:/atelier/models';
+  const api = async (route, body) => {
+    const response = await f.api(route, body);
+    if (route !== 'generation') return response;
+    const read = await response.json(),
+      sous = Object.fromEntries(Object.entries(read.folders).map(([role, path]) => [role, path.replace('C:/atelier/models', dossier)]));
+    return Response.json({ ...read, config: { ...read.config, modelsDir: dossier }, folders: sous, defaultFolders: sous });
+  };
+  const state = {},
+    ui = setupNativeWorkflows({ api, state, node: f.node, notice() {} });
+  await ui.refresh();
+  assert.equal(f.$('generation-vae-root').value, 'C:/atelier/models/VAE');
+  // Enregistré : le serveur rend le réglage, sans redire les dossiers.
+  dossier = 'D:/autres';
+  // Comme app.js : l'état porte déjà le réglage gardé quand la page le reçoit.
+  state.generation = { enabled: true, pythonPath: '', modelsDir: dossier };
+  ui.saved({ generation: state.generation });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.$('generation-vae-root').value, 'D:/autres/VAE');
+});

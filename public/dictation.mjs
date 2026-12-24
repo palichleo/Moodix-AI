@@ -48,6 +48,8 @@ const SILENT = 'Le micro n’a rien entendu. Vérifiez qu’il n’est pas coup�
 const NOTHING = 'La dictée n’a reconnu aucun mot.';
 const CLOSED = 'La case de la dictée n’est plus ouverte. Ce qui a été dit : « ';
 const FULL = 'La case est pleine : la fin de la dictée n’y tient pas.';
+const GARDEE = 'Ce que vous avez dicté vous attend dans la saisie de sa conversation.';
+const DEJA_COMPRIS = ' Les mots déjà compris sont écrits.';
 // (0.6.455) A box closed for a moment (the chat while its history is read, the Studio while Moodix AI sets it).
 const SHUT = 'Cette case est fermée pour le moment : la dictée ne peut pas y écrire.';
 const ENDED = 'Le micro s’est arrêté : ce qui a été dit jusque-là est écrit.';
@@ -311,9 +313,10 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
    * the Studio): another one there when the words come, they are not written in it. (21/12) `away(scope, words)`: the
    * message sent (its arrow pressed), then another one there when its words come: they leave in its own (true), or
    * cannot (false: said, as for a box gone).
+   * `garder(scope, words)` : les mots d'une conversation quittée sans les envoyer, gardés dans sa saisie ; true s'ils le sont.
    */
-  function adopt(button, where, { held = null, scope = null, away = null } = {}) {
-    const record = { button, where, held, scope, away };
+  function adopt(button, where, { held = null, scope = null, away = null, garder = null } = {}) {
+    const record = { button, where, held, scope, away, garder };
     mics.set(where, record);
     button.setAttribute('aria-keyshortcuts', 'Control+M');
     button.onclick = event => {
@@ -575,8 +578,11 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
     } catch (error) {
       if (session !== mine) return;
       end(mine);
-      if (error?.name !== 'AbortError') notice(error?.message || String(error));
-      return;
+      if (error?.name === 'AbortError') return;
+      // Les mots déjà montrés en gris restent : tout ce qui avait été dit était perdu. Rien ne part.
+      mine.armed = null;
+      if (mine.dits && !write(mine, mine.dits)) return; // (Où ils sont est dit.)
+      return notice((error?.message || String(error)) + (mine.dits ? DEJA_COMPRIS : ''));
     }
     if (session !== mine) return;
     end(mine);
@@ -722,8 +728,10 @@ export function setupDictation({ api, icon, icone, vif, avancer, notice = () => 
       scope = mics.get(mine.where)?.scope;
     // (0.6.455) Nor in the text of another conversation or of another mode, shown since in the same box: they went at
     // its end (« Vidéo » clicked during « Transcription… »). Said instead, as when the box has gone.
-    if (!field || field.disabled || field.readOnly || (scope && scope() !== mine.scope))
-      return notice(CLOSED + words + ' »');
+    // Une conversation quittée les garde pour son retour (`garder`) : le bandeau, l'avis suivant l'effaçait.
+    const ailleurs = Boolean(scope && scope() !== mine.scope);
+    if (ailleurs && mics.get(mine.where).garder?.(mine.scope, words)) return notice(GARDEE);
+    if (!field || field.disabled || field.readOnly || ailleurs) return notice(CLOSED + words + ' »');
     const made = landing(mine, field, words);
     if (!made) return;
     let { piece } = made;

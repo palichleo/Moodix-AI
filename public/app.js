@@ -1464,16 +1464,16 @@ function updateControls() {
   // (0.6.452) Nor while the dictation listens or writes in the box: its words are not there yet. (0.6.514) Lit then,
   // the box empty or not, unless something else holds it: a press ends the listening, and the message leaves with its
   // words (sendAfterDictation). Its bubble and its name say so.
-  const dictating = state.dictation?.busy('chat')
-    ? (!state.sendHeld && state.dictation.sendTip?.('chat')) || DICTATING
-    : '';
+  // Une dictée envoyée pendant la réponse d'ici attend au serveur, comme un message écrit : la flèche reste.
+  const retenu = state.sendHeld && !reponseQuiPrend(),
+    dictating = state.dictation?.busy('chat') ? (!retenu && state.dictation.sendTip?.('chat')) || DICTATING : '';
   // Écrit pendant que Moodix répond ici : Envoyer paraît à côté d'Arrêter, et le message attend dans le fil.
   const attendra = peutAttendre();
   $('send').disabled =
-    !attendra && (state.sendHeld || (!dictating && !$('prompt').value.trim() && !state.images.length && !state.videos.length));
-  const sendName = dictating && !state.sendHeld ? dictating : 'Envoyer le message';
+    !attendra && (dictating ? retenu : state.sendHeld || (!$('prompt').value.trim() && !state.images.length && !state.videos.length));
+  const sendName = dictating && !retenu ? dictating : 'Envoyer le message';
   if ($('send').getAttribute?.('aria-label') !== sendName) $('send').setAttribute?.('aria-label', sendName);
-  $('send').hidden = !attendra && busy && !proposing;
+  $('send').hidden = !attendra && !(dictating && !retenu) && busy && !proposing;
   // Une icône seule a sa bulle : ce qu'elle fait, ou ce qui la retient.
   const sendTip = dictating || (held && HELD_WORDS) || 'Envoyer (Entrée)';
   if ($('send').dataset && $('send').dataset.tip !== sendTip) $('send').dataset.tip = sendTip;
@@ -4168,14 +4168,15 @@ function takeBackAside(kept) {
 /**
  * (0.6.514) « Envoyer » or Entrée while the dictation listens or writes in the box: it ends as at a second click on the
  * microphone, and the message leaves once its words are written, once, in the conversation where it was pressed (his
- * words: « Il appuierait une seule fois au lieu de 2 »). What holds a message besides (a reply under way, a work in
- * another conversation, the history being read) still holds it: the words are written, nothing leaves.
+ * words: « Il appuierait une seule fois au lieu de 2 »). Pendant la réponse d'ici, ils attendent au serveur comme un
+ * message écrit (21/12). What holds a message besides (a work in another conversation, the history being read) still
+ * holds it: the words are written, nothing leaves.
  */
 function sendAfterDictation() {
   const pressedIn = state.conversationId ?? '';
   state.dictation.sendAfter(
     'chat',
-    state.sendHeld
+    state.sendHeld && !reponseQuiPrend()
       ? null
       : () => {
           if ((state.conversationId ?? '') !== pressedIn) return;
@@ -4184,6 +4185,19 @@ function sendAfterDictation() {
           $('chat-form').requestSubmit();
         },
   );
+}
+/**
+ * Les mots d'une dictée finie après qu'on a quitté sa conversation sans l'envoyer : à la suite de son brouillon, qui revient
+ * avec elle. `cle` : celle de son brouillon (leftKey). False quand elle n'est plus là : la dictée les dit alors.
+ */
+function dicteeGardee(cle, words) {
+  const neuve = cle.startsWith('new:');
+  if (!neuve && !(state.historyItems || []).some(entry => entry.id === cle && !entry.parent)) return false;
+  const aside = neuve ? null : asideOf(cle),
+    draft = aside?.draft ?? draftLeft(cle) ?? {};
+  draft.text = [draft.text?.trimEnd(), words].filter(Boolean).join(' ');
+  if (!aside?.draft) keepDraft({ ...draft, id: neuve ? null : cle, projectId: neuve ? cle.slice(4) : undefined });
+  return true;
 }
 /**
  * (21/12, Léo : « ce serait bien que le message s'envoie même quand on change d'onglet, même si on commence une autre
@@ -4579,13 +4593,16 @@ async function autreConversation() {
 
 /** (21/12) Un message peut-il attendre au serveur ? Moodix AI répond ici (le serveur conduit), rien n'est proposé. */
 function peutAttendre() {
+  return Boolean(reponseQuiPrend() && $('prompt').value.trim());
+}
+/** Moodix AI répond ici et prend un message de plus, écrit ou dicté (ses mots pas encore là). */
+function reponseQuiPrend() {
   const ici = state.conversationId;
   return Boolean(
     ici &&
       // (21/12) Le registre des tours, à la place de state.serverTurns : son tour au serveur.
       turnOf(ici)?.atServer &&
       !state.studio?.proposing?.() &&
-      $('prompt').value.trim() &&
       !state.images.length &&
       !state.videos.length,
   );
@@ -5608,7 +5625,11 @@ async function makeFromWindow(kind, record, index, { onProgress = () => {} } = {
 state.dictation = setupDictation({ api, icon, icone, vif, avancer, notice });
 // (0.6.455) Its box holds the draft of the conversation shown: another one opened during « Transcription… », the words
 // are said rather than written in its draft.
-state.dictation.adopt($('dictate'), 'chat', { scope: () => state.conversationId ?? '', away: dictatedAway });
+state.dictation.adopt($('dictate'), 'chat', {
+  scope: () => leftKey(state.conversationId, state.projectId),
+  away: dictatedAway,
+  garder: dicteeGardee,
+});
 state.dictation.watch(() => updateControls());
 // Paramètres › Moodix AI › Dictée: its model at once, and its settings too since 0.6.800 (dictation-settings.mjs).
 const dictationUI = setupDictationSettings({

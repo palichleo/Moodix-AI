@@ -514,6 +514,7 @@ test('download failure keeps configuration, file selection and composer controls
     engineControls() {},
     // No answer goes on: a message written now does not wait for it.
     peutAttendre: () => false,
+    reponseQuiPrend: () => false,
     state,
     $: get,
     document: {

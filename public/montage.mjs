@@ -4636,6 +4636,11 @@ export function setupMontage({
             // was let
             // go by the first, not shown); a second click closes its small bar alone.
             if (!todo && record) showTake(record);
+            // Une prise qui n'est plus là : rien à ouvrir, la tête va sur elle et l'écran le dit (il restait sur « À créer »).
+            else if (!todo && id === 'plans' && chosen) {
+              aimed();
+              seek(at);
+            }
           });
         piece.dataset.id = item.id;
         piece.dataset.missing = String(!record && !todo && !soundTodo);

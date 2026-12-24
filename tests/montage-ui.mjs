@@ -6386,3 +6386,19 @@ test('une prise remplacée ou prolongée depuis l’écran reste à son instant,
   // Prolongée : la suite vient juste après elle, pas au bout du trou.
   assert.deepEqual(await apres(id(12), longue, { after: true }), [[un, deux, [13, 5, 10, 'fill', 0], trois], 32]);
 });
+
+test('une prise « introuvable » cliquée après un plan à créer : l’écran la nomme, il ne reste pas sur « À créer »', async () => {
+  const bobine = {
+    schemaVersion: 1, id: id(901), name: 'Le phare', format: '16:9', width: 1344, height: 768, fps: 24,
+    plans: [
+      { id: id(11), kind: 'video', from: 0, to: 5, volume: 1, todo: { prompt: 'La lampe s’allume' } },
+      { id: id(12), source: { conversationId: C, runId: id(77), output: 0 }, kind: 'video', from: 0, to: 2, frame: 'fit', volume: 1 },
+    ],
+    sounds: [],
+  };
+  const f = await setup({ stored: [bobine] }).open();
+  f.ui.seek(0);
+  assert.deepEqual(f.said('montage-blank-word'), ['À créer']);
+  f.plans()[1].onclick({ detail: 1 });
+  assert.deepEqual([f.ui.state().head, f.said('montage-blank-word')], [5, ['Prise introuvable']]);
+});

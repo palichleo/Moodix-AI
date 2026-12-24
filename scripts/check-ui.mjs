@@ -2419,6 +2419,35 @@ try {
       },
       { within: 8000 },
     );
+    // Dicté pendant la réponse : la flèche reste, et un seul appui met les mots en attente, comme un message écrit.
+    await run(
+      'message en attente : dicté pendant la réponse, un appui sur la flèche le fait attendre aussi',
+      async () => {
+        dictationSaid = 'Et une mouette.';
+        await send('Fetch.disable');
+        await send('Fetch.enable', {
+          patterns: [
+            { urlPattern: '*/api/tours*', requestStage: 'Request' },
+            { urlPattern: '*/api/arrivees*', requestStage: 'Request' },
+            { urlPattern: '*/api/status*', requestStage: 'Response' },
+            { urlPattern: '*/api/dictation*', requestStage: 'Request' },
+          ],
+        });
+        await js(`document.getElementById('dictate').click()`);
+        if (!(await until(() => js(`Boolean(document.querySelector('#chat-form .dictee.dans-chat .dictee-temps'))`), 4000))) return false;
+        await wait(900);
+        if (!(await js(`(() => { const b = document.getElementById('send'); return b.checkVisibility() && !b.disabled; })()`))) return false;
+        if (!(await click('#send'))) return false;
+        return attendent(3);
+      },
+      () =>
+        js(`[...document.querySelectorAll('#en-attente .attend-texte')].at(-1)?.textContent === 'Et une mouette.' && document.getElementById('prompt').value === ''`),
+      { within: 8000 },
+    );
+    // La suite repart de deux messages en attente.
+    await js(`(() => { document.querySelector('#chat-form .dictee button')?.click(); const b = [...document.querySelectorAll('#en-attente .attend')]; if (b.length === 3) b[2].querySelector('button[aria-label^="Retirer"]').click(); document.getElementById('prompt').value = ''; })()`);
+    await attendent(2);
+    dictationSaid = null;
     // What was still wrong when the step gave up (its checks are asked again until it holds).
     if (!results.at(-1)?.[1] && faux.length) problems.push(['message en attente', 'détail', faux.join(', ')]);
     await run(

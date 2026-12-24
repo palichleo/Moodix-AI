@@ -137,6 +137,8 @@ export function setupNativeWorkflows(options) {
     folders = {},
     // The folder of each kind of file when none is set apart for it (« Détecter »).
     folderDefaults = {},
+    // Le dossier des modèles pour lequel ces dossiers ont été lus.
+    dossierLu = '',
     runner = {},
     busy = false,
     working = false,
@@ -701,6 +703,7 @@ export function setupNativeWorkflows(options) {
     assets = result.assets || assets;
     folders = result.folders || folders;
     folderDefaults = result.defaultFolders || folderDefaults;
+    if (result.folders) dossierLu = result.config?.modelsDir || '';
     if (result.families) families = result.families;
     runner = result.runner || runner;
     const config = result.config;
@@ -749,8 +752,11 @@ export function setupNativeWorkflows(options) {
     while (latest !== mine && session === version) await (mine = latest);
   }
   function saved(result) {
-    if (result.generation)
-      apply({ config: result.generation, workflows: result.workflows || workflows, assets, runner });
+    if (!result.generation) return;
+    const deplace = (result.generation.modelsDir || '') !== dossierLu;
+    apply({ config: result.generation, workflows: result.workflows || workflows, assets, runner });
+    // Le dossier des modèles changé : les dossiers montrés sont relus, sinon ils restaient ceux de l'ancien.
+    if (deplace) void refresh().catch(() => {});
   }
   async function browse(kind, initialPath, signal) {
     return (await (await api('files/choose', { kind, initialPath }, { signal })).json()).path;
